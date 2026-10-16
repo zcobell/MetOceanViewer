@@ -21,18 +21,21 @@
 
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
-#include "mov/io/series_json.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::io::detail::station_nc {
 
 /// What a daily file writes besides its table: the statistic of its one
-/// column, and each station's sublocation (in table order).
+/// column and its CF method (resolved by daily_cell_method, so the writer
+/// cannot meet a statistic without one), and each station's sublocation (in
+/// table order).
 struct DailyColumn {
   core::usgs::StatisticId statistic;
+  CellMethod method;
   std::vector<std::optional<core::usgs::Sublocation>> sublocations;
 };
 

@@ -20,6 +20,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/core/daily_series.hpp"
@@ -28,10 +29,12 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/units.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/detail/civil_time.hpp"
 #include "mov/io/detail/table_error.hpp"
 #include "mov/io/error.hpp"
-#include "mov/io/series_json.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/io/warning.hpp"
 
@@ -56,6 +59,9 @@ std::optional<std::string_view> difference(const DailyAtStation& s,
                                            const DailyAtStation& first) {
   const core::SeriesMeta& a = s.data.meta();
   const core::SeriesMeta& b = first.data.meta();
+  if (a == b and s.data.statistic() == first.data.statistic()) {
+    return std::nullopt;  // the usual case: one comparison
+  }
   if (a.quantity() != b.quantity()) {
     return "quantity";
   }
@@ -75,8 +81,10 @@ std::optional<std::string_view> difference(const DailyAtStation& s,
 }
 
 /// One data variable: every element as the first (inconsistent_metadata),
-/// with a statistic CF has a method for (unsupported_statistic).
-std::expected<void, Error> check_series(
+/// with a statistic CF has a method for and that means something for the
+/// unit (unsupported_statistic: no method, or the sum of a temperature). The
+/// method, resolved once here.
+std::expected<CellMethod, Error> check_series(
     std::span<const DailyAtStation> stations) {
   if (stations.empty()) {
     return refuse(FormatErrc::empty_collection, "station");
@@ -87,11 +95,15 @@ std::expected<void, Error> check_series(
     }
   }
   const core::usgs::StatisticId statistic = stations.front().data.statistic();
-  if (not daily_cell_method(statistic)) {
+  const std::optional<CellMethod> method = daily_cell_method(statistic);
+  const std::optional<core::Unit>& unit = stations.front().data.meta().unit();
+  const bool temperature_sum =
+      method == CellMethod::sum and unit and core::is_temperature(*unit);
+  if (not method or temperature_sum) {
     return refuse(FormatErrc::unsupported_statistic,
                   std::string{statistic.view()});
   }
-  return {};
+  return *method;
 }
 
 /// 00:00 of each day, as the instant the format stores (the day's number of
@@ -118,7 +130,7 @@ struct DailyTable {
 };
 
 std::expected<DailyTable, Error> daily_table(
-    std::span<const DailyAtStation> stations) {
+    std::span<const DailyAtStation> stations, CellMethod method) {
   std::vector<core::TimeAxis> axes;
   std::vector<core::Column> columns;
   std::vector<core::StationRow> rows;
@@ -144,12 +156,14 @@ std::expected<DailyTable, Error> daily_table(
   }
   return DailyTable{.table = *std::move(table),
                     .column = {.statistic = stations.front().data.statistic(),
+                               .method = method,
                                .sublocations = std::move(sublocations)}};
 }
 
 std::expected<DailyTable, Error> checked_table(
     std::span<const DailyAtStation> stations) {
-  return check_series(stations).and_then([&] { return daily_table(stations); });
+  return check_series(stations).and_then(
+      [&](CellMethod method) { return daily_table(stations, method); });
 }
 
 }  // namespace
@@ -178,14 +192,16 @@ std::expected<std::vector<DailyAtStation>, Error> daily_stations(
     }
     const std::span<const core::Sample> samples =
         table.column(i, core::ColumnIndex{0});
-    // The table's times are strictly increasing and as many as its samples,
-    // and so are the days.
     auto series = core::DailySeries::make(
         table.schema().front(), std::move(days),
         std::vector<core::Sample>(samples.begin(), samples.end()), statistic);
     if (not series) {
-      return refuse(FormatErrc::time_not_increasing, "time",
-                    file_station[i.value()]);
+      // Unreachable: the table's times are strictly increasing and as many
+      // as its samples, and so are the days. Kept total, with the index.
+      const auto* order = std::get_if<core::TimeNotIncreasing>(&series.error());
+      return refuse(
+          FormatErrc::time_not_increasing, "time", file_station[i.value()],
+          order != nullptr ? std::optional{order->index} : std::nullopt);
     }
     out.push_back({.station = table.station(i),
                    .data = *std::move(series),

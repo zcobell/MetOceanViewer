@@ -86,8 +86,9 @@ inline constexpr std::array<nc::NcNameRef, 4> daily_names{
 /// days, not instants.
 inline constexpr std::string_view local_calendar_day = "local_calendar_day";
 inline constexpr std::string_view daily_time_comment =
-    "00:00 of a local calendar day at the station, not an instant in UTC; "
-    "time_bnds holds the day";
+    "00:00 of a local calendar day at the station, not an instant; "
+    "time_bnds holds the day. CF readers see UTC midnights; do not convert "
+    "zones or join with instants.";
 /// The vertices of a day's cell in `time_bnds`: its first and its next 00:00.
 inline constexpr std::size_t bounds_vertices = 2;
 

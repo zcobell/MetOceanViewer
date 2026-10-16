@@ -936,23 +936,28 @@ value), `fuzz_ndbc_active_stations`, and HE §6.7's `fuzz_gunzip` (§10.4).
 
 P5b built the daily file of the station netCDF format, version 1.1 (`docs/station-netcdf.md`
 §16, the spec; §13 the version), the daily CSV and the IMEDS refusal. The daily values travel
-as P5a's `io::DailyAtStation` (a `FileStation`, a `DailySeries`, an optional sublocation).
+as P5a's `io::DailyAtStation` (a `FileStation`, a `DailySeries`, an optional sublocation), which
+the review round moved with `ColumnSublocation` from `series_json.hpp` to
+`mov/io/daily_at_station.hpp`: every writer takes it, none includes another writer's header, and
+core has no operation over it.
 
 | §4.7 says | Built | Why |
 |---|---|---|
 | `write_station_netcdf(path, span<const AtStation<FileStation, DailySeries>>, options)` | `write_station_netcdf(path, span<const DailyAtStation>, options, now)` and `validate_station_netcdf(span<const DailyAtStation>, options)`; one data variable per file (every series of the first's quantity, label, unit, datum and statistic, else `inconsistent_metadata`; one per station) | `DailyAtStation` carries the sublocation (decision 37), which the file keeps in a `sublocation` variable. A station has one time axis (SN §2.2), and a site's other statistics or sensors have their own days |
 | `time` at 00:00 with `time_basis`; `cell_methods = "time: <mean\|minimum\|maximum\|point> (interval: 1 day)"` | `time` unchanged in encoding (ms at each day's 00:00) with `time_basis = "local_calendar_day"`; `time:bounds` naming `time_bnds` (each day's cell); `cell_methods = "time: <method>"` from `io::daily_cell_method`; `usgs_statistic_id` | CF §7.3 asks for bounds with any method but `point` (cfchecks warns without them); CF §7.3.2's `interval` is the spacing of the source data, not the cell; `point` is no daily statistic (N5) |
-| the fallback rule (N5) | total: 00001 maximum, 00002 minimum, 00003 mean, 00006 sum, 00007 mode, 00008 median, 00009 standard_deviation; any other code refused (`unsupported_statistic`, a new `FormatErrc`) | CF has no method for the others (percentiles, N-day means, tidal extremes, AM/PM, the value at a time of day, skewness) or one with another unit (variance); a file without `cell_methods` would read as point values |
-| — | a daily sum or standard deviation converts to the canonical unit by scale only (an offset is `noncanonical_unit`); a temperature's standard deviation is `units_metadata = "temperature: difference"` | the values are not on the unit's scale (CF Appendix E) |
-| the reader returns a daily file as `DailySeries` | `read_daily_station_netcdf(path, which, ctx[, options])` -> `Read<DailyStationFile>{vector<DailyAtStation>, V5Origin}`; `V5Origin` gains `daily_statistic` (engaged for a daily file), which `inspect_station_netcdf` reports; `read_station_netcdf` refuses a daily file and `read_daily_station_netcdf` a file of instants, with `unsupported_cadence`; a time that is not 00:00 is `time_not_midnight` (a new `FormatErrc`) | `StationFile` holds a `StationTable` of instants; a second entry point keeps the two kinds of time apart in the types |
+| the fallback rule (N5) | total: `daily_cell_method(StatisticId) -> optional<CellMethod>`, an enum with a constexpr `to_string`: 00001 maximum, 00002 minimum, 00003 mean, 00006 sum, 00007 mode, 00008 median, 00009 standard_deviation, through named `StatisticId` constructors core gained (`sum`, `mode`, `median`, `standard_deviation`), so the table has no failure path; any other code refused (`unsupported_statistic`, a new `FormatErrc`), checked once where the daily values become a table (the writer's `DailyColumn` carries the resolved method) | CF has no method for the others (percentiles, N-day means, tidal extremes, AM/PM, the value at a time of day, skewness) or one with another unit (variance); a file without `cell_methods` would read as point values |
+| — | the statistic decides: a daily sum or standard deviation converts to the canonical unit by scale only (an offset is `noncanonical_unit`); the sum of a temperature is `unsupported_statistic`; a standard deviation of any temperature, registry or generic, is `units_metadata = "temperature: difference"` | the values are not on the unit's scale (CF Appendix E); a sum of temperatures means nothing |
+| the reader returns a daily file as `DailySeries` | `read_daily_station_netcdf(path, which, ctx[, options])` -> `Read<DailyStationFile>{vector<DailyAtStation>, DailyOrigin{version, layout, statistic}}`; `V5Origin` gains `optional<DailyBasis{statistic}> daily` (engaged for a daily file), which `inspect_station_netcdf` reports; `read_station_netcdf` refuses a daily file (`unsupported_cadence`, subject `local_calendar_day`) and `read_daily_station_netcdf` a file of instants (subject `instant`), and both, with `inspect_station_netcdf`, refuse a `time_basis` they do not know (subject `time:time_basis`, SN §13's must-understand rule); a time that is not 00:00 is `time_not_midnight` (a new `FormatErrc`) | `StationFile` holds a `StationTable` of instants; a second entry point keeps the two kinds of time apart in the types, and a daily origin has no optional statistic |
 | CSV: a `DailySeries` overload, time cell `yyyy-mm-dd` | `format_csv` / `write_csv` over `span<const DailyAtStation>`: `date` in place of `time_utc`, and `statistic` and `sublocation` after `datum` | without them a daily maximum and mean, or two sensors of a site, give identical rows |
-| IMEDS has no overload; the CLI reports `unsupported_cadence` | `format_imeds` / `write_imeds` over `span<const DailyAtStation>` that always return `FormatError{unsupported_cadence, "date"}` | the refusal is IMEDS's rule, so it lives with IMEDS; a caller that writes through one overload set gets it as a value, and can ask before fetching (it does not look at the values) |
+| IMEDS has no overload; the CLI reports `unsupported_cadence` | `format_imeds` / `write_imeds` over `span<const DailyAtStation>` are `= delete` (decision 34), and `mov/io/export_format.hpp` has `ExportFormat` and a constexpr `accepts_daily(ExportFormat)` for the CLI and the UI, which report `unsupported_cadence` | a compile error is the strongest refusal; no caller writes every format through one generic visit, so no run-time overload is kept |
 | SN 1.1 | every file is written as 1.1; 1.0 files read as before; a 1.0 reader refuses a daily file (`dimension_mismatch` on `time_bnds`) rather than read days as instants | SN §13 |
 
 Compliance: the three canonical daily files pass IOOS `cf:1.11`, cfchecks and the xarray check;
-the incomplete one needs three waivers, all about `time_bnds` with `_FillValue` (SN §16.6), and
-`tools/cf_waivers.txt` now takes cfchecks WARN lines. The structure fuzzer makes one v5 template
-in three a daily file (core-design §7.5).
+the incomplete one needs three waivers, all about `time_bnds` with `_FillValue` (SN §16.6).
+`tools/cf_waivers.txt` now takes cfchecks WARN lines, every waiver is scoped to the files it
+names (`<file stem>: <finding>`), and a nonzero cfchecks status passes only as the warnings-only
+status of the waived warnings. The structure fuzzer makes one v5 template in three a daily file,
+one of those in two with `sublocation` rows (core-design §7.5).
 
 ---
 

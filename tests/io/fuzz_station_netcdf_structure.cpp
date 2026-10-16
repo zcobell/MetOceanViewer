@@ -26,9 +26,9 @@
 //    a table's columns are as long as its stations' times, which increase; an
 //    inspection and a read of the same file agree on origin, stations and
 //    schema; the file type detect_file names is the one the station reader's
-//    origin names (io::file_type_of); the daily reader reads exactly the files
-//    the reader of instants refuses as days (`unsupported_cadence`), and
-//    agrees with their inspection;
+//    origin names (io::file_type_of); the daily reader reads only files the
+//    reader of instants refuses as days (`unsupported_cadence`, subject
+//    io::cadence_is_days), and agrees with their inspection;
 //  - a template that no byte of the input spoiled is a valid file: it reads,
 //    and the table has the ids, times and values that were written (a reader
 //    that fails on a good file, or reads it wrong, is as much a finding as one
@@ -330,6 +330,25 @@ constexpr auto texts =
                                 "01250",
                                 "1.1",
                                 "time_bnds"});
+/// The width of a daily template's `sublocation` rows.
+constexpr std::size_t sublocation_width = 130;
+
+/// A sublocation text a reader must refuse (SN 16.5), by `k` modulo 4: a
+/// leading blank, 129 bytes, invalid UTF-8, an embedded NUL.
+std::string hostile_sublocation(unsigned k) {
+  switch (k % 4U) {
+    case 0:
+      return " Tailwater";
+    case 1: {
+      std::string long_text(129, 'x');  // (braces would make two chars)
+      return long_text;
+    }
+    case 2:
+      return "Tail\xff\xfe";
+    default:
+      return std::string{"Tail\0water", 10};
+  }
+}
 constexpr auto numbers = std::to_array<double>(
     {0.0, 1.0, 2.0, 3.0, -1.0, -999.0, -99999.0, 9.969209968386869e36, 4326.0,
      26915.0, 6378137.0, 298.257223563, 1e300, 255.0, 65535.0, 0.5});
@@ -394,6 +413,9 @@ struct Expect {
   /// A daily v5 file (SN 16): read_daily_station_netcdf reads it, and
   /// read_station_netcdf refuses it (`unsupported_cadence`).
   bool daily{false};
+  /// A daily file's sublocation of each station ("": none); empty when the
+  /// file has no `sublocation` variable.
+  std::vector<std::string> sublocations{};
 };
 
 struct Plan {
@@ -695,6 +717,22 @@ class Builder {
       dims.push_back(dim("nv", 2));
       var("time_bnds", NC_DOUBLE, std::move(dims), Role::generic);
     }
+    // One daily template in two has sublocations (all-1 input bytes keep
+    // them); one of those in five holds hostile texts.
+    if (daily_ and not in_.one_in(2) and keep()) {
+      const std::size_t len = dim("sublocation_len", sublocation_width);
+      Var& s = var("sublocation", NC_CHAR, {station, len}, Role::generic);
+      sublocations_ = true;
+      if (spoil_if(in_.one_in(5))) {
+        const std::size_t width = plan_.dims[len].length;
+        s.exact_chars.assign(stations_ * width, '\0');
+        for (std::size_t i = 0; i < stations_; ++i) {
+          const std::string text = hostile_sublocation(in_.u8());
+          s.exact_chars.replace(i * width, std::min(width, text.size()), text,
+                                0, std::min(width, text.size()));
+        }
+      }
+    }
     if (keep()) {
       Var& d = var("temperature", NC_DOUBLE, shape(matrix), Role::data);
       d.atts.push_back(text_att("units", text("degC")));
@@ -914,7 +952,14 @@ class Builder {
                   .ids = {},
                   .times_ms = {},
                   .values = {},
-                  .daily = daily_};
+                  .daily = daily_,
+                  .sublocations = {}};
+    if (sublocations_) {
+      for (std::size_t s = 0; s < stations; ++s) {
+        expect.sublocations.push_back(s % 2 == 0 ? "Sensor " + std::to_string(s)
+                                                 : std::string{});
+      }
+    }
     for (std::size_t s = 0; s < stations; ++s) {
       expect.ids.emplace_back(1, static_cast<char>('A' + s));
       expect.times_ms.emplace_back();
@@ -930,6 +975,13 @@ class Builder {
       std::vector<double>& d = v.exact_numbers;
       if (v.name == "station_id" or v.name == "station_name") {
         v.exact_chars = letter_rows(stations, 3);
+      } else if (v.name == "sublocation") {
+        v.exact_chars.assign(stations * sublocation_width, '\0');
+        for (std::size_t s = 0; s < stations; ++s) {
+          v.exact_chars.replace(s * sublocation_width,
+                                expect.sublocations[s].size(),
+                                expect.sublocations[s]);
+        }
       } else if (v.name == "lat" or v.name == "lon") {
         for (std::size_t s = 0; s < stations; ++s) {
           d.push_back((v.name == "lat" ? 29.0 : -90.0) +
@@ -963,7 +1015,8 @@ class Builder {
                   .ids = {},
                   .times_ms = {},
                   .values = {},
-                  .daily = false};
+                  .daily = false,
+                  .sublocations = {}};
     constexpr std::size_t name_len = 8;
     constexpr std::int64_t minute_ms = 60000;
     for (std::size_t s = 0; s < stations; ++s) {
@@ -1006,6 +1059,7 @@ class Builder {
   bool transposed_{false};
   bool v5_{false};
   bool daily_{false};
+  bool sublocations_{false};
   /// What the unspoiled template looks like, for its exact data.
   std::size_t stations_{0};
   std::size_t times_{0};
@@ -1015,12 +1069,15 @@ class Builder {
 // ---- writing the schema
 // ----------------------------------------------------------
 
-/// The element count of a variable of fixed dimensions, or nullopt.
+/// The element count of a variable of fixed dimensions, or nullopt when it
+/// has more than the data written for it may hold: 256, or 1024 for text a
+/// template spells out (a daily template's sublocation rows are 130 wide).
 std::optional<std::size_t> elements_of(const Plan& plan, const Var& v) {
+  const std::size_t most = v.exact_chars.empty() ? 256 : 1024;
   std::size_t n = 1;
   for (const std::size_t d : v.dims) {
     const std::size_t len = plan.dims[d].length;
-    if (len == 0 or n > 256 / len) {
+    if (len == 0 or n > most / len) {
       return std::nullopt;
     }
     n *= len;
@@ -1030,6 +1087,15 @@ std::optional<std::size_t> elements_of(const Plan& plan, const Var& v) {
 
 /// netCDF-C's status.
 int put_att(int ncid, int varid, const Att& a) {
+  // netCDF-C 4.9.2 refuses a _FillValue of another type than its variable's
+  // (NC_EBADTYPE) and leaks the 8 bytes of the value it copied (LeakSanitizer
+  // in nc4_put_att): refuse it here, as the library would.
+  nc_type var_type = NC_NAT;
+  if (a.name == "_FillValue" and varid != NC_GLOBAL and
+      nc_inq_vartype(ncid, varid, &var_type) == NC_NOERR and
+      var_type != (a.text ? NC_CHAR : a.type)) {
+    return NC_EBADTYPE;
+  }
   if (a.text) {
     return nc_put_att_text(ncid, varid, a.name.c_str(), a.value.size(),
                            a.value.data());
@@ -1284,6 +1350,12 @@ void check_expected_daily(const io::DailyStationFile& file,
         days.size() != expect.times_ms[i].size()) {
       fail();
     }
+    const std::string_view sublocation =
+        s.sublocation ? s.sublocation->view() : std::string_view{};
+    if (not expect.sublocations.empty() and
+        sublocation != expect.sublocations[i]) {
+      fail();
+    }
     for (std::size_t j = 0; j < days.size(); ++j) {
       if (days[j].time_since_epoch().count() * day_ms !=
               expect.times_ms[i][j] or
@@ -1294,8 +1366,9 @@ void check_expected_daily(const io::DailyStationFile& file,
   }
 }
 
-/// The daily reader (SN 16) reads exactly the v5 files the reader of
-/// instants refuses as days, and agrees with their catalog.
+/// The daily reader (SN 16) reads only v5 files the reader of instants
+/// refuses as days, and agrees with their catalog. (Not every such file: a
+/// daily read also checks the samples, which the refusal never reaches.)
 void run_daily_reader(
     const std::filesystem::path& path, const io::ReadContext& ctx,
     const std::expected<io::Read<io::StationNcCatalog>, io::Error>& catalog,
@@ -1319,12 +1392,16 @@ void run_daily_reader(
         instants ? nullptr : std::get_if<io::FormatError>(&instants.error());
     if (refused == nullptr or
         refused->code != io::FormatErrc::unsupported_cadence or
-        not read->value.origin.daily_statistic) {
+        refused->subject != io::cadence_is_days) {
       fail();
     }
     const auto& stations = read->value.stations;
-    if (not catalog or
-        catalog->value.origin != io::StationFileOrigin{read->value.origin} or
+    const io::DailyOrigin& origin = read->value.origin;
+    const io::V5Origin as_v5{
+        .version = origin.version,
+        .layout = origin.layout,
+        .daily = io::DailyBasis{.statistic = origin.statistic}};
+    if (not catalog or catalog->value.origin != io::StationFileOrigin{as_v5} or
         catalog->value.stations.size() != stations.size() or
         catalog->value.schema.size() != 1) {
       fail();

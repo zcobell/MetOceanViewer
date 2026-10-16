@@ -138,7 +138,7 @@ std::expected<Target, Error> target_unit(const core::SeriesMeta& meta,
     return refuse(FormatErrc::noncanonical_unit, token);
   }
   const auto conversion = core::conversion(*meta.unit(), *canonical);
-  if (not conversion or (daily and not on_unit_scale(daily->statistic) and
+  if (not conversion or (daily and not on_unit_scale(daily->method) and
                          conversion->offset != 0.0)) {
     return refuse(FormatErrc::noncanonical_unit, token);
   }
@@ -204,19 +204,21 @@ ColumnFacts facts_of(const core::StationTable& table, ColumnIndex k,
 
 /// CF 1.11 3.1.2: a temperature says whether it is on the scale, a
 /// difference, or (a generic quantity, which the format knows nothing about)
-/// unknown. A daily standard deviation is a difference (CF Appendix E).
+/// unknown. A daily file's statistic decides first: a standard deviation is a
+/// difference whatever the quantity (CF Appendix E).
 std::optional<std::string_view> units_metadata(const Target& target,
                                                const core::QuantityId& q,
                                                const MaybeDaily& daily) {
   if (not target.unit or not core::is_temperature(*target.unit)) {
     return std::nullopt;
   }
+  if (daily and daily->method == CellMethod::standard_deviation) {
+    return "temperature: difference";
+  }
   if (std::holds_alternative<core::GenericQuantity>(q)) {
     return "temperature: unknown";
   }
-  const bool spread =
-      daily and daily_cell_method(daily->statistic) == "standard_deviation";
-  return spread or q == core::QuantityId{core::Quantity::difference}
+  return q == core::QuantityId{core::Quantity::difference}
              ? "temperature: difference"
              : "temperature: on_scale";
 }
@@ -384,22 +386,16 @@ std::expected<std::size_t, Error> check_table(
       .and_then([&] { return sample_length(table, layout, limits); });
 }
 
-/// What a daily file adds: its cell method (a statistic without one is
-/// refused) and the sublocation rows.
-std::expected<std::optional<DailyPlan>, Error> plan_daily(
-    const MaybeDaily& daily) {
+/// What a daily file adds: its cell method and statistic code, and the
+/// sublocation rows.
+std::optional<DailyPlan> plan_daily(const MaybeDaily& daily) {
   if (not daily) {
     return std::nullopt;
   }
-  const std::optional<std::string_view> method =
-      daily_cell_method(daily->statistic);
-  const std::string code{daily->statistic.view()};
-  if (not method) {
-    return refuse(FormatErrc::unsupported_statistic, code);
-  }
-  DailyPlan plan{.cell_methods = "time: " + std::string{*method},
-                 .statistic = code,
-                 .sublocations = std::nullopt};
+  DailyPlan plan{
+      .cell_methods = "time: " + std::string{to_string(daily->method)},
+      .statistic = std::string{daily->statistic.view()},
+      .sublocations = std::nullopt};
   if (std::ranges::any_of(daily->sublocations,
                           [](const auto& s) { return s.has_value(); })) {
     std::vector<std::string> rows;
@@ -420,10 +416,6 @@ std::expected<Plan, Error> plan_write(
   if (not samples) {
     return std::unexpected{std::move(samples).error()};
   }
-  auto daily_plan = plan_daily(daily);
-  if (not daily_plan) {
-    return std::unexpected{std::move(daily_plan).error()};
-  }
   Plan plan{.layout = layout,
             .samples = *samples,
             .ids = {},
@@ -432,7 +424,7 @@ std::expected<Plan, Error> plan_write(
             .columns = {},
             .names_substituted = 0,
             .natives_dropped = 0,
-            .daily = *std::move(daily_plan)};
+            .daily = plan_daily(daily)};
   plan.columns.reserve(table.schema().size());
   for (std::size_t k = 0; k < table.schema().size(); ++k) {
     auto column = plan_column(table, ColumnIndex{k}, daily);

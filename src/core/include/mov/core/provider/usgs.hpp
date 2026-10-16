@@ -119,6 +119,22 @@ class StatisticId {
   [[nodiscard]] static constexpr StatisticId maximum() noexcept {
     return StatisticId{{'0', '0', '0', '0', '1'}};
   }
+  /// 00006: the daily sum.
+  [[nodiscard]] static constexpr StatisticId sum() noexcept {
+    return StatisticId{{'0', '0', '0', '0', '6'}};
+  }
+  /// 00007: the daily mode.
+  [[nodiscard]] static constexpr StatisticId mode() noexcept {
+    return StatisticId{{'0', '0', '0', '0', '7'}};
+  }
+  /// 00008: the daily median.
+  [[nodiscard]] static constexpr StatisticId median() noexcept {
+    return StatisticId{{'0', '0', '0', '0', '8'}};
+  }
+  /// 00009: the daily standard deviation.
+  [[nodiscard]] static constexpr StatisticId standard_deviation() noexcept {
+    return StatisticId{{'0', '0', '0', '0', '9'}};
+  }
 
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
     return {chars_.data(), chars_.size()};

@@ -492,7 +492,13 @@ std::expected<std::optional<DailyVars>, Error> daily_vars(
   return daily;
 }
 
-std::expected<Structure, Error> read_structure(const nc::File& file) {
+/// The structure, and a daily file's own variables.
+struct Found {
+  Structure structure;
+  std::optional<DailyVars> daily;
+};
+
+std::expected<Found, Error> read_structure(const nc::File& file) {
   auto base =
       collect([&] { return detail::require_dim(file, sn::station_dim); },
               [&] { return file.variables().transform_error(lift<Error>); });
@@ -536,13 +542,13 @@ std::expected<Structure, Error> read_structure(const nc::File& file) {
     return fail(format_error(FormatErrc::unsupported_layout,
                              subject_of((*data)[1].var.name.view())));
   }
-  return Structure{.vars = std::move(vars),
-                   .station = std::move(station),
-                   .id = std::move(id),
-                   .instances = std::move(instances),
-                   .timing = std::move(timing),
-                   .data = *std::move(data),
-                   .daily = *std::move(daily)};
+  return Found{.structure = {.vars = std::move(vars),
+                             .station = std::move(station),
+                             .id = std::move(id),
+                             .instances = std::move(instances),
+                             .timing = std::move(timing),
+                             .data = *std::move(data)},
+               .daily = *std::move(daily)};
 }
 
 // ---- the CRS (SN 10.1)
@@ -865,7 +871,8 @@ std::expected<std::vector<std::size_t>, Error> sample_counts(
 
 /// The statistic of a daily file's data variable: `usgs_statistic_id`, a
 /// code with a CF method (one without is a newer minor version's, else
-/// unsupported_statistic), whose `cell_methods` are exactly that method's.
+/// unsupported_statistic), whose `cell_methods` are exactly that method's
+/// (missing_attribute without them).
 std::expected<core::usgs::StatisticId, Error> daily_statistic(
     const nc::File& file, const nc::VarInfo& var, StationNcVersion version) {
   const std::string name{var.name.view()};
@@ -885,7 +892,7 @@ std::expected<core::usgs::StatisticId, Error> daily_statistic(
     return fail(
         format_error(FormatErrc::unsupported_statistic, subject_of(*code)));
   }
-  const std::optional<std::string_view> method = daily_cell_method(*statistic);
+  const std::optional<CellMethod> method = daily_cell_method(*statistic);
   if (not method) {
     if (version.minor > station_nc_version.minor) {
       return *statistic;  // a method a newer minor version added
@@ -893,26 +900,27 @@ std::expected<core::usgs::StatisticId, Error> daily_statistic(
     return fail(
         format_error(FormatErrc::unsupported_statistic, subject_of(*code)));
   }
-  if (methods != "time: " + std::string{*method}) {
+  if (not methods) {
+    return fail(
+        format_error(FormatErrc::missing_attribute, name + ":cell_methods"));
+  }
+  if (*methods != "time: " + std::string{to_string(*method)}) {
     return fail(format_error(FormatErrc::inconsistent_metadata,
                              name + ":cell_methods"));
   }
   return *statistic;
 }
 
-using Sublocations = std::vector<std::optional<core::usgs::Sublocation>>;
-
 /// The sublocation of each station: none for an empty row, else what
 /// core::usgs::Sublocation::make accepts (bad_encoding with the station).
-std::expected<Sublocations, Error> read_sublocations(const nc::File& file,
-                                                     const Structure& s,
-                                                     const StopToken& stop) {
-  Sublocations out(s.station.length);
-  if (not s.daily or not s.daily->sublocation) {
+std::expected<Sublocations, Error> read_sublocations(
+    const nc::File& file, const nc::DimInfo& station,
+    const std::optional<nc::VarInfo>& var, const StopToken& stop) {
+  Sublocations out(station.length);
+  if (not var) {
     return out;
   }
-  const nc::VarInfo& var = *s.daily->sublocation;
-  auto rows = file.read_char_rows(var.name, stop);
+  auto rows = file.read_char_rows(var->name, stop);
   if (not rows) {
     return std::unexpected{std::move(rows).error()};
   }
@@ -924,29 +932,21 @@ std::expected<Sublocations, Error> read_sublocations(const nc::File& file,
     auto made = core::usgs::Sublocation::make(std::move(text));
     if (not made) {
       return fail(format_error(FormatErrc::bad_encoding,
-                               std::string{var.name.view()}, i));
+                               std::string{var->name.view()}, i));
     }
     out[i] = *std::move(made);
   }
   return out;
 }
 
-/// What a daily file adds to its catalog: the statistic and the
-/// sublocations; nothing (and no sublocation) for a file of instants.
-struct DailyFacts {
-  std::optional<core::usgs::StatisticId> statistic;
-  Sublocations sublocations;
-};
-
-std::expected<DailyFacts, Error> daily_facts(const nc::File& file,
-                                             const Structure& s,
-                                             StationNcVersion version,
-                                             const StopToken& stop) {
-  if (not s.daily) {
-    return DailyFacts{.statistic = std::nullopt,
-                      .sublocations = Sublocations(s.station.length)};
+/// What a daily file adds (nothing for a file of instants): the file is 1.1
+/// or later (SN 13), its statistic, its sublocations.
+std::expected<std::optional<Daily>, Error> daily_of(
+    const nc::File& file, const Structure& s, std::optional<DailyVars> vars,
+    StationNcVersion version, const StopToken& stop) {
+  if (not vars) {
+    return std::optional<Daily>{};
   }
-  // The daily file came with 1.1 (SN 13).
   if (version < StationNcVersion{.major = 1, .minor = 1}) {
     return fail(
         format_error(FormatErrc::bad_version,
@@ -956,9 +956,13 @@ std::expected<DailyFacts, Error> daily_facts(const nc::File& file,
   if (not statistic) {
     return std::unexpected{std::move(statistic).error()};
   }
-  return read_sublocations(file, s, stop).transform([&](Sublocations rows) {
-    return DailyFacts{.statistic = *statistic, .sublocations = std::move(rows)};
-  });
+  auto rows = read_sublocations(file, s.station, vars->sublocation, stop);
+  if (not rows) {
+    return std::unexpected{std::move(rows).error()};
+  }
+  return std::optional<Daily>{Daily{.vars = *std::move(vars),
+                                    .statistic = *statistic,
+                                    .rows = *std::move(rows)}};
 }
 
 }  // namespace
@@ -969,11 +973,11 @@ std::expected<Read<Opened>, Error> open_v5(const nc::File& file,
   if (not header) {
     return std::unexpected{std::move(header).error()};
   }
-  auto structure = read_structure(file);
-  if (not structure) {
-    return std::unexpected{std::move(structure).error()};
+  auto found = read_structure(file);
+  if (not found) {
+    return std::unexpected{std::move(found).error()};
   }
-  const Structure& s = *structure;
+  const Structure& s = found->structure;
   auto parts = collect_read(
       [&] {
         return and_then_read(crs_of(file, s), [&](core::Epsg epsg) {
@@ -989,13 +993,16 @@ std::expected<Read<Opened>, Error> open_v5(const nc::File& file,
     return std::unexpected{std::move(parts).error()};
   }
   auto& [stations, schema, counts] = parts->value;
-  auto daily = daily_facts(file, s, header->value, stop);
+  auto daily = daily_of(file, s, std::move(found->daily), header->value, stop);
   if (not daily) {
     return std::unexpected{std::move(daily).error()};
   }
-  const V5Origin origin{.version = header->value,
-                        .layout = s.timing.layout,
-                        .daily_statistic = daily->statistic};
+  const V5Origin origin{
+      .version = header->value,
+      .layout = s.timing.layout,
+      .daily = *daily
+                   ? std::optional{DailyBasis{.statistic = (*daily)->statistic}}
+                   : std::nullopt};
   StationNcCatalog catalog{
       .origin = origin, .stations = {}, .schema = std::move(schema)};
   catalog.stations.reserve(stations.size());
@@ -1004,9 +1011,9 @@ std::expected<Read<Opened>, Error> open_v5(const nc::File& file,
         {.station = std::move(stations[i]), .samples = counts[i]});
   }
   append(header->warnings, std::move(parts->warnings));
-  return Read<Opened>{.value = {.structure = *std::move(structure),
+  return Read<Opened>{.value = {.structure = std::move(found->structure),
                                 .catalog = std::move(catalog),
-                                .sublocations = std::move(daily->sublocations)},
+                                .daily = *std::move(daily)},
                       .warnings = std::move(header->warnings)};
 }
 

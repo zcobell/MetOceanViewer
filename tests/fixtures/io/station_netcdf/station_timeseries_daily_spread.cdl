@@ -44,7 +44,7 @@ variables:
 		time:axis = "T" ;
 		time:bounds = "time_bnds" ;
 		time:time_basis = "local_calendar_day" ;
-		time:comment = "00:00 of a local calendar day at the station, not an instant in UTC; time_bnds holds the day" ;
+		time:comment = "00:00 of a local calendar day at the station, not an instant; time_bnds holds the day. CF readers see UTC midnights; do not convert zones or join with instants." ;
 	double time_bnds(time, nv) ;
 	double water_temperature(station, time) ;
 		water_temperature:_FillValue = 9.96920996838687e+36 ;

@@ -35,11 +35,11 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
-#include "mov/io/series_json.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::io {
@@ -215,16 +215,23 @@ struct StationNcReadOptions {
                                    const StationNcReadOptions&) = default;
 };
 
+/// What a daily file's times are (SN 16: `time:time_basis =
+/// "local_calendar_day"`): local calendar days, not instants, each value the
+/// day's `statistic`.
+struct DailyBasis {
+  core::usgs::StatisticId statistic;
+  friend constexpr bool operator==(const DailyBasis&,
+                                   const DailyBasis&) = default;
+};
+
 /// A file of this format, as written by v5 (or by any writer of the same
 /// major version): the version it declares (a newer minor reads with
-/// `minor_newer`) and its layout. `daily_statistic` is engaged for a daily
-/// file (SN 16: `time:time_basis = "local_calendar_day"`), which holds local
-/// calendar days, not instants, and the statistic of its days: such a file is
-/// read_daily_station_netcdf's, and read_station_netcdf refuses it.
+/// `minor_newer`) and its layout. `daily` is engaged for a daily file, which
+/// is read_daily_station_netcdf's; read_station_netcdf refuses it.
 struct V5Origin {
   StationNcVersion version;
   StationNcLayout layout;
-  std::optional<core::usgs::StatisticId> daily_statistic{};
+  std::optional<DailyBasis> daily{};
   friend constexpr bool operator==(const V5Origin&, const V5Origin&) = default;
 };
 
@@ -331,7 +338,10 @@ inspect_station_netcdf(const std::filesystem::path& path,
 /// fail with `station_count_mismatch` (a selection made for another station
 /// count), an NcError (`too_large` when the samples it would hold exceed
 /// ReadLimits) or Cancelled. `options.padding` says how much of the padding
-/// of an incomplete layout is checked (PaddingCheck).
+/// of an incomplete layout is checked (PaddingCheck). A daily v5 file (SN 16)
+/// is `unsupported_cadence` (subject cadence_is_days: read it with
+/// read_daily_station_netcdf), and so is a `time:time_basis` this version
+/// does not know (subject `time:time_basis`).
 [[nodiscard]] std::expected<Read<StationFile>, Error> read_station_netcdf(
     const std::filesystem::path& path, const StationNcSelection& which,
     const ReadContext& ctx);
@@ -342,35 +352,64 @@ inspect_station_netcdf(const std::filesystem::path& path,
 // ---- daily files (SN 16, decision 34)
 // ---------------------------------------------------------------
 
-/// The CF cell method (CF 7.3, Appendix E) of a USGS daily statistic, which a
-/// daily file writes as `cell_methods = "time: <method>"`: 00001 maximum,
-/// 00002 minimum, 00003 mean, 00006 sum, 00007 mode, 00008 median, 00009
-/// standard_deviation. nullopt for every other code: CF has no method for it
-/// (a percentile, an N-day mean, a tidal high or low, the value at a time of
-/// day, an "equivalent mean", skewness), or one whose unit is not the series'
+/// The CF cell methods (CF 7.3, Appendix E) a daily file can name.
+enum class CellMethod : std::uint8_t {
+  maximum,
+  minimum,
+  mean,
+  sum,
+  mode,
+  median,
+  standard_deviation,
+};
+
+/// The method's name in `cell_methods` (CF Appendix E).
+[[nodiscard]] constexpr std::string_view to_string(CellMethod m) noexcept {
+  switch (m) {
+    case CellMethod::maximum:
+      return "maximum";
+    case CellMethod::minimum:
+      return "minimum";
+    case CellMethod::mean:
+      return "mean";
+    case CellMethod::sum:
+      return "sum";
+    case CellMethod::mode:
+      return "mode";
+    case CellMethod::median:
+      return "median";
+    case CellMethod::standard_deviation:
+      return "standard_deviation";
+  }
+  return {};
+}
+
+/// The CF cell method of a USGS daily statistic, which a daily file writes as
+/// `cell_methods = "time: <method>"`: 00001 maximum, 00002 minimum, 00003
+/// mean, 00006 sum, 00007 mode, 00008 median, 00009 standard_deviation.
+/// nullopt for every other code: CF has no method for it (a percentile, an
+/// N-day mean, a tidal high or low, the value at a time of day, an
+/// "equivalent mean", skewness), or one whose unit is not the series'
 /// (variance: the square), or it is no daily statistic (00011, instants). The
 /// writer refuses those (`unsupported_statistic`) rather than write a file
 /// that says less, or something else: a daily file without `cell_methods`
 /// would read, by CF's default, as point values.
-[[nodiscard]] constexpr std::optional<std::string_view> daily_cell_method(
+[[nodiscard]] constexpr std::optional<CellMethod> daily_cell_method(
     const core::usgs::StatisticId& statistic) noexcept {
   using core::usgs::StatisticId;
   struct Row {
     StatisticId statistic;
-    std::string_view method;
-  };
-  // StatisticId::make of a literal cannot fail; the named ones are core's.
-  constexpr auto code = [](std::string_view text) {
-    return StatisticId::make(text).value_or(StatisticId::instantaneous());
+    CellMethod method;
   };
   constexpr std::array<Row, 7> methods{{
-      {.statistic = StatisticId::maximum(), .method = "maximum"},
-      {.statistic = StatisticId::minimum(), .method = "minimum"},
-      {.statistic = StatisticId::mean(), .method = "mean"},
-      {.statistic = code("00006"), .method = "sum"},
-      {.statistic = code("00007"), .method = "mode"},
-      {.statistic = code("00008"), .method = "median"},
-      {.statistic = code("00009"), .method = "standard_deviation"},
+      {.statistic = StatisticId::maximum(), .method = CellMethod::maximum},
+      {.statistic = StatisticId::minimum(), .method = CellMethod::minimum},
+      {.statistic = StatisticId::mean(), .method = CellMethod::mean},
+      {.statistic = StatisticId::sum(), .method = CellMethod::sum},
+      {.statistic = StatisticId::mode(), .method = CellMethod::mode},
+      {.statistic = StatisticId::median(), .method = CellMethod::median},
+      {.statistic = StatisticId::standard_deviation(),
+       .method = CellMethod::standard_deviation},
   }};
   for (const Row& row : methods) {
     if (row.statistic == statistic) {
@@ -380,15 +419,12 @@ inspect_station_netcdf(const std::filesystem::path& path,
   return std::nullopt;
 }
 
-/// Whether daily values of `statistic` stand on the scale of the series'
-/// unit, so that an affine unit conversion (degF to degC) applies to them:
-/// false for a sum and a standard deviation (00006, 00009), which convert by
-/// the scale alone; the writer refuses a conversion with an offset for them
-/// (`noncanonical_unit`).
-[[nodiscard]] constexpr bool on_unit_scale(
-    const core::usgs::StatisticId& statistic) noexcept {
-  const std::optional<std::string_view> method = daily_cell_method(statistic);
-  return method != "sum" and method != "standard_deviation";
+/// Whether values of `method` stand on the scale of the series' unit, so
+/// that an affine unit conversion (degF to degC) applies to them: false for a
+/// sum and a standard deviation, which convert by the scale alone (the writer
+/// refuses a conversion with an offset for them, `noncanonical_unit`).
+[[nodiscard]] constexpr bool on_unit_scale(CellMethod method) noexcept {
+  return method != CellMethod::sum and method != CellMethod::standard_deviation;
 }
 
 /// validate_station_netcdf for daily values: whether write_station_netcdf
@@ -402,15 +438,16 @@ inspect_station_netcdf(const std::filesystem::path& path,
 ///  - `inconsistent_metadata`: an element that differs from the first
 ///    (subject `quantity`, `label`, `unit`, `datum` or `statistic`; station:
 ///    its position);
-///  - `unsupported_statistic`: a statistic daily_cell_method has no method for
-///    (subject: the code);
+///  - `unsupported_statistic` (subject: the code): a statistic
+///    daily_cell_method has no method for, or the sum of a temperature (a
+///    unit that is a temperature: a sum of temperatures means nothing);
 ///  - `duplicate_station_id` (subject: the id; station: the position of the
 ///    repeat), `time_out_of_range` (a day whose 00:00 is beyond the format's
 ///    +-(2^53 - 1) ms; subject: the id, station and index);
 ///  - then validate_station_netcdf's for the table of the elements, where a
 ///    generic token may not be a name the daily file uses (`time_bnds`, `nv`,
-///    `sublocation`, `sublocation_len`), and a sum or standard deviation
-///    whose canonical conversion has an offset is `noncanonical_unit`.
+///    `sublocation`, `sublocation_len`), and a standard deviation whose
+///    canonical conversion has an offset (degF) is `noncanonical_unit`.
 /// Warnings: validate_station_netcdf's.
 [[nodiscard]] std::expected<std::vector<Warning>, Error>
 validate_station_netcdf(std::span<const DailyAtStation> stations,
@@ -424,9 +461,9 @@ validate_station_netcdf(std::span<const DailyAtStation> stations,
 ///    naming `time_bnds`: (time, nv) or (station, obs, nv), each day's
 ///    [00:00, next 00:00), so the CF cell is the day;
 ///  - the one data variable carries `cell_methods = "time: <method>"`
-///    (daily_cell_method) and `usgs_statistic_id` (the code); a standard
-///    deviation of a temperature is `units_metadata = "temperature:
-///    difference"`;
+///    (daily_cell_method) and `usgs_statistic_id` (the code); the method
+///    decides `units_metadata` of a temperature: a standard deviation is
+///    "temperature: difference" (CF Appendix E), registry or generic;
 ///  - `sublocation(station, sublocation_len)` holds each element's
 ///    sublocation (empty: none), written only when one has one, and named
 ///    in `coordinates`.
@@ -436,29 +473,48 @@ validate_station_netcdf(std::span<const DailyAtStation> stations,
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now);
 
+/// The origin of a daily file: what V5Origin says of it, the statistic
+/// always there.
+struct DailyOrigin {
+  StationNcVersion version;
+  StationNcLayout layout;
+  core::usgs::StatisticId statistic;
+  friend constexpr bool operator==(const DailyOrigin&,
+                                   const DailyOrigin&) = default;
+};
+
 /// What read_daily_station_netcdf returns: the stations in the order of the
-/// selection, each with its days, and the file's origin (`daily_statistic`
-/// engaged).
+/// selection, each with its days, and the file's origin.
 struct DailyStationFile {
   std::vector<DailyAtStation> stations;
-  V5Origin origin;
+  DailyOrigin origin;
   friend bool operator==(const DailyStationFile&,
                          const DailyStationFile&) = default;
 };
 
+/// The `unsupported_cadence` subjects of the station readers: the file holds
+/// days, read it with read_daily_station_netcdf (`cadence_is_days`); it holds
+/// instants, read it with read_station_netcdf (`cadence_is_instants`); or its
+/// `time:time_basis` is one no reader of this version knows
+/// (`time:time_basis`).
+inline constexpr std::string_view cadence_is_days = "local_calendar_day";
+inline constexpr std::string_view cadence_is_instants = "instant";
+
 /// Reads the stations `which` of a daily file (SN 16). Round trip: what
 /// write_station_netcdf wrote without a warning reads back equal, element for
 /// element. inspect_station_netcdf gives a daily file's catalog (its origin's
-/// `daily_statistic` engaged). Errors: read_station_netcdf's for a v5 file
-/// (SN 12.9), and
-///  - `unsupported_cadence` (subject `time:time_basis`): a file of instants
-///    (v5 without `time_basis`, foreign CF, legacy), or a `time_basis` other
-///    than "local_calendar_day";
+/// `daily` engaged). Errors: read_station_netcdf's for a v5 file (SN 12.9),
+/// and
+///  - `unsupported_cadence`: a file of instants (v5 without `time_basis`,
+///    foreign CF, legacy; subject cadence_is_instants), or a `time_basis`
+///    other than "local_calendar_day" (subject `time:time_basis`), which a
+///    1.x reader must refuse (SN 13);
 ///  - `bad_version`: a daily file that declares 1.0;
-///  - `missing_attribute` (`time:bounds`, `<variable>:usgs_statistic_id`),
-///    `missing_variable` (the bounds), `dimension_mismatch` (bounds not over
-///    the time dimensions and an `nv` of 2, a `sublocation` not over
-///    (station, n)), `unsupported_layout` (a second data variable);
+///  - `missing_attribute` (`time:bounds`, `<variable>:usgs_statistic_id`,
+///    `<variable>:cell_methods`), `missing_variable` (the bounds),
+///    `dimension_mismatch` (bounds not over the time dimensions and an `nv`
+///    of 2, a `sublocation` not over (station, n)), `unsupported_layout` (a
+///    second data variable);
 ///  - `unsupported_statistic`: a code that is not 5 digits, or one
 ///    daily_cell_method has no method for, unless the file is of a newer
 ///    minor version; `inconsistent_metadata` (subject

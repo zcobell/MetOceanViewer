@@ -12,6 +12,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -23,10 +24,11 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/csv_export.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/detail/civil_time.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/export_format.hpp"
 #include "mov/io/imeds.hpp"
-#include "mov/io/series_json.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "table_helpers.hpp"
 
@@ -156,16 +158,34 @@ TEST_CASE("write_csv of daily values streams format_csv's text",
   CHECK(text.size() > (std::size_t{1} << 17));
 }
 
-TEST_CASE("IMEDS refuses daily values", "[io][imeds][daily]") {
-  const test::ScratchDir dir;
-  const io::FormatError expected{.code = io::FormatErrc::unsupported_cadence,
-                                 .subject = "date"};
-  CHECK(io::format_imeds(two_sites()) == std::unexpected{expected});
-  CHECK(io::format_imeds(std::vector<io::DailyAtStation>{}, "NOAA") ==
-        std::unexpected{expected});
-  const auto path = dir / "daily.imeds";
-  const auto written = io::write_imeds(path, two_sites());
-  REQUIRE(not written.has_value());
-  CHECK(written.error() == io::Error{expected});
-  CHECK(not std::filesystem::exists(path));
+namespace {
+
+// Whether each writer takes daily values: IMEDS's overloads are deleted.
+template <class Daily>
+constexpr bool imeds_formats = requires(Daily d) {
+  io::format_imeds(d);
+} or requires(Daily d) { io::format_imeds(d, "source"); };
+template <class Daily>
+constexpr bool imeds_writes =
+    requires(Daily d) { io::write_imeds(std::filesystem::path{}, d); };
+template <class Daily>
+constexpr bool csv_formats = requires(Daily d) { io::format_csv(d); };
+
+}  // namespace
+
+TEST_CASE("IMEDS does not take daily values (decision 34)",
+          "[io][imeds][daily]") {
+  using Span = std::span<const io::DailyAtStation>;
+  using Vector = std::vector<io::DailyAtStation>;
+  STATIC_REQUIRE(not imeds_formats<Span>);
+  STATIC_REQUIRE(not imeds_formats<Vector>);
+  STATIC_REQUIRE(not imeds_writes<Span>);
+  STATIC_REQUIRE(not imeds_writes<Vector>);
+  STATIC_REQUIRE(csv_formats<Span>);
+  STATIC_REQUIRE(imeds_formats<core::StationTable>);
+  // The run-time question, for the CLI and the UI.
+  STATIC_REQUIRE(not io::accepts_daily(io::ExportFormat::imeds));
+  STATIC_REQUIRE(io::accepts_daily(io::ExportFormat::station_netcdf));
+  STATIC_REQUIRE(io::accepts_daily(io::ExportFormat::csv));
+  STATIC_REQUIRE(io::accepts_daily(io::ExportFormat::series_json));
 }

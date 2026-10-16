@@ -13,7 +13,7 @@ station_nc_fixtures test executable):
   2. cfchecks (the CF checker) on a copy whose Conventions is rewritten to
      CF-1.8, the newest version cfchecker 4.1.0 supports: fails on any ERROR,
      and on any WARN that tools/cf_waivers.txt does not waive (as
-     "cfchecks WARN: ...").
+     "<file stem>: cfchecks WARN: ...").
   3. xarray smoke test: open_dataset with CF decoding; for the two SN 9 files
      and the three daily files the decoded values, times, strings and fills
      are compared with what the C++ tables and daily values hold, and for a
@@ -74,7 +74,9 @@ def load_waivers(path: Path) -> list[re.Pattern[str]]:
     """
     Read the waivers: one regular expression per non-comment line.
 
-    Each is searched in the IOOS finding text "<check name>: <message>".
+    Each is matched from the start of "<file stem>: <finding>", where the
+    finding is the IOOS text "<check name>: <message>" or "cfchecks <WARN
+    line>": a waiver names the files and the check it waives.
     """
     patterns = []
     for raw in path.read_text(encoding="utf-8").splitlines():
@@ -117,14 +119,15 @@ def check_ioos(
     """
     Fail on IOOS errors, and on warnings no waiver matches.
 
-    A waiver matches from the start of the finding (it names the section, so
-    it cannot match elsewhere). The waivers that matched are added to `used`.
+    A waiver matches from the start of "<file stem>: <finding>" (it names
+    the files and the section, so it cannot match elsewhere). The waivers that
+    matched are added to `used`.
     """
     for weight, text in ioos_findings(path):
         if weight >= HIGH:
             report.fail(f"IOOS error: {text}")
         elif weight == MEDIUM:
-            matched = [w.pattern for w in waivers if w.match(text)]
+            matched = [w.pattern for w in waivers if w.match(f"{path.stem}: {text}")]
             if matched:
                 used.update(matched)
                 report.note(f"IOOS warning (waived): {text}")
@@ -167,10 +170,12 @@ def check_cfchecks(
         for line in output.splitlines()
         if re.match(r"\s*(ERROR|WARN):", line)
     ]
-    # A WARN (never an ERROR) a waiver matches as "cfchecks <line>" is allowed.
+    # A WARN (never an ERROR) a waiver matches as "<stem>: cfchecks <line>" is
+    # allowed.
     waived = 0
     for line in bad:
-        matched = [w.pattern for w in waivers if w.match(f"cfchecks {line}")]
+        finding = f"{path.stem}: cfchecks {line}"
+        matched = [w.pattern for w in waivers if w.match(finding)]
         if matched and line.startswith("WARN:"):
             used.update(matched)
             waived += 1
@@ -182,10 +187,12 @@ def check_cfchecks(
     if not errors or not warnings:
         report.fail(f"cfchecks: no summary (exit {run.returncode}): {output[-400:]}")
         return
-    # cfchecks exits nonzero on any warning: only the waived ones explain it.
     if int(errors.group(1)) or int(warnings.group(1)) != waived:
         report.fail(f"cfchecks: {errors.group(0)}, {warnings.group(0)}")
-    if run.returncode != 0 and not waived:
+    # cfchecks 4.1.0 exits with sys.exit(errors) on errors, else
+    # sys.exit(-warnings): the only nonzero status allowed is the one of
+    # exactly the waived warnings and no error.
+    if run.returncode != (-waived) % 256:
         report.fail(f"cfchecks: exit status {run.returncode}")
     infos = [
         line.strip() for line in output.splitlines() if re.match(r"\s*INFO:", line)

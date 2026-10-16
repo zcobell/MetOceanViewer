@@ -9,8 +9,8 @@
 #include <string>
 
 #include "mov/core/station_table.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
-#include "mov/io/series_json.hpp"
 
 namespace mov::io {
 
@@ -53,8 +53,8 @@ namespace mov::io {
 /// then day.
 ///
 ///   station_id,station_name,date,quantity,value,status,unit,datum,statistic,sublocation
-///   USGS-01646500,POTOMAC
-///   RIVER,2024-01-01,discharge,350.000000,value,ft3/s,,00003,
+///   USGS-01646500,Site,2024-01-01,discharge,350.000000,value,ft3/s,,00003,
+///   USGS-02431011,Lock,2024-01-01,water_level,2.500000,value,ft,STND,00001,Tailwater
 ///
 /// No element is the header line alone.
 [[nodiscard]] std::string format_csv(std::span<const DailyAtStation> stations);

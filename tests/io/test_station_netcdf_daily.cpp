@@ -31,8 +31,8 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
-#include "mov/io/series_json.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -170,14 +170,30 @@ std::vector<double> day_ms(std::initializer_list<std::int64_t> days) {
 
 TEST_CASE("daily_cell_method names a CF method for exactly seven codes",
           "[io][station_nc][daily]") {
-  STATIC_REQUIRE(io::daily_cell_method(StatisticId::maximum()) == "maximum");
-  STATIC_REQUIRE(io::daily_cell_method(StatisticId::minimum()) == "minimum");
-  STATIC_REQUIRE(io::daily_cell_method(StatisticId::mean()) == "mean");
+  using io::CellMethod;
+  STATIC_REQUIRE(io::daily_cell_method(StatisticId::maximum()) ==
+                 CellMethod::maximum);
+  STATIC_REQUIRE(io::daily_cell_method(StatisticId::minimum()) ==
+                 CellMethod::minimum);
+  STATIC_REQUIRE(io::daily_cell_method(StatisticId::mean()) ==
+                 CellMethod::mean);
+  STATIC_REQUIRE(io::daily_cell_method(StatisticId::sum()) == CellMethod::sum);
+  STATIC_REQUIRE(io::daily_cell_method(StatisticId::mode()) ==
+                 CellMethod::mode);
+  STATIC_REQUIRE(io::daily_cell_method(StatisticId::median()) ==
+                 CellMethod::median);
+  STATIC_REQUIRE(io::daily_cell_method(StatisticId::standard_deviation()) ==
+                 CellMethod::standard_deviation);
   STATIC_REQUIRE(not io::daily_cell_method(StatisticId::instantaneous()));
-  CHECK(io::daily_cell_method(statistic("00006")) == "sum");
-  CHECK(io::daily_cell_method(statistic("00007")) == "mode");
-  CHECK(io::daily_cell_method(statistic("00008")) == "median");
-  CHECK(io::daily_cell_method(statistic("00009")) == "standard_deviation");
+  // The names are CF Appendix E's, and none is `point`.
+  STATIC_REQUIRE(io::to_string(CellMethod::maximum) == "maximum");
+  STATIC_REQUIRE(io::to_string(CellMethod::minimum) == "minimum");
+  STATIC_REQUIRE(io::to_string(CellMethod::mean) == "mean");
+  STATIC_REQUIRE(io::to_string(CellMethod::sum) == "sum");
+  STATIC_REQUIRE(io::to_string(CellMethod::mode) == "mode");
+  STATIC_REQUIRE(io::to_string(CellMethod::median) == "median");
+  STATIC_REQUIRE(io::to_string(CellMethod::standard_deviation) ==
+                 "standard_deviation");
   // AM, variance (unit squared), equivalent mean, skewness, tidal extremes, a
   // percentile, an N-day mean, the value at a time of day: no method, never
   // `point`.
@@ -193,19 +209,25 @@ TEST_CASE("daily_cell_method names a CF method for exactly seven codes",
   for (int n = 0; n < 100000; ++n) {
     const auto method =
         io::daily_cell_method(statistic(std::format("{:05}", n)));
-    CHECK(method != "point");
-    mapped += method ? std::size_t{1} : std::size_t{0};
+    if (method) {
+      CHECK(io::to_string(*method) != "point");
+      CHECK(not io::to_string(*method).empty());
+      ++mapped;
+    }
   }
   CHECK(mapped == 7);
 }
 
 TEST_CASE("on_unit_scale: a sum and a standard deviation convert by scale",
           "[io][station_nc][daily]") {
-  STATIC_REQUIRE(io::on_unit_scale(StatisticId::mean()));
-  STATIC_REQUIRE(io::on_unit_scale(StatisticId::maximum()));
-  CHECK(not io::on_unit_scale(statistic("00006")));
-  CHECK(not io::on_unit_scale(statistic("00009")));
-  CHECK(io::on_unit_scale(statistic("00008")));
+  using io::CellMethod;
+  STATIC_REQUIRE(io::on_unit_scale(CellMethod::mean));
+  STATIC_REQUIRE(io::on_unit_scale(CellMethod::maximum));
+  STATIC_REQUIRE(io::on_unit_scale(CellMethod::minimum));
+  STATIC_REQUIRE(io::on_unit_scale(CellMethod::mode));
+  STATIC_REQUIRE(io::on_unit_scale(CellMethod::median));
+  STATIC_REQUIRE(not io::on_unit_scale(CellMethod::sum));
+  STATIC_REQUIRE(not io::on_unit_scale(CellMethod::standard_deviation));
 }
 
 // ---- what the writer writes
@@ -295,6 +317,26 @@ TEST_CASE("a daily standard deviation of a temperature is a difference",
                           meta(Quantity::water_temperature, "t", "degC"))});
   CHECK(Inspect{mean_path}.text("water_temperature", "units_metadata") ==
         "temperature: on_scale");
+}
+
+TEST_CASE("the statistic decides units_metadata, also of a generic quantity",
+          "[io][station_nc][daily][write]") {
+  const ScratchDir dir;
+  const auto probe = meta(generic("probe_temperature"), "probe", "degF");
+  const auto spread = dir / "generic_spread.nc";
+  must_write_daily(spread, {daily("USGS-1", {0}, {v(1)}, probe,
+                                  StatisticId::standard_deviation())});
+  CHECK(Inspect{spread}.text("probe_temperature", "units_metadata") ==
+        "temperature: difference");
+  const auto mean = dir / "generic_mean.nc";
+  must_write_daily(mean, {daily("USGS-1", {0}, {v(50)}, probe)});
+  CHECK(Inspect{mean}.text("probe_temperature", "units_metadata") ==
+        "temperature: unknown");
+  // No temperature, no units_metadata, whatever the statistic.
+  const auto flow = dir / "flow.nc";
+  must_write_daily(flow, {daily("USGS-1", {0}, {v(1)}, discharge(),
+                                StatisticId::standard_deviation())});
+  CHECK(not Inspect{flow}.text("discharge", "units_metadata"));
 }
 
 TEST_CASE("daily values convert to the canonical unit; a sum by scale only",
@@ -402,16 +444,23 @@ TEST_CASE("the daily writer's refusals, in order",
       CHECK(e.subject == token);
     }
   }
-  SECTION("a sum or standard deviation whose conversion has an offset") {
-    for (const std::string_view code : {"00006", "00009"}) {
-      CAPTURE(code);
-      const io::FormatError e = write_error(
-          dir, {daily("A", {0}, {v(1)},
-                      meta(Quantity::water_temperature, "t", "degF"),
-                      statistic(code))});
-      CHECK(e.code == FormatErrc::noncanonical_unit);
-      CHECK(e.subject == "water_temperature");
+  SECTION("the sum of a temperature means nothing") {
+    for (const auto& m : {meta(Quantity::water_temperature, "t", "degC"),
+                          meta(Quantity::air_temperature, "t", "degF"),
+                          meta(generic("probe_temperature"), "t", "K")}) {
+      const io::FormatError e =
+          write_error(dir, {daily("A", {0}, {v(1)}, m, StatisticId::sum())});
+      CHECK(e.code == FormatErrc::unsupported_statistic);
+      CHECK(e.subject == "00006");
     }
+  }
+  SECTION("a standard deviation whose conversion has an offset") {
+    const io::FormatError e = write_error(
+        dir,
+        {daily("A", {0}, {v(1)}, meta(Quantity::water_temperature, "t", "degF"),
+               StatisticId::standard_deviation())});
+    CHECK(e.code == FormatErrc::noncanonical_unit);
+    CHECK(e.subject == "water_temperature");
     // The same statistic in the canonical unit, and the mean in degF, write.
     CHECK(write_daily(dir / "ok1.nc",
                       {daily("A", {0}, {v(1)},
@@ -448,9 +497,7 @@ TEST_CASE("the canonical daily files read back as written",
     const auto read = must_read_daily(read_daily(path));
     CHECK(read.warnings.empty());
     CHECK(read.value.stations == c.stations);
-    REQUIRE(read.value.origin.daily_statistic.has_value());
-    CHECK(read.value.origin.daily_statistic ==
-          c.stations.front().data.statistic());
+    CHECK(read.value.origin.statistic == c.stations.front().data.statistic());
     CHECK(read.value.origin.version == io::station_nc_version);
   }
 }
@@ -485,7 +532,7 @@ TEST_CASE("round trip: days at the edges, Dry, Missing, gaps, sublocations",
           daily("A", {0, 1}, {v(1), v(2)}, discharge(), statistic(code))};
       const auto read = round_trip(dir, d);
       CHECK(read.value.stations == d);
-      CHECK(read.value.origin.daily_statistic == statistic(code));
+      CHECK(read.value.origin.statistic == statistic(code));
     }
   }
   SECTION("a generic quantity and its datum") {
@@ -620,12 +667,12 @@ TEST_CASE("a daily file is not instants, and instants are not days",
 
   const io::FormatError instants = format_error_of(read_all(daily_path));
   CHECK(instants.code == FormatErrc::unsupported_cadence);
-  CHECK(instants.subject == "time:time_basis");
+  CHECK(instants.subject == io::cadence_is_days);  // use the daily reader
 
   const auto catalog = io::inspect_station_netcdf(daily_path, {});
   REQUIRE(catalog.has_value());
   const io::V5Origin origin = v5_origin(catalog->value.origin);
-  CHECK(origin.daily_statistic == StatisticId::mean());
+  CHECK(origin.daily == io::DailyBasis{.statistic = StatisticId::mean()});
   CHECK(origin.version == io::station_nc_version);
   REQUIRE(catalog->value.stations.size() == 1);
   CHECK(catalog->value.stations[0].samples == 2);
@@ -636,10 +683,10 @@ TEST_CASE("a daily file is not instants, and instants are not days",
   const auto table_path = station_nc::write(c, dir.path());
   const io::FormatError days = daily_read_error(table_path);
   CHECK(days.code == FormatErrc::unsupported_cadence);
-  CHECK(days.subject == "time:time_basis");
+  CHECK(days.subject == io::cadence_is_instants);  // use the other reader
   const auto table_catalog = io::inspect_station_netcdf(table_path, {});
   REQUIRE(table_catalog.has_value());
-  CHECK(not v5_origin(table_catalog->value.origin).daily_statistic);
+  CHECK(not v5_origin(table_catalog->value.origin).daily);
 }
 
 TEST_CASE("a reader that does not know time_basis refuses a daily file",
@@ -695,14 +742,15 @@ TEST_CASE("the daily reader's refusals",
     return path;
   };
   using mov::test::ncgen::Editor;
-  SECTION("another time_basis") {
+  SECTION("a time_basis this version does not know (SN 13: must refuse)") {
     const auto path = fresh("basis.nc");
     Editor{path}.text("time", "time_basis", "utc_instant");
     const io::FormatError e = daily_read_error(path);
     CHECK(e.code == FormatErrc::unsupported_cadence);
     CHECK(e.subject == "time:time_basis");
-    CHECK(format_error_of(read_all(path)).code ==
-          FormatErrc::unsupported_cadence);
+    // Not "use the other reader": no reader of this version reads it.
+    CHECK(format_error_of(read_all(path)) == e);
+    CHECK(format_error_of(io::inspect_station_netcdf(path, {})) == e);
   }
   SECTION("a daily file that declares 1.0") {
     const auto path = fresh("v10.nc");
@@ -788,7 +836,7 @@ TEST_CASE("the daily reader's refusals",
       e.text("", "metoceanviewer_format_version", "1.7");
     }
     const auto read = must_read_daily(read_daily(path));
-    CHECK(read.value.origin.daily_statistic == statistic("01250"));
+    CHECK(read.value.origin.statistic == statistic("01250"));
     CHECK(read.value.stations[0].data.statistic() == statistic("01250"));
     CHECK(read.warnings ==
           std::vector<io::Warning>{
@@ -806,7 +854,9 @@ TEST_CASE("the daily reader's refusals",
     }
     const auto path = fresh("nocm.nc");
     Editor{path}.remove_att("discharge", "cell_methods");
-    CHECK(daily_read_error(path).code == FormatErrc::inconsistent_metadata);
+    const io::FormatError absent = daily_read_error(path);
+    CHECK(absent.code == FormatErrc::missing_attribute);
+    CHECK(absent.subject == "discharge:cell_methods");
   }
   SECTION("a sublocation that is not one") {
     const auto path = fresh("sub.nc");
@@ -818,6 +868,42 @@ TEST_CASE("the daily reader's refusals",
     // inspect checks it too: it is no sample.
     CHECK(format_error_of(io::inspect_station_netcdf(path, {})).code ==
           FormatErrc::bad_encoding);
+  }
+  SECTION("hostile sublocation texts") {
+    struct Case {
+      std::string_view what;
+      std::string bytes;
+    };
+    const std::array<Case, 4> cases{{
+        {.what = "leading blank", .bytes = " Tailwater"},
+        {.what = "129 bytes", .bytes = std::string(129, 'x')},
+        {.what = "invalid UTF-8", .bytes = "Tail\xff\xfe"},
+        {.what = "embedded NUL", .bytes = std::string{"Tail\0water", 10}},
+    }};
+    // A sublocation variable wide enough for every case; row 0 stays fill.
+    const auto widened = [&](std::string_view bytes) {
+      const auto path = fresh("hostile.nc");
+      Editor e{path};
+      e.rename_var("sublocation", "old_sublocation");
+      e.add_dim("wide_len", 200);
+      e.add_var("sublocation", NC_CHAR, {"station", "wide_len"});
+      e.put_chars("sublocation", 1, bytes);
+      return path;
+    };
+    for (const Case& c : cases) {
+      CAPTURE(c.what);
+      const io::FormatError e = daily_read_error(widened(c.bytes));
+      CHECK(e.code == FormatErrc::bad_encoding);
+      CHECK(e.subject == "sublocation");
+      CHECK(e.station == std::size_t{1});
+    }
+    // 128 bytes is a sublocation.
+    const auto read =
+        must_read_daily(read_daily(widened(std::string(128, 'x'))));
+    CHECK(not read.value.stations[0].sublocation);
+    const auto longest = core::usgs::Sublocation::make(std::string(128, 'x'));
+    REQUIRE(longest.has_value());
+    CHECK(read.value.stations[1].sublocation == std::optional{*longest});
   }
   SECTION("a sublocation over other dimensions") {
     const auto path = fresh("subdims.nc");
@@ -855,10 +941,13 @@ TEST_CASE("the daily reader's refusals",
     const io::FormatError v5 = daily_read_error(
         mov::test::station_nc::write(station_nc::registry(), dir.path()));
     CHECK(v5.code == FormatErrc::unsupported_cadence);
+    CHECK(v5.subject == io::cadence_is_instants);
     const auto foreign = dir / "foreign.nc";
     mov::test::ncgen::make_cf(foreign, {});
     REQUIRE(read_all(foreign).has_value());
-    CHECK(daily_read_error(foreign).code == FormatErrc::unsupported_cadence);
+    CHECK(daily_read_error(foreign) ==
+          io::FormatError{.code = FormatErrc::unsupported_cadence,
+                          .subject = std::string{io::cadence_is_instants}});
     const auto legacy = dir / "legacy.nc";
     mov::test::ncgen::LegacyNc spec;
     spec.stations.push_back({.name = "A",
@@ -873,6 +962,8 @@ TEST_CASE("the daily reader's refusals",
                              .fill = std::nullopt});
     mov::test::ncgen::make_legacy_nc(legacy, spec);
     REQUIRE(read_all(legacy).has_value());
-    CHECK(daily_read_error(legacy).code == FormatErrc::unsupported_cadence);
+    CHECK(daily_read_error(legacy) ==
+          io::FormatError{.code = FormatErrc::unsupported_cadence,
+                          .subject = std::string{io::cadence_is_instants}});
   }
 }

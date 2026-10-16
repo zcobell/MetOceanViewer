@@ -20,33 +20,13 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
 
 namespace mov::io {
 
 /// The `format` member of every series file.
 inline constexpr std::string_view series_format = "metoceanviewer-series";
-
-/// A station's daily values (decision 34), and the sensor of the site they
-/// measure when it is not the main one (the USGS sublocation, decision 37),
-/// which a DailySeries does not carry.
-struct DailyAtStation {
-  core::FileStation station;
-  core::DailySeries data;
-  std::optional<core::usgs::Sublocation> sublocation{};
-  friend bool operator==(const DailyAtStation&,
-                         const DailyAtStation&) = default;
-};
-
-/// The sensor one column of one station of a table measures (the USGS
-/// sublocation, decision 37), which a StationTable does not carry.
-struct ColumnSublocation {
-  core::StationIndex station;
-  core::ColumnIndex column;
-  core::usgs::Sublocation sublocation;
-  friend bool operator==(const ColumnSublocation&,
-                         const ColumnSublocation&) = default;
-};
 
 /// The table as series JSON (docs/series-json.md section 4): one station per
 /// line, in table order. A station holds its time axis once and one series

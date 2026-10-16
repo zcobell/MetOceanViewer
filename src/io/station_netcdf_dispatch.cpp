@@ -111,10 +111,15 @@ std::expected<Read<StationFile>, Error> with_table(
                            .warnings = std::move(opened.warnings)};
 }
 
-/// A file of the other cadence than the reader's: days for the reader of
-/// instants, instants for the reader of days (decision 34).
-std::unexpected<Error> other_cadence() {
-  return fail(format_error(FormatErrc::unsupported_cadence, "time:time_basis"));
+/// A file of the other cadence than the reader's (decision 34): its subject
+/// says which the file holds, so which reader to use.
+std::unexpected<Error> holds_days() {
+  return fail(format_error(FormatErrc::unsupported_cadence,
+                           std::string{cadence_is_days}));
+}
+std::unexpected<Error> holds_instants() {
+  return fail(format_error(FormatErrc::unsupported_cadence,
+                           std::string{cadence_is_instants}));
 }
 
 std::expected<Read<StationFile>, Error> read_v5(
@@ -125,7 +130,7 @@ std::expected<Read<StationFile>, Error> read_v5(
     return std::unexpected{std::move(opened).error()};
   }
   if (sn::is_daily(opened->value)) {
-    return other_cadence();
+    return holds_days();
   }
   return with_table(*std::move(opened), which,
                     [&](const sn::Opened& o, std::span<const std::size_t> sel) {
@@ -226,8 +231,8 @@ std::expected<Read<DailyStationFile>, Error> read_daily_v5(
   }
   const sn::Opened& o = opened->value;
   const auto* origin = std::get_if<V5Origin>(&o.catalog.origin);
-  if (not sn::is_daily(o) or origin == nullptr or not origin->daily_statistic) {
-    return other_cadence();
+  if (not o.daily or origin == nullptr) {
+    return holds_instants();
   }
   auto selected = selected_indices(which, o.catalog.stations.size());
   if (not selected) {
@@ -240,16 +245,19 @@ std::expected<Read<DailyStationFile>, Error> read_daily_v5(
   std::vector<std::optional<core::usgs::Sublocation>> sublocations;
   sublocations.reserve(selected->size());
   for (const std::size_t i : *selected) {
-    sublocations.push_back(o.sublocations[i]);
+    sublocations.push_back(o.daily->rows[i]);
   }
-  auto stations = sn::daily_stations(table->value, *origin->daily_statistic,
+  auto stations = sn::daily_stations(table->value, o.daily->statistic,
                                      sublocations, *selected);
   if (not stations) {
     return std::unexpected{std::move(stations).error()};
   }
   append(opened->warnings, std::move(table->warnings));
   return Read<DailyStationFile>{
-      .value = {.stations = *std::move(stations), .origin = *origin},
+      .value = {.stations = *std::move(stations),
+                .origin = {.version = origin->version,
+                           .layout = origin->layout,
+                           .statistic = o.daily->statistic}},
       .warnings = std::move(opened->warnings)};
 }
 
@@ -268,11 +276,11 @@ std::expected<Read<DailyStationFile>, Error> read_daily_any(
                  // Foreign and legacy files hold instants.
                  [&](const detail::kind::ForeignCf&)
                      -> std::expected<Read<DailyStationFile>, Error> {
-                   return other_cadence();
+                   return holds_instants();
                  },
                  [&](const detail::kind::LegacyStation&)
                      -> std::expected<Read<DailyStationFile>, Error> {
-                   return other_cadence();
+                   return holds_instants();
                  },
                  [&](const auto& other)
                      -> std::expected<Read<DailyStationFile>, Error> {

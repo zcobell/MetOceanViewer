@@ -15,7 +15,7 @@
 
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
-#include "mov/io/series_json.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/station_netcdf.hpp"
 
 namespace mov::test::station_nc {

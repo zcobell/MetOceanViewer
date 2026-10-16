@@ -63,22 +63,31 @@ struct Structure {
   Instances instances;
   Timing timing;
   std::vector<DataVar> data;
-  /// Engaged for a daily file (`time:time_basis`).
-  std::optional<DailyVars> daily;
 };
 
-/// An opened file: its structure and the catalog (origin, stations with their
-/// sample counts, schema). A daily file's origin names its statistic, and
-/// `sublocations` holds a sublocation per station (none: empty).
+using Sublocations = std::vector<std::optional<core::usgs::Sublocation>>;
+
+/// What a daily file (SN 16) adds to its structure and catalog: its own
+/// variables, the statistic of its days, and a sublocation per station (none
+/// for an empty row or without a `sublocation` variable).
+struct Daily {
+  DailyVars vars;
+  core::usgs::StatisticId statistic;
+  Sublocations rows;
+};
+
+/// An opened file: its structure, the catalog (origin, stations with their
+/// sample counts, schema), and for a daily file what it adds (the catalog's
+/// V5Origin::daily is made from it).
 struct Opened {
   Structure structure;
   StationNcCatalog catalog;
-  std::vector<std::optional<core::usgs::Sublocation>> sublocations;
+  std::optional<Daily> daily;
 };
 
 /// Whether the file holds days (SN 16), not instants.
 [[nodiscard]] inline bool is_daily(const Opened& opened) noexcept {
-  return opened.structure.daily.has_value();
+  return opened.daily.has_value();
 }
 
 /// Everything but the samples, validated.
