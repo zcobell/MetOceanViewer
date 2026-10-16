@@ -1,10 +1,31 @@
-# IOOS compliance-checker (cf:1.11) warnings tools/check_cf.py allows, one
-# Python regular expression per line, matched from the start of
-# "<check section>: <message>" (so each names the section it waives). A waiver
-# that matches no warning fails the check: remove it. Each needs a reason;
-# docs/station-netcdf.md 14.2 has the background.
+# The IOOS compliance-checker (cf:1.11) warnings and the cfchecks WARN lines
+# that tools/check_cf.py allows, one Python regular expression per line,
+# matched from the start of "<file stem>: <finding>", where the finding is
+# the IOOS "<check section>: <message>" or "cfchecks <WARN line>". So each
+# waiver names the files and the section it waives. A cfchecks ERROR is never
+# waived. A waiver that matches no warning fails the check: remove it. Each
+# needs a reason; docs/station-netcdf.md 14.2 and 16.6 have the background.
 #
-# CF-1.11 has no units_metadata for time (the leap_seconds values arrived in
-# a later CF version), and CF-1.11 3.1.2 allows units_metadata only on
-# temperature variables, so the recommendation cannot be followed here.
-§4\.4 Time Coordinate: Variable time has a calendar attribute of proleptic_gregorian and it is recommended that the units_metadata attribute is present
+# Every file. CF-1.11 has no units_metadata for time (the leap_seconds values
+# arrived in a later CF version), and CF-1.11 3.1.2 allows units_metadata
+# only on temperature variables, so the recommendation cannot be followed.
+station_timeseries_[a-z_]+: §4\.4 Time Coordinate: Variable time has a calendar attribute of proleptic_gregorian and it is recommended that the units_metadata attribute is present
+#
+# The incomplete daily file only (docs/station-netcdf.md 16). It bounds its
+# auxiliary time(station, obs) with time_bnds(station, obs, nv), padded with
+# _FillValue like the time it bounds (CF 9.6), and xarray cannot decode the
+# bounds without it. CF-1.11 Appendix A, table A.1, row _FillValue (verbatim):
+#
+#   _FillValue | Type: D | Use: C, D, BO | NUG Appendix A, "Attribute
+#   Conventions", and Section 2.5.1, "Missing data, valid and actual range of
+#   data", and Section 9.6, "Missing Data". | A value used to represent
+#   missing or undefined data. Allowed for auxiliary coordinate variables but
+#   not allowed for coordinate variables.
+#
+# "BO" is a boundary variable's own attribute. The IOOS checker still applies
+# the older rule, and cfchecks 4.1.0 checks the CF-1.8 rule on its CF-1.8
+# copy. The IOOS simplex check counts the vertices of a 1-D time cell against
+# the two dimensions of the auxiliary coordinate; a time interval has two.
+station_timeseries_daily_incomplete: §7\.1 Cell Boundaries: Dimension time_bnds of boundary variable \(for time\) must have at least 3 elements to form a simplex/closed cell with previous dimensions \('station', 'obs'\)\.$
+station_timeseries_daily_incomplete: §7\.1 Cell Boundaries: The Boundary variables 'time_bnds' should not have the attributes: '\['_FillValue'\]'$
+station_timeseries_daily_incomplete: cfchecks WARN: \(7\.1\): Boundary Variable time_bnds should not have _FillValue attribute$

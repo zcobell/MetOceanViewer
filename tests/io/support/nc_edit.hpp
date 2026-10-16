@@ -90,6 +90,16 @@ class Editor {
           name);
   }
 
+  void add_dim(const char* name, std::size_t length) {
+    redef();
+    int id = 0;
+    check(nc_def_dim(ncid_, name, length, &id), name);
+  }
+  void rename_var(std::string_view var, const char* to) {
+    redef();
+    check(nc_rename_var(ncid_, varid(var), to), to);
+  }
+
   void put(std::string_view var, std::initializer_list<std::size_t> index,
            double value) {
     enddef();

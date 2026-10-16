@@ -15,9 +15,11 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/daily_series.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
@@ -110,6 +112,49 @@ core::StationTable table(std::vector<core::Variable> variables,
   return must(core::StationTable::make(std::move(variables), std::move(axes),
                                        std::move(rows)),
               "table");
+}
+
+core::FileStation usgs_site(std::string id, std::string name, double lat,
+                            double lon) {
+  core::FileStation s = station(std::move(id), std::move(name), lat, lon);
+  s.source = core::DataSource::usgs;
+  return s;
+}
+
+/// The day `n` days after 2024-01-01.
+std::chrono::local_days day(int n) {
+  return std::chrono::local_days{std::chrono::year{2024} /
+                                 std::chrono::January / 1} +
+         std::chrono::days{n};
+}
+
+io::DailyAtStation daily(core::FileStation where, core::SeriesMeta m,
+                         const std::vector<int>& days,
+                         std::vector<core::Sample> values,
+                         core::usgs::StatisticId statistic,
+                         std::optional<std::string> sublocation = {}) {
+  std::vector<std::chrono::local_days> axis;
+  axis.reserve(days.size());
+  for (const int n : days) {
+    axis.push_back(day(n));
+  }
+  std::optional<core::usgs::Sublocation> sub;
+  if (sublocation) {
+    sub = must(core::usgs::Sublocation::make(*sublocation), "sublocation");
+  }
+  return {.station = std::move(where),
+          .data = must(core::DailySeries::make(std::move(m), std::move(axis),
+                                               std::move(values), statistic),
+                       "daily series"),
+          .sublocation = std::move(sub)};
+}
+
+io::StationNcWriteOptions usgs_options(std::string title) {
+  return {.title = std::move(title),
+          .institution = "U.S. Geological Survey",
+          .source = "USGS Water Data API (daily values)",
+          .references = std::nullopt,
+          .comment = std::nullopt};
 }
 
 }  // namespace
@@ -210,6 +255,77 @@ Canonical registry() {
 
 std::vector<Canonical> all() {
   return {orthogonal(), incomplete(), registry()};
+}
+
+CanonicalDaily daily_orthogonal() {
+  const core::SeriesMeta discharge =
+      meta(core::Quantity::discharge, "Discharge", "m3 s-1");
+  const core::usgs::StatisticId mean = core::usgs::StatisticId::mean();
+  std::vector<io::DailyAtStation> stations;
+  stations.push_back(
+      daily(usgs_site("USGS-01646500",
+                      "POTOMAC RIVER NEAR WASH, DC LITTLE FALLS PUMP STA",
+                      38.94977778, -77.12763889),
+            discharge, {0, 1, 2}, {v(350.5), v(342.25), missing}, mean));
+  stations.push_back(
+      daily(usgs_site("USGS-01638500", "POTOMAC RIVER AT POINT OF ROCKS, MD",
+                      39.27388889, -77.54305556),
+            discharge, {0, 1, 2}, {v(301.0), v(298.75), v(290.5)}, mean));
+  return {.name = "station_timeseries_daily_orthogonal",
+          .stations = std::move(stations),
+          .options = usgs_options("Daily mean discharge")};
+}
+
+CanonicalDaily daily_incomplete() {
+  const core::SeriesMeta gage = meta(core::Quantity::water_level, "Gage height",
+                                     "m", core::VerticalDatum::stnd);
+  const core::usgs::StatisticId maximum = core::usgs::StatisticId::maximum();
+  std::vector<io::DailyAtStation> stations;
+  stations.push_back(
+      daily(usgs_site("USGS-01646500",
+                      "POTOMAC RIVER NEAR WASH, DC LITTLE FALLS PUMP STA",
+                      38.94977778, -77.12763889),
+            gage, {0, 1, 2}, {v(1.25), v(1.5), v(1.75)}, maximum));
+  stations.push_back(daily(
+      usgs_site("USGS-02431011", "TENN-TOM WATERWAY AT LOCK A NEAR AMORY, MS",
+                33.9734, -88.4932),
+      gage, {1, 4}, {v(2.5), missing}, maximum, "Tailwater"));
+  return {.name = "station_timeseries_daily_incomplete",
+          .stations = std::move(stations),
+          .options = usgs_options("Daily maximum gage height")};
+}
+
+CanonicalDaily daily_spread() {
+  const core::SeriesMeta temperature =
+      meta(core::Quantity::water_temperature, "Temperature, water", "degC");
+  const auto deviation =
+      must(core::usgs::StatisticId::make("00009"), "statistic");
+  std::vector<io::DailyAtStation> stations;
+  stations.push_back(
+      daily(usgs_site("USGS-01646500",
+                      "POTOMAC RIVER NEAR WASH, DC LITTLE FALLS PUMP STA",
+                      38.94977778, -77.12763889),
+            temperature, {0, 1}, {v(0.5), v(0.75)}, deviation));
+  return {
+      .name = "station_timeseries_daily_spread",
+      .stations = std::move(stations),
+      .options = usgs_options("Daily standard deviation of water temperature")};
+}
+
+std::vector<CanonicalDaily> all_daily() {
+  return {daily_orthogonal(), daily_incomplete(), daily_spread()};
+}
+
+std::filesystem::path write(const CanonicalDaily& c,
+                            const std::filesystem::path& dir) {
+  const std::filesystem::path path = dir / (std::string{c.name} + ".nc");
+  const auto written =
+      io::write_station_netcdf(path, c.stations, c.options, canonical_now());
+  if (not written) {
+    throw std::runtime_error{"write_station_netcdf failed for " +
+                             path.string()};
+  }
+  return path;
 }
 
 std::filesystem::path write(const Canonical& c,

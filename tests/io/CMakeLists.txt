@@ -89,7 +89,13 @@ mov_add_fuzz_test(fuzz_parse_hwm_csv SOURCES fuzz_parse_hwm_csv.cpp LIBRARIES mo
 # IMEDS and CSV.
 mov_add_test(
     mov_io_text_formats_tests
-    SOURCES test_imeds.cpp test_imeds_format.cpp test_csv_export.cpp test_text_helpers.cpp test_civil_time.cpp
+    SOURCES
+        test_imeds.cpp
+        test_imeds_format.cpp
+        test_csv_export.cpp
+        test_daily_text_formats.cpp
+        test_text_helpers.cpp
+        test_civil_time.cpp
     LIBRARIES mov::io
 )
 mov_add_fuzz_test(fuzz_parse_imeds SOURCES fuzz_parse_imeds.cpp LIBRARIES mov::io CORPUS io/imeds)
@@ -240,6 +246,9 @@ endif()
 # options, names, tokens, quality flags, datums, water-level hints, warning
 # order.
 target_sources(mov_io_station_netcdf_tests PRIVATE test_station_netcdf_foreign_review.cpp)
+
+# The daily file (docs/station-netcdf.md 16, decision 34).
+target_sources(mov_io_station_netcdf_tests PRIVATE test_station_netcdf_daily.cpp)
 
 # Parts and their merge (docs/providers-design.md §5.4); bench_part.cpp holds
 # a hidden benchmark ("[benchmark]").

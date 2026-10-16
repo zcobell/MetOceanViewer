@@ -24,6 +24,7 @@
 #include "model_netcdf.hpp"
 #include "mov/core/ascii.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf/file.hpp"
@@ -31,6 +32,7 @@
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "netcdf_kind.hpp"
+#include "station_netcdf_daily.hpp"
 #include "station_netcdf_dialects.hpp"
 #include "station_netcdf_v5.hpp"
 
@@ -109,12 +111,26 @@ std::expected<Read<StationFile>, Error> with_table(
                            .warnings = std::move(opened.warnings)};
 }
 
+/// A file of the other cadence than the reader's (decision 34): its subject
+/// says which the file holds, so which reader to use.
+std::unexpected<Error> holds_days() {
+  return fail(format_error(FormatErrc::unsupported_cadence,
+                           std::string{cadence_is_days}));
+}
+std::unexpected<Error> holds_instants() {
+  return fail(format_error(FormatErrc::unsupported_cadence,
+                           std::string{cadence_is_instants}));
+}
+
 std::expected<Read<StationFile>, Error> read_v5(
     const nc::File& file, const StationNcSelection& which,
     const StationNcReadOptions& options, const StopToken& stop) {
   auto opened = sn::open_v5(file, stop);
   if (not opened) {
     return std::unexpected{std::move(opened).error()};
+  }
+  if (sn::is_daily(opened->value)) {
+    return holds_days();
   }
   return with_table(*std::move(opened), which,
                     [&](const sn::Opened& o, std::span<const std::size_t> sel) {
@@ -202,6 +218,74 @@ std::expected<Read<StationFile>, Error> read_any(
           [&](const auto& other) -> std::expected<Read<StationFile>, Error> {
             return not_a_station_file(NetcdfKind{other});
           }},
+      *kind);
+}
+
+/// A daily file's selected stations, as days (SN 16).
+std::expected<Read<DailyStationFile>, Error> read_daily_v5(
+    const nc::File& file, const StationNcSelection& which,
+    const StationNcReadOptions& options, const StopToken& stop) {
+  auto opened = sn::open_v5(file, stop);
+  if (not opened) {
+    return std::unexpected{std::move(opened).error()};
+  }
+  const sn::Opened& o = opened->value;
+  const auto* origin = std::get_if<V5Origin>(&o.catalog.origin);
+  if (not o.daily or origin == nullptr) {
+    return holds_instants();
+  }
+  auto selected = selected_indices(which, o.catalog.stations.size());
+  if (not selected) {
+    return std::unexpected{std::move(selected).error()};
+  }
+  auto table = sn::read_table(file, o, *selected, options.padding, stop);
+  if (not table) {
+    return std::unexpected{std::move(table).error()};
+  }
+  std::vector<std::optional<core::usgs::Sublocation>> sublocations;
+  sublocations.reserve(selected->size());
+  for (const std::size_t i : *selected) {
+    sublocations.push_back(o.daily->rows[i]);
+  }
+  auto stations = sn::daily_stations(table->value, o.daily->statistic,
+                                     sublocations, *selected);
+  if (not stations) {
+    return std::unexpected{std::move(stations).error()};
+  }
+  append(opened->warnings, std::move(table->warnings));
+  return Read<DailyStationFile>{
+      .value = {.stations = *std::move(stations),
+                .origin = {.version = origin->version,
+                           .layout = origin->layout,
+                           .statistic = o.daily->statistic}},
+      .warnings = std::move(opened->warnings)};
+}
+
+std::expected<Read<DailyStationFile>, Error> read_daily_any(
+    const nc::File& file, const StationNcSelection& which,
+    const StationNcReadOptions& options, const StopToken& stop) {
+  const auto kind = classify_netcdf(file);
+  if (not kind) {
+    return std::unexpected{kind.error()};
+  }
+  return std::visit(
+      Overloaded{[&](const detail::kind::StationV5&)
+                     -> std::expected<Read<DailyStationFile>, Error> {
+                   return read_daily_v5(file, which, options, stop);
+                 },
+                 // Foreign and legacy files hold instants.
+                 [&](const detail::kind::ForeignCf&)
+                     -> std::expected<Read<DailyStationFile>, Error> {
+                   return holds_instants();
+                 },
+                 [&](const detail::kind::LegacyStation&)
+                     -> std::expected<Read<DailyStationFile>, Error> {
+                   return holds_instants();
+                 },
+                 [&](const auto& other)
+                     -> std::expected<Read<DailyStationFile>, Error> {
+                   return not_a_station_file(NetcdfKind{other});
+                 }},
       *kind);
 }
 
@@ -305,6 +389,14 @@ std::expected<Read<StationFile>, Error> read_station_netcdf(
     const std::filesystem::path& path, const StationNcSelection& which,
     const ReadContext& ctx) {
   return read_station_netcdf(path, which, ctx, StationNcReadOptions{});
+}
+
+std::expected<Read<DailyStationFile>, Error> read_daily_station_netcdf(
+    const std::filesystem::path& path, const StationNcSelection& which,
+    const ReadContext& ctx, const StationNcReadOptions& options) {
+  return detail::with_file(path, ctx.limits, [&](const nc::File& file) {
+    return read_daily_any(file, which, options, ctx.stop);
+  });
 }
 
 }  // namespace mov::io

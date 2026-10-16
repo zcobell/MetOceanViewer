@@ -35,6 +35,20 @@ TEST_CASE("the canonical headers equal the committed CDL",
   }
 }
 
+TEST_CASE("the canonical daily headers equal the committed CDL",
+          "[io][station_nc][golden][daily]") {
+  const ScratchDir dir;
+  for (const station_nc::CanonicalDaily& c : station_nc::all_daily()) {
+    CAPTURE(c.name);
+    const auto path = station_nc::write(c, dir.path());
+    const std::string golden = mov::test::read_bytes(mov::test::fixture(
+        "io/station_netcdf/" + std::string{c.name} + ".cdl"));
+    REQUIRE(not golden.empty());
+    CHECK(mov::test::ncgen::without_app_version(mov::test::ncgen::ncdump_header(
+              path, c.name)) == mov::test::ncgen::without_app_version(golden));
+  }
+}
+
 TEST_CASE("the header dumper prints the probe as ncdump does",
           "[io][station_nc][golden]") {
   // Every atomic type, NaN, fill values, escapes: the committed CDL is what
@@ -52,9 +66,9 @@ TEST_CASE("without_app_version hides only the application version",
           "[io][station_nc][golden]") {
   CHECK(mov::test::ncgen::without_app_version(
             "2026-10-06T12:00:00Z: created by MetOceanViewer 5.12.3 "
-            "(station-timeseries 1.0)") ==
+            "(station-timeseries 1.1)") ==
         "2026-10-06T12:00:00Z: created by MetOceanViewer X.Y.Z "
-        "(station-timeseries 1.0)");
+        "(station-timeseries 1.1)");
 }
 
 }  // namespace

@@ -105,6 +105,10 @@ TEST_CASE("USGS statistic constants", "[core][usgs][constexpr]") {
   STATIC_REQUIRE(spelled(StatisticId::mean(), "00003"));
   STATIC_REQUIRE(spelled(StatisticId::minimum(), "00002"));
   STATIC_REQUIRE(spelled(StatisticId::maximum(), "00001"));
+  STATIC_REQUIRE(spelled(StatisticId::sum(), "00006"));
+  STATIC_REQUIRE(spelled(StatisticId::mode(), "00007"));
+  STATIC_REQUIRE(spelled(StatisticId::median(), "00008"));
+  STATIC_REQUIRE(spelled(StatisticId::standard_deviation(), "00009"));
   STATIC_REQUIRE(StatisticId::make("00003") == StatisticId::mean());
 }
 

@@ -137,9 +137,9 @@ TEST_CASE("attributes: exact text, byte lengths and types (B8, B15)",
   const std::string history = f.text("", "history").value_or("");
   CHECK(
       history.starts_with("2026-10-06T12:00:00Z: created by MetOceanViewer "));
-  CHECK(history.ends_with(" (station-timeseries 1.0)"));
+  CHECK(history.ends_with(" (station-timeseries 1.1)"));
   CHECK(f.text("", "metoceanviewer_format") == "station-timeseries");
-  CHECK(f.text("", "metoceanviewer_format_version") == "1.0");
+  CHECK(f.text("", "metoceanviewer_format_version") == "1.1");
 
   CHECK(f.text("time", "units") == "milliseconds since 1970-01-01 00:00:00");
   CHECK(f.text("time", "calendar") == "proleptic_gregorian");

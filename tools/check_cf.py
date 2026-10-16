@@ -11,11 +11,13 @@ station_nc_fixtures test executable):
      (an "error") and on any failed recommended check (a "warning") that
      tools/cf_waivers.txt does not waive.
   2. cfchecks (the CF checker) on a copy whose Conventions is rewritten to
-     CF-1.8, the newest version cfchecker 4.1.0 supports: fails on any ERROR or
-     WARN.
+     CF-1.8, the newest version cfchecker 4.1.0 supports: fails on any ERROR,
+     and on any WARN that tools/cf_waivers.txt does not waive (as
+     "<file stem>: cfchecks WARN: ...").
   3. xarray smoke test: open_dataset with CF decoding; for the two SN 9 files
-     the decoded values, times, strings and fills are compared with what the
-     C++ tables hold.
+     and the three daily files the decoded values, times, strings and fills
+     are compared with what the C++ tables and daily values hold, and for a
+     daily file its basis, cell methods and decoded bounds.
   4. `ncdump -h` equals the committed CDL in CDL_DIR (application version
      masked); so does that of ncdump_probe.nc, which pins the header dumper the
      C++ golden tests use to the real ncdump.
@@ -72,7 +74,9 @@ def load_waivers(path: Path) -> list[re.Pattern[str]]:
     """
     Read the waivers: one regular expression per non-comment line.
 
-    Each is searched in the IOOS finding text "<check name>: <message>".
+    Each is matched from the start of "<file stem>: <finding>", where the
+    finding is the IOOS text "<check name>: <message>" or "cfchecks <WARN
+    line>": a waiver names the files and the check it waives.
     """
     patterns = []
     for raw in path.read_text(encoding="utf-8").splitlines():
@@ -115,14 +119,15 @@ def check_ioos(
     """
     Fail on IOOS errors, and on warnings no waiver matches.
 
-    A waiver matches from the start of the finding (it names the section, so
-    it cannot match elsewhere). The waivers that matched are added to `used`.
+    A waiver matches from the start of "<file stem>: <finding>" (it names
+    the files and the section, so it cannot match elsewhere). The waivers that
+    matched are added to `used`.
     """
     for weight, text in ioos_findings(path):
         if weight >= HIGH:
             report.fail(f"IOOS error: {text}")
         elif weight == MEDIUM:
-            matched = [w.pattern for w in waivers if w.match(text)]
+            matched = [w.pattern for w in waivers if w.match(f"{path.stem}: {text}")]
             if matched:
                 used.update(matched)
                 report.note(f"IOOS warning (waived): {text}")
@@ -130,7 +135,13 @@ def check_ioos(
                 report.fail(f"IOOS warning: {text}")
 
 
-def check_cfchecks(path: Path, tables: Path, report: Report) -> None:
+def check_cfchecks(
+    path: Path,
+    tables: Path,
+    waivers: list[re.Pattern[str]],
+    used: set[str],
+    report: Report,
+) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         copy = Path(scratch) / path.name
         shutil.copyfile(path, copy)
@@ -159,34 +170,54 @@ def check_cfchecks(path: Path, tables: Path, report: Report) -> None:
         for line in output.splitlines()
         if re.match(r"\s*(ERROR|WARN):", line)
     ]
+    # A WARN (never an ERROR) a waiver matches as "<stem>: cfchecks <line>" is
+    # allowed.
+    waived = 0
     for line in bad:
-        report.fail(f"cfchecks: {line}")
-    if run.returncode != 0:
-        report.fail(f"cfchecks: exit status {run.returncode}")
+        finding = f"{path.stem}: cfchecks {line}"
+        matched = [w.pattern for w in waivers if w.match(finding)]
+        if matched and line.startswith("WARN:"):
+            used.update(matched)
+            waived += 1
+            report.note(f"cfchecks warning (waived): {line}")
+        else:
+            report.fail(f"cfchecks: {line}")
     errors = re.search(r"ERRORS detected:\s*(\d+)", output)
     warnings = re.search(r"WARNINGS given:\s*(\d+)", output)
     if not errors or not warnings:
         report.fail(f"cfchecks: no summary (exit {run.returncode}): {output[-400:]}")
         return
-    if int(errors.group(1)) or int(warnings.group(1)):
+    if int(errors.group(1)) or int(warnings.group(1)) != waived:
         report.fail(f"cfchecks: {errors.group(0)}, {warnings.group(0)}")
+    # cfchecks 4.1.0 exits with sys.exit(errors) on errors, else
+    # sys.exit(-warnings): the only nonzero status allowed is the one of
+    # exactly the waived warnings and no error.
+    if run.returncode != (-waived) % 256:
+        report.fail(f"cfchecks: exit status {run.returncode}")
     infos = [
         line.strip() for line in output.splitlines() if re.match(r"\s*INFO:", line)
     ]
-    report.note(f"cfchecks: 0 errors, 0 warnings, {len(infos)} INFO")
+    report.note(f"cfchecks: 0 errors, {waived} waived warnings, {len(infos)} INFO")
     for line in infos:
         report.note(f"cfchecks   {line}")
 
 
-# What the C++ tables of station_nc_canonical.cpp hold (SN 9).
+# What the C++ tables and daily values of station_nc_canonical.cpp hold (SN 9,
+# SN 16 for the daily files). Times are milliseconds since 1970-01-01; a daily
+# file's are each day's 00:00.
 T0 = 1700000000000
+DAY = 86400000
+D0 = 19723 * DAY  # 2024-01-01
+POTOMAC = "POTOMAC RIVER NEAR WASH, DC LITTLE FALLS PUMP STA"
 EXPECTED = {
     "station_timeseries_orthogonal": {
         "ids": ["8761724", "8760922"],
         "names": ["Grand Isle, LA", "Pilots Station East, SW Pass"],
         "times": [[T0 + k * 360000 for k in range(4)]] * 2,
-        "water_level": [[0.5, 0.6, 0.7, 0.8], [1.0, None, 1.2, 1.3]],
-        "water_temperature": [[20.0, 21.0, 22.0, 23.5], [None] * 4],
+        "variables": {
+            "water_level": [[0.5, 0.6, 0.7, 0.8], [1.0, None, 1.2, 1.3]],
+            "water_temperature": [[20.0, 21.0, 22.0, 23.5], [None] * 4],
+        },
     },
     "station_timeseries_incomplete": {
         "ids": ["8761724", "8760922"],
@@ -195,10 +226,35 @@ EXPECTED = {
             [T0, T0 + 360000, T0 + 720000],
             [T0 + k * 900000 for k in range(5)],
         ],
-        "water_level": [[0.5, 0.6, 0.7], [1.0, None, 1.2, 1.3, 1.4]],
-        "water_temperature": [[20.0, 21.0, 22.0], [None] * 5],
+        "variables": {
+            "water_level": [[0.5, 0.6, 0.7], [1.0, None, 1.2, 1.3, 1.4]],
+            "water_temperature": [[20.0, 21.0, 22.0], [None] * 5],
+        },
+    },
+    "station_timeseries_daily_orthogonal": {
+        "ids": ["USGS-01646500", "USGS-01638500"],
+        "names": [POTOMAC, "POTOMAC RIVER AT POINT OF ROCKS, MD"],
+        "times": [[D0, D0 + DAY, D0 + 2 * DAY]] * 2,
+        "variables": {"discharge": [[350.5, 342.25, None], [301.0, 298.75, 290.5]]},
+        "cell_methods": "time: mean",
+    },
+    "station_timeseries_daily_incomplete": {
+        "ids": ["USGS-01646500", "USGS-02431011"],
+        "names": [POTOMAC, "TENN-TOM WATERWAY AT LOCK A NEAR AMORY, MS"],
+        "times": [[D0, D0 + DAY, D0 + 2 * DAY], [D0 + DAY, D0 + 4 * DAY]],
+        "variables": {"water_level": [[1.25, 1.5, 1.75], [2.5, None]]},
+        "cell_methods": "time: maximum",
+        "sublocations": ["", "Tailwater"],
+    },
+    "station_timeseries_daily_spread": {
+        "ids": ["USGS-01646500"],
+        "names": [POTOMAC],
+        "times": [[D0, D0 + DAY]],
+        "variables": {"water_temperature": [[0.5, 0.75]]},
+        "cell_methods": "time: standard_deviation",
     },
 }
+EPOCH = np.datetime64("1970-01-01T00:00:00", "ms")
 
 
 def same(values: list[float], expected: list[float | None]) -> bool:
@@ -212,6 +268,54 @@ def same(values: list[float], expected: list[float | None]) -> bool:
     )
 
 
+def as_ms(decoded: np.ndarray) -> list[int]:
+    """Return decoded datetime64 values as milliseconds since 1970-01-01."""
+    return [int((t - EPOCH) / np.timedelta64(1, "ms")) for t in decoded]
+
+
+def station_row(var: xr.DataArray, s: int) -> np.ndarray:
+    """Return the values of station `s`: all of a 1-D variable, else row s."""
+    return var.values if var.dims[0] != "station" else var.values[s]
+
+
+def check_times(ds: xr.Dataset, expected: dict, report: Report) -> None:
+    """Check the decoded times of each station, and NaT padding."""
+    for s, times in enumerate(expected["times"]):
+        decoded = station_row(ds["time"], s)
+        if as_ms(decoded[: len(times)]) != times:
+            report.fail(f"xarray: station {s} times {as_ms(decoded)} != {times}")
+        if not np.all(np.isnat(decoded[len(times) :])):
+            report.fail(f"xarray: station {s} time padding is not NaT")
+
+
+def check_days(ds: xr.Dataset, expected: dict, report: Report) -> None:
+    """
+    Check a daily file (SN 16).
+
+    The basis and the cell method say what the values are, and the decoded
+    bounds are each day's [00:00, next 00:00).
+    """
+    if ds["time"].attrs.get("time_basis") != "local_calendar_day":
+        report.fail("xarray: time has no time_basis local_calendar_day")
+    for var in expected["variables"]:
+        methods = ds[var].attrs.get("cell_methods")
+        if methods != expected["cell_methods"]:
+            report.fail(f"xarray: {var} cell_methods {methods!r}")
+    bounds = ds[ds["time"].encoding.get("bounds", "time_bnds")]
+    for s, times in enumerate(expected["times"]):
+        cells = station_row(bounds, s)
+        starts = as_ms(cells[: len(times), 0])
+        ends = as_ms(cells[: len(times), 1])
+        if starts != times or ends != [t + DAY for t in times]:
+            report.fail(f"xarray: station {s} bounds {starts}, {ends}")
+        if not np.all(np.isnat(cells[len(times) :])):
+            report.fail(f"xarray: station {s} bounds padding is not NaT")
+    if "sublocations" in expected:
+        found = [str(s) for s in ds["sublocation"].values]
+        if found != expected["sublocations"]:
+            report.fail(f"xarray: sublocation {found!r}")
+
+
 def check_xarray(path: Path, report: Report) -> None:
     with xr.open_dataset(path, decode_cf=True) as ds:
         ds.load()
@@ -223,21 +327,9 @@ def check_xarray(path: Path, report: Report) -> None:
             report.fail(f"xarray: station_id {ds['station_id'].values!r}")
         if [str(s) for s in ds["station_name"].values] != expected["names"]:
             report.fail(f"xarray: station_name {ds['station_name'].values!r}")
-        epoch = np.datetime64("1970-01-01T00:00:00", "ms")
-        for s, times in enumerate(expected["times"]):
-            decoded = (
-                ds["time"].values if ds["time"].ndim == 1 else ds["time"].values[s]
-            )
-            ms = [
-                int((t - epoch) / np.timedelta64(1, "ms"))
-                for t in decoded[: len(times)]
-            ]
-            if ms != times:
-                report.fail(f"xarray: station {s} times {ms} != {times}")
-            if ds["time"].ndim == 2 and not np.all(np.isnat(decoded[len(times) :])):
-                report.fail(f"xarray: station {s} time padding is not NaT")
-        for var in ("water_level", "water_temperature"):
-            for s, values in enumerate(expected[var]):
+        check_times(ds, expected, report)
+        for var, rows in expected["variables"].items():
+            for s, values in enumerate(rows):
                 row = [float(x) for x in ds[var].values[s]]
                 if not same(row[: len(values)], values):
                     report.fail(f"xarray: {var}[{s}] = {row}, expected {values}")
@@ -245,6 +337,9 @@ def check_xarray(path: Path, report: Report) -> None:
                     report.fail(f"xarray: {var}[{s}] padding is not NaN")
         if ds["time"].ndim == 1 and "time" not in ds.indexes:
             report.fail("xarray: the orthogonal time is not an index")
+        if "cell_methods" in expected:
+            check_days(ds, expected, report)
+            report.note("xarray: days, bounds and cell methods as written")
         report.note("xarray: values, times, strings and fills as written")
 
 
@@ -315,7 +410,7 @@ def main() -> int:
     for path in files:
         report = Report(path.name)
         check_ioos(path, waivers, used, report)
-        check_cfchecks(path, args.tables, report)
+        check_cfchecks(path, args.tables, waivers, used, report)
         check_xarray(path, report)
         check_cdl(path, args.cdl, report)
         reports.append(report)

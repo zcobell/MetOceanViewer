@@ -235,8 +235,8 @@ variables:
 		:source = "MetOceanViewer test fixture" ;
 		:references = "https://cfconventions.org" ;
 		:comment = "values illustrative" ;
-		:history = "2026-10-06T12:00:00Z: created by MetOceanViewer 5.0.0 (station-timeseries 1.0)" ;
+		:history = "2026-10-06T12:00:00Z: created by MetOceanViewer 5.0.0 (station-timeseries 1.1)" ;
 		:date_created = "2026-10-06T12:00:00Z" ;
 		:metoceanviewer_format = "station-timeseries" ;
-		:metoceanviewer_format_version = "1.0" ;
+		:metoceanviewer_format_version = "1.1" ;
 }

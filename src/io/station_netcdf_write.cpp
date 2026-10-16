@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
@@ -30,11 +31,13 @@
 #include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/core/version.hpp"
+#include "mov/io/detail/civil_time.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf/file.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/station_netcdf.hpp"
 #include "mov/io/warning.hpp"
+#include "station_netcdf_daily.hpp"
 #include "station_netcdf_format.hpp"
 
 namespace mov::io {
@@ -44,6 +47,8 @@ namespace {
 namespace sn = detail::station_nc;
 using core::ColumnIndex;
 using core::StationIndex;
+using sn::DailyColumn;
+using MaybeDaily = std::optional<DailyColumn>;
 
 std::unexpected<Error> refuse(FormatErrc code, std::string subject) {
   return std::unexpected<Error>{
@@ -67,6 +72,14 @@ struct ColumnPlan {
   std::size_t reads_as_fill;  // values written as the _FillValue
 };
 
+/// What a daily file writes besides a table (SN 16).
+struct DailyPlan {
+  std::string cell_methods;  // "time: <method>"
+  std::string statistic;     // the USGS code
+  /// One row per station (empty: none), engaged iff a station has one.
+  std::optional<std::vector<std::string>> sublocations;
+};
+
 /// Everything the body writes, decided before the file exists, and what the
 /// warnings are made of.
 struct Plan {
@@ -78,6 +91,7 @@ struct Plan {
   std::vector<ColumnPlan> columns;
   std::size_t names_substituted;
   std::size_t natives_dropped;
+  std::optional<DailyPlan> daily;
 };
 
 /// The writer's warnings, in their documented order, from what the plan says.
@@ -108,8 +122,11 @@ struct Target {
 };
 
 /// The unit a column is stored in: the canonical unit of a registry quantity
-/// (other than `difference`), converted to; anything else as it is.
-std::expected<Target, Error> target_unit(const core::SeriesMeta& meta) {
+/// (other than `difference`), converted to; anything else as it is. A daily
+/// sum or standard deviation is no point on the unit's scale, so only a
+/// conversion without an offset applies to it.
+std::expected<Target, Error> target_unit(const core::SeriesMeta& meta,
+                                         const MaybeDaily& daily) {
   const auto* registry = std::get_if<core::Quantity>(&meta.quantity());
   const std::optional<core::Unit> canonical =
       registry != nullptr ? core::canonical_unit(*registry) : std::nullopt;
@@ -121,7 +138,8 @@ std::expected<Target, Error> target_unit(const core::SeriesMeta& meta) {
     return refuse(FormatErrc::noncanonical_unit, token);
   }
   const auto conversion = core::conversion(*meta.unit(), *canonical);
-  if (not conversion) {
+  if (not conversion or (daily and not on_unit_scale(daily->method) and
+                         conversion->offset != 0.0)) {
     return refuse(FormatErrc::noncanonical_unit, token);
   }
   return Target{.unit = canonical,
@@ -186,11 +204,16 @@ ColumnFacts facts_of(const core::StationTable& table, ColumnIndex k,
 
 /// CF 1.11 3.1.2: a temperature says whether it is on the scale, a
 /// difference, or (a generic quantity, which the format knows nothing about)
-/// unknown.
+/// unknown. A daily file's statistic decides first: a standard deviation is a
+/// difference whatever the quantity (CF Appendix E).
 std::optional<std::string_view> units_metadata(const Target& target,
-                                               const core::QuantityId& q) {
+                                               const core::QuantityId& q,
+                                               const MaybeDaily& daily) {
   if (not target.unit or not core::is_temperature(*target.unit)) {
     return std::nullopt;
+  }
+  if (daily and daily->method == CellMethod::standard_deviation) {
+    return "temperature: difference";
   }
   if (std::holds_alternative<core::GenericQuantity>(q)) {
     return "temperature: unknown";
@@ -227,10 +250,11 @@ std::optional<std::string> units_text(const std::optional<core::Unit>& unit) {
 }
 
 std::expected<ColumnPlan, Error> plan_column(const core::StationTable& table,
-                                             ColumnIndex k) {
+                                             ColumnIndex k,
+                                             const MaybeDaily& daily) {
   const core::SeriesMeta& meta = table.schema()[k.value()];
   auto parts = collect([&] { return column_names(meta.quantity()); },
-                       [&] { return target_unit(meta); });
+                       [&] { return target_unit(meta, daily); });
   if (not parts) {
     return std::unexpected{std::move(parts).error()};
   }
@@ -245,7 +269,7 @@ std::expected<ColumnPlan, Error> plan_column(const core::StationTable& table,
       .standard_name = standard_name_of(meta.quantity()),
       .long_name = long_name_of(meta),
       .units = units_text(target.unit),
-      .units_metadata = units_metadata(target, meta.quantity()),
+      .units_metadata = units_metadata(target, meta.quantity(), daily),
       .datum = meta.datum() ? std::optional{core::to_string(*meta.datum())}
                             : std::nullopt,
       .reads_as_fill = facts.reads_as_fill};
@@ -254,11 +278,13 @@ std::expected<ColumnPlan, Error> plan_column(const core::StationTable& table,
 /// Every column must be writable next to the others (writable_token): not a
 /// name the format uses, and no column named like another column's status
 /// variable, which every column reserves (whether or not it is written).
-std::expected<void, Error> check_tokens(const core::StationTable& table) {
+std::expected<void, Error> check_tokens(const core::StationTable& table,
+                                        const MaybeDaily& daily) {
   sn::TokenSet taken;
   for (const core::SeriesMeta& meta : table.schema()) {
     const std::string token{core::token(meta.quantity())};
-    if (not sn::writable_token(token, taken)) {
+    if (not sn::writable_token(token, taken) or
+        (daily and sn::is_daily_name(token))) {
       return refuse(FormatErrc::invalid_variable_name, token);
     }
     taken.insert(token);
@@ -352,18 +378,41 @@ std::expected<void, Error> check_collection(const core::StationTable& table) {
 /// The table-wide checks, in order; the length of the sample dimension.
 std::expected<std::size_t, Error> check_table(
     const core::StationTable& table, const StationNcWriteOptions& options,
-    StationNcLayout layout, const detail::StationNcWriteLimits& limits) {
+    StationNcLayout layout, const detail::StationNcWriteLimits& limits,
+    const MaybeDaily& daily) {
   return check_collection(table)
       .and_then([&] { return check_options(options); })
-      .and_then([&] { return check_tokens(table); })
+      .and_then([&] { return check_tokens(table, daily); })
       .and_then([&] { return sample_length(table, layout, limits); });
+}
+
+/// What a daily file adds: its cell method and statistic code, and the
+/// sublocation rows.
+std::optional<DailyPlan> plan_daily(const MaybeDaily& daily) {
+  if (not daily) {
+    return std::nullopt;
+  }
+  DailyPlan plan{
+      .cell_methods = "time: " + std::string{to_string(daily->method)},
+      .statistic = std::string{daily->statistic.view()},
+      .sublocations = std::nullopt};
+  if (std::ranges::any_of(daily->sublocations,
+                          [](const auto& s) { return s.has_value(); })) {
+    std::vector<std::string> rows;
+    for (const std::optional<core::usgs::Sublocation>& s :
+         daily->sublocations) {
+      rows.emplace_back(s ? s->view() : std::string_view{});
+    }
+    plan.sublocations = std::move(rows);
+  }
+  return plan;
 }
 
 std::expected<Plan, Error> plan_write(
     const core::StationTable& table, const StationNcWriteOptions& options,
-    const detail::StationNcWriteLimits& limits) {
+    const detail::StationNcWriteLimits& limits, const MaybeDaily& daily) {
   const StationNcLayout layout = choose_layout(table);
-  auto samples = check_table(table, options, layout, limits);
+  auto samples = check_table(table, options, layout, limits, daily);
   if (not samples) {
     return std::unexpected{std::move(samples).error()};
   }
@@ -374,10 +423,11 @@ std::expected<Plan, Error> plan_write(
             .providers = std::nullopt,
             .columns = {},
             .names_substituted = 0,
-            .natives_dropped = 0};
+            .natives_dropped = 0,
+            .daily = plan_daily(daily)};
   plan.columns.reserve(table.schema().size());
   for (std::size_t k = 0; k < table.schema().size(); ++k) {
-    auto column = plan_column(table, ColumnIndex{k});
+    auto column = plan_column(table, ColumnIndex{k}, daily);
     if (not column) {
       return std::unexpected{std::move(column).error()};
     }
@@ -439,38 +489,65 @@ struct Dims {
   nc::DimInfo id_len;
   nc::DimInfo name_len;
   std::optional<nc::DimInfo> provider_len;
-  nc::DimInfo sample;  // `time` or `obs`
+  std::optional<nc::DimInfo> sublocation_len;  // daily, with a sublocation
+  nc::DimInfo sample;                          // `time` or `obs`
+  std::optional<nc::DimInfo> nv;               // daily: the bounds' vertices
 };
+
+/// The dimension of `name`, when `length` is engaged.
+std::expected<std::optional<nc::DimInfo>, Error> optional_dim(
+    nc::NewFile& file, nc::NcNameRef name, std::optional<std::size_t> length) {
+  if (not length) {
+    return std::nullopt;
+  }
+  return file.define_dim(name, *length).transform_error(lift<Error>);
+}
 
 std::expected<Dims, Error> define_dims(nc::NewFile& file, const Plan& plan) {
   const auto dim = [&file](nc::NcNameRef name, std::size_t length) {
     return file.define_dim(name, length).transform_error(lift<Error>);
   };
+  const auto longest_of =
+      [](const std::optional<std::vector<std::string>>& texts) {
+        return texts ? std::optional{longest(*texts)} : std::nullopt;
+      };
+  const std::optional<std::vector<std::string>> no_texts;
+  const auto& sublocations = plan.daily ? plan.daily->sublocations : no_texts;
   // netCDF numbers the dimensions in definition order, so the order is SN 9's.
   auto dims = collect(
       [&] { return dim(sn::station_dim, plan.ids.size()); },
       [&] { return dim(sn::id_len_dim, longest(plan.ids)); },
       [&] { return dim(sn::name_len_dim, longest(plan.names)); },
-      [&]() -> std::expected<std::optional<nc::DimInfo>, Error> {
-        if (not plan.providers) {
-          return std::nullopt;
-        }
-        return dim(sn::provider_len_dim, longest(*plan.providers));
+      [&] {
+        return optional_dim(file, sn::provider_len_dim,
+                            longest_of(plan.providers));
+      },
+      [&] {
+        return optional_dim(file, sn::sublocation_len_dim,
+                            longest_of(sublocations));
       },
       [&] {
         return dim(plan.layout == StationNcLayout::orthogonal ? sn::time_dim
                                                               : sn::obs_dim,
                    plan.samples);
+      },
+      [&] {
+        return optional_dim(
+            file, sn::nv_dim,
+            plan.daily ? std::optional{sn::bounds_vertices} : std::nullopt);
       });
   if (not dims) {
     return std::unexpected{std::move(dims).error()};
   }
-  auto& [station, id_len, name_len, provider_len, sample] = *dims;
+  auto& [station, id_len, name_len, provider_len, sublocation_len, sample, nv] =
+      *dims;
   return Dims{.station = std::move(station),
               .id_len = std::move(id_len),
               .name_len = std::move(name_len),
               .provider_len = std::move(provider_len),
-              .sample = std::move(sample)};
+              .sublocation_len = std::move(sublocation_len),
+              .sample = std::move(sample),
+              .nv = std::move(nv)};
 }
 
 std::expected<void, Error> define_text_var(nc::NewFile& file,
@@ -498,6 +575,10 @@ std::expected<void, Error> define_station_vars(nc::NewFile& file,
   const std::array<TextAtt, 2> provider{
       {{.name = nc::literal("long_name"), .value = "data provider"},
        {.name = nc::literal("_Encoding"), .value = "utf-8"}}};
+  const std::array<TextAtt, 2> sensor{
+      {{.name = nc::literal("long_name"),
+        .value = "sensor at the station (USGS sublocation)"},
+       {.name = nc::literal("_Encoding"), .value = "utf-8"}}};
   return in_order(
       [&] {
         return define_text_var(file, sn::station_id, d.station, d.id_len, id);
@@ -512,6 +593,13 @@ std::expected<void, Error> define_station_vars(nc::NewFile& file,
         }
         return define_text_var(file, sn::station_provider, d.station,
                                *d.provider_len, provider);
+      },
+      [&]() -> std::expected<void, Error> {
+        if (not d.sublocation_len) {
+          return {};
+        }
+        return define_text_var(file, sn::sublocation, d.station,
+                               *d.sublocation_len, sensor);
       });
 }
 
@@ -557,18 +645,56 @@ std::vector<std::size_t> sample_chunks(const Dims& d) {
   return {r, c};
 }
 
+/// The attributes of `time` (SN 7); a daily file adds its bounds and its
+/// basis (SN 16).
+std::vector<TextAtt> time_atts(const Plan& plan) {
+  std::vector<TextAtt> atts{
+      {.name = nc::literal("standard_name"), .value = "time"},
+      {.name = nc::literal("long_name"), .value = "time"},
+      {.name = nc::literal("units"), .value = sn::time_units},
+      {.name = nc::literal("calendar"), .value = sn::calendar},
+      {.name = nc::literal("axis"), .value = "T"}};
+  if (plan.daily) {
+    atts.push_back(
+        {.name = nc::literal("bounds"), .value = sn::time_bnds.view()});
+    atts.push_back(
+        {.name = nc::literal("time_basis"), .value = sn::local_calendar_day});
+    atts.push_back(
+        {.name = nc::literal("comment"), .value = sn::daily_time_comment});
+  }
+  return atts;
+}
+
+/// `time_bnds` of a daily file: over (time, nv), contiguous like `time`, or
+/// over (station, obs, nv), chunked, deflated and padded with fill like it.
+/// Its attributes are `time`'s (CF 7.1: a boundary variable inherits them).
+std::expected<void, Error> define_bounds(nc::NewFile& file, const Plan& plan,
+                                         const Dims& d) {
+  if (not d.nv) {
+    return {};
+  }
+  if (plan.layout == StationNcLayout::orthogonal) {
+    const std::array<nc::DimInfo, 2> dims{d.sample, *d.nv};
+    return as_io_error(file.define_var<double>(sn::time_bnds, dims, {}));
+  }
+  const std::array<nc::DimInfo, 3> dims{d.station, d.sample, *d.nv};
+  std::vector<std::size_t> chunks = sample_chunks(d);
+  chunks.push_back(sn::bounds_vertices);
+  return as_io_error(
+      file.define_var<double>(sn::time_bnds, dims,
+                              {.fill = sn::fill_double,
+                               .deflate_level = sn::deflate_level,
+                               .chunks = std::move(chunks)}));
+}
+
 std::expected<void, Error> define_time(nc::NewFile& file, const Plan& plan,
                                        const Dims& d) {
-  const std::array<TextAtt, 5> atts{
-      {{.name = nc::literal("standard_name"), .value = "time"},
-       {.name = nc::literal("long_name"), .value = "time"},
-       {.name = nc::literal("units"), .value = sn::time_units},
-       {.name = nc::literal("calendar"), .value = sn::calendar},
-       {.name = nc::literal("axis"), .value = "T"}}};
+  const std::vector<TextAtt> atts = time_atts(plan);
   if (plan.layout == StationNcLayout::orthogonal) {
     const std::array<nc::DimInfo, 1> dims{d.sample};
     return as_io_error(file.define_var<double>(sn::time, dims, {}))
-        .and_then([&] { return put_texts(file, sn::time, atts); });
+        .and_then([&] { return put_texts(file, sn::time, atts); })
+        .and_then([&] { return define_bounds(file, plan, d); });
   }
   const std::array<nc::DimInfo, 2> dims{d.station, d.sample};
   const std::array<TextAtt, 1> count{
@@ -584,6 +710,7 @@ std::expected<void, Error> define_time(nc::NewFile& file, const Plan& plan,
                                      .chunks = sample_chunks(d)}));
       },
       [&] { return put_texts(file, sn::time, atts); },
+      [&] { return define_bounds(file, plan, d); },
       [&] {
         return as_io_error(
             file.define_var<std::int32_t>(sn::obs_count, station, {}));
@@ -616,11 +743,15 @@ std::expected<void, Error> define_status(nc::NewFile& file, const ColumnPlan& c,
       [&] { return as_io_error(file.put_att(name, "valid_range", flags)); });
 }
 
-std::expected<void, Error> define_column(nc::NewFile& file, const ColumnPlan& c,
-                                         const Dims& d) {
+std::expected<void, Error> define_column(nc::NewFile& file, const Plan& plan,
+                                         const ColumnPlan& c, const Dims& d) {
   const std::array<nc::DimInfo, 2> dims{d.station, d.sample};
+  const bool sensors = plan.daily and plan.daily->sublocations;
+  const std::string coordinates =
+      std::string{sn::coordinates} +
+      (sensors ? " " + std::string{sn::sublocation.view()} : std::string{});
   std::vector<TextAtt> atts{
-      {.name = nc::literal("coordinates"), .value = sn::coordinates},
+      {.name = nc::literal("coordinates"), .value = coordinates},
       {.name = nc::literal("grid_mapping"), .value = "crs"}};
   if (c.standard_name) {
     atts.push_back(
@@ -633,6 +764,12 @@ std::expected<void, Error> define_column(nc::NewFile& file, const ColumnPlan& c,
   if (c.units_metadata) {
     atts.push_back(
         {.name = nc::literal("units_metadata"), .value = *c.units_metadata});
+  }
+  if (plan.daily) {
+    atts.push_back({.name = nc::literal("cell_methods"),
+                    .value = plan.daily->cell_methods});
+    atts.push_back({.name = nc::literal("usgs_statistic_id"),
+                    .value = plan.daily->statistic});
   }
   if (c.datum) {
     atts.push_back({.name = nc::literal("vertical_datum"), .value = *c.datum});
@@ -711,7 +848,7 @@ std::expected<void, Error> define_all(nc::NewFile& file, const Plan& plan,
                [&] { return define_crs(file); },
                [&] { return define_time(file, plan, d); });
   for (const ColumnPlan& c : plan.columns) {
-    done = done.and_then([&] { return define_column(file, c, d); });
+    done = done.and_then([&] { return define_column(file, plan, c, d); });
   }
   return done.and_then([&] { return define_globals(file, options, now); })
       .and_then([&] { return as_io_error(file.end_define()); });
@@ -753,16 +890,51 @@ std::expected<void, Error> put_stations(nc::NewFile& file, const Plan& plan,
         return as_io_error(
             file.put_char_rows(sn::station_provider, *plan.providers));
       },
+      [&]() -> std::expected<void, Error> {
+        if (not plan.daily or not plan.daily->sublocations) {
+          return {};
+        }
+        return as_io_error(
+            file.put_char_rows(sn::sublocation, *plan.daily->sublocations));
+      },
       [&] { return as_io_error(file.put(sn::lat, lats, all)); },
       [&] { return as_io_error(file.put(sn::lon, lons, all)); });
+}
+
+/// The cells of the days at `times` (each a day's 00:00): [t, t + 1 day),
+/// interleaved as `time_bnds` stores them. Exact: both are even numbers of
+/// milliseconds below 2^54, where every even integer is a double.
+std::vector<double> day_bounds(std::span<const core::Time> times) {
+  std::vector<double> out;
+  out.reserve(times.size() * sn::bounds_vertices);
+  for (const core::Time t : times) {
+    const std::int64_t start = t.time_since_epoch().count();
+    out.push_back(static_cast<double>(start));
+    out.push_back(static_cast<double>(start + detail::ms_per_day));
+  }
+  return out;
+}
+
+/// The times of one row (station `i` of the incomplete layout, or the
+/// orthogonal axis) and, in a daily file, their bounds.
+std::expected<void, Error> put_time_row(nc::NewFile& file, const Plan& plan,
+                                        std::span<const core::Time> times,
+                                        std::optional<std::size_t> station) {
+  const nc::Slab slab = station ? row_slab(*station, times.size())
+                                : nc::Slab{{.start = 0, .count = times.size()}};
+  auto done = as_io_error(file.put(sn::time, time_values(times), slab));
+  if (not done or not plan.daily) {
+    return done;
+  }
+  nc::Slab cells = slab;
+  cells.push_back({.start = 0, .count = sn::bounds_vertices});
+  return as_io_error(file.put(sn::time_bnds, day_bounds(times), cells));
 }
 
 std::expected<void, Error> put_times(nc::NewFile& file, const Plan& plan,
                                      const core::StationTable& table) {
   if (plan.layout == StationNcLayout::orthogonal) {
-    const auto times = time_values(table.times(StationIndex{0}));
-    return as_io_error(
-        file.put(sn::time, times, {{.start = 0, .count = times.size()}}));
+    return put_time_row(file, plan, table.times(StationIndex{0}), std::nullopt);
   }
   std::vector<std::int32_t> counts;
   for (const StationIndex i : table.stations()) {
@@ -771,9 +943,7 @@ std::expected<void, Error> put_times(nc::NewFile& file, const Plan& plan,
     if (times.empty()) {
       continue;  // the padding is left unwritten: it reads as fill
     }
-    if (auto done = as_io_error(file.put(sn::time, time_values(times),
-                                         row_slab(i.value(), times.size())));
-        not done) {
+    if (auto done = put_time_row(file, plan, times, i.value()); not done) {
       return done;
     }
   }
@@ -840,17 +1010,19 @@ StationNcLayout choose_layout(const core::StationTable& table) noexcept {
 
 namespace detail {
 
-std::expected<std::vector<Warning>, Error> validate_station_netcdf(
+namespace station_nc {
+
+std::expected<std::vector<Warning>, Error> validate_table(
     const core::StationTable& table, const StationNcWriteOptions& options,
-    const StationNcWriteLimits& limits) {
-  return plan_write(table, options, limits).transform(warnings_of);
+    const StationNcWriteLimits& limits, const MaybeDaily& daily) {
+  return plan_write(table, options, limits, daily).transform(warnings_of);
 }
 
-std::expected<std::vector<Warning>, Error> write_station_netcdf(
+std::expected<std::vector<Warning>, Error> write_table(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
-    const FaultInjector& fault) {
-  auto plan = plan_write(table, options, {});
+    const FaultInjector& fault, const MaybeDaily& daily) {
+  auto plan = plan_write(table, options, {}, daily);
   if (not plan) {
     return std::unexpected{std::move(plan).error()};
   }
@@ -864,6 +1036,22 @@ std::expected<std::vector<Warning>, Error> write_station_netcdf(
     return std::unexpected{std::move(written).error()};
   }
   return warnings_of(*plan);
+}
+
+}  // namespace station_nc
+
+std::expected<std::vector<Warning>, Error> validate_station_netcdf(
+    const core::StationTable& table, const StationNcWriteOptions& options,
+    const StationNcWriteLimits& limits) {
+  return station_nc::validate_table(table, options, limits, std::nullopt);
+}
+
+std::expected<std::vector<Warning>, Error> write_station_netcdf(
+    const std::filesystem::path& path, const core::StationTable& table,
+    const StationNcWriteOptions& options, std::chrono::sys_seconds now,
+    const FaultInjector& fault) {
+  return station_nc::write_table(path, table, options, now, fault,
+                                 std::nullopt);
 }
 
 }  // namespace detail

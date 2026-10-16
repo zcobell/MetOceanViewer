@@ -7,6 +7,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
@@ -134,6 +136,18 @@ struct ImedsFile {
 [[nodiscard]] std::expected<std::vector<Warning>, Error> write_imeds(
     const std::filesystem::path& path, const core::StationTable& table,
     std::string_view source = "MetOceanViewer");
+
+/// IMEDS has no daily form (decision 34): its rows are instants, and a local
+/// calendar day is not one. Daily values do not compile; a caller that has
+/// to ask at run time (the CLI, before it fetches; the UI's format menu) asks
+/// io::accepts_daily(ExportFormat::imeds) (export_format.hpp) and reports
+/// FormatErrc::unsupported_cadence.
+std::expected<Read<std::string>, FormatError> format_imeds(
+    std::span<const DailyAtStation> stations,
+    std::string_view source = "MetOceanViewer") = delete;
+std::expected<std::vector<Warning>, Error> write_imeds(
+    const std::filesystem::path& path, std::span<const DailyAtStation> stations,
+    std::string_view source = "MetOceanViewer") = delete;
 
 namespace detail {
 

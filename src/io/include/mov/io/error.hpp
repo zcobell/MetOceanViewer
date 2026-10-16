@@ -247,6 +247,13 @@ enum class FormatErrc : std::uint8_t {
   // station catalog (docs/station-catalog.md)
   future_dated,    // `generated` more than a day after the reader's clock
   wrong_provider,  // a catalog of another provider than the one asked for
+  // daily values (decision 34; docs/station-netcdf.md 16)
+  unsupported_cadence,    // daily values where a format or reader takes
+                          // instants (IMEDS, read_station_netcdf), or the
+                          // reverse (read_daily_station_netcdf)
+  unsupported_statistic,  // a daily statistic the station netCDF format has
+                          // no CF cell method for (subject: the code)
+  time_not_midnight,      // a day of a daily file that is not 00:00
 };
 
 /// A file that parses but does not mean what its format requires.

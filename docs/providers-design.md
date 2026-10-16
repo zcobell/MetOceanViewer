@@ -7,8 +7,8 @@ layers, gates and build plumbing), P1 (§3, the core vocabulary; its deviations 
 revision 2 are in §3.7), P2 (§4, the CO-OPS wire formats; deviations in §4.8), P3
 (§4, the USGS wire formats; deviations in §4.9), P4 (§4, the NDBC wire formats and
 `gunzip`; deviations in §4.10), P5a (§4.6, §4.7: the station catalog and the series
-JSON; deviations in §4.11) and P6 (§5, the fetch layer; its deviations are in §5.7);
-nothing else from P5b on. Phase 2
+JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12) and P6
+(§5, the fetch layer; its deviations are in §5.7); nothing else from P7 on. Phase 2
 (`core`, `io`) is as built;
 the tide engine work packages H1–H9 of `docs/harmonics-engine.md` have not started. Where a header written later disagrees with
 this page, the header wins and this page gets fixed.
@@ -535,6 +535,9 @@ other codes of USGS's statistic table where CF has a method (`sum`, `median`,
 `standard_deviation`, …), and a fallback rule for the rest. `point` is not a valid
 fallback (a daily statistic is not a point value); P5b decides the rule (for example,
 no `cell_methods` and the code kept in an attribute) and documents it in SN.
+Resolved in P5b (§4.12, SN §16.3): the seven codes with a CF method map to it, and every other
+code is refused (`unsupported_statistic`); the code is always kept in `usgs_statistic_id`. No
+`cell_methods` would read as `point` too (CF §7.3's default for an intensive quantity).
 
 ---
 
@@ -684,7 +687,7 @@ As built in P5a: §4.11 (the spec is `docs/station-catalog.md`, the schema
   file as `DailySeries`, never as instants. The exact layout is written into
   `docs/station-netcdf.md` by P5b. CSV: `format_csv` gains a `DailySeries` overload whose
   time cell is `yyyy-mm-dd` (§13.2 asks about the column name). IMEDS has no overload; the
-  CLI reports `unsupported_cadence` (a new `FormatErrc`).
+  CLI reports `unsupported_cadence` (a new `FormatErrc`). As built in P5b: §4.12.
 - io `WarningCode` gains `provisional_samples`, `qualified_samples`, `unknown_sensor`,
   `station_skipped`; `Error` gains HE's `JsonError` (H5).
 
@@ -928,6 +931,33 @@ Regressions in P4 (`[regression]`):
 
 Fuzz targets: `fuzz_ndbc_stdmet` (also: no present sample equals its column's 9-filled
 value), `fuzz_ndbc_active_stations`, and HE §6.7's `fuzz_gunzip` (§10.4).
+
+### 4.12 As built (P5b): the daily outputs
+
+P5b built the daily file of the station netCDF format, version 1.1 (`docs/station-netcdf.md`
+§16, the spec; §13 the version), the daily CSV and the IMEDS refusal. The daily values travel
+as P5a's `io::DailyAtStation` (a `FileStation`, a `DailySeries`, an optional sublocation), which
+the review round moved with `ColumnSublocation` from `series_json.hpp` to
+`mov/io/daily_at_station.hpp`: every writer takes it, none includes another writer's header, and
+core has no operation over it.
+
+| §4.7 says | Built | Why |
+|---|---|---|
+| `write_station_netcdf(path, span<const AtStation<FileStation, DailySeries>>, options)` | `write_station_netcdf(path, span<const DailyAtStation>, options, now)` and `validate_station_netcdf(span<const DailyAtStation>, options)`; one data variable per file (every series of the first's quantity, label, unit, datum and statistic, else `inconsistent_metadata`; one per station) | `DailyAtStation` carries the sublocation (decision 37), which the file keeps in a `sublocation` variable. A station has one time axis (SN §2.2), and a site's other statistics or sensors have their own days |
+| `time` at 00:00 with `time_basis`; `cell_methods = "time: <mean\|minimum\|maximum\|point> (interval: 1 day)"` | `time` unchanged in encoding (ms at each day's 00:00) with `time_basis = "local_calendar_day"`; `time:bounds` naming `time_bnds` (each day's cell); `cell_methods = "time: <method>"` from `io::daily_cell_method`; `usgs_statistic_id` | CF §7.3 asks for bounds with any method but `point` (cfchecks warns without them); CF §7.3.2's `interval` is the spacing of the source data, not the cell; `point` is no daily statistic (N5) |
+| the fallback rule (N5) | total: `daily_cell_method(StatisticId) -> optional<CellMethod>`, an enum with a constexpr `to_string`: 00001 maximum, 00002 minimum, 00003 mean, 00006 sum, 00007 mode, 00008 median, 00009 standard_deviation, through named `StatisticId` constructors core gained (`sum`, `mode`, `median`, `standard_deviation`), so the table has no failure path; any other code refused (`unsupported_statistic`, a new `FormatErrc`), checked once where the daily values become a table (the writer's `DailyColumn` carries the resolved method) | CF has no method for the others (percentiles, N-day means, tidal extremes, AM/PM, the value at a time of day, skewness) or one with another unit (variance); a file without `cell_methods` would read as point values |
+| — | the statistic decides: a daily sum or standard deviation converts to the canonical unit by scale only (an offset is `noncanonical_unit`); the sum of a temperature is `unsupported_statistic`; a standard deviation of any temperature, registry or generic, is `units_metadata = "temperature: difference"` | the values are not on the unit's scale (CF Appendix E); a sum of temperatures means nothing |
+| the reader returns a daily file as `DailySeries` | `read_daily_station_netcdf(path, which, ctx[, options])` -> `Read<DailyStationFile>{vector<DailyAtStation>, DailyOrigin{version, layout, statistic}}`; `V5Origin` gains `optional<DailyBasis{statistic}> daily` (engaged for a daily file), which `inspect_station_netcdf` reports; `read_station_netcdf` refuses a daily file (`unsupported_cadence`, subject `local_calendar_day`) and `read_daily_station_netcdf` a file of instants (subject `instant`), and both, with `inspect_station_netcdf`, refuse a `time_basis` they do not know (subject `time:time_basis`, SN §13's must-understand rule); a time that is not 00:00 is `time_not_midnight` (a new `FormatErrc`) | `StationFile` holds a `StationTable` of instants; a second entry point keeps the two kinds of time apart in the types, and a daily origin has no optional statistic |
+| CSV: a `DailySeries` overload, time cell `yyyy-mm-dd` | `format_csv` / `write_csv` over `span<const DailyAtStation>`: `date` in place of `time_utc`, and `statistic` and `sublocation` after `datum` | without them a daily maximum and mean, or two sensors of a site, give identical rows |
+| IMEDS has no overload; the CLI reports `unsupported_cadence` | `format_imeds` / `write_imeds` over `span<const DailyAtStation>` are `= delete` (decision 34), and `mov/io/export_format.hpp` has `ExportFormat` and a constexpr `accepts_daily(ExportFormat)` for the CLI and the UI, which report `unsupported_cadence` | a compile error is the strongest refusal; no caller writes every format through one generic visit, so no run-time overload is kept |
+| SN 1.1 | every file is written as 1.1; 1.0 files read as before; a 1.0 reader refuses a daily file (`dimension_mismatch` on `time_bnds`) rather than read days as instants | SN §13 |
+
+Compliance: the three canonical daily files pass IOOS `cf:1.11`, cfchecks and the xarray check;
+the incomplete one needs three waivers, all about `time_bnds` with `_FillValue` (SN §16.6).
+`tools/cf_waivers.txt` now takes cfchecks WARN lines, every waiver is scoped to the files it
+names (`<file stem>: <finding>`), and a nonzero cfchecks status passes only as the warnings-only
+status of the waived warnings. The structure fuzzer makes one v5 template in three a daily file,
+one of those in two with `sublocation` rows (core-design §7.5).
 
 ---
 
