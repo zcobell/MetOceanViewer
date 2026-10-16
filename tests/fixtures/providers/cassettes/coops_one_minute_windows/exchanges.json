@@ -1,0 +1,16 @@
+{
+ "exchanges": [
+  {
+   "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=one_minute_water_level&application=MetOceanViewer&station=8729840&begin_date=20261001%2000:00&end_date=20261004%2023:59&datum=MSL&time_zone=gmt&units=metric&format=json",
+   "status": 200,
+   "content_type": "application/json;charset=UTF-8",
+   "body": "providers/cassettes/coops_one_minute_windows/body1.json"
+  },
+  {
+   "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=one_minute_water_level&application=MetOceanViewer&station=8729840&begin_date=20261005%2000:00&end_date=20261005%2000:09&datum=MSL&time_zone=gmt&units=metric&format=json",
+   "status": 200,
+   "content_type": "application/json;charset=UTF-8",
+   "body": "providers/cassettes/coops_one_minute_windows/body2.json"
+  }
+ ]
+}

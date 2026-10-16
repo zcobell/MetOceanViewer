@@ -142,3 +142,7 @@ target_sources(
         json/station_catalog_read.cpp
         wire/coops_catalog.cpp
 )
+
+# GitHub's latest release (docs/providers-design.md section 6.8): the update
+# check's target and body reader.
+target_sources(mov_io PRIVATE json/github.cpp)

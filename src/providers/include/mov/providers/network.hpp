@@ -1,0 +1,121 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <map>
+#include <memory>
+#include <optional>
+#include <random>
+
+#include "mov/core/time.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/fetch/gate.hpp"
+#include "mov/fetch/limits.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/fetch/retry.hpp"
+#include "mov/providers/api_key.hpp"
+#include "mov/providers/transport.hpp"
+#include "mov/providers/user_agent.hpp"
+
+namespace mov::providers {
+
+namespace detail {
+class JobBase;
+class ResultCache;
+struct NetworkAccess;
+}  // namespace detail
+
+/// What a provider fetch returns through its future.
+template <class V>
+using Result = std::expected<fetch::Fetched<V>, fetch::Failure>;
+
+/// How one fetch runs: the app's interactive fetches are strict with no
+/// deadline (the user cancels); the CLI's `--partial` is lenient and its
+/// `--timeout` a deadline; catalog refreshes and the update check are
+/// background.
+struct FetchOptions {
+  fetch::Priority priority = fetch::Priority::interactive;
+  fetch::Strictness strictness = fetch::Strictness::strict;
+  std::optional<core::Time> deadline = std::nullopt;
+  /// The Network's (NetworkOptions::retry) when absent.
+  std::optional<fetch::RetryPolicy> retry = std::nullopt;
+};
+
+struct NetworkOptions {
+  fetch::ExchangeLimits limits{};
+  fetch::RetryPolicy retry = fetch::RetryPolicy::defaults();
+  QString user_agent = default_user_agent();
+  /// The result cache's bound (§6.5): estimated bytes and entries.
+  std::size_t cache_bytes = std::size_t{256} << 20;
+  std::size_t cache_entries = 64;
+  /// The clock's reading when the Network is made; it then advances with
+  /// the steady clock. The system clock when absent. For replays and tests
+  /// whose plans depend on `now` (NDBC's sources, the cache's fresh-data
+  /// rule).
+  std::optional<core::Time> clock_start = std::nullopt;
+};
+
+/// The one Network of the process (docs/providers-design.md §6.1), on the
+/// thread that runs the event loop (the GUI thread in the app, the main
+/// thread in the CLI). Every Qt object of a fetch lives on its thread and
+/// every provider's fetch() is called there; what crosses to the pool is
+/// values only. It owns, in destruction order: the jobs (cancelled and
+/// destroyed first), the result cache, the origin gate, the API key, the
+/// transport (last).
+class Network final : public QObject {
+ public:
+  Network(NetworkOptions options, std::unique_ptr<Transport> transport,
+          QObject* parent = nullptr);
+  Network(const Network&) = delete;
+  Network& operator=(const Network&) = delete;
+  Network(Network&&) = delete;
+  Network& operator=(Network&&) = delete;
+  ~Network() override;
+
+  /// The USGS API key, attached as X-Api-Key to requests to Origin::usgs
+  /// and to no other origin. With a key the USGS gate admits more exchanges
+  /// at once; the gate takes the change when it is next idle.
+  void set_usgs_key(std::optional<ApiKey> key);
+
+  [[nodiscard]] const NetworkOptions& options() const noexcept {
+    return options_;
+  }
+
+  /// Jobs alive in the process: 0 once every fetch has finished and the
+  /// deferred deletions ran (the tests' check that no job leaks).
+  [[nodiscard]] static std::size_t live_jobs() noexcept;
+
+ private:
+  friend struct detail::NetworkAccess;
+
+  /// Admits what the gate allows: each admitted exchange starts.
+  void dispatch(const std::vector<fetch::Admit>& admits);
+  /// Re-arms the wake timer at the gate's next_wake().
+  void arm_wake();
+  /// A gate with the key presence of now, once nothing is queued or in
+  /// flight.
+  void maybe_rebuild_gate();
+  [[nodiscard]] core::Time now() const;
+
+  NetworkOptions options_;
+  std::chrono::steady_clock::time_point created_ =
+      std::chrono::steady_clock::now();
+  std::unique_ptr<Transport> transport_;
+  std::optional<ApiKey> key_;
+  fetch::OriginGate gate_;
+  std::optional<fetch::KeyPresence> pending_presence_;
+  QTimer wake_;
+  std::unique_ptr<detail::ResultCache> cache_;
+  std::mt19937_64 jitter_;
+  std::uint32_t next_job_ = 0;
+  std::map<fetch::JobId, std::unique_ptr<detail::JobBase>> jobs_;
+};
+
+}  // namespace mov::providers

@@ -393,3 +393,15 @@ if(Python3_Interpreter_FOUND)
     add_test(NAME json_schemas COMMAND ${Python3_EXECUTABLE} -I "${PROJECT_SOURCE_DIR}/tools/check_json_schemas.py")
     set_tests_properties(json_schemas PROPERTIES SKIP_RETURN_CODE 77)
 endif()
+
+# ---- GitHub (docs/providers-design.md section 6.8) ---------------------------
+#
+# The update check's latest-release body (tests/fixtures/io/github/).
+mov_add_test(mov_io_github_tests SOURCES test_github.cpp LIBRARIES mov::io)
+mov_add_fuzz_test(
+    fuzz_github_release
+    SOURCES fuzz_github_release.cpp
+    LIBRARIES mov::io
+    CORPUS io/github_release
+    MAX_LEN 65536
+)

@@ -81,6 +81,29 @@ function(mov_add_coverage_target)
             ${MOV_COVERAGE_LAYER_FAIL_UNDER}
         )
     endforeach()
+    # With the Qt layers (coverage-qt), providers is held to the overall floor
+    # on its own (docs/providers-design.md §10.6), so the Qt-free layers'
+    # surplus cannot carry it.
+    if(MOV_ENABLE_QT)
+        list(
+            APPEND layer_gates
+            COMMAND
+            ${CMAKE_COMMAND}
+            -E
+            echo
+            "Layer gate src/providers: line coverage >= ${MOV_COVERAGE_FAIL_UNDER}%"
+            COMMAND
+            ${MOV_GCOVR}
+            ${gcovr_common}
+            --json-add-tracefile
+            "${report_dir}/coverage.json"
+            --filter
+            "${PROJECT_SOURCE_DIR}/src/providers/"
+            --txt-summary
+            --fail-under-line
+            ${MOV_COVERAGE_FAIL_UNDER}
+        )
+    endif()
 
     add_custom_target(
         coverage

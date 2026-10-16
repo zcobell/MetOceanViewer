@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <expected>
+#include <string>
+#include <string_view>
+
+#include "mov/core/version.hpp"
+#include "mov/io/error.hpp"
+#include "mov/io/read.hpp"
+#include "mov/io/read_limits.hpp"
+#include "mov/io/wire/origin.hpp"
+
+/// The GitHub REST API's latest release of the project, for the update check
+/// (docs/providers-design.md sections 4.3 and 6.8). The fact is pinned by the
+/// body recorded in tests/fixtures/io/github/ (provenance.txt).
+namespace mov::io::wire::github {
+
+/// `/repos/zcobell/MetOceanViewer/releases/latest` on Origin::github, no
+/// query.
+[[nodiscard]] Composed latest_release_target();
+
+/// The latest published release (GitHub's `releases/latest` never lists a
+/// draft or a pre-release).
+struct ReleaseInfo {
+  /// `tag_name` as written ("v4.5.1").
+  std::string tag;
+  /// The tag without its leading `v`, through core::parse_version (B23: one
+  /// version order, core's).
+  core::VersionNumber version;
+  /// `html_url`, the release page.
+  std::string url;
+  /// `body`, the release notes as raw server text ("" when null): the UI
+  /// shows them as plain text only (B23).
+  std::string notes;
+  friend bool operator==(const ReleaseInfo&, const ReleaseInfo&) = default;
+};
+
+/// Reads a `releases/latest` body: an object whose `tag_name` is a string
+/// that, without one leading `v` or `V`, is `major.minor.patch`; `html_url` a
+/// string; `body` a string or null. Other members are skipped unread.
+/// Errors: as every JSON reader of io (empty_input, not_json, too_large,
+/// Cancelled); `bad_member` for a member missing, of the wrong JSON type, or
+/// repeated, and for a tag that is no version (at the tag).
+[[nodiscard]] std::expected<Read<ReleaseInfo>, Error> parse_latest_release(
+    std::string_view body, const ReadContext& ctx);
+
+}  // namespace mov::io::wire::github

@@ -1,0 +1,48 @@
+Cassettes for the providers' FakeTransport tests (docs/providers-design.md
+§10.2). Each directory's exchanges.json lists the requests, in order, as the
+providers send them (the URL fully encoded, as QnamTransport would put it on
+the wire), with the status, Content-Type, ETag and the body file (a path under
+tests/fixtures/). No exchange carries an API key: none was used, and a test
+checks that no cassette names X-Api-Key or api_key.
+
+Recorded 2026-10-16 between 06:55Z and 07:05Z from the live APIs (US
+Government works, public domain; GitHub's response is the project's own
+release), keyless, with Python's urllib and the User-Agent
+"MetOceanViewer/5.0.0 (+https://github.com/zcobell/MetOceanViewer)". Every
+URL is the one the provider composed for the test's request (the tests print
+any request a cassette does not hold). Bodies are byte for byte, except where
+noted.
+
+  coops_water_level        water_level, 8729840 (Pensacola), MSL, one hour
+                           from 2026-10-01T00:00Z: ten 6-minute records.
+                           (A first attempt answered HTTP 504, a transient
+                           gateway failure; the retry is the recording.)
+  coops_pair               water_level and predictions over that hour: the
+                           two exchanges of observed versus predicted.
+  coops_one_minute_windows one_minute_water_level, 8729840, MSL, from
+                           2026-10-01T00:00Z to 2026-10-05T00:10Z: two
+                           windows (four days, then ten minutes). body1 is
+                           cut: the first three and the last three of its
+                           5760 records, re-serialized compactly by Python's
+                           json (the envelope as served).
+  usgs_continuous          combined-metadata of USGS-01646500 00060 (00011),
+                           then that series' continuous values for
+                           2026-10-01T00:00:00Z/01:59:59Z: 24 values.
+  usgs_daily               combined-metadata of USGS-01646500 00060 (00003),
+                           then the daily means for 2026-09-01/2026-09-10.
+  usgs_sublocations        combined-metadata of USGS-02431011 00065 (00011):
+                           Headwater, Tailwater and Lock Chamber.
+  usgs_site_series         every continuous and daily series of
+                           USGS-01646500 (68 rows).
+  ndbc_latest_month        with the clock at 2026-10-16: Sep/4100292026.txt.gz
+                           (HTTP 404, Apache's HTML page), Sep/41002.txt (the
+                           latest month, not yet finalized) and
+                           realtime2/41002.txt. Both text files are cut: the
+                           two header lines, then Sep/41002.txt's first three
+                           rows (2026-09-01, outside the request: clipped) and
+                           its rows of 2026-09-30 20:00-23:50, and realtime2's
+                           rows of 2026-09-30 23:00 to 2026-10-01 02:50
+                           (newest first, as served).
+  update_latest_release    GitHub's releases/latest of the project: the body
+                           is tests/fixtures/io/github/latest_release.json
+                           (recorded 2026-10-16 06:16Z), with its ETag.

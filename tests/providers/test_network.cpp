@@ -1,0 +1,442 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The Network and its jobs over the FakeTransport
+// (docs/providers-design.md §6.3-§6.5, §10.2): cancellation (cancelChain
+// reaches the job, cancel on a continuation does not), out-of-order
+// completions, the shared cool-down and the priorities of the origin gate,
+// the cache, the key, the deadline, lenient fetches, the destruction order,
+// and that nothing a fetch logs names a URL or the key (L11). Delays only
+// order events here; no test asserts how long anything took.
+
+#include <QByteArray>
+#include <QCoreApplication>
+#include <QFuture>
+#include <QString>
+#include <QUrl>
+#include <QUrlQuery>
+#include <QtGlobal>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+#include <format>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "fake_transport.hpp"
+#include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/usgs.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/providers/api_key.hpp"
+#include "mov/providers/data_providers.hpp"
+#include "mov/test/fixture.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "provider_test_support.hpp"
+
+namespace {
+
+namespace cc = mov::core::coops;
+namespace cu = mov::core::usgs;
+namespace core = mov::core;
+using namespace mov::providers;
+using namespace mov::providers::test;
+using Kind = FakeLog::Kind;
+
+cc::Request one_minute(core::TimeRange range) {
+  return {.station = station<core::provider::Coops>("8729840"),
+          .range = range,
+          .product = cc::WaterLevel{
+              .kind = cc::ObservedLevel{.series = cc::Observed::one_minute},
+              .datum = cc::Datum::msl}};
+}
+
+QString query(const HttpRequest& r, const QString& name) {
+  return QUrlQuery{r.url}.queryItemValue(name, QUrl::FullyDecoded);
+}
+
+/// A datagetter body of three one-minute records from the request's
+/// begin_date.
+QByteArray coops_body(const HttpRequest& r) {
+  const QString begin = query(r, QStringLiteral("begin_date"));
+  // "yyyyMMdd HH:mm" to "yyyy-MM-dd HH:mm"
+  const QString day = begin.left(4) + "-" + begin.mid(4, 2) + "-" +
+                      begin.mid(6, 2) + begin.mid(8);
+  QByteArray body = R"({"metadata":{"id":"8729840"},"data":[)";
+  for (int i = 0; i < 3; ++i) {
+    body += std::format(
+                R"({}{{"t":"{}{}","v":"{}","s":"0","f":"0,0,0,0","q":"v"}})",
+                i == 0 ? "" : ",", day.left(15).toStdString(), i, i)
+                .c_str();
+  }
+  return body + "]}";
+}
+
+FakeResponse ok(QByteArray body) {
+  return FakeResponse{.body = std::move(body)};
+}
+
+/// The first time each URL was started, in order.
+std::vector<QString> started(const FakeLog& log) {
+  std::vector<QString> out;
+  for (const auto& e : log.events) {
+    if (e.kind == Kind::started) {
+      out.push_back(e.url);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("cancelChain on a two-level continuation reaches the job",
+          "[providers][network][cancel]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+  CoopsProvider provider{*fake.network};
+  QFuture<Result<CoopsValue>> head =
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 2))));
+  auto tail = head.then([](Result<CoopsValue> r) { return r; })
+                  .then([](Result<CoopsValue> r) { return r.has_value(); });
+  REQUIRE(mov::test::drive_until(
+      [&] { return fake.log->count(Kind::started) == 1; }, 30s));
+  tail.cancelChain();
+  CHECK(head.isCanceled());
+  REQUIRE(mov::test::drive_until(
+      [&] { return fake.log->count(Kind::aborted) == 1; }, 30s));
+  CHECK(not finish(head).has_value());
+  CHECK(fake.log->count(Kind::completed) == 0);
+}
+
+TEST_CASE("cancel on a continuation does not reach the job (§1.5)",
+          "[providers][network][cancel]") {
+  auto fake = fake_network([](const HttpRequest& r) {
+    FakeResponse response = ok(coops_body(r));
+    response.delay = 100ms;
+    return response;
+  });
+  CoopsProvider provider{*fake.network};
+  QFuture<Result<CoopsValue>> head =
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))));
+  auto tail = head.then([](Result<CoopsValue> r) { return r.has_value(); });
+  tail.cancel();
+  const auto r = finish(head);
+  REQUIRE(r);
+  CHECK(r->has_value());
+  CHECK(fake.log->count(Kind::aborted) == 0);
+}
+
+TEST_CASE("a fetch cancelled before its exchange is sent",
+          "[providers][network][cancel]") {
+  // NDBC takes one exchange at a time: the first fetch holds the origin,
+  // the second waits in the gate and is cancelled there.
+  auto fake = fake_network([](const HttpRequest& r) {
+    return r.url.path().contains(QStringLiteral("41001"))
+               ? FakeResponse{.status = 404, .body = "", .delay = 100ms}
+               : FakeResponse{.status = 404, .body = ""};
+  });
+  NdbcProvider provider{*fake.network};
+  const auto request = [](std::string_view id) {
+    return core::ndbc::StdMet{.station = station<core::provider::Ndbc>(id),
+                              .range = span(at(2020, 1, 1), at(2020, 2, 1))};
+  };
+  auto holder = provider.fetch(request("41001"));
+  auto waiting = provider.fetch(request("41002"));
+  CHECK(fake.log->requests.size() == 1);
+  waiting.cancelChain();
+  CHECK(mov::test::drive(waiting, 30s) ==
+        std::unexpected{mov::test::DriveError::canceled});
+  REQUIRE(finish(holder));
+  REQUIRE(fake.log->requests.size() == 1);
+  CHECK(fake.log->count(Kind::aborted) == 0);
+}
+
+TEST_CASE("a fetch cancelled while its exchange is in flight",
+          "[providers][network][cancel]") {
+  auto fake = fake_network([](const HttpRequest& r) {
+    FakeResponse response = ok(coops_body(r));
+    response.delay = 100ms;
+    return response;
+  });
+  CoopsProvider provider{*fake.network};
+  QFuture<Result<CoopsValue>> f =
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))));
+  f.cancelChain();
+  CHECK(finish(f) == std::unexpected{mov::test::DriveError::canceled});
+  CHECK(fake.log->count(Kind::completed) == 0);
+  CHECK(fake.log->count(Kind::aborted) == 1);
+  CHECK(fake.log->live == 0);
+}
+
+TEST_CASE("cancelling a finished fetch changes nothing",
+          "[providers][network][cancel]") {
+  auto fake =
+      fake_network([](const HttpRequest& r) { return ok(coops_body(r)); });
+  CoopsProvider provider{*fake.network};
+  QFuture<Result<CoopsValue>> f =
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))));
+  const auto r = finish(f);
+  REQUIRE(r);
+  f.cancelChain();
+  CHECK(f.isFinished());
+  CHECK(f.resultCount() == 1);
+}
+
+TEST_CASE("a destroyed Network cancels its jobs before its transport goes",
+          "[providers][network][cancel]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+  CoopsProvider provider{*fake.network};
+  const QFuture<Result<CoopsValue>> f =
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 2))));
+  REQUIRE(mov::test::drive_until(
+      [&] { return fake.log->count(Kind::started) == 1; }, 30s));
+  fake.network.reset();
+  REQUIRE(fake.log->events.size() >= 2);
+  CHECK(fake.log->events.back().kind == Kind::destroyed);
+  CHECK(fake.log->events[fake.log->events.size() - 2].kind == Kind::aborted);
+  CHECK(f.isCanceled());
+  CHECK(finish(f) == std::unexpected{mov::test::DriveError::canceled});
+}
+
+TEST_CASE("completions out of order give the result in plan order",
+          "[providers][network]") {
+  // Three four-day windows; the later window answers first.
+  auto fake = fake_network([](const HttpRequest& r) {
+    FakeResponse response = ok(coops_body(r));
+    const QString begin = query(r, QStringLiteral("begin_date"));
+    response.delay = begin.startsWith(QStringLiteral("20261001"))   ? 600ms
+                     : begin.startsWith(QStringLiteral("20261005")) ? 60ms
+                                                                    : 0ms;
+    return response;
+  });
+  CoopsProvider provider{*fake.network};
+  const auto r = finish(
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 10)))));
+  REQUIRE(r);
+  REQUIRE(*r);
+  const auto& series = std::get<core::TimeSeries>((*r)->value.data);
+  REQUIRE(series.size() == 9);
+  CHECK(series.times().front() == at(2026, 10, 1));
+  CHECK(series.times().back() == at(2026, 10, 9, 0, 2));
+  // The second window answered first.
+  const auto first_done = std::ranges::find(fake.log->events, Kind::completed,
+                                            &FakeLog::Entry::kind);
+  REQUIRE(first_done != fake.log->events.end());
+  CHECK(first_done->url.contains(QStringLiteral("20261005")));
+}
+
+TEST_CASE("a lenient fetch keeps the windows that parsed (--partial)",
+          "[providers][network]") {
+  auto fake = fake_network([](const HttpRequest& r) {
+    const QString begin = query(r, QStringLiteral("begin_date"));
+    return begin.startsWith(QStringLiteral("20261005")) ? ok("{\"data\": [")
+                                                        : ok(coops_body(r));
+  });
+  CoopsProvider provider{*fake.network};
+  const auto r = finish(
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 6))),
+                     FetchOptions{.priority = mov::fetch::Priority::interactive,
+                                  .strictness = mov::fetch::Strictness::lenient,
+                                  .deadline = std::nullopt,
+                                  .retry = std::nullopt}));
+  REQUIRE(r);
+  REQUIRE(*r);
+  CHECK(std::get<core::TimeSeries>((*r)->value.data).size() == 3);
+  std::size_t failed = 0;
+  for (const auto& w : (*r)->trail.warnings) {
+    if (const auto* f = std::get_if<mov::fetch::FetchWarning>(&w)) {
+      failed += std::holds_alternative<mov::fetch::UnitFailed>(*f) ? 1U : 0U;
+    }
+  }
+  CHECK(failed == 1);
+}
+
+TEST_CASE("a deadline ends a hung fetch", "[providers][network]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+  CoopsProvider provider{*fake.network};
+  const auto deadline = std::chrono::time_point_cast<std::chrono::milliseconds>(
+                            std::chrono::system_clock::now()) +
+                        std::chrono::milliseconds{150};
+  const auto r = finish(
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 2))),
+                     FetchOptions{.priority = mov::fetch::Priority::interactive,
+                                  .strictness = mov::fetch::Strictness::strict,
+                                  .deadline = deadline,
+                                  .retry = std::nullopt}));
+  REQUIRE(r);
+  REQUIRE(not *r);
+  CHECK(std::holds_alternative<mov::fetch::DeadlineExceeded>(r->error().error));
+  CHECK(fake.log->count(Kind::aborted) == 1);
+}
+
+TEST_CASE("a cached result is a ready future of its own",
+          "[providers][network][cache]") {
+  auto fake =
+      fake_network([](const HttpRequest& r) { return ok(coops_body(r)); });
+  CoopsProvider provider{*fake.network};
+  const auto request =
+      one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10)));
+  const auto first = finish(provider.fetch(request));
+  REQUIRE(first);
+  REQUIRE(*first);
+  const QFuture<Result<CoopsValue>> again = provider.fetch(request);
+  CHECK(again.isFinished());
+  QFuture<Result<CoopsValue>> third = provider.fetch(request);
+  third.cancelChain();  // one consumer's cancel leaves the other's result
+  const auto second = finish(again);
+  REQUIRE(second);
+  CHECK(*second == *first);
+  CHECK(fake.log->requests.size() == 1);
+}
+
+TEST_CASE("a range that ends near now is not cached",
+          "[providers][network][cache]") {
+  auto fake =
+      fake_network([](const HttpRequest& r) { return ok(coops_body(r)); });
+  CoopsProvider provider{*fake.network};
+  const auto now = std::chrono::floor<std::chrono::minutes>(
+      std::chrono::system_clock::now());
+  const auto request = one_minute(
+      span(core::Time{now - std::chrono::minutes{30}}, core::Time{now}));
+  REQUIRE(finish(provider.fetch(request)));
+  REQUIRE(finish(provider.fetch(request)));
+  CHECK(fake.log->requests.size() == 2);
+}
+
+TEST_CASE("the API key goes to USGS only, never into a URL",
+          "[providers][network][key]") {
+  auto fake = fake_network([](const HttpRequest& r) {
+    if (r.origin == mov::fetch::Origin::usgs) {
+      return FakeResponse{.status = 404, .body = "{}"};
+    }
+    return ok(coops_body(r));
+  });
+  fake.network->set_usgs_key(*ApiKey::make("k3y-for-tests"));
+  CoopsProvider coops{*fake.network};
+  UsgsProvider usgs{*fake.network};
+  REQUIRE(finish(
+      coops.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))))));
+  REQUIRE(finish(usgs.series(station<core::provider::Usgs>("USGS-01646500"))));
+  REQUIRE(fake.log->requests.size() == 2);
+  for (const HttpRequest& r : fake.log->requests) {
+    const bool usgs_origin = r.origin == mov::fetch::Origin::usgs;
+    CHECK(r.api_key.has_value() == usgs_origin);
+    CHECK(not r.url.toString().contains(QStringLiteral("k3y")));
+    CHECK(not r.url.toString().contains(QStringLiteral("api_key")));
+    CHECK(r.user_agent.startsWith("MetOceanViewer/"));
+  }
+  fake.network->set_usgs_key(std::nullopt);
+  REQUIRE(finish(usgs.series(station<core::provider::Usgs>("USGS-01646501"))));
+  CHECK(not fake.log->requests.back().api_key.has_value());
+}
+
+TEST_CASE("a 429 cools the origin down for every job",
+          "[providers][network][gate]") {
+  // NDBC takes one exchange at a time. Job A's first answer is 429 with
+  // Retry-After 1; job B, queued behind it, starts only after the pause.
+  int calls = 0;
+  std::vector<std::chrono::steady_clock::time_point> sent;
+  auto fake = fake_network([&](const HttpRequest&) {
+    sent.push_back(std::chrono::steady_clock::now());
+    if (++calls == 1) {
+      return FakeResponse{.status = 429, .body = "", .retry_after = "1"};
+    }
+    return FakeResponse{.status = 404, .body = ""};
+  });
+  NdbcProvider provider{*fake.network};
+  const core::ndbc::StdMet a{.station = station<core::provider::Ndbc>("41002"),
+                             .range = span(at(2020, 1, 1), at(2020, 2, 1))};
+  const core::ndbc::StdMet b{.station = station<core::provider::Ndbc>("42040"),
+                             .range = span(at(2020, 1, 1), at(2020, 2, 1))};
+  auto fa = provider.fetch(a);
+  auto fb = provider.fetch(b);
+  REQUIRE(mov::test::drive(fa, 60s));
+  REQUIRE(finish(fb));
+  REQUIRE(sent.size() == 3);
+  // A lower bound only, never how long it took: the gate holds the origin
+  // for the 1 s pause, which its millisecond clock rounds (the 429 is seen
+  // after the first send), so the next send comes no sooner than ~0.9 s.
+  CHECK(sent[1] - sent[0] >= std::chrono::milliseconds{900});
+}
+
+TEST_CASE("background work waits while interactive work is queued",
+          "[providers][network][gate]") {
+  auto fake = fake_network([](const HttpRequest&) {
+    return FakeResponse{.status = 404, .body = "", .delay = 50ms};
+  });
+  NdbcProvider provider{*fake.network};
+  const auto request = [](std::string_view id) {
+    return core::ndbc::StdMet{.station = station<core::provider::Ndbc>(id),
+                              .range = span(at(2020, 1, 1), at(2020, 2, 1))};
+  };
+  auto blocker = provider.fetch(request("41001"));
+  auto background =
+      provider.fetch(request("41002"),
+                     FetchOptions{.priority = mov::fetch::Priority::background,
+                                  .strictness = mov::fetch::Strictness::strict,
+                                  .deadline = std::nullopt,
+                                  .retry = std::nullopt});
+  auto interactive = provider.fetch(request("41003"));
+  REQUIRE(mov::test::drive(blocker, 60s));
+  REQUIRE(mov::test::drive(background, 60s));
+  REQUIRE(finish(interactive));
+  const auto order = started(*fake.log);
+  REQUIRE(order.size() == 3);
+  CHECK(order[1].contains(QStringLiteral("41003")));
+  CHECK(order[2].contains(QStringLiteral("41002")));
+}
+
+namespace {
+
+std::mutex captured_mutex;
+std::vector<std::string> captured;
+
+void capture(QtMsgType /*type*/, const QMessageLogContext& /*context*/,
+             const QString& message) {
+  const std::lock_guard lock{captured_mutex};
+  captured.push_back(message.toStdString());
+}
+
+}  // namespace
+
+TEST_CASE("nothing a fetch logs names a URL or the key (L11)",
+          "[providers][network][L11][regression]") {
+  {
+    const std::lock_guard lock{captured_mutex};
+    captured.clear();
+  }
+  const QtMessageHandler previous = qInstallMessageHandler(capture);
+  {
+    auto fake = fake_network([](const HttpRequest& r) {
+      if (r.origin == mov::fetch::Origin::usgs) {
+        return FakeResponse{.status = 500, .body = "down"};
+      }
+      return ok(coops_body(r));
+    });
+    fake.network->set_usgs_key(*ApiKey::make("k3y-for-tests"));
+    CoopsProvider coops{*fake.network};
+    UsgsProvider usgs{*fake.network};
+    CHECK(finish(coops.fetch(
+        one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))))));
+    CHECK(
+        finish(usgs.series(station<core::provider::Usgs>("USGS-01646500"),
+                           FetchOptions{.retry = *mov::fetch::RetryPolicy::make(
+                                            {.max_attempts = 1})}))
+            .has_value());
+  }
+  qInstallMessageHandler(previous);
+  const std::lock_guard lock{captured_mutex};
+  for (const std::string& m : captured) {
+    CHECK(m.find("http") == std::string::npos);
+    CHECK(m.find("k3y") == std::string::npos);
+  }
+}

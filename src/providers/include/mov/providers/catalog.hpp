@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+// Station catalogs (docs/providers-design.md §6.7, §7): the build from the
+// provider's station list, and the store that loads the catalog in use
+// (the snapshot compiled into the program, or the newer cache in the app's
+// data directory) and refreshes it in the background.
+
+#include <QFuture>
+#include <filesystem>
+#include <optional>
+#include <variant>
+#include <vector>
+
+#include "mov/fetch/error.hpp"
+#include "mov/io/error.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/io/warning.hpp"
+#include "mov/providers/network.hpp"
+
+namespace mov::providers {
+
+/// A catalog build's options: lenient and in the background (§5.6, §7).
+[[nodiscard]] constexpr FetchOptions catalog_options() noexcept {
+  return FetchOptions{.priority = fetch::Priority::background,
+                      .strictness = fetch::Strictness::lenient,
+                      .deadline = std::nullopt,
+                      .retry = std::nullopt};
+}
+
+/// Builds a provider's catalog from its station list: CO-OPS the four
+/// station lists then each station's datums.json (a station whose datums
+/// failed is kept without a table), USGS the map series of every site, NDBC
+/// activestations.xml. The header's `generated` is the build's start
+/// (whole seconds); its sources are the lists' URLs.
+class CatalogProvider {
+ public:
+  explicit CatalogProvider(Network& network) : network_{&network} {}
+
+  template <io::CatalogProvider P>
+  [[nodiscard]] QFuture<Result<io::Catalog<P>>> fetch(
+      FetchOptions options = catalog_options());
+
+ private:
+  Network* network_;
+};
+
+/// The catalog in use, and what loading it noticed.
+template <io::CatalogProvider P>
+struct Loaded {
+  io::Chosen<P> chosen;
+  /// The chosen catalog's reader warnings.
+  std::vector<io::Warning> warnings;
+  /// The cache that was there but is not valid (unparsable, future-dated,
+  /// another provider's), reported once and ignored (§7).
+  std::optional<io::Error> cache_error;
+};
+
+/// Why a refresh left the catalog in use as it was.
+using RefreshProblem =
+    std::variant<fetch::Failure, io::RefreshRefused, io::Error>;
+
+/// A refresh: the catalog now in use (refreshed and written to the cache),
+/// or why the old one stays; and the fetch's warnings either way.
+template <io::CatalogProvider P>
+struct Refreshed {
+  std::expected<io::Catalog<P>, RefreshProblem> catalog;
+  fetch::Trail trail;
+};
+
+/// Loads and refreshes catalogs. The snapshot is the resource
+/// `:/mov/stations/<provider>.json` (data/stations/ in the source tree);
+/// the cache is `<cache_dir>/<provider>.json`.
+class CatalogStore {
+ public:
+  CatalogStore(Network& network, std::filesystem::path cache_dir)
+      : network_{&network}, cache_dir_{std::move(cache_dir)} {}
+
+  /// QStandardPaths::AppLocalDataLocation/stations: the app and the CLI
+  /// set the same organization and application names, so they share it.
+  [[nodiscard]] static std::filesystem::path default_cache_dir();
+
+  /// The catalog to start with, read off the GUI thread: the cache when it
+  /// is valid and was generated strictly later than the snapshot, else the
+  /// snapshot. An unreadable snapshot is the error (a build fault).
+  template <io::CatalogProvider P>
+  [[nodiscard]] QFuture<std::expected<Loaded<P>, io::Error>> load() const;
+
+  /// Builds a new catalog (CatalogProvider, lenient, background) and, when
+  /// io::accept_refresh takes it over `current` (generated later, at least
+  /// half the stations), writes it to the cache atomically off the GUI
+  /// thread. Whether a refresh is due is io::is_stale's (the app runs it at
+  /// most once per launch).
+  template <io::CatalogProvider P>
+  [[nodiscard]] QFuture<Refreshed<P>> refresh(io::Catalog<P> current);
+
+  [[nodiscard]] std::filesystem::path cache_path(core::DataSource source) const;
+
+ private:
+  Network* network_;
+  std::filesystem::path cache_dir_;
+};
+
+}  // namespace mov::providers

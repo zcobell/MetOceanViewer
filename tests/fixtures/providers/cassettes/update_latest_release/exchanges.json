@@ -1,0 +1,11 @@
+{
+ "exchanges": [
+  {
+   "url": "https://api.github.com/repos/zcobell/MetOceanViewer/releases/latest",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "etag": "W/\"d26a7be78e979137de4ceb5269b5f0647c20bf5a5d9aedf8981071775d9b637a\"",
+   "body": "io/github/latest_release.json"
+  }
+ ]
+}

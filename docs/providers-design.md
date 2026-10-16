@@ -7,8 +7,9 @@ layers, gates and build plumbing), P1 (§3, the core vocabulary; its deviations 
 revision 2 are in §3.7), P2 (§4, the CO-OPS wire formats; deviations in §4.8), P3
 (§4, the USGS wire formats; deviations in §4.9), P4 (§4, the NDBC wire formats and
 `gunzip`; deviations in §4.10), P5a (§4.6, §4.7: the station catalog and the series
-JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12) and P6
-(§5, the fetch layer; its deviations are in §5.7); nothing else from P7 on. Phase 2
+JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12), P6
+(§5, the fetch layer; its deviations are in §5.7) and P7 (§6, the provider specs and
+the Qt edge; deviations in §6.11); nothing else from P8 on. Phase 2
 (`core`, `io`) is as built;
 the tide engine work packages H1–H9 of `docs/harmonics-engine.md` have not started. Where a header written later disagrees with
 this page, the header wins and this page gets fixed.
@@ -1403,6 +1404,43 @@ HE §9.2 with: `core::StopToken` instead of `std::stop_token`; `fetch::Failure` 
 as `QtConcurrent::run(pool, [file, req](QPromise<Result>& p){ … })`, so the promise is
 the task's own and `p.isCanceled()` is the stop token; no `Network`, no gate. The file is
 a `std::shared_ptr<const core::tide::HarmonicsFile>`, immutable.
+
+### 6.11 As built (P7): deviations
+
+P7 built the provider specs in fetch (`mov/fetch/spec/`: `wire.hpp`, `plan.hpp`,
+`finish.hpp`, `coops.hpp`, `usgs.hpp`, `ndbc.hpp`, `catalog.hpp`, `github.hpp`), io's
+GitHub reader (`mov/io/wire/github.hpp`), and the providers layer: `api_key.hpp`,
+`transport.hpp`, `qnam_transport.hpp`, `url.hpp`, `network.hpp`, `data_providers.hpp`,
+`catalog.hpp`, `update_check.hpp`, `describe.hpp`, with the private `job.hpp` and
+`result_cache.hpp`. The tests are the three tiers of §10: the specs through the machine
+with recorded bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
+`FakeTransport` replaying cassettes (`tests/fixtures/providers/cassettes/`,
+`provenance.txt` there), and `QnamTransport` against a local server on loopback
+(`tests/providers/`).
+
+| §6 says | Built | Why |
+|---|---|---|
+| The provider specs are P7's (§5.7), place open | In fetch, Qt-free: `WireSpec` is `FetchSpec` plus `wire(target) -> WireRequest{Target, if_none_match}` and `parse(target, Body{text, content_type, etag}, ctx) -> expected<Read<SlotResult<Parsed>>, Error>`; `OneStage<S>` and `TwoStages<S1, Bind, S2>` name a fetch's machine, events and steps, and `SpecByTarget`/`SpecByPart` find the spec that answers a `Parse<T>` or `Merge<P>` | The rules that go wrong (paging, the echo rule, clipping, the folds) are tested in virtual time under fetch's 90 % gate, and the CLI runs the same specs. A target carries what its parse needs (USGS: the epoch; NDBC: the extent), because stage 2's request lives inside `Then`, out of the job's reach. |
+| `Transport::start(const fetch::Send&, const RequestHeaders&, receiver, Done)` | `start(HttpRequest{url, origin, user_agent, api_key, if_none_match}, receiver, Done)`, `Done` taking `Completion{Outcome, body, content_type, etag}`; `Exchange` owns an `ExchangeControl` | The Network builds the request (URL, headers, the key for USGS only), so a transport sees only HTTP. |
+| Redirects "only https with the request's own host and port" | The request's own scheme, host and port | Every request is https (`base()`, `Verbatim`), so it is the same rule; stated this way it is testable over loopback http, where the fourth same-origin redirect, another port and another scheme are each refused. |
+| Body cap: the transport counts decompressed bytes | `fetch::ThroughputCheck` judges the bytes read at every `readyRead` (body cap and `too_slow`); a network-level error (Qt's 1-199) wins over a status already received; Qt's `UnknownContentError` with `Content-Encoding` is `body_too_large` | A timeout or a dropped connection after the headers cuts the body: it is not a response. |
+| The gate is released when a completion arrives | After the machine has seen the completion | A 429's `CoolDown` reaches the gate before the next exchange to that origin is admitted (the tests' two jobs on NDBC). |
+| `OriginGate` keyed by `KeyPresence` | `set_usgs_key` rebuilds the gate when it is next idle | A gate in use keeps its tickets; the presence changes rarely. |
+| `fetch(Request, Priority)` | `fetch(Request, FetchOptions{priority, strictness, deadline, retry})`; `NetworkOptions::clock_start` | The CLI needs `--partial` and `--timeout` (P9b); the update check makes one attempt. A fixed clock start makes NDBC's plans (which depend on `now`) replayable. |
+| `CoopsResult = variant<TimeSeries, ObsVsPred, WindSeries>` | `fetch::coops::Result`, the same, `WindSeries{speed, direction, gust}`; a pair whose one half had no data in any window is that half's `TimeSeries` (with `PartlyAbsent` per window) | Core has no wind type; an `ObsVsPred` cannot hold a missing half. |
+| `NdbcProvider::Value` a one-station `StationTable` | `AtStation<StationId<Ndbc>, vector<TimeSeries>>`, a series per column in key order | A `StationTable` needs the station's name and position, which the request does not carry; the app joins the catalog entry. |
+| Result cache | Type-erased LRU, linear lookup (at most 64 entries), 1 KiB + 24 B per sample; a daily request's end taken as its last day + 14 h | Requests are regular but not ordered or hashed; 64 entries make a scan cheap. |
+| Job | `Job<Plan, Out>` with a finisher (the provider's value and the cache fill, before `Finish`); a parse or merge that throws (only `bad_alloc` can) is `ParseError{too_large}`; jobs are owned by the Network and deleted later when they finish | A task that ended without a result would leave the machine waiting forever. |
+| Catalogs | `CatalogProvider::fetch<P>()` (lenient, background) builds `io::Catalog<P>` with the header's `generated` the build's start and the lists' URLs as sources. CO-OPS: `Then<CoopsListsSpec, CoopsBind, CoopsDatumsSpec>`; every datums unit holds the listed entries (`shared_ptr<const>`), so a station whose `datums.json` failed is kept without a table. USGS: the rows grouped into sites (a site that repeats a series id is left out, `station_skipped` `duplicate_series`). NDBC: every listed station but the DART-only ones (`dart="y"`, `met="n"`; `station_skipped` `dart_only`). `CatalogStore{load<P>, refresh<P>}`: `load` reads the snapshot resource and the cache off the GUI thread and applies `choose_catalog`; `refresh` builds, applies `accept_refresh` and writes the cache with `write_station_catalog` on the pool | A stage's merge sees only parts, so the datums stage carries the entries; the NDBC filter is the one the station list supports (§4.10: `met` alone is no filter). |
+| Snapshots | `data/stations/{noaa_coops,usgs,ndbc}.json` compiled in as `:/mov/stations/<provider>.json`; placeholders (no stations, generated 2026-01-01) until P10 | The loading and refresh path is P7's, the content P10's. |
+| Update check | `UpdateCheck::fetch(ReleaseRequest{etag})`, background, one attempt; `classify_update(result, current)` gives `UpdateAvailable`, `NoNewerRelease` or `CheckSkipped` (every failure, 304 included). The body reader is io's new `wire::github::parse_latest_release` (tested, fuzzed: `fuzz_github_release`) | A skipped check is not an error to show (§6.8). |
+| `describe()` | `describe.hpp`: `describe(Failure / Error / io::Error / UnitLabel / Warning / io::Warning / ApiKey)` and `escape_server_text` (control bytes and DEL as `\xNN`) | §6.9. |
+| Qt keywords | `mov_providers` defines `QT_NO_KEYWORDS` (PUBLIC) | fetch names a member `slots`; the Qt layers spell `Q_SIGNALS`, `Q_SLOTS`, `Q_EMIT`. |
+| `drive(QFuture, timeout)` asserts no job is alive | `drive` returns `expected<T, DriveError{timed_out, canceled}>` and runs the deferred deletions; the providers' tests check `Network::live_jobs() == 0` after it (`finish()`) | `tests/support` does not link providers. |
+| `tests/support/local_http_server` | `tests/providers/local_http_server` | Only the providers' tests use it. |
+| Cassettes recorded with `--record-cassette` | Recorded for P7 from the live APIs with a throw-away script; a cassette's body is a path under `tests/fixtures/` (the io recordings are reused) | The CLI's recorder is P9b's. |
+| fetch's `ndbc::month_token` dropped for io's | Kept; a test pins the two equal | Removing P6's public function is not P7's to do. |
+| §10.6: providers 85 % | coverage-qt gates `src/providers` at the overall 80 % on its own (87.8 % at P7; fetch 96.3 %); the CI coverage job runs coverage-qt | The Qt-free layers' surplus cannot carry it; the target stays 85 %. |
 
 ---
 

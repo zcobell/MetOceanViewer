@@ -1,0 +1,10 @@
+{
+ "exchanges": [
+  {
+   "url": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/combined-metadata/items?monitoring_location_id=USGS-01646500&data_type=Continuous%20values,Daily%20values&properties=id,parameter_code,parameter_name,statistic_id,primary,unit_of_measure,begin,end,sublocation_identifier,web_description&skipGeometry=true&limit=50000&f=json",
+   "status": 200,
+   "content_type": "application/json; charset=utf-8",
+   "body": "providers/cassettes/usgs_site_series/body1.json"
+  }
+ ]
+}

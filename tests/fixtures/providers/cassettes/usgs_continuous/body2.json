@@ -1,0 +1,303 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:00:00+00:00",
+        "value": "2700",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "1372955a-6ca5-4796-a862-97aaea207706",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:05:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "2c3e7309-6f52-4892-8c80-6bcf176c55f4",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:10:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "085d5577-3150-43ce-a896-5a958e06459b",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:15:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "6e4da27c-49f4-4944-b840-e611bd1263db",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:20:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "26652843-efbd-46e2-88d6-7782bee2cc2e",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:25:00+00:00",
+        "value": "2700",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "ab99aff5-b636-4f39-b5b2-c738f0ef50ae",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:30:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "f972da53-2ac6-4c44-9596-cf8c46a24780",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:35:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "2f50bf17-1351-4740-8af2-af8fcc27ab0e",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:40:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "351f1871-d6d4-49cb-b55f-dcd14342a608",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:45:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "8f850848-a738-4a26-b277-b8174110d324",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:50:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "c9dda759-e362-4cea-b282-defced4f0488",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T00:55:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "a7709499-7226-4613-af77-5e80eb116a91",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:00:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "40888331-2b7e-419e-8d98-cc4b88ff1345",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:05:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "e16669ac-6be2-4041-b3b4-9a43687d2501",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:10:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "01187176-e7b4-41e3-bcc4-a1408abc22c8",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:15:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "75c2a714-567a-44be-ae6a-e7ac6e4d1b66",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:20:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "c68b2891-bbbc-4059-8d50-63c70846143a",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:25:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "b9d21bde-e9e7-4927-ab9a-11da1f131d98",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:30:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "a98b826d-85a6-4553-a846-0a6619962e25",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:35:00+00:00",
+        "value": "2800",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "361c36e5-98cb-4362-814c-80c47bdeed98",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:40:00+00:00",
+        "value": "2750",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "22d98c23-d8b4-43ab-822c-b35b07685827",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:45:00+00:00",
+        "value": "2800",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "7b4db2d8-ed56-4865-8b25-fb1613e46e77",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:50:00+00:00",
+        "value": "2800",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "14e26fa9-915b-4603-8e38-a3d25db2db89",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-10-01T01:55:00+00:00",
+        "value": "2800",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "185ce2fc-fdbd-486f-9cfe-77ff0295d4f4",
+      "geometry": null
+    }
+  ],
+  "numberReturned": 24,
+  "links": [
+    {
+      "type": "application/geo+json",
+      "rel": "self",
+      "title": "This document as GeoJSON",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items?f=json&time_series_id=66a4e3fb8abe42fcb0942b5c0fe98f68&datetime=2026-10-01T00%3A00%3A00Z%2F2026-10-01T01%3A59%3A59Z&properties=time,value,approval_status,qualifier&skipGeometry=true&limit=50000"
+    },
+    {
+      "rel": "alternate",
+      "type": "application/ld+json",
+      "title": "This document as RDF (JSON-LD)",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items?f=jsonld&time_series_id=66a4e3fb8abe42fcb0942b5c0fe98f68&datetime=2026-10-01T00%3A00%3A00Z%2F2026-10-01T01%3A59%3A59Z&properties=time,value,approval_status,qualifier&skipGeometry=true&limit=50000"
+    },
+    {
+      "type": "text/html",
+      "rel": "alternate",
+      "title": "This document as HTML",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items?f=html&time_series_id=66a4e3fb8abe42fcb0942b5c0fe98f68&datetime=2026-10-01T00%3A00%3A00Z%2F2026-10-01T01%3A59%3A59Z&properties=time,value,approval_status,qualifier&skipGeometry=true&limit=50000"
+    },
+    {
+      "type": "text/csv; charset=utf-8",
+      "rel": "alternate",
+      "title": "This document as CSV",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous/items?f=csv&time_series_id=66a4e3fb8abe42fcb0942b5c0fe98f68&datetime=2026-10-01T00%3A00%3A00Z%2F2026-10-01T01%3A59%3A59Z&properties=time,value,approval_status,qualifier&skipGeometry=true&limit=50000"
+    },
+    {
+      "type": "application/json",
+      "title": "Continuous values",
+      "rel": "collection",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/continuous"
+    }
+  ],
+  "timeStamp": "2026-10-16T07:07:23.323622Z"
+}
