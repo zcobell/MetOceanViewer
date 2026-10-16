@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -51,6 +52,10 @@ enum class OutputFormat : std::uint8_t { netcdf, imeds, csv, json };
 
 /// The text formats among them: the ones that can go to standard output.
 enum class TextFormat : std::uint8_t { imeds, csv, json };
+
+/// The text format an output format is, or nullopt for station netCDF
+/// (binary).
+[[nodiscard]] std::optional<TextFormat> text_format(OutputFormat format);
 
 /// A file, written atomically: the target is either untouched or complete.
 struct FileOutput {
@@ -126,6 +131,38 @@ struct ConvertCommand {
 /// How `hwm-stats` prints its report.
 enum class ReportFormat : std::uint8_t { text, json };
 
+/// The seven error class breaks of `hwm-stats`: the numbers as the user gave
+/// them (in the report's unit, reported back exactly) and the classes they
+/// make.
+class ClassBreaks {
+ public:
+  using Values = std::array<double, 7>;
+
+  /// The breaks `values` in `unit`, or why they make no classes.
+  [[nodiscard]] static std::expected<ClassBreaks, core::ClassBreaksError> make(
+      const Values& values, core::LengthUnit unit);
+
+  /// -5, -3.5, -1.5, 0, 1.5, 3.5, 5 ft for feet; -1.5, -1, -0.5, 0, 0.5, 1,
+  /// 1.5 m otherwise.
+  [[nodiscard]] static ClassBreaks default_for(core::LengthUnit unit);
+
+  [[nodiscard]] const Values& as_given() const& noexcept { return values_; }
+  const Values& as_given() const&& = delete;
+  [[nodiscard]] const core::ErrorClasses& classes() const& noexcept {
+    return classes_;
+  }
+  const core::ErrorClasses& classes() const&& = delete;
+
+  friend bool operator==(const ClassBreaks&, const ClassBreaks&) = default;
+
+ private:
+  ClassBreaks(const Values& values, const core::ErrorClasses& classes)
+      : values_{values}, classes_{classes} {}
+
+  Values values_;
+  core::ErrorClasses classes_;
+};
+
 /// `metocean-data hwm-stats FILE --units ft|m ...`: the statistics of a
 /// high-water-mark file (what MetOceanHWMStats printed, docs/cli.md).
 struct HwmStatsCommand {
@@ -134,9 +171,8 @@ struct HwmStatsCommand {
   /// file does not say, and lengths are reported in it.
   core::LengthUnit unit;
   core::Intercept intercept;
-  /// The seven class breaks, from `--breaks` (in `unit`) or the default of
-  /// the unit.
-  core::ErrorClasses classes;
+  /// From `--breaks` (in `unit`) or the default of the unit.
+  ClassBreaks breaks;
   ReportFormat format;
   friend bool operator==(const HwmStatsCommand&,
                          const HwmStatsCommand&) = default;

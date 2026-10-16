@@ -39,8 +39,16 @@ struct Row {
   std::string_view phrase;
 };
 
-template <class E, std::size_t N>
-constexpr bool in_order(const std::array<Row<E>, N>& rows, E last) {
+/// A row with a token only, for codes whose text is composed elsewhere.
+template <class E>
+struct TokenRow {
+  constexpr TokenRow(E c, std::string_view t) noexcept : code{c}, token{t} {}
+  E code;
+  std::string_view token;
+};
+
+template <class R, std::size_t N, class E>
+constexpr bool in_order(const std::array<R, N>& rows, E last) {
   if (static_cast<std::size_t>(last) + 1 != N) {
     return false;
   }
@@ -52,8 +60,8 @@ constexpr bool in_order(const std::array<Row<E>, N>& rows, E last) {
   return true;
 }
 
-template <class E, std::size_t N>
-constexpr const Row<E>& row_of(const std::array<Row<E>, N>& rows, E code) {
+template <class R, std::size_t N, class E>
+constexpr const R& row_of(const std::array<R, N>& rows, E code) {
   return rows[static_cast<std::size_t>(code)];
 }
 
@@ -353,28 +361,20 @@ constexpr std::array warning_codes{
 };
 static_assert(in_order(warning_codes, WarningCode::station_lists_disagree));
 
+// Tokens only: usage_message composes each code's text around its subject.
 constexpr std::array usage_codes{
-    Row<UsageErrc>{UsageErrc::missing_command, "missing_command",
-                   "no command given"},
-    Row<UsageErrc>{UsageErrc::unknown_command, "unknown_command",
-                   "unknown command"},
-    Row<UsageErrc>{UsageErrc::unknown_option, "unknown_option",
-                   "unknown option"},
-    Row<UsageErrc>{UsageErrc::missing_value, "missing_value",
-                   "this option needs a value"},
-    Row<UsageErrc>{UsageErrc::unexpected_value, "unexpected_value",
-                   "this option takes no value"},
-    Row<UsageErrc>{UsageErrc::repeated_option, "repeated_option",
-                   "this option is given more than once"},
-    Row<UsageErrc>{UsageErrc::missing_argument, "missing_argument", "missing"},
-    Row<UsageErrc>{UsageErrc::extra_argument, "extra_argument",
-                   "unexpected argument"},
-    Row<UsageErrc>{UsageErrc::bad_value, "bad_value", "invalid value"},
-    Row<UsageErrc>{UsageErrc::format_mismatch, "format_mismatch",
-                   "no output format"},
-    Row<UsageErrc>{UsageErrc::not_applicable, "not_applicable",
-                   "does not apply"},
-    Row<UsageErrc>{UsageErrc::legacy_option, "legacy_option", "is a v4 option"},
+    TokenRow<UsageErrc>{UsageErrc::missing_command, "missing_command"},
+    TokenRow<UsageErrc>{UsageErrc::unknown_command, "unknown_command"},
+    TokenRow<UsageErrc>{UsageErrc::unknown_option, "unknown_option"},
+    TokenRow<UsageErrc>{UsageErrc::missing_value, "missing_value"},
+    TokenRow<UsageErrc>{UsageErrc::unexpected_value, "unexpected_value"},
+    TokenRow<UsageErrc>{UsageErrc::repeated_option, "repeated_option"},
+    TokenRow<UsageErrc>{UsageErrc::missing_argument, "missing_argument"},
+    TokenRow<UsageErrc>{UsageErrc::extra_argument, "extra_argument"},
+    TokenRow<UsageErrc>{UsageErrc::bad_value, "bad_value"},
+    TokenRow<UsageErrc>{UsageErrc::format_mismatch, "format_mismatch"},
+    TokenRow<UsageErrc>{UsageErrc::not_applicable, "not_applicable"},
+    TokenRow<UsageErrc>{UsageErrc::legacy_option, "legacy_option"},
 };
 static_assert(in_order(usage_codes, UsageErrc::legacy_option));
 
@@ -476,12 +476,15 @@ std::string usage_message(const UsageError& e) {
       return std::format("unknown command {} (commands: convert, hwm-stats)",
                          subject);
     case UsageErrc::unknown_option:
+      return std::format("unknown option {}", subject);
     case UsageErrc::extra_argument:
-      return std::format("{} {}", row_of(usage_codes, e.code).phrase, subject);
+      return std::format("unexpected argument {}", subject);
     case UsageErrc::missing_value:
+      return std::format("{}: this option needs a value", subject);
     case UsageErrc::unexpected_value:
+      return std::format("{}: this option takes no value", subject);
     case UsageErrc::repeated_option:
-      return std::format("{}: {}", subject, row_of(usage_codes, e.code).phrase);
+      return std::format("{}: this option is given more than once", subject);
     case UsageErrc::missing_argument:
       return std::format("missing {}: {}", printable(e.subject),
                          printable(e.expected));
@@ -500,33 +503,68 @@ std::string usage_message(const UsageError& e) {
   std::unreachable();  // the switch is total
 }
 
-std::string_view help_command(HelpTopic topic) noexcept {
+std::string help_command(HelpTopic topic) {
   switch (topic) {
     case HelpTopic::general:
-      return "metocean-data --help";
+      return std::format("{} --help", program_name);
     case HelpTopic::convert:
-      return "metocean-data convert --help";
+      return std::format("{} convert --help", program_name);
     case HelpTopic::hwm_stats:
-      return "metocean-data hwm-stats --help";
+      return std::format("{} hwm-stats --help", program_name);
   }
   std::unreachable();  // the switch is total
 }
 
+/// A code point a terminal acts on rather than shows: C0 and DEL, the C1
+/// controls U+0080-U+009F (U+009B is a CSI), and the bidirectional
+/// overrides and isolates U+202A-U+202E and U+2066-U+2069, which reorder
+/// what follows.
+bool acts_on_terminal(std::string_view sequence) {
+  const auto byte = [&](std::size_t i) {
+    return static_cast<unsigned char>(sequence[i]);
+  };
+  switch (sequence.size()) {
+    case 1:
+      return byte(0) < 0x20U or byte(0) == 0x7FU;
+    case 2:
+      return byte(0) == 0xC2U and byte(1) <= 0x9FU;
+    case 3:
+      return byte(0) == 0xE2U and
+             ((byte(1) == 0x80U and byte(2) >= 0xAAU and byte(2) <= 0xAEU) or
+              (byte(1) == 0x81U and byte(2) >= 0xA6U and byte(2) <= 0xA9U));
+    default:
+      return false;
+  }
+}
+
 // One printable piece of `text` at its start: a well-formed UTF-8 sequence
-// that is not a control character, or one byte written \xNN.
+// that the terminal shows as it is, or the bytes of anything else, each
+// written \xNN (one byte of ill-formed text, all of a sequence the terminal
+// would act on).
 std::size_t append_printable_piece(std::string& out, std::string_view text) {
   const std::size_t length = core::utf8_sequence_length(text);
-  const auto lead = static_cast<unsigned char>(text.front());
-  const bool control = length == 1 and (lead < 0x20U or lead == 0x7FU);
-  if (length == 0 or control) {
-    out += std::format("\\x{:02X}", lead);
-    return 1;
+  const std::string_view sequence = text.substr(0, length == 0 ? 1 : length);
+  if (length == 0 or acts_on_terminal(sequence)) {
+    for (const char c : sequence) {
+      out += std::format("\\x{:02X}", static_cast<unsigned char>(c));
+    }
+    return sequence.size();
   }
-  out.append(text.substr(0, length));
+  out.append(sequence);
   return length;
 }
 
 }  // namespace
+
+std::string describe_station_count(std::size_t count) {
+  if (count == 0) {
+    return "the file has no stations";
+  }
+  if (count == 1) {
+    return "the file has 1 station, index 0";
+  }
+  return std::format("the file has {} stations, 0 to {}", count, count - 1);
+}
 
 std::string printable(std::string_view text) {
   std::string out;
@@ -660,9 +698,6 @@ std::string_view phrase(io::FormatErrc code) noexcept {
 std::string_view phrase(io::WarningCode code) noexcept {
   return row_of(warning_codes, code).phrase;
 }
-std::string_view phrase(UsageErrc code) noexcept {
-  return row_of(usage_codes, code).phrase;
-}
 
 std::string_view token(io::FileOp op) noexcept {
   return row_of(file_ops, op).token;
@@ -678,6 +713,35 @@ std::string_view token(io::FormatErrc code) noexcept {
 }
 std::string_view token(UsageErrc code) noexcept {
   return row_of(usage_codes, code).token;
+}
+
+template <>
+std::size_t count<io::FileOp>() noexcept {
+  return file_ops.size();
+}
+template <>
+std::size_t count<io::ParseErrc>() noexcept {
+  return parse_codes.size();
+}
+template <>
+std::size_t count<io::NcOp>() noexcept {
+  return nc_ops.size();
+}
+template <>
+std::size_t count<io::WrapperFault>() noexcept {
+  return wrapper_faults.size();
+}
+template <>
+std::size_t count<io::FormatErrc>() noexcept {
+  return format_codes.size();
+}
+template <>
+std::size_t count<io::WarningCode>() noexcept {
+  return warning_codes.size();
+}
+template <>
+std::size_t count<UsageErrc>() noexcept {
+  return usage_codes.size();
 }
 
 }  // namespace detail

@@ -31,12 +31,13 @@ using mov::cli::Diagnostic;
 using mov::cli::Severity;
 namespace cli_detail = mov::cli::detail;
 
-/// Every enumerator 0..last of E has a non-empty phrase, and no two share
-/// one.
+/// Every enumerator of E (count<E>() of them, the last named to check the
+/// count) has a non-empty text, and no two share one.
 template <class E, class F>
 void check_distinct(E last, F text_of) {
+  REQUIRE(cli_detail::count<E>() == static_cast<std::size_t>(last) + 1);
   std::set<std::string_view> seen;
-  for (std::size_t i = 0; i <= static_cast<std::size_t>(last); ++i) {
+  for (std::size_t i = 0; i < cli_detail::count<E>(); ++i) {
     const std::string_view text = text_of(static_cast<E>(i));
     CAPTURE(i, text);
     CHECK(not text.empty());
@@ -48,6 +49,7 @@ void check_distinct(E last, F text_of) {
 
 TEST_CASE("describe: every enumerator has its own phrase and token",
           "[cli][describe]") {
+  using mov::cli::UsageErrc;
   using mov::io::FileOp;
   using mov::io::FormatErrc;
   using mov::io::NcOp;
@@ -73,10 +75,10 @@ TEST_CASE("describe: every enumerator has its own phrase and token",
                  [](FormatErrc e) { return cli_detail::token(e); });
   check_distinct(WarningCode::station_lists_disagree,
                  [](WarningCode e) { return cli_detail::phrase(e); });
-  check_distinct(mov::cli::UsageErrc::legacy_option,
-                 [](mov::cli::UsageErrc e) { return cli_detail::phrase(e); });
-  check_distinct(mov::cli::UsageErrc::legacy_option,
-                 [](mov::cli::UsageErrc e) { return cli_detail::token(e); });
+  // Usage errors have tokens; their text is composed around the subject
+  // (the usage test case below covers every code).
+  check_distinct(UsageErrc::legacy_option,
+                 [](UsageErrc e) { return cli_detail::token(e); });
 }
 
 TEST_CASE("describe: io errors", "[cli][describe]") {
@@ -196,6 +198,16 @@ TEST_CASE("describe: narrow core errors", "[cli][describe]") {
   CHECK(texts.size() == 5);
 }
 
+TEST_CASE("describe: the station count an index must be below",
+          "[cli][describe]") {
+  CHECK(mov::cli::describe_station_count(3) ==
+        "the file has 3 stations, 0 to 2");
+  CHECK(mov::cli::describe_station_count(1) ==
+        "the file has 1 station, index 0");
+  // Not "0 to 0", which would name an index that does not exist.
+  CHECK(mov::cli::describe_station_count(0) == "the file has no stations");
+}
+
 TEST_CASE("describe: usage errors point to the right help", "[cli][describe]") {
   using mov::cli::HelpTopic;
   using mov::cli::UsageErrc;
@@ -272,6 +284,19 @@ TEST_CASE("printable escapes what a terminal would act on", "[cli][describe]") {
   CHECK(mov::cli::printable("bad\xFF\xC3") == "bad\\xFF\\xC3");
   CHECK(mov::cli::printable(std::string_view{"nul\0x", 5}) == "nul\\x00x");
   CHECK(mov::cli::printable("del\x7F") == "del\\x7F");
+  // C1 controls: U+009B is a CSI, as ESC [ is.
+  CHECK(mov::cli::printable("\xC2\x9B"
+                            "31m") == "\\xC2\\x9B31m");
+  CHECK(mov::cli::printable("\xC2\x80") == "\\xC2\\x80");
+  CHECK(mov::cli::printable("\xC2\xA0") == "\xC2\xA0");  // NBSP is shown
+  // Bidirectional overrides and isolates reorder what follows.
+  CHECK(mov::cli::printable("a\xE2\x80\xAE"
+                            "b") == "a\\xE2\\x80\\xAEb");
+  CHECK(mov::cli::printable("\xE2\x80\xAA") == "\\xE2\\x80\\xAA");
+  CHECK(mov::cli::printable("\xE2\x81\xA6\xE2\x81\xA9") ==
+        "\\xE2\\x81\\xA6\\xE2\\x81\\xA9");
+  CHECK(mov::cli::printable("\xE2\x80\xA9") ==
+        "\xE2\x80\xA9");  // U+2029 is shown
   CHECK(mov::cli::printable_path(std::filesystem::path{"dir"} / "f.nc") ==
         "dir/f.nc");
 }

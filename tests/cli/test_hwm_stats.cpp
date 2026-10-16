@@ -54,24 +54,10 @@ TEST_CASE("hwm-stats: the report, as MetOceanHWMStats laid it out",
   const CliResult r = run({"hwm-stats", hwm("hwm_basic.csv"), "--units", "m"});
   CHECK(r.code == 0);
   CHECK(r.err.empty());
-  CHECK(r.out ==
-        "Processed 8 high water marks. [Ignored 2 dry locations]\n"
-        "Regression Line Slope:     1.214286\n"
-        "Regression Line Intercept: -0.333333 m\n"
-        "Correlation (R2):          0.875935\n"
-        "Mean Error:                0.416667 m\n"
-        "Standard Deviation:        0.944281 m\n"
-        "\n"
-        "Error Classes (modeled - observed, m):\n"
-        "  [-inf, -1.5)            0\n"
-        "  [-1.5, -1)              0\n"
-        "  [-1, -0.5)              1\n"
-        "  [-0.5, 0)               1\n"
-        "  [0, 0.5)                1\n"
-        "  [0.5, 1)                2\n"
-        "  [1, 1.5)                0\n"
-        "  [1.5, inf)              1\n"
-        "  dry                     2\n");
+  // The golden is the file the end-to-end test compares the binary with
+  // (tests/fixtures/cli/hwm_basic_m.txt); golden.py's numbers are checked
+  // below, at full precision.
+  CHECK(r.out == mov::test::read_bytes(fixture("cli/hwm_basic_m.txt")));
 }
 
 TEST_CASE("hwm-stats: through the origin, and what has no value",

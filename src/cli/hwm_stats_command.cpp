@@ -11,11 +11,10 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <variant>
 #include <vector>
 
-#include "execution.hpp"
+#include "command_result.hpp"
 #include "mov/cli/command.hpp"
 #include "mov/cli/describe.hpp"
 #include "mov/cli/outcome.hpp"
@@ -30,16 +29,37 @@ namespace mov::cli {
 
 namespace {
 
-/// Marks per class, indexed by core::HwmCategory (dry first).
-using ClassCounts = std::array<std::size_t, 9>;
-static_assert(static_cast<std::size_t>(core::HwmCategory::bin7) + 1 ==
-              std::tuple_size_v<ClassCounts>);
+/// Marks per class: the dry ones, and the wet ones per error bin (bin 0
+/// below the first break, bin 7 at or above the last).
+class ClassCounts {
+ public:
+  static constexpr std::size_t bin_count = 8;
+
+  void add(core::HwmCategory category) {
+    if (category == core::HwmCategory::dry) {
+      ++dry_;
+      return;
+    }
+    // bin0 ... bin7 follow dry in the enumeration.
+    ++bins_[static_cast<std::size_t>(category) - 1];
+  }
+  [[nodiscard]] std::size_t dry() const noexcept { return dry_; }
+  [[nodiscard]] std::size_t in_bin(std::size_t bin) const {
+    return bins_.at(bin);
+  }
+
+ private:
+  std::size_t dry_{0};
+  std::array<std::size_t, bin_count> bins_{};
+};
+static_assert(static_cast<std::size_t>(core::HwmCategory::bin7) ==
+              ClassCounts::bin_count);
 
 ClassCounts count_classes(std::span<const core::HighWaterMark> marks,
                           const core::ErrorClasses& classes) {
-  ClassCounts counts{};
+  ClassCounts counts;
   for (const core::HighWaterMark& mark : marks) {
-    ++counts[static_cast<std::size_t>(core::classify(mark, classes))];
+    counts.add(core::classify(mark, classes));
   }
   return counts;
 }
@@ -52,7 +72,7 @@ std::string_view unit_symbol(core::LengthUnit unit) {
 struct Report {
   const core::HwmStats& stats;
   const ClassCounts& counts;
-  const core::ErrorClasses& classes;
+  const ClassBreaks& breaks;
   core::LengthUnit unit;
 
   [[nodiscard]] double in_unit(core::Length v) const { return v.as(unit); }
@@ -68,35 +88,40 @@ struct Report {
             }},
         stats.fit);
   }
+  [[nodiscard]] std::optional<double> error_stddev() const {
+    return stats.error_stddev.transform(
+        [this](core::Length v) { return in_unit(v); });
+  }
   [[nodiscard]] bool through_origin() const {
     return std::holds_alternative<core::ThroughOrigin>(stats.fit);
   }
-  /// Break i in the file's unit. Six significant digits: a break given in
-  /// feet is stored in metres and comes back with rounding noise.
+  /// Break i as the user gave it (or the default), shortest round trip.
   [[nodiscard]] std::string break_text(std::size_t i) const {
-    return std::format("{:.6g}", in_unit(classes.breaks()[i]));
+    return std::format("{}", breaks.as_given().at(i));
   }
 };
 
+/// A number, or "n/a" for one that does not exist.
+std::string or_na(const std::optional<double>& value) {
+  return value ? std::format("{:.6f}", *value) : std::string{"n/a"};
+}
+
+/// A length in `unit`, or "n/a".
 std::string or_na(const std::optional<double>& value, std::string_view unit) {
-  if (not value) {
-    return "n/a";
-  }
-  return unit.empty() ? std::format("{:.6f}", *value)
-                      : std::format("{:.6f} {}", *value, unit);
+  return value ? std::format("{:.6f} {}", *value, unit) : std::string{"n/a"};
 }
 
 /// The class rows: `[a, b)` ranges, open at both ends, then dry.
 std::string class_rows(const Report& r) {
-  const std::size_t bins = r.classes.breaks().size() + 1;
+  constexpr std::size_t bins = ClassCounts::bin_count;
   std::string out;
   for (std::size_t bin = 0; bin < bins; ++bin) {
     const std::string low = bin == 0 ? "-inf" : r.break_text(bin - 1);
     const std::string high = bin + 1 == bins ? "inf" : r.break_text(bin);
     out += std::format("  {:<24}{}\n", std::format("[{}, {})", low, high),
-                       r.counts[bin + 1]);
+                       r.counts.in_bin(bin));
   }
-  out += std::format("  {:<24}{}\n", "dry", r.counts[0]);
+  out += std::format("  {:<24}{}\n", "dry", r.counts.dry());
   return out;
 }
 
@@ -109,14 +134,12 @@ std::string text_report(const Report& r) {
                   r.stats.total, r.stats.total - r.stats.wet);
   out += std::format("Regression Line Slope:     {:.6f}\n", r.slope());
   out += std::format("Regression Line Intercept: {}\n", intercept);
-  out += std::format("Correlation (R2):          {}\n",
-                     or_na(r.stats.r_squared, ""));
+  out +=
+      std::format("Correlation (R2):          {}\n", or_na(r.stats.r_squared));
   out += std::format("Mean Error:                {:.6f} {}\n",
                      r.in_unit(r.stats.mean_error), unit);
   out += std::format("Standard Deviation:        {}\n",
-                     or_na(r.stats.error_stddev.transform(
-                               [&](core::Length v) { return r.in_unit(v); }),
-                           unit));
+                     or_na(r.error_stddev(), unit));
   out += std::format("\nError Classes (modeled - observed, {}):\n", unit);
   out += class_rows(r);
   return out;
@@ -129,11 +152,11 @@ std::string json_number(const std::optional<double>& value) {
 std::string json_report(const Report& r) {
   std::string breaks;
   std::string counts;
-  for (std::size_t i = 0; i < r.classes.breaks().size(); ++i) {
+  for (std::size_t i = 0; i < r.breaks.as_given().size(); ++i) {
     breaks += std::format("{}{}", i == 0 ? "" : ",", r.break_text(i));
   }
-  for (std::size_t bin = 1; bin < r.counts.size(); ++bin) {
-    counts += std::format("{}{}", bin == 1 ? "" : ",", r.counts[bin]);
+  for (std::size_t bin = 0; bin < ClassCounts::bin_count; ++bin) {
+    counts += std::format("{}{}", bin == 0 ? "" : ",", r.counts.in_bin(bin));
   }
   return std::format(
       "{{\"format\":\"metoceanviewer-hwm-stats\",\"version\":\"1.0\","
@@ -145,10 +168,8 @@ std::string json_report(const Report& r) {
       r.stats.total - r.stats.wet,
       r.through_origin() ? "through_origin" : "free", json_number(r.slope()),
       json_number(r.intercept()), json_number(r.stats.r_squared),
-      json_number(r.in_unit(r.stats.mean_error)),
-      json_number(r.stats.error_stddev.transform(
-          [&](core::Length v) { return r.in_unit(v); })),
-      breaks, counts, r.counts[0]);
+      json_number(r.in_unit(r.stats.mean_error)), json_number(r.error_stddev()),
+      breaks, counts, r.counts.dry());
 }
 
 /// No wet mark is "no data" (exit 3); the other refusals are failures.
@@ -159,13 +180,13 @@ RunOutcome outcome_of(const core::HwmStatsError& error) {
 
 }  // namespace
 
-Execution execute(const HwmStatsCommand& command, const Context& context) {
+CommandResult execute(const HwmStatsCommand& command, const Context& context) {
   const io::ReadContext read_context{.limits = {},
                                      .stop = context.services.interrupted};
   const auto read = io::read_hwm_csv(command.input, command.unit, read_context);
   if (not read) {
     context.reporter.report(describe(read.error(), command.input));
-    return Execution{.outcome = RunOutcome::failed};
+    return CommandResult{.outcome = RunOutcome::failed};
   }
   for (const io::Warning& warning : read->warnings) {
     context.reporter.report(describe(warning, command.input));
@@ -173,17 +194,18 @@ Execution execute(const HwmStatsCommand& command, const Context& context) {
   const auto stats = core::hwm_stats(read->value, command.intercept);
   if (not stats) {
     context.reporter.report(describe(stats.error(), command.input));
-    return Execution{.outcome = outcome_of(stats.error())};
+    return CommandResult{.outcome = outcome_of(stats.error())};
   }
-  const ClassCounts counts = count_classes(read->value, command.classes);
+  const ClassCounts counts =
+      count_classes(read->value, command.breaks.classes());
   const Report report{.stats = *stats,
                       .counts = counts,
-                      .classes = command.classes,
+                      .breaks = command.breaks,
                       .unit = command.unit};
-  return Execution{.outcome = RunOutcome::ok,
-                   .standard_output = command.format == ReportFormat::text
-                                          ? text_report(report)
-                                          : json_report(report)};
+  return CommandResult{.outcome = RunOutcome::ok,
+                       .standard_output = command.format == ReportFormat::text
+                                              ? text_report(report)
+                                              : json_report(report)};
 }
 
 }  // namespace mov::cli

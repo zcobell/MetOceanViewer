@@ -10,6 +10,7 @@
 #include <chrono>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,7 +34,14 @@ class CliHarness {
  public:
   /// The run is interrupted from the start (the flag is set).
   CliHarness& interrupted() {
-    interrupted_ = true;
+    interrupt_ = [] { return true; };
+    return *this;
+  }
+
+  /// The flag reads `flag()` each time it is polled: an interrupt that comes
+  /// at a chosen point of the run.
+  CliHarness& interrupt_when(std::function<bool()> flag) {
+    interrupt_ = std::move(flag);
     return *this;
   }
 
@@ -47,7 +55,6 @@ class CliHarness {
   [[nodiscard]] CliResult run(const std::vector<std::string>& args) const {
     CliResult result{.code = -1, .out = {}, .err = {}};
     const std::vector<std::string_view> views{args.begin(), args.end()};
-    const bool stop = interrupted_;
     const std::optional<std::error_code> stdout_error = stdout_error_;
     const cli::Services services{
         .write_stdout = [&](std::string_view bytes)
@@ -59,7 +66,7 @@ class CliHarness {
           return {};
         },
         .write_stderr = [&](std::string_view line) { result.err += line; },
-        .interrupted = core::StopToken{[stop] { return stop; }},
+        .interrupted = core::StopToken{interrupt_},
         .now = [] { return fixed_now(); },
     };
     result.code = cli::run(views, services);
@@ -73,7 +80,7 @@ class CliHarness {
   }
 
  private:
-  bool interrupted_{false};
+  std::function<bool()> interrupt_{[] { return false; }};
   std::optional<std::error_code> stdout_error_{};
 };
 

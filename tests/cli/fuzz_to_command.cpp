@@ -3,8 +3,10 @@
 
 // libFuzzer target: the command line parser. The input is the arguments,
 // separated by NUL bytes. to_command must never crash, a usage error must
-// render, and a command must be the same when parsed twice.
+// render without a control byte, and a command must be the same when parsed
+// twice.
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -34,7 +36,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   const auto command = mov::cli::to_command(args);
   static_cast<void>(mov::cli::requested_diagnostics(args));
   if (not command) {
-    if (mov::cli::describe(command.error()).message.empty()) {
+    // The message is printable: no control byte reaches the terminal.
+    const std::string message = mov::cli::describe(command.error()).message;
+    const bool control = std::ranges::any_of(
+        message, [](char c) { return static_cast<unsigned char>(c) < 0x20U; });
+    if (message.empty() or control) {
       std::abort();
     }
     return 0;

@@ -20,6 +20,7 @@
 #endif
 #include <fcntl.h>
 #include <io.h>
+#include <stdlib.h>  // NOLINT(modernize-deprecated-headers): _doserrno
 #include <windows.h>
 
 #include <climits>
@@ -41,6 +42,10 @@ static_assert(std::atomic<int>::is_always_lock_free);
 // interrupt, which cannot wait for the run to unwind.
 constexpr int interrupted_exit_code = 130;
 
+std::error_code from_errno() noexcept {
+  return std::error_code{errno, std::generic_category()};
+}
+
 #if defined(_WIN32)
 
 BOOL WINAPI on_console_event(DWORD event) {
@@ -48,7 +53,9 @@ BOOL WINAPI on_console_event(DWORD event) {
     return FALSE;
   }
   if (interrupts.fetch_add(1) > 0) {
-    std::_Exit(interrupted_exit_code);
+    // The handler runs on a thread of its own: end the whole process now,
+    // without the exit handlers the main thread may be in the middle of.
+    TerminateProcess(GetCurrentProcess(), interrupted_exit_code);
   }
   return TRUE;
 }
@@ -60,6 +67,17 @@ long write_some(int fd, std::string_view bytes) noexcept {
                                     ? bytes.size()
                                     : static_cast<std::size_t>(INT_MAX));
   return _write(fd, bytes.data(), chunk);
+}
+
+// Why the last write failed. A pipe whose reader has gone is ERROR_NO_DATA
+// (the reader closed its end) or ERROR_BROKEN_PIPE; the CRT does not map
+// the first to EPIPE everywhere, so both are told apart here.
+std::error_code write_error() noexcept {
+  const unsigned long os_error = _doserrno;
+  if (os_error == ERROR_NO_DATA or os_error == ERROR_BROKEN_PIPE) {
+    return std::make_error_code(std::errc::broken_pipe);
+  }
+  return from_errno();
 }
 
 #else
@@ -74,26 +92,45 @@ long write_some(int fd, std::string_view bytes) noexcept {
   return ::write(fd, bytes.data(), bytes.size());
 }
 
+std::error_code write_error() noexcept { return from_errno(); }
+
 #endif
 
 }  // namespace
 
-void install_handlers() {
+std::expected<void, std::error_code> install_handlers() {
 #if defined(_WIN32)
-  SetConsoleCtrlHandler(on_console_event, TRUE);
-  static_cast<void>(_setmode(1, _O_BINARY));
+  if (SetConsoleCtrlHandler(on_console_event, TRUE) == 0) {
+    return std::unexpected{std::error_code{static_cast<int>(GetLastError()),
+                                           std::system_category()}};
+  }
+  if (_setmode(1, _O_BINARY) == -1) {
+    return std::unexpected{from_errno()};
+  }
 #else
-  struct sigaction action{};
-  action.sa_handler = on_sigint;
-  sigemptyset(&action.sa_mask);
-  // Interrupted reads and writes restart; the flag is polled, not awaited.
-  action.sa_flags = SA_RESTART;
-  sigaction(SIGINT, &action, nullptr);
+  struct sigaction previous{};
+  if (sigaction(SIGINT, nullptr, &previous) != 0) {
+    return std::unexpected{from_errno()};
+  }
+  // A shell starts a background job with SIGINT ignored; it stays ignored.
+  if (previous.sa_handler != SIG_IGN) {
+    struct sigaction action{};
+    action.sa_handler = on_sigint;
+    sigemptyset(&action.sa_mask);
+    // Interrupted reads and writes restart; the flag is polled, not awaited.
+    action.sa_flags = SA_RESTART;
+    if (sigaction(SIGINT, &action, nullptr) != 0) {
+      return std::unexpected{from_errno()};
+    }
+  }
   struct sigaction ignore{};
   ignore.sa_handler = SIG_IGN;
   sigemptyset(&ignore.sa_mask);
-  sigaction(SIGPIPE, &ignore, nullptr);
+  if (sigaction(SIGPIPE, &ignore, nullptr) != 0) {
+    return std::unexpected{from_errno()};
+  }
 #endif
+  return {};
 }
 
 bool interrupt_requested() noexcept { return interrupts.load() > 0; }
@@ -106,7 +143,11 @@ std::expected<void, std::error_code> write_all(
       if (errno == EINTR) {
         continue;
       }
-      return std::unexpected{std::error_code{errno, std::generic_category()}};
+      return std::unexpected{write_error()};
+    }
+    if (written == 0) {
+      // No progress and no error: retrying could spin forever.
+      return std::unexpected{std::make_error_code(std::errc::io_error)};
     }
     bytes.remove_prefix(static_cast<std::size_t>(written));
   }

@@ -24,6 +24,9 @@
 
 namespace mov::cli {
 
+/// The name every message starts with.
+inline constexpr std::string_view program_name = "metocean-data";
+
 enum class Severity : std::uint8_t { error, warning };
 
 /// One message for standard error. `code` is a stable token for scripts
@@ -60,9 +63,16 @@ struct Diagnostic {
 [[nodiscard]] std::string_view describe(core::SelectionError error) noexcept;
 [[nodiscard]] std::string_view describe(core::ClassBreaksError error) noexcept;
 
-/// `text` made safe to print: well-formed UTF-8 other than control
-/// characters is kept, and every other byte is written `\xNN`. File contents
-/// and names reach messages only through this.
+/// "the file has N stations, 0 to N-1" (and the singular, and "the file has
+/// no stations"):
+/// what a station index must be below.
+[[nodiscard]] std::string describe_station_count(std::size_t count);
+
+/// `text` made safe to print: well-formed UTF-8 is kept, except what a
+/// terminal acts on (C0 and C1 controls, DEL, the bidirectional overrides
+/// and isolates U+202A-U+202E and U+2066-U+2069), whose bytes are written
+/// `\xNN`, as is every byte that is not UTF-8. File contents and names reach
+/// messages only through this.
 [[nodiscard]] std::string printable(std::string_view text);
 
 /// A path as printable text (its generic UTF-8 form).
@@ -78,7 +88,6 @@ namespace detail {
 [[nodiscard]] std::string_view phrase(io::WrapperFault fault) noexcept;
 [[nodiscard]] std::string_view phrase(io::FormatErrc code) noexcept;
 [[nodiscard]] std::string_view phrase(io::WarningCode code) noexcept;
-[[nodiscard]] std::string_view phrase(UsageErrc code) noexcept;
 
 /// The stable tokens of `code` in a Diagnostic.
 [[nodiscard]] std::string_view token(io::FileOp op) noexcept;
@@ -86,6 +95,25 @@ namespace detail {
 [[nodiscard]] std::string_view token(io::NcOp op) noexcept;
 [[nodiscard]] std::string_view token(io::FormatErrc code) noexcept;
 [[nodiscard]] std::string_view token(UsageErrc code) noexcept;
+
+/// The number of rows of E's table: one per enumerator, so a test can walk
+/// every enumerator.
+template <class E>
+[[nodiscard]] std::size_t count() noexcept;
+template <>
+std::size_t count<io::FileOp>() noexcept;
+template <>
+std::size_t count<io::ParseErrc>() noexcept;
+template <>
+std::size_t count<io::NcOp>() noexcept;
+template <>
+std::size_t count<io::WrapperFault>() noexcept;
+template <>
+std::size_t count<io::FormatErrc>() noexcept;
+template <>
+std::size_t count<io::WarningCode>() noexcept;
+template <>
+std::size_t count<UsageErrc>() noexcept;
 
 }  // namespace detail
 

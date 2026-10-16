@@ -10,7 +10,7 @@
 #include <utility>
 #include <variant>
 
-#include "execution.hpp"
+#include "command_result.hpp"
 #include "mov/cli/command.hpp"
 #include "mov/cli/describe.hpp"
 #include "mov/cli/outcome.hpp"
@@ -21,8 +21,6 @@
 namespace mov::cli {
 
 namespace {
-
-constexpr std::string_view program = "metocean-data";
 
 std::string_view severity_word(Severity severity) noexcept {
   switch (severity) {
@@ -48,16 +46,16 @@ std::string json_string(std::string_view text) {
   return out;
 }
 
-Execution dispatch(const Command& command, const Context& context) {
+CommandResult dispatch(const Command& command, const Context& context) {
   return std::visit(
       core::Overloaded{
           [](const ShowHelp& help) {
-            return Execution{.outcome = RunOutcome::ok,
-                             .standard_output = help_text(help.topic)};
+            return CommandResult{.outcome = RunOutcome::ok,
+                                 .standard_output = help_text(help.topic)};
           },
           [](ShowVersion) {
-            return Execution{.outcome = RunOutcome::ok,
-                             .standard_output = version_text()};
+            return CommandResult{.outcome = RunOutcome::ok,
+                                 .standard_output = version_text()};
           },
           [&](const ConvertCommand& c) { return execute(c, context); },
           [&](const HwmStatsCommand& c) { return execute(c, context); }},
@@ -66,21 +64,21 @@ Execution dispatch(const Command& command, const Context& context) {
 
 /// Writes the output of a run that commits; a reader that went away is not
 /// a failure (the run keeps its outcome), any other write error is.
-RunOutcome commit_standard_output(const Execution& execution,
+RunOutcome commit_standard_output(const CommandResult& result,
                                   const Context& context) {
-  if (execution.standard_output.empty()) {
-    return execution.outcome;
+  if (result.standard_output.empty()) {
+    return result.outcome;
   }
-  const auto written = context.services.write_stdout(execution.standard_output);
+  const auto written = context.services.write_stdout(result.standard_output);
   if (written or terminal::is_broken_pipe(written.error())) {
-    return execution.outcome;
+    return result.outcome;
   }
   context.reporter.report(
       Diagnostic{.severity = Severity::error,
                  .code = "file.write",
                  .message = std::format("cannot write standard output: {}",
                                         printable(written.error().message()))});
-  return join(execution.outcome, RunOutcome::failed);
+  return join(result.outcome, RunOutcome::failed);
 }
 
 }  // namespace
@@ -88,7 +86,7 @@ RunOutcome commit_standard_output(const Execution& execution,
 std::string render(const Diagnostic& diagnostic, DiagnosticsFormat format) {
   switch (format) {
     case DiagnosticsFormat::text:
-      return std::format("{}: {}: {}\n", program,
+      return std::format("{}: {}: {}\n", program_name,
                          severity_word(diagnostic.severity),
                          diagnostic.message);
     case DiagnosticsFormat::json:
@@ -121,15 +119,17 @@ int run(std::span<const std::string_view> args, const Services& services) {
   }
   const Reporter reporter{command->diagnostics, services.write_stderr};
   const Context context{.services = services, .reporter = reporter};
-  Execution execution = dispatch(*command, context);
-  // The flag decides, not what the work returned: work that finished just
-  // as the interrupt came still ends the run as interrupted, uncommitted.
-  if (services.interrupted.stop_requested()) {
-    execution.outcome = join(execution.outcome, RunOutcome::interrupted);
+  CommandResult result = dispatch(*command, context);
+  // Until a file is committed the flag decides, not what the work returned:
+  // work that finished just as the interrupt came still ends the run as
+  // interrupted, with nothing written. Once a file is committed the run has
+  // succeeded, and 130 would claim a target untouched that is not.
+  if (not result.committed and services.interrupted.stop_requested()) {
+    result.outcome = join(result.outcome, RunOutcome::interrupted);
   }
-  const RunOutcome outcome = commits_output(execution.outcome)
-                                 ? commit_standard_output(execution, context)
-                                 : execution.outcome;
+  const RunOutcome outcome = commits_output(result.outcome)
+                                 ? commit_standard_output(result, context)
+                                 : result.outcome;
   return exit_code(outcome);
 }
 

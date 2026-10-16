@@ -12,7 +12,15 @@
 
 mov_add_module(
     cli
-    SOURCES convert_command.cpp describe.cpp help.cpp hwm_stats_command.cpp run.cpp terminal.cpp to_command.cpp
+    SOURCES
+        command.cpp
+        convert_command.cpp
+        describe.cpp
+        help.cpp
+        hwm_stats_command.cpp
+        run.cpp
+        terminal.cpp
+        to_command.cpp
     PUBLIC_LINK mov::io
 )
 

@@ -163,13 +163,37 @@ mov_add_cli_test(
 )
 
 # A reader that leaves early: no SIGPIPE death, no error, the run's own code.
-set(cli_big_input "${PROJECT_SOURCE_DIR}/MetOceanViewer/function_tests/ReadIMEDS/mllw.imeds")
-if(NOT WIN32 AND EXISTS "${cli_big_input}")
+# Each test makes its own large input.
+if(WIN32)
+    # ERROR_NO_DATA from _write, mapped to EPIPE (terminal.cpp).
+    add_executable(cli_windows_pipe_reader windows_pipe_reader.cpp)
+    target_link_libraries(cli_windows_pipe_reader PRIVATE mov::options mov::warnings)
+    add_test(
+        NAME cli_broken_pipe
+        COMMAND cli_windows_pipe_reader "$<TARGET_FILE:metocean-data>" "${CMAKE_CURRENT_BINARY_DIR}/cli_broken_pipe"
+    )
+else()
     add_test(
         NAME cli_broken_pipe
         COMMAND
-            sh "${CMAKE_CURRENT_SOURCE_DIR}/epipe.sh" "$<TARGET_FILE:metocean-data>" "${cli_big_input}"
+            sh "${CMAKE_CURRENT_SOURCE_DIR}/epipe.sh" "$<TARGET_FILE:metocean-data>"
             "${CMAKE_CURRENT_BINARY_DIR}/cli_broken_pipe"
     )
-    set_tests_properties(cli_broken_pipe PROPERTIES LABELS cli TIMEOUT 60)
+endif()
+set_tests_properties(cli_broken_pipe PROPERTIES LABELS cli TIMEOUT 60)
+
+# A path that is not ASCII, end to end: argv and the file name as UTF-8 (on
+# Windows through the manifest's UTF-8 code page, which the clang-cl
+# cross-check does not embed, so it is not registered there).
+if(NOT (MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
+    set(cli_non_ascii_input "${CMAKE_CURRENT_BINARY_DIR}/café/café.imeds")
+    file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/café")
+    file(COPY_FILE "${cli_fixtures}/io/imeds/mllw_small.imeds" "${cli_non_ascii_input}")
+    mov_add_cli_test(
+        convert_non_ascii_path
+        CODE 0
+        ARGS convert "${cli_non_ascii_input}" -o - --format csv
+        STDOUT_FILE "${cli_fixtures}/cli/mllw_small.csv"
+        STDERR_EMPTY
+    )
 endif()

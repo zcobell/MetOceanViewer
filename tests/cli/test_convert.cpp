@@ -36,6 +36,10 @@
 #include "nc_fixtures.hpp"
 #include "station_nc_canonical.hpp"
 
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
 namespace {
 
 using mov::test::arg;
@@ -397,6 +401,84 @@ TEST_CASE("convert: an interrupt leaves the output uncommitted (130)",
       {"convert", arg(small_imeds), "-o", "-", "--format", "csv"});
   CHECK(to_stdout.code == 130);
   CHECK(to_stdout.out.empty());
+}
+
+TEST_CASE(
+    "convert: the commit decides; 130 always means the target is "
+    "untouched",
+    "[cli][convert]") {
+  const mov::core::StationTable table = imeds_table(small_imeds);
+  for (const std::string_view name : {"out.csv", "out.nc"}) {
+    CAPTURE(name);
+    SECTION("an interrupt after the commit: the run has succeeded") {
+      const ScratchDir dir;
+      const std::filesystem::path target = dir / name;
+      // The flag goes up the moment the file is in place.
+      const CliResult r =
+          CliHarness{}
+              .interrupt_when([&] { return std::filesystem::exists(target); })
+              .run({"convert", arg(small_imeds), "-o", arg(target)});
+      CHECK(r.code == 0);
+      CHECK(std::filesystem::exists(target));
+    }
+    SECTION(
+        "an interrupt at every poll in turn: 0 and a whole file, or 130 "
+        "and none") {
+      bool saw_success = false;
+      bool saw_interrupt = false;
+      for (int polls = 0; polls < 12; ++polls) {
+        CAPTURE(polls);
+        const ScratchDir dir;
+        const std::filesystem::path target = dir / name;
+        int seen = 0;
+        const CliResult r =
+            CliHarness{}
+                .interrupt_when([&] { return ++seen > polls; })
+                .run({"convert", arg(small_imeds), "-o", arg(target)});
+        if (r.code == 0) {
+          saw_success = true;
+          REQUIRE(std::filesystem::exists(target));
+          if (name == "out.csv") {
+            CHECK(read_bytes(target) == mov::io::format_csv(table));
+          }
+        } else {
+          saw_interrupt = true;
+          CHECK(r.code == 130);
+          CHECK(mov::test::entry_names(dir.path()).empty());
+        }
+      }
+      CHECK(saw_success);
+      CHECK(saw_interrupt);
+    }
+  }
+}
+
+TEST_CASE("convert: an existing target must be a regular file",
+          "[cli][convert]") {
+  const ScratchDir dir;
+  std::filesystem::create_directory(dir / "a_directory.csv");
+  const CliResult directory =
+      run({"convert", arg(small_imeds), "-o", arg(dir / "a_directory.csv")});
+  CHECK(directory.code == 2);
+  CHECK(contains(directory.err,
+                 "not a regular file; use -o - for standard output"));
+#if !defined(_WIN32)
+  // A FIFO: the atomic write would replace it, or a reader would block.
+  REQUIRE(mkfifo((dir / "fifo.csv").c_str(), 0600) == 0);
+  const CliResult fifo =
+      run({"convert", arg(small_imeds), "-o", arg(dir / "fifo.csv")});
+  CHECK(fifo.code == 2);
+  CHECK(contains(fifo.err, "not a regular file"));
+  CHECK(std::filesystem::is_fifo(dir / "fifo.csv"));
+  // A symbolic link, even to a regular file: replacing the link is not
+  // writing the file it names.
+  write_bytes(dir / "real.csv", "precious");
+  std::filesystem::create_symlink(dir / "real.csv", dir / "link.csv");
+  const CliResult link =
+      run({"convert", arg(small_imeds), "-o", arg(dir / "link.csv")});
+  CHECK(link.code == 2);
+  CHECK(read_bytes(dir / "real.csv") == "precious");
+#endif
 }
 
 TEST_CASE("convert: a reader that went away is not a failure",

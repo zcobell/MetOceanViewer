@@ -16,21 +16,27 @@ namespace mov::cli::terminal {
 /// Installs the interrupt handling of the process, once, before anything
 /// else runs:
 ///  - POSIX: SIGINT's handler only counts the signal (a lock-free atomic);
-///    the second SIGINT ends the process at once with `_exit(130)`. SIGPIPE
-///    is ignored, so a write to a closed pipe fails with EPIPE instead of
-///    killing the process.
+///    the second SIGINT ends the process at once with `_Exit(130)`. A SIGINT
+///    that was ignored when the process started (a background job) stays
+///    ignored. SIGPIPE is ignored, so a write to a closed pipe fails with
+///    EPIPE instead of killing the process.
 ///  - Windows: a console control handler (the system runs it on a thread of
-///    its own) does the same for Ctrl-C and Ctrl-Break; standard output is
-///    switched to binary, so CSV keeps its CRLF and IMEDS its LF.
+///    its own) does the same for Ctrl-C and Ctrl-Break, the second ending the
+///    process with TerminateProcess(130); standard output is switched to
+///    binary, so CSV keeps its CRLF and IMEDS its LF.
 /// The work polls interrupt_requested() (io's readers through their stop
-/// token) and the run ends with 130 because the flag is set.
-void install_handlers();
+/// token); a run that has not committed its output ends with 130 because the
+/// flag is set. The error is the system call that failed; the process can
+/// still run, with the default handling.
+[[nodiscard]] std::expected<void, std::error_code> install_handlers();
 
 /// Whether an interrupt arrived since install_handlers.
 [[nodiscard]] bool interrupt_requested() noexcept;
 
 /// Writes all of `bytes` to the file descriptor `fd`, retrying short writes
-/// and EINTR. The error is the C library's (std::generic_category).
+/// and EINTR. The error is the C library's (std::generic_category); a pipe
+/// whose reader has gone is std::errc::broken_pipe on every platform, and a
+/// write that makes no progress is std::errc::io_error.
 [[nodiscard]] std::expected<void, std::error_code> write_all(
     int fd, std::string_view bytes) noexcept;
 

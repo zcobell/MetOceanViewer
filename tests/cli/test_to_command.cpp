@@ -181,15 +181,33 @@ TEST_CASE("to_command: values that start with a dash are values",
           "[cli][to_command]") {
   const HwmStatsCommand h = hwm_of({"hwm-stats", "marks.csv", "--units", "m",
                                     "--breaks", "-3,-2,-1,0,1,2,3"});
-  CHECK(h.classes.breaks()[0].as(mov::core::LengthUnit::meter) == -3.0);
+  CHECK(h.breaks.as_given()[0] == -3.0);
   // An argument that starts with a dash is an option, unless it is "-"
   // or follows "--", after which everything is an argument.
   CHECK(usage_of({"hwm-stats", "-odd.csv", "--units", "m"}).code ==
         UsageErrc::unknown_option);
   CHECK(hwm_of({"hwm-stats", "--units", "m", "--", "-odd.csv"}).input ==
         std::filesystem::path{"-odd.csv"});
-  CHECK(hwm_of({"hwm-stats", "-", "--units", "m"}).input ==
-        std::filesystem::path{"-"});
+  // "-" is an argument, and standard input is not an input convert or
+  // hwm-stats reads.
+  const UsageError dash = usage_of({"hwm-stats", "-", "--units", "m"});
+  CHECK(dash.code == UsageErrc::bad_value);
+  CHECK(dash.subject == "FILE");
+  CHECK(dash.expected == "a file name (standard input is not supported)");
+  CHECK(usage_of({"convert", "-", "-o", "x.csv"}).subject == "IN");
+}
+
+TEST_CASE("to_command: -h is help only where it is an option",
+          "[cli][to_command]") {
+  // The value of --variable, not a request for help.
+  const ConvertCommand c =
+      convert_of({"convert", "his.nc", "-o", "x.csv", "--variable", "-h"});
+  CHECK(c.variable == "-h");
+  CHECK(convert_of({"convert", "his.nc", "-o", "x.csv", "--variable=--help"})
+            .variable == "--help");
+  // After the value, it is help again.
+  CHECK(parse({"convert", "--variable", "-h", "-h"}) ==
+        Command{.action = ShowHelp{.topic = HelpTopic::convert}});
 }
 
 TEST_CASE("to_command: hwm-stats", "[cli][to_command]") {
@@ -197,19 +215,21 @@ TEST_CASE("to_command: hwm-stats", "[cli][to_command]") {
   CHECK(h == HwmStatsCommand{.input = "marks.csv",
                              .unit = mov::core::LengthUnit::foot,
                              .intercept = mov::core::Intercept::free,
-                             .classes = mov::core::ErrorClasses::feet_default(),
+                             .breaks = mov::cli::ClassBreaks::default_for(
+                                 mov::core::LengthUnit::foot),
                              .format = mov::cli::ReportFormat::text});
   const HwmStatsCommand m = hwm_of({"hwm-stats", "marks.csv", "--units=m",
                                     "--through-origin", "--format", "json"});
   CHECK(m.unit == mov::core::LengthUnit::meter);
   CHECK(m.intercept == mov::core::Intercept::through_origin);
-  CHECK(m.classes == mov::core::ErrorClasses::meters_default());
+  CHECK(m.breaks.classes() == mov::core::ErrorClasses::meters_default());
   CHECK(m.format == mov::cli::ReportFormat::json);
   // Breaks are in --units.
   const HwmStatsCommand b =
       hwm_of({"hwm-stats", "x", "--breaks", "-5,-3.5,-1.5,0,1.5,3.5,5",
               "--units", "ft"});
-  CHECK(b.classes == mov::core::ErrorClasses::feet_default());
+  CHECK(b.breaks ==
+        mov::cli::ClassBreaks::default_for(mov::core::LengthUnit::foot));
 }
 
 TEST_CASE("to_command: usage errors are precise", "[cli][to_command]") {
@@ -278,6 +298,11 @@ TEST_CASE("to_command: usage errors are precise", "[cli][to_command]") {
        "--stations",
        HelpTopic::convert},
       {{"convert", "a", "-o", "c.nc", "--stations", "1,,2"},
+       UsageErrc::bad_value,
+       "--stations",
+       HelpTopic::convert},
+      // An index past std::size_t.
+      {{"convert", "a", "-o", "c.nc", "--stations", "99999999999999999999"},
        UsageErrc::bad_value,
        "--stations",
        HelpTopic::convert},

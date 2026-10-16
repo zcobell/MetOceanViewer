@@ -52,7 +52,9 @@ int in_child(F child) {
 TEST_CASE("terminal: a write to a closed pipe is EPIPE, not SIGPIPE",
           "[cli][terminal]") {
   const int ended = in_child([] {
-    terminal::install_handlers();
+    if (not terminal::install_handlers()) {
+      return 9;
+    }
     int fds[2];  // NOLINT(modernize-avoid-c-arrays): pipe()'s interface
     if (pipe(fds) != 0) {
       return 10;
@@ -70,7 +72,9 @@ TEST_CASE("terminal: a write to a closed pipe is EPIPE, not SIGPIPE",
 TEST_CASE("terminal: the first SIGINT sets the flag, the second exits 130",
           "[cli][terminal]") {
   const int ended = in_child([] {
-    terminal::install_handlers();
+    if (not terminal::install_handlers()) {
+      return 9;
+    }
     if (terminal::interrupt_requested()) {
       return 20;
     }
@@ -82,6 +86,22 @@ TEST_CASE("terminal: the first SIGINT sets the flag, the second exits 130",
     return 22;  // not reached: the handler ended the process
   });
   CHECK(ended == 130);
+}
+
+TEST_CASE("terminal: a SIGINT ignored at start stays ignored",
+          "[cli][terminal]") {
+  // What a shell does to a background job: the job must not take Ctrl-C
+  // meant for the foreground.
+  const int ended = in_child([] {
+    signal(SIGINT, SIG_IGN);
+    if (not terminal::install_handlers()) {
+      return 9;
+    }
+    raise(SIGINT);
+    raise(SIGINT);
+    return terminal::interrupt_requested() ? 40 : 0;
+  });
+  CHECK(ended == 0);
 }
 
 TEST_CASE("terminal: without the handlers SIGINT kills", "[cli][terminal]") {
