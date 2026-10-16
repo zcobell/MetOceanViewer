@@ -139,8 +139,15 @@ std::optional<Time> timestamp(const TimestampInput& t) noexcept {
 
 /// The value of a fragment of a Checked without errors: every fragment is
 /// engaged then (an item's fragment is engaged when all its checks passed).
+/// Taken by reference, never by value: copying the optional into a parameter
+/// makes GCC 14 at -O3 report a bogus -Wmaybe-uninitialized on its payload.
 template <class T>
-T engaged(std::optional<T> o) noexcept {
+const T& engaged(const std::optional<T>& o) noexcept {
+  assert(o.has_value());
+  return *o;
+}
+template <class T>
+T engaged(std::optional<T>&& o) noexcept {
   assert(o.has_value());
   return *std::move(o);
 }
