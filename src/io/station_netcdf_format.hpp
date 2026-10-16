@@ -60,6 +60,37 @@ inline constexpr std::array<nc::NcNameRef, 14> reserved_names{
   return false;
 }
 
+// ---- the daily file (SN 16)
+// --------------------------------------------------------------
+
+inline constexpr nc::NcNameRef nv_dim{"nv"};
+inline constexpr nc::NcNameRef sublocation_len_dim{"sublocation_len"};
+inline constexpr nc::NcNameRef time_bnds{"time_bnds"};
+inline constexpr nc::NcNameRef sublocation{"sublocation"};
+
+/// The names a daily file uses besides reserved_names: its data variable may
+/// not take one.
+inline constexpr std::array<nc::NcNameRef, 4> daily_names{
+    nv_dim, sublocation_len_dim, time_bnds, sublocation};
+
+[[nodiscard]] constexpr bool is_daily_name(std::string_view name) noexcept {
+  for (const nc::NcNameRef daily : daily_names) {
+    if (daily.view() == name) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// `time:time_basis` of a daily file: its times are 00:00 of local calendar
+/// days, not instants.
+inline constexpr std::string_view local_calendar_day = "local_calendar_day";
+inline constexpr std::string_view daily_time_comment =
+    "00:00 of a local calendar day at the station, not an instant in UTC; "
+    "time_bnds holds the day";
+/// The vertices of a day's cell in `time_bnds`: its first and its next 00:00.
+inline constexpr std::size_t bounds_vertices = 2;
+
 /// The suffix of a data variable's wet/dry status variable (SN 8.2).
 inline constexpr std::string_view status_suffix = "_status";
 

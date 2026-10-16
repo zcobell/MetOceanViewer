@@ -15,6 +15,7 @@
 
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/series_json.hpp"
 #include "mov/io/station_netcdf.hpp"
 
 namespace mov::test::station_nc {
@@ -50,6 +51,33 @@ struct Canonical {
 /// Writes `c` to `dir / (c.name + ".nc")` and returns the path; throws
 /// std::runtime_error when the writer fails.
 std::filesystem::path write(const Canonical& c,
+                            const std::filesystem::path& dir);
+
+/// One canonical daily file (SN 16): its base name, daily values and options.
+struct CanonicalDaily {
+  std::string_view name;
+  std::vector<io::DailyAtStation> stations;
+  io::StationNcWriteOptions options;
+};
+
+/// Two USGS sites sharing three days of daily mean discharge (m3 s-1, one day
+/// missing): the orthogonal daily layout.
+[[nodiscard]] CanonicalDaily daily_orthogonal();
+
+/// Daily maximum gage height (STND) at a site's main sensor (three days) and
+/// at another site's Tailwater sublocation (two days, a gap between them):
+/// the incomplete daily layout with `sublocation`.
+[[nodiscard]] CanonicalDaily daily_incomplete();
+
+/// The daily standard deviation of water temperature at one site: a
+/// temperature difference (`units_metadata = "temperature: difference"`).
+[[nodiscard]] CanonicalDaily daily_spread();
+
+/// All three, in the order above.
+[[nodiscard]] std::vector<CanonicalDaily> all_daily();
+
+/// write for a daily file.
+std::filesystem::path write(const CanonicalDaily& c,
                             const std::filesystem::path& dir);
 
 }  // namespace mov::test::station_nc

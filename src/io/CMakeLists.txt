@@ -108,12 +108,14 @@ target_sources(mov_io PRIVATE adcirc_netcdf.cpp adcirc_schema.cpp dflow.cpp mode
 # File-type detection.
 target_sources(mov_io PRIVATE file_type.cpp netcdf_kind.cpp)
 
-# The station netCDF format: the entry points (dispatch), the v5 writer and
+# The station netCDF format: the entry points (dispatch), the daily file
+# (daily: decision 34, SN 16), the v5 writer and
 # reader (open, samples), the foreign CF and legacy v4 readers, and what the
 # readers share.
 target_sources(
     mov_io
     PRIVATE
+        station_netcdf_daily.cpp
         station_netcdf_dispatch.cpp
         station_netcdf_write.cpp
         station_netcdf_open.cpp

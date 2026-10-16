@@ -15,6 +15,7 @@
 #include <span>
 #include <vector>
 
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf/file.hpp"
@@ -47,6 +48,13 @@ struct Instances {
   std::optional<nc::VarInfo> provider;
 };
 
+/// The variables a daily file adds (SN 16): the bounds `time:bounds`
+/// names, and the sublocations if it has them.
+struct DailyVars {
+  nc::VarInfo bounds;
+  std::optional<nc::VarInfo> sublocation;
+};
+
 /// Which variable of the file is what.
 struct Structure {
   std::vector<nc::VarInfo> vars;
@@ -55,14 +63,23 @@ struct Structure {
   Instances instances;
   Timing timing;
   std::vector<DataVar> data;
+  /// Engaged for a daily file (`time:time_basis`).
+  std::optional<DailyVars> daily;
 };
 
 /// An opened file: its structure and the catalog (origin, stations with their
-/// sample counts, schema).
+/// sample counts, schema). A daily file's origin names its statistic, and
+/// `sublocations` holds a sublocation per station (none: empty).
 struct Opened {
   Structure structure;
   StationNcCatalog catalog;
+  std::vector<std::optional<core::usgs::Sublocation>> sublocations;
 };
+
+/// Whether the file holds days (SN 16), not instants.
+[[nodiscard]] inline bool is_daily(const Opened& opened) noexcept {
+  return opened.structure.daily.has_value();
+}
 
 /// Everything but the samples, validated.
 [[nodiscard]] std::expected<Read<Opened>, Error> open_v5(const nc::File& file,

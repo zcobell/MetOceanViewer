@@ -4,6 +4,7 @@
 #include "mov/io/csv_export.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -20,6 +21,7 @@
 #include <string_view>
 #include <utility>
 
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/units.hpp"
@@ -32,9 +34,12 @@ namespace {
 
 constexpr std::string_view header_row{
     "station_id,station_name,time_utc,quantity,value,status,unit,datum\r\n"};
+// Daily values (decision 34): a day is not an instant, so its column is
+// `date`; the statistic and the sublocation follow the datum.
+constexpr std::string_view daily_header_row{
+    "station_id,station_name,date,quantity,value,status,unit,datum,statistic,"
+    "sublocation\r\n"};
 constexpr std::size_t chunk_bytes = std::size_t{1} << 16;
-// A row of a short station id and name and a value: a hint for reserve.
-constexpr std::size_t typical_row_bytes = 80;
 
 // The characters a spreadsheet takes as the start of a formula (OWASP).
 constexpr bool starts_formula(char c) {
@@ -77,6 +82,15 @@ void append_time(std::string& out, core::Time t) {
                  c.day, c.hour, c.minute, c.second, c.millisecond);
 }
 
+// YYYY-MM-DD, years as append_time's.
+void append_date(std::string& out, std::chrono::local_days day) {
+  const detail::CivilDate c =
+      detail::civil_from_days(day.time_since_epoch().count());
+  std::format_to(std::back_inserter(out), "{}{:04}-{:02}-{:02}",
+                 c.year < 0 ? "-" : "", c.year < 0 ? -c.year : c.year, c.month,
+                 c.day);
+}
+
 void append_sample(std::string& out, const core::Sample& sample) {
   const std::optional<double> value = sample.value();
   if (value) {
@@ -91,11 +105,12 @@ void append_sample(std::string& out, const core::Sample& sample) {
 struct RowFrame {
   std::string before_time;  // id,name,
   std::string after_time;   // ,quantity,
-  std::string after_value;  // ,unit,datum CRLF
+  std::string after_value;  // ,unit,datum[,statistic,sublocation] CRLF
 };
 
+// `extra` holds the cells after the datum, each with its leading comma.
 RowFrame frame_of(const core::FileStation& station,
-                  const core::SeriesMeta& meta) {
+                  const core::SeriesMeta& meta, std::string_view extra = {}) {
   RowFrame frame;
   append_text_cell(frame.before_time, station.id.view());
   frame.before_time += ',';
@@ -112,6 +127,7 @@ RowFrame frame_of(const core::FileStation& station,
   if (datum) {
     append_text_cell(frame.after_value, core::to_string(*datum));
   }
+  frame.after_value += extra;
   frame.after_value += "\r\n";
   return frame;
 }
@@ -120,57 +136,129 @@ RowFrame frame_of(const core::FileStation& station,
 // least `chunk` bytes, and at the end. flush takes the text out of the buffer
 // (clearing it) and returns false to stop, as a failed stream does.
 template <class Flush>
+struct Sink {
+  std::string buffer;
+  std::size_t chunk{};
+  Flush flush;
+
+  /// After a row: false when flush stopped the export.
+  bool row_done() { return buffer.size() < chunk or flush(buffer); }
+};
+
+// One row per position of `axis` (times or days) with its sample, framed by
+// `frame`; false when the sink stopped the export.
+template <class Axis, class AppendAxis, class Flush>
+bool emit_rows(Sink<Flush>& sink, const RowFrame& frame, const Axis& axis,
+               std::span<const core::Sample> samples, AppendAxis append_axis) {
+  for (const std::size_t j : std::views::iota(std::size_t{0}, axis.size())) {
+    sink.buffer += frame.before_time;
+    append_axis(sink.buffer, axis[j]);
+    sink.buffer += frame.after_time;
+    append_sample(sink.buffer, samples[j]);
+    sink.buffer += frame.after_value;
+    if (not sink.row_done()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template <class Flush>
 void emit_csv(const core::StationTable& table, std::size_t chunk, Flush flush) {
-  std::string buffer{header_row};
+  Sink<Flush> sink{.buffer = std::string{header_row},
+                   .chunk = chunk,
+                   .flush = std::move(flush)};
   for (const core::StationIndex i : table.stations()) {
     const std::span<const core::Time> times = table.times(i);
     for (const std::size_t k :
          std::views::iota(std::size_t{0}, table.schema().size())) {
       const RowFrame frame = frame_of(table.station(i), table.schema()[k]);
-      const std::span<const core::Sample> samples =
-          table.column(i, core::ColumnIndex{k});
-      for (const std::size_t j :
-           std::views::iota(std::size_t{0}, times.size())) {
-        buffer += frame.before_time;
-        append_time(buffer, times[j]);
-        buffer += frame.after_time;
-        append_sample(buffer, samples[j]);
-        buffer += frame.after_value;
-        if (buffer.size() >= chunk and not flush(buffer)) {
-          return;
-        }
+      if (not emit_rows(sink, frame, times,
+                        table.column(i, core::ColumnIndex{k}), append_time)) {
+        return;
       }
     }
   }
-  flush(buffer);
+  sink.flush(sink.buffer);
 }
 
-}  // namespace
+// The daily CSV, as emit_csv: element by element, then day.
+template <class Flush>
+void emit_daily_csv(std::span<const DailyAtStation> stations, std::size_t chunk,
+                    Flush flush) {
+  Sink<Flush> sink{.buffer = std::string{daily_header_row},
+                   .chunk = chunk,
+                   .flush = std::move(flush)};
+  for (const DailyAtStation& s : stations) {
+    const core::usgs::StatisticId statistic = s.data.statistic();
+    std::string extra{','};
+    extra += statistic.view();
+    extra += ',';
+    if (s.sublocation) {
+      append_text_cell(extra, s.sublocation->view());
+    }
+    const RowFrame frame = frame_of(s.station, s.data.meta(), extra);
+    if (not emit_rows(sink, frame, s.data.days(), s.data.samples(),
+                      append_date)) {
+      return;
+    }
+  }
+  sink.flush(sink.buffer);
+}
 
-std::string format_csv(const core::StationTable& table) {
+// The whole text of an emitter in one chunk: the buffer is the result.
+template <class Emit>
+std::string format_with(const Emit& emit) {
   std::string out;
-  out.reserve(header_row.size() + table.total_samples() * typical_row_bytes);
-  // One chunk: the buffer is the result.
-  emit_csv(table, std::numeric_limits<std::size_t>::max(),
-           [&out](std::string& buffer) {
-             out = std::move(buffer);
-             buffer.clear();
-             return true;
-           });
+  emit(std::numeric_limits<std::size_t>::max(), [&out](std::string& buffer) {
+    out = std::move(buffer);
+    buffer.clear();
+    return true;
+  });
   return out;
 }
 
-std::expected<void, Error> write_csv(const std::filesystem::path& path,
-                                     const core::StationTable& table) {
+// An emitter's text, written atomically in 64 KiB chunks.
+template <class Emit>
+std::expected<void, Error> write_with(const std::filesystem::path& path,
+                                      const Emit& emit) {
   return write_file_atomic(
-      path, [&table](std::ostream& out) -> std::expected<void, FileError> {
-        emit_csv(table, chunk_bytes, [&out](std::string& buffer) {
+      path, [&emit](std::ostream& out) -> std::expected<void, FileError> {
+        emit(chunk_bytes, [&out](std::string& buffer) {
           out.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
           buffer.clear();
           return static_cast<bool>(out);  // a full disk stops the export
         });
         return {};
       });
+}
+
+}  // namespace
+
+std::string format_csv(const core::StationTable& table) {
+  return format_with([&table](std::size_t chunk, auto flush) {
+    emit_csv(table, chunk, flush);
+  });
+}
+
+std::expected<void, Error> write_csv(const std::filesystem::path& path,
+                                     const core::StationTable& table) {
+  return write_with(path, [&table](std::size_t chunk, auto flush) {
+    emit_csv(table, chunk, flush);
+  });
+}
+
+std::string format_csv(std::span<const DailyAtStation> stations) {
+  return format_with([stations](std::size_t chunk, auto flush) {
+    emit_daily_csv(stations, chunk, flush);
+  });
+}
+
+std::expected<void, Error> write_csv(const std::filesystem::path& path,
+                                     std::span<const DailyAtStation> stations) {
+  return write_with(path, [stations](std::size_t chunk, auto flush) {
+    emit_daily_csv(stations, chunk, flush);
+  });
 }
 
 }  // namespace mov::io

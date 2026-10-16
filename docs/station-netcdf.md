@@ -1,16 +1,20 @@
-# Station time-series netCDF, format `station-timeseries` 1.0
+# Station time-series netCDF, format `station-timeseries` 1.1
 
 Normative spec for the single station time-series netCDF format that MetOceanViewer v5 writes
 (plan §6 item 14, §2.2). Readers additionally accept the legacy dialects (legacy-formats.md §5).
+Version 1.1 adds the daily file (§16, plan decision 34); §1–§15 are 1.0 and hold for it too,
+except where §16 says otherwise.
 Keywords MUST/SHOULD/MAY are used in the RFC 2119 sense. "CF §x.y" cites the CF Conventions 1.11
 (https://cfconventions.org/Data/cf-conventions/cf-conventions-1.11/cf-conventions.html,
 fetched 2026-10-06). "Verified" means exercised on 2026-10-06 with the prototype files in §9
 (netCDF4-python 1.7.4, xarray, `cfchecker` 4.1.0, IOOS `compliance-checker` 6.1.0, CF standard
-name table v95); "not verified" means expected from documentation only.
+name table v95); "not verified" means expected from documentation only. The daily file (§16) was
+verified on 2026-10-16 with the same checker versions.
 
 Contents: 1 decisions, 2 representation, 3 file format, 4 structure, 5 attributes,
 6 quantities, 7 time, 8 missing data / wet-dry, 9 CDL examples, 10 CRS and datum,
-11 legacy mapping, 12 reader rules, 13 versioning, 14 tests and compliance, 15 owner questions.
+11 legacy mapping, 12 reader rules, 13 versioning, 14 tests and compliance, 15 owner questions,
+16 daily files (1.1).
 
 ---
 
@@ -25,6 +29,7 @@ Contents: 1 decisions, 2 representation, 3 file format, 4 structure, 5 attribute
 | D5 | Data are `double`; missing = explicit `_FillValue` (NC_FILL_DOUBLE), never NaN, never a magic number; model "dry" is a separate CF flag variable | no in-band sentinels reach the app (§8) |
 | D6 | Station coordinates are always geographic WGS 84 `lon`/`lat` (EPSG:4326), recorded by a `crs` grid-mapping variable | any consumer can place the station; reprojection is upstream (§10) |
 | D7 | Strings are `char` arrays (UTF-8) sized to the longest value actually present | passes the official `cfchecker`, no fixed-200 stride bugs [B7][B15] |
+| D8 | (1.1) A daily file holds local calendar days: `time` encoded as above at 00:00 of each day, `time_basis = "local_calendar_day"`, `time_bnds` for the day, `cell_methods` from the statistic | decision 34; §16 |
 
 ---
 
@@ -158,7 +163,7 @@ Data variables MUST NOT use `scale_factor`/`add_offset`/`valid_*`/`missing_value
 | `history` | one line `"<date_created>: created by MetOceanViewer <app version> (station-timeseries <format version>)"` | yes | CF §2.6.2. v5 never edits files in place, so there is exactly one line |
 | `date_created` | ISO 8601 UTC, `"YYYY-MM-DDThh:mm:ssZ"` | yes | ACDD-style, not a CF attribute |
 | `metoceanviewer_format` | `"station-timeseries"` | yes | file-kind detection key (checked before any legacy dialect, §12.1) |
-| `metoceanviewer_format_version` | `"1.0"` (string `major.minor`) | yes | §13 |
+| `metoceanviewer_format_version` | `"1.1"` (string `major.minor`; the writer writes 1.1 for every file) | yes | §13 |
 | `institution` | creator/provider organization | no | CF §2.6.2 |
 | `source` | data origin, e.g. `"NOAA CO-OPS API"`, `"ADCIRC 55.02"`, `"user IMEDS file"` | no | CF §2.6.2 |
 | `references` | URLs of provider documentation/terms | no | CF §2.6.2 |
@@ -199,7 +204,7 @@ series it was computed from; it is never a water level, so it carries no datum.
 | `wave_period_average` | `sea_surface_wave_mean_period` | `s` | NDBC APD |
 | `wave_direction` | `sea_surface_wave_from_direction` | `degree` | NDBC MWD |
 | `discharge` | `water_volume_transport_in_river_channel` | `m3 s-1` | USGS 00060 (ft3/s converted exactly, 0.028316846592) |
-| `salinity` | `sea_water_practical_salinity` | `1` | CO-OPS (PSU, the same number); in the registry since Phase 3 P2, so a 1.0 reader takes it as generic (the minor bump comes with 1.1, §13) |
+| `salinity` | `sea_water_practical_salinity` | `1` | CO-OPS (PSU, the same number); new in 1.1 (added to the registry in Phase 3 P2), so a 1.0 reader takes it as generic (§13) |
 | `difference` | none | the unit of its operands (no fixed canonical unit) | derived: observed minus predicted (residual), written only when a user saves one; `vertical_datum` is never written for it |
 | `value` | none | source text, or omitted if unknown | any series whose quantity is unknown (user IMEDS, legacy dialects A/B) |
 
@@ -342,10 +347,10 @@ variables:
 		:title = "Example" ;
 		:institution = "X" ;
 		:source = "NOAA CO-OPS API" ;
-		:history = "2026-10-06T12:00:00Z: created by MetOceanViewer 5.0.0 (station-timeseries 1.0)" ;
+		:history = "2026-10-06T12:00:00Z: created by MetOceanViewer 5.0.0 (station-timeseries 1.1)" ;
 		:date_created = "2026-10-06T12:00:00Z" ;
 		:metoceanviewer_format = "station-timeseries" ;
-		:metoceanviewer_format_version = "1.0" ;
+		:metoceanviewer_format_version = "1.1" ;
 data:
 
  station_id = "8761724", "8760922" ;
@@ -501,7 +506,8 @@ session names the new kind `station_netcdf`, detected by `metoceanviewer_format`
 ## 12. Reader requirements and validation
 
 Reader entry points (`station_netcdf.hpp`): `read_station_netcdf(path, which, ctx[, options]) -> std::expected<Read<StationFile>, Error>` and
-`inspect_station_netcdf(path, ctx) -> std::expected<Read<StationNcCatalog>, Error>`. Each opens the file once and closes it on every path. A failure is an `io::Error`
+`inspect_station_netcdf(path, ctx) -> std::expected<Read<StationNcCatalog>, Error>`; for daily files (§16)
+`read_daily_station_netcdf(path, which, ctx[, options]) -> std::expected<Read<DailyStationFile>, Error>`. Each opens the file once and closes it on every path. A failure is an `io::Error`
 (a `FormatError` with the codes of §12.9, a `ParseError`, an `NcError` with the library status and the variable, a `FileError`, or `Cancelled`); the warnings come with a
 successful result (`Read`).
 
@@ -645,6 +651,9 @@ empty one in every kind; only the v5 writer substitutes `"Station <id>"`.
 - Warnings, in this order: `minor_newer` (subject: the version), `crs_assumed`, `unknown_provider` (a `station_provider` token core does not know: the station has no
   source; one warning per token, counting its stations), `crs_approximate`, per data variable `unrecognized_unit` and `datum_unknown`, and last those of
   `parse_cf_time_units` for `time:units`.
+- Days and instants (§16): `read_station_netcdf` refuses a daily file and `read_daily_station_netcdf` a file of instants (v5 without `time:time_basis`,
+  foreign CF, legacy), both with `unsupported_cadence` (subject `time:time_basis`); `inspect_station_netcdf` reads both, and a daily file's
+  `V5Origin::daily_statistic` is engaged. A daily file adds the errors of §16.5.
 
 **Foreign CF** (§12.2 *Foreign* column, §12.3, §12.5). The origin is `ForeignCfOrigin`: the layout of the five (CF 9.3.1–9.3.4 and 9.2) and the CF version
 `Conventions` names.
@@ -687,17 +696,27 @@ empty one in every kind; only the v5 writer substitutes `"Station <id>"`.
 | Change meaning/units/dtype/name/dimension order of an existing item, make an optional item required, change layout rules, change time encoding | major | |
 | Move to a newer CF version | minor if the new CF only adds | e.g. `Conventions="CF-1.12"` |
 
-Planned minor versions (not specified yet; each is written here by the work package that
-implements it):
-- **1.1**, daily series (plan decision 34, `docs/providers-design.md` §4.7, WP P5b): a USGS
-  daily value belongs to a local calendar day, not an instant. `time` holds 00:00 of each
-  date with `time:time_basis = "local_calendar_day"`, and the data variable carries
-  `cell_methods = "time: <mean|minimum|maximum|point> (interval: 1 day)"`; the reader
-  returns such a file as a `DailySeries`, never as instants.
+Minor versions:
+- **1.0**: §1–§15.
+- **1.1** (WP P5b, 2026-10-16): the daily file (§16, plan decision 34) and the registry token
+  `salinity` (§6). A file of instants is unchanged but for its version; every file is written as
+  1.1. The plan's sketch, `cell_methods = "time: <mean|minimum|maximum|point> (interval: 1
+  day)"`, was not adopted: CF §7.3.2's `interval` is the spacing of the data the statistic was
+  computed from, not the cell, and `point` would call a daily statistic an instant (§16.1).
 
 Reader policy: same major, any minor => read; minor newer than the reader => `W-MINOR-NEWER` and unknown attributes/variables are ignored; major newer => `UnsupportedVersion{found, supported}`;
 missing/unparsable version in a file that has `metoceanviewer_format` => `BadVersion`. Writers always write the newest version they implement. A major bump keeps reading all earlier majors for as long as the project
 supports them (decided at bump time). Files written by 1.x are valid CF-1.11 at every minor.
+
+What a 1.0 reader does with a 1.1 file (the 1.0 reader is the v5 code before WP P5b; none has
+shipped):
+- A file of instants reads as before, with `minor_newer` (subject `1.1`); a `salinity` column is a
+  generic quantity.
+- A daily file is refused: `time_bnds` is a variable over the sample dimension that is not over
+  (station, sample), so §12.9's `dimension_mismatch` (subject `time_bnds`) ends the read before any
+  sample. It never reads the days as instants at 00:00 UTC. The test `a reader that does not know
+  time_basis refuses a daily file` pins this with the 1.1 reader on a daily file whose
+  `time_basis` is removed.
 
 ---
 
@@ -715,8 +734,9 @@ supports them (decided at bump time). Files written by 1.x are valid CF-1.11 at 
 | Validation (one fixture per rule in §12) | each error code of §12.2/§12.4/§12.8 triggered by a minimal CDL fixture (generated with `ncgen` at build time or by the Python fixture script) and asserted to produce exactly that error; truncated/corrupt HDF5; non-netCDF file; read-only file; unwritable output dir (no partial/temp file left) [B6]; crash-safety: failure injected before rename leaves the old file byte-identical [B19] |
 | Foreign files | CF H.2.1 / H.2.2 / H.2.3 / H.2.4 (contiguous ragged) / H.2.5 (rejected) examples as committed CDL; float32 data with `missing_value`; `scale_factor`/`add_offset`; `NC_STRING` ids; `days since` and `seconds since 2000-01-01 00:00:00 +00:00` time units; transposed `(time, station)`; no `grid_mapping` |
 | Legacy dialects | writer-independent fixtures for A (generated by a small C tool that reproduces `Hmdf::writeNetcdf` semantics), B (`stationNameLen` 50 and 300 [B7], float data [B4], default fill [B9], `referenceDate` of 19/20/120 bytes [B8], EPSG 4326/26915/absent), C (`-9999f`); each mapped per §11; > 9999 stations |
-| Versioning | 1.0 read; 1.7 read with `W-MINOR-NEWER`; 2.0 => `UnsupportedVersion`; missing version with format attribute => `BadVersion`; `CF-1.6`, `CF-1.12`, `"CF-1.8 ACDD-1.3"`, `"CF-1.11,ACDD-1.3"` Conventions parse |
-| Property/fuzz | the structure fuzzer (core-design.md §7.5): bytes -> a bounded netCDF schema written with netCDF-C -> `detect_file`, `inspect_*` and `read_*`; an unspoiled template must read back as written (decision 21). Fuzzing the reader from raw netCDF bytes is deferred (core-design.md §9.3) |
+| Versioning | 1.0 read; 1.7 read with `W-MINOR-NEWER`; 2.0 => `UnsupportedVersion`; missing version with format attribute => `BadVersion`; `CF-1.6`, `CF-1.12`, `"CF-1.8 ACDD-1.3"`, `"CF-1.11,ACDD-1.3"` Conventions parse; a 1.0 file of instants reads without a warning; a daily file without `time_basis` (what a 1.0 reader sees) is `dimension_mismatch` on `time_bnds` |
+| Daily files (§16) | the statistic mapping over all 100,000 five-digit codes (exactly seven methods, never `point`); raw structure of both layouts (bounds, padding, chunks, `cell_methods`, `usgs_statistic_id`, `sublocation`, `temperature: difference`); every writer refusal of §16.4 in order; round trips of the canonical daily files, edge days (+/-104,249,991), Dry, Missing, gaps, an empty station, each mapped statistic, a generic quantity with a datum, sublocations and 80 random sets of both layouts; a selection; days and instants told apart both ways; every reader refusal of §16.5 (`test_station_netcdf_daily.cpp`) |
+| Property/fuzz | the structure fuzzer (core-design.md §7.5): bytes -> a bounded netCDF schema written with netCDF-C -> `detect_file`, `inspect_*` and `read_*` (`read_daily_station_netcdf` included: it reads exactly the files `read_station_netcdf` refuses as daily, agreeing with the catalog; a v5 template is a daily file one time in three); an unspoiled template must read back as written (decision 21). Fuzzing the reader from raw netCDF bytes is deferred (core-design.md §9.3) |
 | Cross-tool smoke (Linux CI) | `xarray.open_dataset(decode_cf=True)` on writer output: values, times, strings, fill-to-NaN equal to the C++ model; `ncdump -h` of the two canonical fixtures equals the committed CDL (the blocks in §9) |
 
 ### 14.2 CF compliance in CI
@@ -734,6 +754,12 @@ CI policy: add a **separate Linux job `format-compliance`** (not part of the OS 
 `tools/check_cf.py`, which (a) runs IOOS `compliance-checker -t cf:1.11` and fails on any error or any warning not in `tools/cf_waivers.txt`; (b) runs `cfchecks -v 1.8 -s <pinned table>` on a copy with `Conventions` rewritten to `CF-1.8`
 (`netCDF4`, 3 lines) and fails on any ERROR/WARN; (c) runs the xarray smoke test. Pin `cfchecker==4.1.0`, `compliance-checker==6.1.0`, `netCDF4`, `xarray`, and `apt install libudunits2-0 udunits-bin`. The job is **required** on `v5`
 (runtime is seconds; the files are < 100 kB) because format drift is silent otherwise. When `cfchecker` gains CF-1.11 support, drop the downgrade copy.
+
+The canonical files are SN §9.1 and §9.2, a registry file, and since 1.1 three daily files
+(§16.6): `station_timeseries_daily_orthogonal`, `…_daily_incomplete` (with sublocations) and
+`…_daily_spread` (a temperature's standard deviation). `tools/cf_waivers.txt` also takes cfchecks
+WARN lines, as `cfchecks WARN: …`; an ERROR is never waived. The incomplete daily file needs three
+waivers, all about its bounds (§16.6).
 
 ---
 
@@ -755,3 +781,167 @@ times a `TimeSeries` invariant: text readers sort and drop duplicates, with a wa
 | Q8 | `double` samples only. Offer `float` for very large model exports (halves size, loses exact round trip)? | `double` only |
 | Q9 | One `vertical_datum` per data variable, uniform `water_surface_height_above_reference_datum` name (§6) rather than switching to `sea_surface_height_above_mean_sea_level` for MSL. | uniform |
 | Q10 | Required CI job `format-compliance` with the `CF-1.8` downgrade workaround for `cfchecker` and one allow-listed IOOS warning (§14.2). | required |
+
+---
+
+## 16. Daily files (1.1)
+
+Plan decision 34: a USGS daily value belongs to the station's local calendar day, not to an
+instant. In memory it is a `core::DailySeries` (days, samples, metadata, statistic); a station's
+series and its sublocation (decision 37) travel as an `io::DailyAtStation`. The writer is
+`write_station_netcdf(path, span<const DailyAtStation>, options, now)` (with
+`validate_station_netcdf(span<const DailyAtStation>, options)`), the reader
+`read_daily_station_netcdf`. A daily file is a v5 file: §3–§12 hold, with the differences below.
+
+### 16.1 Decisions
+
+| # | Choice | Why |
+|---|---|---|
+| E1 | One data variable: every series has the quantity, label, unit, datum and statistic of the first, and its own station | D1 (stations that share their data variables). A site's other statistics or sublocations have days of their own, and §2.2 gives a station one time axis, so they go to other files |
+| E2 | The time encoding does not change: `time` holds 00:00 of each day, the day's number since 1970-01-01 times 86,400,000 ms, and `time:time_basis = "local_calendar_day"` says what it is | `days since 1970-01-01` would change the time encoding (a major change, §13). Every CF tool decodes each value to the right date, since a UTC midnight carries the day's label; no zone is applied, because none is known and a calendar day has none |
+| E3 | `time:bounds = "time_bnds"`: each value's cell is [00:00, next 00:00) | CF §7.3: "if any method other than point is specified for a given axis, then bounds should also be provided for that axis". cfchecks warns without them (`(7.3): Coordinate variable time should have bounds`, verified) |
+| E4 | `cell_methods = "time: <method>"`, the method a total function of the statistic (§16.3); a statistic without one is refused | Without `cell_methods`, CF §7.3 reads an intensive quantity as point values, the one thing a daily statistic is not. `(interval: 1 day)` is not written: CF §7.3.2's interval is the spacing of the data the statistic was computed from, which USGS does not say |
+| E5 | `usgs_statistic_id` holds the statistic code | the exact `StatisticId` back on read, whatever a later minor version adds to the method table |
+| E6 | `sublocation(station, sublocation_len)`, when a series has one | `DailyAtStation` reads back whole; the picker's labels (decision 37) |
+
+Alternatives not taken: noon times (a date-only consumer sees the same date, but the bounds would
+then not start at the coordinate); CF climatological statistics (§7.4: statistics over several
+years, not one day); one file per series (no multi-site exports).
+
+### 16.2 Structure (differences from §4)
+
+| Item | Spec |
+|---|---|
+| Dimensions | `nv` = 2, after the sample dimension; `sublocation_len` (longest sublocation in UTF-8 bytes, at least 1) after `station_provider_len`, when `sublocation` is written |
+| `time` | as §4.2 plus `bounds = "time_bnds"`, `time_basis = "local_calendar_day"`, `comment = "00:00 of a local calendar day at the station, not an instant in UTC; time_bnds holds the day"` |
+| `time_bnds` | `double`. L1: `(time, nv)`, contiguous, no attributes (CF §7.1: it inherits `time`'s). L2: `(station, obs, nv)`, `_FillValue = 9.969209968386869e+36`, chunked `(r, c, 2)` with §3's `(r, c)`, deflated; the padding is fill, as `time`'s (CF §9.6). Values: `[t, t + 86,400,000]` for each time `t` |
+| data variable | exactly one; as §4.3 plus `cell_methods` and `usgs_statistic_id` (after `units_metadata`); `coordinates` ends in ` sublocation` when that is written; a standard deviation (00009) of a temperature has `units_metadata = "temperature: difference"` (CF Appendix E) |
+| `sublocation` | `char (station, sublocation_len)`, `long_name = "sensor at the station (USGS sublocation)"`, `_Encoding = "utf-8"`; a row per station, empty (all NUL) for a series without one; written only when one has one |
+| Reserved names | `time_bnds`, `nv`, `sublocation` and `sublocation_len` besides §4's: a generic token may not be one (`invalid_variable_name`) |
+| Layout | §2.2's rule over the days: L1 iff every station has the same non-empty days |
+
+A file of instants never has `time_basis`, `time_bnds`, `nv` or `sublocation`.
+
+### 16.3 Statistic to cell method
+
+USGS statistic codes (the `statistic-codes` collection, 3,188 codes, fetched 2026-10-16): 00001–00013,
+00021–00024, percentiles 01001–01999, N-day low and high means 02001–02366 and 03001–03366, and the
+value at a time of day 30001–32400. The `daily` collection serves at least 00001, 00002, 00003,
+00004, 00006, 00008, 00009, 00012, 00021, 00024 and 3xxxx codes (`time-series-metadata`,
+2026-10-16). `io::daily_cell_method` is total over `StatisticId`:
+
+| Code | USGS name | `cell_methods` |
+|---|---|---|
+| 00001 | MAXIMUM | `time: maximum` |
+| 00002 | MINIMUM | `time: minimum` |
+| 00003 | MEAN | `time: mean` |
+| 00006 | SUM | `time: sum` |
+| 00007 | MODE | `time: mode` |
+| 00008 | MEDIAN | `time: median` |
+| 00009 | STD | `time: standard_deviation` |
+| any other | | none: the writer refuses the series (`unsupported_statistic`, subject the code) |
+
+The others have no CF method (AM and PM values, an "equivalent mean", skewness, tidal highs and
+lows, percentiles, N-day means, the value at a time of day), have one whose unit is not the
+series' (variance: CF Appendix E gives u²), or are no daily statistic (00011, instants). The
+fallback is a refusal, not a file without `cell_methods`, which CF would read as point values
+(E4). CSV and series JSON write these series; a later minor version may map more codes.
+
+Units: a mean, minimum, maximum, mode or median stands on the unit's scale and converts to the
+canonical unit (§6) like any value. A sum or a standard deviation converts by the scale alone,
+so the writer refuses a conversion with an offset for them (`noncanonical_unit`: a degF standard
+deviation of water temperature); ft3/s and ft convert (`unit_converted`).
+
+### 16.4 Writer
+
+Errors, in this order (`station_netcdf.hpp` has the contract): `empty_collection`;
+`inconsistent_metadata` (a series that differs from the first; subject `quantity`, `label`,
+`unit`, `datum` or `statistic`; station: its position); `unsupported_statistic`;
+`duplicate_station_id` (subject the id) and `time_out_of_range` (a day whose 00:00 is beyond
++/-(2^53 - 1) ms, so |day| > 104,249,991; subject the id, with station and index); then §12.8's
+for the one-column table, with §16.2's reserved names and §16.3's unit rule. Warnings: §12.8's.
+
+### 16.5 Reader
+
+A v5 file is daily iff `time` has `time_basis`. `read_daily_station_netcdf` checks, in order
+(besides §12.9's v5 rules):
+
+1. `time:time_basis` is `local_calendar_day` (surrounding blanks ignored), else
+   `unsupported_cadence` (subject `time:time_basis`); `time:bounds` exists (`missing_attribute`
+   `time:bounds`) and names a variable (`missing_variable`, subject the name) over `time`'s
+   dimensions and one of length 2 (`dimension_mismatch`, subject the name); `sublocation`, if
+   present, is `char (station, n)` (`bad_encoding`, `dimension_mismatch`); the bounds are no data
+   variable, and a second data variable is `unsupported_layout` (subject its name).
+2. The file declares 1.1 or later, else `bad_version` (subject the version).
+3. `<variable>:usgs_statistic_id` exists (`missing_attribute`) and is a 5-digit code with a
+   method, else `unsupported_statistic` (subject the text); a code without a method is accepted
+   in a file of a newer minor version (which then also says `minor_newer`). `cell_methods` is
+   exactly `time: <method>`, else `inconsistent_metadata` (subject `<variable>:cell_methods`).
+4. Each non-empty `sublocation` row is a `Sublocation` (UTF-8, at most 128 bytes, no control
+   character, no surrounding blank), else `bad_encoding` with the station.
+5. Reading: each time is a multiple of 86,400,000 ms, else `time_not_midnight` (subject `time`,
+   with the station and index); the day is its quotient.
+
+`inspect_station_netcdf` runs 1–4 (5 concerns samples). The values of `time_bnds` are not read:
+the days are `time`'s. Warnings: §12.9's.
+
+### 16.6 Example and compliance
+
+The incomplete canonical daily file
+(`tests/fixtures/io/station_netcdf/station_timeseries_daily_incomplete.cdl`), differences from
+§9.1 (data abridged):
+
+```
+dimensions:
+	station = 2 ;
+	station_id_len = 13 ;
+	station_name_len = 49 ;
+	station_provider_len = 4 ;
+	sublocation_len = 9 ;
+	obs = 3 ;
+	nv = 2 ;
+variables:
+	/* station_id, station_name, station_provider: as in 9.1 */
+	char sublocation(station, sublocation_len) ;
+		sublocation:long_name = "sensor at the station (USGS sublocation)" ;
+		sublocation:_Encoding = "utf-8" ;
+	/* lat, lon, crs: as in 9.1 */
+	double time(station, obs) ;
+		/* _FillValue, standard_name, long_name, units, calendar, axis: as in 9.1 */
+		time:bounds = "time_bnds" ;
+		time:time_basis = "local_calendar_day" ;
+		time:comment = "00:00 of a local calendar day at the station, not an instant in UTC; time_bnds holds the day" ;
+	double time_bnds(station, obs, nv) ;
+		time_bnds:_FillValue = 9.96920996838687e+36 ;
+	int obs_count(station) ;
+	double water_level(station, obs) ;
+		water_level:_FillValue = 9.96920996838687e+36 ;
+		water_level:coordinates = "time lat lon station_id station_name sublocation" ;
+		water_level:grid_mapping = "crs" ;
+		water_level:standard_name = "water_surface_height_above_reference_datum" ;
+		water_level:long_name = "Gage height" ;
+		water_level:units = "m" ;
+		water_level:cell_methods = "time: maximum" ;
+		water_level:usgs_statistic_id = "00001" ;
+		water_level:vertical_datum = "STND" ;
+data:
+ time =
+  1704067200000, 1704153600000, 1704240000000,
+  1704153600000, 1704412800000, _ ;
+ time_bnds =
+  1704067200000, 1704153600000, 1704153600000, 1704240000000, 1704240000000, 1704326400000,
+  1704153600000, 1704240000000, 1704412800000, 1704499200000, _, _ ;
+ sublocation = "", "Tailwater" ;
+```
+
+Compliance (§14.2, verified 2026-10-16): the orthogonal and the standard-deviation daily files pass
+both checkers with the one §14.2 waiver. The incomplete daily file adds three waived warnings, all
+about its bounds: the IOOS checker's §7.1 "should not have the attributes: `_FillValue`" and
+cfchecks' `(7.1): Boundary Variable time_bnds should not have _FillValue attribute` apply the rule
+of earlier CF versions (CF-1.11 Appendix A lists `_FillValue` for boundary variables, use "BO";
+cfchecks checks the CF-1.8 copy), and the IOOS checker's simplex check counts the vertices of a 1-D
+time cell against the two dimensions of the auxiliary coordinate. Without the `_FillValue`, xarray
+cannot decode the bounds: the padding is not masked and overflows its time decoder (verified).
+Without the bounds, cfchecks warns on the orthogonal file (E3). xarray decodes each daily file's
+`time` to dates at 00:00 and `time_bnds` to them and the next day's 00:00 (NaT in the padding);
+`tools/check_cf.py` checks both, the basis, the cell methods and the sublocations.

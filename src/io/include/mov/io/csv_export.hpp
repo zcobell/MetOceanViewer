@@ -5,10 +5,12 @@
 
 #include <expected>
 #include <filesystem>
+#include <span>
 #include <string>
 
 #include "mov/core/station_table.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/series_json.hpp"
 
 namespace mov::io {
 
@@ -42,5 +44,24 @@ namespace mov::io {
 /// whole text in memory first.
 [[nodiscard]] std::expected<void, Error> write_csv(
     const std::filesystem::path& path, const core::StationTable& table);
+
+/// Daily values (decision 34) as CSV: the same format, except that a day is
+/// not an instant, so the time column is `date` (`YYYY-MM-DD`, the station's
+/// local calendar day, years as `time_utc`'s) in place of `time_utc`, and two
+/// columns follow `datum`: `statistic` (the USGS code, "00003") and
+/// `sublocation` (empty when none). Rows by element, in the given order,
+/// then day.
+///
+///   station_id,station_name,date,quantity,value,status,unit,datum,statistic,sublocation
+///   USGS-01646500,POTOMAC
+///   RIVER,2024-01-01,discharge,350.000000,value,ft3/s,,00003,
+///
+/// No element is the header line alone.
+[[nodiscard]] std::string format_csv(std::span<const DailyAtStation> stations);
+
+/// format_csv of daily values, written atomically, streamed as write_csv.
+[[nodiscard]] std::expected<void, Error> write_csv(
+    const std::filesystem::path& path,
+    std::span<const DailyAtStation> stations);
 
 }  // namespace mov::io

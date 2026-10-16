@@ -505,7 +505,7 @@ TEST_CASE("inspect: stations, sample counts and schema without the samples",
   REQUIRE(catalog.has_value());
   CHECK(catalog->warnings.empty());
   CHECK(catalog->value.origin == io::StationFileOrigin{io::V5Origin{
-                                     .version = {.major = 1, .minor = 0},
+                                     .version = {.major = 1, .minor = 1},
                                      .layout = StationNcLayout::incomplete}});
   REQUIRE(catalog->value.stations.size() == 2);
   CHECK(catalog->value.stations[1] ==

@@ -5,7 +5,8 @@
 // CF-1.11 discrete sampling geometry, featureType timeSeries, in a netCDF-4
 // file restricted to CF-classic constructs. This header has the v5 writer and
 // read_station_netcdf, which reads a v5 file, a foreign CF discrete sampling
-// geometry `timeSeries` file or a legacy v4 station file.
+// geometry `timeSeries` file or a legacy v4 station file; and, since 1.1, the
+// daily file (decision 34): its writer and read_daily_station_netcdf.
 // What kind of file a path is, before any reader is chosen, is file_type.hpp's
 // detect_file.
 //
@@ -15,6 +16,7 @@
 
 #pragma once
 
+#include <array>
 #include <chrono>
 #include <compare>
 #include <cstddef>
@@ -23,18 +25,21 @@
 #include <filesystem>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
 
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/io/series_json.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::io {
@@ -51,8 +56,10 @@ struct StationNcVersion {
                                     const StationNcVersion&) = default;
 };
 
-/// The version this writer writes and this reader implements.
-inline constexpr StationNcVersion station_nc_version{.major = 1, .minor = 0};
+/// The version this writer writes and this reader implements: 1.1 added the
+/// daily file (SN 13). Every file is written as 1.1; the reader reads 1.0 and
+/// 1.1 (and a newer 1.x with `minor_newer`).
+inline constexpr StationNcVersion station_nc_version{.major = 1, .minor = 1};
 
 /// "<major>.<minor>" with no leading zeros and at most 4 digits each, or
 /// nullopt.
@@ -210,10 +217,14 @@ struct StationNcReadOptions {
 
 /// A file of this format, as written by v5 (or by any writer of the same
 /// major version): the version it declares (a newer minor reads with
-/// `minor_newer`) and its layout.
+/// `minor_newer`) and its layout. `daily_statistic` is engaged for a daily
+/// file (SN 16: `time:time_basis = "local_calendar_day"`), which holds local
+/// calendar days, not instants, and the statistic of its days: such a file is
+/// read_daily_station_netcdf's, and read_station_netcdf refuses it.
 struct V5Origin {
   StationNcVersion version;
   StationNcLayout layout;
+  std::optional<core::usgs::StatisticId> daily_statistic{};
   friend constexpr bool operator==(const V5Origin&, const V5Origin&) = default;
 };
 
@@ -327,6 +338,142 @@ inspect_station_netcdf(const std::filesystem::path& path,
 [[nodiscard]] std::expected<Read<StationFile>, Error> read_station_netcdf(
     const std::filesystem::path& path, const StationNcSelection& which,
     const ReadContext& ctx, const StationNcReadOptions& options);
+
+// ---- daily files (SN 16, decision 34)
+// ---------------------------------------------------------------
+
+/// The CF cell method (CF 7.3, Appendix E) of a USGS daily statistic, which a
+/// daily file writes as `cell_methods = "time: <method>"`: 00001 maximum,
+/// 00002 minimum, 00003 mean, 00006 sum, 00007 mode, 00008 median, 00009
+/// standard_deviation. nullopt for every other code: CF has no method for it
+/// (a percentile, an N-day mean, a tidal high or low, the value at a time of
+/// day, an "equivalent mean", skewness), or one whose unit is not the series'
+/// (variance: the square), or it is no daily statistic (00011, instants). The
+/// writer refuses those (`unsupported_statistic`) rather than write a file
+/// that says less, or something else: a daily file without `cell_methods`
+/// would read, by CF's default, as point values.
+[[nodiscard]] constexpr std::optional<std::string_view> daily_cell_method(
+    const core::usgs::StatisticId& statistic) noexcept {
+  using core::usgs::StatisticId;
+  struct Row {
+    StatisticId statistic;
+    std::string_view method;
+  };
+  // StatisticId::make of a literal cannot fail; the named ones are core's.
+  constexpr auto code = [](std::string_view text) {
+    return StatisticId::make(text).value_or(StatisticId::instantaneous());
+  };
+  constexpr std::array<Row, 7> methods{{
+      {.statistic = StatisticId::maximum(), .method = "maximum"},
+      {.statistic = StatisticId::minimum(), .method = "minimum"},
+      {.statistic = StatisticId::mean(), .method = "mean"},
+      {.statistic = code("00006"), .method = "sum"},
+      {.statistic = code("00007"), .method = "mode"},
+      {.statistic = code("00008"), .method = "median"},
+      {.statistic = code("00009"), .method = "standard_deviation"},
+  }};
+  for (const Row& row : methods) {
+    if (row.statistic == statistic) {
+      return row.method;
+    }
+  }
+  return std::nullopt;
+}
+
+/// Whether daily values of `statistic` stand on the scale of the series'
+/// unit, so that an affine unit conversion (degF to degC) applies to them:
+/// false for a sum and a standard deviation (00006, 00009), which convert by
+/// the scale alone; the writer refuses a conversion with an offset for them
+/// (`noncanonical_unit`).
+[[nodiscard]] constexpr bool on_unit_scale(
+    const core::usgs::StatisticId& statistic) noexcept {
+  const std::optional<std::string_view> method = daily_cell_method(statistic);
+  return method != "sum" and method != "standard_deviation";
+}
+
+/// validate_station_netcdf for daily values: whether write_station_netcdf
+/// would write `stations` as a daily file, and the warnings it would give.
+/// Pure.
+///
+/// A daily file holds one data variable (SN 16), so every element must have
+/// the same quantity, label, unit, datum and statistic as the first, and its
+/// own station. Errors (FormatError), in this order:
+///  - `empty_collection`: no element;
+///  - `inconsistent_metadata`: an element that differs from the first
+///    (subject `quantity`, `label`, `unit`, `datum` or `statistic`; station:
+///    its position);
+///  - `unsupported_statistic`: a statistic daily_cell_method has no method for
+///    (subject: the code);
+///  - `duplicate_station_id` (subject: the id; station: the position of the
+///    repeat), `time_out_of_range` (a day whose 00:00 is beyond the format's
+///    +-(2^53 - 1) ms; subject: the id, station and index);
+///  - then validate_station_netcdf's for the table of the elements, where a
+///    generic token may not be a name the daily file uses (`time_bnds`, `nv`,
+///    `sublocation`, `sublocation_len`), and a sum or standard deviation
+///    whose canonical conversion has an offset is `noncanonical_unit`.
+/// Warnings: validate_station_netcdf's.
+[[nodiscard]] std::expected<std::vector<Warning>, Error>
+validate_station_netcdf(std::span<const DailyAtStation> stations,
+                        const StationNcWriteOptions& options);
+
+/// Writes daily values as a daily file (SN 16), atomically, as the table
+/// writer does; the layout rule is the same over the days. What differs:
+///  - `time` holds 00:00 of each day, the day's number since 1970-01-01 times
+///    86,400,000 ms (the time encoding does not change), with
+///    `time_basis = "local_calendar_day"`, a `comment`, and `bounds`
+///    naming `time_bnds`: (time, nv) or (station, obs, nv), each day's
+///    [00:00, next 00:00), so the CF cell is the day;
+///  - the one data variable carries `cell_methods = "time: <method>"`
+///    (daily_cell_method) and `usgs_statistic_id` (the code); a standard
+///    deviation of a temperature is `units_metadata = "temperature:
+///    difference"`;
+///  - `sublocation(station, sublocation_len)` holds each element's
+///    sublocation (empty: none), written only when one has one, and named
+///    in `coordinates`.
+/// Errors and warnings: the daily validate_station_netcdf's, then FileError
+/// and NcError from the atomic write.
+[[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
+    const std::filesystem::path& path, std::span<const DailyAtStation> stations,
+    const StationNcWriteOptions& options, std::chrono::sys_seconds now);
+
+/// What read_daily_station_netcdf returns: the stations in the order of the
+/// selection, each with its days, and the file's origin (`daily_statistic`
+/// engaged).
+struct DailyStationFile {
+  std::vector<DailyAtStation> stations;
+  V5Origin origin;
+  friend bool operator==(const DailyStationFile&,
+                         const DailyStationFile&) = default;
+};
+
+/// Reads the stations `which` of a daily file (SN 16). Round trip: what
+/// write_station_netcdf wrote without a warning reads back equal, element for
+/// element. inspect_station_netcdf gives a daily file's catalog (its origin's
+/// `daily_statistic` engaged). Errors: read_station_netcdf's for a v5 file
+/// (SN 12.9), and
+///  - `unsupported_cadence` (subject `time:time_basis`): a file of instants
+///    (v5 without `time_basis`, foreign CF, legacy), or a `time_basis` other
+///    than "local_calendar_day";
+///  - `bad_version`: a daily file that declares 1.0;
+///  - `missing_attribute` (`time:bounds`, `<variable>:usgs_statistic_id`),
+///    `missing_variable` (the bounds), `dimension_mismatch` (bounds not over
+///    the time dimensions and an `nv` of 2, a `sublocation` not over
+///    (station, n)), `unsupported_layout` (a second data variable);
+///  - `unsupported_statistic`: a code that is not 5 digits, or one
+///    daily_cell_method has no method for, unless the file is of a newer
+///    minor version; `inconsistent_metadata` (subject
+///    `<variable>:cell_methods`): `cell_methods` that are not exactly
+///    `time: <method>`;
+///  - `bad_encoding`: a sublocation Sublocation::make refuses (with the
+///    station);
+///  - `time_not_midnight`: a day that is not a multiple of 86,400,000 ms
+///    (station and index).
+/// The values of `time_bnds` are not read: the days are `time`'s.
+[[nodiscard]] std::expected<Read<DailyStationFile>, Error>
+read_daily_station_netcdf(const std::filesystem::path& path,
+                          const StationNcSelection& which,
+                          const ReadContext& ctx,
+                          const StationNcReadOptions& options = {});
 
 namespace detail {
 

@@ -299,4 +299,24 @@ std::expected<std::vector<Warning>, Error> write_imeds(
   return warnings_of(*counts);
 }
 
+namespace {
+
+/// IMEDS rows are instants; a local calendar day is not one (decision 34).
+FormatError daily_refused() {
+  return {.code = FormatErrc::unsupported_cadence, .subject = "date"};
+}
+
+}  // namespace
+
+std::expected<Read<std::string>, FormatError> format_imeds(
+    std::span<const DailyAtStation> /*stations*/, std::string_view /*source*/) {
+  return std::unexpected{daily_refused()};
+}
+
+std::expected<std::vector<Warning>, Error> write_imeds(
+    const std::filesystem::path& /*path*/,
+    std::span<const DailyAtStation> /*stations*/, std::string_view /*source*/) {
+  return std::unexpected{Error{daily_refused()}};
+}
+
 }  // namespace mov::io

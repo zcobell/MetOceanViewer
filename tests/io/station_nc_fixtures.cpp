@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Zach Cobell
 
 // station_nc_fixtures <directory>: writes the canonical station netCDF files
-// (station_nc_canonical.hpp) and the ncdump probe into <directory>, for the
-// format-compliance job (tools/check_cf.py). Not a test: it only writes.
+// (station_nc_canonical.hpp: the tables and the daily files) and the ncdump
+// probe into <directory>, for the format-compliance job (tools/check_cf.py).
+// Not a test: it only writes.
 
 #include <exception>
 #include <filesystem>
@@ -23,6 +24,9 @@ int main(int argc, char** argv) {
     const std::filesystem::path dir{args[1]};
     std::filesystem::create_directories(dir);
     for (const auto& c : mov::test::station_nc::all()) {
+      std::cout << mov::test::station_nc::write(c, dir).string() << '\n';
+    }
+    for (const auto& c : mov::test::station_nc::all_daily()) {
       std::cout << mov::test::station_nc::write(c, dir).string() << '\n';
     }
     mov::test::ncgen::make_ncdump_probe(dir / "ncdump_probe.nc");
