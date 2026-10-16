@@ -8,6 +8,7 @@
 
 #include <QFuture>
 #include <QString>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <string>
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "cassette.hpp"
+#include "mov/core/ascii.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
@@ -23,6 +25,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
+#include "mov/fetch/spec/wire.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/update_check.hpp"
 #include "provider_test_support.hpp"
@@ -181,9 +184,9 @@ TEST_CASE("NDBC: an absent month falls back to the latest file and realtime2",
   check_used_up(cassette);
   REQUIRE(r);
   REQUIRE(*r);
-  const auto& columns = (*r)->value.data;
+  const auto& columns = (*r)->value.data.columns();
   REQUIRE(not columns.empty());
-  const auto& first = columns.front();
+  const auto& first = columns.begin()->second;
   REQUIRE(not first.empty());
   CHECK(first.times().front() >= at(2026, 9, 30, 22));
   CHECK(first.times().back() < at(2026, 10, 1, 2));
@@ -217,13 +220,34 @@ TEST_CASE("the update check reads GitHub's latest release",
               .major_version = 5, .minor_version = 0, .patch_version = 0})));
 }
 
+TEST_CASE("a 304 to the update check is NotModified, not a skipped check",
+          "[providers][update]") {
+  auto fake = fake_network([](const HttpRequest& r) {
+    CHECK(r.if_none_match == mov::fetch::EntityTag::make("W/\"old\""));
+    return FakeResponse{.status = 304, .body = ""};
+  });
+  UpdateCheck check{*fake.network};
+  const auto r =
+      finish(check.fetch({.etag = mov::fetch::EntityTag::make("W/\"old\"")}));
+  REQUIRE(r);
+  CHECK(std::holds_alternative<NotModified>(classify_update(
+      *r, core::VersionNumber{
+              .major_version = 4, .minor_version = 0, .patch_version = 0})));
+  CHECK(fake.log->requests.size() == 1);  // single_attempt: not retried
+}
+
 TEST_CASE("no cassette holds an API key", "[providers][cassette][L11]") {
   const auto names = Cassette::all();
   REQUIRE(not names.empty());
   for (const std::string& name : names) {
-    const std::string text = Cassette::text(name);
-    CHECK(text.find("X-Api-Key") == std::string::npos);
+    // Case-insensitive (Nate N5): a header's name has no one spelling.
+    std::string text = Cassette::text(name);
+    std::ranges::transform(text, text.begin(), [](char c) {
+      return mov::core::ascii::to_lower(c);
+    });
     CHECK(text.find("x-api-key") == std::string::npos);
     CHECK(text.find("api_key") == std::string::npos);
+    CHECK(text.find("apikey") == std::string::npos);
+    CHECK(text.find("api-key") == std::string::npos);
   }
 }

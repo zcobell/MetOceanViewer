@@ -8,7 +8,6 @@
 
 #include <QFuture>
 #include <optional>
-#include <string>
 #include <variant>
 
 #include "mov/core/version.hpp"
@@ -22,28 +21,34 @@ namespace mov::providers {
 /// the UI shows them as plain text only (B23).
 struct UpdateAvailable {
   io::wire::github::ReleaseInfo release;
-  std::string etag;
+  /// For the next check's If-None-Match; absent when the server sent none.
+  std::optional<fetch::EntityTag> etag;
   friend bool operator==(const UpdateAvailable&,
                          const UpdateAvailable&) = default;
 };
 
 /// The latest release is not newer (core's version order, B23).
 struct NoNewerRelease {
-  std::string etag;
+  std::optional<fetch::EntityTag> etag;
   friend bool operator==(const NoNewerRelease&,
                          const NoNewerRelease&) = default;
 };
 
-/// No answer to act on: not modified (304), forbidden or rate-limited
-/// (403, 429), no release (404), or the network failed. Not an error to
-/// show.
+/// The latest release is the one the stored ETag names (304): the app
+/// keeps the outcome it stored with that ETag.
+struct NotModified {
+  friend constexpr bool operator==(NotModified, NotModified) = default;
+};
+
+/// No answer to act on: forbidden or rate-limited (403, 429), no release
+/// (404), or the network failed. Not an error to show.
 struct CheckSkipped {
   fetch::Failure why;
   friend bool operator==(const CheckSkipped&, const CheckSkipped&) = default;
 };
 
 using UpdateOutcome =
-    std::variant<UpdateAvailable, NoNewerRelease, CheckSkipped>;
+    std::variant<UpdateAvailable, NoNewerRelease, NotModified, CheckSkipped>;
 
 /// What a check's result means for the running version.
 [[nodiscard]] UpdateOutcome classify_update(

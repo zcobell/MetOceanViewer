@@ -38,7 +38,7 @@ struct FakeResponse {
   /// A failure below HTTP instead of a response.
   std::optional<fetch::TransportErrc> error = std::nullopt;
   std::chrono::milliseconds delay{0};
-  /// Never answer (until aborted).
+  /// Answer only when the test calls FakeTransport::complete (or never).
   bool hang = false;
 };
 
@@ -74,9 +74,19 @@ class FakeTransport final : public Transport {
 
   [[nodiscard]] std::shared_ptr<FakeLog> log() const { return log_; }
 
+  /// Answers the oldest hanging exchange whose URL contains `url_part`
+  /// with `response` (queued on its receiver, like any answer); false when
+  /// none is hanging. The test decides the order of completions, so no
+  /// timer races another.
+  bool complete(const QString& url_part, const FakeResponse& response);
+  /// Hanging exchanges not yet answered or aborted.
+  [[nodiscard]] std::size_t hanging() const;
+
  private:
+  struct Hanging;
   Script script_;
   std::shared_ptr<FakeLog> log_;
+  std::vector<Hanging> hanging_;
 };
 
 }  // namespace mov::providers::test

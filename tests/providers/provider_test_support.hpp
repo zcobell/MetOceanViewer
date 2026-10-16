@@ -29,16 +29,20 @@ namespace mov::providers::test {
 
 using namespace std::chrono_literals;
 
-/// A Network over a FakeTransport, and the transport's log.
+/// A Network over a FakeTransport, the transport (owned by the Network:
+/// valid while it lives, for FakeTransport::complete) and its log.
 struct FakeNetwork {
   std::unique_ptr<Network> network;
+  FakeTransport* transport;
   std::shared_ptr<FakeLog> log;
 };
 
 [[nodiscard]] inline FakeNetwork fake_network(FakeTransport::Script script,
                                               NetworkOptions options = {}) {
   auto transport = std::make_unique<FakeTransport>(std::move(script));
-  FakeNetwork out{.network = nullptr, .log = transport->log()};
+  FakeNetwork out{.network = nullptr,
+                  .transport = transport.get(),
+                  .log = transport->log()};
   out.network =
       std::make_unique<Network>(std::move(options), std::move(transport));
   return out;

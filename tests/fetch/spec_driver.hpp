@@ -155,18 +155,18 @@ class SpecDriver {
     auto parsed = S::parse(parse.target,
                            Body{.text = canned.body,
                                 .content_type = canned.content_type,
-                                .etag = canned.etag},
+                                .etag = EntityTag::make(canned.etag)},
                            {});
     return typename Plan::Event{event::Parsed<typename S::Parsed>{
         .id = parse.id, .parsed = std::move(parsed)}};
   }
 
-  template <class P>
-  std::optional<typename Plan::Event> on_step(Merge<P>& merge,
+  template <class R, class P>
+  std::optional<typename Plan::Event> on_step(Merge<R, P>& merge,
                                               std::optional<Result>& /*r*/) {
-    using S = SpecByPart<P, Specs>;
+    using S = SpecByMerge<Merge<R, P>, Specs>;
     return typename Plan::Event{event::Merged<typename S::Value>{
-        .value = S::merge(std::move(merge.in_plan_order))}};
+        .value = S::merge(merge.request, std::move(merge.in_plan_order), {})}};
   }
 
   std::optional<typename Plan::Event> on_step(Wait& wait,

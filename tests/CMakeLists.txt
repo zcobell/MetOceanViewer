@@ -115,6 +115,18 @@ function(_mov_test_executable name)
     if(MSVC)
         target_compile_options(${name} PRIVATE /wd4702)
     endif()
+    # GCC 14's flow analysis in optimized builds (Release, RelWithDebInfo:
+    # the package presets) reports variant and optional storage that
+    # Catch2's expression templates inline (fetch::Error, optional<seconds>)
+    # as maybe uninitialized or null. They stay warnings, shown in the log,
+    # but do not fail a test build; src keeps them as errors, and Debug
+    # builds of tests too.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(
+            ${name}
+            PRIVATE $<$<NOT:$<CONFIG:Debug>>:-Wno-error=maybe-uninitialized -Wno-error=null-dereference>
+        )
+    endif()
     # The application's UTF-8 code page and long-path settings, so tests of
     # paths and of the app's self-test see what the app sees. MSVC's linker
     # merges the manifest; the clang-cl cross-check (lld-link) is left out.
@@ -285,6 +297,24 @@ add_test(
     COMMAND
         ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}" -P
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/third_party_include/run.cmake"
+)
+
+# A package ships real station snapshots, never the empty placeholders
+# (Nate N7): checked in the package presets (MOV_REQUIRE_STATION_SNAPSHOTS),
+# the check's twin everywhere.
+if(MOV_REQUIRE_STATION_SNAPSHOTS)
+    add_test(
+        NAME station_snapshots_not_empty
+        COMMAND
+            ${CMAKE_COMMAND} "-DMOV_SNAPSHOT_DIR=${PROJECT_SOURCE_DIR}/data/stations" -P
+            "${PROJECT_SOURCE_DIR}/cmake/CheckStationSnapshots.cmake"
+    )
+endif()
+add_test(
+    NAME station_snapshots_not_empty_rejects_placeholders
+    COMMAND
+        ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}" -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/station_snapshots/run.cmake"
 )
 
 # netCDF-C is included only by the wrapper's sources (core-design.md 4.1),

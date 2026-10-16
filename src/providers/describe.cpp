@@ -6,7 +6,9 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -110,20 +112,45 @@ namespace {
   return "held rows outside the window asked for";
 }
 
-// Indexed by the enumerator's value; the static_assert keeps it in step.
-constexpr std::array<std::string_view, 16> parse_texts{
-    "empty input",    "missing header",    "wrong number of fields",
-    "bad integer",    "bad number",        "bad date",
-    "bad time units", "time out of range", "value out of range",
-    "count mismatch", "corrupt record",    "trailing text",
-    "too large",      "not JSON",          "unexpected JSON member",
-    "bad gzip data"};
-static_assert(static_cast<std::size_t>(io::ParseErrc::bad_gzip) + 1 ==
-                  parse_texts.size(),
-              "an io::ParseErrc has no text");
-
+// An exhaustive switch: -Wswitch flags a new enumerator without a text.
+// #lizard forgives
 [[nodiscard]] std::string_view parse_text(io::ParseErrc c) {
-  return parse_texts[static_cast<std::size_t>(c)];
+  using io::ParseErrc;
+  switch (c) {
+    case ParseErrc::empty_input:
+      return "empty input";
+    case ParseErrc::missing_header:
+      return "missing header";
+    case ParseErrc::wrong_field_count:
+      return "wrong number of fields";
+    case ParseErrc::bad_integer:
+      return "bad integer";
+    case ParseErrc::bad_number:
+      return "bad number";
+    case ParseErrc::bad_date:
+      return "bad date";
+    case ParseErrc::bad_time_units:
+      return "bad time units";
+    case ParseErrc::time_out_of_range:
+      return "time out of range";
+    case ParseErrc::out_of_range:
+      return "value out of range";
+    case ParseErrc::count_mismatch:
+      return "count mismatch";
+    case ParseErrc::corrupt_record:
+      return "corrupt record";
+    case ParseErrc::trailing_text:
+      return "trailing text";
+    case ParseErrc::too_large:
+      return "too large";
+    case ParseErrc::not_json:
+      return "not JSON";
+    case ParseErrc::bad_member:
+      return "unexpected JSON member";
+    case ParseErrc::bad_gzip:
+      break;
+  }
+  return "bad gzip data";
 }
 
 [[nodiscard]] std::string_view file_op_text(io::FileOp op) {
@@ -212,58 +239,107 @@ static_assert(static_cast<std::size_t>(io::ParseErrc::bad_gzip) + 1 ==
   return u ? escape_server_text(core::symbol(*u)) : std::string{"no unit"};
 }
 
-// Indexed by the enumerator's value; the static_assert keeps it in step.
-constexpr std::array<std::string_view, 44> format_texts{
-    "not this format",
-    "missing variable",
-    "missing dimension",
-    "missing attribute",
-    "partner variable missing",
-    "station count mismatch",
-    "cold start required",
-    "time missing",
-    "time out of range",
-    "time not increasing",
-    "layer out of range",
-    "wrong column count",
-    "unit not of its quantity",
-    "quantity named twice",
-    "unsupported version",
-    "bad version",
-    "no station id",
-    "station listed twice",
-    "bad coordinates",
-    "bad observation count",
-    "padding not missing",
-    "bad text encoding",
-    "wet/dry inconsistent",
-    "bad flag",
-    "unsupported layout",
-    "unsupported calendar",
-    "unsupported coordinate system",
-    "projection unavailable",
-    "no data variables",
-    "bad ancillary variable",
-    "dimension mismatch",
-    "nothing to write",
-    "invalid variable name",
-    "no samples",
-    "too many samples",
-    "bad option",
-    "bad row size",
-    "bad ragged index",
-    "inconsistent metadata",
-    "ambiguous station id",
-    "refused link",
-    "unexpected link",
-    "dated in the future",
-    "another provider's catalog"};
-static_assert(static_cast<std::size_t>(io::FormatErrc::wrong_provider) + 1 ==
-                  format_texts.size(),
-              "an io::FormatErrc has no text");
-
+// An exhaustive switch: -Wswitch flags a new enumerator without a text.
+// #lizard forgives
 [[nodiscard]] std::string_view format_errc_text(io::FormatErrc c) {
-  return format_texts[static_cast<std::size_t>(c)];
+  using io::FormatErrc;
+  switch (c) {
+    case FormatErrc::not_this_format:
+      return "not this format";
+    case FormatErrc::missing_variable:
+      return "missing variable";
+    case FormatErrc::missing_dimension:
+      return "missing dimension";
+    case FormatErrc::missing_attribute:
+      return "missing attribute";
+    case FormatErrc::partner_variable_missing:
+      return "partner variable missing";
+    case FormatErrc::station_count_mismatch:
+      return "station count mismatch";
+    case FormatErrc::cold_start_required:
+      return "cold start required";
+    case FormatErrc::time_missing:
+      return "time missing";
+    case FormatErrc::time_out_of_range:
+      return "time out of range";
+    case FormatErrc::time_not_increasing:
+      return "time not increasing";
+    case FormatErrc::layer_out_of_range:
+      return "layer out of range";
+    case FormatErrc::wrong_column_count:
+      return "wrong column count";
+    case FormatErrc::noncanonical_unit:
+      return "unit not of its quantity";
+    case FormatErrc::duplicate_quantity:
+      return "quantity named twice";
+    case FormatErrc::unsupported_version:
+      return "unsupported version";
+    case FormatErrc::bad_version:
+      return "bad version";
+    case FormatErrc::no_station_id:
+      return "no station id";
+    case FormatErrc::duplicate_station_id:
+      return "station listed twice";
+    case FormatErrc::bad_coordinates:
+      return "bad coordinates";
+    case FormatErrc::bad_obs_count:
+      return "bad observation count";
+    case FormatErrc::padding_not_missing:
+      return "padding not missing";
+    case FormatErrc::bad_encoding:
+      return "bad text encoding";
+    case FormatErrc::wet_dry_inconsistent:
+      return "wet/dry inconsistent";
+    case FormatErrc::bad_flag:
+      return "bad flag";
+    case FormatErrc::unsupported_layout:
+      return "unsupported layout";
+    case FormatErrc::unsupported_calendar:
+      return "unsupported calendar";
+    case FormatErrc::unsupported_crs:
+      return "unsupported coordinate system";
+    case FormatErrc::projection_unavailable:
+      return "projection unavailable";
+    case FormatErrc::no_data_variables:
+      return "no data variables";
+    case FormatErrc::bad_ancillary:
+      return "bad ancillary variable";
+    case FormatErrc::dimension_mismatch:
+      return "dimension mismatch";
+    case FormatErrc::empty_collection:
+      return "nothing to write";
+    case FormatErrc::invalid_variable_name:
+      return "invalid variable name";
+    case FormatErrc::no_samples:
+      return "no samples";
+    case FormatErrc::too_many_samples:
+      return "too many samples";
+    case FormatErrc::bad_option:
+      return "bad option";
+    case FormatErrc::bad_row_size:
+      return "bad row size";
+    case FormatErrc::bad_ragged_index:
+      return "bad ragged index";
+    case FormatErrc::inconsistent_metadata:
+      return "inconsistent metadata";
+    case FormatErrc::ambiguous_station_id:
+      return "ambiguous station id";
+    case FormatErrc::refused_link:
+      return "refused link";
+    case FormatErrc::unexpected_link:
+      return "unexpected link";
+    case FormatErrc::future_dated:
+      return "dated in the future";
+    case FormatErrc::wrong_provider:
+      return "another provider's catalog";
+    case FormatErrc::unsupported_cadence:
+      return "daily values where instants are read, or the reverse";
+    case FormatErrc::unsupported_statistic:
+      return "a daily statistic the format cannot name";
+    case FormatErrc::time_not_midnight:
+      break;
+  }
+  return "a day that does not start at midnight";
 }
 
 // ---- one text per error alternative -----------------------------------------
@@ -309,8 +385,19 @@ static_assert(static_cast<std::size_t>(io::FormatErrc::wrong_provider) + 1 ==
   return "the range " + range_text(e.range) + " cannot be aligned";
 }
 [[nodiscard]] std::string text_of(const fetch::UnsupportedRange& e) {
-  return "the range " + range_text(e.range) +
-         " is outside the years the service names";
+  return std::visit(core::Overloaded{[](const core::TimeRange& r) {
+                                       return "the range " + range_text(r);
+                                     },
+                                     [](const core::DayRange& d) {
+                                       return std::format("the days [{}, {})",
+                                                          day_text(d.first()),
+                                                          day_text(d.end()));
+                                     }},
+                    e.range) +
+         " cannot be named in a request";
+}
+[[nodiscard]] std::string text_of(const fetch::TaskFailed& /*e*/) {
+  return "reading the response failed unexpectedly";
 }
 [[nodiscard]] std::string text_of(const fetch::PagingError& e) {
   return std::format("page {} {}", e.page, paging_text(e.rule));
@@ -367,6 +454,71 @@ static_assert(static_cast<std::size_t>(io::FormatErrc::wrong_provider) + 1 ==
   return "cancelled";
 }
 
+/// One UTF-8 encoded character: its code point and its length in bytes.
+struct Utf8Char {
+  char32_t code_point;
+  std::size_t length;
+};
+
+/// The character at the start of `text`, or nullopt when it is not
+/// well-formed UTF-8 (a stray continuation, a truncated, overlong or
+/// surrogate sequence, or one past U+10FFFF).
+[[nodiscard]] std::optional<Utf8Char> decode_utf8(std::string_view text) {
+  const auto at = [&](std::size_t k) {
+    return static_cast<unsigned char>(text[k]);
+  };
+  const unsigned char lead = at(0);
+  if (lead < 0x80U) {
+    return Utf8Char{.code_point = lead, .length = 1};
+  }
+  std::size_t length = 0;
+  char32_t cp = 0;
+  char32_t min = 0;
+  if ((lead & 0xE0U) == 0xC0U) {
+    length = 2;
+    cp = lead & 0x1FU;
+    min = 0x80U;
+  } else if ((lead & 0xF0U) == 0xE0U) {
+    length = 3;
+    cp = lead & 0x0FU;
+    min = 0x800U;
+  } else if ((lead & 0xF8U) == 0xF0U) {
+    length = 4;
+    cp = lead & 0x07U;
+    min = 0x10000U;
+  } else {
+    return std::nullopt;
+  }
+  if (text.size() < length) {
+    return std::nullopt;
+  }
+  for (std::size_t k = 1; k < length; ++k) {
+    if ((at(k) & 0xC0U) != 0x80U) {
+      return std::nullopt;
+    }
+    cp = (cp << 6U) | (at(k) & 0x3FU);
+  }
+  constexpr char32_t surrogate_first = 0xD800U;
+  constexpr char32_t surrogate_last = 0xDFFFU;
+  constexpr char32_t last_code_point = 0x10FFFFU;
+  if (cp < min or cp > last_code_point or
+      (cp >= surrogate_first and cp <= surrogate_last)) {
+    return std::nullopt;
+  }
+  return Utf8Char{.code_point = cp, .length = length};
+}
+
+/// C0, DEL and C1.
+[[nodiscard]] constexpr bool is_control(char32_t c) {
+  return c < 0x20U or (c >= 0x7FU and c <= 0x9FU);
+}
+
+/// The marks and controls that reorder text (Trojan Source, CVE-2021-42574).
+[[nodiscard]] constexpr bool is_bidi_control(char32_t c) {
+  return c == 0x061CU or c == 0x200EU or c == 0x200FU or
+         (c >= 0x202AU and c <= 0x202EU) or (c >= 0x2066U and c <= 0x2069U);
+}
+
 [[nodiscard]] std::string ndbc_file_text(const fetch::NdbcFile& f) {
   return std::visit(
       core::Overloaded{
@@ -392,17 +544,38 @@ static_assert(static_cast<std::size_t>(io::FormatErrc::wrong_provider) + 1 ==
 }  // namespace
 
 std::string escape_server_text(std::string_view text) {
-  constexpr unsigned char first_printable = 0x20;
-  constexpr unsigned char del = 0x7F;
   std::string out;
   out.reserve(text.size());
-  for (const char c : text) {
-    const auto byte = static_cast<unsigned char>(c);
-    if (byte < first_printable or byte == del) {
-      out += std::format("\\x{:02X}", static_cast<unsigned>(byte));
-    } else {
-      out += c;
+  const auto escape_byte = [&out](unsigned char byte) {
+    out += std::format("\\x{:02X}", static_cast<unsigned>(byte));
+  };
+  std::size_t i = 0;
+  while (i < text.size()) {
+    const auto byte = static_cast<unsigned char>(text[i]);
+    if (byte == '\\') {
+      out += "\\\\";  // so an escape in the text cannot pass for ours
+      ++i;
+      continue;
     }
+    const std::optional<Utf8Char> c = decode_utf8(text.substr(i));
+    if (not c) {
+      escape_byte(byte);  // not UTF-8: each bad byte shows as itself
+      ++i;
+      continue;
+    }
+    if (c->code_point < 0x80U) {
+      if (is_control(c->code_point)) {
+        escape_byte(byte);
+      } else {
+        out += text[i];
+      }
+    } else if (is_control(c->code_point) or is_bidi_control(c->code_point)) {
+      out += std::format("\\u{{{:04X}}}",
+                         static_cast<std::uint32_t>(c->code_point));
+    } else {
+      out.append(text.substr(i, c->length));
+    }
+    i += c->length;
   }
   return out;
 }
@@ -427,6 +600,9 @@ std::string describe(const fetch::UnitLabel& unit) {
           },
           [](const fetch::CatalogPart& c) {
             return std::format("station list part {}", c.index + 1);
+          },
+          [](const fetch::LatestRelease&) {
+            return std::string{"the latest release"};
           }},
       unit);
 }

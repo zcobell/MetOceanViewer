@@ -22,7 +22,7 @@ namespace mov::fetch {
 /// unit hold distinct quantities (a CO-OPS pair: water_level and
 /// water_level_prediction); a column a later slot repeats is not added
 /// twice (the first slot's is kept).
-[[nodiscard]] io::Part parts_of(std::vector<SlotResult<io::Part>> slots);
+[[nodiscard]] io::Part parts_of(std::vector<SlotResult<io::Part>> results);
 
 /// Whether any column of the part has a row.
 [[nodiscard]] bool part_has_rows(const io::Part& part) noexcept;

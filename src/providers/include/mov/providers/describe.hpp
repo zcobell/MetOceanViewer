@@ -20,8 +20,12 @@
 
 namespace mov::providers {
 
-/// Server text made safe to show: control bytes (below 0x20, and 0x7F) as
-/// `\xNN`, everything else as it is.
+/// Server text made safe to show in a terminal or a plain-text label (Nate
+/// N3): a C0 control, DEL or a byte that is not well-formed UTF-8 as
+/// `\xNN`; a C1 control or a bidirectional mark or override as `\u{NNNN}`;
+/// a backslash doubled, so no escape in the text passes for one of these.
+/// Everything else as it is. The UI shows it as plain text only
+/// (Text.PlainText, docs/providers-design.md §6.11).
 [[nodiscard]] std::string escape_server_text(std::string_view text);
 
 [[nodiscard]] std::string describe(const fetch::Failure& failure);

@@ -5,18 +5,24 @@
 
 #include <QFuture>
 #include <utility>
+#include <variant>
 
-#include "job.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/fetch/spec/github.hpp"
 #include "mov/fetch/spec/plan.hpp"
+#include "mov/providers/detail/job.hpp"
 
 namespace mov::providers {
 
 UpdateOutcome classify_update(const Result<fetch::github::Release>& result,
                               core::VersionNumber current) {
   if (not result) {
+    constexpr int not_modified = 304;
+    const auto* http = std::get_if<fetch::HttpError>(&result.error().error);
+    if (http != nullptr and http->status == not_modified) {
+      return NotModified{};
+    }
     return CheckSkipped{.why = result.error()};
   }
   const auto& release = result->value;
@@ -32,9 +38,9 @@ QFuture<Result<fetch::github::Release>> UpdateCheck::fetch(Request request) {
       *network_, std::move(request),
       FetchOptions{.priority = fetch::Priority::background,
                    .strictness = fetch::Strictness::strict,
-                   .deadline = std::nullopt,
-                   .retry = *fetch::RetryPolicy::make({.max_attempts = 1})},
-      [](Result<Value> r) { return r; });
+                   .timeout = std::nullopt,
+                   .retry = fetch::RetryPolicy::single_attempt()},
+      [](Value&& v) { return std::move(v); });
 }
 
 }  // namespace mov::providers

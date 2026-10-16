@@ -6,11 +6,10 @@
 #include <QFuture>
 #include <chrono>
 #include <cstddef>
+#include <type_traits>
 #include <utility>
 #include <variant>
-#include <vector>
 
-#include "job.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -20,7 +19,9 @@
 #include "mov/fetch/spec/ndbc.hpp"
 #include "mov/fetch/spec/plan.hpp"
 #include "mov/fetch/spec/usgs.hpp"
-#include "result_cache.hpp"
+#include "mov/io/part.hpp"
+#include "mov/providers/detail/job.hpp"
+#include "mov/providers/detail/result_cache.hpp"
 
 namespace mov::providers {
 
@@ -37,32 +38,34 @@ constexpr std::size_t bytes_per_entry = 1024;
 /// still arriving.
 constexpr std::chrono::hours fresh_data{2};
 
-[[nodiscard]] std::size_t samples(const std::vector<core::TimeSeries>& v) {
+[[nodiscard]] std::size_t samples(const core::TimeSeries& s) {
+  return s.size();
+}
+[[nodiscard]] std::size_t samples(const core::DailySeries& s) {
+  return s.size();
+}
+[[nodiscard]] std::size_t samples(const io::Part& part) {
   std::size_t n = 0;
-  for (const auto& s : v) {
-    n += s.size();
+  for (const auto& column : part.columns()) {
+    n += column.second.size();
   }
   return n;
 }
+[[nodiscard]] std::size_t samples(const cu::SeriesSet& set) {
+  return set.size();
+}
 [[nodiscard]] std::size_t samples(const fetch::coops::Result& r) {
   return std::visit(
-      core::Overloaded{[](const core::TimeSeries& s) { return s.size(); },
-                       [](const core::ObsVsPred& p) {
-                         return p.observed.size() + p.predicted.size();
-                       },
-                       [](const fetch::coops::WindSeries& w) {
-                         return w.speed.size() + w.direction.size() +
-                                w.gust.size();
-                       }},
+      core::Overloaded{
+          [](const core::TimeSeries& s) { return s.size(); },
+          [](const core::ObsVsPred& p) {
+            return p.observed.size() + p.predicted.size();
+          },
+          [](const fetch::coops::PartialPair& p) { return p.present.size(); },
+          [](const fetch::coops::WindSeries& w) {
+            return w.speed.size() + w.direction.size() + w.gust.size();
+          }},
       r);
-}
-[[nodiscard]] std::size_t samples(
-    const std::variant<core::TimeSeries, core::DailySeries>& v) {
-  return std::visit([](const auto& s) { return s.size(); }, v);
-}
-
-[[nodiscard]] std::size_t estimate(std::size_t n) {
-  return bytes_per_entry + (n * bytes_per_sample);
 }
 
 /// Whether a range ending at `end` may be cached at `now`.
@@ -74,128 +77,110 @@ constexpr std::chrono::hours fresh_data{2};
   return std::visit(
       core::Overloaded{[](const cu::Continuous& c) { return c.range.end(); },
                        [](const cu::Daily& d) {
-                         // A local day ends at most 14 h after UTC midnight.
-                         constexpr std::chrono::hours widest_offset{14};
+                         // A local day ends at most 12 h after UTC
+                         // midnight: UTC-12 is the westernmost offset in
+                         // use.
+                         constexpr std::chrono::hours westernmost_offset{12};
                          return core::Time{std::chrono::sys_days{
                                     d.days.end().time_since_epoch()}} +
-                                widest_offset;
+                                westernmost_offset;
                        }},
       r);
 }
 
-/// The ready future of a cached result: the consumer's own copy.
-template <class V>
-[[nodiscard]] QFuture<Result<V>> ready(const fetch::Fetched<V>& hit) {
-  return QtFuture::makeReadyValueFuture(Result<V>{hit});
-}
-
-/// A finisher that caches a successful result whose range is settled.
-template <class R, class V>
-[[nodiscard]] auto caching(Network& network, R request, core::Time end) {
-  return [&network, request = std::move(request), end](Result<V> r) {
-    if (r and settled(end, NetworkAccess::now(network))) {
-      NetworkAccess::cache(network).insert(request, *r,
-                                           estimate(samples(r->value.data)));
-    }
-    return r;
-  };
+/// A fetch through the session cache, keyed by `key`: a hit is the
+/// consumer's own copy, made on the pool; a miss runs a job of `Plan`,
+/// whose complete result is cached when `cacheable` (the job copies it on
+/// the pool, in its merge task).
+template <class Plan, class Out, class Key, class Project>
+[[nodiscard]] QFuture<Result<Out>> cached_fetch(Network& network, Key key,
+                                                typename Plan::Request request,
+                                                const FetchOptions& options,
+                                                Project project,
+                                                bool cacheable) {
+  using V = typename Plan::Value;
+  detail::assert_on_network_thread(network);
+  if (auto hit = NetworkAccess::cache(network).find<Key, V>(key)) {
+    return detail::from_cache<V, Out>(*std::move(hit), std::move(project));
+  }
+  typename detail::Job<Plan, Out>::Store store = nullptr;
+  if (cacheable) {
+    store = [&network, key = std::move(key)](detail::Cached<V> cached) {
+      const std::size_t bytes =
+          bytes_per_entry + (samples(*cached.value) * bytes_per_sample);
+      NetworkAccess::cache(network).insert<Key, V>(key, std::move(cached),
+                                                   bytes);
+    };
+  }
+  return detail::start_job<Plan, Out>(network, std::move(request), options,
+                                      std::move(project), std::move(store));
 }
 
 }  // namespace
 
 QFuture<Result<CoopsValue>> CoopsProvider::fetch(Request request,
                                                  FetchOptions options) {
-  if (auto hit =
-          NetworkAccess::cache(*network_).find<Request, Value>(request)) {
-    return ready(*hit);
-  }
   using Plan = fetch::OneStage<fetch::coops::DataSpec>;
-  auto cache = caching<Request, Value>(*network_, request, request.range.end());
+  const bool cacheable =
+      settled(request.range.end(), NetworkAccess::now(*network_));
+  Request key = request;
   auto station = request.station;
-  return detail::start_job<Plan, Value>(
-      *network_, std::move(request), options,
-      [cache = std::move(cache),
-       station = std::move(station)](Result<fetch::coops::Result> r) {
-        return cache(std::move(r).transform([&](auto fetched) {
-          return detail::map_value(std::move(fetched), [&](auto v) {
-            return Value{.station = station, .data = std::move(v)};
-          });
-        }));
-      });
+  return cached_fetch<Plan, Value>(
+      *network_, std::move(key), std::move(request), options,
+      [station = std::move(station)](fetch::coops::Result&& v) {
+        return Value{.station = station, .data = std::move(v)};
+      },
+      cacheable);
 }
 
 QFuture<Result<UsgsValue>> UsgsProvider::fetch(Request request,
                                                FetchOptions options) {
-  if (auto hit =
-          NetworkAccess::cache(*network_).find<Request, Value>(request)) {
-    return ready(*hit);
-  }
-  auto cache = caching<Request, Value>(*network_, request, end_of(request));
+  const bool cacheable =
+      settled(end_of(request), NetworkAccess::now(*network_));
+  const Request key = request;
   return std::visit(
       [&](auto& r) -> QFuture<Result<Value>> {
         using C = std::remove_cvref_t<decltype(r)>;
-        using Spec = std::conditional_t<std::is_same_v<C, cu::Continuous>,
-                                        fetch::usgs::ContinuousSpec,
-                                        fetch::usgs::DailySpec>;
+        using Spec = typename fetch::usgs::DataSpecOf<C>::type;
         using Plan = fetch::TwoStages<fetch::usgs::SeriesSpec<C>,
                                       fetch::usgs::Resolve, Spec>;
         auto station = r.station;
-        return detail::start_job<Plan, Value>(
-            *network_, std::move(r), options,
-            [cache,
-             station = std::move(station)](Result<typename Spec::Value> raw) {
-              return cache(std::move(raw).transform([&](auto fetched) {
-                return detail::map_value(std::move(fetched), [&](auto v) {
-                  return Value{
-                      .station = station,
-                      .data = std::variant<core::TimeSeries, core::DailySeries>{
-                          std::move(v)}};
-                });
-              }));
-            });
+        return cached_fetch<Plan, Value>(
+            *network_, key, std::move(r), options,
+            [station = std::move(station)](typename Spec::Value&& v) {
+              return Value{
+                  .station = station,
+                  .data = std::variant<core::TimeSeries, core::DailySeries>{
+                      std::move(v)}};
+            },
+            cacheable);
       },
       request);
 }
 
-QFuture<Result<std::vector<core::usgs::SeriesInfo>>> UsgsProvider::series(
+QFuture<Result<cu::SeriesSet>> UsgsProvider::series(
     const core::StationId<core::provider::Usgs>& station,
     FetchOptions options) {
-  using Rows = std::vector<core::usgs::SeriesInfo>;
   using Station = core::StationId<core::provider::Usgs>;
-  if (auto hit = NetworkAccess::cache(*network_).find<Station, Rows>(station)) {
-    return ready(*hit);
-  }
   using Plan = fetch::OneStage<fetch::usgs::SeriesSpec<Station>>;
-  Network& network = *network_;
-  return detail::start_job<Plan, Rows>(
-      network, station, options, [&network, station](Result<Rows> r) {
-        if (r) {
-          NetworkAccess::cache(network).insert(station, *r,
-                                               estimate(r->value.size()));
-        }
-        return r;
-      });
+  return cached_fetch<Plan, cu::SeriesSet>(
+      *network_, station, station, options,
+      [](cu::SeriesSet&& set) { return std::move(set); }, true);
 }
 
 QFuture<Result<NdbcValue>> NdbcProvider::fetch(Request request,
                                                FetchOptions options) {
-  if (auto hit =
-          NetworkAccess::cache(*network_).find<Request, Value>(request)) {
-    return ready(*hit);
-  }
   using Plan = fetch::OneStage<fetch::ndbc::StdMetSpec>;
-  auto cache = caching<Request, Value>(*network_, request, request.range.end());
+  const bool cacheable =
+      settled(request.range.end(), NetworkAccess::now(*network_));
+  Request key = request;
   auto station = request.station;
-  return detail::start_job<Plan, Value>(
-      *network_, std::move(request), options,
-      [cache = std::move(cache),
-       station = std::move(station)](Result<std::vector<core::TimeSeries>> r) {
-        return cache(std::move(r).transform([&](auto fetched) {
-          return detail::map_value(std::move(fetched), [&](auto v) {
-            return Value{.station = station, .data = std::move(v)};
-          });
-        }));
-      });
+  return cached_fetch<Plan, Value>(
+      *network_, std::move(key), std::move(request), options,
+      [station = std::move(station)](io::Part&& part) {
+        return Value{.station = station, .data = std::move(part)};
+      },
+      cacheable);
 }
 
 }  // namespace mov::providers

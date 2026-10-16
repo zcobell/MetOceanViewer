@@ -84,6 +84,13 @@ template <std::predicate P>
   return satisfied or done();
 }
 
+/// Runs the deferred deletions now (deleteLater), outside any loop: a test
+/// that destroyed something mid-flight then checks nothing it left behind
+/// touches freed memory (run under ASan).
+inline void flush_deferred_deletes() {
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
 /// Why drive() has no value.
 enum class DriveError : std::uint8_t {
   timed_out,  ///< not finished in time (the future was then cancelChain()ed)

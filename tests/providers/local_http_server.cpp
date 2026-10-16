@@ -127,17 +127,18 @@ void LocalHttpServer::on_connection() {
           timer->setInterval(reply.chunk_delay);
           QObject::connect(timer, &QTimer::timeout, socket,
                            [guard, pieces, next, timer, state] {
-                             if (guard.isNull()) {
+                             QTcpSocket* const s = guard.data();
+                             if (s == nullptr) {
                                return;
                              }
                              if (*next < pieces->size()) {
-                               guard->write((*pieces)[(*next)++]);
-                               guard->flush();
+                               s->write((*pieces)[(*next)++]);
+                               s->flush();
                              }
                              if (*next == pieces->size()) {
                                timer->stop();
                                state->complete = true;
-                               guard->disconnectFromHost();
+                               s->disconnectFromHost();
                              }
                            });
           timer->start();

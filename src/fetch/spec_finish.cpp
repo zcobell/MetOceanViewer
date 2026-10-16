@@ -17,9 +17,9 @@
 
 namespace mov::fetch {
 
-io::Part parts_of(std::vector<SlotResult<io::Part>> slots) {
+io::Part parts_of(std::vector<SlotResult<io::Part>> results) {
   io::Part out;
-  for (SlotResult<io::Part>& slot : slots) {
+  for (SlotResult<io::Part>& slot : results) {
     auto* part = std::get_if<io::Part>(&slot);
     if (part == nullptr) {
       continue;

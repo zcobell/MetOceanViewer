@@ -5,9 +5,11 @@
 // (docs/providers-design.md §6.3-§6.5, §10.2): cancellation (cancelChain
 // reaches the job, cancel on a continuation does not), out-of-order
 // completions, the shared cool-down and the priorities of the origin gate,
-// the cache, the key, the deadline, lenient fetches, the destruction order,
-// and that nothing a fetch logs names a URL or the key (L11). Delays only
-// order events here; no test asserts how long anything took.
+// the cache, the key, the timeout, lenient fetches, the destruction order,
+// and that nothing a fetch logs names a URL or the key (L11). Where the
+// order of completions matters, exchanges hang and the test completes them
+// (FakeTransport::complete): no timer races another. No test asserts how
+// long anything took.
 
 #include <QByteArray>
 #include <QCoreApplication>
@@ -20,6 +22,7 @@
 #include <chrono>
 #include <cstddef>
 #include <format>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -139,7 +142,7 @@ TEST_CASE("a fetch cancelled before its exchange is sent",
   // the second waits in the gate and is cancelled there.
   auto fake = fake_network([](const HttpRequest& r) {
     return r.url.path().contains(QStringLiteral("41001"))
-               ? FakeResponse{.status = 404, .body = "", .delay = 100ms}
+               ? FakeResponse{.status = 404, .body = "", .hang = true}
                : FakeResponse{.status = 404, .body = ""};
   });
   NdbcProvider provider{*fake.network};
@@ -153,6 +156,10 @@ TEST_CASE("a fetch cancelled before its exchange is sent",
   waiting.cancelChain();
   CHECK(mov::test::drive(waiting, 30s) ==
         std::unexpected{mov::test::DriveError::canceled});
+  // The holder's later files (fallbacks) answer at once; only the first
+  // hangs until now.
+  REQUIRE(fake.transport->complete(QStringLiteral("41001"),
+                                   FakeResponse{.status = 404, .body = ""}));
   REQUIRE(finish(holder));
   REQUIRE(fake.log->requests.size() == 1);
   CHECK(fake.log->count(Kind::aborted) == 0);
@@ -208,18 +215,26 @@ TEST_CASE("a destroyed Network cancels its jobs before its transport goes",
 
 TEST_CASE("completions out of order give the result in plan order",
           "[providers][network]") {
-  // Three four-day windows; the later window answers first.
-  auto fake = fake_network([](const HttpRequest& r) {
-    FakeResponse response = ok(coops_body(r));
-    const QString begin = query(r, QStringLiteral("begin_date"));
-    response.delay = begin.startsWith(QStringLiteral("20261001"))   ? 600ms
-                     : begin.startsWith(QStringLiteral("20261005")) ? 60ms
-                                                                    : 0ms;
-    return response;
+  // Three four-day windows; the test answers the second, then the first,
+  // then the third.
+  std::map<QString, QByteArray> bodies;
+  auto fake = fake_network([&bodies](const HttpRequest& r) {
+    bodies.emplace(query(r, QStringLiteral("begin_date")).left(8),
+                   coops_body(r));
+    return FakeResponse{.hang = true};
   });
+  const auto answer = [&](const QString& begin) {
+    REQUIRE(
+        mov::test::drive_until([&] { return bodies.contains(begin); }, 30s));
+    REQUIRE(fake.transport->complete(QStringLiteral("begin_date=") + begin,
+                                     ok(bodies.at(begin))));
+  };
   CoopsProvider provider{*fake.network};
-  const auto r = finish(
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 10)))));
+  auto f = provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 10))));
+  answer(QStringLiteral("20261005"));
+  answer(QStringLiteral("20261001"));
+  answer(QStringLiteral("20261009"));
+  const auto r = finish(f);
   REQUIRE(r);
   REQUIRE(*r);
   const auto& series = std::get<core::TimeSeries>((*r)->value.data);
@@ -245,7 +260,7 @@ TEST_CASE("a lenient fetch keeps the windows that parsed (--partial)",
       provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 6))),
                      FetchOptions{.priority = mov::fetch::Priority::interactive,
                                   .strictness = mov::fetch::Strictness::lenient,
-                                  .deadline = std::nullopt,
+                                  .timeout = std::nullopt,
                                   .retry = std::nullopt}));
   REQUIRE(r);
   REQUIRE(*r);
@@ -259,18 +274,15 @@ TEST_CASE("a lenient fetch keeps the windows that parsed (--partial)",
   CHECK(failed == 1);
 }
 
-TEST_CASE("a deadline ends a hung fetch", "[providers][network]") {
+TEST_CASE("a timeout ends a hung fetch", "[providers][network]") {
   auto fake = fake_network(
       [](const HttpRequest&) { return FakeResponse{.hang = true}; });
   CoopsProvider provider{*fake.network};
-  const auto deadline = std::chrono::time_point_cast<std::chrono::milliseconds>(
-                            std::chrono::system_clock::now()) +
-                        std::chrono::milliseconds{150};
   const auto r = finish(
       provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 2))),
                      FetchOptions{.priority = mov::fetch::Priority::interactive,
                                   .strictness = mov::fetch::Strictness::strict,
-                                  .deadline = deadline,
+                                  .timeout = std::chrono::milliseconds{150},
                                   .retry = std::nullopt}));
   REQUIRE(r);
   REQUIRE(not *r);
@@ -278,7 +290,7 @@ TEST_CASE("a deadline ends a hung fetch", "[providers][network]") {
   CHECK(fake.log->count(Kind::aborted) == 1);
 }
 
-TEST_CASE("a cached result is a ready future of its own",
+TEST_CASE("a cached result is a copy of its own, its trail the data's",
           "[providers][network][cache]") {
   auto fake =
       fake_network([](const HttpRequest& r) { return ok(coops_body(r)); });
@@ -289,13 +301,51 @@ TEST_CASE("a cached result is a ready future of its own",
   REQUIRE(first);
   REQUIRE(*first);
   const QFuture<Result<CoopsValue>> again = provider.fetch(request);
-  CHECK(again.isFinished());
   QFuture<Result<CoopsValue>> third = provider.fetch(request);
   third.cancelChain();  // one consumer's cancel leaves the other's result
   const auto second = finish(again);
   REQUIRE(second);
-  CHECK(*second == *first);
+  REQUIRE(*second);
+  CHECK((*second)->value == (*first)->value);
+  // A hit sent nothing: no stats (Ben 5).
+  CHECK((*second)->trail.stats == mov::fetch::Stats{});
+  CHECK((*first)->trail.stats.exchanges == 1);
   CHECK(fake.log->requests.size() == 1);
+}
+
+TEST_CASE("a lenient result that lost a unit is not cached",
+          "[providers][network][cache]") {
+  auto fake = fake_network([](const HttpRequest& r) {
+    const QString begin = query(r, QStringLiteral("begin_date"));
+    return begin.startsWith(QStringLiteral("20261005")) ? ok("{\"data\": [")
+                                                        : ok(coops_body(r));
+  });
+  CoopsProvider provider{*fake.network};
+  const auto request = one_minute(span(at(2026, 10, 1), at(2026, 10, 6)));
+  const FetchOptions lenient{.strictness = mov::fetch::Strictness::lenient};
+  REQUIRE(finish(provider.fetch(request, lenient)));
+  const auto sent = fake.log->requests.size();
+  REQUIRE(finish(provider.fetch(request, lenient)));
+  CHECK(fake.log->requests.size() == 2 * sent);
+}
+
+TEST_CASE("cancelling a fetch never starts its queued exchanges",
+          "[providers][network][cancel]") {
+  // Bryce 1: five windows, two in flight (CO-OPS takes two at once), three
+  // queued. The Abort withdraws the queued ones before it frees the
+  // in-flight places, so the gate admits none of them.
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+  CoopsProvider provider{*fake.network};
+  QFuture<Result<CoopsValue>> f =
+      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 21))));
+  REQUIRE(mov::test::drive_until(
+      [&] { return fake.log->count(Kind::started) == 2; }, 30s));
+  f.cancelChain();
+  CHECK(finish(f) == std::unexpected{mov::test::DriveError::canceled});
+  CHECK(fake.log->count(Kind::started) == 2);
+  CHECK(fake.log->count(Kind::aborted) == 2);
+  CHECK(fake.log->live == 0);
 }
 
 TEST_CASE("a range that ends near now is not cached",
@@ -370,8 +420,11 @@ TEST_CASE("a 429 cools the origin down for every job",
 
 TEST_CASE("background work waits while interactive work is queued",
           "[providers][network][gate]") {
-  auto fake = fake_network([](const HttpRequest&) {
-    return FakeResponse{.status = 404, .body = "", .delay = 50ms};
+  // The blocker's first file hangs until both others are queued.
+  auto fake = fake_network([](const HttpRequest& r) {
+    return FakeResponse{.status = 404,
+                        .body = "",
+                        .hang = r.url.path().contains(QStringLiteral("41001"))};
   });
   NdbcProvider provider{*fake.network};
   const auto request = [](std::string_view id) {
@@ -383,9 +436,17 @@ TEST_CASE("background work waits while interactive work is queued",
       provider.fetch(request("41002"),
                      FetchOptions{.priority = mov::fetch::Priority::background,
                                   .strictness = mov::fetch::Strictness::strict,
-                                  .deadline = std::nullopt,
+                                  .timeout = std::nullopt,
                                   .retry = std::nullopt});
   auto interactive = provider.fetch(request("41003"));
+  // The blocker's later files would hang too: answer each as it comes.
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        static_cast<void>(fake.transport->complete(
+            QStringLiteral("41001"), FakeResponse{.status = 404, .body = ""}));
+        return blocker.isFinished();
+      },
+      60s));
   REQUIRE(mov::test::drive(blocker, 60s));
   REQUIRE(mov::test::drive(background, 60s));
   REQUIRE(finish(interactive));
@@ -427,11 +488,11 @@ TEST_CASE("nothing a fetch logs names a URL or the key (L11)",
     UsgsProvider usgs{*fake.network};
     CHECK(finish(coops.fetch(
         one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))))));
-    CHECK(
-        finish(usgs.series(station<core::provider::Usgs>("USGS-01646500"),
-                           FetchOptions{.retry = *mov::fetch::RetryPolicy::make(
-                                            {.max_attempts = 1})}))
-            .has_value());
+    CHECK(finish(usgs.series(
+                     station<core::provider::Usgs>("USGS-01646500"),
+                     FetchOptions{
+                         .retry = mov::fetch::RetryPolicy::single_attempt()}))
+              .has_value());
   }
   qInstallMessageHandler(previous);
   const std::lock_guard lock{captured_mutex};

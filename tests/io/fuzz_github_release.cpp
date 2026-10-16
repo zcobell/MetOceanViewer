@@ -3,7 +3,8 @@
 
 // libFuzzer target: github::parse_latest_release (docs/providers-design.md
 // section 10.4). Laws: no crash, UB or hang; an accepted body's version is
-// its tag's (without the leading v); a refusal is a ParseError whose line
+// its tag's (without the leading v) and its page the project's release
+// page; a refusal is a ParseError whose line
 // lies inside the text.
 
 #include <cstddef>
@@ -43,7 +44,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
     if (tag.starts_with('v') or tag.starts_with('V')) {
       tag.remove_prefix(1);
     }
-    if (mov::core::parse_version(tag) != r->value.version) {
+    if (mov::core::parse_version(tag) != r->value.version or
+        not r->value.url.starts_with(
+            mov::io::wire::github::release_page_prefix)) {
       fail();
     }
     return 0;

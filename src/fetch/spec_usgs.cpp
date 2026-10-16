@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <expected>
@@ -11,11 +12,13 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/cancelled.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
@@ -55,20 +58,28 @@ ParseResult<Page> to_parse_result(
       *reply);
 }
 
-/// Every first-page request of the epochs' units must be spellable.
-template <class Spec>
-bool spellable(const typename Spec::Request& request,
-               const std::vector<typename Spec::Unit>& units) {
-  return std::ranges::all_of(units, [&](const typename Spec::Unit& u) {
-    return not Spec::targets(request, u).empty();
-  });
-}
-
 template <class Page>
 const Page* first_page(const UnitOutcome<Page>& outcome) {
   const auto* received = std::get_if<Received<Page>>(&outcome);
-  return received == nullptr ? nullptr
-                             : &std::get<Page>(received->slots.front());
+  return received == nullptr ? nullptr : &received->first();
+}
+
+/// The epochs' first pages, each with its composed request; a window the
+/// API cannot spell (a year outside 0000-9999) is UnsupportedRange.
+template <class PlanUnit, class Request, class Window>
+std::expected<std::vector<Spelled<PlanUnit>>, Error> spell(
+    const Request& request, std::vector<PlanUnit> units, Window window_of) {
+  std::vector<Spelled<PlanUnit>> out;
+  out.reserve(units.size());
+  for (PlanUnit& u : units) {
+    auto composed = wu::data_target(epoch_of(request, u), window_of(u));
+    if (not composed) {
+      return std::unexpected{Error{UnsupportedRange{.range = window_of(u)}}};
+    }
+    out.push_back(Spelled<PlanUnit>{.plan = std::move(u),
+                                    .request = *std::move(composed)});
+  }
+  return out;
 }
 
 }  // namespace
@@ -101,37 +112,33 @@ io::wire::Composed first_series_target(
 }
 
 ParseResult<wu::SeriesPage> parse_series_page(const SeriesTarget& /*target*/,
-                                              Body body,
+                                              const Body& body,
                                               const io::ReadContext& ctx) {
   return to_parse_result(wu::read_series(body.text, body.content_type, ctx));
 }
 
+std::expected<io::Read<cu::SeriesSet>, Error> series_set_of(
+    std::vector<cu::SeriesInfo> rows) {
+  auto set = cu::SeriesSet::make(std::move(rows));
+  if (not set) {
+    return std::unexpected{Error{DuplicateSeries{.id = set.error().id}}};
+  }
+  return io::Read<cu::SeriesSet>{.value = *std::move(set), .warnings = {}};
+}
+
 // ---- stage 2: continuous ----------------------------------------------------
 
-std::expected<std::vector<ContinuousUnit<Link>>, Error> ContinuousSpec::initial(
+std::expected<std::vector<ContinuousSpec::Unit>, Error> ContinuousSpec::initial(
     const Request& request, core::Time /*now*/) {
   auto units = usgs::initial<Link>(request);
-  if (units and not spellable<ContinuousSpec>(request, *units)) {
-    return std::unexpected{
-        Error{UnsupportedRange{.range = request.request().range}}};
+  if (not units) {
+    return std::unexpected{std::move(units).error()};
   }
-  return units;
+  return spell(request, *std::move(units),
+               [](const ContinuousUnit<Link>& u) { return u.window; });
 }
 
-std::vector<ContinuousTarget> ContinuousSpec::targets(const Request& request,
-                                                      const Unit& unit) {
-  const auto& epoch = epoch_of(request, unit);
-  if (unit.page.link) {
-    return {ContinuousTarget{.request = *unit.page.link, .epoch = epoch}};
-  }
-  auto composed = wu::data_target(epoch, unit.window);
-  if (not composed) {
-    return {};  // refused at start (initial)
-  }
-  return {ContinuousTarget{.request = *std::move(composed), .epoch = epoch}};
-}
-
-std::expected<std::vector<ContinuousUnit<Link>>, Error> ContinuousSpec::next(
+std::expected<std::vector<ContinuousSpec::Unit>, Error> ContinuousSpec::next(
     const Request& /*request*/, const Unit& unit,
     const UnitOutcome<Parsed>& outcome) {
   const Parsed* page = first_page(outcome);
@@ -139,26 +146,22 @@ std::expected<std::vector<ContinuousUnit<Link>>, Error> ContinuousSpec::next(
     return std::vector<Unit>{};
   }
   const auto extent = page->extent();
-  return usgs::next(
-      unit, summary_of<core::Time>(
-                page->paging, unit.page.guard.taken(),
-                extent ? std::optional{Extent<core::Time>{
-                             .first = extent->first(), .last = extent->last()}}
-                       : std::nullopt));
+  return spelled_successors(usgs::next(
+      unit.plan,
+      summary_of<core::Time>(
+          page->paging, unit.plan.page.guard.taken(),
+          extent ? std::optional{Extent<core::Time>{.first = extent->first(),
+                                                    .last = extent->last()}}
+                 : std::nullopt)));
 }
 
-io::Part ContinuousSpec::into_part(std::vector<SlotResult<Parsed>> slots) {
-  std::vector<SlotResult<io::Part>> parts;
-  for (auto& slot : slots) {
-    if (auto* page = std::get_if<Parsed>(&slot)) {
-      // An empty part takes any one series.
-      io::Part part;
-      if (auto inserted = part.insert(std::move(page->values)); inserted) {
-        parts.emplace_back(std::move(part));
-      }
-    }
-  }
-  return parts_of(std::move(parts));
+io::Part ContinuousSpec::into_part(Received<Parsed> received) {
+  io::Part part;
+  // An empty part takes any one series.
+  [[maybe_unused]] const auto inserted =
+      part.insert(std::move(received).into_first().values);
+  assert(inserted.has_value());
+  return part;
 }
 
 bool ContinuousSpec::has_data(const Part& part) noexcept {
@@ -166,7 +169,11 @@ bool ContinuousSpec::has_data(const Part& part) noexcept {
 }
 
 std::expected<io::Read<core::TimeSeries>, Error> ContinuousSpec::merge(
-    std::vector<Part> parts) {
+    const Request& /*request*/, std::vector<Part> parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return std::unexpected{Error{core::Cancelled{}}};
+  }
   auto folded = fold_parts(std::move(parts));
   if (not folded) {
     return std::unexpected{std::move(folded).error()};
@@ -182,41 +189,20 @@ std::expected<io::Read<core::TimeSeries>, Error> ContinuousSpec::merge(
 }
 
 ParseResult<wu::ContinuousPage> ContinuousSpec::parse(
-    const Target& target, Body body, const io::ReadContext& ctx) {
+    const Target& target, const Body& body, const io::ReadContext& ctx) {
   return to_parse_result(
       wu::read_continuous(body.text, body.content_type, target.epoch, ctx));
 }
 
 // ---- stage 2: daily ---------------------------------------------------------
 
-std::expected<std::vector<DailyUnit<Link>>, Error> DailySpec::initial(
+std::expected<std::vector<DailySpec::Unit>, Error> DailySpec::initial(
     const Request& request, core::Time /*now*/) {
-  auto units = usgs::initial<Link>(request);
-  if (not spellable<DailySpec>(request, units)) {
-    return std::unexpected{Error{UnsupportedRange{
-        .range = *core::TimeRange::make(
-            core::Time{std::chrono::sys_days{
-                request.request().days.first().time_since_epoch()}},
-            core::Time{std::chrono::sys_days{
-                request.request().days.end().time_since_epoch()}})}}};
-  }
-  return units;
+  return spell(request, usgs::initial<Link>(request),
+               [](const DailyUnit<Link>& u) { return u.days; });
 }
 
-std::vector<DailyTarget> DailySpec::targets(const Request& request,
-                                            const Unit& unit) {
-  const auto& epoch = epoch_of(request, unit);
-  if (unit.page.link) {
-    return {DailyTarget{.request = *unit.page.link, .epoch = epoch}};
-  }
-  auto composed = wu::data_target(epoch, unit.days);
-  if (not composed) {
-    return {};  // refused at start (initial)
-  }
-  return {DailyTarget{.request = *std::move(composed), .epoch = epoch}};
-}
-
-std::expected<std::vector<DailyUnit<Link>>, Error> DailySpec::next(
+std::expected<std::vector<DailySpec::Unit>, Error> DailySpec::next(
     const Request& /*request*/, const Unit& unit,
     const UnitOutcome<Parsed>& outcome) {
   const Parsed* page = first_page(outcome);
@@ -225,27 +211,22 @@ std::expected<std::vector<DailyUnit<Link>>, Error> DailySpec::next(
   }
   // Daily pages have no time order: no extent, so only the count, empty
   // pages and repeated links bound the chain.
-  return usgs::next(unit, summary_of<std::chrono::local_days>(
-                              page->paging, unit.page.guard.taken(), {}));
-}
-
-core::DailySeries DailySpec::into_part(std::vector<SlotResult<Parsed>> slots) {
-  for (auto& slot : slots) {
-    if (auto* page = std::get_if<Parsed>(&slot)) {
-      return std::move(page->values);
-    }
-  }
-  // Every slot absent: the machine never asks (a unit with no data has no
-  // part). An empty series of no statistic stands for none.
-  return *core::DailySeries::make({}, {}, {}, cu::StatisticId::mean());
+  return spelled_successors(usgs::next(
+      unit.plan, summary_of<std::chrono::local_days>(
+                     page->paging, unit.plan.page.guard.taken(), {})));
 }
 
 std::expected<io::Read<core::DailySeries>, Error> DailySpec::merge(
-    std::vector<Part> parts) {
+    const Request& /*request*/, std::vector<Part> parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return std::unexpected{Error{core::Cancelled{}}};
+  }
   return merge_daily(std::move(parts));
 }
 
-ParseResult<wu::DailyPage> DailySpec::parse(const Target& target, Body body,
+ParseResult<wu::DailyPage> DailySpec::parse(const Target& target,
+                                            const Body& body,
                                             const io::ReadContext& ctx) {
   return to_parse_result(
       wu::read_daily(body.text, body.content_type, target.epoch, ctx));

@@ -59,12 +59,14 @@ TEST_CASE("a recorded latest release reads its tag, version, page and notes",
 TEST_CASE("a release without notes has empty notes; a tag without v reads",
           "[io][github]") {
   const auto r = gh::parse_latest_release(
-      R"({"tag_name":"5.0.0","html_url":"u","body":null})", {});
+      R"({"tag_name":"5.0.0","html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v1","body":null})",
+      {});
   REQUIRE(r);
   CHECK(r->value.version.major_version == 5);
   CHECK(r->value.notes.empty());
-  const auto upper =
-      gh::parse_latest_release(R"({"tag_name":"V1.2.3","html_url":"u"})", {});
+  const auto upper = gh::parse_latest_release(
+      R"({"tag_name":"V1.2.3","html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v1"})",
+      {});
   REQUIRE(upper);
   CHECK(upper->value.version.minor_version == 2);
 }
@@ -72,18 +74,40 @@ TEST_CASE("a release without notes has empty notes; a tag without v reads",
 TEST_CASE("a latest-release body of the wrong shape is bad_member",
           "[io][github]") {
   CHECK(parse_error("[]") == ParseErrc::bad_member);
-  CHECK(parse_error(R"({"html_url":"u"})") == ParseErrc::bad_member);
+  CHECK(
+      parse_error(
+          R"({"html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v1"})") ==
+      ParseErrc::bad_member);
   CHECK(parse_error(R"({"tag_name":"v1.2.3"})") == ParseErrc::bad_member);
-  CHECK(parse_error(R"({"tag_name":3,"html_url":"u"})") ==
-        ParseErrc::bad_member);
-  CHECK(parse_error(R"({"tag_name":"latest","html_url":"u"})") ==
-        ParseErrc::bad_member);
+  CHECK(
+      parse_error(
+          R"({"tag_name":3,"html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v1"})") ==
+      ParseErrc::bad_member);
+  CHECK(
+      parse_error(
+          R"({"tag_name":"latest","html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v1"})") ==
+      ParseErrc::bad_member);
   CHECK(parse_error(R"({"tag_name":"v1.2.3","html_url":1})") ==
         ParseErrc::bad_member);
-  CHECK(parse_error(R"({"tag_name":"v1.2.3","html_url":"u","body":2})") ==
-        ParseErrc::bad_member);
-  CHECK(parse_error(R"({"tag_name":"v1","tag_name":"v2","html_url":"u"})") ==
-        ParseErrc::bad_member);
+  CHECK(
+      parse_error(
+          R"({"tag_name":"v1.2.3","html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v1","body":2})") ==
+      ParseErrc::bad_member);
+  CHECK(
+      parse_error(
+          R"({"tag_name":"v1","tag_name":"v2","html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v1"})") ==
+      ParseErrc::bad_member);
+  // The release page must be the project's (Nate S5): no other host, path
+  // or scheme, and no look-alike prefix.
+  for (const char* url :
+       {"https://evil.example/zcobell/MetOceanViewer/releases/x",
+        "http://github.com/zcobell/MetOceanViewer/releases/tag/v1",
+        "https://github.com/zcobell/MetOceanViewerX/releases/tag/v1",
+        "https://github.com/zcobell/MetOceanViewer/releases",
+        "https://github.com.evil/zcobell/MetOceanViewer/releases/x"}) {
+    CHECK(parse_error(std::string{R"({"tag_name":"v1.2.3","html_url":")"} +
+                      url + "\"}") == ParseErrc::bad_member);
+  }
   CHECK(parse_error("{") == ParseErrc::not_json);
   CHECK(parse_error("") == ParseErrc::empty_input);
 }

@@ -8,6 +8,7 @@
 // wire, and the parse of an accepted body. Qt-free, so the provider specs are
 // tested with recorded bodies and virtual time, without a transport.
 
+#include <algorithm>
 #include <concepts>
 #include <cstddef>
 #include <expected>
@@ -26,21 +27,51 @@
 
 namespace mov::fetch {
 
+/// An HTTP entity tag as the server wrote it (`W/"abc"`, quotes included):
+/// 1 to max_bytes visible ASCII bytes, so it goes back in If-None-Match
+/// unchanged and an empty header is never a tag.
+class EntityTag {
+ public:
+  static constexpr std::size_t max_bytes = 1024;
+
+  [[nodiscard]] static std::optional<EntityTag> make(std::string_view text) {
+    constexpr char first_visible = '!';
+    constexpr char last_visible = '~';
+    if (text.empty() or text.size() > max_bytes or
+        not std::ranges::all_of(text, [](char c) {
+          return c >= first_visible and c <= last_visible;
+        })) {
+      return std::nullopt;
+    }
+    return EntityTag{std::string{text}};
+  }
+
+  [[nodiscard]] std::string_view view() const& noexcept { return text_; }
+  std::string_view view() const&& = delete;
+
+  friend bool operator==(const EntityTag&, const EntityTag&) = default;
+
+ private:
+  explicit EntityTag(std::string text) : text_{std::move(text)} {}
+
+  std::string text_;
+};
+
 /// What one exchange puts on the wire: the target, and the entity tag of a
 /// conditional request (`If-None-Match`, the update check only).
 struct WireRequest {
   io::wire::Target target;
-  std::optional<std::string> if_none_match = std::nullopt;
+  std::optional<EntityTag> if_none_match = std::nullopt;
   friend bool operator==(const WireRequest&, const WireRequest&) = default;
 };
 
 /// The body of an exchange the machine accepted (2xx), as the parse sees
 /// it: the bytes (decompressed when the server sent Content-Encoding), the
-/// Content-Type and the ETag (empty when absent).
+/// Content-Type and the ETag.
 struct Body {
   std::string_view text;
   std::string_view content_type{};
-  std::string_view etag{};
+  std::optional<EntityTag> etag{};
 
   [[nodiscard]] std::span<const std::byte> bytes() const noexcept {
     return std::as_bytes(std::span{text.data(), text.size()});
@@ -56,7 +87,9 @@ using ParseResult = std::expected<io::Read<SlotResult<Parsed>>, Error>;
 /// and whose bodies it can parse. Both are functions of the target alone
 /// (a second stage's request lives inside the Then machine, out of the
 /// job's reach), so a target carries what its parse needs (USGS: the
-/// epoch; NDBC: the extent to clip to).
+/// epoch; NDBC: the extent to clip to). The target's origin is the one its
+/// wire request goes to (tested per spec): the Network attaches the USGS key
+/// by the wire target's origin.
 template <class S>
 concept WireSpec =
     FetchSpec<S> and requires(const typename S::Target& target, Body body,

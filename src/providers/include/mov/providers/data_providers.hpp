@@ -8,7 +8,7 @@
 // statistics, or a Failure. Called on the Network's thread; the future's
 // consumer attaches one continuation with a context (QFuture::then(context,
 // ...)) and cancels with cancelChain() (§6.4). A result already in the
-// session cache comes back as a ready future of its own copy.
+// session cache comes back as a future of its own copy, made on the pool.
 
 #include <QFuture>
 #include <concepts>
@@ -23,6 +23,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/spec/coops.hpp"
+#include "mov/io/part.hpp"
 #include "mov/providers/network.hpp"
 
 namespace mov::providers {
@@ -70,8 +71,9 @@ class UsgsProvider {
                                              FetchOptions options = {});
 
   /// Every continuous and daily series of a site, for the product picker
-  /// (§6.6); cached like results.
-  [[nodiscard]] QFuture<Result<std::vector<core::usgs::SeriesInfo>>> series(
+  /// (§6.6), as a set (a repeated series id fails DuplicateSeries); cached
+  /// like results.
+  [[nodiscard]] QFuture<Result<core::usgs::SeriesSet>> series(
       const core::StationId<core::provider::Usgs>& station,
       FetchOptions options = {});
 
@@ -79,10 +81,11 @@ class UsgsProvider {
   Network* network_;
 };
 
-/// An NDBC station's standard-met columns, one series per quantity (the
-/// station's name and position are its catalog entry's).
-using NdbcValue = core::AtStation<core::StationId<core::provider::Ndbc>,
-                                  std::vector<core::TimeSeries>>;
+/// An NDBC station's standard-met columns, keyed by quantity (io::Part:
+/// one series per quantity; the station's name and position are its
+/// catalog entry's).
+using NdbcValue =
+    core::AtStation<core::StationId<core::provider::Ndbc>, io::Part>;
 
 class NdbcProvider {
  public:

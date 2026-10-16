@@ -76,7 +76,7 @@ std::expected<Read<ReleaseInfo>, Error> parse_latest_release(
     return bad_member(body, tag->offset);
   }
   const std::string* url_text = json::as_string(*url);
-  if (url_text == nullptr) {
+  if (url_text == nullptr or not url_text->starts_with(release_page_prefix)) {
     return bad_member(body, url->offset);
   }
   std::string notes_text;

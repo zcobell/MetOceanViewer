@@ -22,7 +22,9 @@ mov_add_test(
         test_url.cpp
         test_providers.cpp
         test_network.cpp
+        test_job_tasks.cpp
         test_catalog_store.cpp
         test_qnam_transport.cpp
+        bench_finish.cpp
     LIBRARIES mov::providers Qt6::Core Qt6::Network Qt6::Concurrent
 )

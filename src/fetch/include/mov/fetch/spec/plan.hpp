@@ -8,7 +8,7 @@
 // a step. A step names its stage by type alone (Then's static_assert: the
 // stages' targets, parts and values are distinct), so the spec that parses
 // a Parse<T> is the one whose Target is T, and the one that merges a
-// Merge<P> the one whose Part is P.
+// Merge<R, P> the one whose Request is R and Part is P.
 
 #include <tuple>
 #include <type_traits>
@@ -65,13 +65,13 @@ struct SpecByTarget<T, std::tuple<S, Rest...>>
                          std::type_identity<S>,
                          SpecByTarget<T, std::tuple<Rest...>>> {};
 
-template <class P, class Tuple>
-struct SpecByPart;
-template <class P, class S, class... Rest>
-struct SpecByPart<P, std::tuple<S, Rest...>>
-    : std::conditional_t<std::is_same_v<typename S::Part, P>,
-                         std::type_identity<S>,
-                         SpecByPart<P, std::tuple<Rest...>>> {};
+template <class M, class Tuple>
+struct SpecByMerge;
+template <class M, class S, class... Rest>
+struct SpecByMerge<M, std::tuple<S, Rest...>>
+    : std::conditional_t<
+          std::is_same_v<Merge<typename S::Request, typename S::Part>, M>,
+          std::type_identity<S>, SpecByMerge<M, std::tuple<Rest...>>> {};
 
 }  // namespace detail
 
@@ -79,8 +79,8 @@ struct SpecByPart<P, std::tuple<S, Rest...>>
 template <class T, class Specs>
 using SpecByTarget = typename detail::SpecByTarget<T, Specs>::type;
 
-/// The spec of `Specs` whose Part is P.
-template <class P, class Specs>
-using SpecByPart = typename detail::SpecByPart<P, Specs>::type;
+/// The spec of `Specs` whose Merge step is M (its request and part).
+template <class M, class Specs>
+using SpecByMerge = typename detail::SpecByMerge<M, Specs>::type;
 
 }  // namespace mov::fetch

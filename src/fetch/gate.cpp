@@ -120,6 +120,11 @@ std::vector<Admit> OriginGate::tick(core::Time now) {
   return pump(advance(now));
 }
 
+std::vector<Admit> OriginGate::set_key(KeyPresence key, core::Time now) {
+  key_ = key;
+  return pump(advance(now));
+}
+
 core::Time OriginGate::ready_at(Origin o) const {
   const OriginState& s = state(o);
   const core::Time spaced = s.last_start

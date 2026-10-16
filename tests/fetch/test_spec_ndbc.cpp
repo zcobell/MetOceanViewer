@@ -59,14 +59,10 @@ auto files(std::vector<std::pair<std::string, std::string>> table) {
   };
 }
 
-const core::TimeSeries* column(const std::vector<core::TimeSeries>& columns,
-                               core::Quantity q) {
-  for (const auto& c : columns) {
-    if (c.meta().quantity() == core::QuantityId{q}) {
-      return &c;
-    }
-  }
-  return nullptr;
+/// The column of a quantity, keyed as the value keeps it.
+const core::TimeSeries* column(const mov::io::Part& part, core::Quantity q) {
+  const auto it = part.columns().find(mov::io::ColumnKey{.quantity = q});
+  return it == part.columns().end() ? nullptr : &it->second;
 }
 
 }  // namespace

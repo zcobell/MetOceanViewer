@@ -97,9 +97,10 @@ struct Unalignable {
 };
 
 /// The request's range lies where the provider's calendar cannot go (NDBC:
-/// a year outside the civil calendar's ±9999).
+/// a year outside the civil calendar's ±9999; any request whose dates the
+/// service cannot spell, instants or USGS daily days).
 struct UnsupportedRange {
-  core::TimeRange range;
+  std::variant<core::TimeRange, core::DayRange> range;
   friend constexpr bool operator==(UnsupportedRange,
                                    UnsupportedRange) = default;
 };
@@ -146,6 +147,13 @@ struct ClockOutOfRange {
   friend constexpr bool operator==(ClockOutOfRange, ClockOutOfRange) = default;
 };
 
+/// A parse or merge task ended by an exception other than bad_alloc (a
+/// bug, not an input: an input's faults are values), or a parse found no
+/// body to read. The fetch fails rather than wait forever.
+struct TaskFailed {
+  friend constexpr bool operator==(TaskFailed, TaskFailed) = default;
+};
+
 /// Merging parts (io::combine) failed.
 using io::MetaMismatch;
 using io::UnitMismatch;
@@ -180,7 +188,7 @@ using Error = detail::Prepend<
     io::Error, TransportError, HttpError, RateLimited, ServiceError, NoData,
     AmbiguousSeries, WrongCollection, DeadlineExceeded, Unalignable,
     UnsupportedRange, PagingError, DuplicateSeries, UnitWithoutExchanges,
-    UnitLimit, ClockOutOfRange, UnitMismatch, MetaMismatch>::type;
+    UnitLimit, ClockOutOfRange, TaskFailed, UnitMismatch, MetaMismatch>::type;
 static_assert(detail::unique_alternatives<Error>,
               "every alternative of fetch::Error is a distinct type");
 
@@ -239,8 +247,12 @@ struct CatalogPart {
   std::uint32_t index;
   friend constexpr bool operator==(CatalogPart, CatalogPart) = default;
 };
-using UnitLabel =
-    std::variant<Window, DayWindow, Page, NdbcFile, Resolution, CatalogPart>;
+/// The update check's one exchange: the project's latest release.
+struct LatestRelease {
+  friend constexpr bool operator==(LatestRelease, LatestRelease) = default;
+};
+using UnitLabel = std::variant<Window, DayWindow, Page, NdbcFile, Resolution,
+                               CatalogPart, LatestRelease>;
 
 /// A failed fetch: the error and, when one unit caused it, that unit.
 struct Failure {

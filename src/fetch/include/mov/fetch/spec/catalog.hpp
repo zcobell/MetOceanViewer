@@ -4,24 +4,24 @@
 #pragma once
 
 // The station catalog builds (docs/providers-design.md §5.2, §6.7, §7): the
-// stages that fetch a provider's station list and turn it into catalog
-// entries. Run leniently in the background by the app's refresh, and by the
-// CLI's `stations build`. The catalog's header (when, from where) is the
-// caller's: a stage has no clock.
+// stages that fetch a provider's station list and build its catalog. Run
+// leniently in the background by the app's refresh, and by the CLI's
+// `stations build`. The catalog's header (when, from where) is the caller's:
+// it comes with the request, so the merge builds the catalog on the pool.
 
 #include <cstdint>
 #include <expected>
-#include <memory>
-#include <optional>
 #include <variant>
 #include <vector>
 
 #include "mov/core/station.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/paging.hpp"
 #include "mov/fetch/plan/coops.hpp"
 #include "mov/fetch/plan/usgs.hpp"
+#include "mov/fetch/spec/usgs.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/read.hpp"
@@ -38,38 +38,65 @@ using CoopsEntry = io::CatalogEntry<core::provider::Coops>;
 using UsgsEntry = io::CatalogEntry<core::provider::Usgs>;
 using NdbcEntry = io::CatalogEntry<core::provider::Ndbc>;
 
+/// The catalog of entries under a header: Catalog::make, a repeated station
+/// FormatError duplicate_station_id (subject: the id).
+template <io::CatalogProvider P>
+[[nodiscard]] std::expected<io::Read<io::Catalog<P>>, Error> catalog_of(
+    const io::CatalogHeader& header,
+    io::Read<std::vector<io::CatalogEntry<P>>> entries) {
+  auto catalog = io::Catalog<P>::make(header, std::move(entries.value));
+  if (not catalog) {
+    return std::unexpected{Error{
+        io::FormatError{.code = io::FormatErrc::duplicate_station_id,
+                        .subject = std::string{catalog.error().id.value()}}}};
+  }
+  return io::Read<io::Catalog<P>>{.value = *std::move(catalog),
+                                  .warnings = std::move(entries.warnings)};
+}
+
 // ---- CO-OPS: the station lists, then each station's datums ----------------
 
-/// A CO-OPS catalog build (no parameters: every list).
+/// A CO-OPS catalog build: every list, under `header`.
 struct CoopsRequest {
-  friend constexpr bool operator==(CoopsRequest, CoopsRequest) = default;
+  io::CatalogHeader header;
+  friend bool operator==(const CoopsRequest&, const CoopsRequest&) = default;
 };
 
-/// One station list.
+/// One station list and its request (the unit is its one exchange).
 struct ListUnit {
   io::wire::coops::StationList list;
-  friend constexpr bool operator==(ListUnit, ListUnit) = default;
-};
-
-struct ListTarget {
   io::wire::Composed request;
-  io::wire::coops::StationList list;
-  friend bool operator==(const ListTarget&, const ListTarget&) = default;
+  friend bool operator==(const ListUnit&, const ListUnit&) = default;
 };
 
-/// A list read: station records, or the tide-prediction list's types.
-struct ListPage {
-  io::wire::coops::StationList list;
-  std::variant<std::vector<io::wire::coops::StationRecord>,
-               std::vector<io::wire::coops::PredictionStation>>
-      records;
-  friend bool operator==(const ListPage&, const ListPage&) = default;
+/// A list read, keyed by the list it is: the water-level, met and air-gap
+/// lists give station records, the tide-prediction list prediction types.
+struct WaterLevelList {
+  std::vector<io::wire::coops::StationRecord> records;
+  friend bool operator==(const WaterLevelList&,
+                         const WaterLevelList&) = default;
 };
+struct MetList {
+  std::vector<io::wire::coops::StationRecord> records;
+  friend bool operator==(const MetList&, const MetList&) = default;
+};
+struct AirGapList {
+  std::vector<io::wire::coops::StationRecord> records;
+  friend bool operator==(const AirGapList&, const AirGapList&) = default;
+};
+struct PredictionList {
+  std::vector<io::wire::coops::PredictionStation> stations;
+  friend bool operator==(const PredictionList&,
+                         const PredictionList&) = default;
+};
+using ListPage =
+    std::variant<WaterLevelList, MetList, AirGapList, PredictionList>;
 
 /// The stations the lists give, merged (merge_station_lists), before their
-/// datums.
+/// datums, and the build's header.
 struct ListedStations {
   std::vector<CoopsEntry> entries;
+  io::CatalogHeader header;
   friend bool operator==(const ListedStations&,
                          const ListedStations&) = default;
 };
@@ -80,103 +107,120 @@ struct ListedStations {
 struct CoopsListsSpec {
   using Request = CoopsRequest;
   using Unit = ListUnit;
-  using Target = ListTarget;
+  using Target = ListUnit;
   using Parsed = ListPage;
   using Part = ListPage;
   using Value = ListedStations;
 
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> initial(
       const Request& request, core::Time now);
-  [[nodiscard]] static std::vector<Target> targets(const Request& request,
-                                                   const Unit& unit);
+  [[nodiscard]] static std::vector<Target> targets(const Request& /*request*/,
+                                                   const Unit& unit) {
+    return {unit};
+  }
   [[nodiscard]] static Origin origin(const Target& /*target*/) noexcept {
     return Origin::coops_metadata;
   }
   [[nodiscard]] static UnitLabel label(const Request& request,
                                        const Unit& unit) noexcept;
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> next(
-      const Request& request, const Unit& unit,
-      const UnitOutcome<Parsed>& outcome);
-  [[nodiscard]] static Part into_part(std::vector<SlotResult<Parsed>> slots);
-  [[nodiscard]] static bool has_data(const Part& part) noexcept;
+      const Request& /*request*/, const Unit& /*unit*/,
+      const UnitOutcome<Parsed>& /*outcome*/) {
+    return std::vector<Unit>{};
+  }
+  [[nodiscard]] static Part into_part(Received<Parsed> received) {
+    return std::move(received).into_first();
+  }
+  [[nodiscard]] static bool has_data(const Part& part);
   /// The lists merged (io::wire::coops::merge_station_lists, its warnings
   /// kept); a list that failed (lenient) is left out of the merge.
   [[nodiscard]] static std::expected<io::Read<Value>, Error> merge(
-      std::vector<Part> parts);
+      const Request& request, std::vector<Part> parts,
+      const core::StopToken& stop);
 
   [[nodiscard]] static WireRequest wire(const Target& target) {
     return WireRequest{.target = target.request};
   }
   [[nodiscard]] static ParseResult<Parsed> parse(const Target& target,
-                                                 Body body,
+                                                 const Body& body,
                                                  const io::ReadContext& ctx);
 };
 
-/// The listed stations, shared read-only by every datums unit, so the
-/// stage's merge (which sees only parts) keeps a station whose datums.json
-/// failed: without a table (§7, N S7).
-using SharedEntries = std::shared_ptr<const std::vector<CoopsEntry>>;
-
-/// Stage 2's request, made only by CoopsBind.
+/// Stage 2's request (CoopsBind): the listed stations, which are the datums
+/// fold's identity, and the header.
 struct DatumsRequest {
-  SharedEntries entries;
-  friend bool operator==(const DatumsRequest& a, const DatumsRequest& b) {
-    return *a.entries == *b.entries;
-  }
+  std::vector<CoopsEntry> entries;
+  io::CatalogHeader header;
+  friend bool operator==(const DatumsRequest&, const DatumsRequest&) = default;
+};
+
+/// One station's datums.json and its request.
+struct DatumsUnit {
+  coops::DatumsUnit station;
+  io::wire::Composed request;
+  friend bool operator==(const DatumsUnit&, const DatumsUnit&) = default;
 };
 
 struct DatumsTarget {
   io::wire::Composed request;
   std::uint32_t index;
-  SharedEntries entries;
   friend bool operator==(const DatumsTarget&, const DatumsTarget&) = default;
 };
 
-/// One station's datums.json, read; with the stations it belongs among.
+/// One station's datums.json, read (or none: `"datums": null` and "no
+/// data" are a station without datums, not a gap).
 struct DatumsPage {
   std::uint32_t index;
   io::wire::coops::StationDatums datums;
-  SharedEntries entries;
   friend bool operator==(const DatumsPage&, const DatumsPage&) = default;
 };
 
 /// Stage 2: one datums.json per station (fetch::coops::DatumsUnit). The
-/// value is every listed station, each with its datums where they came
-/// back (io::wire::coops::with_datums), in the listed order.
+/// value is the catalog: every listed station, each with its datums where
+/// they came back (io::wire::coops::with_datums folded over the listed
+/// entries), so a station whose datums.json failed (lenient) stays without
+/// a table.
 struct CoopsDatumsSpec {
   using Request = DatumsRequest;
-  using Unit = coops::DatumsUnit;
+  using Unit = DatumsUnit;
   using Target = DatumsTarget;
   using Parsed = DatumsPage;
   using Part = DatumsPage;
-  using Value = std::vector<CoopsEntry>;
+  using Value = io::CoopsCatalog;
 
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> initial(
       const Request& request, core::Time now);
-  [[nodiscard]] static std::vector<Target> targets(const Request& request,
-                                                   const Unit& unit);
+  [[nodiscard]] static std::vector<Target> targets(const Request& /*request*/,
+                                                   const Unit& unit) {
+    return {Target{.request = unit.request, .index = unit.station.index}};
+  }
   [[nodiscard]] static Origin origin(const Target& /*target*/) noexcept {
     return Origin::coops_metadata;
   }
   [[nodiscard]] static UnitLabel label(const Request& /*request*/,
                                        const Unit& unit) noexcept {
-    return coops::label(unit);
+    return coops::label(unit.station);
   }
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> next(
-      const Request& request, const Unit& unit,
-      const UnitOutcome<Parsed>& outcome);
-  [[nodiscard]] static Part into_part(std::vector<SlotResult<Parsed>> slots);
+      const Request& /*request*/, const Unit& /*unit*/,
+      const UnitOutcome<Parsed>& /*outcome*/) {
+    return std::vector<Unit>{};
+  }
+  [[nodiscard]] static Part into_part(Received<Parsed> received) {
+    return std::move(received).into_first();
+  }
   [[nodiscard]] static bool has_data(const Part& /*part*/) noexcept {
     return true;  // a station's datums (a table or none) are its data
   }
   [[nodiscard]] static std::expected<io::Read<Value>, Error> merge(
-      std::vector<Part> parts);
+      const Request& request, const std::vector<Part>& parts,
+      const core::StopToken& stop);
 
   [[nodiscard]] static WireRequest wire(const Target& target) {
     return WireRequest{.target = target.request};
   }
   [[nodiscard]] static ParseResult<Parsed> parse(const Target& target,
-                                                 Body body,
+                                                 const Body& body,
                                                  const io::ReadContext& ctx);
 };
 
@@ -190,13 +234,14 @@ struct CoopsBind {
 
 /// A USGS catalog build (catalog_target: the map parameters, decision 33).
 struct UsgsRequest {
-  friend constexpr bool operator==(UsgsRequest, UsgsRequest) = default;
+  io::CatalogHeader header;
+  friend bool operator==(const UsgsRequest&, const UsgsRequest&) = default;
 };
 
 /// A page of the catalog (a chain of `next` links).
-struct UsgsUnit {
+struct UsgsPageUnit {
   usgs::PageUnit<io::wire::Verbatim, NoPosition> page;
-  friend bool operator==(const UsgsUnit&, const UsgsUnit&) = default;
+  friend bool operator==(const UsgsPageUnit&, const UsgsPageUnit&) = default;
 };
 
 struct UsgsTarget {
@@ -214,38 +259,43 @@ inline constexpr std::uint32_t max_usgs_catalog_pages = 16;
 /// `duplicate_series`, counted).
 struct UsgsCatalogSpec {
   using Request = UsgsRequest;
-  using Unit = UsgsUnit;
+  using Unit = usgs::Spelled<UsgsPageUnit>;
   using Target = UsgsTarget;
   using Parsed = io::wire::usgs::CatalogPage;
   using Part = std::vector<io::wire::usgs::SiteSeries>;
-  using Value = std::vector<UsgsEntry>;
+  using Value = io::UsgsCatalog;
 
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> initial(
       const Request& request, core::Time now);
-  [[nodiscard]] static std::vector<Target> targets(const Request& request,
-                                                   const Unit& unit);
+  [[nodiscard]] static std::vector<Target> targets(const Request& /*request*/,
+                                                   const Unit& unit) {
+    return {Target{.request = unit.request}};
+  }
   [[nodiscard]] static Origin origin(const Target& /*target*/) noexcept {
     return Origin::usgs;
   }
   [[nodiscard]] static UnitLabel label(const Request& /*request*/,
                                        const Unit& unit) noexcept {
-    return CatalogPart{.index = unit.page.guard.taken() - 1};
+    return CatalogPart{.index = unit.plan.page.guard.taken() - 1};
   }
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> next(
       const Request& request, const Unit& unit,
       const UnitOutcome<Parsed>& outcome);
-  [[nodiscard]] static Part into_part(std::vector<SlotResult<Parsed>> slots);
+  [[nodiscard]] static Part into_part(Received<Parsed> received) {
+    return std::move(received).into_first().rows;
+  }
   [[nodiscard]] static bool has_data(const Part& part) noexcept {
     return not part.empty();
   }
   [[nodiscard]] static std::expected<io::Read<Value>, Error> merge(
-      std::vector<Part> parts);
+      const Request& request, std::vector<Part> parts,
+      const core::StopToken& stop);
 
   [[nodiscard]] static WireRequest wire(const Target& target) {
     return WireRequest{.target = target.request};
   }
   [[nodiscard]] static ParseResult<Parsed> parse(const Target& target,
-                                                 Body body,
+                                                 const Body& body,
                                                  const io::ReadContext& ctx);
 };
 
@@ -256,23 +306,22 @@ struct UsgsCatalogSpec {
 // ---- NDBC: the active station list ----------------------------------------
 
 struct NdbcRequest {
-  friend constexpr bool operator==(NdbcRequest, NdbcRequest) = default;
+  io::CatalogHeader header;
+  friend bool operator==(const NdbcRequest&, const NdbcRequest&) = default;
 };
 
+/// activestations.xml, the one unit and exchange.
 struct NdbcUnit {
-  friend constexpr bool operator==(NdbcUnit, NdbcUnit) = default;
-};
-
-struct NdbcTarget {
   io::wire::Composed request;
-  friend bool operator==(const NdbcTarget&, const NdbcTarget&) = default;
+  friend bool operator==(const NdbcUnit&, const NdbcUnit&) = default;
 };
 
 /// Whether a listed station joins the catalog: every station but those
 /// that list only a DART feed (`dart="y"` with `met="n"`), which NDBC
-/// serves water-column heights only, never standard met (§4.10). The `met`
-/// flag alone is not a filter: 41002 and 42040 say `met="n"` and serve
-/// standard met files.
+/// serves water-column heights only, never standard met (§4.10; owner
+/// decision 39). The `met` flag alone is not a filter, nor are all flags
+/// "n": 41002 and 42040 say `met="n"` (all four flags "n" on 2026-10-16)
+/// and serve standard met files.
 [[nodiscard]] bool serves_standard_met(
     const io::wire::ndbc::StationRecord& record) noexcept;
 
@@ -281,17 +330,20 @@ struct NdbcTarget {
 struct NdbcCatalogSpec {
   using Request = NdbcRequest;
   using Unit = NdbcUnit;
-  using Target = NdbcTarget;
+  using Target = NdbcUnit;
   using Parsed = std::vector<io::wire::ndbc::StationRecord>;
   using Part = std::vector<io::wire::ndbc::StationRecord>;
-  using Value = std::vector<NdbcEntry>;
+  using Value = io::NdbcCatalog;
 
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> initial(
       const Request& /*request*/, core::Time /*now*/) {
-    return std::vector<Unit>{NdbcUnit{}};
+    return std::vector<Unit>{
+        NdbcUnit{.request = io::wire::ndbc::active_stations_target()}};
   }
-  [[nodiscard]] static std::vector<Target> targets(const Request& request,
-                                                   const Unit& unit);
+  [[nodiscard]] static std::vector<Target> targets(const Request& /*request*/,
+                                                   const Unit& unit) {
+    return {unit};
+  }
   [[nodiscard]] static Origin origin(const Target& /*target*/) noexcept {
     return Origin::ndbc;
   }
@@ -304,18 +356,21 @@ struct NdbcCatalogSpec {
       const UnitOutcome<Parsed>& /*outcome*/) {
     return std::vector<Unit>{};
   }
-  [[nodiscard]] static Part into_part(std::vector<SlotResult<Parsed>> slots);
+  [[nodiscard]] static Part into_part(Received<Parsed> received) {
+    return std::move(received).into_first();
+  }
   [[nodiscard]] static bool has_data(const Part& part) noexcept {
     return not part.empty();
   }
   [[nodiscard]] static std::expected<io::Read<Value>, Error> merge(
-      std::vector<Part> parts);
+      const Request& request, std::vector<Part> parts,
+      const core::StopToken& stop);
 
   [[nodiscard]] static WireRequest wire(const Target& target) {
     return WireRequest{.target = target.request};
   }
   [[nodiscard]] static ParseResult<Parsed> parse(const Target& target,
-                                                 Body body,
+                                                 const Body& body,
                                                  const io::ReadContext& ctx);
 };
 

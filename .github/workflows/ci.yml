@@ -200,6 +200,36 @@ jobs:
           cache-key: linux-gcc
       - run: cmake --workflow --preset asan
 
+  # The Qt layers under ASan + UBSan (asan-qt, Nate S4): the qt-labelled
+  # tests, offscreen, so the providers' QFuture chains, the transport's
+  # reply lifetimes (B23, an exchange destroyed mid-flight) and the job's
+  # pool tasks run instrumented. The vcpkg ports are build-test's
+  # (linux-gcc-gui, MapLibre included), restored only.
+  sanitizers-qt:
+    name: asan-ubsan qt (linux-gcc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/load-versions
+      - uses: lukka/get-cmake@a89e43e22a96abafcd7a62db652a65ecd33052c9 # v4.4.4
+        with:
+          cmakeVersion: ${{ env.CMAKE_VERSION }}
+      - uses: ./.github/actions/setup-gcc
+      - uses: ./.github/actions/setup-locales
+      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+        with:
+          key: asan-qt
+          max-size: 500M
+      - uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: linux-gcc-gui
+          restore-only: 'true'
+      - uses: ./.github/actions/setup-qt
+        with:
+          arch: linux_gcc_64
+      - run: cmake --workflow --preset asan-qt
+
   # Clang + libc++ at Apple's level (LIBCXX_VERSION in tools/versions.env):
   # catches the standard-library gaps of the macOS job (constexpr
   # variant<string>, stop_token, floating from_chars, ranges) on Linux, where

@@ -2,11 +2,11 @@
 // Copyright (c) 2026 Zach Cobell
 
 #include <expected>
-#include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
+#include "mov/core/cancelled.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/github.hpp"
 #include "mov/fetch/spec/wire.hpp"
@@ -15,19 +15,14 @@
 
 namespace mov::fetch::github {
 
-Release ReleaseSpec::into_part(std::vector<SlotResult<Parsed>> slots) {
-  for (auto& slot : slots) {
-    if (auto* release = std::get_if<Release>(&slot)) {
-      return std::move(*release);
-    }
-  }
-  return Release{};
-}
-
 std::expected<io::Read<Release>, Error> ReleaseSpec::merge(
-    std::vector<Part> parts) {
-  if (parts.empty()) {
-    return std::unexpected{Error{NoData{}}};
+    const Request& /*request*/, std::vector<Part> parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return std::unexpected{Error{core::Cancelled{}}};
+  }
+  if (parts.size() != 1) {
+    return std::unexpected{Error{NoData{}}};  // one unit: unreachable
   }
   return io::Read<Release>{.value = std::move(parts.front()), .warnings = {}};
 }
@@ -39,8 +34,8 @@ ParseResult<Release> ReleaseSpec::parse(const Target& /*target*/, Body body,
     return std::unexpected{lift_io(std::move(read).error())};
   }
   return io::Read<SlotResult<Release>>{
-      .value = Release{.info = std::move(read->value),
-                       .etag = std::string{body.etag}},
+      .value =
+          Release{.info = std::move(read->value), .etag = std::move(body.etag)},
       .warnings = std::move(read->warnings)};
 }
 

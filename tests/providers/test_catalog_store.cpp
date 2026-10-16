@@ -7,6 +7,7 @@
 // its atomic write.
 
 #include <QByteArray>
+#include <QFuture>
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
@@ -128,7 +129,7 @@ TEST_CASE("the store starts from the snapshot, or a newer valid cache",
         finish(store.refresh<Ndbc>((*loaded)->chosen.catalog));
     REQUIRE(refreshed);
     REQUIRE(refreshed->catalog);
-    CHECK(std::filesystem::exists(store.cache_path(core::DataSource::ndbc)));
+    CHECK(std::filesystem::exists(store.cache_path<Ndbc>()));
     const auto again = finish(store.load<Ndbc>());
     REQUIRE(again);
     REQUIRE(*again);
@@ -137,7 +138,7 @@ TEST_CASE("the store starts from the snapshot, or a newer valid cache",
   }
   SECTION("a future-dated cache is reported once and ignored") {
     mov::test::write_bytes(
-        store.cache_path(core::DataSource::ndbc),
+        store.cache_path<Ndbc>(),
         R"({"format":"metoceanviewer-stations","version":"1.0","provider":"ndbc",)"
         R"("generated":"2999-01-01T00:00:00Z","sources":[],"stations":[]})");
     const auto loaded = finish(store.load<Ndbc>());
@@ -153,7 +154,7 @@ TEST_CASE("the store starts from the snapshot, or a newer valid cache",
   }
   SECTION("another provider's cache is invalid") {
     mov::test::write_bytes(
-        store.cache_path(core::DataSource::ndbc),
+        store.cache_path<Ndbc>(),
         R"({"format":"metoceanviewer-stations","version":"1.0","provider":"usgs",)"
         R"("generated":"2026-10-01T00:00:00Z","sources":[],"stations":[]})");
     const auto loaded = finish(store.load<Ndbc>());
@@ -188,7 +189,7 @@ TEST_CASE("a refresh with under half the stations is refused (§7)",
       std::get_if<io::RefreshRefused>(&refreshed->catalog.error());
   REQUIRE(refused != nullptr);
   CHECK(std::holds_alternative<io::TooFewStations>(*refused));
-  CHECK(not std::filesystem::exists(store.cache_path(core::DataSource::ndbc)));
+  CHECK(not std::filesystem::exists(store.cache_path<Ndbc>()));
 }
 
 TEST_CASE("a failed refresh keeps the catalog in use",
@@ -207,4 +208,96 @@ TEST_CASE("a failed refresh keeps the catalog in use",
   CHECK(
       std::holds_alternative<mov::fetch::Failure>(refreshed->catalog.error()));
   CHECK(not CatalogStore::default_cache_dir().empty());
+}
+
+TEST_CASE("a lenient build that lost a unit does not replace the catalog",
+          "[providers][catalog][store]") {
+  // Nate S2: the metadata API's met list is down; the other three lists
+  // and the datums build a smaller catalog, which is not the whole list.
+  const mov::test::ScratchDir dir;
+  auto full =
+      fake_network(coops_lists, NetworkOptions{.clock_start = at(2026, 10, 1)});
+  const auto current = finish(CatalogProvider{*full.network}.fetch<Coops>());
+  REQUIRE(current);
+  REQUIRE(*current);
+
+  auto partial = fake_network([](const HttpRequest& r) {
+    if (QUrlQuery{r.url}.queryItemValue(QStringLiteral("type")) == "met") {
+      return FakeResponse{.status = 404, .body = "gone"};
+    }
+    return coops_lists(r);
+  });
+  CatalogStore store{*partial.network, dir.path()};
+  const auto refreshed = finish(store.refresh<Coops>((*current)->value));
+  REQUIRE(refreshed);
+  REQUIRE(not refreshed->catalog);
+  const auto* incomplete = std::get_if<Incomplete>(&refreshed->catalog.error());
+  REQUIRE(incomplete != nullptr);
+  CHECK(incomplete->failed_units.size() == 1);
+  CHECK(not std::filesystem::exists(store.cache_path<Coops>()));
+}
+
+TEST_CASE("a CO-OPS refresh that lost most datum tables is refused",
+          "[providers][catalog][store]") {
+  const mov::test::ScratchDir dir;
+  auto full =
+      fake_network(coops_lists, NetworkOptions{.clock_start = at(2026, 10, 1)});
+  const auto current = finish(CatalogProvider{*full.network}.fetch<Coops>());
+  REQUIRE(current);
+  REQUIRE(*current);
+  // Every datums.json answers "no data": a complete build, every station
+  // kept, no tables.
+  auto no_tables = fake_network([](const HttpRequest& r) {
+    if (r.url.path().contains(QStringLiteral("datums"))) {
+      return FakeResponse{.body = fixture_bytes("io/coops/error_no_data.json")};
+    }
+    return coops_lists(r);
+  });
+  CatalogStore store{*no_tables.network, dir.path()};
+  const auto refreshed = finish(store.refresh<Coops>((*current)->value));
+  REQUIRE(refreshed);
+  REQUIRE(not refreshed->catalog);
+  const auto* too_few =
+      std::get_if<TooFewDatumTables>(&refreshed->catalog.error());
+  REQUIRE(too_few != nullptr);
+  CHECK(too_few->current >= 1);
+  CHECK(too_few->refreshed == 0);
+}
+
+TEST_CASE("a refresh whose cache write fails is still the catalog to use",
+          "[providers][catalog][store]") {
+  // The cache directory is a file: create_directories and the write fail.
+  const mov::test::ScratchDir dir;
+  const std::filesystem::path blocked = dir.path() / "blocked";
+  mov::test::write_bytes(blocked, "a file, not a directory");
+  auto fake = fake_network(active_stations);
+  CatalogStore store{*fake.network, blocked};
+  const auto loaded = finish(store.load<Ndbc>());
+  REQUIRE(loaded);
+  REQUIRE(*loaded);
+  const auto refreshed = finish(store.refresh<Ndbc>((*loaded)->chosen.catalog));
+  REQUIRE(refreshed);
+  REQUIRE(refreshed->catalog);
+  CHECK(refreshed->write_error.has_value());
+}
+
+TEST_CASE("cancelChain on a refresh reaches the build through unwrap()",
+          "[providers][catalog][store][cancel]") {
+  // Bryce 6c: refresh() is fetch().then(...).unwrap(); cancelling the
+  // outer future cancels the build's job.
+  const mov::test::ScratchDir dir;
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+  CatalogStore store{*fake.network, dir.path()};
+  const auto loaded = finish(store.load<Ndbc>());
+  REQUIRE(loaded);
+  REQUIRE(*loaded);
+  QFuture<Refreshed<Ndbc>> f = store.refresh<Ndbc>((*loaded)->chosen.catalog);
+  REQUIRE(mov::test::drive_until(
+      [&] { return fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
+  f.cancelChain();
+  REQUIRE(mov::test::drive_until(
+      [&] { return fake.log->count(FakeLog::Kind::aborted) == 1; }, 30s));
+  CHECK(not finish(f).has_value());
+  CHECK(fake.log->live == 0);
 }

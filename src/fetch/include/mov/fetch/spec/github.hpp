@@ -8,9 +8,9 @@
 
 #include <expected>
 #include <optional>
-#include <string>
 #include <vector>
 
+#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/wire.hpp"
@@ -25,63 +25,65 @@ namespace mov::fetch::github {
 /// The check, with the ETag of the last answer (sent as If-None-Match: a
 /// 304 then says nothing changed).
 struct ReleaseRequest {
-  std::optional<std::string> etag = std::nullopt;
+  std::optional<EntityTag> etag = std::nullopt;
   friend bool operator==(const ReleaseRequest&,
                          const ReleaseRequest&) = default;
 };
 
-struct ReleaseUnit {
-  friend constexpr bool operator==(ReleaseUnit, ReleaseUnit) = default;
-};
-
+/// The one exchange, the unit and its target.
 struct ReleaseTarget {
   io::wire::Composed request;
-  std::optional<std::string> etag;
+  std::optional<EntityTag> etag;
   friend bool operator==(const ReleaseTarget&, const ReleaseTarget&) = default;
 };
 
-/// The latest release and the ETag of the answer ("" when absent).
+/// The latest release and the ETag of the answer, when it had one.
 struct Release {
   io::wire::github::ReleaseInfo info;
-  std::string etag;
+  std::optional<EntityTag> etag;
   friend bool operator==(const Release&, const Release&) = default;
 };
 
 struct ReleaseSpec {
   using Request = ReleaseRequest;
-  using Unit = ReleaseUnit;
+  using Unit = ReleaseTarget;
   using Target = ReleaseTarget;
   using Parsed = Release;
   using Part = Release;
   using Value = Release;
 
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> initial(
-      const Request& /*request*/, core::Time /*now*/) {
-    return std::vector<Unit>{ReleaseUnit{}};
+      const Request& request, core::Time /*now*/) {
+    return std::vector<Unit>{
+        ReleaseTarget{.request = io::wire::github::latest_release_target(),
+                      .etag = request.etag}};
   }
-  [[nodiscard]] static std::vector<Target> targets(const Request& request,
-                                                   const Unit& /*unit*/) {
-    return {ReleaseTarget{.request = io::wire::github::latest_release_target(),
-                          .etag = request.etag}};
+  [[nodiscard]] static std::vector<Target> targets(const Request& /*request*/,
+                                                   const Unit& unit) {
+    return {unit};
   }
   [[nodiscard]] static Origin origin(const Target& /*target*/) noexcept {
     return Origin::github;
   }
   [[nodiscard]] static UnitLabel label(const Request& /*request*/,
                                        const Unit& /*unit*/) noexcept {
-    return CatalogPart{.index = 0};
+    return LatestRelease{};
   }
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> next(
       const Request& /*request*/, const Unit& /*unit*/,
       const UnitOutcome<Parsed>& /*outcome*/) {
     return std::vector<Unit>{};
   }
-  [[nodiscard]] static Part into_part(std::vector<SlotResult<Parsed>> slots);
+  [[nodiscard]] static Part into_part(Received<Parsed> received) {
+    return std::move(received).into_first();
+  }
   [[nodiscard]] static bool has_data(const Part& /*part*/) noexcept {
     return true;
   }
+  /// The one part (the plan has one unit, and NoData comes before a merge).
   [[nodiscard]] static std::expected<io::Read<Value>, Error> merge(
-      std::vector<Part> parts);
+      const Request& request, std::vector<Part> parts,
+      const core::StopToken& stop);
 
   [[nodiscard]] static WireRequest wire(const Target& target) {
     return WireRequest{.target = target.request, .if_none_match = target.etag};

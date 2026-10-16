@@ -8,7 +8,9 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/cancelled.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/plan/ndbc.hpp"
@@ -51,61 +53,54 @@ wn::File file_of(const Source& source) {
       source);
 }
 
-std::expected<std::vector<Source>, Error> StdMetSpec::initial(
-    const Request& request, core::Time now) {
-  auto units = ndbc::initial(request, now);
-  if (not units) {
-    return units;
-  }
-  const bool nameable = std::ranges::all_of(*units, [&](const Source& s) {
-    return wn::file_target(request.station, file_of(s)).has_value();
-  });
-  if (not nameable) {
-    return std::unexpected{Error{UnsupportedRange{.range = request.range}}};
+std::expected<std::vector<FileTarget>, Error> spell(
+    const core::ndbc::StdMet& request, const std::vector<Source>& sources) {
+  std::vector<FileTarget> units;
+  units.reserve(sources.size());
+  for (const Source& s : sources) {
+    const core::TimeRange holds = extent(request, s);
+    auto composed = wn::file_target(request.station, file_of(s));
+    if (not composed) {
+      return std::unexpected{Error{UnsupportedRange{.range = holds}}};
+    }
+    units.push_back(FileTarget{
+        .request = *std::move(composed), .source = s, .extent = holds});
   }
   return units;
 }
 
-std::vector<FileTarget> StdMetSpec::targets(const Request& request,
-                                            const Unit& unit) {
-  auto composed = wn::file_target(request.station, file_of(unit));
-  if (not composed) {
-    return {};  // refused at start (initial); fallbacks keep the year
+std::expected<std::vector<FileTarget>, Error> StdMetSpec::initial(
+    const Request& request, core::Time now) {
+  auto sources = ndbc::initial(request, now);
+  if (not sources) {
+    return std::unexpected{std::move(sources).error()};
   }
-  return {FileTarget{.request = *std::move(composed),
-                     .source = unit,
-                     .extent = extent(request, unit)}};
+  return spell(request, *sources);
 }
 
-std::expected<std::vector<Source>, Error> StdMetSpec::next(
+std::expected<std::vector<FileTarget>, Error> StdMetSpec::next(
     const Request& request, const Unit& unit,
     const UnitOutcome<Parsed>& outcome) {
   if (std::holds_alternative<Absent>(outcome)) {
-    return fallback(request, unit);
+    return spell(request, fallback(request, unit.source));
   }
-  return std::vector<Source>{};
-}
-
-io::Part StdMetSpec::into_part(std::vector<SlotResult<Parsed>> slots) {
-  return parts_of(std::move(slots));
+  return std::vector<FileTarget>{};
 }
 
 bool StdMetSpec::has_data(const Part& part) noexcept {
   return part_has_rows(part);
 }
 
-std::expected<io::Read<std::vector<core::TimeSeries>>, Error> StdMetSpec::merge(
-    std::vector<Part> parts) {
-  auto folded = fold_parts(std::move(parts));
-  if (not folded) {
-    return std::unexpected{std::move(folded).error()};
+std::expected<io::Read<io::Part>, Error> StdMetSpec::merge(
+    const Request& /*request*/, std::vector<Part> parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return std::unexpected{Error{core::Cancelled{}}};
   }
-  return io::Read<std::vector<core::TimeSeries>>{
-      .value = columns_of(std::move(folded->value)),
-      .warnings = std::move(folded->warnings)};
+  return fold_parts(std::move(parts));
 }
 
-ParseResult<io::Part> StdMetSpec::parse(const Target& target, Body body,
+ParseResult<io::Part> StdMetSpec::parse(const Target& target, const Body& body,
                                         const io::ReadContext& ctx) {
   auto reply = wn::read_stdmet(body.bytes(), body.content_type,
                                kind(target.source), ctx);

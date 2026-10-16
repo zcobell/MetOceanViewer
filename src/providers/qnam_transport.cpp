@@ -11,6 +11,7 @@
 #include <QNetworkRequest>
 #include <QObject>
 #include <QPointer>
+#include <QString>
 #include <QUrl>
 #include <QVariant>
 #include <array>
@@ -28,23 +29,41 @@
 #include "mov/fetch/machine.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/fetch/retry.hpp"
+#include "mov/fetch/spec/wire.hpp"
+#include "mov/providers/detail/same_origin.hpp"
 #include "mov/providers/transport.hpp"
 
 namespace mov::providers {
+
+namespace detail {
+
+bool same_origin(const QUrl& request, const QUrl& target) {
+  constexpr int https_port = 443;
+  constexpr int http_port = 80;
+  const auto port = [](const QUrl& u) {
+    return u.port(
+        u.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) == 0
+            ? https_port
+            : http_port);
+  };
+  return request.scheme().compare(target.scheme(), Qt::CaseInsensitive) == 0 and
+         request.host().compare(target.host(), Qt::CaseInsensitive) == 0 and
+         port(request) == port(target);
+}
+
+}  // namespace detail
 
 namespace {
 
 /// The most redirects one exchange follows (§6.2).
 constexpr int max_redirects = 3;
 
-struct DeleteLater {
-  void operator()(QObject* object) const noexcept { object->deleteLater(); }
-};
-
 /// One exchange's state, shared by its control (which owns it) and the
 /// reply's handlers (which hold it weakly).
 struct State {
-  std::unique_ptr<QNetworkReply, DeleteLater> reply;
+  /// Deleted at once by an abort, later (deleteLater) when the reply
+  /// finished: on_finished runs inside the reply's own signal.
+  std::unique_ptr<QNetworkReply> reply;
   QUrl url;
   QPointer<QObject> receiver;
   Transport::Done done;
@@ -70,20 +89,6 @@ struct State {
 
 [[nodiscard]] std::string_view view(const QByteArray& bytes) {
   return {bytes.constData(), static_cast<std::size_t>(bytes.size())};
-}
-
-[[nodiscard]] bool same_origin(const QUrl& a, const QUrl& b) {
-  constexpr int https_port = 443;
-  constexpr int http_port = 80;
-  const auto port = [&](const QUrl& u) {
-    return u.port(
-        u.scheme().compare(QStringLiteral("https"), Qt::CaseInsensitive) == 0
-            ? https_port
-            : http_port);
-  };
-  return a.scheme().compare(b.scheme(), Qt::CaseInsensitive) == 0 and
-         a.host().compare(b.host(), Qt::CaseInsensitive) == 0 and
-         port(a) == port(b);
 }
 
 [[nodiscard]] std::optional<std::int64_t> integer_header(
@@ -125,60 +130,76 @@ struct State {
   }
 }
 
+[[nodiscard]] bool is_success(int status) {
+  constexpr int ok_first = 200;
+  constexpr int ok_last = 299;
+  return status >= ok_first and status <= ok_last;
+}
+
+/// The response of a reply that carries an HTTP status.
+[[nodiscard]] Answered answered(QNetworkReply& reply, int status,
+                                QByteArray body) {
+  const QByteArray date = reply.rawHeader("Date");
+  const std::optional<std::string_view> date_text =
+      date.isEmpty() ? std::nullopt
+                     : std::optional<std::string_view>{view(date)};
+  const auto bytes = static_cast<std::uint64_t>(body.size());
+  return Answered{
+      .response =
+          fetch::Response{
+              .status = status,
+              .retry_after =
+                  reply.hasRawHeader("Retry-After")
+                      ? fetch::retry_after(view(reply.rawHeader("Retry-After")),
+                                           date_text)
+                      : std::nullopt,
+              .rate_remaining =
+                  reply.hasRawHeader("X-RateLimit-Remaining")
+                      ? integer_header(reply.rawHeader("X-RateLimit-Remaining"))
+                      : std::nullopt,
+              .bytes = bytes},
+      .body = std::move(body),
+      .content_type = reply.rawHeader("Content-Type"),
+      .etag = fetch::EntityTag::make(view(reply.rawHeader("ETag")))};
+}
+
 /// The completion of a finished reply.
 [[nodiscard]] Completion completion_of(QNetworkReply& reply, State& s) {
-  Completion c{.outcome = fetch::TransportErrc::other,
-               .body = std::move(s.body),
-               .content_type = reply.rawHeader("Content-Type"),
-               .etag = reply.rawHeader("ETag")};
   const QNetworkReply::NetworkError error = reply.error();
   if (s.failure) {
-    c.outcome = *s.failure;
-    return c;
-  }
-  // Qt refuses a compressed body past the decompression threshold with
-  // UnknownContentError (error 299), the status of the reply still 200.
-  if (error == QNetworkReply::UnknownContentError and
-      reply.hasRawHeader("Content-Encoding")) {
-    c.outcome = fetch::TransportErrc::body_too_large;
-    return c;
+    return *s.failure;
   }
   if (error == QNetworkReply::TooManyRedirectsError or
       error == QNetworkReply::InsecureRedirectError) {
-    c.outcome = fetch::TransportErrc::redirect_refused;
-    return c;
+    return fetch::TransportErrc::redirect_refused;
   }
   // Errors below HTTP (Qt numbers them 1-199) win over a status already
   // received: the body is cut (a timeout, a dropped connection).
   constexpr int last_network_error = 199;
   if (error != QNetworkReply::NoError and
       static_cast<int>(error) <= last_network_error) {
-    c.outcome = transport_error(error);
-    return c;
+    return transport_error(error);
   }
   const QVariant status =
       reply.attribute(QNetworkRequest::HttpStatusCodeAttribute);
-  if (status.isValid()) {
-    const QByteArray date = reply.rawHeader("Date");
-    const std::optional<std::string_view> date_text =
-        date.isEmpty() ? std::nullopt
-                       : std::optional<std::string_view>{view(date)};
-    c.outcome = fetch::Response{
-        .status = status.toInt(),
-        .retry_after =
-            reply.hasRawHeader("Retry-After")
-                ? fetch::retry_after(view(reply.rawHeader("Retry-After")),
-                                     date_text)
-                : std::nullopt,
-        .rate_remaining =
-            reply.hasRawHeader("X-RateLimit-Remaining")
-                ? integer_header(reply.rawHeader("X-RateLimit-Remaining"))
-                : std::nullopt,
-        .bytes = static_cast<std::uint64_t>(c.body.size())};
-    return c;
+  if (not status.isValid()) {
+    return transport_error(error);
   }
-  c.outcome = transport_error(error);
-  return c;
+  // Qt refuses a compressed body past the decompression threshold with
+  // UnknownContentError (299), the status still 2xx. It also reports
+  // statuses it has no error for (a 429 among them) as 299: those are
+  // responses for the machine, their Retry-After included (Nate B1).
+  if (error == QNetworkReply::UnknownContentError and
+      reply.hasRawHeader("Content-Encoding") and is_success(status.toInt())) {
+    return fetch::TransportErrc::body_too_large;
+  }
+  return answered(reply, status.toInt(), std::move(s.body));
+}
+
+/// The decompressed bytes read so far against the floor and the cap.
+[[nodiscard]] std::optional<fetch::TransportErrc> checked(State& s) {
+  return s.check.on_progress(std::chrono::milliseconds{s.clock.elapsed()},
+                             static_cast<std::uint64_t>(s.body.size()));
 }
 
 /// The reply finished: post its completion, once.
@@ -190,10 +211,17 @@ void on_finished(const std::shared_ptr<State>& s) {
   QNetworkReply& reply = *s->reply;
   if (reply.isOpen()) {
     s->body += reply.readAll();
+    // The last read counts too (N1): a body that ends past the cap is not
+    // delivered.
+    if (not s->failure and
+        checked(*s) == fetch::TransportErrc::body_too_large) {
+      s->failure = fetch::TransportErrc::body_too_large;
+    }
   }
   Completion completion = completion_of(reply, *s);
   s->disconnect();
-  s->reply.reset();
+  // Inside the reply's own signal: deleted when the loop next runs.
+  s->reply.release()->deleteLater();
   QObject* receiver = s->receiver.data();
   if (receiver == nullptr) {
     return;
@@ -217,10 +245,7 @@ void on_ready_read(const std::shared_ptr<State>& s) {
     return;
   }
   s->body += s->reply->readAll();
-  const auto failure =
-      s->check.on_progress(std::chrono::milliseconds{s->clock.elapsed()},
-                           static_cast<std::uint64_t>(s->body.size()));
-  if (failure) {
+  if (const auto failure = checked(*s)) {
     s->failure = failure;
     s->reply->abort();  // finished follows at once: on_finished posts it
   }
@@ -230,7 +255,7 @@ void on_redirected(const std::shared_ptr<State>& s, const QUrl& target) {
   if (s->over) {
     return;
   }
-  if (same_origin(s->url, s->url.resolved(target))) {
+  if (detail::same_origin(s->url, s->url.resolved(target))) {
     Q_EMIT s->reply->redirectAllowed();
     return;
   }
@@ -258,6 +283,7 @@ class QnamExchange final : public ExchangeControl {
     state_->disconnect();
     if (state_->reply) {
       state_->reply->abort();
+      // Deleted now: nothing of an aborted exchange waits for the loop.
       state_->reply.reset();
     }
   }
@@ -278,10 +304,15 @@ class QnamExchange final : public ExchangeControl {
       static_cast<qint64>(limits.max_body_bytes));
   q.setHeader(QNetworkRequest::UserAgentHeader, request.user_agent);
   if (request.api_key) {
-    q.setRawHeader("X-Api-Key", *request.api_key);
+    // The one place the key is revealed (§8).
+    const std::string_view key = request.api_key->reveal();
+    q.setRawHeader("X-Api-Key",
+                   QByteArray{key.data(), static_cast<qsizetype>(key.size())});
   }
   if (request.if_none_match) {
-    q.setRawHeader("If-None-Match", *request.if_none_match);
+    const std::string_view tag = request.if_none_match->view();
+    q.setRawHeader("If-None-Match",
+                   QByteArray{tag.data(), static_cast<qsizetype>(tag.size())});
   }
   return q;
 }

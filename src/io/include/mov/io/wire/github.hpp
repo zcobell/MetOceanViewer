@@ -22,6 +22,11 @@ namespace mov::io::wire::github {
 /// query.
 [[nodiscard]] Composed latest_release_target();
 
+/// What every release page of the project starts with: html_url must, so
+/// the UI never links elsewhere from a server's answer.
+inline constexpr std::string_view release_page_prefix =
+    "https://github.com/zcobell/MetOceanViewer/releases/";
+
 /// The latest published release (GitHub's `releases/latest` never lists a
 /// draft or a pre-release).
 struct ReleaseInfo {
@@ -40,7 +45,8 @@ struct ReleaseInfo {
 
 /// Reads a `releases/latest` body: an object whose `tag_name` is a string
 /// that, without one leading `v` or `V`, is `major.minor.patch`; `html_url` a
-/// string; `body` a string or null. Other members are skipped unread.
+/// string that starts with release_page_prefix; `body` a string or null.
+/// Other members are skipped unread.
 /// Errors: as every JSON reader of io (empty_input, not_json, too_large,
 /// Cancelled); `bad_member` for a member missing, of the wrong JSON type, or
 /// repeated, and for a tag that is no version (at the tag).

@@ -637,6 +637,13 @@ open. Do not guess; ask before proceeding past the phase that needs them.
     provider is told apart by its provider, never by its id text (`8771013` can be
     a CO-OPS and an NDBC id). DART buoys are listed with the feeds NDBC serves for
     them (`docs/providers-design.md` §4.10).
+39. **DART-only NDBC buoys are hidden (decided 2026-10-16).** A station listed with
+    `dart="y"` and every other feed `"n"` is left out of the NDBC catalog
+    (`station_skipped` `dart_only`): it serves tsunami heights only, which v5 does not
+    read. The other feed flags are no filter: on the live `activestations.xml` of
+    2026-10-16 14:55Z (1306 stations), 342 stations list every feed `"n"`, among them
+    41002 and 42040, which serve standard met; 41 were DART-only. So a station whose
+    every flag is `"n"` is kept (`docs/providers-design.md` §6.11).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

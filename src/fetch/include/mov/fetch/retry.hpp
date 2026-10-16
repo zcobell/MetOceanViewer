@@ -94,6 +94,12 @@ class RetryPolicy {
     return RetryPolicy{Fields{}};
   }
 
+  /// One send and no retry (the update check: a refusal is a skipped
+  /// check, not something to press).
+  [[nodiscard]] static constexpr RetryPolicy single_attempt() noexcept {
+    return RetryPolicy{Fields{.max_attempts = 1}};
+  }
+
   /// Sends of one exchange slot, the first included: at least 1.
   [[nodiscard]] constexpr std::uint8_t max_attempts() const noexcept {
     return f_.max_attempts;
@@ -121,6 +127,12 @@ class RetryPolicy {
 
   Fields f_;
 };
+
+// The named policies are ones make accepts (Nate N4): checked when this
+// header compiles, not when a fetch runs.
+static_assert(RetryPolicy::make({}) == RetryPolicy::defaults());
+static_assert(RetryPolicy::make({.max_attempts = 1}) ==
+              RetryPolicy::single_attempt());
 
 /// The wait before the next attempt, after `attempt` attempts (1 after the
 /// first). A server's Retry-After is honored as it is. Otherwise full

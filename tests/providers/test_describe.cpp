@@ -56,6 +56,30 @@ TEST_CASE("server text is escaped, control bytes as \\xNN",
   CHECK(contains(describe(f::Error{e}), "bad\\x07thing"));
 }
 
+TEST_CASE("server text: C1, bidi controls, bad UTF-8 and backslashes (N3)",
+          "[providers][describe]") {
+  // C1 (U+009B, the 8-bit CSI) and a right-to-left override.
+  CHECK(escape_server_text("a\xC2\x9B"
+                           "1m") == "a\\u{009B}1m");
+  CHECK(escape_server_text("x\xE2\x80\xAE"
+                           "evil") == "x\\u{202E}evil");
+  CHECK(escape_server_text("\xE2\x81\xA6i\xE2\x81\xA9") ==
+        "\\u{2066}i\\u{2069}");
+  CHECK(escape_server_text("\xD8\x9C") == "\\u{061C}");
+  CHECK(escape_server_text("\xE2\x80\x8F") == "\\u{200F}");
+  // Not UTF-8: a stray continuation, a truncated sequence, an overlong
+  // slash, a surrogate; each bad byte as itself.
+  CHECK(escape_server_text("\x80") == "\\x80");
+  CHECK(escape_server_text("ok\xE2\x82") == "ok\\xE2\\x82");
+  CHECK(escape_server_text("\xC0\xAF") == "\\xC0\\xAF");
+  CHECK(escape_server_text("\xED\xA0\x80") == "\\xED\\xA0\\x80");
+  // A backslash is doubled, so text cannot forge an escape.
+  CHECK(escape_server_text("a\\x1Bb") == "a\\\\x1Bb");
+  // Printable non-ASCII stays as it is (4-byte too).
+  CHECK(escape_server_text("\xF0\x9F\x8C\x8A \xC3\xA9") ==
+        "\xF0\x9F\x8C\x8A \xC3\xA9");
+}
+
 TEST_CASE("every fetch error has a description", "[providers][describe]") {
   const io::ColumnKey key{.quantity = core::Quantity::visibility};
   const std::vector<f::Error> errors{
@@ -90,6 +114,10 @@ TEST_CASE("every fetch error has a description", "[providers][describe]") {
       f::DeadlineExceeded{},
       f::Unalignable{.range = day_range()},
       f::UnsupportedRange{.range = day_range()},
+      f::UnsupportedRange{.range = *core::DayRange::make(
+                              std::chrono::local_days{year{2026} / 9 / 1},
+                              std::chrono::local_days{year{2026} / 9 / 2})},
+      f::TaskFailed{},
       f::PagingError{.rule = f::PagingRule::outside_window, .page = 2},
       f::PagingError{.rule = f::PagingRule::link_repeated, .page = 2},
       f::DuplicateSeries{.id = *core::usgs::TimeSeriesId::make(
@@ -118,11 +146,17 @@ TEST_CASE("every fetch error has a description", "[providers][describe]") {
       io::FormatError{.code = io::FormatErrc::wrong_provider,
                       .subject = "usgs"},
       io::FormatError{.code = io::FormatErrc::future_dated, .subject = ""},
+      io::FormatError{.code = io::FormatErrc::unsupported_cadence,
+                      .subject = ""},
+      io::FormatError{.code = io::FormatErrc::unsupported_statistic,
+                      .subject = "00008"},
+      io::FormatError{.code = io::FormatErrc::time_not_midnight, .subject = ""},
       core::Cancelled{}};
   for (const auto& e : errors) {
     CHECK(not describe(e).empty());
   }
   CHECK(contains(describe(errors[9]), "HTTP status 404"));
+  CHECK(contains(describe(errors[20]), "the days [2026-09-01, 2026-09-02)"));
   CHECK(contains(describe(io::Error{io::FormatError{
                      .code = io::FormatErrc::refused_link, .subject = "s"}}),
                  "refused link: s"));
@@ -142,13 +176,15 @@ TEST_CASE("labels and warnings are described", "[providers][describe]") {
                                      .month = std::chrono::September}},
       f::NdbcFile{f::RealtimeFile{.year = year{2026}}},
       f::Resolution{.page = 0},
-      f::CatalogPart{.index = 3}};
+      f::CatalogPart{.index = 3},
+      f::LatestRelease{}};
   for (const auto& l : labels) {
     CHECK(not describe(l).empty());
   }
   CHECK(describe(labels[0]) ==
         "window [2026-10-01T00:00:00Z, 2026-10-02T00:00:00Z)");
   CHECK(describe(labels[3]) == "NDBC year file 2019");
+  CHECK(describe(labels[9]) == "the latest release");
 
   const f::UnitLabel unit = labels[0];
   const std::vector<f::Warning> warnings{

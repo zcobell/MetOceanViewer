@@ -523,7 +523,7 @@ TEST_CASE("cancel during the merge finishes Cancelled",
           "[fetch][machine][cancel]") {
   Script<ToySpec> sc{ToyRequest{.units = 1}, Options{}};
   accept_all(sc, sc.sends());
-  CHECK(sc.has<Merge<Values>>());
+  CHECK(sc.has<Merge<ToyRequest, Values>>());
   sc.cancel();
   CHECK(sc.finish().result.error().error == Error{mov::core::Cancelled{}});
   CHECK(sc.merged(Values{{1}}).empty());

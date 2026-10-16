@@ -14,9 +14,13 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <variant>
 
+#include "mov/core/overloaded.hpp"
 #include "mov/fetch/machine.hpp"
 #include "mov/fetch/origin.hpp"
+#include "mov/fetch/spec/wire.hpp"
+#include "mov/providers/api_key.hpp"
 
 namespace mov::providers {
 
@@ -26,20 +30,32 @@ struct HttpRequest {
   fetch::Origin origin;
   QByteArray user_agent;
   /// X-Api-Key: set by the Network for Origin::usgs only, never a URL
-  /// parameter.
-  std::optional<QByteArray> api_key = std::nullopt;
-  std::optional<QByteArray> if_none_match = std::nullopt;
+  /// parameter. The transport reveals it into the header, the one place.
+  std::optional<ApiKey> api_key = std::nullopt;
+  std::optional<fetch::EntityTag> if_none_match = std::nullopt;
 };
 
-/// What came back: the outcome the machine sees, and the body and the
-/// headers the parse reads (the body decompressed when the server sent
+/// A response: the status and the headers the machine reads, and the body
+/// and headers the parse reads (the body decompressed when the server sent
 /// Content-Encoding).
-struct Completion {
-  fetch::Outcome outcome;
+struct Answered {
+  fetch::Response response;
   QByteArray body{};
   QByteArray content_type{};
-  QByteArray etag{};
+  std::optional<fetch::EntityTag> etag{};
 };
+
+/// What came back: a response, or a failure below HTTP.
+using Completion = std::variant<Answered, fetch::TransportErrc>;
+
+/// The machine's view of a completion.
+[[nodiscard]] inline fetch::Outcome outcome_of(const Completion& c) {
+  return std::visit(
+      core::Overloaded{
+          [](const Answered& a) { return fetch::Outcome{a.response}; },
+          [](fetch::TransportErrc e) { return fetch::Outcome{e}; }},
+      c);
+}
 
 /// How a transport aborts one exchange. Its implementations live with the
 /// transport.

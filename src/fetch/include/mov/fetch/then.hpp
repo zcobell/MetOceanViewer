@@ -68,8 +68,10 @@ class Then {
   using Step =
       std::variant<Send<typename S1::Target>, Send<typename S2::Target>, Wait,
                    CoolDown, Parse<typename S1::Target>,
-                   Parse<typename S2::Target>, Merge<typename S1::Part>,
-                   Merge<typename S2::Part>, Abort, Progress, Finish<Value>>;
+                   Parse<typename S2::Target>,
+                   Merge<typename S1::Request, typename S1::Part>,
+                   Merge<typename S2::Request, typename S2::Part>, Abort,
+                   Progress, Finish<Value>>;
   using Steps = std::vector<Step>;
   static_assert(detail::unique_alternatives<Event> and
                     detail::unique_alternatives<Step>,

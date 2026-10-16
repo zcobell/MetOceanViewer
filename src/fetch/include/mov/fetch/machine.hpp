@@ -201,7 +201,7 @@ class Machine {
     Unit unit;
     UnitLabel label;
     std::vector<std::uint32_t> path;
-    std::vector<Slot> slots;
+    std::vector<Slot> exchanges;
     Status status = Running{};
     std::vector<Warning> warnings{};
     std::optional<Part> part{};
@@ -264,7 +264,7 @@ class Machine {
   }
 
   [[nodiscard]] Slot& slot(SlotRef ref) {
-    return nodes_[ref.node].slots[ref.slot];
+    return nodes_[ref.node].exchanges[ref.slot];
   }
 
   [[nodiscard]] std::uint32_t fresh() { return next_id_++; }
@@ -524,16 +524,16 @@ class Machine {
 
   /// Appends a unit's node; launch() starts it.
   void add_node(Unit unit, std::vector<std::uint32_t> path) {
-    std::vector<Slot> slots;
+    std::vector<Slot> exchanges;
     for (Target& t : S::targets(request_, unit)) {
       const Origin origin = S::origin(t);
-      slots.push_back(Slot{.target = std::move(t), .origin = origin});
+      exchanges.push_back(Slot{.target = std::move(t), .origin = origin});
     }
     UnitLabel label = S::label(request_, unit);
     nodes_.push_back(Node{.unit = std::move(unit),
                           .label = std::move(label),
                           .path = std::move(path),
-                          .slots = std::move(slots)});
+                          .exchanges = std::move(exchanges)});
   }
 
   /// Launches nodes [first, end): a bound taken before any of them runs.
@@ -547,7 +547,7 @@ class Machine {
     if (phase_ != Phase::running) {
       return;  // an earlier unit ended the fetch
     }
-    const std::size_t count = nodes_[node].slots.size();
+    const std::size_t count = nodes_[node].exchanges.size();
     if (count == 0) {
       fail_unit(node, UnitWithoutExchanges{}, cx);  // the spec's contract
       return;
@@ -561,7 +561,7 @@ class Machine {
   }
 
   [[nodiscard]] static bool pending(const Node& n) {
-    return std::ranges::any_of(n.slots, [](const Slot& s) {
+    return std::ranges::any_of(n.exchanges, [](const Slot& s) {
       return not std::holds_alternative<Done>(s.state);
     });
   }
@@ -572,19 +572,18 @@ class Machine {
     if (pending(nodes_[index])) {
       return;
     }
-    std::vector<Result> results = take_results(index);
-    const bool absent = std::ranges::all_of(results, [](const Result& r) {
-      return std::holds_alternative<Absent>(r);
-    });
-    const UnitOutcome<Parsed> outcome =
-        absent ? UnitOutcome<Parsed>{Absent{}}
-               : UnitOutcome<Parsed>{Received<Parsed>{.slots = results}};
+    std::optional<Received<Parsed>> received =
+        Received<Parsed>::make(take_results(index));
+    const bool absent = not received.has_value();
+    UnitOutcome<Parsed> outcome =
+        received ? UnitOutcome<Parsed>{*std::move(received)}
+                 : UnitOutcome<Parsed>{Absent{}};
     auto successors = S::next(request_, nodes_[index].unit, outcome);
     if (not successors and options_.strictness == Strictness::strict) {
       fail_unit(index, std::move(successors).error(), cx);
       return;
     }
-    keep(index, std::move(results), absent);
+    keep(index, std::move(outcome));
     if (not successors) {
       // Lenient: the unit's data stays; the rest of its chain is missing.
       nodes_[index].warnings.emplace_back(
@@ -602,15 +601,15 @@ class Machine {
 
   [[nodiscard]] std::vector<Result> take_results(std::size_t index) {
     std::vector<Result> results;
-    for (Slot& s : nodes_[index].slots) {
+    for (Slot& s : nodes_[index].exchanges) {
       results.push_back(std::move(std::get<Done>(s.state).result));
     }
     return results;
   }
 
-  /// The slots' io warnings and Retried, in slot order.
+  /// The exchanges' io warnings and Retried, in slot order.
   void keep_warnings(Node& n) {
-    for (Slot& s : n.slots) {
+    for (Slot& s : n.exchanges) {
       for (io::Warning& w : s.warnings) {
         n.warnings.emplace_back(std::move(w));
       }
@@ -623,21 +622,22 @@ class Machine {
   }
 
   /// The unit's warnings and part.
-  void keep(std::size_t index, std::vector<Result> results, bool absent) {
+  void keep(std::size_t index, UnitOutcome<Parsed> outcome) {
     Node& n = nodes_[index];
     keep_warnings(n);
-    if (absent) {
+    auto* received = std::get_if<Received<Parsed>>(&outcome);
+    if (received == nullptr) {
       n.status = Settled{.has_data = false};
       return;
     }
-    for (std::uint32_t i = 0; const Result& r : results) {
+    for (std::uint32_t i = 0; const Result& r : received->slot_results()) {
       if (std::holds_alternative<Absent>(r)) {
         n.warnings.emplace_back(
             FetchWarning{PartlyAbsent{.unit = n.label, .slot = i}});
       }
       ++i;
     }
-    Part part = S::into_part(std::move(results));
+    Part part = S::into_part(std::move(*received));
     n.status = Settled{.has_data = S::has_data(part)};
     n.part = std::move(part);
   }
@@ -696,7 +696,7 @@ class Machine {
   /// stopping its parses.
   void drop_slots(std::size_t index, const Context& cx) {
     Abort abort;
-    for (Slot& s : nodes_[index].slots) {
+    for (Slot& s : nodes_[index].exchanges) {
       std::visit(
           core::Overloaded{[&](const InFlight& f) {
                              in_flight_.erase(f.id);
@@ -776,7 +776,9 @@ class Machine {
       }
       return;
     }
-    Merge<Part> merge;
+    // The request goes with the parts: nothing after the merge needs it.
+    Merge<typename S::Request, Part> merge{.request = std::move(request_),
+                                           .in_plan_order = {}};
     for (const std::size_t i : order) {
       if (nodes_[i].part) {
         merge.in_plan_order.push_back(*std::move(nodes_[i].part));

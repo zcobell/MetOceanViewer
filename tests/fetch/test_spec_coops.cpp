@@ -154,8 +154,10 @@ TEST_CASE("a pair whose predictions are absent keeps the observed half",
       driver.run(request(pair, span(at(2026, 10, 1), at(2026, 10, 1, 0, 31))),
                  {}, at(2026, 10, 2));
   REQUIRE(r);
-  REQUIRE(std::holds_alternative<core::TimeSeries>(r->value));
-  CHECK(std::get<core::TimeSeries>(r->value).meta().quantity() ==
+  REQUIRE(std::holds_alternative<fc::PartialPair>(r->value));
+  const auto& partial = std::get<fc::PartialPair>(r->value);
+  CHECK(partial.missing == fc::PairHalf::predicted);
+  CHECK(partial.present.meta().quantity() ==
         core::QuantityId{core::Quantity::water_level});
   CHECK(mov::fetch::test::count_fetch<mov::fetch::PartlyAbsent>(
             r->trail.warnings) == 1);
@@ -239,7 +241,6 @@ TEST_CASE("a CO-OPS range whose dates cannot be spelled fails at start",
   const auto units = fc::DataSpec::initial(req, at(2026, 10, 1));
   REQUIRE(not units);
   CHECK(std::holds_alternative<mov::fetch::UnsupportedRange>(units.error()));
-  CHECK(fc::DataSpec::targets(req, fc::Unit{.window = req.range}).empty());
 }
 
 TEST_CASE("the CO-OPS merge refuses columns of no product's shape",
@@ -252,7 +253,11 @@ TEST_CASE("the CO-OPS merge refuses columns of no product's shape",
   mov::io::Part part;
   REQUIRE(part.insert(series(core::Quantity::air_temperature)));
   REQUIRE(part.insert(series(core::Quantity::water_temperature)));
-  const auto merged = fc::DataSpec::merge({part});
+  const auto merged = fc::DataSpec::merge(
+      request(cc::Meteorological{.product = cc::Met::air_temperature,
+                                 .interval = cc::MetInterval::six_minute},
+              span(at(2026, 1, 1), at(2026, 1, 2))),
+      {part}, {});
   REQUIRE(not merged);
   CHECK(std::holds_alternative<mov::io::FormatError>(merged.error()));
 }

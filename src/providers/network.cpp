@@ -17,16 +17,17 @@
 #include <utility>
 #include <vector>
 
-#include "job.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/gate.hpp"
 #include "mov/fetch/origin.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/wire/origin.hpp"
+#include "mov/providers/detail/job.hpp"
+#include "mov/providers/detail/result_cache.hpp"
 #include "mov/providers/transport.hpp"
 #include "mov/providers/url.hpp"
-#include "result_cache.hpp"
 
 namespace mov::providers {
 
@@ -54,9 +55,9 @@ JobBase::~JobBase() { --live_job_count; }
 
 std::size_t JobBase::live() noexcept { return live_job_count.load(); }
 
-fetch::Error task_failure(const std::exception& e) {
-  return fetch::Error{
-      io::ParseError::make(io::ParseErrc::too_large, {.line = 1}, e.what())};
+fetch::Error out_of_memory() {
+  return fetch::Error{io::ParseError::make(io::ParseErrc::too_large,
+                                           {.line = 1}, "out of memory")};
 }
 
 void NetworkAccess::add(Network& n, std::unique_ptr<JobBase> job) {
@@ -67,7 +68,6 @@ void NetworkAccess::add(Network& n, std::unique_ptr<JobBase> job) {
 void NetworkAccess::retire(Network& n, fetch::JobId job) {
   auto node = n.jobs_.extract(job);
   n.dispatch(n.gate_.abort_job(job, n.now()));
-  n.maybe_rebuild_gate();
   n.arm_wake();
   if (node) {
     // Deleted when the loop next runs: the job is still on the stack.
@@ -83,7 +83,6 @@ void NetworkAccess::enqueue(Network& n, fetch::Ticket ticket) {
 void NetworkAccess::release(Network& n, fetch::JobId job,
                             fetch::ExchangeId id) {
   n.dispatch(n.gate_.release(job, id, n.now()));
-  n.maybe_rebuild_gate();
   n.arm_wake();
 }
 
@@ -99,14 +98,15 @@ HttpRequest NetworkAccess::request(const Network& n,
   HttpRequest r{.url = to_qurl(wire.target),
                 .origin = origin,
                 .user_agent = n.options_.user_agent.toUtf8()};
-  // The key goes to the USGS origin and nowhere else (Bd SF10).
-  if (origin == fetch::Origin::usgs and n.key_) {
-    const std::string_view key = n.key_->reveal();
-    r.api_key = QByteArray{key.data(), static_cast<qsizetype>(key.size())};
+  // The key goes to the USGS origin and nowhere else (Bd SF10), decided by
+  // the URL the request goes to (Nate S3); the spec's origin agrees (a
+  // fetch test checks every spec).
+  Q_ASSERT_X(io::wire::origin_of(wire.target) == origin, "fetch",
+             "a target's origin is its URL's");
+  if (io::wire::origin_of(wire.target) == fetch::Origin::usgs and n.key_) {
+    r.api_key = n.key_;
   }
-  if (wire.if_none_match) {
-    r.if_none_match = QByteArray::fromStdString(*wire.if_none_match);
-  }
+  r.if_none_match = wire.if_none_match;
   return r;
 }
 
@@ -124,6 +124,9 @@ Network::Network(NetworkOptions options, std::unique_ptr<Transport> transport,
                  QObject* parent)
     : QObject{parent},
       options_{std::move(options)},
+      base_{options_.clock_start.value_or(
+          std::chrono::time_point_cast<std::chrono::milliseconds>(
+              std::chrono::system_clock::now()))},
       transport_{std::move(transport)},
       gate_{fetch::KeyPresence::none},
       cache_{std::make_unique<detail::ResultCache>(options_.cache_bytes,
@@ -138,19 +141,22 @@ Network::Network(NetworkOptions options, std::unique_ptr<Transport> transport,
 
 Network::~Network() {
   // Jobs first: each aborts its exchanges (through the transport, still
-  // alive) and cancels its promise.
-  for (auto& entry : jobs_) {
+  // alive) and cancels its promise. Taken out of jobs_ first, so nothing a
+  // shut-down triggers finds a half-destroyed map.
+  auto jobs = std::move(jobs_);
+  jobs_.clear();
+  for (auto& entry : jobs) {
     entry.second->shut_down();
   }
-  jobs_.clear();
+  jobs.clear();
 }
 
 void Network::set_usgs_key(std::optional<ApiKey> key) {
   const bool changed = presence(key) != presence(key_);
   key_ = std::move(key);
   if (changed) {
-    pending_presence_ = presence(key_);
-    maybe_rebuild_gate();
+    dispatch(gate_.set_key(presence(key_), now()));
+    arm_wake();
   }
 }
 
@@ -175,27 +181,9 @@ void Network::arm_wake() {
   wake_.start(delay);
 }
 
-void Network::maybe_rebuild_gate() {
-  if (not pending_presence_) {
-    return;
-  }
-  const bool idle = std::ranges::all_of(fetch::every_origin, [&](auto o) {
-    return gate_.in_flight(o) == 0 and gate_.queued(o) == 0;
-  });
-  if (idle) {
-    gate_ = fetch::OriginGate{*pending_presence_};
-    pending_presence_.reset();
-  }
-}
-
 core::Time Network::now() const {
-  if (options_.clock_start) {
-    return *options_.clock_start +
-           std::chrono::duration_cast<std::chrono::milliseconds>(
-               std::chrono::steady_clock::now() - created_);
-  }
-  return std::chrono::time_point_cast<std::chrono::milliseconds>(
-      std::chrono::system_clock::now());
+  return base_ + std::chrono::duration_cast<std::chrono::milliseconds>(
+                     std::chrono::steady_clock::now() - created_);
 }
 
 }  // namespace mov::providers

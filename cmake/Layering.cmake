@@ -78,6 +78,18 @@ function(mov_enforce_layer target layer)
     set(patterns "^mov(_|::)(${forbidden_alternatives})$")
     if(layer IN_LIST MOV_QT_FREE_LAYERS)
         list(APPEND patterns "${_mov_qt_token_regex}")
+    else()
+        # Qt-layer policy: Qt's signals/slots/emit/foreach macros are off in
+        # every Qt layer, and in whatever links one (public), so no
+        # identifier of ours can collide with them (Q_SIGNALS, Q_EMIT, ...).
+        get_target_property(type ${target} TYPE)
+        if(type STREQUAL "INTERFACE_LIBRARY")
+            target_compile_definitions(${target} INTERFACE QT_NO_KEYWORDS)
+        elseif(type MATCHES "LIBRARY$")
+            target_compile_definitions(${target} PUBLIC QT_NO_KEYWORDS)
+        else()
+            target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
+        endif()
     endif()
     set_property(GLOBAL APPEND PROPERTY MOV_LAYERED_TARGETS ${target})
     set_property(GLOBAL PROPERTY MOV_LAYER_PATTERNS_${target} ${patterns})

@@ -8,12 +8,15 @@
 // follows), headers, and B23: no reply and no job outlives a fetch.
 
 #include <QByteArray>
+#include <QEvent>
 #include <QNetworkReply>
 #include <QObject>
 #include <QUrl>
 #include <QtGlobal>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -27,6 +30,7 @@
 #include "mov/fetch/machine.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/providers/data_providers.hpp"
+#include "mov/providers/detail/same_origin.hpp"
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/fixture.hpp"
@@ -50,6 +54,12 @@ HttpRequest get(const QUrl& url, fetch::Origin origin = fetch::Origin::usgs) {
                      .if_none_match = std::nullopt};
 }
 
+/// The key the tests send ("k3y"); it is valid, so never absent.
+std::optional<ApiKey> test_key() {
+  auto key = ApiKey::make("k3y");
+  return key ? std::optional<ApiKey>{*std::move(key)} : std::nullopt;
+}
+
 /// One exchange to its completion.
 Completion exchange(QnamTransport& transport, HttpRequest request) {
   QObject receiver;
@@ -58,17 +68,72 @@ Completion exchange(QnamTransport& transport, HttpRequest request) {
       transport.start(std::move(request), &receiver,
                       [&got](Completion c) { got = std::move(c); });
   REQUIRE(mov::test::drive_until([&] { return got.has_value(); }, 60s));
-  return std::move(got).value_or(
-      Completion{.outcome = fetch::TransportErrc::other});
+  return std::move(got).value_or(Completion{fetch::TransportErrc::other});
 }
 
 std::optional<TransportErrc> failure(const Completion& c) {
-  const auto* e = std::get_if<TransportErrc>(&c.outcome);
+  const auto* e = std::get_if<TransportErrc>(&c);
   return e != nullptr ? std::optional{*e} : std::nullopt;
 }
 
+const Answered* answered(const Completion& c) {
+  return std::get_if<Answered>(&c);
+}
+
 const fetch::Response* response(const Completion& c) {
-  return std::get_if<fetch::Response>(&c.outcome);
+  const Answered* a = answered(c);
+  return a != nullptr ? &a->response : nullptr;
+}
+
+/// The body of an answered completion; empty otherwise.
+QByteArray body(const Completion& c) {
+  const Answered* a = answered(c);
+  return a != nullptr ? a->body : QByteArray{};
+}
+
+/// The CRC-32 of RFC 1952 (gzip's trailer).
+std::uint32_t crc32(const QByteArray& data) {
+  constexpr std::uint32_t polynomial = 0xEDB88320U;
+  std::uint32_t crc = 0xFFFFFFFFU;
+  for (const char c : data) {
+    crc ^= static_cast<std::uint8_t>(c);
+    for (int bit = 0; bit < 8; ++bit) {
+      crc = (crc & 1U) != 0 ? (crc >> 1U) ^ polynomial : crc >> 1U;
+    }
+  }
+  return crc ^ 0xFFFFFFFFU;
+}
+
+/// `data` in the gzip format (RFC 1952): qCompress's zlib stream without
+/// its length prefix, zlib header and Adler-32 trailer, between gzip's
+/// header and its CRC-32 and size trailer.
+QByteArray gzip(const QByteArray& data) {
+  const QByteArray zlib = qCompress(data, 9).mid(4);
+  QByteArray out{"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff", 10};
+  out += zlib.mid(2, zlib.size() - 6);
+  const auto le32 = [&out](std::uint32_t v) {
+    for (int i = 0; i < 4; ++i) {
+      out += static_cast<char>((v >> (8 * i)) & 0xFFU);
+    }
+  };
+  le32(crc32(data));
+  le32(static_cast<std::uint32_t>(data.size()));
+  return out;
+}
+
+/// `n` bytes that deflate about 3:1 (letters from a 6-letter alphabet,
+/// pseudo-random): an ordinary JSON-like ratio, far under Qt's bomb check.
+QByteArray ordinary_text(qsizetype n) {
+  QByteArray out;
+  out.reserve(n);
+  std::uint32_t x = 2463534242U;
+  while (out.size() < n) {
+    x ^= x << 13U;
+    x ^= x >> 17U;
+    x ^= x << 5U;
+    out += "abcdef"[x % 6U];
+  }
+  return out;
 }
 
 }  // namespace
@@ -84,17 +149,17 @@ TEST_CASE("a response carries its status, body and headers",
   }};
   QnamTransport transport;
   HttpRequest request = get(server.url("/items?f=json"));
-  request.api_key = "k3y";
-  request.if_none_match = "W/\"old\"";
+  request.api_key = test_key();
+  request.if_none_match = fetch::EntityTag::make("W/\"old\"");
   const Completion c = exchange(transport, std::move(request));
-  const auto* r = response(c);
-  REQUIRE(r != nullptr);
-  CHECK(r->status == 200);
-  CHECK(r->rate_remaining == 998);
-  CHECK(r->bytes == 11);
-  CHECK(c.body == "{\"ok\":true}");
-  CHECK(c.content_type == "application/json");
-  CHECK(c.etag == "W/\"abc\"");
+  const Answered* a = answered(c);
+  REQUIRE(a != nullptr);
+  CHECK(a->response.status == 200);
+  CHECK(a->response.rate_remaining == 998);
+  CHECK(a->response.bytes == 11);
+  CHECK(a->body == "{\"ok\":true}");
+  CHECK(a->content_type == "application/json");
+  CHECK(a->etag == fetch::EntityTag::make("W/\"abc\""));
   REQUIRE(server.requests().size() == 1);
   const ReceivedRequest& seen = server.requests().front();
   CHECK(seen.headers.at("user-agent") == "MetOceanViewer/test");
@@ -120,6 +185,23 @@ TEST_CASE("Retry-After in seconds and as a date against the server's Date",
   SECTION("delta seconds") {
     const LocalHttpServer server{[](const ReceivedRequest&) {
       return ServerReply{.status = 429, .headers = {{"Retry-After", "7"}}};
+    }};
+    QnamTransport transport;
+    const Completion c = exchange(transport, get(server.url("/x")));
+    REQUIRE(response(c) != nullptr);
+    CHECK(response(c)->status == 429);
+    CHECK(response(c)->retry_after == std::chrono::seconds{7});
+  }
+  SECTION("a gzipped 429 is still a 429 with its Retry-After (Nate B1)") {
+    // Qt reports a status it has no error for as UnknownContentError (299),
+    // the code it also uses for its decompression check: only a 2xx with
+    // a compressed body is read as too large.
+    const LocalHttpServer server{[](const ReceivedRequest&) {
+      return ServerReply{.status = 429,
+                         .headers = {{"Content-Encoding", "gzip"},
+                                     {"Content-Type", "application/json"},
+                                     {"Retry-After", "7"}},
+                         .body = gzip(R"({"error":"slow down"})")};
     }};
     QnamTransport transport;
     const Completion c = exchange(transport, get(server.url("/x")));
@@ -190,6 +272,31 @@ TEST_CASE("the body cap: raw bytes and a compressed bomb",
     const Completion c = exchange(transport, get(server.url("/bomb")));
     CHECK(failure(c) == TransportErrc::body_too_large);
   }
+  SECTION("an ordinary gzip body: the cap counts decompressed bytes") {
+    // 2 MiB that compress about 3:1: Qt's bomb check does not fire, ours
+    // does, on the bytes the parse would get.
+    const QByteArray text = ordinary_text(2 << 20);
+    const QByteArray compressed = gzip(text);
+    REQUIRE(compressed.size() < (1 << 20));
+    const LocalHttpServer server{[compressed](const ReceivedRequest&) {
+      return ServerReply{.headers = {{"Content-Encoding", "gzip"}},
+                         .body = compressed};
+    }};
+    QnamTransport transport{limits};
+    const Completion c = exchange(transport, get(server.url("/gz")));
+    CHECK(failure(c) == TransportErrc::body_too_large);
+  }
+  SECTION("a gzip body under the cap arrives whole, decompressed") {
+    const QByteArray text = ordinary_text(512 << 10);
+    const LocalHttpServer server{[&text](const ReceivedRequest&) {
+      return ServerReply{.headers = {{"Content-Encoding", "gzip"}},
+                         .body = gzip(text)};
+    }};
+    QnamTransport transport{limits};
+    const Completion c = exchange(transport, get(server.url("/gz")));
+    REQUIRE(response(c) != nullptr);
+    CHECK(body(c) == text);
+  }
 }
 
 TEST_CASE("an aborted exchange closes its connection and never completes",
@@ -210,6 +317,77 @@ TEST_CASE("an aborted exchange closes its connection and never completes",
   CHECK(not completed);
   CHECK(mov::test::drive_until([&] { return transport.live_replies() == 0; },
                                30s));
+}
+
+namespace {
+
+/// Calls `on_meta_call` when a queued call reaches the object it watches,
+/// then lets the call through.
+class MetaCallTap final : public QObject {
+ public:
+  explicit MetaCallTap(std::function<void()> on_meta_call)
+      : on_meta_call_{std::move(on_meta_call)} {}
+  bool eventFilter(QObject* watched, QEvent* event) override {
+    if (event->type() == QEvent::MetaCall and on_meta_call_) {
+      auto f = std::exchange(on_meta_call_, nullptr);
+      f();
+    }
+    return QObject::eventFilter(watched, event);
+  }
+
+ private:
+  std::function<void()> on_meta_call_;
+};
+
+}  // namespace
+
+TEST_CASE("an abort after the completion was posted, before its delivery",
+          "[providers][qnam][abort]") {
+  // Bryce 6d: on_finished posted the completion to the receiver; the abort
+  // lands between the post and the delivery. The completion is dropped.
+  const LocalHttpServer server{
+      [](const ReceivedRequest&) { return ServerReply{.body = "done"}; }};
+  QnamTransport transport;
+  QObject receiver;
+  bool completed = false;
+  std::optional<Exchange> ex{
+      transport.start(get(server.url("/x")), &receiver,
+                      [&completed](const Completion&) { completed = true; })};
+  bool tapped = false;
+  MetaCallTap tap{[&] {
+    tapped = true;
+    ex.reset();  // aborts: the queued completion is already posted
+  }};
+  receiver.installEventFilter(&tap);
+  REQUIRE(mov::test::drive_until([&] { return tapped; }, 30s));
+  // Let anything else posted run, then check.
+  CHECK(mov::test::drive_until([&] { return transport.live_replies() == 0; },
+                               30s));
+  CHECK(not completed);
+}
+
+TEST_CASE("an owned transport destroyed mid-flight leaves nothing behind",
+          "[providers][qnam][abort][asan]") {
+  // Bryce 7: an abort deletes its reply at once; the transport, destroyed
+  // after (the Network's order: jobs, then the transport), finds nothing
+  // and nothing deleted later touches it. ASan (asan-qt) checks the rest.
+  const LocalHttpServer server{[](const ReceivedRequest&) {
+    return ServerReply{.body = "0123456789", .hang_after_headers = true};
+  }};
+  auto transport = std::make_unique<QnamTransport>();
+  QObject receiver;
+  bool completed = false;
+  std::optional<Exchange> ex{
+      transport->start(get(server.url("/hang")), &receiver,
+                       [&completed](const Completion&) { completed = true; })};
+  REQUIRE(mov::test::drive_until([&] { return server.requests().size() == 1; },
+                                 30s));
+  ex.reset();
+  CHECK(transport->live_replies() == 0);  // deleted synchronously
+  transport.reset();
+  mov::test::flush_deferred_deletes();
+  REQUIRE(mov::test::drive_until([&] { return server.dropped() == 1; }, 30s));
+  CHECK(not completed);
 }
 
 TEST_CASE("a refused connection is a transport failure", "[providers][qnam]") {
@@ -244,6 +422,13 @@ TEST_CASE("redirects: the same origin, at most three; nowhere else",
                                        ? QByteArray{"/final"}
                                        : "/hop" + QByteArray::number(n - 1)}}};
     }
+    if (path == "/host") {
+      return ServerReply{
+          .status = 302,
+          .headers = {{"Location",
+                       "http://localhost:" + QByteArray::number(server.port()) +
+                           "/final"}}};
+    }
     if (path == "/away") {
       return ServerReply{.status = 302,
                          .headers = {{"Location", elsewhere_url}}};
@@ -260,7 +445,7 @@ TEST_CASE("redirects: the same origin, at most three; nowhere else",
   SECTION("three same-origin redirects are followed") {
     const Completion c = exchange(transport, get(server.url("/hop2")));
     REQUIRE(response(c) != nullptr);
-    CHECK(c.body == "ok");
+    CHECK(body(c) == "ok");
   }
   SECTION("a fourth is refused") {
     const Completion c = exchange(transport, get(server.url("/hop3")));
@@ -268,7 +453,7 @@ TEST_CASE("redirects: the same origin, at most three; nowhere else",
   }
   SECTION("another port is refused, and never sees the key") {
     HttpRequest request = get(server.url("/away"));
-    request.api_key = "k3y";
+    request.api_key = test_key();
     const Completion c = exchange(transport, std::move(request));
     CHECK(failure(c) == TransportErrc::redirect_refused);
     CHECK(elsewhere.requests().empty());
@@ -277,6 +462,27 @@ TEST_CASE("redirects: the same origin, at most three; nowhere else",
     const Completion c = exchange(transport, get(server.url("/tls")));
     CHECK(failure(c) == TransportErrc::redirect_refused);
   }
+  SECTION("another host on the same port is refused (Nate N2)") {
+    const Completion c = exchange(transport, get(server.url("/host")));
+    CHECK(failure(c) == TransportErrc::redirect_refused);
+    CHECK(server.requests().size() == 1);
+  }
+}
+
+TEST_CASE("same_origin: scheme, host and port, on the providers' https URLs",
+          "[providers][qnam][redirect]") {
+  using mov::providers::detail::same_origin;
+  const QUrl base{QStringLiteral("https://api.waterdata.usgs.gov/ogcapi/v0")};
+  const auto to = [](const char* url) { return QUrl{QString::fromUtf8(url)}; };
+  CHECK(same_origin(base, to("https://api.waterdata.usgs.gov/other?x=1")));
+  CHECK(same_origin(base, to("https://api.waterdata.usgs.gov:443/a")));
+  CHECK(same_origin(base, to("HTTPS://API.WaterData.USGS.gov/a")));
+  CHECK(not same_origin(base, to("http://api.waterdata.usgs.gov/a")));
+  CHECK(not same_origin(base, to("https://api.waterdata.usgs.gov:8443/a")));
+  CHECK(not same_origin(base, to("https://api.waterdata.usgs.gov.evil.com/a")));
+  CHECK(not same_origin(base, to("https://evil.com/api.waterdata.usgs.gov")));
+  CHECK(not same_origin(base, to("https://waterdata.usgs.gov/a")));
+  CHECK(not same_origin(base, to("https://x.api.waterdata.usgs.gov/a")));
 }
 
 namespace {

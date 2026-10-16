@@ -3,7 +3,12 @@ Cassettes for the providers' FakeTransport tests (docs/providers-design.md
 providers send them (the URL fully encoded, as QnamTransport would put it on
 the wire), with the status, Content-Type, ETag and the body file (a path under
 tests/fixtures/). No exchange carries an API key: none was used, and a test
-checks that no cassette names X-Api-Key or api_key.
+checks, ignoring case, that no cassette names x-api-key, api_key, api-key or
+apikey.
+
+To record one: tools/record_cassette.py <name> <url>... (keyless; it
+refuses a URL that names a key), then cut bodies as a test needs and add a
+line below with the date, the requests and every edit.
 
 Recorded 2026-10-16 between 06:55Z and 07:05Z from the live APIs (US
 Government works, public domain; GitHub's response is the project's own

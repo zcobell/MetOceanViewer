@@ -87,6 +87,11 @@ class OriginGate {
   /// Time passed: admits what spacing or a cool-down held back.
   [[nodiscard]] std::vector<Admit> tick(core::Time now);
 
+  /// The key presence changed (policy(Origin, KeyPresence)): queues, tickets
+  /// in flight and cool-downs stay; admits what the new limits allow. With
+  /// fewer places than now in flight, nothing more starts until enough end.
+  [[nodiscard]] std::vector<Admit> set_key(KeyPresence key, core::Time now);
+
   /// When a waiting ticket next becomes admissible by the clock alone (not
   /// by a release); nullopt when none is waiting on the clock.
   [[nodiscard]] std::optional<core::Time> next_wake() const;

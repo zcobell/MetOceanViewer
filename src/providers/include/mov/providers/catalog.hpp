@@ -9,8 +9,11 @@
 // data directory) and refreshes it in the background.
 
 #include <QFuture>
+#include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -26,7 +29,7 @@ namespace mov::providers {
 [[nodiscard]] constexpr FetchOptions catalog_options() noexcept {
   return FetchOptions{.priority = fetch::Priority::background,
                       .strictness = fetch::Strictness::lenient,
-                      .deadline = std::nullopt,
+                      .timeout = std::nullopt,
                       .retry = std::nullopt};
 }
 
@@ -58,15 +61,36 @@ struct Loaded {
   std::optional<io::Error> cache_error;
 };
 
-/// Why a refresh left the catalog in use as it was.
-using RefreshProblem =
-    std::variant<fetch::Failure, io::RefreshRefused, io::Error>;
+/// A lenient build lost units (UnitFailed) or chains (ChainStopped): it is
+/// not the provider's whole list, so it does not replace the catalog
+/// (Nate S2).
+struct Incomplete {
+  std::vector<fetch::UnitLabel> failed_units;
+  friend bool operator==(const Incomplete&, const Incomplete&) = default;
+};
 
-/// A refresh: the catalog now in use (refreshed and written to the cache),
-/// or why the old one stays; and the fetch's warnings either way.
+/// A CO-OPS build with fewer than half as many stations with datum tables
+/// as the catalog in use (rounded up): the datums.json exchanges failed
+/// wholesale, which would take datum conversion away.
+struct TooFewDatumTables {
+  std::size_t current;
+  std::size_t refreshed;
+  friend constexpr bool operator==(TooFewDatumTables,
+                                   TooFewDatumTables) = default;
+};
+
+/// Why a refresh left the catalog in use as it was.
+using RefreshProblem = std::variant<fetch::Failure, io::RefreshRefused,
+                                    Incomplete, TooFewDatumTables>;
+
+/// A refresh: the catalog now in use (accepted over the current one), or
+/// why the old one stays; whether writing it to the cache failed (the
+/// accepted catalog is still the one to use, this session); and the
+/// fetch's warnings either way.
 template <io::CatalogProvider P>
 struct Refreshed {
   std::expected<io::Catalog<P>, RefreshProblem> catalog;
+  std::optional<io::Error> write_error;
   fetch::Trail trail;
 };
 
@@ -89,14 +113,18 @@ class CatalogStore {
   [[nodiscard]] QFuture<std::expected<Loaded<P>, io::Error>> load() const;
 
   /// Builds a new catalog (CatalogProvider, lenient, background) and, when
-  /// io::accept_refresh takes it over `current` (generated later, at least
-  /// half the stations), writes it to the cache atomically off the GUI
-  /// thread. Whether a refresh is due is io::is_stale's (the app runs it at
-  /// most once per launch).
+  /// it is complete (no failed unit or chain), io::accept_refresh takes it
+  /// over `current` (generated later, at least half the stations) and, for
+  /// CO-OPS, it has at least half the datum tables, writes it to the cache
+  /// atomically off the GUI thread. Whether a refresh is due is
+  /// io::is_stale's (the app runs it at most once per launch).
   template <io::CatalogProvider P>
   [[nodiscard]] QFuture<Refreshed<P>> refresh(io::Catalog<P> current);
 
-  [[nodiscard]] std::filesystem::path cache_path(core::DataSource source) const;
+  template <io::CatalogProvider P>
+  [[nodiscard]] std::filesystem::path cache_path() const {
+    return cache_dir_ / (std::string{core::to_token(P::source)} + ".json");
+  }
 
  private:
   Network* network_;

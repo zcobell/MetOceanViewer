@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include <algorithm>
 #include <expected>
+#include <optional>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "mov/core/cancelled.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/part.hpp"
@@ -26,6 +29,7 @@ namespace {
 
 namespace wc = io::wire::coops;
 using core::Quantity;
+using Columns = io::Part::Columns;
 
 std::vector<DataTarget> to_targets(wc::WindowTargets targets) {
   return std::visit(
@@ -44,41 +48,92 @@ std::vector<DataTarget> to_targets(wc::WindowTargets targets) {
       targets);
 }
 
+std::unexpected<Error> inconsistent() {
+  return std::unexpected{Error{io::FormatError{
+      .code = io::FormatErrc::inconsistent_metadata, .subject = "coops"}}};
+}
+
+/// The column of `q`, moved out, if the part has it.
+std::optional<core::TimeSeries> take(Columns& columns, Quantity q) {
+  const auto it = columns.find(io::ColumnKey{.quantity = q});
+  if (it == columns.end()) {
+    return std::nullopt;
+  }
+  core::TimeSeries s = std::move(it->second);
+  columns.erase(it);
+  return s;
+}
+
+std::expected<Result, Error> one_series(Columns columns) {
+  if (columns.size() != 1) {
+    return inconsistent();
+  }
+  return Result{std::move(columns.begin()->second)};
+}
+
+std::expected<Result, Error> pair(Columns columns) {
+  auto observed = take(columns, Quantity::water_level);
+  auto predicted = take(columns, Quantity::water_level_prediction);
+  if (not columns.empty()) {
+    return inconsistent();
+  }
+  if (observed and predicted) {
+    return Result{core::ObsVsPred{.observed = *std::move(observed),
+                                  .predicted = *std::move(predicted)}};
+  }
+  if (observed) {
+    return Result{PartialPair{.present = *std::move(observed),
+                              .missing = PairHalf::predicted}};
+  }
+  if (predicted) {
+    return Result{PartialPair{.present = *std::move(predicted),
+                              .missing = PairHalf::observed}};
+  }
+  return inconsistent();
+}
+
+std::expected<Result, Error> wind(Columns columns) {
+  auto speed = take(columns, Quantity::wind_speed);
+  auto direction = take(columns, Quantity::wind_direction);
+  auto gust = take(columns, Quantity::wind_gust);
+  if (not speed or not direction or not gust or not columns.empty()) {
+    return inconsistent();
+  }
+  return Result{WindSeries{.speed = *std::move(speed),
+                           .direction = *std::move(direction),
+                           .gust = *std::move(gust)}};
+}
+
 }  // namespace
 
-std::expected<std::vector<Unit>, Error> DataSpec::initial(
+std::expected<std::vector<SpelledWindow>, Error> DataSpec::initial(
     const Request& request, core::Time /*now*/) {
-  auto units = coops::initial(request);
-  if (not units) {
-    return units;
+  auto windows = coops::initial(request);
+  if (not windows) {
+    return std::unexpected{std::move(windows).error()};
   }
-  // Every window's request must be spellable before anything is sent.
-  const bool spellable = std::ranges::all_of(*units, [&](const Unit& u) {
-    return wc::targets(request.station, request.product, u.window).has_value();
-  });
-  if (not spellable) {
-    return std::unexpected{Error{UnsupportedRange{.range = request.range}}};
+  // Every window's request is spelled before anything is sent.
+  std::vector<SpelledWindow> units;
+  units.reserve(windows->size());
+  for (const coops::Unit& w : *windows) {
+    auto spelled = wc::targets(request.station, request.product, w.window);
+    if (not spelled) {
+      return std::unexpected{Error{UnsupportedRange{.range = request.range}}};
+    }
+    units.push_back(
+        SpelledWindow{.window = w, .targets = to_targets(*std::move(spelled))});
   }
   return units;
 }
 
-std::vector<DataTarget> DataSpec::targets(const Request& request,
-                                          const Unit& unit) {
-  auto targets = wc::targets(request.station, request.product, unit.window);
-  if (not targets) {
-    return {};  // refused at start (initial): unreachable
-  }
-  return to_targets(*std::move(targets));
-}
-
-std::expected<std::vector<Unit>, Error> DataSpec::next(
+std::expected<std::vector<SpelledWindow>, Error> DataSpec::next(
     const Request& /*request*/, const Unit& /*unit*/,
     const UnitOutcome<Parsed>& /*outcome*/) {
-  return std::vector<Unit>{};
+  return std::vector<SpelledWindow>{};
 }
 
-io::Part DataSpec::into_part(std::vector<SlotResult<Parsed>> slots) {
-  return parts_of(std::move(slots));
+io::Part DataSpec::into_part(Received<Parsed> received) {
+  return parts_of(std::move(received).into_slot_results());
 }
 
 bool DataSpec::has_data(const Part& part) noexcept {
@@ -86,49 +141,36 @@ bool DataSpec::has_data(const Part& part) noexcept {
 }
 
 std::expected<io::Read<Result>, Error> DataSpec::merge(
-    std::vector<Part> parts) {
+    const Request& request, std::vector<Part> parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return std::unexpected{Error{core::Cancelled{}}};
+  }
   auto folded = fold_parts(std::move(parts));
   if (not folded) {
     return std::unexpected{std::move(folded).error()};
   }
-  io::Part::Columns columns = std::move(folded->value).into_columns();
-  auto warnings = std::move(folded->warnings);
-  const auto take = [&](Quantity q) {
-    const auto it = columns.find(io::ColumnKey{.quantity = q});
-    core::TimeSeries s = std::move(it->second);
-    columns.erase(it);
-    return s;
-  };
-  const auto has = [&](Quantity q) {
-    return columns.contains(io::ColumnKey{.quantity = q});
-  };
-  const auto read = [&](Result r) {
-    return io::Read<Result>{.value = std::move(r),
-                            .warnings = std::move(warnings)};
-  };
-  if (columns.size() == 1) {
-    return read(Result{std::move(columns.begin()->second)});
+  Columns columns = std::move(folded->value).into_columns();
+  std::expected<Result, Error> shaped = inconsistent();
+  switch (core::coops::shape(request.product)) {
+    case core::coops::Shape::series:
+      shaped = one_series(std::move(columns));
+      break;
+    case core::coops::Shape::observed_vs_predicted:
+      shaped = pair(std::move(columns));
+      break;
+    case core::coops::Shape::wind:
+      shaped = wind(std::move(columns));
+      break;
   }
-  if (columns.size() == 2 and has(Quantity::water_level) and
-      has(Quantity::water_level_prediction)) {
-    core::TimeSeries observed = take(Quantity::water_level);
-    return read(Result{
-        core::ObsVsPred{.observed = std::move(observed),
-                        .predicted = take(Quantity::water_level_prediction)}});
+  if (not shaped) {
+    return std::unexpected{std::move(shaped).error()};
   }
-  if (columns.size() == 3 and has(Quantity::wind_speed) and
-      has(Quantity::wind_direction) and has(Quantity::wind_gust)) {
-    core::TimeSeries speed = take(Quantity::wind_speed);
-    core::TimeSeries direction = take(Quantity::wind_direction);
-    return read(Result{WindSeries{.speed = std::move(speed),
-                                  .direction = std::move(direction),
-                                  .gust = take(Quantity::wind_gust)}});
-  }
-  return std::unexpected{Error{io::FormatError{
-      .code = io::FormatErrc::inconsistent_metadata, .subject = "coops"}}};
+  return io::Read<Result>{.value = *std::move(shaped),
+                          .warnings = std::move(folded->warnings)};
 }
 
-ParseResult<io::Part> DataSpec::parse(const Target& target, Body body,
+ParseResult<io::Part> DataSpec::parse(const Target& target, const Body& body,
                                       const io::ReadContext& ctx) {
   auto reply = wc::read_data(body.text, body.content_type, target.series, ctx);
   if (not reply) {

@@ -23,6 +23,11 @@ macro(mov_declare_options)
         CACHE STRING
         "Minimum line coverage (percent) of each Qt-free layer (src/core, src/io, src/fetch); 0 disables"
     )
+    option(
+        MOV_REQUIRE_STATION_SNAPSHOTS
+        "Register the test that fails on an empty station snapshot (the package presets)"
+        OFF
+    )
     option(MOV_BUILD_FUZZ_TESTS "Build the libFuzzer targets (Clang only) and register bounded fuzz runs" OFF)
     set(MOV_FUZZ_SECONDS "10" CACHE STRING "Wall-clock seconds each registered fuzz test runs")
     option(MOV_ENABLE_CLANG_TIDY "Run clang-tidy while compiling first-party targets" OFF)

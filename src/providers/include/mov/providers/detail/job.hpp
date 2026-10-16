@@ -5,7 +5,8 @@
 
 // One fetch on the Network's thread (docs/providers-design.md §6.3): a job
 // runs fetch's sans-IO machine (one stage or Then's two), performs its
-// steps and feeds back what happened. Private to the providers.
+// steps and feeds back what happened. Private to the providers; in detail/
+// so the tests can run toy plans through it.
 //
 // - Steps run from a queue, never re-entrantly: an event (a completion, a
 //   timer, a parse) is posted to the job and handled when the loop next
@@ -14,13 +15,14 @@
 //   the promise was cancelled (a finished promise without a result crashes
 //   its continuation, §1.5).
 // - Cancellation: cancelChain() on the caller's future cancels the promise;
-//   a QFutureWatcher turns that into event::Cancel. A parse or merge task
+//   a QFutureWatcher turns that into event::Cancel. A parse or the merge
 //   stops through its StopToken (its own flag, or the promise cancelled or
 //   finished).
 // - Parses and the merge run on the global pool with values moved in and
-//   out (the body, the target, the parts); their continuations come back
-//   to this job (QFuture::then with the job as context), which Qt cancels
-//   if the job is gone.
+//   out (the body, the target, the parts). The merge also makes the
+//   cache's copy there, so the Network's thread never copies a value. Their
+//   continuations come back to this job (QFuture::then with the job as
+//   context), which Qt cancels if the job is gone.
 
 #include <QFuture>
 #include <QFutureWatcher>
@@ -37,7 +39,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
-#include <exception>
 #include <expected>
 #include <functional>
 #include <limits>
@@ -46,6 +47,8 @@
 #include <new>
 #include <optional>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -61,9 +64,9 @@
 #include "mov/fetch/steps.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/providers/detail/result_cache.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/transport.hpp"
-#include "result_cache.hpp"
 
 namespace mov::providers::detail {
 
@@ -94,7 +97,10 @@ struct NetworkAccess {
     fetch::Options out;
     out.strictness = o.strictness;
     out.retry = o.retry.value_or(n.options_.retry);
-    out.deadline = o.deadline;
+    // A timeout is monotonic: the Network's clock is steady from its start.
+    if (o.timeout) {
+      out.deadline = n.now() + *o.timeout;
+    }
     out.priority = o.priority;
     return out;
   }
@@ -126,21 +132,37 @@ class JobBase : public QObject {
   fetch::JobId id_;
 };
 
-/// A parse that threw (only bad_alloc can): the parse fails as too large.
-[[nodiscard]] fetch::Error task_failure(const std::exception& e);
+/// What a task that threw fails with: out of memory is a body too large to
+/// hold; anything else is TaskFailed.
+[[nodiscard]] fetch::Error out_of_memory();
 
-/// One fetch of `Plan` (fetch::OneStage or TwoStages) whose value the
-/// finisher turns into `Out` (the provider's value; it also fills the
-/// cache).
+/// Runs `f` on the pool's terms: an exception becomes an Error value.
+template <class R, class F>
+[[nodiscard]] std::expected<R, fetch::Error> guarded(F&& f) noexcept {
+  try {
+    return std::forward<F>(f)();
+  } catch (const std::bad_alloc&) {
+    return std::unexpected{out_of_memory()};
+  } catch (...) {
+    return std::unexpected{fetch::Error{fetch::TaskFailed{}}};
+  }
+}
+
+/// One fetch of `Plan` (fetch::OneStage or TwoStages); `project` turns the
+/// plan's value into the provider's `Out` (a move, cheap); `store`, when
+/// set, caches a complete result.
 template <class Plan, class Out>
 class Job final : public JobBase {
  public:
+  using Value = typename Plan::Value;
   using Result = providers::Result<Out>;
-  using Raw = providers::Result<typename Plan::Value>;
-  using Finisher = std::function<Result(Raw)>;
+  using Project = std::function<Out(Value&&)>;
+  using Store = std::function<void(Cached<Value>)>;
 
-  Job(Network& network, fetch::JobId id, Finisher finish)
-      : JobBase{network, id}, finish_{std::move(finish)} {
+  Job(Network& network, fetch::JobId id, Project project, Store store)
+      : JobBase{network, id},
+        project_{std::move(project)},
+        store_{std::move(store)} {
     QObject::connect(&watcher_, &QFutureWatcher<Result>::canceled, this,
                      [this] { post(fetch::event::Cancel{}); });
   }
@@ -165,6 +187,8 @@ class Job final : public JobBase {
   void admitted(fetch::ExchangeId id) override {
     const auto it = pending_.find(id.value);
     if (it == pending_.end()) {
+      // Not ours any more (aborted): its place goes back at once.
+      NetworkAccess::release(network(), this->id(), id);
       return;
     }
     HttpRequest request = std::move(it->second);
@@ -179,6 +203,7 @@ class Job final : public JobBase {
   void shut_down() noexcept override {
     exchanges_.clear();
     pending_.clear();
+    bodies_.clear();
     stop_tasks();
     if (not finished_) {
       finished_ = true;
@@ -190,19 +215,21 @@ class Job final : public JobBase {
  private:
   using Specs = typename Plan::Specs;
   using Event = typename Plan::Event;
-  using Step = typename Plan::Step;
+  using FinalSpec = std::tuple_element_t<std::tuple_size_v<Specs> - 1, Specs>;
 
   // ---- events ---------------------------------------------------------------
 
   /// Queues an event; the loop hands it to the machine (never re-entrant).
-  /// `release`: the exchange whose gate place frees once the machine has
+  /// `completed`: the exchange whose gate place frees once the machine has
   /// seen the event (so a 429's cool-down reaches the gate before the
-  /// next exchange to that origin is admitted).
-  void post(Event e, std::optional<fetch::ExchangeId> release = std::nullopt) {
+  /// next exchange to that origin is admitted), and whose body is dropped
+  /// unless the machine asked to parse it.
+  void post(Event e,
+            std::optional<fetch::ExchangeId> completed = std::nullopt) {
     if (finished_) {
       return;
     }
-    events_.push_back(Queued{.event = std::move(e), .release = release});
+    events_.push_back(Queued{.event = std::move(e), .completed = completed});
     if (not drain_posted_) {
       drain_posted_ = true;
       QMetaObject::invokeMethod(
@@ -219,17 +246,22 @@ class Job final : public JobBase {
           machine_->on(std::move(q.event), NetworkAccess::now(network()),
                        NetworkAccess::jitter(network()));
       perform_all(steps);
-      if (q.release and not finished_) {
-        NetworkAccess::release(network(), this->id(), *q.release);
+      if (q.completed) {
+        // A body the machine did not parse (a retry, a 304, an absent
+        // file) is not kept.
+        bodies_.erase(q.completed->value);
+        if (not finished_) {
+          NetworkAccess::release(network(), this->id(), *q.completed);
+        }
       }
     }
   }
 
   void on_completed(fetch::ExchangeId id, Completion c) {
     exchanges_.erase(id.value);
-    const fetch::Outcome outcome = c.outcome;
-    if (std::holds_alternative<fetch::Response>(outcome)) {
-      bodies_.insert_or_assign(id.value, std::move(c));
+    const fetch::Outcome outcome = outcome_of(c);
+    if (auto* answered = std::get_if<Answered>(&c)) {
+      bodies_.insert_or_assign(id.value, std::move(*answered));
     }
     post(fetch::event::Completed{.id = id, .outcome = outcome}, id);
   }
@@ -272,58 +304,98 @@ class Job final : public JobBase {
   void perform(fetch::Parse<T>& parse) {
     using S = fetch::SpecByTarget<T, Specs>;
     using Parsed = typename S::Parsed;
-    using ParseResult = fetch::ParseResult<Parsed>;
+    using ParseResult = decltype(fetch::event::Parsed<Parsed>::parsed);
     const auto body = bodies_.find(parse.id.value);
     if (body == bodies_.end()) {
-      return;  // unreachable: a Parse follows the Completed that stored it
+      // A Parse follows the Completed that stored its body; were it ever
+      // missing, the unit fails rather than the fetch hanging.
+      Q_ASSERT_X(false, "fetch", "a Parse without its body");
+      post(fetch::event::Parsed<Parsed>{
+          .id = parse.id,
+          .parsed = std::unexpected{fetch::Error{fetch::TaskFailed{}}}});
+      return;
     }
-    Completion completion = std::move(body->second);
+    Answered answered = std::move(body->second);
     bodies_.erase(body);
     auto stop = std::make_shared<std::atomic<bool>>(false);
     stops_.insert_or_assign(parse.id.value, stop);
-    QtConcurrent::run([target = parse.target,
-                       completion = std::move(completion),
-                       token = stop_token(stop)]() -> ParseResult {
+    QtConcurrent::run([target = parse.target, answered = std::move(answered),
+                       token = stop_token(stop)]() noexcept -> ParseResult {
       const auto view = [](const QByteArray& b) {
         return std::string_view{b.constData(),
                                 static_cast<std::size_t>(b.size())};
       };
-      try {
-        return S::parse(
-            target,
-            fetch::Body{.text = view(completion.body),
-                        .content_type = view(completion.content_type),
-                        .etag = view(completion.etag)},
-            io::ReadContext{.limits = {}, .stop = token});
-      } catch (const std::exception& e) {
-        return std::unexpected{task_failure(e)};
-      }
+      return guarded<typename ParseResult::value_type>([&] {
+        return S::parse(target,
+                        fetch::Body{.text = view(answered.body),
+                                    .content_type = view(answered.content_type),
+                                    .etag = answered.etag},
+                        io::ReadContext{.limits = {}, .stop = token});
+      });
     }).then(this, [this, id = parse.id](ParseResult r) {
       stops_.erase(id.value);
       post(fetch::event::Parsed<Parsed>{.id = id, .parsed = std::move(r)});
     });
   }
 
-  template <class P>
-  void perform(fetch::Merge<P>& merge) {
-    using S = fetch::SpecByPart<P, Specs>;
+  template <class R, class P>
+  void perform(fetch::Merge<R, P>& merge) {
+    using S = fetch::SpecByMerge<fetch::Merge<R, P>, Specs>;
     using Merged = std::expected<io::Read<typename S::Value>, fetch::Error>;
-    QtConcurrent::run([parts =
-                           std::move(merge.in_plan_order)]() mutable -> Merged {
-      try {
-        return S::merge(std::move(parts));
-      } catch (const std::exception& e) {
-        return std::unexpected{task_failure(e)};
+    // The last stage's value is the fetch's: copy it here for the cache.
+    constexpr bool is_final = std::is_same_v<S, FinalSpec>;
+    struct MergeOut {
+      Merged merged;
+      std::shared_ptr<const Value> copy;
+    };
+    merge_stop_ = std::make_shared<std::atomic<bool>>(false);
+    QtConcurrent::run([request = std::move(merge.request),
+                       parts = std::move(merge.in_plan_order),
+                       token = stop_token(merge_stop_),
+                       copy_for_cache =
+                           is_final and
+                           static_cast<bool>(
+                               store_)]() mutable noexcept -> MergeOut {
+      MergeOut out{.merged = guarded<io::Read<typename S::Value>>([&] {
+                     return S::merge(request, std::move(parts), token);
+                   }),
+                   .copy = nullptr};
+      if constexpr (is_final) {
+        if (copy_for_cache and out.merged) {
+          try {
+            out.copy = std::make_shared<const Value>(out.merged->value);
+          } catch (...) {
+            out.copy = nullptr;  // not cached; the fetch still succeeds
+          }
+        }
       }
-    }).then(this, [this](Merged m) {
-      post(fetch::event::Merged<typename S::Value>{.value = std::move(m)});
+      return out;
+    }).then(this, [this](MergeOut out) {
+      merge_stop_.reset();
+      cache_copy_ = std::move(out.copy);
+      post(fetch::event::Merged<typename S::Value>{.value =
+                                                       std::move(out.merged)});
     });
   }
 
   void perform(fetch::Abort& abort) {
+    // Two passes (Bryce 1): every named exchange is taken out of the job
+    // first, then each gives its gate place back. Releasing an in-flight
+    // one may admit a queued ticket; none of the aborted ones is left to
+    // be admitted (and admitted() releases an id it no longer knows).
+    std::vector<fetch::ExchangeId> in_flight;
+    std::vector<fetch::ExchangeId> queued;
     for (const fetch::ExchangeId id : abort.exchanges) {
-      exchanges_.erase(id.value);  // its destructor aborts it
-      pending_.erase(id.value);    // or it never started
+      if (exchanges_.erase(id.value) != 0) {  // its destructor aborts it
+        in_flight.push_back(id);
+      } else if (pending_.erase(id.value) != 0) {
+        queued.push_back(id);
+      }
+    }
+    for (const fetch::ExchangeId id : queued) {
+      NetworkAccess::release(network(), this->id(), id);
+    }
+    for (const fetch::ExchangeId id : in_flight) {
       NetworkAccess::release(network(), this->id(), id);
     }
     for (const fetch::ExchangeId id : abort.parses) {
@@ -345,16 +417,29 @@ class Job final : public JobBase {
   template <class V>
   void perform(fetch::Finish<V>& finish) {
     finished_ = true;
-    Result result = finish_(std::move(finish.result));
+    if (finish.result and store_ and cache_copy_ and
+        complete(finish.result->trail)) {
+      store_(Cached<Value>{.value = std::move(cache_copy_),
+                           .trail = finish.result->trail});
+    }
+    cache_copy_.reset();
+    Result result =
+        std::move(finish.result).transform([this](fetch::Fetched<V> f) {
+          return fetch::Fetched<Out>{.value = project_(std::move(f.value)),
+                                     .trail = std::move(f.trail)};
+        });
     // A finished promise without a result crashes its continuation (§1.5):
     // the result goes in unless the caller cancelled, which cancels the
     // continuations too.
     if (not promise_.isCanceled()) {
-      promise_.addResult(std::move(result));
+      [[maybe_unused]] const bool added = promise_.addResult(std::move(result));
+      Q_ASSERT_X(added or promise_.isCanceled(), "fetch",
+                 "a job finishes with its result");
     }
     promise_.finish();
     exchanges_.clear();
     pending_.clear();
+    bodies_.clear();
     stop_tasks();
     NetworkAccess::retire(network(), this->id());
   }
@@ -374,14 +459,19 @@ class Job final : public JobBase {
       entry.second->store(true);
     }
     stops_.clear();
+    if (merge_stop_) {
+      merge_stop_->store(true);
+      merge_stop_.reset();
+    }
   }
 
-  Finisher finish_;
+  Project project_;
+  Store store_;
   QPromise<Result> promise_;
   QFutureWatcher<Result> watcher_;
   struct Queued {
     Event event;
-    std::optional<fetch::ExchangeId> release;
+    std::optional<fetch::ExchangeId> completed;
   };
 
   std::optional<typename Plan::Machine> machine_;
@@ -392,21 +482,32 @@ class Job final : public JobBase {
   std::map<std::uint32_t, HttpRequest> pending_;
   /// Exchanges in flight; destroying one aborts it.
   std::map<std::uint32_t, Exchange> exchanges_;
-  /// Bodies of accepted responses until their Parse.
-  std::map<std::uint32_t, Completion> bodies_;
-  /// Stop flags of the parses in flight.
+  /// Responses until their event is handled (and parsed, if asked).
+  std::map<std::uint32_t, Answered> bodies_;
+  /// Stop flags of the parses in flight, and of the merge.
   std::map<std::uint32_t, std::shared_ptr<std::atomic<bool>>> stops_;
+  std::shared_ptr<std::atomic<bool>> merge_stop_;
+  /// The cache's copy of the final value, made by the merge task.
+  std::shared_ptr<const Value> cache_copy_;
 };
+
+/// Asserts the caller is on the Network's thread (every provider fetch).
+inline void assert_on_network_thread(const Network& network) {
+  Q_ASSERT_X(QThread::currentThread() == network.thread(), "fetch",
+             "a provider fetches on its Network's thread");
+  static_cast<void>(network);
+}
 
 /// Starts a job of `Plan` on the Network's thread and returns its future.
 template <class Plan, class Out>
 [[nodiscard]] QFuture<Result<Out>> start_job(
     Network& network, typename Plan::Request request,
-    const FetchOptions& options, typename Job<Plan, Out>::Finisher finish) {
-  Q_ASSERT_X(QThread::currentThread() == network.thread(), "fetch",
-             "a provider fetches on its Network's thread");
+    const FetchOptions& options, typename Job<Plan, Out>::Project project,
+    typename Job<Plan, Out>::Store store = nullptr) {
+  assert_on_network_thread(network);
   auto job = std::make_unique<Job<Plan, Out>>(
-      network, NetworkAccess::next_job_id(network), std::move(finish));
+      network, NetworkAccess::next_job_id(network), std::move(project),
+      std::move(store));
   Job<Plan, Out>& ref = *job;
   QFuture<Result<Out>> future = ref.future();
   NetworkAccess::add(network, std::move(job));
@@ -414,12 +515,20 @@ template <class Plan, class Out>
   return future;
 }
 
-/// The value of a fetch mapped, its trail kept.
-template <class A, class F>
-[[nodiscard]] auto map_value(fetch::Fetched<A> fetched, F f)
-    -> fetch::Fetched<std::invoke_result_t<F, A&&>> {
-  return {.value = f(std::move(fetched.value)),
-          .trail = std::move(fetched.trail)};
+/// A cache hit as the consumer's own value: copied and projected on the
+/// pool, never on the Network's thread.
+template <class V, class Out, class F>
+[[nodiscard]] QFuture<Result<Out>> from_cache(Cached<V> hit, F project) {
+  return QtConcurrent::run([hit = std::move(hit),
+                            project =
+                                std::move(project)]() noexcept -> Result<Out> {
+    auto copy = guarded<Out>([&] { return project(V{*hit.value}); });
+    if (not copy) {
+      return std::unexpected{fetch::Failure{.error = std::move(copy).error(),
+                                            .unit = std::nullopt}};
+    }
+    return fetch::Fetched<Out>{.value = *std::move(copy), .trail = hit.trail};
+  });
 }
 
 }  // namespace mov::providers::detail

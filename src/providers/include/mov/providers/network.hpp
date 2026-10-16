@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QTimer>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -37,13 +38,15 @@ template <class V>
 using Result = std::expected<fetch::Fetched<V>, fetch::Failure>;
 
 /// How one fetch runs: the app's interactive fetches are strict with no
-/// deadline (the user cancels); the CLI's `--partial` is lenient and its
-/// `--timeout` a deadline; catalog refreshes and the update check are
+/// timeout (the user cancels); the CLI's `--partial` is lenient and its
+/// `--timeout` the timeout; catalog refreshes and the update check are
 /// background.
 struct FetchOptions {
   fetch::Priority priority = fetch::Priority::interactive;
   fetch::Strictness strictness = fetch::Strictness::strict;
-  std::optional<core::Time> deadline = std::nullopt;
+  /// From the fetch's start, on the Network's steady clock: past it the
+  /// fetch fails DeadlineExceeded. A wall-clock change does not move it.
+  std::optional<std::chrono::milliseconds> timeout = std::nullopt;
   /// The Network's (NetworkOptions::retry) when absent.
   std::optional<fetch::RetryPolicy> retry = std::nullopt;
 };
@@ -55,10 +58,11 @@ struct NetworkOptions {
   /// The result cache's bound (§6.5): estimated bytes and entries.
   std::size_t cache_bytes = std::size_t{256} << 20;
   std::size_t cache_entries = 64;
-  /// The clock's reading when the Network is made; it then advances with
-  /// the steady clock. The system clock when absent. For replays and tests
-  /// whose plans depend on `now` (NDBC's sources, the cache's fresh-data
-  /// rule).
+  /// The clock's reading when the Network is made (the system clock when
+  /// absent); it then advances with the steady clock only, so the gate's
+  /// spacing, cool-downs and timeouts are monotonic. Set for replays and
+  /// tests whose plans depend on `now` (NDBC's sources, the cache's
+  /// fresh-data rule).
   std::optional<core::Time> clock_start = std::nullopt;
 };
 
@@ -81,7 +85,7 @@ class Network final : public QObject {
 
   /// The USGS API key, attached as X-Api-Key to requests to Origin::usgs
   /// and to no other origin. With a key the USGS gate admits more exchanges
-  /// at once; the gate takes the change when it is next idle.
+  /// at once, from now: queued tickets and cool-downs are kept.
   void set_usgs_key(std::optional<ApiKey> key);
 
   [[nodiscard]] const NetworkOptions& options() const noexcept {
@@ -99,18 +103,16 @@ class Network final : public QObject {
   void dispatch(const std::vector<fetch::Admit>& admits);
   /// Re-arms the wake timer at the gate's next_wake().
   void arm_wake();
-  /// A gate with the key presence of now, once nothing is queued or in
-  /// flight.
-  void maybe_rebuild_gate();
+  /// The base reading plus the steady time since construction.
   [[nodiscard]] core::Time now() const;
 
   NetworkOptions options_;
   std::chrono::steady_clock::time_point created_ =
       std::chrono::steady_clock::now();
+  core::Time base_;
   std::unique_ptr<Transport> transport_;
   std::optional<ApiKey> key_;
   fetch::OriginGate gate_;
-  std::optional<fetch::KeyPresence> pending_presence_;
   QTimer wake_;
   std::unique_ptr<detail::ResultCache> cache_;
   std::mt19937_64 jitter_;
