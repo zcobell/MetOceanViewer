@@ -7,8 +7,10 @@ layers, gates and build plumbing), P1 (§3, the core vocabulary; its deviations 
 revision 2 are in §3.7), P2 (§4, the CO-OPS wire formats; deviations in §4.8), P3
 (§4, the USGS wire formats; deviations in §4.9), P4 (§4, the NDBC wire formats and
 `gunzip`; deviations in §4.10), P5a (§4.6, §4.7: the station catalog and the series
-JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12) and P6
-(§5, the fetch layer; its deviations are in §5.7); nothing else from P7 on. Phase 2
+JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12), P6
+(§5, the fetch layer; its deviations are in §5.7) and P9a (§9, the CLI skeleton,
+`convert` and `hwm-stats`; deviations in §9.5, user guide in `docs/cli.md`); nothing else
+from P7 on. Phase 2
 (`core`, `io`) is as built;
 the tide engine work packages H1–H9 of `docs/harmonics-engine.md` have not started. Where a header written later disagrees with
 this page, the header wins and this page gets fixed.
@@ -1585,6 +1587,20 @@ switch that replaces its transport.
 | `-o FILE` (`.imeds`/`.nc`) | `-o FILE` + `--format` (also CSV, JSON) |
 | XTide output labelled MLLW whatever happened (B24) | the series meta carries the real datum |
 | `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentred origin R², D25) |
+
+### 9.5 As built (P9a): deviations
+
+P9a built the skeleton and the commands that need no network: `convert` and `hwm-stats`.
+`docs/cli.md` documents both.
+
+| Revision 2 | As built | Why |
+|---|---|---|
+| `main()` builds `QCoreApplication` and `exec()`s once; `run` parses with `QCommandLineParser` into `ParsedArgs`, then `to_command(ParsedArgs)` | `to_command(span<string_view>)` scans argv itself (subcommands, `--name value` and `--name=value`, `-o`, `-h`, `--`, one occurrence per option). `mov_cli` and `metocean-data` are Qt-free and build in every preset. `main()` hands `run` the terminal and the clock. | `QCommandLineParser` has no subcommands, and with it the parser could only be tested in the Qt presets. The offline commands have no event loop to run. P9b adds the Qt edge for `fetch` and `stations`: `QCoreApplication`, one `exec()`, and the providers in `Services`. |
+| SIGINT: flag plus a self-pipe byte (POSIX), a queued call (Windows) | The handler counts the signal in a lock-free atomic, and the second ends the process with `_exit(130)`. Windows uses `SetConsoleCtrlHandler`. There is no self-pipe yet: the commands poll the flag through io's `StopToken`. | There is no event loop to wake in P9a. P9b adds the wake-up, a self-pipe watched by a `QSocketNotifier`, or a queued call. |
+| `convert IN -o OUT [--format] [--crs] [--stations] [--cold-start]` | Adds `--station-file`, `--kind` (ADCIRC), `--variable` and `--layer` (D-Flow FM). `--crs` is required for model output. Each option applies to some input kinds; given for any other kind, or missing where required, it is a usage error after detection (exit 2). | The ADCIRC ASCII and D-Flow readers need these values, and the readers take no default CRS (CD §5). Ignoring an option silently would hide a mistake. |
+| `hwm-stats FILE [--units ft\|m] ...` | `--units` is required. The text report keeps v4's lines and adds the mean error and the error classes. `--format json` writes `metoceanviewer-hwm-stats` 1.0 (`docs/cli.md` §2). No wet mark is exit 3; the other `HwmStatsError`s are exit 1. | The file does not say its unit, and a silent default would mislabel the report (the `--datum` argument of §9.1). |
+| CSV, JSON and IMEDS stream into the output | `convert` formats the whole text, then commits it through `io::write_file_atomic`, whose body checks the interrupt flag before the commit. A station netCDF write checks the flag before it starts. | The input table is already in memory. The io writers stream internally but take no stop token. A stop token (or a body hook) on io's writers would allow streaming without the copy: a request for io's owner, not done here. |
+| `describe()` per error type | One place, `src/cli/describe.cpp`: the variants are visited, and each enum has a table checked against its enumerator order at compile time. A netCDF-C status prints as its number. | Keeps lizard's complexity bound. io does not expose `nc_strerror`, and the CLI may not include `<netcdf.h>`: an `io::nc` status-text function would be a small io addition. |
 
 ---
 

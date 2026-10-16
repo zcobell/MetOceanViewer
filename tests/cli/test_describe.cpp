@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// describe() and render(): every error and warning of io and core as text,
+// and the text made safe for a terminal.
+
+#include <catch2/catch_test_macros.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <vector>
+
+#include "mov/cli/command.hpp"
+#include "mov/cli/describe.hpp"
+#include "mov/cli/run.hpp"
+#include "mov/cli/to_command.hpp"
+#include "mov/core/hwm.hpp"
+#include "mov/core/hwm_stats.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/io/error.hpp"
+#include "mov/io/warning.hpp"
+
+namespace {
+
+using mov::cli::Diagnostic;
+using mov::cli::Severity;
+namespace cli_detail = mov::cli::detail;
+
+/// Every enumerator 0..last of E has a non-empty phrase, and no two share
+/// one.
+template <class E, class F>
+void check_distinct(E last, F text_of) {
+  std::set<std::string_view> seen;
+  for (std::size_t i = 0; i <= static_cast<std::size_t>(last); ++i) {
+    const std::string_view text = text_of(static_cast<E>(i));
+    CAPTURE(i, text);
+    CHECK(not text.empty());
+    CHECK(seen.insert(text).second);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("describe: every enumerator has its own phrase and token",
+          "[cli][describe]") {
+  using mov::io::FileOp;
+  using mov::io::FormatErrc;
+  using mov::io::NcOp;
+  using mov::io::ParseErrc;
+  using mov::io::WarningCode;
+  using mov::io::WrapperFault;
+  check_distinct(FileOp::remove,
+                 [](FileOp e) { return cli_detail::phrase(e); });
+  check_distinct(FileOp::remove, [](FileOp e) { return cli_detail::token(e); });
+  check_distinct(ParseErrc::bad_gzip,
+                 [](ParseErrc e) { return cli_detail::phrase(e); });
+  check_distinct(ParseErrc::bad_gzip,
+                 [](ParseErrc e) { return cli_detail::token(e); });
+  check_distinct(NcOp::free_string,
+                 [](NcOp e) { return cli_detail::phrase(e); });
+  check_distinct(NcOp::free_string,
+                 [](NcOp e) { return cli_detail::token(e); });
+  check_distinct(WrapperFault::unrepresentable_path,
+                 [](WrapperFault e) { return cli_detail::phrase(e); });
+  check_distinct(FormatErrc::wrong_provider,
+                 [](FormatErrc e) { return cli_detail::phrase(e); });
+  check_distinct(FormatErrc::wrong_provider,
+                 [](FormatErrc e) { return cli_detail::token(e); });
+  check_distinct(WarningCode::station_lists_disagree,
+                 [](WarningCode e) { return cli_detail::phrase(e); });
+  check_distinct(mov::cli::UsageErrc::legacy_option,
+                 [](mov::cli::UsageErrc e) { return cli_detail::phrase(e); });
+  check_distinct(mov::cli::UsageErrc::legacy_option,
+                 [](mov::cli::UsageErrc e) { return cli_detail::token(e); });
+}
+
+TEST_CASE("describe: io errors", "[cli][describe]") {
+  const std::filesystem::path file{"data/in.imeds"};
+
+  const Diagnostic missing = mov::cli::describe(
+      mov::io::Error{mov::io::FileError{
+          .op = mov::io::FileOp::open,
+          .path = "data/none.imeds",
+          .ec = std::make_error_code(std::errc::no_such_file_or_directory)}},
+      file);
+  CHECK(missing.severity == Severity::error);
+  CHECK(missing.code == "file.open");
+  CHECK(missing.message.starts_with("cannot open 'data/none.imeds': "));
+
+  const Diagnostic big = mov::cli::describe(
+      mov::io::Error{mov::io::FileError{
+          .op = mov::io::FileOp::size,
+          .path = "huge",
+          .ec = std::make_error_code(std::errc::file_too_large)}},
+      file);
+  CHECK(big.message == "'huge' is over the size limit");
+
+  const Diagnostic parse = mov::cli::describe(
+      mov::io::Error{mov::io::ParseError::make(
+          mov::io::ParseErrc::bad_number, {.line = 7, .column = 4}, "2.6x")},
+      file);
+  CHECK(parse.code == "parse.bad_number");
+  CHECK(parse.message ==
+        "data/in.imeds: line 7, column 5: not a number: \"2.6x\"");
+
+  const Diagnostic whole_line =
+      mov::cli::describe(mov::io::Error{mov::io::ParseError::make(
+                             mov::io::ParseErrc::empty_input, {.line = 1}, "")},
+                         file);
+  CHECK(whole_line.message == "data/in.imeds: line 1: the input is empty");
+
+  const Diagnostic nc = mov::cli::describe(
+      mov::io::Error{mov::io::NcError{.status = mov::io::LibraryStatus{-51},
+                                      .op = mov::io::NcOp::open,
+                                      .object = "",
+                                      .file = "x.nc"}},
+      file);
+  CHECK(nc.code == "netcdf.open");
+  CHECK(nc.message == "x.nc: netCDF error while opening: netCDF-C status -51");
+
+  const Diagnostic fault =
+      mov::cli::describe(mov::io::Error{mov::io::NcError{
+                             .status = mov::io::WrapperFault::type_mismatch,
+                             .op = mov::io::NcOp::get_var,
+                             .object = "zeta",
+                             .file = ""}},
+                         file);
+  CHECK(fault.message ==
+        "data/in.imeds: netCDF error while reading the variable 'zeta': the "
+        "variable has a type this reader cannot take");
+
+  const Diagnostic format =
+      mov::cli::describe(mov::io::Error{mov::io::FormatError{
+                             .code = mov::io::FormatErrc::time_missing,
+                             .subject = "time",
+                             .station = 2,
+                             .index = 9}},
+                         file);
+  CHECK(format.code == "format.time_missing");
+  CHECK(format.message ==
+        "data/in.imeds: a time is missing: time (station 2) (index 9)");
+
+  const Diagnostic cancelled =
+      mov::cli::describe(mov::io::Error{mov::io::Cancelled{}}, file);
+  CHECK(cancelled.code == "cancelled");
+  CHECK(cancelled.message == "data/in.imeds: interrupted");
+}
+
+TEST_CASE("describe: warnings", "[cli][describe]") {
+  const Diagnostic one = mov::cli::describe(
+      mov::io::Warning{.code = mov::io::WarningCode::times_reordered,
+                       .subject = "NOAA_1"},
+      "a.imeds");
+  CHECK(one.severity == Severity::warning);
+  CHECK(one.code == "warning.times_reordered");
+  CHECK(one.message == "a.imeds: rows out of time order were sorted: NOAA_1");
+  const Diagnostic counted = mov::cli::describe(
+      mov::io::Warning{.code = mov::io::WarningCode::rows_omitted,
+                       .subject = "",
+                       .count = 12},
+      "");
+  CHECK(counted.message == "missing and dry samples were left out (count 12)");
+  CHECK(counted.count == 12);
+}
+
+TEST_CASE("describe: HWM statistics errors", "[cli][describe]") {
+  const std::filesystem::path file{"marks.csv"};
+  CHECK(mov::cli::describe(
+            mov::core::HwmStatsError{mov::core::NoWetMarks{.total = 4}}, file)
+            .message == "marks.csv: all 4 marks are dry: no statistics");
+  CHECK(
+      mov::cli::describe(
+          mov::core::HwmStatsError{mov::core::TooFewForFreeFit{.wet = 1}}, file)
+          .code == "hwm.too_few_for_free_fit");
+  CHECK(mov::cli::describe(
+            mov::core::HwmStatsError{mov::core::DegenerateObserved{}}, file)
+            .code == "hwm.degenerate_observed");
+  CHECK(mov::cli::describe(
+            mov::core::HwmStatsError{mov::core::NonFiniteMoments{}}, file)
+            .code == "hwm.non_finite_moments");
+}
+
+TEST_CASE("describe: narrow core errors", "[cli][describe]") {
+  using mov::core::SelectionError;
+  const std::set<std::string_view> texts{
+      mov::cli::describe(SelectionError::duplicate_index),
+      mov::cli::describe(SelectionError::out_of_range),
+      mov::cli::describe(SelectionError::selection_mismatch),
+      mov::cli::describe(mov::core::ClassBreaksError::not_finite),
+      mov::cli::describe(mov::core::ClassBreaksError::not_strictly_increasing)};
+  CHECK(texts.size() == 5);
+}
+
+TEST_CASE("describe: usage errors point to the right help", "[cli][describe]") {
+  using mov::cli::HelpTopic;
+  using mov::cli::UsageErrc;
+  using mov::cli::UsageError;
+  const auto message = [](const UsageError& e) {
+    return mov::cli::describe(e).message;
+  };
+  CHECK(message({.code = UsageErrc::missing_command}) ==
+        "no command given (commands: convert, hwm-stats) (see 'metocean-data "
+        "--help')");
+  CHECK(message({.code = UsageErrc::unknown_command, .subject = "fetch"}) ==
+        "unknown command 'fetch' (commands: convert, hwm-stats) (see "
+        "'metocean-data --help')");
+  CHECK(message({.code = UsageErrc::unknown_option,
+                 .subject = "--x",
+                 .topic = HelpTopic::convert}) ==
+        "unknown option '--x' (see 'metocean-data convert --help')");
+  CHECK(message({.code = UsageErrc::extra_argument,
+                 .subject = "b",
+                 .topic = HelpTopic::convert}) ==
+        "unexpected argument 'b' (see 'metocean-data convert --help')");
+  CHECK(message({.code = UsageErrc::missing_value,
+                 .subject = "--crs",
+                 .topic = HelpTopic::convert}) ==
+        "'--crs': this option needs a value (see 'metocean-data convert "
+        "--help')");
+  CHECK(message({.code = UsageErrc::unexpected_value,
+                 .subject = "--quiet",
+                 .topic = HelpTopic::convert}) ==
+        "'--quiet': this option takes no value (see 'metocean-data convert "
+        "--help')");
+  CHECK(message({.code = UsageErrc::repeated_option,
+                 .subject = "--crs",
+                 .topic = HelpTopic::convert}) ==
+        "'--crs': this option is given more than once (see 'metocean-data "
+        "convert --help')");
+  CHECK(message({.code = UsageErrc::missing_argument,
+                 .subject = "--units",
+                 .expected = "ft or m",
+                 .topic = HelpTopic::hwm_stats}) ==
+        "missing --units: ft or m (see 'metocean-data hwm-stats --help')");
+  CHECK(message({.code = UsageErrc::bad_value,
+                 .subject = "--units",
+                 .expected = "ft or m",
+                 .value = "yd",
+                 .topic = HelpTopic::hwm_stats}) ==
+        "invalid value 'yd' for --units: ft or m (see 'metocean-data "
+        "hwm-stats --help')");
+  CHECK(message({.code = UsageErrc::format_mismatch,
+                 .subject = "-",
+                 .expected = "why",
+                 .topic = HelpTopic::convert}) ==
+        "output '-': why (see 'metocean-data convert --help')");
+  CHECK(message({.code = UsageErrc::not_applicable,
+                 .subject = "--crs",
+                 .expected = "the input is IMEDS",
+                 .topic = HelpTopic::convert}) ==
+        "--crs does not apply: the input is IMEDS (see 'metocean-data "
+        "convert --help')");
+  CHECK(message({.code = UsageErrc::legacy_option,
+                 .subject = "-z",
+                 .expected = "use --through-origin",
+                 .topic = HelpTopic::hwm_stats}) ==
+        "'-z' is a v4 option: use --through-origin (see 'metocean-data "
+        "hwm-stats --help')");
+}
+
+TEST_CASE("printable escapes what a terminal would act on", "[cli][describe]") {
+  CHECK(mov::cli::printable("plain") == "plain");
+  // U+00E9 and U+2248: well-formed UTF-8 is kept.
+  CHECK(mov::cli::printable("\xC3\xA9 \xE2\x89\x88") ==
+        "\xC3\xA9 \xE2\x89\x88");
+  CHECK(mov::cli::printable("a\nb\x1B[31m") == "a\\x0Ab\\x1B[31m");
+  CHECK(mov::cli::printable("bad\xFF\xC3") == "bad\\xFF\\xC3");
+  CHECK(mov::cli::printable(std::string_view{"nul\0x", 5}) == "nul\\x00x");
+  CHECK(mov::cli::printable("del\x7F") == "del\\x7F");
+  CHECK(mov::cli::printable_path(std::filesystem::path{"dir"} / "f.nc") ==
+        "dir/f.nc");
+}
+
+TEST_CASE("render: text and JSON lines", "[cli][describe]") {
+  const Diagnostic d{.severity = Severity::warning,
+                     .code = "warning.empty_station",
+                     .message = R"(a "quoted" \ name)",
+                     .subject = "s",
+                     .count = 2};
+  CHECK(mov::cli::render(d, mov::cli::DiagnosticsFormat::text) ==
+        "metocean-data: warning: a \"quoted\" \\ name\n");
+  CHECK(mov::cli::render(d, mov::cli::DiagnosticsFormat::json) ==
+        "{\"severity\":\"warning\",\"code\":\"warning.empty_station\","
+        "\"message\":\"a \\\"quoted\\\" \\\\ name\",\"subject\":\"s\","
+        "\"count\":2}\n");
+}
+
+TEST_CASE("Reporter: quiet drops warnings, never errors", "[cli][describe]") {
+  std::string err;
+  const std::function<void(std::string_view)> sink =
+      [&](std::string_view text) { err += text; };
+  const mov::cli::Reporter quiet{{.format = mov::cli::DiagnosticsFormat::text,
+                                  .verbosity = mov::cli::Verbosity::quiet},
+                                 sink};
+  quiet.report({.severity = Severity::warning, .code = "w", .message = "w"});
+  CHECK(err.empty());
+  quiet.report({.severity = Severity::error, .code = "e", .message = "boom"});
+  CHECK(err == "metocean-data: error: boom\n");
+}

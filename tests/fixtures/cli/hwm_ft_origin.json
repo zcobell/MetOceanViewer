@@ -1,0 +1,1 @@
+{"format":"metoceanviewer-hwm-stats","version":"1.0","unit":"ft","marks":7,"wet":6,"dry":1,"fit":"through_origin","slope":1.0085915492957747,"intercept":null,"r_squared":0.9465769459980531,"mean_error":-0.6833333333333337,"error_stddev":3.970600290468265,"classes":{"breaks":[-5,-3.5,-1.5,0,1.5,3.5,5],"counts":[1,1,0,1,1,1,1,0],"dry":1}}

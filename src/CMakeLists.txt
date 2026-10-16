@@ -6,6 +6,7 @@
 add_subdirectory(core)
 add_subdirectory(io)
 add_subdirectory(fetch)
+add_subdirectory(cli)
 
 if(MOV_ENABLE_QT)
     add_subdirectory(providers)

@@ -1,0 +1,17 @@
+Processed 8 high water marks. [Ignored 2 dry locations]
+Regression Line Slope:     1.214286
+Regression Line Intercept: -0.333333 m
+Correlation (R2):          0.875935
+Mean Error:                0.416667 m
+Standard Deviation:        0.944281 m
+
+Error Classes (modeled - observed, m):
+  [-inf, -1.5)            0
+  [-1.5, -1)              0
+  [-1, -0.5)              1
+  [-0.5, 0)               1
+  [0, 0.5)                1
+  [0.5, 1)                2
+  [1, 1.5)                0
+  [1.5, inf)              1
+  dry                     2

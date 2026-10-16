@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Zach Cobell
+
+# metocean-data (docs/cli.md): the command line parser, the outcome and its
+# exit codes, the rendering of errors and warnings, and the commands run
+# in-process; then the binary itself, end to end.
+
+find_package(nlohmann_json CONFIG REQUIRED)
+
+mov_add_test(
+    mov_cli_tests
+    SOURCES test_to_command.cpp test_describe.cpp test_convert.cpp test_hwm_stats.cpp test_terminal.cpp
+    CONSTEXPR_SOURCES test_outcome_constexpr.cpp
+    LIBRARIES mov::cli mov_nc_fixtures mov_station_nc_canonical nlohmann_json::nlohmann_json
+)
+# The station and model readers look EPSG codes up: point mov::io at this
+# build's proj.db before the run (as tests/io does).
+target_sources(mov_cli_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/io/support/proj_data_listener.cpp")
+if(MOV_PROJ_DB)
+    get_filename_component(mov_cli_proj_data_dir "${MOV_PROJ_DB}" DIRECTORY)
+    target_compile_definitions(mov_cli_tests PRIVATE MOV_TEST_PROJ_DATA_DIR="${mov_cli_proj_data_dir}")
+endif()
+
+mov_add_fuzz_test(fuzz_to_command SOURCES fuzz_to_command.cpp LIBRARIES mov::cli CORPUS cli/to_command)
+
+# ---- the binary, end to end -------------------------------------------------
+#
+# mov_add_cli_test(<name> CODE <exit code> ARGS ... [STDOUT_FILE <golden>]
+#                  [STDOUT_REGEX <regex>] [STDERR_REGEX <regex>] [STDERR_EMPTY]
+#                  [OUTPUT_FILE <path> EXPECT_OUTPUT_FILE <golden>])
+# runs metocean-data through run_cli.cmake. Goldens live in
+# tests/fixtures/cli/.
+set(cli_fixtures "${PROJECT_SOURCE_DIR}/tests/fixtures")
+function(mov_add_cli_test name)
+    cmake_parse_arguments(
+        PARSE_ARGV 1
+        arg
+        "STDERR_EMPTY"
+        "CODE;STDOUT_FILE;STDOUT_REGEX;STDERR_REGEX;OUTPUT_FILE;EXPECT_OUTPUT_FILE"
+        "ARGS"
+    )
+    list(JOIN arg_ARGS "|" joined)
+    set(defines "-DCLI=$<TARGET_FILE:metocean-data>" "-DARGS=${joined}" "-DEXPECT_CODE=${arg_CODE}")
+    # A cross build (dev-msvc-xwin) runs the binary through its emulator (Wine).
+    if(CMAKE_CROSSCOMPILING_EMULATOR)
+        list(JOIN CMAKE_CROSSCOMPILING_EMULATOR "|" emulator)
+        list(APPEND defines "-DEMULATOR=${emulator}")
+    endif()
+    foreach(
+        key
+        STDOUT_FILE
+        STDOUT_REGEX
+        STDERR_REGEX
+        OUTPUT_FILE
+        EXPECT_OUTPUT_FILE
+    )
+        if(DEFINED arg_${key})
+            if(key STREQUAL "STDOUT_FILE")
+                list(APPEND defines "-DEXPECT_STDOUT_FILE=${arg_${key}}")
+            elseif(key STREQUAL "STDOUT_REGEX" OR key STREQUAL "STDERR_REGEX")
+                list(APPEND defines "-DEXPECT_${key}=${arg_${key}}")
+            else()
+                list(APPEND defines "-D${key}=${arg_${key}}")
+            endif()
+        endif()
+    endforeach()
+    if(arg_STDERR_EMPTY)
+        list(APPEND defines "-DEXPECT_STDERR_EMPTY=ON")
+    endif()
+    add_test(NAME cli_${name} COMMAND ${CMAKE_COMMAND} ${defines} -P "${CMAKE_CURRENT_SOURCE_DIR}/run_cli.cmake")
+    set_tests_properties(cli_${name} PROPERTIES LABELS cli TIMEOUT 60)
+    if(MOV_PROJ_DB)
+        get_filename_component(proj_dir "${MOV_PROJ_DB}" DIRECTORY)
+        set_property(TEST cli_${name} APPEND PROPERTY ENVIRONMENT "MOV_PROJ_DATA=${proj_dir}")
+    endif()
+endfunction()
+
+mov_add_cli_test(no_command CODE 2 STDERR_REGEX "^metocean-data: error: no command given")
+mov_add_cli_test(unknown_command CODE 2 ARGS fetch STDERR_REGEX "unknown command 'fetch'")
+mov_add_cli_test(version CODE 0 ARGS --version STDOUT_REGEX "^metocean-data [0-9]+\\.[0-9]+\\.[0-9]+\n$" STDERR_EMPTY)
+mov_add_cli_test(help CODE 0 ARGS --help STDOUT_REGEX "^Usage: metocean-data" STDERR_EMPTY)
+mov_add_cli_test(
+    hwm_stats_text
+    CODE 0
+    ARGS hwm-stats "${cli_fixtures}/core/hwm/hwm_basic.csv" --units m
+    STDOUT_FILE "${cli_fixtures}/cli/hwm_basic_m.txt"
+    STDERR_EMPTY
+)
+mov_add_cli_test(
+    hwm_stats_json_feet
+    CODE 0
+    ARGS hwm-stats "${cli_fixtures}/core/hwm/hwm_ft.csv" --units ft --through-origin --format json
+    STDOUT_FILE "${cli_fixtures}/cli/hwm_ft_origin.json"
+    STDERR_EMPTY
+)
+mov_add_cli_test(
+    hwm_stats_all_dry
+    CODE 3
+    ARGS hwm-stats "${cli_fixtures}/core/hwm/hwm_allDry.csv" --units m
+    STDERR_REGEX "all 3 marks are dry"
+)
+mov_add_cli_test(
+    hwm_stats_v4_option
+    CODE 2
+    ARGS hwm-stats -f "${cli_fixtures}/core/hwm/hwm_allDry.csv" -z
+    STDERR_REGEX "'-f' is a v4 option"
+)
+mov_add_cli_test(
+    convert_imeds_csv_stdout
+    CODE 0
+    ARGS convert "${cli_fixtures}/io/imeds/mllw_small.imeds" -o - --format csv
+    STDOUT_FILE "${cli_fixtures}/cli/mllw_small.csv"
+    STDERR_EMPTY
+)
+mov_add_cli_test(
+    convert_imeds_to_imeds_file
+    CODE 0
+    ARGS convert "${cli_fixtures}/io/imeds/mllw_small.imeds" -o "${CMAKE_CURRENT_BINARY_DIR}/cli_round_trip.imeds"
+    OUTPUT_FILE "${CMAKE_CURRENT_BINARY_DIR}/cli_round_trip.imeds"
+    EXPECT_OUTPUT_FILE "${cli_fixtures}/cli/mllw_small.imeds"
+    STDERR_EMPTY
+)
+mov_add_cli_test(
+    convert_adcirc_ascii_json
+    CODE 0
+    ARGS
+        convert
+        "${cli_fixtures}/io/adcirc/legacy/fort.61"
+        -o
+        -
+        --format
+        json
+        --crs
+        EPSG:4326
+        --station-file
+        "${cli_fixtures}/io/adcirc/legacy/stations.csv"
+        --kind
+        elevation
+        --cold-start
+        2010-01-01T00:00:00Z
+        --stations
+        0,2
+    STDOUT_FILE "${cli_fixtures}/cli/fort61_stations_0_2.json"
+    STDERR_EMPTY
+)
+mov_add_cli_test(
+    convert_option_not_for_input
+    CODE 2
+    ARGS convert "${cli_fixtures}/io/imeds/mllw_small.imeds" -o - --format csv --crs EPSG:4326
+    STDERR_REGEX "--crs does not apply: the input is IMEDS"
+)
+mov_add_cli_test(
+    convert_missing_input
+    CODE 1
+    ARGS convert "${CMAKE_CURRENT_BINARY_DIR}/no_such_input.imeds" -o - --format csv
+    STDERR_REGEX "^metocean-data: error: cannot open '"
+)
+mov_add_cli_test(
+    convert_diagnostics_json
+    CODE 0
+    ARGS convert "${cli_fixtures}/io/imeds/unsorted.imeds" -o - --format csv --diagnostics json
+    STDERR_REGEX "^\\{\"severity\":\"warning\",\"code\":\"warning\\.times_reordered\""
+)
+
+# A reader that leaves early: no SIGPIPE death, no error, the run's own code.
+set(cli_big_input "${PROJECT_SOURCE_DIR}/MetOceanViewer/function_tests/ReadIMEDS/mllw.imeds")
+if(NOT WIN32 AND EXISTS "${cli_big_input}")
+    add_test(
+        NAME cli_broken_pipe
+        COMMAND
+            sh "${CMAKE_CURRENT_SOURCE_DIR}/epipe.sh" "$<TARGET_FILE:metocean-data>" "${cli_big_input}"
+            "${CMAKE_CURRENT_BINARY_DIR}/cli_broken_pipe"
+    )
+    set_tests_properties(cli_broken_pipe PROPERTIES LABELS cli TIMEOUT 60)
+endif()
