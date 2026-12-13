@@ -309,19 +309,15 @@ add_test(
 
 # A package ships real station snapshots, never the empty placeholders
 # (Nate N7): checked in the package presets (MOV_REQUIRE_STATION_SNAPSHOTS),
-# the check's twin everywhere.
+# the check's twin everywhere. The checker (tests/io/check_station_snapshots.cpp)
+# reads each data/stations/<provider>.json.gz as the program does (decision 44).
 if(MOV_REQUIRE_STATION_SNAPSHOTS)
-    add_test(
-        NAME station_snapshots_not_empty
-        COMMAND
-            ${CMAKE_COMMAND} "-DMOV_SNAPSHOT_DIR=${PROJECT_SOURCE_DIR}/data/stations" -P
-            "${PROJECT_SOURCE_DIR}/cmake/CheckStationSnapshots.cmake"
-    )
+    add_test(NAME station_snapshots_not_empty COMMAND check_station_snapshots "${PROJECT_SOURCE_DIR}/data/stations")
 endif()
 add_test(
     NAME station_snapshots_not_empty_rejects_placeholders
     COMMAND
-        ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}" -P
+        ${CMAKE_COMMAND} "-DCHECKER=$<TARGET_FILE:check_station_snapshots>" -P
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/station_snapshots/run.cmake"
 )
 

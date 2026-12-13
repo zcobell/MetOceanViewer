@@ -20,7 +20,7 @@ repos:
   rev: v6.0.0
   hooks:
   - id: trailing-whitespace
-    exclude: &recorded-data ^(docs/provider-apis|tests/fixtures|packaging/licenses)/
+    exclude: &recorded-data ^(docs/provider-apis|tests/fixtures|packaging/licenses|data/stations)/
   - id: end-of-file-fixer
     exclude: *recorded-data
   - id: mixed-line-ending
@@ -36,6 +36,13 @@ repos:
     # staged without `git add` noticing. Fixtures should be the smallest file
     # that exercises the case.
     args: [--enforce-all, --maxkb=1000]
+    exclude: ^data/stations/
+  # The station snapshots (decision 44: gzipped; the USGS one was 1.3 MB in
+  # P10) have a limit of their own.
+  - id: check-added-large-files
+    name: check for added large files (station snapshots)
+    args: [--enforce-all, --maxkb=2048]
+    files: ^data/stations/
 
 - repo: https://github.com/astral-sh/ruff-pre-commit
   rev: v0.16.10

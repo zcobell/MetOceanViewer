@@ -54,6 +54,18 @@ FakeResponse one_station(const HttpRequest& /*r*/) {
                       .content_type = "text/xml"};
 }
 
+/// The NDBC catalog of the recorded list, built at 2026-10-01: what a
+/// refresh test starts from. The tests do not refresh the compiled-in
+/// snapshot, whose content changes with every rebuild of data/stations/.
+io::NdbcCatalog recorded_ndbc() {
+  auto fake = fake_network(active_stations,
+                           NetworkOptions{.clock_start = at(2026, 10, 1)});
+  const auto r = finish(CatalogProvider{*fake.network}.fetch<Ndbc>());
+  REQUIRE(r);
+  REQUIRE(*r);
+  return (*r)->value;
+}
+
 FakeResponse coops_lists(const HttpRequest& r) {
   const QString type = QUrlQuery{r.url}.queryItemValue(QStringLiteral("type"));
   const auto body = [](const char* name) {
@@ -122,11 +134,8 @@ TEST_CASE("the store starts from the snapshot, or a newer valid cache",
     CHECK(not(*loaded)->cache_error);
   }
   SECTION("a refresh writes the cache, which the next load takes") {
-    const auto loaded = finish(store.load<Ndbc>());
-    REQUIRE(loaded);
-    REQUIRE(*loaded);
-    const auto refreshed =
-        finish(store.refresh<Ndbc>((*loaded)->chosen.catalog));
+    // The refresh is generated now, after the snapshot was.
+    const auto refreshed = finish(store.refresh<Ndbc>(recorded_ndbc()));
     REQUIRE(refreshed);
     REQUIRE(refreshed->catalog);
     CHECK(std::filesystem::exists(store.cache_path<Ndbc>()));
@@ -272,13 +281,47 @@ TEST_CASE("a refresh whose cache write fails is still the catalog to use",
   mov::test::write_bytes(blocked, "a file, not a directory");
   auto fake = fake_network(active_stations);
   CatalogStore store{*fake.network, blocked};
-  const auto loaded = finish(store.load<Ndbc>());
-  REQUIRE(loaded);
-  REQUIRE(*loaded);
-  const auto refreshed = finish(store.refresh<Ndbc>((*loaded)->chosen.catalog));
+  const auto refreshed = finish(store.refresh<Ndbc>(recorded_ndbc()));
   REQUIRE(refreshed);
   REQUIRE(refreshed->catalog);
   CHECK(refreshed->write_error.has_value());
+}
+
+TEST_CASE("the compiled-in snapshots list stations (P10)",
+          "[providers][catalog][store]") {
+  // Invariants only: the counts change with every rebuild of data/stations/.
+  const mov::test::ScratchDir dir;
+  auto fake = fake_network(active_stations);
+  const CatalogStore store{*fake.network, dir.path()};
+  const auto ndbc = finish(store.load<Ndbc>());
+  REQUIRE(ndbc);
+  REQUIRE(*ndbc);
+  CHECK((*ndbc)->chosen.origin == io::CatalogOrigin::snapshot);
+  CHECK((*ndbc)->chosen.catalog.find(station<Ndbc>("41002")) != nullptr);
+  const auto coops = finish(store.load<Coops>());
+  REQUIRE(coops);
+  REQUIRE(*coops);
+  CHECK((*coops)->chosen.catalog.find(station<Coops>("8729840")) != nullptr);
+  const auto usgs = finish(store.load<core::provider::Usgs>());
+  REQUIRE(usgs);
+  REQUIRE(*usgs);
+  CHECK(not(*usgs)->chosen.catalog.empty());
+}
+
+TEST_CASE("a clock behind the snapshot's build still loads it",
+          "[providers][catalog][store]") {
+  // A machine whose clock is years behind (a dead RTC battery): the
+  // snapshot is part of the program, not a cache a clock running ahead
+  // wrote, so it is not refused as future-dated.
+  const mov::test::ScratchDir dir;
+  auto fake = fake_network(active_stations,
+                           NetworkOptions{.clock_start = at(2020, 1, 1)});
+  const CatalogStore store{*fake.network, dir.path()};
+  const auto loaded = finish(store.load<Ndbc>());
+  REQUIRE(loaded);
+  REQUIRE(*loaded);
+  CHECK((*loaded)->chosen.origin == io::CatalogOrigin::snapshot);
+  CHECK(not(*loaded)->chosen.catalog.empty());
 }
 
 TEST_CASE("cancelChain on a refresh reaches the build through unwrap()",

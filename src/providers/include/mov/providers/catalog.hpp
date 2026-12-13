@@ -95,7 +95,7 @@ struct Refreshed {
 };
 
 /// Loads and refreshes catalogs. The snapshot is the resource
-/// `:/mov/stations/<provider>.json` (data/stations/ in the source tree);
+/// `:/mov/stations/<provider>.json.gz` (data/stations/ in the source tree);
 /// the cache is `<cache_dir>/<provider>.json`.
 class CatalogStore {
  public:

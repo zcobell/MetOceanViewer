@@ -15,6 +15,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -108,14 +109,16 @@ struct Build<Ndbc> {
 /// The catalog's resource in the program.
 [[nodiscard]] QString snapshot_resource(core::DataSource source) {
   const std::string_view token = core::to_token(source);
-  return QStringLiteral(":/mov/stations/%1.json")
+  return QStringLiteral(":/mov/stations/%1.json.gz")
       .arg(QString::fromUtf8(token.data(),
                              static_cast<qsizetype>(token.size())));
 }
 
+/// The compiled-in snapshot, inflated and read without the clock check
+/// (io::parse_station_snapshot, decision 44).
 template <io::CatalogProvider P>
-[[nodiscard]] std::expected<io::Read<io::Catalog<P>>, io::Error> read_snapshot(
-    core::Time now) {
+[[nodiscard]] std::expected<io::Read<io::Catalog<P>>, io::Error>
+read_snapshot() {
   QFile file{snapshot_resource(P::source)};
   if (not file.open(QIODevice::ReadOnly)) {
     return std::unexpected{io::Error{io::FileError{
@@ -124,10 +127,10 @@ template <io::CatalogProvider P>
         .ec = std::make_error_code(std::errc::no_such_file_or_directory)}}};
   }
   const QByteArray bytes = file.readAll();
-  return io::parse_station_catalog(
-             std::string_view{bytes.constData(),
-                              static_cast<std::size_t>(bytes.size())},
-             now, {})
+  return io::parse_station_snapshot(
+             std::as_bytes(std::span{bytes.constData(),
+                                     static_cast<std::size_t>(bytes.size())}),
+             {})
       .and_then([](io::Read<io::StationCatalog> read) {
         return io::catalog_of<P>(std::move(read));
       });
@@ -231,7 +234,7 @@ QFuture<std::expected<Loaded<P>, io::Error>> CatalogStore::load() const {
   return QtConcurrent::run(
       [path = cache_path<P>(), now = NetworkAccess::now(*network_)]()
           -> std::expected<Loaded<P>, io::Error> {
-        auto snapshot = read_snapshot<P>(now);
+        auto snapshot = read_snapshot<P>();
         if (not snapshot) {
           return std::unexpected{std::move(snapshot).error()};
         }

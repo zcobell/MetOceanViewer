@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -42,6 +43,7 @@
 #include "mov/io/detail/station_catalog_text.hpp"
 #include "mov/io/detail/text_position.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/gzip.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -1067,10 +1069,11 @@ std::expected<void, Error> check_clock(const StationCatalog& catalog,
   return {};
 }
 
-}  // namespace
-
-std::expected<Read<StationCatalog>, Error> parse_station_catalog(
-    std::string_view text, core::Time now, const ReadContext& ctx) {
+// The catalog in `text`, its `generated` checked against `now` when there
+// is one: a snapshot is read without a clock (decision 44).
+std::expected<Read<StationCatalog>, Error> parse_catalog_text(
+    std::string_view text, std::optional<core::Time> now,
+    const ReadContext& ctx) {
   Decoder decoder{text};
   Stations stations;
   const json::OnElement on_station =
@@ -1096,8 +1099,10 @@ std::expected<Read<StationCatalog>, Error> parse_station_catalog(
   if (not catalog) {
     return std::unexpected{std::move(catalog).error()};
   }
-  if (auto clock = check_clock(*catalog, now); not clock) {
-    return std::unexpected{std::move(clock).error()};
+  if (now) {
+    if (auto clock = check_clock(*catalog, *now); not clock) {
+      return std::unexpected{std::move(clock).error()};
+    }
   }
   std::vector<Warning> warnings;
   if (newer) {
@@ -1108,6 +1113,24 @@ std::expected<Read<StationCatalog>, Error> parse_station_catalog(
   }
   return Read<StationCatalog>{.value = *std::move(catalog),
                               .warnings = std::move(warnings)};
+}
+
+}  // namespace
+
+std::expected<Read<StationCatalog>, Error> parse_station_catalog(
+    std::string_view text, core::Time now, const ReadContext& ctx) {
+  return parse_catalog_text(text, now, ctx);
+}
+
+std::expected<Read<StationCatalog>, Error> parse_station_snapshot(
+    std::span<const std::byte> compressed, const ReadContext& ctx) {
+  const std::uintmax_t cap =
+      std::min(ctx.limits.max_text_bytes, max_snapshot_bytes);
+  return gunzip(compressed, cap, ctx.stop)
+      .transform_error(gunzip_error)
+      .and_then([&ctx](const std::string& text) {
+        return parse_catalog_text(text, std::nullopt, ctx);
+      });
 }
 
 std::expected<Read<StationCatalog>, Error> read_station_catalog(

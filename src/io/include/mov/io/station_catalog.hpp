@@ -174,6 +174,22 @@ using StationCatalog = std::variant<CoopsCatalog, UsgsCatalog, NdbcCatalog>;
 [[nodiscard]] std::expected<Read<StationCatalog>, Error> read_station_catalog(
     const std::filesystem::path& path, core::Time now, const ReadContext& ctx);
 
+/// The most bytes a station snapshot may inflate to: the budget the package
+/// gate (`station_snapshots_not_empty`) enforces, and the cap the program
+/// inflates its compiled-in snapshots under (decision 44).
+inline constexpr std::uintmax_t max_snapshot_bytes = std::uintmax_t{16} << 20;
+
+/// Reads a station snapshot, `data/stations/<provider>.json.gz`: one gzip
+/// member holding a catalog file (decision 44). Inflated under the smaller of
+/// max_snapshot_bytes and ctx.limits.max_text_bytes (ParseError `too_large`
+/// past it, `bad_gzip` for input that is not one gzip member; gunzip_error),
+/// then read as parse_station_catalog reads, except that `generated` is not
+/// checked against any clock: the snapshot is part of the program, and a
+/// machine whose clock runs behind its build must still have a catalog
+/// (docs/station-catalog.md section 10).
+[[nodiscard]] std::expected<Read<StationCatalog>, Error> parse_station_snapshot(
+    std::span<const std::byte> compressed, const ReadContext& ctx);
+
 /// The catalog of P, or FormatError `wrong_provider` (subject: the provider
 /// token the file names): an app-data cache holding another provider's
 /// catalog is invalid (docs/providers-design.md section 7).

@@ -254,17 +254,21 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   (exit 1, nothing written); `--partial` keeps it (exit 4).
 
 **The snapshots.** The catalogs compiled into the program are
-`data/stations/noaa_coops.json`, `usgs.json` and `ndbc.json`. To make them again, from a
-build with the Qt layers and a network connection:
+`data/stations/noaa_coops.json.gz`, `usgs.json.gz` and `ndbc.json.gz`, gzipped catalog files
+(decision 44). To make them again, from a build with the Qt layers and a network connection:
 
 ```sh
 tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data
 ```
 
-The script runs `stations build` for each provider into a temporary file, checks it, and
-then replaces the file in `data/stations/`. A failed provider leaves its snapshot as it was.
-Set `MOV_USGS_API_KEY` first: the USGS build sends many requests. Review the diff (station
-counts, `generated`) before committing.
+The script runs `stations build` for each provider into a temporary file, checks it,
+compresses it with `gzip -n -9` (with the same gzip, the same catalog gives the same bytes) and then replaces the
+file in `data/stations/`. A failed provider leaves its snapshot as it was, and so does a
+build with fewer than half the snapshot's stations unless `--force` is given. For each
+provider it prints the old and new station counts, how many ids were added and removed, and
+the sizes. The USGS build is one large request (about 22 MB), which a keyless run made in
+P10; set `MOV_USGS_API_KEY` if USGS rate-limits it. To review the content, compare
+`gzip -dc` of the old and new files.
 
 ## 5. Diagnostics
 

@@ -15,8 +15,12 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <variant>
 
 #include "mov/core/cancelled.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
 
 // next_in as a pointer to const: the input is never written.
@@ -160,6 +164,42 @@ std::expected<std::string, GunzipError> gunzip(
                    end);
   }
   return out;
+}
+
+namespace {
+
+[[nodiscard]] std::string_view gzip_reason(GzipErrc code) noexcept {
+  switch (code) {
+    case GzipErrc::not_gzip:
+      return "not gzip";
+    case GzipErrc::corrupt:
+      return "corrupt gzip stream";
+    case GzipErrc::truncated:
+      return "truncated gzip stream";
+    case GzipErrc::extra_member:
+      return "a second gzip member";
+    case GzipErrc::trailing_bytes:
+      return "bytes after the gzip member";
+    case GzipErrc::too_large:
+      break;
+  }
+  return "inflates past the limit";
+}
+
+}  // namespace
+
+Error gunzip_error(const GunzipError& e) {
+  return std::visit(
+      core::Overloaded{
+          [](core::Cancelled c) -> Error { return c; },
+          [](const GzipError& g) -> Error {
+            return ParseError::make(
+                g.code == GzipErrc::too_large ? ParseErrc::too_large
+                                              : ParseErrc::bad_gzip,
+                {.line = 1, .column = static_cast<std::size_t>(g.offset)},
+                gzip_reason(g.code));
+          }},
+      e);
 }
 
 }  // namespace mov::io

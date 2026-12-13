@@ -254,9 +254,12 @@ inline constexpr std::uint32_t max_usgs_catalog_pages = 16;
 
 /// The rows of every page, grouped into sites: a site's name and position
 /// are its first row's, its validity unknown (the catalog's series carry
-/// theirs), its capabilities the SeriesSet of its rows. A site whose rows
-/// repeat a series id is left out (`station_skipped`, subject
-/// `duplicate_series`, counted).
+/// theirs), its capabilities the SeriesSet of its rows. A series with
+/// neither a first nor a last date is left out (`series_skipped`, subject
+/// `no_period`, counted; decision 45), and a site left without series with
+/// it (`station_skipped`, subject `no_series`). A site whose rows repeat a
+/// series id is left out (`station_skipped`, subject `duplicate_series`,
+/// counted).
 struct UsgsCatalogSpec {
   using Request = UsgsRequest;
   using Unit = usgs::Spelled<UsgsPageUnit>;

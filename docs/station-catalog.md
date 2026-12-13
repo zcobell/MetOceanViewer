@@ -278,9 +278,12 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
 `mov/io/station_catalog.hpp`, the network and the files in `providers`.
 
 - **Snapshot and cache.** Each provider has a snapshot compiled into the program
-  (`data/stations/<provider>.json`) and, after a refresh, a cache in the app-data directory
+  (`data/stations/<provider>.json.gz`: the catalog file gzipped, inflated under 16 MiB by
+  `io::parse_station_snapshot`; decision 44) and, after a refresh, a cache in the app-data directory
   (`stations/<provider>.json`). A cache that does not read (unparsable, future-dated, another
-  provider's: `catalog_of<P>` gives `wrong_provider`) is reported once and ignored.
+  provider's: `catalog_of<P>` gives `wrong_provider`) is reported once and ignored. The
+  snapshot is read without C9's clock check: it is part of the program, and a machine whose
+  clock runs behind the build must still have a catalog.
 - **Startup** (`choose_catalog`): the cache when its `generated` is strictly later than the
   snapshot's, else the snapshot.
 - **Staleness** (`is_stale`): a catalog generated more than 30 days before now is refreshed in
@@ -324,10 +327,11 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
 
 ## 12. Size
 
-At about 200 bytes a station line (the CO-OPS and NDBC goldens average 204 and 215), the
-CO-OPS catalog (about 600 stations) is about 120 KB and the NDBC one (905) about 200 KB. A
-USGS site with one series is about 300 bytes; its catalog's size waits for P3's measured site
-count (v4 had 10,503 sites: about 3 MB).
+A station line is about 200 bytes (the CO-OPS and NDBC goldens average 204 and 215); a USGS
+site with one series about 300 (v4 had 10,503 sites: about 3 MB). The snapshots committed in
+P10 (2026-12-13, providers-design §7.1), plain and gzipped: CO-OPS 378 stations, 122,846
+and 18,072 bytes; NDBC 1,317, 242,347 and 38,601; USGS 16,902 sites with 27,925 series,
+7,231,831 and 1,250,050.
 
 ---
 

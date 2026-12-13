@@ -12,6 +12,7 @@
 #include <variant>
 
 #include "mov/core/cancelled.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
 
 /// gzip decompression (docs/harmonics-engine.md section 6.5,
@@ -86,5 +87,10 @@ using GunzipError = std::variant<GzipError, core::Cancelled>;
 [[nodiscard]] std::expected<std::string, GunzipError> gunzip(
     std::span<const std::byte> compressed, std::uintmax_t max_out,
     const StopToken& stop = {});
+
+/// A gunzip failure as an io::Error, for a reader that inflates its input:
+/// ParseError `too_large` past the cap, else `bad_gzip` with the compressed
+/// offset as the column and the reason as the detail; a stop is Cancelled.
+[[nodiscard]] Error gunzip_error(const GunzipError& e);
 
 }  // namespace mov::io

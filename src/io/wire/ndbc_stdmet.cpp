@@ -707,40 +707,6 @@ class StdMetReader {
       std::to_string(bytes) + " bytes, limit " + std::to_string(limit));
 }
 
-[[nodiscard]] std::string_view gzip_reason(GzipErrc code) noexcept {
-  switch (code) {
-    case GzipErrc::not_gzip:
-      return "not gzip";
-    case GzipErrc::corrupt:
-      return "corrupt gzip stream";
-    case GzipErrc::truncated:
-      return "truncated gzip stream";
-    case GzipErrc::extra_member:
-      return "a second gzip member";
-    case GzipErrc::trailing_bytes:
-      return "bytes after the gzip member";
-    case GzipErrc::too_large:
-      break;
-  }
-  return "inflates past the limit";
-}
-
-// A gunzip failure as an io::Error: too_large for the cap, else bad_gzip at
-// the byte offset.
-[[nodiscard]] Error lift_gunzip(const GunzipError& e) {
-  return std::visit(
-      core::Overloaded{
-          [](core::Cancelled c) -> Error { return c; },
-          [](const GzipError& g) -> Error {
-            return ParseError::make(
-                g.code == GzipErrc::too_large ? ParseErrc::too_large
-                                              : ParseErrc::bad_gzip,
-                {.line = 1, .column = static_cast<std::size_t>(g.offset)},
-                gzip_reason(g.code));
-          }},
-      e);
-}
-
 // The body as text: inflated when it is gzip, copied when it is not; at
 // most max_stdmet_bytes either way.
 [[nodiscard]] std::expected<std::string, Error> body_text(
@@ -748,7 +714,7 @@ class StdMetReader {
   const std::uintmax_t cap =
       std::min(ctx.limits.max_text_bytes, max_stdmet_bytes);
   if (has_gzip_magic(body)) {
-    return gunzip(body, cap, ctx.stop).transform_error(lift_gunzip);
+    return gunzip(body, cap, ctx.stop).transform_error(gunzip_error);
   }
   if (body.size() > cap) {
     return io::detail::fail(too_large(body.size(), cap));

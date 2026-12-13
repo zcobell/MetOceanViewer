@@ -23,16 +23,16 @@ mov_add_module(
     PRIVATE_LINK Qt6::Network Qt6::Concurrent
 )
 # The station catalog snapshots (docs/providers-design.md §7): one per
-# provider, compiled in as :/mov/stations/<provider>.json. P10 commits the
-# real ones (tools/update_station_snapshot.sh); until then each is an empty
-# catalog, older than any refresh.
+# provider, gzipped (decision 44), compiled in as
+# :/mov/stations/<provider>.json.gz, made by tools/update_station_snapshot.sh
+# (docs/providers-design.md §7.1).
 qt_add_resources(
     mov_providers
     "mov_station_snapshots"
     PREFIX "/mov/stations"
     BASE "${PROJECT_SOURCE_DIR}/data/stations"
     FILES
-        "${PROJECT_SOURCE_DIR}/data/stations/noaa_coops.json"
-        "${PROJECT_SOURCE_DIR}/data/stations/usgs.json"
-        "${PROJECT_SOURCE_DIR}/data/stations/ndbc.json"
+        "${PROJECT_SOURCE_DIR}/data/stations/noaa_coops.json.gz"
+        "${PROJECT_SOURCE_DIR}/data/stations/usgs.json.gz"
+        "${PROJECT_SOURCE_DIR}/data/stations/ndbc.json.gz"
 )
