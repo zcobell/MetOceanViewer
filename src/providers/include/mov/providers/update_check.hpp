@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+// The update check (docs/providers-design.md §6.8): GitHub's latest
+// release, asked in the background with the ETag of the last answer.
+
+#include <QFuture>
+#include <optional>
+#include <variant>
+
+#include "mov/core/version.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/fetch/spec/github.hpp"
+#include "mov/providers/network.hpp"
+
+namespace mov::providers {
+
+/// A newer release than the running one. Its notes are raw server text:
+/// the UI shows them as plain text only (B23).
+struct UpdateAvailable {
+  io::wire::github::ReleaseInfo release;
+  /// For the next check's If-None-Match; absent when the server sent none.
+  std::optional<fetch::EntityTag> etag;
+  friend bool operator==(const UpdateAvailable&,
+                         const UpdateAvailable&) = default;
+};
+
+/// The latest release is not newer (core's version order, B23).
+struct NoNewerRelease {
+  std::optional<fetch::EntityTag> etag;
+  friend bool operator==(const NoNewerRelease&,
+                         const NoNewerRelease&) = default;
+};
+
+/// The latest release is the one the stored ETag names (304): the app
+/// keeps the outcome it stored with that ETag.
+struct NotModified {
+  friend constexpr bool operator==(NotModified, NotModified) = default;
+};
+
+/// No answer to act on: forbidden or rate-limited (403, 429), no release
+/// (404), or the network failed. Not an error to show.
+struct CheckSkipped {
+  fetch::Failure why;
+  friend bool operator==(const CheckSkipped&, const CheckSkipped&) = default;
+};
+
+using UpdateOutcome =
+    std::variant<UpdateAvailable, NoNewerRelease, NotModified, CheckSkipped>;
+
+/// What a check's result means for the running version.
+[[nodiscard]] UpdateOutcome classify_update(
+    const Result<fetch::github::Release>& result, core::VersionNumber current);
+
+class UpdateCheck {
+ public:
+  using Request = fetch::github::ReleaseRequest;
+  using Value = fetch::github::Release;
+
+  explicit UpdateCheck(Network& network) : network_{&network} {}
+
+  /// One background exchange, not retried (a refusal is a skipped check).
+  [[nodiscard]] QFuture<Result<Value>> fetch(Request request = {});
+
+ private:
+  Network* network_;
+};
+
+}  // namespace mov::providers

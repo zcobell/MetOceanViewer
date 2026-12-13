@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <iterator>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "mov/core/cancelled.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/core/provider/capabilities.hpp"
+#include "mov/core/provider/usgs.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/stop_token.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/fetch/paging.hpp"
+#include "mov/fetch/plan/coops.hpp"
+#include "mov/fetch/plan/usgs.hpp"
+#include "mov/fetch/spec/catalog.hpp"
+#include "mov/fetch/spec/usgs.hpp"
+#include "mov/fetch/spec/wire.hpp"
+#include "mov/io/read.hpp"
+#include "mov/io/warning.hpp"
+#include "mov/io/wire/coops.hpp"
+#include "mov/io/wire/coops_catalog.hpp"
+#include "mov/io/wire/ndbc.hpp"
+#include "mov/io/wire/usgs.hpp"
+
+namespace mov::fetch::catalog {
+
+namespace {
+
+namespace wc = io::wire::coops;
+namespace wu = io::wire::usgs;
+namespace wn = io::wire::ndbc;
+
+std::unexpected<Error> cancelled() {
+  return std::unexpected{Error{core::Cancelled{}}};
+}
+
+/// An io reader's result as a parse's.
+template <class Page, class T, class Make>
+ParseResult<Page> lifted(std::expected<io::Read<T>, io::Error> read,
+                         Make make) {
+  if (not read) {
+    return std::unexpected{lift_io(std::move(read).error())};
+  }
+  return io::Read<SlotResult<Page>>{.value = make(std::move(read->value)),
+                                    .warnings = std::move(read->warnings)};
+}
+
+std::uint32_t list_index(wc::StationList list) {
+  const auto it = std::ranges::find(wc::every_station_list, list);
+  return static_cast<std::uint32_t>(
+      std::distance(wc::every_station_list.begin(), it));
+}
+
+/// A station list's records as its page.
+ListPage page_of(wc::StationList list, std::vector<wc::StationRecord> records) {
+  switch (list) {
+    case wc::StationList::water_levels:
+      return WaterLevelList{.records = std::move(records)};
+    case wc::StationList::met:
+      return MetList{.records = std::move(records)};
+    case wc::StationList::air_gap:
+    case wc::StationList::tide_predictions:
+      break;
+  }
+  return AirGapList{.records = std::move(records)};
+}
+
+}  // namespace
+
+// ---- CO-OPS lists -----------------------------------------------------------
+
+std::expected<std::vector<ListUnit>, Error> CoopsListsSpec::initial(
+    const Request& /*request*/, core::Time /*now*/) {
+  std::vector<ListUnit> units;
+  units.reserve(wc::every_station_list.size());
+  for (const wc::StationList list : wc::every_station_list) {
+    units.push_back(
+        ListUnit{.list = list, .request = wc::station_list_target(list)});
+  }
+  return units;
+}
+
+UnitLabel CoopsListsSpec::label(const Request& /*request*/,
+                                const Unit& unit) noexcept {
+  return CatalogPart{.index = list_index(unit.list)};
+}
+
+bool CoopsListsSpec::has_data(const Part& part) {
+  return std::visit(
+      core::Overloaded{
+          [](const PredictionList& p) { return not p.stations.empty(); },
+          [](const auto& list) { return not list.records.empty(); }},
+      part);
+}
+
+std::expected<io::Read<ListedStations>, Error> CoopsListsSpec::merge(
+    const Request& request, std::vector<Part> parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
+  wc::CatalogLists lists;
+  for (ListPage& part : parts) {
+    std::visit(core::Overloaded{
+                   [&](WaterLevelList& l) {
+                     lists.water_levels = std::move(l.records);
+                   },
+                   [&](MetList& l) { lists.met = std::move(l.records); },
+                   [&](AirGapList& l) { lists.air_gap = std::move(l.records); },
+                   [&](PredictionList& l) {
+                     lists.tide_predictions = std::move(l.stations);
+                   }},
+               part);
+  }
+  return wc::merge_station_lists(lists).transform(
+      [&](std::vector<CoopsEntry> entries) {
+        return ListedStations{.entries = std::move(entries),
+                              .header = request.header};
+      });
+}
+
+ParseResult<ListPage> CoopsListsSpec::parse(const Target& target,
+                                            const Body& body,
+                                            const io::ReadContext& ctx) {
+  auto kind =
+      wc::classify_body(wc::Api::metadata, body.text, body.content_type);
+  if (auto* refusal = std::get_if<io::wire::ServiceError>(&kind)) {
+    return std::unexpected{refused(std::move(*refusal))};
+  }
+  if (std::holds_alternative<io::wire::NoData>(kind)) {
+    return io::Read<SlotResult<ListPage>>{.value = Absent{}, .warnings = {}};
+  }
+  if (target.list == wc::StationList::tide_predictions) {
+    return lifted<ListPage>(
+        wc::parse_prediction_stations(body.text, ctx),
+        [](std::vector<wc::PredictionStation> stations) {
+          return ListPage{PredictionList{.stations = std::move(stations)}};
+        });
+  }
+  return lifted<ListPage>(wc::parse_stations(body.text, ctx),
+                          [&](std::vector<wc::StationRecord> records) {
+                            return page_of(target.list, std::move(records));
+                          });
+}
+
+// ---- CO-OPS datums ----------------------------------------------------------
+
+std::expected<DatumsRequest, Failure> CoopsBind::bind(
+    const CoopsRequest& /*request*/, ListedStations listed) {
+  return DatumsRequest{.entries = std::move(listed.entries),
+                       .header = std::move(listed.header)};
+}
+
+std::expected<std::vector<DatumsUnit>, Error> CoopsDatumsSpec::initial(
+    const Request& request, core::Time /*now*/) {
+  coops::DatumsRequest stations;
+  stations.stations.reserve(request.entries.size());
+  for (const CoopsEntry& entry : request.entries) {
+    stations.stations.push_back(entry.station.id);
+  }
+  std::vector<DatumsUnit> units;
+  for (coops::DatumsUnit& u : coops::initial(stations)) {
+    io::wire::Composed spelled = wc::datums_target(u.station);
+    units.push_back(
+        DatumsUnit{.station = std::move(u), .request = std::move(spelled)});
+  }
+  return units;
+}
+
+std::expected<io::Read<io::CoopsCatalog>, Error> CoopsDatumsSpec::merge(
+    const Request& request, const std::vector<Part>& parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
+  // The identity is the listed stations without datums; each page combines
+  // its station's (with_datums).
+  std::vector<CoopsEntry> entries = request.entries;
+  for (const Part& part : parts) {
+    if (part.index < entries.size()) {
+      entries[part.index] =
+          wc::with_datums(std::move(entries[part.index]), part.datums);
+    }
+  }
+  return catalog_of<core::provider::Coops>(
+      request.header, io::Read<std::vector<CoopsEntry>>{
+                          .value = std::move(entries), .warnings = {}});
+}
+
+ParseResult<DatumsPage> CoopsDatumsSpec::parse(const Target& target,
+                                               const Body& body,
+                                               const io::ReadContext& ctx) {
+  auto kind =
+      wc::classify_body(wc::Api::metadata, body.text, body.content_type);
+  if (auto* refusal = std::get_if<io::wire::ServiceError>(&kind)) {
+    return std::unexpected{refused(std::move(*refusal))};
+  }
+  if (std::holds_alternative<io::wire::NoData>(kind)) {
+    // A station without datums, not a gap: it stays in the catalog.
+    return io::Read<SlotResult<DatumsPage>>{
+        .value = DatumsPage{.index = target.index, .datums = {}},
+        .warnings = {}};
+  }
+  return lifted<DatumsPage>(
+      wc::parse_datums(body.text, ctx), [&](wc::StationDatums datums) {
+        return DatumsPage{.index = target.index, .datums = datums};
+      });
+}
+
+// ---- USGS -------------------------------------------------------------------
+
+std::expected<std::vector<UsgsCatalogSpec::Unit>, Error>
+UsgsCatalogSpec::initial(const Request& /*request*/, core::Time /*now*/) {
+  using Guard = PageGuard<io::wire::Verbatim, NoPosition>;
+  return std::vector<Unit>{Unit{
+      .plan =
+          UsgsPageUnit{.page = {.guard = Guard::first(max_usgs_catalog_pages),
+                                .link = std::nullopt}},
+      .request = wu::catalog_target()}};
+}
+
+std::expected<std::vector<UsgsCatalogSpec::Unit>, Error> UsgsCatalogSpec::next(
+    const Request& /*request*/, const Unit& unit,
+    const UnitOutcome<Parsed>& outcome) {
+  const auto* received = std::get_if<Received<Parsed>>(&outcome);
+  if (received == nullptr) {
+    return std::vector<Unit>{};
+  }
+  return usgs::spelled_successors(usgs::continue_chain<UsgsPageUnit>(
+      unit.plan.page,
+      usgs::summary_of<NoPosition>(received->first().paging,
+                                   unit.plan.page.guard.taken(), {}),
+      [](usgs::PageUnit<io::wire::Verbatim, NoPosition> next) {
+        return UsgsPageUnit{.page = std::move(next)};
+      }));
+}
+
+std::expected<io::Read<io::UsgsCatalog>, Error> UsgsCatalogSpec::merge(
+    const Request& request, std::vector<Part> parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
+  std::vector<wu::SiteSeries> rows;
+  for (Part& part : parts) {
+    rows.insert(rows.end(), std::make_move_iterator(part.begin()),
+                std::make_move_iterator(part.end()));
+  }
+  return catalog_of<core::provider::Usgs>(request.header,
+                                          group_sites(std::move(rows)));
+}
+
+ParseResult<wu::CatalogPage> UsgsCatalogSpec::parse(
+    const Target& /*target*/, const Body& body, const io::ReadContext& ctx) {
+  auto reply = wu::read_catalog(body.text, body.content_type, ctx);
+  if (not reply) {
+    return std::unexpected{lift_io(std::move(reply).error())};
+  }
+  return std::visit(
+      core::Overloaded{
+          [](io::Read<wu::CatalogPage>& page) -> ParseResult<wu::CatalogPage> {
+            return io::Read<SlotResult<wu::CatalogPage>>{
+                .value = std::move(page.value),
+                .warnings = std::move(page.warnings)};
+          },
+          [](io::wire::ServiceError& e) -> ParseResult<wu::CatalogPage> {
+            return std::unexpected{refused(std::move(e))};
+          }},
+      *reply);
+}
+
+io::Read<std::vector<UsgsEntry>> group_sites(std::vector<wu::SiteSeries> rows) {
+  std::ranges::stable_sort(rows, {}, &wu::SiteSeries::station);
+  std::vector<UsgsEntry> entries;
+  std::size_t skipped = 0;
+  for (auto first = rows.begin(); first != rows.end();) {
+    const auto last = std::find_if(first, rows.end(), [&](const auto& row) {
+      return not(row.station == first->station);
+    });
+    std::vector<core::usgs::SeriesInfo> series;
+    for (auto it = first; it != last; ++it) {
+      series.push_back(std::move(it->series));
+    }
+    auto set = core::usgs::SeriesSet::make(std::move(series));
+    if (set) {
+      entries.push_back(UsgsEntry{.station =
+                                      core::GaugeStation<core::provider::Usgs>{
+                                          .id = first->station,
+                                          .name = first->name,
+                                          .location = first->location,
+                                          .validity = {}},
+                                  .caps = {.series = *std::move(set)}});
+    } else {
+      ++skipped;
+    }
+    first = last;
+  }
+  std::vector<io::Warning> warnings;
+  if (skipped > 0) {
+    warnings.push_back(io::Warning{.code = io::WarningCode::station_skipped,
+                                   .subject = "duplicate_series",
+                                   .count = skipped});
+  }
+  return io::Read<std::vector<UsgsEntry>>{.value = std::move(entries),
+                                          .warnings = std::move(warnings)};
+}
+
+// ---- NDBC -------------------------------------------------------------------
+
+bool serves_standard_met(const wn::StationRecord& record) noexcept {
+  return not(record.feeds.dart == true and record.feeds.met == false);
+}
+
+std::expected<io::Read<io::NdbcCatalog>, Error> NdbcCatalogSpec::merge(
+    const Request& request, std::vector<Part> parts,
+    const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return cancelled();
+  }
+  std::vector<NdbcEntry> entries;
+  std::size_t skipped = 0;
+  for (Part& part : parts) {
+    for (wn::StationRecord& record : part) {
+      if (not serves_standard_met(record)) {
+        ++skipped;
+        continue;
+      }
+      entries.push_back(NdbcEntry{.station = std::move(record.station),
+                                  .caps = std::move(record.caps)});
+    }
+  }
+  std::vector<io::Warning> warnings;
+  if (skipped > 0) {
+    warnings.push_back(io::Warning{.code = io::WarningCode::station_skipped,
+                                   .subject = "dart_only",
+                                   .count = skipped});
+  }
+  return catalog_of<core::provider::Ndbc>(
+      request.header,
+      io::Read<std::vector<NdbcEntry>>{.value = std::move(entries),
+                                       .warnings = std::move(warnings)});
+}
+
+ParseResult<std::vector<wn::StationRecord>> NdbcCatalogSpec::parse(
+    const Target& /*target*/, const Body& body, const io::ReadContext& ctx) {
+  return lifted<std::vector<wn::StationRecord>>(
+      wn::read_active_stations(body.text, ctx),
+      [](std::vector<wn::StationRecord> records) { return records; });
+}
+
+}  // namespace mov::fetch::catalog

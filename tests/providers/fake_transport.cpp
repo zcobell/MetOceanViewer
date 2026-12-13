@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "fake_transport.hpp"
+
+#include <QPointer>
+#include <QTimer>
+#include <QUrl>
+#include <algorithm>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "mov/fetch/machine.hpp"
+#include "mov/fetch/retry.hpp"
+#include "mov/fetch/spec/wire.hpp"
+
+namespace mov::providers::test {
+
+namespace {
+
+struct FakeState {
+  QString url;
+  QPointer<QObject> receiver;
+  Completion completion;
+  Transport::Done done;
+  std::shared_ptr<FakeLog> log;
+  bool over = false;
+};
+
+class FakeExchange final : public ExchangeControl {
+ public:
+  explicit FakeExchange(std::shared_ptr<FakeState> state)
+      : state_{std::move(state)} {}
+  FakeExchange(const FakeExchange&) = delete;
+  FakeExchange& operator=(const FakeExchange&) = delete;
+  FakeExchange(FakeExchange&&) = delete;
+  FakeExchange& operator=(FakeExchange&&) = delete;
+  ~FakeExchange() override = default;
+
+  void abort() noexcept override {
+    if (not state_->over) {
+      state_->over = true;
+      state_->done = nullptr;
+      --state_->log->live;
+      state_->log->events.push_back(
+          {.kind = FakeLog::Kind::aborted, .url = state_->url});
+    }
+  }
+
+ private:
+  std::shared_ptr<FakeState> state_;
+};
+
+[[nodiscard]] Completion completion_of(const FakeResponse& r) {
+  if (r.error) {
+    return *r.error;
+  }
+  const std::optional<std::string_view> date =
+      r.date ? std::optional<std::string_view>{*r.date} : std::nullopt;
+  return Answered{
+      .response =
+          fetch::Response{
+              .status = r.status,
+              .retry_after = r.retry_after
+                                 ? fetch::retry_after(*r.retry_after, date)
+                                 : std::nullopt,
+              .rate_remaining = r.rate_remaining,
+              .bytes = static_cast<std::uint64_t>(r.body.size())},
+      .body = r.body,
+      .content_type = r.content_type,
+      .etag = fetch::EntityTag::make(std::string_view{
+          r.etag.constData(), static_cast<std::size_t>(r.etag.size())})};
+}
+
+/// Delivers a completion, queued on the receiver, unless aborted first.
+void deliver(const std::shared_ptr<FakeState>& state,
+             std::chrono::milliseconds delay) {
+  QObject* receiver = state->receiver.data();
+  if (receiver == nullptr) {
+    return;
+  }
+  QTimer::singleShot(delay, receiver, [weak = std::weak_ptr<FakeState>{state}] {
+    const auto s = weak.lock();
+    if (not s or s->over) {
+      return;
+    }
+    s->over = true;
+    --s->log->live;
+    s->log->events.push_back({.kind = FakeLog::Kind::completed, .url = s->url});
+    auto finish = std::move(s->done);
+    finish(std::move(s->completion));
+  });
+}
+
+}  // namespace
+
+struct FakeTransport::Hanging {
+  std::weak_ptr<FakeState> state;
+};
+
+std::size_t FakeLog::count(Kind k) const {
+  return static_cast<std::size_t>(std::ranges::count_if(
+      events, [k](const Entry& e) { return e.kind == k; }));
+}
+
+std::vector<QString> FakeLog::urls() const {
+  std::vector<QString> out;
+  out.reserve(requests.size());
+  for (const HttpRequest& r : requests) {
+    out.push_back(r.url.toString(QUrl::FullyEncoded));
+  }
+  return out;
+}
+
+FakeTransport::FakeTransport(Script script)
+    : script_{std::move(script)}, log_{std::make_shared<FakeLog>()} {}
+
+FakeTransport::~FakeTransport() {
+  log_->events.push_back({.kind = FakeLog::Kind::destroyed, .url = {}});
+}
+
+Exchange FakeTransport::start(HttpRequest request, QObject* receiver,
+                              Done done) {
+  const QString url = request.url.toString(QUrl::FullyEncoded);
+  const FakeResponse response = script_(request);
+  log_->requests.push_back(std::move(request));
+  log_->events.push_back({.kind = FakeLog::Kind::started, .url = url});
+  ++log_->live;
+  auto state = std::make_shared<FakeState>(
+      FakeState{.url = url,
+                .receiver = receiver,
+                .completion = completion_of(response),
+                .done = std::move(done),
+                .log = log_});
+  if (response.hang) {
+    hanging_.push_back(Hanging{.state = state});
+  } else {
+    deliver(state, response.delay);
+  }
+  return Exchange{std::make_unique<FakeExchange>(std::move(state))};
+}
+
+bool FakeTransport::complete(const QString& url_part,
+                             const FakeResponse& response) {
+  for (auto it = hanging_.begin(); it != hanging_.end(); ++it) {
+    const auto state = it->state.lock();
+    if (state and not state->over and state->url.contains(url_part)) {
+      hanging_.erase(it);
+      state->completion = completion_of(response);
+      deliver(state, response.delay);
+      return true;
+    }
+  }
+  return false;
+}
+
+std::size_t FakeTransport::hanging() const {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(hanging_, [](const Hanging& h) {
+        const auto state = h.state.lock();
+        return state and not state->over;
+      }));
+}
+
+}  // namespace mov::providers::test

@@ -18,6 +18,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/paging.hpp"
@@ -62,11 +63,12 @@ struct UsgsResolveSpec {
     if (received == nullptr) {
       return std::vector<Unit>{};
     }
-    return usgs::next(u, std::get<ResolvePage>(received->slots[0]).summary);
+    return usgs::next(u, received->first().summary);
   }
-  static Part into_part(std::vector<SlotResult<Parsed>> slots) {
+  static Part into_part(Received<Parsed> received) {
+    auto results = std::move(received).into_slot_results();
     Part rows;
-    for (auto& s : slots) {
+    for (auto& s : results) {
       if (auto* page = std::get_if<ResolvePage>(&s)) {
         rows.insert(rows.end(), page->rows.begin(), page->rows.end());
       }
@@ -74,7 +76,9 @@ struct UsgsResolveSpec {
     return rows;
   }
   static bool has_data(const Part& p) { return not p.empty(); }
-  static std::expected<io::Read<Value>, Error> merge(std::vector<Part> parts) {
+  static std::expected<io::Read<Value>, Error> merge(
+      const Request& /*request*/, std::vector<Part> parts,
+      const core::StopToken& /*stop*/) {
     Value all;
     for (auto& p : parts) {
       all.insert(all.end(), p.begin(), p.end());
@@ -113,11 +117,12 @@ struct UsgsDataSpec {
     if (received == nullptr) {
       return std::vector<Unit>{};
     }
-    return usgs::next(u, std::get<DataPage>(received->slots[0]).summary);
+    return usgs::next(u, received->first().summary);
   }
-  static Part into_part(std::vector<SlotResult<Parsed>> slots) {
+  static Part into_part(Received<Parsed> received) {
+    auto results = std::move(received).into_slot_results();
     Part values;
-    for (auto& s : slots) {
+    for (auto& s : results) {
       if (auto* page = std::get_if<DataPage>(&s)) {
         values.insert(values.end(), page->values.begin(), page->values.end());
       }
@@ -125,7 +130,9 @@ struct UsgsDataSpec {
     return values;
   }
   static bool has_data(const Part& p) { return not p.empty(); }
-  static std::expected<io::Read<Value>, Error> merge(std::vector<Part> parts) {
+  static std::expected<io::Read<Value>, Error> merge(
+      const Request& /*request*/, std::vector<Part> parts,
+      const core::StopToken& /*stop*/) {
     Value all;
     for (auto& p : parts) {
       all.insert(all.end(), p.begin(), p.end());
@@ -189,9 +196,10 @@ struct CoopsStationsSpec {
       const UnitOutcome<Parsed>& /*outcome*/) {
     return std::vector<Unit>{};
   }
-  static Part into_part(std::vector<SlotResult<Parsed>> slots) {
+  static Part into_part(Received<Parsed> received) {
+    auto results = std::move(received).into_slot_results();
     Part ids;
-    for (auto& s : slots) {
+    for (auto& s : results) {
       if (auto* page = std::get_if<StationsPage>(&s)) {
         ids.insert(ids.end(), page->stations.begin(), page->stations.end());
       }
@@ -199,7 +207,9 @@ struct CoopsStationsSpec {
     return ids;
   }
   static bool has_data(const Part& p) { return not p.empty(); }
-  static std::expected<io::Read<Value>, Error> merge(std::vector<Part> parts) {
+  static std::expected<io::Read<Value>, Error> merge(
+      const Request& /*request*/, std::vector<Part> parts,
+      const core::StopToken& /*stop*/) {
     Value all;
     for (auto& p : parts) {
       all.insert(all.end(), p.begin(), p.end());
@@ -239,9 +249,10 @@ struct CoopsDatumsSpec {
       const UnitOutcome<Parsed>& /*outcome*/) {
     return std::vector<Unit>{};
   }
-  static Part into_part(std::vector<SlotResult<Parsed>> slots) {
+  static Part into_part(Received<Parsed> received) {
+    auto results = std::move(received).into_slot_results();
     Part out;
-    for (auto& s : slots) {
+    for (auto& s : results) {
       if (auto* page = std::get_if<DatumsPage>(&s)) {
         out.push_back(page->index);
       }
@@ -249,7 +260,9 @@ struct CoopsDatumsSpec {
     return out;
   }
   static bool has_data(const Part& p) { return not p.empty(); }
-  static std::expected<io::Read<Value>, Error> merge(std::vector<Part> parts) {
+  static std::expected<io::Read<Value>, Error> merge(
+      const Request& /*request*/, std::vector<Part> parts,
+      const core::StopToken& /*stop*/) {
     Value all;
     for (auto& p : parts) {
       all.insert(all.end(), p.begin(), p.end());

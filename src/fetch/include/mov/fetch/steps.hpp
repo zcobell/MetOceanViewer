@@ -7,10 +7,12 @@
 // §5.5): the ids it hands out, the events it takes, the steps it returns,
 // and the spec a provider stage implements for it.
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <compare>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -19,6 +21,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/origin.hpp"
@@ -110,10 +113,53 @@ using SlotResult = std::variant<Parsed, Absent>;
 
 /// Every exchange of a unit came back and at least one has data: the result
 /// of each, in the order of the unit's targets (an absent half of a paired
-/// product included).
+/// product included). Made only by make(), so a Received always holds a
+/// parsed slot: first() needs no check, and a spec never invents a page.
 template <class Parsed>
-struct Received {
-  std::span<const SlotResult<Parsed>> slots;
+class Received {
+ public:
+  /// nullopt when every slot is Absent (the unit is Absent, not Received).
+  [[nodiscard]] static std::optional<Received> make(
+      std::vector<SlotResult<Parsed>> slot_results) {
+    const auto parsed =
+        std::ranges::find_if(slot_results, [](const SlotResult<Parsed>& r) {
+          return std::holds_alternative<Parsed>(r);
+        });
+    if (parsed == slot_results.end()) {
+      return std::nullopt;
+    }
+    const auto index = static_cast<std::size_t>(parsed - slot_results.begin());
+    return Received{std::move(slot_results), index};
+  }
+
+  /// Each slot's result, in the order of the unit's targets.
+  [[nodiscard]] std::span<const SlotResult<Parsed>> slot_results()
+      const& noexcept {
+    return slot_results_;
+  }
+  std::span<const SlotResult<Parsed>> slot_results() const&& = delete;
+  /// The results, moved out.
+  [[nodiscard]] std::vector<SlotResult<Parsed>> into_slot_results() && {
+    return std::move(slot_results_);
+  }
+
+  /// The first slot with data (the only one of a one-exchange unit). make()
+  /// guarantees it holds Parsed; std::get still checks (it cannot fail).
+  [[nodiscard]] const Parsed& first() const& {
+    return std::get<Parsed>(slot_results_[first_]);
+  }
+  const Parsed& first() const&& = delete;
+  /// That page, moved out.
+  [[nodiscard]] Parsed into_first() && {
+    return std::get<Parsed>(std::move(slot_results_[first_]));
+  }
+
+ private:
+  Received(std::vector<SlotResult<Parsed>> slot_results, std::size_t first)
+      : slot_results_{std::move(slot_results)}, first_{first} {}
+
+  std::vector<SlotResult<Parsed>> slot_results_;
+  std::size_t first_;
 };
 /// What a unit came to: data in some slot, or every slot absent.
 template <class Parsed>
@@ -176,9 +222,11 @@ struct Parse {
   friend bool operator==(const Parse&, const Parse&) = default;
 };
 /// Fold the parts, moved out of the machine, and build the value
-/// (S::merge), on the pool.
-template <class Part>
+/// (S::merge, which also sees the stage's request: its identity or its
+/// header), on the pool.
+template <class Request, class Part>
 struct Merge {
+  Request request;
   std::vector<Part> in_plan_order;
   friend bool operator==(const Merge&, const Merge&) = default;
 };
@@ -224,14 +272,14 @@ concept PlansUnits =
 /// merge of the parts.
 template <class S>
 concept HandlesData = requires(
-    const typename S::Target& target,
-    std::vector<SlotResult<typename S::Parsed>>&& slots,
-    const typename S::Part& part, std::vector<typename S::Part>&& parts) {
+    const typename S::Request& request, const typename S::Target& target,
+    Received<typename S::Parsed>&& received, const typename S::Part& part,
+    std::vector<typename S::Part>&& parts, const core::StopToken& stop) {
   { S::origin(target) } -> std::same_as<Origin>;
-  { S::into_part(std::move(slots)) } -> std::same_as<typename S::Part>;
+  { S::into_part(std::move(received)) } -> std::same_as<typename S::Part>;
   { S::has_data(part) } -> std::same_as<bool>;
   {
-    S::merge(std::move(parts))
+    S::merge(request, std::move(parts), stop)
   } -> std::same_as<std::expected<io::Read<typename S::Value>, Error>>;
 };
 
@@ -250,11 +298,13 @@ concept HandlesData = requires(
 ///   next page, the next NDBC spelling or source), in plan order; an error
 ///   ends the chain (strict: the fetch fails; lenient: the unit's data is
 ///   kept with a ChainStopped warning);
-/// - into_part(slots): the part a received unit contributes to the merge,
-///   from each slot's result (an absent half of a pair included);
+/// - into_part(received): the part a received unit contributes to the
+///   merge, from each slot's result (an absent half of a pair included);
 /// - has_data(part): whether it holds any row (else the unit is a gap);
-/// - merge(parts): the parts folded in plan order and finished into the
-///   stage's value, run by the job on the pool for the Merge step.
+/// - merge(request, parts, stop): the parts folded in plan order from the
+///   request's identity and finished into the stage's value, run by the
+///   job on the pool for the Merge step (stop: the fetch was cancelled or
+///   is over).
 template <class S>
 concept FetchSpec =
     std::copyable<typename S::Request> and std::copyable<typename S::Unit> and
@@ -269,8 +319,9 @@ using Event = std::variant<event::Completed, event::WaitElapsed,
 
 template <FetchSpec S>
 using Step = std::variant<Send<typename S::Target>, Wait, CoolDown,
-                          Parse<typename S::Target>, Merge<typename S::Part>,
-                          Abort, Progress, Finish<typename S::Value>>;
+                          Parse<typename S::Target>,
+                          Merge<typename S::Request, typename S::Part>, Abort,
+                          Progress, Finish<typename S::Value>>;
 
 /// How a machine runs.
 struct Options {

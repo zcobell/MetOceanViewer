@@ -102,12 +102,14 @@ class ToyWorld {
     return parsed_event(p.id, a, page_for(p.target), p.target.origin);
   }
 
-  [[nodiscard]] Event merge(const Merge<Values>& m, std::uint8_t arg) const {
+  [[nodiscard]] Event merge(const Merge<ToyRequest, Values>& m,
+                            std::uint8_t arg) const {
     constexpr std::uint8_t fail_one_in = 16;
     if (arg % fail_one_in == 1) {
       return event::Merged<Values>{.value = std::unexpected{Error{NoData{}}}};
     }
-    return event::Merged<Values>{.value = ToySpec::merge(m.in_plan_order)};
+    return event::Merged<Values>{
+        .value = ToySpec::merge(m.request, m.in_plan_order, {})};
   }
 
   [[nodiscard]] static Event stale_merge() {
@@ -119,7 +121,7 @@ class ToyWorld {
   }
 
   template <class D>
-  void on_merge(const Merge<Values>& m, D& d) {
+  void on_merge(const Merge<ToyRequest, Values>& m, D& d) {
     merged_.clear();
     for (const auto& part : m.in_plan_order) {
       merged_.insert(merged_.end(), part.begin(), part.end());
@@ -282,15 +284,17 @@ class UsgsWorld {
         Origin::usgs);
   }
 
-  [[nodiscard]] static Event merge(const Merge<UsgsResolveSpec::Part>& m,
-                                   std::uint8_t /*arg*/) {
+  [[nodiscard]] static Event merge(
+      const Merge<UsgsResolveSpec::Request, UsgsResolveSpec::Part>& m,
+      std::uint8_t /*arg*/) {
     return event::Merged<UsgsResolveSpec::Value>{
-        .value = UsgsResolveSpec::merge(m.in_plan_order)};
+        .value = UsgsResolveSpec::merge(m.request, m.in_plan_order, {})};
   }
-  [[nodiscard]] static Event merge(const Merge<UsgsDataSpec::Part>& m,
-                                   std::uint8_t /*arg*/) {
+  [[nodiscard]] static Event merge(
+      const Merge<UsgsDataSpec::Request, UsgsDataSpec::Part>& m,
+      std::uint8_t /*arg*/) {
     return event::Merged<UsgsDataSpec::Value>{
-        .value = UsgsDataSpec::merge(m.in_plan_order)};
+        .value = UsgsDataSpec::merge(m.request, m.in_plan_order, {})};
   }
   [[nodiscard]] static Event stale_merge() {
     return event::Merged<UsgsDataSpec::Value>{
@@ -349,15 +353,17 @@ class CoopsWorld {
     return parsed_event(p.id, a, DatumsPage{.index = p.target.index},
                         Origin::coops_metadata);
   }
-  [[nodiscard]] static Event merge(const Merge<CoopsStationsSpec::Part>& m,
-                                   std::uint8_t /*arg*/) {
+  [[nodiscard]] static Event merge(
+      const Merge<CoopsStationsSpec::Request, CoopsStationsSpec::Part>& m,
+      std::uint8_t /*arg*/) {
     return event::Merged<CoopsStationsSpec::Value>{
-        .value = CoopsStationsSpec::merge(m.in_plan_order)};
+        .value = CoopsStationsSpec::merge(m.request, m.in_plan_order, {})};
   }
-  [[nodiscard]] static Event merge(const Merge<CoopsDatumsSpec::Part>& m,
-                                   std::uint8_t /*arg*/) {
+  [[nodiscard]] static Event merge(
+      const Merge<CoopsDatumsSpec::Request, CoopsDatumsSpec::Part>& m,
+      std::uint8_t /*arg*/) {
     return event::Merged<CoopsDatumsSpec::Value>{
-        .value = CoopsDatumsSpec::merge(m.in_plan_order)};
+        .value = CoopsDatumsSpec::merge(m.request, m.in_plan_order, {})};
   }
   [[nodiscard]] static Event stale_merge() {
     return event::Merged<CoopsStationsSpec::Value>{

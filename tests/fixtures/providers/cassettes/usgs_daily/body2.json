@@ -1,0 +1,149 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-10",
+        "value": "1860",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "196e51c2-86eb-489e-b7b2-7fa68edbfc76",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-02",
+        "value": "2220",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "306a026b-69fa-4cfd-9f38-f48285163426",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-07",
+        "value": "2000",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "36933f64-6f69-4a5c-b2e2-eb549665eb36",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-01",
+        "value": "2320",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "4011249a-3c4d-4299-8d9b-f5a2d39845a0",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-03",
+        "value": "2130",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "55882e8a-ceb9-40a2-948f-ec92c10c2932",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-09",
+        "value": "1960",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "6b246559-dbb7-4ba6-9be8-7d5767634929",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-05",
+        "value": "2200",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "b617b5fb-d782-4b4d-8042-697e7c09e25d",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-08",
+        "value": "1920",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "c13c70e5-f087-458c-98c3-840d4964a92c",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-06",
+        "value": "2150",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "e1e77b59-5463-4090-8e89-4037004156c2",
+      "geometry": null
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "time": "2026-09-04",
+        "value": "2340",
+        "approval_status": "Provisional",
+        "qualifier": null
+      },
+      "id": "e4d6ac6d-313e-4efb-b3dc-cd4a9704d6e8",
+      "geometry": null
+    }
+  ],
+  "numberReturned": 10,
+  "links": [
+    {
+      "type": "application/geo+json",
+      "rel": "self",
+      "title": "This document as GeoJSON",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?f=json&time_series_id=2cf409b0d9694c01828f5d4ff14586a5&datetime=2026-09-01%2F2026-09-10&properties=time,value,approval_status,qualifier&skipGeometry=true&limit=50000"
+    },
+    {
+      "rel": "alternate",
+      "type": "application/ld+json",
+      "title": "This document as RDF (JSON-LD)",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?f=jsonld&time_series_id=2cf409b0d9694c01828f5d4ff14586a5&datetime=2026-09-01%2F2026-09-10&properties=time,value,approval_status,qualifier&skipGeometry=true&limit=50000"
+    },
+    {
+      "type": "text/html",
+      "rel": "alternate",
+      "title": "This document as HTML",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?f=html&time_series_id=2cf409b0d9694c01828f5d4ff14586a5&datetime=2026-09-01%2F2026-09-10&properties=time,value,approval_status,qualifier&skipGeometry=true&limit=50000"
+    },
+    {
+      "type": "text/csv; charset=utf-8",
+      "rel": "alternate",
+      "title": "This document as CSV",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items?f=csv&time_series_id=2cf409b0d9694c01828f5d4ff14586a5&datetime=2026-09-01%2F2026-09-10&properties=time,value,approval_status,qualifier&skipGeometry=true&limit=50000"
+    },
+    {
+      "type": "application/json",
+      "title": "Daily values",
+      "rel": "collection",
+      "href": "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily"
+    }
+  ],
+  "timeStamp": "2026-10-16T07:07:23.706626Z"
+}

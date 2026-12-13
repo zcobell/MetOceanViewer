@@ -138,6 +138,13 @@ TEST_CASE("the default retry policy", "[fetch][retry]") {
   STATIC_REQUIRE(RetryPolicy::make({}) == p);
 }
 
+TEST_CASE("the single-attempt policy sends once", "[fetch][retry]") {
+  constexpr RetryPolicy p = RetryPolicy::single_attempt();
+  STATIC_REQUIRE(p.max_attempts() == 1);
+  STATIC_REQUIRE(p.base() == RetryPolicy::defaults().base());
+  STATIC_REQUIRE(RetryPolicy::make({.max_attempts = 1}) == p);
+}
+
 TEST_CASE("a retry policy out of bounds is refused", "[fetch][retry]") {
   STATIC_REQUIRE(RetryPolicy::make({.max_attempts = 0}).error() ==
                  RetryPolicyError::attempts_out_of_range);

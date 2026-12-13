@@ -9,7 +9,30 @@
 
 mov_add_module(
     providers
-    SOURCES user_agent.cpp
+    SOURCES
+        api_key.cpp
+        catalog.cpp
+        data_providers.cpp
+        describe.cpp
+        network.cpp
+        qnam_transport.cpp
+        update_check.cpp
+        url.cpp
+        user_agent.cpp
     PUBLIC_LINK mov::fetch Qt6::Core
     PRIVATE_LINK Qt6::Network Qt6::Concurrent
+)
+# The station catalog snapshots (docs/providers-design.md §7): one per
+# provider, compiled in as :/mov/stations/<provider>.json. P10 commits the
+# real ones (tools/update_station_snapshot.sh); until then each is an empty
+# catalog, older than any refresh.
+qt_add_resources(
+    mov_providers
+    "mov_station_snapshots"
+    PREFIX "/mov/stations"
+    BASE "${PROJECT_SOURCE_DIR}/data/stations"
+    FILES
+        "${PROJECT_SOURCE_DIR}/data/stations/noaa_coops.json"
+        "${PROJECT_SOURCE_DIR}/data/stations/usgs.json"
+        "${PROJECT_SOURCE_DIR}/data/stations/ndbc.json"
 )

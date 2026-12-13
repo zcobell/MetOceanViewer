@@ -34,7 +34,7 @@ constexpr bool all_in_error(std::variant<A...>* /*tag*/) {
 }
 static_assert(all_in_error(static_cast<mov::io::Error*>(nullptr)));
 static_assert(std::variant_size_v<Error> ==
-              std::variant_size_v<mov::io::Error> + 17);
+              std::variant_size_v<mov::io::Error> + 18);
 static_assert(detail::unique_alternatives<Error>);
 static_assert(not detail::unique_alternatives<std::variant<int, int>>);
 

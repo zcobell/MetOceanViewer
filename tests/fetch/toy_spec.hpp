@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/origin.hpp"
@@ -154,9 +155,10 @@ struct ToySpec {
     return out;
   }
 
-  static Part into_part(std::vector<SlotResult<Parsed>> slots) {
+  static Part into_part(Received<Parsed> received) {
+    auto results = std::move(received).into_slot_results();
     Part part;
-    for (auto& s : slots) {
+    for (auto& s : results) {
       if (auto* page = std::get_if<ToyPage>(&s)) {
         for (auto& k : page->keys) {
           part.push_back(std::move(k));
@@ -168,7 +170,9 @@ struct ToySpec {
 
   static bool has_data(const Part& p) { return not p.empty(); }
 
-  static std::expected<io::Read<Value>, Error> merge(std::vector<Part> parts) {
+  static std::expected<io::Read<Value>, Error> merge(
+      const Request& /*request*/, std::vector<Part> parts,
+      const core::StopToken& /*stop*/) {
     Value all;
     for (auto& p : parts) {
       for (auto& k : p) {

@@ -106,8 +106,8 @@ class Script {
     return all<Parse<typename S::Target>>();
   }
   /// The Merge step of the last batch; throws (failing the test) if none.
-  [[nodiscard]] Merge<typename S::Part> merge() const {
-    return first<Merge<typename S::Part>>();
+  [[nodiscard]] Merge<typename S::Request, typename S::Part> merge() const {
+    return first<Merge<typename S::Request, typename S::Part>>();
   }
   /// The Finish step of the last batch; throws (failing the test) if none.
   [[nodiscard]] Finish<typename S::Value> finish() const {

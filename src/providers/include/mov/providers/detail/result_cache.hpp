@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+// The session's result cache (docs/providers-design.md §6.5): on the
+// Network's thread only, keyed by request (regular values), values immutable
+// once inserted, bounded by estimated bytes and entries (at most
+// NetworkOptions::cache_entries, so a lookup scans a short list), least
+// recently used out first.
+//
+// The Network's thread never copies a value: the job copies it on the
+// pool, inside the merge task, and inserts a shared_ptr to it. A hit hands
+// that shared_ptr to a pool task, which makes the consumer's own copy
+// there. Consumers own their values (no future and no value is shared),
+// and the O(n) copy is the pool's.
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <list>
+#include <memory>
+#include <optional>
+#include <typeindex>
+#include <typeinfo>
+#include <utility>
+#include <variant>
+
+#include "mov/fetch/error.hpp"
+
+namespace mov::providers::detail {
+
+/// A cached result: the value (shared, immutable) and its trail.
+template <class V>
+struct Cached {
+  std::shared_ptr<const V> value;
+  fetch::Trail trail;
+};
+
+/// Whether a fetch with this trail may be cached: a lenient fetch that lost
+/// a unit or a chain is not the whole answer (Ben 5).
+[[nodiscard]] inline bool complete(const fetch::Trail& trail) {
+  return std::ranges::none_of(trail.warnings, [](const fetch::Warning& w) {
+    const auto* f = std::get_if<fetch::FetchWarning>(&w);
+    return f != nullptr and (std::holds_alternative<fetch::UnitFailed>(*f) or
+                             std::holds_alternative<fetch::ChainStopped>(*f));
+  });
+}
+
+/// The trail a hit reports: what the data says (io warnings, absent slots,
+/// NDBC fallbacks), not what this fetch cost (no stats, retries or
+/// cool-downs: a hit sent nothing).
+[[nodiscard]] inline fetch::Trail as_hit(fetch::Trail trail) {
+  std::erase_if(trail.warnings, [](const fetch::Warning& w) {
+    const auto* f = std::get_if<fetch::FetchWarning>(&w);
+    return f != nullptr and (std::holds_alternative<fetch::Retried>(*f) or
+                             std::holds_alternative<fetch::CooledDown>(*f));
+  });
+  trail.stats = {};
+  return trail;
+}
+
+class ResultCache {
+ public:
+  ResultCache(std::size_t max_bytes, std::size_t max_entries)
+      : max_bytes_{max_bytes}, max_entries_{max_entries} {}
+
+  /// The entry cached for `request`, or nullopt; a hit becomes the most
+  /// recently used. O(entries) comparisons, no copy of a value.
+  template <class R, class V>
+  [[nodiscard]] std::optional<Cached<V>> find(const R& request) {
+    const auto it = locate<R, V>(request);
+    if (it == entries_.end()) {
+      return std::nullopt;
+    }
+    entries_.splice(entries_.begin(), entries_, it);
+    return *static_cast<const Cached<V>*>(entries_.front().value.get());
+  }
+
+  /// Caches a result (replacing one of the same request), then drops the
+  /// least recently used entries past the bounds. A value larger than the
+  /// whole cache is not kept. The trail is stored as a hit reports it.
+  template <class R, class V>
+  void insert(R request, Cached<V> cached, std::size_t bytes) {
+    if (bytes > max_bytes_ or max_entries_ == 0) {
+      return;
+    }
+    if (const auto it = locate<R, V>(request); it != entries_.end()) {
+      bytes_ -= it->bytes;
+      entries_.erase(it);
+    }
+    cached.trail = as_hit(std::move(cached.trail));
+    entries_.push_front(
+        Entry{.type = std::type_index{typeid(Key<R, V>)},
+              .request = std::make_shared<const R>(std::move(request)),
+              .value = std::make_shared<const Cached<V>>(std::move(cached)),
+              .bytes = bytes});
+    bytes_ += bytes;
+    while (bytes_ > max_bytes_ or entries_.size() > max_entries_) {
+      bytes_ -= entries_.back().bytes;
+      entries_.pop_back();
+    }
+  }
+
+  [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
+  [[nodiscard]] std::size_t bytes() const noexcept { return bytes_; }
+
+ private:
+  /// The cache key's type: a request type and the value it gives.
+  template <class R, class V>
+  struct Key {};
+
+  struct Entry {
+    std::type_index type;
+    std::shared_ptr<const void> request;
+    std::shared_ptr<const void> value;
+    std::size_t bytes;
+  };
+
+  template <class R, class V>
+  [[nodiscard]] std::list<Entry>::iterator locate(const R& request) {
+    const std::type_index type{typeid(Key<R, V>)};
+    return std::ranges::find_if(entries_, [&](const Entry& e) {
+      return e.type == type and
+             *static_cast<const R*>(e.request.get()) == request;
+    });
+  }
+
+  std::size_t max_bytes_;
+  std::size_t max_entries_;
+  std::size_t bytes_ = 0;
+  std::list<Entry> entries_;
+};
+
+}  // namespace mov::providers::detail

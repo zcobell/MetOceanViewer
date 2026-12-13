@@ -72,8 +72,8 @@ template <class T>
 inline constexpr bool is_parse_v<Parse<T>> = true;
 template <class T>
 inline constexpr bool is_merge_v = false;
-template <class T>
-inline constexpr bool is_merge_v<Merge<T>> = true;
+template <class R, class T>
+inline constexpr bool is_merge_v<Merge<R, T>> = true;
 template <class T>
 inline constexpr bool is_finish_v = false;
 template <class T>

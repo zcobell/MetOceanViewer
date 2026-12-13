@@ -55,9 +55,10 @@ struct NdbcSpec {
     }
     return std::vector<Unit>{};
   }
-  static Part into_part(std::vector<SlotResult<Parsed>> slots) {
+  static Part into_part(Received<Parsed> received) {
+    auto results = std::move(received).into_slot_results();
     Part files;
-    for (auto& s : slots) {
+    for (auto& s : results) {
       if (auto* f = std::get_if<nd::Source>(&s)) {
         files.push_back(*f);
       }
@@ -66,7 +67,8 @@ struct NdbcSpec {
   }
   static bool has_data(const Part& p) { return not p.empty(); }
   static std::expected<mov::io::Read<Value>, Error> merge(
-      std::vector<Part> parts) {
+      const Request& /*request*/, std::vector<Part> parts,
+      const mov::core::StopToken& /*stop*/) {
     Value all;
     for (auto& p : parts) {
       all.insert(all.end(), p.begin(), p.end());

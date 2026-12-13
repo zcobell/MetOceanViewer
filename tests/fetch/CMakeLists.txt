@@ -12,6 +12,11 @@ mov_add_test(
         test_plans.cpp
         test_retry_after.cpp
         test_then.cpp
+        test_spec_catalog.cpp
+        test_spec_contracts.cpp
+        test_spec_coops.cpp
+        test_spec_ndbc.cpp
+        test_spec_usgs.cpp
     CONSTEXPR_SOURCES test_plan_constexpr.cpp test_policy_constexpr.cpp
     LIBRARIES mov::fetch
 )

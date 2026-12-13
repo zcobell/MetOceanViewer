@@ -1,0 +1,10 @@
+The GitHub REST API's latest release of zcobell/MetOceanViewer, recorded with
+curl from https://api.github.com/repos/zcobell/MetOceanViewer/releases/latest
+on 2026-10-16 at 06:16Z, without a token. Byte for byte, as served (HTTP 200,
+Content-Type application/json; charset=utf-8, ETag
+W/"d26a7be78e979137de4ceb5269b5f0647c20bf5a5d9aedf8981071775d9b637a",
+X-RateLimit-Remaining 59 of 60).
+
+  latest_release.json   tag_name "v4.5.1", html_url the release page, body
+                        the release notes (Markdown text with CRLF line
+                        ends).

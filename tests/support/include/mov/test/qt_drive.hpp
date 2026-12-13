@@ -8,12 +8,18 @@
 // Catch2's main runs no loop, so the loop here is the top-level one, and
 // drive_until refuses to be nested in itself. Qt tests only.
 
+#include <QCoreApplication>
+#include <QEvent>
 #include <QEventLoop>
+#include <QFuture>
+#include <QFutureWatcher>
 #include <QObject>
 #include <QTimer>
 #include <chrono>
 #include <concepts>
+#include <cstdint>
 #include <exception>
+#include <expected>
 #include <stdexcept>
 
 namespace mov::test {
@@ -76,6 +82,58 @@ template <std::predicate P>
     std::rethrow_exception(failure);
   }
   return satisfied or done();
+}
+
+/// Runs the deferred deletions now (deleteLater), outside any loop: a test
+/// that destroyed something mid-flight then checks nothing it left behind
+/// touches freed memory (run under ASan).
+inline void flush_deferred_deletes() {
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+}
+
+/// Why drive() has no value.
+enum class DriveError : std::uint8_t {
+  timed_out,  ///< not finished in time (the future was then cancelChain()ed)
+  canceled,   ///< finished cancelled, without a result
+};
+
+/// Runs the event loop until `future` finishes and returns its result
+/// (docs/providers-design.md §10.2). On timeout it cancelChain()s the future
+/// and keeps running until the future finishes, so nothing outlives the
+/// call. Before returning it runs the deferred deletions (a finished job
+/// deletes itself later), so a test can then check that nothing is left.
+/// The loop is quit by a QFutureWatcher, never polled. Throws
+/// std::logic_error when called from inside another drive or drive_until.
+template <class T>
+[[nodiscard]] std::expected<T, DriveError> drive(
+    QFuture<T> future, std::chrono::milliseconds timeout) {
+  const detail::DriveDepth depth;
+  bool timed_out = false;
+  if (not future.isFinished()) {
+    QEventLoop loop;
+    QFutureWatcher<T> watcher;
+    QObject::connect(&watcher, &QFutureWatcherBase::finished, &loop,
+                     &QEventLoop::quit);
+    QTimer deadline;
+    deadline.setSingleShot(true);
+    QObject::connect(&deadline, &QTimer::timeout, &loop, [&] {
+      timed_out = true;
+      future.cancelChain();
+    });
+    watcher.setFuture(future);
+    deadline.start(timeout);
+    if (not future.isFinished()) {
+      loop.exec();
+    }
+  }
+  QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  if (timed_out) {
+    return std::unexpected{DriveError::timed_out};
+  }
+  if (future.isCanceled() or future.resultCount() == 0) {
+    return std::unexpected{DriveError::canceled};
+  }
+  return future.result();
 }
 
 }  // namespace mov::test

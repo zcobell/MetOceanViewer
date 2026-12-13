@@ -152,3 +152,22 @@ TEST_CASE("the gate's laws hold over 2000 generated scripts",
   }
   CHECK(admitted > 0);
 }
+
+TEST_CASE("a key changes the USGS limit and keeps queues and cool-downs",
+          "[fetch][gate]") {
+  OriginGate gate{KeyPresence::none};
+  for (std::uint32_t i = 1; i <= 4; ++i) {
+    static_cast<void>(gate.enqueue(ticket(1, i, Origin::usgs), t0));
+  }
+  CHECK(gate.in_flight(Origin::usgs) == 2);
+  CHECK(gate.queued(Origin::usgs) == 2);
+  // A key admits two more at once: the queue is kept, not rebuilt.
+  CHECK(gate.set_key(KeyPresence::present, t0) ==
+        std::vector<Admit>{admit(1, 3), admit(1, 4)});
+  // A cool-down survives a change back.
+  static_cast<void>(gate.cool_down(Origin::usgs, milliseconds{1000}, t0));
+  static_cast<void>(gate.enqueue(ticket(1, 5, Origin::usgs), t0));
+  CHECK(gate.set_key(KeyPresence::none, t0).empty());
+  CHECK(gate.release(JobId{.value = 1}, ExchangeId{.value = 1}, t0).empty());
+  CHECK(gate.queued(Origin::usgs) == 1);
+}

@@ -79,7 +79,8 @@ TEST_CASE("USGS: resolution binds into the data stage", "[fetch][then]") {
   steps = m.on(resolution(resolve[0].id, {UsgsWorld::row('a', true),
                                           UsgsWorld::row('b', false)}),
                t0, Jitter::from_bits(0));
-  const auto merge = all<Merge<UsgsResolveSpec::Part>>(steps);
+  const auto merge =
+      all<Merge<UsgsResolveSpec::Request, UsgsResolveSpec::Part>>(steps);
   REQUIRE(merge.size() == 1);
   steps = m.on(UsgsWorld::merge(merge[0], 0), t0, Jitter::from_bits(0));
   // 1500 days: two 1000-day windows, ids after stage 1's.
@@ -99,7 +100,8 @@ TEST_CASE("USGS: resolution binds into the data stage", "[fetch][then]") {
     steps = m.on(data(s.id, s.id.value), t0, Jitter::from_bits(0));
   }
   CHECK(all<Progress>(steps).back() == Progress{.done = 3, .total = 3});
-  const auto data_merge = all<Merge<UsgsDataSpec::Part>>(steps);
+  const auto data_merge =
+      all<Merge<UsgsDataSpec::Request, UsgsDataSpec::Part>>(steps);
   REQUIRE(data_merge.size() == 1);
   steps = m.on(UsgsWorld::merge(data_merge[0], 0), t0, Jitter::from_bits(0));
   const auto finish = all<Finish<UsgsDataSpec::Value>>(steps);
@@ -120,9 +122,12 @@ TEST_CASE("USGS: a bind failure is the fetch's failure", "[fetch][then]") {
   auto steps = m.on(resolution(id, {UsgsWorld::row('a', true, "Headwater"),
                                     UsgsWorld::row('b', true, "Tailwater")}),
                     t0, Jitter::from_bits(0));
-  steps =
-      m.on(UsgsWorld::merge(all<Merge<UsgsResolveSpec::Part>>(steps).at(0), 0),
-           t0, Jitter::from_bits(0));
+  steps = m.on(
+      UsgsWorld::merge(
+          all<Merge<UsgsResolveSpec::Request, UsgsResolveSpec::Part>>(steps).at(
+              0),
+          0),
+      t0, Jitter::from_bits(0));
   const auto finish = all<Finish<UsgsDataSpec::Value>>(steps);
   REQUIRE(finish.size() == 1);
   CHECK(
@@ -153,9 +158,12 @@ TEST_CASE("the deadline is absolute across the stages", "[fetch][then]") {
            Jitter::from_bits(0)));
   auto steps = m.on(resolution(id, {UsgsWorld::row('a', true)}), t0,
                     Jitter::from_bits(0));
-  steps =
-      m.on(UsgsWorld::merge(all<Merge<UsgsResolveSpec::Part>>(steps).at(0), 0),
-           t0 + seconds{4}, Jitter::from_bits(0));
+  steps = m.on(
+      UsgsWorld::merge(
+          all<Merge<UsgsResolveSpec::Request, UsgsResolveSpec::Part>>(steps).at(
+              0),
+          0),
+      t0 + seconds{4}, Jitter::from_bits(0));
   // Stage 2 arms the deadline's remainder.
   CHECK(all<Wait>(steps).front().delay == std::chrono::milliseconds{6000});
   steps = m.on(event::WaitElapsed{.id = all<Wait>(steps).front().id},
@@ -182,7 +190,10 @@ TEST_CASE("CO-OPS: the station lists bind into one datums unit per station",
              t0, Jitter::from_bits(0));
   }
   steps = m.on(
-      CoopsWorld::merge(all<Merge<CoopsStationsSpec::Part>>(steps).at(0), 0),
+      CoopsWorld::merge(
+          all<Merge<CoopsStationsSpec::Request, CoopsStationsSpec::Part>>(steps)
+              .at(0),
+          0),
       t0, Jitter::from_bits(0));
   // Lists 0 and 1 named 8700000, 8700001 and 8700001, 8700002.
   CHECK(all<Send<coops::DatumsUnit>>(steps).size() == 3);

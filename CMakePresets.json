@@ -148,6 +148,15 @@
       }
     },
     {
+      "name": "asan-qt",
+      "inherits": [
+        "asan",
+        "qt"
+      ],
+      "displayName": "GCC debug + ASan/UBSan, Qt layers",
+      "description": "asan plus the Qt layers (providers, the app). Its tests are the qt-labelled ones (offscreen): the providers' QFuture chains, the transport's reply lifetimes (B23) and the job's tasks run instrumented."
+    },
+    {
       "name": "coverage",
       "inherits": [
         "base",
@@ -273,7 +282,8 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
-        "MOV_SPLIT_DEBUG_INFO": "ON"
+        "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       },
       "condition": {
         "type": "equals",
@@ -293,7 +303,8 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
-        "MOV_SPLIT_DEBUG_INFO": "ON"
+        "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON"
       }
     },
     {
@@ -309,6 +320,7 @@
         "BUILD_TESTING": "ON",
         "MOV_ENABLE_HARDENING": "OFF",
         "MOV_SPLIT_DEBUG_INFO": "ON",
+        "MOV_REQUIRE_STATION_SNAPSHOTS": "ON",
         "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "ProgramDatabase"
       }
     }
@@ -341,6 +353,10 @@
     {
       "name": "asan",
       "configurePreset": "asan"
+    },
+    {
+      "name": "asan-qt",
+      "configurePreset": "asan-qt"
     },
     {
       "name": "coverage",
@@ -459,6 +475,20 @@
       "configurePreset": "asan",
       "environment": {
         "UBSAN_OPTIONS": "print_stacktrace=1"
+      }
+    },
+    {
+      "name": "asan-qt",
+      "inherits": "test-base",
+      "configurePreset": "asan-qt",
+      "environment": {
+        "UBSAN_OPTIONS": "print_stacktrace=1",
+        "QT_QPA_PLATFORM": "offscreen"
+      },
+      "filter": {
+        "include": {
+          "label": "qt"
+        }
       }
     },
     {
@@ -651,6 +681,23 @@
         {
           "type": "test",
           "name": "asan"
+        }
+      ]
+    },
+    {
+      "name": "asan-qt",
+      "steps": [
+        {
+          "type": "configure",
+          "name": "asan-qt"
+        },
+        {
+          "type": "build",
+          "name": "asan-qt"
+        },
+        {
+          "type": "test",
+          "name": "asan-qt"
         }
       ]
     },
