@@ -299,6 +299,58 @@ TEST_CASE("the body cap: raw bytes and a compressed bomb",
   }
 }
 
+TEST_CASE("a 400's body arrives as a 200's would, under the same cap",
+          "[providers][qnam][limits][decision-40]") {
+  // CO-OPS refuses with 400 and a body the machine reads (decision 40).
+  const fetch::ExchangeLimits limits{.max_body_bytes = std::uint64_t{1} << 20};
+  SECTION("a gzipped refusal arrives whole, decompressed, with its type") {
+    const QByteArray refusal =
+        R"({"error": {"message":"There is no IGLD for the station: 8729840"}})";
+    const LocalHttpServer server{[&refusal](const ReceivedRequest&) {
+      return ServerReply{.status = 400,
+                         .headers = {{"Content-Encoding", "gzip"},
+                                     {"Content-Type", "application/json"}},
+                         .body = gzip(refusal)};
+    }};
+    QnamTransport transport{limits};
+    const Completion c = exchange(transport, get(server.url("/refused")));
+    REQUIRE(response(c) != nullptr);
+    CHECK(response(c)->status == 400);
+    CHECK(body(c) == refusal);
+    const auto* a = std::get_if<Answered>(&c);
+    REQUIRE(a != nullptr);
+    CHECK(a->content_type == "application/json");
+  }
+  SECTION("a raw body past the cap") {
+    const LocalHttpServer server{[](const ReceivedRequest&) {
+      return ServerReply{.status = 400, .body = QByteArray(2 << 20, 'a')};
+    }};
+    QnamTransport transport{limits};
+    const Completion c = exchange(transport, get(server.url("/big")));
+    CHECK(failure(c) == TransportErrc::body_too_large);
+  }
+  const QByteArray bomb = qCompress(QByteArray(8 << 20, '\0'), 9).mid(4);
+  const auto bomb_400 = [&bomb](const ReceivedRequest&) {
+    return ServerReply{.status = 400,
+                       .headers = {{"Content-Encoding", "deflate"}},
+                       .body = bomb};
+  };
+  SECTION("a compressed bomb at CO-OPS, whose 400 is read") {
+    const LocalHttpServer server{bomb_400};
+    QnamTransport transport{limits};
+    const Completion c = exchange(
+        transport, get(server.url("/bomb"), fetch::Origin::coops_data));
+    CHECK(failure(c) == TransportErrc::body_too_large);
+  }
+  SECTION("a compressed bomb at USGS, whose 400 is not read: a response") {
+    const LocalHttpServer server{bomb_400};
+    QnamTransport transport{limits};
+    const Completion c = exchange(transport, get(server.url("/bomb")));
+    REQUIRE(response(c) != nullptr);
+    CHECK(response(c)->status == 400);
+  }
+}
+
 TEST_CASE("an aborted exchange closes its connection and never completes",
           "[providers][qnam]") {
   const LocalHttpServer server{[](const ReceivedRequest&) {

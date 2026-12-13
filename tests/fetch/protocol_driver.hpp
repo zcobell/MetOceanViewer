@@ -345,7 +345,7 @@ class Driver {
   template <class T>
   void on_parse(const Parse<T>& p) {
     if (not answered_ok_.contains(p.id)) {
-      fail("Parse of an exchange not answered with 2xx");
+      fail("Parse of an exchange not answered with 2xx or a CO-OPS 400");
     }
     parsing_.emplace(p.id, [this, p](std::uint8_t arg, ParseAnswer a) {
       return world_.parse(p, arg, a);
@@ -422,7 +422,7 @@ class Driver {
     std::optional<ExpectedCool> cool;
     if (const auto* r = std::get_if<Response>(&outcome)) {
       const Verdict v = classify(origin, r->status);
-      if (v == Verdict::accept) {
+      if (v == Verdict::accept or v == Verdict::refusal) {
         answered_ok_.insert(id);
         if (r->rate_remaining and *r->rate_remaining <= 0) {
           cool = ExpectedCool{

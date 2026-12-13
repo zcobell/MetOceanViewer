@@ -69,11 +69,17 @@ struct SpelledWindow {
   friend bool operator==(const SpelledWindow&, const SpelledWindow&) = default;
 };
 
+/// The parse's error for a CO-OPS answer that is not 2xx (a 400, which
+/// classify() reads for its refusal; decision 40): the refusal its body
+/// states (io::wire::coops::read_refusal), or HttpError with the status
+/// and the API's origin when it states none.
+[[nodiscard]] Error refusal_of(io::wire::coops::Api api, const Body& body);
+
 /// The data stage. Units are fetch::coops's windows; a window whose request
 /// cannot be spelled (a year outside 0000-9999) fails the fetch at start
 /// with UnsupportedRange. A body is classified before it is read: "No data
 /// was found" is Absent (a gap), a refusal a ServiceError (§5.3 says which
-/// are retried).
+/// are retried); a 400's body only for its refusal (refusal_of).
 struct DataSpec {
   using Request = core::coops::Request;
   using Unit = SpelledWindow;

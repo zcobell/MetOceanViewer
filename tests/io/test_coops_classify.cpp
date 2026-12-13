@@ -163,3 +163,72 @@ TEST_CASE("an error body names its error first", "[io][wire][coops]") {
   CHECK(refusal(classify(R"({"message": "Range Limit Exceeded"})")).code() ==
         ServiceErrc::gateway);
 }
+
+// ---- read_refusal: the body of a CO-OPS 400 (decision 40) -------------------
+
+TEST_CASE("a 400's body is read as the refusal its envelope states",
+          "[io][wire][coops][decision-40]") {
+  using mov::io::wire::coops::read_refusal;
+  const auto code = [](std::string_view fixture, Api api = Api::data) {
+    const auto r = read_refusal(api, coops_fixture(fixture), json_type);
+    REQUIRE(r.has_value());
+    return r->code();
+  };
+  // Every refusal re-recorded with HTTP 400 (provenance.txt, P8).
+  CHECK(code("error_station.json") == ServiceErrc::station_or_system);
+  CHECK(code("error_range.json") == ServiceErrc::range_exceeded);
+  CHECK(code("error_datum_missing.json") == ServiceErrc::datum_unavailable);
+  CHECK(code("error_datum_invalid.json") == ServiceErrc::datum_unavailable);
+  CHECK(code("error_datum_not_at_station.json") ==
+        ServiceErrc::datum_unavailable);
+  CHECK(code("error_wrong_date.json") == ServiceErrc::invalid_parameter);
+  CHECK(code("error_bad_product.txt") == ServiceErrc::invalid_parameter);
+  CHECK(code("mdapi_error_type.json", Api::metadata) ==
+        ServiceErrc::invalid_parameter);
+  // The same refusal, the same words as classify_body gives a 200.
+  CHECK(
+      read_refusal(Api::data, coops_fixture("error_station.json"), json_type) ==
+      refusal(classify(coops_fixture("error_station.json"))));
+  // A JSON envelope with a message the table does not know.
+  CHECK(read_refusal(Api::data, R"({"error": {"message": "something new"}})",
+                     json_type)
+            .transform(&ServiceError::code) == ServiceErrc::unknown);
+  CHECK(
+      read_refusal(Api::metadata, R"({"errorMsg": "something new"})", json_type)
+          .transform(&ServiceError::code) == ServiceErrc::unknown);
+}
+
+TEST_CASE("a 400's body that is no refusal envelope is not a refusal",
+          "[io][wire][coops][decision-40]") {
+  using mov::io::wire::coops::read_refusal;
+  const auto none = [](std::string_view body,
+                       std::string_view type = json_type) {
+    return not read_refusal(Api::data, body, type).has_value();
+  };
+  CHECK(none(coops_fixture("water_level.json")));    // data
+  CHECK(none(coops_fixture("error_no_data.json")));  // no data
+  CHECK(none(coops_fixture("gateway_error.json")));  // the gateway's own
+  CHECK(none("<html><body>Bad Request</body></html>", "text/html"));
+  CHECK(none("Bad Request", "text/plain"));  // plain text no rule matches
+  CHECK(none(""));
+  CHECK(none(R"({"error": )"));
+  CHECK(none("[1, 2]"));
+  CHECK(none(R"({"errorMsg": 1})"));
+  // An envelope without words says nothing (classify_body: unknown, "").
+  CHECK(none(R"({"error": {}})"));
+  CHECK(none(R"({"error": 5})"));
+  CHECK(none(R"({"error": null})"));
+  CHECK(none(R"({"errorMsg": ""})"));
+}
+
+TEST_CASE("which refusals a 400 may carry", "[io][wire][coops][decision-40]") {
+  using mov::io::wire::is_service_refusal;
+  STATIC_CHECK(is_service_refusal(ServiceErrc::station_or_system));
+  STATIC_CHECK(is_service_refusal(ServiceErrc::datum_unavailable));
+  STATIC_CHECK(is_service_refusal(ServiceErrc::range_exceeded));
+  STATIC_CHECK(is_service_refusal(ServiceErrc::invalid_parameter));
+  STATIC_CHECK(is_service_refusal(ServiceErrc::unknown));
+  STATIC_CHECK(not is_service_refusal(ServiceErrc::gateway));
+  STATIC_CHECK(not is_service_refusal(ServiceErrc::api_key_invalid));
+  STATIC_CHECK(not is_service_refusal(ServiceErrc::unexpected_content));
+}

@@ -134,6 +134,18 @@ const std::string* error_message(const json::Value& error) {
   return string_member(error, "message");
 }
 
+// The body past a byte order mark and leading white space.
+std::string_view content_start(std::string_view body) {
+  return io::detail::skip_space(body.substr(json::bom_length(body)));
+}
+
+// What the data API answers a bad product name with: neither JSON nor
+// empty.
+bool is_plain_text(std::string_view body) {
+  const std::string_view rest = content_start(body);
+  return not rest.empty() and rest.front() != '{' and rest.front() != '[';
+}
+
 }  // namespace
 
 BodyClass classify_body(Api api, std::string_view body,
@@ -142,8 +154,7 @@ BodyClass classify_body(Api api, std::string_view body,
   if (auto markup = sniff_markup(origin, body, content_type)) {
     return *std::move(markup);
   }
-  const std::string_view rest =
-      io::detail::skip_space(body.substr(json::bom_length(body)));
+  const std::string_view rest = content_start(body);
   // Empty, or an array: no CO-OPS refusal looks like that.
   if (rest.empty() or rest.front() == '[') {
     return Payload{};
@@ -178,6 +189,24 @@ BodyClass classify_body(Api api, std::string_view body,
     return ServiceError::make(origin, ServiceErrc::gateway, *text);
   }
   return Payload{};
+}
+
+std::optional<ServiceError> read_refusal(Api api, std::string_view body,
+                                         std::string_view content_type) {
+  BodyClass kind = classify_body(api, body, content_type);
+  auto* refusal = std::get_if<ServiceError>(&kind);
+  // Data, NoData, the gateway's message, markup: not the service's refusal.
+  if (refusal == nullptr or not is_service_refusal(refusal->code())) {
+    return std::nullopt;
+  }
+  // A message no rule knows is a refusal only in an envelope (`error`,
+  // `errorMsg`) and only with words: plain text could be anyone's, and an
+  // empty message says nothing.
+  if (refusal->code() == ServiceErrc::unknown and
+      (is_plain_text(body) or refusal->text().empty())) {
+    return std::nullopt;
+  }
+  return std::move(*refusal);
 }
 
 }  // namespace mov::io::wire::coops

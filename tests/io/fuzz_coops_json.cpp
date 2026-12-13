@@ -8,7 +8,10 @@
 //  - an accepted body gives exactly the series' columns, each in strictly
 //    increasing time, and Missing samples only where the text had "" (so
 //    never more Missing samples than occurrences of "");
-//  - a refusal is a ParseError whose line lies inside the text.
+//  - a refusal is a ParseError whose line lies inside the text;
+//  - read_refusal (a 400's body, decision 40) is classify_body's
+//    ServiceError or nothing, only a service refusal, never unknown
+//    without words.
 
 #include <cstddef>
 #include <cstdint>
@@ -26,6 +29,7 @@
 #include "mov/io/read_limits.hpp"
 #include "mov/io/wire/coops.hpp"
 #include "mov/io/wire/origin.hpp"
+#include "mov/io/wire/service.hpp"
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                       std::size_t size);
@@ -144,6 +148,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   if (reply) {
     if (const auto* read = std::get_if<mov::io::Read<mov::io::Part>>(&*reply)) {
       check_columns(read->value, series, body);
+    }
+  }
+
+  if (const auto refusal = wc::read_refusal(wc::Api::data, body, "x/y")) {
+    const auto kind = wc::classify_body(wc::Api::data, body, "x/y");
+    const auto* same = std::get_if<mov::io::wire::ServiceError>(&kind);
+    if (same == nullptr or not(*same == *refusal) or
+        not mov::io::wire::is_service_refusal(refusal->code()) or
+        (refusal->code() == mov::io::wire::ServiceErrc::unknown and
+         refusal->text().empty())) {
+      fail();
     }
   }
 

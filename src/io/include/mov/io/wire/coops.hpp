@@ -311,10 +311,11 @@ enum class Api : std::uint8_t { data, metadata };
   return Origin::coops_metadata;
 }
 
-/// What a CO-OPS body says before its data is read. A refused request is
-/// HTTP 200 with a message: data `{"error": {"message": "..."}}`, metadata
-/// `{"errorMsg": "..."}`, a bad product name plain text, an API gateway's
-/// failure `{"message": "..."}`. The message decides, in this order:
+/// What a CO-OPS body says before its data is read. A refusal comes with
+/// HTTP 400 since 2026-12 (200 before; read_refusal reads a 400), "no data"
+/// still with 200. The bodies: data `{"error": {"message": "..."}}`,
+/// metadata `{"errorMsg": "..."}`, a bad product name plain text, an API
+/// gateway's failure `{"message": "..."}`. The message decides, in this order:
 ///  - "No data was found", "No Predictions data was found": NoData;
 ///  - "Range Limit Exceeded": range_exceeded;
 ///  - "The station is not a valid station or there is system error":
@@ -330,6 +331,18 @@ enum class Api : std::uint8_t { data, metadata };
 /// skipped.
 [[nodiscard]] BodyClass classify_body(Api api, std::string_view body,
                                       std::string_view content_type);
+
+/// The refusal a CO-OPS answer with HTTP 400 states (decision 40): since
+/// 2026-12 both APIs send their refusals with 400 and the bodies
+/// classify_body reads. The body's classify_body ServiceError when it is a
+/// refusal envelope (is_service_refusal): `{"error": ...}` or
+/// `{"errorMsg": ...}` with a message, or plain text a message rule
+/// matches. Not a refusal, so nullopt: data, NoData, the gateway's
+/// `{"message": ...}`, markup, plain text no rule matches, an envelope
+/// without a message, and JSON that does not parse. The caller reports nullopt
+/// as the HTTP status; nothing is classified that the service did not say.
+[[nodiscard]] std::optional<ServiceError> read_refusal(
+    Api api, std::string_view body, std::string_view content_type);
 
 /// A datagetter body, read: its series as a Part (io/part.hpp: one column,
 /// or for wind wind_speed, wind_direction and wind_gust, each keyed by its

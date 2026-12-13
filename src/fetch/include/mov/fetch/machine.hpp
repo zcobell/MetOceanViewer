@@ -22,6 +22,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/cancelled.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
@@ -29,6 +30,7 @@
 #include "mov/fetch/policy.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/fetch/steps.hpp"
+#include "mov/io/wire/service.hpp"
 
 namespace mov::fetch {
 
@@ -167,6 +169,9 @@ class Machine {
   };
   struct Parsing {
     ExchangeId id;
+    /// The answer's status when it is not 2xx (a CO-OPS 400, decision 40):
+    /// the parse may only find the service's refusal in it.
+    std::optional<int> refusal_status;
   };
   struct Done {
     Result result;
@@ -316,7 +321,14 @@ class Machine {
     }
     const SlotRef ref = it->second;
     parsing_.erase(it);
+    const auto* parsing = std::get_if<Parsing>(&slot(ref).state);
+    const std::optional<int> refusal_status =
+        parsing == nullptr ? std::nullopt : parsing->refusal_status;
     slot(ref).state = Dropped{};
+    if (refusal_status) {
+      on_refusal_parsed(ref, *refusal_status, std::move(p.parsed), cx);
+      return;
+    }
     if (p.parsed) {
       slot(ref).warnings = std::move(p.parsed->warnings);
       slot(ref).state = Done{std::move(p.parsed->value)};
@@ -353,15 +365,20 @@ class Machine {
                    const Context& cx) {
     stats_.bytes += r.bytes;
     const Origin origin = slot(ref).origin;
-    switch (classify(origin, r.status)) {
+    switch (const Verdict verdict = classify(origin, r.status)) {
       case Verdict::accept:
+      case Verdict::refusal:
         if (r.rate_remaining and *r.rate_remaining <= 0) {
           cool_down(ref,
                     r.retry_after ? detail::bounded_delay(*r.retry_after)
                                   : options_.retry.base(),
                     cx);
         }
-        slot(ref).state = Parsing{id};
+        slot(ref).state =
+            Parsing{.id = id,
+                    .refusal_status = verdict == Verdict::refusal
+                                          ? std::optional<int>{r.status}
+                                          : std::nullopt};
         parsing_.emplace(id, ref);
         cx.out.emplace_back(
             Parse<Target>{.id = id, .target = slot(ref).target});
@@ -409,6 +426,32 @@ class Machine {
       return;
     }
     schedule_retry(ref, held, cx);
+  }
+
+  /// The parse of a body read for its refusal (Verdict::refusal): the
+  /// service's refusal (io::wire::is_service_refusal) decides as in a 200
+  /// (station_or_system retried once); our own failures (TaskFailed,
+  /// Cancelled) stay ours; anything else (data, no data, a parse error, the
+  /// gateway's message, the spec's HttpError) is the status itself.
+  void on_refusal_parsed(SlotRef ref, int status,
+                         std::expected<io::Read<Result>, Error> parsed,
+                         const Context& cx) {
+    if (not parsed) {
+      const Error& error = parsed.error();
+      const auto* service = std::get_if<ServiceError>(&error);
+      if (service != nullptr and
+          io::wire::is_service_refusal(service->code())) {
+        on_parse_error(ref, std::move(parsed).error(), cx);
+        return;
+      }
+      if (std::holds_alternative<TaskFailed>(error) or
+          std::holds_alternative<core::Cancelled>(error)) {
+        fail_unit(ref.node, std::move(parsed).error(), cx);
+        return;
+      }
+    }
+    fail_unit(ref.node, HttpError{.status = status, .origin = slot(ref).origin},
+              cx);
   }
 
   void on_parse_error(SlotRef ref, Error error, const Context& cx) {

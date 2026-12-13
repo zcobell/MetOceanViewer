@@ -5,7 +5,8 @@
 // unless MOV_LIVE_API=1; docs/providers-design.md §10.5): one small fetch
 // per provider through a Network over the real QnamTransport, as the app
 // and the CLI run them, with the Network's own retries. Structure only: the
-// fetch succeeds and has the shape the request asks for. An unreachable
+// fetch succeeds and has the shape the request asks for (or, for a refused
+// request, fails with the refusal). An unreachable
 // origin skips; any other failure fails, with its description.
 
 #include <QFuture>
@@ -25,6 +26,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/wire/github.hpp"
+#include "mov/io/wire/service.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/describe.hpp"
 #include "mov/providers/network.hpp"
@@ -107,6 +109,35 @@ TEST_CASE("CO-OPS: an hour of six-minute water level",
   const auto& value = value_of(r);
   REQUIRE(std::holds_alternative<core::TimeSeries>(value.data));
   CHECK(std::get<core::TimeSeries>(value.data).size() == 10);
+}
+
+TEST_CASE("CO-OPS: a refusal reaches the caller as the refusal it states",
+          "[providers][live][coops][decision-40]") {
+  mov::test::require_live_api();
+  // 8729840 has no IGLD (the cassette coops_refusal_400): HTTP 400 since
+  // 2026-12, read for its refusal through the real transport (decision 40).
+  const auto network = live_network();
+  mov::providers::CoopsProvider provider{*network};
+  const auto r = finish(
+      provider.fetch(
+          cc::Request{
+              .station = station<core::provider::Coops>("8729840"),
+              .range = span(at(2026, 10, 1), at(2026, 10, 1, 1)),
+              .product =
+                  cc::WaterLevel{
+                      .kind =
+                          cc::ObservedLevel{.series = cc::Observed::six_minute},
+                      .datum = cc::Datum::igld85}},
+          live_options),
+      drive_bound);
+  REQUIRE(r);
+  REQUIRE(not *r);
+  skip_if_unreachable(r->error());
+  const auto* refused =
+      std::get_if<mov::io::wire::ServiceError>(&r->error().error);
+  INFO(mov::providers::describe(r->error()));
+  REQUIRE(refused != nullptr);
+  CHECK(refused->code() == mov::io::wire::ServiceErrc::datum_unavailable);
 }
 
 TEST_CASE("USGS: two hours of discharge, resolved then fetched",

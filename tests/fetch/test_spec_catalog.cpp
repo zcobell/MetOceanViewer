@@ -104,6 +104,40 @@ TEST_CASE("a CO-OPS list the metadata API refuses fails a strict build",
   CHECK(std::holds_alternative<mov::io::wire::ServiceError>(r.error().error));
 }
 
+TEST_CASE("the metadata API's 400 is read for its refusal (decision 40)",
+          "[fetch][spec][catalog][decision-40]") {
+  SECTION("a refusal envelope is the ServiceError it states") {
+    SpecDriver<CoopsPlan> driver{[](const WireRequest&) {
+      auto c = coops("mdapi_error_type.json");
+      c->status = 400;
+      return c;
+    }};
+    const auto r = driver.run({.header = header()}, {}, at(2026, 10, 16));
+    REQUIRE(not r);
+    const auto* e = std::get_if<mov::io::wire::ServiceError>(&r.error().error);
+    REQUIRE(e != nullptr);
+    CHECK(e->code() == mov::io::wire::ServiceErrc::invalid_parameter);
+    CHECK(e->origin() == mov::io::wire::Origin::coops_metadata);
+    // The four lists go out together; none is retried.
+    CHECK(driver.sent().size() == 4);
+  }
+  SECTION("a datums.json 400 that states no refusal is HttpError 400") {
+    SpecDriver<CoopsPlan> driver{[](const WireRequest& w) {
+      auto c = coops_catalog(w);
+      if (url_of(w.target).find("/datums.json") != std::string::npos) {
+        c = Canned{
+            .status = 400, .body = "Bad Request", .content_type = "text/plain"};
+      }
+      return c;
+    }};
+    const auto r = driver.run({.header = header()}, {}, at(2026, 10, 16));
+    REQUIRE(not r);
+    CHECK(r.error().error ==
+          mov::fetch::Error{mov::fetch::HttpError{
+              .status = 400, .origin = mov::io::wire::Origin::coops_metadata}});
+  }
+}
+
 TEST_CASE("a USGS catalog follows its pages and groups rows into sites",
           "[fetch][spec][catalog]") {
   int page = 0;

@@ -329,7 +329,8 @@ class Job final : public JobBase {
         return S::parse(target,
                         fetch::Body{.text = view(answered.body),
                                     .content_type = view(answered.content_type),
-                                    .etag = answered.etag},
+                                    .etag = answered.etag,
+                                    .status = answered.response.status},
                         io::ReadContext{.limits = {}, .stop = token});
       });
     }).then(this, [this, id = parse.id](ParseResult r) {

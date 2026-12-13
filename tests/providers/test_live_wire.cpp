@@ -108,9 +108,16 @@ TEST_CASE("CO-OPS: a refusal is the data API's error envelope",
   const Reply r = get(coops_target(
       "1234567", level, span(at(2026, 10, 1), at(2026, 10, 1, 0, 13))));
   // HTTP 200 when the fixtures were recorded (2026-10); HTTP 400 with the
-  // same body since at least 2026-12-13 (providers-design section 1.1,
-  // 13.2). The envelope is what the parse reads either way.
+  // same body since at least 2026-12-13 (providers-design section 1.1). A
+  // 200 is classified, a 400 read for its refusal (decision 40): the
+  // envelope decides either way.
   REQUIRE((r.status == http_ok or r.status == http_bad_request));
+  if (r.status == http_bad_request) {
+    CHECK(wc::read_refusal(wc::Api::data, r.text(), r.type())
+              .transform(&wire::ServiceError::code) ==
+          wire::ServiceErrc::station_or_system);
+    return;
+  }
   const auto body = wc::classify_body(wc::Api::data, r.text(), r.type());
   const auto* refused = std::get_if<wire::ServiceError>(&body);
   REQUIRE(refused != nullptr);

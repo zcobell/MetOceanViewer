@@ -65,6 +65,7 @@ struct State {
   /// finished: on_finished runs inside the reply's own signal.
   std::unique_ptr<QNetworkReply> reply;
   QUrl url;
+  fetch::Origin origin;
   QPointer<QObject> receiver;
   Transport::Done done;
   fetch::ThroughputCheck check;
@@ -130,12 +131,6 @@ struct State {
   }
 }
 
-[[nodiscard]] bool is_success(int status) {
-  constexpr int ok_first = 200;
-  constexpr int ok_last = 299;
-  return status >= ok_first and status <= ok_last;
-}
-
 /// The response of a reply that carries an HTTP status.
 [[nodiscard]] Answered answered(QNetworkReply& reply, int status,
                                 QByteArray body) {
@@ -186,11 +181,14 @@ struct State {
     return transport_error(error);
   }
   // Qt refuses a compressed body past the decompression threshold with
-  // UnknownContentError (299), the status still 2xx. It also reports
-  // statuses it has no error for (a 429 among them) as 299: those are
-  // responses for the machine, their Retry-After included (Nate B1).
+  // UnknownContentError (299), the status kept. It also reports statuses it
+  // has no error for (a 429 among them) as 299. So the cap applies to a
+  // body the machine reads (a 2xx, a CO-OPS 400: decision 40); any other
+  // status is a response for the machine, its Retry-After included (Nate
+  // B1).
   if (error == QNetworkReply::UnknownContentError and
-      reply.hasRawHeader("Content-Encoding") and is_success(status.toInt())) {
+      reply.hasRawHeader("Content-Encoding") and
+      fetch::reads_body(fetch::classify(s.origin, status.toInt()))) {
     return fetch::TransportErrc::body_too_large;
   }
   return answered(reply, status.toInt(), std::move(s.body));
@@ -331,6 +329,7 @@ Exchange QnamTransport::start(HttpRequest request, QObject* receiver,
   auto state = std::make_shared<State>(State{
       .reply = nullptr,
       .url = request.url,
+      .origin = request.origin,
       .receiver = receiver,
       .done = std::move(done),
       .check = fetch::ThroughputCheck{limits_},

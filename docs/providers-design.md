@@ -77,7 +77,7 @@ program of §1.5 built against the pinned Qt 6.11.3.
 | Live (2026-10-15): more refusals. `datum=IGLD` where there is none: "There is no IGLD for the station: 8729840"; no datum: "Wrong Datum: Datum cannot be null or empty ***station=…"; begin after end: "Wrong Date: … The end date should be greater than the begin date"; a bad product name: a **plain-text** body; a transient gateway failure: `{"message": "Network error communicating with endpoint"}`; the metadata API: `{"errorMsg": "Invalid type specified: …"}`; `datums.json` of an unknown or air-gap station: HTTP 200 with `"datums": null`. | live |
 | Live (2026-10-15): Great Lakes `datums.json` (9063020 Buffalo) lists only `GL_LWD` (173.5, an IGLD85 height), with no MSL, STND or IGLD, while the data API serves `datum=IGLD` and `STND` there (equal values: the station datum is IGLD85) and refuses MSL and MLLW ("There is no MSL for the station"). So IGLD comes from the list's `greatlakes`, not from `datums.json`. | live |
 | Live (2026-10-15): one-minute water level. `type=1minute` lists 257 stations; every water-level station with an active `Tsunami WL` sensor (236) is in it, plus 16 without one. 8771972 (Backup WL, Tsunami WL inactive) serves 1-minute data; 8518979 (in the list) and 8311062 (neither) return "No data was found". Neither rule is exact; P2 takes the sensor (§4.8). | live |
-| Live (2026-12-13, P8): **refusals are HTTP 400**, with the same bodies (the recorded refusals of `tests/fixtures/io/coops/` re-recorded byte for byte: a bad station, range, datum, date or product, and the metadata API's `errorMsg`). "No data was found" and "No Predictions data was found" are still HTTP 200. PA §2.2 and §4.3 below had 200. The fetch machine fails a 400 without reading its body (§5.3), so these refusals reach the user as `HttpError{400}`, not their `ServiceError`, and `station_or_system` is not retried: open question, §13.2. | live |
+| Live (2026-12-13, P8): **refusals are HTTP 400**, with the same bodies (the recorded refusals of `tests/fixtures/io/coops/` re-recorded byte for byte: a bad station, range, datum, date or product, and the metadata API's `errorMsg`). "No data was found" and "No Predictions data was found" are still HTTP 200. PA §2.2 had 200. A CO-OPS 400 is read for its refusal (decision 40; §4.3, §5.3): the user gets the refusal's `ServiceError`, and `station_or_system` is retried once, as with 200. | live |
 | Live (2026-12-13, P8): every response comes with `Content-Encoding: gzip` when asked (Qt asks). Ratios (decompressed / on the wire): `water_level` 6-minute over a month (the longest window) 557 KB / 14.4; `one_minute_water_level` over four days 218 KB / 8.8; `hourly_height` over a year 542 KB / 10.3; 6-minute `predictions` over a month 8.0, over a year 3.3 MB / 8.1; `wind` over a month 607 KB / 9.8; `stations.json` water levels with details and sensors 1.29 MB / 22.3, tide predictions 2.04 MB / 17.1; one `datums.json` 2 KB / 3.1. The largest body a plan asks for is a year of predictions, 3.3 MB, a twentieth of the 64 MiB cap. | live |
 
 ### 1.2 USGS Water Data
@@ -608,7 +608,7 @@ parser-callback pattern (decode at `object_end`, discard).
 
 | Parser | Output | Notes |
 |---|---|---|
-| `coops::classify_body(body)` | `variant<Payload, NoData, ServiceError>` | Errors are HTTP 200 with `{"error":{"message":…}}`. "No data was found" → `NoData`; "Range Limit Exceeded" → `range_exceeded` (a planner bug); "The station is not a valid station or there is system error." → **`station_or_system`** (ambiguous by design: retried once, §5.5); "Wrong Datum" / "supported Datum values" → `datum_unavailable`; else `unknown`. Messages are cut to 120 B on a UTF-8 boundary (`detail::truncate_utf8`). Each mapping pinned by a recorded body. |
+| `coops::classify_body(body)` | `variant<Payload, NoData, ServiceError>` | Errors are HTTP 400 (HTTP 200 until 2026-12, §1.1) with `{"error":{"message":…}}`; "no data" is still HTTP 200. A 400's body goes through `coops::read_refusal(api, body, content_type) -> optional<ServiceError>` (decision 40): `classify_body`'s `ServiceError` when the body is the service's refusal (`io::wire::is_service_refusal`: an `error` or `errorMsg` envelope with a message, or plain text a rule matches), else nothing (the gateway's message, markup, plain text no rule matches, an envelope without a message, data, no data, JSON that does not parse), which the spec reports as `HttpError{400}`. "No data was found" → `NoData`; "Range Limit Exceeded" → `range_exceeded` (a planner bug); "The station is not a valid station or there is system error." → **`station_or_system`** (ambiguous by design: retried once, §5.5); "Wrong Datum" / "supported Datum values" → `datum_unavailable`; else `unknown`. Messages are cut to 120 B on a UTF-8 boundary (`detail::truncate_utf8`). Each mapping pinned by a recorded body. |
 | `coops::parse_data(body, kind, ctx)` | `Read<Part>` | `t` via `parse_utc_datetime`; `v` (or `s`/`d`/`g`) via `detail::parse_double`; `""` → Missing; non-zero `f` flags kept and counted (`suspect_samples_kept`, subject `coops:f`); `q == "p"` counted (`provisional_samples`) |
 | `coops::parse_predictions(body, ctx)` | `Read<Part>` | the `{"predictions": […]}` envelope |
 | `coops::parse_stations(body, ctx)` | `Read<vector<CoopsStationRecord>>` | id via `StationId::make`; a record whose id, position or dates fail is **skipped and counted** (`station_skipped`, subject the raw id cut to 120 B); `established`/`removed` → `ValidRange` (`""` ongoing; no 2050, L9); sensors with `status == 1` → products by a pinned name table; unknown names counted (`unknown_sensor`) |
@@ -1065,7 +1065,7 @@ struct RetryPolicy {
   std::chrono::milliseconds base = std::chrono::seconds{1}, cap = std::chrono::seconds{30};
   std::chrono::seconds max_retry_after = std::chrono::seconds{120};   // longer: RateLimited, no wait
 };
-enum class Verdict : std::uint8_t { accept, retry, absent /*NDBC 404*/, cool_down /*429*/, fail };
+enum class Verdict : std::uint8_t { accept, refusal /*CO-OPS 400*/, retry, absent /*NDBC 404*/, cool_down /*429*/, fail };
 [[nodiscard]] constexpr Verdict classify(Origin, int status) noexcept;
 [[nodiscard]] constexpr Verdict classify(TransportErrc) noexcept;
 /// Retry-After as delta-seconds, or an HTTP-date taken relative to the response's own
@@ -1094,6 +1094,17 @@ struct ExchangeLimits {
   `X-RateLimit-Remaining: 0` is a 429 without `Retry-After`. Queued exchanges to that
   origin wait; the exchange that got the 429 is retried after the cool-down.
 - **`station_or_system`** is retried once, then fails.
+- **A CO-OPS 400** (data or metadata API; decision 40) is `refusal`: the body is parsed
+  as a 200's would be, but only for the refusal it states (`Body::status`,
+  `coops::refusal_of`). A service refusal (`io::wire::is_service_refusal`) then decides
+  as in a 200 (`station_or_system` once, every other refusal at once); `TaskFailed` and
+  `Cancelled` stay as they are (our failures, not the server's); any other outcome of
+  the parse (data, no data, a parse error, the gateway's message, a body that states
+  no refusal) fails the unit `HttpError{400}`. The machine enforces this whatever the
+  spec returns. Every other 4xx, and a 400 from any
+  other origin, fails without its body being read. The body caps are those of a 200:
+  the transport counts the body of every status, and refuses a compressed bomb in any
+  body the machine reads (`reads_body`).
 - **`gateway`** (an API gateway's own failure in a 200 body, P2: CO-OPS's
   `{"message": "Network error communicating with endpoint"}`) is transient: retried with
   backoff as a 5xx is, under the same attempt limit.
@@ -1433,7 +1444,7 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
 | `Transport::start(const fetch::Send&, const RequestHeaders&, receiver, Done)` | `start(HttpRequest{url, origin, user_agent, optional<ApiKey>, optional<EntityTag> if_none_match}, receiver, Done)`, `Done` taking `Completion = variant<Answered{Response, body, content_type, optional<EntityTag>}, TransportErrc>`; `Exchange` owns an `ExchangeControl`. The key is revealed into its header by the transport only. An ETag is `EntityTag` (1-1024 visible ASCII bytes) from the body onward | The Network builds the request, so a transport sees only HTTP. A failure has no body, and a malformed ETag cannot travel back into If-None-Match (P7 review, Ben 4, 7). |
 | The key "for Origin::usgs" | Attached when the URL's origin (`io::wire::origin_of(wire.target)`) is USGS, with a `Q_ASSERT` that the spec's origin agrees; a fetch test checks `S::origin(t) == origin_of(S::wire(t).target)` for every spec (Nate S3) | The URL is what goes on the wire. |
 | Redirects "only https with the request's own host and port" | The request's own scheme, host and port | Every request is https (`base()`, `Verbatim`), so it is the same rule; stated this way it is testable over loopback http, where the fourth same-origin redirect, another port and another scheme are each refused. |
-| Body cap: the transport counts decompressed bytes | `fetch::ThroughputCheck` judges the bytes read at every `readyRead` and at the final `readAll` in `on_finished` (Nate N1) (body cap and `too_slow`); a network-level error (Qt's 1-199) wins over a status already received; Qt's `UnknownContentError` (299) with `Content-Encoding` is `body_too_large` only on a 2xx: Qt also reports statuses it has no error for (429 among them) as 299, and those are responses (Nate B1: a gzipped 429 is `Response{429, Retry-After}`). An ordinary-ratio gzip body (about 3:1, under Qt's bomb check) past the cap is refused by our count | A timeout or a dropped connection after the headers cuts the body: it is not a response. |
+| Body cap: the transport counts decompressed bytes | `fetch::ThroughputCheck` judges the bytes read at every `readyRead` and at the final `readAll` in `on_finished` (Nate N1) (body cap and `too_slow`); a network-level error (Qt's 1-199) wins over a status already received; Qt's `UnknownContentError` (299) with `Content-Encoding` is `body_too_large` only on a body the machine reads (a 2xx; a CO-OPS 400 since decision 40): Qt also reports statuses it has no error for (429 among them) as 299, and those are responses (Nate B1: a gzipped 429 is `Response{429, Retry-After}`). An ordinary-ratio gzip body (about 3:1, under Qt's bomb check) past the cap is refused by our count | A timeout or a dropped connection after the headers cuts the body: it is not a response. |
 | Abort | `QnamExchange::abort` cuts the handlers and deletes the reply at once; only `on_finished` (inside the reply's signal) defers the delete. A completion already posted when an abort lands is dropped at delivery | Nothing of an aborted exchange waits for the event loop (Bryce 7; the destroy-mid-flight test runs under asan-qt). |
 | The gate is released when a completion arrives | After the machine has seen the completion | A 429's `CoolDown` reaches the gate before the next exchange to that origin is admitted (the tests' two jobs on NDBC). |
 | `OriginGate` keyed by `KeyPresence` | `set_usgs_key` calls `OriginGate::set_key`: queues, tickets in flight and cool-downs stay, and the new limits apply at once | Rebuilding the gate when idle could wait forever and dropped pending cool-downs (P7 review). |
@@ -1454,6 +1465,7 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
 | fetch's `ndbc::month_token` dropped for io's | Kept; a test pins the two equal | Removing P6's public function is not P7's to do. |
 | §10.6: providers 85 % | coverage-qt gates `src/providers` at the overall 80 % on its own (87.8 % at P7; fetch 96.3 %); the CI coverage job runs coverage-qt | The Qt-free layers' surplus cannot carry it; the target stays 85 %. |
 | Sanitizers on the Qt layers | The `asan-qt` preset (asan plus the Qt layers; its tests the `qt` label, offscreen) and the CI job `sanitizers-qt` (Nate S4) | B23, the destroy-mid-exchange test and the job's pool tasks are lifetime claims; ASan checks them. |
+| `Body` is an accepted (2xx) exchange's | `Body` also carries the HTTP `status` (`success()` for 2xx), which the job and the spec driver fill from the response; the CO-OPS parses (`DataSpec`, `CoopsListsSpec`, `CoopsDatumsSpec`) read a non-2xx body only through `coops::refusal_of(api, body)` (`io::wire::coops::read_refusal`, else `HttpError` with the status). The machine keeps the status of a `refusal` exchange in its `Parsing` slot and fails anything from that parse but a service refusal (`is_service_refusal`), `TaskFailed` or `Cancelled` as `HttpError` (decision 40, 2026-12-12). The Qt transport counts every status's body against the cap; Qt's decompression refusal (299) is `body_too_large` for a body the machine reads (`fetch::reads_body(classify(origin, status))`: a 2xx or a CO-OPS 400), so a bomb at a CO-OPS 400 is refused as at 200 and one at a USGS 400 stays a response (tested, with a gzipped 400 refusal that arrives whole) | CO-OPS sends its refusals with 400 since 2026-12 (§1.1); a refusal decides as designed in §4.3, and nothing is classified that the service did not say. |
 | N6 (drop NDBC stations whose every feed is `"n"`) | Not done | On the live list of 2026-10-16 14:55Z (1306 stations), 342 stations list every feed `"n"`, among them 41002 and 42040, which serve standard met: the flags do not say what a station serves. Only DART-only stations are hidden (decision 39). |
 
 ---
@@ -1780,7 +1792,7 @@ of §10.5 and its workflow. Recorded on 2026-12-13 (provenance in
 | One NDBC station | Each NDBC check asks several stations (buoys 41002, 44013, 46042; C-MAN KATP, CWCI) and passes on the first that serves; the end-to-end fetch moves to the next buoy on `NoData`. Last year's October to December are probed only once finalized (two months after each ends) | 41002 stopped reporting on 2026-10-03 (its October file ends there, `realtime2/41002.txt` is 404): a silent buoy is neither an outage of the origin nor a changed shape. |
 | NDBC: "month codes 10–12 try `a`/`b`/`c` and then decimal until §1.3 is verified" (§5.2) | October's `a` verified, its decimal spelling 404; the plan still tries the decimal spelling after a missing letter for all three months | November and December were not finalized on 2026-12-13. The rule lifts when all three are verified (the live probe checks each once finalized); until then an unfinalized late month costs one extra 404. |
 | `live-api.yml`: nightly, `continue-on-error`, `ctest -L live`, one deduplicated issue | As designed, on `dev-qt`, building only the new `live_api_tests` target (every `mov_add_test(… LIVE …)` executable, collected in `tests/CMakeLists.txt`). The issue (label `live-api`, created if missing; title "Nightly live-API check failed") is opened, or commented on, after any failed step, with the run's link and `LastTestsFailed.log`. The secret `USGS_API_KEY` reaches the tests as `MOV_USGS_API_KEY` (the CLI's variable, §8), and `live::get` refuses a key for any origin but USGS. The issue step also runs when the job is cancelled (its timeout). Scheduled runs come from the default branch only, so the job runs nightly once v5 is merged to `master`; until then only by hand on a branch. Not yet run on GitHub (CI is off); checked locally with actionlint 1.7.12 and shellcheck | A build failure also needs a look; one issue per failure streak keeps the noise down. |
-| CO-OPS refusals "are HTTP 200" (§4.3) | They are HTTP 400 now (§1.1); the live check accepts either status and reads the envelope; the cassette `coops_refusal_400` pins today's `HttpError{400}` | The fix is a policy choice, Q6 (§13.2). |
+| CO-OPS refusals "are HTTP 200" (§4.3) | They are HTTP 400 now (§1.1). The live wire check accepts either status and reads the envelope (`read_refusal` for a 400); the end-to-end check fetches a datum the station lacks and expects `datum_unavailable`; the cassette `coops_refusal_400` pins the classified `ServiceError` | Decision 40 (Q6, §13.2): a CO-OPS 400 is read for its refusal. |
 | "Missing fixtures" (PA §1.9, §2.6, §3.5, §6) | P2–P4 recorded most of them. Not recorded: `high_low`, `daily_mean`, `f=csv` pages and GitHub's `/releases` list (v5 does not ask for them); a USGS 429 (only by exceeding the rate limit); PA's "tidal site" USGS-02492000 (it is Bogue Chitto River near Bush, LA, a stream site) | Nothing v5 reads is left unrecorded. |
 
 Review (neckbeard-nate, jason-turner) changed the live tier as the rows above describe:
@@ -1882,17 +1894,12 @@ when both are done.
 
 ### 13.2 New questions
 
-**Q6 (P8, 2026-12-13): CO-OPS refusals now come with HTTP 400** (§1.1). §4.3 classifies
-them by their message (`station_or_system` retried once, `datum_unavailable`,
-`range_exceeded`, …) on the assumption that they come with HTTP 200; §5.3 fails every 4xx
-without reading its body. Today a refusal is `HttpError{400, coops_data}` (or
-`coops_metadata`) and `station_or_system` is not retried (the cassette
-`coops_refusal_400` pins this). Options: (a) accept a CO-OPS 400 into the parse, as a
-200, so `classify_body` decides, as designed; (b) keep `HttpError` for every 4xx, as for
-USGS (§4.9), and drop the `station_or_system` retry; (c) carry the classified body inside
-`HttpError` for the message. P8 changed nothing: the owner decides.
+**Q6 (P8, 2026-12-13): CO-OPS refusals now come with HTTP 400** (§1.1). Closed: decided
+2026-12-12 as option (a), decision 40 in `docs/rearchitecture-plan.md` §6. A CO-OPS 400
+is read for its refusal, so `classify_body` decides as designed (§4.3, §5.3, §6.11); a
+400 whose body states no refusal stays `HttpError{400}`.
 
-Otherwise none open. The daily CSV column question was decided on 2026-10-09: a daily file names
+None open. The daily CSV column question was decided on 2026-10-09: a daily file names
 its column `date`, so a reader cannot take a local day for a UTC instant (D34).
 
 ### 13.3 Sync items for other documents (applied in H0)

@@ -644,6 +644,17 @@ open. Do not guess; ask before proceeding past the phase that needs them.
     2026-10-16 14:55Z (1306 stations), 342 stations list every feed `"n"`, among them
     41002 and 42040, which serve standard met; 41 were DART-only. So a station whose
     every flag is `"n"` is kept (`docs/providers-design.md` §6.11).
+40. **A CO-OPS 400 is read for its refusal (decided 2026-12-12).** Since 2026-12 both
+    CO-OPS APIs send their refusals (bad station, range, datum, date or product; the
+    metadata API's `errorMsg`) with HTTP 400 and the bodies they used to send with
+    200. For the CO-OPS origins (data and metadata) a 400's body is read as a 200
+    refusal's was: the user gets the refusal's class and words (`datum_unavailable`,
+    `range_exceeded`, …), and `station_or_system` is still retried once. A 400 whose
+    body is not a refusal envelope (the gateway's message, markup, plain text no
+    rule matches, an envelope without a message, data, no data, a body that does
+    not parse) stays `HttpError{400}`.
+    Every other status, and a 400 from any other origin, is unchanged; the body caps
+    are those of a 200 (`docs/providers-design.md` §4.3, §5.3, Q6 in §13.2).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
