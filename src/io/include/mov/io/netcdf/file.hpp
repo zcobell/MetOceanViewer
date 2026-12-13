@@ -56,10 +56,13 @@ using NcBodyFunction = std::function<std::expected<void, Error>(NewFile&)>;
 /// integers as int64, floating-point values as double.
 using AttNumbers = std::variant<std::vector<std::int64_t>, std::vector<double>>;
 
-/// write_netcdf_atomic with its stages exposed to a FaultInjector (tests).
+/// write_netcdf_atomic with its stages exposed to a FaultInjector (tests),
+/// and a stop token checked after the file is closed, before the rename: a
+/// stop requested by then is Cancelled, with the target as it was.
 [[nodiscard]] std::expected<void, Error> write_netcdf_atomic_impl(
     const std::filesystem::path& target, const ReadLimits& limits,
-    const NcBodyFunction& body, const io::detail::FaultInjector& fault = {});
+    const NcBodyFunction& body, const io::detail::FaultInjector& fault = {},
+    const core::StopToken& stop = {});
 
 /// The netCDF id, the path errors name and the limits, with the inquiries
 /// File and NewFile share. Not part of the API.
@@ -441,7 +444,7 @@ class NewFile : private detail::Dataset {
   friend std::expected<void, Error> detail::write_netcdf_atomic_impl(
       const std::filesystem::path& target, const ReadLimits& limits,
       const detail::NcBodyFunction& body,
-      const io::detail::FaultInjector& fault);
+      const io::detail::FaultInjector& fault, const core::StopToken& stop);
 
   NewFile(int ncid, std::filesystem::path target,
           const ReadLimits& limits) noexcept

@@ -222,9 +222,11 @@ std::expected<std::vector<Warning>, Error> validate_station_netcdf(
 
 std::expected<std::vector<Warning>, Error> write_station_netcdf(
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
-    const StationNcWriteOptions& options, std::chrono::sys_seconds now) {
+    const StationNcWriteOptions& options, std::chrono::sys_seconds now,
+    const StopToken& stop) {
   return checked_table(stations).and_then([&](const DailyTable& d) {
-    return sn::write_table(path, d.table, options, now, {}, d.column);
+    return sn::write_table(path, d.table, options, now, d.column,
+                           {.fault = {}, .stop = stop});
   });
 }
 

@@ -988,15 +988,22 @@ std::expected<void, Error> put_column(nc::NewFile& file, const ColumnPlan& c,
 std::expected<void, Error> write_body(nc::NewFile& file, const Plan& plan,
                                       const core::StationTable& table,
                                       const StationNcWriteOptions& options,
-                                      std::chrono::sys_seconds now) {
+                                      std::chrono::sys_seconds now,
+                                      const StopToken& stop) {
   auto done = define_dims(file, plan)
                   .and_then([&](const Dims& d) {
                     return define_all(file, plan, d, options, now);
                   })
                   .and_then([&] { return put_stations(file, plan, table); })
                   .and_then([&] { return put_times(file, plan, table); });
+  // Between the columns, the large writes: a stop abandons the file.
   for (const ColumnPlan& c : plan.columns) {
-    done = done.and_then([&] { return put_column(file, c, table); });
+    done = done.and_then([&]() -> std::expected<void, Error> {
+      if (stop.stop_requested()) {
+        return std::unexpected{Error{Cancelled{}}};
+      }
+      return put_column(file, c, table);
+    });
   }
   return done;
 }
@@ -1021,7 +1028,7 @@ std::expected<std::vector<Warning>, Error> validate_table(
 std::expected<std::vector<Warning>, Error> write_table(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
-    const FaultInjector& fault, const MaybeDaily& daily) {
+    const MaybeDaily& daily, const WriteControl& control) {
   auto plan = plan_write(table, options, {}, daily);
   if (not plan) {
     return std::unexpected{std::move(plan).error()};
@@ -1029,9 +1036,9 @@ std::expected<std::vector<Warning>, Error> write_table(
   auto written = nc::detail::write_netcdf_atomic_impl(
       path, ReadLimits{},
       [&](nc::NewFile& file) {
-        return write_body(file, *plan, table, options, now);
+        return write_body(file, *plan, table, options, now, control.stop);
       },
-      fault);
+      control.fault, control.stop);
   if (not written) {
     return std::unexpected{std::move(written).error()};
   }
@@ -1050,8 +1057,8 @@ std::expected<std::vector<Warning>, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
     const FaultInjector& fault) {
-  return station_nc::write_table(path, table, options, now, fault,
-                                 std::nullopt);
+  return station_nc::write_table(path, table, options, now, std::nullopt,
+                                 {.fault = fault, .stop = {}});
 }
 
 }  // namespace detail
@@ -1063,8 +1070,10 @@ std::expected<std::vector<Warning>, Error> validate_station_netcdf(
 
 std::expected<std::vector<Warning>, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
-    const StationNcWriteOptions& options, std::chrono::sys_seconds now) {
-  return detail::write_station_netcdf(path, table, options, now, {});
+    const StationNcWriteOptions& options, std::chrono::sys_seconds now,
+    const StopToken& stop) {
+  return detail::station_nc::write_table(
+      path, table, options, now, std::nullopt, {.fault = {}, .stop = stop});
 }
 
 }  // namespace mov::io

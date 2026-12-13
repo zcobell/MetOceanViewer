@@ -176,11 +176,15 @@ validate_station_netcdf(const core::StationTable& table,
 /// generic quantities keep theirs (udunits spelling; no `units` when there
 /// is none).
 ///
+/// `stop` is checked between the data variables and before the rename: a
+/// stop is Cancelled, the file abandoned and the target as it was.
+///
 /// Errors: validate_station_netcdf's, then FileError and NcError from the
-/// atomic write. Warnings: validate_station_netcdf's.
+/// atomic write, and Cancelled. Warnings: validate_station_netcdf's.
 [[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
     const std::filesystem::path& path, const core::StationTable& table,
-    const StationNcWriteOptions& options, std::chrono::sys_seconds now);
+    const StationNcWriteOptions& options, std::chrono::sys_seconds now,
+    const StopToken& stop = {});
 
 /// Every station of the file, in file order: what a caller asks for when it
 /// wants the whole file without inspecting it first. It is explicit, never a
@@ -468,10 +472,11 @@ validate_station_netcdf(std::span<const DailyAtStation> stations,
 ///    sublocation (empty: none), written only when one has one, and named
 ///    in `coordinates`.
 /// Errors and warnings: the daily validate_station_netcdf's, then FileError
-/// and NcError from the atomic write.
+/// and NcError from the atomic write; `stop` as for a table.
 [[nodiscard]] std::expected<std::vector<Warning>, Error> write_station_netcdf(
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
-    const StationNcWriteOptions& options, std::chrono::sys_seconds now);
+    const StationNcWriteOptions& options, std::chrono::sys_seconds now,
+    const StopToken& stop = {});
 
 /// The origin of a daily file: what V5Origin says of it, the statistic
 /// always there.

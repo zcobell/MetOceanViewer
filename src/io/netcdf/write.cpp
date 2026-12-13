@@ -344,7 +344,8 @@ namespace detail {
 
 std::expected<void, Error> write_netcdf_atomic_impl(
     const std::filesystem::path& target, const ReadLimits& limits,
-    const NcBodyFunction& body, const io::detail::FaultInjector& fault) {
+    const NcBodyFunction& body, const io::detail::FaultInjector& fault,
+    const core::StopToken& stop) {
   using io::detail::AtomicStage;
   const auto file_error = [&target](FileOp op, std::error_code ec) {
     return std::unexpected{
@@ -381,6 +382,9 @@ std::expected<void, Error> write_netcdf_atomic_impl(
   }
   if (fault.fails(AtomicStage::close)) {
     return file_error(FileOp::close, fault.code);
+  }
+  if (stop.stop_requested()) {
+    return std::unexpected{Error{Cancelled{}}};
   }
   if (auto committed = io::detail::commit_temp(target, temp, fault);
       not committed) {

@@ -95,14 +95,21 @@ concept AtomicTextBody =
 /// the exception propagates. An existing target without owner write permission
 /// is `permission_denied`; otherwise the new file has the permission bits of
 /// the old one. A symbolic link at `path` is replaced, not followed.
+///
+/// `stop` is checked after the body, before the rename: a stop requested by
+/// then is Cancelled and the target is as it was. (A body that streams checks
+/// it between its chunks as well; see csv_export.cpp.)
 template <AtomicTextBody Body>
 [[nodiscard]] std::expected<void, Error> write_file_atomic(
-    const std::filesystem::path& path, Body&& body) {
+    const std::filesystem::path& path, Body&& body,
+    const StopToken& stop = {}) {
   return detail::write_text_atomic(
-      path, [&body](std::ostream& out) -> detail::TextBodyResult {
+      path,
+      [&body](std::ostream& out) -> detail::TextBodyResult {
         return std::invoke(std::forward<Body>(body), out)
             .transform_error(lift<Error>);
-      });
+      },
+      {}, stop);
 }
 
 }  // namespace mov::io

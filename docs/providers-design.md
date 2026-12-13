@@ -7,8 +7,10 @@ layers, gates and build plumbing), P1 (§3, the core vocabulary; its deviations 
 revision 2 are in §3.7), P2 (§4, the CO-OPS wire formats; deviations in §4.8), P3
 (§4, the USGS wire formats; deviations in §4.9), P4 (§4, the NDBC wire formats and
 `gunzip`; deviations in §4.10), P5a (§4.6, §4.7: the station catalog and the series
-JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12) and P6
-(§5, the fetch layer; its deviations are in §5.7); nothing else from P7 on. Phase 2
+JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12), P6
+(§5, the fetch layer; its deviations are in §5.7) and P9a (§9, the CLI skeleton,
+`convert` and `hwm-stats`; deviations in §9.5, user guide in `docs/cli.md`); nothing else
+from P7 on. Phase 2
 (`core`, `io`) is as built;
 the tide engine work packages H1–H9 of `docs/harmonics-engine.md` have not started. Where a header written later disagrees with
 this page, the header wins and this page gets fixed.
@@ -1585,6 +1587,23 @@ switch that replaces its transport.
 | `-o FILE` (`.imeds`/`.nc`) | `-o FILE` + `--format` (also CSV, JSON) |
 | XTide output labelled MLLW whatever happened (B24) | the series meta carries the real datum |
 | `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentred origin R², D25) |
+
+### 9.5 As built (P9a): deviations
+
+P9a built the skeleton and the commands that need no network: `convert` and `hwm-stats`.
+`docs/cli.md` documents both.
+
+| Revision 2 | As built | Why |
+|---|---|---|
+| `main()` builds `QCoreApplication` and `exec()`s once; `run` parses with `QCommandLineParser` into `ParsedArgs`, then `to_command(ParsedArgs)` | `to_command(span<string_view>)` scans argv itself (subcommands, `--name value` and `--name=value`, `-o`, `-h`, `--`, one occurrence per option). `mov_cli` and `metocean-data` are Qt-free and build in every preset. `main()` hands `run` the terminal and the clock. | `QCommandLineParser` has no subcommands, and with it the parser could only be tested in the Qt presets. The offline commands have no event loop to run. P9b adds the Qt edge for `fetch` and `stations`: `QCoreApplication`, one `exec()`, and the providers in `Services`. |
+| SIGINT: flag plus a self-pipe byte (POSIX), a queued call (Windows); exit 130 because the flag is set | The handler counts the signal in a lock-free atomic; the second ends the process with `_Exit(130)` (Windows: `SetConsoleCtrlHandler`, the second Ctrl-C `TerminateProcess(130)`). A SIGINT ignored at start (a background job) stays ignored. There is no self-pipe yet: the commands poll the flag through io's `StopToken`. The commit of a file output is the decision point: a run that committed before the flag took effect exits 0, so 130 always means the target is untouched. | There is no event loop to wake in P9a; P9b adds the wake-up (a self-pipe watched by a `QSocketNotifier`, or a queued call). After the commit, 130 would claim an untouched target that is not. |
+| `convert IN -o OUT [--format] [--crs] [--stations] [--cold-start]` | Adds `--station-file`, `--kind` (ADCIRC), `--variable` and `--layer` (D-Flow FM). `--crs` is required for model output. Each option applies to some input kinds; given for any other kind, or missing where required, it is a usage error after detection (exit 2). | The ADCIRC ASCII and D-Flow readers need these values, and the readers take no default CRS (CD §5). Ignoring an option silently would hide a mistake. |
+| `hwm-stats FILE [--units ft\|m] ...` | `--units` is required. The text report keeps v4's lines and adds the mean error and the error classes. `--format json` writes `metoceanviewer-hwm-stats` 1.0 (`docs/cli.md` §2). No wet mark is exit 3; the other `HwmStatsError`s are exit 1. | The file does not say its unit, and a silent default would mislabel the report (the `--datum` argument of §9.1). |
+| CSV, JSON and IMEDS stream into the output | `convert` writes files through io's writers, which take a `core::StopToken` (the interrupt flag): checked between the 64 KiB chunks of the text writers, between the data variables of the station netCDF writer, and before every rename (`write_file_atomic`, `write_netcdf_atomic_impl`). A stop is `Cancelled` with the target as it was. Standard output is still formatted whole (it is written only on success). Measured (release, 2,000,000 samples, 58 MB of IMEDS in): peak RSS CSV 190 → 109 MiB, JSON 175 → 109 MiB, IMEDS 150 → 109 MiB, netCDF 109 → 109 MiB; what remains is the input table. | The streaming the design asked for, and an interrupt honoured mid-write. |
+| EPIPE: SIGPIPE ignored, a write that fails with EPIPE ends quietly | Also on Windows: a failed `_write` whose `_doserrno` is `ERROR_NO_DATA` or `ERROR_BROKEN_PIPE` is EPIPE. A write that makes no progress is EIO. | The CRT does not map a closed pipe to EPIPE everywhere. |
+| `-o FILE` | An existing target that is not a regular file (directory, FIFO, device, symbolic link) is a usage error; `-` as an input is refused. | The atomic write would replace a link or could not write a FIFO; standard input is not an input format. |
+| `describe()` per error type | One place, `src/cli/describe.cpp`: the variants are visited, and each enum has a table checked against its enumerator order at compile time. A netCDF-C status prints as netCDF-C's text (`io::nc::status_text`, `nc_strerror`) and its number. | Keeps lizard's complexity bound; the CLI may not include `<netcdf.h>`. |
+| `convert` input | Daily station netCDF files (SN 16) are read with `read_daily_station_netcdf` and written as daily station netCDF, daily CSV or series JSON; IMEDS output of daily input is a usage error (`io::accepts_daily`), before the data is read. | Decision 34. |
 
 ---
 

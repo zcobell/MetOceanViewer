@@ -45,10 +45,16 @@ struct DailyColumn {
     const core::StationTable& table, const StationNcWriteOptions& options,
     const StationNcWriteLimits& limits,
     const std::optional<DailyColumn>& daily);
+/// How a write runs: the atomic write's test hooks and the stop token
+/// (checked between the data variables and before the rename).
+struct WriteControl {
+  FaultInjector fault{};
+  core::StopToken stop{};
+};
 [[nodiscard]] std::expected<std::vector<Warning>, Error> write_table(
     const std::filesystem::path& path, const core::StationTable& table,
     const StationNcWriteOptions& options, std::chrono::sys_seconds now,
-    const FaultInjector& fault, const std::optional<DailyColumn>& daily);
+    const std::optional<DailyColumn>& daily, const WriteControl& control);
 
 /// The daily values of the table a daily file was read into: its stations
 /// in order, each with its days (a time that is not 00:00 is

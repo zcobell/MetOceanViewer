@@ -218,19 +218,20 @@ std::string format_with(const Emit& emit) {
   return out;
 }
 
-// An emitter's text, written atomically in 64 KiB chunks.
+// An emitter's text, written atomically in 64 KiB chunks; `stop` is checked
+// before each chunk and before the rename.
 template <class Emit>
 std::expected<void, Error> write_with(const std::filesystem::path& path,
-                                      const Emit& emit) {
+                                      const Emit& emit, const StopToken& stop) {
   return write_file_atomic(
-      path, [&emit](std::ostream& out) -> std::expected<void, FileError> {
-        emit(chunk_bytes, [&out](std::string& buffer) {
-          out.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-          buffer.clear();
-          return static_cast<bool>(out);  // a full disk stops the export
-        });
-        return {};
-      });
+      path,
+      [&emit, &stop](std::ostream& out) {
+        detail::ChunkSink sink{out, stop};
+        emit(chunk_bytes,
+             [&sink](std::string& buffer) { return sink(buffer); });
+        return sink.body_result();
+      },
+      stop);
 }
 
 }  // namespace
@@ -242,10 +243,14 @@ std::string format_csv(const core::StationTable& table) {
 }
 
 std::expected<void, Error> write_csv(const std::filesystem::path& path,
-                                     const core::StationTable& table) {
-  return write_with(path, [&table](std::size_t chunk, auto flush) {
-    emit_csv(table, chunk, flush);
-  });
+                                     const core::StationTable& table,
+                                     const StopToken& stop) {
+  return write_with(
+      path,
+      [&table](std::size_t chunk, auto flush) {
+        emit_csv(table, chunk, flush);
+      },
+      stop);
 }
 
 std::string format_csv(std::span<const DailyAtStation> stations) {
@@ -255,10 +260,14 @@ std::string format_csv(std::span<const DailyAtStation> stations) {
 }
 
 std::expected<void, Error> write_csv(const std::filesystem::path& path,
-                                     std::span<const DailyAtStation> stations) {
-  return write_with(path, [stations](std::size_t chunk, auto flush) {
-    emit_daily_csv(stations, chunk, flush);
-  });
+                                     std::span<const DailyAtStation> stations,
+                                     const StopToken& stop) {
+  return write_with(
+      path,
+      [stations](std::size_t chunk, auto flush) {
+        emit_daily_csv(stations, chunk, flush);
+      },
+      stop);
 }
 
 }  // namespace mov::io

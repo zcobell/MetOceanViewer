@@ -278,21 +278,20 @@ std::expected<Read<std::string>, FormatError> format_imeds(
 
 std::expected<std::vector<Warning>, Error> write_imeds(
     const std::filesystem::path& path, const core::StationTable& table,
-    std::string_view source) {
+    std::string_view source, const StopToken& stop) {
   const auto counts = scan_imeds(table);
   if (not counts) {
     return std::unexpected{Error{counts.error()}};
   }
   const auto written = write_file_atomic(
       path,
-      [&table, source](std::ostream& out) -> std::expected<void, FileError> {
-        emit_imeds(table, source, chunk_bytes, [&out](std::string& buffer) {
-          out.write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
-          buffer.clear();
-          return static_cast<bool>(out);  // a full disk stops the export
-        });
-        return {};
-      });
+      [&table, source, &stop](std::ostream& out) {
+        detail::ChunkSink sink{out, stop};
+        emit_imeds(table, source, chunk_bytes,
+                   [&sink](std::string& buffer) { return sink(buffer); });
+        return sink.body_result();
+      },
+      stop);
   if (not written) {
     return std::unexpected{written.error()};
   }

@@ -368,7 +368,7 @@ std::expected<void, FileError> commit_temp(const std::filesystem::path& target,
 std::expected<void, Error> write_text_atomic(
     const std::filesystem::path& target,
     const std::function<TextBodyResult(std::ostream&)>& body,
-    const FaultInjector& fault) {
+    const FaultInjector& fault, const core::StopToken& stop) {
   if (const auto replaceable = check_target_replaceable(target);
       not replaceable) {
     return std::unexpected{Error{replaceable.error()}};
@@ -391,6 +391,9 @@ std::expected<void, Error> write_text_atomic(
   }
   if (auto closed = close_stage(target, file, fault); not closed) {
     return closed;
+  }
+  if (stop.stop_requested()) {
+    return std::unexpected{Error{Cancelled{}}};
   }
   if (auto committed = commit_temp(target, temp, fault); not committed) {
     return std::unexpected{Error{committed.error()}};

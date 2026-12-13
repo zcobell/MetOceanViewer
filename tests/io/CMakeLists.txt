@@ -249,6 +249,8 @@ target_sources(mov_io_station_netcdf_tests PRIVATE test_station_netcdf_foreign_r
 
 # The daily file (docs/station-netcdf.md 16, decision 34).
 target_sources(mov_io_station_netcdf_tests PRIVATE test_station_netcdf_daily.cpp)
+# The writers' stop token (the CLI's interrupt): every series writer.
+target_sources(mov_io_station_netcdf_tests PRIVATE test_writer_stop.cpp)
 
 # Parts and their merge (docs/providers-design.md §5.4); bench_part.cpp holds
 # a hidden benchmark ("[benchmark]").
