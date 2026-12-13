@@ -331,6 +331,56 @@ TEST_CASE("convert: station netCDF in, every station or some",
                  "netCDF"));
 }
 
+TEST_CASE("convert: daily station netCDF in, to every format that holds days",
+          "[cli][convert]") {
+  const ScratchDir dir;
+  const auto canonical = mov::test::station_nc::daily_orthogonal();
+  const std::filesystem::path input =
+      mov::test::station_nc::write(canonical, dir.path());
+  const auto read = mov::io::read_daily_station_netcdf(
+      input, mov::io::AllStations{}, mov::io::ReadContext{});
+  REQUIRE(read.has_value());
+  const std::vector<mov::io::DailyAtStation>& days = read->value.stations;
+
+  const CliResult csv =
+      run({"convert", arg(input), "-o", "-", "--format", "csv"});
+  CHECK(csv.code == 0);
+  CHECK(csv.out == mov::io::format_csv(days));
+  CHECK(csv.out.starts_with("station_id,station_name,date,"));
+
+  const CliResult json =
+      run({"convert", arg(input), "-o", arg(dir / "days.json")});
+  CHECK(json.code == 0);
+  CHECK(read_bytes(dir / "days.json") ==
+        mov::io::format_series_json(days).value());
+
+  const CliResult nc = run({"convert", arg(input), "-o", arg(dir / "days.nc")});
+  CHECK(nc.code == 0);
+  REQUIRE(mov::io::write_station_netcdf(dir / "direct.nc", days, {},
+                                        CliHarness::fixed_now())
+              .has_value());
+  CHECK(read_bytes(dir / "days.nc") == read_bytes(dir / "direct.nc"));
+
+  const CliResult second = run(
+      {"convert", arg(input), "-o", "-", "--format", "csv", "--stations", "1"});
+  CHECK(second.code == 0);
+  CHECK(second.out.size() < csv.out.size());
+
+  // IMEDS rows are instants: refused before any data is read.
+  for (const std::vector<std::string>& to_imeds :
+       {std::vector<std::string>{"convert", arg(input), "-o",
+                                 arg(dir / "days.imeds")},
+        std::vector<std::string>{"convert", arg(input), "-o", "-", "--format",
+                                 "imeds"}}) {
+    const CliResult imeds = run(to_imeds);
+    CHECK(imeds.code == 2);
+    CHECK(contains(imeds.err,
+                   "IMEDS rows are instants and the input holds "
+                   "daily values"));
+  }
+  CHECK(not std::filesystem::exists(dir / "days.imeds"));
+}
+
 TEST_CASE("convert: inputs it does not convert", "[cli][convert]") {
   const ScratchDir dir;
   SECTION("a missing file") {

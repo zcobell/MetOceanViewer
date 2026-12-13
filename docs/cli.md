@@ -27,6 +27,7 @@ format asked for. The input's kind comes from its content, never from its name.
 | Input |
 |---|
 | Station netCDF: written by MetOceanViewer 5, a CF discrete-sampling-geometry `timeSeries` file, or a MetOceanViewer 4 file |
+| Daily station netCDF (daily values on local calendar days, such as USGS daily means): to station netCDF, CSV (a `date` column) or JSON; IMEDS, whose rows are instants, is a usage error |
 | ADCIRC netCDF station output (`fort.61.nc` ...) |
 | ADCIRC ASCII station output (`fort.61`, `62`, `71`, `72`) |
 | D-Flow FM history file (`_his.nc`) |
@@ -158,16 +159,17 @@ disguise the terminal.
 
 ## 5. Output, broken pipes and interrupts
 
-- **Strict output.** A file is written atomically: after any failure the target is as it
-  was and no temporary file remains. Standard output is buffered whole and written once,
+- **Strict output.** A file is written atomically and streamed as it is made, so the
+  output text is never held whole: after any failure the target is as it was and no
+  temporary file remains. Standard output is buffered whole and written once,
   only when the run succeeds.
 - **Broken pipe.** A reader that leaves early (`metocean-data ... | head`) is not a failure:
   the run ends quietly with the code it would have had, on every platform. Any other error
   writing standard output is a failure (exit 1).
 - **Interrupt.** The first Ctrl-C (SIGINT; on Windows also Ctrl-Break) asks the run to stop.
-  Reading stops at its next check; a text output checks again just before it replaces the
-  target and then leaves it as it was; a station netCDF output checks before it starts
-  writing and then runs to its end. The file being in place is the decision point: exit 130
+  Reading stops at its next check; writing checks between its chunks (64 KiB of text, or
+  one netCDF data variable) and once more just before it replaces the target, and then
+  leaves the target as it was. The file being in place is the decision point: exit 130
   always means the target is untouched, and a run whose output was committed before the
   interrupt took effect ends as a success (0). A program started in the background with
   Ctrl-C ignored keeps ignoring it.

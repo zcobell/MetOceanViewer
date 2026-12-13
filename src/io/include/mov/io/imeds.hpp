@@ -132,10 +132,11 @@ struct ImedsFile {
 
 /// format_imeds, streamed through an atomic write (write_file_atomic) in 64 KiB
 /// chunks. The checks that can fail run before the file is opened. The
-/// warnings are format_imeds's.
+/// warnings are format_imeds's. `stop` is checked between the chunks and
+/// before the rename: a stop is Cancelled, with the target as it was.
 [[nodiscard]] std::expected<std::vector<Warning>, Error> write_imeds(
     const std::filesystem::path& path, const core::StationTable& table,
-    std::string_view source = "MetOceanViewer");
+    std::string_view source = "MetOceanViewer", const StopToken& stop = {});
 
 /// IMEDS has no daily form (decision 34): its rows are instants, and a local
 /// calendar day is not one. Daily values do not compile; a caller that has

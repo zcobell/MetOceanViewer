@@ -17,6 +17,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/netcdf_library.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::cli {
@@ -253,8 +254,14 @@ constexpr std::array format_codes{
                     "dated in the future"},
     Row<FormatErrc>{FormatErrc::wrong_provider, "wrong_provider",
                     "a station catalog of another provider"},
+    Row<FormatErrc>{FormatErrc::unsupported_cadence, "unsupported_cadence",
+                    "daily values where instants are needed, or the reverse"},
+    Row<FormatErrc>{FormatErrc::unsupported_statistic, "unsupported_statistic",
+                    "a daily statistic the format has no cell method for"},
+    Row<FormatErrc>{FormatErrc::time_not_midnight, "time_not_midnight",
+                    "a day of a daily file that is not at 00:00"},
 };
-static_assert(in_order(format_codes, FormatErrc::wrong_provider));
+static_assert(in_order(format_codes, FormatErrc::time_not_midnight));
 
 using io::WarningCode;
 // The token is io::to_token's; it is not repeated here.
@@ -392,7 +399,9 @@ std::string in_quotes(std::string_view text) {
 std::string netcdf_status(const io::NcStatus& status) {
   return std::visit(
       core::Overloaded{[](io::LibraryStatus s) {
-                         return std::format("netCDF-C status {}", s.code);
+                         return std::format(
+                             "{} (netCDF-C status {})",
+                             printable(io::nc::status_text(s.code)), s.code);
                        },
                        [](WrapperFault f) {
                          return std::string{row_of(wrapper_faults, f).phrase};

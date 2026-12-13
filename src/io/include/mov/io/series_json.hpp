@@ -22,6 +22,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/read_limits.hpp"
 
 namespace mov::io {
 
@@ -65,13 +66,16 @@ inline constexpr std::string_view series_format = "metoceanviewer-series";
 
 /// format_series_json, written atomically (write_file_atomic) in 64 KiB
 /// chunks, without building the whole text in memory. A refusal is the
-/// FormatError above, before the file is opened.
+/// FormatError above, before the file is opened. `stop` is checked between
+/// the chunks and before the rename: a stop is Cancelled, with the target as
+/// it was.
 [[nodiscard]] std::expected<void, Error> write_series_json(
     const std::filesystem::path& path, const core::StationTable& table,
-    std::span<const ColumnSublocation> sublocations = {});
+    std::span<const ColumnSublocation> sublocations = {},
+    const StopToken& stop = {});
 
 [[nodiscard]] std::expected<void, Error> write_series_json(
-    const std::filesystem::path& path,
-    std::span<const DailyAtStation> stations);
+    const std::filesystem::path& path, std::span<const DailyAtStation> stations,
+    const StopToken& stop = {});
 
 }  // namespace mov::io

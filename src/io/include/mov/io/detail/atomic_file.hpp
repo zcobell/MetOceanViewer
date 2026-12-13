@@ -26,9 +26,11 @@
 #include <functional>
 #include <optional>
 #include <ostream>
+#include <string>
 #include <system_error>
 #include <utility>
 
+#include "mov/core/stop_token.hpp"
 #include "mov/io/error.hpp"
 
 namespace mov::io::detail {
@@ -110,13 +112,51 @@ class TempFileGuard {
 /// What the body of a text write returns.
 using TextBodyResult = std::expected<void, Error>;
 
+/// Where a writer that streams into an atomic write hands its chunks: each
+/// goes to the stream unless a stop was requested, which ends the export
+/// (the flush returns false, as for a full disk) and makes the body's result
+/// Cancelled. The writers' emitters copy their flush, so they get a lambda
+/// that calls this one sink: `[&sink](std::string& b) { return sink(b); }`.
+class ChunkSink {
+ public:
+  ChunkSink(std::ostream& out, const core::StopToken& stop) noexcept
+      : out_{&out}, stop_{&stop} {}
+
+  /// Writes and empties `buffer`; false once the export must end.
+  bool operator()(std::string& buffer) {
+    if (stop_->stop_requested()) {
+      stopped_ = true;
+      return false;
+    }
+    out_->write(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+    buffer.clear();
+    return static_cast<bool>(*out_);  // a full disk stops the export
+  }
+
+  /// The body's result: Cancelled when a stop ended the export (a failed
+  /// stream is the atomic write's own `write` error).
+  [[nodiscard]] TextBodyResult body_result() const {
+    if (stopped_) {
+      return std::unexpected{Error{Cancelled{}}};
+    }
+    return {};
+  }
+
+ private:
+  std::ostream* out_;
+  const core::StopToken* stop_;
+  bool stopped_{false};
+};
+
 /// Writes `target` atomically through a binary stream. A body that returns an
 /// error (or throws) leaves the target as it was and removes the temporary
 /// file; the error is returned as it is. A stream in a failed state after the
-/// body is a `FileOp::write` error.
+/// body is a `FileOp::write` error. `stop` is checked once more after the
+/// file is closed, before the rename: a stop requested by then is Cancelled,
+/// with the target as it was.
 [[nodiscard]] std::expected<void, Error> write_text_atomic(
     const std::filesystem::path& target,
     const std::function<TextBodyResult(std::ostream&)>& body,
-    const FaultInjector& fault = {});
+    const FaultInjector& fault = {}, const core::StopToken& stop = {});
 
 }  // namespace mov::io::detail

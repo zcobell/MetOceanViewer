@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <set>
 #include <string>
@@ -23,6 +24,7 @@
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/netcdf_library.hpp"
 #include "mov/io/warning.hpp"
 
 namespace {
@@ -69,9 +71,9 @@ TEST_CASE("describe: every enumerator has its own phrase and token",
                  [](NcOp e) { return cli_detail::token(e); });
   check_distinct(WrapperFault::unrepresentable_path,
                  [](WrapperFault e) { return cli_detail::phrase(e); });
-  check_distinct(FormatErrc::wrong_provider,
+  check_distinct(FormatErrc::time_not_midnight,
                  [](FormatErrc e) { return cli_detail::phrase(e); });
-  check_distinct(FormatErrc::wrong_provider,
+  check_distinct(FormatErrc::time_not_midnight,
                  [](FormatErrc e) { return cli_detail::token(e); });
   check_distinct(WarningCode::station_lists_disagree,
                  [](WarningCode e) { return cli_detail::phrase(e); });
@@ -123,7 +125,12 @@ TEST_CASE("describe: io errors", "[cli][describe]") {
                                       .file = "x.nc"}},
       file);
   CHECK(nc.code == "netcdf.open");
-  CHECK(nc.message == "x.nc: netCDF error while opening: netCDF-C status -51");
+  // netCDF-C's own text for the status, then the number.
+  CHECK(
+      nc.message ==
+      std::format("x.nc: netCDF error while opening: {} (netCDF-C status -51)",
+                  mov::io::nc::status_text(-51)));
+  CHECK(mov::io::nc::status_text(-51) != "Unknown Error");
 
   const Diagnostic fault =
       mov::cli::describe(mov::io::Error{mov::io::NcError{

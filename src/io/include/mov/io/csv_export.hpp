@@ -11,6 +11,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/read_limits.hpp"
 
 namespace mov::io {
 
@@ -41,9 +42,11 @@ namespace mov::io {
 [[nodiscard]] std::string format_csv(const core::StationTable& table);
 
 /// format_csv, written atomically (write_file_atomic) without building the
-/// whole text in memory first.
+/// whole text in memory first. `stop` is checked between the 64 KiB chunks
+/// and before the rename: a stop is Cancelled, with the target as it was.
 [[nodiscard]] std::expected<void, Error> write_csv(
-    const std::filesystem::path& path, const core::StationTable& table);
+    const std::filesystem::path& path, const core::StationTable& table,
+    const StopToken& stop = {});
 
 /// Daily values (decision 34) as CSV: the same format, except that a day is
 /// not an instant, so the time column is `date` (`YYYY-MM-DD`, the station's
@@ -59,9 +62,10 @@ namespace mov::io {
 /// No element is the header line alone.
 [[nodiscard]] std::string format_csv(std::span<const DailyAtStation> stations);
 
-/// format_csv of daily values, written atomically, streamed as write_csv.
+/// format_csv of daily values, written atomically, streamed (and stopped)
+/// as write_csv.
 [[nodiscard]] std::expected<void, Error> write_csv(
-    const std::filesystem::path& path,
-    std::span<const DailyAtStation> stations);
+    const std::filesystem::path& path, std::span<const DailyAtStation> stations,
+    const StopToken& stop = {});
 
 }  // namespace mov::io

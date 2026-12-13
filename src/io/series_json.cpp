@@ -334,21 +334,22 @@ std::string format_whole(Emit emit_into) {
   return text;
 }
 
-// The text streamed into an atomic write in chunks.
+// The text streamed into an atomic write in chunks; `stop` is checked before
+// each chunk and before the rename.
 template <class Emit>
 std::expected<void, Error> write_chunked(const std::filesystem::path& path,
-                                         Emit emit_into) {
+                                         Emit emit_into,
+                                         const StopToken& stop) {
   return write_file_atomic(
-      path, [&emit_into](std::ostream& out) -> std::expected<void, FileError> {
-        Emitter e{chunk_bytes, [&out](std::string& buffer) {
-                    out.write(buffer.data(),
-                              static_cast<std::streamsize>(buffer.size()));
-                    buffer.clear();
-                    return static_cast<bool>(out);  // a full disk stops it
-                  }};
+      path,
+      [&emit_into, &stop](std::ostream& out) {
+        detail::ChunkSink sink{out, stop};
+        Emitter e{chunk_bytes,
+                  [&sink](std::string& buffer) { return sink(buffer); }};
         emit_into(e);
-        return {};
-      });
+        return sink.body_result();
+      },
+      stop);
 }
 
 }  // namespace
@@ -370,21 +371,21 @@ std::expected<std::string, FormatError> format_series_json(
 
 std::expected<void, Error> write_series_json(
     const std::filesystem::path& path, const core::StationTable& table,
-    std::span<const ColumnSublocation> sublocations) {
+    std::span<const ColumnSublocation> sublocations, const StopToken& stop) {
   auto by = check(table, sublocations);
   if (not by) {
     return std::unexpected{Error{std::move(by).error()}};
   }
-  return write_chunked(path, [&](auto& e) { emit(table, *by, e); });
+  return write_chunked(path, [&](auto& e) { emit(table, *by, e); }, stop);
 }
 
 std::expected<void, Error> write_series_json(
-    const std::filesystem::path& path,
-    std::span<const DailyAtStation> stations) {
+    const std::filesystem::path& path, std::span<const DailyAtStation> stations,
+    const StopToken& stop) {
   if (auto ok = check(stations); not ok) {
     return std::unexpected{Error{std::move(ok).error()}};
   }
-  return write_chunked(path, [stations](auto& e) { emit(stations, e); });
+  return write_chunked(path, [stations](auto& e) { emit(stations, e); }, stop);
 }
 
 }  // namespace mov::io

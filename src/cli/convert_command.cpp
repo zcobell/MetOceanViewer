@@ -32,8 +32,10 @@
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/adcirc_netcdf.hpp"
 #include "mov/io/csv_export.hpp"
+#include "mov/io/daily_at_station.hpp"
 #include "mov/io/dflow.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/export_format.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read.hpp"
@@ -49,8 +51,11 @@ namespace {
 /// Why a convert stopped before writing: the command line does not fit the
 /// input (exit 2), or reading failed (exit 1).
 using Failure = std::variant<UsageError, io::Error>;
-using Table = io::Read<core::StationTable>;
-using Loaded = std::expected<Table, Failure>;
+/// What an input holds: a table of instants, or daily values (decision 34,
+/// a daily station netCDF file).
+using Series =
+    std::variant<core::StationTable, std::vector<io::DailyAtStation>>;
+using Loaded = std::expected<io::Read<Series>, Failure>;
 
 UsageError convert_usage(UsageErrc code, std::string_view subject,
                          std::string expected, std::string value = {}) {
@@ -253,30 +258,93 @@ std::expected<T, Failure> lift_io(std::expected<T, io::Error>&& r) {
   return *std::move(r);
 }
 
+/// A reader's result as what convert loaded.
+template <class T>
+Loaded as_loaded(std::expected<io::Read<T>, io::Error>&& r) {
+  if (not r) {
+    return std::unexpected{Failure{std::move(r).error()}};
+  }
+  return io::Read<Series>{.value = Series{std::move(r->value)},
+                          .warnings = std::move(r->warnings)};
+}
+
+/// The writer format of an output, as io names it.
+io::ExportFormat export_format_of(const Output& output) {
+  const auto of_text = [](TextFormat f) {
+    switch (f) {
+      case TextFormat::imeds:
+        return io::ExportFormat::imeds;
+      case TextFormat::csv:
+        return io::ExportFormat::csv;
+      case TextFormat::json:
+        return io::ExportFormat::series_json;
+    }
+    std::unreachable();  // the switch is total
+  };
+  return std::visit(
+      core::Overloaded{
+          [&](const FileOutput& f) {
+            const auto text = text_format(f.format);
+            return text ? of_text(*text) : io::ExportFormat::station_netcdf;
+          },
+          [&](const StdoutOutput& o) { return of_text(o.format); }},
+      output);
+}
+
+bool is_daily(const io::StationFileOrigin& origin) {
+  const auto* v5 = std::get_if<io::V5Origin>(&origin);
+  return v5 != nullptr and v5->daily.has_value();
+}
+
 // ---- the readers ------------------------------------------------------------
 //
 // Each starts from the options its kind takes, the required ones as plain
 // values (take), so no reader works with a default it was never given.
 
+/// The output cannot hold daily values (IMEDS rows are instants): a usage
+/// error, before any data is read.
+UsageError daily_refused(const Output& output) {
+  const auto* file = std::get_if<FileOutput>(&output);
+  return convert_usage(
+      UsageErrc::format_mismatch,
+      file != nullptr ? printable_path(file->path) : std::string{"-"},
+      "IMEDS rows are instants and the input holds daily values (local "
+      "calendar days); write station netCDF, CSV or JSON");
+}
+
 Loaded load_station_file(const ConvertCommand& c, const io::ReadContext& ctx) {
+  // Whether the file holds instants or days, and its station count. The
+  // inspection's warnings come again from the read.
+  auto catalog = lift_io(io::inspect_station_netcdf(c.input, ctx));
+  if (not catalog) {
+    return std::unexpected{std::move(catalog).error()};
+  }
+  const bool daily = is_daily(catalog->value.origin);
+  if (daily and not io::accepts_daily(export_format_of(c.output))) {
+    return fail(daily_refused(c.output));
+  }
   io::StationNcSelection which = io::AllStations{};
   if (c.stations and std::holds_alternative<StationIndices>(*c.stations)) {
-    // The station count, to check the indices against.
-    auto catalog = lift_io(io::inspect_station_netcdf(c.input, ctx));
-    if (not catalog) {
-      return std::unexpected{std::move(catalog).error()};
-    }
     auto selection = selection_for(c.stations, catalog->value.stations.size());
     if (not selection) {
       return std::unexpected{std::move(selection).error()};
     }
     which = *std::move(selection);
   }
-  return lift_io(io::read_station_netcdf(c.input, which, ctx))
-      .transform([](io::Read<io::StationFile> file) {
-        return Table{.value = std::move(file.value.table),
-                     .warnings = std::move(file.warnings)};
-      });
+  if (daily) {
+    return as_loaded(io::read_daily_station_netcdf(c.input, which, ctx)
+                         .transform([](io::Read<io::DailyStationFile> file) {
+                           return io::Read<std::vector<io::DailyAtStation>>{
+                               .value = std::move(file.value.stations),
+                               .warnings = std::move(file.warnings)};
+                         }));
+  }
+  return as_loaded(io::read_station_netcdf(c.input, which, ctx)
+                       .transform([](io::Read<io::StationFile> file) {
+                         return io::Read<core::StationTable>{
+                             .value = std::move(file.value.table),
+                             .warnings = std::move(file.warnings)};
+                       }));
 }
 
 Loaded load_adcirc_netcdf(const ConvertCommand& c, const io::ReadContext& ctx) {
@@ -294,7 +362,7 @@ Loaded load_adcirc_netcdf(const ConvertCommand& c, const io::ReadContext& ctx) {
   if (not selection) {
     return std::unexpected{std::move(selection).error()};
   }
-  return lift_io(io::read_adcirc_netcdf(
+  return as_loaded(io::read_adcirc_netcdf(
       c.input,
       io::AdcircNcRequest{.kind = c.kind ? *c.kind : catalog->value.kind,
                           .cold_start = c.cold_start,
@@ -357,7 +425,7 @@ Loaded load_adcirc_ascii(const ConvertCommand& c,
   if (not selection) {
     return std::unexpected{std::move(selection).error()};
   }
-  return lift_io(io::read_adcirc_ascii(
+  return as_loaded(io::read_adcirc_ascii(
       c.input, inputs->station_file, inputs->crs,
       io::AdcircAsciiRequest{.kind = inputs->kind,
                              .cold_start = inputs->cold_start,
@@ -447,7 +515,7 @@ Loaded load_dflow(const ConvertCommand& c, const io::ReadContext& ctx) {
   if (not selection) {
     return std::unexpected{std::move(selection).error()};
   }
-  return lift_io(
+  return as_loaded(
       io::read_dflow(c.input,
                      io::DflowRequest{.choice = *std::move(choice),
                                       .stations = *std::move(selection),
@@ -456,11 +524,12 @@ Loaded load_dflow(const ConvertCommand& c, const io::ReadContext& ctx) {
 }
 
 Loaded load_imeds(const ConvertCommand& c, const io::ReadContext& ctx) {
-  return lift_io(io::read_imeds(c.input, ctx))
-      .transform([](io::Read<io::ImedsFile> file) {
-        return Table{.value = std::move(file.value.table),
-                     .warnings = std::move(file.warnings)};
-      });
+  return as_loaded(
+      io::read_imeds(c.input, ctx).transform([](io::Read<io::ImedsFile> file) {
+        return io::Read<core::StationTable>{
+            .value = std::move(file.value.table),
+            .warnings = std::move(file.warnings)};
+      }));
 }
 
 /// The options of `c` checked against `kind`, then `read()`.
@@ -550,7 +619,21 @@ std::expected<void, UsageError> check_target(const Output& output) {
                     printable_path(file->path))};
 }
 
-/// The table as text in `format`, with the writer's warnings.
+/// What a writer leaves: its warnings, or why it did not write.
+using Written = std::expected<std::vector<io::Warning>, io::Error>;
+
+Written no_warnings(std::expected<void, io::Error>&& r) {
+  return std::move(r).transform([] { return std::vector<io::Warning>{}; });
+}
+
+/// The IMEDS writer has no daily form; load_station_file refuses the
+/// combination first, so this is the io-level refusal behind it.
+io::Error no_daily_imeds() {
+  return io::FormatError{.code = io::FormatErrc::unsupported_cadence,
+                         .subject = "IMEDS"};
+}
+
+/// A table as text in `format`, whole, for standard output.
 std::expected<io::Read<std::string>, io::Error> format_text(
     const core::StationTable& table, TextFormat format) {
   switch (format) {
@@ -566,48 +649,73 @@ std::expected<io::Read<std::string>, io::Error> format_text(
   std::unreachable();  // the switch is total
 }
 
-/// Writes `text` atomically; the commit is abandoned when the run was
-/// interrupted while the text was written.
-std::expected<std::vector<io::Warning>, io::Error> write_text(
-    const std::filesystem::path& path, io::Read<std::string> text,
-    const core::StopToken& interrupted) {
-  return io::write_file_atomic(
-             path,
-             [&](std::ostream& out) -> std::expected<void, io::Error> {
-               out << text.value;
-               if (interrupted.stop_requested()) {
-                 return std::unexpected{io::Cancelled{}};
-               }
-               return {};
-             })
-      .transform([&] { return std::move(text.warnings); });
+/// Daily values as text in `format`, whole, for standard output.
+std::expected<io::Read<std::string>, io::Error> format_text(
+    std::span<const io::DailyAtStation> stations, TextFormat format) {
+  switch (format) {
+    case TextFormat::imeds:
+      return std::unexpected{no_daily_imeds()};
+    case TextFormat::csv:
+      return io::pure(io::format_csv(stations));
+    case TextFormat::json:
+      return io::format_series_json(stations)
+          .transform([](std::string text) { return io::pure(std::move(text)); })
+          .transform_error(io::lift<io::Error>);
+  }
+  std::unreachable();  // the switch is total
 }
 
-/// Writes the table to a file and reports the writer's warnings. Nothing is
-/// written once the run is interrupted: a text file's commit checks the flag
-/// after the body (the target stays as it was), a station netCDF write
-/// checks it before it starts and then runs to its end.
-CommandResult write_file(const FileOutput& output,
-                         const core::StationTable& table,
+/// A table streamed into its file by the io writer; `stop` is checked
+/// between the writer's chunks and before the rename.
+Written write_series(const FileOutput& output, const core::StationTable& table,
+                     const Context& context) {
+  const core::StopToken& stop = context.services.interrupted;
+  switch (output.format) {
+    case OutputFormat::netcdf:
+      return io::write_station_netcdf(output.path, table, {},
+                                      context.services.now(), stop);
+    case OutputFormat::imeds:
+      return io::write_imeds(output.path, table, "MetOceanViewer", stop);
+    case OutputFormat::csv:
+      return no_warnings(io::write_csv(output.path, table, stop));
+    case OutputFormat::json:
+      return no_warnings(io::write_series_json(output.path, table, {}, stop));
+  }
+  std::unreachable();  // the switch is total
+}
+
+/// Daily values streamed into their file, as above.
+Written write_series(const FileOutput& output,
+                     std::span<const io::DailyAtStation> stations,
+                     const Context& context) {
+  const core::StopToken& stop = context.services.interrupted;
+  switch (output.format) {
+    case OutputFormat::netcdf:
+      return io::write_station_netcdf(output.path, stations, {},
+                                      context.services.now(), stop);
+    case OutputFormat::imeds:
+      return std::unexpected{no_daily_imeds()};
+    case OutputFormat::csv:
+      return no_warnings(io::write_csv(output.path, stations, stop));
+    case OutputFormat::json:
+      return no_warnings(io::write_series_json(output.path, stations, stop));
+  }
+  std::unreachable();  // the switch is total
+}
+
+/// Writes the data to a file and reports the writer's warnings. A stop
+/// (the interrupt) before the rename leaves the target as it was: the run
+/// ends interrupted. Once the file is in place the run has succeeded
+/// (`committed`), whatever the flag says later.
+CommandResult write_file(const FileOutput& output, const Series& series,
                          const Context& context) {
-  const core::StopToken& interrupted = context.services.interrupted;
-  if (interrupted.stop_requested()) {
-    return CommandResult{.outcome = RunOutcome::interrupted};
-  }
-  std::expected<std::vector<io::Warning>, io::Error> written;
-  if (const std::optional<TextFormat> format = text_format(output.format)) {
-    auto text = format_text(table, *format);
-    if (not text) {
-      context.reporter.report(describe(text.error(), output.path));
-      return CommandResult{.outcome = RunOutcome::failed};
-    }
-    written = write_text(output.path, *std::move(text), interrupted);
-  } else {
-    written = io::write_station_netcdf(output.path, table,
-                                       io::StationNcWriteOptions{},
-                                       context.services.now());
-  }
+  const Written written = std::visit(
+      [&](const auto& data) { return write_series(output, data, context); },
+      series);
   if (not written) {
+    if (std::holds_alternative<io::Cancelled>(written.error())) {
+      return CommandResult{.outcome = RunOutcome::interrupted};
+    }
     context.reporter.report(describe(written.error(), output.path));
     return CommandResult{.outcome = RunOutcome::failed};
   }
@@ -617,10 +725,13 @@ CommandResult write_file(const FileOutput& output,
   return CommandResult{.outcome = RunOutcome::ok, .committed = true};
 }
 
-CommandResult write_stdout(const StdoutOutput& output,
-                           const core::StationTable& table,
+/// The data as text, held whole until run() writes it (standard output is
+/// written only when the run succeeds).
+CommandResult write_stdout(const StdoutOutput& output, const Series& series,
                            const Context& context) {
-  auto text = format_text(table, output.format);
+  auto text = std::visit(
+      [&](const auto& data) { return format_text(data, output.format); },
+      series);
   if (not text) {
     context.reporter.report(describe(text.error(), "-"));
     return CommandResult{.outcome = RunOutcome::failed};
@@ -630,6 +741,20 @@ CommandResult write_stdout(const StdoutOutput& output,
   }
   return CommandResult{.outcome = RunOutcome::ok,
                        .standard_output = std::move(text->value)};
+}
+
+std::size_t samples_in(const Series& series) {
+  return std::visit(
+      core::Overloaded{
+          [](const core::StationTable& t) { return t.total_samples(); },
+          [](const std::vector<io::DailyAtStation>& d) {
+            std::size_t n = 0;
+            for (const io::DailyAtStation& s : d) {
+              n += s.data.size();
+            }
+            return n;
+          }},
+      series);
 }
 
 /// How a failure before the output ends the run.
@@ -642,6 +767,11 @@ RunOutcome report_failure(const Failure& failure,
                          return RunOutcome::usage;
                        },
                        [&](const io::Error& e) {
+                         // An interrupted read says nothing more: run()
+                         // reports the outcome.
+                         if (std::holds_alternative<io::Cancelled>(e)) {
+                           return RunOutcome::interrupted;
+                         }
                          context.reporter.report(describe(e, input));
                          return RunOutcome::failed;
                        }},
@@ -670,7 +800,7 @@ CommandResult execute(const ConvertCommand& command, const Context& context) {
   for (const io::Warning& warning : loaded->warnings) {
     context.reporter.report(describe(warning, command.input));
   }
-  if (loaded->value.total_samples() == 0) {
+  if (samples_in(loaded->value) == 0) {
     context.reporter.report(
         Diagnostic{.severity = Severity::warning,
                    .code = "no_data",
