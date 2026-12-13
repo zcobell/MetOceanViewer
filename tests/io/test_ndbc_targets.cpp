@@ -54,10 +54,11 @@ TEST_CASE("a finalized month: directory, lower-case id, month code, year",
   CHECK(path_of("41002", wn::Monthly{.month = year{2026} / month{8},
                                      .spelling = wn::MonthSpelling::letter}) ==
         "/data/stdmet/Aug/4100282026.txt.gz");
-  // October to December: the letter codes a-c are believed, not verified
-  // (providers-design section 1.3: Oct/ to Dec/ were empty on 2026-10-15);
-  // the LIVE probe in test_ndbc_live.cpp checks them once a late month is
-  // finalized.
+  // October to December: letters a-c. October's `a` was verified on
+  // 2026-12-13 (Oct/41002a2026.txt.gz served, Oct/41002102026.txt.gz 404;
+  // providers-design section 1.3); November's and December's are not
+  // finalized yet, and the LIVE probe in test_ndbc_live.cpp checks them
+  // when they are.
   CHECK(path_of("32ST0", wn::Monthly{.month = year{2025} / month{10},
                                      .spelling = wn::MonthSpelling::letter}) ==
         "/data/stdmet/Oct/32st0a2025.txt.gz");

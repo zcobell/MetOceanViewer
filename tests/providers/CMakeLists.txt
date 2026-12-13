@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 
-# Label qt: the providers and the test driver, offscreen. No test here
-# reaches the internet: the providers run over a FakeTransport replaying
-# recorded exchanges (tests/fixtures/providers/cassettes/), and the real
-# transport talks to a local server on loopback (docs/providers-design.md
+# Label qt: the providers and the test driver, offscreen. No test of this
+# label reaches the internet: the providers run over a FakeTransport
+# replaying recorded exchanges (tests/fixtures/providers/cassettes/), and the
+# real transport talks to a local server on loopback (docs/providers-design.md
 # §10.2, §10.3).
 find_package(Qt6 REQUIRED COMPONENTS Network Concurrent)
 mov_add_test(
@@ -28,3 +28,20 @@ mov_add_test(
         bench_finish.cpp
     LIBRARIES mov::providers Qt6::Core Qt6::Network Qt6::Concurrent
 )
+
+# Label live (§10.5; skipped unless MOV_LIVE_API=1): the shapes of the live
+# APIs as io reads them, and one fetch per provider through the real
+# transport. Run by build directory:
+#   MOV_LIVE_API=1 ctest --test-dir build/<preset> -L live
+mov_add_test(
+    mov_providers_live_tests
+    LIVE
+    QT
+    SOURCES main.cpp live_client.cpp test_live_wire.cpp test_live_providers.cpp
+    LIBRARIES mov::providers Qt6::Core Qt6::Network Qt6::Concurrent
+)
+# One executable, nine cases. A bad night: each of five wire checks may
+# spend two 30 s inactivity timeouts and the 5 s pause per request (the USGS
+# chain four requests), each of four provider fetches its 150 s deadline;
+# about 21 minutes in all. A ctest timeout reads as a failure, so 30.
+set_tests_properties(mov_providers_live_tests PROPERTIES TIMEOUT 1800)

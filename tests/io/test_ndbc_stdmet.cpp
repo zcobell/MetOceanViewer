@@ -260,6 +260,29 @@ TEST_CASE("a finalized month, as served (gzip)", "[io][wire][ndbc]") {
   CHECK(values_of(pressure)[i - 1] == Opt{999.1});
 }
 
+TEST_CASE("October's finalized month, letter code a, as served (gzip)",
+          "[io][wire][ndbc][regression][L16]") {
+  // Oct/41002a2026.txt.gz (recorded 2026-12-13; the decimal spelling
+  // Oct/41002102026.txt.gz was 404): the buoy stopped on 2026-10-03, so the
+  // month holds under three days of 10-minute rows.
+  const std::string gz = ndbc_fixture("41002a2026.txt.gz");
+  const auto r = read(gz, FileKind::monthly);
+  const TimeSeries& wind = column(r.value, Quantity::wind_speed);
+  REQUIRE(wind.size() == 355);
+  CHECK(wind.times().front() == utc(2026, 10, 1, 0, 0));
+  CHECK(wind.times().back() == utc(2026, 10, 3, 11, 0));
+  CHECK(column(r.value, Quantity::wave_direction).meta().unit() ==
+        mov::core::degree());  // the units row says "deg", as January's
+  CHECK(length_unit(column(r.value, Quantity::visibility)) ==
+        LengthUnit::nautical_mile);
+  CHECK_FALSE(warning_of(r.warnings, WarningCode::times_reordered));
+  // The first row's waves are 9-filled: Missing, not 99.0 m.
+  const TimeSeries& height = column(r.value, Quantity::wave_height);
+  REQUIRE(height.size() == wind.size());
+  CHECK(values_of(height).front() == missing);
+  CHECK(values_of(height)[1] == Opt{0.88});
+}
+
 TEST_CASE("the latest month: text, nmi, 9-filled", "[io][wire][ndbc]") {
   const auto r =
       parsed(ndbc_fixture("Sep_41002.txt"), FileKind::monthly_latest);

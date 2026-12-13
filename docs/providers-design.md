@@ -9,8 +9,9 @@ revision 2 are in §3.7), P2 (§4, the CO-OPS wire formats; deviations in §4.8)
 `gunzip`; deviations in §4.10), P5a (§4.6, §4.7: the station catalog and the series
 JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12), P6
 (§5, the fetch layer; its deviations are in §5.7), P7 (§6, the provider specs and
-the Qt edge; deviations in §6.11) and P9a (§9, the CLI skeleton, `convert` and
-`hwm-stats`; deviations in §9.5, user guide in `docs/cli.md`); P8, P9b and P10
+the Qt edge; deviations in §6.11), P8 (§10, the fixtures and the live tier;
+deviations in §10.7) and P9a (§9, the CLI skeleton, `convert` and
+`hwm-stats`; deviations in §9.5, user guide in `docs/cli.md`); P9b and P10
 are not built yet. Phase 2
 (`core`, `io`) is as built;
 the tide engine work packages H1 and H2 of `docs/harmonics-engine.md` are built, H3–H9 not yet. Where a header written later disagrees with
@@ -76,6 +77,8 @@ program of §1.5 built against the pinned Qt 6.11.3.
 | Live (2026-10-15): more refusals. `datum=IGLD` where there is none: "There is no IGLD for the station: 8729840"; no datum: "Wrong Datum: Datum cannot be null or empty ***station=…"; begin after end: "Wrong Date: … The end date should be greater than the begin date"; a bad product name: a **plain-text** body; a transient gateway failure: `{"message": "Network error communicating with endpoint"}`; the metadata API: `{"errorMsg": "Invalid type specified: …"}`; `datums.json` of an unknown or air-gap station: HTTP 200 with `"datums": null`. | live |
 | Live (2026-10-15): Great Lakes `datums.json` (9063020 Buffalo) lists only `GL_LWD` (173.5, an IGLD85 height), with no MSL, STND or IGLD, while the data API serves `datum=IGLD` and `STND` there (equal values: the station datum is IGLD85) and refuses MSL and MLLW ("There is no MSL for the station"). So IGLD comes from the list's `greatlakes`, not from `datums.json`. | live |
 | Live (2026-10-15): one-minute water level. `type=1minute` lists 257 stations; every water-level station with an active `Tsunami WL` sensor (236) is in it, plus 16 without one. 8771972 (Backup WL, Tsunami WL inactive) serves 1-minute data; 8518979 (in the list) and 8311062 (neither) return "No data was found". Neither rule is exact; P2 takes the sensor (§4.8). | live |
+| Live (2026-12-13, P8): **refusals are HTTP 400**, with the same bodies (the recorded refusals of `tests/fixtures/io/coops/` re-recorded byte for byte: a bad station, range, datum, date or product, and the metadata API's `errorMsg`). "No data was found" and "No Predictions data was found" are still HTTP 200. PA §2.2 and §4.3 below had 200. The fetch machine fails a 400 without reading its body (§5.3), so these refusals reach the user as `HttpError{400}`, not their `ServiceError`, and `station_or_system` is not retried: open question, §13.2. | live |
+| Live (2026-12-13, P8): every response comes with `Content-Encoding: gzip` when asked (Qt asks). Ratios (decompressed / on the wire): `water_level` 6-minute over a month (the longest window) 557 KB / 14.4; `one_minute_water_level` over four days 218 KB / 8.8; `hourly_height` over a year 542 KB / 10.3; 6-minute `predictions` over a month 8.0, over a year 3.3 MB / 8.1; `wind` over a month 607 KB / 9.8; `stations.json` water levels with details and sensors 1.29 MB / 22.3, tide predictions 2.04 MB / 17.1; one `datums.json` 2 KB / 3.1. The largest body a plan asks for is a year of predictions, 3.3 MB, a twentieth of the 64 MiB cap. | live |
 
 ### 1.2 USGS Water Data
 
@@ -91,6 +94,7 @@ program of §1.5 built against the pinned Qt 6.11.3.
 | Live (2026-10-15): `qualifier` is an array of strings (`["ESTIMATED"]`) or null; `begin`/`end` of a series are RFC 3339 instants; `primary` is "Primary" or null, and several Primary series of one parameter and statistic are common (§4.9). Unfiltered, a site's `combined-metadata` also lists field-measurement rows (UUID ids) and peaks (no statistic); `data_type=Continuous values,Daily values` leaves them out. Units: `ft^3/s`, `ft`, `degC` (combined-metadata) but `ft3/s`, `deg C` (parameter-codes). | live |
 | Live (2026-10-16): `sublocation_identifier` and `web_description` tell a site's sensors apart. USGS-02431011 gage height: Headwater, Tailwater, Lock Chamber ("Lock Level"); USGS-01646500 water temperature: a sonde (two Primary epochs, 2013–2019 and 2019 on) and three depths; USGS-12175000: two Primary gage heights without a sublocation, `web_description` "Primary" and "Secondary". In the catalog (map parameters, Primary rows): 113 site-parameters with several sublocation groups (40 with an unnamed one besides), 233 with several Primary epochs in one group; 364 rows have a sublocation, some naming a datum (`NAVD88`, `NAVD 88`). | live |
 | Live (2026-10-15): the catalog query (§4.1, D33) returned 29,017 rows of 17,438 sites on one page: 20.2 MB, 2.8 s keyless. 707 rows not Primary, 1,132 without dates, 16 without geometry. Error bodies: an invalid key is HTTP 403 with api.data.gov's shape; OGC 400s say `InvalidQuery` or `InvalidParameterValue`; an unknown collection is 404 `NotFound`. | live |
+| Live (2026-12-13, P8): every response comes with `Content-Encoding: gzip` when asked. Ratios (decompressed / on the wire): a month of 5-minute `continuous` values 1.72 MB / 7.0; ten years of `daily` values 644 KB / 5.8; a site's series 30 KB / 9.2; the catalog query over Virginia (bbox) 804 KB / 7.2. A full page (50,000 values) is about 14 MB and the whole catalog 22.4 MB (§4.9), both under the 64 MiB cap. | live |
 
 ### 1.3 NDBC
 
@@ -98,9 +102,9 @@ program of §1.5 built against the pinned Qt 6.11.3.
 |---|---|
 | Finalized months: `/data/stdmet/{Mon}/{id}{m}{yyyy}.txt.gz`, lower-case id, `m` the month digit (`Jan/4100212026.txt.gz`); seen Jan–Jul 2026. | live listings |
 | Latest unfinalized month: `/data/stdmet/{Mon}/{id}.txt`, uncompressed, lower-case id, realtime units (`nmi`), 9-filled missing values. `Sep/` empty on 2026-10-09; `Oct/`–`Dec/` empty. | live |
-| **Unverified:** the month code for October–December (believed `a`/`b`/`c`). | — |
+| October's month code is the letter `a`: `Oct/41002a2026.txt.gz` and `Oct/44013a2026.txt.gz` 200, the decimal `Oct/41002102026.txt.gz` and `Oct/44013102026.txt.gz` 404 (P8, 2026-12-13; fixture `tests/fixtures/io/ndbc/41002a2026.txt.gz`). November and December (believed `b`, `c`) were not finalized yet (`Nov/44013b2026.txt.gz` 404, `Nov/44013.txt` the latest month), so their letters stay **unverified**; `tests/io/test_ndbc_live.cpp` checks them once they are. A month was finalized about two weeks after it ended (`Oct/44013a2026.txt.gz` Last-Modified 2026-11-16). | live |
 | `realtime2/{ID}.txt`: upper-case id only (lower-case and `.TXT` are 404), newest first, about 45 days, `MM` for missing. Historical `h2025` exists, `h2026` is 404. | live |
-| `.txt.gz` files are served `Content-Type: application/x-gzip` with no `Content-Encoding`; three files (2005, 2025, Jan 2026) are each one gzip member, ratios 4.5–6.2, the 2025 year 3.2 MB decompressed. | live |
+| `.txt.gz` files are served `Content-Type: application/x-gzip` with no `Content-Encoding`; three files (2005, 2025, Jan 2026) are each one gzip member, ratios 4.5–6.2, the 2025 year 3.2 MB decompressed. P8 (2026-12-13): 16 files, historical 1970–2025 of six stations and monthly Jan–Oct 2026, are each **one member** with nothing after it; ratios 4.5–6.9, up to 21.2 for a mostly 9-filled 1973 file. The `.txt` files (realtime2, the latest month) and `activestations.xml` come with `Content-Encoding: gzip` when asked: ratios 5.9–7.3. | live; `tests/fixtures/io/ndbc/provenance.txt` |
 | `activestations.xml`: 1,354 stations, attributes `id lat lon elev name owner pgm type met currents waterquality dart`; 905 with `met="y"`. | live |
 | Live (2026-10-15, P4; files in `tests/fixtures/io/ndbc/`): headers by era, at 41002. 1973–1998 one line `YY MM DD hh WD … BAR … VIS`, two-digit years, no minute; 1999–2004 `YYYY`, no minute (`TIDE` from about 2001); 2005–2006 `YYYY … hh mm`; from 2007 two lines `#YY …` and the units row `#yr mo dy hr mn degT m/s …`. The 2007 historical file's units row says `VIS` `nmi`, 2019's `mi`; monthly files write `MWD` `deg`. | live |
 | `activestations.xml` (2026-10-15): 36 ids of four characters and 18 of seven digits besides the five-character ones (accepted: plan decision 38); 48 TAO buoys have no `met`/`currents`/`waterquality`/`dart`; 264 stations no `elev`; 41002 and 42040 have `met="n"` yet serve standard met files; entities `&amp;` and `&quot;` only, no byte above 0x7F. | live |
@@ -593,8 +597,8 @@ using Target = std::variant<Composed, Verbatim>;
   `ServiceError{unexpected_content}` carrying the `Content-Type` header.
 - **gzip by magic** (N S5): NDBC bodies are inflated when they start with `1f 8b`,
   whatever the URL suffix or `Content-Type` says; anything else is read as text.
-  `gunzip` stays strict (one member, no trailing bytes); P8 counts members over a
-  sample of files before that is final (three files: one member each).
+  `gunzip` stays strict (one member, no trailing bytes): P8 counted the members of 16
+  files of every era and kind, one each (§1.3).
 
 ### 4.3 Parsers
 
@@ -1306,7 +1310,7 @@ class CoopsProvider {      // UsgsProvider, NdbcProvider, CatalogProvider, Updat
 | Ownership | `QNetworkReply` held by the `Exchange` through `unique_ptr<QNetworkReply, DeleteLater>`; no reply is parented elsewhere (B23). |
 | Redirects (N B2) | `UserVerifiedRedirectPolicy`; the `redirected` handler allows only `https` with the request's own host and port, else aborts with `redirect_refused`; `setMaximumRedirectsAllowed(3)`. The probe (§1.5) showed raw headers, the key included, follow redirects to any origin under the default policy. |
 | Timeouts | `setTransferTimeout(inactivity)`; a throughput check on `downloadProgress` per `ExchangeLimits`; both from `start`. |
-| Body cap (N S4) | `setDecompressedSafetyCheckThreshold(max_body_bytes)`; the transport also counts the bytes it reads (decompressed) and aborts with `body_too_large` past the cap; error 299 on a reply with `Content-Encoding` maps to `body_too_large`. P8 measures the real compression ratios of CO-OPS and USGS responses. |
+| Body cap (N S4) | `setDecompressedSafetyCheckThreshold(max_body_bytes)`; the transport also counts the bytes it reads (decompressed) and aborts with `body_too_large` past the cap; error 299 on a reply with `Content-Encoding` maps to `body_too_large`. P8 measured the real compression ratios: CO-OPS 3–22, USGS 6–9 (§1.1, §1.2, §10.7). |
 | Headers | `User-Agent`; `X-Api-Key` only when `Network` supplies it, which it does only for `Origin::usgs`; never a URL parameter. |
 | TLS | system trust store; no `ignoreSslErrors` (gate, §2.2). |
 | HTTP/2 | left enabled (Qt's default for HTTPS); concurrency is the gate's. |
@@ -1754,6 +1758,41 @@ link.
 `core`, `io`, `fetch`: the 90 % gate. `providers` and `cli`: 85 % target under the Qt
 coverage variant, within the 80 % overall gate.
 
+### 10.7 As built (P8): deviations
+
+P8 recorded the fixtures that were still missing, measured the compression ratios and
+gzip member counts (§1.1–§1.3), checked the NDBC month codes, and built the live tier
+of §10.5 and its workflow. Recorded on 2026-12-13 (provenance in
+`tests/fixtures/io/ndbc/provenance.txt` and `tests/fixtures/providers/cassettes/provenance.txt`):
+
+- `tests/fixtures/io/ndbc/41002a2026.txt.gz`, October 2026 under its letter code, byte
+  for byte (an io golden, a `fuzz_ndbc_stdmet` seed `october_gz`).
+- Cassettes `ndbc_october_letter` (a finalized October fetched by its letter, one
+  exchange), `ndbc_historical_gzip` (a year's `.txt.gz`, served without
+  `Content-Encoding`, inflated by the parse) and `coops_refusal_400` (a refusal with
+  HTTP 400); their bodies are the io fixtures.
+
+| §10.5 / §12 says | Built | Why |
+|---|---|---|
+| "One small request per provider asserting structure only" | Two live executables besides the plumbing test (`mov_live_tests`). `mov_providers_live_tests` (`tests/providers/test_live_wire.cpp`): the CO-OPS error envelope, a metadata station list and datums table, a USGS chain of three pages that continues by `cursor` (resolution, then `limit=2`; the third page's link is the offset echo or none), both USGS refusal shapes (OGC 400, api.data.gov 403 for a made-up key), and `activestations.xml` through the subset scanner; and `test_live_providers.cpp`: one fetch per provider (CO-OPS, USGS, NDBC, the update check) through a `Network` over the real `QnamTransport`. `mov_io_ndbc_live_tests`: the id case per directory, header tokens, and the month codes. About 35 requests a night | A body read by io's readers fails on a changed shape with the reader's error. The end-to-end fetches run the transport the cassettes replace (redirect policy, `Content-Encoding`, limits). |
+| "Each check retries once" | Wire checks: `live::get` retries a transient failure (the statuses `fetch::classify` retries or cools down for, and the transport failures below) once after 5 s. End to end: the `Network`'s own retry policy, inside a 150 s `FetchOptions::timeout`, so a slow night ends as `DeadlineExceeded` (a skip); the drive's 180 s bound is a backstop whose expiry fails as a bug | The providers already retry; a second layer would only stretch a bad night. Without a deadline the Network's backoff and `Retry-After` outlast any drive bound, and a slow origin would fail as a change. |
+| "An unreachable origin (DNS, connect, 5xx after the retry) is a SKIP" | Also a timeout, a dropped connection, a 429, a CO-OPS gateway refusal, a fetch deadline, and GitHub's 403 (its keyless limit, 60 an hour, shared by a runner's address). A TLS failure, a refused redirect and the body cap fail. The workflow lists every skipped check in the run's summary and in the issue | Those would recur on every retry: they are changes, not outages. A skip is green, so a check that skips every night (a hostname retired for good) must be visible somewhere. |
+| One NDBC station | Each NDBC check asks several stations (buoys 41002, 44013, 46042; C-MAN KATP, CWCI) and passes on the first that serves; the end-to-end fetch moves to the next buoy on `NoData`. Last year's October to December are probed only once finalized (two months after each ends) | 41002 stopped reporting on 2026-10-03 (its October file ends there, `realtime2/41002.txt` is 404): a silent buoy is neither an outage of the origin nor a changed shape. |
+| NDBC: "month codes 10–12 try `a`/`b`/`c` and then decimal until §1.3 is verified" (§5.2) | October's `a` verified, its decimal spelling 404; the plan still tries the decimal spelling after a missing letter for all three months | November and December were not finalized on 2026-12-13. The rule lifts when all three are verified (the live probe checks each once finalized); until then an unfinalized late month costs one extra 404. |
+| `live-api.yml`: nightly, `continue-on-error`, `ctest -L live`, one deduplicated issue | As designed, on `dev-qt`, building only the new `live_api_tests` target (every `mov_add_test(… LIVE …)` executable, collected in `tests/CMakeLists.txt`). The issue (label `live-api`, created if missing; title "Nightly live-API check failed") is opened, or commented on, after any failed step, with the run's link and `LastTestsFailed.log`. The secret `USGS_API_KEY` reaches the tests as `MOV_USGS_API_KEY` (the CLI's variable, §8), and `live::get` refuses a key for any origin but USGS. The issue step also runs when the job is cancelled (its timeout). Scheduled runs come from the default branch only, so the job runs nightly once v5 is merged to `master`; until then only by hand on a branch. Not yet run on GitHub (CI is off); checked locally with actionlint 1.7.12 and shellcheck | A build failure also needs a look; one issue per failure streak keeps the noise down. |
+| CO-OPS refusals "are HTTP 200" (§4.3) | They are HTTP 400 now (§1.1); the live check accepts either status and reads the envelope; the cassette `coops_refusal_400` pins today's `HttpError{400}` | The fix is a policy choice, Q6 (§13.2). |
+| "Missing fixtures" (PA §1.9, §2.6, §3.5, §6) | P2–P4 recorded most of them. Not recorded: `high_low`, `daily_mean`, `f=csv` pages and GitHub's `/releases` list (v5 does not ask for them); a USGS 429 (only by exceeding the rate limit); PA's "tidal site" USGS-02492000 (it is Bogue Chitto River near Bush, LA, a stream site) | Nothing v5 reads is left unrecorded. |
+
+Review (neckbeard-nate, jason-turner) changed the live tier as the rows above describe:
+fetch deadlines, the shared `classify` table, the key restricted to USGS, several
+stations per NDBC check, the January guard, skips listed in the run's summary, the
+issue step on cancellation, `add_dependencies` for `live_api_tests`, and compile-time
+`ParameterCode`/`FetchOptions` constants with `static_assert`s on the skip/fail rule.
+Not done: one ctest test per case (`DISCOVER`) for the live executables (the per-case
+lines in the `-V` log and the summary serve), and a providers-only Qt switch without the
+MapLibre `gui` feature for the live job (an owner question: the job shares the
+`linux-gcc-gui` vcpkg cache, restore-only, like `sanitizers-qt`).
+
 ---
 
 ## 11. Bugs in scope
@@ -1843,7 +1882,17 @@ when both are done.
 
 ### 13.2 New questions
 
-None open. The daily CSV column question was decided on 2026-10-09: a daily file names
+**Q6 (P8, 2026-12-13): CO-OPS refusals now come with HTTP 400** (§1.1). §4.3 classifies
+them by their message (`station_or_system` retried once, `datum_unavailable`,
+`range_exceeded`, …) on the assumption that they come with HTTP 200; §5.3 fails every 4xx
+without reading its body. Today a refusal is `HttpError{400, coops_data}` (or
+`coops_metadata`) and `station_or_system` is not retried (the cassette
+`coops_refusal_400` pins this). Options: (a) accept a CO-OPS 400 into the parse, as a
+200, so `classify_body` decides, as designed; (b) keep `HttpError` for every 4xx, as for
+USGS (§4.9), and drop the `station_or_system` retry; (c) carry the classified body inside
+`HttpError` for the message. P8 changed nothing: the owner decides.
+
+Otherwise none open. The daily CSV column question was decided on 2026-10-09: a daily file names
 its column `date`, so a reader cannot take a local day for a UTC instant (D34).
 
 ### 13.3 Sync items for other documents (applied in H0)
@@ -1906,8 +1955,8 @@ its column `date`, so a reader cannot take a local day for a UTC instant (D34).
 | B1 USGS page bounds, path-pinned `Verbatim`, empty+next, repeated next, non-advancing time, fuzz invariant | F | §4.1, §5.2, §10.4 |
 | B2 user-verified redirects, https same origin, max 3, `ignoreSslErrors` gate; do raw headers follow redirects? | F: **yes, to any origin** (probe) | §1.5, §6.2, §2.2 |
 | S3 JSON depth pre-scan; also the harmonics reader | F; harmonics as a sync item | §4.2, §13.3 |
-| S4 decompression threshold = body cap, 299 → `body_too_large`, decompressed bytes counted, P8 measures ratios | F (NDBC gz ratios 4.5–6.2 already measured) | §6.2, §1.3, P8 |
-| S5 gzip by magic; P8 counts members | F (3 files: one member each) | §4.2, P8 |
+| S4 decompression threshold = body cap, 299 → `body_too_large`, decompressed bytes counted, P8 measures ratios | F (NDBC gz ratios 4.5–6.2 already measured; P8: CO-OPS 3–22, USGS 6–9) | §6.2, §1.3, §10.7 |
+| S5 gzip by magic; P8 counts members | F (3 files, then P8's 16: one member each) | §4.2, §1.3 |
 | S6 `station_or_system`, retried once | F | §4.3, §5.3 |
 | S7 refresh: datums error a warning, < 50 % refused, future-dated cache invalid | F | §7, §4.6 |
 | S8 minute/second alignment; targets and zero duplicates asserted | F | §3.1, §4.1, §10.1 |

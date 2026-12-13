@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Zach Cobell
+#
+# The live-API job (docs/providers-design.md §10.5): nightly, opt-in, never
+# required. It runs the tests labelled `live` (one small request per check,
+# asserting structure only) against the real CO-OPS, USGS, NDBC and GitHub
+# APIs. An unreachable origin skips its check (each check retries once); a
+# changed shape fails it. A failure opens one issue labelled `live-api`, or
+# comments on the open one, with the run's link. The job itself never turns
+# a commit red: it is continue-on-error and no branch protection names it.
+#
+# Third-party actions are pinned as in ci.yml.
+
+name: Live APIs
+
+on:
+  schedule:
+    - cron: '17 6 * * *' # 06:17 UTC, nightly
+  workflow_dispatch:
+
+concurrency:
+  group: live-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  VCPKG_DISABLE_METRICS: 1
+  CTEST_OUTPUT_ON_FAILURE: 1
+
+jobs:
+  live:
+    name: live APIs (linux-gcc)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    continue-on-error: true
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/load-versions
+      - uses: lukka/get-cmake@a89e43e22a96abafcd7a62db652a65ecd33052c9 # v4.4.4
+        with:
+          cmakeVersion: ${{ env.CMAKE_VERSION }}
+      - uses: ./.github/actions/setup-gcc
+      - uses: ./.github/actions/setup-locales
+      - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
+        with:
+          key: live-api
+          max-size: 500M
+      # The ports of build-test (linux-gcc, MapLibre included): the dev-qt
+      # configure needs the gui feature, so restore that cache, never save.
+      - uses: ./.github/actions/setup-vcpkg
+        with:
+          cache-key: linux-gcc-gui
+          restore-only: 'true'
+      - uses: ./.github/actions/setup-qt
+        with:
+          arch: linux_gcc_64
+
+      - name: Configure
+        run: cmake --preset dev-qt
+      # Only the executables of the `live` label (tests/CMakeLists.txt).
+      - name: Build the live tests
+        run: cmake --build --preset dev-qt --target live_api_tests
+
+      # By build directory: a preset's label filter would also apply to -L.
+      # The secret USGS_API_KEY is optional (more requests an hour); the
+      # tests read it as MOV_USGS_API_KEY (the CLI's variable), send it only
+      # to the USGS origin and never print it. -V keeps every case's output,
+      # so the skipped checks (an unreachable origin) can be listed below.
+      - name: Live tests
+        id: live
+        env:
+          MOV_LIVE_API: '1'
+          MOV_USGS_API_KEY: ${{ secrets.USGS_API_KEY }}
+          QT_QPA_PLATFORM: offscreen
+        shell: bash # with pipefail, so a failing ctest fails the step through tee
+        run: ctest --test-dir build/dev-qt -L live -V 2>&1 | tee live.log
+
+      # A skip is green, so a check that skips every night (a hostname gone
+      # for good) would never be seen: list the skips in the run's summary.
+      - name: List skipped checks
+        if: always() && steps.live.outcome != 'skipped'
+        shell: bash
+        run: |
+          {
+            echo "## Live API checks"
+            if grep -q 'SKIPPED' live.log; then
+              echo "Skipped (origin unreachable after one retry):"
+              echo '```'
+              grep -A3 'SKIPPED' live.log || true
+              echo '```'
+            else
+              echo "No check skipped."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      # One issue, found by its exact title among the open issues labelled
+      # live-api; a later failure comments on it instead of opening another.
+      # Also when the job was cancelled (its timeout): continue-on-error
+      # keeps the run green, so nothing else would tell.
+      - name: Open or update the live-api issue
+        if: failure() || cancelled()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          LIVE_OUTCOME: ${{ steps.live.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          title="Nightly live-API check failed"
+          failed="build/dev-qt/Testing/Temporary/LastTestsFailed.log"
+          {
+            echo "The live-API job failed on $(date -u '+%Y-%m-%d %H:%M UTC'): ${RUN_URL}"
+            echo
+            if [[ "${LIVE_OUTCOME}" == "failure" && -s "${failed}" ]]; then
+              echo "Failed tests (a check that fails is a changed shape; an unreachable origin skips):"
+              echo
+              echo '```'
+              cat "${failed}"
+              echo '```'
+            else
+              echo "The job failed or was cancelled before or outside the live tests (live step outcome: ${LIVE_OUTCOME:-not run})."
+            fi
+            if [[ -s live.log ]] && grep -q 'SKIPPED' live.log; then
+              echo
+              echo "Skipped checks:"
+              echo
+              echo '```'
+              grep -A3 'SKIPPED' live.log || true
+              echo '```'
+            fi
+          } > issue-body.md
+          # --force: create, or update the existing label; no error hidden.
+          gh label create live-api --repo "${GITHUB_REPOSITORY}" --force --color D93F0B \
+            --description "The nightly live-API job failed"
+          number="$(gh issue list --repo "${GITHUB_REPOSITORY}" --label live-api --state open \
+            --limit 100 --json number,title \
+            --jq "map(select(.title == \"${title}\")) | first | .number // empty")"
+          if [[ -n "${number}" ]]; then
+            gh issue comment "${number}" --repo "${GITHUB_REPOSITORY}" --body-file issue-body.md
+          else
+            gh issue create --repo "${GITHUB_REPOSITORY}" --title "${title}" --label live-api \
+              --body-file issue-body.md
+          fi

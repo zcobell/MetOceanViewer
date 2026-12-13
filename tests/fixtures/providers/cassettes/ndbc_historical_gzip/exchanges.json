@@ -1,0 +1,11 @@
+{
+ "exchanges": [
+  {
+   "url": "https://www.ndbc.noaa.gov/data/historical/stdmet/41002h1973.txt.gz",
+   "status": 200,
+   "content_type": "application/x-gzip",
+   "etag": "\"6a7-3353a7ad09fc0\"",
+   "body": "io/ndbc/41002h1973.txt.gz"
+  }
+ ]
+}

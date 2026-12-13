@@ -1,0 +1,10 @@
+{
+ "exchanges": [
+  {
+   "url": "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?product=water_level&application=MetOceanViewer&station=8729840&begin_date=20261001%2000:00&end_date=20261001%2000:59&datum=IGLD&time_zone=gmt&units=metric&format=json",
+   "status": 400,
+   "content_type": "application/json;charset=UTF-8",
+   "body": "io/coops/error_datum_not_at_station.json"
+  }
+ ]
+}

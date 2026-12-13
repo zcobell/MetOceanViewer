@@ -51,3 +51,20 @@ noted.
   update_latest_release    GitHub's releases/latest of the project: the body
                            is tests/fixtures/io/github/latest_release.json
                            (recorded 2026-10-16 06:16Z), with its ETag.
+
+Recorded 2026-12-13 03:05Z (P8) with tools/record_cassette.py, keyless. Each
+body is the io fixture named (byte-identical to the recording, which was
+then removed):
+  ndbc_october_letter      with the clock at 2026-12-13 03:00Z, 41002 from
+                           2026-10-02 to 2026-10-03: Oct/41002a2026.txt.gz
+                           (October's letter spelling, served at once).
+                           Body tests/fixtures/io/ndbc/41002a2026.txt.gz.
+  ndbc_historical_gzip     41002 in 1973: historical/stdmet/41002h1973.txt.gz
+                           (application/x-gzip, no Content-Encoding: the
+                           parse inflates it by its magic). Body
+                           tests/fixtures/io/ndbc/41002h1973.txt.gz.
+  coops_refusal_400        recorded 2026-12-13 03:21Z: water_level, 8729840,
+                           datum=IGLD (the station has none), one hour from
+                           2026-10-01T00:00Z: HTTP 400 with the error
+                           envelope. Body tests/fixtures/io/coops/
+                           error_datum_not_at_station.json, byte-identical.

@@ -55,6 +55,11 @@ Persistent state stays on the host:
 Overrides: `MOV_QT_ROOT`, `MOV_DEV_CACHE`, and `MOV_DOCKER_ARGS` for extra
 `docker run` arguments.
 
+`MOV_LIVE_API` and `MOV_USGS_API_KEY`, when set, are passed into the container by
+name (the key's value never appears on docker's command line), so the live
+tests run as `MOV_LIVE_API=1 tools/dev/run.sh ctest --test-dir build/dev-qt -L live`
+(`docs/providers-design.md` §10.5).
+
 ## Locales
 
 The image generates `de_DE.UTF-8`. The locale-independence tests of `mov::io`

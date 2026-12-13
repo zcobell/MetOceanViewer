@@ -376,9 +376,11 @@ only present at stations that carry the sensor. CSV (`coops_water_level.csv`) he
 `Date Time, Water Level, Sigma, O or I (for verified), F, R, L, Quality` (note the
 inconsistent header spacing; v5 should use JSON only).
 
-**Errors are HTTP 200 with a JSON error body**, `{"error":{"message":"..."}}`
-(XML: `<error>text</error>`), with a leading space in the message and trailing blank
-lines. Recorded: range exceeded (`coops_error_range.json`), bad station
+**Errors come with a JSON error body**, `{"error":{"message":"..."}}`. Corrected
+2026-12-13: refusals (bad station, range, datum, date, product) are now HTTP 400 and
+"no data" answers HTTP 200; this page had HTTP 200 for all of them (providers-design
+§1.1). In XML it is `<error>text</error>`. The message has a leading space and the body
+trailing blank lines. Recorded: range exceeded (`coops_error_range.json`), bad station
 (`"The station is not a valid station or there is system error."`), no data
 (`"No data was found. This product may not be offered at this station at the requested
 time."`), bad datum. So error detection must key off the presence of `error`, never

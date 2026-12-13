@@ -56,6 +56,7 @@ function(mov_add_test name)
             set_tests_properties(${name} PROPERTIES LABELS live)
         endif()
         set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 4 TIMEOUT 300)
+        add_dependencies(live_api_tests ${name})
         return()
     endif()
     if(arg_QT OR arg_GUI)
@@ -177,6 +178,12 @@ function(_mov_add_qt_test_executable name label sources libraries)
         )
     endif()
 endfunction()
+
+# Every executable of the `live` label (mov_add_test(... LIVE ...) adds
+# itself), so a job that runs only those (.github/workflows/live-api.yml)
+# builds only them:
+#   cmake --build --preset <p> --target live_api_tests
+add_custom_target(live_api_tests)
 
 add_subdirectory(core)
 add_subdirectory(io)
