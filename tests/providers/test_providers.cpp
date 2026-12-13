@@ -98,6 +98,33 @@ TEST_CASE("CO-OPS: one-minute water level over two windows, in plan order",
   CHECK((*r)->trail.stats.exchanges == 2);
 }
 
+TEST_CASE("CO-OPS: a refusal answered with HTTP 400 fails as that status",
+          "[providers][coops][cassette]") {
+  // Recorded 2026-12-13: CO-OPS now refuses with HTTP 400 and the error
+  // envelope it used to send with 200 (providers-design section 1.1). The
+  // machine fails a 400 without reading the body, so the refusal's class
+  // (datum_unavailable here) is not reported and station_or_system is not
+  // retried: an open question (section 13.2). This pins today's behavior.
+  const auto cassette = Cassette::load("coops_refusal_400");
+  auto fake = fake_network(cassette.script());
+  CoopsProvider provider{*fake.network};
+  const cc::Request request{
+      .station = station<core::provider::Coops>("8729840"),
+      .range = span(at(2026, 10, 1), at(2026, 10, 1, 1)),
+      .product = cc::WaterLevel{
+          .kind = cc::ObservedLevel{.series = cc::Observed::six_minute},
+          .datum = cc::Datum::igld85}};
+  const auto r = finish(provider.fetch(request));
+  check_used_up(cassette);
+  REQUIRE(r);
+  REQUIRE(not *r);
+  const auto* http = std::get_if<mov::fetch::HttpError>(&r->error().error);
+  REQUIRE(http != nullptr);
+  CHECK(http->status == 400);
+  CHECK(http->origin == mov::fetch::Origin::coops_data);
+  CHECK(fake.log->requests.size() == 1);  // a 400 is not retried
+}
+
 TEST_CASE("USGS: instantaneous values, resolved then fetched",
           "[providers][usgs][cassette]") {
   const auto cassette = Cassette::load("usgs_continuous");
@@ -200,6 +227,55 @@ TEST_CASE("NDBC: an absent month falls back to the latest file and realtime2",
   for (const QString& url : fake.log->urls()) {
     CHECK(url.startsWith(QStringLiteral("https://www.ndbc.noaa.gov/data/")));
   }
+}
+
+TEST_CASE("NDBC: a finalized October is its letter spelling",
+          "[providers][ndbc][cassette][regression][L16]") {
+  const auto cassette = Cassette::load("ndbc_october_letter");
+  // Recorded 2026-12-13: October finalized, its letter file served first,
+  // so neither the decimal spelling nor the latest file is asked for. The
+  // range ends over 45 days before the clock: no realtime2.
+  auto fake = fake_network(cassette.script(),
+                           NetworkOptions{.clock_start = at(2026, 12, 13, 3)});
+  NdbcProvider provider{*fake.network};
+  const core::ndbc::StdMet request{
+      .station = station<core::provider::Ndbc>("41002"),
+      .range = span(at(2026, 10, 2), at(2026, 10, 3))};
+  const auto r = finish(provider.fetch(request));
+  check_used_up(cassette);
+  REQUIRE(r);
+  REQUIRE(*r);
+  const auto& columns = (*r)->value.data.columns();
+  REQUIRE(not columns.empty());
+  const auto& first = columns.begin()->second;
+  REQUIRE(first.size() == 144);  // one day of 10-minute rows
+  CHECK(first.times().front() == at(2026, 10, 2));
+  CHECK(first.times().back() == at(2026, 10, 2, 23, 50));
+  CHECK(fake.log->requests.size() == 1);
+}
+
+TEST_CASE("NDBC: a past year's file is inflated by its gzip magic",
+          "[providers][ndbc][cassette]") {
+  const auto cassette = Cassette::load("ndbc_historical_gzip");
+  auto fake = fake_network(cassette.script(),
+                           NetworkOptions{.clock_start = at(2026, 12, 13, 3)});
+  NdbcProvider provider{*fake.network};
+  // Served as application/x-gzip without Content-Encoding: the transport
+  // hands the compressed bytes on, and the parse inflates them.
+  const core::ndbc::StdMet request{
+      .station = station<core::provider::Ndbc>("41002"),
+      .range = span(at(1973, 1, 1), at(1974, 1, 1))};
+  const auto r = finish(provider.fetch(request));
+  check_used_up(cassette);
+  REQUIRE(r);
+  REQUIRE(*r);
+  const auto& columns = (*r)->value.data.columns();
+  REQUIRE(not columns.empty());
+  const auto& first = columns.begin()->second;
+  CHECK(first.size() == 461);  // every row of 1973 (io's provenance)
+  // The file holds 1973-12-01 01:00 to 1973-12-31 21:00.
+  CHECK(first.times().front() == at(1973, 12, 1, 1));
+  CHECK(first.times().back() == at(1973, 12, 31, 21));
 }
 
 TEST_CASE("the update check reads GitHub's latest release",

@@ -112,3 +112,43 @@ seven characters (plan decision 38):
   1,774,078, burl1h2022 777,593.
   The January 2026 monthly file (4100212026.txt.gz above) has a real PRES of
   999.0 hPa at 2026-01-31 23:30, after 999.1 at 23:20.
+
+Recorded 2026-12-13 03:02Z (P8), with curl and the User-Agent
+"MetOceanViewer/5.0.0 (+https://github.com/zcobell/MetOceanViewer)", byte for
+byte, as served (Content-Type application/x-gzip, no Content-Encoding; one
+gzip member, with the FNAME field "41002a2026.txt"):
+  41002a2026.txt.gz       S Oct/41002a2026.txt.gz: October 2026, a finalized
+                          late month spelled with its letter code "a" (L16).
+                          Two header lines, units row as January's (nmi,
+                          deg); 355 rows from 2026-10-01 00:00 to 2026-10-03
+                          11:00, where the buoy stopped reporting (realtime2/
+                          41002.txt was 404 that day).
+
+Live checks of 2026-12-13 03:00Z (P8; no file kept unless named above):
+  S Oct/41002a2026.txt.gz      200 (5,228 bytes)
+  S Oct/41002102026.txt.gz     404 (the decimal spelling)
+  S Oct/44013a2026.txt.gz      200 (68,966 bytes, Last-Modified
+                               2026-11-16 15:49 GMT: October was finalized
+                               about two weeks after it ended)
+  S Oct/44013102026.txt.gz     404
+  S Nov/44013b2026.txt.gz, Nov/44013112026.txt.gz
+                               404: November not yet finalized
+  S Nov/44013.txt              200 (the latest month, 379,407 bytes)
+  S Nov/41002.txt, Dec/41002.txt, Dec/44013.txt, Oct/41002.txt
+                               404
+  So October's code is the letter "a"; November's and December's letters
+  ("b", "c") stay unverified until those months are finalized
+  (tests/io/test_ndbc_live.cpp checks them then).
+
+Gzip members (P8, 2026-12-13 03:03Z): the files below were downloaded and
+walked member by member with Python's zlib (decompressobj, then its
+unused_data). Every one is a single member with nothing after it, so
+io::gunzip stays strict (extra_member, trailing_bytes):
+  historical  41002h1973, 41002h1999, 41002h2010, 41002h2025, 42040h2005,
+              44013h2024, 46042h2023, burl1h2022, eb01h1970
+  monthly     44013 Jan (1), Apr (4), Jul (7), Sep (9) and Oct (a) 2026,
+              41002 Oct (a) 2026, 41002 Jan (1) 2026 (4100212026.txt.gz)
+  Ratios (decompressed / compressed): 4.5 to 6.9 for the 10-minute and
+  hourly files, 9.5 (eb01h1970), 14.1 (burl1h2022) and 21.2 (41002h1973,
+  where most columns are 9-filled). The largest, 44013h2024, is 794,978
+  bytes and inflates to 4,735,745.

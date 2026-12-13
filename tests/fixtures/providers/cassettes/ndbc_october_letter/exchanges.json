@@ -1,0 +1,11 @@
+{
+ "exchanges": [
+  {
+   "url": "https://www.ndbc.noaa.gov/data/stdmet/Oct/41002a2026.txt.gz",
+   "status": 200,
+   "content_type": "application/x-gzip",
+   "etag": "\"146c-66066b442e82a\"",
+   "body": "io/ndbc/41002a2026.txt.gz"
+  }
+ ]
+}

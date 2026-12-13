@@ -43,8 +43,9 @@ enum class GzipErrc : std::uint8_t {
   corrupt,
   /// The input ended before the member did.
   truncated,
-  /// Another gzip member follows the first. Every NDBC file measured so far
-  /// is one member (section 1.3); P8 counts more before this is relaxed.
+  /// Another gzip member follows the first. Every NDBC file measured is one
+  /// member (P8 counted 16 of every era and kind, section 1.3), so a second
+  /// member is refused rather than concatenated.
   extra_member,
   /// Bytes after the member that are not a gzip member.
   trailing_bytes,
