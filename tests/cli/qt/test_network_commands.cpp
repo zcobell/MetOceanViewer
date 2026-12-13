@@ -512,11 +512,11 @@ TEST_CASE("stations list and show", "[cli][qt][stations]") {
       {"stations", "show", "--provider", "coops", "--catalog", coops_catalog(),
        "--station", "1234567"});
   CHECK(unknown.code == 2);
-  // The compiled-in snapshot (empty until P10) is the default catalog.
+  // The compiled-in snapshot is the default catalog.
   const auto snapshot =
       QtCli{never, dir.path()}.run({"stations", "list", "--provider", "ndbc"});
-  CHECK(snapshot.code == 3);
-  CHECK(snapshot.out.empty());
+  CHECK(snapshot.code == 0);
+  CHECK(snapshot.out.find("41002 ") != std::string::npos);
 }
 
 TEST_CASE("--record-cassette: what the tests replay", "[cli][qt][fetch]") {

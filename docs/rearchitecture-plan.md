@@ -655,6 +655,23 @@ open. Do not guess; ask before proceeding past the phase that needs them.
     not parse) stays `HttpError{400}`.
     Every other status, and a 400 from any other origin, is unchanged; the body caps
     are those of a 200 (`docs/providers-design.md` §4.3, §5.3, Q6 in §13.2).
+44. **Station snapshots are committed gzipped (decided 2026-12-13).**
+    `data/stations/{noaa_coops,usgs,ndbc}.json.gz` are compiled in as Qt resources and
+    inflated at load with io's `gunzip`, capped at 16 MiB (`io::max_snapshot_bytes`,
+    the same budget the package gate checks). The gate
+    (`station_snapshots_not_empty`) checks the decompressed content: each snapshot
+    reads, names its provider and lists a station. `tools/update_station_snapshot.sh`
+    writes them with `gzip -n -9` (no name or time in the header), so with the same gzip
+    the same catalog gives the same bytes. pre-commit
+    treats `data/stations/` as recorded data (no codespell or whitespace fixers) and
+    caps its files at 2 MB; every other file keeps the 1000 KB cap. The plain USGS
+    catalog (7.2 MB) never enters the history (`docs/providers-design.md` §7.1).
+45. **USGS series without a period of record are left out (decided 2026-12-13).** The
+    catalog build drops a USGS series that has neither a first nor a last date
+    (`series_skipped`, subject `no_period`, counted in the build's warnings); a site
+    left with no series is dropped too (`station_skipped`, subject `no_series`). On
+    2026-12-13 that was 1,139 series at 554 sites, and the ones queried served no data
+    (`docs/providers-design.md` §7.1).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

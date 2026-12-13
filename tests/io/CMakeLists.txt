@@ -209,6 +209,13 @@ add_executable(station_nc_fixtures station_nc_fixtures.cpp)
 target_link_libraries(station_nc_fixtures PRIVATE mov_station_nc_canonical mov_nc_fixtures mov::options mov::warnings)
 mov_enable_static_analysis(station_nc_fixtures)
 
+# The package gate over the station snapshots (decision 44): the ctests
+# station_snapshots_not_empty and its _rejects_placeholders twin
+# (tests/CMakeLists.txt) run it.
+add_executable(check_station_snapshots check_station_snapshots.cpp)
+target_link_libraries(check_station_snapshots PRIVATE mov::io mov::options mov::warnings)
+mov_enable_static_analysis(check_station_snapshots)
+
 # ---- foreign CF, legacy v4 and hostile station netCDF files ------------------
 #
 # The fixtures are written at test time with netCDF-C itself (support/nc_build.hpp,
@@ -368,9 +375,10 @@ mov_add_test(
         test_station_catalog.cpp
         test_station_catalog_format.cpp
         test_station_catalog_schema.cpp
+        test_station_snapshot.cpp
         test_coops_catalog.cpp
         test_json_write.cpp
-    LIBRARIES mov::io nlohmann_json::nlohmann_json
+    LIBRARIES mov::io nlohmann_json::nlohmann_json ZLIB::ZLIB
 )
 # The series JSON (docs/series-json.md), golden files in
 # tests/fixtures/io/series_json/.

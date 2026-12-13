@@ -170,6 +170,9 @@ install_qt() {
   exec 9>"${qt_root}/.mov-qt-install.lock"
   flock 9
   if [[ -f "${stamp}" && "$(cat "${stamp}")" == "${wanted}" ]]; then
+    # Release the lock: the docker run exec'd below would otherwise inherit
+    # fd 9 and hold it for as long as its command runs.
+    exec 9>&-
     return
   fi
   echo "run.sh: installing Qt ${qt_version} (${qt_arch}: ${qt_modules[*]}) into ${qt_root}" >&2

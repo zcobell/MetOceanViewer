@@ -155,7 +155,13 @@ TEST_CASE("a USGS catalog follows its pages and groups rows into sites",
   for (const auto& entry : r->value.entries()) {
     series += entry.caps.series.size();
   }
-  CHECK(series == 14);
+  // 14 rows; the three without a period of record are left out (decision
+  // 45), and their sites (USGS-365017076174700, USGS-365123107613412,
+  // USGS-365132076175600) with them.
+  CHECK(series == 11);
+  CHECK(r->value.find(
+            core::StationId<core::provider::Usgs>::make("USGS-365017076174700")
+                .value()) == nullptr);
   CHECK(driver.sent().front().find("parameter_code=00060,00065,62620,62619") !=
         std::string::npos);
 }
@@ -172,9 +178,55 @@ TEST_CASE("USGS sites whose rows repeat a series are left out",
   twice.insert(twice.end(), rows.begin(), rows.end());
   const auto grouped = cat::group_sites(twice);
   CHECK(grouped.value.empty());
-  REQUIRE(grouped.warnings.size() == 1);
-  CHECK(grouped.warnings.front().subject == "duplicate_series");
-  CHECK(cat::group_sites(rows).warnings.empty());
+  // The undated site's rows are left out before the repeat is seen.
+  CHECK(grouped.warnings == std::vector<mov::io::Warning>{
+                                {.code = mov::io::WarningCode::series_skipped,
+                                 .subject = "no_period",
+                                 .count = 2},
+                                {.code = mov::io::WarningCode::station_skipped,
+                                 .subject = "no_series",
+                                 .count = 1},
+                                {.code = mov::io::WarningCode::station_skipped,
+                                 .subject = "duplicate_series",
+                                 .count = 3}});
+}
+
+TEST_CASE("USGS series without a period of record are left out (D45)",
+          "[fetch][spec][catalog]") {
+  // catalog_page3.json (recorded): USGS-365132076175600's only row has
+  // neither begin nor end. A copy of a dated row of USGS-0204288771 under
+  // another id, its dates cleared, gives a site with both kinds.
+  auto parsed = cat::UsgsCatalogSpec::parse(
+      {}, {.text = fixture_text("io/usgs/catalog_page3.json")}, {});
+  REQUIRE(parsed);
+  auto rows = std::get<mov::io::wire::usgs::CatalogPage>(parsed->value).rows;
+  REQUIRE(rows.size() == 4);
+  const auto dated = std::ranges::find_if(rows, [](const auto& row) {
+    return row.station.value() == "USGS-0204288771";
+  });
+  REQUIRE(dated != rows.end());
+  auto undated = *dated;
+  undated.series.id =
+      mov::core::usgs::TimeSeriesId::make("00000000000000000000000000000000")
+          .value();
+  undated.series.validity = {};
+  rows.push_back(undated);
+
+  const auto grouped = cat::group_sites(rows);
+  CHECK(grouped.warnings == std::vector<mov::io::Warning>{
+                                {.code = mov::io::WarningCode::series_skipped,
+                                 .subject = "no_period",
+                                 .count = 2},
+                                {.code = mov::io::WarningCode::station_skipped,
+                                 .subject = "no_series",
+                                 .count = 1}});
+  REQUIRE(grouped.value.size() == 3);
+  for (const auto& entry : grouped.value) {
+    CHECK(entry.station.id.value() != "USGS-365132076175600");
+    if (entry.station.id.value() == "USGS-0204288771") {
+      CHECK(entry.caps.series.size() == 1);
+    }
+  }
 }
 
 TEST_CASE("an NDBC catalog keeps every station but the DART-only ones",

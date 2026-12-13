@@ -8,3 +8,5 @@ packaging/licenses/** -text
 # checkout (Windows runners convert text to CRLF otherwise).
 docs/schemas/** text eol=lf
 *.qml text eol=lf
+# The station snapshots compiled into the program, gzipped (decision 44).
+*.gz binary

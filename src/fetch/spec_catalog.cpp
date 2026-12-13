@@ -6,6 +6,9 @@
 #include <cstdint>
 #include <expected>
 #include <iterator>
+#include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -284,20 +287,46 @@ ParseResult<wu::CatalogPage> UsgsCatalogSpec::parse(
       *reply);
 }
 
+namespace {
+
+// Decision 45: a series with neither a first nor a last date has no period
+// of record (on 2026-12-13, 1,139 series at 554 sites; those queried served
+// no data), so the catalog leaves it out.
+[[nodiscard]] bool has_period(const core::usgs::SeriesInfo& series) noexcept {
+  return series.validity.first().has_value() or
+         series.validity.last().has_value();
+}
+
+// The rows' series that have a period of record; `undated` counts the rest.
+[[nodiscard]] std::vector<core::usgs::SeriesInfo> dated_series(
+    std::span<wu::SiteSeries> rows, std::size_t& undated) {
+  std::vector<core::usgs::SeriesInfo> series;
+  for (wu::SiteSeries& row : rows) {
+    if (has_period(row.series)) {
+      series.push_back(std::move(row.series));
+    } else {
+      ++undated;
+    }
+  }
+  return series;
+}
+
+}  // namespace
+
 io::Read<std::vector<UsgsEntry>> group_sites(std::vector<wu::SiteSeries> rows) {
   std::ranges::stable_sort(rows, {}, &wu::SiteSeries::station);
   std::vector<UsgsEntry> entries;
-  std::size_t skipped = 0;
+  std::size_t duplicate = 0;
+  std::size_t undated = 0;
+  std::size_t no_series = 0;
   for (auto first = rows.begin(); first != rows.end();) {
     const auto last = std::find_if(first, rows.end(), [&](const auto& row) {
       return not(row.station == first->station);
     });
-    std::vector<core::usgs::SeriesInfo> series;
-    for (auto it = first; it != last; ++it) {
-      series.push_back(std::move(it->series));
-    }
-    auto set = core::usgs::SeriesSet::make(std::move(series));
-    if (set) {
+    auto series = dated_series(std::span{first, last}, undated);
+    if (series.empty()) {
+      ++no_series;
+    } else if (auto set = core::usgs::SeriesSet::make(std::move(series))) {
       entries.push_back(UsgsEntry{.station =
                                       core::GaugeStation<core::provider::Usgs>{
                                           .id = first->station,
@@ -306,16 +335,21 @@ io::Read<std::vector<UsgsEntry>> group_sites(std::vector<wu::SiteSeries> rows) {
                                           .validity = {}},
                                   .caps = {.series = *std::move(set)}});
     } else {
-      ++skipped;
+      ++duplicate;
     }
     first = last;
   }
   std::vector<io::Warning> warnings;
-  if (skipped > 0) {
-    warnings.push_back(io::Warning{.code = io::WarningCode::station_skipped,
-                                   .subject = "duplicate_series",
-                                   .count = skipped});
-  }
+  const auto count = [&warnings](io::WarningCode code, std::string_view subject,
+                                 std::size_t n) {
+    if (n > 0) {
+      warnings.push_back(io::Warning{
+          .code = code, .subject = std::string{subject}, .count = n});
+    }
+  };
+  count(io::WarningCode::series_skipped, "no_period", undated);
+  count(io::WarningCode::station_skipped, "no_series", no_series);
+  count(io::WarningCode::station_skipped, "duplicate_series", duplicate);
   return io::Read<std::vector<UsgsEntry>>{.value = std::move(entries),
                                           .warnings = std::move(warnings)};
 }

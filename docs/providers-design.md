@@ -11,9 +11,9 @@ JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12
 (§5, the fetch layer; its deviations are in §5.7), P7 (§6, the provider specs and
 the Qt edge; deviations in §6.11), P8 (§10, the fixtures and the live tier;
 deviations in §10.7), P9a (§9, the CLI skeleton, `convert` and `hwm-stats`;
-deviations in §9.5, user guide in `docs/cli.md`) and P9b (§9, `fetch` and
-`stations`; deviations in §9.6); P10 is not built yet. Phase 2
-(`core`, `io`) is as built;
+deviations in §9.5, user guide in `docs/cli.md`), P9b (§9, `fetch` and
+`stations`; deviations in §9.6) and P10 (§7, the station snapshots; as built in §7.1).
+Phase 2 (`core`, `io`) is as built;
 the tide engine work packages H1 and H2 of `docs/harmonics-engine.md` are built, H3–H9 not yet. Where a header written later disagrees with
 this page, the header wins and this page gets fixed.
 
@@ -1454,8 +1454,8 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
 | `NdbcProvider::Value` a one-station `StationTable` | `AtStation<StationId<Ndbc>, io::Part>`, keyed by quantity. `UsgsProvider::series` gives a `core::usgs::SeriesSet` (a repeated id fails `DuplicateSeries`); `DataSpecOf<C>` maps a USGS request to its stage-2 spec, with no default | A `StationTable` needs the station's name and position, which the request does not carry; the app joins the catalog entry. |
 | Result cache | Type-erased LRU, linear lookup (at most 64 entries), 1 KiB + 24 B per sample; a daily request's end taken as its last day + 12 h (UTC-12 is the westernmost offset in use). An entry is `Cached{shared_ptr<const Value>, Trail}`: the job's merge task copies the final value on the pool, the Network's thread inserts the pointer at `Finish`. A result whose trail has `UnitFailed` or `ChainStopped` is not cached; a hit's trail has no stats, `Retried` or `CooledDown`. A hit is a pool task that copies and projects the value, so each consumer owns its own | Requests are regular but not ordered or hashed; 64 entries make a scan cheap. The Network's thread does only O(1) work per hit or insert (Bryce 3; timings below). |
 | Job | `detail/job.hpp` (detail, so the tests run toy plans through it): `Job<Plan, Out>` with a projection (a move into the provider's value) and an optional cache store. A parse or merge that throws `bad_alloc` is `ParseError{too_large}`, anything else `TaskFailed`; the merge has a stop flag like the parses; an `Abort` withdraws every named queued ticket before it releases the in-flight ones, and `admitted()` for an id the job no longer holds gives the place back, so a cancelled fetch starts nothing more (Bryce 1); a body the machine did not parse is dropped after its event; a `Parse` without its body fails the unit instead of hanging; `~Network` moves its jobs out before shutting them down. Jobs are owned by the Network and deleted later when they finish | A task that ended without a result would leave the machine waiting forever. |
-| Catalogs | `CatalogProvider::fetch<P>()` (lenient, background) builds `io::Catalog<P>` with the header's `generated` the build's start and the lists' URLs as sources. CO-OPS: `Then<CoopsListsSpec, CoopsBind, CoopsDatumsSpec>`; every datums unit holds the listed entries (`shared_ptr<const>`), so a station whose `datums.json` failed is kept without a table. USGS: the rows grouped into sites (a site that repeats a series id is left out, `station_skipped` `duplicate_series`). NDBC: every listed station but the DART-only ones (`dart="y"` and every other feed `"n"`; `station_skipped` `dart_only`; decision 39). Each build's request carries its `CatalogHeader`, and its merge makes the `io::Catalog<P>`. `CatalogStore{load<P>, refresh<P>, cache_path<P>}`: `load` reads the snapshot resource and the cache off the GUI thread and applies `choose_catalog`; `refresh` refuses a build whose trail has `UnitFailed` or `ChainStopped` (`Incomplete{failed_units}`, Nate S2) and a CO-OPS build with fewer than half the current datum tables (`TooFewDatumTables`), applies `accept_refresh`, and writes the cache on the pool. `Refreshed{expected<Catalog, RefreshProblem>, optional<io::Error> write_error, Trail}`: a failed write leaves the accepted catalog in use for the session and reports the error | A lenient build is not the provider's whole list; a catalog that cannot be written is still newer than the one in use. |
-| Snapshots | `data/stations/{noaa_coops,usgs,ndbc}.json` compiled in as `:/mov/stations/<provider>.json`; placeholders (no stations, generated 2026-01-01) until P10. The package presets set `MOV_REQUIRE_STATION_SNAPSHOTS`, which registers the ctest `station_snapshots_not_empty` (`cmake/CheckStationSnapshots.cmake`, with a `_rejects_placeholders` twin): a package build fails its tests until real snapshots are committed (Nate N7) | The loading and refresh path is P7's, the content P10's; a placeholder must not ship. |
+| Catalogs | `CatalogProvider::fetch<P>()` (lenient, background) builds `io::Catalog<P>` with the header's `generated` the build's start and the lists' URLs as sources. CO-OPS: `Then<CoopsListsSpec, CoopsBind, CoopsDatumsSpec>`; every datums unit holds the listed entries (`shared_ptr<const>`), so a station whose `datums.json` failed is kept without a table. USGS: the rows grouped into sites (a site that repeats a series id is left out, `station_skipped` `duplicate_series`; since P10 a series with neither a first nor a last date is left out, `series_skipped` `no_period`, and a site left without series, `station_skipped` `no_series`: decision 45). NDBC: every listed station but the DART-only ones (`dart="y"` and every other feed `"n"`; `station_skipped` `dart_only`; decision 39). Each build's request carries its `CatalogHeader`, and its merge makes the `io::Catalog<P>`. `CatalogStore{load<P>, refresh<P>, cache_path<P>}`: `load` reads the snapshot resource and the cache off the GUI thread and applies `choose_catalog`; `refresh` refuses a build whose trail has `UnitFailed` or `ChainStopped` (`Incomplete{failed_units}`, Nate S2) and a CO-OPS build with fewer than half the current datum tables (`TooFewDatumTables`), applies `accept_refresh`, and writes the cache on the pool. `Refreshed{expected<Catalog, RefreshProblem>, optional<io::Error> write_error, Trail}`: a failed write leaves the accepted catalog in use for the session and reports the error | A lenient build is not the provider's whole list; a catalog that cannot be written is still newer than the one in use. |
+| Snapshots | `data/stations/{noaa_coops,usgs,ndbc}.json` compiled in as `:/mov/stations/<provider>.json`; placeholders (no stations, generated 2026-01-01) until P10, which gzipped them (`.json.gz`, decision 44; §7.1). The package presets set `MOV_REQUIRE_STATION_SNAPSHOTS`, which registers the ctest `station_snapshots_not_empty` (since P10 `tests/io/check_station_snapshots.cpp`, with a `_rejects_placeholders` twin): a package build fails its tests until real snapshots are committed (Nate N7) | The loading and refresh path is P7's, the content P10's; a placeholder must not ship. |
 | Update check | `UpdateCheck::fetch(ReleaseRequest{optional<EntityTag>})`, background, `single_attempt()`; `classify_update(result, current)` gives `UpdateAvailable`, `NoNewerRelease`, `NotModified` (304: the app keeps the outcome it stored with that ETag) or `CheckSkipped`. Its unit label is `LatestRelease`. The body reader is io's `wire::github::parse_latest_release` (tested, fuzzed: `fuzz_github_release`); an `html_url` outside `https://github.com/zcobell/MetOceanViewer/releases/` is `bad_member` (Nate S5; a fuzz law) | A skipped check is not an error to show (§6.8); the release page is a link the app opens. |
 | `describe()` | `describe.hpp`: `describe(Failure / Error / io::Error / UnitLabel / Warning / io::Warning / ApiKey)`; error-code texts are exhaustive switches (`-Wswitch` flags a new enumerator); `escape_server_text`: C0, DEL and bytes that are not UTF-8 as `\xNN`, C1 controls and bidi marks and overrides as `\u{NNNN}`, a backslash doubled (Nate N3). Phase 4 must show server text as `Text.PlainText` only (a gate for the QML review) | §6.9. A terminal or a rich-text label must not act on text a server sent. |
 | Qt keywords | `QT_NO_KEYWORDS` is a Qt-layer policy (`mov_enforce_layer` in `cmake/Layering.cmake`: public on every library of a Qt layer, private on its executables); fetch no longer names anything `slots` (`Received::slot_results`) | No identifier of ours depends on Qt's macros being off; the Qt layers spell `Q_SIGNALS`, `Q_SLOTS`, `Q_EMIT`. |
@@ -1498,6 +1498,51 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
   least half the datum tables too (§6.11).
   Written with `write_file_atomic`.
 - **Offline:** the snapshot always exists; fetches fail inline.
+
+### 7.1 As built (P10): the committed snapshots
+
+The snapshots are gzipped catalog files, `data/stations/{noaa_coops,usgs,ndbc}.json.gz`
+(decision 44), compiled in as `:/mov/stations/<provider>.json.gz` and read by
+`io::parse_station_snapshot`: one gzip member inflated under `io::max_snapshot_bytes`
+(16 MiB), then the catalog reader without C9's clock check. The plain catalogs are not
+in the history.
+
+Built 2026-12-13 between 17:34 and 17:36 UTC from the live, keyless APIs (`metocean-data`
+5.0.0, the dev-qt preset, on d8e6c991 plus this work package):
+`tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data coops usgs ndbc`,
+run in the dev container. Each file's `generated` and `sources` record its build. No USGS
+key was used: the catalog is one request (one page), and USGS did not rate-limit it.
+
+| Snapshot | Stations | Bytes: plain, gzipped | Build warnings | Against the live lists |
+|---|---|---|---|---|
+| `noaa_coops.json.gz` | 378 (247 with a datum table; predictions: 240 `any_interval`, 4 `hilo_only`) | 122,846, 18,072 | `station_skipped` `id` ×379 (the prediction list's ids that are not station ids), `no_active_sensor` ×8; `datum_unknown` for HWI, LWI and PRVD02 | waterlevels 303 ∪ met 315 ∪ airgap 21 = 386 ids; the 8 left out are the `no_active_sensor` ones |
+| `usgs.json.gz` | 16,902 sites, 27,925 series (00060 14,318; 00065 13,432; 62620 144; 62619 31; all statistic 00011) | 7,231,831, 1,250,050 | `series_skipped` `position` ×16 (rows without geometry), `no_period` ×1,139 (decision 45); `station_skipped` `no_series` ×554 | 29,080 rows listed, 17,456 sites with a position; October's measurement was 29,017 rows of 17,438 sites (§1.2). 27,649 series are Primary; 79 sites have no Primary series; 7,588 series ended before 2026-11 and stay (D33); 11 sites belong to other agencies (`VA087-` 6, `TX071-` 3, `USCE-`, `USFS-`) |
+| `ndbc.json.gz` | 1,317 | 242,347, 38,601 | `station_skipped` `dart_only` ×40 | 1,357 listed − 40 DART-only (D39). 41002 and 42040 are present, as are the 394 stations whose every feed is `"n"`, 36 of them DART platforms with `dart="n"` (D39 keeps them). 36 four-character and 18 seven-digit ids (D38) |
+
+Checks: ids unique and sorted in each file; every latitude and longitude in range, none at
+(0, 0); no USGS series without a period of record and no site without series. Two builds
+minutes apart (before decision 45) differed only in `generated`, the sources' `retrieved`
+and two USGS series' `last` day (upstream data that moved), so the catalog text is
+deterministic (C3); `gzip -n -9` writes no name or time, and recompressing a snapshot's
+content with GNU gzip gives the same bytes. The package gate (`station_snapshots_not_empty`,
+`tests/io/check_station_snapshots.cpp`) reads each snapshot as the program does.
+Measured in the dev-qt (Debug) build before the snapshots were gzipped,
+`metocean-data stations show --provider usgs` took 4.8 s and peaked at 112 MB RSS (NDBC:
+0.21 s, 23 MB); off the GUI thread in the app. A release-build measurement is still to do.
+
+| Review (P10, neckbeard-nate) | As built |
+|---|---|
+| The snapshot was read with C9's clock check: a clock more than a day behind the build gave no catalog at all | `io::parse_station_snapshot` reads without a clock (the check is skipped, not given a far-off time, whose arithmetic overflowed for a `generated` before 1970: follow-up review); the cache keeps the check. Tested in io (a snapshot generated 1969-12-31) and in providers with a clock at 2020-01-01. |
+| Two refresh tests refreshed the compiled-in snapshot and one CLI test expected it empty | The refresh tests start from the recorded list's catalog; one test checks the snapshots' invariants only (not empty, 41002, 8729840). |
+| The update script checked only that a build is not empty | It refuses a build under half the snapshot's stations unless `--force`, and prints old → new counts, ids added and removed, and sizes. |
+| The hooks rejected the snapshots (size, codespell on place names) | Decision 44: gzipped; `data/stations/` is recorded data for codespell and the whitespace fixers, and has a 2 MB cap of its own (1000 KB elsewhere). |
+| 554 sites (1,139 series) had no period of record | Decision 45: such series are left out, and the sites with them. |
+
+| §7 / §6.11 says | As built | Why |
+|---|---|---|
+| NDBC: `met="y"`, 905 of 1,354 | Every listed station but the DART-only ones | Decision 39 superseded the table's filter (§6.11, N6). |
+| USGS: "measured in P3" | 16,902 sites, 7,231,831 bytes of catalog (1,250,050 gzipped) | The table's count was open. |
+| Placeholders until P10 | Real snapshots, gzipped | The package presets' gate (`MOV_REQUIRE_STATION_SNAPSHOTS`) now passes. |
 
 ---
 
