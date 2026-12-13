@@ -152,6 +152,12 @@ Run:
                             (default 33554432)
   -o, --output OUT|-        the file to write, or - for standard output
   --format netcdf|imeds|csv|json
+  --units metric|english    convert every series: metric m, m/s, hPa, degC,
+                            m3/s; english ft, kt, mb, degF, ft3/s
+                            (visibility nmi); conductivity, salinity,
+                            humidity, directions and periods stay as they
+                            are. Default: the provider's units. Station
+                            netCDF is always metric.
 )";
 
 constexpr std::string_view stations_help =

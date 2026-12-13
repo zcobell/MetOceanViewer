@@ -17,6 +17,7 @@ mov_add_test(
         test_terminal.cpp
         test_network_args.cpp
         test_network_pure.cpp
+        test_units.cpp
     CONSTEXPR_SOURCES test_outcome_constexpr.cpp
     LIBRARIES mov::cli mov_nc_fixtures mov_station_nc_canonical nlohmann_json::nlohmann_json
 )

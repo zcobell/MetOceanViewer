@@ -48,6 +48,9 @@ inline constexpr OptionSpec output_option{.name = "--output",
                                           .arity = Arity::value};
 inline constexpr OptionSpec format_option{.name = "--format",
                                           .arity = Arity::value};
+/// fetch: metric|english; hwm-stats: ft|m (the unit of its file).
+inline constexpr OptionSpec units_option{.name = "--units",
+                                         .arity = Arity::value};
 
 /// A v4 spelling and what replaces it.
 struct LegacySpelling {

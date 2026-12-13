@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -24,6 +25,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/fetch/steps.hpp"
 
@@ -213,6 +215,18 @@ struct NetworkRunOptions {
                          const NetworkRunOptions&) = default;
 };
 
+/// The word of `--units` for a system: "metric" or "english".
+[[nodiscard]] constexpr std::string_view unit_system_word(
+    core::UnitSystem system) noexcept {
+  switch (system) {
+    case core::UnitSystem::metric:
+      break;
+    case core::UnitSystem::english:
+      return "english";
+  }
+  return "metric";
+}
+
 /// `--dry-run`: print the planned requests; no network, nothing written.
 struct DryRun {
   friend constexpr bool operator==(DryRun, DryRun) = default;
@@ -230,6 +244,9 @@ struct FetchCommand {
   NetworkRunOptions network{};
   /// The plan's estimate of samples above which the run is refused.
   std::uint64_t max_samples{default_max_samples};
+  /// `--units metric|english` (decision 42): every series converted to the
+  /// system's unit of its family; absent, each keeps the provider's unit.
+  std::optional<core::UnitSystem> units{};
   friend bool operator==(const FetchCommand&, const FetchCommand&) = default;
 };
 

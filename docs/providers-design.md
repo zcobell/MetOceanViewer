@@ -1586,7 +1586,7 @@ metocean-data fetch usgs    SELECTION --parameter CODE [--daily --statistic mean
 metocean-data fetch ndbc    SELECTION [--column WSPD,WDIR,…] …
 metocean-data stations list   --provider P [SELECTION] [--format csv|json]
 metocean-data stations show   --provider P --station ID
-metocean-data stations build  --provider P --out FILE
+metocean-data stations build  --provider P -o FILE|-
 metocean-data tides predict   (HE §7.8, H8; through the tides provider)
 metocean-data harmonics validate|info|subset|add-computed-datums   (HE §7.8, H8)
 metocean-data hwm-stats FILE [--units ft|m] [--through-origin] [--breaks a,b,c] [--format text|json]
@@ -1596,8 +1596,9 @@ SELECTION := --station ID… | --stations-file F | --bbox W,S,E,N | --near LON,L
 ```
 
 Common: `--catalog FILE`, `--partial`, `--timeout SECONDS`, `--dry-run` (planned URLs,
-no network, key redacted), `--diagnostics text|json`, `--quiet`, `--progress`,
-`--api-key-file`, `--max-samples N`, `--help`, `--version`.
+no network, key redacted), `--diagnostics text|json`, `--quiet`, `--api-key-file`,
+`--max-samples N`, `--help`, `--version`. `--progress` is deferred to Phase 4
+(decision 43).
 
 **CO-OPS product rule table** (Bd SF12; one spelling per observed series):
 
@@ -1723,9 +1724,9 @@ P9b built `fetch` and `stations` and the Qt edge of the CLI (`src/cli/qt/`, the
 |---|---|---|
 | `main()` builds `QCoreApplication`, calls `run`, `exec()`s once | With the Qt layers `main()` makes the `QCoreApplication` (the app's names, so the catalog cache is the app's; `LC_NUMERIC` reset to `C`), a `NetworkRunner` and an `InterruptWake`, and queues `cli::start(args, services, on_exit)` with `QTimer::singleShot(0)`; `on_exit` calls `QCoreApplication::exit(code)`. `run()` stays for builds without Qt and for tests; `start()` hands `fetch` and `stations` to `Services::start_network`, and without one they are the usage error `needs_network`. | One parser and one outcome path for every command; the offline commands still build and run Qt-free. |
 | SIGINT wakes the loop: self-pipe (POSIX), queued call (Windows); `whenAll` over the cancelled futures | `terminal::open_interrupt_pipe()` (non-blocking, close-on-exec) and a `QSocketNotifier`; on Windows the console handler queues a call to the `QCoreApplication`, which finds the live `InterruptWake` on the main thread. The runner `cancelChain()`s every pending station future and ends the run at once with 130, unless the output is being written: the writer stops on the flag (`Cancelled`, target untouched) or commits first (then the run's own code). It does not wait on `whenAll`: the cancelled jobs are destroyed with the `Network` after `exec()` returns. | `cancelChain` reaches the jobs (§6.4); waiting for them to finish adds nothing a destroyed `Network` does not do. |
-| `stations build --out FILE` | `-o FILE\|-`, as every other output. A build whose trail holds `UnitFailed` or `ChainStopped` fails (exit 1, nothing written) unless `--partial` (exit 4). `stations list [SELECTION] --format text\|csv\|json` (JSON is a catalog of those stations) and `stations show --station ID` (text: what the station offers). | One output spelling. A snapshot that silently lost a station list would be committed. |
-| `--units metric\|english` | Not built: every series keeps the provider's unit (D13); a later station whose unit differs from the first station's is converted to it (`assemble`). | Which English unit each quantity takes is a product decision; the owner decides. |
-| `--progress` | Not built. | The fetch trail has no progress events yet; warnings and errors already name each station. |
+| `stations build --out FILE` | `-o FILE\|-`, as every other output (decision 41). A build whose trail holds `UnitFailed` or `ChainStopped` fails (exit 1, nothing written) unless `--partial` (exit 4). `stations list [SELECTION] --format text\|csv\|json` (JSON is a catalog of those stations) and `stations show --station ID` (text: what the station offers). | One output spelling. A snapshot that silently lost a station list would be committed. |
+| `--units metric\|english` | Built after P9b (decision 42). Without it every series keeps the provider's unit (D13), and a later station whose unit differs from the first station's is converted to it (`assemble`). With it, once every station is done, `in_system` converts each station's series on the writer pool before the outcome is decided and before `assemble`, with `core::convert(series, UnitSystem)` (`docs/core-design.md` §2.14): metric is the registry's canonical units, English CO-OPS's `units=english` and ft³/s; conductivity and units of no family stay. A series without a unit, in a unit of another family, or a daily statistic the map does not fit (`core::statistic_scale`: an offset for a sum or standard deviation, anything but the identity for an unknown code) is `unit_not_converted`, one diagnostic per series. Without `--partial` they are errors and the run fails (exit 1, nothing written); with `--partial` they are warnings and the station counts as failed, so it is left out (exit 4 when another station has data, 1 when none has). The IMEDS refusal of daily values and the netCDF refusal of English both check a dry run's `-o` too. `--units english` into station netCDF is a usage error (exit 2): the format stores the canonical units (`docs/station-netcdf.md` §6). `--dry-run` checks the option and is otherwise unaffected. | Which English unit each family takes was the owner's decision; a conversion that cannot be made is an error, not a pass-through. |
+| `--progress` | Deferred to Phase 4 (decision 43). | It will share the GUI's progress model; warnings and errors already name each station. |
 | Selections: `offered` decides for `--station` | For CO-OPS and NDBC as designed. USGS: the catalog holds only the map's series (decision 33), so it decides only for a continuous request by parameter 00060, 00065, 62620 or 62619; for other parameters, a series by id or daily values the station need only be in the catalog, and the site's series resolution decides at fetch time (no such series is no data). A named station must be in the catalog for every provider. | A refusal by a catalog that does not list the series would be wrong. |
 | `--partial`: per-station outcomes | With `--partial` a station that failed entirely is a warning and counts as `ok_partial` when another station has data, so the output holds the others (exit 4); when none has data the run fails (exit 1). | §9.2 says the output holds what succeeded; under the §9.3 table a failed station would make exit 1 and commit nothing. |
 | Memory estimate: "window length over the product's cadence" | CO-OPS by the product's interval (a pair counts two columns, wind three, though the output keeps one); USGS instantaneous one a minute, daily one a day; NDBC one row every 10 minutes of 14 columns; per station times stations, saturating. | An upper bound from the request alone, before any network. |
@@ -1957,6 +1958,9 @@ when both are done.
   IMEDS refuses.
 - **D35** USGS key: QtKeychain where a backend exists, else plain text in app-local
   data, as v4.
+- **D41** `stations build` writes with `-o FILE|-`.
+- **D42** `fetch --units metric|english`; without it the provider's units (§9.6).
+- **D43** `fetch --progress` deferred to Phase 4.
 - **OI 12** stays open for Phase 6 (§3.6).
 
 ### 13.2 New questions

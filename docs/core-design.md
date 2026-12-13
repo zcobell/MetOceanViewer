@@ -493,6 +493,8 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `usgs::SeriesSet::make` / `resolve` | `usgs::DuplicateSeriesId` / `usgs::ResolveError` |
 | `usgs::Sublocation::make` | `usgs::SublocationError` |
 | `DailySeries::make` | `ConstructionError` |
+| `unit_in`, `convert(TimeSeries, UnitSystem)` | `UnitError` |
+| `convert(DailySeries, …)` | `DailyUnitError` (`UnitError`'s alternatives and `StatisticNotConvertible`) |
 
 Errors carry no text. `describe(const X&) -> std::string` for each of them belongs to
 the edge (`src/app`, `src/cli`) and is written with the first of those; `core` and `io`
@@ -637,6 +639,45 @@ is unrepresentable rather than checked.
   twin `accept_provider_requests.cpp`.
 
 ---
+
+### 2.14 Unit systems — `unit_system.hpp` (decision 42)
+
+`UnitSystem` is `metric` or `english`: the units `metocean-data fetch --units` writes, and
+later the GUI's display units. `units_of(system)` is a constexpr `SystemUnits`, one unit per
+convertible family:
+
+| Family | metric | english |
+|---|---|---|
+| length | m | ft |
+| length, `visibility` (`distance`) | m | nmi |
+| speed | m/s | kt |
+| pressure | hPa | mb |
+| temperature | °C | °F |
+| discharge | m³/s | ft³/s |
+
+Metric is the registry's canonical units (what station netCDF stores); English is NOAA
+CO-OPS's `units=english` (v4's English) and USGS's cfs. Conductivity has no English unit,
+and the units of no family (percent, degree, s, 1, foreign text) have nothing to become: a
+system leaves both as they are.
+
+`unit_in(system, quantity, from)` picks the unit; it is `UnknownUnit` for a series without
+one and `IncompatibleUnits{from, canonical}` for a registry quantity (other than
+`difference`) whose unit is not of its canonical unit's family (a water level in °C or in
+`ft NGVD`, a humidity in m; the units of no family count as one family). The values move
+only through `convert` (§2.10): `convert(TimeSeries, UnitSystem)` is `unit_in` then
+`convert(TimeSeries, Unit)`.
+
+`convert(DailySeries, Unit)` (`daily_series.hpp`) does the same for daily values, keeping
+the days and the statistic. How a map applies depends on `statistic_scale(statistic)`, a
+table: a `point` statistic (maximum, minimum, mean, mode, median, instantaneous value)
+takes the whole affine map; a `spread` (sum, standard deviation) takes the scale but no
+offset, since the offset of a sum or a spread is not the offset of the scale; any other
+code (a variance, a skewness, ...) is `unknown` and takes only the identity, since core
+cannot know how it scales. A map that is not allowed is `StatisticNotConvertible`. io's
+station netCDF writer refuses the same (`on_unit_scale(CellMethod)`; a CLI test checks
+that it agrees with core's `on_unit_scale` on every code). An identity map that renames the
+unit (hPa to mb) applies to every statistic, keeps the samples bit for bit and rewrites the
+unit.
 
 ## 3. HWM statistics — `hwm.hpp`, `hwm_stats.hpp` (D16, D17, D25)
 

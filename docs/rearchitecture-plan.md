@@ -655,6 +655,26 @@ open. Do not guess; ask before proceeding past the phase that needs them.
     not parse) stays `HttpError{400}`.
     Every other status, and a 400 from any other origin, is unchanged; the body caps
     are those of a 200 (`docs/providers-design.md` §4.3, §5.3, Q6 in §13.2).
+41. **`stations build` writes with `-o FILE|-` (decided 2026-12-13),** as `convert`
+    and `fetch` do, not with the `--out FILE` of the first design: one output
+    spelling for every command (`docs/cli.md` §4).
+42. **`fetch --units metric|english` (decided 2026-12-13).** Without it the output
+    keeps the provider's units; in a run of several stations a later station whose
+    unit differs from the first station's is converted to the first station's. With
+    it every series is converted, through core's typed conversion, to the system's
+    unit of its family: metric is the registry's canonical units (m, m/s, hPa, °C,
+    m³/s); English is NOAA CO-OPS's `units=english` (ft, kt, mb, °F, nautical miles
+    for visibility) and ft³/s. Conductivity, salinity, humidity, directions and
+    periods have no English unit and stay as they are. A series that cannot be
+    converted (no unit, a unit of another family, a daily statistic the conversion
+    does not fit) is `unit_not_converted`: it fails the run (exit 1, nothing
+    written); with `--partial` its station is dropped with a warning, like a failed
+    station (exit 4 when another station has data, 1 when none has). Station netCDF
+    always holds the canonical metric units, so `--units english` into it is a usage
+    error (exit 2) (`docs/cli.md` §3, `docs/core-design.md` §2.14).
+43. **`fetch --progress` is deferred to Phase 4 (decided 2026-12-13),** so that it
+    shares the progress model the GUI builds; until then warnings and errors name
+    each station.
 44. **Station snapshots are committed gzipped (decided 2026-12-13).**
     `data/stations/{noaa_coops,usgs,ndbc}.json.gz` are compiled in as Qt resources and
     inflated at load with io's `gunzip`, capped at 16 MiB (`io::max_snapshot_bytes`,

@@ -19,8 +19,8 @@ target_include_directories(mov_core PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generat
 # HWM statistics.
 target_sources(mov_core PRIVATE hwm_stats.cpp)
 
-# Series operations and the datum shift.
-target_sources(mov_core PRIVATE series_ops.cpp datum_shift.cpp)
+# Series operations, the datum shift and unit systems.
+target_sources(mov_core PRIVATE series_ops.cpp datum_shift.cpp unit_system.cpp)
 
 # Provider request vocabulary (docs/providers-design.md section 3) and the
 # daily series.
