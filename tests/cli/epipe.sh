@@ -4,7 +4,7 @@
 #
 # metocean-data writing into a pipe whose reader leaves early (`| head`):
 # the run must end quietly with the code it would have had (0), not die of
-# SIGPIPE (141) or report an error (docs/cli.md §5).
+# SIGPIPE (141) or report an error (docs/cli.md §7).
 #
 #   epipe.sh <metocean-data> <scratch dir>
 

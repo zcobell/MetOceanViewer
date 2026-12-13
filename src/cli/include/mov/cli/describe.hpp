@@ -18,7 +18,9 @@
 #include "mov/cli/to_command.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
+#include "mov/core/provider/capabilities.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/warning.hpp"
 
@@ -63,6 +65,10 @@ struct Diagnostic {
 [[nodiscard]] std::string_view describe(core::SelectionError error) noexcept;
 [[nodiscard]] std::string_view describe(core::ClassBreaksError error) noexcept;
 
+/// Why a station's catalog entry does not offer a request (core::offered).
+[[nodiscard]] std::string_view describe(core::coops::NotOffered why) noexcept;
+[[nodiscard]] std::string_view describe(core::usgs::NotOffered why) noexcept;
+
 /// "the file has N stations, 0 to N-1" (and the singular, and "the file has
 /// no stations"):
 /// what a station index must be below.
@@ -77,6 +83,9 @@ struct Diagnostic {
 
 /// A path as printable text (its generic UTF-8 form).
 [[nodiscard]] std::string printable_path(const std::filesystem::path& path);
+
+/// `fetch.<alternative>` ("fetch.no_data", "fetch.deadline_exceeded").
+[[nodiscard]] std::string_view token(const fetch::Error& error) noexcept;
 
 namespace detail {
 

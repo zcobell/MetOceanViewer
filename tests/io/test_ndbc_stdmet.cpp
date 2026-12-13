@@ -709,3 +709,20 @@ TEST_CASE("a standard-met body is at most 64 MiB, whatever the context allows",
       wn::read_stdmet(bytes_of(gz), "", FileKind::historical, {});
   CHECK(parse_error_in(inflated).code() == ParseErrc::too_large);
 }
+
+TEST_CASE("stdmet_quantity: the columns by their file tokens",
+          "[io][ndbc][stdmet]") {
+  CHECK(wn::stdmet_quantity("WSPD") ==
+        mov::core::QuantityId{Quantity::wind_speed});
+  CHECK(wn::stdmet_quantity("WD") == wn::stdmet_quantity("WDIR"));
+  CHECK(wn::stdmet_quantity("BAR") == wn::stdmet_quantity("PRES"));
+  CHECK(wn::stdmet_quantity("wspd") == std::nullopt);  // the files' case
+  CHECK(wn::stdmet_quantity("YY") == std::nullopt);    // a time column
+  const auto tokens = wn::stdmet_tokens();
+  CHECK(std::ranges::find(tokens, "WVHT") != tokens.end());
+  CHECK(std::ranges::find(tokens, "WD") == tokens.end());  // aliases left out
+  for (const std::string_view token : tokens) {
+    CAPTURE(token);
+    CHECK(wn::stdmet_quantity(token).has_value());
+  }
+}

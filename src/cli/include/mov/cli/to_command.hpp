@@ -49,6 +49,18 @@ enum class UsageErrc : std::uint8_t {
   /// A v4 spelling (MetOceanData, MetOceanHWMStats). Subject: the option;
   /// `expected` is the v5 spelling.
   legacy_option,
+  /// A named station the catalog does not list. Subject: the station id;
+  /// `expected` names the catalog.
+  not_in_catalog,
+  /// A named station whose catalog entry does not offer the request
+  /// (core::offered). Subject: the station id; `expected` says why.
+  not_offered,
+  /// The plan's estimate of samples is over `--max-samples`. Subject:
+  /// --max-samples; `expected` gives the estimate and the bound.
+  too_many_samples,
+  /// A command that needs the network, in a build without it (the Qt
+  /// layers). Subject: the command.
+  needs_network,
 };
 
 struct UsageError {
@@ -73,6 +85,8 @@ struct UsageError {
 ///       [--variable NAME] [--layer N]
 ///   metocean-data hwm-stats FILE --units ft|m [--through-origin]
 ///       [--breaks B1,...,B7] [--format text|json]
+///   metocean-data fetch coops|usgs|ndbc SELECTION ... (docs/cli.md)
+///   metocean-data stations list|show|build --provider P ... (docs/cli.md)
 ///   common: [--diagnostics text|json] [--quiet] [--help]
 ///
 /// Options take `--name value` or `--name=value` (`-o` and `-h` are the short

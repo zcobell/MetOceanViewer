@@ -33,6 +33,27 @@ namespace mov::cli::terminal {
 /// Whether an interrupt arrived since install_handlers.
 [[nodiscard]] bool interrupt_requested() noexcept;
 
+#if defined(_WIN32)
+/// What the console handler calls after counting an interrupt, on the
+/// handler's own thread, so an event loop can wake (a queued call). It
+/// must be safe to call from any thread.
+using InterruptCallback = void (*)(void* context) noexcept;
+
+/// Sets the callback (nullptr: none). The context must outlive the
+/// callback's use: clear it before the context goes.
+void set_interrupt_callback(InterruptCallback callback, void* context) noexcept;
+#else
+/// A self-pipe for an event loop (a QSocketNotifier on the read end): from
+/// now on the SIGINT handler, after counting the interrupt, writes one byte
+/// to it (write(2) is async-signal-safe). Both ends are non-blocking and
+/// close-on-exec. Returns the read end; the pipe lives as long as the
+/// process. Call it once, after install_handlers.
+[[nodiscard]] std::expected<int, std::error_code> open_interrupt_pipe();
+
+/// Reads and discards what the pipe's read end `fd` holds.
+void drain_interrupt_pipe(int fd) noexcept;
+#endif
+
 /// Writes all of `bytes` to the file descriptor `fd`, retrying short writes
 /// and EINTR. The error is the C library's (std::generic_category); a pipe
 /// whose reader has gone is std::errc::broken_pipe on every platform, and a

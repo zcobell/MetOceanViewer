@@ -1,16 +1,23 @@
 # metocean-data
 
 `metocean-data` is MetOceanViewer's command-line tool. It is driven entirely by flags and never
-prompts. This page covers its two commands that work on local files: `convert` and
-`hwm-stats` (which replaces MetOceanHWMStats).
+prompts. This page covers its commands: `convert` and `hwm-stats` (which replaces
+MetOceanHWMStats) work on local files; `fetch` (which replaces MetOceanData) and `stations`
+use the network.
 
 ```
 metocean-data --help | --version
 metocean-data convert IN -o OUT|- [--format netcdf|imeds|csv|json] [input options]
 metocean-data hwm-stats FILE --units ft|m [--through-origin] [--breaks B1,...,B7]
                              [--format text|json]
+metocean-data fetch coops|usgs|ndbc SELECTION --start T --end T -o OUT|- [--format ...]
+                             [provider options] [run options]
+metocean-data stations list|show|build --provider coops|usgs|ndbc [...]
 every command: [--diagnostics text|json] [--quiet] [-h|--help]
 ```
+
+`fetch` and `stations` need the Qt layers: a build without them (the presets without `-qt`)
+refuses them with a usage error (exit 2).
 
 Options take `--name value` or `--name=value`; `-o` and `-h` are the short spellings. An
 option may be given once. A value is the next argument even when it starts with a dash
@@ -127,7 +134,139 @@ MetOceanHWMStats never said what unit its numbers were in.
 standard output. A fit with an intercept needs 2 wet marks. With fewer, or when every
 observed value is the same, the run fails (exit 1) and the message says why.
 
-## 3. Diagnostics
+## 3. fetch
+
+`fetch` downloads station data from one provider and writes it as `convert` writes, to a
+file or to standard output (`-o OUT|-`, `--format netcdf|imeds|csv|json` or the
+extension). It replaces MetOceanData.
+
+```
+metocean-data fetch coops SELECTION --product NAME [--interval I] [--datum NAME]
+                          --start T --end T -o OUT|-
+metocean-data fetch usgs  SELECTION (--parameter CODE [--sublocation NAME] | --series ID)
+                          [--daily --statistic mean|min|max|CODE] --start T --end T -o OUT|-
+metocean-data fetch ndbc  SELECTION [--column WSPD,PRES,...] --start T --end T -o OUT|-
+
+SELECTION := --station ID[,ID...] | --stations-file F | --bbox W,S,E,N | --near LON,LAT[,KM]
+run options: [--catalog FILE] [--partial] [--timeout SECONDS] [--dry-run]
+             [--api-key-file FILE] [--max-samples N]
+```
+
+**Times.** `--start` and `--end` are ISO 8601 UTC times (`2026-09-01T00:00:00Z`); the end is
+exclusive. With `--daily` (USGS daily values) they are dates, `YYYY-MM-DD`: a daily value
+belongs to a local calendar day, and a time of day there is a usage error.
+
+**Selection.** The stations come from the station catalog: the one compiled into the
+program, or the newer one the app has cached, or `--catalog FILE`.
+
+- `--station` and `--stations-file` (one id per line, `#` starts a comment) name stations.
+  A station that is not in the catalog, or whose catalog entry does not offer the request,
+  is a usage error before any request is sent; the message says what the station does
+  serve (its datums, say).
+- `--bbox W,S,E,N` takes the stations in the box that offer the request, and `--near
+  LON,LAT[,KM]` the nearest one (within KM kilometres). The stations of the area that do
+  not offer the request are left out, with one warning. When none is left the run ends
+  with no data (exit 3).
+- The USGS catalog holds the series of the map's parameters (discharge 00060, gage height
+  00065, lake elevations 62620 and 62619). For those it decides; for any other parameter, a
+  series by id, or daily values, the site's own series list decides when the fetch runs (a
+  site without the series is no data).
+
+**CO-OPS products.** `--product` names one product; `--interval` picks its cadence (the
+first listed is the default).
+
+| `--product` | `--interval` | `--datum` |
+|---|---|---|
+| `water_level` | `6m`, `1h`, `1m` | required |
+| `predictions` | `6m`, `1h`, `1m`, `5m`, `10m`, `15m`, `30m` | required |
+| `observed_vs_predicted` | `6m`, `1h` | required |
+| `air_temperature`, `water_temperature`, `air_pressure`, `humidity`, `conductivity`, `salinity`, `visibility` | `6m`, `1h` | refused |
+| `wind_speed`, `wind_direction`, `wind_gust` | `6m`, `1h` | refused |
+| `air_gap` | none | refused |
+
+The datums are `mhhw`, `mhw`, `mtl`, `msl`, `mlw`, `mllw`, `navd88` (also `NAVD`), `stnd`
+and `igld85` (also `IGLD`), in any case. There is no default datum: the API needs one, and a
+silent choice would mislabel what a script expected. A product given by number (`-p 3` in
+v4) is a usage error.
+
+**USGS.** `--parameter CODE` fetches the site's series of that parameter (`--sublocation`
+picks one of its sensors), or `--series ID` one series by its id. `--daily` fetches daily
+values instead; with `--parameter` it needs `--statistic` (`mean`, `min`, `max` or a 5-digit
+code). A key raises USGS's rate limit: `--api-key-file FILE` (a regular file of at most
+4 KiB, on POSIX readable by its owner only: `chmod 600`), else the environment variable
+`MOV_USGS_API_KEY`. There is no option that takes the key itself, and no message prints it.
+
+**NDBC.** The standard meteorological files: every column, or those `--column` names by
+their NDBC header names (`WSPD`, `WDIR`, `GST`, `WVHT`, `DPD`, `APD`, `MWD`, `PRES`, `ATMP`,
+`WTMP`, `DEWP`, `VIS`, `PTDY`, `TIDE`, in any case). The range picks the real-time file and
+the monthly and yearly archive files; a missing file falls back to the next source.
+
+**Running.**
+
+- At most four stations are fetched at once. `--timeout SECONDS` bounds each station's fetch
+  (it fails past it).
+- **Strict by default.** Any failure fails the run (exit 1) and writes nothing; the target
+  is as it was. With `--partial` a failed window or station is a warning: the output holds
+  what succeeded and the run exits 4 (exit 1 when nothing succeeded).
+- A station with no data in the range is a warning; the run succeeds with the others, and
+  exits 3 when no station had data.
+- **Memory.** Before any request the run estimates the samples it will hold: the range over
+  the finest cadence the request can deliver (CO-OPS: the product's interval, a pair two
+  columns and wind three; USGS: one a minute, or one a day; NDBC: one row every 10 minutes
+  of 14 columns), times the stations. Above `--max-samples` (default 33,554,432, about
+  800 MB) the run is a usage error that suggests a shorter range or fewer stations.
+- `--dry-run` prints the first requests of each station (`ID URL`, one per line) and sends
+  nothing. A USGS fetch shows the series lookup only, since its data requests depend on the
+  answer; a request that carries the key shows it as `(redacted)`.
+- Every series keeps the provider's unit; a later station whose unit differs from the
+  first station's is converted to it.
+
+Examples:
+
+```sh
+metocean-data fetch coops --station 8729840 --product water_level --datum MSL \
+    --start 2026-09-01T00:00:00Z --end 2026-10-01T00:00:00Z -o pensacola.nc
+metocean-data fetch usgs --bbox -77.5,38.5,-76.5,39.5 --parameter 00060 \
+    --start 2026-09-01T00:00:00Z --end 2026-09-02T00:00:00Z -o - --format csv
+metocean-data fetch usgs --station USGS-01646500 --parameter 00060 --daily --statistic mean \
+    --start 2026-01-01 --end 2026-10-01 -o potomac_daily.json
+metocean-data fetch ndbc --near -88,29.5,200 --column WSPD,WDIR,PRES \
+    --start 2026-09-01T00:00:00Z --end 2026-09-08T00:00:00Z -o buoy.csv
+```
+
+## 4. stations
+
+```
+metocean-data stations list  --provider P [SELECTION] [--format text|csv|json] [--catalog FILE]
+metocean-data stations show  --provider P --station ID [--format text|csv|json] [--catalog FILE]
+metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECONDS]
+                             [--api-key-file FILE]
+```
+
+- `list` prints the catalog's stations, all or those of a selection: text (`ID LAT LON
+  NAME`), CSV (`id,name,latitude,longitude`) or JSON, which is a catalog file of those
+  stations (it can be given back as `--catalog`). An empty list is exit 3.
+- `show` prints one station: its name, location and record, and what it offers (CO-OPS: the
+  `fetch coops` products it serves and its datums; USGS: its series; NDBC: owner, program
+  and platform).
+- `build` fetches the provider's station lists, as the app's catalog refresh does, and
+  writes the catalog file (`docs/station-catalog.md`). A list that failed fails the build
+  (exit 1, nothing written); `--partial` keeps it (exit 4).
+
+**The snapshots.** The catalogs compiled into the program are
+`data/stations/noaa_coops.json`, `usgs.json` and `ndbc.json`. To make them again, from a
+build with the Qt layers and a network connection:
+
+```sh
+tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data
+```
+
+The script runs `stations build` for each provider into a temporary file, checks it, and
+then replaces the file in `data/stations/`. A failed provider leaves its snapshot as it was.
+Set `MOV_USGS_API_KEY` first: the USGS build sends many requests. Review the diff (station
+counts, `generated`) before committing.
+
+## 5. Diagnostics
 
 Errors and warnings go to standard error, one line each:
 
@@ -139,14 +278,18 @@ metocean-data: warning: data/in.imeds: rows out of time order were sorted: U1
 With `--diagnostics json`, each line is a JSON object instead:
 `{"severity":"error"|"warning","code","message","subject","count"}`. `code` is a stable token
 for scripts: `usage.<error>`, `file.<operation>`, `parse.<error>`, `netcdf.<operation>`,
-`format.<error>`, `warning.<warning>`, `hwm.<error>`, `cancelled`, `no_data` or `internal`.
+`format.<error>`, `warning.<warning>`, `hwm.<error>`, `fetch.<error>` (`fetch.no_data`,
+`fetch.http`, `fetch.deadline_exceeded`, ...), `fetch.<warning>` (`fetch.unit_failed`,
+`fetch.retried`, ...), `cancelled`, `no_data` or `internal`. A fetch's message names the
+station, and the window or page that failed:
+`metocean-data: error: station 8729840: window [2026-09-01T00:00:00Z, 2026-10-01T00:00:00Z): ...`.
 `--quiet` drops the warnings; errors always print. Text taken from a file or a path is
 printed with `\xNN` for every byte that is not printable UTF-8, and for every character a
 terminal would act on (control characters, including the C1 controls U+0080–U+009F, and the
 bidirectional overrides U+202A–U+202E and U+2066–U+2069), so a hostile file cannot drive or
 disguise the terminal.
 
-## 4. Exit codes
+## 6. Exit codes
 
 | Outcome (first matching row) | Exit |
 |---|---|
@@ -157,7 +300,7 @@ disguise the terminal.
 | no data | 3 |
 | success | 0 |
 
-## 5. Output, broken pipes and interrupts
+## 7. Output, broken pipes and interrupts
 
 - **Strict output.** A file is written atomically and streamed as it is made, so the
   output text is never held whole: after any failure the target is as it was and no
@@ -167,7 +310,8 @@ disguise the terminal.
   the run ends quietly with the code it would have had, on every platform. Any other error
   writing standard output is a failure (exit 1).
 - **Interrupt.** The first Ctrl-C (SIGINT; on Windows also Ctrl-Break) asks the run to stop.
-  Reading stops at its next check; writing checks between its chunks (64 KiB of text, or
+  A network command cancels its requests at once (the handler wakes the event loop);
+  reading stops at its next check; writing checks between its chunks (64 KiB of text, or
   one netCDF data variable) and once more just before it replaces the target, and then
   leaves the target as it was. The file being in place is the decision point: exit 130
   always means the target is untouched, and a run whose output was committed before the
@@ -177,11 +321,11 @@ disguise the terminal.
   progress then leaves its temporary file, `.mov-<16 hex digits>.tmp` beside the target;
   the target itself is still either the old file or none.
 
-## 6. For contributors
+## 8. For contributors
 
-The design is `docs/providers-design.md` §9; §9.5 lists where the build differs from it.
-`fetch` and `stations` (providers-design §9) and `tides` and `harmonics`
-(`docs/harmonics-engine.md` §7.8) join this command line later.
+The design is `docs/providers-design.md` §9; §9.5 and §9.6 list where the build differs
+from it. `tides` and `harmonics` (`docs/harmonics-engine.md` §7.8) join this command line
+later.
 
 | File | |
 |---|---|
@@ -193,7 +337,15 @@ The design is `docs/providers-design.md` §9; §9.5 lists where the build differ
 | `src/cli/include/mov/cli/terminal.hpp` | The interrupt handler and the standard streams (POSIX and Windows). |
 | `src/cli/convert_command.cpp` | `convert`: the table of which input takes which option (`option_rules`), the validated inputs of each reader, the commit. |
 | `src/cli/hwm_stats_command.cpp` | `hwm-stats`. |
-| `src/cli/main.cpp` | Hands argv, the terminal and the clock to `run`. |
+| `src/cli/include/mov/cli/network_command.hpp` | The typed `fetch` and `stations` commands: selections, `CoopsChoice` (a product, and the wind component), the USGS queries, the run options. |
+| `src/cli/network_args.cpp`, `args.cpp` | Their option tables and builders, and the scanner shared by every command. |
+| `src/cli/include/mov/cli/coops_products.hpp` | The CO-OPS `(product, interval) -> Product` rule table and the datum names. |
+| `src/cli/include/mov/cli/selection.hpp` | Stations files, `select_stations` against a catalog and the offer checks (`core::offered`). |
+| `src/cli/include/mov/cli/fetch_plan.hpp` | Each station's request and the memory estimate. |
+| `src/cli/include/mov/cli/series_output.hpp` | The output of `convert` and `fetch`: `assemble` (stations into one table), `write_series`, `format_series`. |
+| `src/cli/include/mov/cli/station_list.hpp`, `key_file.hpp`, `fetched.hpp` | `stations list/show` text, the key file, a fetch's value as columns. |
+| `src/cli/qt/` | The Qt edge (`mov_cli_qt`, built with the Qt layers): `NetworkRunner` and its sessions (`fetch_session.cpp`, `stations_session.cpp`), `InterruptWake`, `RecordingTransport`. |
+| `src/cli/main.cpp` | Hands argv, the terminal and the clock to `run`; with the Qt layers it makes the `QCoreApplication`, the runner and the wake-up, and runs every command from its event loop (one `exec()`). |
 
 Tests (`tests/cli/`):
 
@@ -208,3 +360,19 @@ Tests (`tests/cli/`):
   non-ASCII path, and a broken-pipe test (`epipe.sh` on POSIX, `windows_pipe_reader.cpp` on
   Windows).
 - The libFuzzer target `fuzz_to_command`.
+- `fetch` and `stations` command lines (`test_network_args.cpp`) and their pure parts
+  (`test_network_pure.cpp`): the rule table, selections, the memory estimate, the table a
+  fetch writes, station lists, the key file.
+- `tests/cli/qt/` (label `qt`): the commands in-process over the providers' `FakeTransport`
+  and cassettes: outputs, strict and `--partial` failures, dry runs, an interrupt, `stations
+  build`, and `--record-cassette`.
+
+**Recording a cassette.** `--record-cassette DIR` (not in `--help`) keeps every exchange of
+a `fetch` or `stations build` and writes `DIR/exchanges.json` and `DIR/bodyN.json|txt` in
+the format `tests/providers/cassette.cpp` replays; `DIR` belongs in
+`tests/fixtures/providers/cassettes/` and its name must be `[a-z0-9_]+`. It refuses to run
+with a key (`--api-key-file` or `MOV_USGS_API_KEY`) or with `--dry-run`, never sends a
+request that carries a key or is not https, and checks the saved text for `api_key` in any
+spelling, as `tools/record_cassette.py` does. Nothing is saved after an interrupt, a usage
+error or a run that made no exchange; a new recording removes the old `bodyN` files.
+Describe the recording in the cassettes' `provenance.txt`.

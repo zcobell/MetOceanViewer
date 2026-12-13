@@ -13,20 +13,6 @@
 
 namespace mov::cli {
 
-/// What a command reports back to run(): how it ended, what it has for
-/// standard output (which run() writes only when the outcome commits,
-/// outcome.hpp), and whether it committed a file. Files are written by the
-/// command itself, atomically, and only on success.
-///
-/// The commit is the decision point: once the file is in place the run has
-/// succeeded, and an interrupt that comes later does not turn it into 130
-/// (which promises an untouched target).
-struct CommandResult {
-  RunOutcome outcome;
-  std::string standard_output{};
-  bool committed{false};
-};
-
 /// What a command may use: the process's services and where its
 /// diagnostics go.
 struct Context {

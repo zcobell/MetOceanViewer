@@ -88,6 +88,30 @@ TEST_CASE("terminal: the first SIGINT sets the flag, the second exits 130",
   CHECK(ended == 130);
 }
 
+TEST_CASE("terminal: the SIGINT handler wakes the self-pipe",
+          "[cli][terminal]") {
+  const int ended = in_child([] {
+    if (not terminal::install_handlers()) {
+      return 9;
+    }
+    const auto fd = terminal::open_interrupt_pipe();
+    if (not fd) {
+      return 30;
+    }
+    char byte = 0;
+    if (read(*fd, &byte, 1) != -1 or errno != EAGAIN) {
+      return 31;  // empty and non-blocking before the interrupt
+    }
+    raise(SIGINT);
+    if (read(*fd, &byte, 1) != 1) {
+      return 32;
+    }
+    terminal::drain_interrupt_pipe(*fd);
+    return terminal::interrupt_requested() ? 0 : 33;
+  });
+  CHECK(ended == 0);
+}
+
 TEST_CASE("terminal: a SIGINT ignored at start stays ignored",
           "[cli][terminal]") {
   // What a shell does to a background job: the job must not take Ctrl-C

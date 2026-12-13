@@ -2,6 +2,9 @@
 // Copyright (c) 2026 Zach Cobell
 
 // metocean-data: the arguments, the terminal and the clock, handed to run().
+// Built with the Qt layers (MOV_CLI_NETWORK), it also makes the one
+// QCoreApplication, the network runner and the interrupt wake-up, and runs
+// every command from its event loop, which it exec()s once.
 
 #include <chrono>
 #include <cstddef>
@@ -19,6 +22,21 @@
 #include "mov/cli/to_command.hpp"
 #include "mov/core/stop_token.hpp"
 
+#if defined(MOV_CLI_NETWORK)
+#include <QCoreApplication>
+#include <QString>
+#include <QTimer>
+#include <clocale>
+#include <memory>
+#include <optional>
+
+#include "mov/cli/qt/interrupt_wake.hpp"
+#include "mov/cli/qt/runner.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/providers/catalog.hpp"
+#include "mov/providers/qnam_transport.hpp"
+#endif
+
 namespace {
 
 namespace cli = mov::cli;
@@ -32,6 +50,72 @@ void report(cli::Severity severity, std::string_view code,
                                   .message = cli::printable(message)},
                   cli::requested_diagnostics(args)));
 }
+
+cli::Services terminal_services() {
+  return cli::Services{
+      .write_stdout = cli::terminal::write_stdout,
+      .write_stderr = cli::terminal::write_stderr,
+      .interrupted = mov::core::StopToken{cli::terminal::interrupt_requested},
+      .now =
+          [] {
+            return std::chrono::floor<std::chrono::seconds>(
+                std::chrono::system_clock::now());
+          },
+  };
+}
+
+#if defined(MOV_CLI_NETWORK)
+
+std::optional<std::string> usgs_key_from_environment() {
+  if (not qEnvironmentVariableIsSet("MOV_USGS_API_KEY")) {
+    return std::nullopt;
+  }
+  return qEnvironmentVariable("MOV_USGS_API_KEY").toStdString();
+}
+
+/// Every command from the event loop, which runs once.
+int run_on_event_loop(int& argc, char** argv,
+                      std::span<const std::string_view> args,
+                      cli::Services services) {
+  const QCoreApplication app{argc, argv};
+  // QCoreApplication sets the C locale from the environment; numbers are
+  // written and read in the C locale.
+  static_cast<void>(std::setlocale(LC_NUMERIC, "C"));
+  // The app's names, so the station catalog cache is the app's.
+  QCoreApplication::setApplicationName(QStringLiteral(MOV_APP_NAME));
+  QCoreApplication::setOrganizationName(QStringLiteral(MOV_APP_NAME));
+  QCoreApplication::setOrganizationDomain(QStringLiteral(MOV_APP_DOMAIN));
+
+  cli::qt::NetworkRunner runner{cli::qt::RunnerConfig{
+      .network = {},
+      .transport =
+          [] { return std::make_unique<mov::providers::QnamTransport>(); },
+      .cache_dir = mov::providers::CatalogStore::default_cache_dir(),
+      .env_key = usgs_key_from_environment(),
+      .interrupted = services.interrupted,
+      .now = services.now}};
+  auto wake = cli::qt::InterruptWake::make([&runner] { runner.interrupt(); });
+  if (not wake) {
+    report(cli::Severity::warning, "interrupt_handler",
+           std::format("cannot wake the event loop on an interrupt ({}); "
+                       "Ctrl-C waits for the requests in flight",
+                       wake.error().message()),
+           args);
+  }
+  services.start_network = runner.starter();
+
+  int code = cli::exit_code(cli::RunOutcome::failed);
+  QTimer::singleShot(0, &runner, [&] {
+    cli::start(args, services, [&code](int c) {
+      code = c;
+      QCoreApplication::exit(c);
+    });
+  });
+  static_cast<void>(QCoreApplication::exec());
+  return code;
+}
+
+#endif
 
 }  // namespace
 
@@ -52,17 +136,11 @@ int main(int argc, char* argv[]) {
                          installed.error().message()),
              args);
     }
-    const cli::Services services{
-        .write_stdout = cli::terminal::write_stdout,
-        .write_stderr = cli::terminal::write_stderr,
-        .interrupted = mov::core::StopToken{cli::terminal::interrupt_requested},
-        .now =
-            [] {
-              return std::chrono::floor<std::chrono::seconds>(
-                  std::chrono::system_clock::now());
-            },
-    };
-    return cli::run(args, services);
+#if defined(MOV_CLI_NETWORK)
+    return run_on_event_loop(argc, argv, args, terminal_services());
+#else
+    return cli::run(args, terminal_services());
+#endif
   } catch (const std::exception& e) {
     report(cli::Severity::error, "internal", e.what(), args);
   } catch (...) {

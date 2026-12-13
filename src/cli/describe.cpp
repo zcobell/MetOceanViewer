@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -382,8 +383,12 @@ constexpr std::array usage_codes{
     TokenRow<UsageErrc>{UsageErrc::format_mismatch, "format_mismatch"},
     TokenRow<UsageErrc>{UsageErrc::not_applicable, "not_applicable"},
     TokenRow<UsageErrc>{UsageErrc::legacy_option, "legacy_option"},
+    TokenRow<UsageErrc>{UsageErrc::not_in_catalog, "not_in_catalog"},
+    TokenRow<UsageErrc>{UsageErrc::not_offered, "not_offered"},
+    TokenRow<UsageErrc>{UsageErrc::too_many_samples, "too_many_samples"},
+    TokenRow<UsageErrc>{UsageErrc::needs_network, "needs_network"},
 };
-static_assert(in_order(usage_codes, UsageErrc::legacy_option));
+static_assert(in_order(usage_codes, UsageErrc::needs_network));
 
 // ---- helpers ----------------------------------------------------------------
 
@@ -476,14 +481,39 @@ Diagnostic describe_format(const io::FormatError& e,
                   std::move(message), printable(e.subject));
 }
 
-std::string usage_message(const UsageError& e) {
-  const std::string subject = in_quotes(e.subject);
+/// The usage errors of the network commands (fetch, stations).
+std::string network_usage_message(const UsageError& e,
+                                  const std::string& subject) {
+  if (e.code == UsageErrc::not_in_catalog) {
+    return std::format("station {} is not in {}", subject,
+                       printable(e.expected));
+  }
+  if (e.code == UsageErrc::not_offered) {
+    return std::format("station {} does not offer the request: {}", subject,
+                       printable(e.expected));
+  }
+  if (e.code == UsageErrc::too_many_samples) {
+    return std::format("{}: {}", printable(e.subject), printable(e.expected));
+  }
+  return std::format(  // needs_network
+      "{} needs the network, and this build of {} has none (it was "
+      "built without the Qt layers)",
+      subject, program_name);
+}
+
+// usage_message in three groups, by the enumerator order that usage_codes
+// fixes: the command line's shape, a value, the network commands' checks.
+
+std::string shape_usage_message(const UsageError& e,
+                                const std::string& subject) {
   switch (e.code) {
     case UsageErrc::missing_command:
-      return "no command given (commands: convert, hwm-stats)";
+      return "no command given (commands: convert, hwm-stats, fetch, "
+             "stations)";
     case UsageErrc::unknown_command:
-      return std::format("unknown command {} (commands: convert, hwm-stats)",
-                         subject);
+      return std::format(
+          "unknown command {} (commands: convert, hwm-stats, fetch, stations)",
+          subject);
     case UsageErrc::unknown_option:
       return std::format("unknown option {}", subject);
     case UsageErrc::extra_argument:
@@ -497,6 +527,15 @@ std::string usage_message(const UsageError& e) {
     case UsageErrc::missing_argument:
       return std::format("missing {}: {}", printable(e.subject),
                          printable(e.expected));
+    default:  // the other groups' (usage_message dispatches)
+      break;
+  }
+  std::unreachable();
+}
+
+std::string value_usage_message(const UsageError& e,
+                                const std::string& subject) {
+  switch (e.code) {
     case UsageErrc::bad_value:
       return std::format("invalid value {} for {}: {}", in_quotes(e.value),
                          printable(e.subject), printable(e.expected));
@@ -508,8 +547,27 @@ std::string usage_message(const UsageError& e) {
     case UsageErrc::legacy_option:
       return std::format("{} is a v4 option: {}", subject,
                          printable(e.expected));
+    default:  // the other groups' (usage_message dispatches)
+      break;
   }
-  std::unreachable();  // the switch is total
+  std::unreachable();
+}
+
+// The groups' bounds; a new enumerator belongs inside its group.
+static_assert(std::to_underlying(UsageErrc::extra_argument) + 1 ==
+                  std::to_underlying(UsageErrc::bad_value) and
+              std::to_underlying(UsageErrc::legacy_option) + 1 ==
+                  std::to_underlying(UsageErrc::not_in_catalog));
+
+std::string usage_message(const UsageError& e) {
+  const std::string subject = in_quotes(e.subject);
+  if (e.code < UsageErrc::bad_value) {
+    return shape_usage_message(e, subject);
+  }
+  if (e.code < UsageErrc::not_in_catalog) {
+    return value_usage_message(e, subject);
+  }
+  return network_usage_message(e, subject);
 }
 
 std::string help_command(HelpTopic topic) {
@@ -520,6 +578,10 @@ std::string help_command(HelpTopic topic) {
       return std::format("{} convert --help", program_name);
     case HelpTopic::hwm_stats:
       return std::format("{} hwm-stats --help", program_name);
+    case HelpTopic::fetch:
+      return std::format("{} fetch --help", program_name);
+    case HelpTopic::stations:
+      return std::format("{} stations --help", program_name);
   }
   std::unreachable();  // the switch is total
 }
@@ -673,6 +735,81 @@ std::string_view describe(core::SelectionError error) noexcept {
       return "an index is past the last station";
     case core::SelectionError::selection_mismatch:
       return "the selection was made for another file";
+  }
+  std::unreachable();  // the switch is total
+}
+
+namespace {
+
+// The fetch::Error alternatives in variant order (fetch/error.hpp).
+constexpr std::array<std::string_view, 23> fetch_error_tokens{
+    "fetch.transport",
+    "fetch.http",
+    "fetch.rate_limited",
+    "fetch.service",
+    "fetch.no_data",
+    "fetch.ambiguous_series",
+    "fetch.wrong_collection",
+    "fetch.deadline_exceeded",
+    "fetch.unalignable",
+    "fetch.unsupported_range",
+    "fetch.paging",
+    "fetch.duplicate_series",
+    "fetch.unit_without_exchanges",
+    "fetch.unit_limit",
+    "fetch.clock_out_of_range",
+    "fetch.task_failed",
+    "fetch.unit_mismatch",
+    "fetch.meta_mismatch",
+    "fetch.file",
+    "fetch.parse",
+    "fetch.netcdf",
+    "fetch.format",
+    "fetch.cancelled"};
+static_assert(std::variant_size_v<fetch::Error> == fetch_error_tokens.size());
+static_assert(std::is_same_v<std::variant_alternative_t<0, fetch::Error>,
+                             fetch::TransportError>);
+static_assert(
+    std::is_same_v<std::variant_alternative_t<4, fetch::Error>, fetch::NoData>);
+static_assert(std::is_same_v<std::variant_alternative_t<7, fetch::Error>,
+                             fetch::DeadlineExceeded>);
+static_assert(std::is_same_v<std::variant_alternative_t<17, fetch::Error>,
+                             fetch::MetaMismatch>);
+static_assert(std::is_same_v<std::variant_alternative_t<18, fetch::Error>,
+                             io::FileError>);
+static_assert(std::is_same_v<std::variant_alternative_t<22, fetch::Error>,
+                             core::Cancelled>);
+
+}  // namespace
+
+std::string_view token(const fetch::Error& error) noexcept {
+  // The static_asserts above make every index a valid one.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
+  return fetch_error_tokens[error.index()];
+}
+
+std::string_view describe(core::coops::NotOffered why) noexcept {
+  switch (why) {
+    case core::coops::NotOffered::product:
+      return "the station has no sensor for this product";
+    case core::coops::NotOffered::interval:
+      return "the station does not serve this product at this interval";
+    case core::coops::NotOffered::predictions:
+      return "the station has no tide predictions";
+    case core::coops::NotOffered::datum:
+      return "the station does not serve this datum";
+  }
+  std::unreachable();  // the switch is total
+}
+
+std::string_view describe(core::usgs::NotOffered why) noexcept {
+  switch (why) {
+    case core::usgs::NotOffered::parameter:
+      return "the site has no series of this parameter";
+    case core::usgs::NotOffered::statistic:
+      return "the site has this parameter, but not with this statistic";
+    case core::usgs::NotOffered::series:
+      return "the site has no series with this id";
   }
   std::unreachable();  // the switch is total
 }

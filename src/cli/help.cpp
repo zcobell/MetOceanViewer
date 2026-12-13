@@ -22,6 +22,8 @@ Commands:
   convert     convert a station series file to station netCDF, IMEDS, CSV
               or JSON
   hwm-stats   statistics of a model against high-water marks
+  fetch       fetch station data from NOAA CO-OPS, USGS or NDBC
+  stations    list, show or build the station catalogs
 
 Run 'metocean-data <command> --help' for a command's options.
 
@@ -91,6 +93,91 @@ The standard deviation of the error divides by n - 1 (MetOceanHWMStats
 divided by n).
 )";
 
+constexpr std::string_view fetch_help =
+    R"(Usage: metocean-data fetch coops|usgs|ndbc SELECTION --start T --end T
+                           -o OUT|- [options]
+
+Fetches station data and writes it to OUT (as convert does: station netCDF,
+IMEDS, CSV or JSON, by --format or the extension). OUT is written only when
+the run succeeds (with --partial, when anything succeeded).
+
+Selection (one of):
+  --station ID[,ID...]      these stations; each must be in the catalog and
+                            offer the request, or it is a usage error
+  --stations-file F         the ids in F, one per line ('#' comments)
+  --bbox W,S,E,N            the stations in the box that offer the request
+                            (W < E: a box cannot cross the 180th meridian)
+  --near LON,LAT[,KM]       the nearest station that offers the request
+                            (within KM kilometres)
+
+Times: --start T --end T, ISO 8601 UTC such as 2026-09-01T00:00:00Z; the end
+is exclusive. With --daily (USGS): dates YYYY-MM-DD.
+
+coops:
+  --product NAME            water_level, predictions, observed_vs_predicted,
+                            air_temperature, water_temperature,
+                            air_pressure, humidity, conductivity, salinity,
+                            visibility, wind_speed, wind_direction,
+                            wind_gust, air_gap
+  --interval I              water_level 6m|1h|1m; predictions
+                            6m|1h|1m|5m|10m|15m|30m; the others 6m|1h; the
+                            first is the default; air_gap has none
+  --datum NAME              required for water_level, predictions and
+                            observed_vs_predicted: mhhw, mhw, mtl, msl,
+                            mlw, mllw, navd88, stnd, igld85
+usgs:
+  --parameter CODE          a 5-digit parameter code (00060 discharge,
+                            00065 gage height, ...)
+  --series ID               or one time series by its id
+  --sublocation NAME        with --parameter: which of the site's sensors
+  --daily                   daily values (calendar days)
+  --statistic S             with --daily --parameter (required): mean, min,
+                            max or a 5-digit code
+ndbc:
+  --column C[,C...]         standard-met columns (WSPD, WDIR, GST, WVHT,
+                            DPD, APD, MWD, PRES, ATMP, WTMP, DEWP, VIS,
+                            PTDY, TIDE); default: every column
+
+Run:
+  --catalog FILE            the station catalog to select from (default: the
+                            one compiled in, or its newer cache)
+  --partial                 keep what succeeded: a failed window or station
+                            is a warning, and the exit code is 4
+  --timeout SECONDS         each station's fetch fails past this
+  --dry-run                 print the planned requests; no network, nothing
+                            written
+  --api-key-file FILE       usgs: the API key (else MOV_USGS_API_KEY); the
+                            file must not be readable by others
+  --max-samples N           refuse a plan estimated above N samples
+                            (default 33554432)
+  -o, --output OUT|-        the file to write, or - for standard output
+  --format netcdf|imeds|csv|json
+)";
+
+constexpr std::string_view stations_help =
+    R"(Usage: metocean-data stations list  --provider P [SELECTION]
+                                    [--format text|csv|json]
+       metocean-data stations show  --provider P --station ID
+                                    [--format text|json]
+       metocean-data stations build --provider P -o FILE|-
+
+P is coops, usgs or ndbc.
+
+  list      the catalog's stations (all, or --station, --stations-file,
+            --bbox or --near)
+  show      one station and what it offers
+  build     the provider's catalog from its station lists, written as a
+            catalog file (the format of data/stations/*.json)
+
+  --catalog FILE            list, show: read this catalog instead of the one
+                            compiled in (or its newer cache)
+  --partial                 build: keep a build that lost some of its
+                            requests (exit 4); without it such a build fails
+  --timeout SECONDS         build: the build fails past this
+  --api-key-file FILE       build (usgs): the API key (else
+                            MOV_USGS_API_KEY)
+)";
+
 }  // namespace
 
 std::string help_text(HelpTopic topic) {
@@ -101,6 +188,10 @@ std::string help_text(HelpTopic topic) {
       return std::string{convert_help};
     case HelpTopic::hwm_stats:
       return std::string{hwm_stats_help};
+    case HelpTopic::fetch:
+      return std::string{fetch_help};
+    case HelpTopic::stations:
+      return std::string{stations_help};
   }
   std::unreachable();  // the switch is total
 }
