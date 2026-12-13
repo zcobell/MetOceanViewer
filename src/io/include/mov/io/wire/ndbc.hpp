@@ -16,6 +16,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/part.hpp"
@@ -149,6 +150,15 @@ inline constexpr std::uintmax_t max_stdmet_bytes = std::uintmax_t{64} << 20;
 [[nodiscard]] std::expected<StdMetReply, Error> read_stdmet(
     std::span<const std::byte> body, std::string_view content_type,
     core::ndbc::FileKind kind, const ReadContext& ctx);
+
+/// The quantity of a standard-met column by its token as the files write
+/// it (WSPD, or an old name such as WD and BAR), as read_stdmet keys it;
+/// nullopt for a token it skips.
+[[nodiscard]] std::optional<core::QuantityId> stdmet_quantity(
+    std::string_view token);
+
+/// The tokens read_stdmet reads, in its table's order (WDIR, WSPD, ...).
+[[nodiscard]] std::vector<std::string_view> stdmet_tokens();
 
 /// One standard-met file's text, read by its own header (v4 used the first
 /// file's header for every year, L14; and found the minute column by

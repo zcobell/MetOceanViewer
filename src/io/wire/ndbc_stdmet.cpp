@@ -206,6 +206,24 @@ constexpr std::array<ColumnSpec, 14> column_specs{{
   return found == column_specs.end() ? nullptr : &*found;
 }
 
+// The quantity of a column.
+[[nodiscard]] std::optional<core::QuantityId> quantity_of(
+    const ColumnSpec& spec) {
+  return std::visit(
+      core::Overloaded{
+          [](Quantity q) -> std::optional<core::QuantityId> {
+            return core::QuantityId{q};
+          },
+          [](const Generic& g) -> std::optional<core::QuantityId> {
+            return core::GenericQuantity::parse(
+                       {.token = g.token, .standard_name = ""})
+                .transform([](core::GenericQuantity q) -> core::QuantityId {
+                  return q;
+                });
+          }},
+      spec.quantity);
+}
+
 [[nodiscard]] std::string_view kind_token(FileKind kind) noexcept {
   switch (kind) {
     case FileKind::historical:
@@ -475,19 +493,7 @@ constexpr std::size_t stop_poll_rows = 4096;
 [[nodiscard]] std::expected<core::SeriesMeta, Error> meta_of(
     const HeaderColumn& column) {
   const ColumnSpec& spec = *column.spec;
-  auto quantity = std::visit(
-      core::Overloaded{
-          [](Quantity q) -> std::optional<core::QuantityId> {
-            return core::QuantityId{q};
-          },
-          [](const Generic& g) -> std::optional<core::QuantityId> {
-            return core::GenericQuantity::parse(
-                       {.token = g.token, .standard_name = ""})
-                .transform([](core::GenericQuantity q) -> core::QuantityId {
-                  return q;
-                });
-          }},
-      spec.quantity);
+  auto quantity = quantity_of(spec);
   if (not quantity) {
     return inconsistent(std::string{spec.token});
   }
@@ -781,6 +787,23 @@ std::expected<StdMetReply, Error> read_stdmet(std::span<const std::byte> body,
   return parse_stdmet(*text, kind, ctx).transform([](Read<Part> r) {
     return StdMetReply{std::move(r)};
   });
+}
+
+std::optional<core::QuantityId> stdmet_quantity(std::string_view token) {
+  const ColumnSpec* spec = spec_named(token);
+  if (spec == nullptr) {
+    return std::nullopt;
+  }
+  return quantity_of(*spec);
+}
+
+std::vector<std::string_view> stdmet_tokens() {
+  std::vector<std::string_view> out;
+  out.reserve(column_specs.size());
+  for (const ColumnSpec& spec : column_specs) {
+    out.push_back(spec.token);
+  }
+  return out;
 }
 
 }  // namespace mov::io::wire::ndbc

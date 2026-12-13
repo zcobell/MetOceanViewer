@@ -4,6 +4,8 @@
 #include "mov/cli/run.hpp"
 
 #include <format>
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -58,9 +60,39 @@ CommandResult dispatch(const Command& command, const Context& context) {
                                  .standard_output = version_text()};
           },
           [&](const ConvertCommand& c) { return execute(c, context); },
-          [&](const HwmStatsCommand& c) { return execute(c, context); }},
+          [&](const HwmStatsCommand& c) { return execute(c, context); },
+          // start() hands these to Services::start_network.
+          [](const FetchCommand&) -> CommandResult { std::unreachable(); },
+          [](const StationsCommand&) -> CommandResult { std::unreachable(); }},
       command.action);
 }
+
+/// Whether the command uses the network.
+bool is_network(const Action& action) noexcept {
+  return std::holds_alternative<FetchCommand>(action) or
+         std::holds_alternative<StationsCommand>(action);
+}
+
+/// The network command as a NetworkAction (is_network(action)).
+NetworkAction network_action(const Action& action) {
+  if (const auto* f = std::get_if<FetchCommand>(&action)) {
+    return NetworkAction{std::in_place_type<FetchCommand>, *f};
+  }
+  return NetworkAction{std::in_place_type<StationsCommand>,
+                       std::get<StationsCommand>(action)};
+}
+
+/// The word of a network command, for needs_network.
+std::string_view word_of(const Action& action) {
+  return std::holds_alternative<FetchCommand>(action) ? "fetch" : "stations";
+}
+
+/// What a run keeps until its command finishes: the reporter, and the
+/// services the command uses.
+struct RunState {
+  const Services& services;
+  Reporter reporter;
+};
 
 /// Writes the output of a run that commits; a reader that went away is not
 /// a failure (the run keeps its outcome), any other write error is.
@@ -108,29 +140,65 @@ void Reporter::report(const Diagnostic& diagnostic) const {
   write_stderr_(render(diagnostic, options_.format));
 }
 
-int run(std::span<const std::string_view> args, const Services& services) {
-  const auto command = to_command(args);
-  if (not command) {
-    const Reporter reporter{
-        DiagnosticsOptions{.format = requested_diagnostics(args)},
-        services.write_stderr};
-    reporter.report(describe(command.error()));
-    return exit_code(RunOutcome::usage);
-  }
-  const Reporter reporter{command->diagnostics, services.write_stderr};
-  const Context context{.services = services, .reporter = reporter};
-  CommandResult result = dispatch(*command, context);
+namespace {
+
+int finalize(CommandResult result, const Context& context) {
   // Until a file is committed the flag decides, not what the work returned:
   // work that finished just as the interrupt came still ends the run as
   // interrupted, with nothing written. Once a file is committed the run has
   // succeeded, and 130 would claim a target untouched that is not.
-  if (not result.committed and services.interrupted.stop_requested()) {
+  if (not result.committed and context.services.interrupted.stop_requested()) {
     result.outcome = join(result.outcome, RunOutcome::interrupted);
   }
   const RunOutcome outcome = commits_output(result.outcome)
                                  ? commit_standard_output(result, context)
                                  : result.outcome;
   return exit_code(outcome);
+}
+
+}  // namespace
+
+void start(std::span<const std::string_view> args, const Services& services,
+           std::function<void(int)> on_exit) {
+  const auto command = to_command(args);
+  if (not command) {
+    const Reporter reporter{
+        DiagnosticsOptions{.format = requested_diagnostics(args)},
+        services.write_stderr};
+    reporter.report(describe(command.error()));
+    on_exit(exit_code(RunOutcome::usage));
+    return;
+  }
+  auto state = std::make_shared<RunState>(RunState{
+      .services = services,
+      .reporter = Reporter{command->diagnostics, services.write_stderr}});
+  if (not is_network(command->action)) {
+    const Context context{.services = services, .reporter = state->reporter};
+    on_exit(finalize(dispatch(*command, context), context));
+    return;
+  }
+  if (not services.start_network) {
+    state->reporter.report(
+        describe(UsageError{.code = UsageErrc::needs_network,
+                            .subject = std::string{word_of(command->action)}}));
+    on_exit(exit_code(RunOutcome::usage));
+    return;
+  }
+  services.start_network(
+      network_action(command->action), state->reporter,
+      [state, on_exit = std::move(on_exit)](CommandResult result) {
+        const Context context{.services = state->services,
+                              .reporter = state->reporter};
+        on_exit(finalize(std::move(result), context));
+      });
+}
+
+int run(std::span<const std::string_view> args, const Services& services) {
+  Services offline = services;
+  offline.start_network = {};
+  std::optional<int> code;
+  start(args, offline, [&code](int c) { code = c; });
+  return code.value_or(exit_code(RunOutcome::failed));
 }
 
 }  // namespace mov::cli

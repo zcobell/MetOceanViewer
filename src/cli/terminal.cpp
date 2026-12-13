@@ -25,8 +25,10 @@
 
 #include <climits>
 #else
+#include <fcntl.h>
 #include <unistd.h>
 
+#include <array>
 #include <csignal>
 #endif
 
@@ -48,6 +50,9 @@ std::error_code from_errno() noexcept {
 
 #if defined(_WIN32)
 
+std::atomic<InterruptCallback> wake_callback{nullptr};
+std::atomic<void*> wake_context{nullptr};
+
 BOOL WINAPI on_console_event(DWORD event) {
   if (event != CTRL_C_EVENT and event != CTRL_BREAK_EVENT) {
     return FALSE;
@@ -56,6 +61,9 @@ BOOL WINAPI on_console_event(DWORD event) {
     // The handler runs on a thread of its own: end the whole process now,
     // without the exit handlers the main thread may be in the middle of.
     TerminateProcess(GetCurrentProcess(), interrupted_exit_code);
+  }
+  if (const InterruptCallback wake = wake_callback.load(); wake != nullptr) {
+    wake(wake_context.load());
   }
   return TRUE;
 }
@@ -82,10 +90,31 @@ std::error_code write_error() noexcept {
 
 #else
 
+// The write end of the self-pipe, or -1. A signal handler may touch only
+// lock-free atomics.
+std::atomic<int> wake_fd{-1};
+
 void on_sigint(int /*signal*/) {
   if (interrupts.fetch_add(1) > 0) {
     std::_Exit(interrupted_exit_code);
   }
+  if (const int fd = wake_fd.load(); fd >= 0) {
+    // A full pipe already holds a wake-up: the result does not matter.
+    const int saved = errno;
+    const char byte = 1;
+    [[maybe_unused]] const auto written = ::write(fd, &byte, 1);
+    errno = saved;
+  }
+}
+
+bool set_flags(int fd) noexcept {
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-vararg): fcntl(2)
+  const int status = ::fcntl(fd, F_GETFL);
+  const int descriptor = ::fcntl(fd, F_GETFD);
+  return status >= 0 and descriptor >= 0 and
+         ::fcntl(fd, F_SETFL, status | O_NONBLOCK) == 0 and
+         ::fcntl(fd, F_SETFD, descriptor | FD_CLOEXEC) == 0;
+  // NOLINTEND(cppcoreguidelines-pro-type-vararg)
 }
 
 long write_some(int fd, std::string_view bytes) noexcept {
@@ -134,6 +163,45 @@ std::expected<void, std::error_code> install_handlers() {
 }
 
 bool interrupt_requested() noexcept { return interrupts.load() > 0; }
+
+#if defined(_WIN32)
+
+void set_interrupt_callback(InterruptCallback callback,
+                            void* context) noexcept {
+  // The context first, so a handler that sees the callback sees its context.
+  if (callback == nullptr) {
+    wake_callback.store(nullptr);
+    wake_context.store(nullptr);
+    return;
+  }
+  wake_context.store(context);
+  wake_callback.store(callback);
+}
+
+#else
+
+std::expected<int, std::error_code> open_interrupt_pipe() {
+  std::array<int, 2> ends{-1, -1};
+  if (::pipe(ends.data()) != 0) {
+    return std::unexpected{from_errno()};
+  }
+  if (not set_flags(ends[0]) or not set_flags(ends[1])) {
+    const std::error_code ec = from_errno();
+    static_cast<void>(::close(ends[0]));
+    static_cast<void>(::close(ends[1]));
+    return std::unexpected{ec};
+  }
+  wake_fd.store(ends[1]);
+  return ends[0];
+}
+
+void drain_interrupt_pipe(int fd) noexcept {
+  std::array<char, 64> sink{};
+  while (::read(fd, sink.data(), sink.size()) > 0) {
+  }
+}
+
+#endif
 
 std::expected<void, std::error_code> write_all(
     int fd, std::string_view bytes) noexcept {

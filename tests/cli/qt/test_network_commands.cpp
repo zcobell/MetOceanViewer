@@ -1,0 +1,662 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// `fetch` and `stations` end to end in-process: the runner over a
+// FakeTransport replaying the providers' cassettes (no network), the exit
+// codes, the outputs and what an interrupt or a failure leaves behind
+// (docs/providers-design.md section 9, docs/cli.md).
+
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QString>
+#include <QUrl>
+#include <QUrlQuery>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "cassette.hpp"
+#include "fake_transport.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/provider/capabilities.hpp"
+#include "mov/core/provider/usgs.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/test/fixture.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "qt_cli_harness.hpp"
+
+namespace {
+
+namespace core = mov::core;
+namespace io = mov::io;
+namespace cu = core::usgs;
+using core::provider::Coops;
+using core::provider::Usgs;
+using mov::cli::test::FakeResponse;
+using mov::cli::test::QtCli;
+using mov::providers::HttpRequest;
+using mov::providers::test::Cassette;
+
+core::Time utc(std::string_view text) {
+  return core::parse_utc_datetime(text).value();
+}
+
+std::string slurp(const std::filesystem::path& path) {
+  std::ifstream in{path, std::ios::binary};
+  return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
+}
+
+void spit(const std::filesystem::path& path, std::string_view text) {
+  std::ofstream out{path, std::ios::binary};
+  out << text;
+}
+
+QByteArray fixture_bytes(const std::string& path) {
+  return QByteArray::fromStdString(slurp(mov::test::fixture(path)));
+}
+
+std::string coops_catalog() {
+  return mov::test::fixture("io/station_catalog/coops_lists.json").string();
+}
+
+/// The fixture catalog with a second station like Pensacola (8729841).
+std::filesystem::path two_pensacolas(const std::filesystem::path& dir) {
+  auto read =
+      io::read_station_catalog(coops_catalog(), utc("2026-10-16T00:00:00Z"), {})
+          .and_then([](io::Read<io::StationCatalog> r) {
+            return io::catalog_of<Coops>(std::move(r));
+          });
+  REQUIRE(read);
+  const auto& catalog = read->value;
+  std::vector<io::CatalogEntry<Coops>> entries{catalog.entries().begin(),
+                                               catalog.entries().end()};
+  auto twin = *catalog.find(core::StationId<Coops>::make("8729840").value());
+  twin.station.id = core::StationId<Coops>::make("8729841").value();
+  entries.push_back(twin);
+  const auto path = dir / "two.json";
+  REQUIRE(io::write_station_catalog(
+      path, io::StationCatalog{
+                io::Catalog<Coops>::make(catalog.header(), entries).value()}));
+  return path;
+}
+
+/// A USGS catalog of USGS-01646500 with its discharge series (the
+/// usgs_continuous cassette's site).
+std::filesystem::path potomac(const std::filesystem::path& dir) {
+  const cu::SeriesInfo discharge{
+      .id = cu::TimeSeriesId::make("66a4e3fb8abe42fcb0942b5c0fe98f68").value(),
+      .parameter = cu::ParameterCode::make("00060").value(),
+      .statistic = cu::StatisticId::instantaneous(),
+      .parameter_name = "Discharge",
+      .primary = true,
+      .unit = core::parse_unit("ft^3/s"),
+      .validity = {},
+      .sublocation = std::nullopt,
+      .description = {}};
+  const io::CatalogEntry<Usgs> entry{
+      .station =
+          core::GaugeStation<Usgs>{
+              .id = core::StationId<Usgs>::make("USGS-01646500").value(),
+              .name = core::StationText::make("Potomac River near Wash, DC")
+                          .value(),
+              .location =
+                  core::Location::make({.lat = 38.9497, .lon = -77.1275})
+                      .value(),
+              .validity = {}},
+      .caps = core::Capabilities<Usgs>{
+          .series = cu::SeriesSet::make({discharge}).value()}};
+  const auto path = dir / "usgs.json";
+  REQUIRE(io::write_station_catalog(
+      path, io::StationCatalog{
+                io::Catalog<Usgs>::make(
+                    io::CatalogHeader{.generated = utc("2026-10-15T00:00:00Z"),
+                                      .sources = {}},
+                    {entry})
+                    .value()}));
+  return path;
+}
+
+FakeResponse coops_lists(const HttpRequest& r) {
+  const QString type = QUrlQuery{r.url}.queryItemValue(QStringLiteral("type"));
+  const auto body = [](const char* name) {
+    return FakeResponse{.body = fixture_bytes(std::string{"io/coops/"} + name)};
+  };
+  if (type == "waterlevels") {
+    return body("stations_waterlevels.json");
+  }
+  if (type == "met") {
+    return body("stations_met.json");
+  }
+  if (type == "airgap") {
+    return body("stations_airgap.json");
+  }
+  if (type == "tidepredictions") {
+    return body("stations_tidepredictions.json");
+  }
+  if (r.url.path().contains(QStringLiteral("8729840"))) {
+    return body("datums.json");
+  }
+  return body("datums_null.json");
+}
+
+FakeResponse active_stations(const HttpRequest& /*r*/) {
+  return FakeResponse{.body = fixture_bytes("io/ndbc/activestations.xml"),
+                      .content_type = "text/xml"};
+}
+
+const std::vector<std::string> pensacola_hour{
+    "fetch",     "coops",
+    "--station", "8729840",
+    "--product", "water_level",
+    "--datum",   "MSL",
+    "--start",   "2026-10-01T00:00:00Z",
+    "--end",     "2026-10-01T01:00:00Z"};
+
+std::vector<std::string> with(std::vector<std::string> head,
+                              std::initializer_list<std::string> tail) {
+  head.insert(head.end(), tail);
+  return head;
+}
+
+}  // namespace
+
+TEST_CASE("fetch coops: a water level to CSV", "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto out = dir.path() / "pensacola.csv";
+  const auto r = QtCli{cassette.script(), dir.path()}.run(
+      with(pensacola_hour, {"--catalog", coops_catalog(), "-o", out.string()}));
+  INFO(r.err);
+  CHECK(r.code == 0);
+  // The recording's quality flags are warnings (each with its station).
+  CHECK(r.err.find("error") == std::string::npos);
+  CHECK(r.err.find("warning: station 8729840: ") != std::string::npos);
+  CHECK(cassette.unmatched().empty());
+  const std::string csv = slurp(out);
+  CHECK(csv.starts_with("station_id,station_name,time_utc,quantity,value"));
+  CHECK(csv.find("8729840,Pensacola,2026-10-01T00:54:00.000Z,water_level,") !=
+        std::string::npos);
+}
+
+TEST_CASE("fetch coops: JSON to standard output", "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto r = QtCli{cassette.script(), dir.path()}.run(
+      with(pensacola_hour,
+           {"--catalog", coops_catalog(), "-o", "-", "--format", "json"}));
+  INFO(r.err);
+  CHECK(r.code == 0);
+  CHECK(r.out.find("\"8729840\"") != std::string::npos);
+}
+
+TEST_CASE("fetch: a strict failure leaves the target as it was",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto out = dir.path() / "kept.csv";
+  spit(out, "old\n");
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{.status = 404}; },
+            dir.path()}
+          .run(with(pensacola_hour,
+                    {"--catalog", coops_catalog(), "-o", out.string()}));
+  CHECK(r.code == 1);
+  CHECK(r.err.find("metocean-data: error: station 8729840: ") !=
+        std::string::npos);
+  CHECK(slurp(out) == "old\n");
+}
+
+TEST_CASE("fetch --partial: what succeeded is written, exit 4",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto catalog = two_pensacolas(dir.path());
+  // A fresh cassette per run: each answers its exchange once.
+  const auto script = [] {
+    return [answer = Cassette::load("coops_water_level").script()](
+               const HttpRequest& r) {
+      if (r.url.toString().contains(QStringLiteral("8729841"))) {
+        return FakeResponse{.status = 404};
+      }
+      return answer(r);
+    };
+  };
+  const auto out = dir.path() / "partial.csv";
+  const std::vector<std::string> args{"fetch",     "coops",
+                                      "--station", "8729840,8729841",
+                                      "--product", "water_level",
+                                      "--datum",   "MSL",
+                                      "--start",   "2026-10-01T00:00:00Z",
+                                      "--end",     "2026-10-01T01:00:00Z",
+                                      "--catalog", catalog.string(),
+                                      "-o",        out.string()};
+  const auto strict = QtCli{script(), dir.path()}.run(args);
+  CHECK(strict.code == 1);
+  CHECK(not std::filesystem::exists(out));
+
+  const auto partial =
+      QtCli{script(), dir.path()}.run(with(args, {"--partial"}));
+  INFO(partial.err);
+  CHECK(partial.code == 4);
+  CHECK(partial.err.find("warning: station 8729841") != std::string::npos);
+  const std::string csv = slurp(out);
+  CHECK(csv.find("8729840") != std::string::npos);
+  CHECK(csv.find("8729841") == std::string::npos);
+}
+
+TEST_CASE("fetch: the stations of an area that do not offer it are left out",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{.status = 500}; },
+            dir.path()}
+          .run({"fetch", "coops", "--bbox", "-180,-90,180,90", "--product",
+                "salinity", "--interval", "6m", "--start",
+                "2026-10-01T00:00:00Z", "--end", "2026-10-02T00:00:00Z",
+                "--catalog", coops_catalog(), "-o", "-", "--format", "csv"});
+  // Seavey Island has salinity: the others are left out with one warning.
+  CHECK(r.code == 1);  // its request fails (500 from the script)
+  CHECK(r.err.find("station(s) of the area do not offer the request") !=
+        std::string::npos);
+  CHECK(not r.log->requests.empty());
+}
+
+TEST_CASE("fetch: no station of the area offers it, exit 3",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto none =
+      QtCli{[](const HttpRequest&) { return FakeResponse{.status = 500}; },
+            dir.path()}
+          .run({"fetch", "coops", "--bbox", "-100,20,-80,32", "--product",
+                "salinity", "--start", "2026-10-01T00:00:00Z", "--end",
+                "2026-10-02T00:00:00Z", "--catalog", coops_catalog(), "-o", "-",
+                "--format", "csv"});
+  CHECK(none.code == 3);
+  CHECK(none.log->requests.empty());
+}
+
+TEST_CASE("fetch: --stations-file and --near select from the catalog",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto file = dir.path() / "ids.txt";
+  spit(file, "# Pensacola\n8729840\n");
+  const auto from_file =
+      QtCli{Cassette::load("coops_water_level").script(), dir.path()}.run(
+          {"fetch", "coops", "--stations-file", file.string(), "--product",
+           "water_level", "--datum", "MSL", "--start", "2026-10-01T00:00:00Z",
+           "--end", "2026-10-01T01:00:00Z", "--catalog", coops_catalog(), "-o",
+           "-", "--format", "csv"});
+  INFO(from_file.err);
+  CHECK(from_file.code == 0);
+  CHECK(from_file.out.find("8729840,Pensacola,") != std::string::npos);
+
+  const auto near =
+      QtCli{Cassette::load("coops_water_level").script(), dir.path()}.run(
+          {"fetch", "coops", "--near", "-87.2,30.4,50", "--product",
+           "water_level", "--datum", "MSL", "--start", "2026-10-01T00:00:00Z",
+           "--end", "2026-10-01T01:00:00Z", "--catalog", coops_catalog(), "-o",
+           "-", "--format", "csv"});
+  INFO(near.err);
+  CHECK(near.code == 0);
+  CHECK(near.out.find("8729840,Pensacola,") != std::string::npos);
+
+  spit(file, "8729840\n8729840\n");
+  const auto repeated =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}.run(
+          {"stations", "list", "--provider", "coops", "--stations-file",
+           file.string(), "--catalog", coops_catalog()});
+  CHECK(repeated.code == 2);
+  CHECK(repeated.err.find("line 2 names a station given before") !=
+        std::string::npos);
+  CHECK(repeated.err.find("stations --help") != std::string::npos);
+}
+
+TEST_CASE("fetch: a named station must be listed and offer it, exit 2",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto never = [](const HttpRequest&) { return FakeResponse{}; };
+  const auto missing = QtCli{never, dir.path()}.run(
+      {"fetch", "coops", "--station", "1234567", "--product", "air_gap",
+       "--start", "2026-10-01T00:00:00Z", "--end", "2026-10-02T00:00:00Z",
+       "--catalog", coops_catalog(), "-o", "-", "--format", "csv"});
+  CHECK(missing.code == 2);
+  CHECK(missing.err.find("is not in the catalog") != std::string::npos);
+  CHECK(missing.log->requests.empty());
+  const auto buffalo = QtCli{never, dir.path()}.run(
+      {"fetch", "coops", "--station", "9063020", "--product", "water_level",
+       "--datum", "MSL", "--start", "2026-10-01T00:00:00Z", "--end",
+       "2026-10-02T00:00:00Z", "--catalog", coops_catalog(), "-o", "-",
+       "--format", "csv"});
+  CHECK(buffalo.code == 2);
+  CHECK(
+      buffalo.err.find("does not serve this datum (it serves stnd, igld85)") !=
+      std::string::npos);
+}
+
+TEST_CASE("fetch: the memory bound is checked before the network",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}.run(
+          with(pensacola_hour, {"--catalog", coops_catalog(), "-o", "-",
+                                "--format", "csv", "--max-samples", "5"}));
+  CHECK(r.code == 2);
+  CHECK(r.err.find("--max-samples") != std::string::npos);
+  CHECK(r.log->requests.empty());
+}
+
+TEST_CASE("fetch --dry-run: the planned requests, nothing sent",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}.run(
+          with(pensacola_hour, {"--catalog", coops_catalog(), "--dry-run"}));
+  INFO(r.err);
+  CHECK(r.code == 0);
+  CHECK(r.log->requests.empty());
+  CHECK(r.out.find("8729840 https://api.tidesandcurrents.noaa.gov/api/prod/"
+                   "datagetter?product=water_level") != std::string::npos);
+}
+
+TEST_CASE("fetch: an interrupt ends the run with 130, nothing written",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto out = dir.path() / "never.csv";
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{.hang = true}; },
+            dir.path()}
+          .interrupt_after(1)
+          .run(with(pensacola_hour,
+                    {"--catalog", coops_catalog(), "-o", out.string()}));
+  CHECK(r.code == 130);
+  CHECK(not std::filesystem::exists(out));
+  CHECK(r.log->count(mov::providers::test::FakeLog::Kind::aborted) == 1);
+}
+
+TEST_CASE("fetch usgs: instantaneous discharge", "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("usgs_continuous");
+  const auto r = QtCli{cassette.script(), dir.path()}.run(
+      {"fetch", "usgs", "--station", "USGS-01646500", "--parameter", "00060",
+       "--start", "2026-10-01T00:00:00Z", "--end", "2026-10-01T02:00:00Z",
+       "--catalog", potomac(dir.path()).string(), "-o", "-", "--format",
+       "csv"});
+  INFO(r.err);
+  CHECK(r.code == 0);
+  CHECK(cassette.unmatched().empty());
+  CHECK(r.out.find("USGS-01646500") != std::string::npos);
+}
+
+TEST_CASE("fetch usgs: the key is refused by the recorder",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}
+          .env_key("secret-key-value")
+          .run({"fetch", "usgs", "--station", "USGS-01646500", "--parameter",
+                "00060", "--start", "2026-10-01T00:00:00Z", "--end",
+                "2026-10-01T02:00:00Z", "--catalog",
+                potomac(dir.path()).string(), "-o", "-", "--format", "csv",
+                "--record-cassette", (dir.path() / "rec").string()});
+  CHECK(r.code == 2);
+  CHECK(r.err.find("--record-cassette") != std::string::npos);
+  CHECK(r.err.find("secret-key-value") == std::string::npos);
+  CHECK(r.log == nullptr);  // no transport was made
+}
+
+TEST_CASE("fetch usgs: the key goes to the transport, never to the output",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}
+          .env_key("secret-key-value")
+          .run({"fetch", "usgs", "--station", "USGS-01646500", "--parameter",
+                "00060", "--start", "2026-10-01T00:00:00Z", "--end",
+                "2026-10-01T02:00:00Z", "--catalog",
+                potomac(dir.path()).string(), "--dry-run"});
+  CHECK(r.code == 0);
+  CHECK(r.out.find("X-Api-Key: (redacted)") != std::string::npos);
+  CHECK(r.out.find("secret-key-value") == std::string::npos);
+}
+
+TEST_CASE("stations build, then fetch ndbc from that catalog",
+          "[cli][qt][stations]") {
+  const mov::test::ScratchDir dir;
+  const auto catalog = dir.path() / "ndbc.json";
+  // One clock for both runs: the catalog is not dated after the fetch.
+  const auto clock = utc("2026-10-16T06:00:00Z");
+  const auto built = QtCli{active_stations, dir.path()}
+                         .options({.clock_start = clock})
+                         .run({"stations", "build", "--provider", "ndbc", "-o",
+                               catalog.string()});
+  INFO(built.err);
+  REQUIRE(built.code == 0);
+  CHECK(slurp(catalog).find("\"id\":\"41002\"") != std::string::npos);
+
+  const auto cassette = Cassette::load("ndbc_latest_month");
+  const auto r = QtCli{cassette.script(), dir.path()}
+                     .options({.clock_start = clock})
+                     .run({"fetch", "ndbc", "--station", "41002", "--column",
+                           "WSPD,PRES", "--start", "2026-09-30T22:00:00Z",
+                           "--end", "2026-10-01T02:00:00Z", "--catalog",
+                           catalog.string(), "-o", "-", "--format", "csv"});
+  INFO(r.err);
+  CHECK(r.code == 0);
+  CHECK(r.out.find("41002") != std::string::npos);
+  CHECK(r.out.find("wind_speed") != std::string::npos);
+  CHECK(r.out.find("wave_height") == std::string::npos);
+}
+
+TEST_CASE("stations build coops: the snapshot format, to standard output",
+          "[cli][qt][stations]") {
+  const mov::test::ScratchDir dir;
+  const auto r = QtCli{coops_lists, dir.path()}.run(
+      {"stations", "build", "--provider", "coops", "-o", "-"});
+  INFO(r.err);
+  CHECK(r.code == 0);
+  CHECK(r.out.starts_with(
+      R"({"format":"metoceanviewer-stations","version":"1.0","provider":"noaa_coops")"));
+  const auto back =
+      io::parse_station_catalog(r.out, utc("2099-01-01T00:00:00Z"), {});
+  REQUIRE(back);
+  CHECK(std::get<io::Catalog<Coops>>(back->value)
+            .find(core::StationId<Coops>::make("8729840").value()) != nullptr);
+}
+
+TEST_CASE("stations build: a failed list fails the build unless --partial",
+          "[cli][qt][stations]") {
+  const mov::test::ScratchDir dir;
+  const auto script = [](const HttpRequest& r) {
+    if (QUrlQuery{r.url}.queryItemValue(QStringLiteral("type")) == "airgap") {
+      return FakeResponse{.status = 404};
+    }
+    return coops_lists(r);
+  };
+  const auto out = dir.path() / "coops.json";
+  const auto strict = QtCli{script, dir.path()}.run(
+      {"stations", "build", "--provider", "coops", "-o", out.string()});
+  CHECK(strict.code == 1);
+  CHECK(strict.err.find("the noaa_coops station lists: ") != std::string::npos);
+  CHECK(not std::filesystem::exists(out));
+  const auto partial =
+      QtCli{script, dir.path()}.run({"stations", "build", "--provider", "coops",
+                                     "-o", out.string(), "--partial"});
+  CHECK(partial.code == 4);
+  CHECK(std::filesystem::exists(out));
+}
+
+TEST_CASE("stations list and show", "[cli][qt][stations]") {
+  const mov::test::ScratchDir dir;
+  const auto never = [](const HttpRequest&) { return FakeResponse{}; };
+  const auto list = QtCli{never, dir.path()}.run(
+      {"stations", "list", "--provider", "coops", "--catalog", coops_catalog(),
+       "--bbox", "-90,25,-80,31", "--format", "csv"});
+  CHECK(list.code == 0);
+  CHECK(list.out ==
+        "id,name,latitude,longitude\n"
+        "8729840,Pensacola,30.404400,-87.211200\n");
+  const auto show = QtCli{never, dir.path()}.run(
+      {"stations", "show", "--provider", "coops", "--catalog", coops_catalog(),
+       "--station", "8729840"});
+  CHECK(show.code == 0);
+  CHECK(show.out.find("name:     Pensacola") != std::string::npos);
+  const auto unknown = QtCli{never, dir.path()}.run(
+      {"stations", "show", "--provider", "coops", "--catalog", coops_catalog(),
+       "--station", "1234567"});
+  CHECK(unknown.code == 2);
+  // The compiled-in snapshot (empty until P10) is the default catalog.
+  const auto snapshot =
+      QtCli{never, dir.path()}.run({"stations", "list", "--provider", "ndbc"});
+  CHECK(snapshot.code == 3);
+  CHECK(snapshot.out.empty());
+}
+
+TEST_CASE("--record-cassette: what the tests replay", "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto recorded = dir.path() / "recorded_coops";
+  const auto r = QtCli{cassette.script(), dir.path()}.run(
+      with(pensacola_hour, {"--catalog", coops_catalog(), "-o", "-", "--format",
+                            "csv", "--record-cassette", recorded.string()}));
+  INFO(r.err);
+  REQUIRE(r.code == 0);
+  const QJsonObject root =
+      QJsonDocument::fromJson(
+          QByteArray::fromStdString(slurp(recorded / "exchanges.json")))
+          .object();
+  const QJsonArray exchanges = root.value("exchanges").toArray();
+  REQUIRE(exchanges.size() == 1);
+  const QJsonObject e = exchanges.at(0).toObject();
+  CHECK(e.value("url").toString() == r.log->urls().front());
+  CHECK(e.value("status").toInt() == 200);
+  CHECK(e.value("body").toString() ==
+        "providers/cassettes/recorded_coops/body1.json");
+  CHECK(slurp(recorded / "body1.json") ==
+        slurp(mov::test::fixture(
+            "providers/cassettes/coops_water_level/body1.json")));
+}
+
+TEST_CASE("fetch: an interrupt before the start is not lost",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto out = dir.path() / "never.csv";
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}
+          .interrupted_before_start()
+          .run(with(pensacola_hour,
+                    {"--catalog", coops_catalog(), "-o", out.string()}));
+  CHECK(r.code == 130);
+  CHECK(not std::filesystem::exists(out));
+  CHECK(r.log == nullptr);  // no transport was made
+}
+
+TEST_CASE("fetch: stations whose fetch ends at once", "[cli][qt][fetch]") {
+  // A plan past the unit limit (a century of 1-minute water levels): each
+  // job ends inside begin(), so each continuation runs as it is attached.
+  // The run still ends, once, and sends nothing.
+  const mov::test::ScratchDir dir;
+  const auto catalog = two_pensacolas(dir.path());
+  const std::vector<std::string> args{"fetch",
+                                      "coops",
+                                      "--station",
+                                      "8729840,8729841",
+                                      "--product",
+                                      "water_level",
+                                      "--interval",
+                                      "1m",
+                                      "--datum",
+                                      "MSL",
+                                      "--start",
+                                      "1900-01-01T00:00:00Z",
+                                      "--end",
+                                      "2026-01-01T00:00:00Z",
+                                      "--catalog",
+                                      catalog.string(),
+                                      "-o",
+                                      "-",
+                                      "--format",
+                                      "csv",
+                                      "--max-samples",
+                                      "1000000000"};
+  const auto never = [](const HttpRequest&) { return FakeResponse{}; };
+  const mov::providers::NetworkOptions clock{.clock_start =
+                                                 utc("2026-10-16T00:00:00Z")};
+  const auto strict = QtCli{never, dir.path()}.options(clock).run(args);
+  INFO(strict.err);
+  CHECK((strict.code == 1 or strict.code == 3));
+  CHECK(strict.err.find("station 8729840") != std::string::npos);
+  CHECK(strict.log->requests.empty());
+  const auto partial =
+      QtCli{never, dir.path()}.options(clock).run(with(args, {"--partial"}));
+  INFO(partial.err);
+  CHECK((partial.code == 1 or partial.code == 3));
+  CHECK(partial.err.find("station 8729841") != std::string::npos);
+  CHECK(partial.log->requests.empty());
+}
+
+TEST_CASE("--record-cassette: nothing is saved for a usage error",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto recorded = dir.path() / "kept_coops";
+  std::filesystem::create_directories(recorded);
+  spit(recorded / "exchanges.json", "{}");
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}.run(
+          {"fetch", "coops", "--station", "1234567", "--product", "air_gap",
+           "--start", "2026-10-01T00:00:00Z", "--end", "2026-10-02T00:00:00Z",
+           "--catalog", coops_catalog(), "-o", "-", "--format", "csv",
+           "--record-cassette", recorded.string()});
+  CHECK(r.code == 2);
+  CHECK(slurp(recorded / "exchanges.json") == "{}");
+}
+
+TEST_CASE("--record-cassette: a strict failure saves what came, once",
+          "[cli][qt][fetch]") {
+  // Station 8729841 fails while 8729840's answer may still be queued: the
+  // recording is closed at the end and saved from a copy.
+  const mov::test::ScratchDir dir;
+  const auto catalog = two_pensacolas(dir.path());
+  const auto recorded = dir.path() / "strict_coops";
+  std::filesystem::create_directories(recorded);
+  spit(recorded / "body7.json", "stale");
+  const auto answer = Cassette::load("coops_water_level").script();
+  const auto r =
+      QtCli{[answer](const HttpRequest& q) {
+              if (q.url.toString().contains(QStringLiteral("8729841"))) {
+                return FakeResponse{.status = 404};
+              }
+              return answer(q);
+            },
+            dir.path()}
+          .run({"fetch",
+                "coops",
+                "--station",
+                "8729841,8729840",
+                "--product",
+                "water_level",
+                "--datum",
+                "MSL",
+                "--start",
+                "2026-10-01T00:00:00Z",
+                "--end",
+                "2026-10-01T01:00:00Z",
+                "--catalog",
+                catalog.string(),
+                "-o",
+                "-",
+                "--format",
+                "csv",
+                "--record-cassette",
+                recorded.string()});
+  CHECK(r.code == 1);
+  CHECK(not std::filesystem::exists(recorded / "body7.json"));
+  CHECK(std::filesystem::exists(recorded / "exchanges.json"));
+}

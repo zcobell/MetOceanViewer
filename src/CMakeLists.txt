@@ -10,5 +10,7 @@ add_subdirectory(cli)
 
 if(MOV_ENABLE_QT)
     add_subdirectory(providers)
+    # metocean-data's network commands: the cli layer's Qt part
+    add_subdirectory(cli/qt)
     add_subdirectory(ui)
 endif()

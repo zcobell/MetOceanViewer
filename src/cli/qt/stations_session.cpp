@@ -1,0 +1,336 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// `stations list|show|build` (docs/cli.md). list and show read the catalog
+// in use, or --catalog; build fetches the provider's station lists
+// (CatalogProvider) and writes a catalog file: how the snapshots in
+// data/stations/ are made (tools/update_station_snapshot.sh).
+
+#include <QFuture>
+#include <QtConcurrent/QtConcurrentRun>
+#include <chrono>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "mov/cli/describe.hpp"
+#include "mov/cli/network_command.hpp"
+#include "mov/cli/outcome.hpp"
+#include "mov/cli/run.hpp"
+#include "mov/cli/selection.hpp"
+#include "mov/cli/station_list.hpp"
+#include "mov/cli/to_command.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/io/read_limits.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/io/text_file.hpp"
+#include "mov/providers/catalog.hpp"
+#include "mov/providers/network.hpp"
+#include "session.hpp"
+
+namespace mov::cli::qt::detail {
+
+namespace {
+
+using core::provider::Coops;
+using core::provider::Ndbc;
+using core::provider::Usgs;
+
+Diagnostic format_problem(const io::FormatError& error) {
+  return describe(io::Error{error}, {});
+}
+
+// ---- list and show ----------------------------------------------------------
+
+template <io::CatalogProvider P>
+class ListSession final : public Session {
+ public:
+  ListSession(RunContext context, StationsList<P> list,
+              std::optional<std::filesystem::path> catalog,
+              std::function<void(CommandResult)> done)
+      : Session{std::move(context), std::move(done)},
+        list_{std::move(list)},
+        catalog_{std::move(catalog)} {}
+
+  void begin() override {
+    std::optional<ResolvedSelection<P>> selection;
+    if (list_.selection) {
+      selection = resolve<P>(*list_.selection, HelpTopic::stations);
+      if (finished()) {
+        return;
+      }
+    }
+    pending_ = load_catalog<P>(this, ctx_, catalog_)
+                   .then(this, [this, selection = std::move(selection)](
+                                   CatalogLoad<P> loaded) {
+                     on_catalog(std::move(loaded), selection);
+                   });
+  }
+
+  void interrupt() override {
+    pending_.cancelChain();
+    finish(CommandResult{.outcome = RunOutcome::interrupted});
+  }
+
+ private:
+  void on_catalog(CatalogLoad<P> loaded,
+                  const std::optional<ResolvedSelection<P>>& selection) {
+    if (finished()) {
+      return;
+    }
+    if (not accept(loaded)) {
+      return;
+    }
+    const auto& catalog = loaded->catalog;
+    std::vector<io::CatalogEntry<P>> entries;
+    if (selection) {
+      auto selected = select_stations(catalog, *selection, offers_anything<P>(),
+                                      loaded->name, HelpTopic::stations);
+      if (not selected) {
+        usage(selected.error());
+        return;
+      }
+      entries = std::move(selected->entries);
+    } else {
+      entries.assign(catalog.entries().begin(), catalog.entries().end());
+    }
+    auto text = format_station_list<P>(
+        catalog.header(), std::span<const io::CatalogEntry<P>>{entries},
+        list_.format);
+    if (not text) {
+      report(format_problem(text.error()));
+      finish(CommandResult{.outcome = RunOutcome::failed});
+      return;
+    }
+    finish(CommandResult{
+        .outcome = entries.empty() ? RunOutcome::no_data : RunOutcome::ok,
+        .standard_output = *std::move(text)});
+  }
+
+  StationsList<P> list_;
+  std::optional<std::filesystem::path> catalog_;
+  QFuture<void> pending_;
+};
+
+template <io::CatalogProvider P>
+class ShowSession final : public Session {
+ public:
+  ShowSession(RunContext context, StationsShow<P> show,
+              std::optional<std::filesystem::path> catalog,
+              std::function<void(CommandResult)> done)
+      : Session{std::move(context), std::move(done)},
+        show_{std::move(show)},
+        catalog_{std::move(catalog)} {}
+
+  void begin() override {
+    pending_ = load_catalog<P>(this, ctx_, catalog_)
+                   .then(this, [this](CatalogLoad<P> loaded) {
+                     on_catalog(std::move(loaded));
+                   });
+  }
+
+  void interrupt() override {
+    pending_.cancelChain();
+    finish(CommandResult{.outcome = RunOutcome::interrupted});
+  }
+
+ private:
+  void on_catalog(CatalogLoad<P> loaded) {
+    if (finished()) {
+      return;
+    }
+    if (not accept(loaded)) {
+      return;
+    }
+    const auto* entry = loaded->catalog.find(show_.station);
+    if (entry == nullptr) {
+      usage(UsageError{.code = UsageErrc::not_in_catalog,
+                       .subject = std::string{show_.station.value()},
+                       .expected = loaded->name,
+                       .topic = HelpTopic::stations});
+      return;
+    }
+    auto text =
+        format_station_show<P>(loaded->catalog.header(), *entry, show_.format);
+    if (not text) {
+      report(format_problem(text.error()));
+      finish(CommandResult{.outcome = RunOutcome::failed});
+      return;
+    }
+    finish(CommandResult{.outcome = RunOutcome::ok,
+                         .standard_output = *std::move(text)});
+  }
+
+  StationsShow<P> show_;
+  std::optional<std::filesystem::path> catalog_;
+  QFuture<void> pending_;
+};
+
+// ---- build ------------------------------------------------------------------
+
+/// The catalog written to its file, or formatted for standard output; runs
+/// on the writer pool.
+using Written = std::expected<std::string, Diagnostic>;
+
+template <io::CatalogProvider P>
+Written write_catalog(
+    const io::Catalog<P>& catalog,
+    const std::variant<std::filesystem::path, ToStdout>& out) {
+  const io::StationCatalog any{catalog};
+  if (const auto* path = std::get_if<std::filesystem::path>(&out)) {
+    auto written = io::write_station_catalog(*path, any);
+    if (not written) {
+      return std::unexpected{describe(written.error(), *path)};
+    }
+    return std::string{};
+  }
+  auto text = io::format_station_catalog(any);
+  if (not text) {
+    return std::unexpected{format_problem(text.error())};
+  }
+  return *std::move(text);
+}
+
+template <io::CatalogProvider P>
+class BuildSession final : public Session {
+ public:
+  BuildSession(RunContext context, StationsBuild build,
+               NetworkRunOptions options,
+               std::function<void(CommandResult)> done)
+      : Session{std::move(context), std::move(done)},
+        build_{std::move(build)},
+        options_{std::move(options)} {}
+
+  void begin() override {
+    providers::FetchOptions fetch_options = providers::catalog_options();
+    fetch_options.priority = fetch::Priority::interactive;
+    if (options_.timeout) {
+      fetch_options.timeout =
+          std::chrono::duration_cast<std::chrono::milliseconds>(
+              *options_.timeout);
+    }
+    pending_ = providers::CatalogProvider{*ctx_.network}
+                   .fetch<P>(fetch_options)
+                   .then(this, [this](providers::Result<io::Catalog<P>> r) {
+                     on_catalog(std::move(r));
+                   });
+  }
+
+  void interrupt() override {
+    stopping_ = true;
+    pending_.cancelChain();
+    if (not writing_) {
+      finish(CommandResult{.outcome = RunOutcome::interrupted});
+    }
+  }
+
+ private:
+  void on_catalog(providers::Result<io::Catalog<P>> r) {
+    if (stopping_ or finished()) {
+      return;
+    }
+    const std::string_view provider = core::to_token(P::source);
+    const Label label{.text = std::format("the {} station lists", provider),
+                      .subject = std::string{provider}};
+    if (not r) {
+      report(failure_diagnostic(Severity::error, label, r.error()));
+      finish(CommandResult{.outcome = RunOutcome::failed});
+      return;
+    }
+    for (const Diagnostic& d : trail_warnings(label, r->trail)) {
+      report(d);
+    }
+    const bool incomplete = lost_units(r->trail);
+    if (incomplete and options_.strictness == fetch::Strictness::strict) {
+      report(Diagnostic{.severity = Severity::error,
+                        .code = "incomplete_catalog",
+                        .message =
+                            "some of the station lists failed (above): nothing "
+                            "written (--partial writes what came)"});
+      finish(CommandResult{.outcome = RunOutcome::failed});
+      return;
+    }
+    const RunOutcome ended =
+        incomplete ? RunOutcome::ok_partial : RunOutcome::ok;
+    const bool to_file =
+        std::holds_alternative<std::filesystem::path>(build_.output);
+    writing_ = true;
+    QtConcurrent::run(ctx_.writer, [catalog = std::move(r->value),
+                                    out = build_.output] {
+      return write_catalog<P>(catalog, out);
+    }).then(this, [this, ended, to_file](Written written) {
+      writing_ = false;
+      if (not written) {
+        if (not stopping_) {
+          report(written.error());
+        }
+        finish(CommandResult{.outcome = stopping_ ? RunOutcome::interrupted
+                                                  : RunOutcome::failed});
+        return;
+      }
+      finish(CommandResult{.outcome = ended,
+                           .standard_output = *std::move(written),
+                           .committed = to_file});
+    });
+  }
+
+  StationsBuild build_;
+  NetworkRunOptions options_;
+  QFuture<void> pending_;
+  bool stopping_{false};
+  bool writing_{false};
+};
+
+template <io::CatalogProvider P>
+std::unique_ptr<Session> build_session(
+    RunContext context, StationsBuild build, NetworkRunOptions options,
+    std::function<void(CommandResult)> done) {
+  return std::make_unique<BuildSession<P>>(std::move(context), std::move(build),
+                                           std::move(options), std::move(done));
+}
+
+}  // namespace
+
+std::unique_ptr<Session> stations_session(
+    RunContext context, StationsCommand command,
+    std::function<void(CommandResult)> done) {
+  const auto catalog = command.network.catalog;
+  return std::visit(
+      core::Overloaded{
+          [&]<io::CatalogProvider P>(
+              StationsList<P>& list) -> std::unique_ptr<Session> {
+            return std::make_unique<ListSession<P>>(
+                std::move(context), std::move(list), catalog, std::move(done));
+          },
+          [&]<io::CatalogProvider P>(
+              StationsShow<P>& show) -> std::unique_ptr<Session> {
+            return std::make_unique<ShowSession<P>>(
+                std::move(context), std::move(show), catalog, std::move(done));
+          },
+          [&](StationsBuild& build) -> std::unique_ptr<Session> {
+            switch (build.provider) {
+              case ProviderName::coops:
+                return build_session<Coops>(std::move(context),
+                                            std::move(build), command.network,
+                                            std::move(done));
+              case ProviderName::usgs:
+                return build_session<Usgs>(std::move(context), std::move(build),
+                                           command.network, std::move(done));
+              case ProviderName::ndbc:
+                break;
+            }
+            return build_session<Ndbc>(std::move(context), std::move(build),
+                                       command.network, std::move(done));
+          }},
+      command.action);
+}
+
+}  // namespace mov::cli::qt::detail

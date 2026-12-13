@@ -10,7 +10,10 @@
 #include <utility>
 #include <vector>
 
+#include "mov/cli/network_command.hpp"
+#include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::cli {
@@ -27,6 +30,38 @@ std::optional<TextFormat> text_format(OutputFormat format) {
       return TextFormat::json;
   }
   std::unreachable();  // the switch is total
+}
+
+std::optional<CoopsChoice> CoopsChoice::of(core::coops::Product product) {
+  const auto* met = std::get_if<core::coops::Meteorological>(&product);
+  if (met != nullptr and met->product == core::coops::Met::wind) {
+    return std::nullopt;
+  }
+  return CoopsChoice{product, std::nullopt};
+}
+
+CoopsChoice CoopsChoice::wind(core::coops::MetInterval interval,
+                              WindComponent component) {
+  return CoopsChoice{
+      core::coops::Meteorological{.product = core::coops::Met::wind,
+                                  .interval = interval},
+      component};
+}
+
+std::optional<BoundingBox> BoundingBox::make(double west, double south,
+                                             double east,
+                                             double north) noexcept {
+  const bool valid = west >= -180.0 and east <= 180.0 and west < east and
+                     south >= -90.0 and north <= 90.0 and south < north;
+  if (not valid) {  // NaN fails every comparison above
+    return std::nullopt;
+  }
+  return BoundingBox{west, south, east, north};
+}
+
+bool BoundingBox::contains(const core::Location& p) const noexcept {
+  return p.lon() >= west_ and p.lon() <= east_ and p.lat() >= south_ and
+         p.lat() <= north_;
 }
 
 std::optional<StationIndices> StationIndices::make(

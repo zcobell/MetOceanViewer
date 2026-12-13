@@ -13,15 +13,24 @@
 mov_add_module(
     cli
     SOURCES
+        args.cpp
         command.cpp
         convert_command.cpp
+        coops_products.cpp
         describe.cpp
+        fetch_plan.cpp
+        fetched.cpp
         help.cpp
         hwm_stats_command.cpp
+        key_file.cpp
+        network_args.cpp
         run.cpp
+        selection.cpp
+        series_output.cpp
+        station_list.cpp
         terminal.cpp
         to_command.cpp
-    PUBLIC_LINK mov::io
+    PUBLIC_LINK mov::io mov::fetch
 )
 
 add_executable(metocean-data main.cpp)

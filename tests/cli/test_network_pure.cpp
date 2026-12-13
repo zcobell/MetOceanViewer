@@ -1,0 +1,512 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The pure parts of `fetch` and `stations`: the CO-OPS rule table, the
+// selections against a catalog, the memory bound, the table a fetch
+// writes, the station lists and the key file (docs/providers-design.md
+// section 9).
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "cli_harness.hpp"
+#include "mov/cli/coops_products.hpp"
+#include "mov/cli/describe.hpp"
+#include "mov/cli/fetch_plan.hpp"
+#include "mov/cli/fetched.hpp"
+#include "mov/cli/key_file.hpp"
+#include "mov/cli/network_command.hpp"
+#include "mov/cli/selection.hpp"
+#include "mov/cli/series_output.hpp"
+#include "mov/cli/station_list.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/provider/coops.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/units.hpp"
+#include "mov/io/read_limits.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/test/fixture.hpp"
+#include "mov/test/scratch_dir.hpp"
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
+
+namespace {
+
+namespace cli = mov::cli;
+namespace cc = mov::core::coops;
+namespace cu = mov::core::usgs;
+namespace core = mov::core;
+namespace io = mov::io;
+using core::provider::Coops;
+using core::provider::Ndbc;
+using core::provider::Usgs;
+
+core::Time utc(std::string_view text) {
+  return core::parse_utc_datetime(text).value();
+}
+
+core::TimeRange range(std::string_view a, std::string_view b) {
+  return core::TimeRange::make(utc(a), utc(b)).value();
+}
+
+template <class P>
+core::StationId<P> id(std::string_view text) {
+  return core::StationId<P>::make(text).value();
+}
+
+template <class P>
+io::Catalog<P> catalog(std::string_view fixture) {
+  auto read = io::read_station_catalog(mov::test::fixture(fixture),
+                                       utc("2026-10-16T00:00:00Z"), {})
+                  .and_then([](io::Read<io::StationCatalog> r) {
+                    return io::catalog_of<P>(std::move(r));
+                  });
+  REQUIRE(read.has_value());
+  return std::move(read->value);
+}
+
+cli::CoopsChoice choice(std::string_view product,
+                        std::optional<std::string_view> interval,
+                        std::optional<cc::Datum> datum) {
+  auto c = cli::coops_product(product, interval, datum);
+  REQUIRE(c.has_value());
+  return *c;
+}
+
+cc::Product product_of(std::string_view product,
+                       std::optional<std::string_view> interval,
+                       std::optional<cc::Datum> datum) {
+  const cli::CoopsChoice c = choice(product, interval, datum);
+  return c.product();
+}
+
+/// A sample that is a value (a test input is always finite).
+core::Sample sample(double v) {
+  const std::optional<core::Sample> s = core::Sample::of(v);
+  REQUIRE(s.has_value());
+  return s.value_or(core::Sample{});
+}
+
+cli::BoundingBox box_of(double west, double south, double east, double north) {
+  const auto box = cli::BoundingBox::make(west, south, east, north);
+  REQUIRE(box.has_value());
+  return *box;  // NOLINT(bugprone-unchecked-optional-access): REQUIRE'd
+}
+
+core::TimeSeries series(core::Quantity q, std::string_view unit,
+                        const std::vector<std::string_view>& times,
+                        const std::vector<double>& values) {
+  core::TimeAxis axis;
+  for (auto t : times) {
+    axis.push_back(utc(t));
+  }
+  std::vector<core::Sample> samples;
+  samples.reserve(values.size());
+  for (const double v : values) {
+    samples.push_back(sample(v));
+  }
+  return core::TimeSeries::make(
+             std::move(axis), std::move(samples),
+             core::SeriesMeta::make(
+                 {.quantity = q, .label = {}, .unit = core::parse_unit(unit)}))
+      .value();
+}
+
+core::FileStation file_station(std::string_view id_text) {
+  return core::FileStation{
+      .id = core::StationKey::make(std::string{id_text}).value(),
+      .name = core::StationText::make(std::string{id_text}).value(),
+      .location = core::Location::make({.lat = 30.0, .lon = -88.0}).value(),
+      .native = std::nullopt,
+      .source = std::nullopt};
+}
+
+}  // namespace
+
+// ---- the CO-OPS rule table --------------------------------------------------
+
+TEST_CASE("coops_product: every row and its default interval",
+          "[cli][coops_products]") {
+  CHECK(product_of("water_level", std::nullopt, cc::Datum::mllw) ==
+        cc::Product{cc::WaterLevel{
+            .kind = cc::ObservedLevel{.series = cc::Observed::six_minute},
+            .datum = core::Required<cc::Datum>{cc::Datum::mllw}}});
+  CHECK(product_of("water_level", "1m", cc::Datum::msl) ==
+        cc::Product{cc::WaterLevel{
+            .kind = cc::ObservedLevel{.series = cc::Observed::one_minute},
+            .datum = core::Required<cc::Datum>{cc::Datum::msl}}});
+  CHECK(product_of("predictions", "15m", cc::Datum::msl) ==
+        cc::Product{cc::WaterLevel{
+            .kind =
+                cc::PredictedLevel{.interval = cc::PredictionInterval::fifteen},
+            .datum = core::Required<cc::Datum>{cc::Datum::msl}}});
+  CHECK(std::holds_alternative<cc::AirGap>(
+      product_of("air_gap", std::nullopt, std::nullopt)));
+  CHECK(choice("wind_direction", std::nullopt, std::nullopt).wind_component() ==
+        cli::WindComponent::direction);
+  CHECK(choice("humidity", "1h", std::nullopt).wind_component() ==
+        std::nullopt);
+  for (const std::string_view name : cli::coops_product_names()) {
+    CAPTURE(name);
+    const bool water = name == "water_level" or name == "predictions" or
+                       name == "observed_vs_predicted";
+    const auto c = cli::coops_product(
+        name, std::nullopt,
+        water ? std::optional<cc::Datum>{cc::Datum::msl} : std::nullopt);
+    CHECK(c.has_value());
+  }
+}
+
+TEST_CASE("coops_product: the refusals", "[cli][coops_products]") {
+  using E = cli::CoopsProductErrc;
+  CHECK(cli::coops_product("tide", std::nullopt, std::nullopt).error() ==
+        E::unknown_product);
+  CHECK(cli::coops_product("air_pressure", "1m", std::nullopt).error() ==
+        E::interval_not_allowed);
+  CHECK(cli::coops_product("air_gap", "6m", std::nullopt).error() ==
+        E::interval_refused);
+  CHECK(cli::coops_product("water_level", std::nullopt, std::nullopt).error() ==
+        E::datum_required);
+  CHECK(cli::coops_product("salinity", std::nullopt, cc::Datum::msl).error() ==
+        E::datum_refused);
+  CHECK(cli::allowed_intervals("predictions") ==
+        "6m, 1h, 1m, 5m, 10m, 15m, 30m");
+}
+
+TEST_CASE("parse_coops_datum: names, any case", "[cli][coops_products]") {
+  CHECK(cli::parse_coops_datum("msl") == cc::Datum::msl);
+  CHECK(cli::parse_coops_datum("NAVD88") == cc::Datum::navd88);
+  CHECK(cli::parse_coops_datum("NAVD") == cc::Datum::navd88);
+  CHECK(cli::parse_coops_datum("igld") == cc::Datum::igld85);
+  CHECK(cli::parse_coops_datum("LWI") == std::nullopt);
+}
+
+// ---- selections -------------------------------------------------------------
+
+TEST_CASE("distance_km: the haversine distance", "[cli][selection]") {
+  const auto a = core::Location::make({.lat = 0.0, .lon = 0.0}).value();
+  const auto b = core::Location::make({.lat = 0.0, .lon = 1.0}).value();
+  CHECK(cli::distance_km(a, b) == Catch::Approx(111.195).epsilon(1e-4));
+  CHECK(cli::distance_km(a, a) == 0.0);
+}
+
+TEST_CASE("parse_stations_file: ids, comments and blank lines",
+          "[cli][selection]") {
+  const auto list =
+      cli::parse_stations_file<Coops>("# gulf\n8729840\n\n  8771972  \r\n");
+  REQUIRE(list.has_value());
+  CHECK(list->ids == std::vector{id<Coops>("8729840"), id<Coops>("8771972")});
+  using E = cli::StationsFileErrc;
+  CHECK(cli::parse_stations_file<Coops>("8729840\nnot an id\n").error() ==
+        cli::StationsFileError{.code = E::bad_id, .line = 2});
+  CHECK(cli::parse_stations_file<Coops>("8729840\n8729840\n").error() ==
+        cli::StationsFileError{.code = E::repeated_id, .line = 2});
+  CHECK(cli::parse_stations_file<Coops>("# none\n").error().code == E::empty);
+}
+
+TEST_CASE("select_stations: named stations must be listed and offer it",
+          "[cli][selection]") {
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  const auto offers =
+      cli::offer_check(choice("water_level", std::nullopt, cc::Datum::msl));
+  const auto ok = cli::select_stations<Coops>(
+      coops, cli::StationList<Coops>{.ids = {id<Coops>("8729840")}}, offers,
+      "the catalog", cli::HelpTopic::fetch);
+  REQUIRE(ok.has_value());
+  REQUIRE(ok->entries.size() == 1);
+
+  const auto missing = cli::select_stations<Coops>(
+      coops, cli::StationList<Coops>{.ids = {id<Coops>("1234567")}}, offers,
+      "the catalog", cli::HelpTopic::fetch);
+  REQUIRE(not missing.has_value());
+  CHECK(missing.error().code == cli::UsageErrc::not_in_catalog);
+  CHECK(cli::describe(missing.error())
+            .message.find("1234567' is not in the catalog") !=
+        std::string::npos);
+
+  // Buffalo serves IGLD only: MSL is not offered, and the message says so.
+  const auto buffalo = cli::select_stations<Coops>(
+      coops, cli::StationList<Coops>{.ids = {id<Coops>("9063020")}}, offers,
+      "the catalog", cli::HelpTopic::fetch);
+  REQUIRE(not buffalo.has_value());
+  CHECK(buffalo.error().code == cli::UsageErrc::not_offered);
+  CHECK(buffalo.error().expected.find("(it serves stnd, igld85)") !=
+        std::string::npos);
+}
+
+TEST_CASE("select_stations: an area keeps the stations that offer it",
+          "[cli][selection]") {
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  // Pensacola and San Luis Pass have wind; the Texas visibility station not.
+  const auto box = box_of(-98.0, 25.0, -85.0, 31.0);
+  const auto selected = cli::select_stations<Coops>(
+      coops, box,
+      cli::offer_check(choice("wind_speed", std::nullopt, std::nullopt)),
+      "the catalog", cli::HelpTopic::fetch);
+  REQUIRE(selected.has_value());
+  REQUIRE(selected->entries.size() == 2);
+  CHECK(selected->entries[0].station.id == id<Coops>("8729840"));
+  CHECK(selected->entries[1].station.id == id<Coops>("8771972"));
+  CHECK(selected->not_offered == 1);
+
+  const auto near = cli::select_stations<Coops>(
+      coops,
+      cli::Near{
+          .point = core::Location::make({.lat = 29.0, .lon = -95.0}).value(),
+          .radius_km = std::nullopt},
+      cli::offer_check(choice("wind_speed", std::nullopt, std::nullopt)),
+      "the catalog", cli::HelpTopic::fetch);
+  REQUIRE(near.has_value());
+  REQUIRE(near->entries.size() == 1);
+  CHECK(near->entries[0].station.id == id<Coops>("8771972"));
+
+  const auto too_far = cli::select_stations<Coops>(
+      coops,
+      cli::Near{.point = core::Location::make({.lat = 0.0, .lon = 0.0}).value(),
+                .radius_km = 10.0},
+      cli::offers_anything<Coops>(), "the catalog", cli::HelpTopic::fetch);
+  REQUIRE(too_far.has_value());
+  CHECK(too_far->entries.empty());
+}
+
+TEST_CASE("BoundingBox: its bounds", "[cli][selection]") {
+  CHECK(not cli::BoundingBox::make(-80.0, 25.0, -90.0, 31.0));
+  CHECK(not cli::BoundingBox::make(-90.0, 31.0, -80.0, 25.0));
+  CHECK(not cli::BoundingBox::make(-190.0, 25.0, -80.0, 31.0));
+  const auto box = box_of(-90.0, 25.0, -80.0, 31.0);
+  CHECK(
+      box.contains(core::Location::make({.lat = 30.0, .lon = -87.0}).value()));
+  CHECK(not box.contains(
+      core::Location::make({.lat = 32.0, .lon = -87.0}).value()));
+}
+
+// ---- the plan and the memory bound ------------------------------------------
+
+TEST_CASE("estimated_samples: the range over the cadence, by columns",
+          "[cli][fetch_plan]") {
+  const auto day = range("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z");
+  const auto coops = [&](std::string_view product,
+                         std::optional<std::string_view> interval,
+                         std::optional<cc::Datum> datum) {
+    return cli::estimated_samples(
+        cli::CoopsFetch{.selection = cli::StationList<Coops>{},
+                        .choice = choice(product, interval, datum),
+                        .range = day});
+  };
+  CHECK(coops("water_level", std::nullopt, cc::Datum::msl) == 240);
+  CHECK(coops("water_level", "1m", cc::Datum::msl) == 1440);
+  CHECK(coops("observed_vs_predicted", "1h", cc::Datum::msl) == 48);
+  CHECK(coops("wind_speed", std::nullopt, std::nullopt) == 720);
+  CHECK(cli::estimated_samples(
+            cli::NdbcFetch{.selection = cli::StationList<Ndbc>{},
+                           .range = day,
+                           .columns = {}}) == 144 * 14);
+  const auto days =
+      core::DayRange::make(
+          std::chrono::local_days{std::chrono::year{2026} / 9 / 1},
+          std::chrono::local_days{std::chrono::year{2026} / 10 / 1})
+          .value();
+  CHECK(cli::estimated_samples(cli::UsgsFetch{
+            .selection = cli::StationList<Usgs>{},
+            .query = cli::UsgsDailyQuery{
+                .series =
+                    cu::DailyByParameter{
+                        .parameter = cu::ParameterCode::make("00060").value(),
+                        .statistic = cu::StatisticId::mean(),
+                        .sublocation = std::nullopt},
+                .days = days}}) == 30);
+  // A partial last step still counts.
+  CHECK(cli::estimated_samples(cli::CoopsFetch{
+            .selection = cli::StationList<Coops>{},
+            .choice = choice("air_gap", std::nullopt, std::nullopt),
+            .range = range("2026-10-01T00:00:00Z", "2026-10-01T00:07:00Z")}) ==
+        2);
+}
+
+TEST_CASE("check_memory: the bound, saturating", "[cli][fetch_plan]") {
+  CHECK(cli::check_memory(100, 10, 1000).has_value());
+  const auto over = cli::check_memory(100, 11, 1000);
+  REQUIRE(not over.has_value());
+  CHECK(over.error().code == cli::UsageErrc::too_many_samples);
+  CHECK(over.error().expected.find("1100") != std::string::npos);
+  CHECK(not cli::check_memory(UINT64_MAX, 2, UINT64_MAX - 1).has_value());
+}
+
+// ---- what a fetch writes ----------------------------------------------------
+
+TEST_CASE("assemble: one table, union axes, units of the first station",
+          "[cli][series_output]") {
+  std::vector<cli::StationColumns> stations;
+  stations.push_back(cli::StationColumns{
+      .station = file_station("A"),
+      .columns = {
+          series(core::Quantity::water_level, "m",
+                 {"2026-10-01T00:00:00Z", "2026-10-01T00:06:00Z"}, {1.0, 2.0}),
+          series(core::Quantity::air_temperature, "degC",
+                 {"2026-10-01T00:06:00Z", "2026-10-01T00:12:00Z"},
+                 {20.0, 21.0})}});
+  stations.push_back(cli::StationColumns{
+      .station = file_station("B"),
+      .columns = {series(core::Quantity::water_level, "ft",
+                         {"2026-10-01T00:00:00Z"}, {1.0})},
+      .sublocation = cu::Sublocation::make("Headwater").value()});
+  const auto out = cli::assemble(std::move(stations));
+  REQUIRE(out.has_value());
+  const auto& t = out->table;
+  REQUIRE(t.size() == 2);
+  REQUIRE(t.schema().size() == 2);
+  CHECK(t.times(core::StationIndex{0}).size() == 3);
+  const auto a_level = t.column(core::StationIndex{0}, core::ColumnIndex{0});
+  CHECK(a_level[0] == sample(1.0));
+  CHECK(a_level[2] == core::Sample{core::Missing{}});
+  const auto b_level = t.column(core::StationIndex{1}, core::ColumnIndex{0});
+  const std::optional<double> b0 = b_level[0].value();
+  REQUIRE(b0.has_value());
+  CHECK(b0.value_or(0.0) == Catch::Approx(0.3048));
+  const auto b_air = t.column(core::StationIndex{1}, core::ColumnIndex{1});
+  CHECK(b_air[0] == core::Sample{core::Missing{}});
+  REQUIRE(out->sublocations.size() == 1);
+  CHECK(out->sublocations[0].station == core::StationIndex{1});
+}
+
+TEST_CASE("assemble: a unit that does not convert", "[cli][series_output]") {
+  std::vector<cli::StationColumns> stations;
+  stations.push_back(cli::StationColumns{
+      .station = file_station("A"),
+      .columns = {series(core::Quantity::water_level, "m",
+                         {"2026-10-01T00:00:00Z"}, {1.0})}});
+  stations.push_back(cli::StationColumns{
+      .station = file_station("B"),
+      .columns = {series(core::Quantity::water_level, "degC",
+                         {"2026-10-01T00:00:00Z"}, {1.0})}});
+  const auto out = cli::assemble(std::move(stations));
+  REQUIRE(not out.has_value());
+  CHECK(std::holds_alternative<cli::UnitConflict>(out.error()));
+}
+
+TEST_CASE("columns_of: the columns a request names", "[cli][fetched]") {
+  io::Part part;
+  REQUIRE(part.insert(series(core::Quantity::wind_speed, "m/s",
+                             {"2026-10-01T00:00:00Z"}, {5.0})));
+  REQUIRE(part.insert(series(core::Quantity::air_pressure, "hPa",
+                             {"2026-10-01T00:00:00Z"}, {1010.0})));
+  CHECK(cli::columns_of(part, {}).size() == 2);
+  const std::vector<core::QuantityId> wanted{
+      core::QuantityId{core::Quantity::air_pressure},
+      core::QuantityId{core::Quantity::wave_height}};
+  const auto some = cli::columns_of(part, wanted);
+  REQUIRE(some.size() == 1);
+  CHECK(some[0].meta().quantity() ==
+        core::QuantityId{core::Quantity::air_pressure});
+  CHECK(cli::has_samples(some));
+  CHECK(
+      not cli::has_samples(std::vector<core::TimeSeries>{core::TimeSeries{}}));
+}
+
+// ---- station lists ----------------------------------------------------------
+
+TEST_CASE("format_station_list: text, CSV and a catalog", "[cli][stations]") {
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  const auto entries = coops.entries().subspan(5, 2);  // Pensacola, San Luis
+  const auto csv = cli::format_station_list<Coops>(coops.header(), entries,
+                                                   cli::ListFormat::csv);
+  REQUIRE(csv.has_value());
+  CHECK(*csv ==
+        "id,name,latitude,longitude\n"
+        "8729840,Pensacola,30.404400,-87.211200\n"
+        "8771972,San Luis Pass,29.095000,-95.113300\n");
+  const auto text = cli::format_station_list<Coops>(coops.header(), entries,
+                                                    cli::ListFormat::text);
+  REQUIRE(text.has_value());
+  CHECK(text->find("8729840    30.40440    -87.21120  Pensacola\n") !=
+        std::string::npos);
+  const auto json = cli::format_station_list<Coops>(coops.header(), entries,
+                                                    cli::ListFormat::json);
+  REQUIRE(json.has_value());
+  const auto back =
+      io::parse_station_catalog(*json, utc("2026-10-16T00:00:00Z"), {});
+  REQUIRE(back.has_value());
+  CHECK(std::get<io::Catalog<Coops>>(back->value).size() == 2);
+}
+
+TEST_CASE("format_station_show: what a station offers", "[cli][stations]") {
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  const auto* pensacola = coops.find(id<Coops>("8729840"));
+  REQUIRE(pensacola != nullptr);
+  const auto text = cli::format_station_show<Coops>(coops.header(), *pensacola,
+                                                    cli::ListFormat::text);
+  REQUIRE(text.has_value());
+  CHECK(text->find("station:  8729840\n") != std::string::npos);
+  CHECK(text->find("water_level") != std::string::npos);
+  CHECK(text->find("wind_speed") != std::string::npos);
+  CHECK(text->find("datums:   stnd mhhw mhw mtl msl mlw mllw navd88\n") !=
+        std::string::npos);
+  CHECK(text->find("air_gap") == std::string::npos);
+}
+
+// ---- the key file -----------------------------------------------------------
+
+TEST_CASE("read_key_file: a private regular file, trimmed", "[cli][key_file]") {
+  const mov::test::ScratchDir dir;
+  const auto path = dir.path() / "key";
+  {
+    std::ofstream out{path};
+    out << "  abc123\n";
+  }
+#if !defined(_WIN32)
+  std::filesystem::permissions(path, std::filesystem::perms::owner_read |
+                                         std::filesystem::perms::owner_write);
+#endif
+  CHECK(cli::read_key_file(path) == std::string{"abc123"});
+  CHECK(cli::read_key_file(dir.path() / "none").error().code ==
+        cli::KeyFileErrc::cannot_read);
+  CHECK(cli::read_key_file(dir.path()).error().code ==
+        cli::KeyFileErrc::not_regular);
+  const auto big = dir.path() / "big";
+  {
+    std::ofstream out{big};
+    out << std::string(5000, 'k');
+  }
+#if !defined(_WIN32)
+  std::filesystem::permissions(big, std::filesystem::perms::owner_read);
+#endif
+  CHECK(cli::read_key_file(big).error().code == cli::KeyFileErrc::too_large);
+#if !defined(_WIN32)
+  std::filesystem::permissions(path, std::filesystem::perms::group_read,
+                               std::filesystem::perm_options::add);
+  CHECK(cli::read_key_file(path).error().code ==
+        cli::KeyFileErrc::readable_by_others);
+#endif
+}
+
+// ---- describe and run -------------------------------------------------------
+
+TEST_CASE("token: fetch errors by alternative", "[cli][describe]") {
+  CHECK(cli::token(mov::fetch::Error{mov::fetch::NoData{}}) == "fetch.no_data");
+  CHECK(cli::token(mov::fetch::Error{core::Cancelled{}}) == "fetch.cancelled");
+}
+
+TEST_CASE("run: the network commands need the Qt build", "[cli][run]") {
+  const auto r = mov::test::CliHarness{}.run(
+      {"fetch", "ndbc", "--station", "41002", "--start", "2026-10-01T00:00:00Z",
+       "--end", "2026-10-02T00:00:00Z", "-o", "x.csv"});
+  CHECK(r.code == 2);
+  CHECK(r.err.find("fetch' needs the network") != std::string::npos);
+  CHECK(r.out.empty());
+}

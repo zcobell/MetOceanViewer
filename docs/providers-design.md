@@ -10,9 +10,9 @@ revision 2 are in §3.7), P2 (§4, the CO-OPS wire formats; deviations in §4.8)
 JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12), P6
 (§5, the fetch layer; its deviations are in §5.7), P7 (§6, the provider specs and
 the Qt edge; deviations in §6.11), P8 (§10, the fixtures and the live tier;
-deviations in §10.7) and P9a (§9, the CLI skeleton, `convert` and
-`hwm-stats`; deviations in §9.5, user guide in `docs/cli.md`); P9b and P10
-are not built yet. Phase 2
+deviations in §10.7), P9a (§9, the CLI skeleton, `convert` and `hwm-stats`;
+deviations in §9.5, user guide in `docs/cli.md`) and P9b (§9, `fetch` and
+`stations`; deviations in §9.6); P10 is not built yet. Phase 2
 (`core`, `io`) is as built;
 the tide engine work packages H1 and H2 of `docs/harmonics-engine.md` are built, H3–H9 not yet. Where a header written later disagrees with
 this page, the header wins and this page gets fixed.
@@ -1668,6 +1668,28 @@ P9a built the skeleton and the commands that need no network: `convert` and `hwm
 | `-o FILE` | An existing target that is not a regular file (directory, FIFO, device, symbolic link) is a usage error; `-` as an input is refused. | The atomic write would replace a link or could not write a FIFO; standard input is not an input format. |
 | `describe()` per error type | One place, `src/cli/describe.cpp`: the variants are visited, and each enum has a table checked against its enumerator order at compile time. A netCDF-C status prints as netCDF-C's text (`io::nc::status_text`, `nc_strerror`) and its number. | Keeps lizard's complexity bound; the CLI may not include `<netcdf.h>`. |
 | `convert` input | Daily station netCDF files (SN 16) are read with `read_daily_station_netcdf` and written as daily station netCDF, daily CSV or series JSON; IMEDS output of daily input is a usage error (`io::accepts_daily`), before the data is read. | Decision 34. |
+
+### 9.6 As built (P9b): deviations
+
+P9b built `fetch` and `stations` and the Qt edge of the CLI (`src/cli/qt/`, the
+`mov_cli_qt` library, built with the Qt layers). `docs/cli.md` §3 and §4 document both.
+
+| Revision 2 | As built | Why |
+|---|---|---|
+| `main()` builds `QCoreApplication`, calls `run`, `exec()`s once | With the Qt layers `main()` makes the `QCoreApplication` (the app's names, so the catalog cache is the app's; `LC_NUMERIC` reset to `C`), a `NetworkRunner` and an `InterruptWake`, and queues `cli::start(args, services, on_exit)` with `QTimer::singleShot(0)`; `on_exit` calls `QCoreApplication::exit(code)`. `run()` stays for builds without Qt and for tests; `start()` hands `fetch` and `stations` to `Services::start_network`, and without one they are the usage error `needs_network`. | One parser and one outcome path for every command; the offline commands still build and run Qt-free. |
+| SIGINT wakes the loop: self-pipe (POSIX), queued call (Windows); `whenAll` over the cancelled futures | `terminal::open_interrupt_pipe()` (non-blocking, close-on-exec) and a `QSocketNotifier`; on Windows the console handler queues a call to the `QCoreApplication`, which finds the live `InterruptWake` on the main thread. The runner `cancelChain()`s every pending station future and ends the run at once with 130, unless the output is being written: the writer stops on the flag (`Cancelled`, target untouched) or commits first (then the run's own code). It does not wait on `whenAll`: the cancelled jobs are destroyed with the `Network` after `exec()` returns. | `cancelChain` reaches the jobs (§6.4); waiting for them to finish adds nothing a destroyed `Network` does not do. |
+| `stations build --out FILE` | `-o FILE\|-`, as every other output. A build whose trail holds `UnitFailed` or `ChainStopped` fails (exit 1, nothing written) unless `--partial` (exit 4). `stations list [SELECTION] --format text\|csv\|json` (JSON is a catalog of those stations) and `stations show --station ID` (text: what the station offers). | One output spelling. A snapshot that silently lost a station list would be committed. |
+| `--units metric\|english` | Not built: every series keeps the provider's unit (D13); a later station whose unit differs from the first station's is converted to it (`assemble`). | Which English unit each quantity takes is a product decision; the owner decides. |
+| `--progress` | Not built. | The fetch trail has no progress events yet; warnings and errors already name each station. |
+| Selections: `offered` decides for `--station` | For CO-OPS and NDBC as designed. USGS: the catalog holds only the map's series (decision 33), so it decides only for a continuous request by parameter 00060, 00065, 62620 or 62619; for other parameters, a series by id or daily values the station need only be in the catalog, and the site's series resolution decides at fetch time (no such series is no data). A named station must be in the catalog for every provider. | A refusal by a catalog that does not list the series would be wrong. |
+| `--partial`: per-station outcomes | With `--partial` a station that failed entirely is a warning and counts as `ok_partial` when another station has data, so the output holds the others (exit 4); when none has data the run fails (exit 1). | §9.2 says the output holds what succeeded; under the §9.3 table a failed station would make exit 1 and commit nothing. |
+| Memory estimate: "window length over the product's cadence" | CO-OPS by the product's interval (a pair counts two columns, wind three, though the output keeps one); USGS instantaneous one a minute, daily one a day; NDBC one row every 10 minutes of 14 columns; per station times stations, saturating. | An upper bound from the request alone, before any network. |
+| `--dry-run`: the planned URLs | Each station's first requests (`S::initial`, `S::targets`): USGS shows its stage 1 (the series lookup) only, and NDBC its first source, not the fallbacks. A request that will carry the key is noted `X-Api-Key: (redacted)`. The catalog is still read and the selection checked. | The later requests depend on the answers. |
+| `--timeout SECONDS` | Each station's fetch (`FetchOptions::timeout`); `stations build`: the build. | The machine's deadline is per fetch (P9). |
+| `--record-cassette DIR` (hidden) | `RecordingTransport` wraps the run's transport and keeps every answered exchange. When the run ends the recording is closed (later completions are not kept) and a copy is saved on the writer pool: `DIR/exchanges.json` and `DIR/bodyN.json\|txt` (an earlier recording's `bodyN` files there are removed), bodies named `providers/cassettes/<DIR's name>/bodyN.ext`. Nothing is saved after an interrupt, a usage error, or a run without exchanges; with `--dry-run` it is a usage error. A key (`--api-key-file`, or `MOV_USGS_API_KEY` for a USGS command) is a usage error before anything starts; a request that carries a key, whose URL names one, or that is not https is refused unsent (`TransportErrc::other`, not retried) and nothing is saved; the saved text is checked for `api[-_]?key` as `tools/record_cassette.py` does. | The cassettes must never hold a key (§8). |
+| Sessions | Each command runs in a `Session` (a QObject, the context of its own continuations: destroying it drops them; a fetch session cancels its fetches when destroyed). `launch_more` enters a station in `pending_` before attaching its continuation and does not re-enter itself: a fetch that ends inside `begin()` (UnitLimit, ClockOutOfRange, a range the spec refuses) runs its continuation during `then()`, and completion is decided once, after the loop. An interrupt that arrived before `start()` ends the run with 130 before anything is made. | Review (neckbeard-nate). |
+| Writes | Outputs and cassettes are written on a one-thread `QThreadPool` the runner owns (netCDF-C is not thread-safe); stations files and the key file are read on the main thread before anything starts; `--catalog` is read on the global pool. | |
+| `metocean-data` exit codes and messages | Fetch errors render with `providers::describe` and the code `fetch.<alternative>`; warnings `fetch.<warning>` or io's `warning.<code>`; each message starts `station <id>:`. | |
 
 ---
 

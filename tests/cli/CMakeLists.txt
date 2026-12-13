@@ -9,7 +9,14 @@ find_package(nlohmann_json CONFIG REQUIRED)
 
 mov_add_test(
     mov_cli_tests
-    SOURCES test_to_command.cpp test_describe.cpp test_convert.cpp test_hwm_stats.cpp test_terminal.cpp
+    SOURCES
+        test_to_command.cpp
+        test_describe.cpp
+        test_convert.cpp
+        test_hwm_stats.cpp
+        test_terminal.cpp
+        test_network_args.cpp
+        test_network_pure.cpp
     CONSTEXPR_SOURCES test_outcome_constexpr.cpp
     LIBRARIES mov::cli mov_nc_fixtures mov_station_nc_canonical nlohmann_json::nlohmann_json
 )
@@ -76,7 +83,7 @@ function(mov_add_cli_test name)
 endfunction()
 
 mov_add_cli_test(no_command CODE 2 STDERR_REGEX "^metocean-data: error: no command given")
-mov_add_cli_test(unknown_command CODE 2 ARGS fetch STDERR_REGEX "unknown command 'fetch'")
+mov_add_cli_test(unknown_command CODE 2 ARGS tides STDERR_REGEX "unknown command 'tides'")
 mov_add_cli_test(version CODE 0 ARGS --version STDOUT_REGEX "^metocean-data [0-9]+\\.[0-9]+\\.[0-9]+\n$" STDERR_EMPTY)
 mov_add_cli_test(help CODE 0 ARGS --help STDOUT_REGEX "^Usage: metocean-data" STDERR_EMPTY)
 mov_add_cli_test(
@@ -162,6 +169,40 @@ mov_add_cli_test(
     STDERR_REGEX "^\\{\"severity\":\"warning\",\"code\":\"warning\\.times_reordered\""
 )
 
+# The network commands: the dry run of the Qt build sends nothing; a build
+# without the Qt layers refuses them.
+if(MOV_ENABLE_QT)
+    mov_add_cli_test(
+        fetch_dry_run
+        CODE 0
+        ARGS
+            fetch
+            coops
+            --station
+            8729840
+            --product
+            water_level
+            --datum
+            MSL
+            --start
+            2026-10-01T00:00:00Z
+            --end
+            2026-10-01T01:00:00Z
+            --catalog
+            "${cli_fixtures}/io/station_catalog/coops_lists.json"
+            --dry-run
+        STDOUT_REGEX "8729840 https://api\\.tidesandcurrents\\.noaa\\.gov/api/prod/datagetter\\?product=water_level"
+        STDERR_EMPTY
+    )
+else()
+    mov_add_cli_test(
+        fetch_needs_network
+        CODE 2
+        ARGS fetch ndbc --station 41002 --start 2026-10-01T00:00:00Z --end 2026-10-02T00:00:00Z -o x.csv
+        STDERR_REGEX "'fetch' needs the network"
+    )
+endif()
+
 # A reader that leaves early: no SIGPIPE death, no error, the run's own code.
 # Each test makes its own large input.
 if(WIN32)
@@ -196,4 +237,23 @@ if(NOT (MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang"))
         STDOUT_FILE "${cli_fixtures}/cli/mllw_small.csv"
         STDERR_EMPTY
     )
+endif()
+
+# ---- the network commands (Qt) ----------------------------------------------
+#
+# fetch and stations in-process, over the providers' FakeTransport and
+# cassettes (tests/providers): no test here reaches the internet.
+if(MOV_ENABLE_QT)
+    find_package(Qt6 REQUIRED COMPONENTS Core Network)
+    mov_add_test(
+        mov_cli_qt_tests
+        QT
+        SOURCES
+            qt/main.cpp
+            qt/test_network_commands.cpp
+            "${PROJECT_SOURCE_DIR}/tests/providers/cassette.cpp"
+            "${PROJECT_SOURCE_DIR}/tests/providers/fake_transport.cpp"
+        LIBRARIES mov::cli_qt Qt6::Core Qt6::Network
+    )
+    target_include_directories(mov_cli_qt_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/providers")
 endif()

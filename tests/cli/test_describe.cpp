@@ -79,7 +79,7 @@ TEST_CASE("describe: every enumerator has its own phrase and token",
                  [](WarningCode e) { return cli_detail::phrase(e); });
   // Usage errors have tokens; their text is composed around the subject
   // (the usage test case below covers every code).
-  check_distinct(UsageErrc::legacy_option,
+  check_distinct(UsageErrc::needs_network,
                  [](UsageErrc e) { return cli_detail::token(e); });
 }
 
@@ -223,11 +223,11 @@ TEST_CASE("describe: usage errors point to the right help", "[cli][describe]") {
     return mov::cli::describe(e).message;
   };
   CHECK(message({.code = UsageErrc::missing_command}) ==
-        "no command given (commands: convert, hwm-stats) (see 'metocean-data "
-        "--help')");
-  CHECK(message({.code = UsageErrc::unknown_command, .subject = "fetch"}) ==
-        "unknown command 'fetch' (commands: convert, hwm-stats) (see "
-        "'metocean-data --help')");
+        "no command given (commands: convert, hwm-stats, fetch, stations) "
+        "(see 'metocean-data --help')");
+  CHECK(message({.code = UsageErrc::unknown_command, .subject = "tides"}) ==
+        "unknown command 'tides' (commands: convert, hwm-stats, fetch, "
+        "stations) (see 'metocean-data --help')");
   CHECK(message({.code = UsageErrc::unknown_option,
                  .subject = "--x",
                  .topic = HelpTopic::convert}) ==

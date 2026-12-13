@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// metocean-data's network commands in-process: start() with a
+// NetworkRunner over a FakeTransport, the loop driven by
+// mov::test::drive_until until the run calls back with its exit code.
+
+#pragma once
+
+#include <atomic>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <system_error>
+#include <utility>
+#include <vector>
+
+#include "fake_transport.hpp"
+#include "mov/cli/qt/runner.hpp"
+#include "mov/cli/run.hpp"
+#include "mov/core/stop_token.hpp"
+#include "mov/providers/network.hpp"
+#include "mov/test/qt_drive.hpp"
+
+namespace mov::cli::test {
+
+using providers::test::FakeLog;
+using providers::test::FakeResponse;
+using providers::test::FakeTransport;
+
+struct QtRun {
+  int code{-1};
+  std::string out;
+  std::string err;
+  std::shared_ptr<FakeLog> log;
+};
+
+class QtCli {
+ public:
+  QtCli(FakeTransport::Script script, std::filesystem::path cache_dir)
+      : script_{std::move(script)}, cache_dir_{std::move(cache_dir)} {}
+
+  QtCli& options(providers::NetworkOptions o) {
+    options_ = std::move(o);
+    return *this;
+  }
+  QtCli& env_key(std::string key) {
+    env_key_ = std::move(key);
+    return *this;
+  }
+  /// The interrupt arrives once the transport has started `n` requests.
+  QtCli& interrupt_after(std::size_t n) {
+    interrupt_after_ = n;
+    return *this;
+  }
+
+  /// The interrupt arrived before the command started (SIGINT while the
+  /// start was queued).
+  QtCli& interrupted_before_start() {
+    interrupted_before_start_ = true;
+    return *this;
+  }
+
+  [[nodiscard]] QtRun run(const std::vector<std::string>& args) const {
+    using namespace std::chrono_literals;
+    QtRun result;
+    auto transport_log = std::make_shared<std::shared_ptr<FakeLog>>();
+    auto flag = std::make_shared<std::atomic<bool>>(interrupted_before_start_);
+    {
+      qt::NetworkRunner runner{qt::RunnerConfig{
+          .network = options_,
+          .transport =
+              [script = script_, transport_log] {
+                auto t = std::make_unique<FakeTransport>(script);
+                *transport_log = t->log();
+                return t;
+              },
+          .cache_dir = cache_dir_,
+          .env_key = env_key_,
+          .interrupted = core::StopToken{[flag] { return flag->load(); }},
+          .now =
+              [] {
+                return std::chrono::sys_days{std::chrono::year{2026} / 10 /
+                                             16} +
+                       std::chrono::hours{12};
+              }}};
+      Services services{
+          .write_stdout = [&result](std::string_view bytes)
+              -> std::expected<void, std::error_code> {
+            result.out += bytes;
+            return {};
+          },
+          .write_stderr = [&result](std::string_view s) { result.err += s; },
+          .interrupted = core::StopToken{[flag] { return flag->load(); }},
+          .now = [] { return std::chrono::sys_seconds{}; },
+          .start_network = runner.starter()};
+      const std::vector<std::string_view> views{args.begin(), args.end()};
+      std::optional<int> code;
+      start(views, services, [&code](int c) { code = c; });
+      const bool done = mov::test::drive_until(
+          [&] {
+            if (interrupt_after_ and *transport_log and not flag->load() and
+                (*transport_log)->requests.size() >= *interrupt_after_) {
+              flag->store(true);
+              runner.interrupt();
+            }
+            return code.has_value();
+          },
+          60s);
+      REQUIRE(done);
+      result.code = *code;
+    }
+    mov::test::flush_deferred_deletes();
+    CHECK(providers::Network::live_jobs() == 0);
+    result.log = *transport_log;
+    return result;
+  }
+
+ private:
+  FakeTransport::Script script_;
+  std::filesystem::path cache_dir_;
+  providers::NetworkOptions options_{};
+  std::optional<std::string> env_key_{};
+  std::optional<std::size_t> interrupt_after_{};
+  bool interrupted_before_start_{false};
+};
+
+}  // namespace mov::cli::test

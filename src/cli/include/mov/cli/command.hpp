@@ -23,6 +23,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/cli/network_command.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
@@ -46,34 +47,6 @@ struct DiagnosticsOptions {
   friend constexpr bool operator==(const DiagnosticsOptions&,
                                    const DiagnosticsOptions&) = default;
 };
-
-/// The series formats `convert` writes.
-enum class OutputFormat : std::uint8_t { netcdf, imeds, csv, json };
-
-/// The text formats among them: the ones that can go to standard output.
-enum class TextFormat : std::uint8_t { imeds, csv, json };
-
-/// The text format an output format is, or nullopt for station netCDF
-/// (binary).
-[[nodiscard]] std::optional<TextFormat> text_format(OutputFormat format);
-
-/// A file, written atomically: the target is either untouched or complete.
-struct FileOutput {
-  std::filesystem::path path;
-  OutputFormat format;
-  friend bool operator==(const FileOutput&, const FileOutput&) = default;
-};
-
-/// Standard output (`-o -`), buffered whole and written only on success.
-/// Station netCDF is binary and cannot go there, so the type holds a text
-/// format only.
-struct StdoutOutput {
-  TextFormat format;
-  friend constexpr bool operator==(const StdoutOutput&,
-                                   const StdoutOutput&) = default;
-};
-
-using Output = std::variant<FileOutput, StdoutOutput>;
 
 /// Distinct 0-based station indices, in the order given. Whether each is
 /// below the station count of the input is checked once the input is open.
@@ -179,7 +152,13 @@ struct HwmStatsCommand {
 };
 
 /// Which help text `--help` prints.
-enum class HelpTopic : std::uint8_t { general, convert, hwm_stats };
+enum class HelpTopic : std::uint8_t {
+  general,
+  convert,
+  hwm_stats,
+  fetch,
+  stations
+};
 
 struct ShowHelp {
   HelpTopic topic;
@@ -190,8 +169,8 @@ struct ShowVersion {
   friend constexpr bool operator==(ShowVersion, ShowVersion) = default;
 };
 
-using Action =
-    std::variant<ShowHelp, ShowVersion, ConvertCommand, HwmStatsCommand>;
+using Action = std::variant<ShowHelp, ShowVersion, ConvertCommand,
+                            HwmStatsCommand, FetchCommand, StationsCommand>;
 
 struct Command {
   Action action;
