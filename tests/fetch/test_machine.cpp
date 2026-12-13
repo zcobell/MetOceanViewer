@@ -339,7 +339,7 @@ TEST_CASE(
   Script<ToySpec> sc{ToyRequest{.units = 2},
                      Options{.strictness = Strictness::lenient}};
   const auto sends = sc.sends();
-  sc.respond(sends[1].id, 400);
+  sc.respond(sends[1].id, 403);
   sc.complete(sends[0].id, TransportErrc::host_not_found);
   CHECK(sc.finish().result.error() ==
         Failure{.error = TransportError{.code = TransportErrc::host_not_found,
@@ -353,7 +353,7 @@ TEST_CASE("a lenient unit that fails drops its other exchanges and parses",
                      Options{.strictness = Strictness::lenient}};
   const auto sends = sc.sends();
   sc.respond(sends[1].id, 200);  // parsing
-  sc.respond(sends[0].id, 400);
+  sc.respond(sends[0].id, 403);
   CHECK(sc.all<Abort>() == std::vector<Abort>{{.exchanges = {sends[2].id},
                                                .parses = {sends[1].id}}});
   CHECK(sc.respond(sends[2].id, 200).empty());
@@ -373,7 +373,7 @@ TEST_CASE("a lenient unit failure keeps its io warnings and retries",
   sc.respond(retry.id, 200);
   sc.parsed(retry.id, page_for(retry.target),
             {mov::io::Warning{.code = mov::io::WarningCode::times_reordered}});
-  sc.respond(sends[1].id, 400);  // the unit fails
+  sc.respond(sends[1].id, 403);  // the unit fails
   accept_all(sc, {sends[2], sends[3]});
   sc.merged(concat(sc.merge().in_plan_order));
   const auto result = sc.finish().result;
@@ -503,6 +503,130 @@ TEST_CASE("api_key_invalid fails at once", "[fetch][machine][retry]") {
       id, ServiceError::make(Origin::usgs, ServiceErrc::api_key_invalid, ""));
   CHECK_FALSE(sc.has<Wait>());
   CHECK(sc.finished_now());
+}
+
+// ---- a CO-OPS 400 is read for its refusal (decision 40) --------------------
+
+TEST_CASE("a CO-OPS 400 is parsed, and its refusal is the unit's failure",
+          "[fetch][machine][decision-40]") {
+  Script<ToySpec> sc{ToyRequest{.units = 1}, Options{}};
+  const auto id = sc.sends().at(0).id;
+  sc.respond(id, 400);
+  REQUIRE(sc.parses().size() == 1);
+  CHECK(sc.parses()[0].id == id);
+  const Error datum =
+      ServiceError::make(Origin::coops_data, ServiceErrc::datum_unavailable,
+                         "Wrong Datum: Datum cannot be null or empty");
+  sc.parse_failed(id, datum);
+  CHECK_FALSE(sc.has<Wait>());
+  CHECK(sc.finish().result.error() ==
+        Failure{.error = datum, .unit = label(1)});
+}
+
+TEST_CASE("a CO-OPS 400 saying station_or_system is retried once",
+          "[fetch][machine][decision-40][retry]") {
+  Script<ToySpec> sc{ToyRequest{.units = 1, .origin = Origin::coops_metadata},
+                     Options{}};
+  const Error ambiguous =
+      ServiceError::make(Origin::coops_metadata, ServiceErrc::station_or_system,
+                         "not a valid station");
+  auto id = sc.sends().at(0).id;
+  sc.respond(id, 400);
+  sc.parse_failed(id, ambiguous);
+  REQUIRE(sc.has<Wait>());
+  sc.elapse(sc.first<Wait>().id);
+  id = sc.sends().at(0).id;
+  sc.respond(id, 400);
+  sc.parse_failed(id, ambiguous);
+  CHECK_FALSE(sc.has<Wait>());
+  CHECK(sc.finish().result.error().error == ambiguous);
+}
+
+TEST_CASE("a CO-OPS 400 whose retry answers 200 keeps the retry's data",
+          "[fetch][machine][decision-40][retry]") {
+  Script<ToySpec> sc{ToyRequest{.units = 1}, Options{}};
+  auto id = sc.sends().at(0).id;
+  sc.respond(id, 400);
+  sc.parse_failed(id, ServiceError::make(Origin::coops_data,
+                                         ServiceErrc::station_or_system, ""));
+  sc.elapse(sc.first<Wait>().id);
+  const auto retry = sc.sends().at(0);
+  sc.respond(retry.id, 200);
+  sc.parsed(retry.id, page_for(retry.target));
+  CHECK(concat(sc.merge().in_plan_order) == Values{test::key_of(retry.target)});
+}
+
+TEST_CASE("a CO-OPS 400 whose body is no refusal stays HttpError 400",
+          "[fetch][machine][decision-40]") {
+  const Error http400 = HttpError{.status = 400, .origin = Origin::coops_data};
+  const auto failure_after = [](auto&& answer) {
+    Script<ToySpec> sc{ToyRequest{.units = 1}, Options{}};
+    const auto send = sc.sends().at(0);
+    sc.respond(send.id, 400);
+    REQUIRE(sc.parses().size() == 1);
+    answer(sc, send);
+    CHECK_FALSE(sc.has<Wait>());
+    return sc.finish().result.error();
+  };
+  SECTION("a parse error (garbage)") {
+    CHECK(failure_after([](auto& sc, const ToySend& s) {
+            sc.parse_failed(
+                s.id, mov::io::ParseError::make(mov::io::ParseErrc::bad_number,
+                                                {.line = 1}, "x"));
+          }) == Failure{.error = http400, .unit = label(1)});
+  }
+  SECTION("data: a 400 never yields a page") {
+    CHECK(failure_after([](auto& sc, const ToySend& s) {
+            sc.parsed(s.id, page_for(s.target));
+          }) == Failure{.error = http400, .unit = label(1)});
+  }
+  SECTION("no data: a 400 is not a gap") {
+    CHECK(failure_after([](auto& sc, const ToySend& s) {
+            sc.parsed_absent(s.id);
+          }) == Failure{.error = http400, .unit = label(1)});
+  }
+}
+
+TEST_CASE("a CO-OPS 400 whose parse finds the gateway's message is HttpError",
+          "[fetch][machine][decision-40]") {
+  // Only the service's own refusals count; a gateway failure at 400 is not
+  // retried as a transient one.
+  Script<ToySpec> sc{ToyRequest{.units = 1}, Options{}};
+  const auto id = sc.sends().at(0).id;
+  sc.respond(id, 400);
+  sc.parse_failed(id, ServiceError::make(Origin::coops_data,
+                                         ServiceErrc::gateway, "Network"));
+  CHECK_FALSE(sc.has<Wait>());
+  CHECK(sc.finish().result.error().error ==
+        Error{HttpError{.status = 400, .origin = Origin::coops_data}});
+}
+
+TEST_CASE("our own failure in a CO-OPS 400's parse stays ours",
+          "[fetch][machine][decision-40]") {
+  Script<ToySpec> sc{ToyRequest{.units = 1}, Options{}};
+  const auto id = sc.sends().at(0).id;
+  sc.respond(id, 400);
+  sc.parse_failed(id, TaskFailed{});
+  CHECK(sc.finish().result.error().error == Error{TaskFailed{}});
+}
+
+TEST_CASE("a 400 from any other origin fails without its body",
+          "[fetch][machine][decision-40]") {
+  for (const Origin origin : {Origin::usgs, Origin::ndbc, Origin::github}) {
+    INFO(static_cast<int>(origin));
+    Script<ToySpec> sc{ToyRequest{.units = 1, .origin = origin}, Options{}};
+    sc.respond(sc.sends().at(0).id, 400);
+    CHECK(sc.parses().empty());
+    CHECK(sc.finish().result.error() ==
+          Failure{.error = HttpError{.status = 400, .origin = origin},
+                  .unit = label(1)});
+  }
+  // Other 4xx at CO-OPS too.
+  Script<ToySpec> sc{ToyRequest{.units = 1}, Options{}};
+  sc.respond(sc.sends().at(0).id, 403);
+  CHECK(sc.parses().empty());
+  CHECK(sc.finish().result.error().error ==
+        Error{HttpError{.status = 403, .origin = Origin::coops_data}});
 }
 
 TEST_CASE("cancel aborts the exchanges and parses in flight",

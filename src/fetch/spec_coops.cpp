@@ -170,8 +170,18 @@ std::expected<io::Read<Result>, Error> DataSpec::merge(
                           .warnings = std::move(folded->warnings)};
 }
 
+Error refusal_of(wc::Api api, const Body& body) {
+  if (auto refusal = wc::read_refusal(api, body.text, body.content_type)) {
+    return refused(*std::move(refusal));
+  }
+  return Error{HttpError{.status = body.status, .origin = wc::origin_of(api)}};
+}
+
 ParseResult<io::Part> DataSpec::parse(const Target& target, const Body& body,
                                       const io::ReadContext& ctx) {
+  if (not body.success()) {
+    return std::unexpected{refusal_of(wc::Api::data, body)};
+  }
   auto reply = wc::read_data(body.text, body.content_type, target.series, ctx);
   if (not reply) {
     return std::unexpected{lift_io(std::move(reply).error())};

@@ -58,7 +58,8 @@ struct RateLimited {
                                    const RateLimited&) = default;
 };
 
-/// The service answered with an error of its own (often with HTTP 200), and
+/// The service answered with an error of its own (with HTTP 200, or a CO-OPS
+/// 400: decision 40), and
 /// "no data": io's (`mov/io/wire/service.hpp`), which classifies the bodies.
 /// station_or_system is retried once, gateway with backoff as a 5xx is,
 /// api_key_invalid never (§5.3). As a fetch's result, NoData means every unit

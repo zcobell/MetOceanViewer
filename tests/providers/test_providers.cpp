@@ -6,6 +6,7 @@
 // against the cassettes in tests/fixtures/providers/cassettes/
 // (provenance.txt there).
 
+#include <QByteArray>
 #include <QFuture>
 #include <QString>
 #include <algorithm>
@@ -26,6 +27,7 @@
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/fetch/spec/wire.hpp"
+#include "mov/io/wire/service.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/update_check.hpp"
 #include "provider_test_support.hpp"
@@ -98,13 +100,12 @@ TEST_CASE("CO-OPS: one-minute water level over two windows, in plan order",
   CHECK((*r)->trail.stats.exchanges == 2);
 }
 
-TEST_CASE("CO-OPS: a refusal answered with HTTP 400 fails as that status",
-          "[providers][coops][cassette]") {
+TEST_CASE("CO-OPS: a refusal answered with HTTP 400 is the refusal it states",
+          "[providers][coops][cassette][decision-40]") {
   // Recorded 2026-12-13: CO-OPS now refuses with HTTP 400 and the error
-  // envelope it used to send with 200 (providers-design section 1.1). The
-  // machine fails a 400 without reading the body, so the refusal's class
-  // (datum_unavailable here) is not reported and station_or_system is not
-  // retried: an open question (section 13.2). This pins today's behavior.
+  // envelope it used to send with 200 (providers-design section 1.1). A
+  // CO-OPS 400 is read for its refusal (decision 40), so the user gets the
+  // classified refusal and its words, not the status.
   const auto cassette = Cassette::load("coops_refusal_400");
   auto fake = fake_network(cassette.script());
   CoopsProvider provider{*fake.network};
@@ -118,11 +119,38 @@ TEST_CASE("CO-OPS: a refusal answered with HTTP 400 fails as that status",
   check_used_up(cassette);
   REQUIRE(r);
   REQUIRE(not *r);
-  const auto* http = std::get_if<mov::fetch::HttpError>(&r->error().error);
-  REQUIRE(http != nullptr);
-  CHECK(http->status == 400);
-  CHECK(http->origin == mov::fetch::Origin::coops_data);
-  CHECK(fake.log->requests.size() == 1);  // a 400 is not retried
+  const auto* refused =
+      std::get_if<mov::io::wire::ServiceError>(&r->error().error);
+  REQUIRE(refused != nullptr);
+  CHECK(refused->code() == mov::io::wire::ServiceErrc::datum_unavailable);
+  CHECK(refused->origin() == mov::fetch::Origin::coops_data);
+  CHECK(refused->text() == "There is no IGLD for the station: 8729840");
+  CHECK(fake.log->requests.size() == 1);  // a datum refusal is not retried
+}
+
+TEST_CASE("CO-OPS: a 400 whose body states no refusal fails as that status",
+          "[providers][coops][decision-40]") {
+  // The gateway's own message: read as a 200's it would be retried as a
+  // transient failure; at 400 it is no refusal of the service's. This pins
+  // that the job hands the parse the status.
+  const QByteArray gateway =
+      R"({"message": "Network error communicating with endpoint"})";
+  auto fake = fake_network([&gateway](const mov::providers::HttpRequest&) {
+    return mov::providers::test::FakeResponse{.status = 400, .body = gateway};
+  });
+  CoopsProvider provider{*fake.network};
+  const auto r = finish(provider.fetch(cc::Request{
+      .station = station<core::provider::Coops>("8729840"),
+      .range = span(at(2026, 10, 1), at(2026, 10, 1, 1)),
+      .product = cc::WaterLevel{
+          .kind = cc::ObservedLevel{.series = cc::Observed::six_minute},
+          .datum = cc::Datum::mllw}}));
+  REQUIRE(r);
+  REQUIRE(not *r);
+  CHECK(r->error().error ==
+        mov::fetch::Error{mov::fetch::HttpError{
+            .status = 400, .origin = mov::fetch::Origin::coops_data}});
+  CHECK(fake.log->requests.size() == 1);
 }
 
 TEST_CASE("USGS: instantaneous values, resolved then fetched",

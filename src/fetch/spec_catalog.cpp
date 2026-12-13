@@ -21,6 +21,7 @@
 #include "mov/fetch/plan/coops.hpp"
 #include "mov/fetch/plan/usgs.hpp"
 #include "mov/fetch/spec/catalog.hpp"
+#include "mov/fetch/spec/coops.hpp"
 #include "mov/fetch/spec/usgs.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/io/read.hpp"
@@ -130,6 +131,9 @@ std::expected<io::Read<ListedStations>, Error> CoopsListsSpec::merge(
 ParseResult<ListPage> CoopsListsSpec::parse(const Target& target,
                                             const Body& body,
                                             const io::ReadContext& ctx) {
+  if (not body.success()) {
+    return std::unexpected{coops::refusal_of(wc::Api::metadata, body)};
+  }
   auto kind =
       wc::classify_body(wc::Api::metadata, body.text, body.content_type);
   if (auto* refusal = std::get_if<io::wire::ServiceError>(&kind)) {
@@ -198,6 +202,9 @@ std::expected<io::Read<io::CoopsCatalog>, Error> CoopsDatumsSpec::merge(
 ParseResult<DatumsPage> CoopsDatumsSpec::parse(const Target& target,
                                                const Body& body,
                                                const io::ReadContext& ctx) {
+  if (not body.success()) {
+    return std::unexpected{coops::refusal_of(wc::Api::metadata, body)};
+  }
   auto kind =
       wc::classify_body(wc::Api::metadata, body.text, body.content_type);
   if (auto* refusal = std::get_if<io::wire::ServiceError>(&kind)) {

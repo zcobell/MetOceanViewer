@@ -32,6 +32,10 @@ enum class TransportErrc : std::uint8_t {
 /// What the fetch machine does with one exchange's outcome.
 enum class Verdict : std::uint8_t {
   accept,
+  /// CO-OPS's 400 (decision 40): the body is parsed for the service's
+  /// refusal, which then decides as a refusal in a 200 would; a body that
+  /// states none fails the unit HttpError with the status.
+  refusal,
   retry,
   absent,     ///< NDBC's 404: the file does not exist, try the next one
   cool_down,  ///< 429: the origin waits, then the exchange is retried
@@ -58,12 +62,14 @@ enum class Verdict : std::uint8_t {
   return Verdict::fail;
 }
 
-/// An HTTP status: 2xx is accepted; 429 cools the origin down and retries;
-/// 500, 502, 503 and 504 are retried; NDBC's 404 means the file does not
-/// exist (the next spelling or source is tried); everything else, a status
-/// outside 100..599 included, fails. Redirects are the transport's, so a 3xx
-/// that arrives here fails too.
+/// An HTTP status: 2xx is accepted; CO-OPS's 400 (both APIs) is read for
+/// its refusal (decision 40); 429 cools the origin down and retries; 500,
+/// 502, 503 and 504 are retried; NDBC's 404 means the file does not exist
+/// (the next spelling or source is tried); everything else, a status
+/// outside 100..599 included, fails without its body being read. Redirects
+/// are the transport's, so a 3xx that arrives here fails too.
 [[nodiscard]] constexpr Verdict classify(Origin origin, int status) noexcept {
+  constexpr int bad_request = 400;
   constexpr int ok_first = 200;
   constexpr int ok_last = 299;
   constexpr int not_found = 404;
@@ -85,7 +91,19 @@ enum class Verdict : std::uint8_t {
   if (status == not_found and origin == Origin::ndbc) {
     return Verdict::absent;
   }
+  if (status == bad_request and
+      (origin == Origin::coops_data or origin == Origin::coops_metadata)) {
+    return Verdict::refusal;
+  }
   return Verdict::fail;
+}
+
+/// Whether the machine reads the body of an answer with this verdict (a 2xx,
+/// or a CO-OPS 400 read for its refusal): the transport refuses such a body
+/// past the cap as body_too_large, and hands every other status on as a
+/// response, whatever its body.
+[[nodiscard]] constexpr bool reads_body(Verdict verdict) noexcept {
+  return verdict == Verdict::accept or verdict == Verdict::refusal;
 }
 
 /// A service's refusal in a body the exchange accepted: an API gateway's

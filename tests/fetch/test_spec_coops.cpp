@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -228,6 +229,85 @@ TEST_CASE("CO-OPS refusals: no data, retried station, gateway, others",
     const auto r = driver.run(request(level, range), {}, at(2026, 10, 2));
     REQUIRE(not r);
     CHECK(std::holds_alternative<mov::io::ParseError>(r.error().error));
+  }
+}
+
+TEST_CASE("CO-OPS refusals with HTTP 400 decide as in a 200 (decision 40)",
+          "[fetch][spec][coops][decision-40]") {
+  const auto range = span(at(2026, 10, 1), at(2026, 10, 1, 0, 31));
+  const auto level = observed(cc::Observed::six_minute);
+  const auto with_400 = [](std::string_view name) {
+    return Canned{.status = 400,
+                  .body = fixture_text("io/coops/" + std::string{name})};
+  };
+  const auto service_error = [](const auto& r) {
+    REQUIRE(not r);
+    const auto* e = std::get_if<mov::io::wire::ServiceError>(&r.error().error);
+    REQUIRE(e != nullptr);
+    CHECK(e->origin() == mov::io::wire::Origin::coops_data);
+    return *e;
+  };
+  using mov::io::wire::ServiceErrc;
+
+  SECTION("station_or_system is retried once, then fails with its words") {
+    SpecDriver<Plan> driver{
+        [&](const WireRequest&) { return with_400("error_station.json"); }};
+    const auto e =
+        service_error(driver.run(request(level, range), {}, at(2026, 10, 2)));
+    CHECK(e.code() == ServiceErrc::station_or_system);
+    CHECK(e.text() ==
+          "The station is not a valid station or there is system error.");
+    CHECK(driver.sent().size() == 2);
+  }
+  SECTION("station_or_system, then data on the retry") {
+    int calls = 0;
+    SpecDriver<Plan> driver{[&](const WireRequest&) {
+      return ++calls == 1 ? std::optional{with_400("error_station.json")}
+                          : fixture("water_level.json");
+    }};
+    const auto r = driver.run(request(level, range), {}, at(2026, 10, 2));
+    REQUIRE(r);
+    CHECK(calls == 2);
+  }
+  SECTION("each other refusal fails at once with its code") {
+    for (const auto& [name, code] :
+         {std::pair{"error_range.json", ServiceErrc::range_exceeded},
+          std::pair{"error_datum_missing.json", ServiceErrc::datum_unavailable},
+          std::pair{"error_datum_invalid.json", ServiceErrc::datum_unavailable},
+          std::pair{"error_datum_not_at_station.json",
+                    ServiceErrc::datum_unavailable},
+          std::pair{"error_wrong_date.json", ServiceErrc::invalid_parameter},
+          std::pair{"error_bad_product.txt", ServiceErrc::invalid_parameter}}) {
+      INFO(name);
+      SpecDriver<Plan> driver{
+          [&](const WireRequest&) { return with_400(name); }};
+      const auto e =
+          service_error(driver.run(request(level, range), {}, at(2026, 10, 2)));
+      CHECK(e.code() == code);
+      CHECK(driver.sent().size() == 1);
+    }
+  }
+  SECTION("a 400 whose body states no refusal stays HttpError 400") {
+    const mov::fetch::Error http400{mov::fetch::HttpError{
+        .status = 400, .origin = mov::io::wire::Origin::coops_data}};
+    for (const Canned& canned :
+         {Canned{.status = 400, .body = "{\"data\": [}"},
+          Canned{.status = 400,
+                 .body = "Bad Request",
+                 .content_type = "text/plain"},
+          Canned{.status = 400,
+                 .body = "<html>Bad Request</html>",
+                 .content_type = "text/html"},
+          Canned{.status = 400, .body = ""}, with_400("gateway_error.json"),
+          with_400("error_no_data.json"), with_400("water_level.json")}) {
+      INFO(canned.body.substr(0, 40));
+      SpecDriver<Plan> driver{
+          [&](const WireRequest&) { return std::optional{canned}; }};
+      const auto r = driver.run(request(level, range), {}, at(2026, 10, 2));
+      REQUIRE(not r);
+      CHECK(r.error().error == http400);
+      CHECK(driver.sent().size() == 1);
+    }
   }
 }
 

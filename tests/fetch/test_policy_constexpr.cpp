@@ -82,6 +82,30 @@ TEST_CASE("404 is absent at NDBC only", "[fetch][policy]") {
   STATIC_REQUIRE(classify(Origin::github, 404) == Verdict::fail);
 }
 
+TEST_CASE("a CO-OPS 400 is read for its refusal; no other status is",
+          "[fetch][policy][decision-40]") {
+  STATIC_REQUIRE(classify(Origin::coops_data, 400) == Verdict::refusal);
+  STATIC_REQUIRE(classify(Origin::coops_metadata, 400) == Verdict::refusal);
+  STATIC_REQUIRE(classify(Origin::usgs, 400) == Verdict::fail);
+  STATIC_REQUIRE(classify(Origin::ndbc, 400) == Verdict::fail);
+  STATIC_REQUIRE(classify(Origin::github, 400) == Verdict::fail);
+  STATIC_REQUIRE(classify(Origin::coops_data, 401) == Verdict::fail);
+  STATIC_REQUIRE(classify(Origin::coops_data, 403) == Verdict::fail);
+  STATIC_REQUIRE(classify(Origin::coops_metadata, 404) == Verdict::fail);
+  STATIC_REQUIRE(classify(Origin::coops_data, 422) == Verdict::fail);
+  STATIC_REQUIRE(classify(Origin::coops_data, 500) == Verdict::retry);
+}
+
+TEST_CASE("the bodies the machine reads", "[fetch][policy][decision-40]") {
+  using mov::fetch::reads_body;
+  STATIC_REQUIRE(reads_body(Verdict::accept));
+  STATIC_REQUIRE(reads_body(Verdict::refusal));
+  STATIC_REQUIRE(not reads_body(Verdict::retry));
+  STATIC_REQUIRE(not reads_body(Verdict::absent));
+  STATIC_REQUIRE(not reads_body(Verdict::cool_down));
+  STATIC_REQUIRE(not reads_body(Verdict::fail));
+}
+
 TEST_CASE("other statuses fail, out-of-range ones included",
           "[fetch][policy]") {
   STATIC_REQUIRE(classify(Origin::usgs, 302) == Verdict::fail);

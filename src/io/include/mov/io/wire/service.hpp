@@ -40,6 +40,26 @@ enum class ServiceErrc : std::uint8_t {
   unknown,
 };
 
+/// Whether a refusal is the service's own answer to the request, stating why
+/// it refused (a CO-OPS 400 may carry only these; decision 40), rather than
+/// a gateway's failure in front of it, unexpected content or a key the
+/// service did not take.
+[[nodiscard]] constexpr bool is_service_refusal(ServiceErrc code) noexcept {
+  switch (code) {
+    case ServiceErrc::station_or_system:
+    case ServiceErrc::datum_unavailable:
+    case ServiceErrc::range_exceeded:
+    case ServiceErrc::invalid_parameter:
+    case ServiceErrc::unknown:
+      return true;
+    case ServiceErrc::gateway:
+    case ServiceErrc::api_key_invalid:
+    case ServiceErrc::unexpected_content:
+      break;
+  }
+  return false;
+}
+
 /// A refusal and the service's own words: the message (trimmed of surrounding
 /// white space), or the Content-Type of unexpected content, at most
 /// `max_text_bytes` and cut on a UTF-8 boundary. The text is raw server

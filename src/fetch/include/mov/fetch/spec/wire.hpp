@@ -65,13 +65,25 @@ struct WireRequest {
   friend bool operator==(const WireRequest&, const WireRequest&) = default;
 };
 
-/// The body of an exchange the machine accepted (2xx), as the parse sees
+/// The body of an exchange the machine gave to the parse, as the parse sees
 /// it: the bytes (decompressed when the server sent Content-Encoding), the
-/// Content-Type and the ETag.
+/// Content-Type, the ETag and the HTTP status: 2xx, or a status classify()
+/// reads for its refusal (CO-OPS's 400, decision 40), which a parse reads
+/// only for the refusal (never as data).
 struct Body {
+  static constexpr int ok = 200;
+
   std::string_view text;
   std::string_view content_type{};
   std::optional<EntityTag> etag{};
+  int status = ok;
+
+  /// Whether the status is 2xx: the body is the service's answer, data or
+  /// a refusal in a 200.
+  [[nodiscard]] bool success() const noexcept {
+    constexpr int ok_last = 299;
+    return status >= ok and status <= ok_last;
+  }
 
   [[nodiscard]] std::span<const std::byte> bytes() const noexcept {
     return std::as_bytes(std::span{text.data(), text.size()});

@@ -155,7 +155,8 @@ class SpecDriver {
     auto parsed = S::parse(parse.target,
                            Body{.text = canned.body,
                                 .content_type = canned.content_type,
-                                .etag = EntityTag::make(canned.etag)},
+                                .etag = EntityTag::make(canned.etag),
+                                .status = canned.status},
                            {});
     return typename Plan::Event{event::Parsed<typename S::Parsed>{
         .id = parse.id, .parsed = std::move(parsed)}};
