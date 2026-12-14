@@ -27,5 +27,9 @@ mov_enforce_layer(mov_cli_qt cli)
 target_link_libraries(metocean-data PRIVATE mov::cli_qt)
 target_compile_definitions(
     metocean-data
-    PRIVATE MOV_CLI_NETWORK=1 MOV_APP_NAME="${MOV_APP_NAME}" MOV_APP_DOMAIN="zcobell.github.io"
+    PRIVATE
+        MOV_CLI_NETWORK=1
+        MOV_APP_NAME="${MOV_APP_NAME}"
+        MOV_APP_DOMAIN="zcobell.github.io"
+        MOV_APP_PROJ_DATA_DIR="${MOV_APP_PROJ_DATA_DIR}"
 )

@@ -19,6 +19,29 @@ every command: [--diagnostics text|json] [--quiet] [-h|--help]
 `fetch` and `stations` need the Qt layers: a build without them (the presets without `-qt`)
 refuses them with a usage error (exit 2).
 
+**Running it from a package.** Every release package ships `metocean-data` beside the
+application (decision 48; layout in `docs/packaging.md`, The command-line tool):
+
+| Package | Run it as | On `PATH` |
+|---|---|---|
+| Linux AppImage | `./MetOceanViewer-<v>-linux-x86_64.AppImage metocean-data ARGS...` | a link named `metocean-data` to the AppImage: `ln -s /path/to/MetOceanViewer-<v>-linux-x86_64.AppImage ~/.local/bin/metocean-data` |
+| macOS DMG | `/Applications/MetOceanViewer.app/Contents/MacOS/metocean-data ARGS...` | add the directory to `PATH` in `~/.zprofile`: `export PATH="/Applications/MetOceanViewer.app/Contents/MacOS:$PATH"` (not a copy or a link elsewhere: the tool finds the bundle's frameworks, plugins and `proj.db` from where it is) |
+| Windows installer or zip | `"<install dir>\bin\metocean-data.exe" ARGS...` (default install dir `C:\Program Files\MetOceanViewer`) | not added by the installer: see below |
+
+The AppImage starts the tool instead of the application when its first argument is
+`metocean-data` (that argument is dropped) or when it is started through a link named
+exactly `metocean-data`. Arguments, standard streams and the exit status pass through
+unchanged. To open a file in the application whose name is `metocean-data`, write it as
+`./metocean-data`.
+
+On Windows the installer leaves `PATH` alone, because `bin\` also holds Qt's and the other
+libraries' DLLs, which programs that search `PATH` for a DLL would then find. Call the tool by
+its full path, or define a PowerShell function in your profile:
+`function metocean-data { & "C:\Program Files\MetOceanViewer\bin\metocean-data.exe" @args }`.
+
+A packaged tool finds the station snapshots compiled into it and the `proj.db` the package
+ships (as the application does); `MOV_PROJ_DATA` still overrides the latter.
+
 Options take `--name value` or `--name=value`; `-o` and `-h` are the short spellings. An
 option may be given once. A value is the next argument even when it starts with a dash
 (`--breaks -5,...`, `--variable -h`). Otherwise an argument that starts with a dash is an

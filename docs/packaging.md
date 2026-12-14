@@ -9,7 +9,8 @@ is their test. Nothing is signed yet: no signing account exists (plan §6.1).
 How MetOceanViewer v5 becomes the release packages of plan §4: a DMG for
 macOS 14+ on Apple Silicon, an installer and a portable zip for Windows 10
 22H2+/11 on x64, and an AppImage for x86-64 Linux with glibc 2.35 or newer
-(plan §6.24).
+(plan §6.24). Each package also carries the command-line tool
+`metocean-data` (plan §6.48; [The command-line tool](#the-command-line-tool)).
 
 | Platform | Package | Made by | Signing |
 |---|---|---|---|
@@ -50,7 +51,8 @@ Each platform has a workflow preset: configure a RelWithDebInfo build with
 the tests, build, run `ctest -LE gui`, and run `cpack`. Packages land in
 `build/package-<platform>/packages/`; the split debug symbols stay in the
 build tree (`src/ui/metoceanviewer.debug`, `MetOceanViewer.app.dSYM`,
-`metoceanviewer.pdb`) and the shipped binaries are stripped.
+`metoceanviewer.pdb`, and `src/cli/metocean-data.debug`, `.dSYM`, `.pdb`)
+and the shipped binaries are stripped.
 
 **Linux (AppImage).** Build it in the Ubuntu 22.04 image, not the dev image:
 a binary needs at least the glibc it was linked against.
@@ -138,6 +140,19 @@ user would and runs both self-tests:
   ProgID, uninstalls, waits for the uninstaller, and checks that the files and
   the ProgID are gone.
 
+Then it runs the packaged `metocean-data` offline, through the AppImage's
+two entry points (first argument, and a link named `metocean-data`), from
+the mounted bundle, the unpacked zip and the installed tree: `--version`;
+an unknown command, whose exit status 2 must come through; `stations list
+--provider ndbc`, which must list over 100 stations including 41002 from the
+compiled-in snapshot (with `HOME` in the work directory, so no cached
+catalog stands in for it on Linux); and a `convert --crs EPSG:32615`, which
+needs a `proj.db` (on Windows only the packaged one exists) and must land at
+93 W, 30.01 N; its input is `tests/fixtures/cli/utm15n/`, so the script runs
+from a checkout. `MOV_PROJ_DATA` is cleared for these runs. On macOS it
+also verifies the tool's own signature, and after the Windows uninstall that
+`bin\metocean-data.exe` is gone.
+
 `MOV_SMOKE_RENDER=0` skips the render test.
 
 ## Layout
@@ -145,11 +160,62 @@ user would and runs both self-tests:
 | | Linux (AppDir `usr/`) | Windows (install dir) | macOS (`MetOceanViewer.app/Contents/`) |
 |---|---|---|---|
 | Executable | `bin/metoceanviewer` | `bin/metoceanviewer.exe` | `MacOS/MetOceanViewer` |
+| Command-line tool | `bin/metocean-data` | `bin/metocean-data.exe` | `MacOS/metocean-data` |
 | Qt, QMapLibre | `lib/` | `bin/` | `Frameworks/` |
 | Qt plugins, `geoservices/` (maplibre) | `plugins/` | `plugins/` | `PlugIns/` |
 | QML modules | `qml/` | `qml/` | `Resources/qml/` |
 | `proj.db` | `share/metoceanviewer/proj/` | `share/metoceanviewer/proj/` | `Resources/proj/` |
 | Licenses | `share/doc/metoceanviewer/` | `share/doc/metoceanviewer/` | `Resources/licenses/` |
+
+### The command-line tool
+
+`metocean-data` (`src/cli`, `docs/cli.md`) ships in every package, built with
+the Qt layers (so `fetch` and `stations` work). `mov_install_app(metoceanviewer
+TOOLS metocean-data)` (`src/ui/CMakeLists.txt`) installs it into the
+application's executable directory, with the same RUNPATH or `LC_RPATH`, and
+on Windows gives it a runtime dependency set of its own to collect the vcpkg
+DLLs (vcpkg copies them beside each executable in the build tree, and one set
+over both would find each DLL twice and fail). It needs nothing the application does not: Qt Core, Network (with its
+TLS plugins) and Concurrent, netCDF, HDF5, PROJ. It is deployed with the
+application anyway, so that is checked rather than assumed: macdeployqt and
+windeployqt get it as an extra executable (`deploy-qt.cmake`), and
+linuxdeploy as a second `--executable`.
+
+Its station snapshots are compiled in (Qt resources of `mov_providers`), so
+there is nothing to find. `proj.db` is found as the application finds it:
+`main()` hands `mov::io::set_projection_data_dir` the directory
+`MOV_APP_PROJ_DATA_DIR` relative to the executable's, when it holds a
+`proj.db` ([PROJ data](#proj-data)). That is why the tool must sit beside the
+application. The build tree stages `proj.db` for it too; the ctest
+`cli_convert_packaged_proj_db` converts from a projected CRS without
+`MOV_PROJ_DATA`, and `cli_convert_packaged_proj_db_broken` (not on Windows)
+runs a hard link to the binary beside an empty `proj.db` and must fail,
+which shows the packaged file is used even where PROJ has a copy built in.
+
+- **AppImage.** An AppImage has one entry point, AppRun. The AppRun hook
+  (`apprun-hooks/mov-runtime.sh.in`, step 3) execs `usr/bin/metocean-data`
+  instead of the application when the first argument is `metocean-data`
+  (dropped) or when `ARGV0`, which the AppImage runtime sets to the name it
+  was started by, is `metocean-data`: the multi-call convention, so a link
+  `metocean-data` to the AppImage on `PATH` is the tool. The hook's
+  libstdc++ step runs first, so the tool gets the same runtime as the
+  application. An extracted AppImage (`--appimage-extract`) runs it as
+  `squashfs-root/AppRun metocean-data ...`.
+- **macOS.** `Contents/MacOS/metocean-data`, a plain Mach-O beside the main
+  executable, which Apple's bundle layout allows for helper tools. `sign.sh`
+  signs it as nested code before the app (identifier
+  `io.github.zcobell.metoceanviewer.metocean-data`, hardened runtime, no
+  entitlements: it runs no QML, so it needs no JIT), and verifies it on its
+  own after the app; the notarization of the DMG covers it. It is meant to
+  read the bundle's `Resources/qt.conf` for its plugins (TLS): Core
+  Foundation takes the enclosing `.app` as the main bundle of an executable
+  in `Contents/MacOS` (unverified, like the rest of the macOS package).
+- **Windows.** `bin\metocean-data.exe`, a console program, so unlike the
+  application it writes to the console it is started from. The installer
+  does not add `bin\` to `PATH`: that directory also holds Qt's and the
+  vcpkg DLLs, which other programs searching `PATH` for a DLL of the same
+  name would load. `docs/cli.md` shows how to call it. CI signs it with the
+  other executables (`build/package-windows/src/cli` is a signing root).
 
 ### PROJ data
 
@@ -397,7 +463,8 @@ documentation; not yet run.*
 - **Portable zip**: the same tree, unpacked anywhere.
 - **Signing** (CI only, `azure/artifact-signing-action`). Before CPack runs,
   every binary the packages take that has no valid signature yet is signed
-  in place: the executable, the DLLs beside it, the vcpkg DLLs and plugins,
+  in place: the executables (the application and `metocean-data`), the DLLs
+  beside them, the vcpkg DLLs and plugins,
   and any unsigned Qt DLL. After CPack runs, the installer is signed. Then
   every `.exe` and `.dll` in the zip, and the installer, must carry a valid
   signature of our publisher, Microsoft or The Qt Company. Inno's
@@ -444,9 +511,9 @@ caches; the Linux job caches Qt along with vcpkg and ccache.
 **Provenance.** Check a downloaded package with
 `gh attestation verify <file> --repo zcobell/MetOceanViewer`.
 
-**Symbols.** The `symbols-*` artifacts hold what the stripped binaries lack:
-`metoceanviewer.debug` (Linux; matched by its build id), the `.dSYM` bundle
-and the `.pdb`. Keep the release's ones to read crash reports.
+**Symbols.** The `symbols-*` artifacts hold what the stripped binaries lack,
+for the application and for `metocean-data`: the `.debug` files (Linux;
+matched by their build ids), the `.dSYM` bundles and the `.pdb` files. Keep the release's ones to read crash reports.
 
 ## Corresponding source
 
@@ -555,6 +622,7 @@ Values repeated across files; change them together.
 | Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
 | Session file type `.mvs` | Info.plist (`UTExportedTypeDeclarations`, `<id>.session`), `packaging/windows/installer.iss` (ProgID `MetOceanViewer.Session`), `packaging/smoke-test.sh` (the ProgID it checks), `packaging/linux/<id>.xml` (`application/x-metoceanviewer-session`) and the `.desktop` `MimeType=` |
 | Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
+| Command-line tool name `metocean-data` | the target (`src/cli/CMakeLists.txt`), `TOOLS` in `src/ui/CMakeLists.txt`, the AppRun hook (`apprun-hooks/mov-runtime.sh.in`), `smoke-test.sh`, the symbol artifacts and signing root in `package.yml`, `docs/cli.md` |
 | DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons) |
 | Bare Ubuntu 22.04 package list | `package.yml` (smoke test) and the list under [Linux](#linux) |
 | `lukka/get-cmake` pin | `ci.yml` and `package.yml` |
@@ -581,8 +649,17 @@ tools/dev/run.sh python3 tools/make_icons.py --check  # verify they are current
 
 ## Known gaps
 
+- The smoke test runs `metocean-data` offline only, so no package test
+  makes the tool load a Qt plugin (TLS) itself. On Linux and Windows it
+  shares the application's `qt.conf`, which the self-test covers; on macOS
+  its `qt.conf` lookup is unverified. On Linux and macOS the `convert` check
+  would also pass on PROJ's built-in copy (the ctest pair covers the lookup).
+  A tool-side diagnostic (TLS backend, `proj.db` in use) would close both;
+  it changes the CLI's interface, so it waits for the owner.
 - macOS and Windows: everything is unverified until the first workflow run
-  (above).
+  (above), including `metocean-data` in the bundle (macdeployqt with
+  `-executable`, its signature, its `qt.conf` lookup) and in the Windows
+  tree (windeployqt with a second binary, the installer and uninstaller).
 - The DMG background is a single 1x image; a Retina copy needs a
   multi-resolution TIFF (`tiffutil -cathidpicheck`).
 - The Inno Setup uninstaller is unsigned.

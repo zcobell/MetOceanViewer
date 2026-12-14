@@ -43,3 +43,11 @@ mov_enforce_layer(metocean-data cli)
 if(MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     target_sources(metocean-data PRIVATE windows/metocean-data.manifest)
 endif()
+# With the Qt layers it ships beside the application (cmake/Packaging.cmake,
+# mov_install_app's TOOLS): proj.db where main() looks for it, so the build
+# tree behaves like a package, and the split debug information for the
+# symbol artifacts. (POST_BUILD steps belong to the target's own directory.)
+if(MOV_ENABLE_QT)
+    mov_stage_projection_data(metocean-data)
+    mov_split_debug_info(metocean-data)
+endif()

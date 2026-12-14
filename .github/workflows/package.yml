@@ -42,6 +42,8 @@ on:
       - cmake/app_identity.hpp.in
       - cmake/vcpkg-ports/**
       - packaging/**
+      - src/cli/CMakeLists.txt
+      - src/cli/qt/CMakeLists.txt
       - src/ui/CMakeLists.txt
       - tools/dev/appimage/**
       - tools/dev/run.sh
@@ -166,10 +168,18 @@ jobs:
             build/package-linux/packages/*.AppImage
             build/package-linux/packages/*.ubuntu-sources.md
           if-no-files-found: error
+      # With several paths, if-no-files-found fires only when none exists.
+      - name: Check the symbol files
+        run: |
+          for file in build/package-linux/src/ui/metoceanviewer.debug build/package-linux/src/cli/metocean-data.debug; do
+            [[ -e "${file}" ]] || { echo "::error::${file} is missing"; exit 1; }
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: symbols-linux
-          path: build/package-linux/src/ui/metoceanviewer.debug
+          path: |
+            build/package-linux/src/ui/metoceanviewer.debug
+            build/package-linux/src/cli/metocean-data.debug
           if-no-files-found: error
 
   macos:
@@ -305,10 +315,18 @@ jobs:
           name: package-macos
           path: build/package-macos/packages/*.dmg
           if-no-files-found: error
+      # With several paths, if-no-files-found fires only when none exists.
+      - name: Check the symbol files
+        run: |
+          for file in build/package-macos/src/ui/MetOceanViewer.app.dSYM build/package-macos/src/cli/metocean-data.dSYM; do
+            [[ -e "${file}" ]] || { echo "::error::${file} is missing"; exit 1; }
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: symbols-macos
-          path: build/package-macos/src/ui/MetOceanViewer.app.dSYM
+          path: |
+            build/package-macos/src/ui/MetOceanViewer.app.dSYM
+            build/package-macos/src/cli/metocean-data.dSYM
           if-no-files-found: error
 
   windows:
@@ -380,7 +398,7 @@ jobs:
           echo "enabled=true" >>"${GITHUB_OUTPUT}"
 
       # The binaries the packages take, signed in place before CPack copies
-      # them: the executable and the DLLs beside it (vcpkg's app-local copies,
+      # them: the executables (the app, metocean-data) and the DLLs beside them (vcpkg's app-local copies,
       # MapLibre and its plugin), the vcpkg DLLs and plugins, and every Qt
       # DLL that carries no signature of its own (Microsoft's runtime does).
       - name: List the binaries to sign
@@ -388,7 +406,7 @@ jobs:
         if: steps.signing.outputs.enabled == 'true'
         shell: pwsh
         run: |
-          $roots = @("build/package-windows/src/ui",
+          $roots = @("build/package-windows/src/ui", "build/package-windows/src/cli",
                      "build/package-windows/vcpkg_installed/x64-windows/bin",
                      "build/package-windows/vcpkg_installed/x64-windows/plugins",
                      "$env:QT_ROOT_DIR/bin", "$env:QT_ROOT_DIR/plugins", "$env:QT_ROOT_DIR/qml")
@@ -482,10 +500,18 @@ jobs:
             build/package-windows/packages/*.exe
             build/package-windows/packages/*.zip
           if-no-files-found: error
+      # With several paths, if-no-files-found fires only when none exists.
+      - name: Check the symbol files
+        run: |
+          for file in build/package-windows/src/ui/metoceanviewer.pdb build/package-windows/src/cli/metocean-data.pdb; do
+            [[ -e "${file}" ]] || { echo "::error::${file} is missing"; exit 1; }
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: symbols-windows
-          path: build/package-windows/src/ui/metoceanviewer.pdb
+          path: |
+            build/package-windows/src/ui/metoceanviewer.pdb
+            build/package-windows/src/cli/metocean-data.pdb
           if-no-files-found: error
 
   release:

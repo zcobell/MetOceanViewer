@@ -10,13 +10,17 @@
 #                                        manifest (Windows). Every version
 #                                        comes from project(VERSION).
 #   mov_stage_projection_data(<target>)  copies proj.db to where the
-#                                        application looks for it, so a build
-#                                        tree behaves like an install.
+#                                        application (or metocean-data) looks
+#                                        for it, so a build tree behaves like
+#                                        an install.
 #   mov_split_debug_info(<target>)       with MOV_SPLIT_DEBUG_INFO (package
 #                                        presets): the debug information
 #                                        beside the binary, for the symbol
 #                                        artifacts; the package ships stripped.
-#   mov_install_app(<target>)            install rules: the application,
+#   mov_install_app(<target> [TOOLS <tool>...])
+#                                        install rules: the application, the
+#                                        command-line tools shipped beside it
+#                                        (metocean-data, decision 48),
 #                                        MapLibre, proj.db, notices, Linux
 #                                        desktop integration, and on macOS and
 #                                        Windows the Qt deployment step.
@@ -107,16 +111,20 @@ endfunction()
 # mov_stage_projection_data(<target>)
 #
 # Copies proj.db to MOV_APP_PROJ_DATA_DIR relative to <target>'s executable,
-# where mov::ui::configure_projection_data() looks for it, exactly as in an
-# installed package.
+# where mov::ui::configure_projection_data() (and metocean-data's main())
+# looks for it, exactly as in an installed package. Two targets can share the
+# directory (src/ui and src/cli both reach src/share/...) and link at the
+# same time: cmake/stage-file.cmake copies only a changed file, through a
+# file of the target's own renamed into place.
 function(mov_stage_projection_data target)
     _mov_require_proj_db()
-    set(dir "$<TARGET_FILE_DIR:${target}>/${MOV_APP_PROJ_DATA_DIR}")
     add_custom_command(
         TARGET ${target}
         POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory "${dir}"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MOV_PROJ_DB}" "${dir}"
+        COMMAND
+            ${CMAKE_COMMAND} "-DSRC=${MOV_PROJ_DB}"
+            "-DDST=$<TARGET_FILE_DIR:${target}>/${MOV_APP_PROJ_DATA_DIR}/proj.db" "-DTAG=${target}" -P
+            "${PROJECT_SOURCE_DIR}/cmake/stage-file.cmake"
         VERBATIM
     )
 endfunction()
@@ -125,8 +133,9 @@ endfunction()
 #
 # With MOV_SPLIT_DEBUG_INFO: Linux, <file>.debug plus a .gnu_debuglink in the
 # binary (install --strip, CPACK_STRIP_FILES, then removes the rest); macOS,
-# <bundle>.dSYM. MSVC writes the .pdb anyway (ProgramDatabase in the
-# package-windows preset). The package workflow uploads them as artifacts.
+# <bundle>.dSYM, or <file>.dSYM for a plain executable. MSVC writes the .pdb
+# anyway (ProgramDatabase in the package-windows preset). The package
+# workflow uploads them as artifacts.
 function(mov_split_debug_info target)
     if(NOT MOV_SPLIT_DEBUG_INFO)
         return()
@@ -141,10 +150,16 @@ function(mov_split_debug_info target)
         )
     elseif(APPLE)
         find_program(MOV_DSYMUTIL dsymutil REQUIRED)
+        get_target_property(bundle ${target} MACOSX_BUNDLE)
+        if(bundle)
+            set(dsym "$<TARGET_BUNDLE_DIR:${target}>.dSYM")
+        else()
+            set(dsym "$<TARGET_FILE:${target}>.dSYM")
+        endif()
         add_custom_command(
             TARGET ${target}
             POST_BUILD
-            COMMAND "${MOV_DSYMUTIL}" "$<TARGET_FILE:${target}>" -o "$<TARGET_BUNDLE_DIR:${target}>.dSYM"
+            COMMAND "${MOV_DSYMUTIL}" "$<TARGET_FILE:${target}>" -o "${dsym}"
             VERBATIM
         )
     endif()
@@ -192,7 +207,12 @@ endfunction()
 
 # Windows: the DLLs of the vcpkg ports (netCDF, HDF5, PROJ, SQLite, zlib, ...)
 # and the MSVC runtime. Qt's DLLs are windeployqt's (deploy-qt.cmake), the
-# QMapLibre ones mov_install_app's.
+# QMapLibre ones mov_install_app's. <sets> are the runtime dependency sets,
+# one per executable: vcpkg copies the DLLs beside each executable in the
+# build tree (VCPKG_APPLOCAL_DEPS), and one set holding two executables would
+# resolve netcdf.dll to two files, which file(GET_RUNTIME_DEPENDENCIES)
+# rejects as conflicting. Separate sets install the same DLLs twice into
+# bin/, which is harmless.
 function(_mov_install_windows_runtime)
     # MapLibre is release-only (cmake/MapLibre.cmake): an install of another
     # configuration would mix debug and release Qt and CRTs.
@@ -202,13 +222,15 @@ function(_mov_install_windows_runtime)
     message(FATAL_ERROR \"Install a release-type configuration (Release, RelWithDebInfo)\")
 endif()"
     )
-    install(
-        RUNTIME_DEPENDENCY_SET mov_app_runtime
-        PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-" "^[Qq]t6" "^QMapLibre"
-        POST_EXCLUDE_REGEXES "^[A-Za-z]:[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\]"
-        DIRECTORIES "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin"
-        RUNTIME DESTINATION ${MOV_INSTALL_BINDIR}
-    )
+    foreach(set IN LISTS ARGN)
+        install(
+            RUNTIME_DEPENDENCY_SET ${set}
+            PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-" "^[Qq]t6" "^QMapLibre"
+            POST_EXCLUDE_REGEXES "^[A-Za-z]:[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\]"
+            DIRECTORIES "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin"
+            RUNTIME DESTINATION ${MOV_INSTALL_BINDIR}
+        )
+    endforeach()
     # App-local MSVC runtime (msvcp140.dll, vcruntime140*.dll), which Microsoft
     # permits; Windows 10+ has the UCRT. No vc_redist.exe to run.
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${MOV_INSTALL_BINDIR})
@@ -216,25 +238,73 @@ endif()"
     include(InstallRequiredSystemLibraries)
 endfunction()
 
-# mov_install_app(<target>)
+# mov_install_app(<target> [TOOLS <tool>...])
+#
+# <target> is the application; each TOOLS target is a console executable
+# installed beside it, sharing its Qt, its libraries and its proj.db (it
+# finds proj.db by the same MOV_APP_PROJ_DATA_DIR, so it must be installed in
+# the application's executable directory): bin/ on Linux and Windows,
+# Contents/MacOS/ in the bundle, where macdeployqt and the signing script
+# treat it like the application.
 function(mov_install_app target)
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "" "TOOLS")
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "mov_install_app: unexpected arguments ${arg_UNPARSED_ARGUMENTS}")
+    endif()
     _mov_require_proj_db()
 
+    # Each tool is a console executable; the file names its packages refer to.
+    set(tool_names "")
+    foreach(tool IN LISTS arg_TOOLS)
+        get_target_property(type ${tool} TYPE)
+        get_target_property(bundle ${tool} MACOSX_BUNDLE)
+        get_target_property(win32 ${tool} WIN32_EXECUTABLE)
+        if(NOT type STREQUAL "EXECUTABLE" OR bundle OR win32)
+            message(FATAL_ERROR "mov_install_app: TOOLS ${tool} is not a console executable")
+        endif()
+        get_target_property(name ${tool} OUTPUT_NAME)
+        if(NOT name)
+            set(name ${tool})
+        endif()
+        list(APPEND tool_names "${name}${CMAKE_EXECUTABLE_SUFFIX}")
+    endforeach()
+
     if(APPLE)
-        set_target_properties(${target} PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
+        set_target_properties(${target} ${arg_TOOLS} PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
         install(TARGETS ${target} BUNDLE DESTINATION .)
         set(installed_executable "${MOV_APP_BUNDLE}")
+        set(tool_dir "${MOV_APP_BUNDLE}/Contents/MacOS")
+        if(arg_TOOLS)
+            install(TARGETS ${arg_TOOLS} RUNTIME DESTINATION "${tool_dir}")
+        endif()
     elseif(WIN32)
+        set(tool_dir ${MOV_INSTALL_BINDIR})
         install(TARGETS ${target} RUNTIME_DEPENDENCY_SET mov_app_runtime RUNTIME DESTINATION ${MOV_INSTALL_BINDIR})
+        set(runtime_sets mov_app_runtime)
+        foreach(tool IN LISTS arg_TOOLS)
+            install(
+                TARGETS ${tool}
+                RUNTIME_DEPENDENCY_SET mov_${tool}_runtime
+                RUNTIME DESTINATION ${MOV_INSTALL_BINDIR}
+            )
+            list(APPEND runtime_sets mov_${tool}_runtime)
+        endforeach()
         set(installed_executable "${MOV_INSTALL_BINDIR}/$<TARGET_FILE_NAME:${target}>")
-        _mov_install_windows_runtime()
+        _mov_install_windows_runtime(${runtime_sets})
     else()
-        set_target_properties(${target} PROPERTIES INSTALL_RPATH "$ORIGIN/../${MOV_INSTALL_LIBDIR}")
-        install(TARGETS ${target} RUNTIME DESTINATION ${MOV_INSTALL_BINDIR})
+        set(tool_dir ${MOV_INSTALL_BINDIR})
+        set_target_properties(${target} ${arg_TOOLS} PROPERTIES INSTALL_RPATH "$ORIGIN/../${MOV_INSTALL_LIBDIR}")
+        install(TARGETS ${target} ${arg_TOOLS} RUNTIME DESTINATION ${MOV_INSTALL_BINDIR})
         _mov_install_linux_desktop_files()
         # For the AppImage script (packaging/CMakeLists.txt).
         set_property(GLOBAL PROPERTY MOV_INSTALLED_EXECUTABLE "${MOV_INSTALL_BINDIR}/${target}")
     endif()
+    set(installed_tools "")
+    foreach(name IN LISTS tool_names)
+        list(APPEND installed_tools "${tool_dir}/${name}")
+    endforeach()
+    # For the AppImage script: linuxdeploy deploys each one's libraries too.
+    set_property(GLOBAL PROPERTY MOV_INSTALLED_TOOLS "${installed_tools}")
 
     # MapLibre: the libraries (frameworks on macOS) and the "maplibre"
     # geoservices plugin, where Qt looks for plugins (qt.conf: plugins/, or
@@ -278,6 +348,7 @@ function(mov_install_app target)
                 "
 set(MOV_DEPLOY_TARGET \"${target}\")
 set(MOV_DEPLOY_EXECUTABLE \"${installed_executable}\")
+set(MOV_DEPLOY_TOOLS \"${installed_tools}\")
 set(MOV_DEPLOY_LIBDIR \"${MOV_INSTALL_LIBDIR}\")
 set(MOV_DEPLOY_PLUGINDIR \"${MOV_INSTALL_PLUGINDIR}\")
 include(\"${MOV_PACKAGING_DIR}/deploy-qt.cmake\")

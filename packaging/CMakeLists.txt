@@ -83,6 +83,9 @@ else()
     set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
     set(CPACK_MOV_APP_ID "${MOV_APP_ID}")
     get_property(CPACK_MOV_EXECUTABLE GLOBAL PROPERTY MOV_INSTALLED_EXECUTABLE) # bin/metoceanviewer
+    # bin/metocean-data, which AppRun starts instead of the application on
+    # request (packaging/linux/apprun-hooks/mov-runtime.sh.in).
+    get_property(CPACK_MOV_TOOL_EXECUTABLES GLOBAL PROPERTY MOV_INSTALLED_TOOLS)
     set(CPACK_MOV_TOOLS_DIR "${PROJECT_BINARY_DIR}/_packaging-tools")
     set(CPACK_MOV_QML_SOURCES "${PROJECT_SOURCE_DIR}/src/ui/qml")
 

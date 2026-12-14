@@ -44,4 +44,6 @@ mov_set_app_metadata(metoceanviewer)
 mov_stage_maplibre_runtime(metoceanviewer)
 mov_stage_projection_data(metoceanviewer)
 mov_split_debug_info(metoceanviewer)
-mov_install_app(metoceanviewer)
+# The packages ship metocean-data (src/cli/qt, defined before this directory)
+# beside the application (decision 48, docs/packaging.md).
+mov_install_app(metoceanviewer TOOLS metocean-data)

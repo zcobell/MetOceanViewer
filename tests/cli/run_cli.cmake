@@ -12,6 +12,14 @@
 #   -DOUTPUT_FILE=<path> -DEXPECT_OUTPUT_FILE=<golden>
 #                                        a file the run writes, byte for byte
 #                                        (removed before the run)
+#   -DRELOCATE_DIR=<dir> -DPROJ_DATA_DIR=<relative dir>
+#                                        runs a hard link (or a copy) of the
+#                                        binary in <dir>, whose parent is made
+#                                        afresh, with an
+#                                        empty <dir>/<relative dir>/proj.db:
+#                                        a package whose proj.db is broken
+#                                        (removed after the run: the link
+#                                        would keep an old binary alive)
 
 string(REPLACE "|" ";" args "${ARGS}")
 string(REPLACE "|" ";" EMULATOR "${EMULATOR}")
@@ -19,7 +27,22 @@ if(DEFINED OUTPUT_FILE)
     file(REMOVE "${OUTPUT_FILE}")
 endif()
 
+if(DEFINED RELOCATE_DIR)
+    # The parent too: <relative dir> leads out of <dir> (../share/..., ../Resources/...).
+    get_filename_component(parent "${RELOCATE_DIR}" DIRECTORY)
+    file(REMOVE_RECURSE "${parent}")
+    file(MAKE_DIRECTORY "${RELOCATE_DIR}/${PROJ_DATA_DIR}")
+    file(TOUCH "${RELOCATE_DIR}/${PROJ_DATA_DIR}/proj.db")
+    get_filename_component(name "${CLI}" NAME)
+    # A hard link, not a symbolic one: the program must find itself in <dir>.
+    file(CREATE_LINK "${CLI}" "${RELOCATE_DIR}/${name}" COPY_ON_ERROR)
+    set(CLI "${RELOCATE_DIR}/${name}")
+endif()
+
 execute_process(COMMAND ${EMULATOR} "${CLI}" ${args} RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
+if(DEFINED RELOCATE_DIR)
+    file(REMOVE_RECURSE "${parent}")
+endif()
 
 set(failures "")
 if(NOT code STREQUAL "${EXPECT_CODE}")

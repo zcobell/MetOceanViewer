@@ -8,7 +8,9 @@
 #   sign.sh app <MetOceanViewer.app> <entitlements.plist> <minimum macOS>
 #       Checks that no Mach-O file in the bundle needs a newer macOS than
 #       <minimum> or searches an absolute LC_RPATH, then signs every Mach-O
-#       file inside out and the bundle last, with the entitlements.
+#       file inside out and the bundle last, with the entitlements. The
+#       command-line tool beside the main executable (Contents/MacOS/
+#       metocean-data) is signed as nested code, without the entitlements.
 #   sign.sh dmg <file.dmg>
 #       Signs the disk image, notarizes it (one submission, which covers the
 #       app inside) and staples the ticket to it.
@@ -106,14 +108,23 @@ notarize() {
 }
 
 sign_app() {
-  local app="$1" entitlements="$2" minimum="$3" file framework
+  local app="$1" entitlements="$2" minimum="$3" file framework main bundle_id
   check_bundle "${app}" "${minimum}"
+  main="${app}/Contents/MacOS/$(plutil -extract CFBundleExecutable raw -o - "${app}/Contents/Info.plist")"
+  bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "${app}/Contents/Info.plist")"
+  [[ -f "${main}" ]] || { notice "no main executable ${main#"${app}"/}"; return 1; }
 
   # Inside out: every Mach-O file except the main executable (dylibs, Qt and
-  # QML plugins, framework binaries), then each framework bundle, then the
-  # app, which is the only one with the entitlements.
+  # QML plugins, framework binaries, and the command-line tools in
+  # Contents/MacOS, which get an identifier under the bundle's), then each
+  # framework bundle, then the app, which is the only one with the
+  # entitlements: the tools run no QML, so they need no JIT.
   while IFS= read -r -d '' file; do
-    if [[ "${file}" != "${app}/Contents/MacOS/"* ]]; then
+    if [[ "${file}" == "${main}" ]]; then
+      continue
+    elif [[ "${file}" == "${app}/Contents/MacOS/"* ]]; then
+      codesign "${codesign_args[@]}" --identifier "${bundle_id}.$(basename "${file}")" "${file}"
+    else
       codesign "${codesign_args[@]}" "${file}"
     fi
   done < <(mach_o_files "${app}")
@@ -122,6 +133,12 @@ sign_app() {
   done < <(find "${app}/Contents/Frameworks" -maxdepth 1 -name '*.framework' -print0)
   codesign "${codesign_args[@]}" --entitlements "${entitlements}" "${app}"
   codesign --verify --deep --strict --verbose=2 "${app}"
+  # Each tool on its own as well: it is run directly, not through the app.
+  while IFS= read -r -d '' file; do
+    if [[ "${file}" != "${main}" ]]; then
+      codesign --verify --strict --verbose=2 "${file}"
+    fi
+  done < <(mach_o_files "${app}/Contents/MacOS")
   if [[ -z "${identity}" ]]; then
     notice "APPLE_SIGNING_IDENTITY is not set: ad-hoc signature, not notarized"
   fi

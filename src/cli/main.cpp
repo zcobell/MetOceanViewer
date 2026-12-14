@@ -3,8 +3,9 @@
 
 // metocean-data: the arguments, the terminal and the clock, handed to run().
 // Built with the Qt layers (MOV_CLI_NETWORK), it also makes the one
-// QCoreApplication, the network runner and the interrupt wake-up, and runs
-// every command from its event loop, which it exec()s once.
+// QCoreApplication, the network runner and the interrupt wake-up, points
+// PROJ at the proj.db a package ships beside it, and runs every command from
+// its event loop, which it exec()s once.
 
 #include <chrono>
 #include <cstddef>
@@ -25,15 +26,19 @@
 
 #if defined(MOV_CLI_NETWORK)
 #include <QCoreApplication>
+#include <QDir>
 #include <QString>
 #include <QTimer>
 #include <clocale>
+#include <filesystem>
 #include <memory>
 #include <optional>
+#include <system_error>
 
 #include "mov/cli/qt/interrupt_wake.hpp"
 #include "mov/cli/qt/runner.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/io/projection.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/qnam_transport.hpp"
 #endif
@@ -74,6 +79,21 @@ std::optional<std::string> usgs_key_from_environment() {
   return qEnvironmentVariable("MOV_USGS_API_KEY").toStdString();
 }
 
+/// The proj.db a package ships: MOV_APP_PROJ_DATA_DIR relative to the
+/// executable's directory, the same file the application uses
+/// (mov::ui::configure_projection_data; docs/packaging.md, PROJ data). With
+/// it, PROJ opens exactly that file (MOV_PROJ_DATA still overrides it);
+/// without it (an unstaged build tree), PROJ keeps its own defaults.
+void configure_packaged_projection_data() {
+  const QDir dir{QCoreApplication::applicationDirPath() + u'/' +
+                 QStringLiteral(MOV_APP_PROJ_DATA_DIR)};
+  const std::filesystem::path path = dir.filesystemAbsolutePath();
+  std::error_code ignored;
+  if (std::filesystem::is_regular_file(path / "proj.db", ignored)) {
+    mov::io::set_projection_data_dir(path);
+  }
+}
+
 /// Every command from the event loop, which runs once.
 int run_on_event_loop(int& argc, char** argv,
                       std::span<const std::string_view> args,
@@ -86,6 +106,7 @@ int run_on_event_loop(int& argc, char** argv,
   QCoreApplication::setApplicationName(QStringLiteral(MOV_APP_NAME));
   QCoreApplication::setOrganizationName(QStringLiteral(MOV_APP_NAME));
   QCoreApplication::setOrganizationDomain(QStringLiteral(MOV_APP_DOMAIN));
+  configure_packaged_projection_data();
 
   cli::qt::NetworkRunner runner{cli::qt::RunnerConfig{
       .network = {.cache_bytes = 0, .cache_entries = 0},

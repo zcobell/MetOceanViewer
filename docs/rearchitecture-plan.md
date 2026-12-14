@@ -702,6 +702,15 @@ open. Do not guess; ask before proceeding past the phase that needs them.
 47. **`traverse` lives in core (decided 2026-12-14).** io's `detail::traverse` (map each
     element to `expected`, first error wins) moved to `core::traverse`
     (`mov/core/traverse.hpp`); there is no `traverse_` (for-each) variant.
+48. **The packages ship `metocean-data` (decided 2026-12-14).** The DMG, the Windows
+    installer and zip, and the AppImage carry the command-line tool beside the
+    application, with the same Qt, libraries, compiled-in station snapshots and
+    `proj.db`. In the AppImage the tool is a second entry point: AppRun starts it when
+    the first argument is `metocean-data` or the AppImage is started through a link of
+    that name. In the bundle it is `Contents/MacOS/metocean-data`, signed with the
+    app. On Windows it is `bin\metocean-data.exe`; the installer does not put it on
+    `PATH`, because `bin\` also holds Qt's DLLs. `docs/packaging.md` (The command-line
+    tool) and `docs/cli.md` (Running it from a package) have the details.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
