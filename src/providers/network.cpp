@@ -55,11 +55,6 @@ JobBase::~JobBase() { --live_job_count; }
 
 std::size_t JobBase::live() noexcept { return live_job_count.load(); }
 
-fetch::Error out_of_memory() {
-  return fetch::Error{io::ParseError::make(io::ParseErrc::too_large,
-                                           {.line = 1}, "out of memory")};
-}
-
 void NetworkAccess::add(Network& n, std::unique_ptr<JobBase> job) {
   const fetch::JobId id = job->id();
   n.jobs_.emplace(id, std::move(job));
@@ -98,8 +93,8 @@ HttpRequest NetworkAccess::request(const Network& n,
   HttpRequest r{.url = to_qurl(wire.target),
                 .origin = origin,
                 .user_agent = n.options_.user_agent.toUtf8()};
-  // The key goes to the USGS origin and nowhere else (Bd SF10), decided by
-  // the URL the request goes to (Nate S3); the spec's origin agrees (a
+  // The key goes to the USGS origin and nowhere else, decided by
+  // the URL the request goes to; the spec's origin agrees (a
   // fetch test checks every spec).
   Q_ASSERT_X(io::wire::origin_of(wire.target) == origin, "fetch",
              "a target's origin is its URL's");

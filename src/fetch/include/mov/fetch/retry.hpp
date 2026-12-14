@@ -128,7 +128,7 @@ class RetryPolicy {
   Fields f_;
 };
 
-// The named policies are ones make accepts (Nate N4): checked when this
+// The named policies are ones make accepts: checked when this
 // header compiles, not when a fetch runs.
 static_assert(RetryPolicy::make({}) == RetryPolicy::defaults());
 static_assert(RetryPolicy::make({.max_attempts = 1}) ==

@@ -28,7 +28,7 @@ using mov::fetch::test::Script;
 using std::chrono::year;
 using Values = std::vector<nd::Source>;
 
-/// A stand-in for P7's NDBC spec: the plan is fetch's, the part the file.
+/// A stand-in for the NDBC spec: the plan is fetch's, the part the file.
 struct NdbcSpec {
   using Request = core::ndbc::StdMet;
   using Unit = nd::Source;
@@ -139,12 +139,14 @@ TEST_CASE("NDBC fallbacks run through the machine",
   }
   // h2025 to its three months, then October to December (after the
   // decimal spelling, which keeps the label) to the latest files.
-  const NdbcFile h2025 = HistoricalFile{.year = year{2025}};
-  const auto month = [](unsigned m) -> NdbcFile {
-    return MonthlyFile{.year = year{2025}, .month = std::chrono::month{m}};
+  const UnitLabel h2025 = NdbcFile{HistoricalFile{.year = year{2025}}};
+  const auto month = [](unsigned m) -> UnitLabel {
+    return NdbcFile{
+        MonthlyFile{.year = year{2025}, .month = std::chrono::month{m}}};
   };
-  const auto latest_file = [](unsigned m) -> NdbcFile {
-    return LatestMonthFile{.year = year{2025}, .month = std::chrono::month{m}};
+  const auto latest_file = [](unsigned m) -> UnitLabel {
+    return NdbcFile{
+        LatestMonthFile{.year = year{2025}, .month = std::chrono::month{m}}};
   };
   CHECK(fell_back == std::vector<FellBack>{
                          {.from = h2025, .to = month(10)},

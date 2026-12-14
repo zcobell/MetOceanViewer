@@ -90,8 +90,6 @@ TEST_CASE("CO-OPS windows are minute-aligned and cut at the product's limit",
   STATIC_REQUIRE(
       mov::fetch::coops::windows(request(0, 366 * day, paired_hourly))
           ->size() == 2);
-  STATIC_REQUIRE(mov::fetch::coops::exchanges(paired_hourly) == 2);
-  STATIC_REQUIRE(mov::fetch::coops::exchanges(six_minute_level) == 1);
 }
 
 TEST_CASE("the CO-OPS range at the end of the time line is Unalignable",
@@ -109,24 +107,8 @@ TEST_CASE("the CO-OPS range at the end of the time line is Unalignable",
   STATIC_REQUIRE(unaligned(r).error() == mov::fetch::Unalignable{.range = r});
 }
 
-TEST_CASE("NDBC month spellings", "[fetch][plan][ndbc]") {
+TEST_CASE("NDBC late months", "[fetch][plan][ndbc]") {
   namespace nd = mov::fetch::ndbc;
-  using std::chrono::year;
-  constexpr auto m = [](unsigned month) {
-    return nd::Monthly{.year = year{2026}, .month = std::chrono::month{month}};
-  };
-  STATIC_REQUIRE(nd::month_token(m(1)) == "1");
-  STATIC_REQUIRE(nd::month_token(m(9)) == "9");
-  STATIC_REQUIRE(nd::month_token(m(10)) == "a");
-  STATIC_REQUIRE(nd::month_token(m(12)) == "c");
-  STATIC_REQUIRE_FALSE(nd::month_token(m(0)).has_value());
-  STATIC_REQUIRE_FALSE(nd::month_token(m(13)).has_value());
-  STATIC_REQUIRE(nd::month_token(nd::MonthlyDecimal{
-                     .year = year{2026}, .month = nd::LateMonth::october}) ==
-                 "10");
-  STATIC_REQUIRE(nd::month_token(nd::MonthlyDecimal{
-                     .year = year{2026}, .month = nd::LateMonth::december}) ==
-                 "12");
   STATIC_REQUIRE(nd::month_of(nd::LateMonth::november) ==
                  std::chrono::November);
 }

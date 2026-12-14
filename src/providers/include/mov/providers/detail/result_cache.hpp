@@ -10,7 +10,9 @@
 // recently used out first.
 //
 // The Network's thread never copies a value: the job copies it on the
-// pool, inside the merge task, and inserts a shared_ptr to it. A hit hands
+// pool, inside the merge task, only when the cache would keep it (enabled()
+// and the byte bound, read on the Network's thread), and inserts a
+// shared_ptr to it. A hit hands
 // that shared_ptr to a pool task, which makes the consumer's own copy
 // there. Consumers own their values (no future and no value is shared),
 // and the O(n) copy is the pool's.
@@ -39,13 +41,9 @@ struct Cached {
 };
 
 /// Whether a fetch with this trail may be cached: a lenient fetch that lost
-/// a unit or a chain is not the whole answer (Ben 5).
+/// a unit or a chain is not the whole answer.
 [[nodiscard]] inline bool complete(const fetch::Trail& trail) {
-  return std::ranges::none_of(trail.warnings, [](const fetch::Warning& w) {
-    const auto* f = std::get_if<fetch::FetchWarning>(&w);
-    return f != nullptr and (std::holds_alternative<fetch::UnitFailed>(*f) or
-                             std::holds_alternative<fetch::ChainStopped>(*f));
-  });
+  return fetch::lost_units(trail).empty();
 }
 
 /// The trail a hit reports: what the data says (io warnings, absent slots,
@@ -83,7 +81,7 @@ class ResultCache {
   /// whole cache is not kept. The trail is stored as a hit reports it.
   template <class R, class V>
   void insert(R request, Cached<V> cached, std::size_t bytes) {
-    if (bytes > max_bytes_ or max_entries_ == 0) {
+    if (not keeps(bytes)) {
       return;
     }
     if (const auto it = locate<R, V>(request); it != entries_.end()) {
@@ -102,6 +100,17 @@ class ResultCache {
       entries_.pop_back();
     }
   }
+
+  /// Whether a value of `bytes` would be kept: never when the cache is off
+  /// (a bound of 0) or the value is larger than the whole cache.
+  [[nodiscard]] bool keeps(std::size_t bytes) const noexcept {
+    return enabled() and bytes <= max_bytes_;
+  }
+  /// Whether anything can be kept: neither bound is 0.
+  [[nodiscard]] bool enabled() const noexcept {
+    return max_entries_ != 0 and max_bytes_ != 0;
+  }
+  [[nodiscard]] std::size_t max_bytes() const noexcept { return max_bytes_; }
 
   [[nodiscard]] std::size_t size() const noexcept { return entries_.size(); }
   [[nodiscard]] std::size_t bytes() const noexcept { return bytes_; }

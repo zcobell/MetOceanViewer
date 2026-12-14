@@ -84,6 +84,9 @@ endforeach()
 # io's projection test starts threads to check that each gets its own PROJ
 # context (docs/core-design.md §5.9).
 set(std_thread_allowed "${driver}|^tests/io/test_projection\\.cpp$")
+# A continuation moves its finished future's result out through the one
+# helper that refuses an unfinished future (docs/providers-design.md §6.4).
+set(future_result_allowed "${driver}|^src/providers/include/mov/providers/take_finished\\.hpp$")
 # Each program's main() runs its event loop once.
 set(exec_allowed "${driver}|^src/[^/]+/main\\.cpp$")
 # The Windows atomic rename retries a file another process holds open, with a

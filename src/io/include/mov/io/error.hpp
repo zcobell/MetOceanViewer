@@ -273,6 +273,15 @@ using core::Cancelled;
 using Error =
     std::variant<FileError, ParseError, NcError, FormatError, Cancelled>;
 
+/// Whether a failed atomic write had already put its file in place: the
+/// rename was done, and syncing the directory that holds it failed
+/// (FileError fsync_dir). The target is replaced; only its durability is
+/// in doubt. On any other error the target is untouched.
+[[nodiscard]] inline bool target_replaced(const Error& error) noexcept {
+  const auto* file = std::get_if<FileError>(&error);
+  return file != nullptr and file->op == FileOp::fsync_dir;
+}
+
 /// Moves a narrow error into a layer's error variant `V`:
 /// `result.transform_error(lift<io::Error>)`. It compiles only when exactly
 /// the conversion is valid, and an `E` that already is a `V` passes through.

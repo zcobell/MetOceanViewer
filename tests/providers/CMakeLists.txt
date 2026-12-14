@@ -18,7 +18,6 @@ mov_add_test(
         test_user_agent.cpp
         test_qt_drive.cpp
         test_api_key.cpp
-        test_describe.cpp
         test_url.cpp
         test_providers.cpp
         test_network.cpp

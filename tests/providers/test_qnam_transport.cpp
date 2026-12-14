@@ -192,7 +192,7 @@ TEST_CASE("Retry-After in seconds and as a date against the server's Date",
     CHECK(response(c)->status == 429);
     CHECK(response(c)->retry_after == std::chrono::seconds{7});
   }
-  SECTION("a gzipped 429 is still a 429 with its Retry-After (Nate B1)") {
+  SECTION("a gzipped 429 is still a 429 with its Retry-After") {
     // Qt reports a status it has no error for as UnknownContentError (299),
     // the code it also uses for its decompression check: only a 2xx with
     // a compressed body is read as too large.
@@ -395,7 +395,7 @@ class MetaCallTap final : public QObject {
 
 TEST_CASE("an abort after the completion was posted, before its delivery",
           "[providers][qnam][abort]") {
-  // Bryce 6d: on_finished posted the completion to the receiver; the abort
+  // on_finished posted the completion to the receiver; the abort
   // lands between the post and the delivery. The completion is dropped.
   const LocalHttpServer server{
       [](const ReceivedRequest&) { return ServerReply{.body = "done"}; }};
@@ -420,7 +420,7 @@ TEST_CASE("an abort after the completion was posted, before its delivery",
 
 TEST_CASE("an owned transport destroyed mid-flight leaves nothing behind",
           "[providers][qnam][abort][asan]") {
-  // Bryce 7: an abort deletes its reply at once; the transport, destroyed
+  // An abort deletes its reply at once; the transport, destroyed
   // after (the Network's order: jobs, then the transport), finds nothing
   // and nothing deleted later touches it. ASan (asan-qt) checks the rest.
   const LocalHttpServer server{[](const ReceivedRequest&) {
@@ -514,7 +514,7 @@ TEST_CASE("redirects: the same origin, at most three; nowhere else",
     const Completion c = exchange(transport, get(server.url("/tls")));
     CHECK(failure(c) == TransportErrc::redirect_refused);
   }
-  SECTION("another host on the same port is refused (Nate N2)") {
+  SECTION("another host on the same port is refused") {
     const Completion c = exchange(transport, get(server.url("/host")));
     CHECK(failure(c) == TransportErrc::redirect_refused);
     CHECK(server.requests().size() == 1);

@@ -4,6 +4,7 @@
 mov_add_test(
     mov_fetch_tests
     SOURCES
+        test_describe.cpp
         test_error.cpp
         test_gate.cpp
         test_machine.cpp

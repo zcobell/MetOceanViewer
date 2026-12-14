@@ -156,7 +156,7 @@ struct DatumsRequest {
 
 /// One station's datums.json and its request.
 struct DatumsUnit {
-  coops::DatumsUnit station;
+  coops::DatumStation station;
   io::wire::Composed request;
   friend bool operator==(const DatumsUnit&, const DatumsUnit&) = default;
 };
@@ -175,7 +175,7 @@ struct DatumsPage {
   friend bool operator==(const DatumsPage&, const DatumsPage&) = default;
 };
 
-/// Stage 2: one datums.json per station (fetch::coops::DatumsUnit). The
+/// Stage 2: one datums.json per station (fetch::coops::DatumStation). The
 /// value is the catalog: every listed station, each with its datums where
 /// they came back (io::wire::coops::with_datums folded over the listed
 /// entries), so a station whose datums.json failed (lenient) stays without

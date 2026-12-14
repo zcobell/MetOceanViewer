@@ -30,16 +30,8 @@ namespace mov::cli {
     const core::StationId<core::provider::Ndbc>& station,
     const NdbcFetch& fetch);
 
-/// An upper estimate of the samples one station's fetch holds: the range
-/// over the finest cadence the request can deliver, times the columns it
-/// fetches. CO-OPS: the product's interval (a pair two columns, wind three);
-/// USGS instantaneous values one a minute (the finest USGS serves), daily
-/// values one a day; NDBC one row every 10 minutes of its 14 columns.
-[[nodiscard]] std::uint64_t estimated_samples(const CoopsFetch& fetch);
-[[nodiscard]] std::uint64_t estimated_samples(const UsgsFetch& fetch);
-[[nodiscard]] std::uint64_t estimated_samples(const NdbcFetch& fetch);
-
-/// The run's estimate (per station times stations, saturating) against
+/// The run's estimate (fetch::estimated_samples per station, times
+/// stations, saturating) against
 /// `max_samples`: above it, too_many_samples, which suggests a shorter
 /// range, fewer stations or a larger --max-samples.
 [[nodiscard]] std::expected<void, UsageError> check_memory(

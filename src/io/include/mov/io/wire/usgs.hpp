@@ -223,7 +223,7 @@ struct Next {
 /// The link the API adds to every full last page of a cursor chain:
 /// `offset` and `limit` both the page's number of features, no `cursor`.
 /// From a chain's later page it re-reads the window from that offset of
-/// its start (recorded 2026-10-15: a cycle), so P7 follows it only from a
+/// its start (recorded 2026-10-15: a cycle), so fetch follows it only from a
 /// chain's first page (where it reads the rest of an offset-paged result,
 /// or an empty page) and otherwise ends the chain.
 struct OffsetEcho {
@@ -311,9 +311,9 @@ using Reply = std::variant<Read<Page>, ServiceError>;
 /// unit the epoch's unit, datum the registry's (registry_quantity).
 /// Warnings: `provisional_samples` (subject `usgs:approval_status`) for
 /// "Provisional" samples; `qualified_samples` per qualifier (subject: the
-/// qualifier, at most 16 distinct, the rest under `...`; P7 sums the pages'
-/// warnings by code and subject without applying the cap again); times out
-/// of order put in order (times_reordered, duplicate_times_dropped,
+/// qualifier, at most 16 distinct, the rest under `...`; the spec sums the
+/// pages' warnings by code and subject without applying the cap again); times
+/// out of order put in order (times_reordered, duplicate_times_dropped,
 /// conflicting_duplicate_times, subject `usgs:continuous`).
 /// Errors (io::Error): ParseError `not_json`; `too_large` (nesting past
 /// max_json_depth, a body over ctx.limits.max_text_bytes, more features

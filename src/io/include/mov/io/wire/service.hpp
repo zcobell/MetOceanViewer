@@ -14,14 +14,13 @@
 
 /// What a response body says before any parser reads its data
 /// (docs/providers-design.md sections 4.2 and 4.3): data, no data, or a
-/// refusal by the service. The fetch layer reports the last two as its own
-/// NoData and ServiceError alternatives (section 5.1), which are these.
+/// refusal by the service. What a caller does with each is its own policy.
 namespace mov::io::wire {
 
 /// Why a service refused a request whose HTTP exchange succeeded.
 enum class ServiceErrc : std::uint8_t {
   /// CO-OPS "The station is not a valid station or there is system error.":
-  /// a bad id or a passing outage, so it is retried once (section 5.3).
+  /// a bad id, or a passing outage of the service.
   station_or_system,
   /// The station does not serve the datum, or the request named none.
   datum_unavailable,
@@ -30,8 +29,7 @@ enum class ServiceErrc : std::uint8_t {
   /// A parameter the service refused (a date, a product, a list type).
   invalid_parameter,
   /// The service's gateway failed in front of it ("Network error
-  /// communicating with endpoint"): transient, so retried with backoff as a
-  /// 5xx is (section 5.3).
+  /// communicating with endpoint"), a transient failure.
   gateway,
   api_key_invalid,
   /// A body that is not what the endpoint serves: markup where JSON or text
@@ -87,8 +85,7 @@ class ServiceError {
   std::string text_;
 };
 
-/// The service has no data for the request: not a failure (a gap when
-/// windows are stitched; section 5.6).
+/// The service says it has no data for the request: not a refusal.
 struct NoData {
   friend constexpr bool operator==(NoData, NoData) = default;
 };

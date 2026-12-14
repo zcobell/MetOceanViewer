@@ -27,6 +27,7 @@
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/imeds.hpp"
+#include "mov/io/part.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/series_json.hpp"
 #include "mov/io/station_netcdf.hpp"
@@ -160,20 +161,19 @@ struct Schema {
   }
 };
 
-/// The series in the unit of the variable's metadata.
+/// The series in the unit of the variable's metadata (the first station's:
+/// io's fold rule), unless that variable has no unit.
 std::expected<core::TimeSeries, UnitConflict> in_unit_of(
     const core::Variable& variable, core::TimeSeries s,
     const core::StationKey& station) {
-  const auto& unit = variable.meta.unit();
-  if (not unit or s.meta().unit() == unit) {
+  if (not variable.meta.unit()) {
     return s;
   }
-  auto converted = core::convert(std::move(s), *unit);
-  if (not converted) {
-    return std::unexpected{
-        UnitConflict{.station = station, .quantity = variable.meta.quantity()}};
-  }
-  return *std::move(converted);
+  return io::to_unit_of(variable.meta, std::move(s))
+      .transform_error([&](const io::UnitMismatch&) {
+        return UnitConflict{.station = station,
+                            .quantity = variable.meta.quantity()};
+      });
 }
 
 }  // namespace
@@ -186,9 +186,16 @@ Written write_series(const FileOutput& output, const SeriesData& data,
 }
 
 std::expected<io::Read<std::string>, io::Error> format_series(
-    const SeriesData& data, TextFormat format) {
-  return std::visit([&](const auto& d) { return format_text(d, format); },
-                    data);
+    const SeriesData& data, TextFormat format, const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return std::unexpected{io::Error{io::Cancelled{}}};
+  }
+  auto text =
+      std::visit([&](const auto& d) { return format_text(d, format); }, data);
+  if (stop.stop_requested()) {
+    return std::unexpected{io::Error{io::Cancelled{}}};
+  }
+  return text;
 }
 
 std::size_t samples_in(const SeriesData& data) {

@@ -22,7 +22,7 @@
 #include <variant>
 #include <vector>
 
-#include "command_result.hpp"
+#include "commands.hpp"
 #include "mov/cli/command.hpp"
 #include "mov/cli/describe.hpp"
 #include "mov/cli/outcome.hpp"
@@ -705,8 +705,8 @@ Written write_series(const FileOutput& output,
 
 /// Writes the data to a file and reports the writer's warnings. A stop
 /// (the interrupt) before the rename leaves the target as it was: the run
-/// ends interrupted. Once the file is in place the run has succeeded
-/// (`committed`), whatever the flag says later.
+/// ends interrupted. Once the file is in place it is `committed`, whatever
+/// the flag says later, even when syncing its directory then failed.
 CommandResult write_file(const FileOutput& output, const Series& series,
                          const Context& context) {
   const Written written = std::visit(
@@ -717,7 +717,9 @@ CommandResult write_file(const FileOutput& output, const Series& series,
       return CommandResult{.outcome = RunOutcome::interrupted};
     }
     context.reporter.report(describe(written.error(), output.path));
-    return CommandResult{.outcome = RunOutcome::failed};
+    // A failed directory sync after the rename: the file is in place.
+    return CommandResult{.outcome = RunOutcome::failed,
+                         .committed = io::target_replaced(written.error())};
   }
   for (const io::Warning& warning : *written) {
     context.reporter.report(describe(warning, output.path));

@@ -60,7 +60,7 @@ FakeResponse one_station(const HttpRequest& /*r*/) {
 io::NdbcCatalog recorded_ndbc() {
   auto fake = fake_network(active_stations,
                            NetworkOptions{.clock_start = at(2026, 10, 1)});
-  const auto r = finish(CatalogProvider{*fake.network}.fetch<Ndbc>());
+  const auto r = finish(CatalogBuilder{*fake.network}.fetch<Ndbc>());
   REQUIRE(r);
   REQUIRE(*r);
   return (*r)->value;
@@ -94,7 +94,7 @@ FakeResponse coops_lists(const HttpRequest& r) {
 TEST_CASE("an NDBC catalog built from the active station list",
           "[providers][catalog]") {
   auto fake = fake_network(active_stations);
-  CatalogProvider provider{*fake.network};
+  CatalogBuilder provider{*fake.network};
   const auto r = finish(provider.fetch<Ndbc>());
   REQUIRE(r);
   REQUIRE(*r);
@@ -110,7 +110,7 @@ TEST_CASE("an NDBC catalog built from the active station list",
 TEST_CASE("a CO-OPS catalog built from the lists and each station's datums",
           "[providers][catalog]") {
   auto fake = fake_network(coops_lists);
-  CatalogProvider provider{*fake.network};
+  CatalogBuilder provider{*fake.network};
   const auto r = finish(provider.fetch<Coops>());
   REQUIRE(r);
   REQUIRE(*r);
@@ -184,7 +184,7 @@ TEST_CASE("a refresh with under half the stations is refused (§7)",
   // The current catalog: the recorded list.
   auto full = fake_network(active_stations,
                            NetworkOptions{.clock_start = at(2026, 10, 1)});
-  const auto current = finish(CatalogProvider{*full.network}.fetch<Ndbc>());
+  const auto current = finish(CatalogBuilder{*full.network}.fetch<Ndbc>());
   REQUIRE(current);
   REQUIRE(*current);
   REQUIRE((*current)->value.size() > 2);
@@ -221,12 +221,12 @@ TEST_CASE("a failed refresh keeps the catalog in use",
 
 TEST_CASE("a lenient build that lost a unit does not replace the catalog",
           "[providers][catalog][store]") {
-  // Nate S2: the metadata API's met list is down; the other three lists
+  // The metadata API's met list is down; the other three lists
   // and the datums build a smaller catalog, which is not the whole list.
   const mov::test::ScratchDir dir;
   auto full =
       fake_network(coops_lists, NetworkOptions{.clock_start = at(2026, 10, 1)});
-  const auto current = finish(CatalogProvider{*full.network}.fetch<Coops>());
+  const auto current = finish(CatalogBuilder{*full.network}.fetch<Coops>());
   REQUIRE(current);
   REQUIRE(*current);
 
@@ -251,7 +251,7 @@ TEST_CASE("a CO-OPS refresh that lost most datum tables is refused",
   const mov::test::ScratchDir dir;
   auto full =
       fake_network(coops_lists, NetworkOptions{.clock_start = at(2026, 10, 1)});
-  const auto current = finish(CatalogProvider{*full.network}.fetch<Coops>());
+  const auto current = finish(CatalogBuilder{*full.network}.fetch<Coops>());
   REQUIRE(current);
   REQUIRE(*current);
   // Every datums.json answers "no data": a complete build, every station
@@ -326,8 +326,7 @@ TEST_CASE("a clock behind the snapshot's build still loads it",
 
 TEST_CASE("cancelChain on a refresh reaches the build through unwrap()",
           "[providers][catalog][store][cancel]") {
-  // Bryce 6c: refresh() is fetch().then(...).unwrap(); cancelling the
-  // outer future cancels the build's job.
+  // Cancelling the future refresh() returns cancels the build's job.
   const mov::test::ScratchDir dir;
   auto fake = fake_network(
       [](const HttpRequest&) { return FakeResponse{.hang = true}; });

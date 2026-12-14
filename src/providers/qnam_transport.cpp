@@ -184,8 +184,7 @@ struct State {
   // UnknownContentError (299), the status kept. It also reports statuses it
   // has no error for (a 429 among them) as 299. So the cap applies to a
   // body the machine reads (a 2xx, a CO-OPS 400: decision 40); any other
-  // status is a response for the machine, its Retry-After included (Nate
-  // B1).
+  // status is a response for the machine, its Retry-After included.
   if (error == QNetworkReply::UnknownContentError and
       reply.hasRawHeader("Content-Encoding") and
       fetch::reads_body(fetch::classify(s.origin, status.toInt()))) {

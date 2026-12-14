@@ -17,24 +17,31 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "cassette.hpp"
 #include "fake_transport.hpp"
+#include "mov/cli/qt/runner.hpp"
+#include "mov/cli/series_output.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -549,9 +556,15 @@ TEST_CASE("--record-cassette: what the tests replay", "[cli][qt][fetch]") {
   const QJsonObject e = exchanges.at(0).toObject();
   CHECK(e.value("url").toString() == r.log->urls().front());
   CHECK(e.value("status").toInt() == 200);
-  CHECK(e.value("body").toString() ==
-        "providers/cassettes/recorded_coops/body1.json");
-  CHECK(slurp(recorded / "body1.json") ==
+  // bodyN-<16 hex digits of the body's FNV-1a>.json
+  const std::string body = e.value("body").toString().toStdString();
+  constexpr std::string_view dir_prefix{"providers/cassettes/recorded_coops/"};
+  REQUIRE(body.starts_with(dir_prefix));
+  const std::string file = body.substr(dir_prefix.size());
+  CHECK(file.starts_with("body1-"));
+  CHECK(file.size() == std::string_view{"body1-0123456789abcdef.json"}.size());
+  CHECK(file.ends_with(".json"));
+  CHECK(slurp(recorded / file) ==
         slurp(mov::test::fixture(
             "providers/cassettes/coops_water_level/body1.json")));
 }
@@ -639,6 +652,7 @@ TEST_CASE("--record-cassette: a strict failure saves what came, once",
   const auto recorded = dir.path() / "strict_coops";
   std::filesystem::create_directories(recorded);
   spit(recorded / "body7.json", "stale");
+  spit(recorded / "body1.json", "an earlier recording's, unhashed name");
   const auto answer = Cassette::load("coops_water_level").script();
   const auto r =
       QtCli{[answer](const HttpRequest& q) {
@@ -670,6 +684,7 @@ TEST_CASE("--record-cassette: a strict failure saves what came, once",
                 recorded.string()});
   CHECK(r.code == 1);
   CHECK(not std::filesystem::exists(recorded / "body7.json"));
+  CHECK(not std::filesystem::exists(recorded / "body1.json"));
   CHECK(std::filesystem::exists(recorded / "exchanges.json"));
 }
 
@@ -941,4 +956,186 @@ TEST_CASE("fetch --units --partial: a station not converted is left out",
     CHECK(r.err.find(std::format("warning: {}", refused)) != std::string::npos);
     CHECK(not std::filesystem::exists(out));
   }
+}
+
+// ---- the writer pool: interrupts, failures, exceptions ----------------------
+
+namespace {
+
+/// A writer that polls the flag (as io's writers do) and then does `then`.
+template <class Then>
+mov::cli::qt::WriteSeries polling_writer(Then then) {
+  return [then](const mov::cli::FileOutput& output,
+                const mov::cli::SeriesData& /*data*/,
+                std::chrono::sys_seconds /*now*/,
+                const core::StopToken& stop) -> mov::cli::Written {
+    return then(output, stop.stop_requested());
+  };
+}
+
+}  // namespace
+
+TEST_CASE("fetch --units: an interrupt during the conversion, nothing written",
+          "[cli][qt][fetch][units][interrupt]") {
+  const mov::test::ScratchDir dir;
+  const auto out = dir.path() / "never.csv";
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto r = QtCli{cassette.script(), dir.path()}.interrupt_in_writer().run(
+      with(pensacola_hour, {"--catalog", coops_catalog(), "-o", out.string(),
+                            "--units", "english"}));
+  INFO(r.err);
+  CHECK(r.code == 130);
+  CHECK(not std::filesystem::exists(out));
+  CHECK(r.err.find("error") == std::string::npos);
+}
+
+TEST_CASE("fetch: an interrupt during the write, before the runner hears it",
+          "[cli][qt][fetch][interrupt]") {
+  const mov::test::ScratchDir dir;
+  const auto out = dir.path() / "never.csv";
+  bool polled = false;
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto r =
+      QtCli{cassette.script(), dir.path()}
+          .interrupt_in_writer()
+          .writer(polling_writer([&polled](const mov::cli::FileOutput&,
+                                           bool stopped) -> mov::cli::Written {
+            polled = stopped;
+            return std::unexpected{io::Error{io::Cancelled{}}};
+          }))
+          .run(with(pensacola_hour,
+                    {"--catalog", coops_catalog(), "-o", out.string()}));
+  INFO(r.err);
+  CHECK(polled);  // the flag was set when the writer looked
+  CHECK(r.code == 130);
+  CHECK(r.err.find("error") == std::string::npos);
+}
+
+TEST_CASE("fetch: a directory sync that failed after the rename is committed",
+          "[cli][qt][fetch][interrupt]") {
+  // The flag is set too: the file is in place, so the run is not 130 (which
+  // promises an untouched target) but failed, with the error reported.
+  const mov::test::ScratchDir dir;
+  const auto out = dir.path() / "placed.csv";
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto r =
+      QtCli{cassette.script(), dir.path()}
+          .interrupt_in_writer()
+          .writer(polling_writer([](const mov::cli::FileOutput& o,
+                                    bool /*stopped*/) -> mov::cli::Written {
+            return std::unexpected{io::Error{io::FileError{
+                .op = io::FileOp::fsync_dir,
+                .path = o.path,
+                .ec = std::make_error_code(std::errc::io_error)}}};
+          }))
+          .run(with(pensacola_hour,
+                    {"--catalog", coops_catalog(), "-o", out.string()}));
+  INFO(r.err);
+  CHECK(r.code == 1);
+  CHECK(r.err.find("error: ") != std::string::npos);
+  CHECK(r.err.find("placed.csv") != std::string::npos);
+}
+
+TEST_CASE("fetch: a writer that throws fails the run, nothing escapes",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto out = dir.path() / "never.csv";
+  const auto run = [&](auto thrower) {
+    const auto cassette = Cassette::load("coops_water_level");
+    return QtCli{cassette.script(), dir.path()}
+        .writer(std::move(thrower))
+        .run(with(pensacola_hour, {"--catalog", coops_catalog(), "-o",
+                                   out.string(), "--diagnostics", "json"}));
+  };
+  SECTION("out of memory") {
+    const auto r = run(polling_writer(
+        [](const mov::cli::FileOutput&, bool) -> mov::cli::Written {
+          throw std::bad_alloc{};
+        }));
+    INFO(r.err);
+    CHECK(r.code == 1);
+    CHECK(r.err.find("\"out_of_memory\"") != std::string::npos);
+  }
+  SECTION("anything else") {
+    const auto r = run(polling_writer(
+        [](const mov::cli::FileOutput&, bool) -> mov::cli::Written {
+          throw std::runtime_error{"boom"};
+        }));
+    INFO(r.err);
+    CHECK(r.code == 1);
+    CHECK(r.err.find("\"internal\"") != std::string::npos);
+  }
+  CHECK(not std::filesystem::exists(out));
+}
+
+TEST_CASE("fetch --timeout: a fetch past its deadline fails, exit 1",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto start = std::chrono::steady_clock::now();
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{.hang = true}; },
+            dir.path()}
+          .run(with(pensacola_hour,
+                    {"--catalog", coops_catalog(), "-o", "-", "--format", "csv",
+                     "--timeout", "1", "--diagnostics", "json"}));
+  INFO(r.err);
+  CHECK(r.code == 1);
+  CHECK(r.err.find("\"fetch.deadline_exceeded\"") != std::string::npos);
+  CHECK(std::chrono::steady_clock::now() - start >= std::chrono::seconds{1});
+  CHECK(r.log->count(mov::providers::test::FakeLog::Kind::aborted) == 1);
+}
+
+TEST_CASE("fetch usgs --api-key-file: the key goes to the transport",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto key_file = dir.path() / "key";
+  spit(key_file, "file-key-value\n");
+  namespace fs = std::filesystem;
+  fs::permissions(key_file, fs::perms::owner_read | fs::perms::owner_write,
+                  fs::perm_options::replace);
+  const std::vector<std::string> args{"fetch",
+                                      "usgs",
+                                      "--station",
+                                      "USGS-01646500",
+                                      "--parameter",
+                                      "00060",
+                                      "--start",
+                                      "2026-10-01T00:00:00Z",
+                                      "--end",
+                                      "2026-10-01T02:00:00Z",
+                                      "--catalog",
+                                      potomac(dir.path()).string(),
+                                      "--api-key-file",
+                                      key_file.string(),
+                                      "-o",
+                                      "-",
+                                      "--format",
+                                      "csv"};
+  SECTION("a file only its owner reads") {
+    const auto r =
+        QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}
+            .env_key("environment-key-value")
+            .run(args);
+    INFO(r.err);
+    REQUIRE(r.log != nullptr);
+    REQUIRE(not r.log->requests.empty());
+    // --api-key-file wins over MOV_USGS_API_KEY.
+    for (const HttpRequest& request : r.log->requests) {
+      CHECK((request.api_key.has_value() and
+             request.api_key->reveal() == "file-key-value"));
+    }
+    CHECK(r.err.find("file-key-value") == std::string::npos);
+    CHECK(r.out.find("file-key-value") == std::string::npos);
+  }
+#if !defined(_WIN32)
+  SECTION("a file others can read is a usage error, nothing sent") {
+    fs::permissions(key_file, fs::perms::others_read, fs::perm_options::add);
+    const auto r =
+        QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}
+            .run(args);
+    CHECK(r.code == 2);
+    CHECK(r.err.find("--api-key-file") != std::string::npos);
+    CHECK(r.log == nullptr);
+  }
+#endif
 }

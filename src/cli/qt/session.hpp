@@ -8,7 +8,9 @@
 #include <QFuture>
 #include <QObject>
 #include <QThreadPool>
+#include <QtConcurrent/QtConcurrentRun>
 #include <chrono>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -16,6 +18,9 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -34,8 +39,16 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/io/text_file.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/take_finished.hpp"
 
 namespace mov::cli::qt::detail {
+
+/// How a write on the writer pool ended: what to report, in order, and the
+/// run's result.
+struct Ending {
+  std::vector<Diagnostic> diagnostics;
+  CommandResult result;
+};
 
 /// What every session uses; the pointers outlive the session.
 struct RunContext {
@@ -50,9 +63,6 @@ struct RunContext {
   std::optional<std::filesystem::path> cassette_dir{};
 };
 
-/// One command's run. A QObject so that it is the context of its own
-/// continuations (then(this, ...)): destroying it, when the runner starts
-/// another command or goes, drops every continuation still queued.
 /// The catalog a command selects from, and how to name it in a message.
 template <io::CatalogProvider P>
 struct CatalogInUse {
@@ -67,34 +77,113 @@ using CatalogLoad = std::expected<CatalogInUse<P>, Diagnostic>;
 inline constexpr std::uintmax_t max_stations_file_bytes = std::uintmax_t{1}
                                                           << 20;
 
+/// Runs `task` on the writer pool through guarded(): an exception becomes
+/// `on_throw(<its Diagnostic>)`, so nothing escapes the pool thread.
+template <class Task, class OnThrow>
+[[nodiscard]] auto run_guarded(QThreadPool* pool, Task task, OnThrow on_throw)
+    -> QFuture<std::invoke_result_t<Task&>> {
+  return QtConcurrent::run(pool,
+                           [task = std::move(task),
+                            on_throw = std::move(on_throw)]() mutable noexcept {
+                             return guarded(task, on_throw);
+                           });
+}
+
+/// Cancels `chain`, the future of a fetch's continuation, unless it has
+/// finished (nothing left to stop), and lets it go. Never cancelChain() a
+/// finished chain: under Qt 6.11 that deadlocked on the main thread (a
+/// self-held mutex in QFutureInterfaceBase::cancelChain, caught by
+/// mov_cli_qt_tests under --repeat until-fail) for a chain whose parent, a
+/// pool task, had finished.
+inline void cancel_unfinished(QFuture<void>& chain) {
+  if (chain.isValid() and not chain.isFinished()) {
+    chain.cancelChain();
+  }
+  chain = QFuture<void>{};
+}
+
+/// One command's run. A QObject so that it is the context of its own
+/// continuations (then(this, ...)): destroying it, when the runner starts
+/// another command or goes, drops every continuation still queued. Each
+/// continuation takes its future and moves the result out (take_finished;
+/// data_providers.hpp).
 class Session : public QObject {
  public:
-  Session(RunContext context, std::function<void(CommandResult)> done)
-      : ctx_{std::move(context)}, done_{std::move(done)} {}
+  Session(RunContext context, std::function<void(CommandResult)> done);
   Session(const Session&) = delete;
   Session& operator=(const Session&) = delete;
   Session(Session&&) = delete;
   Session& operator=(Session&&) = delete;
-  ~Session() override = default;
+  ~Session() override;
 
   virtual void begin() = 0;
-  virtual void interrupt() = 0;
+
+  /// The interrupt: cancels what is pending (cancel_pending), then ends the
+  /// run as interrupted, unless a write is in progress: that stops on the
+  /// flag and ends the run itself (write_then).
+  void interrupt();
 
  protected:
+  /// Where the run is. A write's continuation ends the run, interrupted
+  /// or not: an interrupt during the write only cancels what is pending.
+  enum class Phase : std::uint8_t {
+    running,  ///< loading, fetching
+    writing,  ///< a write_then task is on the writer pool
+    done,     ///< finished (a recording may still be saving)
+  };
+
+  /// Cancels every fetch the session has pending (cancel_unfinished on the
+  /// futures of their continuations). A catalog load is not held or
+  /// cancelled: a --catalog read polls the stop flag, the store's read is
+  /// short, and the load's continuation is dropped with the session or
+  /// returns at once once the run has finished.
+  virtual void cancel_pending() = 0;
+
+  [[nodiscard]] bool running() const noexcept {
+    return phase_ == Phase::running;
+  }
+  /// Whether the user asked the run to stop: the flag, which decides
+  /// between interrupted and failed (an interrupt may arrive before the
+  /// runner hears of it).
+  [[nodiscard]] bool interrupted() const {
+    return ctx_.config->interrupted.stop_requested();
+  }
+
   /// Ends the run, once: saves the recording first when there is one (and
-  /// the run was not interrupted), then calls `done`.
+  /// the run was not interrupted), then calls `done`, queued.
   void finish(CommandResult result);
   /// Reports a usage error and ends the run with it.
   void usage(const UsageError& error);
   void report(const Diagnostic& diagnostic) const {
     ctx_.reporter->report(diagnostic);
   }
-  [[nodiscard]] bool finished() const noexcept { return finished_; }
+
+  /// Runs `task` (which returns an Ending) on the writer pool, then reports
+  /// its diagnostics and ends the run with its result. An exception in the
+  /// task is a failed run with its Diagnostic. The task polls the flag;
+  /// the run is interrupted when the flag says so and nothing was
+  /// committed (run.cpp decides the exit code the same way).
+  template <class Task>
+  void write_then(Task task) {
+    phase_ = Phase::writing;
+    std::ignore =
+        run_guarded(ctx_.writer, std::move(task), [](Diagnostic d) {
+          return Ending{.diagnostics = {std::move(d)},
+                        .result = CommandResult{.outcome = RunOutcome::failed}};
+        }).then(this, [this](QFuture<Ending> f) {
+          end_with(providers::take_finished(f));
+        });
+  }
 
   /// Reports the load's warnings; when it failed, reports that and ends
-  /// the run (failed). Whether the catalog is there to use.
+  /// the run (failed), or, when the flag stopped it, ends the run as
+  /// interrupted with nothing reported. Whether the catalog is there to use.
   template <io::CatalogProvider P>
   [[nodiscard]] bool accept(const CatalogLoad<P>& loaded) {
+    if (not loaded and interrupted()) {
+      finish(CommandResult{.outcome = RunOutcome::interrupted});
+      return false;
+    }
     if (not loaded) {
       report(loaded.error());
       finish(CommandResult{.outcome = RunOutcome::failed});
@@ -107,11 +196,11 @@ class Session : public QObject {
   }
 
   /// The selection with its stations file read (a small file, read once
-  /// before anything starts); nullopt when that failed, reported and
-  /// finished.
+  /// before anything starts), or nullopt: reading or parsing the file
+  /// failed, which was reported and finished the run.
   template <io::CatalogProvider P>
-  std::optional<ResolvedSelection<P>> resolve(const Selection<P>& selection,
-                                              HelpTopic topic) {
+  std::optional<ResolvedSelection<P>> resolve_or_finish(
+      const Selection<P>& selection, HelpTopic topic) {
     return std::visit(
         core::Overloaded{
             [&](const StationsFile& file)
@@ -127,6 +216,9 @@ class Session : public QObject {
   RunContext ctx_;
 
  private:
+  /// The write's diagnostics reported, then the run ended with its result
+  /// (a write cancelled by the flag reports nothing).
+  void end_with(Ending ending);
   void deliver(CommandResult result);
 
   template <io::CatalogProvider P>
@@ -149,7 +241,7 @@ class Session : public QObject {
   }
 
   std::function<void(CommandResult)> done_;
-  bool finished_{false};
+  Phase phase_{Phase::running};
 };
 
 [[nodiscard]] std::unique_ptr<Session> fetch_session(
@@ -159,7 +251,11 @@ class Session : public QObject {
     RunContext context, StationsCommand command,
     std::function<void(CommandResult)> done);
 
-// ---- shared steps -----------------------------------------------------------
+// ---- shared steps (defined in runner.cpp) -----------------------------------
+
+/// The run's clock: NetworkOptions::clock_start (replays, tests), else the
+/// system clock.
+[[nodiscard]] core::Time clock_of(const RunnerConfig& config);
 
 /// `file` when given (--catalog), else the store's (the snapshot compiled
 /// in, or the newer cache). Read on the pool; the future is consumed with
@@ -194,7 +290,5 @@ struct Label {
 /// The fetch's warnings, each with the station.
 [[nodiscard]] std::vector<Diagnostic> station_warnings(
     std::string_view station, const fetch::Trail& trail);
-/// Whether a lenient fetch left some of its units out.
-[[nodiscard]] bool lost_units(const fetch::Trail& trail) noexcept;
 
 }  // namespace mov::cli::qt::detail

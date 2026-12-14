@@ -34,7 +34,7 @@ constexpr bool all_in_error(std::variant<A...>* /*tag*/) {
 }
 static_assert(all_in_error(static_cast<mov::io::Error*>(nullptr)));
 static_assert(std::variant_size_v<Error> ==
-              std::variant_size_v<mov::io::Error> + 18);
+              std::variant_size_v<mov::io::Error> + 19);
 static_assert(detail::unique_alternatives<Error>);
 static_assert(not detail::unique_alternatives<std::variant<int, int>>);
 
@@ -57,6 +57,18 @@ TEST_CASE("lift_io keeps the io error as it is", "[fetch][error]") {
       .path = "a",
       .ec = std::make_error_code(std::errc::io_error)};
   CHECK(lift_io(file) == Error{file});
+}
+
+TEST_CASE("as_io undoes lift_io, and is nothing for fetch's own errors",
+          "[fetch][error]") {
+  const mov::io::ParseError parse =
+      mov::io::ParseError::make(mov::io::ParseErrc::bad_date, {.line = 2}, "x");
+  CHECK(as_io(lift_io(parse)) == mov::io::Error{parse});
+  CHECK(as_io(lift_io(mov::core::Cancelled{})) ==
+        mov::io::Error{mov::core::Cancelled{}});
+  CHECK(not as_io(Error{OutOfMemory{}}));
+  CHECK(not as_io(Error{TaskFailed{}}));
+  CHECK(not as_io(Error{MetaMismatch{.column = key}}));
 }
 
 TEST_CASE("lift_merge keeps the merge error as it is", "[fetch][error]") {
@@ -100,4 +112,21 @@ TEST_CASE("the trail is a monoid: warnings in order, stats summed",
         mov::io::WarningCode::epoch_used);
   const Fetched<int> f{.value = 7, .trail = ab};
   CHECK(f.value == 7);
+}
+
+TEST_CASE("lost_units names the units a lenient fetch left out, in order",
+          "[fetch][error]") {
+  const UnitLabel a = Resolution{.page = 0};
+  const UnitLabel b = CatalogPart{.index = 3};
+  const Trail t{
+      .warnings = {mov::io::Warning{.code =
+                                        mov::io::WarningCode::times_reordered},
+                   FetchWarning{UnitFailed{.unit = a, .error = NoData{}}},
+                   FetchWarning{Retried{.unit = b, .attempts = 2}},
+                   FetchWarning{PartlyAbsent{.unit = a, .slot = 1}},
+                   FetchWarning{ChainStopped{.unit = b, .error = NoData{}}},
+                   FetchWarning{FellBack{.from = a, .to = b}}},
+      .stats = {}};
+  CHECK(lost_units(t) == std::vector<UnitLabel>{a, b});
+  CHECK(lost_units(Trail{}).empty());
 }

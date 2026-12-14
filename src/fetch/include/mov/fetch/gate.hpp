@@ -5,7 +5,7 @@
 
 // The admission gate (docs/providers-design.md §5.3, §6.3): which queued
 // exchange of which job may start now, per origin. A second pure state
-// machine beside the fetch machine; P7's Qt gate drives it (feeds the
+// machine beside the fetch machine; the providers' Network drives it (feeds the
 // calls, starts what it admits, sets a timer for next_wake()).
 
 #include <algorithm>

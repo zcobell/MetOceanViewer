@@ -307,8 +307,8 @@ add_test(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/third_party_include/run.cmake"
 )
 
-# A package ships real station snapshots, never the empty placeholders
-# (Nate N7): checked in the package presets (MOV_REQUIRE_STATION_SNAPSHOTS),
+# A package ships real station snapshots, never the empty placeholders:
+# checked in the package presets (MOV_REQUIRE_STATION_SNAPSHOTS),
 # the check's twin everywhere. The checker (tests/io/check_station_snapshots.cpp)
 # reads each data/stations/<provider>.json.gz as the program does (decision 44).
 if(MOV_REQUIRE_STATION_SNAPSHOTS)

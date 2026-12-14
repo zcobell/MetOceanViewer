@@ -9,16 +9,20 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <random>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "mov/core/daily_series.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/timeseries.hpp"
@@ -344,4 +348,117 @@ TEST_CASE("metas agree after any successful combine", "[io][part][property]") {
   }
   CHECK(merged > 0);
   CHECK(refused > 0);
+}
+
+// ---- daily values (fold_daily)
+// -----------------------------------------------
+
+namespace {
+
+namespace cu = core::usgs;
+using mov::io::fold_daily;
+
+std::chrono::local_days sep(int d) {
+  return std::chrono::local_days{std::chrono::year{2026} / 9 / 1} +
+         std::chrono::days{d};
+}
+
+core::DailySeries daily(core::SeriesMeta m, const std::vector<int>& days,
+                        double value,
+                        cu::StatisticId statistic = cu::StatisticId::mean()) {
+  std::vector<std::chrono::local_days> ds;
+  std::vector<core::Sample> samples;
+  for (const int d : days) {
+    ds.push_back(sep(d));
+    samples.push_back(v(value + d));
+  }
+  return *core::DailySeries::make(std::move(m), std::move(ds),
+                                  std::move(samples), statistic);
+}
+
+/// Up to 8 strictly increasing days on a coarse grid, so days collide
+/// across series.
+core::DailySeries random_daily(std::mt19937_64& rng) {
+  std::uniform_int_distribution<int> count{0, 8};
+  std::uniform_int_distribution<int> slot{0, 20};
+  std::vector<int> days;
+  for (int i = count(rng); i > 0; --i) {
+    days.push_back(slot(rng));
+  }
+  std::ranges::sort(days);
+  const auto [first, last] = std::ranges::unique(days);
+  days.erase(first, last);
+  return daily(meta(meter), days, slot(rng));
+}
+
+}  // namespace
+
+TEST_CASE("fold_daily: the union by day, the first series winning ties",
+          "[io][part][daily]") {
+  const auto r = fold_daily(daily(meta(meter), {1, 2}, 0.0),
+                            {daily(meta(meter), {2, 3}, 100.0)});
+  REQUIRE(r);
+  REQUIRE(r->value.size() == 3);
+  CHECK(r->value.samples()[1].value() == 2.0);
+  REQUIRE(r->warnings.size() == 1);
+  CHECK(r->warnings[0].code == WarningCode::duplicate_times_dropped);
+  CHECK(r->warnings[0].subject == "water_level");
+  CHECK(r->warnings[0].count == 1);
+}
+
+TEST_CASE("fold_daily converts later series to the first's unit",
+          "[io][part][daily]") {
+  const auto r =
+      fold_daily(daily(meta(meter), {1}, 0.0), {daily(meta(foot), {2}, 8.0)});
+  REQUIRE(r);
+  CHECK(r->value.meta().unit() == meter);
+  const double metres = r->value.samples()[1].value().value_or(0.0);
+  CHECK(std::abs(metres - (10.0 * 0.3048)) < 1e-12);
+  CHECK(r->warnings.empty());
+}
+
+TEST_CASE("fold_daily refuses what does not merge", "[io][part][daily]") {
+  const auto knots =
+      fold_daily(daily(meta(meter), {1}, 0.0), {daily(meta(knot), {2}, 0.0)});
+  REQUIRE(not knots);
+  CHECK(knots.error() == MergeError{UnitMismatch{
+                             .column = wl_key, .first = meter, .other = knot}});
+  const auto label = fold_daily(daily(meta(meter), {1}, 0.0),
+                                {daily(meta(meter, "other"), {2}, 0.0)});
+  REQUIRE(not label);
+  CHECK(std::holds_alternative<MetaMismatch>(label.error()));
+  const auto statistic =
+      fold_daily(daily(meta(meter), {1}, 0.0),
+                 {daily(meta(meter), {2}, 0.0, cu::StatisticId::maximum())});
+  REQUIRE(not statistic);
+  CHECK(std::holds_alternative<MetaMismatch>(statistic.error()));
+}
+
+TEST_CASE("fold_daily is associative over generated series, with identity",
+          "[io][part][daily][property]") {
+  std::mt19937_64 rng = fixed_rng(3);
+  for (int i = 0; i < 300; ++i) {
+    const core::DailySeries a = random_daily(rng);
+    const core::DailySeries b = random_daily(rng);
+    const core::DailySeries c = random_daily(rng);
+    const auto ab = fold_daily(a, {b});
+    const auto bc = fold_daily(b, {c});
+    REQUIRE(ab);
+    REQUIRE(bc);
+    const auto left = fold_daily(ab->value, {c});
+    const auto right = fold_daily(a, {bc->value});
+    const auto all = fold_daily(a, {b, c});
+    REQUIRE(left);
+    REQUIRE(right);
+    REQUIRE(all);
+    CHECK(left->value == right->value);
+    CHECK(all->value == left->value);
+    const auto empty = daily(meta(meter), {}, 0.0);
+    const auto with_identity = fold_daily(empty, {a});
+    REQUIRE(with_identity);
+    CHECK(with_identity->value == a);
+    const auto identity_after = fold_daily(a, {empty});
+    REQUIRE(identity_after);
+    CHECK(identity_after->value == a);
+  }
 }

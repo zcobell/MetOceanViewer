@@ -5,8 +5,7 @@
 
 #include <QFuture>
 #include <QObject>
-#include <QtConcurrent/QtConcurrentRun>
-#include <array>
+#include <QThreadPool>
 #include <chrono>
 #include <expected>
 #include <filesystem>
@@ -29,13 +28,14 @@
 #include "mov/cli/to_command.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/catalog.hpp"
-#include "mov/providers/describe.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/take_finished.hpp"
 #include "session.hpp"
 
 namespace mov::cli::qt {
@@ -126,29 +126,6 @@ Shape shape_of(const NetworkAction& action) {
                          .topic = HelpTopic::stations};
           }},
       action);
-}
-
-constexpr std::array<std::string_view, 6> fetch_warning_tokens{
-    "fetch.unit_failed", "fetch.chain_stopped", "fetch.partly_absent",
-    "fetch.retried",     "fetch.cooled_down",   "fetch.fell_back"};
-static_assert(std::variant_size_v<fetch::FetchWarning> ==
-              fetch_warning_tokens.size());
-
-std::string warning_code(const fetch::Warning& warning) {
-  return std::visit(
-      core::Overloaded{
-          [](const io::Warning& w) { return describe(w, {}).code; },
-          [](const fetch::FetchWarning& w) {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
-            return std::string{fetch_warning_tokens[w.index()]};
-          }},
-      warning);
-}
-
-core::Time clock_of(const RunnerConfig& config) {
-  return config.network.clock_start.value_or(
-      core::Time{std::chrono::floor<std::chrono::milliseconds>(
-          std::chrono::system_clock::now())});
 }
 
 std::string generated(const io::CatalogHeader& header) {
@@ -245,66 +222,10 @@ StartNetwork NetworkRunner::starter() {
 
 namespace detail {
 
-void Session::finish(CommandResult result) {
-  if (finished_) {
-    return;
-  }
-  finished_ = true;
-  if (not ctx_.recording) {
-    deliver(std::move(result));
-    return;
-  }
-  // Exchanges already queued still complete after this: closed keeps them
-  // out, and the writer gets its own copy (the bodies are shared, not
-  // copied), so nothing the main thread does touches what it reads.
-  ctx_.recording->closed = true;
-  const bool save =
-      result.outcome != RunOutcome::interrupted and
-      result.outcome != RunOutcome::usage and
-      (not ctx_.recording->exchanges.empty() or ctx_.recording->refused_key);
-  if (not save) {
-    deliver(std::move(result));
-    return;
-  }
-  QtConcurrent::run(ctx_.writer,
-                    [dir = *ctx_.cassette_dir, recording = *ctx_.recording] {
-                      return save_cassette(dir, recording);
-                    })
-      .then(this, [this, result = std::move(result)](
-                      std::expected<void, SaveError> saved) mutable {
-        if (not saved) {
-          report(std::visit(
-              core::Overloaded{
-                  [&](SaveErrc code) {
-                    return Diagnostic{
-                        .severity = Severity::error,
-                        .code = "cassette",
-                        .message =
-                            code == SaveErrc::names_key
-                                ? "the recording names an API key: not saved"
-                                : "the cassette directory's name is not "
-                                  "[a-z0-9_]+: not saved",
-                        .subject = printable_path(*ctx_.cassette_dir)};
-                  },
-                  [&](const io::Error& e) {
-                    return describe(e, *ctx_.cassette_dir);
-                  }},
-              saved.error()));
-          result.outcome = join(result.outcome, RunOutcome::failed);
-        }
-        deliver(std::move(result));
-      });
-}
-
-void Session::deliver(CommandResult result) {
-  // `done` may destroy this session (a new start): move it out first.
-  auto done = std::move(done_);
-  done(std::move(result));
-}
-
-void Session::usage(const UsageError& error) {
-  report(describe(error));
-  finish(CommandResult{.outcome = RunOutcome::usage});
+core::Time clock_of(const RunnerConfig& config) {
+  return config.network.clock_start.value_or(
+      core::Time{std::chrono::floor<std::chrono::milliseconds>(
+          std::chrono::system_clock::now())});
 }
 
 template <io::CatalogProvider P>
@@ -313,7 +234,8 @@ QFuture<CatalogLoad<P>> load_catalog(
     const std::optional<std::filesystem::path>& file) {
   const core::Time now = clock_of(*context.config);
   if (file) {
-    return QtConcurrent::run(
+    return run_guarded(
+        QThreadPool::globalInstance(),
         [file = *file, now,
          stop = context.config->interrupted]() -> CatalogLoad<P> {
           auto read =
@@ -332,6 +254,9 @@ QFuture<CatalogLoad<P>> load_catalog(
               .catalog = std::move(read->value),
               .name = std::format("the catalog {}", printable_path(file)),
               .warnings = std::move(warnings)};
+        },
+        [](Diagnostic d) -> CatalogLoad<P> {
+          return std::unexpected{std::move(d)};
         });
   }
   const providers::CatalogStore store{*context.network,
@@ -339,10 +264,18 @@ QFuture<CatalogLoad<P>> load_catalog(
   return store.load<P>().then(
       receiver,
       [path = store.cache_path<P>()](
-          std::expected<providers::Loaded<P>, io::Error> loaded)
+          QFuture<std::expected<providers::Loaded<P>, fetch::Error>> f)
           -> CatalogLoad<P> {
+        auto loaded = providers::take_finished(f);
         if (not loaded) {
-          return std::unexpected{describe(loaded.error(), path)};
+          // An io error reading the snapshot, or a read that threw.
+          const std::optional<io::Error> io_error =
+              fetch::as_io(loaded.error());
+          return std::unexpected{
+              io_error ? describe(*io_error, path)
+                       : thrown_diagnostic(
+                             std::holds_alternative<fetch::OutOfMemory>(
+                                 loaded.error()))};
         }
         std::vector<Diagnostic> warnings;
         for (const io::Warning& w : loaded->warnings) {
@@ -374,11 +307,11 @@ template QFuture<CatalogLoad<core::provider::Ndbc>> load_catalog(
 
 Diagnostic failure_diagnostic(Severity severity, const Label& label,
                               const fetch::Failure& failure) {
-  return Diagnostic{.severity = severity,
-                    .code = std::string{token(failure.error)},
-                    .message = std::format("{}: {}", label.text,
-                                           providers::describe(failure)),
-                    .subject = label.subject};
+  return Diagnostic{
+      .severity = severity,
+      .code = std::string{token(failure.error)},
+      .message = std::format("{}: {}", label.text, fetch::describe(failure)),
+      .subject = label.subject};
 }
 
 std::vector<Diagnostic> trail_warnings(const Label& label,
@@ -388,8 +321,8 @@ std::vector<Diagnostic> trail_warnings(const Label& label,
   for (const fetch::Warning& w : trail.warnings) {
     out.push_back(Diagnostic{
         .severity = Severity::warning,
-        .code = warning_code(w),
-        .message = std::format("{}: {}", label.text, providers::describe(w)),
+        .code = token(w),
+        .message = std::format("{}: {}", label.text, fetch::describe(w)),
         .subject = label.subject});
   }
   return out;
@@ -408,14 +341,6 @@ Diagnostic station_diagnostic(Severity severity, std::string_view station,
 std::vector<Diagnostic> station_warnings(std::string_view station,
                                          const fetch::Trail& trail) {
   return trail_warnings(station_label(station), trail);
-}
-
-bool lost_units(const fetch::Trail& trail) noexcept {
-  return std::ranges::any_of(trail.warnings, [](const fetch::Warning& w) {
-    const auto* f = std::get_if<fetch::FetchWarning>(&w);
-    return f != nullptr and (std::holds_alternative<fetch::UnitFailed>(*f) or
-                             std::holds_alternative<fetch::ChainStopped>(*f));
-  });
 }
 
 }  // namespace detail

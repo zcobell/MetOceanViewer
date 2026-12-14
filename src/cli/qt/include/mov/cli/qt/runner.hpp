@@ -20,6 +20,7 @@
 
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/run.hpp"
+#include "mov/cli/series_output.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/transport.hpp"
@@ -30,8 +31,15 @@ namespace detail {
 class Session;
 }  // namespace detail
 
+/// How a fetch's file output is written: write_series (series_output.hpp).
+using WriteSeries =
+    std::function<Written(const FileOutput&, const SeriesData&,
+                          std::chrono::sys_seconds, const core::StopToken&)>;
+
 /// What a runner is made of.
 struct RunnerConfig {
+  /// The options of each command's Network. The program turns the result
+  /// cache off: a command asks for each request once.
   providers::NetworkOptions network{};
   /// The transport of the run's Network (QnamTransport in the program).
   std::function<std::unique_ptr<providers::Transport>()> transport;
@@ -43,6 +51,9 @@ struct RunnerConfig {
   core::StopToken interrupted{};
   /// What a station netCDF file records as its creation.
   std::function<std::chrono::sys_seconds()> now;
+  /// Writes a fetch's file output, on the writer pool (the tests put a
+  /// writer that throws, fails or is interrupted here).
+  WriteSeries write_series = cli::write_series;
 };
 
 /// Runs one network command at a time, on the thread it lives on.
@@ -63,7 +74,8 @@ class NetworkRunner final : public QObject {
 
   /// The interrupt: every pending fetch is cancelled (cancelChain), and the
   /// command ends as soon as nothing it started is still running (an
-  /// output being written stops on the flag). Does nothing when idle.
+  /// output being written stops on the flag, then ends the command).
+  /// Does nothing when idle.
   void interrupt();
 
   /// start() as Services::start_network.

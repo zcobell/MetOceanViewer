@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/policy.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
@@ -80,10 +81,7 @@ struct Body {
 
   /// Whether the status is 2xx: the body is the service's answer, data or
   /// a refusal in a 200.
-  [[nodiscard]] bool success() const noexcept {
-    constexpr int ok_last = 299;
-    return status >= ok and status <= ok_last;
-  }
+  [[nodiscard]] bool success() const noexcept { return is_success(status); }
 
   [[nodiscard]] std::span<const std::byte> bytes() const noexcept {
     return std::as_bytes(std::span{text.data(), text.size()});

@@ -37,6 +37,7 @@
 #include "mov/io/wire/origin.hpp"
 #include "mov/io/wire/usgs.hpp"
 #include "mov/providers/detail/job.hpp"
+#include "mov/providers/take_finished.hpp"
 #include "mov/providers/url.hpp"
 
 namespace mov::providers {
@@ -136,24 +137,6 @@ read_snapshot() {
       });
 }
 
-/// The units a lenient build lost (UnitFailed, ChainStopped).
-[[nodiscard]] std::vector<fetch::UnitLabel> failed_units(
-    const fetch::Trail& trail) {
-  std::vector<fetch::UnitLabel> out;
-  for (const fetch::Warning& w : trail.warnings) {
-    const auto* f = std::get_if<fetch::FetchWarning>(&w);
-    if (f == nullptr) {
-      continue;
-    }
-    if (const auto* failed = std::get_if<fetch::UnitFailed>(f)) {
-      out.push_back(failed->unit);
-    } else if (const auto* stopped = std::get_if<fetch::ChainStopped>(f)) {
-      out.push_back(stopped->unit);
-    }
-  }
-  return out;
-}
-
 /// The CO-OPS stations with a datum table.
 [[nodiscard]] std::size_t datum_tables(const io::CoopsCatalog& catalog) {
   return static_cast<std::size_t>(std::ranges::count_if(
@@ -168,7 +151,7 @@ template <io::CatalogProvider P>
 [[nodiscard]] std::expected<io::Catalog<P>, RefreshProblem> acceptable(
     const io::Catalog<P>& current, io::Catalog<P> refreshed,
     const fetch::Trail& trail) {
-  if (auto failed = failed_units(trail); not failed.empty()) {
+  if (auto failed = fetch::lost_units(trail); not failed.empty()) {
     return std::unexpected{Incomplete{.failed_units = std::move(failed)}};
   }
   if constexpr (std::is_same_v<P, Coops>) {
@@ -189,6 +172,35 @@ template <io::CatalogProvider P>
 /// Writes the catalog to the cache; the error, if it failed.
 template <io::CatalogProvider P>
 [[nodiscard]] std::optional<io::Error> write_cache(
+    const std::filesystem::path& path, const io::Catalog<P>& catalog);
+
+/// What a build makes of the store's refresh; on the pool (the checks and
+/// the write are O(stations)).
+template <io::CatalogProvider P>
+[[nodiscard]] Refreshed<P> settle(const io::Catalog<P>& current,
+                                  Result<io::Catalog<P>> r,
+                                  const std::filesystem::path& path) {
+  if (not r) {
+    return Refreshed<P>{
+        .catalog = std::unexpected{RefreshProblem{std::move(r).error()}},
+        .write_error = std::nullopt,
+        .trail = {}};
+  }
+  auto accepted = acceptable(current, std::move(r->value), r->trail);
+  if (not accepted) {
+    return Refreshed<P>{.catalog = std::unexpected{std::move(accepted).error()},
+                        .write_error = std::nullopt,
+                        .trail = std::move(r->trail)};
+  }
+  std::optional<io::Error> write_error = write_cache(path, *accepted);
+  return Refreshed<P>{.catalog = *std::move(accepted),
+                      .write_error = std::move(write_error),
+                      .trail = std::move(r->trail)};
+}
+
+/// Writes the catalog to the cache; the error, if it failed.
+template <io::CatalogProvider P>
+[[nodiscard]] std::optional<io::Error> write_cache(
     const std::filesystem::path& path, const io::Catalog<P>& catalog) {
   std::error_code ec;
   std::filesystem::create_directories(path.parent_path(), ec);
@@ -204,7 +216,7 @@ template <io::CatalogProvider P>
 // ---- the build --------------------------------------------------------------
 
 template <io::CatalogProvider P>
-QFuture<Result<io::Catalog<P>>> CatalogProvider::fetch(FetchOptions options) {
+QFuture<Result<io::Catalog<P>>> CatalogBuilder::fetch(FetchOptions options) {
   using B = Build<P>;
   const core::Time generated =
       std::chrono::floor<std::chrono::seconds>(NetworkAccess::now(*network_));
@@ -213,11 +225,11 @@ QFuture<Result<io::Catalog<P>>> CatalogProvider::fetch(FetchOptions options) {
       [](io::Catalog<P>&& catalog) { return std::move(catalog); });
 }
 
-template QFuture<Result<io::CoopsCatalog>> CatalogProvider::fetch<Coops>(
+template QFuture<Result<io::CoopsCatalog>> CatalogBuilder::fetch<Coops>(
     FetchOptions);
-template QFuture<Result<io::UsgsCatalog>> CatalogProvider::fetch<Usgs>(
+template QFuture<Result<io::UsgsCatalog>> CatalogBuilder::fetch<Usgs>(
     FetchOptions);
-template QFuture<Result<io::NdbcCatalog>> CatalogProvider::fetch<Ndbc>(
+template QFuture<Result<io::NdbcCatalog>> CatalogBuilder::fetch<Ndbc>(
     FetchOptions);
 
 // ---- the store --------------------------------------------------------------
@@ -229,83 +241,76 @@ std::filesystem::path CatalogStore::default_cache_dir() {
 }
 
 template <io::CatalogProvider P>
-QFuture<std::expected<Loaded<P>, io::Error>> CatalogStore::load() const {
+QFuture<std::expected<Loaded<P>, fetch::Error>> CatalogStore::load() const {
   detail::assert_on_network_thread(*network_);
-  return QtConcurrent::run(
-      [path = cache_path<P>(), now = NetworkAccess::now(*network_)]()
-          -> std::expected<Loaded<P>, io::Error> {
-        auto snapshot = read_snapshot<P>();
-        if (not snapshot) {
-          return std::unexpected{std::move(snapshot).error()};
-        }
-        std::optional<io::Catalog<P>> cache;
-        std::optional<io::Error> cache_error;
-        std::vector<io::Warning> cache_warnings;
-        std::error_code ec;
-        if (std::filesystem::exists(path, ec)) {
-          auto read = io::read_station_catalog(path, now, {})
-                          .and_then([](io::Read<io::StationCatalog> r) {
-                            return io::catalog_of<P>(std::move(r));
-                          });
-          if (read) {
-            cache = std::move(read->value);
-            cache_warnings = std::move(read->warnings);
-          } else {
-            cache_error = std::move(read).error();
+  return QtConcurrent::run([path = cache_path<P>(),
+                            now = NetworkAccess::now(*network_)]() noexcept {
+    // guarded: an exception (out of memory decompressing, say) is a value,
+    // so the consumer's continuation always runs.
+    return detail::guarded<Loaded<P>>(
+        [&]() -> std::expected<Loaded<P>, fetch::Error> {
+          auto snapshot = read_snapshot<P>();
+          if (not snapshot) {
+            return std::unexpected{fetch::lift_io(std::move(snapshot).error())};
           }
-        }
-        io::Chosen<P> chosen =
-            io::choose_catalog(std::move(snapshot->value), std::move(cache));
-        std::vector<io::Warning> warnings =
-            chosen.origin == io::CatalogOrigin::cache
-                ? std::move(cache_warnings)
-                : std::move(snapshot->warnings);
-        return Loaded<P>{.chosen = std::move(chosen),
-                         .warnings = std::move(warnings),
-                         .cache_error = std::move(cache_error)};
-      });
+          std::optional<io::Catalog<P>> cache;
+          std::optional<io::Error> cache_error;
+          std::vector<io::Warning> cache_warnings;
+          std::error_code ec;
+          if (std::filesystem::exists(path, ec)) {
+            auto read = io::read_station_catalog(path, now, {})
+                            .and_then([](io::Read<io::StationCatalog> r) {
+                              return io::catalog_of<P>(std::move(r));
+                            });
+            if (read) {
+              cache = std::move(read->value);
+              cache_warnings = std::move(read->warnings);
+            } else {
+              cache_error = std::move(read).error();
+            }
+          }
+          io::Chosen<P> chosen =
+              io::choose_catalog(std::move(snapshot->value), std::move(cache));
+          std::vector<io::Warning> warnings =
+              chosen.origin == io::CatalogOrigin::cache
+                  ? std::move(cache_warnings)
+                  : std::move(snapshot->warnings);
+          return Loaded<P>{.chosen = std::move(chosen),
+                           .warnings = std::move(warnings),
+                           .cache_error = std::move(cache_error)};
+        });
+  });
 }
 
 template <io::CatalogProvider P>
 QFuture<Refreshed<P>> CatalogStore::refresh(io::Catalog<P> current) {
-  return CatalogProvider{*network_}
-      .fetch<P>()
-      .then(network_,
-            [current = std::move(current), path = cache_path<P>()](
-                Result<io::Catalog<P>> r) mutable -> QFuture<Refreshed<P>> {
-              if (not r) {
-                return QtFuture::makeReadyValueFuture(Refreshed<P>{
-                    .catalog =
-                        std::unexpected{RefreshProblem{std::move(r).error()}},
-                    .write_error = std::nullopt,
-                    .trail = {}});
-              }
-              auto accepted =
-                  acceptable(current, std::move(r->value), r->trail);
-              if (not accepted) {
-                return QtFuture::makeReadyValueFuture(Refreshed<P>{
-                    .catalog = std::unexpected{std::move(accepted).error()},
-                    .write_error = std::nullopt,
-                    .trail = std::move(r->trail)});
-              }
-              return QtConcurrent::run(
-                  [catalog = *std::move(accepted), path = std::move(path),
-                   trail = std::move(r->trail)]() mutable -> Refreshed<P> {
-                    std::optional<io::Error> write_error =
-                        write_cache(path, catalog);
-                    return Refreshed<P>{.catalog = std::move(catalog),
-                                        .write_error = std::move(write_error),
-                                        .trail = std::move(trail)};
-                  });
-            })
-      .unwrap();
+  // The build's result goes straight to the pool: nothing of it is looked
+  // at, or copied, on the Network's thread.
+  return CatalogBuilder{*network_}.fetch<P>().then(
+      QtFuture::Launch::Async,
+      [current = std::move(current), path = cache_path<P>()](
+          QFuture<Result<io::Catalog<P>>> built) noexcept -> Refreshed<P> {
+        // guarded: a throw is a failed refresh, never a future that holds
+        // an exception.
+        auto settled = detail::guarded<Refreshed<P>>([&] {
+          return settle(current, providers::take_finished(built), path);
+        });
+        if (settled) {
+          return *std::move(settled);
+        }
+        return Refreshed<P>{
+            .catalog = std::unexpected{RefreshProblem{fetch::Failure{
+                .error = std::move(settled).error(), .unit = {}}}},
+            .write_error = std::nullopt,
+            .trail = {}};
+      });
 }
 
-template QFuture<std::expected<Loaded<Coops>, io::Error>>
+template QFuture<std::expected<Loaded<Coops>, fetch::Error>>
 CatalogStore::load<Coops>() const;
-template QFuture<std::expected<Loaded<Usgs>, io::Error>>
+template QFuture<std::expected<Loaded<Usgs>, fetch::Error>>
 CatalogStore::load<Usgs>() const;
-template QFuture<std::expected<Loaded<Ndbc>, io::Error>>
+template QFuture<std::expected<Loaded<Ndbc>, fetch::Error>>
 CatalogStore::load<Ndbc>() const;
 template QFuture<Refreshed<Coops>> CatalogStore::refresh<Coops>(
     io::CoopsCatalog);

@@ -38,9 +38,9 @@ namespace mov::providers {
 /// failed is kept without a table), USGS the map series of every site, NDBC
 /// activestations.xml. The header's `generated` is the build's start
 /// (whole seconds); its sources are the lists' URLs.
-class CatalogProvider {
+class CatalogBuilder {
  public:
-  explicit CatalogProvider(Network& network) : network_{&network} {}
+  explicit CatalogBuilder(Network& network) : network_{&network} {}
 
   template <io::CatalogProvider P>
   [[nodiscard]] QFuture<Result<io::Catalog<P>>> fetch(
@@ -62,8 +62,7 @@ struct Loaded {
 };
 
 /// A lenient build lost units (UnitFailed) or chains (ChainStopped): it is
-/// not the provider's whole list, so it does not replace the catalog
-/// (Nate S2).
+/// not the provider's whole list, so it does not replace the catalog.
 struct Incomplete {
   std::vector<fetch::UnitLabel> failed_units;
   friend bool operator==(const Incomplete&, const Incomplete&) = default;
@@ -108,11 +107,12 @@ class CatalogStore {
 
   /// The catalog to start with, read off the GUI thread: the cache when it
   /// is valid and was generated strictly later than the snapshot, else the
-  /// snapshot. An unreadable snapshot is the error (a build fault).
+  /// snapshot. An unreadable snapshot is the error (a build fault, an
+  /// io::Error); a read that threw is OutOfMemory or TaskFailed.
   template <io::CatalogProvider P>
-  [[nodiscard]] QFuture<std::expected<Loaded<P>, io::Error>> load() const;
+  [[nodiscard]] QFuture<std::expected<Loaded<P>, fetch::Error>> load() const;
 
-  /// Builds a new catalog (CatalogProvider, lenient, background) and, when
+  /// Builds a new catalog (CatalogBuilder, lenient, background) and, when
   /// it is complete (no failed unit or chain), io::accept_refresh takes it
   /// over `current` (generated later, at least half the stations) and, for
   /// CO-OPS, it has at least half the datum tables, writes it to the cache

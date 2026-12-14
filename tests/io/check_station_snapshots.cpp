@@ -7,7 +7,7 @@
 // io::parse_station_snapshot (one gzip member, inflating to at most
 // io::max_snapshot_bytes, a valid catalog), name its own provider and list
 // at least one station: an empty catalog is the placeholder a package must
-// not ship (Nate N7). Prints one line per problem to standard error; exit 0
+// not ship. Prints one line per problem to standard error; exit 0
 // when there is none, 1 otherwise. Registered as the ctest
 // station_snapshots_not_empty (MOV_REQUIRE_STATION_SNAPSHOTS) and run over
 // tests/cmake/station_snapshots/ by its _rejects_placeholders twin.

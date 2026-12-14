@@ -257,4 +257,9 @@ if(MOV_ENABLE_QT)
         LIBRARIES mov::cli_qt Qt6::Core Qt6::Network
     )
     target_include_directories(mov_cli_qt_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/providers")
+    # A hidden case ("[.rss]", run alone): the peak memory of a large fetch
+    # (getrusage, POSIX). A measurement, not a contract: it asserts no bound.
+    if(NOT WIN32)
+        target_sources(mov_cli_qt_tests PRIVATE qt/bench_rss.cpp)
+    endif()
 endif()

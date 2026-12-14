@@ -431,8 +431,8 @@ class Machine {
   /// The parse of a body read for its refusal (Verdict::refusal): the
   /// service's refusal (io::wire::is_service_refusal) decides as in a 200
   /// (station_or_system retried once); our own failures (TaskFailed,
-  /// Cancelled) stay ours; anything else (data, no data, a parse error, the
-  /// gateway's message, the spec's HttpError) is the status itself.
+  /// OutOfMemory, Cancelled) stay ours; anything else (data, no data, a parse
+  /// error, the gateway's message, the spec's HttpError) is the status itself.
   void on_refusal_parsed(SlotRef ref, int status,
                          std::expected<io::Read<Result>, Error> parsed,
                          const Context& cx) {
@@ -445,6 +445,7 @@ class Machine {
         return;
       }
       if (std::holds_alternative<TaskFailed>(error) or
+          std::holds_alternative<OutOfMemory>(error) or
           std::holds_alternative<core::Cancelled>(error)) {
         fail_unit(ref.node, std::move(parsed).error(), cx);
         return;
@@ -708,13 +709,13 @@ class Machine {
     return true;
   }
 
-  /// FellBack when an absent NDBC file is followed by another file.
+  /// FellBack when an absent unit is followed by a unit of another label
+  /// (a successor with the same label is the same unit spelled again).
   void note_fallback(std::size_t index, const UnitLabel& to) {
-    const auto* from = std::get_if<NdbcFile>(&nodes_[index].label);
-    const auto* next = std::get_if<NdbcFile>(&to);
-    if (from != nullptr and next != nullptr and *from != *next) {
+    const UnitLabel& from = nodes_[index].label;
+    if (from != to) {
       nodes_[index].warnings.emplace_back(
-          FetchWarning{FellBack{.from = *from, .to = *next}});
+          FetchWarning{FellBack{.from = from, .to = to}});
     }
   }
 

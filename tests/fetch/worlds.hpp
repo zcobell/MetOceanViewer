@@ -348,7 +348,7 @@ class CoopsWorld {
     }
     return parsed_event(p.id, a, std::move(page), Origin::coops_metadata);
   }
-  [[nodiscard]] static Event parse(const Parse<coops::DatumsUnit>& p,
+  [[nodiscard]] static Event parse(const Parse<coops::DatumStation>& p,
                                    std::uint8_t /*arg*/, ParseAnswer a) {
     return parsed_event(p.id, a, DatumsPage{.index = p.target.index},
                         Origin::coops_metadata);

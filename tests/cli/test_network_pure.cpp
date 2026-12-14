@@ -37,6 +37,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
+#include "mov/fetch/estimate.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/fixture.hpp"
@@ -298,31 +299,49 @@ TEST_CASE("BoundingBox: its bounds", "[cli][selection]") {
 
 // ---- the plan and the memory bound ------------------------------------------
 
+namespace {
+
+/// fetch's estimate of one station's request.
+template <class P, class F>
+std::uint64_t estimate_for(const F& f, std::string_view id) {
+  return mov::fetch::estimated_samples(
+      cli::request_for(core::StationId<P>::make(id).value(), f));
+}
+std::uint64_t estimate(const cli::CoopsFetch& f) {
+  return estimate_for<Coops>(f, "8729840");
+}
+std::uint64_t estimate(const cli::UsgsFetch& f) {
+  return estimate_for<Usgs>(f, "USGS-01646500");
+}
+std::uint64_t estimate(const cli::NdbcFetch& f) {
+  return estimate_for<Ndbc>(f, "42040");
+}
+
+}  // namespace
+
 TEST_CASE("estimated_samples: the range over the cadence, by columns",
           "[cli][fetch_plan]") {
   const auto day = range("2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z");
   const auto coops = [&](std::string_view product,
                          std::optional<std::string_view> interval,
                          std::optional<cc::Datum> datum) {
-    return cli::estimated_samples(
-        cli::CoopsFetch{.selection = cli::StationList<Coops>{},
-                        .choice = choice(product, interval, datum),
-                        .range = day});
+    return estimate(cli::CoopsFetch{.selection = cli::StationList<Coops>{},
+                                    .choice = choice(product, interval, datum),
+                                    .range = day});
   };
   CHECK(coops("water_level", std::nullopt, cc::Datum::msl) == 240);
   CHECK(coops("water_level", "1m", cc::Datum::msl) == 1440);
   CHECK(coops("observed_vs_predicted", "1h", cc::Datum::msl) == 48);
   CHECK(coops("wind_speed", std::nullopt, std::nullopt) == 720);
-  CHECK(cli::estimated_samples(
-            cli::NdbcFetch{.selection = cli::StationList<Ndbc>{},
-                           .range = day,
-                           .columns = {}}) == 144 * 14);
+  CHECK(estimate(cli::NdbcFetch{.selection = cli::StationList<Ndbc>{},
+                                .range = day,
+                                .columns = {}}) == 144 * 14);
   const auto days =
       core::DayRange::make(
           std::chrono::local_days{std::chrono::year{2026} / 9 / 1},
           std::chrono::local_days{std::chrono::year{2026} / 10 / 1})
           .value();
-  CHECK(cli::estimated_samples(cli::UsgsFetch{
+  CHECK(estimate(cli::UsgsFetch{
             .selection = cli::StationList<Usgs>{},
             .query = cli::UsgsDailyQuery{
                 .series =
@@ -332,7 +351,7 @@ TEST_CASE("estimated_samples: the range over the cadence, by columns",
                         .sublocation = std::nullopt},
                 .days = days}}) == 30);
   // A partial last step still counts.
-  CHECK(cli::estimated_samples(cli::CoopsFetch{
+  CHECK(estimate(cli::CoopsFetch{
             .selection = cli::StationList<Coops>{},
             .choice = choice("air_gap", std::nullopt, std::nullopt),
             .range = range("2026-10-01T00:00:00Z", "2026-10-01T00:07:00Z")}) ==

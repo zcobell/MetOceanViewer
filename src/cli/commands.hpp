@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// What run() dispatches to: one function per command (private to the CLI).
+// The offline commands run() dispatches to, one execute() each, and the
+// texts of --help and --version (private to the CLI).
 
 #pragma once
 

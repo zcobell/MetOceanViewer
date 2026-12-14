@@ -26,11 +26,11 @@ std::expected<std::vector<Unit>, Error> initial(
   return units;
 }
 
-std::vector<DatumsUnit> initial(const DatumsRequest& request) {
-  std::vector<DatumsUnit> units;
+std::vector<DatumStation> initial(const DatumStations& request) {
+  std::vector<DatumStation> units;
   units.reserve(request.stations.size());
   for (std::uint32_t index = 0; const auto& station : request.stations) {
-    units.push_back(DatumsUnit{.index = index++, .station = station});
+    units.push_back(DatumStation{.index = index++, .station = station});
   }
   return units;
 }

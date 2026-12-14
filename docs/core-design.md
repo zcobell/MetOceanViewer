@@ -496,9 +496,11 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `unit_in`, `convert(TimeSeries, UnitSystem)` | `UnitError` |
 | `convert(DailySeries, …)` | `DailyUnitError` (`UnitError`'s alternatives and `StatisticNotConvertible`) |
 
-Errors carry no text. `describe(const X&) -> std::string` for each of them belongs to
-the edge (`src/app`, `src/cli`) and is written with the first of those; `core` and `io`
-have none.
+Errors carry no text; `core` and `io` have no `describe`. The English sentences of
+io's and fetch's errors and warnings live in one Qt-free place, `fetch/describe.hpp`,
+shared by both edges: `providers` re-exports it for the app, and the CLI adds only its
+stable tokens, the file a message is about and its option hints (`src/cli/describe.cpp`).
+The core errors above are described at the edge that meets them.
 
 ### 2.13 Provider vocabulary — `windows.hpp`, `enum_set.hpp`, `required.hpp`, `provider/`, `daily_series.hpp` (Phase 3 P1)
 

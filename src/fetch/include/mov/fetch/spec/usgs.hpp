@@ -41,7 +41,7 @@ namespace mov::fetch::usgs {
 using Link = io::wire::Verbatim;
 
 static_assert(page_rows == io::wire::usgs::page_rows,
-              "fetch plans the pages io asks for (§4.9, For P7)");
+              "fetch plans the pages io asks for (§4.9)");
 
 /// The link a chain follows after a page (§4.9): a `cursor` link always; an
 /// OffsetEcho only from the chain's first page (where it reads the rest of
@@ -321,12 +321,8 @@ struct DailySpec {
                                                  const io::ReadContext& ctx);
 };
 
-/// Daily series folded in plan order, the left-biased union by day (an
-/// earlier part's day wins; dropped days are one duplicate_times_dropped,
-/// subject `usgs:daily`). The first part's metadata and statistic are kept;
-/// a later part must agree on quantity, label and datum (MetaMismatch) and
-/// have the same unit or one that converts (core::conversion; a value that
-/// becomes non-finite is Missing), else UnitMismatch. No parts: an empty
+/// Daily series folded in plan order: io::fold_daily (the left-biased
+/// union by day, later parts in the first one's unit). No parts: an empty
 /// series cannot be made, so NoData.
 [[nodiscard]] std::expected<io::Read<core::DailySeries>, Error> merge_daily(
     std::vector<core::DailySeries> parts);

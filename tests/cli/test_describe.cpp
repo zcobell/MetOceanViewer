@@ -10,7 +10,9 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <new>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -23,6 +25,7 @@
 #include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf_library.hpp"
 #include "mov/io/warning.hpp"
@@ -49,34 +52,20 @@ void check_distinct(E last, F text_of) {
 
 }  // namespace
 
-TEST_CASE("describe: every enumerator has its own phrase and token",
-          "[cli][describe]") {
+TEST_CASE("describe: every enumerator has its own token", "[cli][describe]") {
   using mov::cli::UsageErrc;
   using mov::io::FileOp;
   using mov::io::FormatErrc;
   using mov::io::NcOp;
   using mov::io::ParseErrc;
-  using mov::io::WarningCode;
-  using mov::io::WrapperFault;
-  check_distinct(FileOp::remove,
-                 [](FileOp e) { return cli_detail::phrase(e); });
+  // The phrases are fetch's (tests/fetch/test_describe.cpp).
   check_distinct(FileOp::remove, [](FileOp e) { return cli_detail::token(e); });
-  check_distinct(ParseErrc::bad_gzip,
-                 [](ParseErrc e) { return cli_detail::phrase(e); });
   check_distinct(ParseErrc::bad_gzip,
                  [](ParseErrc e) { return cli_detail::token(e); });
   check_distinct(NcOp::free_string,
-                 [](NcOp e) { return cli_detail::phrase(e); });
-  check_distinct(NcOp::free_string,
                  [](NcOp e) { return cli_detail::token(e); });
-  check_distinct(WrapperFault::unrepresentable_path,
-                 [](WrapperFault e) { return cli_detail::phrase(e); });
-  check_distinct(FormatErrc::time_not_midnight,
-                 [](FormatErrc e) { return cli_detail::phrase(e); });
   check_distinct(FormatErrc::time_not_midnight,
                  [](FormatErrc e) { return cli_detail::token(e); });
-  check_distinct(WarningCode::station_lists_disagree,
-                 [](WarningCode e) { return cli_detail::phrase(e); });
   // Usage errors have tokens; their text is composed around the subject
   // (the usage test case below covers every code).
   check_distinct(UsageErrc::needs_network,
@@ -158,6 +147,15 @@ TEST_CASE("describe: io errors", "[cli][describe]") {
       mov::cli::describe(mov::io::Error{mov::io::Cancelled{}}, file);
   CHECK(cancelled.code == "cancelled");
   CHECK(cancelled.message == "data/in.imeds: interrupted");
+
+  // fetch's sentence is the app's too; the CLI adds the option that fixes it.
+  const Diagnostic cold = mov::cli::describe(
+      mov::io::Error{mov::io::FormatError{
+          .code = mov::io::FormatErrc::cold_start_required, .subject = "time"}},
+      file);
+  CHECK(cold.message ==
+        "data/in.imeds: the times have no usable epoch: a cold start time is "
+        "needed: time (give --cold-start)");
 }
 
 TEST_CASE("describe: warnings", "[cli][describe]") {
@@ -291,19 +289,21 @@ TEST_CASE("printable escapes what a terminal would act on", "[cli][describe]") {
   CHECK(mov::cli::printable("bad\xFF\xC3") == "bad\\xFF\\xC3");
   CHECK(mov::cli::printable(std::string_view{"nul\0x", 5}) == "nul\\x00x");
   CHECK(mov::cli::printable("del\x7F") == "del\\x7F");
-  // C1 controls: U+009B is a CSI, as ESC [ is.
+  // C1 controls: U+009B is a CSI, as ESC [ is (fetch::printable).
   CHECK(mov::cli::printable("\xC2\x9B"
-                            "31m") == "\\xC2\\x9B31m");
-  CHECK(mov::cli::printable("\xC2\x80") == "\\xC2\\x80");
+                            "31m") == "\\u{009B}31m");
+  CHECK(mov::cli::printable("\xC2\x80") == "\\u{0080}");
   CHECK(mov::cli::printable("\xC2\xA0") == "\xC2\xA0");  // NBSP is shown
   // Bidirectional overrides and isolates reorder what follows.
   CHECK(mov::cli::printable("a\xE2\x80\xAE"
-                            "b") == "a\\xE2\\x80\\xAEb");
-  CHECK(mov::cli::printable("\xE2\x80\xAA") == "\\xE2\\x80\\xAA");
+                            "b") == "a\\u{202E}b");
+  CHECK(mov::cli::printable("\xE2\x80\xAA") == "\\u{202A}");
   CHECK(mov::cli::printable("\xE2\x81\xA6\xE2\x81\xA9") ==
-        "\\xE2\\x81\\xA6\\xE2\\x81\\xA9");
+        "\\u{2066}\\u{2069}");
   CHECK(mov::cli::printable("\xE2\x80\xA9") ==
         "\xE2\x80\xA9");  // U+2029 is shown
+  // A backslash is doubled, so text cannot forge an escape.
+  CHECK(mov::cli::printable("a\\x1B") == "a\\\\x1B");
   CHECK(mov::cli::printable_path(std::filesystem::path{"dir"} / "f.nc") ==
         "dir/f.nc");
 }
@@ -333,4 +333,27 @@ TEST_CASE("Reporter: quiet drops warnings, never errors", "[cli][describe]") {
   CHECK(err.empty());
   quiet.report({.severity = Severity::error, .code = "e", .message = "boom"});
   CHECK(err == "metocean-data: error: boom\n");
+}
+
+TEST_CASE("guarded: an exception becomes a Diagnostic", "[cli][describe]") {
+  const auto on_throw = [](const Diagnostic& d) { return d.code; };
+  auto fine = [] { return std::string{"fine"}; };
+  CHECK(mov::cli::guarded(fine, on_throw) == "fine");
+  auto oom = []() -> std::string { throw std::bad_alloc{}; };
+  CHECK(mov::cli::guarded(oom, on_throw) == "out_of_memory");
+  auto other = []() -> std::string { throw std::runtime_error{"x"}; };
+  CHECK(mov::cli::guarded(other, on_throw) == "internal");
+}
+
+TEST_CASE("describe: fetch warnings have their tokens", "[cli][describe]") {
+  namespace fetch = mov::fetch;
+  const fetch::UnitLabel unit = fetch::LatestRelease{};
+  CHECK(mov::cli::token(fetch::Warning{fetch::FetchWarning{
+            fetch::FellBack{.from = unit, .to = unit}}}) == "fetch.fell_back");
+  CHECK(mov::cli::token(fetch::Warning{mov::io::Warning{
+            .code = mov::io::WarningCode::times_reordered, .subject = ""}}) ==
+        "warning.times_reordered");
+  CHECK(mov::cli::token(fetch::Error{fetch::OutOfMemory{}}) ==
+        "fetch.out_of_memory");
+  CHECK(mov::cli::token(fetch::Error{fetch::NoData{}}) == "fetch.no_data");
 }

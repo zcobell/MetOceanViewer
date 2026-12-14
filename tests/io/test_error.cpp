@@ -219,3 +219,17 @@ TEST_CASE("lift rejects a type the variant cannot hold", "[io][error]") {
   STATIC_REQUIRE(
       not std::invocable<decltype(mov::io::lift<Error>), mov::core::UnitError>);
 }
+
+TEST_CASE("target_replaced: only a failed directory sync after the rename",
+          "[io][error]") {
+  const auto file_error = [](mov::io::FileOp op) {
+    return mov::io::Error{
+        mov::io::FileError{.op = op,
+                           .path = "out.nc",
+                           .ec = std::make_error_code(std::errc::io_error)}};
+  };
+  CHECK(mov::io::target_replaced(file_error(mov::io::FileOp::fsync_dir)));
+  CHECK(not mov::io::target_replaced(file_error(mov::io::FileOp::rename)));
+  CHECK(not mov::io::target_replaced(file_error(mov::io::FileOp::fsync)));
+  CHECK(not mov::io::target_replaced(mov::io::Error{mov::io::Cancelled{}}));
+}

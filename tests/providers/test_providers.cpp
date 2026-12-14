@@ -344,7 +344,7 @@ TEST_CASE("no cassette holds an API key", "[providers][cassette][L11]") {
   const auto names = Cassette::all();
   REQUIRE(not names.empty());
   for (const std::string& name : names) {
-    // Case-insensitive (Nate N5): a header's name has no one spelling.
+    // Case-insensitive: a header's name has no one spelling.
     std::string text = Cassette::text(name);
     std::ranges::transform(text, text.begin(), [](char c) {
       return mov::core::ascii::to_lower(c);
