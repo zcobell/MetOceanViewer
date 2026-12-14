@@ -551,12 +551,12 @@ std::expected<Roles, Error> identify(const nc::File& file,
   }
   // lat and lon are over the stations (or scalar for one station).
   const std::optional<nc::DimInfo> station = station_dim_of(located->sampling);
-  const std::array coordinates{where->lat, where->lon};
+  const std::array lat_lon{where->lat, where->lon};
   const auto misfit =
-      std::ranges::find_if_not(coordinates, [&station](const Facts* c) {
+      std::ranges::find_if_not(lat_lon, [&station](const Facts* c) {
         return station ? over(c->var, {station->id}) : c->var.dims.empty();
       });
-  if (misfit != coordinates.end()) {
+  if (misfit != lat_lon.end()) {
     return fail(format_error(FormatErrc::dimension_mismatch,
                              subject_of((*misfit)->var.name.view())));
   }
