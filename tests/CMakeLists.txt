@@ -314,10 +314,14 @@ add_test(
 if(MOV_REQUIRE_STATION_SNAPSHOTS)
     add_test(NAME station_snapshots_not_empty COMMAND check_station_snapshots "${PROJECT_SOURCE_DIR}/data/stations")
 endif()
+# A script's execute_process bypasses CMAKE_CROSSCOMPILING_EMULATOR (Wine),
+# so the twin hands the emulator to run.cmake, as tests/cli does.
+list(JOIN CMAKE_CROSSCOMPILING_EMULATOR "|" snapshot_checker_emulator)
 add_test(
     NAME station_snapshots_not_empty_rejects_placeholders
     COMMAND
-        ${CMAKE_COMMAND} "-DCHECKER=$<TARGET_FILE:check_station_snapshots>" -P
+        ${CMAKE_COMMAND} "-DCHECKER=$<TARGET_FILE:check_station_snapshots>"
+        "-DEMULATOR=${snapshot_checker_emulator}" -P
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/station_snapshots/run.cmake"
 )
 

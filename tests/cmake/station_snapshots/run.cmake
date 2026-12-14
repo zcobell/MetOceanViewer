@@ -2,7 +2,8 @@
 # Copyright (c) 2026 Zach Cobell
 #
 # station_snapshots_not_empty_rejects_placeholders:
-#   cmake -D "CHECKER=<check_station_snapshots>" -P run.cmake
+#   cmake -D "CHECKER=<check_station_snapshots>" [-D "EMULATOR=<runner|args>"] -P run.cmake
+#   (EMULATOR: CMAKE_CROSSCOMPILING_EMULATOR, e.g. Wine, joined with "|")
 #
 # The snapshot gate (tests/io/check_station_snapshots.cpp) must fail and
 # name every problem: over this directory (two empty placeholders, one
@@ -14,9 +15,10 @@ cmake_minimum_required(VERSION 4.4)
 if(NOT CHECKER)
     message(FATAL_ERROR "CHECKER is not set")
 endif()
+string(REPLACE "|" ";" EMULATOR "${EMULATOR}")
 
 function(expect_rejected dir)
-    execute_process(COMMAND "${CHECKER}" "${dir}" RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
+    execute_process(COMMAND ${EMULATOR} "${CHECKER}" "${dir}" RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
     if(result EQUAL 0)
         message(FATAL_ERROR "check_station_snapshots accepted ${dir}:\n${out}")
     endif()
