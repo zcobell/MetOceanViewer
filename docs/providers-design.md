@@ -1,24 +1,24 @@
 # MetOceanViewer v5 — Phase 3 design: providers and the CLI
 
-Status: **proposed, revision 2** (2026-10-09). Revision 2 applies the owner's answers
-(plan §6 decisions 32–35) and the design review (bryce-lelbach, ben-deane,
-neckbeard-nate); Appendix A maps each finding to its resolution. Built: H0 (§2.2, the
-layers, gates and build plumbing), P1 (§3, the core vocabulary; its deviations from
-revision 2 are in §3.7), P2 (§4, the CO-OPS wire formats; deviations in §4.8), P3
-(§4, the USGS wire formats; deviations in §4.9), P4 (§4, the NDBC wire formats and
-`gunzip`; deviations in §4.10), P5a (§4.6, §4.7: the station catalog and the series
-JSON; deviations in §4.11), P5b (§4.7: the daily outputs; deviations in §4.12), P6
-(§5, the fetch layer; its deviations are in §5.7), P7 (§6, the provider specs and
-the Qt edge; deviations in §6.11), P8 (§10, the fixtures and the live tier;
-deviations in §10.7), P9a (§9, the CLI skeleton, `convert` and `hwm-stats`;
-deviations in §9.5, user guide in `docs/cli.md`), P9b (§9, `fetch` and
-`stations`; deviations in §9.6) and P10 (§7, the station snapshots; as built in §7.1).
-Phase 2 (`core`, `io`) is as built;
-the tide engine work packages H1 and H2 of `docs/harmonics-engine.md` are built, H3–H9 not yet. Where a header written later disagrees with
-this page, the header wins and this page gets fixed.
+Status: **Phase 3 provider track as built** (2026-12-14). Work packages H0 and
+P1–P10 and the phase-end review fixes are built. Of the tide track
+(`docs/harmonics-engine.md`), H1 and H2 are built and H3–H9 are not, so the tides
+provider (§6.10) and the `tides` and `harmonics` commands (§9.1) are design only.
+
+How to read this page:
+
+- §5 (fetch), §6 (providers) and §9.2 (the CLI's execution) describe the code as built.
+  §3 follows the core headers.
+- §4 and parts of §7, §9 and §10 are still the revision-2 design (2026-10-09: the
+  owner's answers, plan §6 decisions 32–35, and the design review of Appendix A).
+- Appendix B records, per work package, what was built, where it left revision 2, and
+  why.
+- `docs/cli.md` is the CLI's user guide.
+
+Where a header disagrees with this page, the header wins and this page gets fixed.
 
 Inputs:
-- `docs/rearchitecture-plan.md` (plan; decisions D1–D35, the Phase 2 open items "OI#")
+- `docs/rearchitecture-plan.md` (plan; decisions D1–D47, the Phase 2 open items "OI#")
 - `docs/provider-apis.md` (PA; verified 2026-10-06, corrected 2026-10-09; fixtures in
   `docs/provider-apis/`)
 - `docs/core-design.md` (CD), `docs/station-netcdf.md` (SN), `docs/v5-extras.md` (EX)
@@ -28,7 +28,8 @@ Inputs:
 
 Tags: `B#` plan §1.2 bug, `L#` legacy provider bug (§11.2), `D#` plan decision, `P#` this
 page's decisions, `E#` HE decisions. Review findings: `Br#` bryce-lelbach, `Bd#`
-ben-deane, `N#` neckbeard-nate (Appendix A).
+ben-deane, `N#` neckbeard-nate (Appendix A). `P1`–`P10`, `H0`–`H9` also name the work
+packages of §12; the context says which.
 
 ---
 
@@ -37,22 +38,22 @@ ben-deane, `N#` neckbeard-nate (Appendix A).
 | # | Topic | Decision |
 |---|---|---|
 | P1 | Layering | One new **Qt-free layer `fetch`** between `io` and `providers`: stages, units and their continuation, retry and origin policies, the sans-IO machine, merging, and the provider error type. Request **vocabulary** goes in **core**; wire formats in both directions go in **io**. `providers` is the Qt Network edge and nothing else. §2. |
-| P2 | JSON | nlohmann/json (vcpkg, H0) in `io` only, private, behind an include gate. Every network body passes a nesting-depth pre-scan before the parser sees it; large documents are decoded with the parser-callback pattern of HE §6.2. |
+| P2 | JSON | nlohmann/json (vcpkg, H0) in `io` only, private, behind an include gate. Every network body passes a nesting-depth pre-scan before the parser sees it; documents are decoded by a SAX reader that builds only what a format reads (§4.8). |
 | P3 | Illegal requests | Each provider's request is a variant whose alternatives carry only legal fields: no datum on a met product; no interval on one-minute water level; a half-open **day** range for USGS daily values, whose statistic lives in the daily selector. Max spans are constexpr functions of the alternative. §3. |
 | P4 | Wire policy | UTC on the wire. CO-OPS always `units=metric`; USGS and NDBC have no choice. Series leave the provider in the unit and datum delivered (D13). CO-OPS datums are requested natively; only datums CO-OPS serves are offered (D32). §3.6. |
 | P5 | USGS daily | Daily values are a `core::DailySeries` (days, samples, meta, statistic), never a `TimeSeries` (D34). SN writes them with `time_basis` and `cell_methods` (minor bump); CSV writes a `date` column in place of `time_utc`; IMEDS refuses them. §3.4, §4.7. |
 | P6 | Stages and units | A fetch is one or two **stages** composed in one job (USGS: resolve the series, then fetch it). Within a stage each **unit** (window, NDBC year) is a chain advanced by `next(unit, outcome)`: the next page, the next NDBC fallback, or done. §5.2. |
-| P7 | Merging | A unit's parsed result is a `Part`: a map from column key to points, with the empty part as identity and a left-biased union as the combine, folded in plan order. Units differing within a column are converted exactly to the first part's unit or the merge fails. §5.4. |
-| P8 | Async | `fetch(Request) -> QFuture<expected<Fetched<Value>, Failure>>`; one `QPromise` per fetch, owned by a `Job` on the one `Network`'s thread. `QFuture::then` with a context and `QPromise` only (D12). One continuation per future; a future is never shared between consumers. §6. |
-| P9 | Cancellation | `cancelChain()` on the future a caller holds reaches the job (verified on Qt 6.11.3, §1.5); the job aborts its exchanges, and parse and merge tasks stop through `core::StopToken`. A per-fetch deadline lives in the machine. §6.4. |
+| P7 | Merging | A unit's parsed result is an `io::Part`: columns of `core::TimeSeries` keyed by quantity, with the empty part as identity and a left-biased union as the combine, folded in plan order. A column whose unit differs is converted exactly to the first part's unit, or the merge fails. §5.4. |
+| P8 | Async | `fetch(Request, FetchOptions) -> QFuture<Result<Value>>`, where `Result<V>` is `expected<Fetched<V>, Failure>`; one `QPromise` per fetch, owned by a `Job` on its `Network`'s thread. `QFuture::then` with a context and `QPromise` only (D12). One continuation per future; a future is never shared between consumers. §6. |
+| P9 | Cancellation | `cancelChain()` on the future a caller holds reaches the job (verified on Qt 6.11.3, §1.5), and only an unfinished chain is cancelled; the job aborts its exchanges, and parse and merge tasks stop through `core::StopToken`. A per-fetch deadline lives in the machine. §6.4. |
 | P10 | Transport | Exchanges are move-only handles owned by the job; destroying one aborts it; each attempt has a fresh id; completions are always delivered queued, never re-entrantly and never after an abort. Redirects only to the same `https` origin, at most 3. §6.2. |
-| P11 | Retries and limits | Retry idempotent GETs on 429, 500, 502, 503, 504, inactivity or throughput timeout, refused or closed connections; 4 attempts; `Retry-After` honored; full-jitter backoff. Per-origin concurrency and spacing, a shared cool-down after a 429, interactive work before background work. §5.5. |
-| P12 | Partial failure | Strict by default. Lenient (CLI `--partial`, background catalog refresh): a failed unit, a parse error included, becomes a gap and a `UnitFailed` warning. `NoData` is decided only at the end, when no unit failed; a lenient run in which every unit failed is a failure. §5.6. |
-| P13 | Station lists | One versioned JSON catalog per provider, snapshots compiled in as a Qt resource, refreshes in the shared app-data directory. The builder is the CLI (`stations build`). §7. |
+| P11 | Retries and limits | Retry idempotent GETs on 429, 500, 502, 503, 504, inactivity or throughput timeout, refused or closed connections; 4 attempts; `Retry-After` honored; full-jitter backoff. Per-origin concurrency and spacing, a shared cool-down after a 429, interactive work before background work. §5.3. |
+| P12 | Partial failure | Strict by default. Lenient (CLI `--partial`, catalog builds): a failed unit, a parse error included, becomes a gap and a `UnitFailed` warning. `NoData` is decided only at the end, when no unit failed; a lenient run in which every unit failed is a failure. §5.6. |
+| P13 | Station lists | One versioned JSON catalog per provider, gzipped snapshots compiled in as Qt resources (D44), refreshes in the shared app-data directory. The builder is the CLI (`stations build`). §7. |
 | P14 | Startup | No network at startup. The catalog is loaded off-thread; a background refresh runs at most once per launch when the catalog is older than 30 days. |
 | P15 | Secrets | `ApiKey` has no format or stream operator. `Network` holds it and attaches it as `X-Api-Key` to USGS-origin requests only. App: QtKeychain, or a plain-text file in app-local data where no keychain backend exists (D35). CLI: `--api-key-file` or `MOV_USGS_API_KEY`. §8. |
 | P16 | CLI | Flag-driven, names not indices, ISO 8601 UTC with exclusive end. Exit code from an exhaustive join: 130 > 1 > 4 > 3 > 0. Output is committed only on success. §9. |
-| P17 | Tests | Pure tiers driven by events with virtual time; a Qt tier with a `FakeTransport` replaying cassettes (no timing assertions); the real stack against a local server; one allowed top-level loop, `mov::test::drive`. §10. |
+| P17 | Tests | Pure tiers driven by events with virtual time; a Qt tier with a `FakeTransport` replaying cassettes (no timing assertions); the real stack against a local server; the one allowed top-level loop is `mov/test/qt_drive.hpp`'s (`drive`, `drive_until`). §10. |
 | P18 | Tides | H9 is HE §9.2 with `core::StopToken`, `QtConcurrent::run(QPromise&)` and `fetch::Failure`; `tides predict` goes through it, so H8's `tides predict` lands after H9. §6.10. |
 
 ---
@@ -114,7 +115,7 @@ program of §1.5 built against the pinned Qt 6.11.3.
 
 | Fact | Source (https://doc.qt.io/qt-6/) |
 |---|---|
-| `QNetworkAccessManager` is used only from its own thread. "6 requests are executed in parallel for one host/port" applies to HTTP/1.1; `Http2AllowedAttribute` defaults to true, so HTTPS negotiates HTTP/2 and multiplexes over one connection: the origin gate (§5.5), not Qt, bounds concurrency. Default redirect policy `NoLessSafeRedirectPolicy`. `setTransferTimeout` aborts after a period with no bytes; default 0. | `qnetworkaccessmanager.html`, `qnetworkrequest.html` |
+| `QNetworkAccessManager` is used only from its own thread. "6 requests are executed in parallel for one host/port" applies to HTTP/1.1; `Http2AllowedAttribute` defaults to true, so HTTPS negotiates HTTP/2 and multiplexes over one connection: the origin gate (§5.3), not Qt, bounds concurrency. Default redirect policy `NoLessSafeRedirectPolicy`. `setTransferTimeout` aborts after a period with no bytes; default 0. | `qnetworkaccessmanager.html`, `qnetworkrequest.html` |
 | `cancel()` cancels continuations attached to the future but does not travel upstream. `then(context, f)` runs `f` in the context's thread and cancels if the context dies. `cancelChain()` (6.10) cancels the whole chain but not a nested computation already started. | `qfuture.html` |
 | `QPromise::isCanceled()` is a poll; after cancellation `addResult` adds nothing. | `qpromise.html` |
 | `QRestAccessManager` adds callbacks and JSON helpers only: not used. | `qrestaccessmanager.html` |
@@ -138,7 +139,7 @@ A throw-away program against `~/Qt/6.11.3/gcc_64` with local `QTcpServer`s:
 
 ### 2.1 The layers
 
-```
+```text
 core   <- io   <- fetch   <- providers   <- app   <- ui
                                ^
 cli -----------------------------  (cli may link core, io, fetch, providers)
@@ -158,23 +159,21 @@ machine has time, retries and multi-request state); the parsers in `fetch` (io's
 `detail` helpers would have to become public); the vocabulary in `providers` (untestable
 without Qt, and io could not name a product).
 
-### 2.2 CMake and gates (H0, built)
+### 2.2 CMake and gates
 
 - `cmake/Layering.cmake`: `MOV_LAYERS core io fetch providers app ui`;
   `MOV_QT_FREE_LAYERS core io fetch`; `MOV_LAYER_cli_MAY_LINK core io fetch providers`.
   The coverage gate and `qt_free_sources` follow `mov_qt_free_source_dirs`. A layer
-  declared without `SOURCES` is header-only (an `INTERFACE` library): `fetch` is one until
-  P6 adds its first source file; H0 gave it `TransportErrc`, `Verdict` and
-  `classify(TransportErrc)` (§5.1, §5.3) in `mov/fetch/policy.hpp`. `tests/cmake/layering`
-  covers the new edges.
-- `vcpkg.json`: `nlohmann-json`, `zlib` (HE's H0; done once), linked `PRIVATE` into
-  `mov_io`.
+  declared without `SOURCES` is header-only (an `INTERFACE` library).
+  `tests/cmake/layering` covers the edges.
+- `vcpkg.json`: `nlohmann-json`, `zlib`, linked `PRIVATE` into `mov_io`.
 - `find_package(Qt6 COMPONENTS Core Concurrent Network …)` under `MOV_ENABLE_QT`;
   `providers` builds in the Qt presets (`PUBLIC` Qt Core, `PRIVATE` Qt Network and Qt
-  Concurrent), the CLI joins it in P9a; `dev` keeps building core, io and fetch.
+  Concurrent), and so does the CLI's Qt edge, `mov_cli_qt` (§9.2); `dev` builds core, io,
+  fetch and the Qt-free CLI.
 - `coverage-qt` (configure, build, test and workflow presets) is `coverage` with the Qt
   layers, so `providers` and `cli` count toward the 80 % overall; the CI coverage job
-  still runs `coverage` (switching it is P7's, when providers has code to measure).
+  runs it (§10.6).
 - **`no_blocking_calls` gate** (`cmake/CheckBlockingCalls.cmake`, with a
   `_rejects_violations` twin over `tests/cmake/blocking_calls/`) over `src/` and
   `tests/`, every layer, comments ignored:
@@ -196,8 +195,8 @@ without Qt, and io could not name a product).
 
   Allowed: everything in `tests/support/include/mov/test/qt_drive.hpp`, the one test
   driver (`mov::test::drive_until(predicate, timeout)`, which rethrows the predicate's
-  exceptions after the loop and refuses to nest; §10.2 adds a future-driven variant
-  beside it); the line of io's Windows atomic rename marked `// gate: bounded-retry`
+  exceptions after the loop and refuses to nest, and `drive(QFuture<T>, timeout)`,
+  §10.2); the line of io's Windows atomic rename marked `// gate: bounded-retry`
   (CD §4.4); `std::thread` in io's projection test. The GUI render test uses
   `drive_until` instead of `QTest::qWait…`.
 - **`no_ignore_ssl_errors` gate** (`cmake/CheckIgnoreSslErrors.cmake`, with a twin):
@@ -206,8 +205,8 @@ without Qt, and io could not name a product).
 - **`third_party_include_gate`** (`cmake/CheckThirdPartyIncludes.cmake`, with a twin):
   `#include` or `#include_next` of `<nlohmann/…>` only under `src/io/json/`, of
   `<zlib.h>`/`<zconf.h>` only in `src/io/gzip.cpp`. Tests may include them. Unlike the
-  netCDF gate it does not require a use, since none exists before the readers of §4.2
-  and HE §6.3. `mov_io` compiles with `JSON_USE_IMPLICIT_CONVERSIONS=0`.
+  netCDF gate it does not require a use. `mov_io` compiles with
+  `JSON_USE_IMPLICIT_CONVERSIONS=0`.
 - The three gates take `-DMOV_REPO=<root>` and share one line scanner
   (`cmake/SourceScan.cmake`): it masks string and character literals before it removes
   comments, and keeps `;`, brackets and backslashes from joining or splitting lines.
@@ -221,9 +220,8 @@ without Qt, and io could not name a product).
   `[live-plumbing]` test case only (`live_tests_skip_without_opt_in`: exit code 4 and
   the reason; `live_tests_run_with_opt_in`); the provider checks and `live-api.yml` are
   §10.5's.
-- **`StopToken`** moved from io to core (`mov/core/stop_token.hpp`, as `Cancelled` did),
-  so the tide engine's prediction can take it; io keeps the name through a
-  using-declaration.
+- **`StopToken`** is core's (`mov/core/stop_token.hpp`, as `Cancelled` is), so the tide
+  engine's prediction can take it; io keeps the name through a using-declaration.
 
 ---
 
@@ -233,7 +231,7 @@ Built in P1. Headers in `src/core/include/mov/core/provider/` (`coops.hpp`, `usg
 `ndbc.hpp`, `capabilities.hpp`) and `src/core/include/mov/core/` (`windows.hpp`,
 `daily_series.hpp`, `enum_set.hpp`). Constexpr where the types allow, regular,
 designated initializers. The sketches below follow the headers, which are the contract;
-the reasons are in CD §2.13.
+the reasons are in CD §2.13, and what changed from revision 2 in Appendix B, §3.7.
 
 ### 3.1 Windows and days
 
@@ -501,52 +499,6 @@ inline constexpr WindowSpan grain = WindowSpan::of<1, std::chrono::minutes>();
   Phase 3 shifts no provider series client-side, and the model-vs-observed work is
   where a station-bound table may be needed.
 
-### 3.7 As built (P1): deviations from revision 2
-
-After the P1 review (ben-deane, sean-parent, jason-turner):
-
-| Revision 2 | Built | Why |
-|---|---|---|
-| `DayRange` over `sys_days`, with `covering(TimeRange)` | over `local_days`, bounded by `earliest_day`/`latest_day`; no `covering`; `DayRangeError {empty_or_inverted, out_of_range}` | A day is the station's calendar day, not an instant (D34): core has no instant→day conversion. The bounds (the days `std::chrono::year` names) make `out_of_range` mean the same on every standard library and keep `size()` within a 32-bit `days::rep`. The CLI parses `YYYY-MM-DD` straight to days (§9.1). |
-| `split -> std::vector<TimeRange>`, span `milliseconds`, asserted precondition | `split -> Windows`, a non-allocating constexpr random-access view; span `WindowSpan` | Nothing to allocate or throw; the count is exact for the whole int64 line; a span below 1 ms cannot be passed (no assert, no fallback). |
-| `aligned(r, milliseconds)` | `aligned(r, WindowSpan)` | Its nullopt now means overflow only. |
-| `max_window` returns `days` (CO-OPS) or `optional<days>` over `usgs::Request` | `WindowSpan`; USGS only `max_window(const Continuous&)` | Fed straight to `split`; daily values have no window, so no overload claims one. |
-| `std::vector` of observed series, met products and offered datums | `EnumSet<E>` over a `DenseEnum` (`Enumerators<E>::values` checked whole and in order), with `|`, `&` | A vector admits duplicates and makes `==` depend on the order the parser met the sensors. |
-| `WaterLevel::datum` a plain `Datum` | `Required<Datum>` (also `Meteorological::interval`) | Leaving the datum out is a compile error on every compiler, not a warning on some; `Product` is not default-constructible. |
-| `bool predictions` from the `tidal` member | `coops::Predictions {none, hilo_only, any_interval}` from the `type=tidepredictions` list | Subordinate stations serve only `hilo`, and `tidal` is true at stations with no predictions (§1.1). |
-| `datums_offered` "plus STND" | STND always offered by `offered()` | The rule is code, not a comment. |
-| one `NotOffered` | `coops::NotOffered {product, interval, predictions, datum}`, `usgs::NotOffered {parameter, statistic, series}` | Narrow per function: neither provider can return the other's reasons. |
-| `ResolvedSeries` aggregate (with a `quantity`) and `SeriesInfo` | `Resolved<Continuous|Daily>` holding a `SeriesInfo` (now with `parameter_name`), made only by `resolve`; quantity derived | A resolution cannot be forged or paired with the wrong collection; one struct holds the series fields (no overlap). Resolution's pure decision (exists, collection, Primary) moved into core, so io parses rows and fetch calls `resolve`. |
-| `Capabilities<Usgs>::series` a vector | `usgs::SeriesSet` (sorted, unique ids, at most one Primary per parameter and statistic) | `find` by binary search; ambiguity is caught once, where the rows enter. |
-| — | `usgs::collection_of`, `usgs::quantity_of` (built through a core passkey, `static_assert` that no registry token starts with `usgs_`) | One rule for "00011 is continuous"; the generic quantity is named next to the registry with no runtime fallback. |
-| `ndbc::FileKind` "in precedence order" | `ndbc::precedence(FileKind)` | The precedence is a tested function, not the enumerator order. |
-| `Capabilities<Ndbc>` strings | `StationText` | The station's own text type (valid UTF-8, no NUL), which the catalog writes as JSON. |
-| `offered(Capabilities<Coops>, …)` | constexpr, noexcept | Its inputs are constexpr; the truth table is a `STATIC_REQUIRE`. |
-| the `(name, interval) → Product` rule table and `WindComponent` | not in core | The CLI's spelling (§9.1); P9b builds them in `to_command`. |
-
-Kept: `VerticalDatum::stnd` for the USGS gage datum. STND is defined (datum.hpp, SN
-§10.2 "station/gauge datum", io's CF reader mapping "gage datum" to it) as a station's
-own local zero whatever the agency calls it; it means something only with its station,
-and core never compares or shifts STND across stations (a `DatumTable` is one station's).
-A separate token would split one concept by agency and change the SN vocabulary for no
-operation core performs; the display name ("station datum", "gage datum") is the edge's,
-from the provider.
-
-The USGS `offered` answers over the series set it is given. The station catalog holds
-only the D33 map series, so the CLI's `--station` check for any other parameter, or for
-any daily series, needs the site metadata of §6.6 rather than the catalog; P9b decides
-how.
-
-**For P5b (N5):** the SN writer needs a total mapping from `StatisticId` to the CF
-`cell_methods` of a daily series: 00001 `maximum`, 00002 `minimum`, 00003 `mean`, the
-other codes of USGS's statistic table where CF has a method (`sum`, `median`,
-`standard_deviation`, …), and a fallback rule for the rest. `point` is not a valid
-fallback (a daily statistic is not a point value); P5b decides the rule (for example,
-no `cell_methods` and the code kept in an attribute) and documents it in SN.
-Resolved in P5b (§4.12, SN §16.3): the seven codes with a CF method map to it, and every other
-code is refused (`unsupported_statistic`); the code is always kept in `usgs_statistic_id`. No
-`cell_methods` would read as `point` too (CF §7.3's default for an intensive quantity).
-
 ---
 
 ## 4. io: wire formats
@@ -554,6 +506,11 @@ code is refused (`unsupported_statistic`); the code is always kept in `usgs_stat
 New headers in `src/io/include/mov/io/wire/` (`origin.hpp`, `coops.hpp`, `usgs.hpp`,
 `ndbc.hpp`, `github.hpp`); `station_catalog.hpp`, `series_json.hpp` and `gzip.hpp`
 (HE §6.5's `gunzip`, public, taking a `StopToken`) beside the other formats.
+
+§4.1–§4.7 are the revision-2 design. P2–P5b built it with the changes recorded in
+Appendix B: §4.8 (CO-OPS and the JSON reader), §4.9 (USGS), §4.10 (NDBC and `gunzip`),
+§4.11 (the station catalog and series JSON) and §4.12 (the daily outputs). Where a
+table there disagrees with a sketch here, the table wins.
 
 ### 4.1 Origins and targets
 
@@ -609,7 +566,7 @@ parser-callback pattern (decode at `object_end`, discard).
 
 | Parser | Output | Notes |
 |---|---|---|
-| `coops::classify_body(body)` | `variant<Payload, NoData, ServiceError>` | Errors are HTTP 400 (HTTP 200 until 2026-12, §1.1) with `{"error":{"message":…}}`; "no data" is still HTTP 200. A 400's body goes through `coops::read_refusal(api, body, content_type) -> optional<ServiceError>` (decision 40): `classify_body`'s `ServiceError` when the body is the service's refusal (`io::wire::is_service_refusal`: an `error` or `errorMsg` envelope with a message, or plain text a rule matches), else nothing (the gateway's message, markup, plain text no rule matches, an envelope without a message, data, no data, JSON that does not parse), which the spec reports as `HttpError{400}`. "No data was found" → `NoData`; "Range Limit Exceeded" → `range_exceeded` (a planner bug); "The station is not a valid station or there is system error." → **`station_or_system`** (ambiguous by design: retried once, §5.5); "Wrong Datum" / "supported Datum values" → `datum_unavailable`; else `unknown`. Messages are cut to 120 B on a UTF-8 boundary (`detail::truncate_utf8`). Each mapping pinned by a recorded body. |
+| `coops::classify_body(body)` | `variant<Payload, NoData, ServiceError>` | Errors are HTTP 400 (HTTP 200 until 2026-12, §1.1) with `{"error":{"message":…}}`; "no data" is still HTTP 200. A 400's body goes through `coops::read_refusal(api, body, content_type) -> optional<ServiceError>` (decision 40): `classify_body`'s `ServiceError` when the body is the service's refusal (`io::wire::is_service_refusal`: an `error` or `errorMsg` envelope with a message, or plain text a rule matches), else nothing (the gateway's message, markup, plain text no rule matches, an envelope without a message, data, no data, JSON that does not parse), which the spec reports as `HttpError{400}`. "No data was found" → `NoData`; "Range Limit Exceeded" → `range_exceeded` (a planner bug); "The station is not a valid station or there is system error." → **`station_or_system`** (ambiguous by design: retried once, §5.3); "Wrong Datum" / "supported Datum values" → `datum_unavailable`; else `unknown`. Messages are cut to 120 B on a UTF-8 boundary (`detail::truncate_utf8`). Each mapping pinned by a recorded body. |
 | `coops::parse_data(body, kind, ctx)` | `Read<Part>` | `t` via `parse_utc_datetime`; `v` (or `s`/`d`/`g`) via `detail::parse_double`; `""` → Missing; non-zero `f` flags kept and counted (`suspect_samples_kept`, subject `coops:f`); `q == "p"` counted (`provisional_samples`) |
 | `coops::parse_predictions(body, ctx)` | `Read<Part>` | the `{"predictions": […]}` envelope |
 | `coops::parse_stations(body, ctx)` | `Read<vector<CoopsStationRecord>>` | id via `StationId::make`; a record whose id, position or dates fail is **skipped and counted** (`station_skipped`, subject the raw id cut to 120 B); `established`/`removed` → `ValidRange` (`""` ongoing; no 2050, L9); sensors with `status == 1` → products by a pinned name table; unknown names counted (`unknown_sensor`) |
@@ -698,6 +655,1379 @@ As built in P5a: §4.11 (the spec is `docs/station-catalog.md`, the schema
   CLI reports `unsupported_cadence` (a new `FormatErrc`). As built in P5b: §4.12.
 - io `WarningCode` gains `provisional_samples`, `qualified_samples`, `unknown_sensor`,
   `station_skipped`; `Error` gains HE's `JsonError` (H5).
+
+---
+
+## 5. fetch: stages, units, policies, machine
+
+`src/fetch/` (namespace `mov::fetch`) is the Qt-free orchestration layer: pure
+functions and value-type state machines, with no bytes, clock or threads inside. The
+tests drive it with scripted events in virtual time (§10.1); the providers' `Job`
+(§6.3) and the CLI run the same code. The headers are the contract and this section is
+the map. Where the build differs from revision 2, and why: Appendix B, §5.7.
+
+| Header (`src/fetch/include/mov/fetch/`) | Holds |
+|---|---|
+| `origin.hpp` | `Origin` (io's) and `every_origin` |
+| `policy.hpp` | `TransportErrc`, `Verdict`, the three `classify` overloads, `reads_body`, `KeyPresence`, `Priority`, `OriginPolicy`, `policy(Origin, KeyPresence)` (§5.3) |
+| `retry.hpp` | `Jitter`, `RetryPolicy`, `backoff`, `retry_after`, `parse_http_date`, `format_imf_fixdate` (§5.3) |
+| `limits.hpp` | `ExchangeLimits`, `ThroughputCheck` (§5.3) |
+| `gate.hpp` | `OriginGate`, `JobId`, `Ticket`, `Admit` (§5.3) |
+| `error.hpp` | `Error`, `Failure`, `UnitLabel`, `Warning`, `Stats`, `Trail`, `Fetched<T>`, `lost_units` (§5.1) |
+| `steps.hpp` | the ids, `Response`, the events and steps, `FetchSpec`, `Options` (§5.2, §5.5) |
+| `machine.hpp`, `then.hpp` | `Machine<S>`, one stage; `Then<S1, Bind, S2>`, two stages as one machine (§5.5) |
+| `paging.hpp` | `max_pages`, `PageGuard`, `PageSummary` (§5.2) |
+| `part.hpp` | io's `Part`, `combine`, `fold` and `clip` under fetch's names; `lift_merge` (§5.4) |
+| `plan/{coops,usgs,ndbc}.hpp` | each provider's units and their successors, without targets or parsers |
+| `spec/wire.hpp`, `spec/plan.hpp` | `WireSpec`, `WireRequest`, `Body`, `EntityTag`; `OneStage`, `TwoStages`, `SpecByTarget`, `SpecByMerge` (§5.2) |
+| `spec/{coops,usgs,ndbc,catalog,github}.hpp` | the stages the jobs run (§5.2) |
+| `spec/finish.hpp`, `spec/series.hpp` | the folds the specs share; `series_of`, a fetched value as plain series |
+| `estimate.hpp` | `estimated_samples`, the CLI's memory bound (§9.2) |
+| `describe.hpp` | `describe`, `printable` (§6.9) |
+
+### 5.1 Errors, labels, results
+
+Values only (`error.hpp`); `describe()` turns them into text at the edge (§6.9).
+
+**`Error`** is fetch's alternatives followed by every alternative of `io::Error`
+(`FileError`, `ParseError`, `NcError`, `FormatError`, `Cancelled`), `static_assert`ed
+distinct. So `lift_io(io::Error)` is a total visit, `as_io(Error)` is its inverse, and
+there is one `Cancelled`.
+
+| Alternative | Means |
+|---|---|
+| `TransportError{code, origin}` | the exchange failed below HTTP, after its retries |
+| `HttpError{status, origin}` | a status the exchange cannot use, after its retries; also a CO-OPS 400 whose body states no refusal (§5.3) |
+| `RateLimited{origin, retry_after}` | the origin kept answering 429, or asked for a wait longer than `max_retry_after` |
+| `ServiceError` | the service's own refusal, in a 200 or a CO-OPS 400: io's (`mov/io/wire/service.hpp`), with `ServiceErrc` |
+| `NoData` | every unit came back without data and none failed, or a USGS request matched no series (§5.6). Not `io::wire::NoData`, one body's "no data", which a spec turns into an `Absent` slot |
+| `AmbiguousSeries{candidates}`, `WrongCollection{requested}`, `DuplicateSeries{id}` | USGS resolution (§3.4) |
+| `DeadlineExceeded` | the fetch's deadline passed |
+| `Unalignable{range}` | the range cannot be widened to the provider's grain (only at the ends of the time line) |
+| `UnsupportedRange{TimeRange or DayRange}` | a window or file whose dates the service cannot spell |
+| `PagingError{rule, page}` | a page broke a paging rule (§5.2); `page` is 1-based |
+| `UnitWithoutExchanges`, `UnitLimit{max}`, `ClockOutOfRange{time}` | a spec gave a unit no target; the plan grew past `Options::max_units`; the start's `now` or the deadline is beyond ±10,000 years |
+| `TaskFailed`, `OutOfMemory` | a parse or merge task threw: `bad_alloc` is `OutOfMemory`, anything else `TaskFailed` (a bug, since an input's faults are values) |
+| `UnitMismatch`, `MetaMismatch` | the merge failed (§5.4): io's |
+
+**Unit labels** say which unit something happened to:
+`UnitLabel = variant<Window{range}, DayWindow{days}, Page{window, index}, NdbcFile,
+Resolution{page}, CatalogPart{index}, LatestRelease>`, with `NdbcFile =
+variant<HistoricalFile{year}, MonthlyFile{year, month}, LatestMonthFile{year, month},
+RealtimeFile{year}>`. Page and part indices start at 0. A failed fetch is
+`Failure{Error error; optional<UnitLabel> unit}`; the unit is absent when no single
+unit caused it.
+
+**Warnings.** `Warning = variant<io::Warning, FetchWarning>`:
+
+| `FetchWarning` | Means |
+|---|---|
+| `UnitFailed{unit, error}` | a lenient fetch left this unit out |
+| `ChainStopped{unit, error}` | a lenient fetch kept this unit's data, but a paging rule ended its chain: the pages after it are missing |
+| `PartlyAbsent{unit, slot}` | one exchange of the unit was absent while another had data, which is kept (a CO-OPS pair: slot 0 observed, 1 predicted) |
+| `Retried{unit, attempts}` | one of the unit's exchanges succeeded after `attempts` sends |
+| `CooledDown{origin, for_}` | the origin answered 429, or had no requests left, and was paused (milliseconds) |
+| `FellBack{from, to}` | an absent unit was followed by a unit of another label (NDBC: the next spelling or source) |
+
+**Results.** `Fetched<T>{T value; Trail trail}`. `Trail{warnings, stats}` is a monoid
+under `+` (warnings concatenated, stats summed), so a two-stage fetch's trail is stage
+1's plus stage 2's. Within a stage the units' warnings come in plan order, then the
+merge's. `Stats{exchanges, retries, bytes}` counts sends (retries included), retries
+and response bytes.
+`lost_units(trail)` lists the units of every `UnitFailed` and `ChainStopped`: a fetch
+with any is not the provider's whole answer, so it is not cached (§6.5) and a catalog
+build with any replaces nothing (§6.7).
+
+### 5.2 Stages and units
+
+A plan is not a list: what to fetch next depends on what came back. Two compositions
+cover the two kinds of dependency.
+
+- **Within a stage, a chain per unit.** A stage starts with a list of units; each
+  settled unit names its successors (`next`): the next page, or the next NDBC spelling
+  or source. Most units have none.
+- **Between stages, a bind.** Stage 1's value is a different type that stage 2's plan
+  needs whole, so it becomes stage 2's request (`Then`, §5.5). USGS resolves the
+  series, then fetches it; a CO-OPS catalog reads the station lists, then each
+  station's datums.
+
+**`FetchSpec`** (`steps.hpp`) is one stage: the types `Request`, `Unit`, `Target`,
+`Parsed`, `Part` and `Value`, and static functions over values.
+
+| Function | Contract |
+|---|---|
+| `initial(request, now) -> expected<vector<Unit>, Error>` | the units in plan order; an error fails the fetch before any exchange |
+| `targets(request, unit) -> vector<Target>` | the unit's exchanges, at least one (two for a CO-OPS pair); none fails the unit `UnitWithoutExchanges` |
+| `origin(target) -> Origin` | where the exchange goes; equal to the origin of `wire(target)`'s URL (tested per spec) |
+| `label(request, unit) -> UnitLabel` | the unit's name in failures and warnings |
+| `next(request, unit, outcome) -> expected<vector<Unit>, Error>` | the successors, in plan order; an error ends the chain (strict: the fetch fails; lenient: `ChainStopped`) |
+| `into_part(Received<Parsed>) -> Part` | what a received unit gives the merge |
+| `has_data(part) -> bool` | false makes the unit a gap |
+| `merge(request, vector<Part>, StopToken) -> expected<io::Read<Value>, Error>` | the parts folded in plan order and finished into the value; the job runs it on the pool |
+
+**`WireSpec`** (`spec/wire.hpp`) adds what a job needs to run the stage:
+`wire(target) -> WireRequest{io::wire::Target, optional<EntityTag> if_none_match}` and
+`parse(target, Body, io::ReadContext) -> ParseResult<Parsed>`
+(`expected<io::Read<SlotResult<Parsed>>, Error>`). Both take the target alone, because
+stage 2's request lives inside `Then`, out of the job's reach: a target carries what
+its parse needs (USGS: the epoch; NDBC: the extent to clip to). Units carry their
+requests already spelled (`SpelledWindow`, `Spelled<PlanUnit>`, `FileTarget`), checked
+when the unit is planned, so `targets` cannot fail; a window or file that cannot be
+named fails there with `UnsupportedRange`. `Body{text, content_type, etag, status}` is
+the answer as the parse sees it; a parse reads a body that is not 2xx only for the
+refusal it states (§5.3). `OneStage<S>` and `TwoStages<S1, Bind, S2>`
+(`spec/plan.hpp`) name a fetch's machine, events and steps for the job.
+
+**Slots.** Each target of a unit is a slot. `SlotResult<P> = variant<P, Absent>`:
+`Absent` is a success value of a parse (CO-OPS's "No data was found") or of the
+machine (NDBC's 404), never an error. `UnitOutcome<P> = variant<Received<P>, Absent>`:
+a unit is `Absent` only when every slot is. `Received<P>` is made only by
+`Received::make`, which refuses an all-`Absent` list, so `first()` always names a
+parsed slot. A CO-OPS pair with one absent half keeps the other and warns
+`PartlyAbsent`.
+
+**Plan order.** Each unit has a path: initial unit *i* is `{i}`, and the *k*-th
+successor of path *p* is `p + {k}`. Plan order is the paths' lexicographic order, so a
+unit's successors come right after it: NDBC's fallbacks keep the precedence order and
+a window's pages stay in sequence. Parts are merged, and warnings reported, in this
+order, whatever order the exchanges completed in.
+
+**The stages** (namespaces under `mov::fetch`):
+
+| Spec | Request → value | Initial units | `next` |
+|---|---|---|---|
+| `coops::DataSpec` | `core::coops::Request` → `coops::Result` (§6.1) | the windows of `split(aligned(range, 1 min), max_window(product))`, in time order; one exchange each, two for observed versus predicted | none |
+| `usgs::SeriesSpec<R>` | `Continuous` or `Daily` → the site's series rows (stage 1); `StationId<Usgs>` → `SeriesSet` (the picker, §6.6) | one `Resolution` page of `combined-metadata` | the next page, at most `max_resolution_pages` (4) |
+| `usgs::ContinuousSpec` | `DataRequest<Continuous>` → `TimeSeries` | one per (epoch, window): the resolved epochs in precedence order (the epoch begun last first, decision 37), each epoch's windows of `split(aligned(range, 1 s), 1000 d)` in time order | the window's next page, under the paging rules below |
+| `usgs::DailySpec` | `DataRequest<Daily>` → `DailySeries` | one per epoch, in precedence order (daily values have no window limit) | the next page; pages come in no time order, so the guard checks no positions |
+| `ndbc::StdMetSpec` | `core::ndbc::StdMet` → `io::Part` | one file per source in precedence order, from the range and `now` (`ndbc::initial`): `h{y}` for each year of the range before the current one, from 1970; each past month of the current year in the range; `realtime2` when the range began before `now` and ends after `now` − 45 days | after an absent file (`ndbc::fallback`): last year's `h{y}` → that year's months; a month's letter spelling → its decimal one (October to December) → the latest-month file |
+| `catalog::CoopsListsSpec`, then `CoopsDatumsSpec` | `CoopsRequest` → `ListedStations`; `DatumsRequest` → `io::CoopsCatalog` | the four station lists; then one `datums.json` per listed station | none |
+| `catalog::UsgsCatalogSpec` | `UsgsRequest` → `io::UsgsCatalog` | the first page of the catalog query (D33) | the next page, at most `max_usgs_catalog_pages` (16) |
+| `catalog::NdbcCatalogSpec` | `NdbcRequest` → `io::NdbcCatalog` | `activestations.xml` | none |
+| `github::ReleaseSpec` | `ReleaseRequest{optional<EntityTag>}` → `Release` | the latest release | none |
+
+The two binds are `usgs::Resolve` (`usgs::bind`: `core::usgs::resolve` over the rows;
+`DataRequest<C>` is made only by it) and `catalog::CoopsBind`. Because the merge folds
+in plan order with a left bias (§5.4), the later-begun USGS epoch wins where epochs
+overlap, and NDBC's quality-controlled file wins over a later source.
+
+**Paging rules** (`paging.hpp`, N B1). A server that hands out `next` links must not
+keep the client paging forever, in a cycle, or backwards. `PageGuard<Link, Position>`
+is the state of one chain, a value carried in the unit; `after(PageSummary)` gives the
+next page's guard and link, the end of the chain, or a `PagingError`:
+
+| `PagingRule` | Broken when |
+|---|---|
+| `no_progress` | the page's first position is not after the last position seen |
+| `empty_page_with_link` | a page without rows has a next link |
+| `link_repeated` | the link was already followed in this chain |
+| `page_limit` | the chain would pass `max_pages({span, cadence, page_rows}) = ceil(span / cadence / page_rows) + 2` |
+| `outside_window` | a continuous page holds rows outside the window it was asked for (checked in `usgs::next`, the first page included) |
+
+USGS asks for 50,000 rows a page (`page_rows`) and budgets a window at one value a
+minute. Its links are io's `Verbatim` (§4.1). `usgs::link_to_follow` applies the echo
+rule of §4.9: a `cursor` link is always followed, an `OffsetEcho` only from a chain's
+first page; from a later page it would re-read the window, so it ends the chain.
+
+### 5.3 Policies
+
+**What an outcome means** (`policy.hpp`). The three `classify` overloads are constexpr
+and total:
+
+| Input | `Verdict` |
+|---|---|
+| HTTP 2xx | `accept`: the body is parsed |
+| HTTP 400 from `coops_data` or `coops_metadata` | `refusal` (decision 40): the body is parsed for the refusal it states |
+| HTTP 429 | `cool_down`: the origin waits, then the exchange is retried |
+| HTTP 500, 502, 503, 504 | `retry` |
+| HTTP 404 from `ndbc` | `absent`: the file does not exist |
+| any other status (a 3xx too: redirects are the transport's) | `fail`, without its body being read |
+| `TransportErrc` `inactivity_timeout`, `too_slow`, `connection_refused`, `connection_closed` | `retry` |
+| `TransportErrc` `host_not_found`, `tls`, `redirect_refused`, `body_too_large`, `other` | `fail` |
+| `ServiceErrc` `gateway` | `retry`, as a 5xx |
+| `ServiceErrc` `station_or_system` | `retry`, once per exchange slot (the machine counts) |
+| every other `ServiceErrc`, `api_key_invalid` included | `fail`: never a silent retry without the key |
+
+- **A CO-OPS 400.** The spec reads the body through `coops::refusal_of`. The machine
+  then enforces the rule whatever the spec returns: a service refusal
+  (`io::wire::is_service_refusal`) decides as it would in a 200; `TaskFailed`,
+  `OutOfMemory` and `Cancelled` stay as they are (our failures, not the server's);
+  anything else (data, no data, a parse error, the gateway's message) fails the unit
+  `HttpError{400}`.
+- **`reads_body(verdict)`** is true for `accept` and `refusal`. The transport counts
+  every body against the cap, and reports a refused compressed body as
+  `body_too_large` only for a status whose body the machine reads (§6.2).
+
+**Retries** (`retry.hpp`). `RetryPolicy` is built by `make(Fields)`, which checks the
+bounds, or by a named policy:
+
+| Field | Default | Bounds |
+|---|---|---|
+| `max_attempts` (sends of one slot, the first included) | 4 | 1 to 16 |
+| `base`, `cap` (backoff) | 1 s, 30 s | 1 ms ≤ `base` ≤ `cap` ≤ 1 h |
+| `max_retry_after` | 120 s | 1 s to 1 day |
+
+`defaults()` is the table's defaults; `single_attempt()` sends once (the update
+check). Attempts count per exchange slot, so the two exchanges of a paired unit retry
+independently, and `station_or_system`'s extra attempt counts against `max_attempts`.
+
+- `backoff(policy, attempt, server_wait, Jitter)`: the server's wait as it is,
+  otherwise full jitter, uniform in `[0, min(cap, base · 2^(attempt − 1)))`. `Jitter`
+  is a number in [0, 1) that the caller passes with every event, so the machine holds
+  no generator and a test decides every delay.
+- `retry_after(value, date)`: delta-seconds, or an HTTP-date (all three forms of RFC
+  9110 §5.6.7) taken relative to the response's own `Date`, never the local clock. At
+  least 1 s; not clamped above. A wait longer than `max_retry_after` fails the unit
+  `RateLimited` instead, so a long wait is reported, not hidden.
+
+**Cool-downs.** Every 429, retried or not, emits a `CoolDown` step for the server's
+wait (or a backoff), at least `min_cool_down` (1 s), so other jobs do not hammer an
+origin one job saw refuse. An accepted response with `X-RateLimit-Remaining` ≤ 0 cools
+the origin for its `Retry-After`, else the policy's `base`, and is kept: the data is
+good. The machine also holds its own sends to a cooling origin; a hold longer than
+`max_retry_after` fails the unit `RateLimited`.
+
+**Origin limits.** `policy(Origin, KeyPresence) -> OriginPolicy{max_in_flight,
+min_spacing}`, across every job:
+
+| Origin | `max_in_flight` | `min_spacing` |
+|---|---|---|
+| `coops_data`, `coops_metadata` | 2 | 200 ms |
+| `usgs` | 2 without a key, 4 with one | 0 |
+| `ndbc` | 1 | 250 ms |
+| `github` | 1 | 0 |
+
+**`OriginGate`** (`gate.hpp`) applies them: a second pure state machine, which the
+`Network` drives (§6.3). Every call takes `now` and returns the exchanges to start
+(`Admit{job, exchange}`).
+
+| Call | Effect |
+|---|---|
+| `enqueue(Ticket{job, exchange, origin, priority}, now)` | queues an exchange |
+| `release(job, exchange, now)` | the exchange is over, or a queued one is withdrawn |
+| `abort_job(job, now)` | withdraws every ticket of the job, queued or in flight |
+| `cool_down(origin, pause, now)` | holds the origin's tickets; the longest cool-down wins |
+| `set_key(KeyPresence, now)` | the new limits apply at once; queues, tickets in flight and cool-downs stay |
+| `tick(now)`, `next_wake()` | admits what spacing or a cool-down held back; when the driver must tick next |
+
+Within an origin, interactive tickets go ahead of background ones (catalog refreshes,
+the update check), but after 4 interactive admissions in a row with background work
+waiting, one background ticket goes. Within a class the jobs take turns, each job's
+tickets in the order queued. After any call nothing the rules allow is left waiting.
+
+**Exchange limits** (`limits.hpp`). There is no fixed per-exchange deadline: a large
+page on a slow link is legitimate.
+
+| `ExchangeLimits` | Default | Failure |
+|---|---|---|
+| `inactivity` | 30 s without a byte | `inactivity_timeout` |
+| `min_bytes_per_window`, `throughput_window` | 64 KiB in every 60 s window after the first byte | `too_slow` |
+| `max_body_bytes` | 64 MiB, decompressed | `body_too_large` |
+
+`ThroughputCheck` judges the floor and the cap from the progress the transport
+reports. Windows are consecutive from the first byte, so a drip that keeps the
+inactivity timer quiet still fails at the end of the first window it cannot fill. The
+clocks start when the transport starts the exchange, not when it was queued.
+
+**Fetch deadline.** `Options::deadline` is an absolute time. Past it the machine aborts
+everything and finishes `DeadlineExceeded`. It arms its own timer for it, since a hung
+exchange sends no event. The app sets none (the user cancels); the CLI's `--timeout`
+sets it, per station (§9.2).
+
+### 5.4 Parts and merging
+
+Parts and their merge are io's (`mov/io/part.hpp`), where the parsers build them;
+`fetch/part.hpp` re-exports the names.
+
+- **`io::Part`** is one unit's data by column: each column a `core::TimeSeries` keyed
+  by its own quantity (`ColumnKey`), so a key cannot disagree with its series. A
+  predicted water level is its own quantity, so a CO-OPS pair is two columns.
+- **`combine(a, b) -> expected<Combined{Part, DropTally}, MergeError>`** is the union
+  column by column. Where both have a column, the quantity, label and datum must agree
+  (`MetaMismatch`, the metas-agree law); then `b`'s values are converted exactly to
+  `a`'s unit (`UnitMismatch` when they cannot be: NDBC's `VIS` is in `mi` and `nmi`
+  across eras, which convert); the rows are the union by time, `a`'s row winning on
+  equal times.
+- **Left bias is the precedence rule.** The earlier part in plan order wins, so no
+  provider needs overlap code of its own. Dropped rows are counted: `fold` emits one
+  `duplicate_times_dropped` per column that dropped rows. CO-OPS windows are disjoint,
+  so theirs is zero (tested, N S8).
+- **`fold(parts)`** is `combine` from the left, starting from the empty part, with each
+  column built once (457 parts of 5,760 rows: 65 ms; Clang 20, release). `combine` is
+  exactly associative when a column has one unit; with conversions, the plan-order
+  fold (always to the first part's unit) defines the result.
+- **`fold_daily`** is the same union by day for `DailySeries`, which also checks the
+  statistic. **`clip(part, range)`** keeps the rows in a range: NDBC's latest-month
+  file has no year in its name, so its rows are clipped to the source's extent before
+  the merge.
+
+Each spec's `merge` folds its parts and builds the stage's value. The machine moves
+the request and the parts out in the `Merge` step; the job runs it on the pool with a
+`StopToken` and feeds the result back as `event::Merged` (§6.3). No sentinel unit
+stands for the merge.
+
+### 5.5 The machine
+
+`Machine<S>` (`machine.hpp`) is one stage as a state machine over events. The job
+performs the steps it returns and feeds back what happened.
+
+```cpp
+template <FetchSpec S>
+class Machine {
+ public:
+  [[nodiscard]] static Started<S> start(typename S::Request, Options, core::Time now);
+  [[nodiscard]] Steps on(Event<S>, core::Time now, Jitter);  // one event, its steps
+  [[nodiscard]] Steps tick(core::Time now);                  // the clock alone
+  [[nodiscard]] bool finished() const noexcept;
+  [[nodiscard]] IdCursor next_ids() const noexcept;          // for a following stage
+};
+```
+
+`Started<S>{machine, steps}` holds the machine and its first steps.
+`Options{strictness, retry, deadline, priority, ids, max_units, cooling}`:
+`max_units` (10,000) caps the plan (`UnitLimit`); `ids` and `cooling` are what a
+second stage inherits from the first.
+
+| Event | Sent when |
+|---|---|
+| `Completed{ExchangeId, Outcome}` | the transport finished an exchange; `Outcome = variant<Response, TransportErrc>`, `Response{status, retry_after, rate_remaining, bytes}` (the body stays with the job) |
+| `WaitElapsed{TimerId}` | a timer the machine asked for fired |
+| `Parsed<P>{ExchangeId, expected<io::Read<SlotResult<P>>, Error>}` | a `Parse` step's task ended |
+| `Merged<V>{expected<io::Read<V>, Error>}` | the `Merge` step's task ended |
+| `Cancel` | the caller cancelled the fetch |
+
+| Step | The job |
+|---|---|
+| `Send<Target>{id, target, origin, priority}` | queues the exchange at the origin's gate |
+| `Wait{TimerId, delay}` | starts a timer (a retry delay, a cool-down hold, the deadline) |
+| `CoolDown{origin, for_}` | tells the gate |
+| `Parse<Target>{id, target}` | parses the body of exchange `id` on the pool |
+| `Merge<Request, Part>{request, in_plan_order}` | runs `S::merge` on the pool |
+| `Abort{exchanges, parses}` | aborts the exchanges and stops the parses |
+| `Progress{done, total}` | reports it; `total` grows when a unit adds successors |
+| `Finish<V>{expected<Fetched<V>, Failure>}` | delivers the result; nothing follows |
+
+- **Ids.** Every send gets a fresh `ExchangeId`, so a late completion of an aborted
+  attempt is never taken for its retry. `TimerId`s come from the same counter.
+  `IdCursor` is opaque: `IdCursor::job_start()` for a job's first stage,
+  `Machine::next_ids()` for the next, so no id is reused within a job.
+- **Clock.** Every event carries `now`. The feed must be monotonic; an earlier `now`
+  than one already seen is taken as the latest seen. A timer that fires early (Qt's
+  coarse timers) waits again for the rest. A start `now` or deadline beyond ±10,000
+  years fails `ClockOutOfRange`, and delays saturate, so the arithmetic cannot
+  overflow.
+
+**Laws** (property tests over generated scripts, and `fuzz_fetch_machine`; §10.1):
+
+- Total: an event naming an unknown, aborted or finished id, a `Merged` before the
+  `Merge` step, and any event after `Finish` return no steps (unless the deadline has
+  passed, which finishes the fetch).
+- Each `Send`'s id appears later in exactly one accepted `Completed` or in an `Abort`;
+  a slot is sent at most `max_attempts` times.
+- No `Send` goes to an origin before its cool-down ends; every 429 and every exhausted
+  rate limit emits a `CoolDown`.
+- Exactly one `Finish`, and nothing after it. After `Cancel` or past the deadline only
+  an `Abort` comes before it.
+- A successful `Finish` holds the merge of exactly the parts of the units that neither
+  failed nor were absent, in plan order.
+- `Progress.done` is monotone and reaches `total` on success.
+
+**`Then<S1, Bind, S2>`** (`then.hpp`) is stage 1, then stage 2, as one machine with the
+same `start`/`on` protocol; its `Event` and `Step` variants hold both stages'
+alternatives, which must be distinct types so each names its stage. It owns what
+crosses the boundary:
+
+- Stage 1's `Finish` never reaches the job. A failure becomes the fetch's; a value goes
+  through `Bind::bind(request, value) -> expected<S2::Request, Failure>`, and stage 2
+  starts in the same call.
+- A `Cancel` latches: once seen, stage 2 never starts.
+- Stage 2 continues stage 1's ids, clock and cool-downs, and keeps its absolute
+  deadline, strictness, retry policy, priority and unit cap.
+- Progress is offset by stage 1's total, and the result's trail is stage 1's plus
+  stage 2's.
+
+### 5.6 Partial results
+
+`Options::strictness` is `strict` by default. `lenient` is the CLI's `--partial` and
+every catalog build (`catalog_options()`, §6.7).
+
+| Unit outcome | Strict | Lenient |
+|---|---|---|
+| data | kept | kept |
+| no data (CO-OPS "No data was found", an empty USGS page with no link, an NDBC file absent after its fallbacks) | gap | gap |
+| failure after its retries (transport, HTTP, service, parse) | `Finish{Failure{error, unit}}`; the rest is aborted | gap and `UnitFailed{unit, error}`; the unit's io warnings and `Retried` are kept |
+| a paging rule broken | the same failure | the page's data is kept, with `ChainStopped` |
+| cancelled, or past the deadline | `Finish{Failure{Cancelled}}` or `{DeadlineExceeded}` | the same |
+
+- **`NoData`** is decided only when every unit is done, and only when no unit had data
+  and none failed.
+- **A lenient fetch with failed units and no data** is a `Failure`: the error of the
+  first failed unit in plan order. `NoData` would hide the failures.
+- **Which failure a strict fetch reports** is the first to arrive. When two units fail
+  concurrently that depends on completion order, so tests assert only that the
+  reported unit is one of the failed ones. v4 overwrote earlier errors with later ones
+  and ignored failing chunks (L2, L3).
+
+---
+
+## 6. providers: the Qt edge
+
+`src/providers/` (`mov_providers`, namespace `mov::providers`) is built only with
+`MOV_ENABLE_QT`. `QFuture` and `QString` are in its interface; Qt Network and Qt
+Concurrent stay private. It runs fetch's machines (§5) against HTTP and adds nothing to
+their rules. Where the build differs from revision 2, and why: Appendix B, §6.11.
+
+| Header (`src/providers/include/mov/providers/`) | Holds |
+|---|---|
+| `network.hpp` | `Network`, `NetworkOptions`, `FetchOptions`, `Result<V>` (§6.1) |
+| `data_providers.hpp` | `CoopsProvider`, `UsgsProvider`, `NdbcProvider`, their values, `Fetcher`; the consumer rules of §6.4 |
+| `take_finished.hpp` | `take_finished`: how a continuation moves its result out (§6.4) |
+| `catalog.hpp` | `CatalogBuilder`, `CatalogStore`, `Loaded`, `Refreshed`, `RefreshProblem` (§6.7) |
+| `update_check.hpp` | `UpdateCheck`, `classify_update`, `UpdateOutcome` (§6.8) |
+| `transport.hpp`, `qnam_transport.hpp` | the `Transport` seam, `HttpRequest`, `Completion`, `Exchange`; the real transport (§6.2) |
+| `api_key.hpp`, `url.hpp`, `user_agent.hpp` | `ApiKey` (§8), `to_qurl`, `default_user_agent` |
+| `describe.hpp` | fetch's `describe` and `printable`, plus `describe(ApiKey)` (§6.9) |
+| `detail/job.hpp`, `detail/result_cache.hpp`, `detail/same_origin.hpp` | the implementation, in `detail/` so the tests can reach it (§6.3, §6.5, §6.2) |
+
+### 6.1 Objects
+
+```cpp
+namespace mov::providers {
+template <class V> using Result = std::expected<fetch::Fetched<V>, fetch::Failure>;
+
+struct FetchOptions {
+  fetch::Priority priority = fetch::Priority::interactive;
+  fetch::Strictness strictness = fetch::Strictness::strict;
+  std::optional<std::chrono::milliseconds> timeout;  // from the fetch's start
+  std::optional<fetch::RetryPolicy> retry;           // the Network's when absent
+};
+
+struct NetworkOptions {
+  fetch::RetryPolicy retry = fetch::RetryPolicy::defaults();
+  QString user_agent = default_user_agent();
+  std::size_t cache_bytes = std::size_t{256} << 20;  // either bound 0: no cache
+  std::size_t cache_entries = 64;
+  std::optional<core::Time> clock_start;             // replays and tests
+};
+
+class Network final : public QObject {
+ public:
+  Network(NetworkOptions, std::unique_ptr<Transport>, QObject* parent = nullptr);
+  void set_usgs_key(std::optional<ApiKey>);
+  [[nodiscard]] static std::size_t live_jobs() noexcept;  // the tests' leak check
+};
+}
+```
+
+**`Network`** is the fetches' hub. It lives on the thread that runs the event loop:
+the app has one for the process, on the GUI thread; the CLI's `NetworkRunner` makes one
+per command, on the main thread (§9.2). It owns, in destruction order: the jobs
+(shut down first), the result cache, the origin gate, the API key, the transport
+(last).
+
+- **Clock.** `now()` is `clock_start`, or the system clock read once at construction,
+  plus the steady clock's elapsed time. The gate and the machines see only it, so a
+  wall-clock step cannot stretch a cool-down or fire a timeout.
+  `FetchOptions::timeout` becomes the machine's deadline (`now() + timeout`) when the
+  fetch starts. A fixed `clock_start` makes NDBC's plans, which depend on `now`,
+  replayable.
+- **Key.** `set_usgs_key` stores the key and calls `OriginGate::set_key`. The key is
+  attached to a request when the URL's origin (`io::wire::origin_of`) is USGS, and to
+  no other; a `Q_ASSERT` checks that the spec's origin agrees.
+- **User agent.** `MetOceanViewer/<version> (+https://github.com/zcobell/MetOceanViewer)`,
+  on every request.
+
+**The providers** hold a `Network*` and nothing else. Each `fetch` returns a future of
+its own result, `QFuture<Result<Value>>`:
+
+| Provider | `fetch` takes | `Value` | Plan |
+|---|---|---|---|
+| `CoopsProvider` | `core::coops::Request`, `FetchOptions` | `CoopsValue` = `AtStation<StationId<Coops>, fetch::coops::Result>` | `OneStage<coops::DataSpec>` |
+| `UsgsProvider` | `core::usgs::Request`, `FetchOptions` | `UsgsValue` = `AtStation<StationId<Usgs>, variant<TimeSeries, DailySeries>>` | `TwoStages<usgs::SeriesSpec<C>, usgs::Resolve, DataSpecOf<C>::type>` |
+| `UsgsProvider::series` | `StationId<Usgs>`, `FetchOptions` | `core::usgs::SeriesSet` (§6.6) | `OneStage<usgs::SeriesSpec<StationId<Usgs>>>` |
+| `NdbcProvider` | `core::ndbc::StdMet`, `FetchOptions` | `NdbcValue` = `AtStation<StationId<Ndbc>, io::Part>` | `OneStage<ndbc::StdMetSpec>` |
+| `CatalogBuilder::fetch<P>` | `FetchOptions` (default `catalog_options()`) | `io::Catalog<P>` (§6.7) | per provider |
+| `UpdateCheck` | `fetch::github::ReleaseRequest` | `fetch::github::Release` (§6.8) | `OneStage<github::ReleaseSpec>` |
+
+- `fetch::coops::Result = variant<TimeSeries, ObsVsPred, PartialPair{present, PairHalf
+  missing}, WindSeries{speed, direction, gust}>` mirrors `core::coops::shape()`. A pair
+  whose one half had no data in any window is a `PartialPair`: an `ObsVsPred` cannot
+  hold a missing half, and a bare `TimeSeries` would hide that it is half of a pair.
+- An NDBC value is the columns keyed by quantity, every column the files' headers
+  name. The station's name and position are its catalog entry's; the app joins them.
+- `fetch::series_of` (`spec/series.hpp`) takes any of the three values apart into
+  plain series for whatever shows or writes it.
+- `Fetcher<P>` is the concept the three data providers model: `p.fetch(Request)` gives
+  `QFuture<Result<P::Value>>`.
+
+### 6.2 Transport
+
+`Transport` (`transport.hpp`) is the seam the tests replace: one request in, one
+completion out, later.
+
+```cpp
+struct HttpRequest { QUrl url; fetch::Origin origin; QByteArray user_agent;
+                     std::optional<ApiKey> api_key;
+                     std::optional<fetch::EntityTag> if_none_match; };
+struct Answered { fetch::Response response; QByteArray body; QByteArray content_type;
+                  std::optional<fetch::EntityTag> etag; };
+using Completion = std::variant<Answered, fetch::TransportErrc>;
+
+class Transport {
+ public:
+  using Done = std::function<void(Completion)>;
+  [[nodiscard]] virtual Exchange start(HttpRequest, QObject* receiver, Done) = 0;
+};
+```
+
+- **Contract.** `done` is called at most once per exchange, always posted to
+  `receiver`'s thread (queued), never from inside `start()` or `abort()`, never after
+  the `Exchange` is aborted or destroyed, and not after `receiver` is destroyed.
+- **`Exchange`** is a move-only handle the job owns. Destroying it aborts the exchange;
+  one that already completed aborts nothing.
+- **A transport sees only HTTP.** The `Network` builds the `HttpRequest` (`to_qurl`,
+  the user agent, the key). `to_qurl` percent-encodes a composed target
+  deterministically, so a recorded exchange matches it, and sends a verbatim link as
+  the server wrote it.
+- **`EntityTag`** is 1 to 1024 visible ASCII bytes, so a malformed ETag cannot travel
+  back into `If-None-Match`.
+
+`QnamTransport` is the real one, over `QNetworkAccessManager`, on the `Network`'s
+thread only:
+
+| Concern | Rule |
+|---|---|
+| Ownership | each `QNetworkReply` is unparented and owned by its exchange alone (B23) |
+| Abort | cuts the handlers and deletes the reply at once; a completion already posted is dropped at delivery. Only a finished reply is deleted later (it is inside its own signal) |
+| Redirects (N B2) | `UserVerifiedRedirectPolicy`, at most 3; followed only to the request's own scheme, host and port (`detail::same_origin`), else `redirect_refused` before a byte is sent there. Every request is https, so only to the same https origin. Under Qt's default policy raw headers, the key included, follow redirects to any origin (§1.5) |
+| Timeouts | `setTransferTimeout(inactivity)`; `fetch::ThroughputCheck` judges the decompressed bytes at every `readyRead` and at the final read (`too_slow`, `body_too_large`) |
+| Body cap (N S4) | `setDecompressedSafetyCheckThreshold(max_body_bytes)`. Qt's refusal of a compressed body (`UnknownContentError`, 299, with `Content-Encoding`) is `body_too_large` only for a status whose body the machine reads (`fetch::reads_body`): Qt reports statuses it has no error for, a 429 among them, as 299 too, and those are responses |
+| Status and errors | any reply with an HTTP status is a `Response` for the machine to classify; a network-level error (Qt's 1 to 199) wins over a status already received, because the body is cut |
+| Headers | `User-Agent`; `X-Api-Key` only when the request carries a key, revealed there and nowhere else; never a URL parameter. `Retry-After` is read against the response's `Date` (`fetch::retry_after`); `X-RateLimit-Remaining`, `Content-Type` and `ETag` are passed on |
+| TLS | the system trust store; nothing turns verification off (gate, §2.2) |
+| HTTP/2 | left enabled (Qt's default for HTTPS); concurrency is the gate's |
+
+The compression ratios P8 measured against the cap are in §1.1 and §1.2.
+
+### 6.3 One fetch
+
+A provider's `fetch` either answers from the cache (§6.5) or calls
+`detail::start_job<Plan, Out>`, which makes a `Job` (a `QObject` the `Network` owns),
+starts the plan's machine and returns the job's future. `Plan` is `fetch::OneStage` or
+`TwoStages`; `Out` is the provider's value, made from the plan's by a move
+(`project`).
+
+```text
+fetch(request, options)                                    [the Network's thread]
+  Job: QPromise<Result<Out>> promise; promise.start()
+       QFutureWatcher on promise.future(): canceled() -> post event::Cancel
+       steps = Plan::start(request, options, now).steps; perform them
+  an event is posted to the job and handled when the loop next runs (never
+  re-entrantly): steps = machine.on(event, now, jitter); perform them
+    Send     -> build the HttpRequest; OriginGate::enqueue
+                admitted -> Transport::start; the Exchange is kept by id
+                completed -> the answer is kept by id; post event::Completed
+                the gate place is released after the machine has seen the event
+    Wait     -> QTimer::singleShot(delay, job) -> post event::WaitElapsed
+    CoolDown -> OriginGate::cool_down
+    Parse    -> QtConcurrent::run: S::parse(target, body, {limits, stop})
+                .then(job) -> post event::Parsed
+    Merge    -> QtConcurrent::run: S::merge(request, parts, stop), and the cache's
+                copy of the value when the cache would keep it
+                .then(job) -> post event::Merged
+    Abort    -> destroy the Exchanges (their destructors abort), withdraw the queued
+                tickets, set the named parses' stop flags
+    Progress -> promise.setProgressRange / setProgressValue
+    Finish   -> insert the cache's copy (a complete success only); add the result
+                unless the promise is cancelled; retire the job; promise.finish()
+```
+
+- **The gate.** The `Network` owns one `fetch::OriginGate` for every job, starts what
+  it admits, and re-arms a single-shot timer at `next_wake()` after every call. A gate
+  place is released only after the machine has seen the completion, so a 429's
+  `CoolDown` reaches the gate before the next exchange to that origin is admitted. An
+  `Abort` withdraws every named queued ticket before it releases the in-flight ones,
+  so a cancelled fetch starts nothing more.
+- **Bodies.** An answer is kept until its event is handled. A body the machine did not
+  ask to parse (a retry, a 304, an absent file) is dropped then. A `Parse` without its
+  body fails the unit `TaskFailed` instead of hanging.
+- **Tasks.** Parses and the merge run on the global pool with values moved in and out
+  (the body, the target, the parts). A task that throws is a value: `OutOfMemory` for
+  `bad_alloc`, `TaskFailed` for anything else (`detail::guarded`). Each has a
+  `core::StopToken` that is set by its own flag (an `Abort`, the job's end), or when
+  the promise is cancelled or finished; a task that outlives its job stops too.
+- **Result rule.** The job adds the result before `finish()` unless the promise is
+  cancelled (asserted): a finished promise without a result crashes its continuation
+  (§1.5).
+- **The promise finishes last.** By then the job is retired: it holds nothing, the
+  gate has dropped its tickets, and the `Network` deletes it later (`deleteLater`). A
+  continuation whose context is on the `Network`'s thread runs inside `finish()` and
+  may start the next fetch.
+- **Two stages.** The job runs one `Then`, whose steps carry either stage's targets,
+  parts and parse requests; `SpecByTarget` and `SpecByMerge` find the spec that
+  answers a step by its type. The promise is finished once, by the final `Finish`.
+
+### 6.4 Threads, cancellation, consumers (Br)
+
+**Threads.**
+
+| Thread | Runs |
+|---|---|
+| the `Network`'s (GUI thread in the app, main thread in the CLI) | every provider `fetch`, the jobs, the machines, the gate, the cache, transport callbacks, timers |
+| Qt's internal network thread | HTTP |
+| the global pool | parse (gunzip included), merge, the cache's copies, catalog reads and writes |
+| the consumer's context thread | delivery, through `then(context, …)` |
+
+What crosses threads is values, moved: the body `QByteArray` (io reads a `string_view`
+of it), targets, parts, results. No `QObject` pointer and no job reference crosses.
+
+- **A `fetch` from any thread but the `Network`'s ends the process** (`qFatal`), in
+  release builds too. It would race on the jobs, the gate and the cache, so it is a
+  programming error that stops at once, not a failed future. `CatalogStore::load`
+  checks the same.
+
+**How a consumer holds a fetch** (stated at the declarations in
+`data_providers.hpp`):
+
+- **One continuation, with a context.** The consumer attaches `then(context, f)` and
+  keeps the future `then()` returns. A future is never handed to two consumers; a
+  cache hit gives each consumer a future of its own.
+- **Cancel with `cancelChain()` on the kept future.** On Qt 6.11.3 that reaches the
+  job's promise (§1.5); `cancel()` on a continuation does not, and is not used. A test
+  pins both (§10.2), so a Qt update that changes them fails CI.
+- **Never `cancelChain()` a finished chain.** On Qt 6.11.3 that deadlocked the main
+  thread on a mutex it already held, for a chain whose parent, a pool task, had
+  finished (caught by `mov_cli_qt_tests` under `--repeat until-fail`). The CLI's
+  `cancel_unfinished(QFuture<void>&)` (`src/cli/qt/session.hpp`) is the pattern:
+  cancel only when `isValid()` and not `isFinished()`, then let the future go.
+- **Take the future, not the value.** Qt hands a continuation that takes the value a
+  copy. Every continuation takes the `QFuture<T>` and moves the result out with
+  `take_finished(future)`: `takeResult()` on a finished future, `qFatal` on one that
+  is not, and the one future read the `no_blocking_calls` gate allows outside the test
+  driver. A continuation does not run when the chain was cancelled, so the result is
+  there.
+- **Destroying the context drops a continuation not yet run.** The CLI's `Session` is
+  the context of its own continuations for that reason.
+
+**Destruction.** `~Network` moves its jobs out and shuts each down (its exchanges
+aborted, its tasks stopped, its promise cancelled and finished) before the transport
+goes.
+
+**Not built (Phase 4).** A view model tags each selection with a generation number and
+drops a result whose generation is not current; one that is destroyed cancels its
+pending chains.
+
+### 6.5 Result cache
+
+`detail::ResultCache`, on the `Network`'s thread only, for the session: nothing goes to
+disk (EX #14). The three data fetches and `UsgsProvider::series` use it; catalog builds and the
+update check do not.
+
+- **Keys** are requests, compared with `==` in a linear scan: requests are regular but
+  neither ordered nor hashed, and at most 64 entries make the scan cheap.
+- **Bounds.** Least recently used out first, by `cache_bytes` (256 MiB of estimated
+  size: 1 KiB an entry plus 24 B a sample) and `cache_entries` (64). Either bound 0
+  turns the cache off, as the CLI does. A value larger than the whole cache is not
+  kept.
+- **What is cached.** A complete success only: a result whose trail has `UnitFailed` or
+  `ChainStopped` (`fetch::lost_units`) is not. A request whose range ends within 2
+  hours of now is not either (its data is still arriving); a daily request's end is
+  the end of its last day in UTC plus 12 h, since UTC−12 is the westernmost offset in
+  use. `series` results are always cacheable.
+- **No copy on the `Network`'s thread.** The job's merge task copies the final value on
+  the pool, and only when the cache would keep it (the bounds are read on the
+  `Network`'s thread before the task starts). `Finish` inserts a
+  `shared_ptr<const Value>`. A hit hands that pointer to a pool task, which makes the
+  consumer's own copy there (`detail::from_cache`).
+- **A hit's trail** says what the data says (io warnings, `PartlyAbsent`, `FellBack`),
+  not what the first fetch cost: no stats, `Retried` or `CooledDown`.
+
+### 6.6 USGS site metadata
+
+`UsgsProvider::series(station, options)` fetches every continuous and daily series of
+a site (`combined-metadata` by `monitoring_location_id`) for the product picker, as a
+`core::usgs::SeriesSet`. A repeated series id fails `DuplicateSeries`.
+
+### 6.7 Station catalogs
+
+**`CatalogBuilder::fetch<P>(options = catalog_options())`** builds a provider's
+`io::Catalog<P>` from its station lists, lenient and in the background by default. The
+header's `generated` is the build's start, in whole seconds, and its sources are the
+lists' URLs.
+
+| Provider | Build |
+|---|---|
+| CO-OPS | the four station lists (water levels, met, air gap, tide predictions), merged by `io::wire::coops::merge_station_lists`; then each station's `datums.json`. A station whose datums failed is kept without a table |
+| USGS | the map series of every site (D33), grouped into sites. Left out and counted: a series with neither a first nor a last date (`series_skipped` `no_period`, decision 45), a site left without series (`station_skipped` `no_series`), a site that repeats a series id (`station_skipped` `duplicate_series`) |
+| NDBC | `activestations.xml`: every listed station but the DART-only ones (`station_skipped` `dart_only`, decision 39) |
+
+**`CatalogStore(network, cache_dir)`** loads and refreshes. The snapshot is the
+resource `:/mov/stations/<provider>.json.gz` (`data/stations/`, §7.1); the cache is
+`<cache_dir>/<provider>.json`. `default_cache_dir()` is
+`QStandardPaths::AppLocalDataLocation/stations`; the app and the CLI set the same
+organization and application names, so they share it.
+
+- **`load<P>() -> QFuture<expected<Loaded<P>, fetch::Error>>`** reads both on the pool
+  and applies `io::choose_catalog`: the cache when it is valid and was generated
+  strictly later than the snapshot, else the snapshot. `Loaded{chosen, warnings,
+  cache_error}`: a cache that is there but not valid (unparsable, future-dated, another
+  provider's) is reported in `cache_error` and ignored. An unreadable snapshot is the
+  error, a build fault. The snapshot is read without the clock check
+  (`io::parse_station_snapshot`, decision 44); the cache keeps it.
+- **`refresh<P>(current) -> QFuture<Refreshed<P>>`** builds a new catalog and decides
+  on the pool whether it replaces `current`. `Refreshed{expected<Catalog<P>,
+  RefreshProblem> catalog; optional<io::Error> write_error; Trail trail}`. A failed
+  cache write leaves the accepted catalog in use for the session and reports the
+  error.
+
+| `RefreshProblem` | The catalog in use stays because |
+|---|---|
+| `fetch::Failure` | the build failed |
+| `Incomplete{failed_units}` | the lenient build lost a unit or a chain, so it is not the provider's whole list |
+| `TooFewDatumTables{current, refreshed}` | CO-OPS only: fewer than half as many stations with datum tables (rounded up); the `datums.json` exchanges failed wholesale |
+| `io::RefreshRefused` | `io::accept_refresh`: `NotNewer` (not generated strictly later) or `TooFewStations` (under half the stations, rounded up) |
+
+Whether a refresh is due is `io::is_stale` (30 days). Running it at most once per
+launch is the app's (Phase 4).
+
+### 6.8 Update check
+
+`UpdateCheck::fetch(ReleaseRequest{optional<EntityTag> etag})` asks GitHub's
+`releases/latest` once, in the background, with `RetryPolicy::single_attempt()` and
+the stored ETag as `If-None-Match`. `classify_update(result, current) ->
+UpdateOutcome` says what the result means for the running version:
+
+| `UpdateOutcome` | When |
+|---|---|
+| `UpdateAvailable{release, etag}` | the latest release is newer, by core's version order (B23) |
+| `NoNewerRelease{etag}` | it is not |
+| `NotModified` | 304: the app keeps the outcome it stored with that ETag |
+| `CheckSkipped{why}` | any other failure (403, 404, 429, the network): not an error to show |
+
+The body reader is io's `wire::github::parse_latest_release`; an `html_url` outside
+`https://github.com/zcobell/MetOceanViewer/releases/` is `bad_member`. The release
+notes are raw server text: Phase 4 shows them as plain text (`Text.PlainText`), never
+as rich text (B23).
+
+### 6.9 `describe()`
+
+Errors carry no text below the edge (CD §2.12). The sentences live in fetch
+(`mov/fetch/describe.hpp`), Qt-free and the lowest layer both edges link:
+`describe(Failure | Error | io::Error | UnitLabel | Warning | io::Warning) ->
+std::string`, English only, total over each type. `providers/describe.hpp` re-exports
+them and adds `describe(ApiKey)`, which gives `<redacted>`. The CLI adds only its
+stable tokens, its `Diagnostic` and the file a message is about (§9.3).
+
+Text from outside (a server's message, a file's contents or name) reaches a sentence
+only through `fetch::printable`: C0 controls, DEL and bytes that are not UTF-8 become
+`\xNN`; C1 controls and bidirectional marks, embeddings, overrides and isolates
+`\u{NNNN}`; a backslash is doubled. A terminal or a label must not act on text a
+server sent. Phase 4 still shows the result as `Text.PlainText` only (a gate for the
+QML review).
+
+### 6.10 Tides provider (H9, not built)
+
+HE §9.2 with: `core::StopToken` instead of `std::stop_token`; `fetch::Failure` instead
+of `ProviderError`; `Value = AtStation<StationId<Harmonics>, TideResponse>`. The work
+runs as `QtConcurrent::run(pool, [file, req](QPromise<Result>& p){ … })`, so the
+promise is the task's own and `p.isCanceled()` is the stop token; no `Network`, no
+gate. The file is a `std::shared_ptr<const core::tide::HarmonicsFile>`, immutable.
+
+---
+
+## 7. Station lists
+
+| Provider | Source | Kept | Count (2026-12-13, §7.1) |
+|---|---|---|---|
+| NOAA CO-OPS | `type=waterlevels` ∪ `type=met` ∪ `type=airgap` with `expand=details,sensors`, `type=tidepredictions` for the prediction type, then `datums.json` per station | active only (D6): a station that offers nothing is left out | 378 |
+| USGS | `combined-metadata`, `statistic_id=00011`, `parameter_code=00060,00065,62620,62619` (D33), paged | sites with ≥ 1 such series that has a period of record (D45), ended series included | 16,902 sites (v4: 10,503) |
+| NDBC | `activestations.xml` | every listed station but the DART-only ones (D39) | 1,317 (v4: 357) |
+| Harmonics (H9, not built) | the user's file | HE §9.2 | — |
+
+The builds, the store and its refusals are §6.7; the committed snapshots, §7.1.
+
+- **Snapshot:** `data/stations/{noaa_coops,usgs,ndbc}.json.gz` (gzipped, D44) from
+  `tools/update_station_snapshot.sh` (runs `metocean-data stations build` per provider),
+  refreshed per release, compiled into `mov_providers` with `qt_add_resources`.
+- **Cache:** `QStandardPaths::AppLocalDataLocation/stations/<provider>.json`. The CLI
+  sets the same organization and application names as the app, so both use one
+  directory (N nit).
+- **Startup:** off-thread, the cache when it is valid and was generated strictly later
+  than the snapshot, else the snapshot; an invalid cache (unparsable, future-dated,
+  wrong provider) is reported once and ignored. Loaded once into an id-indexed table
+  (`io::Catalog<P>`, `find` by binary search), never re-parsed per lookup (B25).
+- **Refresh** (lenient, background): at most once per launch when the loaded catalog is
+  older than 30 days, or on the manual action. A failed `datums.json` for one station is
+  a warning and the station is kept without a table (N S7). The new catalog replaces
+  the old only if it is valid and has **at least 50 %** of the old station count;
+  otherwise it is discarded with a warning (an upstream outage must not empty the map).
+  A lenient build that lost a list or a chain is not used, and a CO-OPS build keeps at
+  least half the datum tables too (§6.7). Written with `write_file_atomic`.
+- **Offline:** the snapshot always exists; fetches fail inline.
+
+---
+
+## 8. The USGS API key and settings
+
+- `ApiKey::make(std::string_view) -> expected<ApiKey, ApiKeyError>`: trimmed, 1–128
+  printable ASCII. No `operator<<`, no `std::formatter`; `reveal()` is called in one place (the
+  transport setting the header); `describe` gives `"<redacted>"`.
+- **App (Phase 4, W-K; D5, D35):** QtKeychain (service `io.github.zcobell.metoceanviewer`,
+  account `usgs-api-key`), read asynchronously at startup. Where no keychain backend
+  exists (Linux without a Secret Service), the key is stored in plain text in
+  `AppLocalDataLocation/usgs-api-key` (owner-only permissions on POSIX), as v4 did; the
+  Settings page says which storage is in use. The session-only design of revision 1 is
+  withdrawn. An `api_key_invalid` response is shown inline; the stored key is not
+  deleted automatically.
+- **QtKeychain build:** an overlay port in `cmake/vcpkg-ports/qtkeychain` against
+  `$QT_ROOT_DIR` (§1.4); Linux needs `libsecret` at build time and bundles it in the
+  AppImage.
+- **CLI:** `--api-key-file PATH` wins over `MOV_USGS_API_KEY` (N nit). The file is opened
+  once, then `fstat`ed on the open handle: a regular file, at most 4 KiB, and on POSIX not
+  group- or world-readable; otherwise a usage error. Never `--api-key VALUE`. The CLI
+  does not read the app's keychain or key file.
+- **Settings:** non-secret settings use `QSettings` in `app`; providers take
+  `NetworkOptions` values and never read settings. The harmonics path is
+  `tides/harmonicsFile` (HE §9.2).
+- **Fixtures and logs:** the cassette recorders (`--record-cassette`,
+  `tools/record_cassette.py`) never send a request that carries or names a key and save
+  nothing that names one; a test scans every cassette for a key name, ignoring case; a
+  test captures all Qt messages during a fetch (`qInstallMessageHandler`) and asserts
+  no URL or key appears (L11, N S10).
+
+---
+
+## 9. CLI: `metocean-data`
+
+### 9.1 Commands
+
+`docs/cli.md` is the user guide and lists every option; this is the design's outline.
+
+```text
+metocean-data fetch coops   SELECTION --product NAME [--interval 6m|1h|1m|5m|10m|15m|30m]
+                            [--datum NAME] --start T --end T -o FILE|- [--format netcdf|imeds|csv|json]
+                            [--units metric|english]
+metocean-data fetch usgs    SELECTION (--parameter CODE [--sublocation NAME] | --series ID)
+                            [--daily --statistic mean|min|max|CODE] …
+metocean-data fetch ndbc    SELECTION [--column WSPD,WDIR,…] …
+metocean-data stations list   --provider P [SELECTION] [--format text|csv|json]
+metocean-data stations show   --provider P --station ID [--format text|csv|json]
+metocean-data stations build  --provider P -o FILE|-
+metocean-data tides predict   (HE §7.8, H8, not built; through the tides provider)
+metocean-data harmonics validate|info|subset|add-computed-datums   (HE §7.8, H8, not built)
+metocean-data hwm-stats FILE --units ft|m [--through-origin] [--breaks a,b,c] [--format text|json]
+metocean-data convert IN -o OUT|- [--format …] [--crs EPSG:n] [--stations all|0,3,7] [--cold-start T]
+                            [--station-file F] [--kind K] [--variable NAME] [--layer N]
+
+SELECTION := --station ID… | --stations-file F | --bbox W,S,E,N | --near LON,LAT[,KM]
+```
+
+Common: `--catalog FILE`, `--partial`, `--timeout SECONDS`, `--dry-run` (planned URLs,
+no network, key redacted), `--diagnostics text|json`, `--quiet`, `--api-key-file`,
+`--max-samples N`, `--help`, `--version`. `--progress` is deferred to Phase 4
+(decision 43).
+
+**CO-OPS product rule table** (Bd SF12; one spelling per observed series):
+
+| `--product` | `--interval` (default first) | `Product` |
+|---|---|---|
+| `water_level` | `6m`, `1h`, `1m` | `WaterLevel{ObservedLevel{six_minute | hourly | one_minute}, datum}` |
+| `predictions` | `6m`, `1h`, `1m`, `5m`, `10m`, `15m`, `30m` | `WaterLevel{PredictedLevel{…}, datum}` |
+| `observed_vs_predicted` | `6m`, `1h` | `WaterLevel{ObservedVsPredicted{six_minute | hourly}, datum}` |
+| `air_temperature`, `water_temperature`, `air_pressure`, `humidity`, `conductivity`, `salinity`, `visibility` | `6m`, `1h` | `Meteorological{…}` |
+| `wind_speed`, `wind_direction`, `wind_gust` | `6m`, `1h` | `Meteorological{wind, …}` plus `WindComponent` selecting one column |
+| `air_gap` | none | `AirGap{}` |
+
+Any other pair is a usage error naming the allowed intervals. `--datum` is **required**
+for the water-level rows (the API requires one and there is no neutral default; a silent
+MLLW would mislabel scripts that expected MSL) and refused for the others.
+
+**Selections and `offered`** (Bd SF12): `--station` and `--stations-file` name stations
+on purpose, so a station that is not in the catalog, or whose capabilities do not offer
+the request (`core::offered`), is a usage error before any network (exit 2). The USGS
+catalog holds only the map's series (D33), so there it decides only for a continuous
+request by one of those parameters; anything else is decided by the site's series
+resolution at fetch time. `--bbox`
+and `--near` select **among stations that offer the request**: the others are skipped
+with one summary warning; `--near` takes the nearest offering station; an empty
+selection is exit 3.
+
+- **Times:** `parse_utc_datetime` forms, end exclusive; v4's `yyyyMMddhhmmss` is refused
+  with a hint (v4 read it as local time). USGS `--daily` takes `--start`/`--end` as
+  `YYYY-MM-DD` dates, parsed straight to `local_days` for `DayRange::make` (end
+  exclusive); core has no instant→day conversion (D34), so a time of day there is a
+  usage error.
+- **Output formats:** from the extension or `--format`; a mismatch is a usage error;
+  `-o -` for CSV, IMEDS and JSON. A daily series to IMEDS is `unsupported_cadence`
+  (exit 2, checked before the network).
+
+### 9.2 Execution, output and memory (N S11, S12)
+
+**Structure.** `mov_cli` and `metocean-data` are Qt-free and build in every preset;
+`to_command(span<string_view>) -> expected<Command, UsageError>` scans argv itself and
+`run(args, Services) -> int` executes a command with no event loop. With the Qt layers
+`main()` also links `mov_cli_qt` (`src/cli/qt/`): it makes the one `QCoreApplication`
+(with the app's names, so the catalog cache is the app's), a `NetworkRunner` and an
+`InterruptWake`, queues `cli::start(args, services, on_exit)` and calls `exec()` once.
+`start` hands `fetch` and `stations` to `Services::start_network`; without one they are
+the usage error `needs_network`. The tests call `run` and `start` in-process, the
+network commands over a `FakeTransport`; the binary has no switch that replaces its
+transport.
+
+| Piece (`src/cli/qt/`) | Does |
+|---|---|
+| `NetworkRunner` (`runner.hpp`) | runs one network command at a time on its thread: makes the command's `Network` (result cache off, §6.5), sets the key, and starts a session |
+| `detail::Session` (`session.hpp`) | one command's run: a `QObject` that is the context of its own continuations, so destroying it drops them; `FetchSession` and the stations sessions derive from it |
+| the writer pool | a one-thread `QThreadPool` the runner owns: outputs and cassettes are written there, one at a time (netCDF-C is not thread-safe), through `run_guarded`, so an exception is a diagnostic |
+| `InterruptWake` (`interrupt_wake.hpp`) | wakes the event loop on SIGINT: a self-pipe watched by a `QSocketNotifier` (POSIX), or an event the console handler sets, watched by a `QWinEventNotifier` (Windows) |
+| `RecordingTransport` (`recording_transport.hpp`) | `--record-cassette`: wraps the run's transport and keeps what came back; never records a key (§8) |
+
+- **Stations** run with at most 4 fetches in flight (the origin gates bound the
+  exchanges below that). Stations files and the key file are read on the main thread
+  before anything starts; `--catalog` is read on the global pool.
+- **Memory:** before any network the CLI sums `fetch::estimated_samples` over the
+  stations: the range over the finest cadence the request can deliver (CO-OPS: the
+  product's interval, a pair two columns, wind three; USGS: one a minute, or one a day;
+  NDBC: one row every 10 minutes of 14 columns). Above `--max-samples` (default 2^25,
+  about 800 MB at 24 B per sample) it is a usage error suggesting a shorter range or
+  fewer stations. CSV, JSON and IMEDS stream into the output file; station netCDF holds
+  the table until it is written.
+- **Commit:** files are written with the atomic writers; in strict mode any failure
+  abandons the output (the target stays untouched). `-o -` is buffered whole and written
+  only on success. With `--partial` the output holds what succeeded.
+- **EPIPE:** `SIGPIPE` is ignored; a write that fails with `EPIPE` ends the program
+  quietly with the exit code it would have had.
+- **SIGINT** (Br): the handler only counts the signal and wakes the loop. The runner
+  then calls the session's `interrupt()`: it cancels every pending fetch
+  (`cancel_unfinished`, §6.4) and ends the run as interrupted at once. It does not wait
+  for the cancelled jobs; they are destroyed with the command's `Network`. When an
+  output is being written, the writer stops on the flag (`Cancelled`, the target
+  untouched) or commits first, and the write's continuation ends the run. The commit
+  is the decision point: the run exits **130 only when the flag is set and nothing was
+  committed**, so 130 always means the target is untouched. A second SIGINT ends the
+  process from the handler (`_Exit(130)`; Windows: `TerminateProcess`).
+- `--timeout` bounds each station's fetch (`FetchOptions::timeout`), or the build for
+  `stations build`. Exceeded: `DeadlineExceeded`, exit 1.
+- `--dry-run` prints each station's first requests (`S::initial`, `S::targets`) and
+  sends nothing: USGS shows its series lookup only, NDBC its first sources and not the
+  fallbacks, since the later requests depend on the answers.
+
+### 9.3 Outcome and exit code (Bd SF11, N S11)
+
+Per station the outcome is one of `ok`, `ok_partial`, `no_data`, `failed`; the run adds
+`interrupted` and `usage`. The run's outcome is a join, and `exit_code` is an exhaustive
+`switch` over it:
+
+| Run outcome (first matching row) | Exit |
+|---|---|
+| usage error (before any network) | 2 |
+| interrupted | 130 |
+| strict: any station `failed`; `--partial`: no station has data and one `failed` | 1 |
+| `--partial`: a station is `ok_partial`, or one `failed` while another has data | 4 |
+| every station `no_data` | 3 |
+| otherwise (all `ok`, or `ok` mixed with `no_data`) | 0 |
+
+Mixed data and no-data is success: the output holds the stations with data and a
+`no_data` warning names each of the others. In strict mode a run with a failed station
+writes nothing (above). With `--partial` a station that failed entirely is a warning
+and the output holds the others.
+
+Rendering: `metocean-data: error: station 8729840: window [<begin>, <end>): <describe>`
+and `metocean-data: warning: …` on stderr, or one JSON object per line with
+`--diagnostics json`. The sentences are `fetch::describe`'s (§6.9); the CLI adds a
+stable code to each (`fetch.<error>`, `fetch.<warning>`, `warning.<code>`, …;
+`docs/cli.md` §5).
+
+### 9.4 v4 → v5
+
+| v4 (`MetOceanData`, `MetOceanHWMStats`) | v5 |
+|---|---|
+| `-s/--service NOAA\|USGS\|NDBC\|XTIDE` | `fetch coops\|usgs\|ndbc`; XTIDE → `tides predict` |
+| `--station ID` | `--station ID` (validated by `StationId<P>::make`, checked against the catalog) |
+| `--boundingbox x1,y1,x2,y2` | `--bbox W,S,E,N` |
+| `--nearest x,y` | `--near LON,LAT[,KM]` |
+| `--list FILE` | `--stations-file FILE` |
+| `--show` | `stations list` |
+| `-b/-e yyyyMMddhhmmss` (local time) | `--start/--end` ISO 8601 UTC, end exclusive |
+| `-p INDEX` or a `std::cin` menu | `--product NAME` (+ `--interval`) (B24, B25) |
+| `--parameter CODE` | `--parameter CODE` [`--daily --statistic`] |
+| `-d INDEX` (incl. LWI/HWI) | `--datum NAME`, required for water level, only offered datums |
+| `--vdatum` | removed (D32) |
+| `-o FILE` (`.imeds`/`.nc`) | `-o FILE` + `--format` (also CSV, JSON) |
+| XTide output labelled MLLW whatever happened (B24) | the series meta carries the real datum |
+| `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentred origin R², D25) |
+
+---
+
+## 10. Testing
+
+### 10.1 Pure tiers (core, io, fetch)
+
+- **core:** `split`/`aligned` laws; `DayRange::make` and its bounds; `resolve` and `SeriesSet`; every `coops::Product`'s
+  `max_window`, `shape`, datum token in `STATIC_REQUIRE` tables; code and id grammars;
+  `registry_quantity`; `offered` truth tables; `DailySeries::make`.
+- **io:** every parser against recorded fixtures (PA samples promoted to
+  `tests/fixtures/io/{coops,usgs,ndbc,github}/` plus P8's recordings); the depth
+  pre-scan; the content sniff; gzip by magic; targets byte-exact (minute and second
+  alignment); `Verbatim::make` refusing another origin, `http:` and another path; the
+  catalog round trip and schema, bad and future-dated catalogs; the JSON writer golden;
+  the daily SN, CSV and IMEDS behavior.
+- **fetch:** `initial`/`next` tables (NDBC for given `now`s, month spellings; USGS page
+  bounds: empty-with-next, repeated next, non-advancing time, page cap); `combine`
+  identity, associativity, left bias, unit conversion, `UnitMismatch`, the metas-agree
+  law; `retry_after` (seconds, HTTP-date against `Date`, clamping); `policy` table; the
+  machine over scripted scripts and a seeded generator (2,000 scripts per run: statuses,
+  transport errors, delays, late completions of aborted ids, cancellation and deadline
+  points), checking §5.5's invariants and §5.6's table. Virtual time only.
+
+### 10.2 Qt tier with `FakeTransport` (label `qt`)
+
+- **Cassettes:** `tests/fixtures/providers/cassettes/<name>/exchanges.json` (URL,
+  status, the headers that matter, body file; a body is a path under `tests/fixtures/`,
+  so the io recordings are reused), replayed by `tests/providers/fake_transport` and
+  `cassette`. An unmatched request fails the test naming the URL. The test orders the
+  completions (`FakeTransport::complete`), so no timer races. Recorded keyless with
+  `tools/record_cassette.py` or `metocean-data … --record-cassette DIR` (hidden;
+  `docs/cli.md` §8); `provenance.txt` there has the procedure.
+- **`mov::test::drive(QFuture<T>, timeout) -> expected<T, DriveError>`** (Br): a
+  top-level `QEventLoop` (Catch2's main runs none), quit by a `QFutureWatcher`.
+  On timeout it `cancelChain()`s the future and keeps running until it finishes
+  (`timed_out`); a future that finishes cancelled is `canceled`. Before returning it
+  runs the deferred deletions, and the providers' tests then check
+  `Network::live_jobs() == 0`. With `drive_until`, it is the only allowed loop (§2.2).
+- **No timing assertions** in this tier: delays only order events; no test asserts how
+  long anything took.
+- Cases: happy paths per provider; out-of-order chunk completion with the result in plan
+  order; cancel before send, during send, during parse, during merge, after finish;
+  **`cancelChain()` on a two-level continuation reaches the job and aborts its exchange;
+  `cancel()` on the continuation does not** (pins §1.5); a destroyed `Network` cancels
+  its jobs before its transport; two jobs on one origin share the cool-down and
+  round-robin; background waits for interactive; a cache hit gives an independent ready
+  future; `--partial` with a parse error; `AmbiguousSeries`; NDBC fallbacks; catalog
+  store precedence, the 50 % rule, a future-dated cache.
+- **B23 (N S9):** after an update check and a fetch finish and `drive` returns, the
+  transport's `QNetworkAccessManager` has no `QNetworkReply` children and no job is
+  alive; under ASan/LSan in the `asan-qt` job.
+
+P7's review round added: completions ordered by the test (`FakeTransport::complete`, no
+timer races); a cancelled five-window CO-OPS fetch starts only its first two exchanges;
+cancel during a parse and during a merge, and a Network destroyed with a parse in flight
+(`test_job_tasks.cpp`, a toy plan whose tasks spin until released or stopped); `cancelChain`
+through `CatalogStore::refresh`'s continuation; an abort that lands after the completion was
+posted and before its delivery (an event filter on the receiver); an owned transport
+destroyed mid-exchange, then the deferred deletions flushed (`flush_deferred_deletes`),
+under asan-qt.
+
+### 10.3 Real transport against a local server (label `qt`)
+
+`tests/providers/local_http_server.{hpp,cpp}`: a `QTcpServer` speaking scripted HTTP/1.1
+on loopback (plain http: the redirect rule is "the request's own scheme, host and
+port", §6.2, so it is testable there). Cases: inactivity timeout (silent after headers); `too_slow` (a drip under
+the throughput floor); abort on cancel (the server sees the close); `Retry-After` in
+seconds and as a date with a skewed `Date`; the body cap, raw and `Content-Encoding`
+deflate (error 299 → `body_too_large`), and a gzipped 400 that arrives whole; a
+redirect to another port, another host or another scheme, and a fourth same-origin
+redirect, all refused, and the second server never sees a request; `User-Agent` present; the key
+never in a URL.
+
+### 10.4 Fuzzing (D21)
+
+| Target | Reference law |
+|---|---|
+| `fuzz_coops_json` (1-byte product prefix) | no crash or UB; accepted output strictly increasing; Missing only where the text had `""` |
+| `fuzz_coops_metadata` | locations valid; tables only through `from_heights`; skipped rows counted |
+| `fuzz_usgs_items` | `next` absent or a `Verbatim` of the USGS origin and pinned path; Missing only for `null`/`""` |
+| `fuzz_usgs_paging` (bytes → a sequence of pages) | the unit chain ends within `max_pages`; never follows a repeated link or a page that does not advance (N B1) |
+| `fuzz_usgs_catalog` | ids pass `StationId<Usgs>`; `ValidRange` ordered |
+| `fuzz_ndbc_stdmet` (1-byte file-kind prefix) | columns equal the recognized header tokens; masked counts bound Missing |
+| `fuzz_ndbc_active_stations` | the scanner accepts only the subset; a `qt` test checks the corpus against `QXmlStreamReader` |
+| `fuzz_gunzip` (HE §6.7; 1-byte mode prefix) | output within the cap; only `GzipError`; an accepted body plus a byte is `trailing_bytes` at the old end; compress-then-inflate is the identity |
+| `fuzz_json_depth` | the pre-scan's verdict equals a reference depth count; nothing deeper reaches nlohmann |
+| `fuzz_station_catalog` | `parse(format(x)) == x` |
+| `fuzz_rfc3339` | error column inside the text; canonical form re-parses |
+| `fuzz_fetch_machine` (bytes → an event script) | §5.5's laws; no step after `Finish` |
+| `fuzz_fetch_gate` (bytes → a script of gate calls) | never more than `max_in_flight` per origin; starts `min_spacing` apart; nothing admitted during a cool-down; a withdrawn ticket never admitted; each ticket admitted once, in its job's order; background progressing behind interactive work; nothing left waiting that the rules allow |
+| `fuzz_retry_after` | `retry_after` is nullopt or at least 1 s; an HTTP-date that parses formats as an IMF-fixdate that parses back to the same instant |
+| `fuzz_github_release` | no crash or UB; an `html_url` outside the project's releases is refused |
+| `fuzz_to_command` (arguments separated by NUL) | never crashes; a usage error renders without a control byte; parsing twice gives the same command |
+
+### 10.5 Live job (opt-in, nightly, non-blocking; N S13)
+
+`.github/workflows/live-api.yml`: nightly, `continue-on-error`, never required; `ctest -L
+live` with `MOV_LIVE_API=1` and the optional secret `USGS_API_KEY`. One small request per
+provider asserting **structure only** (CO-OPS keys and error envelope, mdapi members,
+USGS paging and both error shapes, NDBC header tokens and monthly naming, the XML subset,
+GitHub fields). Each check retries once. An unreachable origin (DNS, connect, 5xx after
+the retry) is a `SKIP`, not a failure; a shape change fails. On failure the workflow
+opens or updates **one** issue labelled `live-api` (deduplicated by title) with the log
+link.
+
+### 10.6 Coverage
+
+`core`, `io`, `fetch`: the 90 % gate each. Under `coverage-qt`, which the CI coverage
+job runs, `src/providers` is held to the 80 % overall floor on its own, so the Qt-free
+layers' surplus cannot carry it (87.8 % at P7; the target stays 85 %). `cli` counts
+toward the 80 % overall.
+
+---
+
+## 11. Bugs in scope
+
+### 11.1 Plan §1.2 and §1.1
+
+| Bug | Prevention | Test |
+|---|---|---|
+| B23 `updatedialog.cpp`: inconsistent version order, reply never deleted, unescaped rich text | core `Version`; replies owned by `Exchange`; plain text in the UI (Phase 4) | `[regression][B23]` order table; no reply children and no live job after `drive` (§10.2); Phase 4 plain-text test |
+| B24 CLI menu bounds; XTide labelled MLLW; `station(i)` after skips | names; datum from series meta (H8); results keyed by `StationId` | product rule table; a 3-station run whose middle station fails keeps ids aligned; tides datum label |
+| B25 `checkIntegerString`; the station CSV re-parsed per line | typed `to_command`; catalog loaded once | `--product 0`, `-1`, `99` are usage errors; one catalog parse for 100 stations |
+| §1.1 nested `QEventLoop::exec()` (`noaacoops.cpp:141`, `usgswaterdata.cpp:78`, `ndbcdata.cpp:96`, `updatedialog.cpp:123`), `Generic::delay()` | futures and timers | `no_blocking_calls` gate |
+| §1.1 startup GET to google.com | no startup network (P14) | Phase 4 startup test with no network |
+
+### 11.2 Legacy provider bugs
+
+| # | v4 behavior | v5 | Test |
+|---|---|---|---|
+| L1 | CO-OPS windows share a boundary sample | minute-aligned half-open windows, end − 1 min | targets byte-exact; zero `duplicate_times_dropped` |
+| L2 | a later chunk's error overwrites an earlier one | the first failure is reported with its unit | machine scripts |
+| L3 | a failing chunk ignored | strict failure or `UnitFailed` | machine scripts |
+| L4 | ≤ 3-point series dropped | kept | 1-point fixture |
+| L5 | products by combo index; `"wind:speed"` split | `coops::Product`, rule table | `STATIC_REQUIRE`, CLI table |
+| L6 | USGS end date + 1 day | the range as asked | targets |
+| L7 | USGS zones via the abbreviation table | UTC instants; daily as `DailySeries` | DST fixture |
+| L8 | USGS only increasing timestamps kept | left-biased union, `normalize` | out-of-order page |
+| L9 | NOAA "present" = 2050; `-999999` datums | `ValidRange`, optional table | catalog fixture |
+| L10 | predictions reuse the observed product's datum handling | each `WaterLevel` carries its datum | targets |
+| L11 | URLs logged with `qDebug()` | no URL logging; key never in a URL | message-handler capture test |
+| L12 | NDBC sentinels: 4 literals, 9999.0 kept, `MM` → 0.0 | exact per-column values, `MM`, else `ParseError` | all-sentinel fixture |
+| L13 | minute column by `d[4] == "mm"` | header tokens | pre-2005 fixture |
+| L14 | the first file's header for every year | each file's own header | two-era pair |
+| L15 | `view_text_file.php` and its 200 "Unable to access data file" | direct files; 404 is absent | wrapper body is a `ParseError` |
+| L16 | current year unobtainable | monthly and realtime2 (D8) | NDBC plan table |
+
+---
+
+## 12. Work packages
+
+Built: H0, P1–P10, H1 and H2. Not built: H3–H9 and W-K. What each built package
+changed from the scope below is in Appendix B.
+
+Sizes in working days. Every package ends green in CI; the phase ends with
+architecture-clarity-reviewer on the whole diff, then documentation-reviewer and
+prose-editor.
+
+| WP | Scope | Depends on | Size | Reviewers |
+|---|---|---|---|---|
+| **H0** | HE §10's H0 plus: the `fetch` layer, Qt Network/Concurrent, the `no_blocking_calls` and `no_ignore_ssl_errors` gates, JSON/zlib include gates, the `live` label, the Qt coverage variant, the doc sync items of §13.3 | — | S (2) | jason-turner, neckbeard-nate, architecture-clarity-reviewer |
+| P1 | core: `split`, `aligned`, `DayRange`, `coops`, `usgs` (selectors, `SeriesInfo`, `SeriesSet`, `resolve`), `ndbc`, `Capabilities`, `offered`, `DailySeries`, `registry_quantity`, `GaugeStation::datums` removed | H0 | M (4) | ben-deane (lead), sean-parent, jason-turner |
+| P2 | io CO-OPS: targets, body checks, `classify_body`, data/predictions/stations/datums parsers, fuzz | P1 | M (3) | neckbeard-nate (lead), sean-parent, conor-hoekstra |
+| P3 | io USGS: targets, `Verbatim`, `parse_rfc3339`, page/series/catalog parsers, unit aliases, error shapes, fuzz (incl. paging); measures the catalog size | P1 | M (3.5) | same |
+| P4 | io NDBC: stdmet parser, sentinel table, XML subset scanner, public `gunzip`, gzip sniff, fuzz | P1 | M (3) | same |
+| P5a | io station catalog + schema + `docs/station-catalog.md`; JSON series writer (droppable) | P1 | S (2) | same |
+| P5b | io daily outputs (D34): SN 1.1 writer and reader for `DailySeries`, `docs/station-netcdf.md` minor bump, CSV overload, `unsupported_cadence` | P1 | M (3) | neckbeard-nate (lead), sean-parent, ben-deane |
+| P6 | fetch: errors and labels, `initial`/`next` per provider, `Part`/`combine`, policies, `retry_after`, `Machine`, property tests, `fuzz_fetch_machine`; the provider specs (targets, parsers) move to P7 (§5.7) | P1 | L (6) | bryce-lelbach (lead), ben-deane, neckbeard-nate |
+| P7 | providers: the provider specs (`FetchSpec`, §5.7: targets, parsers, merge and finish per provider and stage), `Exchange`, `QnamTransport` (redirects, limits, body cap), `Network` (gates, key, cache, destruction order), `Job`, the providers, catalogs, snapshot resource, update check, `describe`, `FakeTransport`, cassettes, local server, `drive` | P2–P6 | L (7) | bryce-lelbach (lead), ben-deane, neckbeard-nate |
+| P8 | fixtures and live job: missing fixtures (curl first, cassettes after P7), compression ratios, gzip member counts, NDBC Oct–Dec codes, `live-api.yml` with the issue step | P2–P4; P7 | M (2.5) | neckbeard-nate, jason-turner |
+| P9a | CLI skeleton: `run`, `to_command`, rendering, outcome join, exit codes, output commit and EPIPE, SIGINT, `convert`, `hwm-stats` | H0, P5a | M (3.5) | uncle-bob-martin, neckbeard-nate |
+| P9b | CLI `fetch`, `stations`, rule table, `offered` selections, memory bound, `--partial`, `--dry-run`, `--record-cassette`, key file | P7, P9a | M (3.5) | uncle-bob-martin, neckbeard-nate |
+| P10 | station snapshots committed | P9b | S (1) | neckbeard-nate |
+| H1–H7 | as HE §10 | as HE | ≈ 26 | as HE §10 |
+| H9 | tides provider (§6.10) | H4, H5, P7 | M (2.5) | bryce-lelbach (lead), ben-deane, neckbeard-nate |
+| H8 | CLI `harmonics …` (after P9a) and `tides predict` (after H9) | H4, H5, P9a, H9 | M (2.5) | uncle-bob-martin, neckbeard-nate |
+| W-K | Phase 4: QtKeychain overlay port, keychain/plain-text storage (D35); a port build spike may run in Phase 3 | P7 | S (1.5) | jason-turner, neckbeard-nate |
+
+Waves (∥ parallel): 1 H0; 2 P1 ∥ H1 ∥ P8 (curl fixtures); 3 P2 ∥ P3 ∥ P4 ∥ P5a ∥ P5b ∥ P6
+∥ H2; 4 P7 ∥ P9a ∥ H3 ∥ H5; 5 P9b ∥ H4 ∥ H6 ∥ H7 ∥ P8 (cassettes, live job); 6 H9 ∥ P10;
+7 H8, then the phase-end reviews.
+
+Totals: provider track (H0, P1–P10) about 44 days of work, tide track (H1–H9) about 31.
+Critical paths: H0 → P1 → P6 → P7 → P9b → P10, about 24 working days; H0 → H1 → H2 → H3
+→ H4 → H9 → H8, about 21 (H9 also waits for P7, which ends near day 19). Phase 3 ends
+when both are done.
+
+---
+
+## 13. Owner decisions, open items and sync items
+
+### 13.1 Recorded (plan §6)
+
+- **D32** NGVD29 at CO-OPS stations dropped; only datums CO-OPS serves are offered.
+- **D33** USGS map: instantaneous 00060, 00065, 62620 or 62619, ended series included.
+- **D34** USGS daily values: `DailySeries` in memory; SN `time_basis` + `cell_methods`
+  (minor bump); CSV writes a `date` column (`yyyy-mm-dd`) in place of `time_utc`;
+  IMEDS refuses.
+- **D35** USGS key: QtKeychain where a backend exists, else plain text in app-local
+  data, as v4.
+- **D41** `stations build` writes with `-o FILE|-`.
+- **D42** `fetch --units metric|english`; without it the provider's units (§9.6).
+- **D43** `fetch --progress` deferred to Phase 4.
+- **OI 12** stays open for Phase 6 (§3.6).
+
+### 13.2 New questions
+
+**Q6 (P8, 2026-12-13): CO-OPS refusals now come with HTTP 400** (§1.1). Closed: decided
+2026-12-12 as option (a), decision 40 in `docs/rearchitecture-plan.md` §6. A CO-OPS 400
+is read for its refusal, so `classify_body` decides as designed (§4.3, §5.3); a
+400 whose body states no refusal stays `HttpError{400}`.
+
+None open. The daily CSV column question was decided on 2026-10-09: a daily file names
+its column `date`, so a reader cannot take a local day for a UTC instant (D34).
+
+### 13.3 Sync items for other documents (applied in H0)
+
+| Document | Change |
+|---|---|
+| `docs/harmonics-engine.md` §3, §4, §6.1, §6.5, §9.2 | `std::stop_token` → `core::StopToken`, moved from io in H0 (CD §1.1 rules `std::stop_token` out); `ProviderError` → `fetch::Failure`; `gunzip` is public `io/gzip.hpp`; the tides provider uses `QtConcurrent::run(QPromise&)` (§6.10) |
+| `docs/harmonics-engine.md` §6.3 | the JSON depth pre-scan of §4.2 before nlohmann (its `max_depth = 16` is otherwise only checked in the callback, after the lexer descended) |
+| `docs/harmonics-engine.md` §7.8, §10 | `tides predict` goes through the tides provider: H8's `tides predict` after H9 |
+| `docs/core-design.md` §9.3 | `TimeRange::split` and chunk merging, the USGS daily cadence: resolved here (`split`, `Part`, `DailySeries`); `Temperature` stays deferred; OI 12 deferred to Phase 6; `GaugeStation::datums` removed (§3.3) |
+| `docs/station-netcdf.md` | 1.1: `time_basis`, `cell_methods` for daily series (P5b) |
+| `docs/rearchitecture-plan.md` §2.1 | the `fetch` layer in the layout and the dependency line |
+| `CLAUDE.md` | the layer list in "Build (v5)" gains `fetch` |
+
+---
+
+## Appendix A. Review resolution (revision 2)
+
+**F** fixed as asked; **P** partly, with the reason; **X** not adopted, with the reason.
+
+### bryce-lelbach
+
+| Finding | Status | Where |
+|---|---|---|
+| B1 move-only exchange handles owned by the job, abort on destruction, fresh id per attempt, completions queued and never after abort, steps from a queue, `~Network` order | F | §6.1, §6.3, §5.5 |
+| `Merge` by value, `StopToken`, `on_merged` | F | §5.4, §5.5, §6.3 |
+| Fetch deadline in the machine, `now` with every event, exchange clocks from `start`, `--timeout` → 1 | F (reconciled with N S14: no per-exchange deadline, a throughput floor instead) | §5.3, §9.2 |
+| One continuation per future; cache filled in the job; ready futures for hits; no shared futures; cache thread, immutability, bound | F | §6.4, §6.5 |
+| Stale-result contract: generations; destroyed view model cancels | F | §6.4 |
+| CLI SIGINT: `whenAll` over original futures, flag decides 130, serial pool drained, second SIGINT `_exit(130)` | F | §9.2 |
+| Lenient: `ParseError` → `UnitFailed`; background refresh lenient | F | §5.6, §7 |
+| `drive()` hygiene: cancel on timeout, flush `DeferredDelete`, zero live jobs, no timing assertions | F | §10.2 |
+| Nits: stop token with `isFinished`; `promise.start()`; extended ban list; HTTP/2 wording; `CoolDown` step and HTTP-date relative to `Date`; first-failure nondeterminism; one `Network` per process; background priority; Windows handler wording; tides via `QtConcurrent::run(QPromise&)` | F | §6.3, §2.2, §1.4, §5.3, §5.6, §6.1, §9.2, §6.10 |
+| Question: does `cancelChain` reach a `QPromise` head on 6.11? | F: **yes**, measured; rule "cancel with `cancelChain()` on the held future", pinned by a test | §1.5, §6.4, §10.2 |
+
+### ben-deane
+
+| Finding | Status | Where |
+|---|---|---|
+| B1 a plan is a bind | F: stages composed as a bind (USGS), units chained by `next(unit, outcome)` within a stage; reasons given | §5.2 |
+| B2 resolution always runs, `ResolvedSeries`, statistic in the daily by-parameter selector | F; built as `resolve` → `Resolved<C>` (§3.7) | §3.4, §5.2 |
+| B3 `DailySeries`; `UsgsProvider::Value = variant<TimeSeries, DailySeries>`; SN overload; no IMEDS overload | F | §3.4, §4.7, §6.1 |
+| SF4 `Part` monoid, left-biased union in plan order; `NoData` only at `Finish` without failures; all-failed lenient is a failure | F | §5.4, §5.6 |
+| SF5 unit rule and metas-agree law | F | §5.4, §10.1 |
+| SF6 no sentinel merge unit; `on_merged` | F | §5.4 |
+| SF7 totality, fresh ids, factory, one `Event` variant | F (the `Event` variant adopted) | §5.5 |
+| SF8 `UnitLabel`, `Failure{Error, optional<UnitLabel>}`, `FetchWarning` variant without text | F | §5.1 |
+| SF9 gate keyed by origin; `constexpr policy(Origin, KeyPresence)` | F | §5.3 |
+| SF10 `Network` owns the key, USGS origin only | F | §6.1, §6.2 |
+| SF11 `RunOutcome` join, exhaustive `exit_code`, order reconciled with N (130 > 1 > 4 > 3 > 0; usage 2 first, before any network), mixed data/no-data is 0 | F | §9.3 |
+| SF12 rule table (name, interval) → `Product` + `WindComponent`; one spelling for observed; `--datum` default stated (required); shared `offered`; bbox behavior | F | §9.1, §3.3 |
+| SF13 half-open `DayRange`, `covering` refusing non-midnight | F; the P1 review replaced `covering` with `local_days` and no instant→day conversion (§3.7) | §3.1 |
+| SF14 optional table in capabilities; `great_lakes` replaced by the facts it gated | F | §3.3 |
+| Nits | F | throughout (designated aggregates, `Origin` naming, text-free warnings) |
+
+### neckbeard-nate
+
+| Finding | Status | Where |
+|---|---|---|
+| B1 USGS page bounds, path-pinned `Verbatim`, empty+next, repeated next, non-advancing time, fuzz invariant | F | §4.1, §5.2, §10.4 |
+| B2 user-verified redirects, https same origin, max 3, `ignoreSslErrors` gate; do raw headers follow redirects? | F: **yes, to any origin** (probe) | §1.5, §6.2, §2.2 |
+| S3 JSON depth pre-scan; also the harmonics reader | F; harmonics as a sync item | §4.2, §13.3 |
+| S4 decompression threshold = body cap, 299 → `body_too_large`, decompressed bytes counted, P8 measures ratios | F (NDBC gz ratios 4.5–6.2 already measured; P8: CO-OPS 3–22, USGS 6–9) | §6.2, §1.3, §10.7 |
+| S5 gzip by magic; P8 counts members | F (3 files, then P8's 16: one member each) | §4.2, §1.3 |
+| S6 `station_or_system`, retried once | F | §4.3, §5.3 |
+| S7 refresh: datums error a warning, < 50 % refused, future-dated cache invalid | F | §7, §4.6 |
+| S8 minute/second alignment; targets and zero duplicates asserted | F | §3.1, §4.1, §10.1 |
+| S9 real B23 test | F | §10.2 |
+| S10 L11 message-handler test | F | §8, §11.2 |
+| S11 strict output uncommitted; stdout buffered; EPIPE clean; exit order | F | §9.2, §9.3 |
+| S12 station concurrency, memory bound or streaming | F (4 stations; `--max-samples`; text formats stream) | §9.2 |
+| S13 live job: one deduplicated issue, one retry, unreachable → skip, shape change → fail | F | §10.5 |
+| S14 throughput rule instead of the 120 s deadline | F (reconciled with Br's fetch deadline) | §5.3 |
+| Nits: accept-then-cool-down; `unexpected_content` with `Content-Type`; UTF-8-safe truncation; catalog bad-id policy; NDBC case per target; key file `fstat`, 4 KiB, precedence; no keyless retry; one `AppLocalDataLocation`; plain text in Phase 4 | F | §5.3, §4.2, §4.3, §4.6, §4.1, §8, §7, §6.8 |
+| PA corrections (predictions span, NDBC monthly pattern, CSV paging, other §1 facts) | F: applied to `docs/provider-apis.md` with "Corrected 2026-10-09" marks | PA §1.1, §1.2, §1.5, §1.6, §2.1, §2.3, §3.1, §8 |
+
+### Owner (2026-10-09)
+
+| Question | Answer | Where |
+|---|---|---|
+| Q1 NGVD29 at CO-OPS | dropped (D32) | §3.2, §3.6 |
+| Q2 USGS map filter | 00060, 00065, 62620, 62619, ended included (D33) | §7 |
+| Q3 daily values | (a), with `DailySeries` (D34) | §3.4, §4.7 |
+| Q4 key without a keychain | plain text in app-local data, as v4 (D35); session-only withdrawn | §8 |
+| Q5 OI 12 | not asked; stays open for Phase 6 | §3.6 |
+
+---
+
+## Appendix B. As built: deviations from revision 2, by work package
+
+A record of what each work package built, where it left the revision-2 design, and
+why. §5 and §6 describe the code as built, so their tables here (§5.7, §6.11) add only
+the reasons. §4 and parts of §7, §9 and §10 still hold revision-2 text: where a table
+here disagrees with it, the table wins, and a header wins over both.
+
+The subsections keep the numbers they had in the body, in work-package order, because
+code comments, tests and other pages cite them.
+
+| Work package | Subsection |
+|---|---|
+| P1 core vocabulary | §3.7 |
+| P2 CO-OPS wire formats | §4.8 |
+| P3 USGS wire formats | §4.9 |
+| P4 NDBC wire formats, `gunzip` | §4.10 |
+| P5a station catalog, series JSON | §4.11 |
+| P5b daily outputs | §4.12 |
+| P6 fetch layer | §5.7 |
+| P7 provider specs, the Qt edge | §6.11 |
+| P8 fixtures, the live tier | §10.7 |
+| P9a CLI skeleton, `convert`, `hwm-stats` | §9.5 |
+| P9b CLI `fetch`, `stations` | §9.6 |
+| P10 station snapshots | §7.1 |
+
+### 3.7 As built (P1): deviations from revision 2
+
+After the P1 review (ben-deane, sean-parent, jason-turner):
+
+| Revision 2 | Built | Why |
+|---|---|---|
+| `DayRange` over `sys_days`, with `covering(TimeRange)` | over `local_days`, bounded by `earliest_day`/`latest_day`; no `covering`; `DayRangeError {empty_or_inverted, out_of_range}` | A day is the station's calendar day, not an instant (D34): core has no instant→day conversion. The bounds (the days `std::chrono::year` names) make `out_of_range` mean the same on every standard library and keep `size()` within a 32-bit `days::rep`. The CLI parses `YYYY-MM-DD` straight to days (§9.1). |
+| `split -> std::vector<TimeRange>`, span `milliseconds`, asserted precondition | `split -> Windows`, a non-allocating constexpr random-access view; span `WindowSpan` | Nothing to allocate or throw; the count is exact for the whole int64 line; a span below 1 ms cannot be passed (no assert, no fallback). |
+| `aligned(r, milliseconds)` | `aligned(r, WindowSpan)` | Its nullopt now means overflow only. |
+| `max_window` returns `days` (CO-OPS) or `optional<days>` over `usgs::Request` | `WindowSpan`; USGS only `max_window(const Continuous&)` | Fed straight to `split`; daily values have no window, so no overload claims one. |
+| `std::vector` of observed series, met products and offered datums | `EnumSet<E>` over a `DenseEnum` (`Enumerators<E>::values` checked whole and in order), with `|`, `&` | A vector admits duplicates and makes `==` depend on the order the parser met the sensors. |
+| `WaterLevel::datum` a plain `Datum` | `Required<Datum>` (also `Meteorological::interval`) | Leaving the datum out is a compile error on every compiler, not a warning on some; `Product` is not default-constructible. |
+| `bool predictions` from the `tidal` member | `coops::Predictions {none, hilo_only, any_interval}` from the `type=tidepredictions` list | Subordinate stations serve only `hilo`, and `tidal` is true at stations with no predictions (§1.1). |
+| `datums_offered` "plus STND" | STND always offered by `offered()` | The rule is code, not a comment. |
+| one `NotOffered` | `coops::NotOffered {product, interval, predictions, datum}`, `usgs::NotOffered {parameter, statistic, series}` | Narrow per function: neither provider can return the other's reasons. |
+| `ResolvedSeries` aggregate (with a `quantity`) and `SeriesInfo` | `Resolved<Continuous|Daily>` holding a `SeriesInfo` (now with `parameter_name`), made only by `resolve`; quantity derived | A resolution cannot be forged or paired with the wrong collection; one struct holds the series fields (no overlap). Resolution's pure decision (exists, collection, Primary) moved into core, so io parses rows and fetch calls `resolve`. |
+| `Capabilities<Usgs>::series` a vector | `usgs::SeriesSet` (sorted, unique ids, at most one Primary per parameter and statistic) | `find` by binary search; ambiguity is caught once, where the rows enter. |
+| — | `usgs::collection_of`, `usgs::quantity_of` (built through a core passkey, `static_assert` that no registry token starts with `usgs_`) | One rule for "00011 is continuous"; the generic quantity is named next to the registry with no runtime fallback. |
+| `ndbc::FileKind` "in precedence order" | `ndbc::precedence(FileKind)` | The precedence is a tested function, not the enumerator order. |
+| `Capabilities<Ndbc>` strings | `StationText` | The station's own text type (valid UTF-8, no NUL), which the catalog writes as JSON. |
+| `offered(Capabilities<Coops>, …)` | constexpr, noexcept | Its inputs are constexpr; the truth table is a `STATIC_REQUIRE`. |
+| the `(name, interval) → Product` rule table and `WindComponent` | not in core | The CLI's spelling (§9.1); P9b builds them in `to_command`. |
+
+Kept: `VerticalDatum::stnd` for the USGS gage datum. STND is defined (datum.hpp, SN
+§10.2 "station/gauge datum", io's CF reader mapping "gage datum" to it) as a station's
+own local zero whatever the agency calls it; it means something only with its station,
+and core never compares or shifts STND across stations (a `DatumTable` is one station's).
+A separate token would split one concept by agency and change the SN vocabulary for no
+operation core performs; the display name ("station datum", "gage datum") is the edge's,
+from the provider.
+
+The USGS `offered` answers over the series set it is given. The station catalog holds
+only the D33 map series, so the CLI's `--station` check for any other parameter, or for
+any daily series, needs the site metadata of §6.6 rather than the catalog; P9b decides
+how.
+
+**For P5b (N5):** the SN writer needs a total mapping from `StatisticId` to the CF
+`cell_methods` of a daily series: 00001 `maximum`, 00002 `minimum`, 00003 `mean`, the
+other codes of USGS's statistic table where CF has a method (`sum`, `median`,
+`standard_deviation`, …), and a fallback rule for the rest. `point` is not a valid
+fallback (a daily statistic is not a point value); P5b decides the rule (for example,
+no `cell_methods` and the code kept in an attribute) and documents it in SN.
+Resolved in P5b (§4.12, SN §16.3): the seven codes with a CF method map to it, and every other
+code is refused (`unsupported_statistic`); the code is always kept in `usgs_statistic_id`. No
+`cell_methods` would read as `point` too (CF §7.3's default for an intensive quantity).
 
 ### 4.8 As built (P2): deviations
 
@@ -830,31 +2160,6 @@ the dates as written), L8 (an out-of-order page is sorted and reported, not trun
 Fuzz targets: `fuzz_usgs_items` and `fuzz_usgs_catalog` (inputs up to 1 MiB, large-page
 seeds), `fuzz_rfc3339` (core), and `fuzz_usgs_paging` in `tests/fetch` (pages joined by
 0xFF, read by io and followed by `fetch::usgs::next` with P7's echo rule).
-### 4.11 As built (P5a): deviations
-
-P5a built `mov/io/station_catalog.hpp` (the model, the reader, the writer and the load and
-refresh rules), `mov/io/wire/coops_catalog.hpp` (the CO-OPS merge of §4.8),
-`mov/io/series_json.hpp`, and the private `detail/json_write.hpp` (strings, numbers, dates)
-and `detail/station_catalog_text.hpp` (the tokens and the rounding the reader and writer
-share). The specs are `docs/station-catalog.md` and `docs/series-json.md`, with
-`docs/schemas/station-catalog-v1.schema.json` and `docs/schemas/series-v1.schema.json`.
-
-| §4.6, §4.7, §7 say | Built | Why |
-|---|---|---|
-| `"datums":{"reference":"STND","heights_m":{…}}` | `"datums":{"MHHW":0.195,…}`: metres above the station's MSL by datum token, MSL omitted (absent or 0), and `datums_offered` beside it | The harmonics format's convention (HJ H6) and `DatumTable`'s pivot: a height reads back exactly, where a STND reference would be rebased on every read. The example of §4.6 also left out the offered datums, which `offered()` needs. |
-| `read_station_catalog(bytes, ctx)` | `parse_station_catalog(text, now, ctx)` and `read_station_catalog(path, now, ctx)`; `catalog_of<P>(Read<StationCatalog>)` gives `FormatError{wrong_provider}` | io's names (`parse_x` text, `read_x` file); the future-dated rule needs a clock, passed in so the reader stays pure. A cache of another provider is the third invalid-cache case of §7. |
-| provider dispatch | `detail::catalog::CatalogKind`, a variant of the provider tags, with the block names in one table shared by the reader and the writer; dispatch by `visit` | No index arithmetic or `default:` to keep in step with the variant (P5 review). |
-| `Catalog<P>` | a class built by `make` (sorted by id, `DuplicateStation` otherwise), with `find` by binary search; `CatalogHeader{generated, sources}`, `CatalogEntry<P>{station, caps}` | A catalog with a repeated station cannot exist, and the id-indexed table of §7 (B25) is the catalog itself. |
-| "a bad id is an error" | so is an id that `StationId<P>::make` would rewrite (spaces, a lower-case USGS agency or NDBC id) | One spelling per station in our own format. |
-| version gate "as SN §13" | and a reader refuses unknown members and tokens in a file of its own minor or older (`bad_member` at them); a newer minor counts them (`newer_content_ignored`, a path per place) | A misspelt optional member would otherwise read as its default. It needed `Keep::unknown_names` in `detail/json.hpp`: an object keeps the members its Keep does not name, by name, as leaves, at most `Keep::max_unknown` (64) of them, past which it is `too_large` (P5 review: the repeated-member check compares a key with the members kept, so an unbounded object was quadratic). |
-| deterministic numbers | the reader rounds positions and heights to the writer's grid as well | Then `parse(format(c)) == c` for every catalog the reader returns, which `fuzz_station_catalog` checks, and `format` is idempotent. |
-| `FormatError{future_dated}` | as said, after the duplicate-id check; the order of all checks is the spec's §8.3 (format and version first, whatever the member order, so stations are decoded while streaming and their first failure is reported after the header) | The same file always gives the same error. |
-| "date sanity" | dates and timestamps exact and real, years 0000–9999, `first <= last`; no rule ties a station's dates to `generated` | A station listed with a future `established` date would otherwise fail a whole refresh. |
-| merge policy (§4.8) | `wire::coops::merge_station_lists(CatalogLists)`: union of capabilities; the first list's name and position, compared as a catalog holds positions (rounded); validity the join of the records' ranges; one `station_lists_disagree` (a new `WarningCode`, with `newer_content_ignored`) naming the first station that disagrees and counting them; predictions from the tide-prediction list's type (a station listed there twice with different types keeps the first and disagrees); a station that offers nothing left out (`station_skipped` `no_active_sensor`, decision 6); `with_datums(entry, StationDatums)`. Tested on recorded overlapping lists (252 of 302 water-level stations are also met stations; on 2026-10-16 none disagreed) | Pure, so the CLI's `stations build` and the app's refresh share it. The USGS grouping of series rows into sites and the NDBC entries are P3's and P4's (their parsers) or P9's. |
-| `CatalogStore` (§6.7, §7): startup choice, 30-day staleness, the 50 % rule | the rules as pure functions next to the type: `choose_catalog` (the cache only when strictly newer), `is_stale` (`catalog_max_age`, 30 days), `accept_refresh` (generated strictly later, else `NotNewer`; at least half the stations, rounded up, else `TooFewStations`) | Tested without files or Qt; the store (paths, files, the fetch) stays P7's. |
-| `stations-v1.schema.json`, "checked in format-compliance" | `station-catalog-v1.schema.json` and `series-v1.schema.json`; `tools/check_json_schemas.py` (the schemas, each fixture's schema verdict from `tests/fixtures/io/station_catalog/cases.txt`, the specs' worked examples equal to the goldens) runs as the ctest `json_schemas` and in `format-compliance`; `jsonschema` 4.26.0 is pinned in the dev image and, with hashes, in `tools/compliance/requirements.txt` | The test skips (exit 77) where the package is missing (the OS matrix); the dev image and the compliance job have it. |
-| decision 37 (after P3) | a USGS series row gains `sublocation` and `description` (optional, absent when empty; 1.0 amended in place, it has not shipped); the rows are written by parameter, statistic, sublocation, the day the epoch begins, then id; `inconsistent_metadata` is only a repeated series id (several Primary epochs, overlapping or not, are legal); the series JSON writes a series' `sublocation` (given beside a table as `ColumnSublocation`s, and in `DailyAtStation`) | The catalog stores the epochs; the grouping is `SeriesSet`'s. Neither `TimeSeries` nor `DailySeries` carries a sublocation, so the writer takes it beside them. |
-| series JSON (§4.7) | `format_series_json` / `write_series_json` over a `StationTable` and over `DailyAtStation` (a station, its `DailySeries` and an optional sublocation), returning `expected<…, FormatError>` (a label or unit text that is not UTF-8 or holds a NUL is `bad_encoding`, checked before anything is written); one station per line, streamed in 64 KiB chunks; a station holds its `time` (or `date`) axis once and its series their `value` arrays; `provider`, `label`, `unit` (udunits text) and `datum` absent when unset; `lon`/`lat` and values in shortest round-trip form; times with milliseconds; `status` only with a Dry sample | The CSV export's streaming; the station netCDF's vocabulary; the axis once per station as `StationTable` pools it (P5 review), 27 bytes per time saved for each further column. Write-only. |
 
 ### 4.10 As built (P4): NDBC
 
@@ -940,6 +2245,32 @@ Regressions in P4 (`[regression]`):
 Fuzz targets: `fuzz_ndbc_stdmet` (also: no present sample equals its column's 9-filled
 value), `fuzz_ndbc_active_stations`, and HE §6.7's `fuzz_gunzip` (§10.4).
 
+### 4.11 As built (P5a): deviations
+
+P5a built `mov/io/station_catalog.hpp` (the model, the reader, the writer and the load and
+refresh rules), `mov/io/wire/coops_catalog.hpp` (the CO-OPS merge of §4.8),
+`mov/io/series_json.hpp`, and the private `detail/json_write.hpp` (strings, numbers, dates)
+and `detail/station_catalog_text.hpp` (the tokens and the rounding the reader and writer
+share). The specs are `docs/station-catalog.md` and `docs/series-json.md`, with
+`docs/schemas/station-catalog-v1.schema.json` and `docs/schemas/series-v1.schema.json`.
+
+| §4.6, §4.7, §7 say | Built | Why |
+|---|---|---|
+| `"datums":{"reference":"STND","heights_m":{…}}` | `"datums":{"MHHW":0.195,…}`: metres above the station's MSL by datum token, MSL omitted (absent or 0), and `datums_offered` beside it | The harmonics format's convention (HJ H6) and `DatumTable`'s pivot: a height reads back exactly, where a STND reference would be rebased on every read. The example of §4.6 also left out the offered datums, which `offered()` needs. |
+| `read_station_catalog(bytes, ctx)` | `parse_station_catalog(text, now, ctx)` and `read_station_catalog(path, now, ctx)`; `catalog_of<P>(Read<StationCatalog>)` gives `FormatError{wrong_provider}` | io's names (`parse_x` text, `read_x` file); the future-dated rule needs a clock, passed in so the reader stays pure. A cache of another provider is the third invalid-cache case of §7. |
+| provider dispatch | `detail::catalog::CatalogKind`, a variant of the provider tags, with the block names in one table shared by the reader and the writer; dispatch by `visit` | No index arithmetic or `default:` to keep in step with the variant (P5 review). |
+| `Catalog<P>` | a class built by `make` (sorted by id, `DuplicateStation` otherwise), with `find` by binary search; `CatalogHeader{generated, sources}`, `CatalogEntry<P>{station, caps}` | A catalog with a repeated station cannot exist, and the id-indexed table of §7 (B25) is the catalog itself. |
+| "a bad id is an error" | so is an id that `StationId<P>::make` would rewrite (spaces, a lower-case USGS agency or NDBC id) | One spelling per station in our own format. |
+| version gate "as SN §13" | and a reader refuses unknown members and tokens in a file of its own minor or older (`bad_member` at them); a newer minor counts them (`newer_content_ignored`, a path per place) | A misspelt optional member would otherwise read as its default. It needed `Keep::unknown_names` in `detail/json.hpp`: an object keeps the members its Keep does not name, by name, as leaves, at most `Keep::max_unknown` (64) of them, past which it is `too_large` (P5 review: the repeated-member check compares a key with the members kept, so an unbounded object was quadratic). |
+| deterministic numbers | the reader rounds positions and heights to the writer's grid as well | Then `parse(format(c)) == c` for every catalog the reader returns, which `fuzz_station_catalog` checks, and `format` is idempotent. |
+| `FormatError{future_dated}` | as said, after the duplicate-id check; the order of all checks is the spec's §8.3 (format and version first, whatever the member order, so stations are decoded while streaming and their first failure is reported after the header) | The same file always gives the same error. |
+| "date sanity" | dates and timestamps exact and real, years 0000–9999, `first <= last`; no rule ties a station's dates to `generated` | A station listed with a future `established` date would otherwise fail a whole refresh. |
+| merge policy (§4.8) | `wire::coops::merge_station_lists(CatalogLists)`: union of capabilities; the first list's name and position, compared as a catalog holds positions (rounded); validity the join of the records' ranges; one `station_lists_disagree` (a new `WarningCode`, with `newer_content_ignored`) naming the first station that disagrees and counting them; predictions from the tide-prediction list's type (a station listed there twice with different types keeps the first and disagrees); a station that offers nothing left out (`station_skipped` `no_active_sensor`, decision 6); `with_datums(entry, StationDatums)`. Tested on recorded overlapping lists (252 of 302 water-level stations are also met stations; on 2026-10-16 none disagreed) | Pure, so the CLI's `stations build` and the app's refresh share it. The USGS grouping of series rows into sites and the NDBC entries are P3's and P4's (their parsers) or P9's. |
+| `CatalogStore` (§6.7, §7): startup choice, 30-day staleness, the 50 % rule | the rules as pure functions next to the type: `choose_catalog` (the cache only when strictly newer), `is_stale` (`catalog_max_age`, 30 days), `accept_refresh` (generated strictly later, else `NotNewer`; at least half the stations, rounded up, else `TooFewStations`) | Tested without files or Qt; the store (paths, files, the fetch) stays P7's. |
+| `stations-v1.schema.json`, "checked in format-compliance" | `station-catalog-v1.schema.json` and `series-v1.schema.json`; `tools/check_json_schemas.py` (the schemas, each fixture's schema verdict from `tests/fixtures/io/station_catalog/cases.txt`, the specs' worked examples equal to the goldens) runs as the ctest `json_schemas` and in `format-compliance`; `jsonschema` 4.26.0 is pinned in the dev image and, with hashes, in `tools/compliance/requirements.txt` | The test skips (exit 77) where the package is missing (the OS matrix); the dev image and the compliance job have it. |
+| decision 37 (after P3) | a USGS series row gains `sublocation` and `description` (optional, absent when empty; 1.0 amended in place, it has not shipped); the rows are written by parameter, statistic, sublocation, the day the epoch begins, then id; `inconsistent_metadata` is only a repeated series id (several Primary epochs, overlapping or not, are legal); the series JSON writes a series' `sublocation` (given beside a table as `ColumnSublocation`s, and in `DailyAtStation`) | The catalog stores the epochs; the grouping is `SeriesSet`'s. Neither `TimeSeries` nor `DailySeries` carries a sublocation, so the writer takes it beside them. |
+| series JSON (§4.7) | `format_series_json` / `write_series_json` over a `StationTable` and over `DailyAtStation` (a station, its `DailySeries` and an optional sublocation), returning `expected<…, FormatError>` (a label or unit text that is not UTF-8 or holds a NUL is `bad_encoding`, checked before anything is written); one station per line, streamed in 64 KiB chunks; a station holds its `time` (or `date`) axis once and its series their `value` arrays; `provider`, `label`, `unit` (udunits text) and `datum` absent when unset; `lon`/`lat` and values in shortest round-trip form; times with milliseconds; `status` only with a Dry sample | The CSV export's streaming; the station netCDF's vocabulary; the axis once per station as `StationTable` pools it (P5 review), 27 bytes per time saved for each further column. Write-only. |
+
 ### 4.12 As built (P5b): the daily outputs
 
 P5b built the daily file of the station netCDF format, version 1.1 (`docs/station-netcdf.md`
@@ -967,262 +2298,11 @@ names (`<file stem>: <finding>`), and a nonzero cfchecks status passes only as t
 status of the waived warnings. The structure fuzzer makes one v5 template in three a daily file,
 one of those in two with `sublocation` rows (core-design §7.5).
 
----
-
-## 5. fetch: stages, units, policies, machine
-
-Built in P6 and its review round. Headers in `src/fetch/include/mov/fetch/`:
-`origin.hpp`, `policy.hpp`, `retry.hpp`, `limits.hpp`, `error.hpp`, `part.hpp` (which
-re-exports io's), `paging.hpp`, `steps.hpp`, `machine.hpp`, `then.hpp` (two stages as
-one machine), `gate.hpp` (the admission gate), and the provider plans in `plan/`
-(`coops.hpp`, `usgs.hpp`, `ndbc.hpp`). Parts and their merge are in io
-(`mov/io/part.hpp`), where the parsers build them. The sketches below are revision 2;
-the headers are the contract, and §5.7 lists where they differ. The provider specs
-(targets and parsers) wait for P2–P4 and are P7's; the machines are generic over a
-spec and are tested with toy specs and with test specs over the real plans.
-
-### 5.1 Errors, labels, results (Bd SF8)
-
-```cpp
-namespace mov::fetch {
-using io::wire::Origin;
-enum class TransportErrc : std::uint8_t {
-  inactivity_timeout, too_slow, connection_refused, connection_closed, host_not_found,
-  tls, redirect_refused, body_too_large, other };
-struct TransportError { TransportErrc code; Origin origin; };
-struct HttpError { int status; Origin origin; };
-struct RateLimited { Origin origin; std::optional<std::chrono::seconds> retry_after; };
-enum class ServiceErrc : std::uint8_t { station_or_system, datum_unavailable, range_exceeded,
-  invalid_parameter, gateway, api_key_invalid, unexpected_content, unknown };   // io::wire's (§4.8)
-struct ServiceError { Origin origin; ServiceErrc code; std::string text; };  // ≤ 120 B, UTF-8 boundary, raw
-struct NoData {};
-struct AmbiguousSeries { std::vector<core::usgs::SeriesKey> candidates; };
-struct DeadlineExceeded {};
-struct UnitMismatch { core::QuantityId column; core::Unit first, other; };
-struct MetaMismatch { core::QuantityId column; };
-
-/// One error for fetch and providers. Every io::Error alternative is one here too
-/// (static_assert), so lift_io is a total visit and there is one Cancelled.
-using Error = std::variant<TransportError, HttpError, RateLimited, ServiceError, NoData,
-  AmbiguousSeries, DeadlineExceeded, UnitMismatch, MetaMismatch,
-  io::FileError, io::ParseError, io::NcError, io::FormatError, io::JsonError, core::Cancelled>;
-[[nodiscard]] Error lift_io(io::Error) noexcept;
-
-/// Which unit something happened to. Values, formatted only at the edge.
-struct Window { core::TimeRange range; };
-struct DayWindow { core::DayRange days; };
-struct Page { core::TimeRange window; std::uint32_t index; };
-struct NdbcFile { core::ndbc::FileKind kind; std::chrono::year year; std::optional<std::chrono::month> month; };
-struct Resolution {};
-struct CatalogPart { std::uint32_t index; };
-using UnitLabel = std::variant<Window, DayWindow, Page, NdbcFile, Resolution, CatalogPart>;
-
-struct Failure { Error error; std::optional<UnitLabel> unit; };
-
-struct UnitFailed { UnitLabel unit; Error error; };
-struct Retried { UnitLabel unit; std::uint8_t attempts; };
-struct CooledDown { Origin origin; std::chrono::seconds for_; };
-struct FellBack { NdbcFile from, to; };
-using FetchWarning = std::variant<UnitFailed, Retried, CooledDown, FellBack>;
-using Warning = std::variant<io::Warning, FetchWarning>;
-
-struct Stats { std::uint32_t exchanges, retries; std::uint64_t bytes; };
-template <class T> struct Fetched { T value; std::vector<Warning> warnings; Stats stats; };
-}
-```
-
-### 5.2 Stages and units (Bd B1)
-
-A **plan is not a list**: what to fetch next depends on what came back. Two
-compositions, each used for one kind of dependency:
-
-- **Between stages, a bind:** USGS runs stage 1 (resolve: the site's rows →
-  `SeriesSet` → `core::usgs::resolve(C, set) → Resolved<C>`) and then stage 2 (data:
-  `(C, Resolved<C>) → DailySeries | TimeSeries`), two
-  one-stage machines composed in one `Job` (`Job` constructs the second from the first's
-  value). Stage 1's value is a different type that the second stage's plan needs as a
-  whole, which is exactly `and_then`; folding it into the unit chain would make every
-  data unit carry an "unresolved" state that no data unit can have.
-- **Within a stage, a chain per unit:** the stage's initial units are a list
-  (`initial(request, now) -> vector<Unit>`), and each unit advances with
-  `next(const Unit&, const UnitOutcome&) -> optional<Unit>`, where `UnitOutcome =
-  variant<Parsed<Part>, Absent>`. The USGS `next` page and the NDBC fallback are both
-  `next`; everything else returns nullopt.
-
-| Provider | Initial units | `next` |
-|---|---|---|
-| CO-OPS | windows of `split(aligned(range, 1 min), max_window)`; one exchange per window, two for a paired product (one unit) | none |
-| USGS stage 1 | one `Resolution` | `next` page of `combined-metadata` (bounded as below) |
-| USGS stage 2 | one unit per (epoch, window) in plan order: the resolved epochs in precedence order (the epoch begun last first, decision 37), each epoch's windows of `split(aligned(epoch range, 1 s), 1000 d)` in time order; daily: one `DayWindow` per epoch. The merge folds in plan order, so the later-begun epoch's rows win where epochs overlap. A page whose extent leaves its window fails the unit (`PagingError{outside_window}`) | the page's `next`, accepted only when: the page was non-empty, the link was not seen before in this window, the page's first time is after the previous page's last, and fewer than `max_pages(window) = ceil(window / 1 min / 50000) + 2` pages were taken (N B1). Otherwise the unit fails with `ParseError{corrupt_record}`. |
-| NDBC | one unit per **source** in precedence order, from `range` and `now` | `Absent` (404) → the next spelling or source: historical `h{y}`, then for `y == year(now) − 1` the twelve monthly files; for the current year each past month `{id}{m}{y}.txt.gz` → `{id}.txt` → absent; month codes 10–12 try `a`/`b`/`c` and then decimal until §1.3 is verified; plus `realtime2` when the range ends within 45 days of `now` |
-| catalogs | the provider's list exchanges; CO-OPS then one `datums.json` unit per station | the list's next page (USGS) |
-
-### 5.3 Policies (Bd SF9)
-
-```cpp
-namespace mov::fetch {
-struct RetryPolicy {
-  int max_attempts = 4;
-  std::chrono::milliseconds base = std::chrono::seconds{1}, cap = std::chrono::seconds{30};
-  std::chrono::seconds max_retry_after = std::chrono::seconds{120};   // longer: RateLimited, no wait
-};
-enum class Verdict : std::uint8_t { accept, refusal /*CO-OPS 400*/, retry, absent /*NDBC 404*/, cool_down /*429*/, fail };
-[[nodiscard]] constexpr Verdict classify(Origin, int status) noexcept;
-[[nodiscard]] constexpr Verdict classify(TransportErrc) noexcept;
-/// Retry-After as delta-seconds, or an HTTP-date taken relative to the response's own
-/// Date header (never the local clock); clamped to [1 s, max_retry_after].
-[[nodiscard]] std::optional<std::chrono::seconds> retry_after(std::string_view value, std::optional<std::string_view> date) noexcept;
-[[nodiscard]] std::chrono::milliseconds backoff(const RetryPolicy&, int attempt,
-    std::optional<std::chrono::seconds> retry_after, double unit_random) noexcept;   // full jitter
-
-enum class KeyPresence : std::uint8_t { none, present };
-enum class Priority : std::uint8_t { interactive, background };
-struct OriginPolicy { std::uint8_t max_in_flight; std::chrono::milliseconds min_spacing; };
-[[nodiscard]] constexpr OriginPolicy policy(Origin, KeyPresence) noexcept;
-//   coops_*: {2, 200 ms}; usgs: {2, 0} none, {4, 0} present; ndbc: {1, 250 ms}; github: {1, 0}
-
-struct ExchangeLimits {
-  std::chrono::seconds inactivity{30};          // QNetworkRequest::setTransferTimeout
-  std::uint64_t min_bytes_per_window = 64 << 10; // throughput: at least 64 KiB ...
-  std::chrono::seconds throughput_window{60};    // ... in every 60 s after the first byte
-  std::uint64_t max_body_bytes = std::uint64_t{64} << 20;   // also the decompression threshold
-};
-}
-```
-
-- **429** is accepted as a response, then the origin cools down (N nit): `cool_down`
-  sets the shared `cool_down_until` from `Retry-After`, or from `backoff` without one;
-  `X-RateLimit-Remaining: 0` is a 429 without `Retry-After`. Queued exchanges to that
-  origin wait; the exchange that got the 429 is retried after the cool-down.
-- **`station_or_system`** is retried once, then fails.
-- **A CO-OPS 400** (data or metadata API; decision 40) is `refusal`: the body is parsed
-  as a 200's would be, but only for the refusal it states (`Body::status`,
-  `coops::refusal_of`). A service refusal (`io::wire::is_service_refusal`) then decides
-  as in a 200 (`station_or_system` once, every other refusal at once); `TaskFailed` and
-  `Cancelled` stay as they are (our failures, not the server's); any other outcome of
-  the parse (data, no data, a parse error, the gateway's message, a body that states
-  no refusal) fails the unit `HttpError{400}`. The machine enforces this whatever the
-  spec returns. Every other 4xx, and a 400 from any
-  other origin, fails without its body being read. The body caps are those of a 200:
-  the transport counts the body of every status, and refuses a compressed bomb in any
-  body the machine reads (`reads_body`).
-- **`gateway`** (an API gateway's own failure in a 200 body, P2: CO-OPS's
-  `{"message": "Network error communicating with endpoint"}`) is transient: retried with
-  backoff as a 5xx is, under the same attempt limit.
-- **`api_key_invalid`** fails at once; there is no silent retry without the key (N nit).
-- **Exchange limits** (N S14, Br): no fixed per-exchange deadline (a large page on a slow
-  link is legitimate); an exchange fails `inactivity_timeout` after 30 s without a byte
-  and `too_slow` when fewer than 64 KiB arrive in any 60 s after the first byte. The
-  clocks start at `Transport::start`, not when the exchange was queued.
-- **Fetch deadline** (Br): `Machine` takes an optional deadline (`Time`); every event
-  carries `now`; past the deadline the machine aborts everything and finishes
-  `DeadlineExceeded`. The app sets none (the user cancels); the CLI's `--timeout` sets
-  it, and it exits 1, not 130.
-- **Priority** (Br nit): catalog refreshes and the update check are `background`; an
-  origin gate admits background exchanges only when no interactive one is queued.
-
-### 5.4 Parts and merging (Bd SF4, SF5, SF6)
-
-```cpp
-namespace mov::fetch {
-/// One unit's data, by column. Identity: the empty part. combine(a, b): per key, the
-/// union of rows by time where a's row wins on equal times (left-biased), b's unit
-/// converted exactly to a's first. Associative; folded in plan order.
-struct Column { core::SeriesMeta meta; std::vector<core::Point> rows; };
-struct Part { std::map<std::string, Column, std::less<>> columns; };   // key: quantity token
-[[nodiscard]] std::expected<Part, Error> combine(Part a, Part b);
-}
-```
-
-- Units: a later part whose column unit differs is converted with `core::convert` to the
-  first part's unit (NDBC `VIS` in `mi` and `nmi` across eras); an incompatible unit is
-  `UnitMismatch`. The **metas-agree law**: after conversion, quantity, label and datum of
-  a column agree across parts, else `MetaMismatch` (tested as a property over generated
-  parts).
-- Left bias is the precedence rule: NDBC sources are folded historical, monthly,
-  realtime, so the quality-controlled row wins; dropped rows are counted
-  (`duplicate_times_dropped`, subject `ndbc:<file kind>`). CO-OPS and USGS windows are
-  disjoint, so the union is concatenation (tested: zero `duplicate_times_dropped`, N S8).
-- The fold ends in `S::finish(Part) -> expected<Read<Value>, Error>` building the
-  `TimeSeries` / `DailySeries` / `StationTable` through `normalize` (a strict check that
-  never reorders a merged part).
-- Merging is a `Merge` step whose inputs are **moved out of the machine by value**; it
-  runs on the pool with a `StopToken` and returns through an `on_merged` event. No
-  sentinel unit stands for it (Bd SF6).
-
-### 5.5 The machine (sans-IO; Bd SF7)
-
-```cpp
-namespace mov::fetch {
-struct ExchangeId { std::uint32_t value; /* <=> */ };   // fresh for every attempt
-struct Response { int status; std::optional<std::chrono::seconds> retry_after;
-                  std::optional<std::int64_t> rate_remaining; };   // the body stays with the job
-using Outcome = std::variant<Response, TransportErrc>;
-
-namespace event {
-struct Completed  { ExchangeId id; Outcome outcome; };
-struct WaitElapsed{ ExchangeId id; };
-template <class Part> struct Parsed { ExchangeId id; std::expected<io::Read<Part>, Error> part; };
-template <class V> struct Merged { std::expected<io::Read<V>, Error> value; };
-struct Cancel {};
-}
-template <class S> using Event = std::variant<event::Completed, event::WaitElapsed,
-    event::Parsed<typename S::Part>, event::Merged<typename S::Value>, event::Cancel>;
-
-struct Send     { ExchangeId id; io::wire::Target target; Priority priority; };
-struct Wait     { ExchangeId retry_of; std::chrono::milliseconds delay; };
-struct CoolDown { Origin origin; std::chrono::milliseconds for_; };
-struct Parse    { ExchangeId id; };                                     // the body of `id`, on the pool
-template <class S> struct Merge { std::vector<typename S::Part> in_plan_order; };   // moved out
-struct Abort    { std::vector<ExchangeId> ids; };
-struct Progress { std::uint32_t done, total; };
-template <class V> struct Finish { std::expected<Fetched<V>, Failure> result; };
-template <class S> using Step = std::variant<Send, Wait, CoolDown, Parse, Merge<S>, Abort, Progress,
-                                             Finish<typename S::Value>>;
-
-template <FetchSpec S>
-class Machine {
- public:
-  struct Started;   // {Machine machine; std::vector<Step<S>> steps;}
-  [[nodiscard]] static Started start(typename S::Request, Strictness, RetryPolicy,
-                                     std::optional<core::Time> deadline, core::Time now);
-  [[nodiscard]] std::vector<Step<S>> on(Event<S>, core::Time now, double unit_random);
-  [[nodiscard]] bool finished() const noexcept;
-};
-}
-```
-
-- **Total:** an event naming an unknown id, an aborted id or arriving after `Finish`
-  returns no steps. Every attempt gets a fresh id, so a late completion of an aborted
-  attempt can never be taken for its retry. No bytes, clock or threads inside.
-- **Invariants** (property tests over generated event scripts, §10.1): each `Send` gets
-  one `Completed` or one `Abort`; attempts per unit ≤ `max_attempts`; after a 429 with
-  `Retry-After: n` no `Send` to that origin before n s; after `Cancel`, or past the
-  deadline, no `Send`; exactly one `Finish`, and nothing after it; `Finish` holds the
-  fold of exactly the accepted parts in plan order; `Progress.done` is monotone and
-  reaches `total` (which grows when `next` adds a unit).
-
-### 5.6 Partial results (Bd SF4, Br)
-
-| Unit outcome | Strict (default) | Lenient (CLI `--partial`, background catalog refresh) |
-|---|---|---|
-| data | kept | kept |
-| no data (CO-OPS "No data was found", an empty USGS page with no `next`, NDBC absent after its fallbacks) | gap | gap |
-| failure after retries (transport, HTTP, service, **parse**) | `Finish{Failure{error, unit}}`, `Abort` the rest | gap + `UnitFailed{unit, error}` |
-| cancelled / deadline | `Finish{Failure{Cancelled / DeadlineExceeded}}` | same |
-
-- `NoData` is decided only at `Finish`, and only when **no** unit failed and no unit
-  had data.
-- A lenient run in which every unit failed is a `Failure` (the first unit's error), not
-  `NoData`.
-- **Which failure is reported** in strict mode is the first to arrive; when two units
-  fail concurrently that depends on completion order, so tests assert only that the
-  reported unit is one of the failed ones (Br nit). v4 overwrote earlier errors with
-  later ones and ignored failing chunks (L2, L3).
-- A lenient run with failed units and no data is the first failed unit's `Failure` in
-  plan order: `NoData` would hide the failures.
-
 ### 5.7 As built (P6 and its review round): deviations from revision 2
+
+P6 built the fetch layer before P2–P4 merged, so its machines were tested with toy
+specs and with test specs over the real plans; the provider specs came with P7 (§6.11).
+§5 describes the result.
 
 | Revision 2 | Built | Why |
 |---|---|---|
@@ -1258,193 +2338,6 @@ class Machine {
 | `max_pages(window)` | `max_pages(PageBudget{span, cadence, page_rows})`; `PageGuard<Link, Position>` over `PageSummary{rows, optional<Extent>, next}`, `NoPosition` for a site's series; the last position survives a page without one | Generic over io's link type (P3's `Verbatim`); one guard for continuous, daily and resolution pages. |
 | Gate in providers | `OriginGate` (`gate.hpp`): a pure state machine (enqueue, release, abort_job, cool_down, tick, set_key, next_wake) for max_in_flight, spacing, cool-downs over queued tickets, withdrawal, round-robin across jobs, interactive ahead of background with background still progressing; P7's Qt gate drives it | Its rules are tested with property tests and fuzzed. |
 
----
-
-## 6. providers: the Qt edge
-
-### 6.1 Objects
-
-```cpp
-namespace mov::providers {
-struct NetworkOptions { fetch::RetryPolicy retry{};
-                        QString user_agent; /* "MetOceanViewer/<version> (+https://github.com/zcobell/MetOceanViewer)" */
-                        std::size_t cache_bytes = std::size_t{256} << 20; };
-
-/// One exchange in flight. Move-only; destroying it aborts the exchange, and after an
-/// abort its completion is never delivered (Br B1).
-class Exchange { public: Exchange(Exchange&&) noexcept; ~Exchange(); void abort() noexcept; };
-
-/// The seam the tests replace. Completions are always posted to `receiver`'s thread
-/// (queued), never invoked from inside start() or abort().
-class Transport {
- public:
-  virtual ~Transport() = default;
-  using Done = std::function<void(fetch::Outcome, QByteArray body)>;
-  [[nodiscard]] virtual Exchange start(const fetch::Send&, const RequestHeaders&, QObject* receiver, Done) = 0;
-};
-class QnamTransport final : public Transport { /* owns QNetworkAccessManager */ };
-
-/// **One per process**, on the thread with the event loop (GUI thread in the app, main
-/// thread in the CLI). Owns, in destruction order: the jobs (cancelled and destroyed
-/// first), the result cache, the origin gates, the API key, the transport (last).
-class Network : public QObject {
- public:
-  Network(NetworkOptions, std::unique_ptr<Transport>, QObject* parent = nullptr);
-  ~Network() override;
-  void set_usgs_key(std::optional<ApiKey>);   // attached only to Origin::usgs (Bd SF10)
-};
-
-template <class P>
-concept Fetcher = requires(P& p, typename P::Request r) {
-  { p.fetch(std::move(r)) } -> std::same_as<QFuture<std::expected<fetch::Fetched<typename P::Value>, fetch::Failure>>>;
-};
-
-class CoopsProvider {      // UsgsProvider, NdbcProvider, CatalogBuilder, UpdateCheck alike
- public:
-  using Request = core::coops::Request;
-  using Value = core::AtStation<core::StationId<core::provider::Coops>, CoopsResult>;
-  explicit CoopsProvider(Network&);
-  [[nodiscard]] QFuture<std::expected<fetch::Fetched<Value>, fetch::Failure>> fetch(Request, fetch::Priority = fetch::Priority::interactive);
-};
-}
-```
-
-- `CoopsResult = variant<TimeSeries, ObsVsPred, WindSeries>` mirrors `coops::shape`
-  (the `TideResult` pattern of HE §9.2). `UsgsProvider::Value` holds
-  `variant<TimeSeries, DailySeries>` (Bd B3); `NdbcProvider::Value` a one-station
-  `StationTable`.
-- `fetch()` asserts it runs on `Network`'s thread.
-
-### 6.2 `QnamTransport`
-
-| Concern | Rule |
-|---|---|
-| Ownership | `QNetworkReply` held by the `Exchange` through `unique_ptr<QNetworkReply, DeleteLater>`; no reply is parented elsewhere (B23). |
-| Redirects (N B2) | `UserVerifiedRedirectPolicy`; the `redirected` handler allows only `https` with the request's own host and port, else aborts with `redirect_refused`; `setMaximumRedirectsAllowed(3)`. The probe (§1.5) showed raw headers, the key included, follow redirects to any origin under the default policy. |
-| Timeouts | `setTransferTimeout(inactivity)`; a throughput check on `downloadProgress` per `ExchangeLimits`; both from `start`. |
-| Body cap (N S4) | `setDecompressedSafetyCheckThreshold(max_body_bytes)`; the transport also counts the bytes it reads (decompressed) and aborts with `body_too_large` past the cap; error 299 on a reply with `Content-Encoding` maps to `body_too_large`. P8 measured the real compression ratios: CO-OPS 3–22, USGS 6–9 (§1.1, §1.2, §10.7). |
-| Headers | `User-Agent`; `X-Api-Key` only when `Network` supplies it, which it does only for `Origin::usgs`; never a URL parameter. |
-| TLS | system trust store; no `ignoreSslErrors` (gate, §2.2). |
-| HTTP/2 | left enabled (Qt's default for HTTPS); concurrency is the gate's. |
-
-### 6.3 One fetch
-
-```
-fetch(req) [Network thread]
-  Job (QObject, child of Network): QPromise<Result> p; p.start(); f = p.future()
-  QFutureWatcher on f: canceled() → enqueue event::Cancel
-  steps = Machine::start(...).steps (one stage) or Then::start(...).steps (two)
-  run queue (never re-entrant: a step that produces events enqueues them):
-    Send     → OriginGate::enqueue (fetch's pure gate: round-robin across jobs,
-                interactive first, spacing, cool-down); an Admit
-                → Transport::start → Exchange kept in a map by id
-                → Done posted to the job → enqueue event::Completed (body kept by id)
-                → OriginGate::release; a QTimer at OriginGate::next_wake() ticks it
-    Wait     → QTimer::singleShot(delay, job, …) → event::WaitElapsed
-    CoolDown → OriginGate::cool_down(origin, for)
-    Parse    → QtConcurrent::run(pool, [body = std::move(body), stop]{ return S::parse(body, ctx); })
-                 .then(job, …) → event::Parsed
-    Merge    → QtConcurrent::run(pool, [parts = std::move(m.in_plan_order), stop]{ S::merge(parts) })
-                 .then(job, …) → event::Merged
-    Abort    → erase the Exchanges (their destructors abort), withdraw them from the
-               gate, and stop the named parses
-    Progress → p.setProgressRange / setProgressValueAndText
-    Finish   → cache.insert (success only) ; if not p.isCanceled(): p.addResult(result) ;
-               p.finish() ; job->deleteLater()
-```
-
-- **Two stages:** the job runs one `Then<S1, Bind, S2>`, whose steps carry either
-  stage's targets, parts and parse requests. Stage 1's `Finish` stays inside `Then`
-  (its value is bound into stage 2's request), so the promise is finished once, by the
-  final `Finish`; a Cancel seen in stage 1 latches and stage 2 never starts.
-- **Result rule:** the job calls `addResult` before `finish()` unless the promise is
-  cancelled (asserted): a finished promise without a result crashes its continuation
-  (§1.5).
-- **Stop token:** `core::StopToken{[f]{ return f.isCanceled() or f.isFinished(); }}`
-  (Br nit): a task that outlives its job's `Finish` stops too.
-- **Threads:** gate, machine, transport callbacks, timers on `Network`'s thread; HTTP in
-  Qt's internal thread; parse, gunzip, merge on the global pool; delivery through the
-  caller's `then(context, …)`; netCDF writes (CLI) on the serial pool of CD C11. What
-  crosses threads: the body `QByteArray` (moved; io reads a `string_view` of it), parts
-  and values (moved), `expected` results. No QObject pointer or job reference crosses.
-
-### 6.4 Cancellation, staleness, consumers (Br)
-
-- **Rule:** a caller cancels with `cancelChain()` on the future it holds (the end of its
-  continuation chain). On Qt 6.11.3 that reaches the job's promise (§1.5); `cancel()` on
-  a continuation does not, and is not used. A test pins it (§10.2), so a Qt update that
-  changes it fails CI. A caller cancels only a chain that has not finished
-  (`cancel_unfinished` in `src/cli/qt/session.hpp`): on Qt 6.11.3, `cancelChain()` on a
-  finished chain whose parent was a pool task deadlocked the main thread on a mutex it
-  already held (about one run in ten of `mov_cli_qt_tests`, found with
-  `--repeat until-fail`). A catalog load is not held for cancelling at all: it polls the
-  stop flag, and its continuation's context drops it.
-- **One continuation per future;** a future is never handed to two consumers. Cached
-  results (below) give each consumer its own ready future. A consumer keeps the future
-  `then()` returns, and cancels that one.
-- **No copies through `then()`:** Qt hands a continuation that takes the value a copy;
-  every continuation takes the `QFuture<T>` and moves the value out with
-  `take_finished()` (`mov/providers/take_finished.hpp`: `takeResult()` on a finished future,
-  `qFatal` on one that is not; the one future read the `no_blocking_calls` gate allows).
-  A continuation does not run when the chain was cancelled, so the result is there.
-- **A job finishes last:** `promise.finish()` is the job's last statement, after it is
-  retired. A continuation whose context is on the Network's thread runs inside it and
-  may start the next fetch.
-- **Thread:** a provider's `fetch()` from any thread but the Network's ends the process
-  (`qFatal`), in release builds too.
-- **Stale results:** a view model tags each selection with a generation number; its
-  continuation drops a result whose generation is not current. A view model that is
-  destroyed calls `cancelChain()` on its pending futures in its destructor (Phase 4).
-- **Destruction:** `~Network` cancels every job and destroys it before the transport;
-  context-object continuations of a destroyed job are cancelled by Qt.
-
-### 6.5 Result cache
-
-On `Network`'s thread only. Keys are requests (`Request` is regular). Values are
-`std::shared_ptr<const Fetched<Value>>`, immutable once inserted. Filled **inside** the
-job just before `Finish`; a hit returns
-`QtFuture::makeReadyValueFuture(expected{*value})` (a copy), so no future is shared.
-Bounded: LRU, 256 MiB by estimated size (24 B per sample) and 64 entries. Session only,
-no disk (EX #14). The job copies a value for the cache only when the cache would keep it
-(`ResultCache::enabled()` and the byte bound, read on the Network's thread): never with the cache off (either bound 0, as the CLI's Network
-has it) or for a value larger than the whole cache. A request whose range ends within 2 hours of now is not cached (the
-data is still arriving).
-
-### 6.6 USGS site metadata
-
-On selection, `UsgsProvider::series(StationId)` fetches every continuous and daily
-series of the site (`combined-metadata` by `monitoring_location_id`) for the product
-picker, cached like results.
-
-### 6.7 Station catalogs
-
-`CatalogBuilder::fetch(DataSource, Priority::background)` runs the catalog plan
-leniently; `CatalogStore` loads and saves (§7).
-
-### 6.8 Update check
-
-`UpdateCheck::fetch()` asks `releases/latest` with `If-None-Match`; 304, 403, 404, 429
-and network failure are "check skipped" values. Version order is core's `Version`
-(B23). The release notes are shown as plain text in Phase 4 (`Text.PlainText`), never as
-rich text (B23; N nit: every server string in the UI is plain text).
-
-### 6.9 `describe()`
-
-Errors carry no text below the edge (CD §2.12). `describe(const X&) -> std::string` for
-io and fetch errors, labels and warnings lives in `fetch` (`mov/fetch/describe.hpp`),
-Qt-free, the lowest layer both edges link; `providers/describe.hpp` re-exports it and adds
-`describe(ApiKey)`, which never prints the key. English only. Server and file text goes
-through one sanitizer, `fetch::printable` (§6.11). The CLI adds only its stable tokens,
-its `Diagnostic` and the file a message is about.
-
-### 6.10 Tides provider (H9)
-
-HE §9.2 with: `core::StopToken` instead of `std::stop_token`; `fetch::Failure` instead of
-`ProviderError`; `Value = AtStation<StationId<Harmonics>, TideResponse>`; the work runs
-as `QtConcurrent::run(pool, [file, req](QPromise<Result>& p){ … })`, so the promise is
-the task's own and `p.isCanceled()` is the stop token; no `Network`, no gate. The file is
-a `std::shared_ptr<const core::tide::HarmonicsFile>`, immutable.
-
 ### 6.11 As built (P7): deviations
 
 P7 built the provider specs in fetch (`mov/fetch/spec/`: `wire.hpp`, `plan.hpp`,
@@ -1459,7 +2352,7 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
 `provenance.txt` there), and `QnamTransport` against a local server on loopback
 (`tests/providers/`).
 
-| §6 says | Built | Why |
+| Revision 2 (§6) said | Built | Why |
 |---|---|---|
 | The provider specs are P7's (§5.7), place open | In fetch, Qt-free: `WireSpec` is `FetchSpec` plus `wire(target) -> WireRequest{Target, if_none_match}` and `parse(target, Body{text, content_type, etag}, ctx) -> expected<Read<SlotResult<Parsed>>, Error>`; `OneStage<S>` and `TwoStages<S1, Bind, S2>` name a fetch's machine, events and steps, and `SpecByTarget`/`SpecByMerge` find the spec that answers a `Parse<T>` or a `Merge<Request, Part>` | The rules that go wrong (paging, the echo rule, clipping, the folds) are tested in virtual time under fetch's 90 % gate, and the CLI runs the same specs. A target carries what its parse needs (USGS: the epoch; NDBC: the extent), because stage 2's request lives inside `Then`, out of the job's reach. |
 | `Transport::start(const fetch::Send&, const RequestHeaders&, receiver, Done)` | `start(HttpRequest{url, origin, user_agent, optional<ApiKey>, optional<EntityTag> if_none_match}, receiver, Done)`, `Done` taking `Completion = variant<Answered{Response, body, content_type, optional<EntityTag>}, TransportErrc>`; `Exchange` owns an `ExchangeControl`. The key is revealed into its header by the transport only. An ETag is `EntityTag` (1-1024 visible ASCII bytes) from the body onward | The Network builds the request, so a transport sees only HTTP. A failure has no body, and a malformed ETag cannot travel back into If-None-Match (P7 review, Ben 4, 7). |
@@ -1478,7 +2371,7 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
 | Catalogs | `CatalogBuilder::fetch<P>()` (lenient, background) builds `io::Catalog<P>` with the header's `generated` the build's start and the lists' URLs as sources. CO-OPS: `Then<CoopsListsSpec, CoopsBind, CoopsDatumsSpec>`; every datums unit holds the listed entries (`shared_ptr<const>`), so a station whose `datums.json` failed is kept without a table. USGS: the rows grouped into sites (a site that repeats a series id is left out, `station_skipped` `duplicate_series`; since P10 a series with neither a first nor a last date is left out, `series_skipped` `no_period`, and a site left without series, `station_skipped` `no_series`: decision 45). NDBC: every listed station but the DART-only ones (`dart="y"` and every other feed `"n"`; `station_skipped` `dart_only`; decision 39). Each build's request carries its `CatalogHeader`, and its merge makes the `io::Catalog<P>`. `CatalogStore{load<P>, refresh<P>, cache_path<P>}`: `load` reads the snapshot resource and the cache off the GUI thread and applies `choose_catalog`; `refresh` refuses a build whose trail has `UnitFailed` or `ChainStopped` (`Incomplete{failed_units}`, Nate S2) and a CO-OPS build with fewer than half the current datum tables (`TooFewDatumTables`), applies `accept_refresh`, and writes the cache on the pool. `Refreshed{expected<Catalog, RefreshProblem>, optional<io::Error> write_error, Trail}`: a failed write leaves the accepted catalog in use for the session and reports the error | A lenient build is not the provider's whole list; a catalog that cannot be written is still newer than the one in use. |
 | Snapshots | `data/stations/{noaa_coops,usgs,ndbc}.json` compiled in as `:/mov/stations/<provider>.json`; placeholders (no stations, generated 2026-01-01) until P10, which gzipped them (`.json.gz`, decision 44; §7.1). The package presets set `MOV_REQUIRE_STATION_SNAPSHOTS`, which registers the ctest `station_snapshots_not_empty` (since P10 `tests/io/check_station_snapshots.cpp`, with a `_rejects_placeholders` twin): a package build fails its tests until real snapshots are committed (Nate N7) | The loading and refresh path is P7's, the content P10's; a placeholder must not ship. |
 | Update check | `UpdateCheck::fetch(ReleaseRequest{optional<EntityTag>})`, background, `single_attempt()`; `classify_update(result, current)` gives `UpdateAvailable`, `NoNewerRelease`, `NotModified` (304: the app keeps the outcome it stored with that ETag) or `CheckSkipped`. Its unit label is `LatestRelease`. The body reader is io's `wire::github::parse_latest_release` (tested, fuzzed: `fuzz_github_release`); an `html_url` outside `https://github.com/zcobell/MetOceanViewer/releases/` is `bad_member` (Nate S5; a fuzz law) | A skipped check is not an error to show (§6.8); the release page is a link the app opens. |
-| `describe()` | Since the Phase 3 fix round in fetch (`mov/fetch/describe.hpp`, Qt-free; providers re-exports it and adds `describe(ApiKey)`): `describe(Failure / Error / io::Error / UnitLabel / Warning / io::Warning)`; io's enumerators have phrase tables checked against their order, fetch's exhaustive switches; `printable`, the one sanitizer of the app and the CLI: C0, DEL and bytes that are not UTF-8 as `\xNN`, C1 controls and bidi marks and overrides as `\u{NNNN}`, a backslash doubled. Phase 4 must show server text as `Text.PlainText` only (a gate for the QML review) | §6.9. A terminal or a rich-text label must not act on text a server sent. |
+| `describe()` in providers | In fetch since the Phase 3 fix round (§6.9); io's enumerators have phrase tables checked against their order, fetch's are exhaustive switches | Both edges link fetch; the CLI must not need Qt to describe an error. |
 | Qt keywords | `QT_NO_KEYWORDS` is a Qt-layer policy (`mov_enforce_layer` in `cmake/Layering.cmake`: public on every library of a Qt layer, private on its executables); fetch no longer names anything `slots` (`Received::slot_results`) | No identifier of ours depends on Qt's macros being off; the Qt layers spell `Q_SIGNALS`, `Q_SLOTS`, `Q_EMIT`. |
 | `drive(QFuture, timeout)` asserts no job is alive | `drive` returns `expected<T, DriveError{timed_out, canceled}>` and runs the deferred deletions; the providers' tests check `Network::live_jobs() == 0` after it (`finish()`) | `tests/support` does not link providers. |
 | `tests/support/local_http_server` | `tests/providers/local_http_server` | Only the providers' tests use it. |
@@ -1489,36 +2382,79 @@ bodies (`tests/fetch/test_spec_*.cpp`, pure), the providers over a
 | `Body` is an accepted (2xx) exchange's | `Body` also carries the HTTP `status` (`success()` for 2xx), which the job and the spec driver fill from the response; the CO-OPS parses (`DataSpec`, `CoopsListsSpec`, `CoopsDatumsSpec`) read a non-2xx body only through `coops::refusal_of(api, body)` (`io::wire::coops::read_refusal`, else `HttpError` with the status). The machine keeps the status of a `refusal` exchange in its `Parsing` slot and fails anything from that parse but a service refusal (`is_service_refusal`), `TaskFailed` or `Cancelled` as `HttpError` (decision 40, 2026-12-12). The Qt transport counts every status's body against the cap; Qt's decompression refusal (299) is `body_too_large` for a body the machine reads (`fetch::reads_body(classify(origin, status))`: a 2xx or a CO-OPS 400), so a bomb at a CO-OPS 400 is refused as at 200 and one at a USGS 400 stays a response (tested, with a gzipped 400 refusal that arrives whole) | CO-OPS sends its refusals with 400 since 2026-12 (§1.1); a refusal decides as designed in §4.3, and nothing is classified that the service did not say. |
 | N6 (drop NDBC stations whose every feed is `"n"`) | Not done | On the live list of 2026-10-16 14:55Z (1306 stations), 342 stations list every feed `"n"`, among them 41002 and 42040, which serve standard met: the flags do not say what a station serves. Only DART-only stations are hidden (decision 39). |
 
----
+### 10.7 As built (P8): deviations
 
-## 7. Station lists
+P8 recorded the fixtures that were still missing, measured the compression ratios and
+gzip member counts (§1.1–§1.3), checked the NDBC month codes, and built the live tier
+of §10.5 and its workflow. Recorded on 2026-12-13 (provenance in
+`tests/fixtures/io/ndbc/provenance.txt` and `tests/fixtures/providers/cassettes/provenance.txt`):
 
-| Provider | Source | Kept | Count (2026-10-09) |
-|---|---|---|---|
-| NOAA CO-OPS | `type=waterlevels` ∪ `type=met` with `expand=details,sensors`, `type=tidepredictions` for the prediction type, then `datums.json` per station | active only (D6) | 302 and 315, overlapping |
-| USGS | `combined-metadata`, `statistic_id=00011`, `parameter_code=00060,00065,62620,62619` (D33), paged | sites with ≥ 1 such series, ended series included | measured in P3 (v4: 10,503 sites) |
-| NDBC | `activestations.xml`, `met="y"` | active, with met data | 905 of 1,354 (v4: 357) |
-| Harmonics | the user's file | HE §9.2 | — |
+- `tests/fixtures/io/ndbc/41002a2026.txt.gz`, October 2026 under its letter code, byte
+  for byte (an io golden, a `fuzz_ndbc_stdmet` seed `october_gz`).
+- Cassettes `ndbc_october_letter` (a finalized October fetched by its letter, one
+  exchange), `ndbc_historical_gzip` (a year's `.txt.gz`, served without
+  `Content-Encoding`, inflated by the parse) and `coops_refusal_400` (a refusal with
+  HTTP 400); their bodies are the io fixtures.
 
-- **Snapshot:** `data/stations/{noaa_coops,usgs,ndbc}.json` from
-  `tools/update_station_snapshot.sh` (runs `metocean-data stations build` per provider),
-  refreshed per release, compiled into `mov_providers` with `qt_add_resources`.
-- **Cache:** `QStandardPaths::AppLocalDataLocation/stations/<provider>.json`. The CLI
-  sets the same organization and application names as the app, so both use one
-  directory (N nit).
-- **Startup:** off-thread, the valid one of cache and snapshot with the newer
-  `generated`; an invalid cache (unparsable, future-dated, wrong provider) is reported
-  once and ignored. Loaded once into an id-indexed table, never re-parsed per lookup
-  (B25).
-- **Refresh** (lenient, background): at most once per launch when the loaded catalog is
-  older than 30 days, or on the manual action. A failed `datums.json` for one station is
-  a warning and the station is kept without a table (N S7). The new catalog replaces
-  the old only if it is valid and has **at least 50 %** of the old station count;
-  otherwise it is discarded with a warning (an upstream outage must not empty the map).
-  A lenient build that lost a list or a chain is not used, and a CO-OPS build keeps at
-  least half the datum tables too (§6.11).
-  Written with `write_file_atomic`.
-- **Offline:** the snapshot always exists; fetches fail inline.
+| §10.5 / §12 says | Built | Why |
+|---|---|---|
+| "One small request per provider asserting structure only" | Two live executables besides the plumbing test (`mov_live_tests`). `mov_providers_live_tests` (`tests/providers/test_live_wire.cpp`): the CO-OPS error envelope, a metadata station list and datums table, a USGS chain of three pages that continues by `cursor` (resolution, then `limit=2`; the third page's link is the offset echo or none), both USGS refusal shapes (OGC 400, api.data.gov 403 for a made-up key), and `activestations.xml` through the subset scanner; and `test_live_providers.cpp`: one fetch per provider (CO-OPS, USGS, NDBC, the update check) through a `Network` over the real `QnamTransport`. `mov_io_ndbc_live_tests`: the id case per directory, header tokens, and the month codes. About 35 requests a night | A body read by io's readers fails on a changed shape with the reader's error. The end-to-end fetches run the transport the cassettes replace (redirect policy, `Content-Encoding`, limits). |
+| "Each check retries once" | Wire checks: `live::get` retries a transient failure (the statuses `fetch::classify` retries or cools down for, and the transport failures below) once after 5 s. End to end: the `Network`'s own retry policy, inside a 150 s `FetchOptions::timeout`, so a slow night ends as `DeadlineExceeded` (a skip); the drive's 180 s bound is a backstop whose expiry fails as a bug | The providers already retry; a second layer would only stretch a bad night. Without a deadline the Network's backoff and `Retry-After` outlast any drive bound, and a slow origin would fail as a change. |
+| "An unreachable origin (DNS, connect, 5xx after the retry) is a SKIP" | Also a timeout, a dropped connection, a 429, a CO-OPS gateway refusal, a fetch deadline, and GitHub's 403 (its keyless limit, 60 an hour, shared by a runner's address). A TLS failure, a refused redirect and the body cap fail. The workflow lists every skipped check in the run's summary and in the issue | Those would recur on every retry: they are changes, not outages. A skip is green, so a check that skips every night (a hostname retired for good) must be visible somewhere. |
+| One NDBC station | Each NDBC check asks several stations (buoys 41002, 44013, 46042; C-MAN KATP, CWCI) and passes on the first that serves; the end-to-end fetch moves to the next buoy on `NoData`. Last year's October to December are probed only once finalized (two months after each ends) | 41002 stopped reporting on 2026-10-03 (its October file ends there, `realtime2/41002.txt` is 404): a silent buoy is neither an outage of the origin nor a changed shape. |
+| NDBC: "month codes 10–12 try `a`/`b`/`c` and then decimal until §1.3 is verified" (§5.2) | October's `a` verified, its decimal spelling 404; the plan still tries the decimal spelling after a missing letter for all three months | November and December were not finalized on 2026-12-13. The rule lifts when all three are verified (the live probe checks each once finalized); until then an unfinalized late month costs one extra 404. |
+| `live-api.yml`: nightly, `continue-on-error`, `ctest -L live`, one deduplicated issue | As designed, on `dev-qt`, building only the new `live_api_tests` target (every `mov_add_test(… LIVE …)` executable, collected in `tests/CMakeLists.txt`). The issue (label `live-api`, created if missing; title "Nightly live-API check failed") is opened, or commented on, after any failed step, with the run's link and `LastTestsFailed.log`. The secret `USGS_API_KEY` reaches the tests as `MOV_USGS_API_KEY` (the CLI's variable, §8), and `live::get` refuses a key for any origin but USGS. The issue step also runs when the job is cancelled (its timeout). Scheduled runs come from the default branch only, so the job runs nightly once v5 is merged to `master`; until then only by hand on a branch. Not yet run on GitHub (CI is off); checked locally with actionlint 1.7.12 and shellcheck | A build failure also needs a look; one issue per failure streak keeps the noise down. |
+| CO-OPS refusals "are HTTP 200" (§4.3) | They are HTTP 400 now (§1.1). The live wire check accepts either status and reads the envelope (`read_refusal` for a 400); the end-to-end check fetches a datum the station lacks and expects `datum_unavailable`; the cassette `coops_refusal_400` pins the classified `ServiceError` | Decision 40 (Q6, §13.2): a CO-OPS 400 is read for its refusal. |
+| "Missing fixtures" (PA §1.9, §2.6, §3.5, §6) | P2–P4 recorded most of them. Not recorded: `high_low`, `daily_mean`, `f=csv` pages and GitHub's `/releases` list (v5 does not ask for them); a USGS 429 (only by exceeding the rate limit); PA's "tidal site" USGS-02492000 (it is Bogue Chitto River near Bush, LA, a stream site) | Nothing v5 reads is left unrecorded. |
+
+Review (neckbeard-nate, jason-turner) changed the live tier as the rows above describe:
+fetch deadlines, the shared `classify` table, the key restricted to USGS, several
+stations per NDBC check, the January guard, skips listed in the run's summary, the
+issue step on cancellation, `add_dependencies` for `live_api_tests`, and compile-time
+`ParameterCode`/`FetchOptions` constants with `static_assert`s on the skip/fail rule.
+Not done: one ctest test per case (`DISCOVER`) for the live executables (the per-case
+lines in the `-V` log and the summary serve), and a providers-only Qt switch without the
+MapLibre `gui` feature for the live job (an owner question: the job shares the
+`linux-gcc-gui` vcpkg cache, restore-only, like `sanitizers-qt`).
+
+### 9.5 As built (P9a): deviations
+
+P9a built the skeleton and the commands that need no network: `convert` and `hwm-stats`.
+`docs/cli.md` documents both.
+
+| Revision 2 | As built | Why |
+|---|---|---|
+| `main()` builds `QCoreApplication` and `exec()`s once; `run` parses with `QCommandLineParser` into `ParsedArgs`, then `to_command(ParsedArgs)` | `to_command(span<string_view>)` scans argv itself (subcommands, `--name value` and `--name=value`, `-o`, `-h`, `--`, one occurrence per option). `mov_cli` and `metocean-data` are Qt-free and build in every preset. `main()` hands `run` the terminal and the clock. | `QCommandLineParser` has no subcommands, and with it the parser could only be tested in the Qt presets. The offline commands have no event loop to run. P9b adds the Qt edge for `fetch` and `stations`: `QCoreApplication`, one `exec()`, and the providers in `Services`. |
+| SIGINT: flag plus a self-pipe byte (POSIX), a queued call (Windows); exit 130 because the flag is set | The handler counts the signal in a lock-free atomic; the second ends the process with `_Exit(130)` (Windows: `SetConsoleCtrlHandler`, the second Ctrl-C `TerminateProcess(130)`). A SIGINT ignored at start (a background job) stays ignored. There is no self-pipe yet: the commands poll the flag through io's `StopToken`. The commit of a file output is the decision point: a run that committed before the flag took effect exits 0, so 130 always means the target is untouched. | There is no event loop to wake in P9a; P9b adds the wake-up (a self-pipe watched by a `QSocketNotifier`, or a queued call). After the commit, 130 would claim an untouched target that is not. |
+| `convert IN -o OUT [--format] [--crs] [--stations] [--cold-start]` | Adds `--station-file`, `--kind` (ADCIRC), `--variable` and `--layer` (D-Flow FM). `--crs` is required for model output. Each option applies to some input kinds; given for any other kind, or missing where required, it is a usage error after detection (exit 2). | The ADCIRC ASCII and D-Flow readers need these values, and the readers take no default CRS (CD §5). Ignoring an option silently would hide a mistake. |
+| `hwm-stats FILE [--units ft\|m] ...` | `--units` is required. The text report keeps v4's lines and adds the mean error and the error classes. `--format json` writes `metoceanviewer-hwm-stats` 1.0 (`docs/cli.md` §2). No wet mark is exit 3; the other `HwmStatsError`s are exit 1. | The file does not say its unit, and a silent default would mislabel the report (the `--datum` argument of §9.1). |
+| CSV, JSON and IMEDS stream into the output | `convert` writes files through io's writers, which take a `core::StopToken` (the interrupt flag): checked between the 64 KiB chunks of the text writers, between the data variables of the station netCDF writer, and before every rename (`write_file_atomic`, `write_netcdf_atomic_impl`). A stop is `Cancelled` with the target as it was. Standard output is still formatted whole (it is written only on success). Measured (release, 2,000,000 samples, 58 MB of IMEDS in): peak RSS CSV 190 → 109 MiB, JSON 175 → 109 MiB, IMEDS 150 → 109 MiB, netCDF 109 → 109 MiB; what remains is the input table. | The streaming the design asked for, and an interrupt honoured mid-write. |
+| EPIPE: SIGPIPE ignored, a write that fails with EPIPE ends quietly | Also on Windows: a failed `_write` whose `_doserrno` is `ERROR_NO_DATA` or `ERROR_BROKEN_PIPE` is EPIPE. A write that makes no progress is EIO. | The CRT does not map a closed pipe to EPIPE everywhere. |
+| `-o FILE` | An existing target that is not a regular file (directory, FIFO, device, symbolic link) is a usage error; `-` as an input is refused. | The atomic write would replace a link or could not write a FIFO; standard input is not an input format. |
+| `describe()` per error type | One place, `src/cli/describe.cpp` (since the Phase 3 fix round the sentences are fetch's, `mov/fetch/describe.hpp`, and the CLI keeps the tokens): the variants are visited, and each enum has a table checked against its enumerator order at compile time. A netCDF-C status prints as netCDF-C's text (`io::nc::status_text`, `nc_strerror`) and its number. | Keeps lizard's complexity bound; the CLI may not include `<netcdf.h>`. |
+| `convert` input | Daily station netCDF files (SN 16) are read with `read_daily_station_netcdf` and written as daily station netCDF, daily CSV or series JSON; IMEDS output of daily input is a usage error (`io::accepts_daily`), before the data is read. | Decision 34. |
+
+### 9.6 As built (P9b): deviations
+
+P9b built `fetch` and `stations` and the Qt edge of the CLI (`src/cli/qt/`, the
+`mov_cli_qt` library, built with the Qt layers). `docs/cli.md` §3 and §4 document both.
+
+| Revision 2 | As built | Why |
+|---|---|---|
+| `main()` builds `QCoreApplication`, calls `run`, `exec()`s once | With the Qt layers `main()` makes the `QCoreApplication` (the app's names, so the catalog cache is the app's; `LC_NUMERIC` reset to `C`), a `NetworkRunner` and an `InterruptWake`, and queues `cli::start(args, services, on_exit)` with `QTimer::singleShot(0)`; `on_exit` calls `QCoreApplication::exit(code)`. `run()` stays for builds without Qt and for tests; `start()` hands `fetch` and `stations` to `Services::start_network`, and without one they are the usage error `needs_network`. | One parser and one outcome path for every command; the offline commands still build and run Qt-free. |
+| SIGINT wakes the loop: self-pipe (POSIX), queued call (Windows); `whenAll` over the cancelled futures | `terminal::open_interrupt_pipe()` (non-blocking, close-on-exec) and a `QSocketNotifier`; on Windows the console handler sets an auto-reset event (`terminal::open_interrupt_event()`, made once and never closed), which a `QWinEventNotifier` on the main thread watches: the handler's thread touches no Qt object (not yet built: the MSVC cross-check has no Qt). The runner `cancelChain()`s every pending station future and ends the run at once with 130, unless the output is being written: the writer stops on the flag (`Cancelled`, target untouched) or commits first (then the run's own code). Interrupted or failed is decided by the flag, not by whether the runner heard of the interrupt yet. It does not wait on `whenAll`: the cancelled jobs are destroyed with the `Network` after `exec()` returns. | `cancelChain` reaches the jobs (§6.4); waiting for them to finish adds nothing a destroyed `Network` does not do. |
+| `stations build --out FILE` | `-o FILE\|-`, as every other output (decision 41). A build whose trail holds `UnitFailed` or `ChainStopped` fails (exit 1, nothing written) unless `--partial` (exit 4). `stations list [SELECTION] --format text\|csv\|json` (JSON is a catalog of those stations) and `stations show --station ID` (text: what the station offers). | One output spelling. A snapshot that silently lost a station list would be committed. |
+| `--units metric\|english` | Built after P9b (decision 42). Without it every series keeps the provider's unit (D13), and a later station whose unit differs from the first station's is converted to it (`assemble`). With it, once every station is done, one task on the writer pool converts each station's series with `in_system` (polling the flag between stations), decides the outcome, then assembles and writes; the main thread only reports what it returns. The conversion uses `core::convert(series, UnitSystem)` (`docs/core-design.md` §2.14): metric is the registry's canonical units, English CO-OPS's `units=english` and ft³/s; conductivity and units of no family stay. A series without a unit, in a unit of another family, or a daily statistic the map does not fit (`core::statistic_scale`: an offset for a sum or standard deviation, anything but the identity for an unknown code) is `unit_not_converted`, one diagnostic per series. Without `--partial` they are errors and the run fails (exit 1, nothing written); with `--partial` they are warnings and the station counts as failed, so it is left out (exit 4 when another station has data, 1 when none has). The IMEDS refusal of daily values and the netCDF refusal of English both check a dry run's `-o` too. `--units english` into station netCDF is a usage error (exit 2): the format stores the canonical units (`docs/station-netcdf.md` §6). `--dry-run` checks the option and is otherwise unaffected. | Which English unit each family takes was the owner's decision; a conversion that cannot be made is an error, not a pass-through. |
+| `--progress` | Deferred to Phase 4 (decision 43). | It will share the GUI's progress model; warnings and errors already name each station. |
+| Selections: `offered` decides for `--station` | For CO-OPS and NDBC as designed. USGS: the catalog holds only the map's series (decision 33), so it decides only for a continuous request by parameter 00060, 00065, 62620 or 62619; for other parameters, a series by id or daily values the station need only be in the catalog, and the site's series resolution decides at fetch time (no such series is no data). A named station must be in the catalog for every provider. | A refusal by a catalog that does not list the series would be wrong. |
+| `--partial`: per-station outcomes | With `--partial` a station that failed entirely is a warning and counts as `ok_partial` when another station has data, so the output holds the others (exit 4); when none has data the run fails (exit 1). | §9.2 says the output holds what succeeded; under the §9.3 table a failed station would make exit 1 and commit nothing. |
+| Memory estimate: "window length over the product's cadence" | CO-OPS by the product's interval (a pair counts two columns, wind three, though the output keeps one); USGS instantaneous one a minute, daily one a day; NDBC one row every 10 minutes of 14 columns; per station times stations, saturating. | An upper bound from the request alone, before any network. |
+| `--dry-run`: the planned URLs | Each station's first requests (`S::initial`, `S::targets`): USGS shows its stage 1 (the series lookup) only, and NDBC its first source, not the fallbacks. A request that will carry the key is noted `X-Api-Key: (redacted)`. The catalog is still read and the selection checked. | The later requests depend on the answers. |
+| `--timeout SECONDS` | Each station's fetch (`FetchOptions::timeout`); `stations build`: the build. | The machine's deadline is per fetch (P9). |
+| `--record-cassette DIR` (hidden) | `RecordingTransport` wraps the run's transport and keeps every answered exchange. When the run ends the recording is closed (later completions are not kept) and a copy is saved on the writer pool: `DIR/bodyN.json\|txt`, then `DIR/exchanges.json`, then an earlier recording's `bodyN` files the new one does not have are removed; the flag is checked before each file, bodies named `providers/cassettes/<DIR's name>/bodyN.ext`. Nothing is saved after an interrupt, a usage error, or a run without exchanges; with `--dry-run` it is a usage error. A key (`--api-key-file`, or `MOV_USGS_API_KEY` for a USGS command) is a usage error before anything starts; a request that carries a key, whose URL names one, or that is not https is refused unsent (`TransportErrc::other`, not retried) and nothing is saved; the saved text is checked for `api[-_]?key` as `tools/record_cassette.py` does. | The cassettes must never hold a key (§8). |
+| Sessions | Each command runs in a `Session` (a QObject, the context of its own continuations: destroying it drops them; a fetch session cancels its fetches when destroyed). `launch_more` enters a station in `pending_` before attaching its continuation and does not re-enter itself: a fetch that ends inside `begin()` (UnitLimit, ClockOutOfRange, a range the spec refuses) runs its continuation during `then()`, and completion is decided once, after the loop. An interrupt that arrived before `start()` ends the run with 130 before anything is made. | Review (neckbeard-nate). |
+| Writes | Outputs and cassettes are written on a one-thread `QThreadPool` the runner owns (netCDF-C is not thread-safe); stations files and the key file are read on the main thread before anything starts; `--catalog` is read on the global pool. | |
+| `metocean-data` exit codes and messages | Fetch errors render with `fetch::describe` and the code `fetch.<alternative>` (a visit, so a new alternative must get a token); warnings `fetch.<warning>` or io's `warning.<code>`; each message starts `station <id>:`. | |
 
 ### 7.1 As built (P10): the committed snapshots
 
@@ -1564,516 +2500,3 @@ Measured in the dev-qt (Debug) build before the snapshots were gzipped,
 | NDBC: `met="y"`, 905 of 1,354 | Every listed station but the DART-only ones | Decision 39 superseded the table's filter (§6.11, N6). |
 | USGS: "measured in P3" | 16,902 sites, 7,231,831 bytes of catalog (1,250,050 gzipped) | The table's count was open. |
 | Placeholders until P10 | Real snapshots, gzipped | The package presets' gate (`MOV_REQUIRE_STATION_SNAPSHOTS`) now passes. |
-
----
-
-## 8. The USGS API key and settings
-
-- `ApiKey::make(std::string) -> expected<ApiKey, ApiKeyError>`: trimmed, 1–128 printable
-  ASCII. No `operator<<`, no `std::formatter`; `reveal()` is called in one place (the
-  transport setting the header); `describe` gives `"<redacted>"`.
-- **App (Phase 4, W-K; D5, D35):** QtKeychain (service `io.github.zcobell.metoceanviewer`,
-  account `usgs-api-key`), read asynchronously at startup. Where no keychain backend
-  exists (Linux without a Secret Service), the key is stored in plain text in
-  `AppLocalDataLocation/usgs-api-key` (owner-only permissions on POSIX), as v4 did; the
-  Settings page says which storage is in use. The session-only design of revision 1 is
-  withdrawn. An `api_key_invalid` response is shown inline; the stored key is not
-  deleted automatically.
-- **QtKeychain build:** an overlay port in `cmake/vcpkg-ports/qtkeychain` against
-  `$QT_ROOT_DIR` (§1.4); Linux needs `libsecret` at build time and bundles it in the
-  AppImage.
-- **CLI:** `--api-key-file PATH` wins over `MOV_USGS_API_KEY` (N nit). The file is opened
-  once, then `fstat`ed on the open handle: a regular file, at most 4 KiB, and on POSIX not
-  group- or world-readable; otherwise a usage error. Never `--api-key VALUE`. The CLI
-  does not read the app's keychain or key file.
-- **Settings:** non-secret settings use `QSettings` in `app`; providers take
-  `NetworkOptions` values and never read settings. The harmonics path is
-  `tides/harmonicsFile` (HE §9.2).
-- **Fixtures and logs:** the cassette recorder drops `X-Api-Key` and `api_key`; a test
-  greps every cassette for both names; a test captures all Qt messages during a fetch
-  (`qInstallMessageHandler`) and asserts no URL or key appears (L11, N S10).
-
----
-
-## 9. CLI: `metocean-data`
-
-### 9.1 Commands
-
-```
-metocean-data fetch coops   SELECTION --product NAME [--interval 6m|1h|1m|5m|10m|15m|30m]
-                            [--datum NAME] --start T --end T [-o FILE|-] [--format netcdf|imeds|csv|json]
-                            [--units metric|english]
-metocean-data fetch usgs    SELECTION --parameter CODE [--daily --statistic mean|min|max|CODE] …
-metocean-data fetch ndbc    SELECTION [--column WSPD,WDIR,…] …
-metocean-data stations list   --provider P [SELECTION] [--format csv|json]
-metocean-data stations show   --provider P --station ID
-metocean-data stations build  --provider P -o FILE|-
-metocean-data tides predict   (HE §7.8, H8; through the tides provider)
-metocean-data harmonics validate|info|subset|add-computed-datums   (HE §7.8, H8)
-metocean-data hwm-stats FILE [--units ft|m] [--through-origin] [--breaks a,b,c] [--format text|json]
-metocean-data convert IN -o OUT [--format …] [--crs EPSG:n] [--stations all|0,3,7] [--cold-start T]
-
-SELECTION := --station ID… | --stations-file F | --bbox W,S,E,N | --near LON,LAT[,KM]
-```
-
-Common: `--catalog FILE`, `--partial`, `--timeout SECONDS`, `--dry-run` (planned URLs,
-no network, key redacted), `--diagnostics text|json`, `--quiet`, `--api-key-file`,
-`--max-samples N`, `--help`, `--version`. `--progress` is deferred to Phase 4
-(decision 43).
-
-**CO-OPS product rule table** (Bd SF12; one spelling per observed series):
-
-| `--product` | `--interval` (default first) | `Product` |
-|---|---|---|
-| `water_level` | `6m`, `1h`, `1m` | `WaterLevel{ObservedLevel{six_minute | hourly | one_minute}, datum}` |
-| `predictions` | `6m`, `1h`, `1m`, `5m`, `10m`, `15m`, `30m` | `WaterLevel{PredictedLevel{…}, datum}` |
-| `observed_vs_predicted` | `6m`, `1h` | `WaterLevel{ObservedVsPredicted{six_minute | hourly}, datum}` |
-| `air_temperature`, `water_temperature`, `air_pressure`, `humidity`, EX #1 names | `6m`, `1h` | `Meteorological{…}` |
-| `wind_speed`, `wind_direction`, `wind_gust` | `6m`, `1h` | `Meteorological{wind, …}` plus `WindComponent` selecting one column |
-
-Any other pair is a usage error naming the allowed intervals. `--datum` is **required**
-for the water-level rows (the API requires one and there is no neutral default; a silent
-MLLW would mislabel scripts that expected MSL) and refused for the others.
-
-**Selections and `offered`** (Bd SF12): `--station` and `--stations-file` name stations
-on purpose, so a station that is not in the catalog, or whose capabilities do not offer
-the request (`core::offered`), is a usage error before any network (exit 2). `--bbox`
-and `--near` select **among stations that offer the request**: the others are skipped
-with one summary warning; `--near` takes the nearest offering station; an empty
-selection is exit 3.
-
-- **Times:** `parse_utc_datetime` forms, end exclusive; v4's `yyyyMMddhhmmss` is refused
-  with a hint (v4 read it as local time). USGS `--daily` takes `--start`/`--end` as
-  `YYYY-MM-DD` dates, parsed straight to `local_days` for `DayRange::make` (end
-  exclusive); core has no instant→day conversion (D34), so a time of day there is a
-  usage error.
-- **Output formats:** from the extension or `--format`; a mismatch is a usage error;
-  `-o -` for CSV, IMEDS and JSON. A daily series to IMEDS is `unsupported_cadence`
-  (exit 2, checked before the network).
-
-### 9.2 Execution, output and memory (N S11, S12)
-
-- Stations run with at most 4 in flight (origin gates bound exchanges below that).
-- **Memory:** before any network the CLI estimates the samples from the plan (window
-  length over the product's cadence, times stations); above `--max-samples` (default
-  2^25, about 800 MB at 24 B per sample) it is a usage error suggesting a shorter range
-  or fewer stations. CSV, JSON and IMEDS stream station by station into the output;
-  station netCDF holds the table until it is written.
-- **Commit:** files are written with the atomic writers; in strict mode any failure
-  abandons the output (the target stays untouched). `-o -` is buffered whole and written
-  only on success. With `--partial` the output holds what succeeded.
-- **EPIPE:** `SIGPIPE` is ignored; a write that fails with `EPIPE` ends the program
-  quietly with the exit code it would have had.
-- **SIGINT** (Br): the handler only sets a flag and writes a byte to a self-pipe (POSIX)
-  or, on Windows, the console control handler (which the system runs on its own thread)
-  posts a queued call to the main thread. The main thread then `cancelChain()`s every
-  original future and waits, without blocking, on `QtFuture::whenAll` over them and over
-  the futures of the serial netCDF pool's pending writes, then exits **130 because the
-  flag is set** (not because a result says `Cancelled`). A second SIGINT calls
-  `_exit(130)` from the handler.
-- `--timeout` exceeded: `DeadlineExceeded`, exit 1.
-
-### 9.3 Outcome and exit code (Bd SF11, N S11)
-
-Per station the outcome is one of `ok`, `ok_partial`, `no_data`, `failed`; the run adds
-`interrupted` and `usage`. The run's outcome is a join, and `exit_code` is an exhaustive
-`switch` over it:
-
-| Run outcome (first matching row) | Exit |
-|---|---|
-| usage error (before any network) | 2 |
-| interrupted | 130 |
-| any station `failed` | 1 |
-| any station `ok_partial` (only with `--partial`) | 4 |
-| every station `no_data` | 3 |
-| otherwise (all `ok`, or `ok` mixed with `no_data`) | 0 |
-
-Mixed data and no-data is success: the output holds the stations with data and a
-`no_data` warning names each of the others. In strict mode a run with a failed station
-writes nothing (above). Rendering: `metocean-data: error: 8729840 window
-[2026-09-01, 2026-10-01): <describe>` and `metocean-data: warning: …` on stderr, or one
-JSON object per line with `--diagnostics json`.
-
-Structure: `main()` builds `QCoreApplication`, calls `mov::cli::run(args, Services&)`,
-and `exec()`s once. `run` parses with `QCommandLineParser` into a typed `Command`
-(`to_command(ParsedArgs) -> expected<Command, UsageError>`, Qt-free and tested), then
-executes it. Tests call `run` in-process with a `FakeTransport`; the binary has no
-switch that replaces its transport.
-
-### 9.4 v4 → v5
-
-| v4 (`MetOceanData`, `MetOceanHWMStats`) | v5 |
-|---|---|
-| `-s/--service NOAA\|USGS\|NDBC\|XTIDE` | `fetch coops\|usgs\|ndbc`; XTIDE → `tides predict` |
-| `--station ID` | `--station ID` (validated by `StationId<P>::make`, checked against the catalog) |
-| `--boundingbox x1,y1,x2,y2` | `--bbox W,S,E,N` |
-| `--nearest x,y` | `--near LON,LAT[,KM]` |
-| `--list FILE` | `--stations-file FILE` |
-| `--show` | `stations list` |
-| `-b/-e yyyyMMddhhmmss` (local time) | `--start/--end` ISO 8601 UTC, end exclusive |
-| `-p INDEX` or a `std::cin` menu | `--product NAME` (+ `--interval`) (B24, B25) |
-| `--parameter CODE` | `--parameter CODE` [`--daily --statistic`] |
-| `-d INDEX` (incl. LWI/HWI) | `--datum NAME`, required for water level, only offered datums |
-| `--vdatum` | removed (D32) |
-| `-o FILE` (`.imeds`/`.nc`) | `-o FILE` + `--format` (also CSV, JSON) |
-| XTide output labelled MLLW whatever happened (B24) | the series meta carries the real datum |
-| `MetOceanHWMStats -f FILE`, `-z` | `hwm-stats FILE`, `--through-origin` (σ with n − 1, D17; uncentred origin R², D25) |
-
-### 9.5 As built (P9a): deviations
-
-P9a built the skeleton and the commands that need no network: `convert` and `hwm-stats`.
-`docs/cli.md` documents both.
-
-| Revision 2 | As built | Why |
-|---|---|---|
-| `main()` builds `QCoreApplication` and `exec()`s once; `run` parses with `QCommandLineParser` into `ParsedArgs`, then `to_command(ParsedArgs)` | `to_command(span<string_view>)` scans argv itself (subcommands, `--name value` and `--name=value`, `-o`, `-h`, `--`, one occurrence per option). `mov_cli` and `metocean-data` are Qt-free and build in every preset. `main()` hands `run` the terminal and the clock. | `QCommandLineParser` has no subcommands, and with it the parser could only be tested in the Qt presets. The offline commands have no event loop to run. P9b adds the Qt edge for `fetch` and `stations`: `QCoreApplication`, one `exec()`, and the providers in `Services`. |
-| SIGINT: flag plus a self-pipe byte (POSIX), a queued call (Windows); exit 130 because the flag is set | The handler counts the signal in a lock-free atomic; the second ends the process with `_Exit(130)` (Windows: `SetConsoleCtrlHandler`, the second Ctrl-C `TerminateProcess(130)`). A SIGINT ignored at start (a background job) stays ignored. There is no self-pipe yet: the commands poll the flag through io's `StopToken`. The commit of a file output is the decision point: a run that committed before the flag took effect exits 0, so 130 always means the target is untouched. | There is no event loop to wake in P9a; P9b adds the wake-up (a self-pipe watched by a `QSocketNotifier`, or a queued call). After the commit, 130 would claim an untouched target that is not. |
-| `convert IN -o OUT [--format] [--crs] [--stations] [--cold-start]` | Adds `--station-file`, `--kind` (ADCIRC), `--variable` and `--layer` (D-Flow FM). `--crs` is required for model output. Each option applies to some input kinds; given for any other kind, or missing where required, it is a usage error after detection (exit 2). | The ADCIRC ASCII and D-Flow readers need these values, and the readers take no default CRS (CD §5). Ignoring an option silently would hide a mistake. |
-| `hwm-stats FILE [--units ft\|m] ...` | `--units` is required. The text report keeps v4's lines and adds the mean error and the error classes. `--format json` writes `metoceanviewer-hwm-stats` 1.0 (`docs/cli.md` §2). No wet mark is exit 3; the other `HwmStatsError`s are exit 1. | The file does not say its unit, and a silent default would mislabel the report (the `--datum` argument of §9.1). |
-| CSV, JSON and IMEDS stream into the output | `convert` writes files through io's writers, which take a `core::StopToken` (the interrupt flag): checked between the 64 KiB chunks of the text writers, between the data variables of the station netCDF writer, and before every rename (`write_file_atomic`, `write_netcdf_atomic_impl`). A stop is `Cancelled` with the target as it was. Standard output is still formatted whole (it is written only on success). Measured (release, 2,000,000 samples, 58 MB of IMEDS in): peak RSS CSV 190 → 109 MiB, JSON 175 → 109 MiB, IMEDS 150 → 109 MiB, netCDF 109 → 109 MiB; what remains is the input table. | The streaming the design asked for, and an interrupt honoured mid-write. |
-| EPIPE: SIGPIPE ignored, a write that fails with EPIPE ends quietly | Also on Windows: a failed `_write` whose `_doserrno` is `ERROR_NO_DATA` or `ERROR_BROKEN_PIPE` is EPIPE. A write that makes no progress is EIO. | The CRT does not map a closed pipe to EPIPE everywhere. |
-| `-o FILE` | An existing target that is not a regular file (directory, FIFO, device, symbolic link) is a usage error; `-` as an input is refused. | The atomic write would replace a link or could not write a FIFO; standard input is not an input format. |
-| `describe()` per error type | One place, `src/cli/describe.cpp` (since the Phase 3 fix round the sentences are fetch's, `mov/fetch/describe.hpp`, and the CLI keeps the tokens): the variants are visited, and each enum has a table checked against its enumerator order at compile time. A netCDF-C status prints as netCDF-C's text (`io::nc::status_text`, `nc_strerror`) and its number. | Keeps lizard's complexity bound; the CLI may not include `<netcdf.h>`. |
-| `convert` input | Daily station netCDF files (SN 16) are read with `read_daily_station_netcdf` and written as daily station netCDF, daily CSV or series JSON; IMEDS output of daily input is a usage error (`io::accepts_daily`), before the data is read. | Decision 34. |
-
-### 9.6 As built (P9b): deviations
-
-P9b built `fetch` and `stations` and the Qt edge of the CLI (`src/cli/qt/`, the
-`mov_cli_qt` library, built with the Qt layers). `docs/cli.md` §3 and §4 document both.
-
-| Revision 2 | As built | Why |
-|---|---|---|
-| `main()` builds `QCoreApplication`, calls `run`, `exec()`s once | With the Qt layers `main()` makes the `QCoreApplication` (the app's names, so the catalog cache is the app's; `LC_NUMERIC` reset to `C`), a `NetworkRunner` and an `InterruptWake`, and queues `cli::start(args, services, on_exit)` with `QTimer::singleShot(0)`; `on_exit` calls `QCoreApplication::exit(code)`. `run()` stays for builds without Qt and for tests; `start()` hands `fetch` and `stations` to `Services::start_network`, and without one they are the usage error `needs_network`. | One parser and one outcome path for every command; the offline commands still build and run Qt-free. |
-| SIGINT wakes the loop: self-pipe (POSIX), queued call (Windows); `whenAll` over the cancelled futures | `terminal::open_interrupt_pipe()` (non-blocking, close-on-exec) and a `QSocketNotifier`; on Windows the console handler sets an auto-reset event (`terminal::open_interrupt_event()`, made once and never closed), which a `QWinEventNotifier` on the main thread watches: the handler's thread touches no Qt object (not yet built: the MSVC cross-check has no Qt). The runner `cancelChain()`s every pending station future and ends the run at once with 130, unless the output is being written: the writer stops on the flag (`Cancelled`, target untouched) or commits first (then the run's own code). Interrupted or failed is decided by the flag, not by whether the runner heard of the interrupt yet. It does not wait on `whenAll`: the cancelled jobs are destroyed with the `Network` after `exec()` returns. | `cancelChain` reaches the jobs (§6.4); waiting for them to finish adds nothing a destroyed `Network` does not do. |
-| `stations build --out FILE` | `-o FILE\|-`, as every other output (decision 41). A build whose trail holds `UnitFailed` or `ChainStopped` fails (exit 1, nothing written) unless `--partial` (exit 4). `stations list [SELECTION] --format text\|csv\|json` (JSON is a catalog of those stations) and `stations show --station ID` (text: what the station offers). | One output spelling. A snapshot that silently lost a station list would be committed. |
-| `--units metric\|english` | Built after P9b (decision 42). Without it every series keeps the provider's unit (D13), and a later station whose unit differs from the first station's is converted to it (`assemble`). With it, once every station is done, one task on the writer pool converts each station's series with `in_system` (polling the flag between stations), decides the outcome, then assembles and writes; the main thread only reports what it returns. The conversion uses `core::convert(series, UnitSystem)` (`docs/core-design.md` §2.14): metric is the registry's canonical units, English CO-OPS's `units=english` and ft³/s; conductivity and units of no family stay. A series without a unit, in a unit of another family, or a daily statistic the map does not fit (`core::statistic_scale`: an offset for a sum or standard deviation, anything but the identity for an unknown code) is `unit_not_converted`, one diagnostic per series. Without `--partial` they are errors and the run fails (exit 1, nothing written); with `--partial` they are warnings and the station counts as failed, so it is left out (exit 4 when another station has data, 1 when none has). The IMEDS refusal of daily values and the netCDF refusal of English both check a dry run's `-o` too. `--units english` into station netCDF is a usage error (exit 2): the format stores the canonical units (`docs/station-netcdf.md` §6). `--dry-run` checks the option and is otherwise unaffected. | Which English unit each family takes was the owner's decision; a conversion that cannot be made is an error, not a pass-through. |
-| `--progress` | Deferred to Phase 4 (decision 43). | It will share the GUI's progress model; warnings and errors already name each station. |
-| Selections: `offered` decides for `--station` | For CO-OPS and NDBC as designed. USGS: the catalog holds only the map's series (decision 33), so it decides only for a continuous request by parameter 00060, 00065, 62620 or 62619; for other parameters, a series by id or daily values the station need only be in the catalog, and the site's series resolution decides at fetch time (no such series is no data). A named station must be in the catalog for every provider. | A refusal by a catalog that does not list the series would be wrong. |
-| `--partial`: per-station outcomes | With `--partial` a station that failed entirely is a warning and counts as `ok_partial` when another station has data, so the output holds the others (exit 4); when none has data the run fails (exit 1). | §9.2 says the output holds what succeeded; under the §9.3 table a failed station would make exit 1 and commit nothing. |
-| Memory estimate: "window length over the product's cadence" | CO-OPS by the product's interval (a pair counts two columns, wind three, though the output keeps one); USGS instantaneous one a minute, daily one a day; NDBC one row every 10 minutes of 14 columns; per station times stations, saturating. | An upper bound from the request alone, before any network. |
-| `--dry-run`: the planned URLs | Each station's first requests (`S::initial`, `S::targets`): USGS shows its stage 1 (the series lookup) only, and NDBC its first source, not the fallbacks. A request that will carry the key is noted `X-Api-Key: (redacted)`. The catalog is still read and the selection checked. | The later requests depend on the answers. |
-| `--timeout SECONDS` | Each station's fetch (`FetchOptions::timeout`); `stations build`: the build. | The machine's deadline is per fetch (P9). |
-| `--record-cassette DIR` (hidden) | `RecordingTransport` wraps the run's transport and keeps every answered exchange. When the run ends the recording is closed (later completions are not kept) and a copy is saved on the writer pool: `DIR/bodyN.json\|txt`, then `DIR/exchanges.json`, then an earlier recording's `bodyN` files the new one does not have are removed; the flag is checked before each file, bodies named `providers/cassettes/<DIR's name>/bodyN.ext`. Nothing is saved after an interrupt, a usage error, or a run without exchanges; with `--dry-run` it is a usage error. A key (`--api-key-file`, or `MOV_USGS_API_KEY` for a USGS command) is a usage error before anything starts; a request that carries a key, whose URL names one, or that is not https is refused unsent (`TransportErrc::other`, not retried) and nothing is saved; the saved text is checked for `api[-_]?key` as `tools/record_cassette.py` does. | The cassettes must never hold a key (§8). |
-| Sessions | Each command runs in a `Session` (a QObject, the context of its own continuations: destroying it drops them; a fetch session cancels its fetches when destroyed). `launch_more` enters a station in `pending_` before attaching its continuation and does not re-enter itself: a fetch that ends inside `begin()` (UnitLimit, ClockOutOfRange, a range the spec refuses) runs its continuation during `then()`, and completion is decided once, after the loop. An interrupt that arrived before `start()` ends the run with 130 before anything is made. | Review (neckbeard-nate). |
-| Writes | Outputs and cassettes are written on a one-thread `QThreadPool` the runner owns (netCDF-C is not thread-safe); stations files and the key file are read on the main thread before anything starts; `--catalog` is read on the global pool. | |
-| `metocean-data` exit codes and messages | Fetch errors render with `fetch::describe` and the code `fetch.<alternative>` (a visit, so a new alternative must get a token); warnings `fetch.<warning>` or io's `warning.<code>`; each message starts `station <id>:`. | |
-
----
-
-## 10. Testing
-
-### 10.1 Pure tiers (core, io, fetch)
-
-- **core:** `split`/`aligned` laws; `DayRange::make` and its bounds; `resolve` and `SeriesSet`; every `coops::Product`'s
-  `max_window`, `shape`, datum token in `STATIC_REQUIRE` tables; code and id grammars;
-  `registry_quantity`; `offered` truth tables; `DailySeries::make`.
-- **io:** every parser against recorded fixtures (PA samples promoted to
-  `tests/fixtures/io/{coops,usgs,ndbc,github}/` plus P8's recordings); the depth
-  pre-scan; the content sniff; gzip by magic; targets byte-exact (minute and second
-  alignment); `Verbatim::make` refusing another origin, `http:` and another path; the
-  catalog round trip and schema, bad and future-dated catalogs; the JSON writer golden;
-  the daily SN, CSV and IMEDS behavior.
-- **fetch:** `initial`/`next` tables (NDBC for given `now`s, month spellings; USGS page
-  bounds: empty-with-next, repeated next, non-advancing time, page cap); `combine`
-  identity, associativity, left bias, unit conversion, `UnitMismatch`, the metas-agree
-  law; `retry_after` (seconds, HTTP-date against `Date`, clamping); `policy` table; the
-  machine over scripted scripts and a seeded generator (2,000 scripts per run: statuses,
-  transport errors, delays, late completions of aborted ids, cancellation and deadline
-  points), checking §5.5's invariants and §5.6's table. Virtual time only.
-
-### 10.2 Qt tier with `FakeTransport` (label `qt`)
-
-- **Cassettes:** `tests/fixtures/providers/cassettes/<name>/exchanges.json` (method, URL
-  with the key removed, status, the headers that matter, body file). An unmatched
-  request fails the test naming the URL. Scripted variants: 0–50 ms delays, 429/503
-  sequences, hangs. Recorded with `metocean-data … --record-cassette DIR` (hidden), then
-  trimmed by hand.
-- **`mov::test::drive(QFuture<T>, timeout) -> expected<T, TimedOut>`** (Br): a
-  top-level `QEventLoop` (Catch2's main runs none), quit by `QFutureWatcher::finished`.
-  On timeout it `cancelChain()`s the future and keeps running until it finishes. Before
-  returning it flushes `DeferredDelete` events and asserts that no `Job` is alive (a
-  test-visible instance counter). It is the only allowed loop (§2.2).
-- **No timing assertions** in this tier: delays only order events; no test asserts how
-  long anything took.
-- Cases: happy paths per provider; out-of-order chunk completion with the result in plan
-  order; cancel before send, during send, during parse, during merge, after finish;
-  **`cancelChain()` on a two-level continuation reaches the job and aborts its exchange;
-  `cancel()` on the continuation does not** (pins §1.5); a destroyed `Network` cancels
-  its jobs before its transport; two jobs on one origin share the cool-down and
-  round-robin; background waits for interactive; a cache hit gives an independent ready
-  future; `--partial` with a parse error; `AmbiguousSeries`; NDBC fallbacks; catalog
-  store precedence, the 50 % rule, a future-dated cache.
-- **B23 (N S9):** after an update check and a fetch finish and `drive` returns, the
-  transport's `QNetworkAccessManager` has no `QNetworkReply` children and no job is
-  alive; under ASan/LSan in the `asan-qt` job.
-
-P7's review round added: completions ordered by the test (`FakeTransport::complete`, no
-timer races); a cancelled five-window CO-OPS fetch starts only its first two exchanges;
-cancel during a parse and during a merge, and a Network destroyed with a parse in flight
-(`test_job_tasks.cpp`, a toy plan whose tasks spin until released or stopped); `cancelChain`
-through `CatalogStore::refresh`'s `unwrap()`; an abort that lands after the completion was
-posted and before its delivery (an event filter on the receiver); an owned transport
-destroyed mid-exchange, then the deferred deletions flushed (`flush_deferred_deletes`),
-under asan-qt.
-
-### 10.3 Real transport against a local server (label `qt`)
-
-`tests/support/local_http_server.{hpp,cpp}`: a `QTcpServer` speaking scripted HTTP/1.1
-on loopback. Cases: inactivity timeout (silent after headers); `too_slow` (a drip under
-the throughput floor); abort on cancel (the server sees the close); `Retry-After` in
-seconds and as a date with a skewed `Date`; the body cap, raw and `Content-Encoding`
-deflate (error 299 → `body_too_large`); a redirect to another port, to `http`, and a
-fourth redirect, all refused, and the second server never sees `X-Api-Key`; `User-Agent`
-present; the key never in a URL.
-
-### 10.4 Fuzzing (D21)
-
-| Target | Reference law |
-|---|---|
-| `fuzz_coops_json` (1-byte product prefix) | no crash or UB; accepted output strictly increasing; Missing only where the text had `""` |
-| `fuzz_coops_metadata` | locations valid; tables only through `from_heights`; skipped rows counted |
-| `fuzz_usgs_items` | `next` absent or a `Verbatim` of the USGS origin and pinned path; Missing only for `null`/`""` |
-| `fuzz_usgs_paging` (bytes → a sequence of pages) | the unit chain ends within `max_pages`; never follows a repeated link or a page that does not advance (N B1) |
-| `fuzz_usgs_catalog` | ids pass `StationId<Usgs>`; `ValidRange` ordered |
-| `fuzz_ndbc_stdmet` (1-byte file-kind prefix) | columns equal the recognized header tokens; masked counts bound Missing |
-| `fuzz_ndbc_active_stations` | the scanner accepts only the subset; a `qt` test checks the corpus against `QXmlStreamReader` |
-| `fuzz_gunzip` (HE §6.7; 1-byte mode prefix) | output within the cap; only `GzipError`; an accepted body plus a byte is `trailing_bytes` at the old end; compress-then-inflate is the identity |
-| `fuzz_json_depth` | the pre-scan's verdict equals a reference depth count; nothing deeper reaches nlohmann |
-| `fuzz_station_catalog` | `parse(format(x)) == x` |
-| `fuzz_rfc3339` | error column inside the text; canonical form re-parses |
-| `fuzz_fetch_machine` (bytes → an event script) | §5.5's invariants; no step after `Finish` |
-
-### 10.5 Live job (opt-in, nightly, non-blocking; N S13)
-
-`.github/workflows/live-api.yml`: nightly, `continue-on-error`, never required; `ctest -L
-live` with `MOV_LIVE_API=1` and the optional secret `USGS_API_KEY`. One small request per
-provider asserting **structure only** (CO-OPS keys and error envelope, mdapi members,
-USGS paging and both error shapes, NDBC header tokens and monthly naming, the XML subset,
-GitHub fields). Each check retries once. An unreachable origin (DNS, connect, 5xx after
-the retry) is a `SKIP`, not a failure; a shape change fails. On failure the workflow
-opens or updates **one** issue labelled `live-api` (deduplicated by title) with the log
-link.
-
-### 10.6 Coverage
-
-`core`, `io`, `fetch`: the 90 % gate. `providers` and `cli`: 85 % target under the Qt
-coverage variant, within the 80 % overall gate.
-
-### 10.7 As built (P8): deviations
-
-P8 recorded the fixtures that were still missing, measured the compression ratios and
-gzip member counts (§1.1–§1.3), checked the NDBC month codes, and built the live tier
-of §10.5 and its workflow. Recorded on 2026-12-13 (provenance in
-`tests/fixtures/io/ndbc/provenance.txt` and `tests/fixtures/providers/cassettes/provenance.txt`):
-
-- `tests/fixtures/io/ndbc/41002a2026.txt.gz`, October 2026 under its letter code, byte
-  for byte (an io golden, a `fuzz_ndbc_stdmet` seed `october_gz`).
-- Cassettes `ndbc_october_letter` (a finalized October fetched by its letter, one
-  exchange), `ndbc_historical_gzip` (a year's `.txt.gz`, served without
-  `Content-Encoding`, inflated by the parse) and `coops_refusal_400` (a refusal with
-  HTTP 400); their bodies are the io fixtures.
-
-| §10.5 / §12 says | Built | Why |
-|---|---|---|
-| "One small request per provider asserting structure only" | Two live executables besides the plumbing test (`mov_live_tests`). `mov_providers_live_tests` (`tests/providers/test_live_wire.cpp`): the CO-OPS error envelope, a metadata station list and datums table, a USGS chain of three pages that continues by `cursor` (resolution, then `limit=2`; the third page's link is the offset echo or none), both USGS refusal shapes (OGC 400, api.data.gov 403 for a made-up key), and `activestations.xml` through the subset scanner; and `test_live_providers.cpp`: one fetch per provider (CO-OPS, USGS, NDBC, the update check) through a `Network` over the real `QnamTransport`. `mov_io_ndbc_live_tests`: the id case per directory, header tokens, and the month codes. About 35 requests a night | A body read by io's readers fails on a changed shape with the reader's error. The end-to-end fetches run the transport the cassettes replace (redirect policy, `Content-Encoding`, limits). |
-| "Each check retries once" | Wire checks: `live::get` retries a transient failure (the statuses `fetch::classify` retries or cools down for, and the transport failures below) once after 5 s. End to end: the `Network`'s own retry policy, inside a 150 s `FetchOptions::timeout`, so a slow night ends as `DeadlineExceeded` (a skip); the drive's 180 s bound is a backstop whose expiry fails as a bug | The providers already retry; a second layer would only stretch a bad night. Without a deadline the Network's backoff and `Retry-After` outlast any drive bound, and a slow origin would fail as a change. |
-| "An unreachable origin (DNS, connect, 5xx after the retry) is a SKIP" | Also a timeout, a dropped connection, a 429, a CO-OPS gateway refusal, a fetch deadline, and GitHub's 403 (its keyless limit, 60 an hour, shared by a runner's address). A TLS failure, a refused redirect and the body cap fail. The workflow lists every skipped check in the run's summary and in the issue | Those would recur on every retry: they are changes, not outages. A skip is green, so a check that skips every night (a hostname retired for good) must be visible somewhere. |
-| One NDBC station | Each NDBC check asks several stations (buoys 41002, 44013, 46042; C-MAN KATP, CWCI) and passes on the first that serves; the end-to-end fetch moves to the next buoy on `NoData`. Last year's October to December are probed only once finalized (two months after each ends) | 41002 stopped reporting on 2026-10-03 (its October file ends there, `realtime2/41002.txt` is 404): a silent buoy is neither an outage of the origin nor a changed shape. |
-| NDBC: "month codes 10–12 try `a`/`b`/`c` and then decimal until §1.3 is verified" (§5.2) | October's `a` verified, its decimal spelling 404; the plan still tries the decimal spelling after a missing letter for all three months | November and December were not finalized on 2026-12-13. The rule lifts when all three are verified (the live probe checks each once finalized); until then an unfinalized late month costs one extra 404. |
-| `live-api.yml`: nightly, `continue-on-error`, `ctest -L live`, one deduplicated issue | As designed, on `dev-qt`, building only the new `live_api_tests` target (every `mov_add_test(… LIVE …)` executable, collected in `tests/CMakeLists.txt`). The issue (label `live-api`, created if missing; title "Nightly live-API check failed") is opened, or commented on, after any failed step, with the run's link and `LastTestsFailed.log`. The secret `USGS_API_KEY` reaches the tests as `MOV_USGS_API_KEY` (the CLI's variable, §8), and `live::get` refuses a key for any origin but USGS. The issue step also runs when the job is cancelled (its timeout). Scheduled runs come from the default branch only, so the job runs nightly once v5 is merged to `master`; until then only by hand on a branch. Not yet run on GitHub (CI is off); checked locally with actionlint 1.7.12 and shellcheck | A build failure also needs a look; one issue per failure streak keeps the noise down. |
-| CO-OPS refusals "are HTTP 200" (§4.3) | They are HTTP 400 now (§1.1). The live wire check accepts either status and reads the envelope (`read_refusal` for a 400); the end-to-end check fetches a datum the station lacks and expects `datum_unavailable`; the cassette `coops_refusal_400` pins the classified `ServiceError` | Decision 40 (Q6, §13.2): a CO-OPS 400 is read for its refusal. |
-| "Missing fixtures" (PA §1.9, §2.6, §3.5, §6) | P2–P4 recorded most of them. Not recorded: `high_low`, `daily_mean`, `f=csv` pages and GitHub's `/releases` list (v5 does not ask for them); a USGS 429 (only by exceeding the rate limit); PA's "tidal site" USGS-02492000 (it is Bogue Chitto River near Bush, LA, a stream site) | Nothing v5 reads is left unrecorded. |
-
-Review (neckbeard-nate, jason-turner) changed the live tier as the rows above describe:
-fetch deadlines, the shared `classify` table, the key restricted to USGS, several
-stations per NDBC check, the January guard, skips listed in the run's summary, the
-issue step on cancellation, `add_dependencies` for `live_api_tests`, and compile-time
-`ParameterCode`/`FetchOptions` constants with `static_assert`s on the skip/fail rule.
-Not done: one ctest test per case (`DISCOVER`) for the live executables (the per-case
-lines in the `-V` log and the summary serve), and a providers-only Qt switch without the
-MapLibre `gui` feature for the live job (an owner question: the job shares the
-`linux-gcc-gui` vcpkg cache, restore-only, like `sanitizers-qt`).
-
----
-
-## 11. Bugs in scope
-
-### 11.1 Plan §1.2 and §1.1
-
-| Bug | Prevention | Test |
-|---|---|---|
-| B23 `updatedialog.cpp`: inconsistent version order, reply never deleted, unescaped rich text | core `Version`; replies owned by `Exchange`; plain text in the UI (Phase 4) | `[regression][B23]` order table; no reply children and no live job after `drive` (§10.2); Phase 4 plain-text test |
-| B24 CLI menu bounds; XTide labelled MLLW; `station(i)` after skips | names; datum from series meta (H8); results keyed by `StationId` | product rule table; a 3-station run whose middle station fails keeps ids aligned; tides datum label |
-| B25 `checkIntegerString`; the station CSV re-parsed per line | typed `to_command`; catalog loaded once | `--product 0`, `-1`, `99` are usage errors; one catalog parse for 100 stations |
-| §1.1 nested `QEventLoop::exec()` (`noaacoops.cpp:141`, `usgswaterdata.cpp:78`, `ndbcdata.cpp:96`, `updatedialog.cpp:123`), `Generic::delay()` | futures and timers | `no_blocking_calls` gate |
-| §1.1 startup GET to google.com | no startup network (P14) | Phase 4 startup test with no network |
-
-### 11.2 Legacy provider bugs
-
-| # | v4 behavior | v5 | Test |
-|---|---|---|---|
-| L1 | CO-OPS windows share a boundary sample | minute-aligned half-open windows, end − 1 min | targets byte-exact; zero `duplicate_times_dropped` |
-| L2 | a later chunk's error overwrites an earlier one | the first failure is reported with its unit | machine scripts |
-| L3 | a failing chunk ignored | strict failure or `UnitFailed` | machine scripts |
-| L4 | ≤ 3-point series dropped | kept | 1-point fixture |
-| L5 | products by combo index; `"wind:speed"` split | `coops::Product`, rule table | `STATIC_REQUIRE`, CLI table |
-| L6 | USGS end date + 1 day | the range as asked | targets |
-| L7 | USGS zones via the abbreviation table | UTC instants; daily as `DailySeries` | DST fixture |
-| L8 | USGS only increasing timestamps kept | left-biased union, `normalize` | out-of-order page |
-| L9 | NOAA "present" = 2050; `-999999` datums | `ValidRange`, optional table | catalog fixture |
-| L10 | predictions reuse the observed product's datum handling | each `WaterLevel` carries its datum | targets |
-| L11 | URLs logged with `qDebug()` | no URL logging; key never in a URL | message-handler capture test |
-| L12 | NDBC sentinels: 4 literals, 9999.0 kept, `MM` → 0.0 | exact per-column values, `MM`, else `ParseError` | all-sentinel fixture |
-| L13 | minute column by `d[4] == "mm"` | header tokens | pre-2005 fixture |
-| L14 | the first file's header for every year | each file's own header | two-era pair |
-| L15 | `view_text_file.php` and its 200 "Unable to access data file" | direct files; 404 is absent | wrapper body is a `ParseError` |
-| L16 | current year unobtainable | monthly and realtime2 (D8) | NDBC plan table |
-
----
-
-## 12. Work packages
-
-Sizes in working days. Every package ends green in CI; the phase ends with
-architecture-clarity-reviewer on the whole diff, then documentation-reviewer and
-prose-editor.
-
-| WP | Scope | Depends on | Size | Reviewers |
-|---|---|---|---|---|
-| **H0** | HE §10's H0 plus: the `fetch` layer, Qt Network/Concurrent, the `no_blocking_calls` and `no_ignore_ssl_errors` gates, JSON/zlib include gates, the `live` label, the Qt coverage variant, the doc sync items of §13.3 | — | S (2) | jason-turner, neckbeard-nate, architecture-clarity-reviewer |
-| P1 (built) | core: `split`, `aligned`, `DayRange`, `coops`, `usgs` (selectors, `SeriesInfo`, `SeriesSet`, `resolve`), `ndbc`, `Capabilities`, `offered`, `DailySeries`, `registry_quantity`, `GaugeStation::datums` removed | H0 | M (4) | ben-deane (lead), sean-parent, jason-turner |
-| P2 | io CO-OPS: targets, body checks, `classify_body`, data/predictions/stations/datums parsers, fuzz | P1 | M (3) | neckbeard-nate (lead), sean-parent, conor-hoekstra |
-| P3 | io USGS: targets, `Verbatim`, `parse_rfc3339`, page/series/catalog parsers, unit aliases, error shapes, fuzz (incl. paging); measures the catalog size | P1 | M (3.5) | same |
-| P4 | io NDBC: stdmet parser, sentinel table, XML subset scanner, public `gunzip`, gzip sniff, fuzz | P1 | M (3) | same |
-| P5a | io station catalog + schema + `docs/station-catalog.md`; JSON series writer (droppable) | P1 | S (2) | same |
-| P5b | io daily outputs (D34): SN 1.1 writer and reader for `DailySeries`, `docs/station-netcdf.md` minor bump, CSV overload, `unsupported_cadence` | P1 | M (3) | neckbeard-nate (lead), sean-parent, ben-deane |
-| P6 (built) | fetch: errors and labels, `initial`/`next` per provider, `Part`/`combine`, policies, `retry_after`, `Machine`, property tests, `fuzz_fetch_machine`; the provider specs (targets, parsers) move to P7 (§5.7) | P1 | L (6) | bryce-lelbach (lead), ben-deane, neckbeard-nate |
-| P7 | providers: the provider specs (`FetchSpec`, §5.7: targets, parsers, merge and finish per provider and stage), `Exchange`, `QnamTransport` (redirects, limits, body cap), `Network` (gates, key, cache, destruction order), `Job`, the providers, catalogs, snapshot resource, update check, `describe`, `FakeTransport`, cassettes, local server, `drive` | P2–P6 | L (7) | bryce-lelbach (lead), ben-deane, neckbeard-nate |
-| P8 | fixtures and live job: missing fixtures (curl first, cassettes after P7), compression ratios, gzip member counts, NDBC Oct–Dec codes, `live-api.yml` with the issue step | P2–P4; P7 | M (2.5) | neckbeard-nate, jason-turner |
-| P9a | CLI skeleton: `run`, `to_command`, rendering, outcome join, exit codes, output commit and EPIPE, SIGINT, `convert`, `hwm-stats` | H0, P5a | M (3.5) | uncle-bob-martin, neckbeard-nate |
-| P9b | CLI `fetch`, `stations`, rule table, `offered` selections, memory bound, `--partial`, `--dry-run`, `--record-cassette`, key file | P7, P9a | M (3.5) | uncle-bob-martin, neckbeard-nate |
-| P10 | station snapshots committed | P9b | S (1) | neckbeard-nate |
-| H1–H7 | as HE §10 | as HE | ≈ 26 | as HE §10 |
-| H9 | tides provider (§6.10) | H4, H5, P7 | M (2.5) | bryce-lelbach (lead), ben-deane, neckbeard-nate |
-| H8 | CLI `harmonics …` (after P9a) and `tides predict` (after H9) | H4, H5, P9a, H9 | M (2.5) | uncle-bob-martin, neckbeard-nate |
-| W-K | Phase 4: QtKeychain overlay port, keychain/plain-text storage (D35); a port build spike may run in Phase 3 | P7 | S (1.5) | jason-turner, neckbeard-nate |
-
-Waves (∥ parallel): 1 H0; 2 P1 ∥ H1 ∥ P8 (curl fixtures); 3 P2 ∥ P3 ∥ P4 ∥ P5a ∥ P5b ∥ P6
-∥ H2; 4 P7 ∥ P9a ∥ H3 ∥ H5; 5 P9b ∥ H4 ∥ H6 ∥ H7 ∥ P8 (cassettes, live job); 6 H9 ∥ P10;
-7 H8, then the phase-end reviews.
-
-Totals: provider track (H0, P1–P10) about 44 days of work, tide track (H1–H9) about 31.
-Critical paths: H0 → P1 → P6 → P7 → P9b → P10, about 24 working days; H0 → H1 → H2 → H3
-→ H4 → H9 → H8, about 21 (H9 also waits for P7, which ends near day 19). Phase 3 ends
-when both are done.
-
----
-
-## 13. Owner decisions, open items and sync items
-
-### 13.1 Recorded (plan §6)
-
-- **D32** NGVD29 at CO-OPS stations dropped; only datums CO-OPS serves are offered.
-- **D33** USGS map: instantaneous 00060, 00065, 62620 or 62619, ended series included.
-- **D34** USGS daily values: `DailySeries` in memory; SN `time_basis` + `cell_methods`
-  (minor bump); CSV writes a `date` column (`yyyy-mm-dd`) in place of `time_utc`;
-  IMEDS refuses.
-- **D35** USGS key: QtKeychain where a backend exists, else plain text in app-local
-  data, as v4.
-- **D41** `stations build` writes with `-o FILE|-`.
-- **D42** `fetch --units metric|english`; without it the provider's units (§9.6).
-- **D43** `fetch --progress` deferred to Phase 4.
-- **OI 12** stays open for Phase 6 (§3.6).
-
-### 13.2 New questions
-
-**Q6 (P8, 2026-12-13): CO-OPS refusals now come with HTTP 400** (§1.1). Closed: decided
-2026-12-12 as option (a), decision 40 in `docs/rearchitecture-plan.md` §6. A CO-OPS 400
-is read for its refusal, so `classify_body` decides as designed (§4.3, §5.3, §6.11); a
-400 whose body states no refusal stays `HttpError{400}`.
-
-None open. The daily CSV column question was decided on 2026-10-09: a daily file names
-its column `date`, so a reader cannot take a local day for a UTC instant (D34).
-
-### 13.3 Sync items for other documents (applied in H0)
-
-| Document | Change |
-|---|---|
-| `docs/harmonics-engine.md` §3, §4, §6.1, §6.5, §9.2 | `std::stop_token` → `core::StopToken`, moved from io in H0 (CD §1.1 rules `std::stop_token` out); `ProviderError` → `fetch::Failure`; `gunzip` is public `io/gzip.hpp`; the tides provider uses `QtConcurrent::run(QPromise&)` (§6.10) |
-| `docs/harmonics-engine.md` §6.3 | the JSON depth pre-scan of §4.2 before nlohmann (its `max_depth = 16` is otherwise only checked in the callback, after the lexer descended) |
-| `docs/harmonics-engine.md` §7.8, §10 | `tides predict` goes through the tides provider: H8's `tides predict` after H9 |
-| `docs/core-design.md` §9.3 | `TimeRange::split` and chunk merging, the USGS daily cadence: resolved here (`split`, `Part`, `DailySeries`); `Temperature` stays deferred; OI 12 deferred to Phase 6; `GaugeStation::datums` removed (§3.3) |
-| `docs/station-netcdf.md` | 1.1: `time_basis`, `cell_methods` for daily series (P5b) |
-| `docs/rearchitecture-plan.md` §2.1 | the `fetch` layer in the layout and the dependency line |
-| `CLAUDE.md` | the layer list in "Build (v5)" gains `fetch` |
-
----
-
-## Appendix A. Review resolution (revision 2)
-
-**F** fixed as asked; **P** partly, with the reason; **X** not adopted, with the reason.
-
-### bryce-lelbach
-
-| Finding | Status | Where |
-|---|---|---|
-| B1 move-only exchange handles owned by the job, abort on destruction, fresh id per attempt, completions queued and never after abort, steps from a queue, `~Network` order | F | §6.1, §6.3, §5.5 |
-| `Merge` by value, `StopToken`, `on_merged` | F | §5.4, §5.5, §6.3 |
-| Fetch deadline in the machine, `now` with every event, exchange clocks from `start`, `--timeout` → 1 | F (reconciled with N S14: no per-exchange deadline, a throughput floor instead) | §5.3, §9.2 |
-| One continuation per future; cache filled in the job; ready futures for hits; no shared futures; cache thread, immutability, bound | F | §6.4, §6.5 |
-| Stale-result contract: generations; destroyed view model cancels | F | §6.4 |
-| CLI SIGINT: `whenAll` over original futures, flag decides 130, serial pool drained, second SIGINT `_exit(130)` | F | §9.2 |
-| Lenient: `ParseError` → `UnitFailed`; background refresh lenient | F | §5.6, §7 |
-| `drive()` hygiene: cancel on timeout, flush `DeferredDelete`, zero live jobs, no timing assertions | F | §10.2 |
-| Nits: stop token with `isFinished`; `promise.start()`; extended ban list; HTTP/2 wording; `CoolDown` step and HTTP-date relative to `Date`; first-failure nondeterminism; one `Network` per process; background priority; Windows handler wording; tides via `QtConcurrent::run(QPromise&)` | F | §6.3, §2.2, §1.4, §5.3, §5.6, §6.1, §9.2, §6.10 |
-| Question: does `cancelChain` reach a `QPromise` head on 6.11? | F: **yes**, measured; rule "cancel with `cancelChain()` on the held future", pinned by a test | §1.5, §6.4, §10.2 |
-
-### ben-deane
-
-| Finding | Status | Where |
-|---|---|---|
-| B1 a plan is a bind | F: stages composed as a bind (USGS), units chained by `next(unit, outcome)` within a stage; reasons given | §5.2 |
-| B2 resolution always runs, `ResolvedSeries`, statistic in the daily by-parameter selector | F; built as `resolve` → `Resolved<C>` (§3.7) | §3.4, §5.2 |
-| B3 `DailySeries`; `UsgsProvider::Value = variant<TimeSeries, DailySeries>`; SN overload; no IMEDS overload | F | §3.4, §4.7, §6.1 |
-| SF4 `Part` monoid, left-biased union in plan order; `NoData` only at `Finish` without failures; all-failed lenient is a failure | F | §5.4, §5.6 |
-| SF5 unit rule and metas-agree law | F | §5.4, §10.1 |
-| SF6 no sentinel merge unit; `on_merged` | F | §5.4 |
-| SF7 totality, fresh ids, factory, one `Event` variant | F (the `Event` variant adopted) | §5.5 |
-| SF8 `UnitLabel`, `Failure{Error, optional<UnitLabel>}`, `FetchWarning` variant without text | F | §5.1 |
-| SF9 gate keyed by origin; `constexpr policy(Origin, KeyPresence)` | F | §5.3 |
-| SF10 `Network` owns the key, USGS origin only | F | §6.1, §6.2 |
-| SF11 `RunOutcome` join, exhaustive `exit_code`, order reconciled with N (130 > 1 > 4 > 3 > 0; usage 2 first, before any network), mixed data/no-data is 0 | F | §9.3 |
-| SF12 rule table (name, interval) → `Product` + `WindComponent`; one spelling for observed; `--datum` default stated (required); shared `offered`; bbox behavior | F | §9.1, §3.3 |
-| SF13 half-open `DayRange`, `covering` refusing non-midnight | F; the P1 review replaced `covering` with `local_days` and no instant→day conversion (§3.7) | §3.1 |
-| SF14 optional table in capabilities; `great_lakes` replaced by the facts it gated | F | §3.3 |
-| Nits | F | throughout (designated aggregates, `Origin` naming, text-free warnings) |
-
-### neckbeard-nate
-
-| Finding | Status | Where |
-|---|---|---|
-| B1 USGS page bounds, path-pinned `Verbatim`, empty+next, repeated next, non-advancing time, fuzz invariant | F | §4.1, §5.2, §10.4 |
-| B2 user-verified redirects, https same origin, max 3, `ignoreSslErrors` gate; do raw headers follow redirects? | F: **yes, to any origin** (probe) | §1.5, §6.2, §2.2 |
-| S3 JSON depth pre-scan; also the harmonics reader | F; harmonics as a sync item | §4.2, §13.3 |
-| S4 decompression threshold = body cap, 299 → `body_too_large`, decompressed bytes counted, P8 measures ratios | F (NDBC gz ratios 4.5–6.2 already measured; P8: CO-OPS 3–22, USGS 6–9) | §6.2, §1.3, §10.7 |
-| S5 gzip by magic; P8 counts members | F (3 files, then P8's 16: one member each) | §4.2, §1.3 |
-| S6 `station_or_system`, retried once | F | §4.3, §5.3 |
-| S7 refresh: datums error a warning, < 50 % refused, future-dated cache invalid | F | §7, §4.6 |
-| S8 minute/second alignment; targets and zero duplicates asserted | F | §3.1, §4.1, §10.1 |
-| S9 real B23 test | F | §10.2 |
-| S10 L11 message-handler test | F | §8, §11.2 |
-| S11 strict output uncommitted; stdout buffered; EPIPE clean; exit order | F | §9.2, §9.3 |
-| S12 station concurrency, memory bound or streaming | F (4 stations; `--max-samples`; text formats stream) | §9.2 |
-| S13 live job: one deduplicated issue, one retry, unreachable → skip, shape change → fail | F | §10.5 |
-| S14 throughput rule instead of the 120 s deadline | F (reconciled with Br's fetch deadline) | §5.3 |
-| Nits: accept-then-cool-down; `unexpected_content` with `Content-Type`; UTF-8-safe truncation; catalog bad-id policy; NDBC case per target; key file `fstat`, 4 KiB, precedence; no keyless retry; one `AppLocalDataLocation`; plain text in Phase 4 | F | §5.3, §4.2, §4.3, §4.6, §4.1, §8, §7, §6.8 |
-| PA corrections (predictions span, NDBC monthly pattern, CSV paging, other §1 facts) | F: applied to `docs/provider-apis.md` with "Corrected 2026-10-09" marks | PA §1.1, §1.2, §1.5, §1.6, §2.1, §2.3, §3.1, §8 |
-
-### Owner (2026-10-09)
-
-| Question | Answer | Where |
-|---|---|---|
-| Q1 NGVD29 at CO-OPS | dropped (D32) | §3.2, §3.6 |
-| Q2 USGS map filter | 00060, 00065, 62620, 62619, ended included (D33) | §7 |
-| Q3 daily values | (a), with `DailySeries` (D34) | §3.4, §4.7 |
-| Q4 key without a keychain | plain text in app-local data, as v4 (D35); session-only withdrawn | §8 |
-| Q5 OI 12 | not asked; stays open for Phase 6 | §3.6 |

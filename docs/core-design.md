@@ -28,7 +28,7 @@ Bug tags: `B#` = plan §1.2, `N#` = LF §14, `A#` = LF §13 ambiguity, `D#` = pl
 | C3 | Meta | `SeriesMeta::make` is total (no datum field); a datum enters only through `assume_datum`, which checks `datum_applicable(quantity)` (a datum-carrying registry quantity or a generic one). An engaged unit or datum changes only through `convert` or `shift`; `assume_unit` and `assume_datum` apply only when the field is unset (`already_set` otherwise, even for the same unit). |
 | C4 | File records | `StationTable` (core) is the record every file reader returns and every file writer takes: an ordered schema of `SeriesMeta` unique by token, an axis pool, and per station one axis index plus one sample column per schema entry. Model output has one shared axis, so no time vector is duplicated per station. Indices are the strong types `StationIndex` and `ColumnIndex`. |
 | C5 | Positions | Projected to WGS84 `Location` at the read boundary (`FileStation.location`). The native point is kept as optional metadata. |
-| C6 | Units | `Measure<UnitEnum>` (Length, Speed, Pressure, Discharge) in SI. The runtime `Unit` variant is built only through `parse_unit` (`""` → `nullopt`). The affine `Temperature` value type is deferred to Phase 3; `TemperatureUnit` (celsius, fahrenheit, kelvin) stays as a `Unit` alternative. |
+| C6 | Units | `Measure<UnitEnum>` (Length, Speed, Pressure, Discharge) in SI. The runtime `Unit` variant is built only through `parse_unit` (`""` → `nullopt`). The affine `Temperature` value type is deferred (§9.3); `TemperatureUnit` (celsius, fahrenheit, kelvin) stays as a `Unit` alternative. |
 | C7 | Quantities | `QuantityId = variant<GenericQuantity, Quantity>`, default the generic `value`. The registry is SN §6 plus `difference` (§2.5). `GenericQuantity` keeps the token and standard name and can only be built by parsing. |
 | C8 | Errors | Errors are narrow per function inside core. io and each layer above have **one** error variant (`io::Error`). Provided: a generic `lift<V>` and `Read<T>` (value plus warnings) as a writer monad (`transform`, `and_then`, `and_then_read`, and the applicative `collect` / `collect_read`). `describe()` is called only at the edge. |
 | C9 | Dry and sentinel rules | D16 (`raw <= -999` → `Dry`) applies **only to model-output readers**: ADCIRC elevation (ASCII and nc) and HWM modeled values. IMEDS masks only the **exact** legacy sentinels −99999, −9999, −DBL_MAX and −1.7977e+308 (v4's printed −DBL_MAX, N18), giving `Missing` plus a count warning. ADCIRC non-elevation outputs: `raw <= -999` → `Missing` (fill, N7 partner rule). D-Flow: no dry rule (SN §8.2). Fortran `NaN`/`Inf`/`****` tokens in model text → `Missing` plus a count warning. |
@@ -564,7 +564,7 @@ is unrepresentable rather than checked.
   4 d, 6-minute 31 d, hourly and every prediction interval 365 d, a paired product the
   smaller half, met by its interval, air gap 31 d); `shape` names the result's form. The
   `(name, interval) → Product` rule table and `WindComponent` are the CLI's spelling
-  (PD §9.1) and stay in P9b.
+  (PD §9.1; `mov/cli/coops_products.hpp`, `mov/cli/network_command.hpp`).
 - **USGS** (`provider/usgs.hpp`). `ParameterCode`, `StatisticId` (5 digits) and
   `TimeSeriesId` (32 lower-case hex) are distinct types over a `std::array<char, N>`:
   trivially copyable, ordered, built only by `make` with the one `CodeError`
@@ -1798,8 +1798,8 @@ trigger is "iff any sample of the column is Dry" (§8.2); `VerticalDatum` includ
 
 Resolved by the Phase 3 design (`docs/providers-design.md`; the core parts built in WP
 P1, §2.13):
-- `TimeRange::split` and chunk merging: `core::split` and `aligned` (§3.1), and `fetch`'s
-  `Part` with its left-biased `combine` (§5.4).
+- `TimeRange::split` and chunk merging: `core::split` and `aligned` (§3.1), and io's
+  `Part` with its left-biased `combine` (`mov/io/part.hpp`, §5.4).
 - The USGS daily cadence: not a `SeriesMeta` field but its own type, `core::DailySeries`
   (decision 34, §3.4).
 - `GaugeStation<P>::datums` is removed: the CO-OPS datum table moves to

@@ -54,6 +54,9 @@ using UpdateOutcome =
 [[nodiscard]] UpdateOutcome classify_update(
     const Result<fetch::github::Release>& result, core::VersionNumber current);
 
+/// Asks GitHub for the project's latest release. The Network must outlive
+/// it; `fetch` is a provider fetch: the Network's thread only, held and
+/// cancelled as data_providers.hpp says.
 class UpdateCheck {
  public:
   using Request = fetch::github::ReleaseRequest;
@@ -61,7 +64,9 @@ class UpdateCheck {
 
   explicit UpdateCheck(Network& network) : network_{&network} {}
 
-  /// One background exchange, not retried (a refusal is a skipped check).
+  /// One background exchange, not retried. `request.etag` goes out as
+  /// If-None-Match; a 304 comes back as HttpError{304}, and
+  /// classify_update turns it and every other failure into an outcome.
   [[nodiscard]] QFuture<Result<Value>> fetch(Request request = {});
 
  private:

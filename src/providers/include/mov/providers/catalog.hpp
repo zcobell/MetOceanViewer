@@ -38,6 +38,9 @@ namespace mov::providers {
 /// failed is kept without a table), USGS the map series of every site, NDBC
 /// activestations.xml. The header's `generated` is the build's start
 /// (whole seconds); its sources are the lists' URLs.
+///
+/// The Network must outlive the builder. `fetch` is a provider fetch: the
+/// Network's thread only, held and cancelled as data_providers.hpp says.
 class CatalogBuilder {
  public:
   explicit CatalogBuilder(Network& network) : network_{&network} {}
@@ -96,6 +99,9 @@ struct Refreshed {
 /// Loads and refreshes catalogs. The snapshot is the resource
 /// `:/mov/stations/<provider>.json.gz` (data/stations/ in the source tree);
 /// the cache is `<cache_dir>/<provider>.json`.
+///
+/// The Network must outlive the store. `load` and `refresh` are called on
+/// the Network's thread only; the files are read and written on the pool.
 class CatalogStore {
  public:
   CatalogStore(Network& network, std::filesystem::path cache_dir)
@@ -112,12 +118,15 @@ class CatalogStore {
   template <io::CatalogProvider P>
   [[nodiscard]] QFuture<std::expected<Loaded<P>, fetch::Error>> load() const;
 
-  /// Builds a new catalog (CatalogBuilder, lenient, background) and, when
-  /// it is complete (no failed unit or chain), io::accept_refresh takes it
-  /// over `current` (generated later, at least half the stations) and, for
-  /// CO-OPS, it has at least half the datum tables, writes it to the cache
-  /// atomically off the GUI thread. Whether a refresh is due is
-  /// io::is_stale's (the app runs it at most once per launch).
+  /// Builds a new catalog (CatalogBuilder, lenient, background) and
+  /// decides on the pool whether it replaces `current`. It does when the
+  /// build is complete (no failed unit or chain), io::accept_refresh takes
+  /// it (generated later, at least half the stations) and, for CO-OPS, it
+  /// has at least half the datum tables; then it is written to the cache
+  /// atomically. Otherwise Refreshed says why not (RefreshProblem).
+  /// cancelChain() on the returned future, while unfinished, cancels the
+  /// build. Whether a refresh is due is io::is_stale's (the app runs it at
+  /// most once per launch).
   template <io::CatalogProvider P>
   [[nodiscard]] QFuture<Refreshed<P>> refresh(io::Catalog<P> current);
 

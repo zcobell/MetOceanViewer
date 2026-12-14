@@ -44,6 +44,7 @@ struct Release {
   friend bool operator==(const Release&, const Release&) = default;
 };
 
+/// GitHub's latest release, one exchange: a FetchSpec and a WireSpec.
 struct ReleaseSpec {
   using Request = ReleaseRequest;
   using Unit = ReleaseTarget;
