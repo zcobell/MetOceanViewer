@@ -322,11 +322,11 @@ enum class Shape : std::uint8_t { series, observed_vs_predicted, wind };
 }
 ```
 
-P2 confirmed `air_gap` and `salinity` with recorded bodies: air gap takes neither a datum
-nor an interval, so it became its own alternative `AirGap` (P2 review); salinity is `s`
-in PSU. `daily_mean`, `monthly_mean`, `high_low` and `hilo`
-are not alternatives (EX #7); each would be one enumerator, one span row and a fixture.
-`hilo` also needs `datum=MLLW` at subordinate stations (the API page, §1.1).
+P2 confirmed `air_gap` and `salinity` with recorded bodies: air gap takes neither a
+datum nor an interval, so it became its own alternative `AirGap` (P2 review); salinity
+is `s` in PSU. `daily_mean`, `monthly_mean`, `high_low` and `hilo` are not alternatives
+(EX #7); each would be one enumerator, one span row and a fixture. `hilo` also needs
+`datum=MLLW` at subordinate stations (the API page, §1.1).
 
 ### 3.3 Capabilities and `offered` (Bd SF12, SF14)
 
@@ -491,9 +491,9 @@ inline constexpr WindowSpan grain = WindowSpan::of<1, std::chrono::minutes>();
   metric; USGS `unit_of_measure` through an alias table in io (`ft^3/s` → cfs, `ft` →
   foot, `deg C` → celsius; otherwise `parse_unit`, else an `OtherUnit` with
   `unrecognized_unit`); NDBC from the header's units row, else NDBC's documented units
-  (`VIS` `nmi`, `TIDE` feet; §4.4). No provider converts; English
-  output is `core::convert` at the edge. The affine `Temperature` value type stays
-  deferred (no single-temperature consumer in Phase 3).
+  (`VIS` `nmi`, `TIDE` feet; §4.4). No provider converts; English output is
+  `core::convert` at the edge. The affine `Temperature` value type stays deferred (no
+  single-temperature consumer in Phase 3).
 - **Datums.** CO-OPS: requested natively; the offered set is `datums_offered` (D32: no
   NGVD29, no client-side shift). USGS: `registry_quantity`. NDBC `TIDE`: MLLW per NDBC's
   measurement descriptions, confirmed in P4 (§1.3). Harmonics: HE §5.
@@ -1116,11 +1116,10 @@ unit caused it.
 **Results.** `Fetched<T>{T value; Trail trail}`. `Trail{warnings, stats}` is a monoid
 under `+` (warnings concatenated, stats summed), so a two-stage fetch's trail is stage
 1's plus stage 2's. Within a stage the units' warnings come in plan order, then the
-merge's. `Stats{exchanges, retries, bytes}` counts sends (retries included), retries
-and response bytes.
-`lost_units(trail)` lists the units of every `UnitFailed` and `ChainStopped`: a fetch
-with any is not the provider's whole answer, so it is not cached (§6.5) and a catalog
-build with any replaces nothing (§6.7).
+merge's. `Stats{exchanges, retries, bytes}` counts sends (retries included), retries and
+response bytes. `lost_units(trail)` lists the units of every `UnitFailed` and
+`ChainStopped`: a fetch with any is not the provider's whole answer, so it is not cached
+(§6.5) and a catalog build with any replaces nothing (§6.7).
 
 ### 5.2 Stages and units
 
@@ -1704,8 +1703,8 @@ pending chains.
 ### 6.5 Result cache
 
 `detail::ResultCache`, on the `Network`'s thread only, for the session: nothing goes to
-disk (EX #14). The three data fetches and `UsgsProvider::series` use it; catalog builds and the
-update check do not.
+disk (EX #14). The three data fetches and `UsgsProvider::series` use it; catalog builds
+and the update check do not.
 
 - **Keys** are requests, compared with `==` in a linear scan: requests are regular but
   neither ordered nor hashed, and at most 64 entries make the scan cheap.
@@ -1860,8 +1859,8 @@ Each provider's stations are one catalog (`io::Catalog<P>`, §4.6), in the forma
 ## 8. The USGS API key and settings
 
 - `ApiKey::make(std::string_view) -> expected<ApiKey, ApiKeyError>`: trimmed, 1–128
-  printable ASCII. No `operator<<`, no `std::formatter`; `reveal()` is called in one place (the
-  transport setting the header); `describe` gives `"<redacted>"`.
+  printable ASCII. No `operator<<`, no `std::formatter`; `reveal()` is called in one
+  place (the transport setting the header); `describe` gives `"<redacted>"`.
 - **App (Phase 4, W-K; D5, D35):** QtKeychain (service `io.github.zcobell.metoceanviewer`,
   account `usgs-api-key`), read asynchronously at startup. Where no keychain backend
   exists (Linux without a Secret Service), the key is stored in plain text in
@@ -1937,10 +1936,9 @@ on purpose, so a station that is not in the catalog, or whose capabilities do no
 the request (`core::offered`), is a usage error before any network (exit 2). The USGS
 catalog holds only the map's series (D33), so there it decides only for a continuous
 request by one of those parameters; anything else is decided by the site's series
-resolution at fetch time. `--bbox`
-and `--near` select **among stations that offer the request**: the others are skipped
-with one summary warning; `--near` takes the nearest offering station; an empty
-selection is exit 3.
+resolution at fetch time. `--bbox` and `--near` select **among stations that offer the
+request**: the others are skipped with one summary warning; `--near` takes the nearest
+offering station; an empty selection is exit 3.
 
 - **Times:** `parse_utc_datetime` forms, end exclusive; v4's `yyyyMMddhhmmss` is refused
   with a hint (v4 read it as local time). USGS `--daily` takes `--start`/`--end` as
@@ -2053,9 +2051,10 @@ stable code to each (`fetch.<error>`, `fetch.<warning>`, `warning.<code>`, …;
 
 ### 10.1 Pure tiers (core, io, fetch)
 
-- **core:** `split`/`aligned` laws; `DayRange::make` and its bounds; `resolve` and `SeriesSet`; every `coops::Product`'s
-  `max_window`, `shape`, datum token in `STATIC_REQUIRE` tables; code and id grammars;
-  `registry_quantity`; `offered` truth tables; `DailySeries::make`.
+- **core:** `split`/`aligned` laws; `DayRange::make` and its bounds; `resolve` and
+  `SeriesSet`; every `coops::Product`'s `max_window`, `shape`, datum token in
+  `STATIC_REQUIRE` tables; code and id grammars; `registry_quantity`; `offered` truth
+  tables; `DailySeries::make`.
 - **io:** every reader against recorded fixtures
   (`tests/fixtures/io/{coops,usgs,ndbc,github}/`, each with a `provenance.txt`); the
   depth pre-scan; the content sniff; gzip by magic; the JSON reader's work, counted in
@@ -2113,17 +2112,17 @@ its delivery, an owned transport destroyed mid-exchange) are §10.3's.
 ### 10.3 Real transport against a local server (label `qt`)
 
 `tests/providers/local_http_server.{hpp,cpp}`: a `QTcpServer` speaking scripted HTTP/1.1
-on loopback (plain http: the redirect rule is "the request's own scheme, host and
-port", §6.2, so it is testable there). Cases: inactivity timeout (silent after headers); `too_slow` (a drip under
-the throughput floor); abort on cancel (the server sees the close); `Retry-After` in
-seconds and as a date with a skewed `Date`; the body cap, raw and `Content-Encoding`
-deflate (error 299 → `body_too_large`), and a gzipped 400 that arrives whole; a
-redirect to another port, another host or another scheme, and a fourth same-origin
-redirect, all refused, and the second server never sees a request; `User-Agent`,
-`X-Api-Key` and `If-None-Match` sent as headers, the key never in the URL; a refused
-connection; an abort that lands after the completion was posted and before its delivery
-(an event filter on the receiver); an owned transport destroyed mid-exchange, then the
-deferred deletions flushed (`flush_deferred_deletes`).
+on loopback (plain http: the redirect rule is "the request's own scheme, host and port",
+§6.2, so it is testable there). Cases: inactivity timeout (silent after headers);
+`too_slow` (a drip under the throughput floor); abort on cancel (the server sees the
+close); `Retry-After` in seconds and as a date with a skewed `Date`; the body cap, raw
+and `Content-Encoding` deflate (error 299 → `body_too_large`), and a gzipped 400 that
+arrives whole; a redirect to another port, another host or another scheme, and a fourth
+same-origin redirect, all refused, and the second server never sees a request;
+`User-Agent`, `X-Api-Key` and `If-None-Match` sent as headers, the key never in the URL;
+a refused connection; an abort that lands after the completion was posted and before its
+delivery (an event filter on the receiver); an owned transport destroyed mid-exchange,
+then the deferred deletions flushed (`flush_deferred_deletes`).
 
 ### 10.4 Fuzzing (D21)
 
@@ -2440,10 +2439,10 @@ how.
 `cell_methods` of a daily series: 00001 `maximum`, 00002 `minimum`, 00003 `mean`, the
 other codes of USGS's statistic table where CF has a method (`sum`, `median`,
 `standard_deviation`, …), and a fallback rule for the rest. `point` is not a valid
-fallback (a daily statistic is not a point value); P5b decides the rule (for example,
-no `cell_methods` and the code kept in an attribute) and documents it in SN.
-Resolved in P5b (§4.12, SN §16.3): the seven codes with a CF method map to it, and every other
-code is refused (`unsupported_statistic`); the code is always kept in `usgs_statistic_id`. No
+fallback (a daily statistic is not a point value); P5b decides the rule (for example, no
+`cell_methods` and the code kept in an attribute) and documents it in SN. Resolved in
+P5b (§4.12, SN §16.3): the seven codes with a CF method map to it, and every other code
+is refused (`unsupported_statistic`); the code is always kept in `usgs_statistic_id`. No
 `cell_methods` would read as `point` too (CF §7.3's default for an intensive quantity).
 
 ### 4.8 As built (P2): deviations
@@ -2845,7 +2844,7 @@ P9a built the skeleton and the commands that need no network: `convert` and `hwm
 | SIGINT: flag plus a self-pipe byte (POSIX), a queued call (Windows); exit 130 because the flag is set | The handler counts the signal in a lock-free atomic; the second ends the process with `_Exit(130)` (Windows: `SetConsoleCtrlHandler`, the second Ctrl-C `TerminateProcess(130)`). A SIGINT ignored at start (a background job) stays ignored. There is no self-pipe yet: the commands poll the flag through io's `StopToken`. The commit of a file output is the decision point: a run that committed before the flag took effect exits 0, so 130 always means the target is untouched. | There is no event loop to wake in P9a; P9b adds the wake-up (a self-pipe watched by a `QSocketNotifier`, or a queued call). After the commit, 130 would claim an untouched target that is not. |
 | `convert IN -o OUT [--format] [--crs] [--stations] [--cold-start]` | Adds `--station-file`, `--kind` (ADCIRC), `--variable` and `--layer` (D-Flow FM). `--crs` is required for model output. Each option applies to some input kinds; given for any other kind, or missing where required, it is a usage error after detection (exit 2). | The ADCIRC ASCII and D-Flow readers need these values, and the readers take no default CRS (CD §5). Ignoring an option silently would hide a mistake. |
 | `hwm-stats FILE [--units ft\|m] ...` | `--units` is required. The text report keeps v4's lines and adds the mean error and the error classes. `--format json` writes `metoceanviewer-hwm-stats` 1.0 (`docs/cli.md` §2). No wet mark is exit 3; the other `HwmStatsError`s are exit 1. | The file does not say its unit, and a silent default would mislabel the report (the `--datum` argument of §9.1). |
-| CSV, JSON and IMEDS stream into the output | `convert` writes files through io's writers, which take a `core::StopToken` (the interrupt flag): checked between the 64 KiB chunks of the text writers, between the data variables of the station netCDF writer, and before every rename (`write_file_atomic`, `write_netcdf_atomic_impl`). A stop is `Cancelled` with the target as it was. Standard output is still formatted whole (it is written only on success). Measured (release, 2,000,000 samples, 58 MB of IMEDS in): peak RSS CSV 190 → 109 MiB, JSON 175 → 109 MiB, IMEDS 150 → 109 MiB, netCDF 109 → 109 MiB; what remains is the input table. | The streaming the design asked for, and an interrupt honoured mid-write. |
+| CSV, JSON and IMEDS stream into the output | `convert` writes files through io's writers, which take a `core::StopToken` (the interrupt flag): checked between the 64 KiB chunks of the text writers, between the data variables of the station netCDF writer, and before every rename (`write_file_atomic`, `write_netcdf_atomic_impl`). A stop is `Cancelled` with the target as it was. Standard output is still formatted whole (it is written only on success). Measured (release, 2,000,000 samples, 58 MB of IMEDS in): peak RSS CSV 190 → 109 MiB, JSON 175 → 109 MiB, IMEDS 150 → 109 MiB, netCDF 109 → 109 MiB; what remains is the input table. | The streaming the design asked for, and an interrupt honored mid-write. |
 | EPIPE: SIGPIPE ignored, a write that fails with EPIPE ends quietly | Also on Windows: a failed `_write` whose `_doserrno` is `ERROR_NO_DATA` or `ERROR_BROKEN_PIPE` is EPIPE. A write that makes no progress is EIO. | The CRT does not map a closed pipe to EPIPE everywhere. |
 | `-o FILE` | An existing target that is not a regular file (directory, FIFO, device, symbolic link) is a usage error; `-` as an input is refused. | The atomic write would replace a link or could not write a FIFO; standard input is not an input format. |
 | `describe()` per error type | One place, `src/cli/describe.cpp` (since the Phase 3 fix round the sentences are fetch's, `mov/fetch/describe.hpp`, and the CLI keeps the tokens): the variants are visited, and each enum has a table checked against its enumerator order at compile time. A netCDF-C status prints as netCDF-C's text (`io::nc::status_text`, `nc_strerror`) and its number. | Keeps lizard's complexity bound; the CLI may not include `<netcdf.h>`. |

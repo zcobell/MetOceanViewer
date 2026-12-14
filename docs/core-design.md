@@ -156,23 +156,23 @@ the `const&&` overload deleted: with only `&& = delete`, a const rvalue still bi
 false, when it names a deleted function, so tests wrap such checks in concepts.
 
 **`detail::` is the fence.** Names in `mov::core::detail` are not API even when a public
-header must declare them; the `core_detail_fence` test rejects any other layer naming
-one. Helpers other layers need are public (`ascii.hpp`, `utf8.hpp`, `overloaded.hpp`,
-`cancelled.hpp`), and so are the named algorithms every layer reuses: `traverse.hpp`
-(map to `expected`, first error wins; plan decision 47), `enum_table.hpp`
+header must declare them; the `core_detail_fence` test rejects any other layer naming one.
+Helpers other layers need are public (`ascii.hpp`, `utf8.hpp`, `overloaded.hpp`,
+`cancelled.hpp`), and so are the named algorithms every layer reuses: `traverse.hpp` (map
+to `expected`, first error wins; plan decision 47), `enum_table.hpp`
 (`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
-`joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an emitter), `total_size.hpp`, `to_vector.hpp`,
-`gather.hpp` (the elements at a list of indices, in its order),
-`ascii::decode_decimal` and `utf8_decode`. **One passkey:** `detail::CoreKey` (`detail/core_key.hpp`). Only
-`detail::CoreAccess` can make one, and `CoreAccess` is defined in
-`src/core/core_access.hpp`, which is on no other layer's include path. Every member that
-bypasses a class's own checks takes a `const CoreKey&`: the `TimeSeries` constructor from
-parts whose invariant the caller established (asserted in debug builds),
-`TimeSeries::transform_samples`, `SeriesMeta::rewrite_unit` / `rewrite_datum`,
-`StationTable::rewrite_column_unit` / `transform_column`. The keyed members are inline
-and exercised only through the public operations (`series`, the vector series, `slice`,
-`shift_time`, `residual`, `convert`, `scale_offset`, `shift`); `transform_samples` is
-used by nothing in core and is untested.
+`joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an
+emitter), `total_size.hpp`, `to_vector.hpp`, `gather.hpp` (the elements at a list of
+indices, in its order), `ascii::decode_decimal` and `utf8_decode`. **One passkey:**
+`detail::CoreKey` (`detail/core_key.hpp`). Only `detail::CoreAccess` can make one, and
+`CoreAccess` is defined in `src/core/core_access.hpp`, which is on no other layer's
+include path. Every member that bypasses a class's own checks takes a `const CoreKey&`:
+the `TimeSeries` constructor from parts whose invariant the caller established (asserted
+in debug builds), `TimeSeries::transform_samples`, `SeriesMeta::rewrite_unit` /
+`rewrite_datum`, `StationTable::rewrite_column_unit` / `transform_column`. The keyed
+members are inline and exercised only through the public operations (`series`, the vector
+series, `slice`, `shift_time`, `residual`, `convert`, `scale_offset`, `shift`);
+`transform_samples` is used by nothing in core and is untested.
 
 ### 2.1 Time — `time.hpp`
 
@@ -326,9 +326,9 @@ hot-start overlap, §5.3), and `normalize` is written on top of it.
   `StationId<P>::make` trims, canonicalizes, validates the grammar, then builds the
   `StationKey` it holds (`key()`). Grammars: CO-OPS `^[0-9]{7}$`; USGS
   `^[A-Z0-9]+-[A-Za-z0-9]+$` with the agency prefix upper-cased (`usgs-07374000` →
-  `USGS-07374000`); NDBC `^[A-Z0-9]{4,7}$` upper-cased (plan decision 38); harmonics stations non-empty UTF-8
-  of at most 255 bytes without control characters (the harmonics reader narrows it).
-  `StationId` keeps `<=>`: ids are ordered map keys and sorted lists.
+  `USGS-07374000`); NDBC `^[A-Z0-9]{4,7}$` upper-cased (plan decision 38); harmonics
+  stations non-empty UTF-8 of at most 255 bytes without control characters (the harmonics
+  reader narrows it). `StationId` keeps `<=>`: ids are ordered map keys and sorted lists.
 - `StationSelection` stores its `station_count()`, part of `==`; `applies_to(n)` is an
   O(1) `selection_mismatch` check; an empty selection is valid; `out_of_range` is
   reported before `duplicate_index`.
@@ -446,11 +446,11 @@ decimation (first, min, max, last per pixel column) of a long series to W column
 `VerticalDatum` has thirteen enumerators: the SN §10.2 tokens plus `mtl`, `igld85` and
 `stnd`, then the tidal datums of harmonics files, `hat`, `lat` and `dtl` (WP H2,
 `docs/harmonics-engine.md` §2.7); the core enum is authoritative, and `DatumTable` has a
-slot for each but MSL. `Enumerators<VerticalDatum>` makes it a `DenseEnum` for `EnumSet`. `parse_vertical_datum` returns
-`expected<optional<VerticalDatum>, UnknownDatum>`: `""`, white space and `none` (any
-case) are an engaged nullopt (no datum); the tokens and the aliases `NAVD`, `NGVD`,
-`IGLD` match any case with surrounding ASCII white space ignored; anything else is
-`UnknownDatum{.text}`, the trimmed text as a **view of the argument**.
+slot for each but MSL. `Enumerators<VerticalDatum>` makes it a `DenseEnum` for `EnumSet`.
+`parse_vertical_datum` returns `expected<optional<VerticalDatum>, UnknownDatum>`: `""`,
+white space and `none` (any case) are an engaged nullopt (no datum); the tokens and the
+aliases `NAVD`, `NGVD`, `IGLD` match any case with surrounding ASCII white space ignored;
+anything else is `UnknownDatum{.text}`, the trimmed text as a **view of the argument**.
 
 `DatumTable::from_heights(reference, rows)` takes heights **above the reference**; the
 reference is preset to 0, so a row restating it must be 0 (else
@@ -554,17 +554,18 @@ is unrepresentable rather than checked.
   (the API requires one and has no neutral default), and `Meteorological::interval` is
   `Required` too. `AirGap` (a bridge's clearance, EX #1) has neither: the API ignores
   both, so it is its own alternative rather than a `Met` (Phase 3 P2's recordings), with
-  6-minute limits and its own sensor flag `Capabilities<Coops>::air_gap`. `LevelKind` is observed (`Observed`: 6-minute, 1-minute, hourly),
-  predicted (`PredictionInterval`, no `hilo` until EX #7) or `ObservedVsPredicted` on a
-  `PairedGrid`; `observed(grid)` and `predicted(grid)` name the two halves.
-  `coops::Datum` is the nine datums the data API accepts that core can name; one table,
-  `static_assert`ed so that every datum finds its own row and no core datum appears
-  twice, gives `to_vertical`, `from_vertical` (nullopt for NGVD29, D32) and the wire
-  token (`NAVD`, `IGLD`). `max_window` returns a `WindowSpan` per alternative (1-minute
-  4 d, 6-minute 31 d, hourly and every prediction interval 365 d, a paired product the
-  smaller half, met by its interval, air gap 31 d); `shape` names the result's form. The
-  `(name, interval) → Product` rule table and `WindComponent` are the CLI's spelling
-  (PD §9.1; `mov/cli/coops_products.hpp`, `mov/cli/network_command.hpp`).
+  6-minute limits and its own sensor flag `Capabilities<Coops>::air_gap`. `LevelKind` is
+  observed (`Observed`: 6-minute, 1-minute, hourly), predicted (`PredictionInterval`, no
+  `hilo` until EX #7) or `ObservedVsPredicted` on a `PairedGrid`; `observed(grid)` and
+  `predicted(grid)` name the two halves. `coops::Datum` is the nine datums the data API
+  accepts that core can name; one table, `static_assert`ed so that every datum finds its
+  own row and no core datum appears twice, gives `to_vertical`, `from_vertical` (nullopt
+  for NGVD29, D32) and the wire token (`NAVD`, `IGLD`). `max_window` returns a
+  `WindowSpan` per alternative (1-minute 4 d, 6-minute 31 d, hourly and every prediction
+  interval 365 d, a paired product the smaller half, met by its interval, air gap 31 d);
+  `shape` names the result's form. The `(name, interval) → Product` rule table and
+  `WindComponent` are the CLI's spelling (PD §9.1; `mov/cli/coops_products.hpp`,
+  `mov/cli/network_command.hpp`).
 - **USGS** (`provider/usgs.hpp`). `ParameterCode`, `StatisticId` (5 digits) and
   `TimeSeriesId` (32 lower-case hex) are distinct types over a `std::array<char, N>`:
   trivially copyable, ordered, built only by `make` with the one `CodeError`

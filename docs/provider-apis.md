@@ -495,8 +495,8 @@ build the series union by column name (v4 used the first file's header for all).
 `999.0`) and so would pass `9999.0` pressure through as a real value and would
 mis-handle `MM` (`toDouble` fails, but the failure is not checked: `v[k].toDouble()` with
 no `ok`, yielding 0.0). v5: per-column sentinel table, applied at the parser boundary
-only, producing `optional<double>`. Note that real data can legitimately equal 99.0 (a
-gust, for example), so the column-specific width matters.
+only, producing `optional<double>`. Real data can legitimately equal 99.0 (a gust, for
+example), so the column-specific width matters.
 
 ### 3.3 Units
 

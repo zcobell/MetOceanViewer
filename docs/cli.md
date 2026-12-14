@@ -235,20 +235,19 @@ of quantity, in every output format, and the unit column (CSV), `unit` (JSON), t
 | Discharge | m3/s | ft3/s |
 | Conductivity, salinity, humidity, directions, wave periods | as sent | as sent |
 
-English is what NOAA CO-OPS's `units=english` returns, and cubic feet per second; metric
-is the units station netCDF stores. The last row has no English unit and is written as the
-provider sent it. A series that cannot be converted is `unit_not_converted`: one without a
-unit, one in a unit of another kind (a water level in °C, or in a unit text no family
-knows), or, with `--daily`, a statistic the conversion does not fit. Every such series
-gets its own diagnostic. Without `--partial` they are errors and the run fails (exit 1,
-nothing written); with `--partial` they are warnings and the station is left out like a
-station whose fetch failed (exit 4 when another station has data, 1 when none has). A daily maximum, minimum, mean, mode or
-median converts; a sum or standard deviation converts unless the conversion has an offset
-(°C to °F); any other statistic (a variance, say) converts only where the units differ in
-name alone (hPa and mb). Station netCDF always
-stores metric units, so `--units english` with a netCDF output is a usage error (exit 2).
-`--dry-run` checks the value (and refuses English with a netCDF `-o`) and is otherwise
-unaffected; any other value is a usage error.
+English is what NOAA CO-OPS's `units=english` returns, and cubic feet per second; metric is the
+units station netCDF stores. The last row has no English unit and is written as the provider
+sent it. A series that cannot be converted is `unit_not_converted`: one without a unit, one in a
+unit of another kind (a water level in °C, or in a unit text no family knows), or, with
+`--daily`, a statistic the conversion does not fit. Every such series gets its own diagnostic.
+Without `--partial` they are errors and the run fails (exit 1, nothing written); with
+`--partial` they are warnings and the station is left out like a station whose fetch failed
+(exit 4 when another station has data, 1 when none has). A daily maximum, minimum, mean, mode or
+median converts; a sum or standard deviation converts unless the conversion has an offset (°C to
+°F); any other statistic (a variance, say) converts only where the units differ in name alone
+(hPa and mb). Station netCDF always stores metric units, so `--units english` with a netCDF
+output is a usage error (exit 2). `--dry-run` checks the value (and refuses English with a
+netCDF `-o`) and is otherwise unaffected; any other value is a usage error.
 
 Examples:
 
@@ -290,14 +289,14 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
 tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data
 ```
 
-The script runs `stations build` for each provider into a temporary file, checks it,
-compresses it with `gzip -n -9` (with the same gzip, the same catalog gives the same bytes) and then replaces the
-file in `data/stations/`. A failed provider leaves its snapshot as it was, and so does a
-build with fewer than half the snapshot's stations unless `--force` is given. For each
-provider it prints the old and new station counts, how many ids were added and removed, and
-the sizes. The USGS build is one large request (about 22 MB), which a keyless run made in
-P10; set `MOV_USGS_API_KEY` if USGS rate-limits it. To review the content, compare
-`gzip -dc` of the old and new files.
+The script runs `stations build` for each provider into a temporary file, checks it, compresses
+it with `gzip -n -9` (with the same gzip, the same catalog gives the same bytes) and then
+replaces the file in `data/stations/`. A failed provider leaves its snapshot as it was, and so
+does a build with fewer than half the snapshot's stations unless `--force` is given. For each
+provider it prints the old and new station counts, how many ids were added and removed, and the
+sizes. The USGS build is one large request (about 22 MB), which a keyless run made in P10; set
+`MOV_USGS_API_KEY` if USGS rate-limits it. To review the content, compare `gzip -dc` of the old
+and new files.
 
 ## 5. Diagnostics
 
@@ -313,8 +312,8 @@ With `--diagnostics json`, each line is a JSON object instead:
 for scripts: `usage.<error>`, `file.<operation>`, `parse.<error>`, `netcdf.<operation>`,
 `format.<error>`, `warning.<warning>`, `hwm.<error>`, `fetch.<error>` (`fetch.no_data`,
 `fetch.http`, `fetch.deadline_exceeded`, ...), `fetch.<warning>` (`fetch.unit_failed`,
-`fetch.retried`, ...), `cancelled`, `no_data`, `out_of_memory` or `internal`. A fetch's message names the
-station, and the window or page that failed:
+`fetch.retried`, ...), `cancelled`, `no_data`, `out_of_memory` or `internal`. A fetch's message
+names the station, and the window or page that failed:
 `metocean-data: error: station 8729840: window [2026-09-01T00:00:00Z, 2026-10-01T00:00:00Z): ...`.
 `--quiet` drops the warnings; errors always print. Text taken from a file, a path or a
 server is printed with `\xNN` for a C0 control, DEL and every byte that is not UTF-8, with
@@ -356,9 +355,9 @@ doubled, so a hostile file cannot drive or disguise the terminal or forge an esc
 
 ## 8. For contributors
 
-The design is `docs/providers-design.md` §9; its Appendix B (§9.5, §9.6) lists where the
-build differs from it. `tides` and `harmonics` (`docs/harmonics-engine.md` §7.8) join this command line
-later.
+The design is `docs/providers-design.md` §9; its Appendix B (§9.5, §9.6) lists where the build
+differs from it. `tides` and `harmonics` (`docs/harmonics-engine.md` §7.8) join this command
+line later.
 
 | File | |
 |---|---|
