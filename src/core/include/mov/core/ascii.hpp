@@ -4,6 +4,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
+#include <cstddef>
 #include <string_view>
 
 // ASCII-only character and text helpers, constexpr and independent of the C
@@ -22,6 +24,24 @@ namespace mov::core::ascii {
 /// 0-9.
 [[nodiscard]] constexpr bool is_digit(char c) noexcept {
   return c >= '0' and c <= '9';
+}
+
+/// The most digits decode_decimal takes: 999,999,999 fits an int.
+inline constexpr std::size_t max_decimal_digits = 9;
+
+/// The value of a run of decimal digits ("" is 0); the one place a digit run
+/// becomes a number. Preconditions (asserted): every byte is a digit, which
+/// the caller checks first (`std::ranges::all_of(digits, is_digit)`), and
+/// there are at most max_decimal_digits of them, so the value cannot
+/// overflow.
+[[nodiscard]] constexpr int decode_decimal(std::string_view digits) noexcept {
+  assert(digits.size() <= max_decimal_digits);
+  int value = 0;
+  for (const char c : digits) {
+    assert(is_digit(c));
+    value = (value * 10) + (c - '0');
+  }
+  return value;
 }
 
 /// A-Z or a-z.

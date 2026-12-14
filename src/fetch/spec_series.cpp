@@ -9,6 +9,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/spec/coops.hpp"
+#include "mov/fetch/spec/finish.hpp"
 #include "mov/fetch/spec/series.hpp"
 #include "mov/io/part.hpp"
 
@@ -44,15 +45,7 @@ Columns series_of(coops::Result value) {
       std::move(value));
 }
 
-Columns series_of(io::Part part) {
-  auto by_key = std::move(part).into_columns();
-  Columns out;
-  out.reserve(by_key.size());
-  for (auto& [key, series] : by_key) {
-    out.push_back(std::move(series));
-  }
-  return out;
-}
+Columns series_of(io::Part part) { return columns_of(std::move(part)); }
 
 StationSeries series_of(
     std::variant<core::TimeSeries, core::DailySeries> value) {

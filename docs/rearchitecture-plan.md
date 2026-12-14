@@ -692,6 +692,16 @@ open. Do not guess; ask before proceeding past the phase that needs them.
     left with no series is dropped too (`station_skipped`, subject `no_series`). On
     2026-12-13 that was 1,139 series at 554 sites, and the ones queried served no data
     (`docs/providers-design.md` §7.1).
+46. **The macOS floor is Xcode 16.4 (decided 2026-12-14).** With it, `views::zip`,
+    `chunk_by`, `repeat`, `ranges::fold_left`, `contains` and `to` are used everywhere;
+    `enumerate`, `adjacent`/`pairwise`, `slide`, `chunk`, `stride`, `zip_transform`,
+    `join_with`, `cartesian_product`, `find_last`, `fold_left_first`,
+    `contains_subrange`, `as_const`, `as_rvalue`, `ranges::starts_with`, `append_range`
+    and the `ranges::iota` algorithm are not (libc++ 18 / GCC 14 gaps). CI pins Xcode
+    16.4; `docs/core-design.md` §1.1 has the rules.
+47. **`traverse` lives in core (decided 2026-12-14).** io's `detail::traverse` (map each
+    element to `expected`, first error wins) moved to `core::traverse`
+    (`mov/core/traverse.hpp`); there is no `traverse_` (for-each) variant.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

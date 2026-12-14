@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -15,8 +16,10 @@
 #include <variant>
 
 #include "mov/cli/series_output.hpp"
+#include "mov/core/enum_table.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/describe.hpp"
@@ -45,15 +48,8 @@ struct TokenRow {
 
 template <class R, std::size_t N, class E>
 constexpr bool in_order(const std::array<R, N>& rows, E last) {
-  if (static_cast<std::size_t>(last) + 1 != N) {
-    return false;
-  }
-  for (std::size_t i = 0; i < N; ++i) {
-    if (static_cast<std::size_t>(rows[i].code) != i) {
-      return false;
-    }
-  }
-  return true;
+  return static_cast<std::size_t>(last) + 1 == N and
+         core::indexed_by_enumerator(rows, &R::code);
 }
 
 template <class R, std::size_t N, class E>
@@ -404,6 +400,14 @@ Diagnostic describe(const io::Warning& warning,
       .message = where(file) + fetch::describe(warning),
       .subject = printable(warning.subject),
       .count = warning.count};
+}
+
+std::vector<Diagnostic> described(std::span<const io::Warning> warnings,
+                                  const std::filesystem::path& file) {
+  return core::to_vector(warnings |
+                         std::views::transform([&file](const io::Warning& w) {
+                           return describe(w, file);
+                         }));
 }
 
 Diagnostic describe(const UsageError& error) {

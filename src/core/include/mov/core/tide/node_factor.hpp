@@ -10,6 +10,8 @@
 #include <optional>
 #include <string_view>
 
+#include "mov/core/enum_table.hpp"
+
 namespace mov::core::tide {
 
 /// The SP 98 node-factor formulas (docs/harmonics-json.md Appendix A.3),
@@ -43,14 +45,7 @@ inline constexpr std::array<NodeFactor, node_factor_count> all_node_factors{
     NodeFactor::f227,  NodeFactor::f235};
 static_assert(static_cast<std::size_t>(NodeFactor::f235) + 1 ==
               node_factor_count);
-static_assert([] {
-  for (std::size_t i = 0; i < all_node_factors.size(); ++i) {
-    if (all_node_factors[i] != static_cast<NodeFactor>(i)) {
-      return false;
-    }
-  }
-  return true;
-}());
+static_assert(indexed_by_enumerator(all_node_factors));
 
 /// "unity" or "sp98-<n>". Each enumerator sits next to its token; the switch
 /// has no default, so a new enumerator without a token does not compile

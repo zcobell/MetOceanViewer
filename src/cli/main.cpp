@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <exception>
 #include <format>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -123,10 +124,8 @@ int main(int argc, char* argv[]) {
   std::vector<std::string_view> args;
   try {
     if (argc > 1) {
-      for (const char* arg :
-           std::span{argv, static_cast<std::size_t>(argc)}.subspan(1)) {
-        args.emplace_back(arg);
-      }
+      args = std::ranges::to<std::vector<std::string_view>>(
+          std::span{argv, static_cast<std::size_t>(argc)}.subspan(1));
     }
     if (const auto installed = cli::terminal::install_handlers();
         not installed) {

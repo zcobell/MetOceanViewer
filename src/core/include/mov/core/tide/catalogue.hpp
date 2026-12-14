@@ -444,11 +444,7 @@ using CatalogueSpan = std::span<const tide::CatalogueEntry>;
   while (first_digit > 0 and ascii::is_digit(name[first_digit - 1])) {
     --first_digit;
   }
-  std::int32_t species = 0;
-  for (const char c : name.substr(first_digit)) {
-    species = (species * 10) + (c - '0');
-  }
-  return species;
+  return ascii::decode_decimal(name.substr(first_digit));
 }
 
 /// No two names, catalogue names and aliases together, are equal ignoring

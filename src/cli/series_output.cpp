@@ -8,8 +8,10 @@
 #include <chrono>
 #include <cstddef>
 #include <expected>
+#include <functional>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -22,6 +24,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/total_size.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/io/csv_export.hpp"
 #include "mov/io/daily_at_station.hpp"
@@ -115,16 +118,17 @@ Written write_file(const FileOutput& output,
 
 // ---- assemble ---------------------------------------------------------------
 
-/// The sorted union of the columns' times.
+/// The sorted union of the columns' times: a left fold of set_union,
+/// O(k^2 n) for k columns of n times (k is a station's few columns).
 core::TimeAxis union_axis(std::span<const core::TimeSeries> columns) {
-  core::TimeAxis axis;
-  for (const core::TimeSeries& s : columns) {
-    core::TimeAxis merged;
-    merged.reserve(axis.size() + s.times().size());
-    std::ranges::set_union(axis, s.times(), std::back_inserter(merged));
-    axis = std::move(merged);
-  }
-  return axis;
+  return std::ranges::fold_left(
+      columns, core::TimeAxis{},
+      [](const core::TimeAxis& axis, const core::TimeSeries& s) {
+        core::TimeAxis merged;
+        merged.reserve(axis.size() + s.times().size());
+        std::ranges::set_union(axis, s.times(), std::back_inserter(merged));
+        return merged;
+      });
 }
 
 /// The series' samples on `axis` (a superset of its times), Missing
@@ -198,18 +202,17 @@ std::expected<io::Read<std::string>, io::Error> format_series(
   return text;
 }
 
+std::size_t daily_samples(std::span<const io::DailyAtStation> stations) {
+  return core::total_size(stations |
+                          std::views::transform(&io::DailyAtStation::data));
+}
+
 std::size_t samples_in(const SeriesData& data) {
-  return std::visit(core::Overloaded{[](const InstantSeries& t) {
-                                       return t.table.total_samples();
-                                     },
-                                     [](const Daily& d) {
-                                       std::size_t n = 0;
-                                       for (const io::DailyAtStation& s : d) {
-                                         n += s.data.size();
-                                       }
-                                       return n;
-                                     }},
-                    data);
+  return std::visit(
+      core::Overloaded{
+          [](const InstantSeries& t) { return t.table.total_samples(); },
+          [](const Daily& d) { return daily_samples(d); }},
+      data);
 }
 
 std::expected<InstantSeries, AssembleError> assemble(

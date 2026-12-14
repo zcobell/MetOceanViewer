@@ -34,7 +34,8 @@
 #endif
 
 #include "internal.hpp"
-#include "mov/io/detail/traverse.hpp"
+#include "mov/core/enum_table.hpp"
+#include "mov/core/traverse.hpp"
 #include "nc_call.hpp"
 
 static_assert(mov::io::nc::nc_max_name == NC_MAX_NAME);
@@ -64,12 +65,10 @@ constexpr Type type_of_id(int xtype) noexcept {
 
 // The two maps are inverse on every type but `other`, which has no id.
 constexpr bool bijective() noexcept {
-  for (std::size_t i = 0; i + 1 < nc_type_ids.size(); ++i) {
-    if (type_of_id(nc_type_ids.at(i)) != static_cast<Type>(i)) {
-      return false;
-    }
-  }
-  return type_of_id(NC_NAT) == Type::other and
+  return core::indexed_by_enumerator(
+             std::span{nc_type_ids}.first(nc_type_ids.size() - 1),
+             type_of_id) and
+         type_of_id(NC_NAT) == Type::other and
          static_cast<std::size_t>(Type::other) + 1 == nc_type_ids.size();
 }
 static_assert(bijective());
@@ -218,8 +217,8 @@ std::expected<VarInfo, NcError> Dataset::var_info(int varid, NcOp op) const {
       not done) {
     return std::unexpected{done.error()};
   }
-  auto dims = io::detail::traverse(
-      dimids, [&](int dimid) { return dim_info(dimid, op); });
+  auto dims =
+      core::traverse(dimids, [&](int dimid) { return dim_info(dimid, op); });
   if (not dims) {
     return std::unexpected{dims.error()};
   }
@@ -572,7 +571,7 @@ std::expected<std::vector<VarInfo>, NcError> File::variables() const {
         not done) {
       return std::unexpected{done.error()};
     }
-    return io::detail::traverse(
+    return core::traverse(
         varids, [&](int varid) { return var_info(varid, NcOp::inquire); });
   });
 }

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "model_netcdf.hpp"
+#include "mov/core/enum_table.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
@@ -86,15 +87,7 @@ constexpr std::array<DerivedRow, 5> derived_rows{{
      .inputs = wind_inputs},
 }};
 
-[[nodiscard]] constexpr bool rows_in_enumerator_order() noexcept {
-  for (std::size_t i = 0; i < derived_rows.size(); ++i) {
-    if (static_cast<std::size_t>(derived_rows[i].derived) != i) {
-      return false;
-    }
-  }
-  return true;
-}
-static_assert(rows_in_enumerator_order());
+static_assert(core::indexed_by_enumerator(derived_rows, &DerivedRow::derived));
 
 const DerivedRow& row_of(DflowDerived d) {
   return derived_rows[static_cast<std::size_t>(d)];

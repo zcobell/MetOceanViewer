@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -17,6 +18,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/total_size.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/fetch/spec/ndbc.hpp"
 #include "mov/fetch/spec/plan.hpp"
@@ -47,11 +49,7 @@ constexpr std::chrono::hours fresh_data{2};
   return s.size();
 }
 [[nodiscard]] std::size_t samples(const io::Part& part) {
-  std::size_t n = 0;
-  for (const auto& column : part.columns()) {
-    n += column.second.size();
-  }
-  return n;
+  return core::total_size(part.columns() | std::views::values);
 }
 [[nodiscard]] std::size_t samples(const cu::SeriesSet& set) {
   return set.size();

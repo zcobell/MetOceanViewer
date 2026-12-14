@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -60,6 +61,10 @@ using Written = std::expected<std::vector<io::Warning>, io::Error>;
     const SeriesData& data, TextFormat format, const core::StopToken& stop);
 
 [[nodiscard]] std::size_t samples_in(const SeriesData& data);
+
+/// The daily values of all the stations.
+[[nodiscard]] std::size_t daily_samples(
+    std::span<const io::DailyAtStation> stations);
 
 /// One station's columns as a fetch delivered them, for assemble().
 struct StationColumns {

@@ -53,7 +53,8 @@ Bug tags: `B#` = plan §1.2, `N#` = LF §14, `A#` = LF §13 ambiguity, `D#` = pl
 |---|---|
 | Floating `from_chars` (Apple libc++ lacks it through LLVM 20) | Only through `io::detail::parse_double`. Gate `__cpp_lib_to_chars >= 201611L`; the fallback is `strtod_l` / `_strtod_l` with an owned C locale object. Both implementations are always compiled and tested, and macOS runs the `strtod_l` path in production. |
 | `std::chrono::parse`, `std::chrono::tzdb`, `zoned_time`, `std::print` | Not used (missing or inline-only on Apple targets for LLVM 18–19). Dates are parsed by hand (`core::parse_utc_datetime`, `io::parse_cf_time_units`, `io::detail/civil_time.hpp`), all on `sys_time`. |
-| `views::zip`, `chunk_by`, `pairwise`, `enumerate`, `fold_left`, `join_with`, `ranges::to`, `ranges::iota` | Not used. Ordered folds use `std::accumulate` (and `transform_reduce` only where the join is exact); `TimeSeries::points()` is `iota \| transform`; runs of equal times are found with `find_if`. |
+| `views::zip`, `views::chunk_by`, `views::repeat`, `ranges::fold_left`, `ranges::contains`, `ranges::to` | Used (decision 46: the floor is Xcode 16.4, GCC 14, libc++ 18, MSVC 17.10). Probed without a guard, so an older library fails the build. A vector is collected with `core::to_vector(view)` (`to_vector.hpp`: one pass, one allocation when sized), not `ranges::to<std::vector>`: libstdc++ 14 has no `from_range` constructor, so a `transform` view is appended without a reserve, and libc++ (like MSVC's STL) walks a `filter` view twice to count it. Where `ranges::to` is used, only in its call form: the pipe form `view \| ranges::to<C>()` does not compile with Clang 20 and libstdc++ 14.2 (`forward_like` in the range adaptor closure). `zip` truncates to its shortest range: check equal sizes before zipping unless a type guarantees them. Bound every `iota`. Do not write through a `zip` over `vector<bool>` (proxy references). Ordered folds feeding golden values use `std::accumulate` or `fold_left` (same left-to-right order), never `reduce` / `transform_reduce`, unless the join is exact. |
+| `views::enumerate`, `adjacent`, `pairwise`(`_transform`), `slide`, `chunk`, `stride`, `zip_transform`, `join_with`, `cartesian_product`, `as_const`, `as_rvalue`; `ranges::find_last`, `fold_left_first`, `contains_subrange`, `starts_with`, `append_range`, `ranges::iota` (the algorithm) | Not used (missing from libc++ 18 or GCC 14). Instead: `zip(views::iota(0uz, n), r)` with a bounded `iota` for `enumerate`; `adjacent_find` or `zip(r, r \| views::drop(1))` for adjacent pairs; `core::joined`-style named helpers for `join_with`. |
 | `std::stop_token` | Not used (Apple libc++ ships it only with `-fexperimental-library`). `core::StopToken` (`stop_token.hpp`; `io::StopToken` in io) wraps a predicate, which also lets the app pass `QPromise::isCanceled`. It moved from io to core in Phase 3, as `Cancelled` did, so the tide engine can take it. |
 | `constexpr` `<cmath>` (`fabs`, `llround`; P0533) | Not used in constant expressions (Clang 20 with libstdc++ 14 refuses). `core/detail/numeric.hpp` works on the bit pattern. `constexpr std::isfinite` is detected by the probe, not required (MSVC STL). |
 | `constexpr` `variant` holding a `std::string` (`Unit`, `QuantityId`) | Production code never constant-evaluates one. Tests that do are gated by `MOV_TEST_CONSTEXPR_VARIANT` (`__cpp_lib_variant >= 202106L`; `tests/support/include/mov/test/toolchain.hpp`) and run the same check at run time on libc++ 18 and 19. |
@@ -72,7 +73,7 @@ GCC 14.2 and Clang 20.1, both with libstdc++ 14 (the Linux dev image):
 
 | Feature | GCC 14.2 | Clang 20.1 |
 |---|---|---|
-| `ranges::fold_left`, `views::zip`, `views::chunk_by`, `views::enumerate` | yes | yes |
+| `ranges::fold_left`, `contains`, `to`, `views::zip`, `chunk_by`, `repeat`, `views::enumerate` | yes | yes |
 | constexpr integer `from_chars`, constexpr `<chrono>` calendar, `expected` monadic ops | yes | yes |
 | constexpr `std::isfinite` | yes | yes |
 | constexpr `std::fabs`, `std::llround` | yes | **no** |
@@ -86,8 +87,8 @@ with 18):
 | `__cpp_lib_variant` | 202102 | 202102 | 202106 | the gate for constexpr `variant<string>` |
 | constexpr `variant` holding `std::string` (tested) | no | yes | yes | 19 works despite the macro; the gate stays on the macro |
 | `__cpp_lib_jthread` / `std::stop_token` | experimental only | experimental only | yes | probes SKIP |
-| `__cpp_lib_ranges_fold`, `_enumerate`, `_join_with`, `_slide` | no | no | no | not used |
-| `views::zip`, `views::chunk_by` | yes | yes | yes | `zip` has no macro in libc++; not used |
+| `__cpp_lib_ranges_fold`, `_enumerate`, `_join_with`, `_slide` | no | no | no | the macro is absent because `fold_left_first` is missing; `fold_left` itself is there (probed); the others are not used |
+| `views::zip` (and writes through it), `chunk_by`, `repeat`, `ranges::contains`, `ranges::to` | yes | yes | yes | used; `zip` has no macro in libc++ |
 | `__cpp_lib_to_chars` (floating) | no | no | no | `strtod_l` path |
 | `__cpp_lib_format` | no | 202110 | 202110 | `{:%FT%T}` of `sys_time` compiles in 18 anyway |
 | `__cpp_lib_constexpr_charconv`, `__cpp_lib_expected` | yes | yes | yes | |
@@ -104,8 +105,8 @@ tests, and a negative NaN is built from bits.
 
 - CI (`.github/workflows/ci.yml`): `ubuntu-24.04` with GCC 14 (build-test, sanitizers,
   coverage, format-compliance), Clang 20 (fuzz, clang-tidy) and libc++ 18 (`libcxx`);
-  `macos-15` with Xcode 16.2 pinned (Apple Clang 16, whose libc++ tracks LLVM 17–18: the
-  oldest toolchain supported; `macos-14` is retired on 2026-11-02); `windows-2022` with
+  `macos-15` with Xcode 16.4 pinned (Apple Clang 17, whose libc++ tracks LLVM 19: the
+  oldest toolchain supported, decision 46); `windows-2022` with
   MSVC. The macOS deployment target is 14.0: every gap above is header-only, so no
   feature in use needs a newer OS.
 - `dev-libcxx` (Clang + libc++ 18 on Linux) is the stand-in for Apple Clang and is a
@@ -157,7 +158,11 @@ false, when it names a deleted function, so tests wrap such checks in concepts.
 **`detail::` is the fence.** Names in `mov::core::detail` are not API even when a public
 header must declare them; the `core_detail_fence` test rejects any other layer naming
 one. Helpers other layers need are public (`ascii.hpp`, `utf8.hpp`, `overloaded.hpp`,
-`cancelled.hpp`). **One passkey:** `detail::CoreKey` (`detail/core_key.hpp`). Only
+`cancelled.hpp`), and so are the named algorithms every layer reuses: `traverse.hpp`
+(map to `expected`, first error wins; plan decision 47), `enum_table.hpp`
+(`indexed_by_enumerator`, the static_assert beside a table read by enumerator),
+`joined.hpp` (`joined` / `append_joined`, join with a separator, optionally through an emitter), `total_size.hpp`, `to_vector.hpp`,
+`ascii::decode_decimal` and `utf8_decode`. **One passkey:** `detail::CoreKey` (`detail/core_key.hpp`). Only
 `detail::CoreAccess` can make one, and `CoreAccess` is defined in
 `src/core/core_access.hpp`, which is on no other layer's include path. Every member that
 bypasses a class's own checks takes a `const CoreKey&`: the `TimeSeries` constructor from
@@ -715,7 +720,7 @@ and adds to `seen`, so `HwmStats::total` (= `seen`) `>= wet` cannot be violated.
 `operator==` is bit-for-bit (`bit_cast` of the fields). Welford is `operator+` with a
 one-observation right operand; there is no separate function. `wet_moments` is a
 constexpr, header-inline `views::transform(Moments::of)` into `std::accumulate`: an
-ordered left fold, not `ranges::fold_left` (libc++ lacks it) and not `reduce` /
+ordered left fold (as `ranges::fold_left` would be) and not `reduce` /
 `transform_reduce` (they may regroup; the join is only approximately associative).
 `hwm_stats` lives in `hwm_stats.cpp` (`std::sqrt`).
 
@@ -975,7 +980,7 @@ Rules for this section:
   `year_month_day` has a 16-bit year while a `Time` reaches about ±285,000 years, and
   neither the text readers nor the writers may build one out of range; goldens: `+max` is
   `287396-10-12T08:59:00.991Z`, `-max` is `-283457-03-21T15:00:59.009Z`), `reporting.hpp`,
-  `table_error.hpp`, `atomic_file.hpp`, `checked_product.hpp`, `traverse.hpp`,
+  `table_error.hpp`, `atomic_file.hpp`, `checked_product.hpp`,
   `adcirc_schema.hpp`, `station_groups.hpp`, `legacy_station_names.hpp`.
 - `parse_double`: the grammar `[+-]? (digits [. digits?] | . digits) ([eE] [+-]? digits)?`
   is checked by hand first, and only then does a converter run, so neither
@@ -1531,6 +1536,7 @@ src/core/include/mov/core/
   series_ops.hpp datum_shift.hpp                                       operations
   hwm.hpp hwm_stats.hpp                                                HWM
   ascii.hpp utf8.hpp overloaded.hpp cancelled.hpp stop_token.hpp      helpers other layers use
+  traverse.hpp enum_table.hpp joined.hpp total_size.hpp to_vector.hpp named algorithms
   enum_set.hpp required.hpp
   version.hpp
   windows.hpp daily_series.hpp                                         provider vocabulary (§2.13)

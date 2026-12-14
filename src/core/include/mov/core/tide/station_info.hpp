@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -70,12 +71,9 @@ static_assert(static_cast<std::size_t>(Analysis::published) + 1 ==
 
 [[nodiscard]] constexpr std::optional<Analysis> parse_analysis(
     std::string_view token) noexcept {
-  for (const Analysis a : all_analyses) {
-    if (to_token(a) == token) {
-      return a;
-    }
-  }
-  return std::nullopt;
+  const auto found = std::ranges::find(all_analyses, token,
+                                       [](Analysis a) { return to_token(a); });
+  return found == all_analyses.end() ? std::nullopt : std::optional{*found};
 }
 
 /// The standard deviations of a constant: amplitude >= 0, phase in

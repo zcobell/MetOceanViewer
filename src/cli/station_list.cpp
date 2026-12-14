@@ -9,6 +9,7 @@
 #include <expected>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,6 +19,7 @@
 #include "mov/cli/coops_products.hpp"
 #include "mov/cli/describe.hpp"
 #include "mov/cli/network_command.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/station.hpp"
@@ -57,10 +59,12 @@ std::string csv_row(const io::CatalogEntry<P>& e) {
 
 template <io::CatalogProvider P>
 std::string text_list(std::span<const io::CatalogEntry<P>> entries) {
-  std::size_t width = 2;
-  for (const auto& e : entries) {
-    width = std::max(width, e.station.id.value().size());
-  }
+  // The widest id, and at least 2.
+  const std::size_t width =
+      std::ranges::fold_left(entries | std::views::transform([](const auto& e) {
+                               return e.station.id.value().size();
+                             }),
+                             std::size_t{2}, std::ranges::max);
   std::string out;
   for (const auto& e : entries) {
     out +=
@@ -94,22 +98,16 @@ std::string day_text(std::optional<std::chrono::sys_days> day,
 /// The products `fetch coops` takes that the station offers, at their
 /// default interval (and in its station datum, which every station serves).
 std::string coops_offers(const core::Capabilities<Coops>& caps) {
-  std::string products;
-  for (const std::string_view name : coops_product_names()) {
+  const auto offered = [&caps](std::string_view name) {
     auto choice = coops_product(name, std::nullopt, core::coops::Datum::stnd);
     if (not choice) {
       choice = coops_product(name, std::nullopt, std::nullopt);
     }
-    if (choice and core::offered(caps, choice->product())) {
-      products += products.empty() ? "" : " ";
-      products += name;
-    }
-  }
-  std::string datums;
-  for (const std::string_view name : served_datum_names(caps)) {
-    datums += datums.empty() ? "" : " ";
-    datums += name;
-  }
+    return choice and core::offered(caps, choice->product());
+  };
+  const std::string products =
+      core::joined(coops_product_names() | std::views::filter(offered), " ");
+  const std::string datums = core::joined(served_datum_names(caps), " ");
   return std::format("products: {}\ndatums:   {}\n",
                      products.empty() ? "(none)" : products, datums);
 }

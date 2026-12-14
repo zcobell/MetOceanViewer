@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <chrono>
@@ -10,6 +11,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,12 +36,10 @@ namespace mov::core::tide {
 /// sources). "MSL" is one: `offsets.datum` may name it.
 [[nodiscard]] constexpr std::optional<VerticalDatum> parse_file_datum(
     std::string_view token) noexcept {
-  for (const VerticalDatum d : detail::all_datums) {
-    if (to_string(d) == token) {
-      return d;
-    }
-  }
-  return std::nullopt;
+  const auto found = std::ranges::find(
+      detail::all_datums, token, [](VerticalDatum d) { return to_string(d); });
+  return found == detail::all_datums.end() ? std::nullopt
+                                           : std::optional{*found};
 }
 
 /// The datums computed_datums may hold (docs/harmonics-json.md 8.5): the
@@ -91,12 +91,11 @@ static_assert(static_cast<std::size_t>(ComputableDatum::lat) + 1 ==
 /// The computable datum that is `d`, if `d` is one.
 [[nodiscard]] constexpr std::optional<ComputableDatum> computable(
     VerticalDatum d) noexcept {
-  for (const ComputableDatum c : all_computable_datums) {
-    if (vertical_datum(c) == d) {
-      return c;
-    }
-  }
-  return std::nullopt;
+  const auto found =
+      std::ranges::find(all_computable_datums, d,
+                        [](ComputableDatum c) { return vertical_datum(c); });
+  return found == all_computable_datums.end() ? std::nullopt
+                                              : std::optional{*found};
 }
 
 /// The file token: "HAT", "MLLW".

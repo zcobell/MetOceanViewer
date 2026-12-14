@@ -13,11 +13,13 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/paging.hpp"
@@ -225,23 +227,25 @@ template <class Link>
 template <class Link>
 [[nodiscard]] std::vector<DailyUnit<Link>> initial(
     const DataRequest<core::usgs::Daily>& request) {
-  std::vector<DailyUnit<Link>> units;
   const auto epochs = request.series().epochs();
-  for (std::uint32_t e = 0; e < epochs.size(); ++e) {
+  const auto unit = [&epochs](std::uint32_t e) {
     const core::DayRange days = epochs[e].range();
     const auto pages = max_pages(
         {.span =
              std::chrono::duration_cast<std::chrono::milliseconds>(days.size()),
          .cadence = std::chrono::days{1},
          .page_rows = page_rows});
-    units.push_back(DailyUnit<Link>{
+    return DailyUnit<Link>{
         .epoch = e,
         .days = days,
         .page = {
             .guard = PageGuard<Link, std::chrono::local_days>::first(pages),
-            .link = std::nullopt}});
-  }
-  return units;
+            .link = std::nullopt}};
+  };
+  return core::to_vector(
+      std::views::iota(std::uint32_t{0},
+                       static_cast<std::uint32_t>(epochs.size())) |
+      std::views::transform(unit));
 }
 
 /// The epoch a unit fetches (its series id and range go into the target).

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace mov::core {
@@ -79,9 +80,13 @@ inline constexpr std::array<Utf8Form, 9> utf8_forms{{
 
 }  // namespace detail
 
-/// The length of the well-formed sequence at the start of `s`, or 0.
+/// The length of the well-formed sequence at the start of `s`, or 0 (also
+/// for an empty `s`).
 [[nodiscard]] constexpr std::size_t utf8_sequence_length(
     std::string_view s) noexcept {
+  if (s.empty()) {
+    return 0;
+  }
   const auto byte = [s](std::size_t i) {
     return static_cast<std::uint8_t>(s[i]);
   };
@@ -96,12 +101,42 @@ inline constexpr std::array<Utf8Form, 9> utf8_forms{{
       not detail::in_range(byte(1), form->second_lo, form->second_hi)) {
     return 0;
   }
-  for (std::size_t i = 2; i < form->length; ++i) {
-    if (not detail::in_range(byte(i), 0x80, 0xBF)) {
-      return 0;
-    }
+  const bool continued =
+      form->length <= 2 or
+      std::ranges::all_of(s.substr(2, form->length - 2), [](char c) {
+        return detail::in_range(static_cast<std::uint8_t>(c), 0x80, 0xBF);
+      });
+  return continued ? form->length : 0;
+}
+
+/// A well-formed UTF-8 sequence: its code point and its length in bytes.
+struct Utf8Sequence {
+  char32_t code_point;
+  std::size_t length;
+
+  friend constexpr bool operator==(const Utf8Sequence&,
+                                   const Utf8Sequence&) = default;
+};
+
+/// The code point of the well-formed sequence at the start of `s` and its
+/// length, or nullopt when `s` is empty or does not start with one (the rule
+/// of utf8_sequence_length, Unicode table 3-7).
+[[nodiscard]] constexpr std::optional<Utf8Sequence> utf8_decode(
+    std::string_view s) noexcept {
+  const std::size_t length = utf8_sequence_length(s);
+  if (length == 0) {
+    return std::nullopt;
   }
-  return form->length;
+  // The payload bits of the lead byte, by sequence length.
+  constexpr std::array<std::uint8_t, 5> lead_mask{0x00, 0x7F, 0x1F, 0x0F, 0x07};
+  const auto lead = static_cast<char32_t>(static_cast<std::uint8_t>(s[0]) &
+                                          lead_mask[length]);
+  const char32_t code_point = std::ranges::fold_left(
+      s.substr(1, length - 1), lead, [](char32_t cp, char c) {
+        return (cp << 6U) |
+               static_cast<char32_t>(static_cast<std::uint8_t>(c) & 0x3FU);
+      });
+  return Utf8Sequence{.code_point = code_point, .length = length};
 }
 
 /// Well-formed UTF-8: no stray continuation bytes, overlong forms,

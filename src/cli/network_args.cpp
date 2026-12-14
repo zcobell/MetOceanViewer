@@ -30,6 +30,7 @@
 #include "mov/cli/to_command.hpp"
 #include "mov/core/ascii.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -58,12 +59,12 @@ using Options = std::span<const OptionSpec>;
 std::expected<void, UsageError> refuse(const CommandSpec& command,
                                        const Scanned& scanned, Options options,
                                        std::string_view why) {
-  for (const OptionSpec& option : options) {
-    if (scanned.has(option)) {
-      return Usage{usage(UsageErrc::not_applicable, command, option.name, why)};
-    }
+  const auto given = std::ranges::find_if(
+      options, [&scanned](const OptionSpec& o) { return scanned.has(o); });
+  if (given == options.end()) {
+    return {};
   }
-  return {};
+  return Usage{usage(UsageErrc::not_applicable, command, given->name, why)};
 }
 
 std::expected<std::string_view, UsageError> required(const CommandSpec& command,
@@ -392,23 +393,9 @@ constexpr std::array coops_refused{
     parameter_option, series_option, sublocation_option, daily_option,
     statistic_option, column_option, api_key_file_option};
 
-std::string product_list() {
-  std::string out;
-  for (const std::string_view name : coops_product_names()) {
-    out += out.empty() ? "" : ", ";
-    out += name;
-  }
-  return out;
-}
+std::string product_list() { return core::joined(coops_product_names(), ", "); }
 
-std::string datum_list() {
-  std::string out;
-  for (const std::string_view name : coops_datum_names()) {
-    out += out.empty() ? "" : ", ";
-    out += name;
-  }
-  return out;
-}
+std::string datum_list() { return core::joined(coops_datum_names(), ", "); }
 
 UsageError product_error(const CommandSpec& command, const Scanned& scanned,
                          std::string_view product, CoopsProductErrc code) {
@@ -657,12 +644,7 @@ constexpr std::array ndbc_refused{
     daily_option,     statistic_option, api_key_file_option};
 
 std::string token_list() {
-  std::string out;
-  for (const std::string_view name : io::wire::ndbc::stdmet_tokens()) {
-    out += out.empty() ? "" : ", ";
-    out += name;
-  }
-  return out;
+  return core::joined(io::wire::ndbc::stdmet_tokens(), ", ");
 }
 
 std::expected<std::vector<core::QuantityId>, UsageError> parse_columns(
@@ -908,15 +890,16 @@ constexpr std::array verb_rules{
 std::expected<void, UsageError> refuse_for_verb(const CommandSpec& command,
                                                 const Scanned& scanned,
                                                 StationsVerb verb) {
-  for (const VerbRule& rule : verb_rules) {
-    if (scanned.has(rule.option) and not rule.applies.has(verb)) {
-      return Usage{
-          usage(UsageErrc::not_applicable, command, rule.option.name,
-                std::format("not an option of 'stations {}'",
-                            verb_words[static_cast<std::size_t>(verb)]))};
-    }
+  const auto refused =
+      std::ranges::find_if(verb_rules, [&](const VerbRule& rule) {
+        return scanned.has(rule.option) and not rule.applies.has(verb);
+      });
+  if (refused == verb_rules.end()) {
+    return {};
   }
-  return {};
+  return Usage{usage(UsageErrc::not_applicable, command, refused->option.name,
+                     std::format("not an option of 'stations {}'",
+                                 verb_words[static_cast<std::size_t>(verb)]))};
 }
 
 std::expected<ListFormat, UsageError> parse_list_format(

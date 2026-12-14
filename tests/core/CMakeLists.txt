@@ -27,6 +27,7 @@ mov_add_test(
         test_datum_constexpr.cpp
         test_quantity_constexpr.cpp
         test_toolchain_probe_constexpr.cpp
+        test_algorithms_constexpr.cpp
         test_timeseries_constexpr.cpp
         test_station_constexpr.cpp
         test_station_table_constexpr.cpp

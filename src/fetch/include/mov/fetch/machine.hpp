@@ -10,10 +10,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -25,6 +27,7 @@
 #include "mov/core/cancelled.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/origin.hpp"
 #include "mov/fetch/policy.hpp"
@@ -347,9 +350,7 @@ class Machine {
       return;
     }
     Trail trail{.warnings = plan_order_warnings(), .stats = stats_};
-    for (io::Warning& w : m.value->warnings) {
-      trail.warnings.emplace_back(std::move(w));
-    }
+    std::ranges::move(m.value->warnings, std::back_inserter(trail.warnings));
     phase_ = Phase::finished;
     cx.out.emplace_back(Finish<Value>{Fetched<Value>{
         .value = std::move(m.value->value), .trail = std::move(trail)}});
@@ -568,11 +569,11 @@ class Machine {
 
   /// Appends a unit's node; launch() starts it.
   void add_node(Unit unit, std::vector<std::uint32_t> path) {
-    std::vector<Slot> exchanges;
-    for (Target& t : S::targets(request_, unit)) {
-      const Origin origin = S::origin(t);
-      exchanges.push_back(Slot{.target = std::move(t), .origin = origin});
-    }
+    auto exchanges = core::to_vector(
+        S::targets(request_, unit) | std::views::transform([](Target& t) {
+          const Origin origin = S::origin(t);  // before the move
+          return Slot{.target = std::move(t), .origin = origin};
+        }));
     UnitLabel label = S::label(request_, unit);
     nodes_.push_back(Node{.unit = std::move(unit),
                           .label = std::move(label),
@@ -644,19 +645,16 @@ class Machine {
   }
 
   [[nodiscard]] std::vector<Result> take_results(std::size_t index) {
-    std::vector<Result> results;
-    for (Slot& s : nodes_[index].exchanges) {
-      results.push_back(std::move(std::get<Done>(s.state).result));
-    }
-    return results;
+    return core::to_vector(nodes_[index].exchanges |
+                           std::views::transform([](Slot& s) {
+                             return std::move(std::get<Done>(s.state).result);
+                           }));
   }
 
   /// The exchanges' io warnings and Retried, in slot order.
   void keep_warnings(Node& n) {
     for (Slot& s : n.exchanges) {
-      for (io::Warning& w : s.warnings) {
-        n.warnings.emplace_back(std::move(w));
-      }
+      std::ranges::move(s.warnings, std::back_inserter(n.warnings));
       s.warnings.clear();
       if (s.attempts > 1 and std::holds_alternative<Done>(s.state)) {
         n.warnings.emplace_back(
@@ -671,7 +669,7 @@ class Machine {
     keep_warnings(n);
     auto* received = std::get_if<Received<Parsed>>(&outcome);
     if (received == nullptr) {
-      n.status = Settled{.has_data = false};
+      leave_running(n, Settled{.has_data = false});
       return;
     }
     for (std::uint32_t i = 0; const Result& r : received->slot_results()) {
@@ -682,7 +680,7 @@ class Machine {
       ++i;
     }
     Part part = S::into_part(std::move(*received));
-    n.status = Settled{.has_data = S::has_data(part)};
+    leave_running(n, Settled{.has_data = S::has_data(part)});
     n.part = std::move(part);
   }
 
@@ -731,7 +729,7 @@ class Machine {
     drop_slots(index, cx);
     n.warnings.emplace_back(
         FetchWarning{UnitFailed{.unit = n.label, .error = error}});
-    n.status = Failed{.error = std::move(error)};
+    leave_running(n, Failed{.error = std::move(error)});
     report_progress(cx);
     maybe_finish(cx);
   }
@@ -760,12 +758,18 @@ class Machine {
     }
   }
 
-  [[nodiscard]] std::uint32_t done() const {
-    return static_cast<std::uint32_t>(
-        std::ranges::count_if(nodes_, [](const Node& n) {
-          return not std::holds_alternative<Running>(n.status);
-        }));
+  /// A unit settles or fails, once: the only place a status leaves
+  /// Running, so done_ counts the nodes that are not Running.
+  void leave_running(Node& n, Status status) {
+    assert(std::holds_alternative<Running>(n.status));
+    assert(not std::holds_alternative<Running>(status));
+    n.status = std::move(status);
+    ++done_;
   }
+
+  /// The units that are no longer Running: kept as they leave it, since a
+  /// recount per event is quadratic over a fetch of max_units units.
+  [[nodiscard]] std::uint32_t done() const { return done_; }
 
   void report_progress(const Context& cx) const {
     cx.out.emplace_back(Progress{
@@ -776,10 +780,8 @@ class Machine {
 
   /// Node indices in plan order.
   [[nodiscard]] std::vector<std::size_t> plan_order() const {
-    std::vector<std::size_t> order(nodes_.size());
-    for (std::size_t i = 0; i < order.size(); ++i) {
-      order[i] = i;
-    }
+    auto order =
+        core::to_vector(std::views::iota(std::size_t{0}, nodes_.size()));
     std::ranges::sort(order, {}, [&](std::size_t i) -> const auto& {
       return nodes_[i].path;
     });
@@ -788,11 +790,11 @@ class Machine {
 
   [[nodiscard]] std::vector<Warning> plan_order_warnings() {
     std::vector<Warning> warnings;
-    for (const std::size_t i : plan_order()) {
-      for (Warning& w : nodes_[i].warnings) {
-        warnings.push_back(std::move(w));
-      }
-    }
+    std::ranges::move(
+        plan_order() | std::views::transform([this](std::size_t i) -> auto& {
+          return nodes_[i].warnings;
+        }) | std::views::join,
+        std::back_inserter(warnings));
     return warnings;
   }
 
@@ -835,12 +837,10 @@ class Machine {
 
   void finish_failure(Steps& out, Error error, std::optional<UnitLabel> unit) {
     Abort abort;
-    for (const auto& entry : in_flight_) {
-      abort.exchanges.push_back(entry.first);
-    }
-    for (const auto& entry : parsing_) {
-      abort.parses.push_back(entry.first);
-    }
+    std::ranges::copy(in_flight_ | std::views::keys,
+                      std::back_inserter(abort.exchanges));
+    std::ranges::copy(parsing_ | std::views::keys,
+                      std::back_inserter(abort.parses));
     if (not abort.exchanges.empty() or not abort.parses.empty()) {
       out.emplace_back(std::move(abort));
     }
@@ -862,6 +862,7 @@ class Machine {
   std::optional<TimerId> deadline_timer_;
   std::array<std::optional<core::Time>, every_origin.size()> cool_until_{};
   std::uint32_t next_id_;
+  std::uint32_t done_ = 0;  // nodes_ not Running (leave_running)
   core::Time latest_now_{};
   Stats stats_{};
   Phase phase_ = Phase::running;

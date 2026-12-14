@@ -10,11 +10,13 @@
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <variant>
 
+#include "mov/core/enum_table.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
@@ -50,15 +52,8 @@ struct Row {
 
 template <class E, std::size_t N>
 constexpr bool in_order(const std::array<Row<E>, N>& rows, E last) {
-  if (static_cast<std::size_t>(last) + 1 != N) {
-    return false;
-  }
-  for (std::size_t i = 0; i < N; ++i) {
-    if (static_cast<std::size_t>(rows[i].code) != i) {
-      return false;
-    }
-  }
-  return true;
+  return static_cast<std::size_t>(last) + 1 == N and
+         core::indexed_by_enumerator(rows, &Row<E>::code);
 }
 
 template <class E, std::size_t N>
@@ -445,19 +440,6 @@ static_assert(in_order(warning_codes, WarningCode::station_lists_disagree));
   return u ? printable(core::symbol(*u)) : std::string{"no unit"};
 }
 
-/// The code point of a well-formed sequence of `length` bytes.
-[[nodiscard]] char32_t code_point(std::string_view sequence) {
-  const auto byte = [&](std::size_t i) {
-    return static_cast<unsigned char>(sequence[i]);
-  };
-  constexpr std::array<unsigned, 5> lead_mask{0U, 0x7FU, 0x1FU, 0x0FU, 0x07U};
-  char32_t cp = byte(0) & lead_mask.at(sequence.size());
-  for (std::size_t k = 1; k < sequence.size(); ++k) {
-    cp = (cp << 6U) | (byte(k) & 0x3FU);
-  }
-  return cp;
-}
-
 /// C0, DEL and C1.
 [[nodiscard]] constexpr bool is_control(char32_t c) {
   return c < 0x20U or (c >= 0x7FU and c <= 0x9FU);
@@ -648,14 +630,14 @@ std::string printable(std::string_view text) {
     }
   };
   while (not text.empty()) {
-    const std::size_t length = core::utf8_sequence_length(text);
-    if (length == 0) {
+    const std::optional<core::Utf8Sequence> decoded = core::utf8_decode(text);
+    if (not decoded) {
       escape_bytes(text.substr(0, 1));  // not UTF-8: each bad byte as itself
       text.remove_prefix(1);
       continue;
     }
+    const auto [cp, length] = *decoded;
     const std::string_view sequence = text.substr(0, length);
-    const char32_t cp = code_point(sequence);
     if (cp == U'\\') {
       out += "\\\\";  // so an escape in the text cannot pass for ours
     } else if (cp < 0x80U and is_control(cp)) {
@@ -672,10 +654,10 @@ std::string printable(std::string_view text) {
 
 std::string printable_path(const std::filesystem::path& path) {
   const std::u8string utf8 = path.generic_u8string();
-  std::string bytes(utf8.size(), '\0');
-  for (std::size_t i = 0; i < utf8.size(); ++i) {
-    bytes[i] = static_cast<char>(utf8[i]);
-  }
+  const auto bytes =
+      std::ranges::to<std::string>(utf8 | std::views::transform([](char8_t c) {
+                                     return static_cast<char>(c);
+                                   }));
   return printable(std::string_view{bytes});
 }
 

@@ -7,7 +7,9 @@
 #include <array>
 #include <cstddef>
 #include <format>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -20,6 +22,7 @@
 #include "mov/cli/outcome.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/hwm_stats.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/hwm_file.hpp"
@@ -150,14 +153,16 @@ std::string json_number(const std::optional<double>& value) {
 }
 
 std::string json_report(const Report& r) {
-  std::string breaks;
-  std::string counts;
-  for (std::size_t i = 0; i < r.breaks.as_given().size(); ++i) {
-    breaks += std::format("{}{}", i == 0 ? "" : ",", r.break_text(i));
-  }
-  for (std::size_t bin = 0; bin < ClassCounts::bin_count; ++bin) {
-    counts += std::format("{}{}", bin == 0 ? "" : ",", r.counts.in_bin(bin));
-  }
+  const std::string breaks = core::joined(
+      std::views::iota(std::size_t{0}, r.breaks.as_given().size()) |
+          std::views::transform(
+              [&r](std::size_t i) { return r.break_text(i); }),
+      ",");
+  const std::string counts = core::joined(
+      std::views::iota(std::size_t{0}, ClassCounts::bin_count), ",",
+      [&r](std::string& out, std::size_t bin) {
+        std::format_to(std::back_inserter(out), "{}", r.counts.in_bin(bin));
+      });
   return std::format(
       "{{\"format\":\"metoceanviewer-hwm-stats\",\"version\":\"1.0\","
       "\"unit\":\"{}\",\"marks\":{},\"wet\":{},\"dry\":{},\"fit\":\"{}\","

@@ -23,6 +23,7 @@
 #include "mov/cli/to_command.hpp"
 #include "mov/core/ascii.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 
 namespace mov::cli::args {
 
@@ -246,11 +247,10 @@ std::optional<std::size_t> parse_index(std::string_view text) {
 }
 
 std::vector<std::string_view> split_commas(std::string_view text) {
-  std::vector<std::string_view> parts;
-  for (const auto part : std::views::split(text, ',')) {
-    parts.emplace_back(part.begin(), part.end());
-  }
-  return parts;
+  return core::to_vector(std::views::split(text, ',') |
+                         std::views::transform([](auto part) {
+                           return std::string_view(part.begin(), part.end());
+                         }));
 }
 
 std::expected<core::Time, UsageError> parse_time(const CommandSpec& command,

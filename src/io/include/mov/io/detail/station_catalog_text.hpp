@@ -17,6 +17,7 @@
 #include <variant>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/enum_table.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -129,12 +130,7 @@ inline constexpr std::array predictions_tokens{
 template <class E, std::size_t N>
 [[nodiscard]] constexpr bool in_enumerator_order(
     const std::array<TokenRow<E>, N>& rows) noexcept {
-  for (std::size_t i = 0; i < N; ++i) {
-    if (static_cast<std::size_t>(rows[i].value) != i) {
-      return false;
-    }
-  }
-  return true;
+  return core::indexed_by_enumerator(rows, &TokenRow<E>::value);
 }
 static_assert(in_enumerator_order(observed_tokens) and
               observed_tokens.size() == core::coops::every_observed.size());

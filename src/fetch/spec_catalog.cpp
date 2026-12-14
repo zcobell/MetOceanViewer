@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <iterator>
-#include <span>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -19,6 +19,8 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/total_size.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/paging.hpp"
 #include "mov/fetch/plan/coops.hpp"
@@ -83,13 +85,10 @@ ListPage page_of(wc::StationList list, std::vector<wc::StationRecord> records) {
 
 std::expected<std::vector<ListUnit>, Error> CoopsListsSpec::initial(
     const Request& /*request*/, core::Time /*now*/) {
-  std::vector<ListUnit> units;
-  units.reserve(wc::every_station_list.size());
-  for (const wc::StationList list : wc::every_station_list) {
-    units.push_back(
-        ListUnit{.list = list, .request = wc::station_list_target(list)});
-  }
-  return units;
+  return core::to_vector(
+      wc::every_station_list | std::views::transform([](wc::StationList list) {
+        return ListUnit{.list = list, .request = wc::station_list_target(list)};
+      }));
 }
 
 UnitLabel CoopsListsSpec::label(const Request& /*request*/,
@@ -169,17 +168,17 @@ std::expected<DatumsRequest, Failure> CoopsBind::bind(
 std::expected<std::vector<DatumsUnit>, Error> CoopsDatumsSpec::initial(
     const Request& request, core::Time /*now*/) {
   coops::DatumStations stations;
-  stations.stations.reserve(request.entries.size());
-  for (const CoopsEntry& entry : request.entries) {
-    stations.stations.push_back(entry.station.id);
-  }
-  std::vector<DatumsUnit> units;
-  for (coops::DatumStation& u : coops::initial(stations)) {
-    io::wire::Composed spelled = wc::datums_target(u.station);
-    units.push_back(
-        DatumsUnit{.station = std::move(u), .request = std::move(spelled)});
-  }
-  return units;
+  stations.stations = core::to_vector(
+      request.entries | std::views::transform([](const CoopsEntry& entry) {
+        return entry.station.id;
+      }));
+  return core::to_vector(coops::initial(stations) |
+                         std::views::transform([](coops::DatumStation& u) {
+                           io::wire::Composed spelled =
+                               wc::datums_target(u.station);
+                           return DatumsUnit{.station = std::move(u),
+                                             .request = std::move(spelled)};
+                         }));
 }
 
 std::expected<io::Read<io::CoopsCatalog>, Error> CoopsDatumsSpec::merge(
@@ -260,10 +259,8 @@ std::expected<io::Read<io::UsgsCatalog>, Error> UsgsCatalogSpec::merge(
     return cancelled();
   }
   std::vector<wu::SiteSeries> rows;
-  for (Part& part : parts) {
-    rows.insert(rows.end(), std::make_move_iterator(part.begin()),
-                std::make_move_iterator(part.end()));
-  }
+  rows.reserve(core::total_size(parts));
+  std::ranges::move(parts | std::views::join, std::back_inserter(rows));
   return catalog_of<core::provider::Usgs>(request.header,
                                           group_sites(std::move(rows)));
 }
@@ -297,18 +294,16 @@ namespace {
          series.validity.last().has_value();
 }
 
-// The rows' series that have a period of record; `undated` counts the rest.
-[[nodiscard]] std::vector<core::usgs::SeriesInfo> dated_series(
-    std::span<wu::SiteSeries> rows, std::size_t& undated) {
-  std::vector<core::usgs::SeriesInfo> series;
-  for (wu::SiteSeries& row : rows) {
-    if (has_period(row.series)) {
-      series.push_back(std::move(row.series));
-    } else {
-      ++undated;
-    }
-  }
-  return series;
+// The rows' series that have a period of record, moved out of the rows.
+template <std::ranges::forward_range Rows>
+[[nodiscard]] std::vector<core::usgs::SeriesInfo> dated_series(Rows&& rows) {
+  return core::to_vector(std::forward<Rows>(rows) |
+                         std::views::filter([](const wu::SiteSeries& row) {
+                           return has_period(row.series);
+                         }) |
+                         std::views::transform([](wu::SiteSeries& row) {
+                           return std::move(row.series);
+                         }));
 }
 
 }  // namespace
@@ -319,25 +314,29 @@ io::Read<std::vector<UsgsEntry>> group_sites(std::vector<wu::SiteSeries> rows) {
   std::size_t duplicate = 0;
   std::size_t undated = 0;
   std::size_t no_series = 0;
-  for (auto first = rows.begin(); first != rows.end();) {
-    const auto last = std::find_if(first, rows.end(), [&](const auto& row) {
-      return not(row.station == first->station);
-    });
-    auto series = dated_series(std::span{first, last}, undated);
+  // One run of rows per station. Only .series is moved out of a run; the
+  // grouping reads .station.
+  const auto same_station = [](const wu::SiteSeries& a,
+                               const wu::SiteSeries& b) {
+    return a.station == b.station;
+  };
+  for (auto site : rows | std::views::chunk_by(same_station)) {
+    auto series = dated_series(site);
+    undated += std::ranges::size(site) - series.size();
+    const wu::SiteSeries& first = site.front();
     if (series.empty()) {
       ++no_series;
     } else if (auto set = core::usgs::SeriesSet::make(std::move(series))) {
       entries.push_back(UsgsEntry{.station =
                                       core::GaugeStation<core::provider::Usgs>{
-                                          .id = first->station,
-                                          .name = first->name,
-                                          .location = first->location,
+                                          .id = first.station,
+                                          .name = first.name,
+                                          .location = first.location,
                                           .validity = {}},
                                   .caps = {.series = *std::move(set)}});
     } else {
       ++duplicate;
     }
-    first = last;
   }
   std::vector<io::Warning> warnings;
   const auto count = [&warnings](io::WarningCode code, std::string_view subject,
@@ -366,18 +365,13 @@ std::expected<io::Read<io::NdbcCatalog>, Error> NdbcCatalogSpec::merge(
   if (stop.stop_requested()) {
     return cancelled();
   }
-  std::vector<NdbcEntry> entries;
-  std::size_t skipped = 0;
-  for (Part& part : parts) {
-    for (wn::StationRecord& record : part) {
-      if (not serves_standard_met(record)) {
-        ++skipped;
-        continue;
-      }
-      entries.push_back(NdbcEntry{.station = std::move(record.station),
-                                  .caps = std::move(record.caps)});
-    }
-  }
+  auto entries = core::to_vector(
+      parts | std::views::join | std::views::filter(serves_standard_met) |
+      std::views::transform([](wn::StationRecord& record) {
+        return NdbcEntry{.station = std::move(record.station),
+                         .caps = std::move(record.caps)};
+      }));
+  const std::size_t skipped = core::total_size(parts) - entries.size();
   std::vector<io::Warning> warnings;
   if (skipped > 0) {
     warnings.push_back(io::Warning{.code = io::WarningCode::station_skipped,

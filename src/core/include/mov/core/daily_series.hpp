@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <chrono>
@@ -120,12 +121,10 @@ inline constexpr std::array<StatisticScaleRow, 8> statistic_scales{{
 
 [[nodiscard]] constexpr StatisticScale statistic_scale(
     const usgs::StatisticId& statistic) noexcept {
-  for (const detail::StatisticScaleRow& row : detail::statistic_scales) {
-    if (row.statistic == statistic) {
-      return row.scale;
-    }
-  }
-  return StatisticScale::unknown;
+  const auto found = std::ranges::find(detail::statistic_scales, statistic,
+                                       &detail::StatisticScaleRow::statistic);
+  return found == detail::statistic_scales.end() ? StatisticScale::unknown
+                                                 : found->scale;
 }
 
 /// Whether the whole affine map applies (a point statistic). io's

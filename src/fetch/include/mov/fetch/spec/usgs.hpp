@@ -10,9 +10,13 @@
 // Verbatim, followed under fetch's PageGuard and the OffsetEcho rule of
 // §4.9.
 
+#include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -24,6 +28,8 @@
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/total_size.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/paging.hpp"
 #include "mov/fetch/plan/usgs.hpp"
@@ -77,18 +83,15 @@ template <class PlanUnit>
 [[nodiscard]] std::expected<std::vector<Spelled<PlanUnit>>, Error>
 spelled_successors(std::expected<std::vector<PlanUnit>, Error> successors) {
   return std::move(successors).transform([](std::vector<PlanUnit> units) {
-    std::vector<Spelled<PlanUnit>> out;
-    out.reserve(units.size());
-    for (PlanUnit& u : units) {
-      // A successor is always a followed link (continue_chain makes it
-      // from one), so none is skipped.
-      if (u.page.link) {
-        io::wire::Target request{*u.page.link};
-        out.push_back(Spelled<PlanUnit>{.plan = std::move(u),
-                                        .request = std::move(request)});
-      }
-    }
-    return out;
+    return core::to_vector(units | std::views::transform([](PlanUnit& u) {
+                             // A successor is always a followed link
+                             // (continue_chain makes it from one).
+                             assert(u.page.link);
+                             io::wire::Target request{*u.page.link};
+                             return Spelled<PlanUnit>{
+                                 .plan = std::move(u),
+                                 .request = std::move(request)};
+                           }));
   });
 }
 
@@ -175,10 +178,8 @@ struct SeriesSpec {
       return std::unexpected{Error{core::Cancelled{}}};
     }
     std::vector<core::usgs::SeriesInfo> rows;
-    for (auto& part : parts) {
-      rows.insert(rows.end(), std::make_move_iterator(part.begin()),
-                  std::make_move_iterator(part.end()));
-    }
+    rows.reserve(core::total_size(parts));
+    std::ranges::move(parts | std::views::join, std::back_inserter(rows));
     if constexpr (for_picker) {
       return series_set_of(std::move(rows));
     } else {

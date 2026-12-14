@@ -13,6 +13,7 @@
 #include <expected>
 #include <functional>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -221,6 +222,9 @@ namespace mov::core::detail {
 /// only in case (docs/harmonics-json.md 7.1).
 [[nodiscard]] constexpr bool less_ignoring_case(std::string_view a,
                                                 std::string_view b) noexcept {
+  // A plain loop, not ranges::lexicographical_compare: this runs in the
+  // constant-evaluated names_unique sort, where the ranges form costs ~30%
+  // more evaluation steps (see the note at the top of this file).
   const std::size_t n = a.size() < b.size() ? a.size() : b.size();
   for (std::size_t i = 0; i < n; ++i) {
     const char x = ascii::to_lower(a[i]);
@@ -387,11 +391,10 @@ class Argument {
   [[nodiscard]] constexpr double u_deg(const NodalTerms& n) const noexcept {
     const std::array<double, 7> terms{n.xi, n.nu, n.nu1, n.two_nu2,
                                       n.Q,  n.R,  n.Qu};
-    double sum = 0.0;
-    for (std::size_t i = 0; i < terms.size(); ++i) {
-      sum += static_cast<double>(u_[i]) * terms[i];
-    }
-    return sum;
+    static_assert(std::tuple_size_v<decltype(terms)> ==
+                  std::tuple_size_v<decltype(u_)>);
+    // A left fold in index order (not transform_reduce, which may regroup).
+    return std::inner_product(u_.begin(), u_.end(), terms.begin(), 0.0);
   }
 
   /// f = product over formulas of node_factor(formula, n)^exponent.
