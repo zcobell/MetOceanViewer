@@ -8,7 +8,9 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
+#include <ranges>
 #include <span>
 #include <utility>
 
@@ -62,11 +64,11 @@ enum class RunOutcome : std::uint8_t {
 /// The join of every unit's outcome; `nothing` when there are none.
 [[nodiscard]] constexpr RunOutcome join(
     std::span<const StationOutcome> units) noexcept {
-  RunOutcome run = RunOutcome::nothing;
-  for (const StationOutcome s : units) {
-    run = join(run, run_outcome(s));
-  }
-  return run;
+  return std::ranges::fold_left(
+      units | std::views::transform(
+                  [](StationOutcome s) { return run_outcome(s); }),
+      RunOutcome::nothing,
+      [](RunOutcome a, RunOutcome b) { return join(a, b); });
 }
 
 /// The process exit code: 0 success, 1 failure, 2 usage, 3 no data (a run

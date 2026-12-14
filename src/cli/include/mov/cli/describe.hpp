@@ -14,9 +14,11 @@
 #include <cstdint>
 #include <filesystem>
 #include <new>
+#include <span>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 #include "mov/cli/to_command.hpp"
 #include "mov/core/hwm.hpp"
@@ -58,6 +60,10 @@ struct Diagnostic {
 /// A warning a reader or writer of `file` returned.
 [[nodiscard]] Diagnostic describe(const io::Warning& warning,
                                   const std::filesystem::path& file);
+
+/// Each of the warnings, described in order.
+[[nodiscard]] std::vector<Diagnostic> described(
+    std::span<const io::Warning> warnings, const std::filesystem::path& file);
 
 [[nodiscard]] Diagnostic describe(const UsageError& error);
 

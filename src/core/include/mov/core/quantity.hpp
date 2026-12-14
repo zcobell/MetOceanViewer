@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -254,12 +255,15 @@ static_assert(quantity_registry.size() ==
   }
   const std::size_t first =
       after ? static_cast<std::size_t>(*after) + 1 : std::size_t{0};
-  for (std::size_t i = first; i < detail::quantity_registry.size(); ++i) {
-    if (detail::quantity_registry[i].standard_name == standard_name) {
-      return static_cast<Quantity>(i);
-    }
+  const auto& registry = detail::quantity_registry;
+  assert(first <= registry.size());  // `after` is a valid Quantity
+  const auto found = std::ranges::find(
+      registry.begin() + static_cast<std::ptrdiff_t>(first), registry.end(),
+      standard_name, &QuantityInfo::standard_name);
+  if (found == registry.end()) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return static_cast<Quantity>(found - registry.begin());
 }
 
 /// The token of a registry quantity.

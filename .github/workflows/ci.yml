@@ -76,19 +76,21 @@ jobs:
         uses: ./.github/actions/setup-locales
 
       # Apple Clang must provide <expected> and <format>: Xcode 16 and later
-      # do. macos-14 images are retired on 2026-11-02, so the job runs on
-      # macos-15, with Xcode 16.2 pinned: the same Apple Clang 16 that the job
-      # used on macos-14 (setup-xcode '16' resolved to 16.2 there), and the
-      # oldest toolchain we support. Its libc++ lacks constexpr
-      # variant<string>, stop_token, floating from_chars and ranges::fold_left;
-      # the code and tests are written for that, and the libcxx job below
-      # catches regressions earlier. The deployment target stays macOS 14
+      # do. The job runs on macos-15 with Xcode 16.4 pinned (Apple Clang 17),
+      # the oldest toolchain we support (decision 46): its libc++ has
+      # ranges::fold_left, ranges::contains, ranges::to, views::zip and
+      # views::chunk_by, which the code uses (tests/core/
+      # test_toolchain_probe_constexpr.cpp fails to build without them). It
+      # lacks stop_token and floating from_chars, and its __cpp_lib_variant
+      # does not announce constexpr variant<string>; the code and tests are
+      # written for that, and the libcxx job below catches regressions
+      # earlier. The deployment target stays macOS 14
       # (CMAKE_OSX_DEPLOYMENT_TARGET in the preset).
-      - name: Select Xcode 16.2 (macOS)
+      - name: Select Xcode 16.4 (macOS)
         if: runner.os == 'macOS'
         uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '16.2'
+          xcode-version: '16.4'
 
       - name: MSVC developer environment (Windows)
         if: runner.os == 'Windows'

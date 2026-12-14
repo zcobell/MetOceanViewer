@@ -15,11 +15,16 @@
 //   constexpr std::isfinite: available.
 //   constexpr std::fabs and std::llround: GCC yes, Clang NO. The core
 //   therefore uses its own helpers (mov/core/detail/numeric.hpp).
-// Clang 18 with libc++ 18 (dev-libcxx preset; Apple Clang 16 stand-in): zip,
-// chunk_by, constexpr from_chars, chrono calendar and expected monadic
-// operations: available. fold_left, enumerate: missing (SKIP). std::isfinite:
-// constexpr. Still to confirm on the Windows (MSVC STL) CI runner: every test
-// below.
+// Clang 18 with libc++ 18 (dev-libcxx preset; stand-in for Xcode 16.4's
+// Apple Clang 17): zip, chunk_by, fold_left, contains, ranges::to, repeat,
+// constexpr from_chars, chrono calendar and expected monadic operations:
+// available. enumerate: missing (SKIP). std::isfinite: constexpr.
+//
+// The library floor (decision 46, docs/core-design.md section 1.1) is probed
+// WITHOUT a feature-test guard: ranges::fold_left, ranges::contains,
+// ranges::to, views::zip (including writes through a zip of two vectors),
+// views::chunk_by and views::repeat. A toolchain older than the floor fails
+// to build this file instead of skipping.
 
 #include <algorithm>
 #include <array>
@@ -92,14 +97,40 @@ constexpr int dot_product() {
   return sum;
 }
 
-#if defined(__cpp_lib_ranges_fold)
+// Assignment through zip's tuple of references (P2321): an algorithm can
+// write two parallel vectors at once.
+constexpr bool zip_writes() {
+  const std::vector<int> source{5, 6, 7};
+  std::vector<int> first(source.size());
+  std::vector<int> second(source.size());
+  std::ranges::copy(std::views::zip(source, source | std::views::reverse),
+                    std::views::zip(first, second).begin());
+  for (auto&& [x, y] : std::views::zip(first, second)) {
+    x += 10;
+    y += 20;
+  }
+  return first == std::vector{15, 16, 17} and second == std::vector{27, 26, 25};
+}
+
 constexpr int folded_sum() {
   constexpr std::array a{1, 2, 3, 4};
   return std::ranges::fold_left(a, 0, std::plus<>{});
 }
-#endif
 
-#if defined(__cpp_lib_ranges_chunk_by)
+constexpr bool contains_finds() {
+  constexpr std::array a{1, 2, 3, 4};
+  return std::ranges::contains(a, 3) and not std::ranges::contains(a, 5);
+}
+
+constexpr bool to_vector() {
+  constexpr std::array a{1, 2, 3};
+  // The call form: the pipe form (r | ranges::to<C>()) does not compile with
+  // Clang 20 and libstdc++ 14.2 (forward_like in the range adaptor closure).
+  const auto doubled = std::ranges::to<std::vector>(
+      a | std::views::transform([](int v) { return 2 * v; }));
+  return doubled == std::vector{2, 4, 6};
+}
+
 constexpr int run_count() {
   constexpr std::array a{1, 1, 2, 2, 2, 3};
   int runs = 0;
@@ -109,7 +140,10 @@ constexpr int run_count() {
   }
   return runs;
 }
-#endif
+
+constexpr int repeated_sum() {
+  return std::ranges::fold_left(std::views::repeat(7, 3), 0, std::plus<>{});
+}
 
 #if defined(__cpp_lib_ranges_enumerate)
 constexpr int weighted_sum() {
@@ -185,20 +219,28 @@ TEST_CASE("probe: views::zip", "[core][probe][constexpr]") {
   STATIC_REQUIRE(dot_product() == 32);
 }
 
+TEST_CASE("probe: views::zip writes", "[core][probe][constexpr]") {
+  STATIC_REQUIRE(zip_writes());
+}
+
 TEST_CASE("probe: ranges::fold_left", "[core][probe][constexpr]") {
-#if defined(__cpp_lib_ranges_fold)
   STATIC_REQUIRE(folded_sum() == 10);
-#else
-  SKIP("ranges::fold_left is missing: ordered folds use std::accumulate");
-#endif
+}
+
+TEST_CASE("probe: ranges::contains", "[core][probe][constexpr]") {
+  STATIC_REQUIRE(contains_finds());
+}
+
+TEST_CASE("probe: ranges::to", "[core][probe][constexpr]") {
+  STATIC_REQUIRE(to_vector());
 }
 
 TEST_CASE("probe: views::chunk_by", "[core][probe][constexpr]") {
-#if defined(__cpp_lib_ranges_chunk_by)
   STATIC_REQUIRE(run_count() == 3);
-#else
-  SKIP("views::chunk_by is missing");
-#endif
+}
+
+TEST_CASE("probe: views::repeat", "[core][probe][constexpr]") {
+  STATIC_REQUIRE(repeated_sum() == 21);
 }
 
 TEST_CASE("probe: views::enumerate", "[core][probe][constexpr]") {

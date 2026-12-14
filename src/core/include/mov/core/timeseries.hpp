@@ -23,6 +23,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::core {
@@ -246,35 +247,41 @@ struct NormalizingOrder {
 template <std::predicate<std::size_t, std::size_t> Differs>
 [[nodiscard]] NormalizingOrder normalizing_order(std::span<const Time> times,
                                                  Differs differs) {
-  NormalizingOrder out;
-  out.kept.reserve(times.size());
-  std::ranges::copy(std::views::iota(std::size_t{0}, times.size()),
-                    std::back_inserter(out.kept));
+  auto identity =
+      core::to_vector(std::views::iota(std::size_t{0}, times.size()));
   if (not detail::first_not_increasing(times)) {
-    return out;
+    return NormalizingOrder{.kept = std::move(identity), .report = {}};
   }
-  // Adjacent input pairs with t[i+1] < t[i]. (A loop over the shifted range:
-  // views::pairwise is not on every target standard library.)
-  for (std::size_t i = 1; i < times.size(); ++i) {
-    out.report.descents += times[i] < times[i - 1] ? 1U : 0U;
-  }
-  std::vector<std::size_t> order = std::move(out.kept);
-  if (out.report.descents > 0) {
+  const auto descents = static_cast<std::size_t>(
+      std::ranges::count_if(std::views::zip(times, times | std::views::drop(1)),
+                            [](const auto& pair) {
+                              const auto& [earlier, later] = pair;
+                              return later < earlier;
+                            }));
+  std::vector<std::size_t> order = std::move(identity);
+  if (descents > 0) {
     std::ranges::stable_sort(order, {},
                              [times](std::size_t i) { return times[i]; });
   }
-  out.kept.clear();
-  out.kept.reserve(order.size());
-  for (const std::size_t row : order) {
-    if (not out.kept.empty() and times[out.kept.back()] == times[row]) {
-      ++out.report.duplicates_dropped;
-      out.report.conflicting_duplicates +=
-          differs(out.kept.back(), row) ? 1U : 0U;
-    } else {
-      out.kept.push_back(row);
-    }
+  // Equal times are adjacent in `order` now: each run keeps its first row,
+  // which is the first in input order (the sort is stable).
+  std::vector<std::size_t> kept;
+  kept.reserve(order.size());
+  const auto same_time = [times](std::size_t a, std::size_t b) {
+    return times[a] == times[b];
+  };
+  std::size_t conflicting = 0;
+  for (const auto run : order | std::views::chunk_by(same_time)) {
+    const std::size_t first = run.front();
+    kept.push_back(first);
+    conflicting += static_cast<std::size_t>(std::ranges::count_if(
+        run | std::views::drop(1),
+        [&](std::size_t row) { return differs(first, row); }));
   }
-  return out;
+  const NormalizeReport report{.descents = descents,
+                               .duplicates_dropped = order.size() - kept.size(),
+                               .conflicting_duplicates = conflicting};
+  return NormalizingOrder{.kept = std::move(kept), .report = report};
 }
 
 /// Total: any rows become a valid series. If the times are already strictly

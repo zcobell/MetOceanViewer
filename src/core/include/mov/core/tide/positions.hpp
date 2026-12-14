@@ -4,10 +4,13 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <functional>
 #include <numeric>
 #include <optional>
+#include <ranges>
+#include <span>
 #include <vector>
 
 // Positions of a sequence ordered by a key, and the first occurrence of each
@@ -34,6 +37,22 @@ template <class Key, class Less = std::ranges::less>
   return order;
 }
 
+/// The inverse of `order` over n positions: result[order[k]] == k. `order`
+/// holds distinct positions below n (asserted below n), such as
+/// sorted_index's result, or a subsequence of it, for the ranks within that
+/// subsequence. Read only the positions `order` holds: the others are 0,
+/// which is not a rank of theirs.
+[[nodiscard]] constexpr std::vector<std::size_t> inverse_permutation(
+    std::span<const std::size_t> order, std::size_t n) {
+  std::vector<std::size_t> inverse(n);
+  // A scatter: no standard algorithm writes through an index.
+  for (std::size_t k = 0; k < order.size(); ++k) {
+    assert(order[k] < n);
+    inverse[order[k]] = k;
+  }
+  return inverse;
+}
+
 /// For each position, the earliest earlier position whose key is equivalent
 /// under `less`; nullopt for a key's first occurrence.
 template <class Key, class Less = std::ranges::less>
@@ -41,12 +60,15 @@ template <class Key, class Less = std::ranges::less>
 first_occurrence(std::size_t n, Key key, Less less = {}) {
   const std::vector<std::size_t> order = sorted_index(n, key, less);
   std::vector<std::optional<std::size_t>> first(n);
-  std::size_t group = 0;  // where the current run of equivalent keys starts
-  for (std::size_t k = 1; k < order.size(); ++k) {
-    if (less(key(order[group]), key(order[k]))) {
-      group = k;
-    } else {
-      first[order[k]] = order[group];
+  // Sorted, so equivalent keys form runs; a run's front is its earliest
+  // position (sorted_index breaks ties by position). chunk_by tests only
+  // neighbours, a <= b in sorted order, so not (a < b) means a ~ b.
+  const auto not_ascending = [&](std::size_t a, std::size_t b) {
+    return not less(key(a), key(b));
+  };
+  for (const auto run : order | std::views::chunk_by(not_ascending)) {
+    for (const std::size_t later : run | std::views::drop(1)) {
+      first[later] = run.front();
     }
   }
   return first;

@@ -12,6 +12,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "mov/core/enum_table.hpp"
+
 namespace mov::core {
 
 /// Every enumerator of E, in order: specialize with a member
@@ -26,12 +28,8 @@ namespace detail {
 template <class E>
 [[nodiscard]] constexpr bool dense_enumerators() {
   const auto& values = Enumerators<E>::values;
-  for (std::size_t i = 0; i < values.size(); ++i) {
-    if (static_cast<std::size_t>(std::to_underlying(values[i])) != i) {
-      return false;
-    }
-  }
-  return not values.empty() and values.size() <= 64;
+  return indexed_by_enumerator(values) and not values.empty() and
+         values.size() <= 64;
 }
 
 }  // namespace detail

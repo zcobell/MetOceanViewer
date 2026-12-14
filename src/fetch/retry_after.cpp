@@ -11,6 +11,7 @@
 #include <string>
 #include <string_view>
 
+#include "mov/core/ascii.hpp"
 #include "mov/fetch/retry.hpp"
 
 namespace mov::fetch {
@@ -23,9 +24,7 @@ using std::chrono::sys_seconds;
 /// The value RFC 9111 §1.2.2 says an overflowing delta-seconds becomes.
 constexpr std::int64_t delta_seconds_ceiling = std::int64_t{1} << 31;
 
-[[nodiscard]] constexpr bool is_digit(char c) noexcept {
-  return c >= '0' and c <= '9';
-}
+using core::ascii::is_digit;
 
 [[nodiscard]] constexpr std::string_view trim_ows(
     std::string_view text) noexcept {
@@ -57,31 +56,27 @@ class Cursor {
   /// Exactly `n` digits.
   [[nodiscard]] constexpr std::optional<int> take_digits(
       std::size_t n) noexcept {
-    if (rest_.size() < n) {
+    const std::string_view digits = rest_.substr(0, n);
+    if (digits.size() < n or not std::ranges::all_of(digits, is_digit)) {
       return std::nullopt;
     }
-    int value = 0;
-    for (std::size_t i = 0; i < n; ++i) {
-      const char c = rest_[i];
-      if (not is_digit(c)) {
-        return std::nullopt;
-      }
-      value = (value * 10) + (c - '0');
-    }
     rest_.remove_prefix(n);
-    return value;
+    return core::ascii::decode_decimal(digits);
   }
 
   /// The index of the first of `names` that the text starts with.
   template <std::size_t N>
   [[nodiscard]] constexpr std::optional<std::size_t> take_one_of(
       const std::array<std::string_view, N>& names) noexcept {
-    for (std::size_t i = 0; i < N; ++i) {
-      if (take(names[i])) {
-        return i;
-      }
+    // A pure test in find_if, then the one consuming take: find_if's
+    // predicate must not change the cursor.
+    const auto found = std::ranges::find_if(
+        names, [this](std::string_view n) { return rest_.starts_with(n); });
+    if (found == names.end()) {
+      return std::nullopt;
     }
-    return std::nullopt;
+    rest_.remove_prefix(found->size());
+    return static_cast<std::size_t>(found - names.begin());
   }
 
  private:
@@ -253,11 +248,10 @@ struct Civil {
   if (text.empty() or not std::ranges::all_of(text, is_digit)) {
     return std::nullopt;
   }
-  std::int64_t value = 0;
-  for (const char c : text) {
-    value = std::min(delta_seconds_ceiling, (value * 10) + (c - '0'));
-  }
-  return value;
+  return std::ranges::fold_left(
+      text, std::int64_t{0}, [](std::int64_t value, char c) {
+        return std::min(delta_seconds_ceiling, (value * 10) + (c - '0'));
+      });
 }
 
 }  // namespace

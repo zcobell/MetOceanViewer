@@ -22,6 +22,7 @@
 
 #include "mov/core/tide/constituent.hpp"
 #include "mov/core/tide/positions.hpp"
+#include "mov/core/to_vector.hpp"
 
 // A harmonics file's constituent dictionary, resolved
 // (docs/harmonics-engine.md section 2.3, docs/harmonics-json.md section 7):
@@ -254,16 +255,18 @@ constexpr ConstituentSet::Ranked ConstituentSet::ranked(
   };
   const std::vector<std::size_t> order =
       detail::sorted_index(entries.size(), key);
-  std::vector<Entry> sorted;
-  sorted.reserve(entries.size());
-  std::vector<ConstituentIndex> index_of(entries.size(), ConstituentIndex{0});
-  for (std::size_t k = 0; k < order.size(); ++k) {
-    const std::size_t i = order[k];
-    index_of[i] = ConstituentIndex{k};
-    sorted.push_back(Entry{.entry = std::move(entries[i]),
-                           .argument = arguments[i],
-                           .speed = arguments[i].speed_deg_per_hour()});
-  }
+  // ConstituentIndex is made only here, so the ranks are wrapped after the
+  // scatter.
+  auto index_of = core::to_vector(
+      detail::inverse_permutation(order, entries.size()) |
+      std::views::transform([](std::size_t k) { return ConstituentIndex{k}; }));
+  // `order` is a permutation, so each entry is moved from once.
+  auto sorted = core::to_vector(
+      order | std::views::transform([&](std::size_t i) {
+        return Entry{.entry = std::move(entries[i]),
+                     .argument = arguments[i],
+                     .speed = arguments[i].speed_deg_per_hour()};
+      }));
   return Ranked{.set = ConstituentSet{std::move(sorted)},
                 .index_of = std::move(index_of)};
 }

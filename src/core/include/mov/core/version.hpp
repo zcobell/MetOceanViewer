@@ -3,10 +3,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <compare>
 #include <cstddef>
 #include <optional>
 #include <string_view>
+
+#include "mov/core/ascii.hpp"
 
 namespace mov::core {
 
@@ -32,18 +35,11 @@ namespace detail {
 /// A non-empty run of at most 9 decimal digits, or nullopt.
 [[nodiscard]] constexpr std::optional<int> parse_version_component(
     std::string_view text) noexcept {
-  constexpr std::size_t max_digits = 9;  // fits in int without overflow
-  if (text.empty() or text.size() > max_digits) {
+  if (text.empty() or text.size() > ascii::max_decimal_digits or
+      not std::ranges::all_of(text, ascii::is_digit)) {
     return std::nullopt;
   }
-  int value = 0;
-  for (const char c : text) {
-    if (c < '0' or c > '9') {
-      return std::nullopt;
-    }
-    value = (value * 10) + (c - '0');
-  }
-  return value;
+  return ascii::decode_decimal(text);
 }
 
 }  // namespace detail

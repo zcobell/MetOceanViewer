@@ -856,3 +856,28 @@ TEST_CASE("a second stage continues the first's ids and trail",
   const Trail joined = fetched->trail + later->trail;
   CHECK(joined.stats == Stats{.exchanges = 3, .retries = 0, .bytes = 0});
 }
+
+// The done count is kept as the units settle, not recounted per event: a
+// fetch at max_units used to scan every unit twice per event (quadratic).
+// The progress must still count each unit once, in order, to the end.
+TEST_CASE("a fetch of max_units units counts its progress to the end",
+          "[fetch][machine][progress][regression]") {
+  const std::uint32_t units = Options{}.max_units;
+  Script<ToySpec> sc{ToyRequest{.units = units}, Options{}};
+  const std::vector<ToySend> sends = sc.sends();
+  REQUIRE(sends.size() == units);
+  std::uint32_t last_done = 0;
+  bool counted_one_at_a_time = true;
+  for (const ToySend& s : sends) {
+    sc.respond(s.id, 200);
+    sc.parsed(s.id, page_for(s.target));
+    const auto progress = sc.all<Progress>();
+    counted_one_at_a_time = counted_one_at_a_time and progress.size() == 1 and
+                            progress.front().done == last_done + 1 and
+                            progress.front().total == units;
+    last_done = progress.empty() ? last_done : progress.front().done;
+  }
+  CHECK(counted_one_at_a_time);
+  CHECK(last_done == units);
+  CHECK(sc.merge().in_plan_order.size() == units);
+}

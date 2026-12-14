@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -117,12 +118,11 @@ template <class E, std::size_t N>
 [[nodiscard]] std::expected<E, UsageError> one_of(
     const CommandSpec& command, std::string_view option, std::string_view value,
     const std::array<std::string_view, N>& names, std::string_view expected) {
-  for (std::size_t i = 0; i < N; ++i) {
-    if (names[i] == value) {
-      return static_cast<E>(i);
-    }
+  const auto found = std::ranges::find(names, value);
+  if (found == names.end()) {
+    return Usage{bad_value(command, option, value, expected)};
   }
-  return Usage{bad_value(command, option, value, expected)};
+  return static_cast<E>(found - names.begin());
 }
 
 /// A non-negative decimal integer, nothing else.

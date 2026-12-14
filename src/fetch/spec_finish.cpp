@@ -4,11 +4,13 @@
 #include <algorithm>
 #include <cassert>
 #include <expected>
+#include <ranges>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/part.hpp"
 #include "mov/fetch/spec/finish.hpp"
@@ -52,11 +54,10 @@ std::expected<io::Read<io::Part>, Error> fold_parts(
 }
 
 std::vector<core::TimeSeries> columns_of(io::Part part) {
-  std::vector<core::TimeSeries> out;
-  for (auto& column : std::move(part).into_columns()) {
-    out.push_back(std::move(column.second));
-  }
-  return out;
+  auto columns = std::move(part).into_columns();
+  return core::to_vector(
+      columns | std::views::values |
+      std::views::transform([](core::TimeSeries& s) { return std::move(s); }));
 }
 
 }  // namespace mov::fetch

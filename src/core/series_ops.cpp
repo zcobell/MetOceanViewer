@@ -38,8 +38,7 @@ namespace mov::core {
 Bucket summarize(std::span<const Time> times, std::span<const Sample> samples) {
   assert(times.size() == samples.size());
   // An ordered left fold, not reduce: the sum is only approximately
-  // associative, and ties between extremes keep the left operand. (Not
-  // ranges::fold_left, which Apple libc++ lacks.)
+  // associative, and ties between extremes keep the left operand.
   const auto indices = std::views::iota(std::size_t{0}, samples.size());
   return std::accumulate(indices.begin(), indices.end(), Bucket{},
                          [&](const Bucket& acc, std::size_t i) {

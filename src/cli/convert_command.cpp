@@ -12,8 +12,10 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <ostream>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,7 +28,10 @@
 #include "mov/cli/command.hpp"
 #include "mov/cli/describe.hpp"
 #include "mov/cli/outcome.hpp"
+#include "mov/cli/series_output.hpp"
 #include "mov/cli/to_command.hpp"
+#include "mov/core/enum_table.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/io/adcirc_ascii.hpp"
@@ -151,16 +156,9 @@ constexpr std::array option_rules{
     OptionRule{InputOption::layer, "--layer", "", {no, no, no, may, no}},
 };
 
-constexpr bool rules_in_order() {
-  for (std::size_t i = 0; i < option_rules.size(); ++i) {
-    if (static_cast<std::size_t>(option_rules[i].option) != i) {
-      return false;
-    }
-  }
-  return option_rules.size() ==
-         static_cast<std::size_t>(InputOption::layer) + 1;
-}
-static_assert(rules_in_order());
+static_assert(core::indexed_by_enumerator(option_rules, &OptionRule::option) and
+              option_rules.size() ==
+                  static_cast<std::size_t>(InputOption::layer) + 1);
 
 const OptionRule& rule_of(InputOption option) {
   return option_rules[static_cast<std::size_t>(option)];
@@ -194,14 +192,17 @@ bool given(const ConvertCommand& c, InputOption option) {
 /// ignored.
 std::expected<void, UsageError> refuse_unwanted(const ConvertCommand& c,
                                                 InputKind kind) {
-  for (const OptionRule& rule : option_rules) {
-    if (given(c, rule.option) and need_of(rule.option, kind) == Need::refused) {
-      return std::unexpected{
-          convert_usage(UsageErrc::not_applicable, rule.name,
-                        std::format("the input is {}", name_of(kind)))};
-    }
+  const auto refused =
+      std::ranges::find_if(option_rules, [&](const OptionRule& rule) {
+        return given(c, rule.option) and
+               need_of(rule.option, kind) == Need::refused;
+      });
+  if (refused == option_rules.end()) {
+    return {};
   }
-  return {};
+  return std::unexpected{
+      convert_usage(UsageErrc::not_applicable, refused->name,
+                    std::format("the input is {}", name_of(kind)))};
 }
 
 /// The value of an option the input requires, or the usage error that says
@@ -222,11 +223,9 @@ std::expected<T, Failure> take(const std::optional<T>& field,
 // ---- station selections -----------------------------------------------------
 
 std::string joined(std::span<const std::size_t> indices) {
-  std::string out;
-  for (const std::size_t i : indices) {
-    out += std::format("{}{}", out.empty() ? "" : ",", i);
-  }
-  return out;
+  return core::joined(indices, ",", [](std::string& out, std::size_t i) {
+    std::format_to(std::back_inserter(out), "{}", i);
+  });
 }
 
 /// The selection the command asks for, made for a file of `count` stations.
@@ -447,11 +446,11 @@ const io::DflowSource& source_of(const io::DflowVariable& variable) {
 }
 
 std::string variable_names(const io::DflowCatalog& catalog) {
-  std::string out;
-  for (const io::DflowVariable& v : catalog.variables) {
-    out += std::format("{}{}", out.empty() ? "" : ", ", name_of(source_of(v)));
-  }
-  return out;
+  return core::joined(
+      catalog.variables | std::views::transform([](const io::DflowVariable& v) {
+        return name_of(source_of(v));
+      }),
+      ", ");
 }
 
 /// The choice `--variable` and `--layer` make among the file's variables.
@@ -750,11 +749,7 @@ std::size_t samples_in(const Series& series) {
       core::Overloaded{
           [](const core::StationTable& t) { return t.total_samples(); },
           [](const std::vector<io::DailyAtStation>& d) {
-            std::size_t n = 0;
-            for (const io::DailyAtStation& s : d) {
-              n += s.data.size();
-            }
-            return n;
+            return daily_samples(d);
           }},
       series);
 }

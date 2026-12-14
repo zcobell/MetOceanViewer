@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,6 +29,7 @@
 #include "mov/cli/to_command.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/read_limits.hpp"
@@ -246,14 +248,10 @@ QFuture<CatalogLoad<P>> load_catalog(
           if (not read) {
             return std::unexpected{describe(read.error(), file)};
           }
-          std::vector<Diagnostic> warnings;
-          for (const io::Warning& w : read->warnings) {
-            warnings.push_back(describe(w, file));
-          }
           return CatalogInUse<P>{
               .catalog = std::move(read->value),
               .name = std::format("the catalog {}", printable_path(file)),
-              .warnings = std::move(warnings)};
+              .warnings = described(read->warnings, file)};
         },
         [](Diagnostic d) -> CatalogLoad<P> {
           return std::unexpected{std::move(d)};
@@ -277,10 +275,7 @@ QFuture<CatalogLoad<P>> load_catalog(
                              std::holds_alternative<fetch::OutOfMemory>(
                                  loaded.error()))};
         }
-        std::vector<Diagnostic> warnings;
-        for (const io::Warning& w : loaded->warnings) {
-          warnings.push_back(describe(w, path));
-        }
+        std::vector<Diagnostic> warnings = described(loaded->warnings, path);
         if (loaded->cache_error) {
           Diagnostic d = describe(*loaded->cache_error, path);
           d.severity = Severity::warning;
@@ -316,16 +311,14 @@ Diagnostic failure_diagnostic(Severity severity, const Label& label,
 
 std::vector<Diagnostic> trail_warnings(const Label& label,
                                        const fetch::Trail& trail) {
-  std::vector<Diagnostic> out;
-  out.reserve(trail.warnings.size());
-  for (const fetch::Warning& w : trail.warnings) {
-    out.push_back(Diagnostic{
-        .severity = Severity::warning,
-        .code = token(w),
-        .message = std::format("{}: {}", label.text, fetch::describe(w)),
-        .subject = label.subject});
-  }
-  return out;
+  return core::to_vector(
+      trail.warnings | std::views::transform([&label](const fetch::Warning& w) {
+        return Diagnostic{
+            .severity = Severity::warning,
+            .code = token(w),
+            .message = std::format("{}: {}", label.text, fetch::describe(w)),
+            .subject = label.subject};
+      }));
 }
 
 Label station_label(std::string_view station) {

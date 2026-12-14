@@ -4,14 +4,17 @@
 #include "mov/core/vector_series.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <expected>
 #include <numbers>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -21,6 +24,7 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::core {
@@ -205,11 +209,13 @@ std::expected<TimeSeries, VerticalErrc> magnitude3(
     return std::unexpected{e.error()};
   }
   const TimeSeries& u = horizontal.u();
-  std::vector<Sample> speed(u.size());
-  for (std::size_t i = 0; i < speed.size(); ++i) {
-    speed[i] =
-        hypot3(u.samples()[i], horizontal.v().samples()[i], w.samples()[i]);
-  }
+  // One time axis (VectorSeries::make and aligned_unit check it), so the zip
+  // truncates nothing.
+  assert(horizontal.v().size() == u.size() and w.size() == u.size());
+  auto speed = core::to_vector(
+      std::views::zip(u.samples(), horizontal.v().samples(), w.samples()) |
+      std::views::transform(
+          [](const auto& xyz) { return std::apply(hypot3, xyz); }));
   return derived(
       u, std::move(speed),
       SeriesMeta::make(

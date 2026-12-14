@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/total_size.hpp"
+
 namespace mov::fetch {
 
 void OriginGate::ClassQueue::push(JobId job, ExchangeId exchange) {
@@ -58,11 +60,7 @@ void OriginGate::ClassQueue::remove_job(JobId job) {
 }
 
 std::size_t OriginGate::ClassQueue::size() const {
-  std::size_t n = 0;
-  for (const auto& entry : tickets) {
-    n += entry.second.size();
-  }
-  return n;
+  return core::total_size(tickets | std::views::values);
 }
 
 std::vector<Admit> OriginGate::enqueue(Ticket t, core::Time now) {
@@ -134,17 +132,25 @@ core::Time OriginGate::ready_at(Origin o) const {
 }
 
 std::optional<core::Time> OriginGate::next_wake() const {
-  std::optional<core::Time> wake;
-  for (const Origin o : every_origin) {
+  // The earliest ready time of the origins that wait for one: work queued,
+  // room in flight, not ready yet.
+  const auto held_until = [this](Origin o) -> std::optional<core::Time> {
     const OriginState& s = state(o);
     const bool waiting = not s.interactive.empty() or not s.background.empty();
     const bool room = s.in_flight.size() < policy(o, key_).max_in_flight;
     const core::Time ready = ready_at(o);
     if (waiting and room and latest_ < ready) {
-      wake = wake ? std::min(*wake, ready) : ready;
+      return ready;
     }
-  }
-  return wake;
+    return std::nullopt;
+  };
+  const auto earlier = [](std::optional<core::Time> a,
+                          std::optional<core::Time> b) {
+    return a and b ? std::min(*a, *b) : (a ? a : b);
+  };
+  return std::ranges::fold_left(
+      every_origin | std::views::transform(held_until),
+      std::optional<core::Time>{}, earlier);
 }
 
 std::size_t OriginGate::in_flight(Origin origin) const {

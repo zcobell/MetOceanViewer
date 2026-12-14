@@ -3,9 +3,12 @@
 
 #include <cstdint>
 #include <expected>
+#include <ranges>
+#include <tuple>
 #include <vector>
 
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/plan/coops.hpp"
@@ -18,21 +21,21 @@ std::expected<std::vector<Unit>, Error> initial(
   if (not cut) {
     return std::unexpected{Error{cut.error()}};
   }
-  std::vector<Unit> units;
-  units.reserve(cut->size());
-  for (const core::TimeRange window : *cut) {
-    units.push_back(Unit{.window = window});
-  }
-  return units;
+  return core::to_vector(*cut |
+                         std::views::transform([](core::TimeRange window) {
+                           return Unit{.window = window};
+                         }));
 }
 
 std::vector<DatumStation> initial(const DatumStations& request) {
-  std::vector<DatumStation> units;
-  units.reserve(request.stations.size());
-  for (std::uint32_t index = 0; const auto& station : request.stations) {
-    units.push_back(DatumStation{.index = index++, .station = station});
-  }
-  return units;
+  const auto count = static_cast<std::uint32_t>(request.stations.size());
+  return core::to_vector(
+      std::views::zip(std::views::iota(std::uint32_t{0}, count),
+                      request.stations) |
+      std::views::transform([](const auto& numbered) {
+        const auto& [index, station] = numbered;
+        return DatumStation{.index = index, .station = station};
+      }));
 }
 
 }  // namespace mov::fetch::coops

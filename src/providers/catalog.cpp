@@ -15,6 +15,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,6 +27,7 @@
 
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/catalog.hpp"
 #include "mov/fetch/spec/plan.hpp"
@@ -62,12 +64,11 @@ struct Build<Coops> {
     return {.header = std::move(header)};
   }
   static std::vector<io::wire::Target> sources() {
-    std::vector<io::wire::Target> out;
-    out.reserve(io::wire::coops::every_station_list.size());
-    for (const auto list : io::wire::coops::every_station_list) {
-      out.emplace_back(io::wire::coops::station_list_target(list));
-    }
-    return out;
+    return core::to_vector(
+        io::wire::coops::every_station_list |
+        std::views::transform([](io::wire::coops::StationList list) {
+          return io::wire::Target{io::wire::coops::station_list_target(list)};
+        }));
   }
 };
 

@@ -3,10 +3,12 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -63,26 +65,19 @@ inline constexpr std::string_view licence_ref_prefix = "LicenseRef-";
   if (rest.empty()) {
     return offset + id.size();
   }
-  for (std::size_t i = 0; i < rest.size(); ++i) {
-    if (rest[i] == '+') {
-      return offset + licence_ref_prefix.size() + i;
-    }
+  const std::size_t plus = rest.find('+');
+  if (plus == std::string_view::npos) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  return offset + licence_ref_prefix.size() + plus;
 }
 
 /// Whether `id` has a component, between '-'s, equal to "NC" ignoring case.
 [[nodiscard]] constexpr bool has_nc_component(std::string_view id) noexcept {
-  while (true) {
-    const std::size_t dash = id.find('-');
-    if (ascii::equal_ignore_case(id.substr(0, dash), "NC")) {
-      return true;
-    }
-    if (dash == std::string_view::npos) {
-      return false;
-    }
-    id.remove_prefix(dash + 1);
-  }
+  return std::ranges::any_of(std::views::split(id, '-'), [](auto component) {
+    return ascii::equal_ignore_case(
+        std::string_view(component.begin(), component.end()), "NC");
+  });
 }
 
 /// Licence::parse's state machine: one pass over the text, a token at a
@@ -175,11 +170,10 @@ class LicenceParser {
   }
 
   [[nodiscard]] constexpr Error word() {
-    std::size_t end = at_;
-    while (end < text_.size() and is_licence_char(text_[end])) {
-      ++end;
-    }
-    const std::string_view w = text_.substr(at_, end - at_);
+    const std::string_view rest = text_.substr(at_);
+    const std::string_view w{rest.begin(),
+                             std::ranges::find_if_not(rest, is_licence_char)};
+    const std::size_t end = at_ + w.size();
     const Error error = (w == "AND" or w == "OR") ? conjunction()
                         : w == "WITH"             ? with()
                                                   : identifier(w);
@@ -291,12 +285,9 @@ class Licence {
   /// allow-list that refuses non-commercial terms fails closed.
   [[nodiscard]] constexpr bool carries_non_commercial() const noexcept {
     const auto any_nc = [](const std::vector<std::string>& ids) {
-      for (const std::string& id : ids) {
-        if (detail::has_nc_component(id)) {
-          return true;
-        }
-      }
-      return false;
+      return std::ranges::any_of(ids, [](const std::string& id) {
+        return detail::has_nc_component(id);
+      });
     };
     return any_nc(identifiers_) or any_nc(exceptions_);
   }

@@ -8,7 +8,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +19,8 @@
 
 #include "mov/cli/network_command.hpp"
 #include "mov/core/ascii.hpp"
+#include "mov/core/enum_table.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/provider/coops.hpp"
 
 namespace mov::cli {
@@ -121,15 +125,37 @@ constexpr std::array rows{
 
 constexpr std::array<std::string_view, rows.size()> product_names = [] {
   std::array<std::string_view, rows.size()> out{};
-  for (std::size_t i = 0; i < rows.size(); ++i) {
-    out[i] = rows[i].name;
-  }
+  std::ranges::transform(rows, out.begin(), &Row::name);
   return out;
 }();
 
-constexpr std::array<std::string_view, 9> datum_names{
-    "mhhw", "mhw", "mtl", "msl", "mlw", "mllw", "navd88", "stnd", "igld85"};
-static_assert(datum_names.size() == cc::every_datum.size());
+/// A datum and the name `--datum` takes for it; one row per datum, in
+/// enumerator order.
+struct DatumRow {
+  cc::Datum datum;
+  std::string_view name;
+};
+
+constexpr std::array datum_rows{
+    DatumRow{.datum = cc::Datum::mhhw, .name = "mhhw"},
+    DatumRow{.datum = cc::Datum::mhw, .name = "mhw"},
+    DatumRow{.datum = cc::Datum::mtl, .name = "mtl"},
+    DatumRow{.datum = cc::Datum::msl, .name = "msl"},
+    DatumRow{.datum = cc::Datum::mlw, .name = "mlw"},
+    DatumRow{.datum = cc::Datum::mllw, .name = "mllw"},
+    DatumRow{.datum = cc::Datum::navd88, .name = "navd88"},
+    DatumRow{.datum = cc::Datum::stnd, .name = "stnd"},
+    DatumRow{.datum = cc::Datum::igld85, .name = "igld85"},
+};
+static_assert(datum_rows.size() == cc::every_datum.size() and
+              core::indexed_by_enumerator(datum_rows, &DatumRow::datum));
+
+/// The names alone, for coops_datum_names' span.
+constexpr std::array<std::string_view, datum_rows.size()> datum_names = [] {
+  std::array<std::string_view, datum_rows.size()> out{};
+  std::ranges::transform(datum_rows, out.begin(), &DatumRow::name);
+  return out;
+}();
 
 const Row* row_of(std::string_view product) {
   const auto it = std::ranges::find(rows, product, &Row::name);
@@ -237,17 +263,13 @@ std::span<const std::string_view> coops_product_names() noexcept {
 
 std::string allowed_intervals(std::string_view product) {
   const Row* row = row_of(product);
-  std::string out;
   if (row == nullptr) {
-    return out;
+    return {};
   }
-  for (const Interval i : row->intervals) {
-    if (not out.empty()) {
-      out += ", ";
-    }
-    out += interval_tokens[static_cast<std::size_t>(i)];
-  }
-  return out;
+  return core::joined(row->intervals | std::views::transform([](Interval i) {
+                        return interval_tokens[static_cast<std::size_t>(i)];
+                      }),
+                      ", ");
 }
 
 std::span<const std::string_view> coops_datum_names() noexcept {
@@ -255,34 +277,28 @@ std::span<const std::string_view> coops_datum_names() noexcept {
 }
 
 std::string_view coops_datum_name(cc::Datum datum) noexcept {
-  for (std::size_t i = 0; i < datum_names.size(); ++i) {
-    if (cc::every_datum[i] == datum) {
-      return datum_names[i];
-    }
-  }
-  return {};  // every Datum is in every_datum
+  return datum_rows[std::to_underlying(datum)].name;  // indexed_by_enumerator
 }
 
 std::vector<std::string_view> served_datum_names(
     const core::Capabilities<core::provider::Coops>& caps) {
+  // The station datum first: every station serves it.
   std::vector<std::string_view> out{coops_datum_name(cc::Datum::stnd)};
-  for (const cc::Datum d : cc::every_datum) {
-    if (d != cc::Datum::stnd and caps.datums_offered.contains(d)) {
-      out.push_back(coops_datum_name(d));
-    }
-  }
+  std::ranges::copy(datum_rows | std::views::filter([&caps](const DatumRow& r) {
+                      return r.datum != cc::Datum::stnd and
+                             caps.datums_offered.contains(r.datum);
+                    }) | std::views::transform(&DatumRow::name),
+                    std::back_inserter(out));
   return out;
 }
 
 std::optional<cc::Datum> parse_coops_datum(std::string_view text) noexcept {
-  for (std::size_t i = 0; i < datum_names.size(); ++i) {
-    const cc::Datum d = cc::every_datum[i];
-    if (core::ascii::equal_ignore_case(text, datum_names[i]) or
-        core::ascii::equal_ignore_case(text, cc::wire_token(d))) {
-      return d;
-    }
-  }
-  return std::nullopt;
+  const auto found =
+      std::ranges::find_if(datum_rows, [text](const DatumRow& r) {
+        return core::ascii::equal_ignore_case(text, r.name) or
+               core::ascii::equal_ignore_case(text, cc::wire_token(r.datum));
+      });
+  return found == datum_rows.end() ? std::nullopt : std::optional{found->datum};
 }
 
 std::expected<CoopsChoice, CoopsProductErrc> coops_product(

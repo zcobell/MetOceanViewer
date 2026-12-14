@@ -25,6 +25,7 @@
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/ascii.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -124,12 +125,8 @@ std::expected<void, std::string> coops_offer(
   }
   std::string why{describe(offered.error())};
   if (offered.error() == core::coops::NotOffered::datum) {
-    std::string served;
-    for (const std::string_view name : served_datum_names(entry.caps)) {
-      served += served.empty() ? "" : ", ";
-      served += name;
-    }
-    why += std::format(" (it serves {})", served);
+    why += std::format(" (it serves {})",
+                       core::joined(served_datum_names(entry.caps), ", "));
   }
   return std::unexpected{std::move(why)};
 }

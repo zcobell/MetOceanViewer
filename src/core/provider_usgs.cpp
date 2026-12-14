@@ -22,6 +22,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/core/windows.hpp"
 
@@ -72,6 +73,12 @@ auto epoch_order(const SeriesInfo& s) {
   return std::tuple{s.validity.first(), s.id};
 }
 
+// A series' key as references: SeriesKey's order (parameter, statistic,
+// sublocation) without copying the sublocation's text.
+auto key_tie(const SeriesInfo& s) {
+  return std::tie(s.parameter, s.statistic, s.sublocation);
+}
+
 }  // namespace
 
 std::expected<SeriesSet, DuplicateSeriesId> SeriesSet::make(
@@ -87,21 +94,22 @@ std::expected<SeriesSet, DuplicateSeriesId> SeriesSet::make(
   std::ranges::copy_if(series, std::back_inserter(epochs),
                        &SeriesInfo::primary);
   std::ranges::sort(epochs, [](const SeriesInfo& a, const SeriesInfo& b) {
-    const SeriesKey ka = key_of(a);
-    const SeriesKey kb = key_of(b);
+    const auto ka = key_tie(a);
+    const auto kb = key_tie(b);
     if (ka != kb) {
       return ka < kb;
     }
     return epoch_order(a) < epoch_order(b);
   });
+  // One group per run of one key: its key and where it starts.
   std::vector<SeriesKey> keys;
   std::vector<std::size_t> starts;
-  for (std::size_t i = 0; i < epochs.size(); ++i) {
-    SeriesKey key = key_of(epochs[i]);
-    if (keys.empty() or keys.back() != key) {
-      keys.push_back(std::move(key));
-      starts.push_back(i);
-    }
+  const auto same_key = [](const SeriesInfo& a, const SeriesInfo& b) {
+    return key_tie(a) == key_tie(b);
+  };
+  for (const auto run : epochs | std::views::chunk_by(same_key)) {
+    keys.push_back(key_of(run.front()));
+    starts.push_back(static_cast<std::size_t>(run.begin() - epochs.begin()));
   }
   starts.push_back(epochs.size());
   return SeriesSet{std::move(series), std::move(epochs), std::move(keys),
@@ -136,27 +144,25 @@ struct Reach {
 };
 
 Reach reach_of(std::span<const SeriesInfo> epochs) {
-  Reach best;
-  for (const SeriesInfo& s : epochs) {
-    const Reach r{.ongoing = s.validity.first() and not s.validity.last(),
-                  .last = s.validity.last(),
-                  .begin = s.validity.first()};
-    best = std::max(best, r);
-  }
-  return best;
+  const auto reach = [](const SeriesInfo& s) {
+    return Reach{.ongoing = s.validity.first() and not s.validity.last(),
+                 .last = s.validity.last(),
+                 .begin = s.validity.first()};
+  };
+  // The latest reach; Reach{} (nowhere) for no epochs.
+  return std::ranges::fold_left(epochs | std::views::transform(reach), Reach{},
+                                std::ranges::max);
 }
 
-// The keys of a parameter and statistic, sorted.
-std::vector<SeriesKey> keys_of(const SeriesSet& site,
-                               const ParameterCode& parameter,
-                               const StatisticId& statistic) {
-  std::vector<SeriesKey> out;
-  for (const SeriesKey& key : site.keys()) {
-    if (key.parameter == parameter and key.statistic == statistic) {
-      out.push_back(key);
-    }
-  }
-  return out;
+// The keys of a parameter and statistic, sorted: a run of site.keys(), which
+// SeriesKey's order sorts by parameter, then statistic, then sublocation.
+std::span<const SeriesKey> keys_of(const SeriesSet& site,
+                                   const ParameterCode& parameter,
+                                   const StatisticId& statistic) {
+  const auto run = std::ranges::equal_range(
+      site.keys(), std::tie(parameter, statistic), {},
+      [](const SeriesKey& k) { return std::tie(k.parameter, k.statistic); });
+  return {run.begin(), run.end()};
 }
 
 }  // namespace
@@ -164,16 +170,15 @@ std::vector<SeriesKey> keys_of(const SeriesSet& site,
 std::optional<SeriesKey> map_default(const SeriesSet& site,
                                      const ParameterCode& parameter,
                                      const StatisticId& statistic) {
-  std::optional<SeriesKey> best;
-  Reach best_reach;
-  for (SeriesKey& key : keys_of(site, parameter, statistic)) {
-    const Reach r = reach_of(site.epochs(key));
-    if (not best or best_reach < r) {
-      best_reach = r;
-      best = std::move(key);
-    }
-  }
-  return best;
+  const std::span<const SeriesKey> candidates =
+      keys_of(site, parameter, statistic);
+  // The first of the keys that reach furthest (max_element keeps the first
+  // of equal maxima). The projection reruns reach_of on both operands of
+  // each comparison; a parameter and statistic have a handful of keys.
+  const auto best = std::ranges::max_element(
+      candidates, {},
+      [&site](const SeriesKey& k) { return reach_of(site.epochs(k)); });
+  return best == candidates.end() ? std::nullopt : std::optional{*best};
 }
 
 namespace {
@@ -186,12 +191,13 @@ std::expected<SeriesKey, ResolveError> key_for(
     const SeriesSet& site, const ParameterCode& parameter,
     const StatisticId& statistic,
     const std::optional<Sublocation>& sublocation) {
-  std::vector<SeriesKey> candidates = keys_of(site, parameter, statistic);
+  const std::span<const SeriesKey> candidates =
+      keys_of(site, parameter, statistic);
   if (sublocation) {
     SeriesKey wanted{.parameter = parameter,
                      .statistic = statistic,
                      .sublocation = sublocation};
-    if (std::ranges::find(candidates, wanted) == candidates.end()) {
+    if (not std::ranges::contains(candidates, wanted)) {
       return std::unexpected{ResolveError{NoSeries{}}};
     }
     return wanted;
@@ -205,8 +211,8 @@ std::expected<SeriesKey, ResolveError> key_for(
     return std::unexpected{ResolveError{NoSeries{}}};
   }
   if (candidates.size() > 1) {
-    return std::unexpected{
-        ResolveError{AmbiguousSeries{.candidates = std::move(candidates)}}};
+    return std::unexpected{ResolveError{
+        AmbiguousSeries{.candidates = core::to_vector(candidates)}}};
   }
   return candidates.front();
 }

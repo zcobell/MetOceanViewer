@@ -197,7 +197,7 @@ jobs:
       # The toolchain of the build-test job (ci.yml), so its vcpkg cache fits.
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
-          xcode-version: '16.2'
+          xcode-version: '16.4'
       - uses: hendrikmuhs/ccache-action@f09c25b45002a07be2955cbe52e8cee55643f89d # v1.2.24
         if: env.MOV_COLD != 'true'
         with:

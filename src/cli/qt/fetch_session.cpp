@@ -17,9 +17,11 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <variant>
@@ -37,6 +39,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/estimate.hpp"
@@ -184,14 +187,22 @@ std::expected<Payload, Problems> in_units(Payload payload,
               return Payload{std::move(converted.front())};
             })
             .transform_error([&](const std::vector<UnitRefused>& refused) {
-              Problems out;
-              for (const UnitRefused& r : refused) {
-                out.push_back(describe(r, units));
-              }
-              return out;
+              return core::to_vector(
+                  refused | std::views::transform([&](const UnitRefused& r) {
+                    return describe(r, units);
+                  }));
             });
       },
       std::move(payload));
+}
+
+/// Each payload's T: every payload holds a T (one run is all daily values
+/// or all instants).
+template <class T>
+std::vector<T> alternatives(std::vector<Payload> payloads) {
+  return core::to_vector(payloads | std::views::transform([](Payload& p) {
+                           return std::get<T>(std::move(p));
+                         }));
 }
 
 std::expected<SeriesData, Diagnostic> series_data(
@@ -200,19 +211,9 @@ std::expected<SeriesData, Diagnostic> series_data(
       not payloads.empty() and
       std::holds_alternative<io::DailyAtStation>(payloads.front());
   if (daily) {
-    std::vector<io::DailyAtStation> stations;
-    stations.reserve(payloads.size());
-    for (Payload& p : payloads) {
-      stations.push_back(std::get<io::DailyAtStation>(std::move(p)));
-    }
-    return SeriesData{std::move(stations)};
+    return SeriesData{alternatives<io::DailyAtStation>(std::move(payloads))};
   }
-  std::vector<StationColumns> stations;
-  stations.reserve(payloads.size());
-  for (Payload& p : payloads) {
-    stations.push_back(std::get<StationColumns>(std::move(p)));
-  }
-  auto table = assemble(std::move(stations));
+  auto table = assemble(alternatives<StationColumns>(std::move(payloads)));
   if (not table) {
     return std::unexpected{assemble_problem(table.error())};
   }
@@ -222,15 +223,13 @@ std::expected<SeriesData, Diagnostic> series_data(
 /// The run's outcome. With --partial a station that failed is a part left
 /// out (ok_partial) when another has data; when none has, the run failed.
 RunOutcome outcome_of(const std::vector<std::optional<StationDone>>& results) {
-  std::vector<StationOutcome> outcomes;
-  outcomes.reserve(results.size());
-  bool any_data = false;
-  for (const auto& r : results) {
-    if (r) {  // every station is done by now
-      outcomes.push_back(r->outcome);
-      any_data = any_data or r->payload.has_value();
-    }
-  }
+  // Every station is done by now.
+  auto outcomes = core::to_vector(
+      results |
+      std::views::filter([](const auto& r) { return r.has_value(); }) |
+      std::views::transform([](const auto& r) { return r->outcome; }));
+  const bool any_data = std::ranges::any_of(
+      results, [](const auto& r) { return r and r->payload.has_value(); });
   if (any_data) {
     std::ranges::replace(outcomes, StationOutcome::failed,
                          StationOutcome::ok_partial);
@@ -311,9 +310,8 @@ Ending deliver_output(std::vector<Payload> payloads, const Closing& c,
             if (not written) {
               return failed(written.error(), f.path);
             }
-            for (const io::Warning& w : *written) {
-              diagnostics.push_back(describe(w, f.path));
-            }
+            std::ranges::move(described(*written, f.path),
+                              std::back_inserter(diagnostics));
             return Ending{
                 .diagnostics = std::move(diagnostics),
                 .result = CommandResult{.outcome = ended, .committed = true}};
@@ -323,9 +321,8 @@ Ending deliver_output(std::vector<Payload> payloads, const Closing& c,
             if (not text) {
               return failed(text.error(), {});
             }
-            for (const io::Warning& w : text->warnings) {
-              diagnostics.push_back(describe(w, {}));
-            }
+            std::ranges::move(described(text->warnings, {}),
+                              std::back_inserter(diagnostics));
             return Ending{.diagnostics = std::move(diagnostics),
                           .result = CommandResult{
                               .outcome = ended,
@@ -349,13 +346,10 @@ Ending close_run(Closing c) {
     return Ending{.diagnostics = std::move(diagnostics),
                   .result = CommandResult{.outcome = ended}};
   }
-  std::vector<Payload> payloads;
-  payloads.reserve(c.results.size());
-  for (auto& r : c.results) {
-    if (r and r->payload) {
-      payloads.push_back(*std::move(r->payload));
-    }
-  }
+  auto payloads = core::to_vector(
+      c.results |
+      std::views::filter([](const auto& r) { return r and r->payload; }) |
+      std::views::transform([](auto& r) { return *std::move(r->payload); }));
   return deliver_output(std::move(payloads), c, ended, std::move(diagnostics));
 }
 
@@ -368,14 +362,14 @@ std::expected<std::vector<QString>, fetch::Error> planned_urls(
   if (not units) {
     return std::unexpected{std::move(units).error()};
   }
-  std::vector<QString> urls;
-  for (const auto& unit : *units) {
-    for (const auto& target : Spec::targets(request, unit)) {
-      urls.push_back(providers::to_qurl(Spec::wire(target).target)
-                         .toString(QUrl::FullyEncoded));
-    }
-  }
-  return urls;
+  return core::to_vector(
+      *units | std::views::transform([&request](const auto& unit) {
+        return Spec::targets(request, unit);
+      }) |
+      std::views::join | std::views::transform([](const auto& target) {
+        return providers::to_qurl(Spec::wire(target).target)
+            .toString(QUrl::FullyEncoded);
+      }));
 }
 
 auto planned(const core::coops::Request& r, core::Time now) {

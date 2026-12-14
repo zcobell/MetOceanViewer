@@ -35,6 +35,7 @@
 #include "mov/core/tide/station_info.hpp"
 #include "mov/core/tide/year_arguments.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::core::detail {
@@ -524,11 +525,9 @@ void redefined_constituents(const Checked& c,
 
 void unused_constituents(const Checked& c, std::vector<HarmonicsWarning>& out) {
   std::vector<bool> used(c.entries.size(), false);
-  for (const auto& rows : c.rows) {
-    for (const auto& entry : rows) {
-      if (entry) {
-        used[*entry] = true;
-      }
+  for (const auto& entry : c.rows | std::views::join) {
+    if (entry) {
+      used[*entry] = true;
     }
   }
   // A compound's terms are Darwin entries, so one pass marks them all.
@@ -577,16 +576,6 @@ std::vector<HarmonicsWarning> warnings(const HarmonicsInput& in,
 // ---------------------------------------------------------------------------
 // The build, from a Checked without errors.
 
-/// rank[order[k]] = k.
-std::vector<std::size_t> ranks(std::span<const std::size_t> order,
-                               std::size_t n) {
-  std::vector<std::size_t> rank(n);
-  for (std::size_t k = 0; k < order.size(); ++k) {
-    rank[order[k]] = k;
-  }
-  return rank;
-}
-
 class Builder {
  public:
   Builder(HarmonicsInput& input, Checked& checked) : in_{input}, c_{checked} {}
@@ -595,7 +584,8 @@ class Builder {
     const std::vector<std::size_t> source_order = detail::sorted_index(
         in_.sources.size(),
         [this](std::size_t i) { return in_.sources[i].id.view(); });
-    source_rank_ = ranks(source_order, in_.sources.size());
+    source_rank_ =
+        detail::inverse_permutation(source_order, in_.sources.size());
     std::vector<Source> sources;
     sources.reserve(source_order.size());
     std::ranges::transform(source_order, std::back_inserter(sources),
@@ -619,7 +609,7 @@ class Builder {
         [this](std::size_t s) {
           return std::holds_alternative<ReferenceInput>(in_.stations[s]);
         });
-    reference_rank_ = ranks(references, n);
+    reference_rank_ = detail::inverse_permutation(references, n);
 
     HarmonicsData data{.header = header(),
                        .sources = std::move(sources),
@@ -679,13 +669,15 @@ class Builder {
   ReferenceRecord reference(std::size_t s) {
     auto& input = std::get<ReferenceInput>(in_.stations[s]);
     const auto& rows = c_.rows[s];
-    std::vector<Constant> constants;
-    constants.reserve(rows.size());
-    for (std::size_t r = 0; r < rows.size(); ++r) {
-      constants.push_back(
-          Constant{.constituent = entry_index_[engaged(rows[r])],
-                   .value = input.constants[r].value});
-    }
+    // One row per input constant (check_station builds them so).
+    assert(rows.size() == input.constants.size());
+    auto constants = core::to_vector(
+        std::views::zip(rows, input.constants) |
+        std::views::transform([this](const auto& row_and_input) {
+          const auto& [row, constant] = row_and_input;
+          return Constant{.constituent = entry_index_[engaged(row)],
+                          .value = constant.value};
+        }));
     std::ranges::sort(constants, std::less{}, &Constant::constituent);
     return ReferenceRecord{.info = info(s, input.station),
                            .constants = std::move(constants),
