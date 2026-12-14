@@ -33,6 +33,15 @@ set(executable "${appdir}/usr/${CPACK_MOV_EXECUTABLE}")
 if(NOT EXISTS "${executable}")
     message(FATAL_ERROR "No ${executable}: the install tree is not an AppDir (CPACK_PACKAGING_INSTALL_PREFIX /usr?)")
 endif()
+# The command-line tools (metocean-data): linuxdeploy deploys their libraries
+# too, and the AppRun hook starts one of them on request.
+set(tool_args "")
+foreach(tool IN LISTS CPACK_MOV_TOOL_EXECUTABLES)
+    if(NOT EXISTS "${appdir}/usr/${tool}")
+        message(FATAL_ERROR "No ${appdir}/usr/${tool}: the command-line tool was not installed")
+    endif()
+    list(APPEND tool_args --executable "${appdir}/usr/${tool}")
+endforeach()
 
 # --- 1. linuxdeploy ----------------------------------------------------------
 
@@ -161,8 +170,8 @@ set(desktop_file "${appdir}/usr/share/applications/${CPACK_MOV_APP_ID}.desktop")
 set(icon_file "${appdir}/usr/share/icons/hicolor/256x256/apps/${CPACK_MOV_APP_ID}.png")
 execute_process(
     COMMAND
-        "${linuxdeploy}" --appdir "${appdir}" --executable "${executable}" --desktop-file "${desktop_file}" --icon-file
-        "${icon_file}" --deploy-deps-only "${appdir}/usr/plugins/geoservices" --plugin qt
+        "${linuxdeploy}" --appdir "${appdir}" --executable "${executable}" ${tool_args} --desktop-file "${desktop_file}"
+        --icon-file "${icon_file}" --deploy-deps-only "${appdir}/usr/plugins/geoservices" --plugin qt
     WORKING_DIRECTORY "${CPACK_TOPLEVEL_DIRECTORY}"
     COMMAND_ERROR_IS_FATAL ANY
 )

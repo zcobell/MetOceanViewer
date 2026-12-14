@@ -8,6 +8,8 @@
 #                          at configure time)
 #   MOV_DEPLOY_EXECUTABLE  the installed executable (the .app on macOS),
 #                          relative to the install prefix
+#   MOV_DEPLOY_TOOLS       the command-line tools installed beside it
+#                          (metocean-data), relative to the install prefix
 #   MOV_DEPLOY_LIBDIR      where the QMapLibre libraries were installed
 #   MOV_DEPLOY_PLUGINDIR   the Qt plugin directory of the install
 # Relative paths are relative to QT_DEPLOY_PREFIX, the deploy tool's working
@@ -39,8 +41,18 @@ if(NOT scan_libraries OR NOT maplibre_plugin)
     message(FATAL_ERROR "QMapLibre is not installed under ${MOV_DEPLOY_LIBDIR} and ${MOV_DEPLOY_PLUGINDIR}/geoservices")
 endif()
 
+# The tools need Qt Core, Network (and its TLS plugins) and Concurrent, which
+# the application deploys too; scanning them makes that a fact rather than an
+# assumption, and makes macdeployqt point them at the bundle's frameworks.
+foreach(tool IN LISTS MOV_DEPLOY_TOOLS)
+    if(NOT EXISTS "${QT_DEPLOY_PREFIX}/${tool}")
+        message(FATAL_ERROR "The command-line tool ${tool} is not installed")
+    endif()
+endforeach()
+
 qt_deploy_runtime_dependencies(
     EXECUTABLE "${MOV_DEPLOY_EXECUTABLE}"
+    ADDITIONAL_EXECUTABLES ${MOV_DEPLOY_TOOLS}
     ADDITIONAL_LIBRARIES ${scan_libraries}
     ADDITIONAL_MODULES ${qml_plugins} ${maplibre_plugin}
     GENERATE_QT_CONF

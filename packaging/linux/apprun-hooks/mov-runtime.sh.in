@@ -21,6 +21,13 @@
 #    only; a QT_QPA_PLATFORM naming none of them (wayland, set globally on
 #    some desktops) would stop Qt, so it becomes xcb, which runs through
 #    XWayland there. The caller's value is kept in MOV_ORIG_QT_QPA_PLATFORM.
+# 3. The command-line tool (decision 48). The AppImage runs usr/bin/
+#    metocean-data instead of the application when it is started through a
+#    link named metocean-data (ARGV0, which the AppImage runtime sets to the
+#    name it was started by), or with metocean-data as its first argument,
+#    which is dropped. The tool gets the other arguments, the standard
+#    streams and the exit status as they are; it runs after step 1, so it
+#    gets the same libstdc++. Nothing else changes for the application.
 
 # this_dir is AppRun's.
 # shellcheck disable=SC2154
@@ -91,6 +98,23 @@ if [ -n "${QT_QPA_PLATFORM:-}" ]; then
   fi
 fi
 
+mov_tool=0
+case "${ARGV0:-}" in
+  metocean-data | */metocean-data) mov_tool=1 ;;
+esac
+if [ "${mov_tool}" = 0 ] && [ "${1:-}" = metocean-data ]; then
+  # The hook is sourced without arguments, so it shares AppRun's: this drops
+  # the first one for the exec below.
+  shift
+  mov_tool=1
+fi
+
 unset -f mov_loader_pick
 unset mov_old_ifs mov_dir mov_ldconfig mov_found mov_lib mov_use_bundled mov_version \
   mov_bundled_platform mov_platform
+
+if [ "${mov_tool}" = 1 ]; then
+  unset mov_tool
+  exec "${this_dir}/usr/bin/metocean-data" "$@"
+fi
+unset mov_tool

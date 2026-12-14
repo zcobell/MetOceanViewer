@@ -7,11 +7,16 @@
 # --self-test (the maplibre plugin, QML imports, the SVG icon plugin, TLS,
 # SQLite, the packaged proj.db, netCDF; no window or GL) and
 # --self-test=render (one map frame drawn with GL; MOV_SMOKE_RENDER=0 skips it
-# where there is no GL).
+# where there is no GL). Then it runs the packaged command-line tool,
+# metocean-data, offline: --version, an unknown command (its exit status must
+# come through), the compiled-in NDBC catalog, and a convert that needs the
+# packaged proj.db.
 #
 #   packaging/smoke-test.sh MetOceanViewer-<v>-linux-x86_64.AppImage
 #       on the xcb platform (under xvfb-run when there is no display; fails
-#       if there is neither) and on the offscreen platform
+#       if there is neither) and on the offscreen platform; the tool through
+#       both of the AppImage's entry points (a first argument metocean-data,
+#       and a link named metocean-data)
 #   packaging/smoke-test.sh MetOceanViewer-<v>-macos-arm64.dmg
 #       mounted read-only; also verifies the bundle's code signature
 #   packaging/smoke-test.sh MetOceanViewer-<v>-windows-x64-portable.zip
@@ -30,6 +35,9 @@ if [[ $# -ne 1 || ! -f "$1" ]]; then
   exit 2
 fi
 package="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+# The input of the convert check, from the checkout this script is in.
+fixtures="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/fixtures/cli/utm15n"
+[[ -f "${fixtures}/fort.61" ]] || { echo "smoke-test: no ${fixtures}/fort.61" >&2; exit 2; }
 render="${MOV_SMOKE_RENDER:-1}"
 work="$(mktemp -d)"
 cleanup_steps=()
@@ -66,6 +74,78 @@ self_tests() {
   fi
 }
 
+# A path the program understands: Windows programs need a Windows path, and
+# the installer case turns off Git Bash's own conversion (MSYS_NO_PATHCONV).
+native_path() {
+  if command -v cygpath >/dev/null; then
+    cygpath -w "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+# Runs <command...> <arguments...> with its station catalog cache in the work
+# directory (Linux: no cached catalog can stand in for the compiled-in one),
+# its output in cli.out and cli.err (carriage returns removed), and its exit
+# status in cli_status.
+cli_status=0
+run_cli() {
+  cli_status=0
+  # MOV_PROJ_DATA would override the packaged proj.db.
+  env -u MOV_PROJ_DATA HOME="${work}/home" XDG_DATA_HOME="${work}/home/data" "$@" \
+    >"${work}/cli.out.raw" 2>"${work}/cli.err.raw" || cli_status=$?
+  tr -d '\r' <"${work}/cli.out.raw" >"${work}/cli.out"
+  tr -d '\r' <"${work}/cli.err.raw" >"${work}/cli.err"
+}
+
+cli_fail() {
+  echo "--- standard output" >&2
+  head -n 20 "${work}/cli.out" >&2
+  echo "--- standard error" >&2
+  head -n 20 "${work}/cli.err" >&2
+  fail "metocean-data: $*"
+}
+
+# The packaged metocean-data, run as <command...> (docs/cli.md), offline.
+cli_tests() {
+  echo "--- $* (metocean-data)"
+  mkdir -p "${work}/home/data"
+
+  run_cli "$@" --version
+  [[ ${cli_status} -eq 0 ]] || cli_fail "--version: exit status ${cli_status}"
+  grep -Eqx 'metocean-data [0-9]+\.[0-9]+\.[0-9]+' "${work}/cli.out" ||
+    cli_fail "--version printed something else"
+  cat "${work}/cli.out"
+
+  # A usage error is exit 2: the exit status comes through any wrapper.
+  run_cli "$@" no-such-command
+  [[ ${cli_status} -eq 2 ]] || cli_fail "an unknown command: exit status ${cli_status}, expected 2"
+
+  # The station snapshots are compiled in (Qt resources): NDBC's lists
+  # hundreds of stations, among them 41002 (South Hatteras).
+  run_cli "$@" stations list --provider ndbc --format csv
+  [[ ${cli_status} -eq 0 ]] || cli_fail "stations list: exit status ${cli_status}"
+  local stations
+  stations="$(wc -l <"${work}/cli.out" | tr -d ' ')"
+  [[ ${stations} -gt 100 ]] || cli_fail "stations list: ${stations} lines, expected over 100"
+  grep -q '^41002,' "${work}/cli.out" || cli_fail "stations list: no NDBC station 41002"
+  echo "stations list --provider ndbc: ${stations} lines"
+
+  # convert from WGS 84 / UTM 15N needs PROJ's database. On Windows that can
+  # only be the packaged proj.db; on Linux and macOS a static PROJ would fall
+  # back to its built-in copy if the package's were missing (the ctest
+  # cli_convert_packaged_proj_db_broken covers that). (500000 m, 3320000 m)
+  # is 93 W, 30.01 N.
+  cp "${fixtures}/fort.61" "${fixtures}/stations.csv" "${work}/"
+  run_cli "$@" convert "$(native_path "${work}/fort.61")" \
+    --station-file "$(native_path "${work}/stations.csv")" --kind elevation --crs EPSG:32615 \
+    --cold-start 2010-01-01T00:00:00Z -o - --format json
+  [[ ${cli_status} -eq 0 ]] || cli_fail "convert --crs EPSG:32615: exit status ${cli_status}"
+  grep -Eq '"lon":-9[23](\.[0-9]+)?,"lat":30\.01' "${work}/cli.out" ||
+    cli_fail "convert --crs EPSG:32615: not at 93 W, 30.01 N"
+  echo "convert --crs EPSG:32615: passed"
+}
+
 # The .mvs ProgID of packaging/windows/installer.iss, per-user install.
 progid_key='HKCU\Software\Classes\MetOceanViewer.Session'
 
@@ -83,6 +163,12 @@ case "${package}" in
       fail "no display and no xvfb-run: cannot test the xcb platform"
     fi
     QT_QPA_PLATFORM=offscreen run_self_test --self-test "${package}"
+    # The tool: as the first argument, and through a link of its name (the
+    # AppImage runtime passes the name it was started by in ARGV0).
+    cli_tests "${package}" metocean-data
+    mkdir "${work}/bin"
+    ln -s "${package}" "${work}/bin/metocean-data"
+    cli_tests "${work}/bin/metocean-data"
     ;;
   *.dmg)
     mkdir "${work}/volume"
@@ -91,7 +177,9 @@ case "${package}" in
     app="${work}/volume/MetOceanViewer.app"
     [[ -L "${work}/volume/Applications" ]] || fail "the DMG has no Applications link"
     codesign --verify --deep --strict --verbose=2 "${app}"
+    codesign --verify --strict --verbose=2 "${app}/Contents/MacOS/metocean-data"
     self_tests "${app}/Contents/MacOS/MetOceanViewer"
+    cli_tests "${app}/Contents/MacOS/metocean-data"
     ;;
   *.zip)
     unzip -q "${package}" -d "${work}/portable"
@@ -101,6 +189,7 @@ case "${package}" in
     # render test uses (runners have no OpenGL driver).
     [[ -f "$(dirname "${exe}")/opengl32sw.dll" ]] || fail "no opengl32sw.dll beside the executable"
     QT_OPENGL=software self_tests "${exe}"
+    cli_tests "$(dirname "${exe}")/metocean-data.exe"
     ;;
   *.exe)
     # Git Bash would rewrite the /SWITCHES as paths.
@@ -110,6 +199,7 @@ case "${package}" in
     cleanup_steps+=("'${installed}/unins000.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
     reg query "${progid_key}" >/dev/null || fail "the installer did not register ${progid_key}"
     QT_OPENGL=software self_tests "${installed}/bin/metoceanviewer.exe"
+    cli_tests "${installed}/bin/metocean-data.exe"
 
     # Uninstall. The uninstaller copies itself to a temporary file and returns
     # at once, so wait until it has removed its own executable.
@@ -121,6 +211,7 @@ case "${package}" in
     done
     [[ ! -e "${installed}/unins000.exe" ]] || fail "the uninstaller did not finish within 120 s"
     [[ ! -e "${installed}/bin/metoceanviewer.exe" ]] || fail "the uninstaller left bin/metoceanviewer.exe"
+    [[ ! -e "${installed}/bin/metocean-data.exe" ]] || fail "the uninstaller left bin/metocean-data.exe"
     if reg query "${progid_key}" >/dev/null 2>&1; then
       fail "the uninstaller left ${progid_key}"
     fi

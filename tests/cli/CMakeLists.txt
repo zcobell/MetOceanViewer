@@ -35,15 +35,20 @@ mov_add_fuzz_test(fuzz_to_command SOURCES fuzz_to_command.cpp LIBRARIES mov::cli
 #
 # mov_add_cli_test(<name> CODE <exit code> ARGS ... [STDOUT_FILE <golden>]
 #                  [STDOUT_REGEX <regex>] [STDERR_REGEX <regex>] [STDERR_EMPTY]
-#                  [OUTPUT_FILE <path> EXPECT_OUTPUT_FILE <golden>])
+#                  [OUTPUT_FILE <path> EXPECT_OUTPUT_FILE <golden>]
+#                  [PACKAGED_PROJ_DATA | RELOCATED_EMPTY_PROJ_DB])
 # runs metocean-data through run_cli.cmake. Goldens live in
-# tests/fixtures/cli/.
+# tests/fixtures/cli/. A test points PROJ at the vcpkg proj.db through
+# MOV_PROJ_DATA, unless PACKAGED_PROJ_DATA: then the binary finds the proj.db
+# staged beside it, as in a package (src/cli/main.cpp), with MOV_PROJ_DATA
+# cleared, or with RELOCATED_EMPTY_PROJ_DB (which implies it) an empty one
+# beside a link to it (run_cli.cmake).
 set(cli_fixtures "${PROJECT_SOURCE_DIR}/tests/fixtures")
 function(mov_add_cli_test name)
     cmake_parse_arguments(
         PARSE_ARGV 1
         arg
-        "STDERR_EMPTY"
+        "STDERR_EMPTY;PACKAGED_PROJ_DATA;RELOCATED_EMPTY_PROJ_DB"
         "CODE;STDOUT_FILE;STDOUT_REGEX;STDERR_REGEX;OUTPUT_FILE;EXPECT_OUTPUT_FILE"
         "ARGS"
     )
@@ -75,9 +80,20 @@ function(mov_add_cli_test name)
     if(arg_STDERR_EMPTY)
         list(APPEND defines "-DEXPECT_STDERR_EMPTY=ON")
     endif()
+    if(arg_RELOCATED_EMPTY_PROJ_DB)
+        set(arg_PACKAGED_PROJ_DATA ON)
+        list(
+            APPEND defines
+            "-DRELOCATE_DIR=${CMAKE_CURRENT_BINARY_DIR}/cli_${name}/bin"
+            "-DPROJ_DATA_DIR=${MOV_APP_PROJ_DATA_DIR}"
+        )
+    endif()
     add_test(NAME cli_${name} COMMAND ${CMAKE_COMMAND} ${defines} -P "${CMAKE_CURRENT_SOURCE_DIR}/run_cli.cmake")
     set_tests_properties(cli_${name} PROPERTIES LABELS cli TIMEOUT 60)
-    if(MOV_PROJ_DB)
+    if(arg_PACKAGED_PROJ_DATA)
+        # Not even the caller's: it would override the staged file.
+        set_property(TEST cli_${name} APPEND PROPERTY ENVIRONMENT_MODIFICATION "MOV_PROJ_DATA=unset:")
+    elseif(MOV_PROJ_DB)
         get_filename_component(proj_dir "${MOV_PROJ_DB}" DIRECTORY)
         set_property(TEST cli_${name} APPEND PROPERTY ENVIRONMENT "MOV_PROJ_DATA=${proj_dir}")
     endif()
@@ -195,6 +211,45 @@ if(MOV_ENABLE_QT)
         STDOUT_REGEX "8729840 https://api\\.tidesandcurrents\\.noaa\\.gov/api/prod/datagetter\\?product=water_level"
         STDERR_EMPTY
     )
+    # The proj.db a package ships beside the program (decision 48): found
+    # without MOV_PROJ_DATA, and used exactly, so an empty one is an error
+    # even where PROJ has a copy built in (Linux, macOS). WGS 84 / UTM 15N:
+    # (500000 m, 3320000 m) is 93 W (or a hair east of it), 30.01 N.
+    set(utm_args
+        convert
+        "${cli_fixtures}/cli/utm15n/fort.61"
+        --station-file
+        "${cli_fixtures}/cli/utm15n/stations.csv"
+        --kind
+        elevation
+        --crs
+        EPSG:32615
+        --cold-start
+        2010-01-01T00:00:00Z
+        -o
+        -
+        --format
+        json
+    )
+    mov_add_cli_test(
+        convert_packaged_proj_db
+        CODE 0
+        ARGS ${utm_args}
+        STDOUT_REGEX "\"lon\":-9[23](\\.[0-9]+)?,\"lat\":30\\.01"
+        STDERR_EMPTY
+        PACKAGED_PROJ_DATA
+    )
+    # A hard link to the binary in another directory; on Windows it would
+    # also need its DLLs there.
+    if(NOT WIN32)
+        mov_add_cli_test(
+            convert_packaged_proj_db_broken
+            CODE 1
+            ARGS ${utm_args}
+            STDERR_REGEX "the projection database is not available"
+            RELOCATED_EMPTY_PROJ_DB
+        )
+    endif()
 else()
     mov_add_cli_test(
         fetch_needs_network
