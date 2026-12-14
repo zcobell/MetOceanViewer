@@ -92,7 +92,7 @@ Every station is an object with these members and the block of its provider (§6
 
 | Member | Type | Req. | Meaning |
 |---|---|---|---|
-| `id` | string | yes | The id in its provider's canonical form: CO-OPS `^[0-9]{7}$`; USGS `^[A-Z0-9]+-[A-Za-z0-9]+$` with the agency prefix upper case (`USGS-07374000`); NDBC `^[A-Z0-9]{5}$`, upper case. Text that `StationId<P>::make` would change (surrounding space, a lower-case agency or NDBC id) is not canonical and is an error. |
+| `id` | string | yes | The id in its provider's canonical form: CO-OPS `^[0-9]{7}$`; USGS `^[A-Z0-9]+-[A-Za-z0-9]+$` with the agency prefix upper case (`USGS-07374000`); NDBC `^[A-Z0-9]{4,7}$`, upper case (plan decision 38). Text that `StationId<P>::make` would change (surrounding space, a lower-case agency or NDBC id) is not canonical and is an error. |
 | `name` | text | yes | The station's name as the provider lists it; may be empty. |
 | `lon`, `lat` | number | yes | WGS 84 degrees. `lat` in [−90, 90]; `lon` in [−180, 360], which a reader brings into (−180, 180] (so −180 becomes 180). Writers write (−180, 180]. |
 | `first` | date | no | The first day the station reported, when the provider says. |
