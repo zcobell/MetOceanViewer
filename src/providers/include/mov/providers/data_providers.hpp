@@ -18,9 +18,9 @@
 //   continuation not yet run.
 // - The continuation takes the future, QFuture<Result<Value>>, and moves
 //   the value out with take_finished() (take_finished.hpp, takeResult on a
-//   finished future): a continuation that takes the value
-//   itself is handed a copy. It runs only when the fetch was not
-//   cancelled, so the result is there.
+//   finished future): a continuation that takes the value itself is handed
+//   a copy. It runs only when the fetch was not cancelled, so the result is
+//   there.
 // - A continuation whose context lives on the Network's thread may run
 //   inside the job's finish (synchronously), and may start the next fetch.
 

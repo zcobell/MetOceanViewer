@@ -140,7 +140,7 @@ enum class ClassBreaksError : std::uint8_t {
 };
 
 /// The seven error breaks that split wet marks into eight classes (v4's map
-/// colours). Finite and strictly increasing on the 1 nm grid (breaks closer
+/// colors). Finite and strictly increasing on the 1 nm grid (breaks closer
 /// than 1 nm, or both beyond +-1e6 m, are rejected), so classify is total.
 /// There is no default ErrorClasses: breaks are stated, not assumed.
 class ErrorClasses {

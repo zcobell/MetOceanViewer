@@ -16,7 +16,7 @@
 #include "mov/io/read_limits.hpp"
 
 /// gzip decompression (docs/harmonics-engine.md section 6.5,
-/// docs/providers-design.md sections 4.2 and 4.8): NDBC's `.txt.gz` files and
+/// docs/providers-design.md sections 4.2 and 4.10): NDBC's `.txt.gz` files and
 /// gzipped harmonics files. zlib is private to the implementation
 /// (src/io/gzip.cpp is the only source that includes it).
 namespace mov::io {

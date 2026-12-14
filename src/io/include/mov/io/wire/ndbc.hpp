@@ -46,9 +46,10 @@ struct Historical {
 };
 
 /// How a finalized month is written in its file name: `letter` is NDBC's
-/// month code 1-9 then a-c for October to December (believed, not verified:
-/// section 1.3), `decimal` is 1-12, the fallback the plan tries for October
-/// to December (fetch::ndbc::MonthlyDecimal).
+/// month code 1-9 then a-c for October to December (October's `a` is
+/// verified, `b` and `c` are believed: section 1.3), `decimal` is 1-12, the
+/// fallback the plan tries for October to December
+/// (fetch::ndbc::MonthlyDecimal).
 enum class MonthSpelling : std::uint8_t { letter, decimal };
 
 /// A finalized month of the current year,

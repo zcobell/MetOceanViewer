@@ -506,7 +506,7 @@ Vocabulary changes outside `tide/`:
 Headers: `src/core/include/mov/core/tide/{phase,node_factor,constituent,astronomy,catalogue,
 year_arguments}.hpp`; sources `src/core/tide/`; tests `tests/core/tide/` (`mov_core_tide_tests`
 and its constexpr pair, `fuzz_constituent_name`) and two compile-fail pairs in
-`tests/cmake/compile_fail/`; the oracles that produced the pinned numbers in `tools/tide/`
+`tests/cmake/compile_fail/`; the programs that produced the pinned numbers in `tools/tide/`
 (not built in CI; its README says how to rerun them). The headers are the contract. Where they
 differ from §2.1–2.3:
 
@@ -962,7 +962,7 @@ through nlohmann's iterator input adapter; this is not planned.
 - **Compound members.** A JSON object can repeat a member, and nlohmann's DOM keeps only one of
   them. The callback reports a repeated member as `duplicate_member` (HJ §3) before the DOM can
   collapse it, and the decoder passes every member of `compound` to `CompoundTerms::make`, which
-  refuses a repeated base (`CompoundTermsError::duplicate_base`) as a second line of defence. An H5
+  refuses a repeated base (`CompoundTermsError::duplicate_base`) as a second line of defense. An H5
   test feeds `{"M2": 1, "M2": 2}` and expects the error, not `{"M2": 2}`.
 - **`W-CONSTITUENT-REDEFINED`** (decided in H1) compares meaning, not text: an entry is
   redefined when its flattened `Argument` (V, c, u coefficients and node-factor exponents) differs

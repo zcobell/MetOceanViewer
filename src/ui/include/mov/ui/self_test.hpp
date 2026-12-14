@@ -44,7 +44,7 @@ void attach_parent_console();
 
 /// --self-test=render: loads the main window with a local background-only
 /// style and, from the event loop, waits (at most 30 s) until the map area
-/// shows its colour, then reports to `out` and ends the event loop with exit
+/// shows its color, then reports to `out` and ends the event loop with exit
 /// code 0 or 1. Needs a display and GL. Returns false if the window did not
 /// load (reported already).
 [[nodiscard]] bool start_render_self_test(QQmlApplicationEngine& engine,

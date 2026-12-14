@@ -92,7 +92,7 @@ Every station is an object with these members and the block of its provider (§6
 
 | Member | Type | Req. | Meaning |
 |---|---|---|---|
-| `id` | string | yes | The id in its provider's canonical form: CO-OPS `^[0-9]{7}$`; USGS `^[A-Z0-9]+-[A-Za-z0-9]+$` with the agency prefix upper case (`USGS-07374000`); NDBC `^[A-Z0-9]{5}$`, upper case. Text that `StationId<P>::make` would change (surrounding space, a lower-case agency or NDBC id) is not canonical and is an error. |
+| `id` | string | yes | The id in its provider's canonical form: CO-OPS `^[0-9]{7}$`; USGS `^[A-Z0-9]+-[A-Za-z0-9]+$` with the agency prefix upper case (`USGS-07374000`); NDBC `^[A-Z0-9]{4,7}$`, upper case (plan decision 38). Text that `StationId<P>::make` would change (surrounding space, a lower-case agency or NDBC id) is not canonical and is an error. |
 | `name` | text | yes | The station's name as the provider lists it; may be empty. |
 | `lon`, `lat` | number | yes | WGS 84 degrees. `lat` in [−90, 90]; `lon` in [−180, 360], which a reader brings into (−180, 180] (so −180 becomes 180). Writers write (−180, 180]. |
 | `first` | date | no | The first day the station reported, when the provider says. |
@@ -162,11 +162,11 @@ then always gives the same bytes:
   (with one leading space) for `generated`, `sources` (the whole array) and `"stations":[`;
   then one station per line, compact, each but the last followed by `,`; then `]}` and a
   newline. With no station the last line is ` "stations":[]}`.
-- **Order.** Members in the order of the tables above. Stations sorted by id (byte order),
-  USGS series by parameter, statistic and sublocation (none first), then by the day the
-  epoch begins (unknown first), then by id. Token arrays in the order the tables list the tokens (the core
-  enumerator order); datum heights in the order `MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`,
-  `NAVD88`, `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`.
+- **Order.** Members in the order of the tables above. Stations sorted by id (byte order), USGS
+  series by parameter, statistic and sublocation (none first), then by the day the epoch begins
+  (unknown first), then by id. Token arrays in the order the tables list the tokens (the core
+  enumerator order); datum heights in the order `MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`,
+  `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`.
 - **Absent defaults.** Empty arrays, `false`, `none`, empty NDBC texts, an empty parameter
   name and an absent table are left out (C4); `name` is always written.
 - **Numbers.** Positions rounded to 1e-6 degrees (about 0.1 m), heights and elevations to
@@ -260,7 +260,7 @@ back sorted by id however the file orders them.
 | A new optional member, a new token in a set or in `predictions`, a new provider block member | minor | `1.1`: a station time zone; a CO-OPS met product |
 | A change of meaning or unit of an existing member, a new required member, a removal, a new provider | major | |
 
-| File | Reader behaviour |
+| File | Reader behavior |
 |---|---|
 | Major 1, minor ≤ the reader's | Read strictly: unknown members and tokens are errors (C8). |
 | Major 1, newer minor | `minor_newer`; unknown members and tokens are ignored and counted (§8.2). |
@@ -279,9 +279,9 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
 
 - **Snapshot and cache.** Each provider has a snapshot compiled into the program
   (`data/stations/<provider>.json.gz`: the catalog file gzipped, inflated under 16 MiB by
-  `io::parse_station_snapshot`; decision 44) and, after a refresh, a cache in the app-data directory
-  (`stations/<provider>.json`). A cache that does not read (unparsable, future-dated, another
-  provider's: `catalog_of<P>` gives `wrong_provider`) is reported once and ignored. The
+  `io::parse_station_snapshot`; decision 44) and, after a refresh, a cache in the app-data
+  directory (`stations/<provider>.json`). A cache that does not read (unparsable, future-dated,
+  another provider's: `catalog_of<P>` gives `wrong_provider`) is reported once and ignored. The
   snapshot is read without C9's clock check: it is part of the program, and a machine whose
   clock runs behind the build must still have a catalog.
 - **Startup** (`choose_catalog`): the cache when its `generated` is strictly later than the
@@ -310,8 +310,8 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
 - `tests/fixtures/io/station_catalog/` holds the golden files and the cases; `cases.txt` gives
   each file's reader verdict and schema verdict (`valid`, `invalid`, or `any` for a newer
   minor). `coops_lists.json` is the catalog of the recorded CO-OPS lists (two of their eleven
-  stations offer nothing and are left out) and `datums.json`
-  bodies in `tests/fixtures/io/coops/`; the worked example (§13) is three of its stations.
+  stations offer nothing and are left out) and `datums.json` bodies in
+  `tests/fixtures/io/coops/`; the worked example (§13) is three of its stations.
 - The C++ tests (`tests/io/test_station_catalog*.cpp`, `test_coops_catalog.cpp`) check the
   goldens byte for byte, the round trip over generated catalogs, every rule of §8 with its
   line and column, the versioning, the limits and the load and refresh rules, and that the

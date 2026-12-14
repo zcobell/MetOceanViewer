@@ -119,7 +119,7 @@ struct AdcircNcRequest {
 /// Values, in the data variable's own type (float, double or a packed integer;
 /// never 64-bit integers: `type_mismatch`), with _FillValue, the library's
 /// default fill, missing_value, valid_min/max/range and scale_factor/add_offset
-/// honoured (Masking):
+/// honored (Masking):
 ///  - elevation (`zeta`): an (unpacked) value at or below -999 is `Dry`
 ///    (ADCIRC writes -99999 for a dry node), whatever the _FillValue says,
 ///    so the fill is Dry and not Missing; any other masked value is `Missing`;

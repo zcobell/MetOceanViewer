@@ -45,7 +45,8 @@ struct HistoricalLastYear {
 };
 
 /// A finalized month, `{Mon}/{id}{m}{yyyy}.txt.gz`, its month spelled 1–9
-/// or, for October to December, a–c (believed, not yet verified: §1.3).
+/// or, for October to December, a–c (October's `a` is verified, `b` and `c`
+/// are believed: §1.3).
 struct Monthly {
   std::chrono::year year;
   std::chrono::month month;

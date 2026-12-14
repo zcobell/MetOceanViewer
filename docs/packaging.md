@@ -111,7 +111,7 @@ line per check and exits non-zero if one fails:
 - the netCDF-C version.
 
 `--self-test=render` runs those checks, then loads the main window with a
-local one-colour style and passes when a map frame shows the colour (at most
+local one-color style and passes when a map frame shows the color (at most
 30 s). It needs a display and GL: Xvfb with Mesa on Linux, the runner's
 session on macOS, and Qt's `opengl32sw.dll` on Windows (`QT_OPENGL=software`;
 the runners have no OpenGL driver).
@@ -165,13 +165,13 @@ the same on Windows, whose PROJ is a DLL. At startup
 `mov::ui::configure_projection_data()` hands `mov::io::set_projection_data_dir`
 the directory `app_identity::proj_data_dir`, relative to the executable
 (`../share/metoceanviewer/proj`, or `../Resources/proj` in the bundle), when
-it holds a `proj.db`. **Behaviour change in `mov::io`:** with a configured
+it holds a `proj.db`. **Behavior change in `mov::io`:** with a configured
 directory (or `MOV_PROJ_DATA`), PROJ opens exactly `<dir>/proj.db`, and a
 missing or broken file is `database_unavailable`. Before this change PROJ
 could silently use its built-in copy. `mov::io::projection_database_path()`
 reports the database in use, which the self-test compares with the packaged
 directory. `tests/io/test_projection.cpp` and the ctest
-`metoceanviewer_self_test_detects_missing_proj_db` pin the behaviour; removing
+`metoceanviewer_self_test_detects_missing_proj_db` pin the behavior; removing
 `proj.db` from an unpacked AppImage makes `--self-test` fail. One CMake
 variable sets both the relative path and the install destination, and the
 build tree gets the same layout. (`configure_projection_data` moves to
@@ -226,20 +226,20 @@ fetched by URL and SHA-256, so the image can be rebuilt later:
   first stage from GNU's release tarball (`APPIMAGE_GCC_SHA256`; its GPG
   signature was checked when the pin was set) by 22.04's GCC 12. It is C and
   C++ only, without multilib or the sanitizer runtimes. Like Ubuntu's GCC it
-  defaults to PIE, the strong stack protector, a build id and `--as-needed`
-  (a specs edit). `cmake/MapLibre.cmake`'s run-time layout relies on
+  defaults to PIE, the strong stack protector, a build id and `--as-needed` (a
+  specs edit). `cmake/MapLibre.cmake`'s run-time layout relies on
   `--as-needed`: without it QMapLibre lists Qt libraries it does not use,
   which the loader then cannot find. Unlike Ubuntu's, it does not default to
-  `_FORTIFY_SOURCE`, `-fcf-protection` or `-fstack-clash-protection`; add
-  them as flags if wanted (plan §6.20 leaves release hardening open). It lives in
+  `_FORTIFY_SOURCE`, `-fcf-protection` or `-fstack-clash-protection`; add them
+  as flags if wanted (plan §6.20 leaves release hardening open). It lives in
   `/opt/gcc`, and its libstdc++ is first in the image's loader cache, so the
   tests run against the runtime the code was compiled for. The
   `ubuntu-toolchain-r/test` PPA was the first choice and was dropped: its
   `gcc-14` needs the PPA's newest runtime packages, at the time a GCC 16
   development snapshot, and the PPA expires superseded packages (Launchpad
   removes their files), so no pinned set survives an update. A source build
-  adds about 8 minutes on 20 cores to a cold image build (an estimated
-  30-60 minutes on CI's 4-core runners, not yet measured).
+  adds about 8 minutes on 20 cores to a cold image build (an estimated 30-60
+  minutes on CI's 4-core runners, not yet measured).
 - The bundled runtime is conda-forge's `libstdcxx` of the same GCC release
   (`APPIMAGE_LIBSTDCXX_URL` and `APPIMAGE_LIBSTDCXX_SHA256`). It is built for
   glibc 2.17 and provides up to `GLIBCXX_3.4.33`. Its license files (GPL-3.0
@@ -254,19 +254,19 @@ fetched by URL and SHA-256, so the image can be rebuilt later:
 **libstdc++.** The binaries GCC 14 makes need `GLIBCXX_3.4.32` and
 `CXXABI_1.3.15`, which Ubuntu 22.04's libstdc++ (GCC 12, `3.4.30`) lacks.
 Static libstdc++ is not an option: QMapLibre and the executable are separate
-C++ shared objects that exchange standard-library types. The AppImage
-carries the released libstdc++ above in `usr/optional/libstdc++/`. The AppRun hook
+C++ shared objects that exchange standard-library types. The AppImage carries
+the released libstdc++ above in `usr/optional/libstdc++/`. The AppRun hook
 `apprun-hooks/mov-runtime.sh` finds the libstdc++ the loader would pick, in
 the loader's order (`LD_LIBRARY_PATH`, then ldconfig's cache, then the usual
 directories). It puts the bundled directory first on `LD_LIBRARY_PATH` only
 when that copy lacks one of the symbol versions the binaries need. It never
-does it the other way round: a bundled libstdc++ older than the system's
-would break system libraries loaded into the process, such as Mesa's
-drivers. libgcc_s is not bundled: the script checks that nothing needs a
-newer `GCC_` symbol version than Ubuntu 22.04's (`APPIMAGE_LIBGCC_S_MAX`).
-When the hook changes `LD_LIBRARY_PATH` it exports the caller's value as
-`MOV_ORIG_LD_LIBRARY_PATH`. A program the application starts (none yet)
-should get that back instead of the bundled path.
+does it the other way round: a bundled libstdc++ older than the system's would
+break system libraries loaded into the process, such as Mesa's drivers.
+libgcc_s is not bundled: the script checks that nothing needs a newer `GCC_`
+symbol version than Ubuntu 22.04's (`APPIMAGE_LIBGCC_S_MAX`). When the hook
+changes `LD_LIBRARY_PATH` it exports the caller's value as
+`MOV_ORIG_LD_LIBRARY_PATH`. A program the application starts (none yet) should
+get that back instead of the bundled path.
 
 The hook also handles the Qt platform: the AppImage has the `xcb` and
 `offscreen` platform plugins only. A `QT_QPA_PLATFORM` naming none of them
@@ -374,8 +374,8 @@ documentation; not yet run.*
 - **Executable metadata** (`packaging/windows/`): `VERSIONINFO` and the icon
   (`metoceanviewer.rc.in`), and an application manifest that MSVC merges into
   the embedded one. The manifest sets `activeCodePage` UTF-8, which netCDF-C
-  4.9.3 needs for non-ASCII paths (`docs/core-design.md` §4.1, Paths; the self-test
-  checks it), `longPathAware` (it also needs the system's
+  4.9.3 needs for non-ASCII paths (`docs/core-design.md` §4.1, Paths; the
+  self-test checks it), `longPathAware` (it also needs the system's
   `LongPathsEnabled` policy), `dpiAwareness` PerMonitorV2, and `supportedOS`
   Windows 10/11.
 - **Deployment.** windeployqt runs over the installed executable and the
@@ -438,8 +438,8 @@ cache is off (`VCPKG_BINARY_SOURCES=clear`), ccache and sccache are off, Qt is
 downloaded, and the Linux container starts with an empty `HOME`. A release
 therefore depends only on pinned sources, not on what an earlier build left
 behind. Allow 30-60 minutes per job for MapLibre; the Linux job also builds
-GCC in its image on every run (not measured on CI yet). Other runs use the caches;
-the Linux job caches Qt along with vcpkg and ccache.
+GCC in its image on every run (not measured on CI yet). Other runs use the
+caches; the Linux job caches Qt along with vcpkg and ccache.
 
 **Provenance.** Check a downloaded package with
 `gh attestation verify <file> --repo zcobell/MetOceanViewer`.
