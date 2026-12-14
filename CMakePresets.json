@@ -178,7 +178,7 @@
         "qt"
       ],
       "displayName": "GCC debug + coverage, Qt layers included",
-      "description": "coverage plus the Qt layers, so providers (and the cli, once it exists) count toward the 80% over src/; the Qt-free layers keep their 90% gates. The gui tests run under xvfb-run, as in dev-qt."
+      "description": "coverage plus the Qt layers, so providers and the Qt CLI count toward the 80% over src/; the Qt-free layers keep their 90% gates. The gui tests run under xvfb-run, as in dev-qt."
     },
     {
       "name": "tidy",

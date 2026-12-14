@@ -19,6 +19,10 @@ The series JSON (docs/series-json.md):
      golden file of tests/fixtures/io/series_json/ validates.
   5. The worked examples of docs/series-json.md are table.json and daily.json.
 
+The committed station snapshots (decision 44):
+  6. Each data/stations/*.json.gz validates against the catalog schema, so
+     the schema cannot drift from the data the program ships.
+
 And each FILE given with --catalog or --series validates (a file a producer
 made).
 
@@ -32,6 +36,7 @@ image.
 from __future__ import annotations
 
 import argparse
+import gzip
 import importlib
 import json
 import re
@@ -48,6 +53,9 @@ EXAMPLE_START = "<!-- worked-example:begin -->"
 
 
 def load(path: Path) -> object:
+    if path.suffix == ".gz":
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            return json.load(f)
     with path.open(encoding="utf-8") as f:
         return json.load(f)
 
@@ -85,6 +93,16 @@ def first_error(validator: Any, path: Path) -> str | None:  # noqa: ANN401
     """Return the message of the file's first error, or None."""
     errors = sorted(validator.iter_errors(load(path)), key=lambda e: list(e.path))
     return errors[0].message if errors else None
+
+
+def check_snapshots(catalog: Any, failures: list[str]) -> None:  # noqa: ANN401
+    """Validate each committed station snapshot against the catalog schema."""
+    snapshots = sorted((REPO / "data" / "stations").glob("*.json.gz"))
+    if not snapshots:
+        failures.append("no station snapshots in data/stations")
+    for path in snapshots:
+        if error := first_error(catalog, path):
+            failures.append(f"{path.name}: {error}")
 
 
 def check_examples(spec: Path, fixtures: list[Path], failures: list[str]) -> None:
@@ -133,6 +151,8 @@ def main() -> int:
         [FIXTURES / "station_catalog" / "worked_example.json"],
         failures,
     )
+
+    check_snapshots(catalog, failures)
 
     series = validator_for(jsonschema, "series-v1.schema.json")
     goldens = sorted((FIXTURES / "series_json").glob("*.json"))

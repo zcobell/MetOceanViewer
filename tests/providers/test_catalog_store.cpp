@@ -324,7 +324,7 @@ TEST_CASE("a clock behind the snapshot's build still loads it",
   CHECK(not(*loaded)->chosen.catalog.empty());
 }
 
-TEST_CASE("cancelChain on a refresh reaches the build through unwrap()",
+TEST_CASE("cancelChain on a refresh reaches the build",
           "[providers][catalog][store][cancel]") {
   // Cancelling the future refresh() returns cancels the build's job.
   const mov::test::ScratchDir dir;

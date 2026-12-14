@@ -217,7 +217,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "pattern": "^[A-Z0-9]{5}$"
+          "pattern": "^[A-Z0-9]{4,7}$"
         },
         "name": true,
         "lon": true,
