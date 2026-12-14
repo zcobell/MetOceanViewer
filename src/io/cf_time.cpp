@@ -86,15 +86,7 @@ constexpr std::optional<CfTimeUnit> parse_unit_word(std::string_view word) {
 
 // ---- numbers ---------------------------------------------------------------
 
-// The value of a run of decimal digits; the one place a digit run becomes a
-// number.
-constexpr int decode_decimal(std::string_view digits) noexcept {
-  int value = 0;
-  for (const char c : digits) {
-    value = (value * 10) + (c - '0');
-  }
-  return value;
-}
+using core::ascii::decode_decimal;
 
 constexpr std::size_t digit_run(std::string_view text) noexcept {
   return static_cast<std::size_t>(
@@ -113,10 +105,9 @@ constexpr Milliseconds fraction_to_milliseconds(
     std::string_view digits) noexcept {
   constexpr std::size_t ms_digits = 3;
   const std::string_view kept = digits.substr(0, ms_digits);
-  int value = decode_decimal(kept);
-  for (std::size_t missing = kept.size(); missing < ms_digits; ++missing) {
-    value *= 10;
-  }
+  // The kept digits scaled to three: "5" is 500 ms, "05" 50.
+  constexpr std::array<int, ms_digits + 1> scale{1000, 100, 10, 1};
+  int value = decode_decimal(kept) * scale[kept.size()];
   const std::string_view beyond =
       digits.size() > ms_digits ? digits.substr(ms_digits) : std::string_view{};
   if (not beyond.empty() and beyond.front() >= '5') {

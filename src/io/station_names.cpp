@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -12,7 +13,10 @@
 #include <unordered_set>
 #include <vector>
 
+#include "mov/core/to_vector.hpp"
 #include "mov/core/utf8.hpp"
+#include "mov/io/detail/reporting.hpp"
+#include "mov/io/warning.hpp"
 
 namespace mov::io::detail {
 
@@ -72,6 +76,15 @@ UniqueIds uniquify_ids(std::span<const std::string> names) {
     ++out.renamed[entry->second].count;
   }
   return out;
+}
+
+std::vector<Warning> renamed_warnings(std::span<const RenamedName> renamed) {
+  return core::to_vector(
+      renamed | std::views::transform([](const RenamedName& r) {
+        return Warning{.code = WarningCode::duplicate_station_id_renamed,
+                       .subject = subject_of(r.name),
+                       .count = r.count};
+      }));
 }
 
 }  // namespace mov::io::detail

@@ -11,6 +11,7 @@
 #include <expected>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
@@ -199,10 +200,11 @@ capabilities_of(const xml::Element& e) {
     }
     out.value.push_back(*std::move(record));
   }
-  for (std::size_t i = 0; i < skipped.size(); ++i) {
+  // One count per subject, by the array types.
+  for (const auto [subject, count] : std::views::zip(skip_subjects, skipped)) {
     append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
-                                     .subject = std::string{skip_subjects[i]},
-                                     .count = skipped.at(i)});
+                                     .subject = std::string{subject},
+                                     .count = count});
   }
   return out;
 }

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +33,8 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/io/cf_time.hpp"
 #include "mov/io/detail/checked_product.hpp"
 #include "mov/io/detail/station_groups.hpp"
@@ -69,6 +72,15 @@ struct Reading {
   OwnerSlots slots;
 };
 
+/// A column of default Samples for each selected station, as long as its
+/// samples: what a read fills in place.
+std::vector<core::Column> empty_columns(const Reading& r) {
+  return core::to_vector(r.selected |
+                         std::views::transform([&r](std::size_t i) {
+                           return core::Column(r.opened.counts[i]);
+                         }));
+}
+
 bool station_major(const nc::VarInfo& var, const Matrix& matrix) {
   return var.dims.front().id == matrix.station.id;
 }
@@ -102,15 +114,8 @@ std::expected<std::vector<core::Column>, Error> station_major_columns(
 /// or all of the dimension (whole) when the padding is checked.
 std::size_t steps_to_read(const Reading& r,
                           std::optional<PaddingCheck> padding) {
-  const std::size_t length = r.opened.s.sample.length;
-  if (padding == PaddingCheck::whole) {
-    return length;
-  }
-  std::size_t longest = 0;
-  for (const std::size_t i : r.selected) {
-    longest = std::max(longest, r.opened.counts[i]);
-  }
-  return std::min(length, padding ? longest + 1 : longest);
+  return read_extent(r.opened.s.sample.length, r.opened.counts, r.selected,
+                     padding);
 }
 
 /// Where a padding element that is not missing was found.
@@ -125,10 +130,7 @@ struct Misplaced {
 std::expected<std::vector<core::Column>, Error> time_major_columns(
     const Reading& r, const Matrix& matrix, const nc::VarInfo& var,
     RowRole role, std::optional<PaddingCheck> padding) {
-  std::vector<core::Column> columns(r.selected.size());
-  for (std::size_t p = 0; p < r.selected.size(); ++p) {
-    columns[p].assign(r.opened.counts[r.selected[p]], core::Sample{});
-  }
+  std::vector<core::Column> columns = empty_columns(r);
   auto groups =
       plan_groups(r.file, var, matrix.station.id, r.selected, std::nullopt);
   if (not groups) {
@@ -174,19 +176,17 @@ std::expected<std::vector<core::Column>, Error> run_columns(
     const Reading& r, const RunStarts& runs, const nc::VarInfo& var,
     RowRole role) {
   const std::span<const std::size_t> counts = r.opened.counts;
-  std::vector<std::size_t> order(r.selected.size());
-  std::ranges::copy(std::views::iota(std::size_t{0}, order.size()),
-                    order.begin());
+  std::vector<std::size_t> order =
+      core::to_vector(std::views::iota(std::size_t{0}, r.selected.size()));
   std::ranges::sort(order, {}, [&r](std::size_t p) { return r.selected[p]; });
+  // Runs of positions whose stations follow each other in the file.
+  const auto next_station = [&r](std::size_t a, std::size_t b) {
+    return r.selected[b] == r.selected[a] + 1;
+  };
   std::vector<core::Column> columns(r.selected.size());
-  for (std::size_t k = 0; k < order.size();) {
-    std::size_t last = k;
-    while (last + 1 < order.size() and
-           r.selected[order[last + 1]] == r.selected[order[last]] + 1) {
-      ++last;
-    }
-    const std::size_t first_station = r.selected[order[k]];
-    const std::size_t last_station = r.selected[order[last]];
+  for (const auto run : order | std::views::chunk_by(next_station)) {
+    const std::size_t first_station = r.selected[run.front()];
+    const std::size_t last_station = r.selected[run.back()];
     const std::size_t begin = runs.starts[first_station];
     const std::size_t end = runs.starts[last_station] + counts[last_station];
     if (end > begin) {
@@ -195,15 +195,14 @@ std::expected<std::vector<core::Column>, Error> run_columns(
       if (not samples) {
         return std::unexpected{std::move(samples).error()};
       }
-      for (std::size_t j = k; j <= last; ++j) {
-        const std::size_t station = r.selected[order[j]];
+      for (const std::size_t p : run) {
+        const std::size_t station = r.selected[p];
         const auto from = samples->begin() + static_cast<std::ptrdiff_t>(
                                                  runs.starts[station] - begin);
-        columns[order[j]].assign(
-            from, from + static_cast<std::ptrdiff_t>(counts[station]));
+        columns[p].assign(from,
+                          from + static_cast<std::ptrdiff_t>(counts[station]));
       }
     }
-    k = last + 1;
   }
   return columns;
 }
@@ -213,14 +212,9 @@ std::expected<std::vector<core::Column>, Error> run_columns(
 std::expected<std::vector<core::Column>, Error> indexed_columns(
     Reading& r, const SampleOwners& owners, const nc::VarInfo& var,
     RowRole role) {
-  std::vector<core::Column> columns(r.selected.size());
-  bool any = false;
-  for (std::size_t p = 0; p < r.selected.size(); ++p) {
-    const std::size_t count = r.opened.counts[r.selected[p]];
-    columns[p].assign(count, core::Sample{});
-    any = any or count > 0;
-  }
-  if (not any) {
+  std::vector<core::Column> columns = empty_columns(r);
+  if (std::ranges::all_of(
+          columns, [](const core::Column& column) { return column.empty(); })) {
     return columns;
   }
   std::ranges::fill(r.slots.next, std::size_t{0});
@@ -295,17 +289,11 @@ std::expected<std::vector<core::TimeAxis>, Error> read_axes(
   if (not columns) {
     return std::unexpected{std::move(columns).error()};
   }
-  std::vector<core::TimeAxis> axes;
-  axes.reserve(columns->size());
-  for (std::size_t p = 0; p < columns->size(); ++p) {
-    auto axis =
-        times_of((*columns)[p], clock, s.time.name.view(), r.selected[p]);
-    if (not axis) {
-      return std::unexpected{std::move(axis).error()};
-    }
-    axes.push_back(*std::move(axis));
-  }
-  return axes;
+  return core::traverse(std::views::iota(std::size_t{0}, columns->size()),
+                        [&](std::size_t p) {
+                          return times_of((*columns)[p], clock,
+                                          s.time.name.view(), r.selected[p]);
+                        });
 }
 
 /// Puts every axis in time order together with the columns over it: the
@@ -315,17 +303,18 @@ core::NormalizeReport normalize_all(std::vector<core::TimeAxis>& axes,
                                     std::vector<core::Variable>& variables,
                                     bool shared_axis) {
   core::NormalizeReport report;
+  const auto address = [](core::Column& column) { return &column; };
   for (std::size_t a = 0; a < axes.size(); ++a) {
-    std::vector<core::Column*> over;
-    for (core::Variable& v : variables) {
-      if (shared_axis) {
-        for (core::Column& column : v.per_station) {
-          over.push_back(&column);
-        }
-      } else {
-        over.push_back(&v.per_station[a]);
-      }
-    }
+    const std::vector<core::Column*> over =
+        shared_axis
+            ? core::to_vector(
+                  variables |
+                  std::views::transform(&core::Variable::per_station) |
+                  std::views::join | std::views::transform(address))
+            : core::to_vector(variables |
+                              std::views::transform([a](core::Variable& v) {
+                                return &v.per_station[a];
+                              }));
     merge_reports(report, normalize_columns(axes[a], over));
   }
   return report;
@@ -347,7 +336,7 @@ struct FlagCounts {
 };
 
 bool listed(const std::vector<std::int64_t>& flags, std::int64_t flag) {
-  return std::ranges::find(flags, flag) != flags.end();
+  return std::ranges::contains(flags, flag);
 }
 
 /// Applies the rules of one quality variable to the columns of its data
@@ -356,15 +345,18 @@ bool listed(const std::vector<std::int64_t>& flags, std::int64_t flag) {
 FlagCounts apply_quality(std::vector<core::Column>& columns,
                          const std::vector<core::Column>& flags,
                          const QualityRules& rules) {
+  // Both read for the same stations, each as long as its station's samples.
+  assert(columns.size() == flags.size());
   FlagCounts counts;
-  for (std::size_t p = 0; p < columns.size(); ++p) {
-    for (std::size_t j = 0; j < columns[p].size(); ++j) {
-      const auto flag = flag_of(flags[p][j]);
-      if (not flag or not columns[p][j].is_value()) {
+  for (auto&& [column, flag_column] : std::views::zip(columns, flags)) {
+    assert(column.size() == flag_column.size());
+    for (auto&& [sample, flag_sample] : std::views::zip(column, flag_column)) {
+      const auto flag = flag_of(flag_sample);
+      if (not flag or not sample.is_value()) {
         continue;
       }
       if (listed(rules.bad, *flag)) {
-        columns[p][j] = core::Sample{};
+        sample = core::Sample{};
         ++counts.masked;
       } else if (listed(rules.suspect, *flag)) {
         ++counts.suspect;
@@ -433,11 +425,8 @@ OwnerSlots owner_slots(const ForeignOpened& opened,
                        std::span<const std::size_t> selected) {
   OwnerSlots slots;
   if (std::holds_alternative<SampleOwners>(opened.placement)) {
-    slots.position.assign(opened.counts.size(), std::nullopt);
+    slots.position = inverse_positions(selected, opened.counts.size());
     slots.next.assign(opened.counts.size(), 0);
-    for (std::size_t p = 0; p < selected.size(); ++p) {
-      slots.position[selected[p]] = p;
-    }
   }
   return slots;
 }
@@ -465,28 +454,25 @@ std::expected<Read<core::StationTable>, Error> read_foreign(
   }
   std::vector<Warning> warnings = std::move(clock->warnings);
   std::vector<Warning> quality_warnings;
-  std::vector<core::Variable> variables;
-  variables.reserve(s.data.size());
-  for (std::size_t k = 0; k < s.data.size(); ++k) {
-    auto columns = read_data(r, s.data[k], quality_warnings);
-    if (not columns) {
-      return std::unexpected{std::move(columns).error()};
-    }
-    variables.push_back(
-        {.meta = opened.catalog.schema[k], .per_station = *std::move(columns)});
+  auto variables = core::traverse(
+      std::views::iota(std::size_t{0}, s.data.size()), [&](std::size_t k) {
+        return read_data(r, s.data[k], quality_warnings)
+            .transform([&](std::vector<core::Column> columns) {
+              return core::Variable{.meta = opened.catalog.schema[k],
+                                    .per_station = std::move(columns)};
+            });
+      });
+  if (not variables) {
+    return std::unexpected{std::move(variables).error()};
   }
   const bool shared_axis = layout_of(s.sampling) == CfDsgLayout::orthogonal;
-  add_normalize_warnings(warnings, normalize_all(*axes, variables, shared_axis),
+  add_normalize_warnings(warnings,
+                         normalize_all(*axes, *variables, shared_axis),
                          s.time.name.view());
   append(warnings, std::move(quality_warnings));
-  std::vector<core::StationRow> rows;
-  rows.reserve(selected.size());
-  for (std::size_t p = 0; p < selected.size(); ++p) {
-    rows.push_back({.station = opened.catalog.stations[selected[p]].station,
-                    .axis = shared_axis ? 0 : p});
-  }
-  auto table = core::StationTable::make(std::move(variables), *std::move(axes),
-                                        std::move(rows));
+  auto table = core::StationTable::make(
+      *std::move(variables), *std::move(axes),
+      station_rows(opened.catalog.stations, selected, shared_axis));
   if (not table) {
     return fail(to_format_error(table.error()));
   }

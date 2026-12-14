@@ -24,7 +24,6 @@
 #include <variant>
 #include <vector>
 
-#include "mov/core/ascii.hpp"
 #include "mov/core/cancelled.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/text.hpp"
@@ -76,9 +75,11 @@ class Reading {
   const char** cursor_ = nullptr;
 };
 
+// The characters a JSON number is made of.
+constexpr std::string_view number_chars = "0123456789-+.eE";
+
 bool is_number_char(char c) noexcept {
-  return core::ascii::is_digit(c) or c == '-' or c == '+' or c == '.' or
-         c == 'e' or c == 'E';
+  return number_chars.find(c) != std::string_view::npos;
 }
 
 // Where the string token that ends just before `end` starts: its opening
@@ -108,10 +109,9 @@ std::size_t number_start(std::string_view body, std::size_t end) noexcept {
   if (at > 0 and not is_number_char(body[at - 1])) {
     --at;
   }
-  while (at > 0 and is_number_char(body[at - 1])) {
-    --at;
-  }
-  return at;
+  // Back over the number's characters: just after the last one that is not.
+  const std::size_t other = body.substr(0, at).find_last_not_of(number_chars);
+  return other == std::string_view::npos ? 0 : other + 1;
 }
 
 // One open container.
@@ -207,8 +207,7 @@ class Builder final : public nlohmann::json_sax<Nlohmann> {
     if (top.value != nullptr) {
       const Object& members = std::get<Object>(top.value->data);
       top.repeated =
-          top.repeated or
-          std::ranges::find(members, val, &Member::name) != members.end();
+          top.repeated or std::ranges::contains(members, val, &Member::name);
     }
     if (field == top.keep->fields.end()) {
       if (++top.unknown > top.keep->max_unknown) {

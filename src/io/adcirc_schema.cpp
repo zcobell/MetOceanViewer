@@ -3,6 +3,8 @@
 
 #include "mov/io/detail/adcirc_schema.hpp"
 
+#include <cassert>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -10,6 +12,8 @@
 
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 
@@ -65,6 +69,19 @@ std::vector<core::SeriesMeta> adcirc_schema(AdcircKind kind, CrsKind grid) {
               meta_of(Quantity::wind_v, speed)};
   }
   return {};
+}
+
+std::vector<core::Variable> variables_of(
+    std::vector<core::SeriesMeta> schema,
+    std::vector<std::vector<core::Column>> columns) {
+  assert(schema.size() == columns.size());
+  return core::to_vector(std::views::zip(schema, columns) |
+                         std::views::transform([](auto component) {
+                           auto& [meta, per_station] = component;
+                           return core::Variable{
+                               .meta = std::move(meta),
+                               .per_station = std::move(per_station)};
+                         }));
 }
 
 }  // namespace mov::io::detail

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -52,12 +53,7 @@ inline constexpr std::array<nc::NcNameRef, 14> reserved_names{
     crs,         obs_count};
 
 [[nodiscard]] constexpr bool is_reserved(std::string_view name) noexcept {
-  for (const nc::NcNameRef reserved : reserved_names) {
-    if (reserved.view() == name) {
-      return true;
-    }
-  }
-  return false;
+  return std::ranges::contains(reserved_names, name, &nc::NcNameRef::view);
 }
 
 // ---- the daily file (SN 16)
@@ -74,12 +70,7 @@ inline constexpr std::array<nc::NcNameRef, 4> daily_names{
     nv_dim, sublocation_len_dim, time_bnds, sublocation};
 
 [[nodiscard]] constexpr bool is_daily_name(std::string_view name) noexcept {
-  for (const nc::NcNameRef daily : daily_names) {
-    if (daily.view() == name) {
-      return true;
-    }
-  }
-  return false;
+  return std::ranges::contains(daily_names, name, &nc::NcNameRef::view);
 }
 
 /// `time:time_basis` of a daily file: its times are 00:00 of local calendar

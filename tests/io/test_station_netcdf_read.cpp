@@ -496,6 +496,40 @@ TEST_CASE("selected stations far apart in a chunked file",
   }
 }
 
+TEST_CASE("a group read one station row per block",
+          "[io][station_nc][read][selection]") {
+  // Every block of the group's read holds one row, so each finds its members
+  // (members_in) among many; with a sparse selection most blocks hold none.
+  constexpr std::size_t n = 500;
+  const ScratchDir dir;
+  std::vector<core::TimeAxis> axes;
+  std::vector<core::Column> columns;
+  for (std::size_t s = 0; s < n; ++s) {
+    const auto len = static_cast<std::int64_t>(s % 2) + 1;
+    axes.push_back(len == 1 ? core::TimeAxis{t(0)}
+                            : core::TimeAxis{t(0), t(1)});
+    columns.push_back(len == 1 ? core::Column{v(static_cast<double>(s))}
+                               : core::Column{v(static_cast<double>(s)), dry});
+  }
+  const auto table = water_levels(axes, columns);
+  const auto path = dir / "blocks.nc";
+  static_cast<void>(must_write(path, table));
+  io::ReadContext ctx;
+  ctx.limits.slab_elements = 1;  // one station row per block
+  const auto read = must_read(read_all(path, ctx));
+  REQUIRE(read.value.table.size() == n);
+  for (const std::size_t s : {std::size_t{0}, std::size_t{1}, n / 2, n - 1}) {
+    CHECK(
+        read.value.table.series(core::StationIndex{s}, core::ColumnIndex{0}) ==
+        table.series(core::StationIndex{s}, core::ColumnIndex{0}));
+  }
+  const auto odd = core::StationSelection::make({n - 1, 3, 1}, n).value();
+  const auto some = must_read(io::read_station_netcdf(path, odd, ctx));
+  REQUIRE(some.value.table.size() == 3);
+  CHECK(some.value.table.series(core::StationIndex{1}, core::ColumnIndex{0}) ==
+        table.series(core::StationIndex{3}, core::ColumnIndex{0}));
+}
+
 TEST_CASE("inspect: stations, sample counts and schema without the samples",
           "[io][station_nc][read][catalog]") {
   const ScratchDir dir;

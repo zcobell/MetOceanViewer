@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "mov/core/station.hpp"
+#include "mov/io/warning.hpp"
 
 namespace mov::io::detail {
 
@@ -45,5 +46,9 @@ struct UniqueIds {
 /// `name#n+1` (`A`, `A#2`, `A#3`), skipping any id already taken, so a file
 /// that has a station literally called `A#2` still gets distinct ids.
 [[nodiscard]] UniqueIds uniquify_ids(std::span<const std::string> names);
+
+/// One duplicate_station_id_renamed warning for each renamed name, in order.
+[[nodiscard]] std::vector<Warning> renamed_warnings(
+    std::span<const RenamedName> renamed);
 
 }  // namespace mov::io::detail

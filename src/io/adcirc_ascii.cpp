@@ -11,6 +11,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/gather.hpp"
 #include "mov/core/hwm.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/sample.hpp"
@@ -26,11 +28,13 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/detail/adcirc_schema.hpp"
 #include "mov/io/detail/line_cursor.hpp"
 #include "mov/io/detail/model_number.hpp"
 #include "mov/io/detail/parse_at.hpp"
 #include "mov/io/detail/reporting.hpp"
+#include "mov/io/detail/station_groups.hpp"
 #include "mov/io/detail/table_error.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/error.hpp"
@@ -96,6 +100,8 @@ std::expected<HeaderAndRest, ParseError> read_header(std::string_view text) {
 // native points of its stations (WGS84 stations have none). The vector
 // components of a projected grid point along its axes.
 CrsKind grid_of(std::span<const core::FileStation> stations) {
+  // A loop: a find_if for has_value, then a dereference of the found one, is
+  // an access clang-tidy cannot see checked.
   for (const core::FileStation& station : stations) {
     if (station.native) {
       // The CRS is one the station file's reader could already use; if PROJ
@@ -167,17 +173,6 @@ enum class Ending : std::uint8_t { clean, cut_off };
 using Row = std::vector<std::vector<core::Sample>>;
 using Columns = std::vector<std::vector<core::Column>>;
 
-// Station index -> position in the selection, for the stations selected.
-std::vector<std::optional<std::size_t>> slots_of(
-    const core::StationSelection& picked, std::size_t stations) {
-  std::vector<std::optional<std::size_t>> slots(stations);
-  const auto indices = picked.indices();
-  for (std::size_t p = 0; p < indices.size(); ++p) {
-    slots[indices[p]] = p;
-  }
-  return slots;
-}
-
 class AsciiReader {
  public:
   AsciiReader(std::string_view text, HeaderAndRest parsed,
@@ -191,7 +186,8 @@ class AsciiReader {
         value_columns_{column_count(request.kind)},
         selected_{request.stations.indices().size()},
         ends_with_newline_{text.ends_with('\n')},
-        slot_{slots_of(request.stations, header_.stations)},
+        slot_{detail::inverse_positions(request.stations.indices(),
+                                        header_.stations)},
         row_(value_columns_, std::vector<core::Sample>(selected_)),
         columns_(value_columns_, std::vector<core::Column>(selected_)) {}
 
@@ -377,10 +373,8 @@ class AsciiReader {
         cells > 0 ? ctx_.limits.max_elements / cells : by_text;
     const std::size_t cap = std::min(by_text, by_limit);
     detail::reserve_capped(times_, header_.snapshots, cap);
-    for (auto& variable : columns_) {
-      for (core::Column& column : variable) {
-        detail::reserve_capped(column, header_.snapshots, cap);
-      }
+    for (core::Column& column : columns_ | std::views::join) {
+      detail::reserve_capped(column, header_.snapshots, cap);
     }
   }
 
@@ -393,19 +387,9 @@ class AsciiReader {
 
   // Keeps the records `kept` lists, in that order.
   void keep_records(std::span<const std::size_t> kept) {
-    const auto gather = [kept](auto& values) {
-      std::remove_cvref_t<decltype(values)> out;
-      out.reserve(kept.size());
-      for (const std::size_t i : kept) {
-        out.push_back(values[i]);
-      }
-      values = std::move(out);
-    };
-    gather(times_);
-    for (auto& variable : columns_) {
-      for (core::Column& column : variable) {
-        gather(column);
-      }
+    times_ = core::gather(times_, kept);
+    for (core::Column& column : columns_ | std::views::join) {
+      column = core::gather(column, kept);
     }
   }
 
@@ -456,19 +440,14 @@ class AsciiReader {
     std::vector<Warning> notes =
         warnings(ended, complete_records, order.report);
 
-    std::vector<core::Variable> variables;
-    std::vector<core::SeriesMeta> schema =
-        detail::adcirc_schema(request_.kind, grid_of(stations_));
-    variables.reserve(value_columns_);
-    for (std::size_t j = 0; j < value_columns_; ++j) {
-      variables.push_back({.meta = std::move(schema[j]),
-                           .per_station = std::move(columns_[j])});
-    }
-    std::vector<core::StationRow> rows;
-    rows.reserve(selected_);
-    for (const std::size_t index : request_.stations.indices()) {
-      rows.push_back({.station = stations_[index], .axis = 0});
-    }
+    std::vector<core::Variable> variables = detail::variables_of(
+        detail::adcirc_schema(request_.kind, grid_of(stations_)),
+        std::move(columns_));
+    auto rows = core::to_vector(
+        request_.stations.indices() |
+        std::views::transform([this](std::size_t index) {
+          return core::StationRow{.station = stations_[index], .axis = 0};
+        }));
     std::vector<core::TimeAxis> axes;
     axes.push_back(std::move(times_));
     auto table = core::StationTable::make(std::move(variables), std::move(axes),

@@ -586,11 +586,7 @@ std::expected<Read<ImedsFile>, Error> ImedsParser::finish(
   append_if_counted(warnings, {.code = WarningCode::invalid_utf8_replaced,
                                .subject = {},
                                .count = names_cleaned_});
-  for (const detail::RenamedName& r : unique.renamed) {
-    warnings.push_back({.code = WarningCode::duplicate_station_id_renamed,
-                        .subject = subject_of(r.name),
-                        .count = r.count});
-  }
+  append(warnings, detail::renamed_warnings(unique.renamed));
   append_if_counted(warnings, {.code = WarningCode::legacy_sentinel_masked,
                                .subject = {},
                                .count = sentinels_masked_});

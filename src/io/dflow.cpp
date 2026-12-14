@@ -28,6 +28,8 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/vector_series.hpp"
 #include "mov/io/cf_time.hpp"
@@ -244,8 +246,8 @@ const Listed* find_listed(std::span<const Listed> listed,
 // agree. (The 3-D speed needs layered inputs.)
 std::optional<VarShape> common_shape(std::span<const Listed> listed,
                                      const DerivedRow& row) {
-  // The shapes of the inputs, in order (a transform that stops at an input the
-  // file does not have; ranges::to is not on every standard library yet).
+  // The shapes of the inputs, in order: a map that stops at an input the file
+  // does not have (core::traverse stops at an error, not at a nullopt).
   std::vector<VarShape> shapes;
   shapes.reserve(row.inputs.size());
   for (const std::string_view name : row.inputs) {
@@ -279,22 +281,24 @@ DflowVariable entry_for(DflowSource source, std::string long_name,
 
 std::expected<std::vector<DflowVariable>, Error> variables_of(
     const nc::File& file, std::span<const Listed> listed) {
-  std::vector<DflowVariable> out;
-  out.reserve(listed.size() + catalog_order.size());
-  for (const Listed& l : listed) {
-    auto label = detail::optional_text(file, l.info.name, "long_name");
-    if (not label) {
-      return std::unexpected{std::move(label.error())};
-    }
-    std::string long_name = *label and not(*label)->empty()
-                                ? simplified(**label)
-                                : std::string{l.info.name.view()};
-    out.push_back(entry_for(l.info.name, std::move(long_name), l.shape));
+  auto out = core::traverse(listed, [&file](const Listed& l) {
+    return detail::optional_text(file, l.info.name, "long_name")
+        .transform([&l](const std::optional<std::string>& label) {
+          std::string long_name = label and not label->empty()
+                                      ? simplified(*label)
+                                      : std::string{l.info.name.view()};
+          return entry_for(l.info.name, std::move(long_name), l.shape);
+        });
+  });
+  if (not out) {
+    return out;
   }
+  // The derived entries whose inputs agree (a filter over the shapes would
+  // compute each one twice).
   for (const DflowDerived d : catalog_order) {
     const DerivedRow& row = row_of(d);
     if (const auto shape = common_shape(listed, row)) {
-      out.push_back(entry_for(d, std::string{row.long_name}, *shape));
+      out->push_back(entry_for(d, std::string{row.long_name}, *shape));
     }
   }
   return out;
@@ -530,16 +534,19 @@ std::expected<core::VectorSeries, core::VectorErrc> pair_of(
 std::expected<core::TimeSeries, Error> derive_one(
     DflowDerived d, CrsKind grid, const core::TimeAxis& axis,
     std::vector<Component>& components, std::size_t position) {
-  std::vector<core::TimeSeries> series;
-  series.reserve(components.size());
-  for (Component& c : components) {
-    auto s =
-        core::TimeSeries::make(axis, std::move(c.columns[position]), c.meta);
-    if (not s) {
-      return fail(format_error(FormatErrc::dimension_mismatch, c.name));
-    }
-    series.push_back(*std::move(s));
+  auto made = core::traverse(
+      components, [&](Component& c) -> std::expected<core::TimeSeries, Error> {
+        auto s = core::TimeSeries::make(axis, std::move(c.columns[position]),
+                                        c.meta);
+        if (not s) {
+          return fail(format_error(FormatErrc::dimension_mismatch, c.name));
+        }
+        return *std::move(s);
+      });
+  if (not made) {
+    return std::unexpected{std::move(made).error()};
   }
+  std::vector<core::TimeSeries>& series = *made;
   const std::string subject = components[0].name + ", " + components[1].name;
   auto vector = pair_of(std::move(series[0]), std::move(series[1]));
   if (not vector) {
@@ -577,29 +584,30 @@ std::expected<core::Variable, Error> derive(DflowDerived d, CrsKind grid,
                                             std::size_t selected) {
   // The meta is that of an empty station's series, so it exists with no
   // station selected.
-  std::vector<Component> shapes;
-  shapes.reserve(components.size());
-  for (const Component& c : components) {
-    shapes.push_back({.name = c.name,
-                      .meta = c.meta,
-                      .columns = {core::Column{}},
-                      .nonfinite = 0,
-                      .warnings = {}});
-  }
+  std::vector<Component> shapes = core::to_vector(
+      components | std::views::transform([](const Component& c) {
+        return Component{.name = c.name,
+                         .meta = c.meta,
+                         .columns = {core::Column{}},
+                         .nonfinite = 0,
+                         .warnings = {}};
+      }));
   auto meta = derive_one(d, grid, core::TimeAxis{}, shapes, 0);
   if (not meta) {
     return std::unexpected{std::move(meta.error())};
   }
-  core::Variable out{.meta = meta->meta(), .per_station = {}};
-  out.per_station.reserve(selected);
-  for (std::size_t position = 0; position < selected; ++position) {
-    auto series = derive_one(d, grid, axis, components, position);
-    if (not series) {
-      return std::unexpected{std::move(series.error())};
-    }
-    out.per_station.push_back(std::move(*series).into_parts().samples);
+  auto per_station = core::traverse(
+      std::views::iota(std::size_t{0}, selected), [&](std::size_t position) {
+        return derive_one(d, grid, axis, components, position)
+            .transform([](core::TimeSeries series) {
+              return std::move(series).into_parts().samples;
+            });
+      });
+  if (not per_station) {
+    return std::unexpected{std::move(per_station).error()};
   }
-  return out;
+  return core::Variable{.meta = meta->meta(),
+                        .per_station = *std::move(per_station)};
 }
 
 }  // namespace
@@ -714,25 +722,24 @@ std::expected<std::vector<Listed>, Error> resolve(
     const auto inputs = row_of(std::get<DflowDerived>(target.source)).inputs;
     names.assign(inputs.begin(), inputs.end());
   }
-  std::vector<Listed> out;
-  for (const std::string_view name : names) {
-    const Listed* l = find_listed(listed, name);
-    if (l == nullptr) {
-      return fail(
-          format_error(FormatErrc::missing_variable, std::string{name}));
-    }
-    if (l->layers().has_value() != target.layer.has_value()) {
-      return fail(
-          format_error(FormatErrc::dimension_mismatch, std::string{name}));
-    }
-    if (target.layer and *target.layer >= l->shape.layers) {
-      return fail(format_error(FormatErrc::layer_out_of_range,
-                               std::string{name}, std::nullopt,
-                               *target.layer + 1));
-    }
-    out.push_back(*l);
-  }
-  return out;
+  return core::traverse(
+      names, [&](std::string_view name) -> std::expected<Listed, Error> {
+        const Listed* l = find_listed(listed, name);
+        if (l == nullptr) {
+          return fail(
+              format_error(FormatErrc::missing_variable, std::string{name}));
+        }
+        if (l->layers().has_value() != target.layer.has_value()) {
+          return fail(
+              format_error(FormatErrc::dimension_mismatch, std::string{name}));
+        }
+        if (target.layer and *target.layer >= l->shape.layers) {
+          return fail(format_error(FormatErrc::layer_out_of_range,
+                                   std::string{name}, std::nullopt,
+                                   *target.layer + 1));
+        }
+        return *l;
+      });
 }
 
 // What a read finds out before it reads values: the file's structure and the

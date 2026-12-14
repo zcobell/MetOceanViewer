@@ -18,10 +18,15 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
+#include <iterator>
+#include <map>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
@@ -36,6 +41,8 @@
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/io/cf_time.hpp"
 #include "mov/io/detail/station_names.hpp"
 #include "mov/io/detail/table_error.hpp"
@@ -137,24 +144,14 @@ bool uses(const nc::VarInfo& v, int dim_id) {
 
 /// The names the `coordinates` attributes of the file list.
 Names coordinate_names(std::span<const Facts> all) {
-  Names names;
-  for (const Facts& f : all) {
-    for (std::string& w : words(f.coordinates)) {
-      names.insert(std::move(w));
-    }
-  }
-  return names;
+  return word_set(all, &Facts::coordinates);
 }
 
 /// The names `coordinates`, `bounds` and `grid_mapping` attributes point at.
 Names referenced_names(std::span<const Facts> all) {
-  Names names;
+  Names names = word_set(all, &Facts::coordinates);
+  names.merge(word_set(all, &Facts::bounds));
   for (const Facts& f : all) {
-    for (const auto* text : {&f.coordinates, &f.bounds}) {
-      for (std::string& w : words(*text)) {
-        names.insert(std::move(w));
-      }
-    }
     if (auto mapping = mapping_name(f)) {
       names.insert(*std::move(mapping));
     }
@@ -166,10 +163,11 @@ Names referenced_names(std::span<const Facts> all) {
 /// variable, else the first.
 const Facts* pick(const std::vector<const Facts*>& candidates,
                   const Names& referenced) {
-  for (const Facts* c : candidates) {
-    if (referenced.contains(c->var.name.view())) {
-      return c;
-    }
+  const auto listed = std::ranges::find_if(candidates, [&](const Facts* c) {
+    return referenced.contains(c->var.name.view());
+  });
+  if (listed != candidates.end()) {
+    return *listed;
   }
   return candidates.empty() ? nullptr : candidates.front();
 }
@@ -220,18 +218,19 @@ std::expected<StationAxis, Error> axis_of_id(const nc::VarInfo& id) {
 /// The one variable whose `cf_role` is timeseries_id (CF 9.5), or null. Two
 /// are `ambiguous_station_id`, naming both.
 std::expected<const Facts*, Error> find_id(std::span<const Facts> all) {
-  const Facts* found = nullptr;
-  for (const Facts& f : all) {
-    if (not says(f.cf_role, "timeseries_id")) {
-      continue;
-    }
-    if (found != nullptr) {
-      return fail(format_error(FormatErrc::ambiguous_station_id,
-                               pair_subject(found->var, f.var)));
-    }
-    found = &f;
+  const auto is_id = [](const Facts& f) {
+    return says(f.cf_role, "timeseries_id");
+  };
+  const auto found = std::ranges::find_if(all, is_id);
+  if (found == all.end()) {
+    return nullptr;
   }
-  return found;
+  const auto second = std::ranges::find_if(std::next(found), all.end(), is_id);
+  if (second != all.end()) {
+    return fail(format_error(FormatErrc::ambiguous_station_id,
+                             pair_subject(found->var, second->var)));
+  }
+  return &*found;
 }
 
 bool fits_axis(const nc::VarInfo& v, const StationAxis& axis) {
@@ -247,13 +246,11 @@ bool fits_axis(const nc::VarInfo& v, const StationAxis& axis) {
 std::vector<const Facts*> positions(std::span<const Facts> all,
                                     bool (*test)(const Facts&),
                                     const StationAxis& axis) {
-  std::vector<const Facts*> out;
-  for (const Facts& f : all) {
-    if (test(f) and f.var.dims.size() <= 1 and fits_axis(f.var, axis)) {
-      out.push_back(&f);
-    }
-  }
-  return out;
+  return core::to_vector(
+      all | std::views::filter([&](const Facts& f) {
+        return test(f) and f.var.dims.size() <= 1 and fits_axis(f.var, axis);
+      }) |
+      std::views::transform([](const Facts& f) { return &f; }));
 }
 
 /// Latitude, longitude and the station dimension (nullopt: one station).
@@ -342,36 +339,28 @@ bool shaped_like_time(const nc::VarInfo& v,
 std::expected<const Facts*, Error> find_time(
     std::span<const Facts> all, const Names& coordinate_set,
     const std::optional<nc::DimInfo>& station) {
-  Names bounds;
-  for (const Facts& f : all) {
-    for (std::string& w : words(f.bounds)) {
-      bounds.insert(std::move(w));
-    }
-  }
-  const Facts* best = nullptr;
-  const Facts* rival = nullptr;
-  for (const Facts& f : all) {
-    if (not is_time(f) or bounds.contains(f.var.name.view()) or
-        not shaped_like_time(f.var, station)) {
-      continue;
-    }
-    if (best == nullptr or
-        rank_of(f, coordinate_set) < rank_of(*best, coordinate_set)) {
-      best = &f;
-      rival = nullptr;
-    } else if (rank_of(f, coordinate_set) == rank_of(*best, coordinate_set) and
-               rival == nullptr) {
-      rival = &f;
-    }
-  }
-  if (best == nullptr) {
+  const Names bounds = word_set(all, &Facts::bounds);
+  auto candidates = all | std::views::filter([&](const Facts& f) {
+                      return is_time(f) and
+                             not bounds.contains(f.var.name.view()) and
+                             shaped_like_time(f.var, station);
+                    });
+  const auto rank = [&coordinate_set](const Facts& f) {
+    return rank_of(f, coordinate_set);
+  };
+  // The first of the best rank; the first after it of the same rank is its
+  // rival (none before it has that rank, or it would be the first).
+  const auto best = std::ranges::min_element(candidates, {}, rank);
+  if (best == candidates.end()) {
     return fail(format_error(FormatErrc::missing_variable, "time"));
   }
-  if (rival != nullptr) {
+  const auto rival =
+      std::ranges::find(std::next(best), candidates.end(), rank(*best), rank);
+  if (rival != candidates.end()) {
     return fail(format_error(FormatErrc::unsupported_layout,
                              pair_subject(best->var, rival->var)));
   }
-  return best;
+  return &*best;
 }
 
 // ---- the layout
@@ -384,22 +373,18 @@ struct Located {
 
 /// The variable with `sample_dimension` = `dim` (CF 9.3.3).
 const Facts* counting(std::span<const Facts> all, const nc::DimInfo& dim) {
-  for (const Facts& f : all) {
-    if (says(f.sample_dimension, dim.name.view()) and f.var.dims.size() == 1) {
-      return &f;
-    }
-  }
-  return nullptr;
+  const auto it = std::ranges::find_if(all, [&dim](const Facts& f) {
+    return says(f.sample_dimension, dim.name.view()) and f.var.dims.size() == 1;
+  });
+  return it == all.end() ? nullptr : &*it;
 }
 
 /// The variable with an `instance_dimension` over `dim` (CF 9.3.4).
 const Facts* indexing(std::span<const Facts> all, const nc::DimInfo& dim) {
-  for (const Facts& f : all) {
-    if (f.instance_dimension.has_value() and over(f.var, {dim.id})) {
-      return &f;
-    }
-  }
-  return nullptr;
+  const auto it = std::ranges::find_if(all, [&dim](const Facts& f) {
+    return f.instance_dimension.has_value() and over(f.var, {dim.id});
+  });
+  return it == all.end() ? nullptr : &*it;
 }
 
 std::expected<nc::DimInfo, Error> dimension_named(const nc::File& file,
@@ -435,14 +420,15 @@ std::expected<Located, Error> locate_incomplete(
     return fail(format_error(FormatErrc::unsupported_layout,
                              subject_of(time_var.name.view())));
   }
-  std::optional<nc::VarInfo> counts;
-  for (const Facts& f : all) {
-    if (f.var.name.view() == "obs_count" and over(f.var, {station->id})) {
-      counts = f.var;
-    }
-  }
+  // netCDF variable names are unique: there is at most one.
+  const auto counts = std::ranges::find_if(all, [&station](const Facts& f) {
+    return f.var.name.view() == "obs_count" and over(f.var, {station->id});
+  });
   return Located{
-      .sampling = Incomplete{.station = *station, .obs_count = counts},
+      .sampling = Incomplete{.station = *station,
+                             .obs_count = counts == all.end()
+                                              ? std::nullopt
+                                              : std::optional{counts->var}},
       .sample = time_var.dims[station_first ? 1 : 0]};
 }
 
@@ -565,13 +551,14 @@ std::expected<Roles, Error> identify(const nc::File& file,
   }
   // lat and lon are over the stations (or scalar for one station).
   const std::optional<nc::DimInfo> station = station_dim_of(located->sampling);
-  for (const Facts* c : {where->lat, where->lon}) {
-    const bool fits =
-        station ? over(c->var, {station->id}) : c->var.dims.empty();
-    if (not fits) {
-      return fail(format_error(FormatErrc::dimension_mismatch,
-                               subject_of(c->var.name.view())));
-    }
+  const std::array coordinates{where->lat, where->lon};
+  const auto misfit =
+      std::ranges::find_if_not(coordinates, [&station](const Facts* c) {
+        return station ? over(c->var, {station->id}) : c->var.dims.empty();
+      });
+  if (misfit != coordinates.end()) {
+    return fail(format_error(FormatErrc::dimension_mismatch,
+                             subject_of((*misfit)->var.name.view())));
   }
   return Roles{.id = *id,
                .lat = where->lat,
@@ -724,30 +711,22 @@ struct DataSearch {
 /// series (skipped).
 DataSearch split_ancillary(std::span<const Facts* const> candidates,
                            std::vector<Warning> warnings) {
-  Names ancillary;
-  for (const Facts* c : candidates) {
-    for (std::string& w : words(c->ancillary_variables)) {
-      ancillary.insert(std::move(w));
-    }
-  }
+  const Names ancillary = word_set(candidates, &Facts::ancillary_variables);
   DataSearch out{.data = {}, .warnings = std::move(warnings)};
-  Names flags;
+  std::map<std::string, const Facts*, std::less<>> flags;
   for (const Facts* c : candidates) {
     if (not ancillary.contains(c->var.name.view())) {
       out.data.push_back({.facts = c, .quality = {}});
     } else if (flag_shaped(c->var)) {
-      flags.insert(std::string{c->var.name.view()});
+      flags.emplace(std::string{c->var.name.view()}, c);
     } else {
       out.warnings.push_back(skipped(std::string{c->var.name.view()}));
     }
   }
   for (DataFacts& d : out.data) {
     for (const std::string& w : words(d.facts->ancillary_variables)) {
-      if (flags.contains(w)) {
-        const auto flag = std::ranges::find_if(
-            candidates,
-            [&w](const Facts* c) { return c->var.name.view() == w; });
-        d.quality.push_back(*flag);
+      if (const auto flag = flags.find(w); flag != flags.end()) {
+        d.quality.push_back(flag->second);
       }
     }
   }
@@ -857,7 +836,6 @@ std::expected<Ints, Error> read_ints(const nc::File& file,
     return std::unexpected{std::move(raw).error()};
   }
   Ints out{.values = *std::move(raw), .masked = {}};
-  out.masked.assign(out.values.size(), false);
   auto done = nc::dispatch_numeric(
       var.type,
       [&]<class T>() -> std::expected<void, Error> {
@@ -865,10 +843,11 @@ std::expected<Ints, Error> read_ints(const nc::File& file,
         if (not mask) {
           return fail(std::move(mask).error());
         }
-        for (std::size_t i = 0; i < out.values.size(); ++i) {
-          // Every value was read from a T: the cast is exact.
-          out.masked[i] = mask->masks(static_cast<T>(out.values[i]));
-        }
+        // Every value was read from a T: the cast is exact.
+        out.masked = core::to_vector(
+            out.values | std::views::transform([&mask](std::int64_t value) {
+              return mask->masks(static_cast<T>(value));
+            }));
         return {};
       },
       [&]() -> std::expected<void, Error> {
@@ -1001,17 +980,16 @@ std::expected<std::vector<std::size_t>, Error> counts_from_obs_count(
   if (not raw) {
     return std::unexpected{std::move(raw).error()};
   }
-  std::vector<std::size_t> counts;
-  counts.reserve(raw->values.size());
-  for (std::size_t i = 0; i < raw->values.size(); ++i) {
-    const std::int64_t n = raw->values[i];
-    if (n < 0 or raw->masked[i] or std::cmp_greater(n, length)) {
-      return fail(format_error(FormatErrc::bad_obs_count,
-                               subject_of(counts_var.name.view()), i));
-    }
-    counts.push_back(static_cast<std::size_t>(n));
-  }
-  return counts;
+  return core::traverse(
+      std::views::iota(std::size_t{0}, raw->values.size()),
+      [&](std::size_t i) -> std::expected<std::size_t, Error> {
+        const std::int64_t n = raw->values[i];
+        if (n < 0 or raw->masked[i] or std::cmp_greater(n, length)) {
+          return fail(format_error(FormatErrc::bad_obs_count,
+                                   subject_of(counts_var.name.view()), i));
+        }
+        return static_cast<std::size_t>(n);
+      });
 }
 
 std::expected<std::vector<std::size_t>, Error> incomplete_counts(
@@ -1121,13 +1099,13 @@ std::expected<std::vector<std::string>, Error> numeric_ids(
   if (not ints) {
     return std::unexpected{std::move(ints).error()};
   }
-  std::vector<std::string> out;
-  out.reserve(ints->values.size());
-  for (std::size_t i = 0; i < ints->values.size(); ++i) {
-    out.push_back(ints->masked[i] ? std::string{}
-                                  : std::to_string(ints->values[i]));
-  }
-  return out;
+  // By position: a zip over vector<bool> would hand out proxy references.
+  return core::to_vector(std::views::iota(std::size_t{0}, ints->values.size()) |
+                         std::views::transform([&ints](std::size_t i) {
+                           return ints->masked[i]
+                                      ? std::string{}
+                                      : std::to_string(ints->values[i]);
+                         }));
 }
 
 /// The strings (or decimal integers) of an id or name variable, one per
@@ -1203,6 +1181,8 @@ std::expected<Read<core::Epsg>, Error> crs_of_file(
                             .warnings = {{.code = WarningCode::crs_assumed,
                                           .subject = subject_of(subject)}}};
   };
+  // The first engaged mapping_name (find_if would compute the winner's
+  // twice: it splits and allocates).
   std::optional<std::string> mapping_text;
   for (const DataFacts& d : data) {
     mapping_text = mapping_name(*d.facts);
@@ -1273,29 +1253,18 @@ std::expected<Read<std::vector<core::FileStation>>, Error> stations_of(
     return std::unexpected{std::move(parts).error()};
   }
   auto& [texts, lats, lons, projector] = parts->value;
-  Read<std::vector<core::FileStation>> out{
-      .value = {}, .warnings = std::move(parts->warnings)};
   if (lats.size() != count or lons.size() != count) {
     return fail(format_error(FormatErrc::dimension_mismatch,
                              subject_of(s.lat.name.view())));
   }
   const UniqueIds unique = uniquify_ids(texts.ids);
-  out.value.reserve(count);
-  for (std::size_t i = 0; i < count; ++i) {
-    auto position = place(lats[i], lons[i], projector, i);
-    if (not position) {
-      return std::unexpected{std::move(position).error()};
-    }
-    auto key = core::StationKey::make(unique.ids[i]);
-    if (not key) {
-      return fail(to_format_error(key.error(), i));
-    }
-    out.value.push_back({.id = *std::move(key),
-                         .name = std::move(texts.names[i]),
-                         .location = position->location,
-                         .native = position->native,
-                         .source = std::nullopt});
+  auto stations =
+      file_stations(unique.ids, std::move(texts.names), lats, lons, projector);
+  if (not stations) {
+    return std::unexpected{std::move(stations).error()};
   }
+  Read<std::vector<core::FileStation>> out{
+      .value = *std::move(stations), .warnings = std::move(parts->warnings)};
   append_if_counted(
       out.warnings,
       {.code = WarningCode::station_id_substituted,
@@ -1304,17 +1273,26 @@ std::expected<Read<std::vector<core::FileStation>>, Error> stations_of(
   append_if_counted(out.warnings, {.code = WarningCode::invalid_utf8_replaced,
                                    .subject = {},
                                    .count = texts.replaced});
-  for (const RenamedName& r : unique.renamed) {
-    out.warnings.push_back({.code = WarningCode::duplicate_station_id_renamed,
-                            .subject = subject_of(r.name),
-                            .count = r.count});
-  }
+  append(out.warnings, renamed_warnings(unique.renamed));
   if (projector) {
     if (auto w = projector->approximation_warning()) {
       out.warnings.push_back(*std::move(w));
     }
   }
   return out;
+}
+
+/// The data variables of the structure, each with the rules of its quality
+/// variables (`quality`: one entry per data variable, from foreign_schema).
+std::vector<ForeignData> foreign_data(
+    std::span<const DataFacts> data,
+    std::vector<std::vector<QualityRules>> quality) {
+  assert(data.size() == quality.size());
+  return core::to_vector(
+      std::views::zip(data, quality) | std::views::transform([](auto row) {
+        auto& [d, rules] = row;
+        return ForeignData{.var = d.facts->var, .quality = std::move(rules)};
+      }));
 }
 
 }  // namespace
@@ -1370,12 +1348,7 @@ std::expected<Read<ForeignOpened>, Error> open_foreign(const nc::File& file,
       .time = roles->time->var,
       .id = roles->id != nullptr ? std::optional{roles->id->var} : std::nullopt,
       .name = name != nullptr ? std::optional{name->var} : std::nullopt,
-      .data = {}};
-  s.data.reserve(search->data.size());
-  for (std::size_t k = 0; k < search->data.size(); ++k) {
-    s.data.push_back({.var = search->data[k].facts->var,
-                      .quality = std::move(schema.quality[k])});
-  }
+      .data = foreign_data(search->data, std::move(schema.quality))};
   auto station_list = stations_of(file, s, stations, crs_read.value, stop);
   if (not station_list) {
     return std::unexpected{std::move(station_list).error()};
@@ -1383,13 +1356,9 @@ std::expected<Read<ForeignOpened>, Error> open_foreign(const nc::File& file,
   StationNcCatalog catalog{
       .origin =
           ForeignCfOrigin{.layout = layout_of(s.sampling), .version = version},
-      .stations = {},
+      .stations =
+          catalog_stations(std::move(station_list->value), counted->counts),
       .schema = std::move(schema.meta)};
-  catalog.stations.reserve(stations);
-  for (std::size_t i = 0; i < stations; ++i) {
-    catalog.stations.push_back({.station = std::move(station_list->value[i]),
-                                .samples = counted->counts[i]});
-  }
   // The order of SN 12: the file is foreign, the CRS of the positions, the
   // stations, the variables skipped, the schema.
   std::vector<Warning> warnings{

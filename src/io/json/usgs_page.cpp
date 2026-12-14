@@ -5,9 +5,11 @@
 
 #include "usgs_page.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -222,9 +224,11 @@ void TextCounts::add(std::string_view text, std::size_t count) {
 
 void TextCounts::report(std::vector<Warning>& warnings,
                         WarningCode code) const {
-  for (const auto& [subject, count] : counts_) {
-    warnings.push_back({.code = code, .subject = subject, .count = count});
-  }
+  std::ranges::transform(
+      counts_, std::back_inserter(warnings), [code](const auto& counted) {
+        const auto& [subject, count] = counted;
+        return Warning{.code = code, .subject = subject, .count = count};
+      });
   append_if_counted(warnings,
                     {.code = code, .subject = "...", .count = others_});
 }

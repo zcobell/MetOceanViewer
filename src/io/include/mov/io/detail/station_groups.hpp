@@ -13,8 +13,11 @@
 #include <cstddef>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <vector>
+
+#include "mov/core/to_vector.hpp"
 
 namespace mov::io::detail {
 
@@ -31,12 +34,39 @@ struct SelectedStation {
 /// file, `members` of them selected (in file order).
 struct StationGroup {
   std::size_t first;
-  std::size_t last;  // inclusive
-  std::vector<SelectedStation> members;
+  std::size_t last;                      // inclusive
+  std::vector<SelectedStation> members;  // sorted by station
 
   [[nodiscard]] std::size_t width() const noexcept { return last - first + 1; }
   friend bool operator==(const StationGroup&, const StationGroup&) = default;
 };
+
+/// The members of `group` among the stations [start, start + count) of
+/// `block` (one block of a read of the group): a subrange of `members`,
+/// found by binary search, since `members` is sorted by station (asserted).
+[[nodiscard]] inline std::span<const SelectedStation> members_in(
+    const StationGroup& group, std::size_t start, std::size_t count) {
+  assert(std::ranges::is_sorted(group.members, {}, &SelectedStation::station));
+  const auto from = std::ranges::lower_bound(group.members, start, {},
+                                             &SelectedStation::station);
+  const auto to = std::ranges::lower_bound(
+      from, group.members.end(), start + count, {}, &SelectedStation::station);
+  return {from, to};
+}
+
+/// For each of `n` file stations, its position in `selected` (distinct
+/// indices below n, asserted), or nullopt when it is not selected: the
+/// inverse of a selection.
+[[nodiscard]] inline std::vector<std::optional<std::size_t>> inverse_positions(
+    std::span<const std::size_t> selected, std::size_t n) {
+  std::vector<std::optional<std::size_t>> position(n);
+  // A scatter: no standard algorithm writes through an index.
+  for (std::size_t p = 0; p < selected.size(); ++p) {
+    assert(selected[p] < n and not position[selected[p]]);
+    position[selected[p]] = p;
+  }
+  return position;
+}
 
 /// Which selected stations share a read. A read of a group covers every
 /// station between its first and last, selected or not, in every time step,
@@ -103,26 +133,30 @@ inline constexpr std::size_t contiguous_stride = 1024;
 /// with its position in `selected`. An empty selection has no groups.
 [[nodiscard]] inline std::vector<StationGroup> station_groups(
     std::span<const std::size_t> selected, GroupingPolicy policy) {
-  std::vector<SelectedStation> sorted(selected.size());
-  for (std::size_t p = 0; p < selected.size(); ++p) {
-    sorted[p] = {.station = selected[p], .position = p};
-  }
+  std::vector<SelectedStation> sorted = core::to_vector(
+      std::views::iota(std::size_t{0}, selected.size()) |
+      std::views::transform([selected](std::size_t p) {
+        return SelectedStation{.station = selected[p], .position = p};
+      }));
   std::ranges::sort(sorted, {}, &SelectedStation::station);
   assert((not policy.chunk or *policy.chunk > 0) and
          "a chunk size is a positive number of stations");
   const auto column_of = [&policy](std::size_t station) {
     return policy.chunk ? station / *policy.chunk : std::size_t{0};
   };
-  std::vector<StationGroup> groups;
-  for (const SelectedStation& s : sorted) {
-    if (groups.empty() or s.station - groups.back().last > policy.stride or
-        column_of(s.station) != column_of(groups.back().last)) {
-      groups.push_back({.first = s.station, .last = s.station, .members = {}});
-    }
-    groups.back().last = s.station;
-    groups.back().members.push_back(s);
-  }
-  return groups;
+  // Neighbours in station order share a group unless they are too far
+  // apart or in different chunk columns.
+  const auto same_read = [&](const SelectedStation& a,
+                             const SelectedStation& b) {
+    return b.station - a.station <= policy.stride and
+           column_of(a.station) == column_of(b.station);
+  };
+  return core::to_vector(sorted | std::views::chunk_by(same_read) |
+                         std::views::transform([](auto run) {
+                           return StationGroup{.first = run.front().station,
+                                               .last = run.back().station,
+                                               .members = core::to_vector(run)};
+                         }));
 }
 
 }  // namespace mov::io::detail

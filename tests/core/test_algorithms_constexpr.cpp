@@ -19,6 +19,7 @@
 
 #include "mov/core/ascii.hpp"
 #include "mov/core/enum_table.hpp"
+#include "mov/core/gather.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/tide/positions.hpp"
 #include "mov/core/to_vector.hpp"
@@ -239,4 +240,16 @@ TEST_CASE("to_vector collects a range in order",
                 std::views::transform([](int v) { return 10 * v; })) ==
       std::vector{20, 40});
   STATIC_REQUIRE(to_vector(std::vector<int>{}).empty());
+}
+
+TEST_CASE("gather picks the elements at the indices, in their order",
+          "[core][algorithms][constexpr]") {
+  using mov::core::gather;
+  constexpr std::array values{10, 20, 30, 40};
+  STATIC_REQUIRE(gather(values, std::array<std::size_t, 3>{3, 0, 3}) ==
+                 std::vector{40, 10, 40});
+  STATIC_REQUIRE(gather(values, std::vector<std::size_t>{}).empty());
+  STATIC_REQUIRE(gather(std::vector{1, 2},
+                        std::views::iota(std::size_t{0}, std::size_t{2})) ==
+                 std::vector{1, 2});
 }

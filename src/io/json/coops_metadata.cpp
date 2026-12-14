@@ -11,8 +11,10 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -158,10 +160,11 @@ class Skipped {
   void add(Skip why) noexcept { ++counts_.at(static_cast<std::size_t>(why)); }
 
   void report(std::vector<Warning>& warnings) const {
-    for (std::size_t i = 0; i < counts_.size(); ++i) {
+    // One count per token, by the array types.
+    for (const auto [token, count] : std::views::zip(skip_tokens, counts_)) {
       append_if_counted(warnings, {.code = WarningCode::station_skipped,
-                                   .subject = std::string{skip_tokens.at(i)},
-                                   .count = counts_.at(i)});
+                                   .subject = std::string{token},
+                                   .count = count});
     }
   }
 
@@ -644,11 +647,13 @@ std::expected<Read<std::vector<StationRecord>>, Error> parse_stations(
     return std::unexpected{std::move(list).error()};
   }
   skipped.report(out.warnings);
-  for (const auto& [name, count] : unknown) {
-    out.warnings.push_back({.code = WarningCode::unknown_sensor,
-                            .subject = io::detail::subject_of(name),
-                            .count = count});
-  }
+  std::ranges::transform(
+      unknown, std::back_inserter(out.warnings), [](const auto& counted) {
+        const auto& [name, count] = counted;
+        return Warning{.code = WarningCode::unknown_sensor,
+                       .subject = io::detail::subject_of(name),
+                       .count = count};
+      });
   return out;
 }
 

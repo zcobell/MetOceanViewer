@@ -10,10 +10,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,6 +32,8 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/table_error.hpp"
 #include "mov/io/detail/text.hpp"
@@ -51,16 +55,10 @@ namespace {
 /// How far into the sample dimension a group reads: its longest station's
 /// samples and the first padding element (boundary), or all of it (whole).
 std::size_t read_length(const RowSpec& rows, const StationGroup& group) {
-  const std::size_t obs = rows.sample_length;
-  if (rows.padding == PaddingCheck::whole) {
-    return obs;
-  }
-  std::size_t longest = 0;
-  for (const SelectedStation& m : group.members) {
-    longest = std::max(longest, rows.counts[m.station]);
-  }
-  // Without a padding check nothing past the samples is read.
-  return std::min(obs, rows.padding ? longest + 1 : longest);
+  return read_extent(
+      rows.sample_length, rows.counts,
+      group.members | std::views::transform(&SelectedStation::station),
+      rows.padding);
 }
 
 /// Calls sink(member, row) for each selected station with its row of `var`
@@ -77,11 +75,8 @@ std::expected<void, Error> raw_rows(const nc::File& file, nc::NcNameRef var,
         var, slab,
         [&](std::span<const T> block,
             nc::DimRange outer) -> std::expected<void, Error> {
-          for (const SelectedStation& m : group.members) {
-            if (m.station < outer.start or
-                m.station >= outer.start + outer.count) {
-              continue;
-            }
+          for (const SelectedStation& m :
+               members_in(group, outer.start, outer.count)) {
             const std::size_t row = m.station - outer.start;
             if (auto r = sink(m, block.subspan(row * length, length)); not r) {
               return r;
@@ -265,6 +260,35 @@ std::expected<std::vector<core::Sample>, Error> read_masked(
   return file.read_samples(var.name, slab, stop);
 }
 
+std::vector<std::size_t> catalog_counts(
+    std::span<const CatalogStation> stations) {
+  return core::to_vector(stations |
+                         std::views::transform(&CatalogStation::samples));
+}
+
+std::vector<CatalogStation> catalog_stations(
+    std::vector<core::FileStation> stations,
+    std::span<const std::size_t> counts) {
+  assert(stations.size() == counts.size());
+  return core::to_vector(std::views::zip(stations, counts) |
+                         std::views::transform([](auto row) {
+                           auto& [station, samples] = row;
+                           return CatalogStation{.station = std::move(station),
+                                                 .samples = samples};
+                         }));
+}
+
+std::vector<core::StationRow> station_rows(
+    std::span<const CatalogStation> stations,
+    std::span<const std::size_t> selected, bool shared_axis) {
+  return core::to_vector(std::views::iota(std::size_t{0}, selected.size()) |
+                         std::views::transform([&](std::size_t p) {
+                           return core::StationRow{
+                               .station = stations[selected[p]].station,
+                               .axis = shared_axis ? 0 : p};
+                         }));
+}
+
 std::optional<std::size_t> sum_selected(std::span<const std::size_t> counts,
                                         std::span<const std::size_t> selected) {
   std::size_t total = 0;
@@ -358,20 +382,15 @@ std::optional<nc::VarInfo> named(const Vars& vars, std::string_view name) {
 /// "EPSG:<digits>" (at most 9 digits), positive.
 std::optional<core::Epsg> parse_epsg(std::string_view text) {
   constexpr std::string_view prefix = "EPSG:";
-  constexpr std::size_t max_digits = 9;
   if (not text.starts_with(prefix)) {
     return std::nullopt;
   }
   const std::string_view digits = text.substr(prefix.size());
-  if (digits.empty() or digits.size() > max_digits or
+  if (digits.empty() or digits.size() > core::ascii::max_decimal_digits or
       not std::ranges::all_of(digits, core::ascii::is_digit)) {
     return std::nullopt;
   }
-  int code = 0;
-  for (const char c : digits) {
-    code = (code * 10) + (c - '0');
-  }
-  const auto epsg = core::Epsg::make(code);
+  const auto epsg = core::Epsg::make(core::ascii::decode_decimal(digits));
   return epsg ? std::optional{*epsg} : std::nullopt;
 }
 
@@ -418,11 +437,19 @@ std::expected<Read<core::Epsg>, Error> crs_of_mapping(const nc::File& file,
   return Read<core::Epsg>{.value = *epsg, .warnings = {}};
 }
 
+std::vector<std::string> words(const std::optional<std::string>& text) {
+  if (not text) {
+    return {};
+  }
+  return core::to_vector(
+      split_ws(*text) |
+      std::views::transform([](std::string_view w) { return std::string{w}; }));
+}
+
 /// The bytes of a char row without its trailing NUL padding.
 std::string trimmed(std::string row) {
-  while (not row.empty() and row.back() == '\0') {
-    row.pop_back();
-  }
+  const std::size_t last = row.find_last_not_of('\0');
+  row.resize(last == std::string::npos ? 0 : last + 1);
   return row;
 }
 
@@ -433,17 +460,16 @@ std::expected<std::vector<double>, Error> coordinate(const nc::File& file,
   if (not samples) {
     return std::unexpected{std::move(samples).error()};
   }
-  std::vector<double> values;
-  values.reserve(samples->size());
-  for (std::size_t i = 0; i < samples->size(); ++i) {
-    const std::optional<double> x = (*samples)[i].value();
-    if (not x) {
-      return fail(format_error(FormatErrc::bad_coordinates,
-                               std::string{var.name.view()}, i));
-    }
-    values.push_back(*x);
-  }
-  return values;
+  return core::traverse(
+      std::views::iota(std::size_t{0}, samples->size()),
+      [&](std::size_t i) -> std::expected<double, Error> {
+        const std::optional<double> x = (*samples)[i].value();
+        if (not x) {
+          return fail(format_error(FormatErrc::bad_coordinates,
+                                   std::string{var.name.view()}, i));
+        }
+        return *x;
+      });
 }
 
 /// The position of station i from lon/lat in `projector`'s CRS, or WGS 84.
@@ -469,6 +495,31 @@ std::expected<Position, Error> place(double latitude, double longitude,
     return fail(format_error(FormatErrc::bad_coordinates, "lon, lat", i));
   }
   return Position{.location = *where, .native = *native};
+}
+
+std::expected<std::vector<core::FileStation>, Error> file_stations(
+    std::span<const std::string> ids, std::vector<core::StationText> names,
+    std::span<const double> lats, std::span<const double> lons,
+    std::optional<Projector>& projector) {
+  assert(names.size() == ids.size() and lats.size() == ids.size() and
+         lons.size() == ids.size());
+  return core::traverse(
+      std::views::iota(std::size_t{0}, ids.size()),
+      [&](std::size_t i) -> std::expected<core::FileStation, Error> {
+        auto position = place(lats[i], lons[i], projector, i);
+        if (not position) {
+          return std::unexpected{std::move(position).error()};
+        }
+        auto key = core::StationKey::make(ids[i]);
+        if (not key) {
+          return fail(to_format_error(key.error(), i));
+        }
+        return core::FileStation{.id = *std::move(key),
+                                 .name = std::move(names[i]),
+                                 .location = position->location,
+                                 .native = position->native,
+                                 .source = std::nullopt};
+      });
 }
 
 /// `meta` with the datum of `vertical_datum`, when it has one it can carry.

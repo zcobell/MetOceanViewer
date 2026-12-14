@@ -137,3 +137,29 @@ TEST_CASE("the grouping for a variable follows its chunk shape",
   CHECK(grouping_for(std::vector<std::size_t>{100, 0}, 1) ==
         GroupingPolicy{.stride = unbounded});
 }
+
+TEST_CASE("members_in finds a block's members by search",
+          "[io][netcdf][groups]") {
+  using mov::io::detail::members_in;
+  // Stations 2, 5, 6 and 9 selected (in the order 6, 2, 9, 5).
+  const auto groups = groups_of({6, 2, 9, 5}, 100);
+  REQUIRE(groups.size() == 1);
+  const StationGroup& g = groups.front();
+  const auto stations_in = [&g](std::size_t start, std::size_t count) {
+    std::vector<std::size_t> out;
+    for (const SelectedStation& m : members_in(g, start, count)) {
+      out.push_back(m.station);
+    }
+    return out;
+  };
+  CHECK(stations_in(0, 2).empty());                             // before
+  CHECK(stations_in(10, 5).empty());                            // after
+  CHECK(stations_in(3, 2).empty());                             // a gap
+  CHECK(stations_in(0, 3) == std::vector<std::size_t>{2});      // partly over
+  CHECK(stations_in(5, 2) == std::vector<std::size_t>{5, 6});   // inside
+  CHECK(stations_in(6, 10) == std::vector<std::size_t>{6, 9});  // to the end
+  CHECK(stations_in(2, 8) == std::vector<std::size_t>{2, 5, 6, 9});
+  CHECK(members_in(g, 5, 1).front().position == 3);
+  const StationGroup empty{.first = 0, .last = 0, .members = {}};
+  CHECK(members_in(empty, 0, 10).empty());
+}

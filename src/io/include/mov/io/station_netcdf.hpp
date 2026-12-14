@@ -16,6 +16,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <compare>
@@ -415,12 +416,8 @@ enum class CellMethod : std::uint8_t {
       {.statistic = StatisticId::standard_deviation(),
        .method = CellMethod::standard_deviation},
   }};
-  for (const Row& row : methods) {
-    if (row.statistic == statistic) {
-      return row.method;
-    }
-  }
-  return std::nullopt;
+  const auto row = std::ranges::find(methods, statistic, &Row::statistic);
+  return row == methods.end() ? std::nullopt : std::optional{row->method};
 }
 
 /// Whether values of `method` stand on the scale of the series' unit, so

@@ -4,6 +4,7 @@
 #include "mov/io/csv_export.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -150,11 +151,12 @@ struct Sink {
 template <class Axis, class AppendAxis, class Flush>
 bool emit_rows(Sink<Flush>& sink, const RowFrame& frame, const Axis& axis,
                std::span<const core::Sample> samples, AppendAxis append_axis) {
-  for (const std::size_t j : std::views::iota(std::size_t{0}, axis.size())) {
+  assert(samples.size() == axis.size());  // a series is as long as its axis
+  for (const auto& [at, sample] : std::views::zip(axis, samples)) {
     sink.buffer += frame.before_time;
-    append_axis(sink.buffer, axis[j]);
+    append_axis(sink.buffer, at);
     sink.buffer += frame.after_time;
-    append_sample(sink.buffer, samples[j]);
+    append_sample(sink.buffer, sample);
     sink.buffer += frame.after_value;
     if (not sink.row_done()) {
       return false;

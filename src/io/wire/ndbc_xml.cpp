@@ -330,15 +330,17 @@ class Scanner {
     if (consume("#")) {
       return character_reference(out, decimal_base, max_decimal_digits);
     }
-    for (const Entity& e : predefined) {
-      if (rest().starts_with(e.name) and
-          rest().substr(e.name.size()).starts_with(';')) {
-        pos_ += e.name.size() + 1;
-        out.push_back(e.replacement);
-        return {};
-      }
+    const auto entity =
+        std::ranges::find_if(predefined, [this](const Entity& e) {
+          return rest().starts_with(e.name) and
+                 rest().substr(e.name.size()).starts_with(';');
+        });
+    if (entity == predefined.end()) {
+      return fail();
     }
-    return fail();
+    pos_ += entity->name.size() + 1;
+    out.push_back(entity->replacement);
+    return {};
   }
 
   Step character_reference(std::string& out, std::uint32_t base,

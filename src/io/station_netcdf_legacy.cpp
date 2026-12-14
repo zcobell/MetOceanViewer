@@ -333,23 +333,13 @@ std::expected<Read<std::vector<core::FileStation>>, Error> stations_of(
   }
   auto& [names, xs, ys, projector] = *parts;
   const UniqueIds unique = uniquify_ids(names.ids);
-  Read<std::vector<core::FileStation>> out{.value = {}, .warnings = {}};
-  out.value.reserve(names.ids.size());
-  for (std::size_t i = 0; i < names.ids.size(); ++i) {
-    auto position = place(ys[i], xs[i], projector, i);
-    if (not position) {
-      return std::unexpected{std::move(position).error()};
-    }
-    auto key = core::StationKey::make(unique.ids[i]);
-    if (not key) {
-      return fail(to_format_error(key.error(), i));
-    }
-    out.value.push_back({.id = *std::move(key),
-                         .name = std::move(names.names[i]),
-                         .location = position->location,
-                         .native = position->native,
-                         .source = std::nullopt});
+  auto stations =
+      file_stations(unique.ids, std::move(names.names), ys, xs, projector);
+  if (not stations) {
+    return std::unexpected{std::move(stations).error()};
   }
+  Read<std::vector<core::FileStation>> out{.value = *std::move(stations),
+                                           .warnings = {}};
   append_if_counted(
       out.warnings,
       {.code = WarningCode::station_id_substituted,
@@ -358,11 +348,7 @@ std::expected<Read<std::vector<core::FileStation>>, Error> stations_of(
   append_if_counted(out.warnings, {.code = WarningCode::invalid_utf8_replaced,
                                    .subject = {},
                                    .count = names.replaced});
-  for (const RenamedName& r : unique.renamed) {
-    out.warnings.push_back({.code = WarningCode::duplicate_station_id_renamed,
-                            .subject = subject_of(r.name),
-                            .count = r.count});
-  }
+  append(out.warnings, renamed_warnings(unique.renamed));
   if (projector) {
     if (auto w = projector->approximation_warning()) {
       out.warnings.push_back(*std::move(w));
@@ -683,14 +669,10 @@ std::expected<Read<LegacyOpened>, Error> open_legacy(const nc::File& file,
   append(warnings, std::move(stations->warnings));
   append(warnings, std::move(meta.warnings));
 
-  StationNcCatalog catalog{.origin = *std::move(origin),
-                           .stations = {},
-                           .schema = {std::move(meta.value)}};
-  catalog.stations.reserve(stations->value.size());
-  for (std::size_t i = 0; i < stations->value.size(); ++i) {
-    catalog.stations.push_back({.station = std::move(stations->value[i]),
-                                .samples = sweep->samples[i]});
-  }
+  StationNcCatalog catalog{
+      .origin = *std::move(origin),
+      .stations = catalog_stations(std::move(stations->value), sweep->samples),
+      .schema = {std::move(meta.value)}};
   return Read<LegacyOpened>{.value = {.width = width,
                                       .epochs = std::move(sweep->time.epochs),
                                       .catalog = std::move(catalog)},
@@ -700,11 +682,8 @@ std::expected<Read<LegacyOpened>, Error> open_legacy(const nc::File& file,
 std::expected<Read<core::StationTable>, Error> read_legacy(
     const nc::File& file, const LegacyOpened& opened,
     std::span<const std::size_t> selected, const StopToken& stop) {
-  std::vector<std::size_t> counts;
-  counts.reserve(opened.catalog.stations.size());
-  for (const CatalogStation& c : opened.catalog.stations) {
-    counts.push_back(c.samples);
-  }
+  const std::vector<std::size_t> counts =
+      catalog_counts(opened.catalog.stations);
   if (auto fits = check_rows_size(file, "data_station",
                                   sum_selected(counts, selected), 1);
       not fits) {
