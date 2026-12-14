@@ -320,8 +320,7 @@ list(JOIN CMAKE_CROSSCOMPILING_EMULATOR "|" snapshot_checker_emulator)
 add_test(
     NAME station_snapshots_not_empty_rejects_placeholders
     COMMAND
-        ${CMAKE_COMMAND} "-DCHECKER=$<TARGET_FILE:check_station_snapshots>"
-        "-DEMULATOR=${snapshot_checker_emulator}" -P
+        ${CMAKE_COMMAND} "-DCHECKER=$<TARGET_FILE:check_station_snapshots>" "-DEMULATOR=${snapshot_checker_emulator}" -P
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/station_snapshots/run.cmake"
 )
 

@@ -421,6 +421,7 @@
       },
       "execution": {
         "noTestsAction": "error",
+        "jobs": 8,
         "timeout": 300
       },
       "filter": {
