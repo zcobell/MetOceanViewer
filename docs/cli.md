@@ -356,8 +356,8 @@ doubled, so a hostile file cannot drive or disguise the terminal or forge an esc
 
 ## 8. For contributors
 
-The design is `docs/providers-design.md` §9; §9.5 and §9.6 list where the build differs
-from it. `tides` and `harmonics` (`docs/harmonics-engine.md` §7.8) join this command line
+The design is `docs/providers-design.md` §9; its Appendix B (§9.5, §9.6) lists where the
+build differs from it. `tides` and `harmonics` (`docs/harmonics-engine.md` §7.8) join this command line
 later.
 
 | File | |

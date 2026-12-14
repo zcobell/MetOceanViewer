@@ -328,8 +328,8 @@ struct NdbcUnit {
 [[nodiscard]] bool serves_standard_met(
     const io::wire::ndbc::StationRecord& record) noexcept;
 
-/// activestations.xml, one exchange; the stations that serve_standard_met,
-/// the others counted (`station_skipped`, subject `dart_only`).
+/// activestations.xml, one exchange: the stations serves_standard_met
+/// keeps, the others counted (`station_skipped`, subject `dart_only`).
 struct NdbcCatalogSpec {
   using Request = NdbcRequest;
   using Unit = NdbcUnit;
