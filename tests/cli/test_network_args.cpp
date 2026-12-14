@@ -408,3 +408,81 @@ TEST_CASE("fetch and stations: --help", "[cli][fetch]") {
       parse({"stations", "-h"}) ==
       cli::Command{.action = cli::ShowHelp{.topic = cli::HelpTopic::stations}});
 }
+
+TEST_CASE("fetch --units: metric, english, or the provider's",
+          "[cli][fetch][units]") {
+  const auto ndbc = [](std::initializer_list<std::string_view> tail) {
+    std::vector<std::string_view> args{"fetch",     "ndbc",
+                                       "--station", "41002",
+                                       "--start",   "2026-10-01T00:00:00Z",
+                                       "--end",     "2026-10-02T00:00:00Z"};
+    args.insert(args.end(), tail);
+    return args;
+  };
+  const auto fetch = [](const std::vector<std::string_view>& args) {
+    const auto command = cli::to_command(args);
+    REQUIRE(command.has_value());
+    return std::get<cli::FetchCommand>(command->action);
+  };
+  const auto usage = [](const std::vector<std::string_view>& args) {
+    const auto command = cli::to_command(args);
+    REQUIRE(not command.has_value());
+    return command.error();
+  };
+
+  CHECK(fetch(ndbc({"-o", "x.csv"})).units == std::nullopt);
+  CHECK(fetch(ndbc({"-o", "x.csv", "--units", "metric"})).units ==
+        mov::core::UnitSystem::metric);
+  CHECK(fetch(ndbc({"-o", "-", "--format", "json", "--units=english"})).units ==
+        mov::core::UnitSystem::english);
+  CHECK(fetch(ndbc({"-o", "x.imeds", "--units", "english"})).units ==
+        mov::core::UnitSystem::english);
+  // Station netCDF stores the canonical units, which are metric.
+  CHECK(fetch(ndbc({"-o", "x.nc", "--units", "metric"})).units ==
+        mov::core::UnitSystem::metric);
+  // A dry run is unaffected, and checks its -o all the same.
+  CHECK(fetch(ndbc({"--dry-run", "--units", "english"})).units ==
+        mov::core::UnitSystem::english);
+
+  SECTION("an unknown system") {
+    const std::string_view word =
+        GENERATE("imperial", "English", "si", "ft", "");
+    CAPTURE(word);
+    const auto e = usage(ndbc({"-o", "x.csv", "--units", word}));
+    CHECK(e.code == UsageErrc::bad_value);
+    CHECK(e.subject == "--units");
+  }
+  SECTION("english into station netCDF") {
+    const auto nc = usage(ndbc({"-o", "x.nc", "--units", "english"}));
+    CHECK(nc.code == UsageErrc::not_applicable);
+    CHECK(nc.subject == "--units");
+    const auto dry =
+        usage(ndbc({"--dry-run", "-o", "x.nc", "--units", "english"}));
+    CHECK(dry.code == UsageErrc::not_applicable);
+    CHECK(dry.subject == "--units");
+    CHECK(
+        usage(ndbc({"-o", "x.bin", "--format", "netcdf", "--units", "english"}))
+            .subject == "--units");
+  }
+  SECTION("not an option of stations") {
+    CHECK(usage_of(
+              {"stations", "list", "--provider", "ndbc", "--units", "metric"})
+              .code == UsageErrc::unknown_option);
+  }
+}
+
+TEST_CASE("fetch --dry-run: its -o is checked as a real run's is",
+          "[cli][fetch]") {
+  // IMEDS has no daily form: refused with or without --dry-run.
+  const auto daily = usage_of({"fetch", "usgs", "--station", "USGS-01646500",
+                               "--parameter", "00060", "--daily", "--statistic",
+                               "mean", "--start", "2026-09-01", "--end",
+                               "2026-09-11", "--dry-run", "-o", "x.imeds"});
+  CHECK(daily.code == UsageErrc::format_mismatch);
+  CHECK(std::holds_alternative<cli::DryRun>(
+      fetch_of({"fetch", "usgs", "--station", "USGS-01646500", "--parameter",
+                "00060", "--daily", "--statistic", "mean", "--start",
+                "2026-09-01", "--end", "2026-09-11", "--dry-run", "-o",
+                "x.csv"})
+          .destination));
+}

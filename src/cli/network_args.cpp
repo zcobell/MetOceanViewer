@@ -36,6 +36,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/detail/text.hpp"
@@ -348,6 +349,41 @@ std::expected<std::uint64_t, UsageError> parse_max_samples(
                            "a positive number of samples")};
   }
   return std::uint64_t{*n};
+}
+
+// ---- --units ----------------------------------------------------------------
+
+constexpr std::array unit_system_words{
+    unit_system_word(core::UnitSystem::metric),
+    unit_system_word(core::UnitSystem::english)};
+
+std::expected<std::optional<core::UnitSystem>, UsageError> parse_unit_system(
+    const CommandSpec& command, const Scanned& scanned) {
+  const auto value = scanned.value(units_option);
+  if (not value) {
+    return std::optional<core::UnitSystem>{};
+  }
+  return one_of<core::UnitSystem>(command, units_option.name, *value,
+                                  unit_system_words, "metric or english")
+      .transform([](core::UnitSystem system) {
+        return std::optional<core::UnitSystem>{system};
+      });
+}
+
+/// Station netCDF stores the registry's canonical units, which are metric
+/// (docs/station-netcdf.md section 6): English units cannot go there.
+/// `output` is the checked -o, of a dry run too (nullopt: none given).
+std::expected<void, UsageError> units_fit(const CommandSpec& command,
+                                          std::optional<core::UnitSystem> units,
+                                          const std::optional<Output>& output) {
+  const auto* file = output ? std::get_if<FileOutput>(&*output) : nullptr;
+  if (units != core::UnitSystem::english or file == nullptr or
+      file->format != OutputFormat::netcdf) {
+    return {};
+  }
+  return Usage{usage(UsageErrc::not_applicable, command, units_option.name,
+                     "station netCDF stores the canonical metric units; "
+                     "write CSV, JSON or IMEDS for English units")};
 }
 
 // ---- fetch coops ------------------------------------------------------------
@@ -705,36 +741,46 @@ std::expected<FetchTarget, UsageError> fetch_target(const CommandSpec& command,
   return to_ndbc(command, scanned);
 }
 
-std::expected<std::variant<Output, DryRun>, UsageError> destination_of(
-    const CommandSpec& command, const Scanned& scanned) {
-  using Destination = std::variant<Output, DryRun>;
-  if (not scanned.has(dry_run_option)) {
-    return parse_output(command, scanned).transform([](Output o) {
-      return Destination{std::move(o)};
-    });
+/// A fetch's -o, checked (nullopt: none given, which only a dry run may
+/// omit), and whether it is a dry run, which writes nothing.
+struct Planned {
+  std::optional<Output> output;
+  bool dry_run;
+
+  /// destination_of gives an output to every run that is not dry.
+  [[nodiscard]] std::variant<Output, DryRun> destination() && {
+    if (output and not dry_run) {
+      return *std::move(output);
+    }
+    return DryRun{};
   }
-  if (scanned.has(record_cassette_option)) {
+};
+
+std::expected<Planned, UsageError> destination_of(const CommandSpec& command,
+                                                  const Scanned& scanned) {
+  const bool dry_run = scanned.has(dry_run_option);
+  if (dry_run and scanned.has(record_cassette_option)) {
     return Usage{usage(UsageErrc::not_applicable, command,
                        record_cassette_option.name,
                        "a dry run sends no request, so there is nothing to "
                        "record")};
   }
-  // A dry run checks -o when it is given, and writes nothing.
-  if (scanned.has(output_option) or scanned.has(format_option)) {
-    if (auto output = parse_output(command, scanned); not output) {
-      return Usage{std::move(output).error()};
-    }
+  if (dry_run and not scanned.has(output_option) and
+      not scanned.has(format_option)) {
+    return Planned{.output = std::nullopt, .dry_run = true};
   }
-  return Destination{DryRun{}};
+  return parse_output(command, scanned).transform([&](Output o) {
+    return Planned{.output = std::move(o), .dry_run = dry_run};
+  });
 }
 
 /// IMEDS rows are instants: daily values cannot go there (decision 34),
 /// refused before the network.
 std::expected<void, UsageError> daily_fits(
     const CommandSpec& command, const FetchTarget& target,
-    const std::variant<Output, DryRun>& destination) {
+    const std::optional<Output>& planned) {
   const auto* usgs = std::get_if<UsgsFetch>(&target);
-  const auto* output = std::get_if<Output>(&destination);
+  const Output* output = planned ? &*planned : nullptr;
   if (usgs == nullptr or output == nullptr or
       not std::holds_alternative<UsgsDailyQuery>(usgs->query)) {
     return {};
@@ -779,7 +825,14 @@ std::expected<Action, UsageError> to_fetch(const CommandSpec& command,
   if (not destination) {
     return Usage{std::move(destination).error()};
   }
-  if (auto fits = daily_fits(command, *target, *destination); not fits) {
+  if (auto fits = daily_fits(command, *target, destination->output); not fits) {
+    return Usage{fits.error()};
+  }
+  const auto units = parse_unit_system(command, scanned);
+  if (not units) {
+    return Usage{units.error()};
+  }
+  if (auto fits = units_fit(command, *units, destination->output); not fits) {
     return Usage{fits.error()};
   }
   auto network = parse_network(command, scanned);
@@ -790,10 +843,12 @@ std::expected<Action, UsageError> to_fetch(const CommandSpec& command,
   if (not max_samples) {
     return Usage{max_samples.error()};
   }
-  return Action{FetchCommand{.target = *std::move(target),
-                             .destination = *std::move(destination),
-                             .network = *std::move(network),
-                             .max_samples = *max_samples}};
+  return Action{
+      FetchCommand{.target = *std::move(target),
+                   .destination = std::move(*destination).destination(),
+                   .network = *std::move(network),
+                   .max_samples = *max_samples,
+                   .units = *units}};
 }
 
 // ---- stations ---------------------------------------------------------------

@@ -20,6 +20,7 @@
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/warning.hpp"
@@ -59,6 +60,12 @@ struct Diagnostic {
 /// Why the statistics of `file` could not be computed.
 [[nodiscard]] Diagnostic describe(const core::HwmStatsError& error,
                                   const std::filesystem::path& file);
+
+struct UnitRefused;  // series_output.hpp
+
+/// A series `--units system` could not convert (fetch fails, exit 1).
+[[nodiscard]] Diagnostic describe(const UnitRefused& refused,
+                                  core::UnitSystem system);
 
 /// The text of a few narrow core errors, for the usage errors built from
 /// them.

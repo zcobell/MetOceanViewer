@@ -11,7 +11,7 @@ metocean-data convert IN -o OUT|- [--format netcdf|imeds|csv|json] [input option
 metocean-data hwm-stats FILE --units ft|m [--through-origin] [--breaks B1,...,B7]
                              [--format text|json]
 metocean-data fetch coops|usgs|ndbc SELECTION --start T --end T -o OUT|- [--format ...]
-                             [provider options] [run options]
+                             [--units metric|english] [provider options] [run options]
 metocean-data stations list|show|build --provider coops|usgs|ndbc [...]
 every command: [--diagnostics text|json] [--quiet] [-h|--help]
 ```
@@ -149,7 +149,7 @@ metocean-data fetch ndbc  SELECTION [--column WSPD,PRES,...] --start T --end T -
 
 SELECTION := --station ID[,ID...] | --stations-file F | --bbox W,S,E,N | --near LON,LAT[,KM]
 run options: [--catalog FILE] [--partial] [--timeout SECONDS] [--dry-run]
-             [--api-key-file FILE] [--max-samples N]
+             [--api-key-file FILE] [--max-samples N] [--units metric|english]
 ```
 
 **Times.** `--start` and `--end` are ISO 8601 UTC times (`2026-09-01T00:00:00Z`); the end is
@@ -218,8 +218,37 @@ the monthly and yearly archive files; a missing file falls back to the next sour
 - `--dry-run` prints the first requests of each station (`ID URL`, one per line) and sends
   nothing. A USGS fetch shows the series lookup only, since its data requests depend on the
   answer; a request that carries the key shows it as `(redacted)`.
-- Every series keeps the provider's unit; a later station whose unit differs from the
-  first station's is converted to it.
+
+**Units.** Without `--units`, every series keeps the provider's unit (CO-OPS is asked for
+metric), and a later station whose unit differs from the first station's is converted to
+it. `--units metric|english` converts every series of every station to one unit per kind
+of quantity, in every output format, and the unit column (CSV), `unit` (JSON), the header
+(IMEDS) and `units` (netCDF) name the converted unit:
+
+| Quantity | `metric` | `english` |
+|---|---|---|
+| Heights and lengths (water level, prediction, wave height) | m | ft |
+| Visibility | m | nmi |
+| Speeds (wind, gust, current) | m/s | kt |
+| Pressure | hPa | mb |
+| Temperatures (air, water, dew point) | °C | °F |
+| Discharge | m3/s | ft3/s |
+| Conductivity, salinity, humidity, directions, wave periods | as sent | as sent |
+
+English is what NOAA CO-OPS's `units=english` returns, and cubic feet per second; metric
+is the units station netCDF stores. The last row has no English unit and is written as the
+provider sent it. A series that cannot be converted is `unit_not_converted`: one without a
+unit, one in a unit of another kind (a water level in °C, or in a unit text no family
+knows), or, with `--daily`, a statistic the conversion does not fit. Every such series
+gets its own diagnostic. Without `--partial` they are errors and the run fails (exit 1,
+nothing written); with `--partial` they are warnings and the station is left out like a
+station whose fetch failed (exit 4 when another station has data, 1 when none has). A daily maximum, minimum, mean, mode or
+median converts; a sum or standard deviation converts unless the conversion has an offset
+(°C to °F); any other statistic (a variance, say) converts only where the units differ in
+name alone (hPa and mb). Station netCDF always
+stores metric units, so `--units english` with a netCDF output is a usage error (exit 2).
+`--dry-run` checks the value (and refuses English with a netCDF `-o`) and is otherwise
+unaffected; any other value is a usage error.
 
 Examples:
 
@@ -346,7 +375,7 @@ later.
 | `src/cli/include/mov/cli/coops_products.hpp` | The CO-OPS `(product, interval) -> Product` rule table and the datum names. |
 | `src/cli/include/mov/cli/selection.hpp` | Stations files, `select_stations` against a catalog and the offer checks (`core::offered`). |
 | `src/cli/include/mov/cli/fetch_plan.hpp` | Each station's request and the memory estimate. |
-| `src/cli/include/mov/cli/series_output.hpp` | The output of `convert` and `fetch`: `assemble` (stations into one table), `write_series`, `format_series`. |
+| `src/cli/include/mov/cli/series_output.hpp` | The output of `convert` and `fetch`: `in_system` (`--units`), `assemble` (stations into one table), `write_series`, `format_series`. |
 | `src/cli/include/mov/cli/station_list.hpp`, `key_file.hpp`, `fetched.hpp` | `stations list/show` text, the key file, a fetch's value as columns. |
 | `src/cli/qt/` | The Qt edge (`mov_cli_qt`, built with the Qt layers): `NetworkRunner` and its sessions (`fetch_session.cpp`, `stations_session.cpp`), `InterruptWake`, `RecordingTransport`. |
 | `src/cli/main.cpp` | Hands argv, the terminal and the clock to `run`; with the Qt layers it makes the `QCoreApplication`, the runner and the wake-up, and runs every command from its event loop (one `exec()`). |
@@ -367,6 +396,9 @@ Tests (`tests/cli/`):
 - `fetch` and `stations` command lines (`test_network_args.cpp`) and their pure parts
   (`test_network_pure.cpp`): the rule table, selections, the memory estimate, the table a
   fetch writes, station lists, the key file.
+- `--units` (`test_units.cpp`): mixed-unit stations in each system, the unit each text
+  format and station netCDF names, an IMEDS round trip, daily values, the refusals and
+  their messages.
 - `tests/cli/qt/` (label `qt`): the commands in-process over the providers' `FakeTransport`
   and cassettes: outputs, strict and `--partial` failures, dry runs, an interrupt, `stations
   build`, and `--record-cassette`.

@@ -80,7 +80,8 @@ inline constexpr std::array fetch_option_table{
     partial_option,     timeout_option,
     dry_run_option,     api_key_file_option,
     max_samples_option, record_cassette_option,
-    output_option,      format_option};
+    output_option,      format_option,
+    units_option};
 
 inline constexpr std::array stations_option_table{
     provider_option, station_option,      stations_file_option,

@@ -35,6 +35,7 @@
 #include "mov/cli/to_command.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/fetch/spec/ndbc.hpp"
@@ -93,6 +94,8 @@ struct Delivered {
   std::string standard_output;
 };
 using Delivery = std::expected<Delivered, Diagnostic>;
+/// Every series of one station that --units refused.
+using Problems = std::vector<Diagnostic>;
 
 // ---- values to payloads -----------------------------------------------------
 
@@ -171,6 +174,34 @@ Diagnostic assemble_problem(const AssembleError& error) {
           }},
       error);
 }
+
+/// One station's data in `units` (decision 42), or every series refused.
+std::expected<Payload, Problems> in_units(Payload payload,
+                                          core::UnitSystem units) {
+  return std::visit(
+      [&]<class Station>(
+          Station&& station) -> std::expected<Payload, Problems> {
+        std::vector<std::remove_cvref_t<Station>> one;
+        one.push_back(std::forward<Station>(station));
+        return in_system(std::move(one), units)
+            .transform([](auto converted) {
+              return Payload{std::move(converted.front())};
+            })
+            .transform_error([&](const std::vector<UnitRefused>& refused) {
+              Problems out;
+              for (const UnitRefused& r : refused) {
+                out.push_back(describe(r, units));
+              }
+              return out;
+            });
+      },
+      std::move(payload));
+}
+
+/// Each station's payload, by its index in the run, and what --units made
+/// of it.
+using Converted =
+    std::vector<std::pair<std::size_t, std::expected<Payload, Problems>>>;
 
 std::expected<SeriesData, Diagnostic> series_data(
     std::vector<Payload> payloads) {
@@ -534,8 +565,69 @@ class FetchSession final : public Session {
     return join(outcomes);
   }
 
+  /// Every station is done: with --units their data is converted first
+  /// (on the writer pool), since a station refused there changes the
+  /// outcome; then the output is written.
   void complete() {
-    const RunOutcome ended = outcome();
+    if (not command_.units) {
+      write(outcome());
+      return;
+    }
+    std::vector<std::pair<std::size_t, Payload>> payloads;
+    for (std::size_t i = 0; i < results_.size(); ++i) {
+      if (auto& r = results_[i]; r and r->payload) {
+        payloads.emplace_back(i, *std::move(r->payload));
+        r->payload.reset();
+      }
+    }
+    writing_ = true;
+    QtConcurrent::run(ctx_.writer, [payloads = std::move(payloads),
+                                    units = *command_.units]() mutable {
+      Converted out;
+      out.reserve(payloads.size());
+      for (auto& [i, payload] : payloads) {
+        out.emplace_back(i, in_units(std::move(payload), units));
+      }
+      return out;
+    }).then(this, [this](Converted converted) {
+      on_converted(std::move(converted));
+    });
+  }
+
+  /// A station --units refused is a station that failed
+  /// (`unit_not_converted`): with --partial it is left out with a warning,
+  /// else the run fails with every refusal reported and nothing written.
+  void on_converted(Converted converted) {
+    writing_ = false;
+    if (stopping_) {
+      finish(CommandResult{.outcome = RunOutcome::interrupted});
+      return;
+    }
+    const bool strict =
+        command_.network.strictness == fetch::Strictness::strict;
+    bool refused = false;
+    for (auto& [i, payload] : converted) {
+      if (payload) {
+        if (auto& r = results_[i]; r) {  // it had this payload
+          r->payload = *std::move(payload);
+        }
+        continue;
+      }
+      refused = true;
+      for (Diagnostic d : payload.error()) {
+        d.severity = strict ? Severity::error : Severity::warning;
+        report(d);
+      }
+      results_[i] = StationDone{.outcome = StationOutcome::failed};
+    }
+    if (strict and refused) {
+      finish(CommandResult{.outcome = RunOutcome::failed});
+      return;
+    }
+    write(outcome());
+  }
+
+  void write(RunOutcome ended) {
     if (not commits_output(ended)) {
       finish(CommandResult{.outcome = ended});
       return;

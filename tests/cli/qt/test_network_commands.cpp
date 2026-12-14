@@ -13,12 +13,17 @@
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -91,8 +96,10 @@ std::filesystem::path two_pensacolas(const std::filesystem::path& dir) {
 }
 
 /// A USGS catalog of USGS-01646500 with its discharge series (the
-/// usgs_continuous cassette's site).
-std::filesystem::path potomac(const std::filesystem::path& dir) {
+/// usgs_continuous cassette's site), and of a twin of it per further id.
+std::filesystem::path potomac(
+    const std::filesystem::path& dir,
+    std::initializer_list<std::string_view> twins = {}) {
   const cu::SeriesInfo discharge{
       .id = cu::TimeSeriesId::make("66a4e3fb8abe42fcb0942b5c0fe98f68").value(),
       .parameter = cu::ParameterCode::make("00060").value(),
@@ -115,13 +122,18 @@ std::filesystem::path potomac(const std::filesystem::path& dir) {
               .validity = {}},
       .caps = core::Capabilities<Usgs>{
           .series = cu::SeriesSet::make({discharge}).value()}};
+  std::vector<io::CatalogEntry<Usgs>> entries{entry};
+  for (const std::string_view id : twins) {
+    entries.push_back(entry);
+    entries.back().station.id = core::StationId<Usgs>::make(id).value();
+  }
   const auto path = dir / "usgs.json";
   REQUIRE(io::write_station_catalog(
       path, io::StationCatalog{
                 io::Catalog<Usgs>::make(
                     io::CatalogHeader{.generated = utc("2026-10-15T00:00:00Z"),
                                       .sources = {}},
-                    {entry})
+                    entries)
                     .value()}));
   return path;
 }
@@ -659,4 +671,274 @@ TEST_CASE("--record-cassette: a strict failure saves what came, once",
   CHECK(r.code == 1);
   CHECK(not std::filesystem::exists(recorded / "body7.json"));
   CHECK(std::filesystem::exists(recorded / "exchanges.json"));
+}
+
+// ---- --units (decision 42) --------------------------------------------------
+
+namespace {
+
+/// The value and unit cells of the CSV row that starts with `prefix`.
+std::pair<double, std::string> csv_cells(const std::string& csv,
+                                         std::string_view prefix) {
+  const auto at = csv.find(prefix);
+  REQUIRE(at != std::string::npos);
+  const std::string line = csv.substr(at, csv.find('\n', at) - at);
+  std::vector<std::string> cells;
+  std::size_t from = 0;
+  for (std::size_t comma = line.find(','); comma != std::string::npos;
+       comma = line.find(',', from)) {
+    cells.push_back(line.substr(from, comma - from));
+    from = comma + 1;
+  }
+  cells.push_back(line.substr(from));
+  // station_id,station_name,time_utc,quantity,value,status,unit,datum
+  constexpr std::size_t value_cell = 4;
+  constexpr std::size_t unit_cell = 6;
+  REQUIRE(cells.size() > unit_cell);
+  return {std::stod(cells[value_cell]), cells[unit_cell]};
+}
+
+/// The Pensacola hour as CSV on standard output, with `units` added.
+std::string pensacola_csv(const std::filesystem::path& dir,
+                          std::initializer_list<std::string> units) {
+  const auto cassette = Cassette::load("coops_water_level");
+  auto args = with(pensacola_hour, {"--catalog", coops_catalog(), "-o", "-",
+                                    "--format", "csv"});
+  args.insert(args.end(), units);
+  const auto r = QtCli{cassette.script(), dir}.run(args);
+  INFO(r.err);
+  REQUIRE(r.code == 0);
+  return r.out;
+}
+
+constexpr std::string_view pensacola_0054 =
+    "8729840,Pensacola,2026-10-01T00:54:00.000Z,water_level,";
+
+}  // namespace
+
+TEST_CASE("fetch --units: CSV in metres as sent, or in feet",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto [as_sent, sent_unit] =
+      csv_cells(pensacola_csv(dir.path(), {}), pensacola_0054);
+  CHECK(sent_unit == "m");  // CO-OPS is asked for metric (units=metric)
+  const auto [metric, metric_unit] = csv_cells(
+      pensacola_csv(dir.path(), {"--units", "metric"}), pensacola_0054);
+  CHECK(metric_unit == "m");
+  CHECK(metric == as_sent);
+  const auto [feet, feet_unit] = csv_cells(
+      pensacola_csv(dir.path(), {"--units", "english"}), pensacola_0054);
+  CHECK(feet_unit == "ft");
+  // CSV writes six decimals.
+  CHECK(feet == Catch::Approx(as_sent / 0.3048).margin(5e-7));
+}
+
+TEST_CASE("fetch --units english: a JSON file names feet",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto json = QtCli{cassette.script(), dir.path()}.run(
+      with(pensacola_hour,
+           {"--catalog", coops_catalog(), "-o",
+            (dir.path() / "feet.json").string(), "--units", "english"}));
+  INFO(json.err);
+  CHECK(json.code == 0);
+  const std::string text = slurp(dir.path() / "feet.json");
+  CHECK(text.find("\"unit\":\"ft\"") != std::string::npos);
+  CHECK(text.find("\"unit\":\"m\"") == std::string::npos);
+}
+
+TEST_CASE("fetch --units english: IMEDS names feet in its header",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto imeds = QtCli{cassette.script(), dir.path()}.run(
+      with(pensacola_hour, {"--catalog", coops_catalog(), "-o", "-", "--format",
+                            "imeds", "--units", "english"}));
+  INFO(imeds.err);
+  CHECK(imeds.code == 0);
+  CHECK(imeds.out.find("UTC    MSL    ft\n") != std::string::npos);
+}
+
+TEST_CASE("fetch --units english: station netCDF is refused before the network",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto nc = dir.path() / "feet.nc";
+  const auto refused =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}.run(
+          with(pensacola_hour, {"--catalog", coops_catalog(), "-o", nc.string(),
+                                "--units", "english"}));
+  CHECK(refused.code == 2);
+  CHECK(refused.err.find("--units") != std::string::npos);
+  CHECK(refused.log == nullptr);  // refused before any transport was made
+  CHECK(not std::filesystem::exists(nc));
+}
+
+TEST_CASE("fetch --units: the dry run is unaffected",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto dry = [&](std::initializer_list<std::string> units) {
+    auto args =
+        with(pensacola_hour, {"--catalog", coops_catalog(), "--dry-run"});
+    args.insert(args.end(), units);
+    return QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}
+        .run(args);
+  };
+  const auto plain = dry({});
+  const auto english = dry({"--units", "english"});
+  CHECK(english.code == 0);
+  CHECK(english.out == plain.out);
+  CHECK(english.log->requests.empty());
+}
+
+TEST_CASE("fetch usgs --units metric: discharge in m3/s",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("usgs_continuous");
+  const auto r = QtCli{cassette.script(), dir.path()}.run(
+      {"fetch", "usgs", "--station", "USGS-01646500", "--parameter", "00060",
+       "--start", "2026-10-01T00:00:00Z", "--end", "2026-10-01T02:00:00Z",
+       "--catalog", potomac(dir.path()).string(), "-o", "-", "--format", "csv",
+       "--units", "metric"});
+  INFO(r.err);
+  CHECK(r.code == 0);
+  CHECK(r.out.find(",discharge,") != std::string::npos);
+  CHECK(r.out.find(",m3/s,") != std::string::npos);
+  CHECK(r.out.find(",ft3/s,") == std::string::npos);
+}
+
+TEST_CASE("fetch usgs --daily --units metric: daily means in m3/s",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("usgs_daily");
+  const auto r =
+      QtCli{cassette.script(), dir.path()}.run({"fetch",
+                                                "usgs",
+                                                "--station",
+                                                "USGS-01646500",
+                                                "--parameter",
+                                                "00060",
+                                                "--daily",
+                                                "--statistic",
+                                                "mean",
+                                                "--start",
+                                                "2026-09-01",
+                                                "--end",
+                                                "2026-09-11",
+                                                "--catalog",
+                                                potomac(dir.path()).string(),
+                                                "-o",
+                                                "-",
+                                                "--format",
+                                                "csv",
+                                                "--units",
+                                                "metric"});
+  INFO(r.err);
+  CHECK(r.code == 0);
+  CHECK(cassette.unmatched().empty());
+  CHECK(r.out.find(",m3/s,") != std::string::npos);
+  CHECK(r.out.find(",ft3/s,") == std::string::npos);
+  // The recording's first day is 1860 ft3/s; CSV writes six decimals.
+  CHECK(r.out.find(std::format(",{:.6f},", 1860.0 * 0.028316846592)) !=
+        std::string::npos);
+}
+
+TEST_CASE("fetch --units: a series that cannot be converted fails the run",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("usgs_continuous");
+  // The site's discharge in a unit text no family knows.
+  const auto script = [base = cassette.script()](const HttpRequest& request) {
+    FakeResponse response = base(request);
+    response.body.replace("ft^3/s", "ft NGVD");
+    return response;
+  };
+  const auto out = dir.path() / "discharge.csv";
+  const auto r = QtCli{script, dir.path()}.run(
+      {"fetch", "usgs", "--station", "USGS-01646500", "--parameter", "00060",
+       "--start", "2026-10-01T00:00:00Z", "--end", "2026-10-01T02:00:00Z",
+       "--catalog", potomac(dir.path()).string(), "-o", out.string(), "--units",
+       "metric", "--diagnostics", "json"});
+  INFO(r.err);
+  CHECK(r.code == 1);
+  CHECK(r.err.find("\"code\":\"unit_not_converted\"") != std::string::npos);
+  CHECK(r.err.find("station USGS-01646500: its discharge cannot be written "
+                   "in --units metric") != std::string::npos);
+  CHECK(not std::filesystem::exists(out));
+}
+
+namespace {
+
+/// The usgs_continuous cassette for USGS-01646500 and a twin,
+/// USGS-01646501, whose discharge is in a unit text no family knows. The
+/// data requests are the same for both (by the series' id), so each is
+/// answered by whichever cassette has not answered it yet.
+mov::providers::test::FakeTransport::Script potomac_and_unknown_unit() {
+  return [first = Cassette::load("usgs_continuous").script(),
+          twin = Cassette::load("usgs_continuous").script()](
+             const HttpRequest& request) {
+    if (request.url.toString().contains(QStringLiteral("USGS-01646501"))) {
+      HttpRequest as_first = request;
+      as_first.url = QUrl{request.url.toString().replace(
+          QStringLiteral("USGS-01646501"), QStringLiteral("USGS-01646500"))};
+      FakeResponse response = twin(as_first);
+      response.body.replace("ft^3/s", "ft NGVD");
+      return response;
+    }
+    const FakeResponse response = first(request);
+    return response.error ? twin(request) : response;
+  };
+}
+
+}  // namespace
+
+TEST_CASE("fetch --units --partial: a station not converted is left out",
+          "[cli][qt][fetch][units]") {
+  const mov::test::ScratchDir dir;
+  const auto out = dir.path() / "discharge.csv";
+  const auto run = [&](std::initializer_list<std::string> stations,
+                       std::initializer_list<std::string> tail) {
+    std::string list;
+    for (const std::string& s : stations) {
+      list += (list.empty() ? "" : ",") + s;
+    }
+    return QtCli{potomac_and_unknown_unit(), dir.path()}.run(with(
+        {"fetch", "usgs", "--station", list, "--parameter", "00060", "--start",
+         "2026-10-01T00:00:00Z", "--end", "2026-10-01T02:00:00Z", "--catalog",
+         potomac(dir.path(), {"USGS-01646501"}).string(), "-o", out.string(),
+         "--units", "metric"},
+        tail));
+  };
+  const std::string_view refused =
+      "station USGS-01646501: its discharge cannot be written in --units "
+      "metric";
+
+  SECTION("without --partial every refusal is an error, nothing written") {
+    const auto r = run({"USGS-01646500", "USGS-01646501"}, {});
+    INFO(r.err);
+    CHECK(r.code == 1);
+    CHECK(r.err.find(std::format("error: {}", refused)) != std::string::npos);
+    CHECK(not std::filesystem::exists(out));
+  }
+  SECTION("with --partial it is a warning; the other station is written") {
+    const auto r = run({"USGS-01646500", "USGS-01646501"},
+                       {"--partial", "--diagnostics", "json"});
+    INFO(r.err);
+    CHECK(r.code == 4);
+    CHECK(r.err.find("\"severity\":\"warning\"") != std::string::npos);
+    CHECK(r.err.find("\"code\":\"unit_not_converted\"") != std::string::npos);
+    CHECK(r.err.find("\"subject\":\"USGS-01646501\"") != std::string::npos);
+    CHECK(r.err.find("\"severity\":\"error\"") == std::string::npos);
+    const std::string csv = slurp(out);
+    CHECK(csv.find("USGS-01646500,") != std::string::npos);
+    CHECK(csv.find("USGS-01646501") == std::string::npos);
+    CHECK(csv.find(",m3/s,") != std::string::npos);
+  }
+  SECTION("with --partial and no other station's data the run failed") {
+    const auto r = run({"USGS-01646501"}, {"--partial"});
+    INFO(r.err);
+    CHECK(r.code == 1);
+    CHECK(r.err.find(std::format("warning: {}", refused)) != std::string::npos);
+    CHECK(not std::filesystem::exists(out));
+  }
 }

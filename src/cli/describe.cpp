@@ -15,7 +15,11 @@
 #include <utility>
 #include <variant>
 
+#include "mov/cli/series_output.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf_library.hpp"
@@ -725,6 +729,37 @@ Diagnostic describe(const core::HwmStatsError& error,
                             at));
           }},
       error);
+}
+
+Diagnostic describe(const UnitRefused& refused, core::UnitSystem system) {
+  const std::string_view station = refused.station.view();
+  const std::string why = std::visit(
+      core::Overloaded{
+          [](const core::UnknownUnit&) {
+            return std::string{"it has no unit to convert from"};
+          },
+          [](const core::IncompatibleUnits& e) {
+            return std::format(
+                "its unit {} is not a unit of that quantity, which is "
+                "measured in units such as {}",
+                core::symbol(e.from), core::symbol(e.to));
+          },
+          [](const core::StatisticNotConvertible& e) {
+            return std::format(
+                "its daily statistic {} does not convert from {} to {} (a "
+                "maximum, minimum, mean, mode or median converts; a sum or "
+                "standard deviation only without an offset; another "
+                "statistic not at all)",
+                e.statistic.view(), core::symbol(e.from), core::symbol(e.to));
+          }},
+      refused.reason);
+  return Diagnostic{
+      .severity = Severity::error,
+      .code = "unit_not_converted",
+      .message = printable(std::format(
+          "station {}: its {} cannot be written in --units {}: {}", station,
+          core::token(refused.quantity), unit_system_word(system), why)),
+      .subject = std::string{station}};
 }
 
 std::string_view describe(core::SelectionError error) noexcept {

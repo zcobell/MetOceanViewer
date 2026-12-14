@@ -91,8 +91,8 @@ endif()
 # mov_core_tests above.
 mov_add_test(
     mov_core_ops_tests
-    SOURCES test_series_ops.cpp test_datum_shift.cpp
-    CONSTEXPR_SOURCES test_series_ops_constexpr.cpp
+    SOURCES test_series_ops.cpp test_datum_shift.cpp test_unit_system.cpp
+    CONSTEXPR_SOURCES test_series_ops_constexpr.cpp test_unit_system_constexpr.cpp
     LIBRARIES mov::core
 )
 

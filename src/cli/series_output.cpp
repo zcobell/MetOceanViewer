@@ -22,6 +22,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/io/csv_export.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
@@ -249,6 +250,50 @@ std::expected<InstantSeries, AssembleError> assemble(
   }
   return InstantSeries{.table = *std::move(table),
                        .sublocations = std::move(sublocations)};
+}
+
+std::expected<std::vector<StationColumns>, std::vector<UnitRefused>> in_system(
+    std::vector<StationColumns> stations, core::UnitSystem system) {
+  std::vector<UnitRefused> refused;
+  for (StationColumns& s : stations) {
+    for (core::TimeSeries& column : s.columns) {
+      // Moved in: on a refusal the run fails and the series is not needed.
+      core::QuantityId quantity = column.meta().quantity();
+      auto converted = core::convert(std::move(column), system);
+      if (converted) {
+        column = *std::move(converted);
+      } else {
+        refused.push_back(
+            UnitRefused{.station = s.station.id,
+                        .quantity = std::move(quantity),
+                        .reason = core::widened(converted.error())});
+      }
+    }
+  }
+  if (not refused.empty()) {
+    return std::unexpected{std::move(refused)};
+  }
+  return stations;
+}
+
+std::expected<std::vector<io::DailyAtStation>, std::vector<UnitRefused>>
+in_system(std::vector<io::DailyAtStation> stations, core::UnitSystem system) {
+  std::vector<UnitRefused> refused;
+  for (io::DailyAtStation& s : stations) {
+    core::QuantityId quantity = s.data.meta().quantity();
+    auto converted = core::convert(std::move(s.data), system);
+    if (converted) {
+      s.data = *std::move(converted);
+    } else {
+      refused.push_back(UnitRefused{.station = s.station.id,
+                                    .quantity = std::move(quantity),
+                                    .reason = converted.error()});
+    }
+  }
+  if (not refused.empty()) {
+    return std::unexpected{std::move(refused)};
+  }
+  return stations;
 }
 
 }  // namespace mov::cli

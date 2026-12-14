@@ -56,8 +56,7 @@ constexpr std::array convert_options{
     crs_option,    cold_start_option, station_file_option,
     kind_option,   variable_option,   layer_option};
 
-// hwm-stats (and --format above)
-constexpr OptionSpec units_option{.name = "--units", .arity = Arity::value};
+// hwm-stats (and --format and --units of args.hpp)
 constexpr OptionSpec through_origin_option{.name = "--through-origin",
                                            .arity = Arity::flag};
 constexpr OptionSpec breaks_option{.name = "--breaks", .arity = Arity::value};
@@ -212,7 +211,7 @@ std::expected<Action, UsageError> to_convert(const CommandSpec& command,
 
 // ---- hwm-stats --------------------------------------------------------------
 
-std::expected<core::LengthUnit, UsageError> parse_units(
+std::expected<core::LengthUnit, UsageError> parse_elevation_unit(
     const CommandSpec& command, const Scanned& scanned) {
   const auto value = scanned.value(units_option);
   if (not value) {
@@ -271,7 +270,7 @@ std::expected<Action, UsageError> to_hwm_stats(const CommandSpec& command,
   if (not input) {
     return Usage{std::move(input).error()};
   }
-  const auto unit = parse_units(command, scanned);
+  const auto unit = parse_elevation_unit(command, scanned);
   if (not unit) {
     return Usage{unit.error()};
   }

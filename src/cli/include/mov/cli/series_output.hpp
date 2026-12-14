@@ -22,6 +22,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
@@ -87,5 +88,24 @@ using AssembleError = std::variant<core::TableError, UnitConflict>;
 /// column per quantity; the --column list has no repeats).
 [[nodiscard]] std::expected<InstantSeries, AssembleError> assemble(
     std::vector<StationColumns> stations);
+
+/// A series `--units` could not convert: its station, its quantity, and
+/// why (StatisticNotConvertible only for daily values).
+struct UnitRefused {
+  core::StationKey station;
+  core::QuantityId quantity;
+  core::DailyUnitError reason;
+  friend bool operator==(const UnitRefused&, const UnitRefused&) = default;
+};
+
+/// Every series in the unit `system` gives it (core::convert), before
+/// assemble; a series in that unit already is kept as it is. The error is
+/// every series that cannot be converted, in station and column order.
+[[nodiscard]] std::expected<std::vector<StationColumns>,
+                            std::vector<UnitRefused>>
+in_system(std::vector<StationColumns> stations, core::UnitSystem system);
+[[nodiscard]] std::expected<std::vector<io::DailyAtStation>,
+                            std::vector<UnitRefused>>
+in_system(std::vector<io::DailyAtStation> stations, core::UnitSystem system);
 
 }  // namespace mov::cli
