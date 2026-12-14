@@ -87,7 +87,7 @@ int run_on_event_loop(int& argc, char** argv,
   QCoreApplication::setOrganizationDomain(QStringLiteral(MOV_APP_DOMAIN));
 
   cli::qt::NetworkRunner runner{cli::qt::RunnerConfig{
-      .network = {},
+      .network = {.cache_bytes = 0, .cache_entries = 0},
       .transport =
           [] { return std::make_unique<mov::providers::QnamTransport>(); },
       .cache_dir = mov::providers::CatalogStore::default_cache_dir(),

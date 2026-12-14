@@ -12,7 +12,7 @@ add_library(mov_cli_qt STATIC)
 add_library(mov::cli_qt ALIAS mov_cli_qt)
 target_sources(
     mov_cli_qt
-    PRIVATE fetch_session.cpp interrupt_wake.cpp recording_transport.cpp runner.cpp stations_session.cpp
+    PRIVATE fetch_session.cpp interrupt_wake.cpp recording_transport.cpp runner.cpp session.cpp stations_session.cpp
 )
 target_include_directories(mov_cli_qt PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(mov_cli_qt PUBLIC cxx_std_23)

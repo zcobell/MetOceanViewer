@@ -11,7 +11,8 @@
 //  - the chain ends within the window's max_pages;
 //  - it never follows a link it followed before, a link on an empty page,
 //    or past a page whose first time is not after the last time seen, nor
-//    an offset echo after the chain's first page (P7's rule, applied here).
+//    an offset echo after the chain's first page (the spec's rule, applied
+//    here).
 
 #include <algorithm>
 #include <chrono>
@@ -79,7 +80,7 @@ const fu::DataRequest<cu::Continuous>& request() {
   return bound;
 }
 
-// P7's rule: a Next is followed; an OffsetEcho only from a chain's first
+// The spec's rule: a Next is followed; an OffsetEcho only from a chain's first
 // page (from a later one it re-reads the window).
 std::optional<Link> link_to_follow(const mov::io::wire::usgs::NextPage& next,
                                    bool first_page) {

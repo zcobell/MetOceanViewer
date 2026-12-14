@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <QThread>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -24,6 +25,7 @@
 #include "fake_transport.hpp"
 #include "mov/cli/qt/runner.hpp"
 #include "mov/cli/run.hpp"
+#include "mov/cli/series_output.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -67,29 +69,60 @@ class QtCli {
     return *this;
   }
 
+  /// The interrupt arrives while the writer pool works, before the runner
+  /// hears of it: once a request has started, the first poll of the flag
+  /// from a thread other than the main one sets it (the fetches' own tasks
+  /// poll their job's flag, not this one).
+  QtCli& interrupt_in_writer() {
+    interrupt_in_writer_ = true;
+    return *this;
+  }
+
+  /// Writes a fetch's file output in place of write_series.
+  QtCli& writer(qt::WriteSeries w) {
+    writer_ = std::move(w);
+    return *this;
+  }
+
   [[nodiscard]] QtRun run(const std::vector<std::string>& args) const {
     using namespace std::chrono_literals;
     QtRun result;
     auto transport_log = std::make_shared<std::shared_ptr<FakeLog>>();
     auto flag = std::make_shared<std::atomic<bool>>(interrupted_before_start_);
+    auto armed = std::make_shared<std::atomic<bool>>(false);
+    FakeTransport::Script script = script_;
+    if (interrupt_in_writer_) {
+      script = [inner = script_, armed](const providers::HttpRequest& r) {
+        armed->store(true);
+        return inner(r);
+      };
+    }
+    const QThread* main_thread = QThread::currentThread();
     {
       qt::NetworkRunner runner{qt::RunnerConfig{
           .network = options_,
           .transport =
-              [script = script_, transport_log] {
+              [script, transport_log] {
                 auto t = std::make_unique<FakeTransport>(script);
                 *transport_log = t->log();
                 return t;
               },
           .cache_dir = cache_dir_,
           .env_key = env_key_,
-          .interrupted = core::StopToken{[flag] { return flag->load(); }},
+          .interrupted = core::StopToken{[flag, armed, main_thread] {
+            if (armed->load() and QThread::currentThread() != main_thread) {
+              flag->store(true);
+            }
+            return flag->load();
+          }},
           .now =
               [] {
                 return std::chrono::sys_days{std::chrono::year{2026} / 10 /
                                              16} +
                        std::chrono::hours{12};
-              }}};
+              },
+          .write_series =
+              writer_ ? writer_ : qt::WriteSeries{cli::write_series}}};
       Services services{
           .write_stdout = [&result](std::string_view bytes)
               -> std::expected<void, std::error_code> {
@@ -129,6 +162,8 @@ class QtCli {
   std::optional<std::string> env_key_{};
   std::optional<std::size_t> interrupt_after_{};
   bool interrupted_before_start_{false};
+  bool interrupt_in_writer_{false};
+  qt::WriteSeries writer_{};
 };
 
 }  // namespace mov::cli::test

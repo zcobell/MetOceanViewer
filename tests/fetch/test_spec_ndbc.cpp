@@ -155,12 +155,6 @@ TEST_CASE("NDBC sources map to io's files", "[fetch][spec][ndbc]") {
                                        .month = fn::LateMonth::november}) ==
         wn::File{wn::Monthly{.month = year{2026} / std::chrono::November,
                              .spelling = wn::MonthSpelling::decimal}});
-  // fetch's month token and io's month code spell the same (§4.10 sync).
-  for (unsigned m = 1; m <= 12; ++m) {
-    CHECK(fn::month_token(fn::Monthly{.year = year{2026},
-                                      .month = std::chrono::month{m}}) ==
-          wn::month_code(std::chrono::month{m}, wn::MonthSpelling::letter));
-  }
   const auto far = stdmet(span(at(10'001, 6, 1), at(10'001, 7, 1)));
   const auto units = fn::StdMetSpec::initial(far, at(10'002, 6, 1));
   REQUIRE(not units);

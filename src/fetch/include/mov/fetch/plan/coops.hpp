@@ -7,10 +7,8 @@
 // of a data request, and the datums stage of a catalog build. CO-OPS units
 // have no successors.
 
-#include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <span>
 #include <variant>
 #include <vector>
 
@@ -43,38 +41,28 @@ struct Unit {
 [[nodiscard]] std::expected<std::vector<Unit>, Error> initial(
     const core::coops::Request& request);
 
-/// The exchanges of one window: the observed and the predicted series of a
-/// paired product, else one.
-[[nodiscard]] constexpr std::size_t exchanges(
-    const core::coops::Product& product) noexcept {
-  return core::coops::shape(product) ==
-                 core::coops::Shape::observed_vs_predicted
-             ? std::size_t{2}
-             : std::size_t{1};
-}
-
 [[nodiscard]] constexpr UnitLabel label(const Unit& unit) noexcept {
   return Window{.range = unit.window};
 }
 
 /// The second stage of a CO-OPS catalog build: the stations the lists
 /// named, whose datums are fetched one by one.
-struct DatumsRequest {
+struct DatumStations {
   std::vector<core::StationId<core::provider::Coops>> stations;
-  friend bool operator==(const DatumsRequest&, const DatumsRequest&) = default;
+  friend bool operator==(const DatumStations&, const DatumStations&) = default;
 };
 
 /// One station's datums.
-struct DatumsUnit {
+struct DatumStation {
   std::uint32_t index;
   core::StationId<core::provider::Coops> station;
-  friend bool operator==(const DatumsUnit&, const DatumsUnit&) = default;
+  friend bool operator==(const DatumStation&, const DatumStation&) = default;
 };
 
 /// One unit per station, in the request's order.
-[[nodiscard]] std::vector<DatumsUnit> initial(const DatumsRequest& request);
+[[nodiscard]] std::vector<DatumStation> initial(const DatumStations& request);
 
-[[nodiscard]] constexpr UnitLabel label(const DatumsUnit& unit) noexcept {
+[[nodiscard]] constexpr UnitLabel label(const DatumStation& unit) noexcept {
   return CatalogPart{.index = unit.index};
 }
 

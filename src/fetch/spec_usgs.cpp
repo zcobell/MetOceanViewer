@@ -6,7 +6,6 @@
 #include <chrono>
 #include <cstddef>
 #include <expected>
-#include <map>
 #include <optional>
 #include <utility>
 #include <variant>
@@ -23,6 +22,7 @@
 #include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/paging.hpp"
+#include "mov/fetch/part.hpp"
 #include "mov/fetch/plan/usgs.hpp"
 #include "mov/fetch/spec/finish.hpp"
 #include "mov/fetch/spec/usgs.hpp"
@@ -232,87 +232,14 @@ ParseResult<wu::DailyPage> DailySpec::parse(const Target& target,
       wu::read_daily(body.text, body.content_type, target.epoch, ctx));
 }
 
-namespace {
-
-/// How a later daily part's values convert to the first part's unit
-/// (nullopt: they need not), or why the part does not merge.
-[[nodiscard]] std::expected<std::optional<core::Affine>, Error> conversion_to(
-    const core::SeriesMeta& first, const core::SeriesMeta& part) {
-  const io::ColumnKey key{.quantity = first.quantity()};
-  if (not(part.quantity() == first.quantity() and
-          part.label() == first.label() and part.datum() == first.datum())) {
-    return std::unexpected{Error{io::MetaMismatch{.column = key}}};
-  }
-  if (part.unit() == first.unit()) {
-    return std::optional<core::Affine>{};
-  }
-  const io::UnitMismatch mismatch{
-      .column = key, .first = first.unit(), .other = part.unit()};
-  if (not part.unit() or not first.unit()) {
-    return std::unexpected{Error{mismatch}};
-  }
-  auto affine = core::conversion(*part.unit(), *first.unit());
-  if (not affine) {
-    return std::unexpected{Error{mismatch}};
-  }
-  return std::optional<core::Affine>{*affine};
-}
-
-/// The part's days into `by_day` where no earlier part has them; returns
-/// the days dropped.
-std::size_t add_days(std::map<std::chrono::local_days, core::Sample>& by_day,
-                     const core::DailySeries& part,
-                     std::optional<core::Affine> convert) {
-  std::size_t dropped = 0;
-  const auto days = part.days();
-  const auto samples = part.samples();
-  for (std::size_t i = 0; i < days.size(); ++i) {
-    core::Sample s = samples[i];
-    if (const auto v = s.value(); v and convert) {
-      s = core::finite_or_missing((*convert)(*v));
-    }
-    dropped += by_day.emplace(days[i], s).second ? 0U : 1U;
-  }
-  return dropped;
-}
-
-}  // namespace
-
 std::expected<io::Read<core::DailySeries>, Error> merge_daily(
     std::vector<core::DailySeries> parts) {
   if (parts.empty()) {
     return std::unexpected{Error{NoData{}}};
   }
-  const core::SeriesMeta meta = parts.front().meta();
-  std::map<std::chrono::local_days, core::Sample> by_day;
-  std::size_t dropped = 0;
-  for (const core::DailySeries& part : parts) {
-    auto convert = conversion_to(meta, part.meta());
-    if (not convert) {
-      return std::unexpected{std::move(convert).error()};
-    }
-    dropped += add_days(by_day, part, *convert);
-  }
-  std::vector<std::chrono::local_days> days;
-  std::vector<core::Sample> samples;
-  days.reserve(by_day.size());
-  samples.reserve(by_day.size());
-  for (const auto& [day, sample] : by_day) {
-    days.push_back(day);
-    samples.push_back(sample);
-  }
-  std::vector<io::Warning> warnings;
-  if (dropped > 0) {
-    warnings.push_back(
-        io::Warning{.code = io::WarningCode::duplicate_times_dropped,
-                    .subject = "usgs:daily",
-                    .count = dropped});
-  }
-  // Days from a map: strictly increasing, so make cannot fail.
-  return io::Read<core::DailySeries>{
-      .value = *core::DailySeries::make(
-          meta, std::move(days), std::move(samples), parts.front().statistic()),
-      .warnings = std::move(warnings)};
+  const core::DailySeries first = std::move(parts.front());
+  parts.erase(parts.begin());
+  return io::fold_daily(first, std::move(parts)).transform_error(lift_merge);
 }
 
 }  // namespace mov::fetch::usgs

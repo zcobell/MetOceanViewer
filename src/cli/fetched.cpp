@@ -10,66 +10,49 @@
 #include <vector>
 
 #include "mov/cli/network_command.hpp"
-#include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/spec/coops.hpp"
+#include "mov/fetch/spec/series.hpp"
 #include "mov/io/part.hpp"
 
 namespace mov::cli {
 
-namespace {
-
-core::TimeSeries component_of(fetch::coops::WindSeries wind,
-                              WindComponent component) {
-  switch (component) {
-    case WindComponent::speed:
-      return std::move(wind.speed);
-    case WindComponent::direction:
-      return std::move(wind.direction);
-    case WindComponent::gust:
-      break;
-  }
-  return std::move(wind.gust);
-}
-
-}  // namespace
-
 std::vector<core::TimeSeries> columns_of(fetch::coops::Result value,
                                          const CoopsChoice& choice) {
-  using Columns = std::vector<core::TimeSeries>;
-  return std::visit(
-      core::Overloaded{
-          [](core::TimeSeries&& s) { return Columns{std::move(s)}; },
-          [](core::ObsVsPred p) {
-            return Columns{std::move(p.observed), std::move(p.predicted)};
-          },
-          [](fetch::coops::PartialPair p) {
-            return Columns{std::move(p.present)};
-          },
-          [&](fetch::coops::WindSeries&& w) {
-            // A wind product always comes with its component (CoopsChoice).
-            return Columns{component_of(
-                std::move(w),
-                choice.wind_component().value_or(WindComponent::speed))};
-          }},
-      std::move(value));
+  auto* wind = std::get_if<fetch::coops::WindSeries>(&value);
+  if (wind == nullptr) {
+    return fetch::series_of(std::move(value));
+  }
+  // A wind product always comes with its component (CoopsChoice).
+  std::vector<core::TimeSeries> one;
+  switch (choice.wind_component().value_or(WindComponent::speed)) {
+    case WindComponent::speed:
+      one.push_back(std::move(wind->speed));
+      break;
+    case WindComponent::direction:
+      one.push_back(std::move(wind->direction));
+      break;
+    case WindComponent::gust:
+      one.push_back(std::move(wind->gust));
+      break;
+  }
+  return one;
 }
 
 std::vector<core::TimeSeries> columns_of(
     io::Part part, std::span<const core::QuantityId> wanted) {
-  auto columns = std::move(part).into_columns();
-  std::vector<core::TimeSeries> out;
+  auto columns = fetch::series_of(std::move(part));
   if (wanted.empty()) {
-    for (auto& [key, series] : columns) {
-      out.push_back(std::move(series));
-    }
-    return out;
+    return columns;
   }
+  std::vector<core::TimeSeries> out;
   for (const core::QuantityId& quantity : wanted) {
-    const auto it = columns.find(io::ColumnKey{.quantity = quantity});
+    const auto it = std::ranges::find(
+        columns, quantity,
+        [](const core::TimeSeries& s) { return s.meta().quantity(); });
     if (it != columns.end()) {
-      out.push_back(std::move(it->second));
+      out.push_back(std::move(*it));
     }
   }
   return out;

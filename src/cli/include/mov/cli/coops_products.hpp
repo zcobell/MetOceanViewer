@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The CO-OPS product rule table of `fetch coops` (docs/providers-design.md
-// section 9.1, Bd SF12): (`--product`, `--interval`, `--datum`) -> the
+// section 9.1): (`--product`, `--interval`, `--datum`) -> the
 // core::coops::Product and, for wind, the column kept. One spelling per
 // observed series; the first interval of a row is its default; `--datum`
 // is required for the water-level rows and refused for the others.

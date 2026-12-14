@@ -6,6 +6,8 @@
 #include <QFuture>
 #include <chrono>
 #include <cstddef>
+#include <limits>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -68,6 +70,17 @@ constexpr std::chrono::hours fresh_data{2};
       r);
 }
 
+/// A value's estimated bytes in the cache, saturating.
+template <class V>
+[[nodiscard]] std::size_t cache_cost(const V& value) {
+  constexpr std::size_t most = std::numeric_limits<std::size_t>::max();
+  const std::size_t n = samples(value);
+  if (n > (most - bytes_per_entry) / bytes_per_sample) {
+    return most;
+  }
+  return bytes_per_entry + (n * bytes_per_sample);
+}
+
 /// Whether a range ending at `end` may be cached at `now`.
 [[nodiscard]] bool settled(core::Time end, core::Time now) {
   return end + fresh_data <= now;
@@ -103,14 +116,19 @@ template <class Plan, class Out, class Key, class Project>
   if (auto hit = NetworkAccess::cache(network).find<Key, V>(key)) {
     return detail::from_cache<V, Out>(*std::move(hit), std::move(project));
   }
-  typename detail::Job<Plan, Out>::Store store = nullptr;
-  if (cacheable) {
-    store = [&network, key = std::move(key)](detail::Cached<V> cached) {
-      const std::size_t bytes =
-          bytes_per_entry + (samples(*cached.value) * bytes_per_sample);
-      NetworkAccess::cache(network).insert<Key, V>(key, std::move(cached),
-                                                   bytes);
-    };
+  typename detail::Job<Plan, Out>::Store store = std::nullopt;
+  if (cacheable and NetworkAccess::cache(network).enabled()) {
+    // The bound is read here, on the Network's thread: fits runs on the
+    // pool and touches nothing shared.
+    store = detail::CacheStore<V>{
+        .fits = [max = NetworkAccess::cache(network).max_bytes()](
+                    const V& value) { return cache_cost(value) <= max; },
+        .insert =
+            [&network, key = std::move(key)](detail::Cached<V> cached) {
+              const std::size_t bytes = cache_cost(*cached.value);
+              NetworkAccess::cache(network).insert<Key, V>(
+                  key, std::move(cached), bytes);
+            }};
   }
   return detail::start_job<Plan, Out>(network, std::move(request), options,
                                       std::move(project), std::move(store));

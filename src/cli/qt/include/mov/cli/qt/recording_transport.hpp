@@ -23,6 +23,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/stop_token.hpp"
 #include "mov/io/error.hpp"
 #include "mov/providers/transport.hpp"
 
@@ -84,13 +85,18 @@ enum class SaveErrc : std::uint8_t {
 };
 using SaveError = std::variant<SaveErrc, io::Error>;
 
-/// Writes `dir`/exchanges.json and `dir`/bodyN.json|txt (removing the
-/// bodyN files of an earlier recording there first), the format
-/// tests/providers/cassette.cpp reads; the bodies are named
-/// `providers/cassettes/<dir's name>/bodyN.ext` (the fixture path the test
-/// resolves, so `dir` belongs in tests/fixtures/providers/cassettes/). Blocking
-/// I/O: on a worker.
+/// Writes `dir`/bodyN-<hash>.json|txt (the hash, FNV-1a of the bytes, so
+/// no body of an earlier recording is overwritten with other bytes) and
+/// then `dir`/exchanges.json, each atomically, then removes the body files
+/// of an earlier recording there that the new one does not have: the
+/// format tests/providers/cassette.cpp reads. The bodies are named
+/// `providers/cassettes/<dir's name>/<file>`
+/// (the fixture path the test resolves, so `dir` belongs in
+/// tests/fixtures/providers/cassettes/). `stop` is checked before each
+/// file; a stop is io::Cancelled, with exchanges.json not yet replaced.
+/// Blocking I/O: on a worker.
 [[nodiscard]] std::expected<void, SaveError> save_cassette(
-    const std::filesystem::path& dir, const Recording& recording);
+    const std::filesystem::path& dir, const Recording& recording,
+    const core::StopToken& stop);
 
 }  // namespace mov::cli::qt

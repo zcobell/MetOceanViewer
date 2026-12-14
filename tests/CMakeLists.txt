@@ -307,8 +307,8 @@ add_test(
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/third_party_include/run.cmake"
 )
 
-# A package ships real station snapshots, never the empty placeholders
-# (Nate N7): checked in the package presets (MOV_REQUIRE_STATION_SNAPSHOTS),
+# A package ships real station snapshots, never the empty placeholders:
+# checked in the package presets (MOV_REQUIRE_STATION_SNAPSHOTS),
 # the check's twin everywhere. The checker (tests/io/check_station_snapshots.cpp)
 # reads each data/stations/<provider>.json.gz as the program does (decision 44).
 if(MOV_REQUIRE_STATION_SNAPSHOTS)
@@ -320,8 +320,7 @@ list(JOIN CMAKE_CROSSCOMPILING_EMULATOR "|" snapshot_checker_emulator)
 add_test(
     NAME station_snapshots_not_empty_rejects_placeholders
     COMMAND
-        ${CMAKE_COMMAND} "-DCHECKER=$<TARGET_FILE:check_station_snapshots>"
-        "-DEMULATOR=${snapshot_checker_emulator}" -P
+        ${CMAKE_COMMAND} "-DCHECKER=$<TARGET_FILE:check_station_snapshots>" "-DEMULATOR=${snapshot_checker_emulator}" -P
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/station_snapshots/run.cmake"
 )
 

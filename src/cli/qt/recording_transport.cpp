@@ -14,6 +14,7 @@
 #include <QUrl>
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -79,7 +80,13 @@ bool cassette_name(std::string_view name) {
   });
 }
 
-/// Whether `name` is bodyN.json or bodyN.txt.
+/// Whether `text` is all characters of which `is`.
+template <class Is>
+bool all_are(std::string_view text, Is is) {
+  return not text.empty() and std::ranges::all_of(text, is);
+}
+
+/// Whether `name` is a body's: bodyN[-<16 hex>].json or .txt.
 bool body_name(std::string_view name) {
   constexpr std::string_view prefix{"body"};
   if (not name.starts_with(prefix)) {
@@ -87,25 +94,47 @@ bool body_name(std::string_view name) {
   }
   name.remove_prefix(prefix.size());
   const auto dot = name.find('.');
-  if (dot == 0 or dot == std::string_view::npos) {
+  if (dot == std::string_view::npos) {
     return false;
   }
-  const std::string_view digits = name.substr(0, dot);
   const std::string_view ext = name.substr(dot);
-  return std::ranges::all_of(digits,
-                             [](char c) { return c >= '0' and c <= '9'; }) and
+  const std::string_view stem = name.substr(0, dot);
+  const auto dash = stem.find('-');
+  const std::string_view digits = stem.substr(0, dash);
+  const std::string_view hash = dash == std::string_view::npos
+                                    ? std::string_view{}
+                                    : stem.substr(dash + 1);
+  const auto digit = [](char c) { return c >= '0' and c <= '9'; };
+  const auto hex = [&](char c) { return digit(c) or (c >= 'a' and c <= 'f'); };
+  return all_are(digits, digit) and
+         (dash == std::string_view::npos or
+          (hash.size() == 16 and all_are(hash, hex))) and
          (ext == ".json" or ext == ".txt");
 }
 
-/// The bodies of an earlier recording in `dir`: a shorter recording would
-/// leave them beside its exchanges.json.
-std::expected<void, io::Error> remove_old_bodies(
-    const std::filesystem::path& dir) {
+/// FNV-1a over `bytes`: a body's name carries it, so a new recording never
+/// writes over a body the old exchanges.json still names.
+std::uint64_t fnv1a(const QByteArray& bytes) noexcept {
+  std::uint64_t h = 0xcbf29ce484222325ULL;
+  for (const char c : bytes) {
+    h ^= static_cast<std::uint8_t>(c);
+    h *= 0x100000001b3ULL;
+  }
+  return h;
+}
+
+/// The bodies of an earlier recording in `dir` that the new one does not
+/// have (`keep`): a shorter recording would leave them beside its
+/// exchanges.json.
+std::expected<void, io::Error> remove_stale_bodies(
+    const std::filesystem::path& dir,
+    const std::vector<std::filesystem::path>& keep) {
   std::error_code ec;
   std::vector<std::filesystem::path> old;
   for (std::filesystem::directory_iterator it{dir, ec}, end;
        not ec and it != end; it.increment(ec)) {
-    if (body_name(it->path().filename().generic_string())) {
+    if (body_name(it->path().filename().generic_string()) and
+        std::ranges::find(keep, it->path()) == keep.end()) {
       old.push_back(it->path());
     }
   }
@@ -191,7 +220,8 @@ providers::Exchange RecordingTransport::start(providers::HttpRequest request,
 }
 
 std::expected<void, SaveError> save_cassette(const std::filesystem::path& dir,
-                                             const Recording& recording) {
+                                             const Recording& recording,
+                                             const core::StopToken& stop) {
   const std::string name = dir.filename().generic_string();
   if (not cassette_name(name)) {
     return std::unexpected{SaveError{SaveErrc::bad_name}};
@@ -203,8 +233,9 @@ std::expected<void, SaveError> save_cassette(const std::filesystem::path& dir,
   std::vector<std::pair<std::filesystem::path, const QByteArray*>> bodies;
   for (std::size_t i = 0; i < recording.exchanges.size(); ++i) {
     const RecordedExchange& e = recording.exchanges[i];
-    const std::string body_name = std::format(
-        "body{}{}", i + 1, e.content_type.contains("json") ? ".json" : ".txt");
+    const std::string body_name =
+        std::format("body{}-{:016x}{}", i + 1, fnv1a(e.body),
+                    e.content_type.contains("json") ? ".json" : ".txt");
     exchanges.append(
         entry_of(e, QString::fromStdString(std::format(
                         "providers/cassettes/{}/{}", name, body_name))));
@@ -223,16 +254,32 @@ std::expected<void, SaveError> save_cassette(const std::filesystem::path& dir,
     return std::unexpected{SaveError{io::Error{
         io::FileError{.op = io::FileOp::create, .path = dir, .ec = ec}}}};
   }
-  if (auto removed = remove_old_bodies(dir); not removed) {
-    return std::unexpected{SaveError{std::move(removed).error()}};
-  }
+  // The new files first, each atomically, then the stale bodies. A body's
+  // name carries its hash, so a new body never replaces one the old
+  // exchanges.json names with other bytes: a stop or a failure part way
+  // leaves the old recording whole.
+  const auto stopped = [] {
+    return std::unexpected{SaveError{io::Error{io::Cancelled{}}}};
+  };
+  std::vector<std::filesystem::path> kept;
+  kept.reserve(bodies.size());
   for (const auto& [path, bytes] : bodies) {
+    if (stop.stop_requested()) {
+      return stopped();
+    }
     if (auto written = write_bytes(path, *bytes); not written) {
       return std::unexpected{SaveError{std::move(written).error()}};
     }
+    kept.push_back(path);
+  }
+  if (stop.stop_requested()) {
+    return stopped();
   }
   if (auto written = write_bytes(dir / "exchanges.json", text); not written) {
     return std::unexpected{SaveError{std::move(written).error()}};
+  }
+  if (auto removed = remove_stale_bodies(dir, kept); not removed) {
+    return std::unexpected{SaveError{std::move(removed).error()}};
   }
   return {};
 }

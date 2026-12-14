@@ -4,7 +4,7 @@
 #pragma once
 
 // The origins fetch keys its policies by (docs/providers-design.md §4.1,
-// §5.3): io's (`mov/io/wire/origin.hpp`, P2), where the scheme-host-port
+// §5.3): io's (`mov/io/wire/origin.hpp`), where the scheme-host-port
 // triples live.
 
 #include <array>

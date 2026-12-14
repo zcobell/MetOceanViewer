@@ -4,8 +4,8 @@
 // SIGINT on the event loop (docs/providers-design.md section 9.2): the
 // terminal's handler only counts the interrupt and wakes the loop, which
 // then calls `on_interrupt` on the thread the wake lives on. POSIX: a
-// self-pipe watched by a QSocketNotifier; Windows: the console handler
-// queues a call to this object.
+// self-pipe watched by a QSocketNotifier; Windows: an event the console
+// handler sets, watched by a QWinEventNotifier.
 
 #pragma once
 
@@ -15,7 +15,9 @@
 #include <memory>
 #include <system_error>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include <QWinEventNotifier>
+#else
 #include <QSocketNotifier>
 #endif
 
@@ -43,7 +45,9 @@ class InterruptWake final : public QObject {
   InterruptWake(std::function<void()> on_interrupt, QObject* parent);
 
   std::function<void()> on_interrupt_;
-#if !defined(_WIN32)
+#if defined(_WIN32)
+  std::unique_ptr<QWinEventNotifier> notifier_;
+#else
   int fd_{-1};
   std::unique_ptr<QSocketNotifier> notifier_;
 #endif

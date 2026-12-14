@@ -347,7 +347,7 @@ TEST_CASE("each file by its own header: two eras of one station",
 TEST_CASE("the CGI wrapper's error body is not data",
           "[io][wire][ndbc][regression][L15]") {
   // A unit check of the parser; that no request names the wrapper is
-  // test_ndbc_targets.cpp's, and P7's through the provider.
+  // test_ndbc_targets.cpp's, and the providers' tests'.
   const std::string body = ndbc_fixture("view_text_file_missing.txt");
   const auto r = parse(body);
   CHECK(parse_error_in(r).code() == ParseErrc::missing_header);

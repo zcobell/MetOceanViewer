@@ -7,13 +7,10 @@
 // §1.3): one unit per source in precedence order, and the fallbacks when a
 // file is absent (404).
 
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <optional>
-#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -67,7 +64,7 @@ struct MonthlyDecimal {
 };
 
 /// The latest, not yet finalized month, `{Mon}/{id}.txt`. Its name has no
-/// year: P7's spec clips its rows to extent() before the merge.
+/// year: the spec clips its rows to extent() before the merge.
 struct MonthlyLatest {
   std::chrono::year year;
   std::chrono::month month;
@@ -106,8 +103,8 @@ using Source = std::variant<Historical, HistoricalLastYear, Monthly,
                                            const Source& source);
 
 /// The part of the request a source can hold: the request's range clipped
-/// to the source's year or month (realtime: the range). P7 clips the rows of
-/// a MonthlyLatest file (whose name has no year) to it, so rows of another
+/// to the source's year or month (realtime: the range). The spec clips the rows
+/// of a MonthlyLatest file (whose name has no year) to it, so rows of another
 /// year neither reach the merge nor count as dropped duplicates.
 [[nodiscard]] core::TimeRange extent(const core::ndbc::StdMet& request,
                                      const Source& source);
@@ -132,31 +129,5 @@ using Source = std::variant<Historical, HistoricalLastYear, Monthly,
 }
 
 [[nodiscard]] NdbcFile label(const Source& source);
-
-/// The month part of a finalized month's file name: "1"–"9" or "a"–"c";
-/// nullopt for a month that is not ok().
-[[nodiscard]] constexpr std::optional<std::string_view> month_token(
-    const Monthly& m) noexcept {
-  if (not m.month.ok()) {
-    return std::nullopt;
-  }
-  constexpr std::array<std::string_view, 12> tokens{
-      "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c"};
-  return tokens[static_cast<unsigned>(m.month) - 1];
-}
-
-/// "10", "11" or "12".
-[[nodiscard]] constexpr std::string_view month_token(
-    const MonthlyDecimal& m) noexcept {
-  switch (m.month) {
-    case LateMonth::october:
-      return "10";
-    case LateMonth::november:
-      return "11";
-    case LateMonth::december:
-      break;
-  }
-  return "12";
-}
 
 }  // namespace mov::fetch::ndbc

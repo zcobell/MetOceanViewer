@@ -20,9 +20,15 @@
 //   finished).
 // - Parses and the merge run on the global pool with values moved in and
 //   out (the body, the target, the parts). The merge also makes the
-//   cache's copy there, so the Network's thread never copies a value. Their
-//   continuations come back to this job (QFuture::then with the job as
-//   context), which Qt cancels if the job is gone.
+//   cache's copy there, and only when the cache would keep it, so the
+//   Network's thread never copies a value. Their continuations come back
+//   to this job (QFuture::then with the job as context), which Qt drops if
+//   the job is gone; they take the future and move its result out
+//   (take_finished), as every continuation here does: Qt hands a continuation
+//   that takes the value a copy.
+// - Finish: the promise finishes last. A continuation in the caller with
+//   a context on this thread runs inside finish(), and may start the next
+//   fetch: by then the job is retired and holds nothing.
 
 #include <QFuture>
 #include <QFutureWatcher>
@@ -66,6 +72,7 @@
 #include "mov/io/read_limits.hpp"
 #include "mov/providers/detail/result_cache.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/take_finished.hpp"
 #include "mov/providers/transport.hpp"
 
 namespace mov::providers::detail {
@@ -132,21 +139,29 @@ class JobBase : public QObject {
   fetch::JobId id_;
 };
 
-/// What a task that threw fails with: out of memory is a body too large to
-/// hold; anything else is TaskFailed.
-[[nodiscard]] fetch::Error out_of_memory();
-
-/// Runs `f` on the pool's terms: an exception becomes an Error value.
+/// Runs `f` on the pool's terms: an exception becomes an Error value,
+/// OutOfMemory for std::bad_alloc and TaskFailed for anything else.
 template <class R, class F>
 [[nodiscard]] std::expected<R, fetch::Error> guarded(F&& f) noexcept {
   try {
     return std::forward<F>(f)();
   } catch (const std::bad_alloc&) {
-    return std::unexpected{out_of_memory()};
+    return std::unexpected{fetch::Error{fetch::OutOfMemory{}}};
   } catch (...) {
     return std::unexpected{fetch::Error{fetch::TaskFailed{}}};
   }
 }
+
+/// How a job hands its value to the result cache; absent when the cache
+/// is off or the request is not cacheable.
+template <class V>
+struct CacheStore {
+  /// Whether the cache would keep `value` (on the pool, before the copy
+  /// is made: a value the cache would refuse is never copied).
+  std::function<bool(const V&)> fits;
+  /// Inserts the copy (on the Network's thread).
+  std::function<void(Cached<V>)> insert;
+};
 
 /// One fetch of `Plan` (fetch::OneStage or TwoStages); `project` turns the
 /// plan's value into the provider's `Out` (a move, cheap); `store`, when
@@ -157,7 +172,7 @@ class Job final : public JobBase {
   using Value = typename Plan::Value;
   using Result = providers::Result<Out>;
   using Project = std::function<Out(Value&&)>;
-  using Store = std::function<void(Cached<Value>)>;
+  using Store = std::optional<CacheStore<Value>>;
 
   Job(Network& network, fetch::JobId id, Project project, Store store)
       : JobBase{network, id},
@@ -333,9 +348,10 @@ class Job final : public JobBase {
                                     .status = answered.response.status},
                         io::ReadContext{.limits = {}, .stop = token});
       });
-    }).then(this, [this, id = parse.id](ParseResult r) {
+    }).then(this, [this, id = parse.id](QFuture<ParseResult> f) {
       stops_.erase(id.value);
-      post(fetch::event::Parsed<Parsed>{.id = id, .parsed = std::move(r)});
+      post(fetch::event::Parsed<Parsed>{.id = id,
+                                        .parsed = providers::take_finished(f)});
     });
   }
 
@@ -350,28 +366,34 @@ class Job final : public JobBase {
       std::shared_ptr<const Value> copy;
     };
     merge_stop_ = std::make_shared<std::atomic<bool>>(false);
+    std::function<bool(const Value&)> fits;
+    if constexpr (is_final) {
+      if (store_) {
+        fits = store_->fits;
+      }
+    }
     QtConcurrent::run([request = std::move(merge.request),
                        parts = std::move(merge.in_plan_order),
                        token = stop_token(merge_stop_),
-                       copy_for_cache =
-                           is_final and
-                           static_cast<bool>(
-                               store_)]() mutable noexcept -> MergeOut {
+                       fits = std::move(fits)]() mutable noexcept -> MergeOut {
       MergeOut out{.merged = guarded<io::Read<typename S::Value>>([&] {
                      return S::merge(request, std::move(parts), token);
                    }),
                    .copy = nullptr};
       if constexpr (is_final) {
-        if (copy_for_cache and out.merged) {
+        if (fits and out.merged) {
           try {
-            out.copy = std::make_shared<const Value>(out.merged->value);
+            if (fits(out.merged->value)) {
+              out.copy = std::make_shared<const Value>(out.merged->value);
+            }
           } catch (...) {
             out.copy = nullptr;  // not cached; the fetch still succeeds
           }
         }
       }
       return out;
-    }).then(this, [this](MergeOut out) {
+    }).then(this, [this](QFuture<MergeOut> f) {
+      MergeOut out = providers::take_finished(f);
       merge_stop_.reset();
       cache_copy_ = std::move(out.copy);
       post(fetch::event::Merged<typename S::Value>{.value =
@@ -380,7 +402,7 @@ class Job final : public JobBase {
   }
 
   void perform(fetch::Abort& abort) {
-    // Two passes (Bryce 1): every named exchange is taken out of the job
+    // Two passes: every named exchange is taken out of the job
     // first, then each gives its gate place back. Releasing an in-flight
     // one may admit a queued ticket; none of the aborted ones is left to
     // be admitted (and admitted() releases an id it no longer knows).
@@ -420,8 +442,8 @@ class Job final : public JobBase {
     finished_ = true;
     if (finish.result and store_ and cache_copy_ and
         complete(finish.result->trail)) {
-      store_(Cached<Value>{.value = std::move(cache_copy_),
-                           .trail = finish.result->trail});
+      store_->insert(Cached<Value>{.value = std::move(cache_copy_),
+                                   .trail = finish.result->trail});
     }
     cache_copy_.reset();
     Result result =
@@ -437,12 +459,14 @@ class Job final : public JobBase {
       Q_ASSERT_X(added or promise_.isCanceled(), "fetch",
                  "a job finishes with its result");
     }
-    promise_.finish();
     exchanges_.clear();
     pending_.clear();
     bodies_.clear();
     stop_tasks();
     NetworkAccess::retire(network(), this->id());
+    // Last: the caller's continuation may run inside finish() and start
+    // the next fetch; the job is retired (deleted later) and holds nothing.
+    promise_.finish();
   }
 
   // ---- tasks ----------------------------------------------------------------
@@ -492,11 +516,14 @@ class Job final : public JobBase {
   std::shared_ptr<const Value> cache_copy_;
 };
 
-/// Asserts the caller is on the Network's thread (every provider fetch).
+/// Ends the process when the caller is not on the Network's thread (every
+/// provider fetch), in release builds too: a fetch from another thread
+/// would race on the jobs, the gate and the cache, so it is a programming
+/// error that stops at once (qFatal) rather than a failed future.
 inline void assert_on_network_thread(const Network& network) {
-  Q_ASSERT_X(QThread::currentThread() == network.thread(), "fetch",
-             "a provider fetches on its Network's thread");
-  static_cast<void>(network);
+  if (QThread::currentThread() != network.thread()) {
+    qFatal("fetch: a provider fetches on its Network's thread only");
+  }
 }
 
 /// Starts a job of `Plan` on the Network's thread and returns its future.
@@ -504,7 +531,7 @@ template <class Plan, class Out>
 [[nodiscard]] QFuture<Result<Out>> start_job(
     Network& network, typename Plan::Request request,
     const FetchOptions& options, typename Job<Plan, Out>::Project project,
-    typename Job<Plan, Out>::Store store = nullptr) {
+    typename Job<Plan, Out>::Store store = std::nullopt) {
   assert_on_network_thread(network);
   auto job = std::make_unique<Job<Plan, Out>>(
       network, NetworkAccess::next_job_id(network), std::move(project),

@@ -11,7 +11,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -20,9 +19,9 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
-#include "mov/core/utf8.hpp"
+#include "mov/fetch/describe.hpp"
+#include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
-#include "mov/io/netcdf_library.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::cli {
@@ -31,21 +30,12 @@ namespace {
 
 // ---- the tables -------------------------------------------------------------
 //
-// One row per enumerator, in enumerator order; in_order and the size check
-// against the last enumerator make a missing, extra or misplaced row a
-// compile error. (A switch would say the same, but one case per enumerator
-// is a function of fifty branches.)
+// The stable tokens of each enumerator (the phrases are fetch's,
+// mov/fetch/describe.hpp). One row per enumerator, in enumerator order;
+// in_order and the size check against the last enumerator make a missing,
+// extra or misplaced row a compile error.
 
-template <class E>
-struct Row {
-  constexpr Row(E c, std::string_view t, std::string_view p) noexcept
-      : code{c}, token{t}, phrase{p} {}
-  E code;
-  std::string_view token;
-  std::string_view phrase;
-};
-
-/// A row with a token only, for codes whose text is composed elsewhere.
+/// A code and its token.
 template <class E>
 struct TokenRow {
   constexpr TokenRow(E c, std::string_view t) noexcept : code{c}, token{t} {}
@@ -73,305 +63,126 @@ constexpr const R& row_of(const std::array<R, N>& rows, E code) {
 
 using io::FileOp;
 constexpr std::array file_ops{
-    Row<FileOp>{FileOp::open, "open", "cannot open"},
-    Row<FileOp>{FileOp::create, "create",
-                "cannot create the temporary file for"},
-    Row<FileOp>{FileOp::size, "size", "cannot read the size of"},
-    Row<FileOp>{FileOp::read, "read", "cannot read"},
-    Row<FileOp>{FileOp::write, "write", "cannot write"},
-    Row<FileOp>{FileOp::close, "close", "cannot close"},
-    Row<FileOp>{FileOp::fsync, "fsync", "cannot flush to disk"},
-    Row<FileOp>{FileOp::fsync_dir, "fsync_dir",
-                "cannot flush the directory entry of"},
-    Row<FileOp>{FileOp::rename, "rename", "cannot replace"},
-    Row<FileOp>{FileOp::permissions, "permissions",
-                "cannot copy the permissions onto"},
-    Row<FileOp>{FileOp::remove, "remove", "cannot remove"},
+    TokenRow<FileOp>{FileOp::open, "open"},
+    TokenRow<FileOp>{FileOp::create, "create"},
+    TokenRow<FileOp>{FileOp::size, "size"},
+    TokenRow<FileOp>{FileOp::read, "read"},
+    TokenRow<FileOp>{FileOp::write, "write"},
+    TokenRow<FileOp>{FileOp::close, "close"},
+    TokenRow<FileOp>{FileOp::fsync, "fsync"},
+    TokenRow<FileOp>{FileOp::fsync_dir, "fsync_dir"},
+    TokenRow<FileOp>{FileOp::rename, "rename"},
+    TokenRow<FileOp>{FileOp::permissions, "permissions"},
+    TokenRow<FileOp>{FileOp::remove, "remove"},
 };
 static_assert(in_order(file_ops, FileOp::remove));
 
 using io::ParseErrc;
 constexpr std::array parse_codes{
-    Row<ParseErrc>{ParseErrc::empty_input, "empty_input", "the input is empty"},
-    Row<ParseErrc>{ParseErrc::missing_header, "missing_header",
-                   "the header is missing"},
-    Row<ParseErrc>{ParseErrc::wrong_field_count, "wrong_field_count",
-                   "wrong number of fields"},
-    Row<ParseErrc>{ParseErrc::bad_integer, "bad_integer", "not an integer"},
-    Row<ParseErrc>{ParseErrc::bad_number, "bad_number", "not a number"},
-    Row<ParseErrc>{ParseErrc::bad_date, "bad_date", "not a valid date or time"},
-    Row<ParseErrc>{ParseErrc::bad_time_units, "bad_time_units",
-                   "not a valid time unit"},
-    Row<ParseErrc>{ParseErrc::time_out_of_range, "time_out_of_range",
-                   "the time is out of range"},
-    Row<ParseErrc>{ParseErrc::out_of_range, "out_of_range",
-                   "the value is out of range"},
-    Row<ParseErrc>{ParseErrc::count_mismatch, "count_mismatch",
-                   "the count does not match the lines that follow"},
-    Row<ParseErrc>{ParseErrc::corrupt_record, "corrupt_record",
-                   "corrupt record"},
-    Row<ParseErrc>{ParseErrc::trailing_text, "trailing_text",
-                   "unexpected text after the data"},
-    Row<ParseErrc>{ParseErrc::too_large, "too_large",
-                   "the input is over the read limit"},
-    Row<ParseErrc>{ParseErrc::not_json, "not_json", "not JSON"},
-    Row<ParseErrc>{ParseErrc::bad_member, "bad_member",
-                   "a JSON member is missing, repeated or of the wrong type"},
-    Row<ParseErrc>{ParseErrc::bad_gzip, "bad_gzip", "not a valid gzip stream"},
+    TokenRow<ParseErrc>{ParseErrc::empty_input, "empty_input"},
+    TokenRow<ParseErrc>{ParseErrc::missing_header, "missing_header"},
+    TokenRow<ParseErrc>{ParseErrc::wrong_field_count, "wrong_field_count"},
+    TokenRow<ParseErrc>{ParseErrc::bad_integer, "bad_integer"},
+    TokenRow<ParseErrc>{ParseErrc::bad_number, "bad_number"},
+    TokenRow<ParseErrc>{ParseErrc::bad_date, "bad_date"},
+    TokenRow<ParseErrc>{ParseErrc::bad_time_units, "bad_time_units"},
+    TokenRow<ParseErrc>{ParseErrc::time_out_of_range, "time_out_of_range"},
+    TokenRow<ParseErrc>{ParseErrc::out_of_range, "out_of_range"},
+    TokenRow<ParseErrc>{ParseErrc::count_mismatch, "count_mismatch"},
+    TokenRow<ParseErrc>{ParseErrc::corrupt_record, "corrupt_record"},
+    TokenRow<ParseErrc>{ParseErrc::trailing_text, "trailing_text"},
+    TokenRow<ParseErrc>{ParseErrc::too_large, "too_large"},
+    TokenRow<ParseErrc>{ParseErrc::not_json, "not_json"},
+    TokenRow<ParseErrc>{ParseErrc::bad_member, "bad_member"},
+    TokenRow<ParseErrc>{ParseErrc::bad_gzip, "bad_gzip"},
 };
 static_assert(in_order(parse_codes, ParseErrc::bad_gzip));
 
 using io::NcOp;
 constexpr std::array nc_ops{
-    Row<NcOp>{NcOp::open, "open", "opening"},
-    Row<NcOp>{NcOp::create, "create", "creating"},
-    Row<NcOp>{NcOp::close, "close", "closing"},
-    Row<NcOp>{NcOp::abort, "abort", "abandoning"},
-    Row<NcOp>{NcOp::sync, "sync", "flushing"},
-    Row<NcOp>{NcOp::inquire, "inquire", "inquiring about"},
-    Row<NcOp>{NcOp::get_var, "get_var", "reading the variable"},
-    Row<NcOp>{NcOp::put_var, "put_var", "writing the variable"},
-    Row<NcOp>{NcOp::get_att, "get_att", "reading the attribute"},
-    Row<NcOp>{NcOp::put_att, "put_att", "writing the attribute"},
-    Row<NcOp>{NcOp::def_dim, "def_dim", "defining the dimension"},
-    Row<NcOp>{NcOp::def_var, "def_var", "defining the variable"},
-    Row<NcOp>{NcOp::enddef, "enddef", "ending the definitions of"},
-    Row<NcOp>{NcOp::free_string, "free_string", "freeing the strings of"},
+    TokenRow<NcOp>{NcOp::open, "open"},
+    TokenRow<NcOp>{NcOp::create, "create"},
+    TokenRow<NcOp>{NcOp::close, "close"},
+    TokenRow<NcOp>{NcOp::abort, "abort"},
+    TokenRow<NcOp>{NcOp::sync, "sync"},
+    TokenRow<NcOp>{NcOp::inquire, "inquire"},
+    TokenRow<NcOp>{NcOp::get_var, "get_var"},
+    TokenRow<NcOp>{NcOp::put_var, "put_var"},
+    TokenRow<NcOp>{NcOp::get_att, "get_att"},
+    TokenRow<NcOp>{NcOp::put_att, "put_att"},
+    TokenRow<NcOp>{NcOp::def_dim, "def_dim"},
+    TokenRow<NcOp>{NcOp::def_var, "def_var"},
+    TokenRow<NcOp>{NcOp::enddef, "enddef"},
+    TokenRow<NcOp>{NcOp::free_string, "free_string"},
 };
 static_assert(in_order(nc_ops, NcOp::free_string));
 
-using io::WrapperFault;
-constexpr std::array wrapper_faults{
-    Row<WrapperFault>{WrapperFault::type_mismatch, "type_mismatch",
-                      "the variable has a type this reader cannot take"},
-    Row<WrapperFault>{WrapperFault::rank_mismatch, "rank_mismatch",
-                      "the variable has the wrong number of dimensions"},
-    Row<WrapperFault>{WrapperFault::count_mismatch, "count_mismatch",
-                      "the variable has the wrong number of elements"},
-    Row<WrapperFault>{WrapperFault::overflow, "overflow", "a size overflows"},
-    Row<WrapperFault>{WrapperFault::too_large, "too_large",
-                      "the data are over the read limit"},
-    Row<WrapperFault>{WrapperFault::zero_length_dim, "zero_length_dim",
-                      "a dimension has length 0"},
-    Row<WrapperFault>{WrapperFault::name_too_long, "name_too_long",
-                      "a name is too long for netCDF"},
-    Row<WrapperFault>{WrapperFault::unsupported_unsigned,
-                      "unsupported_unsigned",
-                      "an unsigned type is not supported here"},
-    Row<WrapperFault>{WrapperFault::closed, "closed",
-                      "the file was already closed"},
-    Row<WrapperFault>{WrapperFault::unrepresentable_path,
-                      "unrepresentable_path",
-                      "the path cannot be expressed in the system code page"},
-};
-static_assert(in_order(wrapper_faults, WrapperFault::unrepresentable_path));
-
 using io::FormatErrc;
 constexpr std::array format_codes{
-    Row<FormatErrc>{FormatErrc::not_this_format, "not_this_format",
-                    "not a file of this format"},
-    Row<FormatErrc>{FormatErrc::missing_variable, "missing_variable",
-                    "a required variable is missing"},
-    Row<FormatErrc>{FormatErrc::missing_dimension, "missing_dimension",
-                    "a required dimension is missing"},
-    Row<FormatErrc>{FormatErrc::missing_attribute, "missing_attribute",
-                    "a required attribute is missing"},
-    Row<FormatErrc>{FormatErrc::partner_variable_missing,
-                    "partner_variable_missing",
-                    "one component of a vector is missing"},
-    Row<FormatErrc>{FormatErrc::station_count_mismatch,
-                    "station_count_mismatch",
-                    "the number of stations does not match"},
-    Row<FormatErrc>{FormatErrc::cold_start_required, "cold_start_required",
-                    "the times have no usable epoch (give --cold-start)"},
-    Row<FormatErrc>{FormatErrc::time_missing, "time_missing",
-                    "a time is missing"},
-    Row<FormatErrc>{FormatErrc::time_out_of_range, "time_out_of_range",
-                    "a time is out of range"},
-    Row<FormatErrc>{FormatErrc::time_not_increasing, "time_not_increasing",
-                    "the times do not increase"},
-    Row<FormatErrc>{FormatErrc::layer_out_of_range, "layer_out_of_range",
-                    "the layer is out of range"},
-    Row<FormatErrc>{FormatErrc::wrong_column_count, "wrong_column_count",
-                    "wrong number of value columns (IMEDS holds exactly one "
-                    "quantity)"},
-    Row<FormatErrc>{FormatErrc::noncanonical_unit, "noncanonical_unit",
-                    "a unit that does not convert to its quantity's unit"},
-    Row<FormatErrc>{FormatErrc::duplicate_quantity, "duplicate_quantity",
-                    "a quantity appears twice"},
-    Row<FormatErrc>{FormatErrc::unsupported_version, "unsupported_version",
-                    "an unsupported format version"},
-    Row<FormatErrc>{FormatErrc::bad_version, "bad_version",
-                    "a malformed format version"},
-    Row<FormatErrc>{FormatErrc::no_station_id, "no_station_id",
-                    "no station id variable"},
-    Row<FormatErrc>{FormatErrc::duplicate_station_id, "duplicate_station_id",
-                    "a station id appears twice"},
-    Row<FormatErrc>{FormatErrc::bad_coordinates, "bad_coordinates",
-                    "invalid station coordinates"},
-    Row<FormatErrc>{FormatErrc::bad_obs_count, "bad_obs_count",
-                    "an invalid sample count"},
-    Row<FormatErrc>{FormatErrc::padding_not_missing, "padding_not_missing",
-                    "the padding holds values"},
-    Row<FormatErrc>{FormatErrc::bad_encoding, "bad_encoding",
-                    "text that is not valid UTF-8, or of the wrong type"},
-    Row<FormatErrc>{FormatErrc::wet_dry_inconsistent, "wet_dry_inconsistent",
-                    "the wet/dry status disagrees with the data"},
-    Row<FormatErrc>{FormatErrc::bad_flag, "bad_flag", "an invalid status flag"},
-    Row<FormatErrc>{FormatErrc::unsupported_layout, "unsupported_layout",
-                    "an unsupported layout"},
-    Row<FormatErrc>{FormatErrc::unsupported_calendar, "unsupported_calendar",
-                    "an unsupported calendar"},
-    Row<FormatErrc>{FormatErrc::unsupported_crs, "unsupported_crs",
-                    "an unsupported coordinate reference system"},
-    Row<FormatErrc>{FormatErrc::projection_unavailable,
-                    "projection_unavailable",
-                    "the projection database is not available (set "
-                    "MOV_PROJ_DATA to the directory of proj.db)"},
-    Row<FormatErrc>{FormatErrc::no_data_variables, "no_data_variables",
-                    "no data variables"},
-    Row<FormatErrc>{FormatErrc::bad_ancillary, "bad_ancillary",
-                    "an invalid ancillary variable"},
-    Row<FormatErrc>{FormatErrc::dimension_mismatch, "dimension_mismatch",
-                    "a variable has unexpected dimensions"},
-    Row<FormatErrc>{FormatErrc::empty_collection, "empty_collection",
-                    "there are no stations"},
-    Row<FormatErrc>{FormatErrc::invalid_variable_name, "invalid_variable_name",
-                    "a quantity name that cannot be a variable name"},
-    Row<FormatErrc>{FormatErrc::no_samples, "no_samples",
-                    "no station has a sample"},
-    Row<FormatErrc>{FormatErrc::too_many_samples, "too_many_samples",
-                    "more samples than the format can count"},
-    Row<FormatErrc>{FormatErrc::bad_option, "bad_option",
-                    "an option the format cannot store"},
-    Row<FormatErrc>{FormatErrc::bad_row_size, "bad_row_size",
-                    "an invalid ragged row size"},
-    Row<FormatErrc>{FormatErrc::bad_ragged_index, "bad_ragged_index",
-                    "an invalid ragged station index"},
-    Row<FormatErrc>{FormatErrc::inconsistent_metadata, "inconsistent_metadata",
-                    "the stations disagree on units or datum"},
-    Row<FormatErrc>{FormatErrc::ambiguous_station_id, "ambiguous_station_id",
-                    "several variables claim to be the station id"},
-    Row<FormatErrc>{FormatErrc::refused_link, "refused_link", "a refused link"},
-    Row<FormatErrc>{FormatErrc::unexpected_link, "unexpected_link",
-                    "an unexpected link"},
-    Row<FormatErrc>{FormatErrc::future_dated, "future_dated",
-                    "dated in the future"},
-    Row<FormatErrc>{FormatErrc::wrong_provider, "wrong_provider",
-                    "a station catalog of another provider"},
-    Row<FormatErrc>{FormatErrc::unsupported_cadence, "unsupported_cadence",
-                    "daily values where instants are needed, or the reverse"},
-    Row<FormatErrc>{FormatErrc::unsupported_statistic, "unsupported_statistic",
-                    "a daily statistic the format has no cell method for"},
-    Row<FormatErrc>{FormatErrc::time_not_midnight, "time_not_midnight",
-                    "a day of a daily file that is not at 00:00"},
+    TokenRow<FormatErrc>{FormatErrc::not_this_format, "not_this_format"},
+    TokenRow<FormatErrc>{FormatErrc::missing_variable, "missing_variable"},
+    TokenRow<FormatErrc>{FormatErrc::missing_dimension, "missing_dimension"},
+    TokenRow<FormatErrc>{FormatErrc::missing_attribute, "missing_attribute"},
+    TokenRow<FormatErrc>{FormatErrc::partner_variable_missing,
+                         "partner_variable_missing"},
+    TokenRow<FormatErrc>{FormatErrc::station_count_mismatch,
+                         "station_count_mismatch"},
+    TokenRow<FormatErrc>{FormatErrc::cold_start_required,
+                         "cold_start_required"},
+    TokenRow<FormatErrc>{FormatErrc::time_missing, "time_missing"},
+    TokenRow<FormatErrc>{FormatErrc::time_out_of_range, "time_out_of_range"},
+    TokenRow<FormatErrc>{FormatErrc::time_not_increasing,
+                         "time_not_increasing"},
+    TokenRow<FormatErrc>{FormatErrc::layer_out_of_range, "layer_out_of_range"},
+    TokenRow<FormatErrc>{FormatErrc::wrong_column_count, "wrong_column_count"},
+    TokenRow<FormatErrc>{FormatErrc::noncanonical_unit, "noncanonical_unit"},
+    TokenRow<FormatErrc>{FormatErrc::duplicate_quantity, "duplicate_quantity"},
+    TokenRow<FormatErrc>{FormatErrc::unsupported_version,
+                         "unsupported_version"},
+    TokenRow<FormatErrc>{FormatErrc::bad_version, "bad_version"},
+    TokenRow<FormatErrc>{FormatErrc::no_station_id, "no_station_id"},
+    TokenRow<FormatErrc>{FormatErrc::duplicate_station_id,
+                         "duplicate_station_id"},
+    TokenRow<FormatErrc>{FormatErrc::bad_coordinates, "bad_coordinates"},
+    TokenRow<FormatErrc>{FormatErrc::bad_obs_count, "bad_obs_count"},
+    TokenRow<FormatErrc>{FormatErrc::padding_not_missing,
+                         "padding_not_missing"},
+    TokenRow<FormatErrc>{FormatErrc::bad_encoding, "bad_encoding"},
+    TokenRow<FormatErrc>{FormatErrc::wet_dry_inconsistent,
+                         "wet_dry_inconsistent"},
+    TokenRow<FormatErrc>{FormatErrc::bad_flag, "bad_flag"},
+    TokenRow<FormatErrc>{FormatErrc::unsupported_layout, "unsupported_layout"},
+    TokenRow<FormatErrc>{FormatErrc::unsupported_calendar,
+                         "unsupported_calendar"},
+    TokenRow<FormatErrc>{FormatErrc::unsupported_crs, "unsupported_crs"},
+    TokenRow<FormatErrc>{FormatErrc::projection_unavailable,
+                         "projection_unavailable"},
+    TokenRow<FormatErrc>{FormatErrc::no_data_variables, "no_data_variables"},
+    TokenRow<FormatErrc>{FormatErrc::bad_ancillary, "bad_ancillary"},
+    TokenRow<FormatErrc>{FormatErrc::dimension_mismatch, "dimension_mismatch"},
+    TokenRow<FormatErrc>{FormatErrc::empty_collection, "empty_collection"},
+    TokenRow<FormatErrc>{FormatErrc::invalid_variable_name,
+                         "invalid_variable_name"},
+    TokenRow<FormatErrc>{FormatErrc::no_samples, "no_samples"},
+    TokenRow<FormatErrc>{FormatErrc::too_many_samples, "too_many_samples"},
+    TokenRow<FormatErrc>{FormatErrc::bad_option, "bad_option"},
+    TokenRow<FormatErrc>{FormatErrc::bad_row_size, "bad_row_size"},
+    TokenRow<FormatErrc>{FormatErrc::bad_ragged_index, "bad_ragged_index"},
+    TokenRow<FormatErrc>{FormatErrc::inconsistent_metadata,
+                         "inconsistent_metadata"},
+    TokenRow<FormatErrc>{FormatErrc::ambiguous_station_id,
+                         "ambiguous_station_id"},
+    TokenRow<FormatErrc>{FormatErrc::refused_link, "refused_link"},
+    TokenRow<FormatErrc>{FormatErrc::unexpected_link, "unexpected_link"},
+    TokenRow<FormatErrc>{FormatErrc::future_dated, "future_dated"},
+    TokenRow<FormatErrc>{FormatErrc::wrong_provider, "wrong_provider"},
+    TokenRow<FormatErrc>{FormatErrc::unsupported_cadence,
+                         "unsupported_cadence"},
+    TokenRow<FormatErrc>{FormatErrc::unsupported_statistic,
+                         "unsupported_statistic"},
+    TokenRow<FormatErrc>{FormatErrc::time_not_midnight, "time_not_midnight"},
 };
 static_assert(in_order(format_codes, FormatErrc::time_not_midnight));
-
-using io::WarningCode;
-// The token is io::to_token's; it is not repeated here.
-constexpr std::array warning_codes{
-    Row<WarningCode>{WarningCode::times_reordered, "",
-                     "rows out of time order were sorted"},
-    Row<WarningCode>{WarningCode::duplicate_times_dropped, "",
-                     "rows with a repeated time were dropped"},
-    Row<WarningCode>{WarningCode::conflicting_duplicate_times, "",
-                     "dropped rows held values that differ from the row kept"},
-    Row<WarningCode>{WarningCode::legacy_sentinel_masked, "",
-                     "legacy missing-value sentinels were read as missing"},
-    Row<WarningCode>{WarningCode::nonfinite_masked, "",
-                     "NaN or infinite values were read as missing"},
-    Row<WarningCode>{WarningCode::unrecognized_unit, "",
-                     "an unrecognized unit was kept as text"},
-    Row<WarningCode>{WarningCode::partial_record_dropped, "",
-                     "a record cut short at the end of the file was dropped"},
-    Row<WarningCode>{WarningCode::fewer_snapshots_than_header, "",
-                     "fewer records than the header says"},
-    Row<WarningCode>{WarningCode::more_snapshots_than_header, "",
-                     "more records than the header says"},
-    Row<WarningCode>{WarningCode::epoch_used, "",
-                     "no cold start given: times count from the epoch of the "
-                     "time units"},
-    Row<WarningCode>{WarningCode::time_precision_dropped, "",
-                     "time digits below the precision kept were dropped"},
-    Row<WarningCode>{WarningCode::header_line_skipped, "",
-                     "a header line was skipped"},
-    Row<WarningCode>{WarningCode::duplicate_station_id_renamed, "",
-                     "repeated station ids were made unique"},
-    Row<WarningCode>{WarningCode::invalid_utf8_replaced, "",
-                     "text that is not UTF-8 was replaced"},
-    Row<WarningCode>{WarningCode::foreign_cf, "",
-                     "a CF file not written by MetOceanViewer"},
-    Row<WarningCode>{WarningCode::crs_assumed, "",
-                     "no usable CRS: WGS 84 assumed"},
-    Row<WarningCode>{WarningCode::crs_approximate, "",
-                     "an approximate coordinate transformation was used"},
-    Row<WarningCode>{WarningCode::datum_unknown, "",
-                     "an unknown vertical datum was dropped"},
-    Row<WarningCode>{WarningCode::tz_assumed_utc, "",
-                     "a time zone other than UTC was read as UTC"},
-    Row<WarningCode>{WarningCode::skipped_variable, "",
-                     "a variable was not read"},
-    Row<WarningCode>{WarningCode::minor_newer, "",
-                     "a newer minor format version than this reader's"},
-    Row<WarningCode>{WarningCode::unknown_provider, "",
-                     "an unknown station provider was dropped"},
-    Row<WarningCode>{WarningCode::unknown_quantity, "",
-                     "an unknown quantity was read as a generic one"},
-    Row<WarningCode>{WarningCode::legacy_dialect, "",
-                     "a legacy MetOceanViewer v4 station file"},
-    Row<WarningCode>{WarningCode::row_shape_changed, "",
-                     "a station's rows switch between 6 and 7 fields"},
-    Row<WarningCode>{WarningCode::empty_station, "", "a station has no rows"},
-    Row<WarningCode>{WarningCode::value_reads_as_missing, "",
-                     "values were written that a reader takes as missing"},
-    Row<WarningCode>{WarningCode::station_id_not_written, "",
-                     "the format has no station id: only names were written"},
-    Row<WarningCode>{WarningCode::rows_omitted, "",
-                     "missing and dry samples were left out"},
-    Row<WarningCode>{WarningCode::crs_mismatch, "",
-                     "the CRS given does not match the file's coordinate "
-                     "type"},
-    Row<WarningCode>{WarningCode::cold_start_differs, "",
-                     "the cold start differs from the epoch of the time "
-                     "units"},
-    Row<WarningCode>{WarningCode::coordinates_from_first_step, "",
-                     "station coordinates change over time: the first step "
-                     "was used"},
-    Row<WarningCode>{WarningCode::unit_converted, "",
-                     "a column was converted to its canonical unit"},
-    Row<WarningCode>{WarningCode::station_name_substituted, "",
-                     "stations without a name were written as \"Station "
-                     "<id>\""},
-    Row<WarningCode>{WarningCode::native_position_dropped, "",
-                     "native (projected) station positions were not kept"},
-    Row<WarningCode>{WarningCode::variable_renamed, "",
-                     "a variable was given a quantity name"},
-    Row<WarningCode>{WarningCode::station_id_substituted, "",
-                     "missing station ids were replaced"},
-    Row<WarningCode>{WarningCode::quality_flags_ignored, "",
-                     "quality flags of an unknown scheme were ignored"},
-    Row<WarningCode>{WarningCode::flagged_samples_masked, "",
-                     "samples flagged bad were read as missing"},
-    Row<WarningCode>{WarningCode::suspect_samples_kept, "",
-                     "samples flagged suspect were kept"},
-    Row<WarningCode>{WarningCode::provisional_samples, "",
-                     "provisional samples were kept"},
-    Row<WarningCode>{WarningCode::unknown_sensor, "",
-                     "unknown sensors were left out"},
-    Row<WarningCode>{WarningCode::station_skipped, "",
-                     "stations were left out"},
-    Row<WarningCode>{WarningCode::qualified_samples, "",
-                     "qualified samples were kept"},
-    Row<WarningCode>{WarningCode::series_skipped, "", "series were left out"},
-    Row<WarningCode>{WarningCode::validity_ignored, "",
-                     "series validity dates were ignored"},
-    Row<WarningCode>{WarningCode::newer_content_ignored, "",
-                     "content of a newer format version was ignored"},
-    Row<WarningCode>{WarningCode::station_lists_disagree, "",
-                     "station lists disagree on names or positions"},
-};
-static_assert(in_order(warning_codes, WarningCode::station_lists_disagree));
 
 // Tokens only: usage_message composes each code's text around its subject.
 constexpr std::array usage_codes{
@@ -405,19 +216,6 @@ std::string in_quotes(std::string_view text) {
   return "'" + printable(text) + "'";
 }
 
-std::string netcdf_status(const io::NcStatus& status) {
-  return std::visit(
-      core::Overloaded{[](io::LibraryStatus s) {
-                         return std::format(
-                             "{} (netCDF-C status {})",
-                             printable(io::nc::status_text(s.code)), s.code);
-                       },
-                       [](WrapperFault f) {
-                         return std::string{row_of(wrapper_faults, f).phrase};
-                       }},
-      status);
-}
-
 Diagnostic error_of(std::string code, std::string message,
                     std::string subject = {}) {
   return Diagnostic{.severity = Severity::error,
@@ -427,62 +225,36 @@ Diagnostic error_of(std::string code, std::string message,
                     .count = 1};
 }
 
-Diagnostic describe_file(const io::FileError& e) {
-  const std::string path = "'" + printable_path(e.path) + "'";
-  const std::string token =
-      std::format("file.{}", row_of(file_ops, e.op).token);
-  if (e.op == FileOp::size and e.ec == std::errc::file_too_large) {
-    return error_of(token, std::format("{} is over the size limit", path),
-                    printable_path(e.path));
-  }
-  return error_of(token,
-                  std::format("{} {}: {}", row_of(file_ops, e.op).phrase, path,
-                              printable(e.ec.message())),
-                  printable_path(e.path));
+/// The stable token of an io error (`file.open`, `parse.bad_number`).
+std::string token_of(const io::Error& error) {
+  return std::visit(
+      core::Overloaded{
+          [](const io::FileError& e) {
+            return std::format("file.{}", row_of(file_ops, e.op).token);
+          },
+          [](const io::ParseError& e) {
+            return std::format("parse.{}", row_of(parse_codes, e.code()).token);
+          },
+          [](const io::NcError& e) {
+            return std::format("netcdf.{}", row_of(nc_ops, e.op).token);
+          },
+          [](const io::FormatError& e) {
+            return std::format("format.{}", row_of(format_codes, e.code).token);
+          },
+          [](const io::Cancelled&) { return std::string{"cancelled"}; }},
+      error);
 }
 
-Diagnostic describe_parse(const io::ParseError& e,
-                          const std::filesystem::path& file) {
-  std::string position = std::format("line {}", e.line());
-  if (const auto column = e.column()) {
-    position += std::format(", column {}", *column + 1);
-  }
-  std::string message = std::format("{}{}: {}", where(file), position,
-                                    row_of(parse_codes, e.code()).phrase);
-  if (not e.context().empty()) {
-    message += std::format(": \"{}\"", printable(e.context()));
-  }
-  return error_of(std::format("parse.{}", row_of(parse_codes, e.code()).token),
-                  std::move(message), printable(e.context()));
-}
-
-Diagnostic describe_nc(const io::NcError& e,
-                       const std::filesystem::path& file) {
-  const std::filesystem::path& named = e.file.empty() ? file : e.file;
-  std::string object =
-      e.object.empty() ? std::string{} : " " + in_quotes(e.object);
-  return error_of(
-      std::format("netcdf.{}", row_of(nc_ops, e.op).token),
-      std::format("{}netCDF error while {}{}: {}", where(named),
-                  row_of(nc_ops, e.op).phrase, object, netcdf_status(e.status)),
-      printable(e.object));
-}
-
-Diagnostic describe_format(const io::FormatError& e,
-                           const std::filesystem::path& file) {
-  std::string message =
-      std::format("{}{}", where(file), row_of(format_codes, e.code).phrase);
-  if (not e.subject.empty()) {
-    message += std::format(": {}", printable(e.subject));
-  }
-  if (e.station) {
-    message += std::format(" (station {})", *e.station);
-  }
-  if (e.index) {
-    message += std::format(" (index {})", *e.index);
-  }
-  return error_of(std::format("format.{}", row_of(format_codes, e.code).token),
-                  std::move(message), printable(e.subject));
+/// What an io error is about, for the JSON form.
+std::string subject_of(const io::Error& error) {
+  return std::visit(
+      core::Overloaded{
+          [](const io::FileError& e) { return printable_path(e.path); },
+          [](const io::ParseError& e) { return printable(e.context()); },
+          [](const io::NcError& e) { return printable(e.object); },
+          [](const io::FormatError& e) { return printable(e.subject); },
+          [](const io::Cancelled&) { return std::string{}; }},
+      error);
 }
 
 /// The usage errors of the network commands (fetch, stations).
@@ -590,43 +362,19 @@ std::string help_command(HelpTopic topic) {
   std::unreachable();  // the switch is total
 }
 
-/// A code point a terminal acts on rather than shows: C0 and DEL, the C1
-/// controls U+0080-U+009F (U+009B is a CSI), and the bidirectional
-/// overrides and isolates U+202A-U+202E and U+2066-U+2069, which reorder
-/// what follows.
-bool acts_on_terminal(std::string_view sequence) {
-  const auto byte = [&](std::size_t i) {
-    return static_cast<unsigned char>(sequence[i]);
-  };
-  switch (sequence.size()) {
-    case 1:
-      return byte(0) < 0x20U or byte(0) == 0x7FU;
-    case 2:
-      return byte(0) == 0xC2U and byte(1) <= 0x9FU;
-    case 3:
-      return byte(0) == 0xE2U and
-             ((byte(1) == 0x80U and byte(2) >= 0xAAU and byte(2) <= 0xAEU) or
-              (byte(1) == 0x81U and byte(2) >= 0xA6U and byte(2) <= 0xA9U));
-    default:
-      return false;
+/// fetch::describe's sentence in the CLI's words: a cancel here is always
+/// the user's interrupt, and an error an option fixes names the option.
+std::string sentence_of(const io::Error& error) {
+  if (std::holds_alternative<io::Cancelled>(error)) {
+    return "interrupted";
   }
-}
-
-// One printable piece of `text` at its start: a well-formed UTF-8 sequence
-// that the terminal shows as it is, or the bytes of anything else, each
-// written \xNN (one byte of ill-formed text, all of a sequence the terminal
-// would act on).
-std::size_t append_printable_piece(std::string& out, std::string_view text) {
-  const std::size_t length = core::utf8_sequence_length(text);
-  const std::string_view sequence = text.substr(0, length == 0 ? 1 : length);
-  if (length == 0 or acts_on_terminal(sequence)) {
-    for (const char c : sequence) {
-      out += std::format("\\x{:02X}", static_cast<unsigned char>(c));
-    }
-    return sequence.size();
+  std::string text = fetch::describe(error);
+  const auto* format = std::get_if<io::FormatError>(&error);
+  if (format != nullptr and
+      format->code == io::FormatErrc::cold_start_required) {
+    text += " (give --cold-start)";
   }
-  out.append(sequence);
-  return length;
+  return text;
 }
 
 }  // namespace
@@ -641,52 +389,19 @@ std::string describe_station_count(std::size_t count) {
   return std::format("the file has {} stations, 0 to {}", count, count - 1);
 }
 
-std::string printable(std::string_view text) {
-  std::string out;
-  out.reserve(text.size());
-  while (not text.empty()) {
-    text.remove_prefix(append_printable_piece(out, text));
-  }
-  return out;
-}
-
-std::string printable_path(const std::filesystem::path& path) {
-  const std::u8string utf8 = path.generic_u8string();
-  std::string bytes(utf8.size(), '\0');
-  for (std::size_t i = 0; i < utf8.size(); ++i) {
-    bytes[i] = static_cast<char>(utf8[i]);
-  }
-  return printable(std::string_view{bytes});
-}
-
 Diagnostic describe(const io::Error& error, const std::filesystem::path& file) {
-  return std::visit(
-      core::Overloaded{
-          [](const io::FileError& e) { return describe_file(e); },
-          [&](const io::ParseError& e) { return describe_parse(e, file); },
-          [&](const io::NcError& e) { return describe_nc(e, file); },
-          [&](const io::FormatError& e) { return describe_format(e, file); },
-          [&](io::Cancelled) {
-            return error_of("cancelled",
-                            std::format("{}interrupted", where(file)));
-          }},
-      error);
+  return error_of(token_of(error),
+                  (fetch::names_file(error) ? std::string{} : where(file)) +
+                      sentence_of(error),
+                  subject_of(error));
 }
 
 Diagnostic describe(const io::Warning& warning,
                     const std::filesystem::path& file) {
-  std::string message = std::format("{}{}", where(file),
-                                    row_of(warning_codes, warning.code).phrase);
-  if (not warning.subject.empty()) {
-    message += std::format(": {}", printable(warning.subject));
-  }
-  if (warning.count != 1) {
-    message += std::format(" (count {})", warning.count);
-  }
   return Diagnostic{
       .severity = Severity::warning,
       .code = std::format("warning.{}", io::to_token(warning.code)),
-      .message = std::move(message),
+      .message = where(file) + fetch::describe(warning),
       .subject = printable(warning.subject),
       .count = warning.count};
 }
@@ -774,53 +489,83 @@ std::string_view describe(core::SelectionError error) noexcept {
   std::unreachable();  // the switch is total
 }
 
-namespace {
-
-// The fetch::Error alternatives in variant order (fetch/error.hpp).
-constexpr std::array<std::string_view, 23> fetch_error_tokens{
-    "fetch.transport",
-    "fetch.http",
-    "fetch.rate_limited",
-    "fetch.service",
-    "fetch.no_data",
-    "fetch.ambiguous_series",
-    "fetch.wrong_collection",
-    "fetch.deadline_exceeded",
-    "fetch.unalignable",
-    "fetch.unsupported_range",
-    "fetch.paging",
-    "fetch.duplicate_series",
-    "fetch.unit_without_exchanges",
-    "fetch.unit_limit",
-    "fetch.clock_out_of_range",
-    "fetch.task_failed",
-    "fetch.unit_mismatch",
-    "fetch.meta_mismatch",
-    "fetch.file",
-    "fetch.parse",
-    "fetch.netcdf",
-    "fetch.format",
-    "fetch.cancelled"};
-static_assert(std::variant_size_v<fetch::Error> == fetch_error_tokens.size());
-static_assert(std::is_same_v<std::variant_alternative_t<0, fetch::Error>,
-                             fetch::TransportError>);
-static_assert(
-    std::is_same_v<std::variant_alternative_t<4, fetch::Error>, fetch::NoData>);
-static_assert(std::is_same_v<std::variant_alternative_t<7, fetch::Error>,
-                             fetch::DeadlineExceeded>);
-static_assert(std::is_same_v<std::variant_alternative_t<17, fetch::Error>,
-                             fetch::MetaMismatch>);
-static_assert(std::is_same_v<std::variant_alternative_t<18, fetch::Error>,
-                             io::FileError>);
-static_assert(std::is_same_v<std::variant_alternative_t<22, fetch::Error>,
-                             core::Cancelled>);
-
-}  // namespace
+Diagnostic thrown_diagnostic(bool out_of_memory) {
+  return out_of_memory
+             ? error_of("out_of_memory",
+                        "out of memory: the data is too large to hold")
+             : error_of("internal", "the work failed unexpectedly (a bug)");
+}
 
 std::string_view token(const fetch::Error& error) noexcept {
-  // The static_asserts above make every index a valid one.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
-  return fetch_error_tokens[error.index()];
+  return std::visit(
+      core::Overloaded{
+          [](const fetch::TransportError&) { return "fetch.transport"; },
+          [](const fetch::HttpError&) { return "fetch.http"; },
+          [](const fetch::RateLimited&) { return "fetch.rate_limited"; },
+          [](const fetch::ServiceError&) { return "fetch.service"; },
+          [](const fetch::NoData&) { return "fetch.no_data"; },
+          [](const fetch::AmbiguousSeries&) {
+            return "fetch.ambiguous_series";
+          },
+          [](const fetch::WrongCollection&) {
+            return "fetch.wrong_collection";
+          },
+          [](const fetch::DeadlineExceeded&) {
+            return "fetch.deadline_exceeded";
+          },
+          [](const fetch::Unalignable&) { return "fetch.unalignable"; },
+          [](const fetch::UnsupportedRange&) {
+            return "fetch.unsupported_range";
+          },
+          [](const fetch::PagingError&) { return "fetch.paging"; },
+          [](const fetch::DuplicateSeries&) {
+            return "fetch.duplicate_series";
+          },
+          [](const fetch::UnitWithoutExchanges&) {
+            return "fetch.unit_without_exchanges";
+          },
+          [](const fetch::UnitLimit&) { return "fetch.unit_limit"; },
+          [](const fetch::ClockOutOfRange&) {
+            return "fetch.clock_out_of_range";
+          },
+          [](const fetch::TaskFailed&) { return "fetch.task_failed"; },
+          [](const fetch::OutOfMemory&) { return "fetch.out_of_memory"; },
+          [](const fetch::UnitMismatch&) { return "fetch.unit_mismatch"; },
+          [](const fetch::MetaMismatch&) { return "fetch.meta_mismatch"; },
+          [](const io::FileError&) { return "fetch.file"; },
+          [](const io::ParseError&) { return "fetch.parse"; },
+          [](const io::NcError&) { return "fetch.netcdf"; },
+          [](const io::FormatError&) { return "fetch.format"; },
+          [](const core::Cancelled&) { return "fetch.cancelled"; }},
+      error);
+}
+
+std::string token(const fetch::Warning& warning) {
+  return std::visit(
+      core::Overloaded{
+          [](const io::Warning& w) {
+            return std::format("warning.{}", io::to_token(w.code));
+          },
+          [](const fetch::FetchWarning& w) {
+            return std::string{std::visit(
+                core::Overloaded{
+                    [](const fetch::UnitFailed&) {
+                      return "fetch.unit_failed";
+                    },
+                    [](const fetch::ChainStopped&) {
+                      return "fetch.chain_stopped";
+                    },
+                    [](const fetch::PartlyAbsent&) {
+                      return "fetch.partly_absent";
+                    },
+                    [](const fetch::Retried&) { return "fetch.retried"; },
+                    [](const fetch::CooledDown&) {
+                      return "fetch.cooled_down";
+                    },
+                    [](const fetch::FellBack&) { return "fetch.fell_back"; }},
+                w)};
+          }},
+      warning);
 }
 
 std::string_view describe(core::coops::NotOffered why) noexcept {
@@ -861,25 +606,6 @@ std::string_view describe(core::ClassBreaksError error) noexcept {
 
 namespace detail {
 
-std::string_view phrase(io::FileOp op) noexcept {
-  return row_of(file_ops, op).phrase;
-}
-std::string_view phrase(io::ParseErrc code) noexcept {
-  return row_of(parse_codes, code).phrase;
-}
-std::string_view phrase(io::NcOp op) noexcept {
-  return row_of(nc_ops, op).phrase;
-}
-std::string_view phrase(io::WrapperFault fault) noexcept {
-  return row_of(wrapper_faults, fault).phrase;
-}
-std::string_view phrase(io::FormatErrc code) noexcept {
-  return row_of(format_codes, code).phrase;
-}
-std::string_view phrase(io::WarningCode code) noexcept {
-  return row_of(warning_codes, code).phrase;
-}
-
 std::string_view token(io::FileOp op) noexcept {
   return row_of(file_ops, op).token;
 }
@@ -909,16 +635,8 @@ std::size_t count<io::NcOp>() noexcept {
   return nc_ops.size();
 }
 template <>
-std::size_t count<io::WrapperFault>() noexcept {
-  return wrapper_faults.size();
-}
-template <>
 std::size_t count<io::FormatErrc>() noexcept {
   return format_codes.size();
-}
-template <>
-std::size_t count<io::WarningCode>() noexcept {
-  return warning_codes.size();
 }
 template <>
 std::size_t count<UsageErrc>() noexcept {

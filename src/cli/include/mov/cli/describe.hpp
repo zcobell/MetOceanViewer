@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// Errors and warnings as text: the one place where the values of core, io
-// and the CLI become sentences (core-design.md section 2.12: "describe()
-// belongs to the edge"). Every function here is total over its type: the
-// variants are visited and every enumerator has a row in a table whose
-// order is checked at compile time.
+// Errors and warnings as Diagnostics: fetch's sentences
+// (mov/fetch/describe.hpp) with the CLI's stable tokens, the file a message
+// is about, and the sentences of the CLI's own errors (core-design.md
+// section 2.12: "describe() belongs to the edge"). Every function here is
+// total over its type: the variants are visited and every enumerator has a
+// token in a table whose order is checked at compile time.
 
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <new>
 #include <string>
 #include <string_view>
+#include <type_traits>
 
 #include "mov/cli/to_command.hpp"
 #include "mov/core/hwm.hpp"
@@ -21,6 +24,7 @@
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/warning.hpp"
@@ -81,29 +85,37 @@ struct UnitRefused;  // series_output.hpp
 /// what a station index must be below.
 [[nodiscard]] std::string describe_station_count(std::size_t count);
 
-/// `text` made safe to print: well-formed UTF-8 is kept, except what a
-/// terminal acts on (C0 and C1 controls, DEL, the bidirectional overrides
-/// and isolates U+202A-U+202E and U+2066-U+2069), whose bytes are written
-/// `\xNN`, as is every byte that is not UTF-8. File contents and names reach
-/// messages only through this.
-[[nodiscard]] std::string printable(std::string_view text);
+/// Text made safe to print, and a path as such text (fetch's, the one
+/// sanitizer): file contents and names reach messages only through these.
+using fetch::printable;
+using fetch::printable_path;
 
-/// A path as printable text (its generic UTF-8 form).
-[[nodiscard]] std::string printable_path(const std::filesystem::path& path);
+/// What work that threw reports: `out_of_memory` for std::bad_alloc, else
+/// `internal` (a bug).
+[[nodiscard]] Diagnostic thrown_diagnostic(bool out_of_memory);
+
+/// Runs `f`; an exception becomes `on_throw(thrown_diagnostic(...))`. Every
+/// task of the writer pool runs through it, so nothing escapes a pool
+/// thread (an exception there would end the process).
+template <class F, class OnThrow>
+[[nodiscard]] std::invoke_result_t<F&> guarded(F& f,
+                                               OnThrow& on_throw) noexcept {
+  try {
+    return f();
+  } catch (const std::bad_alloc&) {
+    return on_throw(thrown_diagnostic(true));
+  } catch (...) {
+    return on_throw(thrown_diagnostic(false));
+  }
+}
 
 /// `fetch.<alternative>` ("fetch.no_data", "fetch.deadline_exceeded").
 [[nodiscard]] std::string_view token(const fetch::Error& error) noexcept;
 
-namespace detail {
+/// `warning.<io token>` or `fetch.<alternative>` ("fetch.fell_back").
+[[nodiscard]] std::string token(const fetch::Warning& warning);
 
-/// The phrase of each enumerator, for the tests that check every one is
-/// distinct and non-empty.
-[[nodiscard]] std::string_view phrase(io::FileOp op) noexcept;
-[[nodiscard]] std::string_view phrase(io::ParseErrc code) noexcept;
-[[nodiscard]] std::string_view phrase(io::NcOp op) noexcept;
-[[nodiscard]] std::string_view phrase(io::WrapperFault fault) noexcept;
-[[nodiscard]] std::string_view phrase(io::FormatErrc code) noexcept;
-[[nodiscard]] std::string_view phrase(io::WarningCode code) noexcept;
+namespace detail {
 
 /// The stable tokens of `code` in a Diagnostic.
 [[nodiscard]] std::string_view token(io::FileOp op) noexcept;
@@ -123,11 +135,7 @@ std::size_t count<io::ParseErrc>() noexcept;
 template <>
 std::size_t count<io::NcOp>() noexcept;
 template <>
-std::size_t count<io::WrapperFault>() noexcept;
-template <>
 std::size_t count<io::FormatErrc>() noexcept;
-template <>
-std::size_t count<io::WarningCode>() noexcept;
 template <>
 std::size_t count<UsageErrc>() noexcept;
 

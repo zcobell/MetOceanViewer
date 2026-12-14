@@ -97,7 +97,7 @@ TEST_CASE("a latest-release body of the wrong shape is bad_member",
       parse_error(
           R"({"tag_name":"v1","tag_name":"v2","html_url":"https://github.com/zcobell/MetOceanViewer/releases/tag/v1"})") ==
       ParseErrc::bad_member);
-  // The release page must be the project's (Nate S5): no other host, path
+  // The release page must be the project's: no other host, path
   // or scheme, and no look-alike prefix.
   for (const char* url :
        {"https://evil.example/zcobell/MetOceanViewer/releases/x",

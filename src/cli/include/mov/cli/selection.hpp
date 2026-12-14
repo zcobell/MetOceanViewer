@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // Which stations a network command runs for (docs/providers-design.md
-// section 9.1, Bd SF12): a selection against the station catalog and the
+// section 9.1): a selection against the station catalog and the
 // request. Named stations (`--station`, `--stations-file`) must be in the
 // catalog and offer the request, or the run is a usage error before any
 // network; an area (`--bbox`, `--near`) selects among the stations that
@@ -69,7 +69,7 @@ using ResolvedSelection = std::variant<StationList<P>, BoundingBox, Near>;
 /// Whether a catalog entry offers the request: nothing, or why not as a
 /// phrase. An entry whose catalog cannot tell (USGS series outside the map
 /// filter, daily values, a series by id) offers it: the fetch's resolution
-/// decides (docs/providers-design.md section 3.7, P9b).
+/// decides (docs/providers-design.md section 3.7).
 template <io::CatalogProvider P>
 using OfferCheck =
     std::function<std::expected<void, std::string>(const io::CatalogEntry<P>&)>;

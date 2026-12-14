@@ -2,16 +2,17 @@
 // Copyright (c) 2026 Zach Cobell
 
 // `fetch`: the catalog, the selection, the memory bound, then the stations'
-// fetches (at most four at a time), then one output written on the writer
-// pool (docs/providers-design.md section 9.2).
+// fetches (at most four at a time), then one task on the writer pool that
+// converts (--units), decides the outcome and writes the output
+// (docs/providers-design.md section 9.2).
 
 #include <QFuture>
 #include <QString>
 #include <QUrl>
-#include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -35,17 +36,21 @@
 #include "mov/cli/to_command.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/estimate.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/fetch/spec/ndbc.hpp"
+#include "mov/fetch/spec/series.hpp"
 #include "mov/fetch/spec/usgs.hpp"
 #include "mov/io/daily_at_station.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/text_file.hpp"
 #include "mov/providers/data_providers.hpp"
-#include "mov/providers/describe.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/take_finished.hpp"
 #include "mov/providers/url.hpp"
 #include "session.hpp"
 
@@ -87,13 +92,6 @@ struct StationDone {
   std::optional<Payload> payload{};
 };
 
-/// The output, written (or formatted) on the writer pool: its warnings and
-/// what goes to standard output, or why it failed.
-struct Delivered {
-  std::vector<Diagnostic> warnings;
-  std::string standard_output;
-};
-using Delivery = std::expected<Delivered, Diagnostic>;
 /// Every series of one station that --units refused.
 using Problems = std::vector<Diagnostic>;
 
@@ -125,21 +123,19 @@ Payload payload_of(core::FileStation station, providers::NdbcValue value,
 
 Payload payload_of(core::FileStation station, providers::UsgsValue value,
                    const UsgsFetch& f) {
-  return std::visit(core::Overloaded{[&](core::TimeSeries&& s) -> Payload {
-                                       std::vector<core::TimeSeries> columns;
-                                       columns.push_back(std::move(s));
-                                       return StationColumns{
-                                           .station = std::move(station),
-                                           .columns = std::move(columns),
-                                           .sublocation = sublocation_of(f)};
-                                     },
-                                     [&](core::DailySeries&& d) -> Payload {
-                                       return io::DailyAtStation{
-                                           .station = std::move(station),
-                                           .data = std::move(d),
-                                           .sublocation = sublocation_of(f)};
-                                     }},
-                    std::move(value.data));
+  return std::visit(
+      core::Overloaded{
+          [&](std::vector<core::TimeSeries>&& columns) -> Payload {
+            return StationColumns{.station = std::move(station),
+                                  .columns = std::move(columns),
+                                  .sublocation = sublocation_of(f)};
+          },
+          [&](core::DailySeries&& d) -> Payload {
+            return io::DailyAtStation{.station = std::move(station),
+                                      .data = std::move(d),
+                                      .sublocation = sublocation_of(f)};
+          }},
+      fetch::series_of(std::move(value.data)));
 }
 
 bool has_data(const Payload& payload) {
@@ -198,11 +194,6 @@ std::expected<Payload, Problems> in_units(Payload payload,
       std::move(payload));
 }
 
-/// Each station's payload, by its index in the run, and what --units made
-/// of it.
-using Converted =
-    std::vector<std::pair<std::size_t, std::expected<Payload, Problems>>>;
-
 std::expected<SeriesData, Diagnostic> series_data(
     std::vector<Payload> payloads) {
   const bool daily =
@@ -228,40 +219,144 @@ std::expected<SeriesData, Diagnostic> series_data(
   return SeriesData{*std::move(table)};
 }
 
-/// Writes (or formats) the output; runs on the writer pool.
-Delivery write_output(std::vector<Payload> payloads, const Output& output,
-                      std::chrono::sys_seconds now,
-                      const core::StopToken& stop) {
+/// The run's outcome. With --partial a station that failed is a part left
+/// out (ok_partial) when another has data; when none has, the run failed.
+RunOutcome outcome_of(const std::vector<std::optional<StationDone>>& results) {
+  std::vector<StationOutcome> outcomes;
+  outcomes.reserve(results.size());
+  bool any_data = false;
+  for (const auto& r : results) {
+    if (r) {  // every station is done by now
+      outcomes.push_back(r->outcome);
+      any_data = any_data or r->payload.has_value();
+    }
+  }
+  if (any_data) {
+    std::ranges::replace(outcomes, StationOutcome::failed,
+                         StationOutcome::ok_partial);
+  }
+  return join(outcomes);
+}
+
+/// What the writer task takes: every station's result, and how to end.
+struct Closing {
+  std::vector<std::optional<StationDone>> results;
+  std::optional<core::UnitSystem> units;
+  bool strict;
+  Output output;
+  std::chrono::sys_seconds now;
+  core::StopToken stop;
+  WriteSeries write_series;
+};
+
+/// --units on every station with data, the flag polled between stations.
+/// A station --units refused is a station that failed
+/// (`unit_not_converted`): with --partial it is left out with a warning,
+/// else the run fails with every refusal reported and nothing written.
+/// How the run ends here, or nullopt: it goes on to its output.
+std::optional<RunOutcome> convert(Closing& c, core::UnitSystem units,
+                                  std::vector<Diagnostic>& diagnostics) {
+  bool refused = false;
+  for (auto& r : c.results) {
+    if (c.stop.stop_requested()) {
+      return RunOutcome::interrupted;
+    }
+    if (not r or not r->payload) {
+      continue;
+    }
+    auto converted = in_units(*std::move(r->payload), units);
+    if (converted) {
+      r->payload = *std::move(converted);
+      continue;
+    }
+    refused = true;
+    for (Diagnostic d : converted.error()) {
+      d.severity = c.strict ? Severity::error : Severity::warning;
+      diagnostics.push_back(std::move(d));
+    }
+    r = StationDone{.outcome = StationOutcome::failed};
+  }
+  if (c.strict and refused) {
+    return RunOutcome::failed;
+  }
+  return std::nullopt;
+}
+
+/// Writes the output to its file, or formats it for standard output.
+Ending deliver_output(std::vector<Payload> payloads, const Closing& c,
+                      RunOutcome ended, std::vector<Diagnostic> diagnostics) {
   auto data = series_data(std::move(payloads));
   if (not data) {
-    return std::unexpected{std::move(data).error()};
+    diagnostics.push_back(std::move(data).error());
+    return Ending{.diagnostics = std::move(diagnostics),
+                  .result = CommandResult{.outcome = RunOutcome::failed}};
   }
+  const auto failed = [&](const io::Error& e,
+                          const std::filesystem::path& path) {
+    if (std::holds_alternative<io::Cancelled>(e)) {
+      return Ending{
+          .diagnostics = std::move(diagnostics),
+          .result = CommandResult{.outcome = RunOutcome::interrupted}};
+    }
+    diagnostics.push_back(describe(e, path));
+    // A failed directory sync after the rename: the file is in place.
+    return Ending{.diagnostics = std::move(diagnostics),
+                  .result = CommandResult{.outcome = RunOutcome::failed,
+                                          .committed = io::target_replaced(e)}};
+  };
   return std::visit(
       core::Overloaded{
-          [&](const FileOutput& f) -> Delivery {
-            auto written = write_series(f, *data, now, stop);
+          [&](const FileOutput& f) -> Ending {
+            auto written = c.write_series(f, *data, c.now, c.stop);
             if (not written) {
-              return std::unexpected{describe(written.error(), f.path)};
+              return failed(written.error(), f.path);
             }
-            Delivered out;
             for (const io::Warning& w : *written) {
-              out.warnings.push_back(describe(w, f.path));
+              diagnostics.push_back(describe(w, f.path));
             }
-            return out;
+            return Ending{
+                .diagnostics = std::move(diagnostics),
+                .result = CommandResult{.outcome = ended, .committed = true}};
           },
-          [&](const StdoutOutput& o) -> Delivery {
-            auto text = format_series(*data, o.format);
+          [&](const StdoutOutput& o) -> Ending {
+            auto text = format_series(*data, o.format, c.stop);
             if (not text) {
-              return std::unexpected{describe(text.error(), {})};
+              return failed(text.error(), {});
             }
-            Delivered out{.warnings = {},
-                          .standard_output = std::move(text->value)};
             for (const io::Warning& w : text->warnings) {
-              out.warnings.push_back(describe(w, {}));
+              diagnostics.push_back(describe(w, {}));
             }
-            return out;
+            return Ending{.diagnostics = std::move(diagnostics),
+                          .result = CommandResult{
+                              .outcome = ended,
+                              .standard_output = std::move(text->value)}};
           }},
-      output);
+      c.output);
+}
+
+/// Every station is done: --units, the outcome, then the output. Runs on
+/// the writer pool (complete() ends a run with no data without it).
+Ending close_run(Closing c) {
+  std::vector<Diagnostic> diagnostics;
+  if (const auto units = c.units) {
+    if (const auto stopped = convert(c, *units, diagnostics)) {
+      return Ending{.diagnostics = std::move(diagnostics),
+                    .result = CommandResult{.outcome = *stopped}};
+    }
+  }
+  const RunOutcome ended = outcome_of(c.results);
+  if (not commits_output(ended)) {
+    return Ending{.diagnostics = std::move(diagnostics),
+                  .result = CommandResult{.outcome = ended}};
+  }
+  std::vector<Payload> payloads;
+  payloads.reserve(c.results.size());
+  for (auto& r : c.results) {
+    if (r and r->payload) {
+      payloads.push_back(*std::move(r->payload));
+    }
+  }
+  return deliver_output(std::move(payloads), c, ended, std::move(diagnostics));
 }
 
 // ---- the dry run ------------------------------------------------------------
@@ -332,25 +427,18 @@ class FetchSession final : public Session {
   FetchSession(FetchSession&&) = delete;
   FetchSession& operator=(FetchSession&&) = delete;
   /// A session replaced or destroyed mid-run cancels its fetches.
-  ~FetchSession() override { stop_all(); }
+  ~FetchSession() override { cancel_pending(); }
 
   void begin() override {
-    auto selection = resolve<P>(target().selection, HelpTopic::fetch);
+    auto selection = resolve_or_finish<P>(target().selection, HelpTopic::fetch);
     if (not selection) {
       return;  // reported and finished
     }
-    load_catalog<P>(this, ctx_, command_.network.catalog)
-        .then(this,
-              [this, selection = *std::move(selection)](CatalogLoad<P> loaded) {
-                on_catalog(std::move(loaded), selection);
-              });
-  }
-
-  void interrupt() override {
-    stop_all();
-    if (not writing_) {
-      finish(CommandResult{.outcome = RunOutcome::interrupted});
-    }
+    std::ignore = load_catalog<P>(this, ctx_, command_.network.catalog)
+                      .then(this, [this, selection = *std::move(selection)](
+                                      QFuture<CatalogLoad<P>> f) {
+                        on_catalog(providers::take_finished(f), selection);
+                      });
   }
 
  private:
@@ -358,10 +446,7 @@ class FetchSession final : public Session {
 
   void on_catalog(CatalogLoad<P> loaded,
                   const ResolvedSelection<P>& selection) {
-    if (stopping_ or finished()) {
-      return;
-    }
-    if (not accept(loaded)) {
+    if (not running() or not accept(loaded)) {
       return;
     }
     auto selected =
@@ -381,8 +466,8 @@ class FetchSession final : public Session {
       finish(CommandResult{.outcome = RunOutcome::no_data});
       return;
     }
-    if (auto bound = check_memory(estimated_samples(target()), stations_.size(),
-                                  command_.max_samples);
+    if (auto bound =
+            check_memory(per_station(), stations_.size(), command_.max_samples);
         not bound) {
       usage(bound.error());
       return;
@@ -393,6 +478,12 @@ class FetchSession final : public Session {
     }
     results_.resize(stations_.size());
     launch_more();
+  }
+
+  /// One station's estimate (every station's request has the same shape).
+  [[nodiscard]] std::uint64_t per_station() const {
+    return fetch::estimated_samples(
+        request_for(stations_.front().station.id, target()));
   }
 
   [[nodiscard]] const auto& target_offer() const {
@@ -419,12 +510,9 @@ class FetchSession final : public Session {
   }
 
   void dry_run() {
-    const core::Time now = ctx_.config->network.clock_start.value_or(
-        core::Time{std::chrono::floor<std::chrono::milliseconds>(
-            std::chrono::system_clock::now())});
-    std::string out =
-        std::format("# {} station(s), about {} samples each\n",
-                    stations_.size(), estimated_samples(target()));
+    const core::Time now = clock_of(*ctx_.config);
+    std::string out = std::format("# {} station(s), about {} samples each\n",
+                                  stations_.size(), per_station());
     if constexpr (std::is_same_v<F, UsgsFetch>) {
       if (ctx_.has_key) {
         out += "# every request carries X-Api-Key: (redacted)\n";
@@ -460,6 +548,10 @@ class FetchSession final : public Session {
         .retry = std::nullopt};
   }
 
+  [[nodiscard]] bool strict() const {
+    return command_.network.strictness == fetch::Strictness::strict;
+  }
+
   /// Starts fetches up to max_in_flight, then completes the run when every
   /// station is done. A fetch can finish at once (a range the spec
   /// refuses, say), and then its continuation runs inside then(): the
@@ -471,27 +563,33 @@ class FetchSession final : public Session {
       return;
     }
     launching_ = true;
-    while (not stopping_ and not finished() and
-           pending_.size() < max_in_flight and next_ < stations_.size()) {
+    while (running() and pending_.size() < max_in_flight and
+           next_ < stations_.size()) {
       const std::size_t i = next_++;
-      QFuture<Result> future = provider_.fetch(
-          request_for(stations_[i].station.id, target()), options());
-      pending_.emplace(i, future);
-      // Dropping then()'s future keeps the continuation; its context
-      // (this session) going drops it.
-      std::ignore = future.then(
-          this, [this, i](Result r) { on_station(i, std::move(r)); });
+      // The continuation's future is what cancel_pending() cancels (the
+      // cancel reaches the provider's job). The station is entered before
+      // then(), which may run the continuation at once; that erases the
+      // entry (or clears them all), and then the future is not kept.
+      pending_.emplace(i, QFuture<void>{});
+      QFuture<void> chained =
+          provider_
+              .fetch(request_for(stations_[i].station.id, target()), options())
+              .then(this, [this, i](QFuture<Result> f) {
+                on_station(i, providers::take_finished(f));
+              });
+      if (const auto it = pending_.find(i); it != pending_.end()) {
+        it->second = std::move(chained);
+      }
     }
     launching_ = false;
-    if (not stopping_ and not finished() and pending_.empty() and
-        next_ == stations_.size()) {
+    if (running() and pending_.empty() and next_ == stations_.size()) {
       complete();
     }
   }
 
   void on_station(std::size_t i, Result r) {
     pending_.erase(i);
-    if (stopping_ or finished()) {
+    if (not running()) {
       return;
     }
     const auto& entry = stations_[i];
@@ -503,10 +601,11 @@ class FetchSession final : public Session {
       Payload payload = payload_of(core::to_file_station(entry.station),
                                    std::move(r->value), target());
       const bool data = has_data(payload);
+      const bool partial = not fetch::lost_units(r->trail).empty();
       results_[i] = StationDone{
-          .outcome = not data               ? StationOutcome::no_data
-                     : lost_units(r->trail) ? StationOutcome::ok_partial
-                                            : StationOutcome::ok,
+          .outcome = not data  ? StationOutcome::no_data
+                     : partial ? StationOutcome::ok_partial
+                               : StationOutcome::ok,
           .payload =
               data ? std::optional<Payload>{std::move(payload)} : std::nullopt};
       if (not data) {
@@ -516,13 +615,11 @@ class FetchSession final : public Session {
       report(no_data_warning(id));
       results_[i] = StationDone{.outcome = StationOutcome::no_data};
     } else {
-      const bool strict =
-          command_.network.strictness == fetch::Strictness::strict;
-      report(station_diagnostic(strict ? Severity::error : Severity::warning,
+      report(station_diagnostic(strict() ? Severity::error : Severity::warning,
                                 id, r.error()));
       results_[i] = StationDone{.outcome = StationOutcome::failed};
-      if (strict) {
-        stop_all();
+      if (strict()) {
+        cancel_pending();
         finish(CommandResult{.outcome = RunOutcome::failed});
         return;
       }
@@ -538,130 +635,36 @@ class FetchSession final : public Session {
         .subject = std::string{station}};
   }
 
-  void stop_all() {
-    stopping_ = true;
+  void cancel_pending() override {
     for (auto& [index, future] : pending_) {
-      future.cancel();  // the job sees it (§6.4) and aborts its exchanges
+      cancel_unfinished(
+          future);  // the job sees it (§6.4), aborts its exchanges
     }
     pending_.clear();
   }
 
-  /// The run's outcome. With --partial a station that failed is a part
-  /// left out (ok_partial) when another has data; when none has, the run
-  /// failed.
-  [[nodiscard]] RunOutcome outcome() const {
-    std::vector<StationOutcome> outcomes;
-    bool any_data = false;
-    for (const auto& r : results_) {
-      if (r) {  // every station is done by now
-        outcomes.push_back(r->outcome);
-        any_data = any_data or r->payload.has_value();
-      }
-    }
-    if (any_data) {
-      std::ranges::replace(outcomes, StationOutcome::failed,
-                           StationOutcome::ok_partial);
-    }
-    return join(outcomes);
-  }
-
-  /// Every station is done: with --units their data is converted first
-  /// (on the writer pool), since a station refused there changes the
-  /// outcome; then the output is written.
+  /// Every station is done: the writer task converts (--units), decides
+  /// the outcome and writes. With no data there is nothing to convert or
+  /// write, and the run ends here.
   void complete() {
-    if (not command_.units) {
-      write(outcome());
+    Closing closing{.results = std::move(results_),
+                    .units = command_.units,
+                    .strict = strict(),
+                    .output = {},
+                    .now = ctx_.config->now(),
+                    .stop = ctx_.config->interrupted,
+                    .write_series = ctx_.config->write_series};
+    results_.clear();
+    const bool any_data = std::ranges::any_of(
+        closing.results,
+        [](const auto& r) { return r and r->payload.has_value(); });
+    if (not any_data) {
+      finish(CommandResult{.outcome = outcome_of(closing.results)});
       return;
     }
-    std::vector<std::pair<std::size_t, Payload>> payloads;
-    for (std::size_t i = 0; i < results_.size(); ++i) {
-      if (auto& r = results_[i]; r and r->payload) {
-        payloads.emplace_back(i, *std::move(r->payload));
-        r->payload.reset();
-      }
-    }
-    writing_ = true;
-    QtConcurrent::run(ctx_.writer, [payloads = std::move(payloads),
-                                    units = *command_.units]() mutable {
-      Converted out;
-      out.reserve(payloads.size());
-      for (auto& [i, payload] : payloads) {
-        out.emplace_back(i, in_units(std::move(payload), units));
-      }
-      return out;
-    }).then(this, [this](Converted converted) {
-      on_converted(std::move(converted));
-    });
-  }
-
-  /// A station --units refused is a station that failed
-  /// (`unit_not_converted`): with --partial it is left out with a warning,
-  /// else the run fails with every refusal reported and nothing written.
-  void on_converted(Converted converted) {
-    writing_ = false;
-    if (stopping_) {
-      finish(CommandResult{.outcome = RunOutcome::interrupted});
-      return;
-    }
-    const bool strict =
-        command_.network.strictness == fetch::Strictness::strict;
-    bool refused = false;
-    for (auto& [i, payload] : converted) {
-      if (payload) {
-        if (auto& r = results_[i]; r) {  // it had this payload
-          r->payload = *std::move(payload);
-        }
-        continue;
-      }
-      refused = true;
-      for (Diagnostic d : payload.error()) {
-        d.severity = strict ? Severity::error : Severity::warning;
-        report(d);
-      }
-      results_[i] = StationDone{.outcome = StationOutcome::failed};
-    }
-    if (strict and refused) {
-      finish(CommandResult{.outcome = RunOutcome::failed});
-      return;
-    }
-    write(outcome());
-  }
-
-  void write(RunOutcome ended) {
-    if (not commits_output(ended)) {
-      finish(CommandResult{.outcome = ended});
-      return;
-    }
-    std::vector<Payload> payloads;
-    for (auto& r : results_) {
-      if (r and r->payload) {
-        payloads.push_back(*std::move(r->payload));
-      }
-    }
-    writing_ = true;
-    const auto& output = std::get<Output>(command_.destination);
-    const bool to_file = std::holds_alternative<FileOutput>(output);
-    QtConcurrent::run(ctx_.writer, [payloads = std::move(payloads), output,
-                                    now = ctx_.config->now(),
-                                    stop = ctx_.config->interrupted]() mutable {
-      return write_output(std::move(payloads), output, now, stop);
-    }).then(this, [this, ended, to_file](Delivery delivered) {
-      writing_ = false;
-      if (not delivered) {
-        if (not stopping_) {
-          report(delivered.error());
-        }
-        finish(CommandResult{.outcome = stopping_ ? RunOutcome::interrupted
-                                                  : RunOutcome::failed});
-        return;
-      }
-      for (const Diagnostic& d : delivered->warnings) {
-        report(d);
-      }
-      finish(CommandResult{
-          .outcome = ended,
-          .standard_output = std::move(delivered->standard_output),
-          .committed = to_file});
+    closing.output = std::get<Output>(command_.destination);
+    write_then([closing = std::move(closing)]() mutable {
+      return close_run(std::move(closing));
     });
   }
 
@@ -669,13 +672,12 @@ class FetchSession final : public Session {
   Provider provider_;
   std::vector<io::CatalogEntry<P>> stations_;
   std::vector<std::optional<StationDone>> results_;
-  // The provider's future of each station in flight, by index: what
-  // stop_all() cancels.
+  // Each station in flight by index: the futures of their continuations,
+  // which cancel_pending() cancels. (The catalog's load is not held: see
+  // Session::cancel_pending.)
   std::map<std::size_t, QFuture<void>> pending_;
   bool launching_{false};
   std::size_t next_{0};
-  bool stopping_{false};
-  bool writing_{false};
 };
 
 }  // namespace

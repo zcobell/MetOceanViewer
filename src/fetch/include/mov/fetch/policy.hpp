@@ -62,6 +62,13 @@ enum class Verdict : std::uint8_t {
   return Verdict::fail;
 }
 
+/// Whether an HTTP status is 2xx: the exchange succeeded.
+[[nodiscard]] constexpr bool is_success(int status) noexcept {
+  constexpr int ok_first = 200;
+  constexpr int ok_last = 299;
+  return status >= ok_first and status <= ok_last;
+}
+
 /// An HTTP status: 2xx is accepted; CO-OPS's 400 (both APIs) is read for
 /// its refusal (decision 40); 429 cools the origin down and retries; 500,
 /// 502, 503 and 504 are retried; NDBC's 404 means the file does not exist
@@ -70,15 +77,13 @@ enum class Verdict : std::uint8_t {
 /// are the transport's, so a 3xx that arrives here fails too.
 [[nodiscard]] constexpr Verdict classify(Origin origin, int status) noexcept {
   constexpr int bad_request = 400;
-  constexpr int ok_first = 200;
-  constexpr int ok_last = 299;
   constexpr int not_found = 404;
   constexpr int too_many_requests = 429;
   constexpr int internal_error = 500;
   constexpr int bad_gateway = 502;
   constexpr int unavailable = 503;
   constexpr int gateway_timeout = 504;
-  if (status >= ok_first and status <= ok_last) {
+  if (is_success(status)) {
     return Verdict::accept;
   }
   if (status == too_many_requests) {

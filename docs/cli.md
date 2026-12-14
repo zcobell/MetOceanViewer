@@ -313,14 +313,14 @@ With `--diagnostics json`, each line is a JSON object instead:
 for scripts: `usage.<error>`, `file.<operation>`, `parse.<error>`, `netcdf.<operation>`,
 `format.<error>`, `warning.<warning>`, `hwm.<error>`, `fetch.<error>` (`fetch.no_data`,
 `fetch.http`, `fetch.deadline_exceeded`, ...), `fetch.<warning>` (`fetch.unit_failed`,
-`fetch.retried`, ...), `cancelled`, `no_data` or `internal`. A fetch's message names the
+`fetch.retried`, ...), `cancelled`, `no_data`, `out_of_memory` or `internal`. A fetch's message names the
 station, and the window or page that failed:
 `metocean-data: error: station 8729840: window [2026-09-01T00:00:00Z, 2026-10-01T00:00:00Z): ...`.
-`--quiet` drops the warnings; errors always print. Text taken from a file or a path is
-printed with `\xNN` for every byte that is not printable UTF-8, and for every character a
-terminal would act on (control characters, including the C1 controls U+0080–U+009F, and the
-bidirectional overrides U+202A–U+202E and U+2066–U+2069), so a hostile file cannot drive or
-disguise the terminal.
+`--quiet` drops the warnings; errors always print. Text taken from a file, a path or a
+server is printed with `\xNN` for a C0 control, DEL and every byte that is not UTF-8, with
+`\u{NNNN}` for a C1 control (U+0080–U+009F) and a bidirectional mark, embedding, override or
+isolate (U+061C, U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), and with a backslash
+doubled, so a hostile file cannot drive or disguise the terminal or forge an escape.
 
 ## 6. Exit codes
 
@@ -365,7 +365,7 @@ later.
 | `src/cli/include/mov/cli/command.hpp` | `Command`: the typed command line. The output type cannot hold netCDF to standard output; `ClassBreaks` keeps the breaks as given. |
 | `src/cli/include/mov/cli/to_command.hpp` | `to_command(args) -> expected<Command, UsageError>`: pure and Qt-free. The command table (`CommandSpec`) holds each command's options and its builder. |
 | `src/cli/include/mov/cli/outcome.hpp` | `StationOutcome`, `RunOutcome` (a chain whose join is the later outcome), `exit_code` and `commits_output`, exhaustive switches. |
-| `src/cli/include/mov/cli/describe.hpp` | `Diagnostic`, `describe(...)`, `printable`. The one place where io and core errors and warnings become text (`docs/core-design.md` §2.12): variants are visited, and every enumerator has a table row checked against its enumerator order at compile time. |
+| `src/cli/include/mov/cli/describe.hpp` | `Diagnostic`, `describe(...)`, `printable` (fetch's). The sentences of io and fetch errors and warnings are fetch's (`mov/fetch/describe.hpp`, shared with the app); the CLI adds each one's stable token, the file it is about, and the text of core's and its own errors (`docs/core-design.md` §2.12). Variants are visited, and every enumerator has a token row checked against its enumerator order at compile time. |
 | `src/cli/include/mov/cli/run.hpp` | `Services` (standard streams, interrupt flag, clock), `Reporter`, `render`, `run(args, services) -> int`. |
 | `src/cli/include/mov/cli/terminal.hpp` | The interrupt handler and the standard streams (POSIX and Windows). |
 | `src/cli/convert_command.cpp` | `convert`: the table of which input takes which option (`option_rules`), the validated inputs of each reader, the commit. |
@@ -404,7 +404,7 @@ Tests (`tests/cli/`):
   build`, and `--record-cassette`.
 
 **Recording a cassette.** `--record-cassette DIR` (not in `--help`) keeps every exchange of
-a `fetch` or `stations build` and writes `DIR/exchanges.json` and `DIR/bodyN.json|txt` in
+a `fetch` or `stations build` and writes `DIR/exchanges.json` and `DIR/bodyN-<hash>.json|txt` in
 the format `tests/providers/cassette.cpp` replays; `DIR` belongs in
 `tests/fixtures/providers/cassettes/` and its name must be `[a-z0-9_]+`. It refuses to run
 with a key (`--api-key-file` or `MOV_USGS_API_KEY`) or with `--dry-run`, never sends a

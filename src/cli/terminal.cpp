@@ -50,8 +50,9 @@ std::error_code from_errno() noexcept {
 
 #if defined(_WIN32)
 
-std::atomic<InterruptCallback> wake_callback{nullptr};
-std::atomic<void*> wake_context{nullptr};
+// The event the handler sets, or null. A handle, never closed: see
+// open_interrupt_event.
+std::atomic<HANDLE> wake_event{nullptr};
 
 BOOL WINAPI on_console_event(DWORD event) {
   if (event != CTRL_C_EVENT and event != CTRL_BREAK_EVENT) {
@@ -62,8 +63,8 @@ BOOL WINAPI on_console_event(DWORD event) {
     // without the exit handlers the main thread may be in the middle of.
     TerminateProcess(GetCurrentProcess(), interrupted_exit_code);
   }
-  if (const InterruptCallback wake = wake_callback.load(); wake != nullptr) {
-    wake(wake_context.load());
+  if (const HANDLE wake = wake_event.load(); wake != nullptr) {
+    static_cast<void>(SetEvent(wake));
   }
   return TRUE;
 }
@@ -166,16 +167,15 @@ bool interrupt_requested() noexcept { return interrupts.load() > 0; }
 
 #if defined(_WIN32)
 
-void set_interrupt_callback(InterruptCallback callback,
-                            void* context) noexcept {
-  // The context first, so a handler that sees the callback sees its context.
-  if (callback == nullptr) {
-    wake_callback.store(nullptr);
-    wake_context.store(nullptr);
-    return;
+std::expected<void*, std::error_code> open_interrupt_event() {
+  // Auto-reset: one wait consumes one wake-up, as a drained pipe does.
+  const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+  if (event == nullptr) {
+    return std::unexpected{std::error_code{static_cast<int>(GetLastError()),
+                                           std::system_category()}};
   }
-  wake_context.store(context);
-  wake_callback.store(callback);
+  wake_event.store(event);
+  return event;
 }
 
 #else

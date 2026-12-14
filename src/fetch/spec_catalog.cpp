@@ -168,13 +168,13 @@ std::expected<DatumsRequest, Failure> CoopsBind::bind(
 
 std::expected<std::vector<DatumsUnit>, Error> CoopsDatumsSpec::initial(
     const Request& request, core::Time /*now*/) {
-  coops::DatumsRequest stations;
+  coops::DatumStations stations;
   stations.stations.reserve(request.entries.size());
   for (const CoopsEntry& entry : request.entries) {
     stations.stations.push_back(entry.station.id);
   }
   std::vector<DatumsUnit> units;
-  for (coops::DatumsUnit& u : coops::initial(stations)) {
+  for (coops::DatumStation& u : coops::initial(stations)) {
     io::wire::Composed spelled = wc::datums_target(u.station);
     units.push_back(
         DatumsUnit{.station = std::move(u), .request = std::move(spelled)});

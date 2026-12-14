@@ -226,7 +226,7 @@ TEST_CASE("a CO-OPS range at the end of the time line is Unalignable",
 TEST_CASE("the CO-OPS datums stage is one unit per station",
           "[fetch][plan][coops]") {
   using Id = core::StationId<core::provider::Coops>;
-  const mov::fetch::coops::DatumsRequest request{
+  const mov::fetch::coops::DatumStations request{
       .stations = {*Id::make("8729840"), *Id::make("8761724")}};
   const auto units = mov::fetch::coops::initial(request);
   REQUIRE(units.size() == 2);

@@ -3,11 +3,10 @@
 
 // `stations list|show|build` (docs/cli.md). list and show read the catalog
 // in use, or --catalog; build fetches the provider's station lists
-// (CatalogProvider) and writes a catalog file: how the snapshots in
+// (CatalogBuilder) and writes a catalog file: how the snapshots in
 // data/stations/ are made (tools/update_station_snapshot.sh).
 
 #include <QFuture>
-#include <QtConcurrent/QtConcurrentRun>
 #include <chrono>
 #include <expected>
 #include <filesystem>
@@ -28,12 +27,15 @@
 #include "mov/cli/station_list.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/io/text_file.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/take_finished.hpp"
 #include "session.hpp"
 
 namespace mov::cli::qt::detail {
@@ -63,30 +65,24 @@ class ListSession final : public Session {
   void begin() override {
     std::optional<ResolvedSelection<P>> selection;
     if (list_.selection) {
-      selection = resolve<P>(*list_.selection, HelpTopic::stations);
-      if (finished()) {
-        return;
+      selection = resolve_or_finish<P>(*list_.selection, HelpTopic::stations);
+      if (not selection) {
+        return;  // reported and finished
       }
     }
-    pending_ = load_catalog<P>(this, ctx_, catalog_)
-                   .then(this, [this, selection = std::move(selection)](
-                                   CatalogLoad<P> loaded) {
-                     on_catalog(std::move(loaded), selection);
-                   });
-  }
-
-  void interrupt() override {
-    pending_.cancelChain();
-    finish(CommandResult{.outcome = RunOutcome::interrupted});
+    std::ignore = load_catalog<P>(this, ctx_, catalog_)
+                      .then(this, [this, selection = std::move(selection)](
+                                      QFuture<CatalogLoad<P>> f) {
+                        on_catalog(providers::take_finished(f), selection);
+                      });
   }
 
  private:
+  void cancel_pending() override {}  // a load only (Session::cancel_pending)
+
   void on_catalog(CatalogLoad<P> loaded,
                   const std::optional<ResolvedSelection<P>>& selection) {
-    if (finished()) {
-      return;
-    }
-    if (not accept(loaded)) {
+    if (not running() or not accept(loaded)) {
       return;
     }
     const auto& catalog = loaded->catalog;
@@ -117,7 +113,6 @@ class ListSession final : public Session {
 
   StationsList<P> list_;
   std::optional<std::filesystem::path> catalog_;
-  QFuture<void> pending_;
 };
 
 template <io::CatalogProvider P>
@@ -131,23 +126,17 @@ class ShowSession final : public Session {
         catalog_{std::move(catalog)} {}
 
   void begin() override {
-    pending_ = load_catalog<P>(this, ctx_, catalog_)
-                   .then(this, [this](CatalogLoad<P> loaded) {
-                     on_catalog(std::move(loaded));
-                   });
-  }
-
-  void interrupt() override {
-    pending_.cancelChain();
-    finish(CommandResult{.outcome = RunOutcome::interrupted});
+    std::ignore = load_catalog<P>(this, ctx_, catalog_)
+                      .then(this, [this](QFuture<CatalogLoad<P>> f) {
+                        on_catalog(providers::take_finished(f));
+                      });
   }
 
  private:
+  void cancel_pending() override {}  // a load only (Session::cancel_pending)
+
   void on_catalog(CatalogLoad<P> loaded) {
-    if (finished()) {
-      return;
-    }
-    if (not accept(loaded)) {
+    if (not running() or not accept(loaded)) {
       return;
     }
     const auto* entry = loaded->catalog.find(show_.station);
@@ -171,32 +160,42 @@ class ShowSession final : public Session {
 
   StationsShow<P> show_;
   std::optional<std::filesystem::path> catalog_;
-  QFuture<void> pending_;
 };
 
 // ---- build ------------------------------------------------------------------
 
 /// The catalog written to its file, or formatted for standard output; runs
-/// on the writer pool.
-using Written = std::expected<std::string, Diagnostic>;
-
+/// on the writer pool. A stop before the write is interrupted (the io
+/// writer itself takes no stop: a catalog is small).
 template <io::CatalogProvider P>
-Written write_catalog(
-    const io::Catalog<P>& catalog,
-    const std::variant<std::filesystem::path, ToStdout>& out) {
+Ending write_catalog(const io::Catalog<P>& catalog,
+                     const std::variant<std::filesystem::path, ToStdout>& out,
+                     RunOutcome ended, const core::StopToken& stop) {
+  if (stop.stop_requested()) {
+    return Ending{.diagnostics = {},
+                  .result = CommandResult{.outcome = RunOutcome::interrupted}};
+  }
   const io::StationCatalog any{catalog};
   if (const auto* path = std::get_if<std::filesystem::path>(&out)) {
     auto written = io::write_station_catalog(*path, any);
     if (not written) {
-      return std::unexpected{describe(written.error(), *path)};
+      // A failed directory sync after the rename: the file is in place.
+      return Ending{.diagnostics = {describe(written.error(), *path)},
+                    .result = CommandResult{
+                        .outcome = RunOutcome::failed,
+                        .committed = io::target_replaced(written.error())}};
     }
-    return std::string{};
+    return Ending{.diagnostics = {},
+                  .result = CommandResult{.outcome = ended, .committed = true}};
   }
   auto text = io::format_station_catalog(any);
   if (not text) {
-    return std::unexpected{format_problem(text.error())};
+    return Ending{.diagnostics = {format_problem(text.error())},
+                  .result = CommandResult{.outcome = RunOutcome::failed}};
   }
-  return *std::move(text);
+  return Ending{.diagnostics = {},
+                .result = CommandResult{.outcome = ended,
+                                        .standard_output = *std::move(text)}};
 }
 
 template <io::CatalogProvider P>
@@ -210,6 +209,9 @@ class BuildSession final : public Session {
         options_{std::move(options)} {}
 
   void begin() override {
+    // Always lenient, whatever --partial says: a build without --partial
+    // refuses an incomplete catalog after the fetch (on_catalog), so that
+    // every station list that failed is reported, not only the first.
     providers::FetchOptions fetch_options = providers::catalog_options();
     fetch_options.priority = fetch::Priority::interactive;
     if (options_.timeout) {
@@ -217,24 +219,19 @@ class BuildSession final : public Session {
           std::chrono::duration_cast<std::chrono::milliseconds>(
               *options_.timeout);
     }
-    pending_ = providers::CatalogProvider{*ctx_.network}
-                   .fetch<P>(fetch_options)
-                   .then(this, [this](providers::Result<io::Catalog<P>> r) {
-                     on_catalog(std::move(r));
-                   });
-  }
-
-  void interrupt() override {
-    stopping_ = true;
-    pending_.cancelChain();
-    if (not writing_) {
-      finish(CommandResult{.outcome = RunOutcome::interrupted});
-    }
+    pending_ =
+        providers::CatalogBuilder{*ctx_.network}
+            .fetch<P>(fetch_options)
+            .then(this, [this](QFuture<providers::Result<io::Catalog<P>>> f) {
+              on_catalog(providers::take_finished(f));
+            });
   }
 
  private:
+  void cancel_pending() override { cancel_unfinished(pending_); }
+
   void on_catalog(providers::Result<io::Catalog<P>> r) {
-    if (stopping_ or finished()) {
+    if (not running()) {
       return;
     }
     const std::string_view provider = core::to_token(P::source);
@@ -248,7 +245,7 @@ class BuildSession final : public Session {
     for (const Diagnostic& d : trail_warnings(label, r->trail)) {
       report(d);
     }
-    const bool incomplete = lost_units(r->trail);
+    const bool incomplete = not fetch::lost_units(r->trail).empty();
     if (incomplete and options_.strictness == fetch::Strictness::strict) {
       report(Diagnostic{.severity = Severity::error,
                         .code = "incomplete_catalog",
@@ -260,33 +257,15 @@ class BuildSession final : public Session {
     }
     const RunOutcome ended =
         incomplete ? RunOutcome::ok_partial : RunOutcome::ok;
-    const bool to_file =
-        std::holds_alternative<std::filesystem::path>(build_.output);
-    writing_ = true;
-    QtConcurrent::run(ctx_.writer, [catalog = std::move(r->value),
-                                    out = build_.output] {
-      return write_catalog<P>(catalog, out);
-    }).then(this, [this, ended, to_file](Written written) {
-      writing_ = false;
-      if (not written) {
-        if (not stopping_) {
-          report(written.error());
-        }
-        finish(CommandResult{.outcome = stopping_ ? RunOutcome::interrupted
-                                                  : RunOutcome::failed});
-        return;
-      }
-      finish(CommandResult{.outcome = ended,
-                           .standard_output = *std::move(written),
-                           .committed = to_file});
+    write_then([catalog = std::move(r->value), out = build_.output, ended,
+                stop = ctx_.config->interrupted] {
+      return write_catalog<P>(catalog, out, ended, stop);
     });
   }
 
   StationsBuild build_;
   NetworkRunOptions options_;
   QFuture<void> pending_;
-  bool stopping_{false};
-  bool writing_{false};
 };
 
 template <io::CatalogProvider P>

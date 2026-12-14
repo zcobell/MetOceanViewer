@@ -26,7 +26,7 @@
 
 namespace mov::fetch::ndbc {
 
-/// io's file of a fetch source (§4.10, P4's sync item): Historical and
+/// io's file of a fetch source (§4.10): Historical and
 /// HistoricalLastYear are `h{yyyy}`, Monthly the letter spelling,
 /// MonthlyDecimal the decimal one, MonthlyLatest the latest month,
 /// Realtime realtime2.

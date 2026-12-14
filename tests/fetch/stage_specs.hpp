@@ -226,9 +226,9 @@ struct DatumsPage {
 };
 
 struct CoopsDatumsSpec {
-  using Request = coops::DatumsRequest;
-  using Unit = coops::DatumsUnit;
-  using Target = coops::DatumsUnit;
+  using Request = coops::DatumStations;
+  using Unit = coops::DatumStation;
+  using Target = coops::DatumStation;
   using Parsed = DatumsPage;
   using Part = std::vector<std::uint32_t>;
   using Value = std::vector<std::uint32_t>;
@@ -272,9 +272,9 @@ struct CoopsDatumsSpec {
 };
 
 struct CoopsBind {
-  static std::expected<coops::DatumsRequest, Failure> bind(
+  static std::expected<coops::DatumStations, Failure> bind(
       const StationsRequest& /*request*/, std::vector<CoopsId> stations) {
-    return coops::DatumsRequest{.stations = std::move(stations)};
+    return coops::DatumStations{.stations = std::move(stations)};
   }
 };
 

@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -40,6 +41,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_netcdf.hpp"
@@ -275,7 +277,7 @@ TEST_CASE("units: every text format names the converted unit",
           "\"unit\":\"m s-1\"", "\"unit\":\"ft\""});
   CAPTURE(row.level);
   const auto text = cli::format_series(
-      cli::SeriesData{assembled(mixed(), row.system)}, row.format);
+      cli::SeriesData{assembled(mixed(), row.system)}, row.format, {});
   REQUIRE(text.has_value());
   CHECK(text->value.find(row.level) != std::string::npos);
   CHECK(text->value.find(row.wind) != std::string::npos);
@@ -294,7 +296,7 @@ TEST_CASE("units english: IMEDS names the unit and reads back",
       .columns = {series(Quantity::water_level, unit("ft"), {2.0})}});
   const auto text = cli::format_series(
       cli::SeriesData{assembled(stations, UnitSystem::english)},
-      cli::TextFormat::imeds);
+      cli::TextFormat::imeds, {});
   REQUIRE(text.has_value());
   CHECK(text->value.find("UTC    none    ft\n") != std::string::npos);
 
@@ -392,4 +394,16 @@ TEST_CASE("on_unit_scale: core and the station netCDF writer agree",
     }
   }
   CHECK(mapped == 7);
+}
+
+TEST_CASE("format_series stops on the flag", "[cli][series_output]") {
+  std::vector<cli::StationColumns> stations;
+  stations.push_back(cli::StationColumns{
+      .station = station("A"),
+      .columns = {series(Quantity::water_level, unit("m"), {1.0, 2.0})}});
+  const auto text = cli::format_series(
+      cli::SeriesData{assembled(stations, UnitSystem::metric)},
+      cli::TextFormat::csv, core::StopToken{[] { return true; }});
+  REQUIRE(not text.has_value());
+  CHECK(std::holds_alternative<io::Cancelled>(text.error()));
 }

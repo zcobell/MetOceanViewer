@@ -18,6 +18,8 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/daily_series.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -136,6 +138,29 @@ struct Combined {
 /// once at the end, so parts in time order cost O(total rows).
 [[nodiscard]] std::expected<Read<Part>, MergeError> fold(
     std::vector<Part> parts);
+
+/// `s` in the unit of `first` (the rule of every fold here: the first
+/// part's unit wins): equal units, or none on either side, need nothing; a
+/// one-sided or incompatible unit is UnitMismatch, keyed by `first`'s
+/// quantity. A value that becomes non-finite is Missing (core::convert).
+/// The metas-agree law is the caller's to check.
+[[nodiscard]] std::expected<core::TimeSeries, UnitMismatch> to_unit_of(
+    const core::SeriesMeta& first, core::TimeSeries s);
+/// The same for daily values; a statistic the conversion cannot carry
+/// (core::StatisticNotConvertible: a sum or deviation under an offset) is
+/// UnitMismatch too.
+[[nodiscard]] std::expected<core::DailySeries, UnitMismatch> to_unit_of(
+    const core::SeriesMeta& first, core::DailySeries s);
+
+/// Daily series folded as fold folds parts: in order, the left-biased union
+/// by day (an earlier series' day wins), each later series first checked
+/// against `first` for quantity, label, datum and statistic (MetaMismatch)
+/// and converted to its unit (to_unit_of). The result keeps `first`'s
+/// metadata and statistic; dropped days are one duplicate_times_dropped
+/// (subject: the quantity's token). Associative when every series has one
+/// unit, with an empty series of `first`'s metadata as identity.
+[[nodiscard]] std::expected<Read<core::DailySeries>, MergeError> fold_daily(
+    const core::DailySeries& first, std::vector<core::DailySeries> rest);
 
 /// The part with only the rows in `range` (core::slice): for a file whose
 /// name does not say which year it holds (NDBC's latest-month file), so rows

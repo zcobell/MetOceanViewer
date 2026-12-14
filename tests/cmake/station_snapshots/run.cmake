@@ -18,7 +18,12 @@ endif()
 string(REPLACE "|" ";" EMULATOR "${EMULATOR}")
 
 function(expect_rejected dir)
-    execute_process(COMMAND ${EMULATOR} "${CHECKER}" "${dir}" RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE out)
+    execute_process(
+        COMMAND ${EMULATOR} "${CHECKER}" "${dir}"
+        RESULT_VARIABLE result
+        OUTPUT_VARIABLE out
+        ERROR_VARIABLE out
+    )
     if(result EQUAL 0)
         message(FATAL_ERROR "check_station_snapshots accepted ${dir}:\n${out}")
     endif()

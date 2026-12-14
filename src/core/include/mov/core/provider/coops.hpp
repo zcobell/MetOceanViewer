@@ -151,7 +151,7 @@ struct Meteorological {
 };
 
 /// The distance from a bridge to the water (v5-extras #1): 6-minute data
-/// only, with neither a datum nor an interval (the API ignores both; P2's
+/// only, with neither a datum nor an interval (the API ignores both: the
 /// recordings, docs/providers-design.md section 1.1).
 struct AirGap {
   friend constexpr bool operator==(AirGap, AirGap) = default;
@@ -323,6 +323,67 @@ enum class Shape : std::uint8_t { series, observed_vs_predicted, wind };
                    return m.product == Met::wind ? Shape::wind : Shape::series;
                  },
                  [](AirGap) { return Shape::series; }},
+      product);
+}
+
+/// The time between two samples of an observed series.
+[[nodiscard]] constexpr std::chrono::minutes cadence(Observed s) noexcept {
+  switch (s) {
+    case Observed::six_minute:
+      return std::chrono::minutes{6};
+    case Observed::one_minute:
+      return std::chrono::minutes{1};
+    case Observed::hourly:
+      break;
+  }
+  return std::chrono::minutes{60};
+}
+
+/// The time between two predictions.
+[[nodiscard]] constexpr std::chrono::minutes cadence(
+    PredictionInterval interval) noexcept {
+  switch (interval) {
+    case PredictionInterval::one:
+      return std::chrono::minutes{1};
+    case PredictionInterval::five:
+      return std::chrono::minutes{5};
+    case PredictionInterval::six:
+      return std::chrono::minutes{6};
+    case PredictionInterval::ten:
+      return std::chrono::minutes{10};
+    case PredictionInterval::fifteen:
+      return std::chrono::minutes{15};
+    case PredictionInterval::thirty:
+      return std::chrono::minutes{30};
+    case PredictionInterval::sixty:
+      break;
+  }
+  return std::chrono::minutes{60};
+}
+
+/// The time between two samples of a met product.
+[[nodiscard]] constexpr std::chrono::minutes cadence(MetInterval i) noexcept {
+  return i == MetInterval::hourly ? std::chrono::minutes{60}
+                                  : std::chrono::minutes{6};
+}
+
+/// The time between two samples of the product's finest series (a pair's
+/// halves share their grid's).
+[[nodiscard]] constexpr std::chrono::minutes cadence(
+    const Product& product) noexcept {
+  return std::visit(
+      Overloaded{[](const WaterLevel& w) {
+                   return std::visit(
+                       Overloaded{
+                           [](ObservedLevel o) { return cadence(o.series); },
+                           [](PredictedLevel p) { return cadence(p.interval); },
+                           [](ObservedVsPredicted p) {
+                             return cadence(observed(p.grid));
+                           }},
+                       w.kind);
+                 },
+                 [](Meteorological m) { return cadence(m.interval.get()); },
+                 [](AirGap) { return cadence(Observed::six_minute); }},
       product);
 }
 

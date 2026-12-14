@@ -307,7 +307,7 @@ TEST_CASE("a cached result is a copy of its own, its trail the data's",
   REQUIRE(second);
   REQUIRE(*second);
   CHECK((*second)->value == (*first)->value);
-  // A hit sent nothing: no stats (Ben 5).
+  // A hit sent nothing: no stats.
   CHECK((*second)->trail.stats == mov::fetch::Stats{});
   CHECK((*first)->trail.stats.exchanges == 1);
   CHECK(fake.log->requests.size() == 1);
@@ -331,7 +331,7 @@ TEST_CASE("a lenient result that lost a unit is not cached",
 
 TEST_CASE("cancelling a fetch never starts its queued exchanges",
           "[providers][network][cancel]") {
-  // Bryce 1: five windows, two in flight (CO-OPS takes two at once), three
+  // Five windows, two in flight (CO-OPS takes two at once), three
   // queued. The Abort withdraws the queued ones before it frees the
   // in-flight places, so the gate admits none of them.
   auto fake = fake_network(

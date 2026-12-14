@@ -196,7 +196,7 @@ TEST_CASE("CO-OPS: the station lists bind into one datums unit per station",
           0),
       t0, Jitter::from_bits(0));
   // Lists 0 and 1 named 8700000, 8700001 and 8700001, 8700002.
-  CHECK(all<Send<coops::DatumsUnit>>(steps).size() == 3);
+  CHECK(all<Send<coops::DatumStation>>(steps).size() == 3);
 }
 
 TEST_CASE("an event of the other stage past the deadline still ends the fetch",

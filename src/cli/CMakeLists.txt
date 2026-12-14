@@ -7,8 +7,8 @@
 #                  rendering of every error and warning, the run's outcome
 #                  and exit code, the terminal (interrupts, standard streams)
 #   metocean-data  main(): the terminal and the clock handed to run()
-# Qt-free and built in every preset; the network commands (fetch, stations,
-# P9b) join it with the Qt layers.
+# Qt-free and built in every preset; the network commands (fetch, stations)
+# join it with the Qt layers.
 
 mov_add_module(
     cli

@@ -59,14 +59,18 @@ struct RateLimited {
 };
 
 /// The service answered with an error of its own (with HTTP 200, or a CO-OPS
-/// 400: decision 40), and
-/// "no data": io's (`mov/io/wire/service.hpp`), which classifies the bodies.
-/// station_or_system is retried once, gateway with backoff as a 5xx is,
-/// api_key_invalid never (§5.3). As a fetch's result, NoData means every unit
-/// came back without data and none failed.
-using io::wire::NoData;
+/// 400: decision 40): io's (`mov/io/wire/service.hpp`), which classifies the
+/// bodies. Which refusals are retried is policy.hpp's classify(ServiceErrc).
 using io::wire::ServiceErrc;
 using io::wire::ServiceError;
+
+/// The fetch's result when every unit came back without data and none
+/// failed, or the request matched no series (USGS) (§5.6). Not io's
+/// wire::NoData, a body's "no data" message, which the specs turn into an
+/// Absent slot (a gap), never into this error.
+struct NoData {
+  friend constexpr bool operator==(NoData, NoData) = default;
+};
 
 /// The request names no sublocation, and the site has several logical
 /// series of the parameter and statistic, none without one
@@ -155,6 +159,12 @@ struct TaskFailed {
   friend constexpr bool operator==(TaskFailed, TaskFailed) = default;
 };
 
+/// A parse or merge task ran out of memory (std::bad_alloc): the response
+/// or the merged series is more than this process can hold.
+struct OutOfMemory {
+  friend constexpr bool operator==(OutOfMemory, OutOfMemory) = default;
+};
+
 /// Merging parts (io::combine) failed.
 using io::MetaMismatch;
 using io::UnitMismatch;
@@ -185,16 +195,21 @@ inline constexpr bool unique_alternatives<std::variant<A...>> =
 /// One error for fetch and providers: fetch's own alternatives, then every
 /// alternative of io::Error, so lift_io is a total visit and there is one
 /// Cancelled.
-using Error = detail::Prepend<
-    io::Error, TransportError, HttpError, RateLimited, ServiceError, NoData,
-    AmbiguousSeries, WrongCollection, DeadlineExceeded, Unalignable,
-    UnsupportedRange, PagingError, DuplicateSeries, UnitWithoutExchanges,
-    UnitLimit, ClockOutOfRange, TaskFailed, UnitMismatch, MetaMismatch>::type;
+using Error =
+    detail::Prepend<io::Error, TransportError, HttpError, RateLimited,
+                    ServiceError, NoData, AmbiguousSeries, WrongCollection,
+                    DeadlineExceeded, Unalignable, UnsupportedRange,
+                    PagingError, DuplicateSeries, UnitWithoutExchanges,
+                    UnitLimit, ClockOutOfRange, TaskFailed, OutOfMemory,
+                    UnitMismatch, MetaMismatch>::type;
 static_assert(detail::unique_alternatives<Error>,
               "every alternative of fetch::Error is a distinct type");
 
 /// An io error as a fetch error.
 [[nodiscard]] Error lift_io(io::Error e);
+/// The io error a fetch error holds (lift_io's inverse), or nullopt for
+/// fetch's own alternatives.
+[[nodiscard]] std::optional<io::Error> as_io(const Error& e);
 
 // ---- unit labels ----------------------------------------------------------
 
@@ -298,10 +313,11 @@ struct CooledDown {
   std::chrono::milliseconds for_;
   friend constexpr bool operator==(CooledDown, CooledDown) = default;
 };
-/// An NDBC file was absent; the next one was tried.
+/// A unit was absent and its successor, a unit of another label, was
+/// tried (NDBC: the next spelling or source of a file).
 struct FellBack {
-  NdbcFile from;
-  NdbcFile to;
+  UnitLabel from;
+  UnitLabel to;
   friend constexpr bool operator==(const FellBack&, const FellBack&) = default;
 };
 using FetchWarning = std::variant<UnitFailed, ChainStopped, PartlyAbsent,
@@ -339,6 +355,12 @@ struct Trail {
   }
   friend bool operator==(const Trail&, const Trail&) = default;
 };
+
+/// The units a lenient fetch left out (UnitFailed) or whose page chain it
+/// cut short (ChainStopped), in trail order. A fetch with any is not the
+/// provider's whole answer: it is not cached, and a catalog build with any
+/// does not replace a catalog.
+[[nodiscard]] std::vector<UnitLabel> lost_units(const Trail& trail);
 
 /// A fetch's value and its trail.
 template <class T>

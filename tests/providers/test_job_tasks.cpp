@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// A job's pool tasks (docs/providers-design.md §6.3, §10.2, Bryce 6a/6b):
+// A job's pool tasks (docs/providers-design.md §6.3, §6.4, §10.2):
 // a parse or a merge in flight stops when the fetch is cancelled, and a
 // Network destroyed with a parse in flight leaves the task to end on its
 // own, its continuation dropped. The spec's parse and merge spin until the
 // test lets them go or their StopToken asks them to stop; they record
-// which it was.
+// which it was. Then what the job copies (only the cache's copy, and only
+// when the cache would keep it), and a continuation that starts the next
+// fetch from inside the job's finish.
 
 #include <QFuture>
+#include <QObject>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <expected>
+#include <optional>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -28,7 +33,9 @@
 #include "mov/io/wire/github.hpp"
 #include "mov/io/wire/origin.hpp"
 #include "mov/providers/detail/job.hpp"
+#include "mov/providers/detail/result_cache.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/take_finished.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "provider_test_support.hpp"
 
@@ -195,7 +202,7 @@ TEST_CASE("a released parse and merge finish the fetch", "[providers][job]") {
 
 TEST_CASE("a Network destroyed with a parse in flight",
           "[providers][job][cancel]") {
-  // Bryce 6b: the job is gone; the parse sees its stop, ends, and its
+  // The job is gone; the parse sees its stop, ends, and its
   // continuation (with the job as context) never runs.
   reset(parse_gate);
   reset(merge_gate);
@@ -210,4 +217,152 @@ TEST_CASE("a Network destroyed with a parse in flight",
   mov::test::flush_deferred_deletes();
   CHECK(Network::live_jobs() == 0);
   CHECK(not merge_gate.entered);
+}
+
+// ---- copies and the cache's copy
+// ---------------------------------------------
+
+namespace {
+
+/// Counts its copies; a move is free.
+struct Counted {
+  static inline std::atomic<int> copies{0};
+  int value{0};
+
+  Counted() = default;
+  explicit Counted(int v) : value{v} {}
+  Counted(const Counted& other) : value{other.value} { ++copies; }
+  Counted& operator=(const Counted& other) {
+    value = other.value;
+    ++copies;
+    return *this;
+  }
+  Counted(Counted&&) noexcept = default;
+  Counted& operator=(Counted&&) noexcept = default;
+  ~Counted() = default;
+  friend bool operator==(const Counted& a, const Counted& b) {
+    return a.value == b.value;
+  }
+};
+
+/// SpinSpec without the spinning, whose value counts its copies.
+struct CountSpec : SpinSpec {
+  using Value = Counted;
+  static fetch::ParseResult<Parsed> parse(const Target& /*t*/,
+                                          const fetch::Body& /*body*/,
+                                          const mov::io::ReadContext& /*c*/) {
+    return mov::io::Read<fetch::SlotResult<Parsed>>{.value = 1, .warnings = {}};
+  }
+  static std::expected<mov::io::Read<Value>, fetch::Error> merge(
+      const Request& /*r*/, const std::vector<Part>& parts,
+      const mov::core::StopToken& /*stop*/) {
+    return mov::io::Read<Value>{
+        .value = Counted{static_cast<int>(parts.size())}, .warnings = {}};
+  }
+};
+
+static_assert(fetch::WireSpec<CountSpec>);
+using CountPlan = fetch::OneStage<CountSpec>;
+using CountJob = detail::Job<CountPlan, Counted>;
+
+QFuture<Result<Counted>> start_counted(Network& network,
+                                       CountJob::Store store = std::nullopt) {
+  return detail::start_job<CountPlan, Counted>(
+      network, SpinRequest{}, FetchOptions{},
+      [](Counted&& c) { return std::move(c); }, std::move(store));
+}
+
+/// Consumes a fetch as every caller does (data_providers.hpp): a
+/// continuation with a context that takes the future and moves the value
+/// out. The value, once the loop has run it.
+std::optional<int> consume(QFuture<Result<Counted>> future) {
+  QObject context;
+  std::optional<int> value;
+  bool done = false;
+  std::ignore = future.then(&context, [&](QFuture<Result<Counted>> f) {
+    const Result<Counted> r = take_finished(f);
+    if (r) {
+      value = r->value.value;
+    }
+    done = true;
+  });
+  REQUIRE(mov::test::drive_until([&] { return done; }, 30s));
+  mov::test::flush_deferred_deletes();
+  CHECK(Network::live_jobs() == 0);
+  return value;
+}
+
+}  // namespace
+
+TEST_CASE("a fetch's value reaches its consumer without a copy",
+          "[providers][job][copies]") {
+  Counted::copies = 0;
+  auto fake = answering();
+  CHECK(consume(start_counted(*fake.network)) == 1);
+  CHECK(Counted::copies == 0);
+}
+
+TEST_CASE("the job copies a value for the cache only when it would be kept",
+          "[providers][job][copies][cache]") {
+  auto fake = answering();
+  int inserted = 0;
+  const auto store = [&inserted](bool fits) {
+    return detail::CacheStore<Counted>{
+        .fits = [fits](const Counted& /*value*/) { return fits; },
+        .insert =
+            [&inserted](detail::Cached<Counted> cached) {
+              CHECK(cached.value != nullptr);
+              ++inserted;
+            }};
+  };
+  SECTION("the cache would refuse it: no copy") {
+    Counted::copies = 0;
+    CHECK(consume(start_counted(*fake.network, store(false))) == 1);
+    CHECK(Counted::copies == 0);
+    CHECK(inserted == 0);
+  }
+  SECTION("the cache keeps it: one copy, made on the pool") {
+    Counted::copies = 0;
+    CHECK(consume(start_counted(*fake.network, store(true))) == 1);
+    CHECK(Counted::copies == 1);
+    CHECK(inserted == 1);
+  }
+}
+
+TEST_CASE("a cache that is off keeps nothing", "[providers][cache]") {
+  const detail::ResultCache off{0, 0};
+  CHECK(not off.enabled());
+  CHECK(not off.keeps(0));
+  const detail::ResultCache on{1000, 4};
+  CHECK(on.enabled());
+  CHECK(on.keeps(1000));
+  CHECK(not on.keeps(1001));
+}
+
+TEST_CASE("a continuation on the Network's thread may start the next fetch",
+          "[providers][job]") {
+  // The job's promise finishes last: the continuation runs inside it (a
+  // context on this thread), and the fetch it starts finds the first job
+  // retired, its gate place free.
+  auto fake = answering();
+  QObject context;
+  std::optional<int> second;
+  bool done = false;
+  std::ignore = start_counted(*fake.network)
+                    .then(&context, [&](QFuture<Result<Counted>> f) {
+                      CHECK(take_finished(f).has_value());
+                      std::ignore =
+                          start_counted(*fake.network)
+                              .then(&context, [&](QFuture<Result<Counted>> g) {
+                                const auto r = take_finished(g);
+                                second = r ? std::optional<int>{r->value.value}
+                                           : std::nullopt;
+                                done = true;
+                              });
+                    });
+  REQUIRE(mov::test::drive_until([&] { return done; }, 30s));
+  CHECK(second == 1);
+  CHECK(fake.log->requests.size() == 2);
+  mov::test::flush_deferred_deletes();
+  CHECK(Network::live_jobs() == 0);
 }

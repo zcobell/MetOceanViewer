@@ -18,7 +18,6 @@
 #include "mov/core/time.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/gate.hpp"
-#include "mov/fetch/limits.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/providers/api_key.hpp"
@@ -52,10 +51,11 @@ struct FetchOptions {
 };
 
 struct NetworkOptions {
-  fetch::ExchangeLimits limits{};
   fetch::RetryPolicy retry = fetch::RetryPolicy::defaults();
   QString user_agent = default_user_agent();
-  /// The result cache's bound (§6.5): estimated bytes and entries.
+  /// The result cache's bound (§6.5): estimated bytes and entries. Either
+  /// 0 turns the cache off: nothing is copied for it (the CLI, whose
+  /// Network serves one command, never asks twice).
   std::size_t cache_bytes = std::size_t{256} << 20;
   std::size_t cache_entries = 64;
   /// The clock's reading when the Network is made (the system clock when
@@ -66,13 +66,13 @@ struct NetworkOptions {
   std::optional<core::Time> clock_start = std::nullopt;
 };
 
-/// The one Network of the process (docs/providers-design.md §6.1), on the
-/// thread that runs the event loop (the GUI thread in the app, the main
-/// thread in the CLI). Every Qt object of a fetch lives on its thread and
-/// every provider's fetch() is called there; what crosses to the pool is
-/// values only. It owns, in destruction order: the jobs (cancelled and
-/// destroyed first), the result cache, the origin gate, the API key, the
-/// transport (last).
+/// The fetches' hub (docs/providers-design.md §6.1), on the thread that
+/// runs the event loop: the app has one for the process, on the GUI thread;
+/// the CLI's NetworkRunner makes one per command, on the main thread. Every Qt
+/// object of a fetch lives on its thread and every provider's fetch() is called
+/// there; what crosses to the pool is values only. It owns, in destruction
+/// order: the jobs (cancelled and destroyed first), the result cache, the
+/// origin gate, the API key, the transport (last).
 class Network final : public QObject {
  public:
   Network(NetworkOptions options, std::unique_ptr<Transport> transport,

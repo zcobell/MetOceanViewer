@@ -4,6 +4,7 @@
 #include "mov/io/part.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <compare>
 #include <cstddef>
 #include <expected>
@@ -15,6 +16,9 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/daily_series.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
@@ -43,6 +47,29 @@ namespace {
          a.datum() == b.datum();
 }
 
+/// `s` in the unit of `first`, by core::convert; S a TimeSeries or a
+/// DailySeries.
+template <class S>
+[[nodiscard]] std::expected<S, UnitMismatch> converted_to(
+    const core::SeriesMeta& first, S s) {
+  const auto& to = first.unit();
+  const auto& from = s.meta().unit();
+  if (to == from) {
+    return s;
+  }
+  const UnitMismatch mismatch{.column = ColumnKey{.quantity = first.quantity()},
+                              .first = to,
+                              .other = from};
+  if (not to or not from) {
+    return std::unexpected{mismatch};
+  }
+  auto converted = core::convert(std::move(s), *to);
+  if (not converted) {
+    return std::unexpected{mismatch};
+  }
+  return *std::move(converted);
+}
+
 /// One column being folded: its metadata (the first part's) and its rows,
 /// strictly increasing by construction; the TimeSeries is built once.
 struct Rows {
@@ -68,7 +95,7 @@ class Accumulator {
       if (not metas_agree(found->second.meta, series.meta())) {
         return std::unexpected{MetaMismatch{.column = key}};
       }
-      auto converted = in_unit_of(key, found->second.meta, std::move(series));
+      auto converted = to_unit_of(found->second.meta, std::move(series));
       if (not converted) {
         return std::unexpected{std::move(converted).error()};
       }
@@ -90,27 +117,6 @@ class Accumulator {
   }
 
  private:
-  /// `s` in the unit of `meta`, or UnitMismatch: equal units (or none on
-  /// both sides) need nothing; one-sided or incompatible units do not
-  /// convert.
-  [[nodiscard]] static std::expected<core::TimeSeries, UnitMismatch> in_unit_of(
-      const ColumnKey& key, const core::SeriesMeta& meta, core::TimeSeries s) {
-    const auto& to = meta.unit();
-    const auto& from = s.meta().unit();
-    if (to == from) {
-      return s;
-    }
-    const UnitMismatch mismatch{.column = key, .first = to, .other = from};
-    if (not to or not from) {
-      return std::unexpected{mismatch};
-    }
-    auto converted = core::convert(std::move(s), *to);
-    if (not converted) {
-      return std::unexpected{mismatch};
-    }
-    return *std::move(converted);
-  }
-
   /// The rows of `s` into `rows`, the existing rows winning ties.
   void unite(const ColumnKey& key, Rows& rows, core::TimeSeries s) {
     auto incoming = std::move(s).into_parts();
@@ -194,6 +200,63 @@ DropTally operator+(DropTally a, const DropTally& b) {
     a.dropped[key] += count;
   }
   return a;
+}
+
+std::expected<core::TimeSeries, UnitMismatch> to_unit_of(
+    const core::SeriesMeta& first, core::TimeSeries s) {
+  return converted_to(first, std::move(s));
+}
+
+std::expected<core::DailySeries, UnitMismatch> to_unit_of(
+    const core::SeriesMeta& first, core::DailySeries s) {
+  return converted_to(first, std::move(s));
+}
+
+std::expected<Read<core::DailySeries>, MergeError> fold_daily(
+    const core::DailySeries& first, std::vector<core::DailySeries> rest) {
+  const core::SeriesMeta& meta = first.meta();
+  const core::usgs::StatisticId statistic = first.statistic();
+  std::map<std::chrono::local_days, core::Sample> by_day;
+  std::size_t dropped = 0;
+  const auto add = [&](const core::DailySeries& d) {
+    const auto days = d.days();
+    const auto samples = d.samples();
+    for (std::size_t i = 0; i < days.size(); ++i) {
+      dropped += by_day.emplace(days[i], samples[i]).second ? 0U : 1U;
+    }
+  };
+  add(first);
+  for (core::DailySeries& d : rest) {
+    if (not metas_agree(meta, d.meta()) or not(d.statistic() == statistic)) {
+      return std::unexpected{
+          MetaMismatch{.column = ColumnKey{.quantity = meta.quantity()}}};
+    }
+    auto converted = to_unit_of(meta, std::move(d));
+    if (not converted) {
+      return std::unexpected{std::move(converted).error()};
+    }
+    add(*converted);
+  }
+  std::vector<std::chrono::local_days> days;
+  std::vector<core::Sample> samples;
+  days.reserve(by_day.size());
+  samples.reserve(by_day.size());
+  for (const auto& [day, sample] : by_day) {
+    days.push_back(day);
+    samples.push_back(sample);
+  }
+  std::vector<Warning> warnings;
+  if (dropped > 0) {
+    warnings.push_back(
+        Warning{.code = WarningCode::duplicate_times_dropped,
+                .subject = format(ColumnKey{.quantity = meta.quantity()}),
+                .count = dropped});
+  }
+  // Days from a map: strictly increasing, so make cannot fail.
+  return Read<core::DailySeries>{
+      .value = *core::DailySeries::make(meta, std::move(days),
+                                        std::move(samples), statistic),
+      .warnings = std::move(warnings)};
 }
 
 std::expected<Combined, MergeError> combine(Part a, Part b) {
