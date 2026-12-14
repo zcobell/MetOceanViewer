@@ -6,12 +6,14 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,6 +31,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/civil_time.hpp"
 #include "mov/io/detail/line_cursor.hpp"
@@ -353,9 +356,7 @@ class HeaderReader {
                                     .count = 1});
         continue;
       }
-      if (std::ranges::any_of(header_.columns, [&](const HeaderColumn& c) {
-            return c.spec == spec;
-          })) {
+      if (std::ranges::contains(header_.columns, spec, &HeaderColumn::spec)) {
         return io::detail::fail(io::detail::format_error(
             FormatErrc::duplicate_quantity, std::string{words[i]}));
       }
@@ -611,10 +612,10 @@ class StdMetReader {
       row_.push_back(*value);
     }
     times_.push_back(*time);
-    // Index by index: views::zip is not on every standard library here.
-    for (std::size_t c = 0; c < columns_.size(); ++c) {
-      columns_[c].samples.push_back(row_[c].sample);
-      columns_[c].masked += row_[c].masked ? 1U : 0U;
+    assert(row_.size() == columns_.size());  // one value per column (above)
+    for (auto&& [column, value] : std::views::zip(columns_, row_)) {
+      column.samples.push_back(value.sample);
+      column.masked += value.masked ? 1U : 0U;
     }
     ++rows_;
     return {};
@@ -648,11 +649,10 @@ class StdMetReader {
         first = last;
       }
     }
-    std::vector<core::Column*> all;
-    all.reserve(columns_.size());
-    for (ColumnRead& c : columns_) {
-      all.push_back(&c.samples);
-    }
+    const std::vector<core::Column*> all =
+        core::to_vector(columns_ | std::views::transform([](ColumnRead& c) {
+                          return &c.samples;
+                        }));
     return io::detail::normalize_columns(times_, all);
   }
 
@@ -764,12 +764,8 @@ std::optional<core::QuantityId> stdmet_quantity(std::string_view token) {
 }
 
 std::vector<std::string_view> stdmet_tokens() {
-  std::vector<std::string_view> out;
-  out.reserve(column_specs.size());
-  for (const ColumnSpec& spec : column_specs) {
-    out.push_back(spec.token);
-  }
-  return out;
+  return core::to_vector(column_specs |
+                         std::views::transform(&ColumnSpec::token));
 }
 
 }  // namespace mov::io::wire::ndbc

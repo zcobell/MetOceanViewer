@@ -55,12 +55,10 @@ constexpr std::array<int, 13> nc_type_ids{
     NC_INT64, NC_UINT64, NC_FLOAT, NC_DOUBLE, NC_STRING, NC_NAT};
 
 constexpr Type type_of_id(int xtype) noexcept {
-  for (std::size_t i = 0; i + 1 < nc_type_ids.size(); ++i) {
-    if (nc_type_ids.at(i) == xtype) {
-      return static_cast<Type>(i);
-    }
-  }
-  return Type::other;
+  // NC_NAT, the last id, is `other`'s stand-in, not an id to match.
+  const auto ids = std::span{nc_type_ids}.first(nc_type_ids.size() - 1);
+  const auto it = std::ranges::find(ids, xtype);
+  return it == ids.end() ? Type::other : static_cast<Type>(it - ids.begin());
 }
 
 // The two maps are inverse on every type but `other`, which has no id.
@@ -180,7 +178,7 @@ std::expected<DimInfo, NcError> Dataset::dim_info(int dimid, NcOp op) const {
     }
     const auto ids =
         std::span{unlimited}.first(static_cast<std::size_t>(count));
-    const bool is_unlimited = std::ranges::find(ids, dimid) != ids.end();
+    const bool is_unlimited = std::ranges::contains(ids, dimid);
     return name_from(name.data())
         .transform([&](NcName&& valid) {
           return DimInfo{.id = dimid,

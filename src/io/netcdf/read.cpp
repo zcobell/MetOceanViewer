@@ -13,6 +13,7 @@
 #include <functional>
 #include <iterator>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,6 +22,7 @@
 
 #include "internal.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/detail/checked_product.hpp"
 #include "mov/io/netcdf/file.hpp"
 #include "nc_call.hpp"
@@ -303,13 +305,11 @@ std::expected<std::vector<std::string>, Error> File::read_char_rows(
       not done) {
     return std::unexpected{done.error()};
   }
-  std::vector<std::string> result;
-  result.reserve(*rows);
   const std::string_view all{bytes};
-  for (std::size_t row = 0; row < *rows; ++row) {
-    result.emplace_back(all.substr(row * stride, stride));
-  }
-  return result;
+  return core::to_vector(std::views::iota(std::size_t{0}, *rows) |
+                         std::views::transform([all, stride](std::size_t row) {
+                           return std::string{all.substr(row * stride, stride)};
+                         }));
 }
 
 std::expected<std::vector<std::string>, Error> File::read_strings(

@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
@@ -198,11 +199,7 @@ Composed site_series_target(const Station& station) {
 }
 
 Composed catalog_target() {
-  std::string parameters;
-  for (const std::string_view code : map_parameters) {
-    parameters += parameters.empty() ? "" : ",";
-    parameters += code;
-  }
+  const std::string parameters = core::joined(map_parameters, ",");
   constexpr core::usgs::StatisticId instantaneous =
       core::usgs::StatisticId::instantaneous();
   std::vector<QueryParam> query{

@@ -4,14 +4,17 @@
 #include "mov/io/part.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <compare>
 #include <cstddef>
 #include <expected>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -23,6 +26,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/warning.hpp"
 
@@ -132,32 +136,23 @@ class Accumulator {
       return;
     }
     const std::size_t total = rows.times.size() + incoming.times.size();
-    core::TimeAxis times;
-    std::vector<core::Sample> samples;
-    times.reserve(total);
-    samples.reserve(total);
-    std::size_t i = 0;
-    std::size_t j = 0;
-    // The merge step of a merge sort: on equal times the existing row is
-    // kept and the incoming one skipped (left bias).
-    while (i < rows.times.size() or j < incoming.times.size()) {
-      const bool take_existing =
-          j == incoming.times.size() or
-          (i < rows.times.size() and not(incoming.times[j] < rows.times[i]));
-      if (take_existing) {
-        if (j < incoming.times.size() and incoming.times[j] == rows.times[i]) {
-          ++j;  // a duplicate of the existing row
-        }
-        times.push_back(rows.times[i]);
-        samples.push_back(rows.samples[i]);
-        ++i;
-      } else {
-        times.push_back(incoming.times[j]);
-        samples.push_back(incoming.samples[j]);
-        ++j;
-      }
-    }
-    const std::size_t dropped = total - times.size();
+    core::TimeAxis times(total);
+    std::vector<core::Sample> samples(total);
+    // Both are strictly increasing in time, so set_union is the merge step
+    // of a merge sort that, on equal times, copies the existing row only
+    // (left bias). The rows are (time, sample) pairs written through a zip.
+    assert(rows.times.size() == rows.samples.size() and
+           incoming.times.size() == incoming.samples.size());
+    const auto time_of = [](const auto& row) { return std::get<0>(row); };
+    auto out = std::views::zip(times, samples);
+    const auto merged = std::ranges::set_union(
+        std::views::zip(rows.times, rows.samples),
+        std::views::zip(incoming.times, incoming.samples), out.begin(), {},
+        time_of, time_of);
+    const auto kept = static_cast<std::size_t>(merged.out - out.begin());
+    times.resize(kept);
+    samples.resize(kept);
+    const std::size_t dropped = total - kept;
     if (dropped > 0) {
       tally_.dropped[key] += dropped;
     }
@@ -278,19 +273,20 @@ std::expected<Read<Part>, MergeError> fold(std::vector<Part> parts) {
     }
   }
   Combined all = std::move(acc).finish();
-  std::vector<Warning> warnings;
-  warnings.reserve(all.dropped.dropped.size());
-  for (const auto& [key, count] : all.dropped.dropped) {
-    warnings.push_back(Warning{.code = WarningCode::duplicate_times_dropped,
-                               .subject = format(key),
-                               .count = count});
-  }
-  return Read<Part>{.value = std::move(all.part),
-                    .warnings = std::move(warnings)};
+  return Read<Part>{
+      .value = std::move(all.part),
+      .warnings = core::to_vector(
+          all.dropped.dropped | std::views::transform([](const auto& dropped) {
+            const auto& [key, count] = dropped;
+            return Warning{.code = WarningCode::duplicate_times_dropped,
+                           .subject = format(key),
+                           .count = count};
+          }))};
 }
 
 Part clip(Part part, core::TimeRange range) {
-  for (auto& [key, series] : PartAccess::columns(part)) {
+  for (core::TimeSeries& series :
+       PartAccess::columns(part) | std::views::values) {
     series = core::slice(std::move(series), range);
   }
   return part;

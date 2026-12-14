@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -203,12 +204,15 @@ using Slab = std::vector<DimRange>;
   if (slab.empty()) {
     return 1;
   }
-  std::size_t inner = 1;
-  for (std::size_t i = 1; i < slab.size(); ++i) {
-    inner = slab[i].count == 0 or inner <= slab_elements / slab[i].count
-                ? inner * slab[i].count
-                : std::numeric_limits<std::size_t>::max();  // over a block
-  }
+  // The product of the inner counts, saturating at "over a block" (and 0
+  // once any count is 0).
+  const std::size_t inner = std::ranges::fold_left(
+      slab | std::views::drop(1) | std::views::transform(&DimRange::count),
+      std::size_t{1}, [slab_elements](std::size_t product, std::size_t count) {
+        return count == 0 or product <= slab_elements / count
+                   ? product * count
+                   : std::numeric_limits<std::size_t>::max();
+      });
   return std::max<std::size_t>(1, inner == 0 ? 1 : slab_elements / inner);
 }
 

@@ -12,11 +12,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <functional>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "mov/core/meta.hpp"
@@ -53,9 +56,19 @@ struct Facts {
 [[nodiscard]] bool says(const std::optional<std::string>& text,
                         std::string_view value);
 
-/// The blank-separated words of an attribute; none when it is absent.
-[[nodiscard]] std::vector<std::string> words(
-    const std::optional<std::string>& text);
+/// The words of the attribute `field` projects from each element of `facts`
+/// (a range of Facts or of pointers to them), as a set.
+template <std::ranges::input_range R, class Field>
+[[nodiscard]] Names word_set(R&& facts, Field field) {
+  Names names;
+  for (auto&& f : std::forward<R>(facts)) {
+    // views::join over the words would copy each string into the set.
+    for (std::string& w : words(std::invoke(field, f))) {
+      names.insert(std::move(w));
+    }
+  }
+  return names;
+}
 
 /// The name a `grid_mapping` attribute points at: its first word, without the
 /// `:` of the extended form (`crs: lat lon`); nullopt without one.

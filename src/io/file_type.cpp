@@ -9,6 +9,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -142,13 +143,9 @@ bool is_number(std::string_view word) {
 }
 
 bool mentions_imeds(std::string_view line) {
-  constexpr std::string_view needle = "imeds";
-  for (std::size_t i = 0; i + needle.size() <= line.size(); ++i) {
-    if (core::ascii::equal_ignore_case(line.substr(i, needle.size()), needle)) {
-      return true;
-    }
-  }
-  return false;
+  constexpr std::string_view needle = "imeds";  // lower case
+  return not std::ranges::search(line, needle, {}, core::ascii::to_lower)
+                 .empty();
 }
 
 /// `<name> <lat> <lon>`: an IMEDS station line.
@@ -173,10 +170,26 @@ bool is_row(std::string_view line) {
 
 std::size_t skip_blank(const std::vector<std::string_view>& lines,
                        std::size_t from) {
-  while (from < lines.size() and detail::is_blank(lines[from])) {
-    ++from;
+  if (from >= lines.size()) {
+    return from;
   }
-  return from;
+  const auto rest = std::span{lines}.subspan(from);
+  const auto text = std::ranges::find_if_not(
+      rest, [](std::string_view line) { return detail::is_blank(line); });
+  return from + static_cast<std::size_t>(text - rest.begin());
+}
+
+/// The first `count` lines (all of them when there are fewer), each ended by
+/// '\n'.
+std::string head_text(std::span<const std::string_view> lines,
+                      std::size_t count) {
+  std::string head;
+  for (const std::string_view line :
+       lines.first(std::min(count, lines.size()))) {
+    head.append(line);
+    head.push_back('\n');
+  }
+  return head;
 }
 
 /// The IMEDS banner: a first line that is a comment (`%`) naming IMEDS, as
@@ -211,12 +224,7 @@ std::optional<AdcircAsciiHeader> adcirc_ascii_header(
   if (lines.size() < 3) {
     return std::nullopt;
   }
-  std::string head;
-  for (const std::string_view line : {lines[0], lines[1]}) {
-    head.append(line);
-    head.push_back('\n');
-  }
-  const auto header = parse_adcirc_ascii_header(head);
+  const auto header = parse_adcirc_ascii_header(head_text(lines, 2));
   if (not header) {
     return std::nullopt;
   }
@@ -229,13 +237,8 @@ std::optional<AdcircAsciiHeader> adcirc_ascii_header(
 
 /// A high-water-mark CSV: its first rows parse.
 bool looks_like_hwm(const std::vector<std::string_view>& lines) {
-  std::string head;
-  for (std::size_t i = 0; i < std::min(lines.size(), hwm_sniff_rows); ++i) {
-    head.append(lines[i]);
-    head.push_back('\n');
-  }
-  const auto parsed =
-      parse_hwm_csv(head, core::LengthUnit::meter, ReadContext{});
+  const auto parsed = parse_hwm_csv(head_text(lines, hwm_sniff_rows),
+                                    core::LengthUnit::meter, ReadContext{});
   return parsed.has_value() and not parsed->value.empty();
 }
 

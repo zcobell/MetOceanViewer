@@ -13,10 +13,12 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +30,7 @@
 #include "mov/core/ascii.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/error.hpp"
@@ -148,10 +151,8 @@ bool usable_token(std::string_view token, const TokenSet& taken) {
 /// bytes, and a token that is a registry token, a name the format uses or one
 /// already taken gets `_2`, `_3`, ... after it.
 std::string mangled_token(std::string_view name, const TokenSet& taken) {
-  std::string token;
-  for (const char c : name) {
-    token.push_back(token_char(c) ? c : '_');
-  }
+  std::string token{name};
+  std::ranges::replace_if(token, [](char c) { return not token_char(c); }, '_');
   if (token.empty() or not core::ascii::is_alpha(token.front())) {
     token.insert(token.begin(), 'v');
   }
@@ -256,14 +257,15 @@ FlagClass classify_meaning(std::string_view meaning) {
 QualityRules rules_by_meaning(const nc::VarInfo& var,
                               const std::vector<std::int64_t>& values,
                               const std::vector<std::string>& meanings) {
+  assert(values.size() == meanings.size());
   QualityRules rules{.var = var, .bad = {}, .suspect = {}};
-  for (std::size_t i = 0; i < values.size(); ++i) {
-    switch (classify_meaning(meanings[i])) {
+  for (const auto& [value, meaning] : std::views::zip(values, meanings)) {
+    switch (classify_meaning(meaning)) {
       case FlagClass::bad:
-        rules.bad.push_back(values[i]);
+        rules.bad.push_back(value);
         break;
       case FlagClass::suspect:
-        rules.suspect.push_back(values[i]);
+        rules.suspect.push_back(value);
         break;
       case FlagClass::fine:
         break;
@@ -313,7 +315,7 @@ std::expected<std::optional<QualityRules>, Error> quality_rules(
     return std::optional{rules_by_meaning(var, *values, meanings)};
   }
   const bool qartod = std::ranges::all_of(*values, [](std::int64_t v) {
-    return std::ranges::find(qartod_values, v) != qartod_values.end();
+    return std::ranges::contains(qartod_values, v);
   });
   return qartod ? std::optional{qartod_rules(var)} : std::nullopt;
 }
@@ -351,28 +353,24 @@ std::expected<std::vector<std::vector<QualityRules>>, Error> all_quality_rules(
 std::expected<Read<ForeignSchema>, Error> foreign_schema(
     const nc::File& file, std::span<const Facts> all,
     std::span<const DataFacts> data) {
-  std::vector<Raw> raws;
-  raws.reserve(data.size());
-  for (const DataFacts& d : data) {
-    auto raw = raw_of(file, all, *d.facts);
-    if (not raw) {
-      return std::unexpected{std::move(raw).error()};
-    }
-    raws.push_back(*std::move(raw));
+  auto raws = core::traverse(
+      data, [&](const DataFacts& d) { return raw_of(file, all, *d.facts); });
+  if (not raws) {
+    return std::unexpected{std::move(raws).error()};
   }
   Read<ForeignSchema> out{.value = {}, .warnings = {}};
-  auto quantities = quantities_of(raws, out.warnings);
+  auto quantities = quantities_of(*raws, out.warnings);
   if (not quantities) {
     return std::unexpected{std::move(quantities).error()};
   }
-  out.value.meta.reserve(raws.size());
-  for (std::size_t k = 0; k < raws.size(); ++k) {
-    Raw& r = raws[k];
+  assert(quantities->size() == raws->size());
+  out.value.meta.reserve(raws->size());
+  for (auto&& [r, quantity] : std::views::zip(*raws, *quantities)) {
     append(out.warnings, std::move(r.unit.warnings));
     const std::string_view name = r.facts->var.name.view();
     Read<core::SeriesMeta> meta =
         with_datum(core::SeriesMeta::make(
-                       {.quantity = std::move((*quantities)[k]),
+                       {.quantity = std::move(quantity),
                         .label = r.long_name.value_or(std::string{name}),
                         .unit = std::move(r.unit.value)}),
                    r.datum.transform(datum_text), name);

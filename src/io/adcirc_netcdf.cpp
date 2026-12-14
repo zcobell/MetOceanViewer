@@ -28,6 +28,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/detail/adcirc_schema.hpp"
 #include "mov/io/detail/station_groups.hpp"
 #include "mov/io/detail/table_error.hpp"
@@ -472,12 +473,11 @@ std::expected<Values, Error> read_values(const ValueSource source,
   if (parts.size() == 2) {
     combine_partner_fill(parts[0], parts[1]);
   }
-  std::vector<core::SeriesMeta> schema =
-      detail::adcirc_schema(source.kind, source.grid);
-  for (std::size_t c = 0; c < parts.size(); ++c) {
-    out.variables.push_back({.meta = std::move(schema[c]),
-                             .per_station = std::move(parts[c].columns)});
-  }
+  out.variables = detail::variables_of(
+      detail::adcirc_schema(source.kind, source.grid),
+      core::to_vector(parts | std::views::transform([](Gathered& g) {
+                        return std::move(g.columns);
+                      })));
   return out;
 }
 
@@ -639,11 +639,10 @@ std::expected<Read<core::StationTable>, Error> read_file(
 }  // namespace
 
 std::vector<std::string> adcirc_variables(AdcircKind kind) {
-  std::vector<std::string> names;
-  for (const nc::NcNameRef name : names_of(kind)) {
-    names.emplace_back(name.view());
-  }
-  return names;
+  return core::to_vector(names_of(kind) |
+                         std::views::transform([](nc::NcNameRef name) {
+                           return std::string{name.view()};
+                         }));
 }
 
 std::expected<Read<AdcircNcCatalog>, Error> inspect_adcirc_netcdf(

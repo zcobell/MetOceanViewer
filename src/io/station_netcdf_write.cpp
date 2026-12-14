@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +29,8 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/core/version.hpp"
@@ -96,13 +99,14 @@ struct Plan {
 
 /// The writer's warnings, in their documented order, from what the plan says.
 std::vector<Warning> warnings_of(const Plan& plan) {
-  std::vector<Warning> warnings;
-  for (const ColumnPlan& c : plan.columns) {
-    if (c.map) {
-      warnings.push_back({.code = WarningCode::unit_converted,
-                          .subject = std::string{c.name.view()}});
-    }
-  }
+  std::vector<Warning> warnings = core::to_vector(
+      plan.columns | std::views::filter([](const ColumnPlan& c) {
+        return c.map.has_value();
+      }) |
+      std::views::transform([](const ColumnPlan& c) {
+        return Warning{.code = WarningCode::unit_converted,
+                       .subject = std::string{c.name.view()}};
+      }));
   append_if_counted(warnings, {.code = WarningCode::station_name_substituted,
                                .count = plan.names_substituted});
   append_if_counted(warnings, {.code = WarningCode::native_position_dropped,
@@ -318,18 +322,23 @@ void plan_stations(const core::StationTable& table, Plan& plan) {
 std::expected<std::size_t, Error> sample_length(
     const core::StationTable& table, StationNcLayout layout,
     const detail::StationNcWriteLimits& limits) {
-  std::size_t longest = 0;
-  for (const StationIndex i : table.stations()) {
-    const std::size_t n = table.times(i).size();
-    if (n > limits.max_station_samples) {
-      return refuse(FormatErrc::too_many_samples,
-                    std::string{table.station(i).id.view()});
-    }
-    longest = std::max(longest, n);
+  const auto samples_of = [&table](StationIndex i) {
+    return table.times(i).size();
+  };
+  const auto stations = table.stations();
+  const std::size_t longest =
+      std::ranges::fold_left(stations | std::views::transform(samples_of),
+                             std::size_t{0}, std::ranges::max);
+  if (longest > limits.max_station_samples) {
+    // The first station over the limit is the one named.
+    const auto too_long = std::ranges::find_if(stations, [&](StationIndex i) {
+      return samples_of(i) > limits.max_station_samples;
+    });
+    return refuse(FormatErrc::too_many_samples,
+                  std::string{table.station(*too_long).id.view()});
   }
-  return layout == StationNcLayout::orthogonal
-             ? table.times(StationIndex{0}).size()
-             : longest;
+  return layout == StationNcLayout::orthogonal ? samples_of(StationIndex{0})
+                                               : longest;
 }
 
 /// An option text the format can store: UTF-8 without NUL, bounded.
@@ -398,12 +407,12 @@ std::optional<DailyPlan> plan_daily(const MaybeDaily& daily) {
       .sublocations = std::nullopt};
   if (std::ranges::any_of(daily->sublocations,
                           [](const auto& s) { return s.has_value(); })) {
-    std::vector<std::string> rows;
-    for (const std::optional<core::usgs::Sublocation>& s :
-         daily->sublocations) {
-      rows.emplace_back(s ? s->view() : std::string_view{});
-    }
-    plan.sublocations = std::move(rows);
+    plan.sublocations = core::to_vector(
+        daily->sublocations |
+        std::views::transform(
+            [](const std::optional<core::usgs::Sublocation>& s) {
+              return std::string{s ? s->view() : std::string_view{}};
+            }));
   }
   return plan;
 }
@@ -416,23 +425,21 @@ std::expected<Plan, Error> plan_write(
   if (not samples) {
     return std::unexpected{std::move(samples).error()};
   }
+  auto columns = core::traverse(
+      std::views::iota(std::size_t{0}, table.schema().size()),
+      [&](std::size_t k) { return plan_column(table, ColumnIndex{k}, daily); });
+  if (not columns) {
+    return std::unexpected{std::move(columns).error()};
+  }
   Plan plan{.layout = layout,
             .samples = *samples,
             .ids = {},
             .names = {},
             .providers = std::nullopt,
-            .columns = {},
+            .columns = *std::move(columns),
             .names_substituted = 0,
             .natives_dropped = 0,
             .daily = plan_daily(daily)};
-  plan.columns.reserve(table.schema().size());
-  for (std::size_t k = 0; k < table.schema().size(); ++k) {
-    auto column = plan_column(table, ColumnIndex{k}, daily);
-    if (not column) {
-      return std::unexpected{std::move(column).error()};
-    }
-    plan.columns.push_back(*std::move(column));
-  }
   plan_stations(table, plan);
   return plan;
 }
@@ -476,11 +483,11 @@ std::expected<void, Error> as_io_error(std::expected<T, NcError> r) {
 }
 
 std::size_t longest(std::span<const std::string> texts) {
-  std::size_t n = 1;  // a dimension cannot be 0 long
-  for (const std::string& t : texts) {
-    n = std::max(n, t.size());
-  }
-  return n;
+  // Starts at 1: a dimension cannot be 0 long.
+  return std::ranges::fold_left(
+      texts |
+          std::views::transform([](const std::string& t) { return t.size(); }),
+      std::size_t{1}, std::ranges::max);
 }
 
 /// The dimensions of the file, in SN 9's order.
@@ -871,12 +878,14 @@ std::vector<double> time_values(std::span<const core::Time> times) {
 
 std::expected<void, Error> put_stations(nc::NewFile& file, const Plan& plan,
                                         const core::StationTable& table) {
-  std::vector<double> lats;
-  std::vector<double> lons;
-  for (const StationIndex i : table.stations()) {
-    lats.push_back(table.station(i).location.lat());
-    lons.push_back(table.station(i).location.lon());
-  }
+  const auto lats = core::to_vector(
+      table.stations() | std::views::transform([&table](StationIndex i) {
+        return table.station(i).location.lat();
+      }));
+  const auto lons = core::to_vector(
+      table.stations() | std::views::transform([&table](StationIndex i) {
+        return table.station(i).location.lon();
+      }));
   const nc::Slab all{{.start = 0, .count = table.size()}};
   return in_order(
       [&] { return as_io_error(file.put_char_rows(sn::station_id, plan.ids)); },
@@ -936,10 +945,8 @@ std::expected<void, Error> put_times(nc::NewFile& file, const Plan& plan,
   if (plan.layout == StationNcLayout::orthogonal) {
     return put_time_row(file, plan, table.times(StationIndex{0}), std::nullopt);
   }
-  std::vector<std::int32_t> counts;
   for (const StationIndex i : table.stations()) {
     const std::span<const core::Time> times = table.times(i);
-    counts.push_back(static_cast<std::int32_t>(times.size()));
     if (times.empty()) {
       continue;  // the padding is left unwritten: it reads as fill
     }
@@ -947,6 +954,10 @@ std::expected<void, Error> put_times(nc::NewFile& file, const Plan& plan,
       return done;
     }
   }
+  const auto counts = core::to_vector(
+      table.stations() | std::views::transform([&table](StationIndex i) {
+        return static_cast<std::int32_t>(table.times(i).size());
+      }));
   return as_io_error(
       file.put(sn::obs_count, counts, {{.start = 0, .count = counts.size()}}));
 }

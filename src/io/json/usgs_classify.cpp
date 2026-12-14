@@ -70,7 +70,7 @@ std::string_view or_empty(const std::string* text) {
 ServiceError from_gateway(const json::Value& error) {
   const std::string_view code = or_empty(string_member(error, "code"));
   const std::string_view message = or_empty(string_member(error, "message"));
-  const bool key = std::ranges::find(key_codes, code) != key_codes.end();
+  const bool key = std::ranges::contains(key_codes, code);
   return ServiceError::make(
       Origin::usgs, key ? ServiceErrc::api_key_invalid : ServiceErrc::unknown,
       message.empty() ? code : message);
@@ -82,8 +82,7 @@ ServiceError from_ogc(std::string_view code, std::string_view description) {
   if (description.find(envelope_text) != std::string_view::npos) {
     return ServiceError::make(Origin::usgs, ServiceErrc::range_exceeded, text);
   }
-  const bool refused =
-      std::ranges::find(parameter_codes, code) != parameter_codes.end();
+  const bool refused = std::ranges::contains(parameter_codes, code);
   return ServiceError::make(
       Origin::usgs,
       refused ? ServiceErrc::invalid_parameter : ServiceErrc::unknown, text);

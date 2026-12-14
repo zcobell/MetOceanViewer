@@ -11,11 +11,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -26,6 +28,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/io/cf_time.hpp"
 #include "mov/io/detail/checked_product.hpp"
 #include "mov/io/detail/station_groups.hpp"
@@ -168,9 +171,14 @@ std::expected<std::vector<core::Column>, Error> read_data(const nc::File& file,
   if (not flags) {
     return std::unexpected{std::move(flags).error()};
   }
-  for (std::size_t p = 0; p < rows.spec.selected.size(); ++p) {
-    if (auto done = apply_flags((*columns)[p], flags->rows[p], flags->fill,
-                                d.var, status, rows.spec.selected[p]);
+  // One column and one row of flags per selected station (read_values,
+  // read_flags).
+  assert(columns->size() == rows.spec.selected.size() and
+         flags->rows.size() == rows.spec.selected.size());
+  for (auto&& [column, station_flags, station] :
+       std::views::zip(*columns, flags->rows, rows.spec.selected)) {
+    if (auto done = apply_flags(column, station_flags, flags->fill, d.var,
+                                status, station);
         not done) {
       return std::unexpected{std::move(done).error()};
     }
@@ -198,11 +206,8 @@ std::expected<Read<core::StationTable>, Error> read_table(
     std::span<const std::size_t> selected, PaddingCheck padding,
     const StopToken& stop) {
   const Structure& s = opened.structure;
-  std::vector<std::size_t> counts;
-  counts.reserve(opened.catalog.stations.size());
-  for (const CatalogStation& c : opened.catalog.stations) {
-    counts.push_back(c.samples);
-  }
+  const std::vector<std::size_t> counts =
+      catalog_counts(opened.catalog.stations);
   const Rows rows{.s = s,
                   .spec = {.station_dim = s.station.id,
                            .sample_length = s.timing.sample.length,
@@ -223,25 +228,21 @@ std::expected<Read<core::StationTable>, Error> read_table(
   if (not timing) {
     return std::unexpected{std::move(timing).error()};
   }
-  std::vector<core::Variable> variables;
-  variables.reserve(s.data.size());
-  for (std::size_t k = 0; k < s.data.size(); ++k) {
-    auto columns = read_data(file, s.data[k], rows);
-    if (not columns) {
-      return std::unexpected{std::move(columns).error()};
-    }
-    variables.push_back(
-        {.meta = opened.catalog.schema[k], .per_station = *std::move(columns)});
-  }
-  std::vector<core::StationRow> station_rows;
-  station_rows.reserve(selected.size());
-  for (std::size_t p = 0; p < selected.size(); ++p) {
-    station_rows.push_back(
-        {.station = opened.catalog.stations[selected[p]].station,
-         .axis = s.timing.layout == StationNcLayout::orthogonal ? 0 : p});
+  auto variables = core::traverse(
+      std::views::iota(std::size_t{0}, s.data.size()), [&](std::size_t k) {
+        return read_data(file, s.data[k], rows)
+            .transform([&](std::vector<core::Column> columns) {
+              return core::Variable{.meta = opened.catalog.schema[k],
+                                    .per_station = std::move(columns)};
+            });
+      });
+  if (not variables) {
+    return std::unexpected{std::move(variables).error()};
   }
   auto table = core::StationTable::make(
-      std::move(variables), std::move(timing->value), std::move(station_rows));
+      *std::move(variables), std::move(timing->value),
+      station_rows(opened.catalog.stations, selected,
+                   s.timing.layout == StationNcLayout::orthogonal));
   if (not table) {
     return fail(to_format_error(table.error()));
   }

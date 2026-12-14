@@ -21,6 +21,8 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/io/detail/station_names.hpp"
 #include "mov/io/detail/table_error.hpp"
 #include "mov/io/detail/text.hpp"
@@ -422,23 +424,22 @@ std::expected<std::vector<core::Sample>, Error> read_time_samples(
 std::expected<core::TimeAxis, Error> times_of(
     std::span<const core::Sample> values, const CfClock& clock,
     std::string_view var, std::optional<std::size_t> station) {
-  core::TimeAxis times;
-  times.reserve(values.size());
-  // (An enumerate over the values; not yet on every standard library.)
-  for (std::size_t i = 0; i < values.size(); ++i) {
-    const std::optional<double> value = values[i].value();
-    if (not value) {
-      return fail(
-          format_error(FormatErrc::time_missing, std::string{var}, station, i));
-    }
-    const std::optional<core::Time> time = clock.at(*value);
-    if (not time) {
-      return fail(format_error(FormatErrc::time_out_of_range, std::string{var},
-                               station, i));
-    }
-    times.push_back(*time);
-  }
-  return times;
+  // By position (views::enumerate is not on the library floor).
+  return core::traverse(
+      std::views::iota(std::size_t{0}, values.size()),
+      [&](std::size_t i) -> std::expected<core::Time, Error> {
+        const std::optional<double> value = values[i].value();
+        if (not value) {
+          return fail(format_error(FormatErrc::time_missing, std::string{var},
+                                   station, i));
+        }
+        const std::optional<core::Time> time = clock.at(*value);
+        if (not time) {
+          return fail(format_error(FormatErrc::time_out_of_range,
+                                   std::string{var}, station, i));
+        }
+        return *time;
+      });
 }
 
 std::expected<core::TimeAxis, Error> strictly_increasing(
@@ -524,11 +525,10 @@ std::expected<Read<core::StationTable>, Error> assemble_table(
     std::vector<core::Variable> variables, core::TimeAxis axis,
     Read<std::vector<core::FileStation>> stations,
     std::vector<Warning> warnings) {
-  std::vector<core::StationRow> rows;
-  rows.reserve(stations.value.size());
-  for (core::FileStation& station : stations.value) {
-    rows.push_back({.station = std::move(station), .axis = 0});
-  }
+  auto rows = core::to_vector(
+      stations.value | std::views::transform([](core::FileStation& station) {
+        return core::StationRow{.station = std::move(station), .axis = 0};
+      }));
   std::vector<core::TimeAxis> axes;
   axes.push_back(std::move(axis));
   auto table = core::StationTable::make(std::move(variables), std::move(axes),

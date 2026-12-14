@@ -23,6 +23,7 @@
 
 #include "model_netcdf.hpp"
 #include "mov/core/ascii.hpp"
+#include "mov/core/gather.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station_table.hpp"
@@ -59,11 +60,8 @@ constexpr std::optional<unsigned> version_number(std::string_view text) {
       (text.size() > 1 and text.front() == '0')) {
     return std::nullopt;
   }
-  unsigned value = 0;
-  for (const char c : text) {
-    value = (value * 10U) + static_cast<unsigned>(c - '0');
-  }
-  return value;
+  static_assert(max_version_digits <= core::ascii::max_decimal_digits);
+  return static_cast<unsigned>(core::ascii::decode_decimal(text));
 }
 
 // ---- dispatch
@@ -242,11 +240,7 @@ std::expected<Read<DailyStationFile>, Error> read_daily_v5(
   if (not table) {
     return std::unexpected{std::move(table).error()};
   }
-  std::vector<std::optional<core::usgs::Sublocation>> sublocations;
-  sublocations.reserve(selected->size());
-  for (const std::size_t i : *selected) {
-    sublocations.push_back(o.daily->rows[i]);
-  }
+  const auto sublocations = core::gather(o.daily->rows, *selected);
   auto stations = sn::daily_stations(table->value, o.daily->statistic,
                                      sublocations, *selected);
   if (not stations) {

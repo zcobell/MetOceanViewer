@@ -16,6 +16,7 @@
 #include <expected>
 #include <filesystem>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -30,6 +31,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/detail/civil_time.hpp"
@@ -113,14 +115,13 @@ core::TimeAxis midnights(std::span<const std::chrono::local_days> days) {
   // (TimeOutOfRange at the first); the clamp keeps the product within int64.
   constexpr std::int64_t bound =
       (core::max_abs_time_ms / detail::ms_per_day) + 1;
-  core::TimeAxis times;
-  times.reserve(days.size());
-  for (const std::chrono::local_days d : days) {
-    const std::int64_t n = d.time_since_epoch().count();
-    const std::int64_t clamped = std::clamp(n, -bound, bound);
-    times.emplace_back(std::chrono::milliseconds{clamped * detail::ms_per_day});
-  }
-  return times;
+  return core::to_vector(
+      days | std::views::transform([bound](std::chrono::local_days d) {
+        const std::int64_t n = d.time_since_epoch().count();
+        const std::int64_t clamped = std::clamp(n, -bound, bound);
+        return core::Time{
+            std::chrono::milliseconds{clamped * detail::ms_per_day}};
+      }));
 }
 
 /// The one-column table of the daily values and what the daily file adds.
@@ -131,16 +132,22 @@ struct DailyTable {
 
 std::expected<DailyTable, Error> daily_table(
     std::span<const DailyAtStation> stations, CellMethod method) {
-  std::vector<core::TimeAxis> axes;
-  std::vector<core::Column> columns;
-  std::vector<core::StationRow> rows;
-  std::vector<std::optional<core::usgs::Sublocation>> sublocations;
-  for (const DailyAtStation& s : stations) {
-    rows.push_back({.station = s.station, .axis = axes.size()});
-    axes.push_back(midnights(s.data.days()));
-    columns.emplace_back(s.data.samples().begin(), s.data.samples().end());
-    sublocations.push_back(s.sublocation);
-  }
+  // Station p is on axis p.
+  auto rows = core::to_vector(
+      std::views::iota(std::size_t{0}, stations.size()) |
+      std::views::transform([stations](std::size_t p) {
+        return core::StationRow{.station = stations[p].station, .axis = p};
+      }));
+  auto axes = core::to_vector(
+      stations | std::views::transform([](const DailyAtStation& s) {
+        return midnights(s.data.days());
+      }));
+  auto columns = core::to_vector(
+      stations | std::views::transform([](const DailyAtStation& s) {
+        return core::Column(s.data.samples().begin(), s.data.samples().end());
+      }));
+  auto sublocations = core::to_vector(
+      stations | std::views::transform(&DailyAtStation::sublocation));
   std::vector<core::Variable> variables;
   variables.push_back({.meta = stations.front().data.meta(),
                        .per_station = std::move(columns)});

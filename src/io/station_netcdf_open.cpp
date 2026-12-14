@@ -8,6 +8,7 @@
 // holds; the samples are station_netcdf_samples.cpp's.
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -30,6 +31,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/io/detail/table_error.hpp"
@@ -181,9 +183,11 @@ std::expected<nc::VarInfo, Error> instance_var(nc::VarInfo var,
 /// A v5 file has no unlimited dimension (SN 3); a dimension no variable uses
 /// does not matter.
 std::expected<void, Error> check_fixed(const Vars& vars) {
+  // Not ranges::find over views::join: libc++ 18's find over a join_view
+  // whose last inner range is empty reports a match that is not there.
   for (const nc::VarInfo& v : vars) {
-    const auto unlimited = std::ranges::find_if(
-        v.dims, [](const nc::DimInfo& d) { return d.unlimited; });
+    const auto unlimited =
+        std::ranges::find(v.dims, true, &nc::DimInfo::unlimited);
     if (unlimited != v.dims.end()) {
       return fail(format_error(FormatErrc::unsupported_layout,
                                std::string{unlimited->name.view()}));
@@ -245,16 +249,7 @@ std::expected<Timing, Error> timing_of(const Vars& vars, nc::VarInfo time_var,
 /// The whitespace-separated names in `ancillary_variables` of `var`.
 std::expected<std::vector<std::string>, Error> ancillary_names(
     const nc::File& file, const nc::VarInfo& var) {
-  return optional_text(file, var.name, "ancillary_variables")
-      .transform([](const std::optional<std::string>& text) {
-        std::vector<std::string> names;
-        if (text) {
-          for (const std::string_view word : split_ws(*text)) {
-            names.emplace_back(word);
-          }
-        }
-        return names;
-      });
+  return optional_text(file, var.name, "ancillary_variables").transform(words);
 }
 
 /// A numeric attribute that must be int8 values: nullopt when absent or of
@@ -368,7 +363,7 @@ std::expected<std::vector<DataVar>, Error> find_data(
     const Timing& timing, std::span<const int> not_data) {
   std::vector<nc::VarInfo> candidates;
   for (const nc::VarInfo& v : vars) {
-    if (std::ranges::find(not_data, v.id) != not_data.end() or
+    if (std::ranges::contains(not_data, v.id) or
         not uses_dim(v, timing.sample.id)) {
       continue;
     }
@@ -565,7 +560,7 @@ std::expected<std::vector<std::string>, Error> grid_mappings(
     }
     if (*text) {
       std::string name{core::ascii::trim(**text)};
-      if (std::ranges::find(names, name) == names.end()) {
+      if (not std::ranges::contains(names, name)) {
         names.push_back(std::move(name));
       }
     }
@@ -651,17 +646,16 @@ std::expected<std::vector<core::StationText>, Error> station_names(
   if (not rows) {
     return std::unexpected{std::move(rows).error()};
   }
-  std::vector<core::StationText> names;
-  names.reserve(rows->size());
-  for (std::size_t i = 0; i < rows->size(); ++i) {
-    auto text = core::StationText::make(trimmed(std::move((*rows)[i])));
-    if (not text) {
-      return fail(format_error(FormatErrc::bad_encoding,
-                               std::string{var.name.view()}, i));
-    }
-    names.push_back(*std::move(text));
-  }
-  return names;
+  return core::traverse(
+      std::views::iota(std::size_t{0}, rows->size()),
+      [&](std::size_t i) -> std::expected<core::StationText, Error> {
+        auto text = core::StationText::make(trimmed(std::move((*rows)[i])));
+        if (not text) {
+          return fail(format_error(FormatErrc::bad_encoding,
+                                   std::string{var.name.view()}, i));
+        }
+        return *std::move(text);
+      });
 }
 
 /// The source of each station: UTF-8 without NUL (else bad_encoding); an
@@ -718,20 +712,23 @@ std::expected<Read<std::vector<core::FileStation>>, Error> read_stations(
     return std::unexpected{std::move(parts).error()};
   }
   auto& [ids, names, lats, lons, sources, projector] = *parts;
-  Read<std::vector<core::FileStation>> out{
-      .value = {}, .warnings = std::move(sources.warnings)};
-  out.value.reserve(ids.size());
-  for (std::size_t i = 0; i < ids.size(); ++i) {
-    auto position = place(lats[i], lons[i], projector, i);
-    if (not position) {
-      return std::unexpected{std::move(position).error()};
-    }
-    out.value.push_back({.id = std::move(ids[i]),
-                         .name = std::move(names[i]),
-                         .location = position->location,
-                         .native = position->native,
-                         .source = sources.value[i]});
+  auto stations = core::traverse(
+      std::views::iota(std::size_t{0}, ids.size()),
+      [&](std::size_t i) -> std::expected<core::FileStation, Error> {
+        return place(lats[i], lons[i], projector, i)
+            .transform([&](const Position& position) {
+              return core::FileStation{.id = std::move(ids[i]),
+                                       .name = std::move(names[i]),
+                                       .location = position.location,
+                                       .native = position.native,
+                                       .source = sources.value[i]};
+            });
+      });
+  if (not stations) {
+    return std::unexpected{std::move(stations).error()};
   }
+  Read<std::vector<core::FileStation>> out{
+      .value = *std::move(stations), .warnings = std::move(sources.warnings)};
   if (projector) {
     if (auto w = projector->approximation_warning()) {
       out.warnings.push_back(*std::move(w));
@@ -853,17 +850,16 @@ std::expected<std::vector<std::size_t>, Error> sample_counts(
   if (not raw) {
     return std::unexpected{std::move(raw).error()};
   }
-  std::vector<std::size_t> counts;
-  counts.reserve(raw->size());
-  for (std::size_t i = 0; i < raw->size(); ++i) {
-    const std::int64_t n = (*raw)[i];
-    if (n < 0 or std::cmp_greater(n, s.timing.sample.length)) {
-      return fail(format_error(FormatErrc::bad_obs_count,
-                               std::string{var.name.view()}, i));
-    }
-    counts.push_back(static_cast<std::size_t>(n));
-  }
-  return counts;
+  return core::traverse(
+      std::views::iota(std::size_t{0}, raw->size()),
+      [&](std::size_t i) -> std::expected<std::size_t, Error> {
+        const std::int64_t n = (*raw)[i];
+        if (n < 0 or std::cmp_greater(n, s.timing.sample.length)) {
+          return fail(format_error(FormatErrc::bad_obs_count,
+                                   std::string{var.name.view()}, i));
+        }
+        return static_cast<std::size_t>(n);
+      });
 }
 
 // ---- the daily statistic and sublocations (SN 16)
@@ -916,27 +912,30 @@ std::expected<core::usgs::StatisticId, Error> daily_statistic(
 std::expected<Sublocations, Error> read_sublocations(
     const nc::File& file, const nc::DimInfo& station,
     const std::optional<nc::VarInfo>& var, const StopToken& stop) {
-  Sublocations out(station.length);
   if (not var) {
-    return out;
+    return Sublocations(station.length);
   }
   auto rows = file.read_char_rows(var->name, stop);
   if (not rows) {
     return std::unexpected{std::move(rows).error()};
   }
-  for (std::size_t i = 0; i < rows->size(); ++i) {
-    std::string text = trimmed(std::move((*rows)[i]));
-    if (text.empty()) {
-      continue;
-    }
-    auto made = core::usgs::Sublocation::make(std::move(text));
-    if (not made) {
-      return fail(format_error(FormatErrc::bad_encoding,
-                               std::string{var->name.view()}, i));
-    }
-    out[i] = *std::move(made);
-  }
-  return out;
+  // One row per station: daily_vars checked `var` is over `station`.
+  assert(rows->size() == station.length);
+  using Sublocation = std::optional<core::usgs::Sublocation>;
+  return core::traverse(
+      std::views::iota(std::size_t{0}, rows->size()),
+      [&](std::size_t i) -> std::expected<Sublocation, Error> {
+        std::string text = trimmed(std::move((*rows)[i]));
+        if (text.empty()) {
+          return Sublocation{};
+        }
+        auto made = core::usgs::Sublocation::make(std::move(text));
+        if (not made) {
+          return fail(format_error(FormatErrc::bad_encoding,
+                                   std::string{var->name.view()}, i));
+        }
+        return Sublocation{*std::move(made)};
+      });
 }
 
 /// What a daily file adds (nothing for a file of instants): the file is 1.1
@@ -1004,12 +1003,9 @@ std::expected<Read<Opened>, Error> open_v5(const nc::File& file,
                    ? std::optional{DailyBasis{.statistic = (*daily)->statistic}}
                    : std::nullopt};
   StationNcCatalog catalog{
-      .origin = origin, .stations = {}, .schema = std::move(schema)};
-  catalog.stations.reserve(stations.size());
-  for (std::size_t i = 0; i < stations.size(); ++i) {
-    catalog.stations.push_back(
-        {.station = std::move(stations[i]), .samples = counts[i]});
-  }
+      .origin = origin,
+      .stations = catalog_stations(std::move(stations), counts),
+      .schema = std::move(schema)};
   append(header->warnings, std::move(parts->warnings));
   return Read<Opened>{.value = {.structure = std::move(found->structure),
                                 .catalog = std::move(catalog),

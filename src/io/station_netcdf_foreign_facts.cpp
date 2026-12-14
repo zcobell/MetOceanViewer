@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "mov/core/ascii.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/io/detail/text.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf/file.hpp"
@@ -60,31 +61,13 @@ std::expected<std::vector<Facts>, Error> all_facts(const nc::File& file) {
   if (not vars) {
     return fail(std::move(vars).error());
   }
-  std::vector<Facts> all;
-  all.reserve(vars->size());
-  for (nc::VarInfo& v : *vars) {
-    auto facts = facts_of(file, std::move(v));
-    if (not facts) {
-      return std::unexpected{std::move(facts).error()};
-    }
-    all.push_back(*std::move(facts));
-  }
-  return all;
+  return core::traverse(
+      *vars, [&file](nc::VarInfo& v) { return facts_of(file, std::move(v)); });
 }
 
 bool says(const std::optional<std::string>& text, std::string_view value) {
   return text.has_value() and
          core::ascii::equal_ignore_case(core::ascii::trim(*text), value);
-}
-
-std::vector<std::string> words(const std::optional<std::string>& text) {
-  std::vector<std::string> out;
-  if (text) {
-    for (const std::string_view w : split_ws(*text)) {
-      out.emplace_back(w);
-    }
-  }
-  return out;
 }
 
 std::optional<std::string> mapping_name(const Facts& facts) {

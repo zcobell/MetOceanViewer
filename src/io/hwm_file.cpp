@@ -59,9 +59,10 @@ struct RowText {
 std::size_t split_fields(std::string_view line,
                          std::span<std::string_view> out) noexcept {
   const std::size_t count = detail::split_on_into(line, ',', out);
-  for (std::string_view& field : out.first(std::min(count, out.size()))) {
-    field = core::ascii::trim(field);
-  }
+  const auto fields = out.first(std::min(count, out.size()));
+  std::ranges::transform(fields, fields.begin(), [](std::string_view field) {
+    return core::ascii::trim(field);
+  });
   return count;
 }
 

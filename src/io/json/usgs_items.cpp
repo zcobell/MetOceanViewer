@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/normalize.hpp"
 #include "mov/io/detail/reporting.hpp"
@@ -292,19 +294,15 @@ std::expected<Read<DailyPage>, Error> daily_page(std::string_view body,
   }
   // The API serves days in feature-id order: sorted here, and only what is
   // dropped is reported.
-  core::TimeAxis times;
-  times.reserve(rows.size());
-  for (const std::chrono::local_days day : rows.positions()) {
-    times.push_back(as_instant(day));
-  }
+  core::TimeAxis times = core::to_vector(
+      rows.positions() | std::views::transform([](std::chrono::local_days day) {
+        return as_instant(day);
+      }));
   std::array<core::Column*, 1> columns{&rows.samples()};
   const core::NormalizeReport report =
       io::detail::normalize_columns(times, columns);
-  std::vector<std::chrono::local_days> days;
-  days.reserve(times.size());
-  for (const core::Time t : times) {
-    days.push_back(as_day(t));
-  }
+  auto days = core::to_vector(
+      times | std::views::transform([](core::Time t) { return as_day(t); }));
   auto values =
       core::DailySeries::make(*std::move(meta), std::move(days),
                               std::move(rows.samples()), series.statistic);

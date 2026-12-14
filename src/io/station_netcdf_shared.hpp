@@ -10,11 +10,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <functional>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -100,6 +102,51 @@ using FlagSink = std::function<std::expected<void, Error>(
     const nc::File& file, const nc::VarInfo& var, const RowSpec& rows,
     std::optional<std::int8_t> fill, const FlagSink& sink);
 
+/// The most samples one of the `selected` stations (indices into `counts`)
+/// holds; 0 for no station.
+template <std::ranges::input_range Selected>
+[[nodiscard]] std::size_t longest_selected(std::span<const std::size_t> counts,
+                                           Selected&& selected) {
+  return std::ranges::fold_left(
+      std::forward<Selected>(selected) |
+          std::views::transform([counts](std::size_t i) { return counts[i]; }),
+      std::size_t{0}, std::ranges::max);
+}
+
+/// How far into a sample dimension of `length` a read of the `selected`
+/// stations goes: as far as the longest one's samples reach and the first
+/// padding element (`padding` is boundary), or all of it (whole). Without a
+/// padding check nothing past the samples is read.
+template <std::ranges::input_range Selected>
+[[nodiscard]] std::size_t read_extent(std::size_t length,
+                                      std::span<const std::size_t> counts,
+                                      Selected&& selected,
+                                      std::optional<PaddingCheck> padding) {
+  if (padding == PaddingCheck::whole) {
+    return length;
+  }
+  const std::size_t longest =
+      longest_selected(counts, std::forward<Selected>(selected));
+  return std::min(length, padding ? longest + 1 : longest);
+}
+
+/// The sample count of each catalog station, in file order.
+[[nodiscard]] std::vector<std::size_t> catalog_counts(
+    std::span<const CatalogStation> stations);
+
+/// The catalog rows: `stations[i]` (moved from) with `counts[i]` samples.
+/// The two have one length (asserted).
+[[nodiscard]] std::vector<CatalogStation> catalog_stations(
+    std::vector<core::FileStation> stations,
+    std::span<const std::size_t> counts);
+
+/// The rows of a table of the `selected` stations (positions in `stations`),
+/// in the selection's order: all on axis 0 when the axis is shared, else
+/// each on its own (row p on axis p).
+[[nodiscard]] std::vector<core::StationRow> station_rows(
+    std::span<const CatalogStation> stations,
+    std::span<const std::size_t> selected, bool shared_axis);
+
 /// The samples of the `selected` stations (`counts` per file station), or
 /// nullopt when the sum does not fit in std::size_t.
 [[nodiscard]] std::optional<std::size_t> sum_selected(
@@ -133,6 +180,10 @@ int_att(const nc::File& file, nc::AttTarget on, nc::NcNameRef att,
 [[nodiscard]] std::optional<nc::VarInfo> named(const Vars& vars,
                                                std::string_view name);
 
+/// The blank-separated words of an attribute; none when it is absent.
+[[nodiscard]] std::vector<std::string> words(
+    const std::optional<std::string>& text);
+
 /// The bytes of a char row without its trailing NUL padding.
 [[nodiscard]] std::string trimmed(std::string row);
 
@@ -153,6 +204,16 @@ struct Position {
 [[nodiscard]] std::expected<Position, Error> place(
     double latitude, double longitude, std::optional<Projector>& projector,
     std::size_t i);
+
+/// The stations of a file, in file order: station i has the id `ids[i]`
+/// (distinct: from uniquify_ids), the name `names[i]` and the
+/// position place() makes of (`lats[i]`, `lons[i]`), the first error ending
+/// the walk. The four have one length (asserted).
+[[nodiscard]] std::expected<std::vector<core::FileStation>, Error>
+file_stations(std::span<const std::string> ids,
+              std::vector<core::StationText> names,
+              std::span<const double> lats, std::span<const double> lons,
+              std::optional<Projector>& projector);
 
 /// "EPSG:<digits>" (at most 9 digits), positive.
 [[nodiscard]] std::optional<core::Epsg> parse_epsg(std::string_view text);

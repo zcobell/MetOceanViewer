@@ -6,9 +6,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <cstddef>
 #include <expected>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -25,6 +27,7 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/detail/coops_json.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/normalize.hpp"
@@ -310,8 +313,11 @@ class DataReader {
       return marks;
     }
     times_.push_back(*time);
-    for (std::size_t c = 0; c < layout_.columns.size(); ++c) {
-      columns_[c].push_back(values.at(c));
+    // One column per layout column (the constructor), at most three.
+    assert(columns_.size() <= values.size());
+    for (auto&& [column, value] :
+         std::views::zip(columns_, std::span{values}.first(columns_.size()))) {
+      column.push_back(value);
     }
     return {};
   }
@@ -401,11 +407,8 @@ class DataReader {
 
   std::expected<Read<Part>, Error> columns() && {
     Read<Part> out{.value = {}, .warnings = {}};
-    std::vector<core::Column*> all;
-    all.reserve(columns_.size());
-    for (core::Column& c : columns_) {
-      all.push_back(&c);
-    }
+    const std::vector<core::Column*> all = core::to_vector(
+        columns_ | std::views::transform([](core::Column& c) { return &c; }));
     const core::NormalizeReport report =
         io::detail::normalize_columns(times_, all);
     for (std::size_t c = 0; c < layout_.columns.size(); ++c) {

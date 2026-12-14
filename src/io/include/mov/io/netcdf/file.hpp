@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "mov/core/sample.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf/masking.hpp"
@@ -431,10 +432,10 @@ class NewFile : private detail::Dataset {
                                  std::string_view>
   [[nodiscard]] std::expected<void, NcError> put_char_rows(NcNameRef name,
                                                            const R& rows) {
-    std::vector<std::string_view> views;
-    for (auto&& row : rows) {
-      views.emplace_back(row);
-    }
+    const std::vector<std::string_view> views =
+        core::to_vector(rows | std::views::transform([](const auto& row) {
+                          return std::string_view{row};
+                        }));
     return put_char_rows_impl(name, views);
   }
 

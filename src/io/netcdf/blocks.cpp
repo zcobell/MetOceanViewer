@@ -32,14 +32,12 @@ std::expected<void, Error> File::for_each_block(const Slab& slab,
                       .size = 1});
   }
   detail::Hyperslab h = detail::unzip(slab);
-  if (std::ranges::find(h.count, std::size_t{0}) != h.count.end()) {
+  if (std::ranges::contains(h.count, std::size_t{0})) {
     return {};  // nothing to read
   }
   // The caller checked that the slab's element count fits in size_t.
-  std::size_t inner = 1;
-  for (const std::size_t count : std::span{h.count}.subspan(1)) {
-    inner *= count;
-  }
+  const std::size_t inner = std::ranges::fold_left(
+      std::span{h.count}.subspan(1), std::size_t{1}, std::multiplies<>{});
   const std::size_t rows = rows_per_block(slab, limits_.slab_elements);
   const std::size_t first = h.start.front();
   const std::size_t outer_count = h.count.front();

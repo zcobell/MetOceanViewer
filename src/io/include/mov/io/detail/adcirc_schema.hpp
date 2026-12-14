@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "mov/core/meta.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/io/adcirc_ascii.hpp"
 #include "mov/io/projection.hpp"
 
@@ -28,5 +29,11 @@ namespace mov::io::detail {
 /// Rotating them by the meridian convergence is deferred.
 [[nodiscard]] std::vector<core::SeriesMeta> adcirc_schema(AdcircKind kind,
                                                           CrsKind grid);
+
+/// The variables of an ADCIRC table: `schema[j]` over `columns[j]`, both
+/// moved from. One column set per entry of the schema (asserted).
+[[nodiscard]] std::vector<core::Variable> variables_of(
+    std::vector<core::SeriesMeta> schema,
+    std::vector<std::vector<core::Column>> columns);
 
 }  // namespace mov::io::detail

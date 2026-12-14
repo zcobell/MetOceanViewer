@@ -13,6 +13,7 @@
 #include <ios>
 #include <optional>
 #include <ostream>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -23,11 +24,13 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/enum_set.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/joined.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
 #include "mov/io/detail/json_write.hpp"
@@ -70,10 +73,12 @@ Checked check_header(const CatalogHeader& header) {
   if (not jt::four_digit_year(header.generated)) {
     return std::unexpected{refuse(FormatErrc::time_out_of_range, "generated")};
   }
-  for (const CatalogSource& source : header.sources) {
-    if (not jt::four_digit_year(source.retrieved)) {
-      return std::unexpected{refuse(FormatErrc::time_out_of_range, "sources")};
-    }
+  const bool sources_fit = std::ranges::all_of(
+      header.sources,
+      [](core::Time retrieved) { return jt::four_digit_year(retrieved); },
+      &CatalogSource::retrieved);
+  if (not sources_fit) {
+    return std::unexpected{refuse(FormatErrc::time_out_of_range, "sources")};
   }
   return {};
 }
@@ -166,16 +171,12 @@ class Members {
 template <class E, class Token>
 void append_set(std::string& out, const core::EnumSet<E>& set, Token token_of) {
   out.push_back('[');
-  bool first = true;
-  for (const E e : core::Enumerators<E>::values) {
-    if (set.contains(e)) {
-      if (not first) {
-        out.push_back(',');
-      }
-      first = false;
-      jt::append_string(out, token_of(e));
-    }
-  }
+  core::append_joined(
+      out, core::Enumerators<E>::values | std::views::filter([&set](E e) {
+             return set.contains(e);
+           }),
+      ",",
+      [&token_of](std::string& o, E e) { jt::append_string(o, token_of(e)); });
   out.push_back(']');
 }
 
@@ -237,11 +238,9 @@ void append_block(std::string& out, const core::Capabilities<Coops>& caps) {
 // begins (unknown first), then by id.
 std::vector<const core::usgs::SeriesInfo*> in_file_order(
     const core::usgs::SeriesSet& set) {
-  std::vector<const core::usgs::SeriesInfo*> order;
-  order.reserve(set.size());
-  for (const core::usgs::SeriesInfo& s : set.items()) {
-    order.push_back(&s);
-  }
+  std::vector<const core::usgs::SeriesInfo*> order = core::to_vector(
+      set.items() | std::views::transform(
+                        [](const core::usgs::SeriesInfo& s) { return &s; }));
   std::ranges::sort(order, [](const core::usgs::SeriesInfo* a,
                               const core::usgs::SeriesInfo* b) {
     const auto a_first = a->validity.first();
@@ -258,35 +257,32 @@ void append_block(std::string& out, const core::Capabilities<Usgs>& caps) {
   if (not caps.series.empty()) {
     std::string& list = m.member("series");
     list.push_back('[');
-    bool first = true;
-    for (const core::usgs::SeriesInfo* p : in_file_order(caps.series)) {
-      const core::usgs::SeriesInfo& s = *p;
-      if (not first) {
-        list.push_back(',');
-      }
-      first = false;
-      Members row{list};
-      jt::append_string(row.member("id"), s.id.view());
-      jt::append_string(row.member("parameter"), s.parameter.view());
-      jt::append_string(row.member("statistic"), s.statistic.view());
-      if (s.sublocation) {
-        jt::append_string(row.member("sublocation"), s.sublocation->view());
-      }
-      if (not s.parameter_name.empty()) {
-        jt::append_string(row.member("parameter_name"), s.parameter_name);
-      }
-      if (not s.description.empty()) {
-        jt::append_string(row.member("description"), s.description);
-      }
-      if (s.primary) {
-        row.member("primary") += "true";
-      }
-      if (s.unit) {
-        jt::append_string(row.member("unit"), core::udunits(*s.unit));
-      }
-      append_validity(row, s.validity);
-      row.close();
-    }
+    core::append_joined(
+        list, in_file_order(caps.series), ",",
+        [](std::string& o, const core::usgs::SeriesInfo* p) {
+          const core::usgs::SeriesInfo& s = *p;
+          Members row{o};
+          jt::append_string(row.member("id"), s.id.view());
+          jt::append_string(row.member("parameter"), s.parameter.view());
+          jt::append_string(row.member("statistic"), s.statistic.view());
+          if (s.sublocation) {
+            jt::append_string(row.member("sublocation"), s.sublocation->view());
+          }
+          if (not s.parameter_name.empty()) {
+            jt::append_string(row.member("parameter_name"), s.parameter_name);
+          }
+          if (not s.description.empty()) {
+            jt::append_string(row.member("description"), s.description);
+          }
+          if (s.primary) {
+            row.member("primary") += "true";
+          }
+          if (s.unit) {
+            jt::append_string(row.member("unit"), core::udunits(*s.unit));
+          }
+          append_validity(row, s.validity);
+          row.close();
+        });
     list.push_back(']');
   }
   m.close();
@@ -336,24 +332,21 @@ std::string text_of(const Catalog<P>& catalog) {
   out += ",\n \"generated\":";
   jt::append_timestamp(out, catalog.header().generated);
   out += ",\n \"sources\":[";
-  bool first = true;
-  for (const CatalogSource& source : catalog.header().sources) {
-    if (not first) {
-      out.push_back(',');
-    }
-    first = false;
-    Members m{out};
-    jt::append_string(m.member("url"), source.url.view());
-    jt::append_timestamp(m.member("retrieved"), source.retrieved);
-    m.close();
-  }
+  core::append_joined(out, catalog.header().sources, ",",
+                      [](std::string& o, const CatalogSource& source) {
+                        Members m{o};
+                        jt::append_string(m.member("url"), source.url.view());
+                        jt::append_timestamp(m.member("retrieved"),
+                                             source.retrieved);
+                        m.close();
+                      });
   out += "],\n \"stations\":[";
-  first = true;
-  for (const CatalogEntry<P>& e : catalog.entries()) {
-    out += first ? "\n" : ",\n";
-    first = false;
-    append_station(out, e);
+  if (not catalog.empty()) {
+    out += '\n';  // each station on its own line
   }
+  core::append_joined(
+      out, catalog.entries(), ",\n",
+      [](std::string& o, const CatalogEntry<P>& e) { append_station(o, e); });
   out += catalog.empty() ? "]}\n" : "\n]}\n";
   return out;
 }

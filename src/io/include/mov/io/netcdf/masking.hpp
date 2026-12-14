@@ -110,7 +110,7 @@ struct Masking {
   /// anything, so it is caught by apply's finiteness check instead.
   [[nodiscard]] constexpr bool masks(T raw) const noexcept {
     return (fill and raw == *fill) or
-           std::ranges::find(missing_values, raw) != missing_values.end() or
+           std::ranges::contains(missing_values, raw) or
            (valid_min and raw < *valid_min) or (valid_max and raw > *valid_max);
   }
 

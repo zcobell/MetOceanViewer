@@ -15,6 +15,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <span>
@@ -36,6 +37,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/traverse.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/json_write.hpp"
@@ -84,9 +86,9 @@ constexpr auto datum_fields = [] {
   const auto& all = core::Enumerators<core::VerticalDatum>::values;
   std::array<Field, std::tuple_size_v<std::remove_cvref_t<decltype(all)>>>
       fields{};
-  for (std::size_t i = 0; i < fields.size(); ++i) {
-    fields[i] = Field{.name = core::to_string(all[i]), .keep = &json::leaf};
-  }
+  std::ranges::transform(all, fields.begin(), [](core::VerticalDatum d) {
+    return Field{.name = core::to_string(d), .keep = &json::leaf};
+  });
   return fields;
 }();
 constexpr Keep datums_keep{.fields = datum_fields, .unknown_names = true};
@@ -186,11 +188,13 @@ class Unknowns {
   }
 
   void report(std::vector<Warning>& warnings) const {
-    for (const auto& [path, count] : counts_) {
-      warnings.push_back({.code = WarningCode::newer_content_ignored,
-                          .subject = path,
-                          .count = count});
-    }
+    std::ranges::transform(
+        counts_, std::back_inserter(warnings), [](const auto& counted) {
+          const auto& [path, count] = counted;
+          return Warning{.code = WarningCode::newer_content_ignored,
+                         .subject = path,
+                         .count = count};
+        });
     append_if_counted(warnings, {.code = WarningCode::newer_content_ignored,
                                  .subject = "other",
                                  .count = other_});
@@ -228,8 +232,8 @@ class Decoder {
       return;
     }
     for (const json::Member& m : *members) {
-      if (std::ranges::find(keep.fields, std::string_view{m.name},
-                            &Field::name) == keep.fields.end()) {
+      if (not std::ranges::contains(keep.fields, std::string_view{m.name},
+                                    &Field::name)) {
         const std::string name = detail::subject_of(m.name);
         unknowns_.add(path.empty() ? name : std::string{path} + "." + name,
                       m.key_offset);
@@ -387,7 +391,7 @@ class Decoder {
       if (not token) {
         return std::unexpected{token.error()};
       }
-      if (std::ranges::find(seen, *token) != seen.end()) {
+      if (std::ranges::contains(seen, *token)) {
         return std::unexpected{fault(ParseErrc::bad_member, element)};
       }
       seen.push_back(*token);
@@ -603,16 +607,12 @@ class Decoder {
     if (not rows) {
       return std::unexpected{rows.error()};
     }
-    std::vector<core::usgs::SeriesInfo> series;
-    series.reserve((*rows)->size());
-    for (const Value& row : **rows) {
-      auto info = series_of(row);
-      if (not info) {
-        return std::unexpected{std::move(info).error()};
-      }
-      series.push_back(*std::move(info));
+    auto series = core::traverse(
+        **rows, [this](const Value& row) { return series_of(row); });
+    if (not series) {
+      return std::unexpected{std::move(series).error()};
     }
-    auto set = core::usgs::SeriesSet::make(std::move(series));
+    auto set = core::usgs::SeriesSet::make(*std::move(series));
     if (not set) {
       return std::unexpected{
           Fault{.offset = list->offset,
@@ -664,6 +664,7 @@ class Decoder {
     }
     note_unknown(station, station_keep, "stations[]");
     // Exactly one provider block: it says which provider's station this is.
+    // One lookup per kind (a find_if would repeat the winner's lookup).
     const Value* block = nullptr;
     std::optional<tokens::CatalogKind> which;
     for (const tokens::CatalogKind kind : tokens::every_kind) {
@@ -803,16 +804,12 @@ struct Version {
 // "<major>.<minor>": digits without a leading zero (but "0"), at most 9 each.
 std::optional<Version> parse_version(std::string_view text) {
   const auto number = [](std::string_view digits) -> std::optional<unsigned> {
-    if (digits.empty() or digits.size() > 9 or
+    if (digits.empty() or digits.size() > core::ascii::max_decimal_digits or
         (digits.size() > 1 and digits.front() == '0') or
         not std::ranges::all_of(digits, core::ascii::is_digit)) {
       return std::nullopt;
     }
-    unsigned value = 0;
-    for (const char c : digits) {
-      value = (value * 10U) + static_cast<unsigned>(c - '0');
-    }
-    return value;
+    return static_cast<unsigned>(core::ascii::decode_decimal(digits));
   };
   const std::size_t dot = text.find('.');
   if (dot == std::string_view::npos) {
@@ -990,28 +987,31 @@ Decoded<CatalogHeader> header_of(Decoder& d, const Value& root) {
   if (not list) {
     return std::unexpected{list.error()};
   }
-  std::vector<CatalogSource> sources;
-  for (const Value& source : **list) {
-    if (auto o = d.object_of(source); not o) {
-      return std::unexpected{std::move(o).error()};
-    }
-    d.note_unknown(source, source_keep, "sources[]");
-    auto url = d.required(source, "url").and_then([&](const Value* v) {
-      return d.text_of(*v);
-    });
-    if (not url) {
-      return std::unexpected{std::move(url).error()};
-    }
-    auto retrieved =
-        d.required(source, "retrieved").and_then([&](const Value* v) {
-          return d.timestamp_of(*v);
+  auto sources = core::traverse(
+      **list, [&d](const Value& source) -> Decoded<CatalogSource> {
+        if (auto o = d.object_of(source); not o) {
+          return std::unexpected{std::move(o).error()};
+        }
+        d.note_unknown(source, source_keep, "sources[]");
+        auto url = d.required(source, "url").and_then([&](const Value* v) {
+          return d.text_of(*v);
         });
-    if (not retrieved) {
-      return std::unexpected{std::move(retrieved).error()};
-    }
-    sources.push_back({.url = *std::move(url), .retrieved = *retrieved});
+        if (not url) {
+          return std::unexpected{std::move(url).error()};
+        }
+        auto retrieved =
+            d.required(source, "retrieved").and_then([&](const Value* v) {
+              return d.timestamp_of(*v);
+            });
+        if (not retrieved) {
+          return std::unexpected{std::move(retrieved).error()};
+        }
+        return CatalogSource{.url = *std::move(url), .retrieved = *retrieved};
+      });
+  if (not sources) {
+    return std::unexpected{std::move(sources).error()};
   }
-  return CatalogHeader{.generated = *generated, .sources = std::move(sources)};
+  return CatalogHeader{.generated = *generated, .sources = *std::move(sources)};
 }
 
 // The members of the header, and the first value the format refuses in

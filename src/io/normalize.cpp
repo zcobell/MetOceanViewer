@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/gather.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/io/detail/reporting.hpp"
@@ -30,17 +31,9 @@ core::NormalizeReport normalize_columns(
   if (order.report.clean()) {
     return order.report;
   }
-  const auto pick = [&order](auto& values) {
-    std::remove_reference_t<decltype(values)> out;
-    out.reserve(order.kept.size());
-    for (const std::size_t row : order.kept) {
-      out.push_back(values[row]);
-    }
-    values = std::move(out);
-  };
-  pick(times);
+  times = core::gather(times, order.kept);
   for (core::Column* column : columns) {
-    pick(*column);
+    *column = core::gather(*column, order.kept);
   }
   return order.report;
 }
