@@ -294,9 +294,11 @@ Two chain rules, checked in review and pinned by the stress tests of §8:
    (`cancel_unfinished`). A pool stage is never part of a chain that is cancelled. Work after
    it is a new task, dropped by generation.
 
-Rule 2 avoids the case where Qt 6.11.3's `cancelChain()` deadlocked on a self-held mutex:
-a chain whose parent, a pool task, had finished (`src/cli/qt/session.hpp:92-102`). GP finds
-the root cause before G10b builds on the pattern (§9).
+Rule 2 avoids Qt 6.11.3's `cancelChain()` hang: a continuation attached to a head that had
+already finished keeps a link to the head after it is freed, and `cancelChain()` locks a
+mutex in the freed block (QTBUG-151272, fixed for Qt 6.12). GP found the root cause and
+showed the rule sufficient, also against a cross-thread race in `cancelChain()` that Qt
+still has (PD §6.4). `cancel_unfinished` is in `mov/providers/chain.hpp`.
 
 **`SerialQueue`** (providers, GP; replaces the CLI's one-thread writer pool,
 `src/cli/qt/runner.cpp:142-150`):
@@ -1529,7 +1531,7 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 | Every frame number is from llvmpipe | GH1 and GH2 on real hardware; the frost watchdog; D67's renderer fallback |
 | `MapLibre.Location 4.0` is unreleased API at a pinned commit | Style parameters are used only in `ui`'s map QML; GUI tests exercise each parameter type, so a port bump that breaks one fails CI |
 | Style reloads (theme or basemap switch) re-parse every source | Measured in G7a on llvmpipe and in GH2 on real hardware; theme switches are rare; chunking considered in G7a |
-| The cause of 6.11.3's `cancelChain` deadlock is unknown | Rule 2 of §3.4; root cause in GP; stress tests in GP and G10b |
+| 6.11.3's `cancelChain` hang (QTBUG-151272; root cause found in GP, PD §6.4) | Rule 2 of §3.4, shown sufficient in GP; stress tests in GP and G10b |
 | Glyph symbols over 17,000 USGS circles are unmeasured | Measured in G7a; minimum zoom raised or the glyph dropped |
 | HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
@@ -1563,7 +1565,7 @@ Each is applied when the work package that builds it lands, not with this page.
 | `docs/providers-design.md` §5.3 and `src/providers/include/mov/providers/network.hpp:39-42` | "The app sets none": the app sets no deadline, but stops a fetch after a stall of 120 s without progress (§4.3) | G10b |
 | `docs/providers-design.md` §6.4, §7 | "Not built (Phase 4)" points to §4.3 and §4.5; the two chain rules of §3.4 | G10b |
 | `docs/providers-design.md` §2.1 and the header comment of `cmake/Layering.cmake` | The layer diagram gains `view` | G0 |
-| `docs/providers-design.md` §6.5, §6.7 | Cache hits finish on the Network's thread; `refresh` takes `shared_ptr<const>` and exposes the build head | GP |
+| `docs/providers-design.md` §6.5, §6.7 | Cache hits finish on the Network's thread; `refresh` takes `shared_ptr<const>` and exposes the build head (applied in GP) | GP |
 | `docs/station-catalog.md` §10, §12 | The CO-OPS build keeps harmonic prediction-only stations; the CO-OPS counts | GC |
 | `docs/cli.md` §4 | `stations list` lists every station type, prediction-only CO-OPS stations included, and gains `--type T[,T...]` (tokens of §5.2) and a `types` column; §3 gains `fetch --progress` | GC, G15 |
 | `docs/packaging.md` Notices, Keep in sync | Font license files | G3b |

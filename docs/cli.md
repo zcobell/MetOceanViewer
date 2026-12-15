@@ -427,7 +427,7 @@ Tests (`tests/cli/`):
 
 **Recording a cassette.** `--record-cassette DIR` (not in `--help`) keeps every exchange of
 a `fetch` or `stations build` and writes `DIR/exchanges.json` and `DIR/bodyN-<hash>.json|txt` in
-the format `tests/providers/cassette.cpp` replays; `DIR` belongs in
+the format `tests/support/providers/cassette.cpp` replays; `DIR` belongs in
 `tests/fixtures/providers/cassettes/` and its name must be `[a-z0-9_]+`. It refuses to run
 with a key (`--api-key-file` or `MOV_USGS_API_KEY`) or with `--dry-run`, never sends a
 request that carries a key or is not https, and checks the saved text for `api_key` in any
