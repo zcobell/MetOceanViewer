@@ -33,7 +33,7 @@
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/live.hpp"
-#include "provider_test_support.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 
 namespace {
 

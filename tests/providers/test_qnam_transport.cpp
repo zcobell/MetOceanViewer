@@ -34,9 +34,9 @@
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "provider_test_support.hpp"
 
 namespace {
 

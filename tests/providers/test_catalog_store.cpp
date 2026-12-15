@@ -17,14 +17,14 @@
 #include <string>
 #include <variant>
 
-#include "fake_transport.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "provider_test_support.hpp"
 
 namespace {
 

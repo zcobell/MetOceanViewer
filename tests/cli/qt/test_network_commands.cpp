@@ -31,8 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include "cassette.hpp"
-#include "fake_transport.hpp"
 #include "mov/cli/qt/runner.hpp"
 #include "mov/cli/series_output.hpp"
 #include "mov/core/geo.hpp"
@@ -44,6 +42,8 @@
 #include "mov/io/error.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/cassette.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "qt_cli_harness.hpp"
 

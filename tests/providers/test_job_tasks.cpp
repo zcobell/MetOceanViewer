@@ -22,7 +22,6 @@
 #include <utility>
 #include <vector>
 
-#include "fake_transport.hpp"
 #include "mov/core/cancelled.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
@@ -36,8 +35,9 @@
 #include "mov/providers/detail/result_cache.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
-#include "provider_test_support.hpp"
 
 namespace {
 

@@ -35,7 +35,7 @@
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/describe.hpp"
 #include "mov/test/live.hpp"
-#include "provider_test_support.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 
 namespace {
 

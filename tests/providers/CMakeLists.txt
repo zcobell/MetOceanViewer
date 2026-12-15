@@ -3,7 +3,8 @@
 
 # Label qt: the providers and the test driver, offscreen. No test of this
 # label reaches the internet: the providers run over a FakeTransport
-# replaying recorded exchanges (tests/fixtures/providers/cassettes/), and the
+# replaying recorded exchanges (tests/fixtures/providers/cassettes/;
+# mov::test_providers, tests/support/providers/), and the
 # real transport talks to a local server on loopback (docs/providers-design.md
 # §10.2, §10.3).
 find_package(Qt6 REQUIRED COMPONENTS Network Concurrent)
@@ -12,8 +13,6 @@ mov_add_test(
     QT
     SOURCES
         main.cpp
-        cassette.cpp
-        fake_transport.cpp
         local_http_server.cpp
         test_user_agent.cpp
         test_qt_drive.cpp
@@ -25,7 +24,7 @@ mov_add_test(
         test_catalog_store.cpp
         test_qnam_transport.cpp
         bench_finish.cpp
-    LIBRARIES mov::providers Qt6::Core Qt6::Network Qt6::Concurrent
+    LIBRARIES mov::providers mov::test_providers Qt6::Core Qt6::Network Qt6::Concurrent
 )
 
 # Label live (§10.5; skipped unless MOV_LIVE_API=1): the shapes of the live
@@ -37,7 +36,7 @@ mov_add_test(
     LIVE
     QT
     SOURCES main.cpp live_client.cpp test_live_wire.cpp test_live_providers.cpp
-    LIBRARIES mov::providers Qt6::Core Qt6::Network Qt6::Concurrent
+    LIBRARIES mov::providers mov::test_providers Qt6::Core Qt6::Network Qt6::Concurrent
 )
 # One executable, nine cases. A bad night: each of five wire checks may
 # spend two 30 s inactivity timeouts and the 5 s pause per request (the USGS

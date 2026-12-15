@@ -22,12 +22,12 @@
 #include <string_view>
 #include <vector>
 
-#include "fake_transport.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "qt_cli_harness.hpp"
 

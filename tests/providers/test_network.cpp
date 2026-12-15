@@ -30,7 +30,6 @@
 #include <variant>
 #include <vector>
 
-#include "fake_transport.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -40,9 +39,10 @@
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "provider_test_support.hpp"
 
 namespace {
 

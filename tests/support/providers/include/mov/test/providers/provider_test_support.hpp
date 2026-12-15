@@ -18,11 +18,11 @@
 #include <utility>
 #include <vector>
 
-#include "cassette.hpp"
-#include "fake_transport.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/test/providers/cassette.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
 
 namespace mov::providers::test {

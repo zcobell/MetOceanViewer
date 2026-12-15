@@ -22,12 +22,12 @@
 #include <utility>
 #include <vector>
 
-#include "fake_transport.hpp"
 #include "mov/cli/qt/runner.hpp"
 #include "mov/cli/run.hpp"
 #include "mov/cli/series_output.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
 
 namespace mov::cli::test {

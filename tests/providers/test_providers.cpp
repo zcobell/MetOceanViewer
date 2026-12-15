@@ -16,7 +16,6 @@
 #include <variant>
 #include <vector>
 
-#include "cassette.hpp"
 #include "mov/core/ascii.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -30,7 +29,8 @@
 #include "mov/io/wire/service.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/update_check.hpp"
-#include "provider_test_support.hpp"
+#include "mov/test/providers/cassette.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 
 namespace {
 

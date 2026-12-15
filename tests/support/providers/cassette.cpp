@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "cassette.hpp"
+#include "mov/test/providers/cassette.hpp"
 
 #include <QByteArray>
 #include <QJsonArray>
@@ -19,9 +19,9 @@
 #include <utility>
 #include <vector>
 
-#include "fake_transport.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/scratch_dir.hpp"
 
 namespace mov::providers::test {
