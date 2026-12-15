@@ -800,6 +800,29 @@ style A). The mockups are not in the repository.
 75. **macOS also gets a native menu bar** with the brand-card menu's items.
 76. **The update check is on from the first launch;** the first-run screen says so and
     links the setting.
+77. **Qt-free presentation logic gets its own layer** between `fetch` and `app` (marker
+    radius table, time-range presets, menu rows, the frosting and dark-mode rules), with
+    the same coverage gate as core. Domain code (distance, spatial index, requests)
+    stays in core, so design changes do not touch what the CLI links.
+78. **Session snapshot/restore is designed in Phase 6** with the `.movs` format (decision
+    57). Phase 4 keeps only the table of per-user and per-session values.
+79. **The mockups and the de-risking report stay out of the repository;** the design
+    document stands on its own text.
+80. **House controls are built on Qt Quick Templates** (within decision 49); Basic is the
+    fallback style for controls we do not restyle.
+81. **Basemaps whose terms forbid a free GPL desktop app are dropped** (checked when each
+    is implemented); OpenFreeMap stays the default.
+82. **Loading progress is a simple count** ("3 of 5 requests"); fetch's progress
+    reporting is unchanged.
+83. **Dropped folders are refused with a message.**
+84. **No per-favorite remembered query** before parity.
+85. **GUI screenshot tests check targeted pixels** and save images for review; no
+    whole-image golden comparison.
+86. **The Storage setting covers the map tile cache only;** v5 keeps no observations on
+    disk.
+87. **The settings file is read synchronously once in `main()`,** before the window
+    exists: the one allowed exception to "no blocking GUI-thread I/O". The final save
+    at quit goes through the background writer.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
