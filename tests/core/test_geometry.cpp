@@ -37,12 +37,19 @@ Location at(double lat, double lon) {
 
 double meters(core::Length d) { return d.as(LengthUnit::meter); }
 
+// The bearing in degrees, or -1 (no bearing is negative) when there is none.
+double degrees(std::optional<core::Bearing> b) {
+  return b.transform(&core::Bearing::degrees).value_or(-1.0);
+}
+
 struct DistanceRow {
-  Location a;
-  Location b;
-  double meters;
-  std::optional<double> bearing;
+  core::LatLon a{};
+  core::LatLon b{};
+  double meters{};
+  std::optional<double> bearing{};
 };
+
+Location at(core::LatLon p) { return at(p.lat, p.lon); }
 
 }  // namespace
 
@@ -110,66 +117,69 @@ TEST_CASE("distance and initial_bearing: reference table",
           "[core][geometry][great_circle]") {
   const std::array rows{
       // One degree of the equator: R * pi / 180.
-      DistanceRow{.a = at(0.0, 0.0),
-                  .b = at(0.0, 1.0),
+      DistanceRow{.a = {.lat = 0.0, .lon = 0.0},
+                  .b = {.lat = 0.0, .lon = 1.0},
                   .meters = 111195.0802335329,
                   .bearing = 90.0},
-      DistanceRow{.a = at(0.0, 0.0),
-                  .b = at(90.0, 0.0),
+      DistanceRow{.a = {.lat = 0.0, .lon = 0.0},
+                  .b = {.lat = 90.0, .lon = 0.0},
                   .meters = 10007557.221017962,
                   .bearing = 0.0},
       // Across the antimeridian: one degree, not 359.
-      DistanceRow{.a = at(0.0, 179.5),
-                  .b = at(0.0, -179.5),
+      DistanceRow{.a = {.lat = 0.0, .lon = 179.5},
+                  .b = {.lat = 0.0, .lon = -179.5},
                   .meters = 111195.08023353321,
                   .bearing = 90.0},
-      DistanceRow{.a = at(60.0, -179.9),
-                  .b = at(60.0, 179.9),
+      DistanceRow{.a = {.lat = 60.0, .lon = -179.9},
+                  .b = {.lat = 60.0, .lon = 179.9},
                   .meters = 11119.503789357772,
                   .bearing = 270.0866025623631},
       // Pensacola to Dauphin Island (CO-OPS 8729840, 8735180).
-      DistanceRow{.a = at(30.4044, -87.2112),
-                  .b = at(30.25, -88.075),
+      DistanceRow{.a = {.lat = 30.4044, .lon = -87.2112},
+                  .b = {.lat = 30.25, .lon = -88.075},
                   .meters = 84665.14591440329,
                   .bearing = 258.5186816223611},
       // The default pairing tolerance (decision 71), due north.
-      DistanceRow{.a = at(29.0, -90.0),
-                  .b = at(29.000899321605917, -90.0),
+      DistanceRow{.a = {.lat = 29.0, .lon = -90.0},
+                  .b = {.lat = 29.000899321605917, .lon = -90.0},
                   .meters = 100.00013812519296,
                   .bearing = 0.0},
-      DistanceRow{.a = at(40.7128, -74.0060),
-                  .b = at(51.5074, -0.1278),
+      DistanceRow{.a = {.lat = 40.7128, .lon = -74.0060},
+                  .b = {.lat = 51.5074, .lon = -0.1278},
                   .meters = 5570229.873656523,
                   .bearing = 51.212616824197184},
-      DistanceRow{.a = at(-33.8688, 151.2093),
-                  .b = at(-36.8485, 174.7633),
+      DistanceRow{.a = {.lat = -33.8688, .lon = 151.2093},
+                  .b = {.lat = -36.8485, .lon = 174.7633},
                   .meters = 2155901.303831338,
                   .bearing = 105.57565358519378},
       // From the south pole every way is north (against the pole's meridian).
-      DistanceRow{.a = at(-90.0, 0.0),
-                  .b = at(0.0, 0.0),
+      DistanceRow{.a = {.lat = -90.0, .lon = 0.0},
+                  .b = {.lat = 0.0, .lon = 0.0},
                   .meters = 10007557.221017962,
                   .bearing = 0.0},
       // The same point, and the same pole at two longitudes.
-      DistanceRow{.a = at(29.0, -90.0),
-                  .b = at(29.0, -90.0),
+      DistanceRow{.a = {.lat = 29.0, .lon = -90.0},
+                  .b = {.lat = 29.0, .lon = -90.0},
                   .meters = 0.0,
                   .bearing = std::nullopt},
-      DistanceRow{.a = at(90.0, 10.0),
-                  .b = at(90.0, -120.0),
+      DistanceRow{.a = {.lat = 90.0, .lon = 10.0},
+                  .b = {.lat = 90.0, .lon = -120.0},
                   .meters = 0.0,
                   .bearing = std::nullopt},
   };
   for (const DistanceRow& row : rows) {
-    CAPTURE(row.a.lat(), row.a.lon(), row.b.lat(), row.b.lon());
-    CHECK(meters(core::distance(row.a, row.b)) ==
+    CAPTURE(row.a.lat, row.a.lon, row.b.lat, row.b.lon);
+    const Location a = at(row.a);
+    const Location b = at(row.b);
+    CHECK(meters(core::distance(a, b)) ==
           Catch::Approx(row.meters).epsilon(1e-12).margin(1e-6));
-    CHECK(meters(core::distance(row.b, row.a)) ==
+    CHECK(meters(core::distance(b, a)) ==
           Catch::Approx(row.meters).epsilon(1e-12).margin(1e-6));
-    const auto bearing = core::initial_bearing(row.a, row.b);
+    const auto bearing = core::initial_bearing(a, b);
     REQUIRE(bearing.has_value() == row.bearing.has_value());
     if (bearing) {
-      CHECK(bearing->degrees() == Catch::Approx(*row.bearing).margin(1e-9));
+      CHECK(degrees(bearing) ==
+            Catch::Approx(row.bearing.value_or(-2.0)).margin(1e-9));
     }
   }
 }
@@ -205,20 +215,19 @@ TEST_CASE("distance uses the WGS 84 mean radius",
 TEST_CASE("initial_bearing: the compass points and the north pole",
           "[core][geometry][great_circle]") {
   const Location origin = at(0.0, 0.0);
-  CHECK(core::initial_bearing(origin, at(1.0, 0.0))->degrees() == 0.0);
-  CHECK(core::initial_bearing(origin, at(0.0, 1.0))->degrees() == 90.0);
-  CHECK(core::initial_bearing(origin, at(-1.0, 0.0))->degrees() == 180.0);
-  CHECK(core::initial_bearing(origin, at(0.0, -1.0))->degrees() == 270.0);
+  CHECK(degrees(core::initial_bearing(origin, at(1.0, 0.0))) == 0.0);
+  CHECK(degrees(core::initial_bearing(origin, at(0.0, 1.0))) == 90.0);
+  CHECK(degrees(core::initial_bearing(origin, at(-1.0, 0.0))) == 180.0);
+  CHECK(degrees(core::initial_bearing(origin, at(0.0, -1.0))) == 270.0);
   // From the north pole: 180 minus the longitude difference.
-  CHECK(core::initial_bearing(at(90.0, 0.0), at(0.0, 30.0))->degrees() ==
+  CHECK(degrees(core::initial_bearing(at(90.0, 0.0), at(0.0, 30.0))) ==
         Catch::Approx(150.0).margin(1e-9));
-  CHECK(core::initial_bearing(at(90.0, 0.0), at(0.0, -30.0))->degrees() ==
+  CHECK(degrees(core::initial_bearing(at(90.0, 0.0), at(0.0, -30.0))) ==
         Catch::Approx(210.0).margin(1e-9));
   // Due north just west of 0 must not come out as 360.
   const auto north = core::initial_bearing(at(10.0, -1e-13), at(20.0, -1e-13));
-  REQUIRE(north);
-  CHECK(north->degrees() >= 0.0);
-  CHECK(north->degrees() < 360.0);
+  CHECK(degrees(north) >= 0.0);
+  CHECK(degrees(north) < 360.0);
 }
 
 TEST_CASE("distance is a metric on random points",
@@ -238,9 +247,8 @@ TEST_CASE("distance is a metric on random points",
     CHECK(meters(core::distance(a, c)) <=
           meters(core::distance(a, b)) + meters(core::distance(b, c)) + 1e-6);
     const auto bearing = core::initial_bearing(a, b);
-    REQUIRE(bearing);
-    CHECK(bearing->degrees() >= 0.0);
-    CHECK(bearing->degrees() < 360.0);
+    CHECK(degrees(bearing) >= 0.0);
+    CHECK(degrees(bearing) < 360.0);
   }
 }
 

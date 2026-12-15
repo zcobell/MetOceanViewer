@@ -42,6 +42,7 @@ constexpr std::size_t queries = 1000;
 std::vector<core::Location> catalog_like(std::uint64_t seed, std::size_t n) {
   SplitMix rng{seed};
   std::vector<core::Location> sites;
+  sites.reserve(400);
   for (int i = 0; i < 400; ++i) {
     sites.push_back(core::Location::make({.lat = 24.0 + (rng.unit() * 22.0),
                                           .lon = -98.0 + (rng.unit() * 30.0)})

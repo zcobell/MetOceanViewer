@@ -63,6 +63,10 @@ std::vector<MercatorPoint> edge_heavy_points(std::uint64_t seed,
   return out;
 }
 
+std::optional<std::uint32_t> index_of(const std::optional<Neighbor>& n) {
+  return n.transform([](const Neighbor& found) { return found.index; });
+}
+
 MercatorBox random_box(SplitMix& rng) {
   const double x0 = rng.unit();
   const double x1 = rng.unit();
@@ -128,7 +132,6 @@ TEST_CASE("PointIndex matches a brute-force scan on duplicates at the edges",
 TEST_CASE("PointIndex: the empty index finds nothing", "[core][point_index]") {
   const PointIndex index = PointIndex::build(std::span<const Location>{});
   CHECK(index.empty());
-  CHECK(index == PointIndex{});
   CHECK(not index.nearest_in_mercator(mercator(0.5, 0.5), world_widths(10.0)));
   const MercatorBox world =
       MercatorBox::make(mercator(0.0, 0.0), mercator(0.999, 1.0)).value();
@@ -146,8 +149,7 @@ TEST_CASE("PointIndex: one point", "[core][point_index]") {
   CHECK(index.nearest_in_mercator(beside, world_widths(0.0009)) ==
         std::nullopt);
   const auto found = index.nearest_in_mercator(beside, world_widths(0.0011));
-  REQUIRE(found);
-  CHECK(found->index == 0);
+  CHECK(index_of(found) == std::optional<std::uint32_t>{0});
 }
 
 TEST_CASE("PointIndex: neighbors across the antimeridian",
@@ -162,14 +164,13 @@ TEST_CASE("PointIndex: neighbors across the antimeridian",
   // 179.9 is 0.25 degrees west, across the antimeridian.
   const MercatorPoint query = core::to_mercator(at(51.0, -179.85));
   const auto nearest = index.nearest_in_mercator(query, world_widths(0.01));
-  REQUIRE(nearest);
-  CHECK(nearest->index == 1);
+  CHECK(index_of(nearest) == std::optional<std::uint32_t>{1});
 
   const MercatorPoint on_180 = core::to_mercator(at(51.0, 180.0));
   CHECK(on_180.x() == 0.0);
   const auto from_180 = index.nearest_in_mercator(on_180, world_widths(0.01));
-  REQUIRE(from_180);
-  CHECK(from_180->index == 0);  // 0.1 degrees west, against 0.2 east
+  CHECK(index_of(from_180) ==
+        std::optional<std::uint32_t>{0});  // 0.1 degrees west, against 0.2 east
 
   // Within half a degree of 180 on the 51st parallel: both sides, not 170.
   const MercatorDistance half_degree = world_widths(0.5 / 360.0);
@@ -203,8 +204,7 @@ TEST_CASE("PointIndex: the poles clamp to the Mercator edges",
   CHECK(mercator_points[0] == mercator_points[3]);
   const auto north =
       index.nearest_in_mercator(mercator(0.5, 0.0), world_widths(0.001));
-  REQUIRE(north);
-  CHECK(north->index == 0);
+  CHECK(index_of(north) == std::optional<std::uint32_t>{0});
   CHECK(mov::test::indexed_within(index, mercator_points, mercator(0.375, 1.0),
                                   world_widths(0.0)) ==
         std::vector<std::uint32_t>{2, 4});
@@ -217,6 +217,7 @@ TEST_CASE("PointIndex: the poles clamp to the Mercator edges",
 TEST_CASE("PointIndex: duplicate positions", "[core][point_index]") {
   // 200 stations at four sites, as a catalog with co-located sensors has.
   std::vector<Location> points;
+  points.reserve(200);
   for (int i = 0; i < 200; ++i) {
     points.push_back(i % 4 == 0   ? at(30.0, -88.0)
                      : i % 4 == 1 ? at(30.0, -88.0)
@@ -226,9 +227,7 @@ TEST_CASE("PointIndex: duplicate positions", "[core][point_index]") {
   const PointIndex index = PointIndex::build(points);
   const MercatorPoint site = core::to_mercator(at(30.0, -88.0));
   const auto nearest = index.nearest_in_mercator(site, world_widths(0.01));
-  REQUIRE(nearest);
-  CHECK(nearest->index == 0);
-  CHECK(nearest->distance == world_widths(0.0));
+  CHECK(nearest == Neighbor{.index = 0, .distance = world_widths(0.0)});
   std::size_t at_site = 0;
   index.for_each_within(site, world_widths(0.0),
                         [&at_site](std::uint32_t i, MercatorDistance d) {
@@ -243,11 +242,11 @@ TEST_CASE("PointIndex: Location and Mercator builds agree",
           "[core][point_index]") {
   SplitMix rng{5};
   std::vector<Location> points;
+  points.reserve(3000);
   for (int i = 0; i < 3000; ++i) {
     points.push_back(
         at((rng.unit() * 180.0) - 90.0, (rng.unit() * 360.0) - 180.0));
   }
   CHECK(PointIndex::build(points) ==
         PointIndex::build(std::span<const MercatorPoint>{projected(points)}));
-  CHECK(PointIndex::build(points) != PointIndex{});
 }

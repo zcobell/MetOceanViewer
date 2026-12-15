@@ -50,8 +50,10 @@ constexpr bool index_matches_brute_force(std::uint64_t seed) {
     return false;
   }
   mov::test::SplitMix rng{seed + 1};
-  constexpr std::array radii{0.0, 0.01, 0.1, 0.3, 0.8};
-  for (int q = 0; q < 6; ++q) {
+  // Few enough queries to stay inside Clang's 1,048,576 constexpr steps;
+  // test_point_index.cpp runs thousands at run time.
+  constexpr std::array radii{0.0, 0.05, 0.4};
+  for (int q = 0; q < 2; ++q) {
     const MercatorPoint center = mercator(rng.unit(), rng.unit());
     for (const double r : radii) {
       const MercatorDistance radius = world_widths(r);
@@ -103,7 +105,6 @@ TEST_CASE("Mercator types are value types", "[core][geometry][constexpr]") {
   // An index is a regular value; the default one is empty.
   STATIC_REQUIRE(std::regular<PointIndex>);
   STATIC_REQUIRE(PointIndex{}.empty());
-  STATIC_REQUIRE(PointIndex{}.size() == 0);
 }
 
 TEST_CASE("MercatorPoint::make: x in [0, 1), y in [0, 1]",

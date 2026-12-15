@@ -57,9 +57,7 @@ class PointIndex {
   /// The index of points already on the Mercator plane. Throws
   /// std::length_error past max_size.
   [[nodiscard]] static constexpr PointIndex build(
-      std::span<const MercatorPoint> points) {
-    return from_entries(entries_of(points, std::identity{}));
-  }
+      std::span<const MercatorPoint> points);
 
   [[nodiscard]] constexpr std::size_t size() const noexcept {
     return ids_.size();
@@ -69,36 +67,19 @@ class PointIndex {
   /// Calls `f(index)` once for each point in `box` (closed; split at the
   /// antimeridian when it crosses it), in no particular order.
   template <std::invocable<std::uint32_t> F>
-  constexpr void for_each_in(const MercatorBox& box, F&& f) const {
-    InBox<F> search{.index = *this, .box = box, .f = f};
-    descend(root(), search);
-  }
+  constexpr void for_each_in(const MercatorBox& box, F&& f) const;
 
   /// Calls `f(index, distance)` once for each point whose distance from
   /// `center` is at most `radius` (compared as squares), in no particular
   /// order.
   template <std::invocable<std::uint32_t, MercatorDistance> F>
   constexpr void for_each_within(MercatorPoint center, MercatorDistance radius,
-                                 F&& f) const {
-    Within<F> search{
-        .index = *this, .center = center, .limit_sq = squared(radius), .f = f};
-    descend(root(), search);
-  }
+                                 F&& f) const;
 
   /// The point nearest `center` at a distance of at most `radius`, or nullopt
   /// when there is none. Of equally near points, the lowest index wins.
   [[nodiscard]] constexpr std::optional<Neighbor> nearest_in_mercator(
-      MercatorPoint center, MercatorDistance radius) const {
-    Nearest search{
-        .index = *this, .center = center, .limit_sq = squared(radius)};
-    descend(root(), search);
-    if (not search.best) {
-      return std::nullopt;
-    }
-    return Neighbor{.index = search.best->id,
-                    .distance = *MercatorDistance::make(
-                        detail::square_root(search.best->distance_sq))};
-  }
+      MercatorPoint center, MercatorDistance radius) const;
 
   friend constexpr bool operator==(const PointIndex&,
                                    const PointIndex&) = default;
@@ -197,7 +178,7 @@ class PointIndex {
   // inner node visits its median, then each half the search may reach, the
   // one it prefers first (a nearest search shrinks its reach as it goes).
   template <class Search>
-  constexpr void descend(const Node& node, Search& search) const {
+  constexpr void descend(Node node, Search& search) const {
     if (node.last - node.first <= leaf_size) {
       for (std::size_t slot = node.first; slot < node.last; ++slot) {
         search.visit(slot);
@@ -222,14 +203,22 @@ class PointIndex {
       low.bounds.y1 = at;
       high.bounds.y0 = at;
     }
-    const bool high_first = search.prefers_high(node.axis, at);
-    const Node& near = high_first ? high : low;
-    const Node& far = high_first ? low : high;
-    if (search.may_reach(near.bounds)) {
-      descend(near, search);
+    // Nodes go by value and the order by explicit branches: MSVC 19.44's
+    // constant evaluator reads a Node of the caller's frame, bound by
+    // reference two calls deep, as uninitialized.
+    if (search.prefers_high(node.axis, at)) {
+      descend_if_reached(high, search);
+      descend_if_reached(low, search);
+    } else {
+      descend_if_reached(low, search);
+      descend_if_reached(high, search);
     }
-    if (search.may_reach(far.bounds)) {
-      descend(far, search);
+  }
+
+  template <class Search>
+  constexpr void descend_if_reached(Node node, Search& search) const {
+    if (search.may_reach(node.bounds)) {
+      descend(node, search);
     }
   }
 
@@ -349,5 +338,40 @@ class PointIndex {
   std::vector<std::uint32_t> ids_;
   std::vector<MercatorPoint> points_;
 };
+
+// Defined after the class: Clang 20 rejects, in a constant expression, an
+// in-class member that calls a member template defined further down the
+// class ("undefined function"); GCC accepts both.
+
+constexpr PointIndex PointIndex::build(std::span<const MercatorPoint> points) {
+  return from_entries(entries_of(points, std::identity{}));
+}
+
+template <std::invocable<std::uint32_t> F>
+constexpr void PointIndex::for_each_in(const MercatorBox& box, F&& f) const {
+  InBox<F> search{.index = *this, .box = box, .f = f};
+  descend(root(), search);
+}
+
+template <std::invocable<std::uint32_t, MercatorDistance> F>
+constexpr void PointIndex::for_each_within(MercatorPoint center,
+                                           MercatorDistance radius,
+                                           F&& f) const {
+  Within<F> search{
+      .index = *this, .center = center, .limit_sq = squared(radius), .f = f};
+  descend(root(), search);
+}
+
+constexpr std::optional<Neighbor> PointIndex::nearest_in_mercator(
+    MercatorPoint center, MercatorDistance radius) const {
+  Nearest search{.index = *this, .center = center, .limit_sq = squared(radius)};
+  descend(root(), search);
+  if (not search.best) {
+    return std::nullopt;
+  }
+  return Neighbor{.index = search.best->id,
+                  .distance = *MercatorDistance::make(
+                      detail::square_root(search.best->distance_sq))};
+}
 
 }  // namespace mov::core
