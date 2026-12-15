@@ -787,7 +787,8 @@ style A). The mockups are not in the repository.
     where gauge-less tide predictions live (refines decision 60). The type holds only
     harmonic stations (about 1,020), which give full predictions; subordinate stations
     (high/low only) are left out. Air gap is its own CO-OPS type; NDBC splits into
-    buoys and fixed stations. The CLI's `stations` listing includes every type and
+    buoys (platform types buoy, tao, dart and usv; DART-only stations stay hidden,
+    decision 39) and fixed stations (C-MAN `fixed`, `oilrig`, `other`). The CLI's `stations` listing includes every type and
     gains a `--type` filter.
 71. **Pairing distance is spherical great-circle, default tolerance 100 m** (refines
     decision 51).
