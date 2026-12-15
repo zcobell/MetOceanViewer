@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "mov/core/geo.hpp"
@@ -167,6 +168,16 @@ void set_projection_data_dir(const std::filesystem::path& dir) {
     static const std::string stored = utf8(dir);
     data_dir.store(&stored, std::memory_order_release);
   });
+}
+
+std::optional<std::filesystem::path> configure_packaged_projection_data(
+    const std::filesystem::path& dir) {
+  std::error_code ignored;
+  if (not std::filesystem::is_regular_file(dir / "proj.db", ignored)) {
+    return std::nullopt;
+  }
+  set_projection_data_dir(dir);
+  return dir;
 }
 
 std::optional<std::filesystem::path> projection_database_path() {

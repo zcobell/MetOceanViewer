@@ -135,11 +135,17 @@ tools/dev/run.sh pre-commit run --all-files
 ```
 
 - Layers: `cmake/Layering.cmake` declares the order (core, io, fetch, providers,
-  app, ui; cli beside them) once. Add a library layer with
+  view, app, ui; cli beside them, never linking view, app or ui) once. Add a
+  library layer with
   `mov_add_module(<layer> SOURCES ... PUBLIC_LINK ... PRIVATE_LINK ...)` in
   `src/<layer>/CMakeLists.txt`; headers go in `src/<layer>/include/mov/<layer>/`.
-  The configure fails if a layer links upward or a Qt-free layer (core, io,
-  fetch) links Qt; the `qt_free_sources` test fails on a Qt `#include` there.
+  The configure fails if a layer links upward, a Qt-free layer (core, io,
+  fetch, view) links Qt, or app links a Qt module of
+  `MOV_LAYER_app_QT_FORBIDDEN` (Gui, Qml, Quick, ...: app is Qt Core and
+  Concurrent only); the `qt_free_sources` and `app_qt_includes` tests
+  (`cmake/CheckQtIncludes.cmake`) fail on such an `#include`. app's headers
+  carry no QML macros: `src/ui/qml_types/` registers its types with
+  `QML_FOREIGN` (docs/gui-design.md §3.2).
 - Tests: one Catch2 executable per module under `tests/<module>/`, added with
   `mov_add_test(<name> SOURCES ... CONSTEXPR_SOURCES ... LIBRARIES ...)`;
   `CONSTEXPR_SOURCES` hold `STATIC_REQUIRE` tests (build-time, plus a
@@ -149,7 +155,11 @@ tools/dev/run.sh pre-commit run --all-files
   Tests of the real provider APIs use `mov_add_test(<name> LIVE ...)` (label
   `live`) and start each case with `mov::test::require_live_api()`: they skip
   unless `MOV_LIVE_API=1`. Qt tests run the event loop only through
-  `mov::test::drive_until` (`mov/test/qt_drive.hpp`).
+  `mov::test::drive_until` (`mov/test/qt_drive.hpp`). QML is tested with
+  `mov::test::QuickHarness` (`mov/test/quick_harness.hpp`; not Qt Quick Test
+  nor QTest's event helpers): a component in a fresh engine, events sent to
+  its window, the accessibility tree as text. Test-only QML goes in the
+  `MetOceanViewerTests` module (`tests/ui/qml/`), linted with the app's QML.
 - Source gates (ctest, each with a `_rejects_violations` twin over
   `tests/cmake/`): `no_blocking_calls` (no nested event loop or blocking
   wait), `no_ignore_ssl_errors`, `third_party_include_gate` (nlohmann/json and
@@ -157,8 +167,9 @@ tools/dev/run.sh pre-commit run --all-files
   `docs/providers-design.md` §2.2.
 - `MOV_ENABLE_QT` (the `-qt` presets and `tidy`) finds Qt, selects the vcpkg
   feature `gui` (MapLibre Native Qt, overlay port `cmake/vcpkg-ports/`) and adds
-  `src/providers`, `src/ui` (QML module, `metoceanviewer` executable) and their
-  tests. Qt tests use
+  `src/providers`, `src/app`, `src/ui` (QML module, `metoceanviewer` executable)
+  and their tests. `coverage`'s 90 % floor covers each Qt-free layer
+  (src/view too); `coverage-qt` adds 80 % for src/providers and src/app. Qt tests use
   `mov_add_test(<name> QT ...)` (label `qt`, offscreen, every CI OS) or
   `mov_add_test(<name> GUI ...)` (label `gui`, renders; `xvfb-run` on Linux).
 - New files need the two-line `SPDX-License-Identifier: GPL-3.0-or-later` /

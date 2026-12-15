@@ -470,6 +470,25 @@ TEST_CASE("the database used is the configured directory's proj.db",
 }
 #endif
 
+// The packaged-database startup step of the application and metocean-data:
+// a directory counts only when it holds a proj.db file.
+TEST_CASE("configure_packaged_projection_data takes a directory with proj.db",
+          "[io][projection][database]") {
+  const mov::test::ScratchDir empty;
+  CHECK_FALSE(mov::io::configure_packaged_projection_data(empty.path()));
+  CHECK_FALSE(
+      mov::io::configure_packaged_projection_data(empty / "does-not-exist"));
+  // A directory named proj.db is no database.
+  std::filesystem::create_directory(empty / "proj.db");
+  CHECK_FALSE(mov::io::configure_packaged_projection_data(empty.path()));
+#if defined(MOV_TEST_PROJ_DATA_DIR)
+  // The build's own database, so the setting (first call wins) is the one
+  // the other cases use anyway.
+  const std::filesystem::path shipped{MOV_TEST_PROJ_DATA_DIR};
+  CHECK(mov::io::configure_packaged_projection_data(shipped) == shipped);
+#endif
+}
+
 TEST_CASE("MOV_PROJ_DATA overrides the directory the application set",
           "[io][projection][database]") {
   REQUIRE(Projector::make(epsg(26915)).has_value());

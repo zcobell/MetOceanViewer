@@ -47,6 +47,7 @@
 #include "mov/io/netcdf_library.hpp"
 #include "mov/io/projection.hpp"
 #include "mov/ui/app_identity.hpp"
+#include "mov/ui/application.hpp"
 #include "mov/ui/startup.hpp"
 
 #if defined(_WIN32)
@@ -286,7 +287,7 @@ bool run_self_test(std::ostream& out) {
   return passed;
 }
 
-bool start_render_self_test(QQmlApplicationEngine& engine, std::ostream& out) {
+bool start_render_self_test(Composition& composition, std::ostream& out) {
   // The style file lives as long as the check (the lambda below holds it).
   auto style_dir = std::make_shared<QTemporaryDir>();
   const QString style_path = style_dir->filePath(QStringLiteral("style.json"));
@@ -300,9 +301,10 @@ bool start_render_self_test(QQmlApplicationEngine& engine, std::ostream& out) {
     return false;
   }
   style.close();
-  engine.setInitialProperties({{QStringLiteral("basemapStyle"),
-                                QUrl::fromLocalFile(style_path).toString()}});
-  if (not load_main_window(engine)) {
+  QQmlApplicationEngine& engine = composition.engine();
+  if (not composition.load_main_window(
+          {{QStringLiteral("basemapStyle"),
+            QUrl::fromLocalFile(style_path).toString()}})) {
     out << "FAIL map renders: the main window did not load\n" << std::flush;
     return false;
   }

@@ -10,7 +10,6 @@
 #include <QImage>
 #include <QList>
 #include <QObject>
-#include <QQmlApplicationEngine>
 #include <QQmlEngine>
 #include <QQmlError>
 #include <QQuickWindow>
@@ -25,7 +24,7 @@
 #include "maplibre_provider.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/qt_drive.hpp"
-#include "mov/ui/startup.hpp"
+#include "mov/ui/application.hpp"
 
 using namespace std::chrono_literals;
 
@@ -34,20 +33,25 @@ namespace {
 // The background colour of tests/fixtures/ui/background-style.json.
 const QColor fixture_background{0x12, 0xab, 0x34};
 
-// Loads the main window and fails the test on every QML warning, reported as
-// it happens: to QML, a binding that fails at run time (an unresolved type,
-// an undefined property) is only a warning.
-QQuickWindow& load_main_window(QQmlApplicationEngine& engine) {
+// Loads the composition's main window and fails the test on every QML
+// warning, reported as it happens: to QML, a binding that fails at run time
+// (an unresolved type, an undefined property) is only a warning.
+QQuickWindow& load_main_window(mov::ui::Composition& composition,
+                               const QVariantMap& properties = {}) {
   QObject::connect(
-      &engine, &QQmlEngine::warnings, [](const QList<QQmlError>& warnings) {
+      &composition.engine(), &QQmlEngine::warnings,
+      [](const QList<QQmlError>& warnings) {
         for (const QQmlError& warning : warnings) {
           FAIL_CHECK("QML warning: " << warning.toString().toStdString());
         }
       });
-  REQUIRE(mov::ui::load_main_window(engine));
-  auto* const window =
-      qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
+  REQUIRE(composition.load_main_window(properties));
+  auto* const window = qobject_cast<QQuickWindow*>(
+      composition.engine().rootObjects().constFirst());
   REQUIRE(window != nullptr);
+  // The window's required property is the composition's AppState.
+  REQUIRE(window->property("appState").value<QObject*>() ==
+          &composition.state());
   REQUIRE(mov::test::drive_until([window] { return window->isExposed(); }, 5s));
   return *window;
 }
@@ -118,14 +122,14 @@ bool same_colour(const QColor& a, const QColor& b) {
 TEST_CASE("The main window renders its map with MapLibre") {
   mov::test::require_maplibre_provider();
 
-  QQmlApplicationEngine engine;
+  mov::ui::Composition composition;
   const QString style =
       QUrl::fromLocalFile(
           QString::fromStdString(
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
-  engine.setInitialProperties({{QStringLiteral("basemapStyle"), style}});
-  QQuickWindow& window = load_main_window(engine);
+  QQuickWindow& window =
+      load_main_window(composition, {{QStringLiteral("basemapStyle"), style}});
   wait_for_map(window);
 
   // Sample from mapReady on. With this static style MapLibre draws the
@@ -155,8 +159,8 @@ TEST_CASE("The main window renders its map with MapLibre") {
 // an empty map and still passes.
 TEST_CASE("Screenshot of the main window with the default basemap",
           "[screenshot]") {
-  QQmlApplicationEngine engine;
-  QQuickWindow& window = load_main_window(engine);
+  mov::ui::Composition composition;
+  QQuickWindow& window = load_main_window(composition);
   wait_for_map(window);
   if (not wait_for_settled_frames(window, 20s)) {
     WARN("The map was still changing after 20 s");

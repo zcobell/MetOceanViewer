@@ -3,14 +3,20 @@
 #
 # cmake -DMOV_REPO=... -P run.cmake
 #
-# cmake/CheckQtFreeSources.cmake must reject every include in src/ and fail on
-# a missing directory; the include-free clean/ directory must pass.
+# cmake/CheckQtIncludes.cmake must reject every include in src/ and fail on
+# a missing directory; the include-free clean/ directory must pass. With
+# app's forbidden modules (MOV_LAYER_app_QT_FORBIDDEN, read from
+# cmake/Layering.cmake) it must reject every include in app_violating/ and
+# accept the Qt Core and Concurrent ones in app_clean/.
 
-set(scanner "${MOV_REPO}/cmake/CheckQtFreeSources.cmake")
+set(scanner "${MOV_REPO}/cmake/CheckQtIncludes.cmake")
+include("${MOV_REPO}/cmake/Layering.cmake")
 
+# run_scanner(<dirs> <result var> <output var> [<forbidden modules>...])
 function(run_scanner dirs out_result out_output)
+    list(JOIN ARGN ";" forbidden)
     execute_process(
-        COMMAND "${CMAKE_COMMAND}" "-DMOV_SOURCE_DIRS=${dirs}" -P "${scanner}"
+        COMMAND "${CMAKE_COMMAND}" "-DMOV_SOURCE_DIRS=${dirs}" "-DMOV_FORBIDDEN_QT_MODULES=${forbidden}" -P "${scanner}"
         RESULT_VARIABLE result
         OUTPUT_VARIABLE output
         ERROR_VARIABLE output
@@ -52,6 +58,29 @@ endif()
 run_scanner("${CMAKE_CURRENT_LIST_DIR}/does-not-exist" result output)
 if(result EQUAL 0 OR NOT output MATCHES "does not exist")
     list(APPEND failures "a missing directory was accepted")
+endif()
+
+run_scanner("${CMAKE_CURRENT_LIST_DIR}/app_violating" result output ${MOV_LAYER_app_QT_FORBIDDEN})
+if(result EQUAL 0)
+    list(APPEND failures "app_violating/ was accepted")
+endif()
+foreach(
+    header
+    "<QtGui/QColor>"
+    "<QtQml>"
+    "<QtQmlIntegration/qqmlintegration.h>"
+    "<QtQuick/private/qquickitem_p.h>"
+    "\"QtLocation/QGeoServiceProvider\""
+)
+    string(FIND "${output}" "${header}" position)
+    if(position EQUAL -1)
+        list(APPEND failures "app: not reported: #include ${header}")
+    endif()
+endforeach()
+
+run_scanner("${CMAKE_CURRENT_LIST_DIR}/app_clean" result output ${MOV_LAYER_app_QT_FORBIDDEN})
+if(NOT result EQUAL 0)
+    list(APPEND failures "app_clean/ was rejected:\n${output}")
 endif()
 
 if(failures)

@@ -8,18 +8,14 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QMapLibre/Utils>
-#include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QString>
 #include <filesystem>
-#include <optional>
 #include <string_view>
-#include <system_error>
 #include <utility>
 
 #include "mov/core/version.hpp"
-#include "mov/io/projection.hpp"
 #include "mov/ui/app_identity.hpp"
 
 namespace mov::ui {
@@ -73,22 +69,6 @@ std::filesystem::path packaged_projection_data_dir() {
   const QDir dir(QCoreApplication::applicationDirPath() + u'/' +
                  to_qstring(app_identity::proj_data_dir));
   return dir.filesystemAbsolutePath();
-}
-
-std::optional<std::filesystem::path> configure_projection_data() {
-  std::filesystem::path dir = packaged_projection_data_dir();
-  std::error_code ignored;
-  if (not std::filesystem::is_regular_file(dir / "proj.db", ignored)) {
-    return std::nullopt;
-  }
-  io::set_projection_data_dir(dir);
-  return dir;
-}
-
-bool load_main_window(QQmlApplicationEngine& engine) {
-  engine.loadFromModule(to_qstring(app_identity::qml_module),
-                        to_qstring(app_identity::main_window_type));
-  return not engine.rootObjects().isEmpty();
 }
 
 }  // namespace mov::ui

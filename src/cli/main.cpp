@@ -33,7 +33,6 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
-#include <system_error>
 
 #include "mov/cli/qt/interrupt_wake.hpp"
 #include "mov/cli/qt/runner.hpp"
@@ -79,19 +78,13 @@ std::optional<std::string> usgs_key_from_environment() {
   return qEnvironmentVariable("MOV_USGS_API_KEY").toStdString();
 }
 
-/// The proj.db a package ships: MOV_APP_PROJ_DATA_DIR relative to the
-/// executable's directory, the same file the application uses
-/// (mov::ui::configure_projection_data; docs/packaging.md, PROJ data). With
-/// it, PROJ opens exactly that file (MOV_PROJ_DATA still overrides it);
-/// without it (an unstaged build tree), PROJ keeps its own defaults.
-void configure_packaged_projection_data() {
-  const QDir dir{QCoreApplication::applicationDirPath() + u'/' +
-                 QStringLiteral(MOV_APP_PROJ_DATA_DIR)};
-  const std::filesystem::path path = dir.filesystemAbsolutePath();
-  std::error_code ignored;
-  if (std::filesystem::is_regular_file(path / "proj.db", ignored)) {
-    mov::io::set_projection_data_dir(path);
-  }
+/// The directory a package ships proj.db in: MOV_APP_PROJ_DATA_DIR relative
+/// to the executable's directory, the file the application uses too
+/// (docs/packaging.md, PROJ data).
+std::filesystem::path packaged_projection_data_dir() {
+  return QDir{QCoreApplication::applicationDirPath() + u'/' +
+              QStringLiteral(MOV_APP_PROJ_DATA_DIR)}
+      .filesystemAbsolutePath();
 }
 
 /// Every command from the event loop, which runs once.
@@ -106,7 +99,7 @@ int run_on_event_loop(int& argc, char** argv,
   QCoreApplication::setApplicationName(QStringLiteral(MOV_APP_NAME));
   QCoreApplication::setOrganizationName(QStringLiteral(MOV_APP_NAME));
   QCoreApplication::setOrganizationDomain(QStringLiteral(MOV_APP_DOMAIN));
-  configure_packaged_projection_data();
+  mov::io::configure_packaged_projection_data(packaged_projection_data_dir());
 
   cli::qt::NetworkRunner runner{cli::qt::RunnerConfig{
       .network = {.cache_bytes = 0, .cache_entries = 0},

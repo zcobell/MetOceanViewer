@@ -87,8 +87,9 @@ set(std_thread_allowed "${driver}|^tests/io/test_projection\\.cpp$")
 # A continuation moves its finished future's result out through the one
 # helper that refuses an unfinished future (docs/providers-design.md §6.4).
 set(future_result_allowed "${driver}|^src/providers/include/mov/providers/take_finished\\.hpp$")
-# Each program's main() runs its event loop once.
-set(exec_allowed "${driver}|^src/[^/]+/main\\.cpp$")
+# Each program's main() runs its event loop once; the application's main()
+# does it through ui::run_application (docs/gui-design.md §4.1).
+set(exec_allowed "${driver}|^src/[^/]+/main\\.cpp$|^src/ui/application\\.cpp$")
 # The Windows atomic rename retries a file another process holds open, with a
 # bounded pause (docs/core-design.md §4.4) on a worker thread: only its
 # marked line.

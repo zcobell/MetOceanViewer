@@ -7,11 +7,11 @@
 #include <cstdint>
 #include <iosfwd>
 
-class QQmlApplicationEngine;
-
 /// The packaging smoke test (docs/packaging.md): `metoceanviewer --self-test`
 /// checks that a packaged application finds what it loads at run time.
 namespace mov::ui {
+
+class Composition;
 
 enum class SelfTestMode : std::uint8_t {
   none,    // no self-test: start the application
@@ -38,16 +38,17 @@ void attach_parent_console();
 ///   - PROJ opens the packaged proj.db (or the one MOV_PROJ_DATA names),
 ///     not some other copy, and converts EPSG:26915;
 ///   - the netCDF-C version.
-/// No window, GL or network. Call it after the startup steps of startup.hpp.
+/// No window, GL or network. Call it after the startup steps of startup.hpp
+/// and io::configure_packaged_projection_data.
 /// Returns true when every check passed.
 [[nodiscard]] bool run_self_test(std::ostream& out);
 
-/// --self-test=render: loads the main window with a local background-only
-/// style and, from the event loop, waits (at most 30 s) until the map area
-/// shows its color, then reports to `out` and ends the event loop with exit
-/// code 0 or 1. Needs a display and GL. Returns false if the window did not
-/// load (reported already).
-[[nodiscard]] bool start_render_self_test(QQmlApplicationEngine& engine,
+/// --self-test=render: loads the composition's main window with a local
+/// background-only style and, from the event loop, waits (at most 30 s) until
+/// the map area shows its color, then reports to `out` and ends the event loop
+/// with exit code 0 or 1. Needs a display and GL. Returns false if the window
+/// did not load (reported already).
+[[nodiscard]] bool start_render_self_test(Composition& composition,
                                           std::ostream& out);
 
 }  // namespace mov::ui

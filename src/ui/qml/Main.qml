@@ -10,6 +10,10 @@ import QtPositioning
 ApplicationWindow {
     id: window
 
+    // The application's view-models (mov::app::AppState), set by the
+    // composition (mov/ui/application.hpp) when it loads the window.
+    required property AppState appState
+
     // MapLibre style URL. The default is OpenFreeMap "liberty": keyless
     // OpenStreetMap vector tiles, loaded asynchronously; offline
     // the map stays empty. The attribution label below belongs to this
