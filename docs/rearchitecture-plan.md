@@ -758,6 +758,13 @@ style A). The mockups are not in the repository.
 62. **Favorites and recent stations are per user** (settings), not per session.
 63. **Shortcuts as mocked:** Ctrl K search, Ctrl O open session, Ctrl ⇧ O add data
     (Cmd on macOS).
+64. **No marker clustering.** The MapLibre Qt plugin's QML source type does not forward
+    the cluster options; stations are drawn without clusters.
+65. **Frosted panels ship with an automatic rule** (opaque on software rendering, high
+    contrast, or when a frame-time watchdog trips) and a "Translucent panels: Auto / On /
+    Off" setting.
+66. **Drags of non-file content are deferred** past parity (macOS Mail file promises,
+    Outlook attachments); v4 never supported them. Dropped files on disk are supported.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
