@@ -780,6 +780,26 @@ style A). The mockups are not in the repository.
     Phase 5's chart work: five series of a year at 1-minute data, zooming. If the 95th
     percentile frame time exceeds about 33 ms on an integrated GPU, the line renderer
     is swapped (decision 67).
+70. **Station layers switch per station type (decided 2026-12-15).** Each provider's
+    layer splits into types with their own switch in the Data tab (for example CO-OPS
+    water level, meteorological and tide predictions; USGS stream gauges; NDBC buoys).
+    Prediction stations without a gauge (about 3,100 CO-OPS harmonic stations) are
+    their own type, **off by default**; this is where gauge-less tide predictions live
+    (refines decision 60).
+71. **Pairing distance is spherical great-circle, default tolerance 100 m** (refines
+    decision 51).
+72. **QML is tested from a C++ harness** that turns the event loop only through
+    `drive_until`; Qt Quick Test is not used, and the no-nested-event-loop rule has no
+    exemption.
+73. **Units, display time zone, pairing tolerance and HWM class breaks are per-user
+    defaults that seed each new session;** a `.movs` session keeps its own values, so it
+    looks the same on another machine.
+74. **Phase 4's Add data loads only the formats that need no input** (station netCDF in
+    its three dialects, IMEDS) as simple project layers. ADCIRC ASCII, DFlow, generic
+    netCDF and HWM files arrive with Phase 6.
+75. **macOS also gets a native menu bar** with the brand-card menu's items.
+76. **The update check is on from the first launch;** the first-run screen says so and
+    links the setting.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
