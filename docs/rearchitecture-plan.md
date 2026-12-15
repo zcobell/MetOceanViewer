@@ -783,9 +783,12 @@ style A). The mockups are not in the repository.
 70. **Station layers switch per station type (decided 2026-12-15).** Each provider's
     layer splits into types with their own switch in the Data tab (for example CO-OPS
     water level, meteorological and tide predictions; USGS stream gauges; NDBC buoys).
-    Prediction stations without a gauge (about 3,100 CO-OPS harmonic stations) are
-    their own type, **off by default**; this is where gauge-less tide predictions live
-    (refines decision 60).
+    Prediction stations without a gauge are their own type, **off by default**; this is
+    where gauge-less tide predictions live (refines decision 60). The type holds only
+    harmonic stations (about 1,020), which give full predictions; subordinate stations
+    (high/low only) are left out. Air gap is its own CO-OPS type; NDBC splits into
+    buoys and fixed stations. The CLI's `stations` listing includes every type and
+    gains a `--type` filter.
 71. **Pairing distance is spherical great-circle, default tolerance 100 m** (refines
     decision 51).
 72. **QML is tested from a C++ harness** that turns the event loop only through
