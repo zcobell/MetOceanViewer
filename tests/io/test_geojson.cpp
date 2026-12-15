@@ -170,7 +170,7 @@ TEST_CASE("random points read back exactly, in input order", "[io][geojson]") {
   // Seeded: the same points on every run and every standard library
   // (mt19937_64's output is specified; the distributions are not, so the
   // doubles are built from its bits).
-  std::mt19937_64 bits{20261215};
+  std::mt19937_64 bits{20261215};  // NOLINT(cert-msc51-cpp)
   const auto unit = [&bits] {
     return static_cast<double>(bits() >> 11) * 0x1.0p-53;  // [0, 1)
   };

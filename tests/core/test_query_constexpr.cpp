@@ -346,8 +346,10 @@ TEST_CASE("the CO-OPS default product order covers every met product once",
   STATIC_REQUIRE(std::ranges::all_of(coops::every_met, [](Met m) {
     return std::ranges::count_if(
                coops::default_product_order, [m](const ProductChoice& c) {
-                 const auto* met = std::get_if<Meteorological>(&c);
-                 return met != nullptr and met->product == m;
+                 // Not get_if: GCC 14 with ASan cannot compare the address of
+                 // a static object with null in a constant expression.
+                 return std::holds_alternative<Meteorological>(c) and
+                        std::get<Meteorological>(c).product == m;
                }) == 1;
   }));
   // Every default product with the default datum is a query make_request

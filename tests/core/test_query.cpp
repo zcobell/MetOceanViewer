@@ -143,18 +143,20 @@ TEST_CASE("the USGS default series takes map_default's sublocation",
   const UsgsCaps lock =
       site({row('a', "00065", StatisticId::instantaneous(), sub("Headwater")),
             row('b', "00065", StatisticId::instantaneous(), sub("Tailwater"))});
-  const auto key = usgs::map_default(lock.series, parameter("00065"),
-                                     StatisticId::instantaneous());
-  REQUIRE(key.has_value());
-  CHECK(usgs::default_series(lock.series) ==
-        ByParameter{.parameter = parameter("00065"),
-                    .sublocation = key->sublocation});
+  const std::optional<ByParameter> want =
+      usgs::map_default(lock.series, parameter("00065"),
+                        StatisticId::instantaneous())
+          .transform([](const usgs::SeriesKey& key) {
+            return ByParameter{.parameter = key.parameter,
+                               .sublocation = key.sublocation};
+          });
+  REQUIRE(want.has_value());
+  CHECK(usgs::default_series(lock.series) == want);
   // And make_request resolves without AmbiguousSeries at the fetch: the
   // request names the sublocation.
-  const auto r = request(lock, query(std::nullopt));
-  REQUIRE(r.has_value());
-  CHECK(*r == continuous(ByParameter{.parameter = parameter("00065"),
-                                     .sublocation = key->sublocation}));
+  if (want) {
+    CHECK(request(lock, query(std::nullopt)) == continuous(*want));
+  }
 }
 
 TEST_CASE("a USGS query becomes a continuous request", "[core][query][usgs]") {

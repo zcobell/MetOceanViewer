@@ -119,8 +119,8 @@ inline constexpr std::array default_column_order{
     std::span<const QuantityId> available) noexcept {
   const auto has = [available](Quantity q) {
     return std::ranges::any_of(available, [q](const QuantityId& id) {
-      const Quantity* known = std::get_if<Quantity>(&id);
-      return known != nullptr and *known == q;
+      return std::holds_alternative<Quantity>(id) and
+             std::get<Quantity>(id) == q;
     });
   };
   const auto found = std::ranges::find_if(default_column_order, has);

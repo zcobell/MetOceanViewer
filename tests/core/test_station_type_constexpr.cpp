@@ -60,6 +60,7 @@ constexpr TypeSet coops_types(CoopsFacts f) {
 constexpr TypeSet ndbc_types(std::string_view platform) {
   // Not const: GCC 14 refuses a const std::string initialized in a constant
   // expression ("modifying a const object").
+  // NOLINTNEXTLINE(misc-const-correctness): GCC 14, see above
   NdbcCaps caps{
       .owner = {},
       .program = {},
