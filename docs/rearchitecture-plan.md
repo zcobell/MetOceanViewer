@@ -747,7 +747,7 @@ style A). The mockups are not in the repository.
 56. **Project colors come from a fixed, validated palette by default;** the user can
     override a layer's color.
 57. **Sessions are portable:** a session file embeds the data it shows, so it opens on
-    another machine without the source files. (The file extension is still open.)
+    another machine without the source files. The extension is `.movs`.
 58. **The expanded chart is an in-window expansion** of the Details chart (as in the
     mockup), not a separate window.
 59. **Several stations can be compared at once.** The design must stay clean and usable;
