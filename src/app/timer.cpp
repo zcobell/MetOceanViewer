@@ -107,10 +107,15 @@ class ManualTimer final : public Timer {
   };
   [[nodiscard]] const std::optional<Due>& due() const { return due_; }
 
-  // Marks the timer fired and returns its callback, to be called after.
-  [[nodiscard]] Callback take_fire() {
-    due_.reset();
-    return fired_;
+  struct Firing {
+    core::Time at;      // the due time
+    Callback callback;  // to be called after the timer is marked fired
+  };
+  // Marks the timer fired; nullopt if it was not running.
+  [[nodiscard]] std::optional<Firing> take_fire() {
+    return std::exchange(due_, std::nullopt).transform([this](const Due& due) {
+      return Firing{.at = due.at, .callback = fired_};
+    });
   }
 
  private:
@@ -146,9 +151,10 @@ void ManualTimerSource::advance(milliseconds by) {
     return next == due_by_end.end() ? nullptr : *next;
   };
   while (ManualTimer* const timer = next_due()) {
-    time_->now = timer->due()->at;
-    const Callback callback = timer->take_fire();
-    (*callback)();
+    if (const auto firing = timer->take_fire()) {
+      time_->now = firing->at;
+      (*firing->callback)();
+    }
   }
   time_->now = end;
 }

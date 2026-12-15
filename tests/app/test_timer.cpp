@@ -42,7 +42,7 @@ TEST_CASE("Manual timers fire in order of due time, then of start",
   ManualTimerSource time{start};
   std::vector<std::string> fired;
   std::vector<mov::core::Time> seen_at;
-  const auto record = [&](std::string name) {
+  const auto record = [&](const std::string& name) {
     return [&fired, &seen_at, &time, name] {
       fired.push_back(name);
       seen_at.push_back(time.now());
