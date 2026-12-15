@@ -26,6 +26,10 @@ target_sources(mov_core PRIVATE series_ops.cpp datum_shift.cpp unit_system.cpp)
 # daily series.
 target_sources(mov_core PRIVATE daily_series.cpp provider_usgs.cpp)
 
+# The app's queries and their default products, and the station types
+# (docs/gui-design.md sections 4.7 and 5.2).
+target_sources(mov_core PRIVATE query.cpp)
+
 # Tide engine (docs/harmonics-engine.md section 2): constituents, the
 # built-in catalogue, SP 98 astronomy and the yearly nodal scheme.
 target_sources(mov_core PRIVATE tide/astronomy.cpp tide/constituent.cpp tide/year_arguments.cpp)

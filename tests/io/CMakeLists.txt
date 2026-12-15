@@ -380,6 +380,9 @@ mov_add_test(
         test_json_write.cpp
     LIBRARIES mov::io nlohmann_json::nlohmann_json ZLIB::ZLIB
 )
+# GeoJSON for the map's station sources (docs/gui-design.md section 5.2):
+# the golden file in tests/fixtures/io/geojson/, parsed back with nlohmann.
+mov_add_test(mov_io_geojson_tests SOURCES test_geojson.cpp LIBRARIES mov::io nlohmann_json::nlohmann_json)
 # The series JSON (docs/series-json.md), golden files in
 # tests/fixtures/io/series_json/.
 mov_add_test(mov_io_series_json_tests SOURCES test_series_json.cpp LIBRARIES mov::io)

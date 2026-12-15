@@ -143,6 +143,9 @@ target_sources(
         wire/coops_catalog.cpp
 )
 
+# GeoJSON for the map's station sources (docs/gui-design.md section 5.2).
+target_sources(mov_io PRIVATE geojson.cpp)
+
 # GitHub's latest release (docs/providers-design.md section 6.8): the update
 # check's target and body reader.
 target_sources(mov_io PRIVATE json/github.cpp)

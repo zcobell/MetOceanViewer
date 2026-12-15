@@ -501,6 +501,8 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `DailySeries::make` | `ConstructionError` |
 | `unit_in`, `convert(TimeSeries, UnitSystem)` | `UnitError` |
 | `convert(DailySeries, …)` | `DailyUnitError` (`UnitError`'s alternatives and `StatisticNotConvertible`) |
+| `range_at` / `make_request` | `RangeOutOfBounds` / `QueryProblem` (`RangeOutOfBounds`, `coops::NotOffered`, `usgs::NotOffered`) |
+| `parse_station_type` | `StationTypeTokenError` |
 
 Errors carry no text; `core` and `io` have no `describe`. The English sentences of
 io's and fetch's errors and warnings live in one Qt-free place, `fetch/describe.hpp`,
@@ -687,6 +689,58 @@ station netCDF writer refuses the same (`on_unit_scale(CellMethod)`; a CLI test 
 that it agrees with core's `on_unit_scale` on every code). An identity map that renames the
 unit (hPa to mb) applies to every statistic, keeps the samples bit for bit and rewrites the
 unit.
+
+### 2.15 Queries and station types — `provider/query.hpp`, `provider/query_defaults.hpp`, `provider/station_type.hpp` (Phase 4 G2)
+
+What the app's Query tab asks and how each catalog station is typed (`docs/gui-design.md`
+§4.2, §4.7, §5.2). Both are in core so the CLI can use them (D70, D77).
+
+- **Query.** One struct per provider holds what a request needs; units and the display
+  zone only change how a result is shown and stay in the view. The range is a
+  `QueryRange`: `Latest{WindowSpan}` (a preset; it ends at now floored to the minute) or
+  `Between{TimeRange}` (Custom). `range_at(range, now)` resolves it and is
+  `RangeOutOfBounds` only when the floored end or the begin leaves ±`max_abs_time_ms`.
+  - `coops::Query{range, product, datum}`: `ProductChoice` is a product without its
+    datum (the three level kinds, `Meteorological`, `AirGap`), and the datum is
+    `Required`. It is kept while a met product is chosen, so choosing water level again
+    brings it back. `product_of(choice, datum)` builds the `Product`.
+  - `usgs::Query{range, series}`: an `optional<ByParameter>`, `nullopt` until a series is
+    chosen. Continuous values only, since a day range is the site's calendar days, which
+    core never derives from instants (D34).
+  - `ndbc::Query{range}`: every column comes in one request, so the column shown is the
+    view's choice.
+- **`make_request(station, caps, query, now)`** returns the provider's request type or a
+  `QueryProblem` (`RangeOutOfBounds`, `coops::NotOffered`, `usgs::NotOffered`). The range
+  is checked first, then `offered`. With no series named, USGS takes `default_series`, or
+  `NotOffered::parameter` when the site has none. USGS `caps` must be the site's metadata
+  series (`UsgsProvider::series`), not the catalog's D33 subset. NDBC refuses only a
+  range; its `caps` parameter is there so the three overloads have one shape. CO-OPS and
+  NDBC are constexpr. Each result converts to `ProviderRequest`, the variant of the three
+  request types.
+- **Defaults** (§4.7), each an order of preference and the first entry the station offers:
+  - `coops::default_datum` takes the first offered datum of MLLW, MHHW, MHW, MTL, MSL,
+    MLW, NAVD88, IGLD85, STND. STND is last and always offered, so the function is total.
+  - `coops::default_product` tries water level first: the 6-minute pair, the hourly pair,
+    observed at 6 minutes, hourly and 1 minute, then predictions at 6 minutes. Then the
+    met products at 6 minutes (wind, pressure, air and water temperature, then the rest),
+    and air gap last. Every candidate is checked at the default datum. The result is
+    `nullopt` for a station that offers none of them.
+  - `usgs::default_series` tries 62620, 62619, 00065, then 00060, each with an
+    instantaneous Primary series, at the sublocation `map_default` picks.
+  - `ndbc::default_column(available)` takes WSPD, WVHT, PRES, ATMP, then WTMP.
+- **Station types** (D70). `StationType` has one enumerator per type of every provider,
+  and `TypeSet = EnumSet<StationType>`. `station_type_table` gives each type's provider
+  and token (`water_level`, `met`, `air_gap`, `predictions`, `stream`, `buoy`, `fixed`).
+  A `static_assert` checks that the table is indexed by enumerator, that each token is
+  unique and an identifier, and that each provider's rows form one run.
+  `station_types_of<P>()` lists P's types in table order. `parse_station_type<P>(token)`
+  is `unknown` or `other_provider` (for the CLI's `--type` usage error).
+  `station_types(caps)` assigns the types:
+  - CO-OPS: water level, met and air gap by their sensors. Predictions only when the
+    station has none of them and harmonic predictions (`any_interval`). A station that
+    serves none of these, such as a subordinate station without sensors, has no type.
+  - USGS: every site is `stream`.
+  - NDBC: `buoy` when the platform type is exactly `buoy`, else `fixed`.
 
 ## 3. HWM statistics — `hwm.hpp`, `hwm_stats.hpp` (D16, D17, D25)
 
@@ -1526,6 +1580,20 @@ found) and provoke `database_unavailable` with a file named `proj.db` that is no
 database, because a search path *adds* nothing to what PROJ also tries. PROJ logging is
 off (`PJ_LOG_NONE`). Goldens: `tests/io/utm_reference.py` computes UTM 15N (Krueger
 series, GRS80) and Web Mercator without PROJ; the tests agree to 1e-7 degrees.
+
+### 5.10 GeoJSON — `geojson.hpp` (Phase 4 G2)
+
+`format_point_features(span<const PointFeature>)` writes the map's station sources
+(`docs/gui-design.md` §5.2): a `FeatureCollection` on one line without white space, feature
+*i* from input *i*. Each feature is a `Point`, longitude then latitude in the shortest
+text that reads back as the same double (`json_text::append_shortest`). Its properties
+are booleans in the given order; of two with one name the first is written, so a name
+appears once. A `PropertyName` is a lower-case ASCII identifier of at most 32 characters
+that holds its own characters. It needs no escaping and reads the same in a MapLibre
+`["get", name]` expression. The writer uses `std::format` and the JSON text helpers, not
+nlohmann. It parses nothing, so it has no fuzz target. The tests compare a golden file
+(`tests/fixtures/io/geojson/`) and parse the output back with nlohmann, exactly, for
+2,000 seeded random points and the extremes of a double.
 
 ---
 
