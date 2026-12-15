@@ -929,12 +929,16 @@ A pick is `nearest_in_mercator` within 8 px; a view count is `for_each_in` over 
 
 | | 17,000 | 40,000 | 150,000 |
 |---|---|---|---|
-| build from `Location`s (projection included) | 2.3 ms | 6.5 ms | 26.7 ms |
-| build from Mercator points | 1.8 ms | 4.0 ms | 17.3 ms |
-| one pick, zoom 4: index / brute force | 0.36 µs / 77 µs | 0.46 µs / 188 µs | 0.56 µs / 684 µs |
-| one pick, zoom 12: index / brute force | 0.30 µs / 75 µs | 0.37 µs / 177 µs | 0.42 µs / 675 µs |
-| one view count, zoom 5: index / brute force | 17 µs / 75 µs | 43 µs / 170 µs | 159 µs / 663 µs |
-| one view count, zoom 10: index / brute force | 0.58 µs / 58 µs | 0.82 µs / 139 µs | 1.7 µs / 527 µs |
+| build from `Location`s (projection included) | 2.7 ms | 6.3 ms | 27.4 ms |
+| build from Mercator points | 1.9 ms | 4.7 ms | 23.8 ms |
+| one pick, zoom 4: index / brute force | 0.40 µs / 86 µs | 0.49 µs / 192 µs | 0.61 µs / 746 µs |
+| one pick, zoom 12: index / brute force | 0.31 µs / 81 µs | 0.42 µs / 191 µs | 0.47 µs / 739 µs |
+| one view count, zoom 5: index / brute force | 20 µs / 87 µs | 44 µs / 180 µs | 175 µs / 721 µs |
+| one view count, zoom 10: index / brute force | 0.73 µs / 69 µs | 0.90 µs / 152 µs | 1.8 µs / 567 µs |
+
+The host is shared with other builds (the run held the build lock, not the machine): an
+earlier run of the same brute force came out 8 to 10 % faster, so read the table to about
+10 %.
 
 A zoom-5 view spans about 35° of longitude and covers most of the clustered band, so it
 reports a large share of all points: its time grows with n (×9 from 17,000 to 150,000), as
