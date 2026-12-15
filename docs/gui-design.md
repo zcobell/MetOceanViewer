@@ -1,0 +1,1609 @@
+# MetOceanViewer v5 — Phase 4 design: the map shell
+
+Status: **proposed, revision 2** (2026-12-15). Nothing here is built. Revision 1 was reviewed
+by architecture-clarity-reviewer, uncle-bob-martin and bryce-lelbach; the owner answered its
+questions as plan decisions 70–87. §13 maps each review finding to where it is resolved.
+
+Inputs: `docs/rearchitecture-plan.md` (plan), `docs/providers-design.md` (PD),
+`docs/station-catalog.md` (SC), `docs/harmonics-engine.md` (HE), `docs/cli.md`,
+`docs/packaging.md`, and the skeleton in `src/ui/`.
+
+**Evidence that is not in the repository.** The de-risking prototypes and the approved
+whole-app mockup stay out of the repository (D79). The measurements this page relies on are
+in §2.2, and the screens are described in §6.6. Every frame time in §2.2 was measured on
+Mesa llvmpipe, a software renderer, in a 1600 × 1000 window. Those numbers rank designs and
+show by what factor they differ. They say nothing about what a user with a GPU will see; the
+real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
+
+| Tag | Meaning | Defined in |
+|---|---|---|
+| `D#` | owner decision | plan §6 |
+| `S#` | this page's own decision | §0.2 |
+| `G#`, `GP`, `GC`, `GV`, `GH1`, `GH2`, `GM` | Phase 4 work package | §9 |
+| `W-K`, `H9` | keychain and tides-provider work packages | PD §12 (W-K is scheduled in §9) |
+| `F#` | review finding on revision 1 | §13 |
+| `P14`, `B23` | PD's startup decision; the legacy update-dialog bug | PD §0, PD §11.1 |
+
+---
+
+## 0. Decisions
+
+### 0.1 Owner decisions applied here
+
+| D | In short | Where |
+|---|---|---|
+| 49, 80 | House design system: tokens, Inter, Material Symbols, controls on Qt Quick Templates (Basic is the fallback style), map controls at the window edge, system color scheme with Unknown as light, user override | §6 |
+| 50 | Left rail with Data and Query tabs | §4.7, §6.6 |
+| 51, 71 | Pairing by spherical great-circle distance, default tolerance 100 m (pairing itself is Phase 6) | §5.3 |
+| 55, 74 | Add data adds silently when nothing needs asking; Phase 4 loads station netCDF (three dialects) and IMEDS only | §4.9 |
+| 56 | Project colors come from a fixed palette (the per-layer override is Phase 6) | §6.1 |
+| 59 | Several stations compared at once; needs its own mockup before Phase 5 | §1.3, GM |
+| 60, 70 | Tide predictions are a series on each gauge; station layers switch per station type (CO-OPS air gap is its own type; NDBC buoys and fixed stations); harmonic prediction stations without a gauge are their own type, off by default, and subordinate ones stay out; the CLI's `stations list` lists every type and gains `--type` | §5.2, GC |
+| 61, 81 | Basemap follows the theme, the user's choice overrides it, no offline basemap; a basemap whose terms forbid this use is dropped | §5.1 |
+| 62, 84 | Favorites and recents are per user; no remembered query per favorite | §4.8 |
+| 63, 75 | Ctrl K, Ctrl O, Ctrl ⇧ O (Command on macOS); on macOS also a native menu bar | §6.6 |
+| 64 | No clustering | §5.2 |
+| 65 | Frosted panels with an Auto/On/Off setting | §6.5, GH2 |
+| 66, 83 | Non-file drags deferred; dropped folders refused with a message | §4.9 |
+| 69 | Real-hardware chart check before Phase 5 | GH1 |
+| 72, 85 | QML tested from a C++ harness, no Qt Quick Test; screenshot tests check targeted pixels | §8 |
+| 73, 78 | User defaults seed each session's values; snapshot and restore wait for Phase 6, and Phase 4 keeps only the table of which values are per user and which per session | §4.10 |
+| 76 | Update check on from first launch; the first-run card says so | §4.11, §6.6 |
+| 77 | Qt-free presentation logic in its own layer between `fetch` and `app`, under core's coverage gate | §3.1 |
+| 79 | The mockups and the prototype report stay out of the repository; this page stands on its own text | §2.2, §6.6 |
+| 82 | Loading progress is a simple count | §4.3 |
+| 86 | Storage setting covers the map tile cache only | §5.1 |
+| 87 | Settings file read synchronously once in `main()`, the one allowed exception; the final save goes through the background writer | §4.10 |
+
+### 0.2 This page's decisions
+
+| # | Topic | Decision |
+|---|---|---|
+| S1 | Layers | `view` (new, Qt-free) holds presentation rules; `app` holds Qt Core state and orchestration with no Qt Gui, Qml or Quick; `ui` holds QML, map glue and the QML registration of `app` types. Linking and include rules enforce this (§3.3). |
+| S2 | QML access | The root window takes `AppState` as a required initial property. Panels take the view-models they use as required properties. The only QML singletons are `Tokens` and `Icons`. |
+| S3 | Chain shape | Every kept, cancellable future ends in a GUI-thread stage; `cancelChain()` never crosses a pool stage. CPU work after a fetch is a separate pool task that is dropped by generation and never cancelled through a chain (§3.4, §4.3). |
+| S4 | Serial queues | One `providers::SerialQueue` type, shared with the CLI, runs netCDF work and settings writes, one task at a time, with stop tokens (§3.4). |
+| S5 | Spatial index | `core::PointIndex`: a static flat k-d tree over Web Mercator (§5.3). |
+| S6 | Picking | `view::pick`, a pure function over the same marker-radius table the map style is generated from. QML passes pointer positions, never handles (§5.3). |
+| S7 | Station layers | One GeoJSON source per provider, with a boolean property per station type; one style layer per visual kind, filtered by the enabled types (§5.2). |
+| S8 | Fetch timeout | A stall timeout (no progress for 120 s, injectable), not a fixed deadline (§4.3). |
+| S9 | Errors | Selection fetch errors show in the Details panel with its Retry. Toasts are for background events and for actions the user started elsewhere (§4.6). |
+| S10 | Plain text | Every text element is a house text component with `textFormat: Text.PlainText`, enforced by a source gate (§3.3). |
+| S11 | Icons | Material Symbols addressed by codepoint through a generated `Icons` singleton; the font is subset to the icons used (§7). |
+| S12 | Naming | A `QAbstractListModel` subclass ends in `ListModel`. Other view-model `QObject`s are plain nouns (`Selection`, `Query`, `Details`, `MapCamera`). |
+
+---
+
+## 1. Scope
+
+### 1.1 Delivered in Phase 4
+
+1. Layers `view` and `app`, the composition in `ui`, and the provider changes the app needs
+   (GP).
+2. Station layers per provider and per station type (D70). CO-OPS prediction stations
+   without a gauge are added to the catalog (GC). The layers are toggled and counted in the
+   Data tab and refreshed in the background (PD §6.7).
+3. Selection by click, keyboard, search, favorites and recents. Hover and selection rings
+   and labels.
+4. The Data/Query rail (D50) and the Details panel: header, headline statistics
+   (`core::quick_stats`, `core::residual`), series list, fetch state (count, Cancel, Retry,
+   error). Phase 5 fills the chart slot.
+5. The design system: tokens, fonts, icons, house controls, color scheme, frosted cards.
+6. Settings dialog and store. The USGS key and the Mapbox token go in the keychain (W-K).
+7. Search, favorites and recents.
+8. Add data for station netCDF and IMEDS (D74), with every entry point and the drop overlay.
+9. Basemaps per theme with the user's override (D61), map controls, scale bar, the native
+   macOS menu bar (D75).
+10. The update check, on from first launch (D76), with plain-text release notes (B23).
+11. `metocean-data fetch --progress` (D43, D82).
+12. Gates before Phase 5: the chart benchmark on real hardware (GH1, D69), the frost and map
+    run (GH2), and the compare mockup (GM, D59).
+
+### 1.2 Deferred
+
+| What | Phase |
+|---|---|
+| Charts (Qt Graphs with our overlays, D67), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
+| Several stations compared at once (D59) | 5, after GM |
+| Options pane of Add data, ADCIRC, D-Flow FM, generic netCDF, HWM files | 6 |
+| Pairing (D51, D71), datum shift by hand (D52), skill statistics (D53), HWM layer and classes (D54), project colors overridden (D56) | 6 |
+| Sessions: `.movs` (D57), snapshot and restore (D78), the legacy `.mvs` importer | 6 |
+| Screen-reader passes on each OS | 6 |
+| Tide predictions from a harmonics file (HE §9.2); they join the prediction type of §5.2 | with H9 |
+| Non-file drags (D66) | after parity |
+
+### 1.3 What Phase 4 leaves ready
+
+| Seam | Phase 4 provides | Used by |
+|---|---|---|
+| `app::SeriesListModel` | the selection's series as values, each with label, quantity, unit, datum, color role and visibility | Phase 5 chart model, export |
+| Details chart slot | a `Loader` whose item takes `series`, `displayZone` and `unitSystem` as required properties; Phase 4 loads a placeholder | Phase 5 `ChartView` |
+| `ModalHost` | an in-window modal with a scrim, Escape and focus return | expanded chart (D58) |
+| `view::StationRef` | the identity of anything selectable on the map | D59 compare, Phase 6 layers |
+| `app::ProjectLayerListModel` | project layers with kind, palette slot, visibility and payload | Phase 6 model and HWM layers |
+| `core::PointIndex`, `core::distance` | the index and the distance that pairing will use | Phase 6 pairing |
+| `app::AddData` | detection, per-file status, the silent-add rule | Phase 6 options pane |
+| Per-user / per-session table (§4.10) | which value belongs where | Phase 6 session format |
+| `Tokens` | series colors, the 8-class HWM ramp, the project palette | Phases 5 and 6 |
+
+`Selection` stays a single `std::optional<StationRef>` until the D59 mockup says what
+comparing several stations looks like.
+
+---
+
+## 2. Facts this page rests on
+
+### 2.1 APIs (checked 2026-12-15)
+
+Checked against the installed Qt 6.11.3 (`~/Qt/6.11.3/gcc_64`) and against maplibre-native-qt
+at the pinned commit `c3485f3a` (library 4.0.0). MapLibre paths are given relative to that
+repository; "qmltypes" means a module's `plugins.qmltypes`.
+
+| Fact | Where |
+|---|---|
+| `import MapLibre.Location 4.0` provides `Style` (attached `MapLibre.style`), `SourceParameter`, `LayerParameter` (`layout`, `paint`, `setLayoutProperty`, `setPaintProperty`), `FilterParameter` (`expression`) and `ImageParameter` (`source`). There is no `queryRenderedFeatures` and no feature state. | `QMapLibre/map.hpp` (no match); the plugin's qmltypes |
+| A GeoJSON source forwards only `data`, so the cluster options never reach MapLibre. A `QString` value is transcoded with `toUtf8()` on the GUI thread; a value starting with `:` is read as a Qt resource. | `src/core/style/source_style_change.cpp:51-63` |
+| `addImage(id, QImage)` takes no pixel ratio and has no SDF flag. | `src/core/style/image_style_change.cpp:31` |
+| Style changes queued on the GUI thread are applied during the scene-graph sync, while the GUI thread is blocked. | `src/location/qgeomap.cpp:140-141, 379-387` |
+| On every style load (`MapChangeWillStartLoadingMap`), every parameter is queued again and re-applied, sources included. A basemap switch therefore re-parses every GeoJSON source. | `src/location/qgeomap.cpp:467-487` |
+| Plugin parameters: `maplibre.api.provider`, `.api.base_url`, `.api.key`, `.map.styles` (each style becomes a map type), `.cache.memory`, `.cache.directory`, `.cache.size`, `.items.insert_before`, `.client.name`, `.client.version`. | `src/location/qt_mapping_engine.cpp:86-95` |
+| Qt Location `Map` has `toCoordinate`, `fromCoordinate`, `visibleRegion`, `activeMapType`, `supportedMapTypes`, `maximumTilt`, `bearing`, `tilt` and `mapReady`. `MapView` adds two `DragHandler`s (one of them tilts), a `PinchHandler` and a `WheelHandler`. A map's `plugin` is set once. | `qml/QtLocation/plugins.qmltypes`; `qml/QtLocation/MapView.qml:128, 166` |
+| `QQuickWindow` has `rhi()`, `swapChain()`, `graphicsApi()`, and the signals `sceneGraphInitialized`, `sceneGraphInvalidated`, `beforeFrameBegin`, `afterFrameEnd` and `frameSwapped`. GPU timings come from `QRhiCommandBuffer::lastCompletedGpuTime()` when `QQuickGraphicsConfiguration::setTimestamps(true)`. | `QtQuick/qquickwindow.h:148-193`; `QtGui/6.11.3/QtGui/rhi/qrhi.h:1763`; `QtQuick/qquickgraphicsconfiguration.h:38` |
+| `QRhi::driverInfo()` and `QRhiDriverInfo::CpuDevice`. On OpenGL, llvmpipe reports `UnknownDevice` (seen in the prototype), so the device name has to be checked as well. | `qrhi.h:1818, 1990` |
+| `QStyleHints::colorScheme` can be written and reset (`unsetColorScheme` writes `Unknown`); writing it only asks the platform. `QAccessibilityHints::contrastPreference` exists from 6.10. Qt 6.11 has no reduced-motion hint. | `QtGui/qstylehints.h:57-60, 104-106`; `QtGui/qaccessibilityhints.h` |
+| `Accessible` has `role`, `name`, `labelledBy` and `announce(message, politeness)` (6.8). | `QtQuick/6.11.3/QtQuick/private/qquickaccessibleattached_p.h:56-61, 244` |
+| `QTest::keyClick` and the mouse helpers call `qApp->processEvents()`. | `QtTest/qtestkeyboard.h:46`, `qtestmouse.h:128, 202` |
+| `QFuture<void>` converts implicitly from any `QFuture<U>`. `then(context, f)` runs on the context's thread and is dropped if the context dies. `unwrap()` cancels the nested future only if the outer one was cancelled before the nested one was taken. | `QtCore/qfuture.h:47-55, 142`; `qfuture_impl.h:837-885` |
+| `QPromise::isCanceled()` is a poll. `QtConcurrent::task(f).withPriority(p).onThreadPool(pool).spawn()`. | `QtCore/qpromise.h:80`; `QtConcurrent/qtaskbuilder.h:27-39` |
+| `QML_FOREIGN`, `QML_NAMED_ELEMENT`, `QML_UNCREATABLE`, `QML_VALUE_TYPE` and `QML_STRUCTURED_VALUE` are defined in the header-only `QtQmlIntegration`. `qt_extract_metatypes(target)` writes a target's metatypes and exposes them through `INTERFACE_QT_META_TYPES_BUILD_FILE`. A QML module's type registrar reads the metatypes of the targets it links (`--foreign-types`). | `QtQmlIntegration/qqmlintegration.h:76-83, 177`; `lib/cmake/Qt6Core/Qt6CoreMacros.cmake:1352`; `lib/cmake/Qt6Qml/Qt6QmlMacros.cmake:4294-4297` |
+| A Templates `MenuBar` exists (6.7). Since 6.8 a Controls `MenuBar` is native where the platform supports it; `Qt::AA_DontUseNativeMenuBar` turns that off. | Templates qmltypes; `QtCore/qnamespace.h:449`; doc.qt.io `qml-qtquick-controls-menubar.html` |
+| `QSettings` is reentrant: separate objects on different threads may use the same file. `status()` reports access and format errors. | `QtCore/qsettings.h:40, 117`; doc.qt.io `qsettings.html` |
+| A modal in-window popup blocks drops onto items beneath it. A `DropArea` parented to `Overlay.overlay` with a high `z` receives every drop and takes no mouse or key input. | Prototype (drops injected with `QWindowSystemInterface::handleDrag`/`handleDrop`) |
+| CO-OPS `stations.json?type=tidepredictions` lists 3,502 stations: 1,260 harmonic (R) and 2,242 subordinate (S). Every record has `name`, `lat` and `lng`. The 238 water-level gauges marked tidal are type R. A subordinate station serves high and low waters only, which `core::offered` refuses at every interval. | PD §1.1; `tests/fixtures/io/coops_metadata/stations_tidepredictions.seed`; `src/core/include/mov/core/provider/capabilities.hpp:114-121` |
+
+### 2.2 Prototype measurements (llvmpipe, 1600 × 1000, not in the repository)
+
+| Subject | Measured |
+|---|---|
+| The basemap alone | 39–47 ms per frame while panning and zooming |
+| 17,000 circles plus 3,000 symbols as style layers | about 9 ms extra per frame; 45,000 features about twice that, 160,000 about six times |
+| 2,000 `MapQuickItem`s | more than twice the cost of 20,000 style-layer features, growing per item |
+| GeoJSON for 20,000 features | built in 21 ms, 3.2 MB |
+| Installing or replacing a source | one long frame for the parse: about 0.1 s at 20,000 features, 0.25 s at 45,000, 2 s at 160,000; layers visible about 0.25 s after the hand-over |
+| Hit-test, hash grid over Web Mercator cells | 1–2 µs per query for the nearest feature within 8 px |
+| Selection as a one-feature source with a ring layer | on screen within about 0.2 s (polled every 0.1 s); a `FilterParameter` on the big source works too and is no faster |
+| Frosted cards, one blur per card | 14, 24 and 26–38 ms extra for 1, 3 and 5 cards |
+| Frosted cards, one shared quarter-resolution blur | 10–18 ms extra, whatever the number of cards; 1/8 resolution is no cheaper, 1/2 and full resolution cost 7–14 ms more. It looks no different from full resolution. |
+| Opaque cards | 4–5 ms for five (text and shadows) |
+| Color scheme | `Unknown` under xcb without a desktop, on the offscreen platform, and with GNOME or KDE but no D-Bus |
+
+---
+
+## 3. Layering
+
+### 3.1 The layers
+
+```text
+core <- io <- fetch <- providers <- view <- app <- ui        cli: core, io, fetch, providers
+Qt-free: core, io, fetch, view    app: Qt Core and Concurrent (+ QtKeychain)    ui: the rest
+```
+
+`view` comes after `providers` in `MOV_LAYERS` and is listed in `MOV_QT_FREE_LAYERS`. The
+Qt-free check is transitive (`cmake/Layering.cmake`, `_mov_find_violations`), so `view` cannot
+link `providers` either: it depends only on `core`, `io` and `fetch`. Its place after
+`providers` in the list only lets `app` link it, which still fits D77's "between `fetch` and
+`app`". Nothing below `view` may link it. The CLI's allowed list does not include it, so a
+design change never touches what the CLI links (D77).
+
+| Layer | Phase 4 content |
+|---|---|
+| `core` | the station-type table and `station_types` (§5.2; shared with the CLI's `--type`), `PointIndex`, Web Mercator, `distance` and `initial_bearing` (§5.3), `make_request` and `QueryProblem`, default product orders (CO-OPS product and datum, USGS parameter, NDBC column) |
+| `io` | `format_point_features`, a GeoJSON writer (§5.2). The CO-OPS prediction-list parser keeps name and position (GC). |
+| `providers` | GP: `SerialQueue` (§3.4); `cancel_unfinished` and `run_guarded`, moved from `src/cli/qt/session.hpp:79-103`; cache hits finished on the Network's thread; `CatalogStore::refresh` reworked (§4.5) |
+| `view` | `StationRef` and `LayerId`; each type's default visibility (§5.2); the marker radius table and `pick` (§5.3); `build_station_payload` (§5.2); time-range presets; CO-OPS product menu rows; palette slots; `resolve_dark` and `frosting_enabled` (§6); `parse_user_settings` and `serialize_user_settings` (§4.10); the watchdog decision (§6.5) |
+| `app` | composition objects and view-models (§4), `SettingsStore`, `SettingsWriter`, `SecretStore`, `Clock` and timers, search folding, messages; `configure_projection_data`, moved from `ui` as its header asks (`src/ui/include/mov/ui/startup.hpp:37-39`) |
+| `ui` | QML modules `MetOceanViewer.Design` and `MetOceanViewer`; the composition function; font registration; `QML_FOREIGN` registrations; map glue (`SpriteAtlas`, style expressions, `css()`); `RenderEnvironment` and the frame watchdog |
+
+Rule for reviewers: a function that needs no `QObject`, signal or Qt type goes down. Domain
+rules go to `core`; presentation rules go to `view`. `app` converts, schedules and holds
+state.
+
+### 3.2 QML registration
+
+`app` headers carry no QML macros and do not include QtQmlIntegration. A type that needs QML
+registration has to see the QML integration macros, and the registrar has to run in a QML
+module. Keeping both in `ui` lets `app` and its tests build against Qt Core alone. `ui`
+registers each exposed type with a foreign declaration compiled into the `MetOceanViewer`
+module:
+
+```cpp
+// src/ui/qml_types/app_types.hpp (in qt_add_qml_module SOURCES)
+struct SelectionForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::Selection)
+  QML_NAMED_ELEMENT(Selection)
+  QML_UNCREATABLE("Created by the composition")
+};
+```
+
+The registrar finds `mov::app::Selection` in `mov_app`'s metatypes:
+- `src/app/CMakeLists.txt` runs `qt_extract_metatypes(mov_app)` (with `AUTOMOC`);
+- `mov_ui_qml` links `mov_app`, which gives the registrar `--foreign-types`.
+
+Value types crossing into QML are `Q_GADGET`s in `app`, registered in `ui` with
+`QML_FOREIGN`, `QML_VALUE_TYPE` and `QML_STRUCTURED_VALUE`:
+- `GeoPoint{lat, lon}`;
+- `ViewBox{GeoPoint northWest, GeoPoint southEast; double widthPx, heightPx}`.
+
+QML writes them as `({lat: c.latitude, lon: c.longitude})`. Nothing in `app` takes a
+`QGeoCoordinate` or four loose doubles.
+
+G0 proves the pattern on one object type and one value type, qmllint clean at
+`MaxWarnings=0`, before anything else is built on it.
+
+### 3.3 CMake and gates
+
+- `mov_add_module(view …)`, Qt-free, under the 90 % gate of `src/core`, `src/io` and
+  `src/fetch`.
+- `mov_add_module(app … PUBLIC_LINK mov::providers mov::view Qt6::Core PRIVATE_LINK
+  Qt6::Concurrent qt6keychain)`. App tests construct a `QCoreApplication` and link only Qt
+  Core and Concurrent.
+- **Link rule.** `Layering.cmake` gains a per-layer list of forbidden Qt modules, matched
+  like the existing tokens: `MOV_LAYER_app_QT_FORBIDDEN Gui Qml QmlIntegration Quick
+  QuickControls2 QuickTemplates2 Location Positioning Widgets Graphs`. Each pattern is
+  anchored to a whole module name (`^Qt6?::Qml$`, `Qt6Qml(\.|$)`, …), so `Qml` never matches
+  `QmlIntegration` by prefix. A case in `tests/cmake/layering` links `Qt6::Qml` into an `app`
+  target and must fail the configure.
+- **Include rule.** `CheckQtFreeSources.cmake` becomes `CheckQtIncludes.cmake`. It still
+  rejects every Qt include in the Qt-free layers. For `app` it rejects module-qualified
+  includes of the forbidden modules: `<Qt(Gui|Qml|QmlIntegration|Quick|QuickControls2|QuickTemplates2|Location|Positioning|Widgets|Graphs)(/[^>]*)?>`.
+  Class headers such as `<QColor>` need no rule: their directories are not on `app`'s include
+  path, so they fail to compile. `tests/cmake/qt_include` gains an `app` case.
+- **`qml_plain_text`** (S10, with a `_rejects_violations` twin):
+  - Outside `src/ui/qml/design/`, it rejects any element whose type is exactly `Text`,
+    `Label`, `TextEdit` or `TextArea` (matched as `(^|[\s{:;])(Text|Label|TextEdit|TextArea)\s*\{`;
+    `TextLabel {` and `T.Label {` do not match).
+  - Everywhere, it rejects `Text.RichText`, `Text.StyledText`, `Text.MarkdownText` and
+    `Text.AutoText`.
+  - Inside the design directory, each text element's block must set
+    `textFormat: Text.PlainText`. `Text` defaults to `AutoText`, which renders markup it
+    detects.
+  - The script matches braces, like the other source gates.
+- Existing gates also cover the new code: `no_blocking_calls`, `no_ignore_ssl_errors`,
+  clang-tidy, `all_qmllint`, `qml_format`.
+
+### 3.4 Threads and executors
+
+| Thread | Runs |
+|---|---|
+| GUI thread | all `app` state, every view-model, the `Network` and every provider `fetch` (PD §6.4), QML |
+| global pool | payload builds, display derivation of fetched series, search (if G11's measurement says so), sprite encoding and writes, catalog reads and settles inside providers |
+| netCDF queue (`SerialQueue`) | `io::detect_file` and every netCDF read; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
+| settings queue (`SerialQueue`) | `QSettings` writes and `sync()` |
+| render thread | MapLibre (style changes applied during sync), shaders, watchdog timestamps (§6.5) |
+
+Values cross threads by move. Shared immutable data crosses as `shared_ptr<const T>`: catalogs,
+payloads, raw fetched series. No `QObject` pointer crosses.
+
+Two chain rules, checked in review and pinned by the stress tests of §8:
+
+1. **CPU work is a pool task**: `QtConcurrent::run` or `then(QtFuture::Launch::Async, …)`,
+   never a GUI-thread continuation.
+2. **A future that is kept so it can be cancelled ends in a GUI-thread stage** `then(context,
+   …)`. `cancelChain()` is called only on such a future, and only while it is unfinished
+   (`cancel_unfinished`). A pool stage is never part of a chain that is cancelled. Work after
+   it is a new task, dropped by generation.
+
+Rule 2 avoids the case where Qt 6.11.3's `cancelChain()` deadlocked on a self-held mutex:
+a chain whose parent, a pool task, had finished (`src/cli/qt/session.hpp:92-102`). GP finds
+the root cause before G10b builds on the pattern (§9).
+
+**`SerialQueue`** (providers, GP; replaces the CLI's one-thread writer pool,
+`src/cli/qt/runner.cpp:142-150`):
+- `post(Priority, F) -> QFuture<T>`, where `F` is `T(core::StopToken)`. The token polls the
+  task's `QPromise::isCanceled()`, so the owner stops a task with `future.cancel()` on the
+  task's own future (not a chain). io readers take it through `ReadContext::stop`.
+- The queue keeps its own pending tasks, in a deque under its mutex. One worker runnable on
+  the pool takes the next task when it finishes one, so the deque drains without the event
+  loop. `High` priority goes to the front (file detection).
+- `clear()` cancels the promise of every pending (not yet running) task, so each one's future
+  reports cancelled. `stop()` cancels the running task's promise, which the task sees at its
+  next poll. The owner calls them; the queue never does on its own.
+- `run_guarded` turns a throw into a value.
+- The destructor neither clears nor stops. It joins: the worker drains whatever is still
+  queued, and the destructor of the queue's one-thread `QThreadPool` member waits for it, as
+  in the CLI's runner (`src/cli/qt/runner.cpp:142-150`).
+
+**Teardown order** (after `exec()` returns, in `AppServices`' destructor):
+1. **netCDF queue:** `clear()`, then `stop()`, then the join, which waits for the running read
+   to reach its next stop poll.
+2. **Settings writer:** stop the debounce timer, `clear()` the queued writes (not the running
+   one), enqueue the final snapshot (D87), then the join, which runs it. Destroying the queue
+   never cancels the final write.
+
+**Blocking and the house rule.** D87's settings read in `main()` is the one blocking I/O while
+the app runs. The queue joins happen in teardown, after the event loop has returned, with no
+window and no GUI work pending, so they are not GUI-thread waits in the sense of the house
+rule. The `no_blocking_calls` gate (`cmake/CheckBlockingCalls.cmake`) still passes:
+- it rejects any `waitFor[A-Z]…` call (so `QThreadPool::waitForDone`), `.wait(`,
+  `QFutureSynchronizer` and the like at any call site in `src/` and `tests/`;
+- the join is the implicit destructor of the `QThreadPool` member, so no such call site
+  exists in `providers`, `app` or `ui`.
+
+Consumers of a queue's future attach `then(context, …)` or `then(QtFuture::Launch::Async, …)`
+and never cancel through a chain.
+
+---
+
+## 4. Application objects
+
+### 4.1 Composition, ownership, wiring
+
+`ui::run_application(argc, argv)`, called by `main()`, composes the application:
+
+```text
+QGuiApplication; read settings (D87); fonts; graphics API
+AppServices  (owner; seen only by run_application)
+  Clock + TimerSource, SettingsStore, SettingsWriter(SerialQueue), SecretStore,
+  NetcdfQueue(SerialQueue), Network(QnamTransport), Coops/Usgs/NdbcProvider,
+  CatalogStore, UpdateCheck
+AppState     (composition only: owns the view-models, holds no logic)
+  Appearance, StationLayers, MapCamera, Selection, MapPointer, Query, SelectionFetch,
+  Details, StationSearch, FavoriteListModel, RecentListModel, NotificationListModel,
+  ProjectLayerListModel, AddData, ReleaseCheck, CatalogStartup
+QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
+```
+
+- **Destruction order:** first the engine, then `AppState` (the view-models), then
+  `AppServices`. `AppServices` destroys the `Network` first, which shuts its jobs down before
+  its transport (PD §6.4), and the serial queues last.
+- **Cancellation on destruction:** a view-model's destructor does not need `cancelChain()`.
+  Destroying the context drops its continuations, and the `Network`'s destruction cancels
+  the jobs.
+- **`AppState` keeps its plan name** (plan §2.3). It is composition only: each view-model is
+  built with references to just the services it uses, never to `AppServices`.
+- **Tests** build any subset with a `FakeTransport`, a manual clock and scratch directories.
+- **Startup owner:** `CatalogStartup::start()` (§4.5). `ui` calls it when the window is first
+  exposed.
+
+Wiring (each row: who calls or signals whom; the graph is acyclic except the one write
+marked ★):
+
+| Source | Signal or call | Consumer |
+|---|---|---|
+| `CatalogStartup` | `install(provider, payload)` | `StationLayers` |
+| `CatalogStartup` | `set_usgs_key` | `Network` |
+| `CatalogStartup` | `start()` after the installs | `ReleaseCheck` |
+| `CatalogStartup` | `catalogInstalled(provider)` | `FavoriteListModel`, `RecentListModel`, `StationSearch` (resolve, rebuild keys) |
+| QML map | `setView(ViewBox)` | `MapCamera` |
+| `MapCamera` | `settled(ViewBox)` (throttled, §5.4) | `StationLayers` (in-view counts) |
+| QML map | `tapAt(point)`, `hoverAt(point)`, keys | `MapPointer` |
+| `MapPointer` | `select(ref)` | `Selection` |
+| `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
+| `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `RecentListModel` |
+| `Query` | `requestEdited` (user edits only) | `SelectionFetch` |
+| `Query` | `displayChanged` (units, zone) | `Details` (re-derive) |
+| `SelectionFetch` | `seriesKnown(generation, SeriesSet)` ★ | `Query::adopt` (USGS menus; emits nothing) |
+| `SelectionFetch` | `outcome(generation, FetchOutcome)` | `Details` |
+| `Details` | `retry()`, `cancel()` | `SelectionFetch` |
+| any view-model | `post(Toast)` | `NotificationListModel` |
+| `Appearance` | `dark`, `frosted` | `Tokens` inputs (bound once in `Main.qml`) |
+| `RenderEnvironment` (ui) | renderer facts, watchdog trips | `Appearance` |
+| `StationLayers`, `ProjectLayerListModel` | payload changes | map glue (ui) |
+
+★ `Query::adopt` installs the USGS series menu and the parameter the fetch chose. It does not
+emit `requestEdited`, so no edge returns to `SelectionFetch`. A test asserts that.
+
+**A click, end to end:**
+1. The map's `TapHandler` calls `mapPointer.tapAt(point)`.
+2. `MapPointer` converts the point to Web Mercator with `MapCamera`'s current view and calls
+   `view::pick` over the visible layers' payloads (§5.3). It gets `{layer, feature}`, turns
+   that into a `StationRef` from the payload's table, and calls `selection.select(ref)`.
+3. `Selection::changed` reaches three consumers:
+   - `Query` rebuilds its menus from the station's capabilities and picks the defaults;
+   - `RecentListModel` records the station;
+   - `SelectionFetch` coalesces the change with any query change made in the same turn and
+     starts one fetch.
+4. The fetch's GUI stage (§4.3) emits `outcome(Fetched{raw})`.
+5. `Details` starts a pool derivation keyed on (raw, units, zone) and installs the result in
+   a GUI continuation (§4.4).
+6. The panel's bindings update.
+
+### 4.2 Strong types at the boundary
+
+- **`view::StationRef`** is a `std::variant` with these alternatives:
+  - `CatalogRef<Coops>`, `CatalogRef<Usgs>` and `CatalogRef<Ndbc>`, each `{StationId<P> id}`;
+  - `ProjectStationRef{LayerId layer; std::uint32_t station}`.
+
+  `LayerId` is a strong integer that a `ProjectLayerListModel` hands out. A `StationRef` never
+  holds an index into a catalog that a refresh may replace.
+- **QML holds no handles.** Picks happen in C++ from pointer positions (§5.3). Search,
+  favorite and recent rows are selected by row index, which the model validates against its
+  current contents. No id text travels from QML into C++.
+- **Time.** C++ uses `core::Time` and `core::TimeRange::make`. QML sees milliseconds since
+  the epoch only in the date pickers, converted at the view-model. The display zone is a
+  `QTimeZone`, for display only.
+- **Units.** Values stay `core::Length`, `Speed` and the like until `app` formats them for
+  display.
+- **Requests.** `core::make_request(capabilities, QueryState, now)` returns
+  `expected<ProviderRequest, QueryProblem>`. A `QueryProblem` (`core::coops::NotOffered`,
+  `core::usgs::NotOffered`) is shown in the Query tab and never sent.
+
+### 4.3 The selection fetch
+
+`SelectionFetch` owns the fetch of the current selection and nothing else:
+- `pending_` (a `QFuture<void>`);
+- the generation;
+- the stall timer;
+- the progress watcher.
+
+Its typed outcome is a variant: `Fetched{shared_ptr<const RawSeries>}`, `Failed{fetch::Failure}`,
+`Stalled`, `Cancelled`, or `NotOffered{QueryProblem}`. Every kept chain is stored as a
+`QFuture<void>`, which any `QFuture<U>` converts to (`qfuture.h:47-55`), because the owner
+cancels it but never reads it. `cancel_unfinished` therefore takes a `QFuture<void>&`.
+
+```cpp
+void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // GUI thread
+  auto head = provider.fetch(request, options);  // finishes on the Network's thread (GP)
+  watcher_.setFuture(QFuture<void>{head});       // progress only; never reads the result
+  const auto stage = ++stage_;
+  QFuture<void> chain = head.then(this, [this, gen](QFuture<Result<RawSeries>> f) {
+    auto result = take_finished(f);
+    if (gen != generation_) { ++stale_dropped_; Q_EMIT staleDropped(); return; }
+    finish(gen, std::move(result));              // outcome(Fetched or Failed)
+  });
+  if (stage_ == stage) pending_ = std::move(chain);  // a continuation that ran inside
+}                                                     // then() may have started a later stage
+```
+
+- **One fetch per turn.** `Selection::changed` and `Query::requestEdited` mark the fetch
+  dirty. A zero-delay timer then calls `restart()` once, so a selection that also changes
+  the query costs one fetch.
+- **`restart()`** first stops the current fetch:
+  - `cancel_unfinished(pending_)`;
+  - stop the stall timer;
+  - reset the watcher with `setFuture(QFuture<void>{})`;
+  - increment the generation.
+
+  Then it builds the request. A `QueryProblem` gives `NotOffered`, and nothing is fetched.
+- **USGS is two explicit stages.** The first is `usgs.series(id).then(this, f)`, stored in
+  `pending_`. `f` drops the result if the generation changed. Otherwise it emits
+  `seriesKnown`, chooses the query's parameter if the site has it (else `core`'s default
+  order, then `usgs::map_default`), and calls `start_data(gen, …)`, which replaces `pending_`.
+  So one `cancel_unfinished` stops whichever stage is running. `unwrap()` is not used: it
+  cancels the nested future only when the outer one was already cancelled
+  (`qfuture_impl.h:871-875`).
+- **Stall timeout** (S8). The timer restarts at every progress change and at the USGS stage
+  switch, and fires after 120 s without either. It then cancels as `restart()` does and
+  emits `Stalled`. The duration comes from `TimerSource` (§4.11), so tests drive it. The
+  `Network`'s own limits still apply per exchange (30 s without a byte, the throughput floor,
+  PD §5.3). The stall timer covers what they do not: waiting behind the origin gate and
+  cool-downs. No deadline is set in `FetchOptions` (§12).
+- **Progress** (D82): `done of total` from the watcher, mapped to the state only while it is
+  `Loading` for the current generation.
+- **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
+  result has the current `StationRef` and query, `Details` shows it again. Otherwise the
+  state is `Cancelled`, which has a Retry button.
+- **Retry** runs `restart()` with the current selection and query.
+- **Stale results are observable.** `stale_dropped()` counts them and `staleDropped` signals
+  each one, so tests assert the drop rather than the absence of a change.
+
+### 4.4 Display derivation
+
+`Details` derives what the panel shows from `Fetched{raw}`: series in display units, labels,
+`quick_stats`, and `residual` for an observed/predicted pair. It reads units and zone from
+`Query` when it starts a derivation:
+
+```cpp
+const auto key = ++display_generation_;
+QtConcurrent::run(derive, raw /* shared_ptr<const> */, units, zone)
+  .then(this, [this, key](QFuture<Displayed> f) {
+    auto d = take_finished(f);
+    if (key != display_generation_) return;      // superseded: dropped
+    install(std::move(d));
+  });
+```
+
+- The derivation's future is never stored in `pending_` and never cancelled. A superseded one
+  finishes on the pool and is dropped.
+- `Query::displayChanged` (units, zone) re-runs the derivation on the raw data already held.
+  Nothing is fetched again.
+- Statistics are converted as scalars where the conversion is affine, so they are not
+  recomputed.
+
+**State.** `Details::state()` returns `const DetailsState&`, the variant that tests assert on:
+`Empty`, `NotOffered{QueryProblem}`, `Loading{done, total}`, `Ready{shared_ptr<const Displayed>,
+StationRef, QueryState}`, `Cancelled`, `Stalled`, or `Failed{Message}`. QML sees a projection:
+- `kind`, a `Q_ENUM` that the panel switches on with a `StackLayout`;
+- `progressDone`, `progressTotal`, `messageTitle`, `messageBody`, `canRetry`;
+- the header fields;
+- `stats` and `series`, two list models.
+
+### 4.5 Startup, catalogs and refresh
+
+No network request is made before the window is shown (P14):
+
+1. **`main()`:** graphics API, `QGuiApplication`, metadata, projection data, fonts, settings
+   read, composition, QML load. The only I/O is the settings file.
+2. **`CatalogStartup::start()`, on first exposure:**
+   - Runs `CatalogStore::load<P>()` for the three providers. Each result goes to the pool for
+     `view::build_station_payload` (§5.2) and is installed on the GUI thread.
+   - Starts the keychain read, bounded by a 5 s timer.
+   - Reports what the load left behind. `Loaded::cache_error`, when the cache could not be
+     read and the snapshot is used, is logged and shown under Settings › Data sources. The
+     load's warnings are logged and counted there. Neither raises a toast.
+3. **`QtFuture::whenAll`** over the three installs and the keychain outcome (key, none or
+   timed out). Then:
+   - `set_usgs_key`;
+   - for each catalog that `io::is_stale` (30 days), one background `refresh<P>`;
+   - then `ReleaseCheck::start()` if enabled and the last check is over 24 h old (§4.11).
+
+Refresh rules:
+- **Background refreshes are silent.** Their outcome (accepted with counts, or kept with the
+  `RefreshProblem`) appears under Settings › Data sources. A refresh the user requests there
+  shows "Refreshing… 3 of 9 requests" with Cancel, and ends in a toast.
+- **An accepted refresh** rebuilds the provider's payload on the pool and replaces the source
+  (one parse frame, §2.2). The selection keeps its `StationRef` and its Details. It loses its
+  ring only if the station left the catalog.
+
+GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
+- It takes `shared_ptr<const io::Catalog<P>>`. The GUI thread no longer copies a catalog by
+  value.
+- It returns the build's head future and the settled result separately. Cancel calls
+  `cancel_unfinished` on the head, never across the settle stage that runs on the pool
+  (`src/providers/catalog.cpp:286-291`).
+
+G6 measures frame hitches during a background USGS refresh: `QnamTransport` reads replies on
+the GUI thread.
+
+### 4.6 Errors, messages, toasts
+
+Errors stay values up to `app`. `app::to_message` builds `Message{title, body, details}` from
+`fetch::describe` (PD §6.9), `io::Error`, `RefreshProblem` and `QueryProblem`. QML shows
+messages as plain text only.
+
+`NotificationListModel` holds toasts, shown bottom center:
+- **Kinds:** info, success, warning, error.
+- **Lifetime:** errors stay until dismissed; the others leave after 6 s (from `TimerSource`).
+- **Limit:** at most three are visible; a fourth waits.
+- **Announcement:** each new toast is announced (`Accessible.announce`).
+
+A toast action is `{label, QPointer<ToastSource> source, ActionId, std::uint64_t token}`.
+`ToastSource` is a small `QObject` interface: `act(ActionId, token)` and `withdraw(token)`.
+- The source checks the token, which is the generation of the request the toast is about,
+  before acting.
+- When the request is superseded, the source withdraws the toast.
+- If the source is gone, the action does nothing and the toast is removed.
+
+A selection fetch never raises a toast (S9). Its only Retry is the panel's. Toasts cover the
+user-requested catalog refresh, Add data results, an available update, a failed settings
+write and a startup settings problem.
+
+### 4.7 Query and Details
+
+**`Query`** holds `view::QueryState`: time range, product or parameter, datum, units and
+display zone. It offers:
+- **Time-range presets:** 24 h, 3 d, 5 d (`view` presets; a preset ends now, floored to the
+  minute) and Custom (start and end in the display zone).
+- **Product menu** from the station's capabilities:
+  - CO-OPS: `view` menu rows filtered by `core::offered`;
+  - USGS: the site's `SeriesSet`, adopted from `seriesKnown`;
+  - NDBC: the standard-met columns.
+- **Vertical datum** (CO-OPS only): the station's offered datums (D32).
+- **Units:** Metric or English.
+- **Display time zone:** a list built once on the pool from `QTimeZone::availableTimeZoneIds()`.
+
+Range, product and datum emit `requestEdited`. Units and zone emit `displayChanged`.
+
+**Defaults for a newly selected station** (`core` default orders):
+- **CO-OPS gauge:** observed against predicted at 6-minute interval, at MLLW if offered,
+  else the first offered datum (STND is always served).
+- **CO-OPS prediction-only station:** predictions at 6-minute interval with the same datum
+  rule.
+- **USGS:** 62620, 62619 or 00065 before 00060.
+- **NDBC:** `WSPD`, then `WVHT`, `PRES`, `ATMP`, `WTMP`.
+
+**`Details`** shows:
+- **Header:** provider and station type, name, id and position, a favorite star, and a close
+  button. Download and expand are disabled until Phase 5.
+- **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
+- **Footer:** count, interval and fetch age.
+- **Chart slot:** a placeholder (§1.3).
+
+Project stations select the same way. Their Details come from memory, with no fetch.
+
+### 4.8 Search, favorites, recents
+
+**Search** (Ctrl K):
+- **Index.** `StationSearch` keeps an immutable `SearchIndex` per installed layer
+  (`shared_ptr<const>`). For each station it holds the provider, the id, and the name folded
+  with `QString::normalized(NFKD)`, marks removed, then `toCaseFolded`.
+- **Ranking:** exact id, then id prefix, then name word prefix, then name substring. Ties go
+  by distance from the map center (`core::distance`). The result line reads "38 km S of map
+  center", using `core::initial_bearing` on an eight-point rose.
+- **Results:** the top 50 by `std::partial_sort`.
+- **Synchronous or not.** G11 first times the synchronous query at 40,000 keys. If it takes
+  under 4 ms it stays synchronous. Otherwise one query runs on the pool at a time; the latest
+  keystroke waits as "pending" and replaces any earlier pending one.
+- **Keys:** ↑ and ↓ move, Enter selects and flies to the station, Ctrl Enter toggles the
+  favorite, Esc closes. A chip limits the providers.
+- **Below the results:** Favorites, then Recents.
+
+**Favorites and recents** (D62, D84) are lists of `{provider token, id}` strings in the
+settings file (`noaa_coops:8761724`). Recents are most recent first, at most 10; favorites
+are capped at 500.
+- **On read**, an entry whose syntax does not parse is dropped, with one warning.
+- **When a catalog layer installs**, its entries are resolved against it. An entry that names
+  no station in it stays in the list, shown dimmed as "not in the current station list".
+- **Writes** always store the list as the user left it. A list pruned by resolution is never
+  written back.
+
+### 4.9 Add data
+
+Phase 4 accepts only the formats D74 lists.
+
+**Entry points:** the Data tab button, the app menu, Ctrl ⇧ O, and a drop anywhere.
+
+**Drops:**
+- One `DropArea` parented to `Overlay.overlay`, with a high `z` and
+  `keys: ["text/uri-list"]`, routes every drop to `addData.addFiles(urls)` (§2.1: a modal
+  popup would otherwise swallow it).
+- With the Add data dialog open, the files join its list. Otherwise the add-data flow starts.
+- Only local files are accepted (`QUrl::isLocalFile`). A drag carrying none is refused at
+  drag-enter, so the cursor shows it.
+- A folder is refused with a message (D83).
+
+**Detection** runs `io::detect_file` on the netCDF queue at `High` priority. Each file has
+its own status, progress and Cancel (`future.cancel()` on its task).
+
+| Detected kind | Phase 4 |
+|---|---|
+| `station_netcdf`, `foreign_cf_netcdf`, `legacy_station_netcdf`, `imeds` | Read: netCDF on the queue, IMEDS on the pool. Added as a project layer with a name, station count, time span, the next palette slot and a visible switch; Zoom to and Remove; its stations on the map, in search and in Details. |
+| `adcirc_netcdf`, `adcirc_ascii`, `dflow_netcdf`, `hwm_csv` | Listed as "arrives in a later version" with the reason. |
+| `unrecognized_text`, `unsupported_netcdf`, `other_format_netcdf`, a read error | Listed as "can't be read", with `describe`'s reason. |
+
+D55 applies: when every file loads with nothing to ask and no warning, the files are added
+silently and a success toast says so. Otherwise the dialog opens, showing the file list with
+statuses; its options pane stays empty until Phase 6.
+
+### 4.10 Settings
+
+**Three parts:**
+- **`view::parse_user_settings`** takes the file's key/value strings and returns
+  `UserSettings` plus a list of problems. A missing or out-of-range value takes its default
+  and is reported as a problem. `view::serialize_user_settings` is its inverse. Both are
+  tested exhaustively in `view`.
+- **`SettingsStore`** (app) holds the current `UserSettings`, applies changes on the GUI
+  thread and notifies.
+- **`SettingsWriter`** (app) schedules writes on the settings queue.
+
+**Reading.** `main()` reads the file once, synchronously (D87, `IniFormat`, user scope).
+Problems become one toast after startup.
+
+**Writing:**
+- **Debounce:** a change is written after a 500 ms quiet period (`TimerSource`), last write
+  wins.
+- **`flush()`** returns `QFuture<expected<void, SettingsWriteError>>`, built from
+  `QSettings::status()` after `sync()`. A failure raises one toast per session.
+- **At quit:** the teardown order of §3.4. The writer stops the debounce, clears queued
+  writes (not the running one) and enqueues the final snapshot. The settings queue's join runs
+  it, and the queue's destructor never cancels it (D87).
+
+**Preferences** are what the user chose. **Remembered state** is what the app noticed: the
+last camera, recents, and dismissed notes. They are separate groups in the file and separate
+members of `UserSettings`. Each key below is added by the work package that first reads it.
+
+| Key | Value | Default | Kind | Scope (D73) | WP |
+|---|---|---|---|---|---|
+| `appearance/theme` | System, Light, Dark | System | preference | user | G3a |
+| `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
+| `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
+| `map/tileCacheMiB` | 64–8192 | 2048 | preference | user | G7a (G12 shows it) |
+| `defaults/units` | metric, english | metric | preference | user default, seeds a session | G10a |
+| `defaults/displayZone` | IANA id | the system zone | preference | user default, seeds a session | G10a |
+| `updates/enabled` | bool | true (D76) | preference | user | G12 |
+| `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
+| `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
+| `state/updates` | last check, ETag, outcome | none | remembered | user | G12 |
+| `state/firstRunDismissed` | bool | false | remembered | user | G9 |
+| USGS key, Mapbox token | secrets | none | — | keychain, else app-local data (D35) | W-K |
+
+Values that belong to a session (D73, D78), each seeded from a user default where one
+exists:
+- layer and type visibility;
+- project layers and their colors;
+- the selection and the query;
+- units and display zone;
+- the camera;
+- the pairing tolerance (`defaults/pairingToleranceMeters`, 100 m, D71) and manual pairings;
+- the HWM breaks of each HWM layer (`defaults/hwmBreaks…`, `core::ErrorClasses` defaults).
+
+The pairing-tolerance and HWM-break keys come with Phase 6, the first code that reads them.
+
+Values that stay with the user: theme, translucency, basemap, favorites, recents, update and
+cache settings, secrets, and the harmonics file (with H9).
+
+### 4.11 Clock and timers; the release check
+
+**`app::Clock`** follows `Network`'s scheme
+(`src/providers/include/mov/providers/network.hpp:61-66, 106-112`): a base reading,
+`NetworkOptions::clock_start` when set, advanced by the steady clock.
+
+**`app::TimerSource`** creates single-shot timers:
+- **`QtTimerSource`** uses `QTimer`;
+- **`ManualTimerSource`**, for tests, fires when the test advances it.
+
+Every view-model that waits takes one: `SelectionFetch` (stall), `NotificationListModel`
+(expiry), `SettingsWriter` (debounce), `MapCamera` (settle), `CatalogStartup` (keychain
+bound) and `ReleaseCheck`. No test depends on wall time.
+
+**`ReleaseCheck`** runs `UpdateCheck::fetch({etag})` at background priority with an explicit
+30 s timeout, after startup step 3 and on "Check now". `classify_update` decides the outcome:
+- **`NotModified`** keeps the stored outcome.
+- **`CheckSkipped`** shows nothing, except after "Check now", where it says the check could
+  not run.
+- **`UpdateAvailable`** raises a toast with two actions:
+  - Details shows the release notes as plain text in a dialog (B23);
+  - Download calls `Qt.openUrlExternally` on `html_url`, which io restricts to the project's
+    releases page (PD §6.8).
+
+The first-run card says the check is on and links to the setting (D76).
+
+---
+
+## 5. Map
+
+### 5.1 Basemaps
+
+- **Styles.** Light mode uses OpenFreeMap `positron`; dark mode uses OpenFreeMap `dark`
+  (D61). The skeleton's `liberty` (`src/ui/qml/Main.qml:18`) becomes one of the user's
+  choices.
+  - Every style the user can pick is listed in `maplibre.map.styles`, so each one is a map
+    type, and switching sets `activeMapType` without recreating the map.
+  - `map/basemap` either names one basemap for both themes, or follows the theme.
+  - Each basemap's attribution is shown as plain text at the bottom right.
+- **Mapbox and Esri** (D3, D81) are G7d. Their terms are checked when each is implemented,
+  and a basemap whose terms forbid this use is dropped.
+  - Mapbox needs `maplibre.api.provider: "mapbox"` and `maplibre.api.key`. Both are fixed
+    when the map is created, so choosing Mapbox recreates the `MapView`, which sits in a
+    `Loader`. `MapCamera` restores the view.
+  - Esri is a raster style built locally.
+- **Cache** (D86):
+  - `maplibre.cache.directory` is `CacheLocation/maplibre`;
+  - `maplibre.cache.size` comes from `map/tileCacheMiB`;
+  - `maplibre.client.name` and `client.version` are the app's.
+  - Settings › Storage shows the size of the database file, read on the pool. "Clear" marks
+    the cache for deletion at the next start, before the map opens it.
+- **Offline**, the basemap shows its background color, and nothing else changes.
+- **A theme or basemap switch reloads the style.** That re-parses every GeoJSON source in one
+  sync (§2.1), so the station layers are not "set once per launch". G7a measures the stall
+  of a theme switch with every layer installed.
+
+### 5.2 Station types and layers (D70)
+
+**Types.** `core::station_types<P>(const Capabilities<P>&) -> TypeSet` assigns each catalog
+station one or more types. It lives in `core` because the CLI's `stations list --type` uses
+the same table (D70, D77); only the default visibility is `view`'s. A station is drawn when
+any of its types is on.
+
+| Provider | Type (token) | Rule | Default |
+|---|---|---|---|
+| CO-OPS | Water level (`water_level`) | `observed` not empty | on |
+| CO-OPS | Meteorological (`met`) | `met` not empty | on |
+| CO-OPS | Air gap (`air_gap`) | `air_gap` | on |
+| CO-OPS | Tide predictions (`predictions`) | no observed, met or air gap, and `predictions` is `any_interval` | **off** |
+| USGS | Stream gauges (`stream`) | every site | on |
+| NDBC | Buoys (`buoy`) | `platform_type` `buoy` | on |
+| NDBC | Fixed stations (`fixed`) | any other `platform_type` | on |
+
+A gauge with predictions stays a gauge, and its predictions are a series in Details (D60). The
+predictions type holds only harmonic stations without a gauge, about 1,020 (D70). Subordinate
+stations serve high and low waters only, which v5.0 refuses at every interval (§2.1), so they
+stay out. HE §9.2's harmonics-file stations join the type with H9. G6 lists the NDBC
+`platform_type` values in the snapshot to confirm the buoy rule.
+
+**Catalog change (GC).** Today, `merge_station_lists` leaves out prediction stations that are
+in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC changes this:
+- `io`:
+  - `parse_prediction_stations` keeps `name`, `lat` and `lng`;
+  - `merge_station_lists` keeps the harmonic ones as entries with only
+    `predictions: any_interval`. That is at most about 1,020 stations: 1,260 type R less the
+    238 gauges.
+- `providers`: the CO-OPS catalog plan fetches `datums.json` for them too, so the datum rule
+  of §4.7 has something to offer. That is about 1,000 more requests per refresh; GC measures
+  the refresh time.
+- **Unchanged:** the catalog format already holds such a station (SC §6.1: every member
+  optional).
+- **Updated:** the snapshot, SC §10 (the CO-OPS build) and the counts in SC §12.
+- **CLI** (D70): `stations list` lists every type by default and gains `--type T[,T...]`,
+  taking the type tokens of the table above. A station is listed when it has any of the given
+  types. A token that is unknown, or not one of the provider's types, is a usage error naming
+  the provider's tokens. The text, CSV and JSON outputs gain a `types` column.
+
+**Sources and layers** (S7). There is one GeoJSON source per provider (three), plus one per
+project layer. Each feature carries one boolean property per type it has, and `active: false`
+for a USGS site whose series have all ended (D33):
+
+```json
+{"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},
+ "properties":{"water_level":true,"met":true}}
+```
+
+There is one style layer per visual kind. Its `FilterParameter` is built from the enabled
+types, for example `["any", ["==", ["get", "water_level"], true], ["==", ["get", "met"], true]]`.
+When every type of a layer is off, its `visibility` is `none`.
+
+Why one source per provider rather than one per type:
+- **Parse cost** grows with features and bytes (§2.2: 0.1 s at 20,000 features, 0.25 s at
+  45,000).
+- **Per-type sources would duplicate stations.** Most CO-OPS water-level stations also have met
+  sensors, so they would appear in two sources, and every style reload re-parses every source.
+- **Toggles cost no parse with a filter.** Per-type sources would toggle by visibility and
+  avoid a re-parse too, but with duplicated data.
+- **The source count stays small.** The parse frame is per source and the largest is USGS
+  (16,902 features, one type), so splitting CO-OPS or NDBC by type gains nothing.
+
+G7a measures the cost of a filter change. If USGS's single install frame is over 100 ms in
+the dev container, G7a splits it into sources of about 4,000 features each (in index order),
+installed one per frame. That does not help a style reload, which re-adds every source in one
+batch.
+
+Draw order, bottom to top. Every layer sits above the basemap's labels.
+
+| # | Layer | Style |
+|---|---|---|
+| 1 | project stations | symbol: hollow rounded square in the layer's palette color |
+| 2 | CO-OPS predictions | circle: `Tokens.coops` outline, no fill |
+| 3 | USGS | circle in `Tokens.usgs`, white stroke, opacity from `active`; glyph symbol from zoom 8 |
+| 4 | NDBC | as USGS, in `Tokens.ndbc` |
+| 5 | CO-OPS gauges | as USGS, in `Tokens.coops` |
+| 6 | hover | one-feature source, ring |
+| 7 | selection | one-feature source, ring in `Tokens.accent` |
+
+**Payload.** `view::build_station_payload(const io::Catalog<P>&, TypeTable)` runs on the pool
+and returns `StationPayload` with four members:
+- `geojson` (`std::string`);
+- `index` (`core::PointIndex`);
+- `refs` (`std::vector<StationRef>`);
+- `types` (`std::vector<TypeSet>`).
+
+**Invariant:** feature *i* of `geojson`, point *i* of `index`, `refs[i]` and `types[i]` are
+the same station. Only this function builds a payload, and its test checks the invariant
+on every catalog fixture.
+
+`StationLayers` converts `geojson` from `std::string` to `QString` on the pool, in the
+same task that builds the payload, and the GUI thread hands that `QString` to the
+`SourceParameter`, which transcodes it back to UTF-8 (§2.1). G7a measures both passes.
+
+**Expressions and colors.** Paint and layout expressions are built in the map glue from
+`Tokens` and from the radius table that `view` exports. A theme switch is a paint change.
+MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glue's
+`css(color)` writes `rgba(r, g, b, a)`.
+
+**No clustering** (D64). Circles shrink with zoom through the radius table.
+
+### 5.3 Spatial index and picking
+
+**Index** (S5). `core::PointIndex` projects each point once to normalized Web Mercator
+`[0, 1)²`, clamping latitude to ±85.0511°. It stores the points in KDBush's layout: a `uint32`
+permutation and two coordinate arrays, sorted about the median on alternating axes with
+`std::nth_element`, with leaves of 64 points. That is about 20 bytes per point, 340 KB for
+17,000.
+
+```cpp
+class PointIndex {
+ public:
+  static PointIndex build(std::span<const Location> points);                // O(n log n)
+  void for_each_in(const MercatorBox&, std::invocable<std::uint32_t> auto&&) const;  // counts per type
+  void for_each_within(MercatorPoint, MercatorDistance,
+                       std::invocable<std::uint32_t, MercatorDistance> auto&&) const; // picking
+  std::optional<Neighbor> nearest_in_mercator(MercatorPoint, MercatorDistance) const;
+};
+struct Neighbor { std::uint32_t index; MercatorDistance distance; };
+```
+
+A box that crosses the antimeridian is split in two. Phase 6 adds
+`nearest_on_ground(Location, Length)` for pairing: a Mercator box that bounds the circle,
+with a 1 % margin, then `core::distance` on the candidates. It is not built until it has a
+caller.
+
+Why a static k-d tree:
+- **It works the same at every zoom.** A hash grid like the prototype's has cells fixed in
+  ground size, while the pick tolerance is fixed in pixels. At zoom 4 an 8 px query spans many
+  cells; at zoom 14 one cell holds far more than the query needs. A k-d tree answers a box in
+  O(√n + k) at any zoom.
+- **The data is static.** Catalogs change at most once per launch, project layers when a
+  file is added, and a rebuild on the pool is O(n log n).
+- **It is flat.** Building allocates nothing per node, and queries allocate nothing at all.
+
+G1's benchmarks compare it with a brute-force scan at 17,000, 40,000 and 150,000 points, and
+this page records both numbers.
+
+**Distance** (D71). `core::distance(Location, Location) -> Length` is the haversine distance
+on a sphere of the WGS 84 mean radius, 6,371,008.8 m. The CLI's `distance_km` uses 6,371.0 km
+(`src/cli/selection.cpp:44, 165-172`) and switches to core in G1. Distances it prints change
+by up to 0.00014 %, so G1 checks the CLI goldens and deletes the CLI's file-local `radians`
+and `earth_radius_km`.
+
+**Pick** (S6), in `view`:
+
+```cpp
+std::optional<Pick> pick(std::span<const PickLayer> layers,   // topmost first
+                         MercatorPoint pointer, StyleZoom zoom, Pixels tolerance);
+struct PickLayer { const StationPayload& payload; TypeSet enabled; MarkerKind kind; };
+struct Pick { std::size_t layer; std::uint32_t feature; };
+```
+
+1. For each layer from the top, gather the features within the largest drawn radius at
+   `zoom` whose types intersect `enabled`. A hit is a feature whose drawn disc contains the
+   pointer. The top layer with a hit wins, and within it the nearest center wins.
+2. With no hit, the nearest center within `tolerance` (8 px) wins. Ties go to the higher
+   layer.
+
+The marker radius is one table in `view` (radius by style zoom, per marker kind). The map
+glue generates the MapLibre `interpolate` expression from it, so drawing and picking cannot
+disagree. Tests cover overlapping markers, ties and disabled types.
+
+### 5.4 Camera and zoom
+
+`MapCamera` holds the current `ViewBox`, which QML sets on every change of `center`,
+`zoomLevel`, `width` or `height`:
+
+```qml
+mapCamera.setView({northWest: c(0, 0), southEast: c(width, height), widthPx: width, heightPx: height})
+```
+
+Here `c(x, y)` is `map.toCoordinate(Qt.point(x, y))` as a `GeoPoint`.
+
+**Style zoom.** C++ derives the style zoom from the view rather than trusting a tile
+convention. MapLibre's zoom counts 512-px tiles, while Qt Location's `zoomLevel` follows its
+own convention. With bearing and tilt at 0:
+
+  `style_zoom = log2(widthPx / (512 · Δx_mercator))`
+
+where Δx_mercator is the view's width in normalized Mercator units. Picking (§5.3) and the
+radius expression (`["zoom"]`) use the same value.
+
+`settled` is emitted 150 ms after the last change (`TimerSource`). The in-view counts per type
+(`for_each_in`) are recomputed only then, and a row emits only if its count changed.
+
+### 5.5 Selection, hover, labels, sprites
+
+- **Hover.** A `HoverHandler` calls `mapPointer.hoverAt(point)` on every move. A pick costs
+  microseconds (§2.2). A hit sets the pointing-hand cursor and the hover source.
+- **Selection.** The selection source and the hover source each hold one feature, and each
+  has a ring layer.
+- **Labels.** The names of the selected and hovered stations are QML items (`MapQuickItem`),
+  at most two of them. The station layers therefore never depend on the basemap's glyph
+  server.
+- **Fly-to.** A search, favorite or recent selection flies to the station over 300 ms:
+  `CoordinateAnimation` on `center`, and zoom to at least 9.
+- **Clearing.** A tap on empty map keeps the selection. Esc or the panel's close button clears
+  it.
+- **Sprites** (`ui::SpriteAtlas`) for provider glyphs, project squares and, in Phase 6, HWM
+  classes:
+  - drawn on the GUI thread with `QPainter` into a `QImage` at the screen's device pixel
+    ratio;
+  - encoded to PNG and written on the pool to `CacheLocation/sprites/` under a
+    content-addressed name `<name>-<dpr>-<theme>-<hash>.png`, written to a temporary file and
+    renamed;
+  - the path is given to `ImageParameter` from the GUI continuation;
+  - drawn at `icon-size` 1/DPR, because `addImage` takes no pixel ratio (§2.1).
+
+  A change of pixel ratio or theme renders a new set. An existing file of the same name is
+  reused.
+
+### 5.6 Controls and keyboard
+
+- **Bearing and tilt stay 0** (`maximumTilt: 0`, no rotation), so there is no compass.
+- **Controls** sit at the bottom right, top to bottom: basemap picker, reset view, zoom in,
+  zoom out.
+  - The scale bar sits to their left. Its length comes from two `toCoordinate` points and
+    `distanceTo`, rounded to 1, 2 or 5 × 10ⁿ in km, or in mi for English units.
+  - The attribution sits below.
+  - The Details panel's height is capped so it never covers them.
+- **Keyboard.** The map takes focus: the arrows pan by a quarter of the view, + and − zoom,
+  and Home resets the view.
+- **Accessibility.** The map's role is `Graphic`, its name "Map", and its description gives
+  the counts in view and the selection. Every map action also has a keyboard path through
+  search and the panels.
+
+---
+
+## 6. Design system
+
+### 6.1 Tokens
+
+`Tokens` is a QML singleton in `MetOceanViewer.Design`, and it replaces `Theme.qml`. Every
+color, size, radius, shadow and duration comes from it; controls hard-code none.
+
+A QML singleton cannot take required properties. `Tokens` therefore exposes two plain inputs,
+`dark` and `frosted`, which `Main.qml` binds once from `appState.appearance`. Each harness
+test builds a fresh engine, so a test cannot leak these inputs into the next.
+
+| Group | Tokens (initial values from the approved mockup, refined by the contrast test) |
+|---|---|
+| Surfaces | `surface` (translucent when frosted), `surfaceSolid`, `surfaceSunken`, `surfaceHover`, `surfaceSelected`, `scrim` |
+| Lines | `outline`, `outlineStrong`, `divider` |
+| Text | `textPrimary`, `textSecondary`, `textTertiary`, `textOnAccent` |
+| Accent and state | `accent`, `accentSoft`, `focusRing`, `positive`, `warning`, `danger` and their `…Soft` fills |
+| Providers | `coops`, `usgs`, `ndbc` |
+| Series (Phase 5) | `observed`, `predicted`, `residual`, `gridLine`, `axisLine` |
+| Projects | `projectPalette`, 8 colors; `view` assigns the slots in order (D56) |
+| HWM (Phase 6) | `hwmClasses`, 8 colors from blue through gray to red, one per class of `core::ErrorClasses` (7 breaks, D54) |
+| Map | `markerStroke`, `selectionRing`, `hoverRing` |
+| Type (Inter) | sizes: overline 10 (upper case, tracked), caption 11, label 12, body 13, title 17, headline 22; weights 400, 500 and 600; numbers use `font.features: {"tnum": 1}` |
+| Spacing | 4, 8, 12, 16, 20, 24; radii 6, 10, 16; control height 34 |
+| Elevation | `elevation1` (cards), `elevation2` (menus, dialogs) |
+| Motion | 120, 200 and 300 ms with `OutCubic` easing. Qt 6.11 has no reduced-motion hint, so motion is kept short. |
+
+**Contrast test** (G3a), computing WCAG ratios from the loaded tokens in both themes:
+- Text roles against the surfaces they sit on: at least 4.5:1. `textTertiary` needs only
+  3:1, and is used for non-essential text only.
+- The focus ring against surfaces and against both basemaps' land and water colors: at least
+  3:1.
+- Markers against both basemaps: at least 3:1.
+
+### 6.2 Color scheme
+
+`view::resolve_dark(Preference, SystemScheme) -> bool` decides whether the theme is dark:
+- `Light` and `Dark` are what they say.
+- `System` follows the system hint, and treats `Unknown` as light (§2.2: `Unknown` is
+  common).
+
+`Appearance` calls it with the preference and the current `styleHints.colorScheme`, and
+updates on `colorSchemeChanged`. The answer is never read back from `styleHints`.
+
+`ui::RenderEnvironment` also passes the preference to `styleHints.colorScheme`, for native
+dialogs and title bars only. That write is a request, and `System` writes `Unknown`. The
+basemap follows `dark` (D61).
+
+### 6.3 Icons
+
+Material Symbols Rounded are addressed by codepoint (S11): `Icons.search` is `"\ue8b6"`.
+- The generated `Icons.qml` lists only the icons the app uses, so qmllint rejects an unknown
+  name.
+- The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the active rail tab,
+  `wght`, `opsz`, `GRAD`) and a color role.
+- An icon is `Accessible.ignored`. The button around it carries the name.
+
+### 6.4 House controls
+
+The house controls are built on Qt Quick Templates (`import QtQuick.Templates as T`, D80),
+styled only from `Tokens`, and live in `src/ui/qml/design/`. Basic is the fallback style for
+controls not restyled.
+
+| Group | Control | Base | Role |
+|---|---|---|---|
+| simple (G4a) | `FocusRing` | `Item` | ignored |
+| | `TextLabel`, `NumberLabel` | `Text` with `PlainText` | `StaticText` |
+| | `Button` (primary, secondary, danger, quiet) | `T.Button` | `Button` |
+| | `IconButton` | `T.AbstractButton` | `Button`, named from its tooltip |
+| | `Toggle` | `T.Switch` | `Switch` |
+| | `CheckBox` | `T.CheckBox` | `CheckBox` |
+| | `TextField`, `SearchField` | `T.TextField` | `EditableText` |
+| | `Chip` | `T.AbstractButton` | `CheckBox` or `Button` |
+| | `ToolTip` | `T.ToolTip` | `ToolTip` |
+| | `Card` (solid) | `Item` | `Pane` |
+| composite (G4b) | `SegmentedControl` | `T.AbstractButton` × n | `Grouping` of `RadioButton` |
+| | `Rail`, `RailTab` | `T.AbstractButton` | `PageTabList`, `PageTab` |
+| | `PickerField` | `T.ComboBox` | `ComboBox` |
+| | `Menu`, `MenuRow` | `T.Menu`, `T.MenuItem` | `PopupMenu`, `MenuItem` |
+| overlay (G4c) | `DialogFrame`, `ModalHost` | `T.Popup` (`Popup.Item`) | `Dialog` |
+| | `Toast` | `T.Control` | `AlertMessage` |
+
+Every control passes this checklist, each item tested:
+1. It is built on Templates.
+2. Tab reaches it in reading order, and a composite is one tab stop.
+3. Space and Enter activate it, arrows move inside a composite, and Escape closes and returns
+   focus.
+4. The 2 px ring in `Tokens.focusRing` is bound to `visualFocus`, so it shows on keyboard
+   focus only.
+5. Focus moves before the tab stop changes.
+6. `Accessible.role` is set.
+7. `Accessible.name` is set.
+8. Its state (checked, expanded, selected) is exposed.
+9. Decoration is `Accessible.ignored`.
+10. Toasts and fetch results are announced.
+11. Targets are at least 24 × 24 px, and contrast meets §6.1.
+12. Outlines are thicker when `contrastPreference` is `HighContrast`.
+
+### 6.5 Frosted cards
+
+The costs behind this design are in §2.2.
+
+- **One shared backdrop.** The main window owns one `Backdrop`, which exists only while
+  `Tokens.frosted` is true. It has three parts:
+  - a `ShaderEffectSource` of the map at a quarter of the window's logical size
+    (`textureSize`);
+  - one `MultiEffect` blur of that copy (`autoPaddingEnabled: false`);
+  - a source of the blurred result.
+- **One shader per card.** Each `Card` draws one `ShaderEffect` (fragment shader built with
+  `qt_add_shaders`). It samples the blurred texture at the card's own position (a uniform
+  from `mapToItem(map, 0, 0)`), applies tint and saturation, and cuts the rounded corners
+  with a signed distance function. A card that slides updates the uniform every frame of its
+  transition. Menus and dialogs stay solid.
+- **The rule** is `view::frosting_enabled(Setting, RendererFacts, Contrast, bool tripped)`.
+  Cards are frosted only when all four hold:
+  1. the setting is Auto or On (Off forces solid; On skips conditions 2 and 4);
+  2. the renderer is a GPU: `graphicsApi()` is not `Software`, `deviceType` is not
+     `CpuDevice`, and the device name contains none of `llvmpipe`, `SwiftShader` or
+     `Basic Render Driver`;
+  3. `contrastPreference` is not `HighContrast`;
+  4. the watchdog has not tripped.
+- **Renderer facts and the watchdog** (`ui::RenderEnvironment`):
+  - **Driver info.** It reads `rhi()->driverInfo()` on the render thread in
+    `sceneGraphInitialized` (direct connection) and posts the values to the GUI thread.
+  - **Lifetime.** It stops sampling on `sceneGraphInvalidated`.
+  - **Samples.** While the map moves, it takes timestamps on the render thread in
+    `beforeFrameBegin` and `afterFrameEnd` (direct connections), plus
+    `lastCompletedGpuTime()` when timestamps are enabled. It posts each frame's render cost
+    (CPU plus GPU) to the GUI thread, and discards any interval that spans an idle gap
+    (over 100 ms).
+  - **Decision.** `view::watchdog_trips(samples)` trips when the median render cost over 2 s
+    of movement exceeds 25 ms with frosting on. Frosting then stays off for the session. The
+    decision measures render cost, not frame interval, so a slow drag on a fast GPU, or GUI
+    stalls that bunch frames, cannot trip it.
+  - **Tests.** Both of those cases are test samples.
+- **Platform settings.** Qt has no API for macOS "Reduce transparency" or Windows
+  "Transparency effects"; the setting covers them.
+
+### 6.6 Shell layout
+
+The approved mockup, described:
+
+- **Top row:**
+  - **Brand card:** the app name, plus a menu button with New, Open, Open recent, Save,
+    Save as, Add data, Import legacy `.mvs`, Export, Settings, Check for updates, About and
+    Quit. The session items and Export are disabled until Phases 5 and 6. D78 removes the
+    unsaved-changes dot.
+  - **Station search field** in the middle, showing its Ctrl K hint.
+  - **Global actions** at the right edge: theme, help, settings.
+- **macOS** also gets a native menu bar with the same items (D75): a Controls `MenuBar`
+  (native since 6.8), created only on macOS.
+- **Left:** a narrow rail with Data and Query tabs (labeled icons; Data has a project-count
+  badge) and one collapsible panel.
+  - **Data tab:** "Observation networks", with one row per provider: color dot, name, count
+    in view, and an eye switch for all its types. Under each provider sit its type rows
+    (§5.2), indented, each with a count and a switch.
+  - **Then "Projects":** the project layers, the Add data button and a drop hint. With no
+    project the section is a large drop zone.
+  - **Query tab:** context line, time-range presets, start and end, product, datum, a units
+    segmented control, display time zone, and a footnote saying that units and time zone
+    change no data.
+- **Right:** the Details panel (§4.7), its height capped.
+- **Bottom:** toasts in the center; map controls, scale bar and attribution at the right
+  edge.
+- **Overlays:** Settings, Add data and About in `ModalHost`, over a scrim.
+- **First-run card**, until dismissed: what the app does, the drop hint, and the note that
+  the update check is on, with a link to the setting (D76).
+- **Shortcuts** (D63; Ctrl is Command on macOS):
+  - Ctrl K: search;
+  - Ctrl ⇧ O: Add data;
+  - Ctrl ,: Settings;
+  - Ctrl Q: Quit;
+  - Esc: close the topmost popup.
+
+  Ctrl O, Ctrl N, Ctrl S and Ctrl ⇧ S exist, disabled, until Phase 6.
+
+---
+
+## 7. Fonts and icons: bundling and licenses
+
+| Font | Files | License | Source |
+|---|---|---|---|
+| Inter 4.x | `Inter-Regular`, `-Medium`, `-SemiBold` (weights 400, 500, 600; about 410 KB each), not subset | SIL OFL 1.1; Inter declares no Reserved Font Name | upstream release, version and SHA-256 pinned in `src/ui/qml/design/fonts/SOURCES.txt` |
+| Material Symbols Rounded | the variable font (about 15 MB upstream), subset to the codepoints in `Icons.qml`, keeping the `FILL`, `wght`, `opsz` and `GRAD` axes | Apache-2.0 | upstream commit and SHA-256 pinned |
+
+- **`tools/subset_icons.py`** writes the subset font and `Icons.qml` from upstream's
+  `.codepoints` file and a list of used names. It uses fontTools `pyftsubset`, which is added
+  to the dev image. A pre-commit hook, `icon-font`, runs `--check`, as the `icons` hook does
+  for `tools/make_icons.py`.
+- **Resources.** The fonts are `RESOURCES` of the Design module, compiled into the binary, so
+  they reach all three packages without install rules. Each file stays under pre-commit's
+  1000 KB cap.
+- **Registration.** `ui::register_fonts()` calls `QFontDatabase::addApplicationFont` before
+  the engine loads, and sets Inter at the body size as the application font. `--self-test`
+  fails if `applicationFontFamilies` lacks Inter or Material Symbols Rounded, so the package
+  smoke test catches a missing font.
+- **Fallback.** Glyphs Inter lacks, such as CJK station names, fall back through Qt's font
+  merging.
+- **Notices.** `packaging/licenses/fonts/Inter-OFL-1.1.txt` and
+  `MaterialSymbols-Apache-2.0.txt` go under `third-party/fonts/` in each package's license
+  directory (`docs/packaging.md`).
+  - Apache-2.0 §4(b): the notice says the icon font is a subset made by
+    `tools/subset_icons.py` and names the upstream commit.
+  - Apache-2.0 §4(d): an upstream NOTICE file, if there is one, is included.
+- **Source.** The fonts and the script are in the repository, so the release source archive
+  carries them (D29). `SOURCES.txt` lists the upstream URLs and checksums.
+
+---
+
+## 8. Testing
+
+| Tier | What | Label |
+|---|---|---|
+| `core`, `io`, `view` | `PointIndex` against brute force on seeded random sets: duplicates, poles, the antimeridian, empty, one point. `distance` and bearing tables. Mercator round trip. GeoJSON goldens, parsed back with nlohmann. Payload invariant on every catalog fixture. `station_types` tables. `pick` with overlaps, ties and disabled types. Radius table monotone. Presets. Menu rows against `offered` (`STATIC_REQUIRE`). `make_request` and every `QueryProblem`. `resolve_dark`, `frosting_enabled` and `watchdog_trips` truth tables. `parse_user_settings` and `serialize_user_settings` round trip, and each bad value. | every preset; 90 % gate |
+| `app` view-models | Built over `AppServices` parts, with a `FakeTransport` replaying cassettes and a `ManualTimerSource`, under `QCoreApplication`. Selection fetch per provider. Reselection cancels: the job's exchange aborts and `Network::live_jobs() == 0` after `drive`. A stale result is dropped (counter). Stall, Cancel (restore and `Cancelled`), Retry. Units or zone change without a refetch. USGS series then data, cancelled in either stage. `adopt` emits nothing. Startup and refresh. Favorites resolution. Search ranking. Settings writer: debounce, flush, failure, quit. Toasts: expiry, cap, sticky errors, actions after the source is gone, withdrawal. Add data statuses and the silent rule. | `qt`, every CI OS |
+| QML | `mov::test::QuickHarness` (D72) loads a component in a fresh offscreen engine. It sends key and mouse events with `QCoreApplication::sendEvent` (§2.1: `QTest` helpers call `processEvents`), dumps the `QAccessibleInterface` tree, and waits only through `drive_until`. One test per control (the checklist of §6.4). Panels with real view-models: Query reflects capabilities, Data type rows and counts, search keyboard flow, `ModalHost` focus return. | `qt` |
+| Drops | Drags injected with `QWindowSystemInterface::handleDrag`/`handleDrop` (`Qt6::GuiPrivate`, tests only): files on the map, mixed URLs, text refused, a folder refused, a drop with the dialog open, a drop on the scrim. | `qt` |
+| Contrast | WCAG ratios of §6.1 from the loaded `Tokens`, in both themes | `qt` |
+| Rendering | Xvfb and Mesa, local background styles in light and dark, no network. Targeted pixels (D85): marker colors, a type switched off removes its markers, the ring after a click, the map's color through a frosted card, the dark theme. Screenshots of the main states saved for review. | `gui` |
+| Stress | `[stress]` cases for both chain shapes (fetch head with a GUI stage; cache hit finishing on the Network's thread), reselected at random points, run with `ctest --repeat until-fail:200` in GP and G10b | `qt`, run by name |
+| Gates | `all_qmllint`, `qml_format`, `qml_plain_text`, the layering and include twins, `no_blocking_calls` | CI |
+| Offline and quit | A never-answering transport: the window and the three layers appear, and quitting with a refresh and an update check in flight exits cleanly, with `live_jobs() == 0`. A refusing transport: no request before startup step 3. | `qt` |
+
+- **Async in tests.** Only `drive` and `drive_until` turn the event loop (PD §10.2), and
+  completions are ordered by `FakeTransport::complete`.
+- **Moved in G0.** `FakeTransport`, the cassettes and `provider_test_support` move from
+  `tests/providers` to `tests/support`.
+- **Performance is measured, never assumed.** Hidden benchmarks (`"[.][benchmark]"`, run in
+  a Release build by name) cover the index against brute force, GeoJSON and payload builds per
+  catalog, search at 40,000 keys, and a pick. Frame costs are measured with the prototype's
+  method reproduced in G7a and G8: layers, glyph symbols, a type filter change, a theme
+  switch, the transcode, frosting. That runs on llvmpipe in the dev container. On real
+  hardware, GH1 runs the chart benchmark and GH2 the layer pan/zoom cost, the theme-switch
+  stall and frosting. This page records the numbers with the host. No test asserts a
+  duration.
+- **Coverage.** `view` is under the 90 % gate. `app`, like `providers`, is held to 80 % in
+  `coverage-qt`.
+
+---
+
+## 9. Work packages
+
+Sizes are in working days. Each package ends green in CI and is reviewed before merge by the
+reviewers listed.
+
+**GP — provider changes for the app.** M (3).
+- `SerialQueue` (§3.4). `cancel_unfinished` and `run_guarded` move from
+  `src/cli/qt/session.hpp` to providers; the CLI switches to all three.
+- Cache hits finish on the Network's thread. `detail::from_cache`
+  (`src/providers/include/mov/providers/detail/job.hpp:546-561`) still projects on the pool,
+  then finishes a `QPromise` from `.then(network, …)`, so a consumer's head is never a pool
+  task.
+- `CatalogStore::refresh` takes `shared_ptr<const Catalog>` and returns the build head apart
+  from the settled result (§4.5).
+- Root-cause the 6.11.3 `cancelChain` deadlock (`session.hpp:92-103`), and record whether
+  rule 2 of §3.4 is enough or a Qt bug report is needed.
+- Tests: `[stress]` for both chain shapes; queue order, priority, `clear`, stop token,
+  destructor (drains the queue, cancels nothing, including a task posted after `clear()`);
+  refresh cancel during the build and during the settle.
+- Reviewers: bryce-lelbach (lead), ben-deane, neckbeard-nate.
+
+**GC — CO-OPS prediction-only stations and `stations --type`.** M (3).
+- §5.2: the io parser and merge; the `datums.json` fetch for these stations; the snapshot
+  regenerated; refresh time measured.
+- CLI: `stations list --type` and the `types` column (§5.2).
+- Tests: parser fixture with name and position; merge cases (a harmonic station in no other
+  list is kept, a subordinate one is left out and counted); SC worked example; CLI goldens
+  for `list` with no `--type` (every type, predictions included), one type, several types,
+  and in each output format; usage errors for an unknown token and for another provider's
+  token.
+- Reviewers: neckbeard-nate (lead), sean-parent, bryce-lelbach; uncle-bob-martin for the CLI.
+
+**G0 — layers and harness.** M (3).
+- `src/view` and `src/app`; the layering, link and include rules with their twins (§3.3).
+- `qt_extract_metatypes` and the `QML_FOREIGN` pattern proven on one object type and one value
+  type.
+- `ui::run_application` with the destruction order; `AppState` (composition only).
+- `Clock` and `TimerSource`; `configure_projection_data` moved.
+- `QuickHarness`; the test-support move.
+- Tests: layering and include twins; the harness self-test; the skeleton's `tests/ui` stays
+  green.
+- Reviewers: architecture-clarity-reviewer (lead), jason-turner (CMake), uncle-bob-martin.
+
+**G1 — core geometry.** M (3).
+- `PointIndex`, Mercator, `distance`, `initial_bearing`; the CLI switches, with goldens
+  checked.
+- Benchmarks with a brute-force baseline.
+- Reviewers: ben-deane (lead), sean-parent, jason-turner; neckbeard-nate for the benchmark
+  claims.
+
+**G2 — requests, station types, GeoJSON.** M (3).
+- `core::make_request`, `QueryProblem`, default orders (§4.7); `core::station_types` and the
+  type table (§5.2); `io::format_point_features`.
+- Tests: GeoJSON goldens and parse-back; every `QueryProblem`; default-order tables;
+  `station_types` tables per provider (`STATIC_REQUIRE` where constexpr).
+- Reviewers: ben-deane (lead), sean-parent, neckbeard-nate.
+
+**GV — view rules.** M (3).
+- `StationRef`, `LayerId`, the types' default visibility, the radius table, `pick`,
+  `build_station_payload`, presets, menu rows, palette slots, `resolve_dark`,
+  `frosting_enabled`, `watchdog_trips`.
+- Tests: §8 `view` rows, apart from settings.
+- Reviewers: ben-deane (lead), sean-parent, architecture-clarity-reviewer.
+
+**G3a — design tokens.** M (2.5).
+- `Tokens` (replacing `Theme.qml`) with its `dark` and `frosted` inputs; `Appearance` with the
+  theme preference, read and written through `SettingsStore` (G5); `TextLabel`, `NumberLabel`,
+  `Icon`; the `qml_plain_text` gate.
+- Tests: contrast; scheme cases through `Appearance`; gate twin.
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
+
+**G3b — fonts and licenses.** S (2).
+- Fonts, `tools/subset_icons.py` and its hook, `register_fonts`, the self-test check, notices
+  in the three packages.
+- Tests: self-test font check; the package smoke test; the hook's `--check` on a stale
+  subset.
+- Reviewers: jason-turner (lead: CMake, packaging), neckbeard-nate (script failure modes).
+
+**G4a / G4b / G4c — house controls.** M (3) / M (2.5) / S (1.5).
+- The groups of §6.4.
+- Tests: one harness test per control (the checklist).
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
+
+**G5 — services and messages.** M (3.5).
+- `AppServices` complete; settings parse and serialize (in `view`), `SettingsStore`,
+  `SettingsWriter`; `NetcdfQueue`; `NotificationListModel` with `ToastSource`; `to_message`.
+- Tests: settings rows; queue use; toast rows; messages plain; destruction with a fetch in
+  flight.
+- Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin.
+
+**W-K — keychain.** S (2).
+- QtKeychain overlay port against `$QT_ROOT_DIR`; `SecretStore`; plain-text fallback (D35);
+  the key reaches `Network::set_usgs_key`.
+- Check, per backend, whether a read blocks the calling thread (the macOS keychain may
+  prompt). If it does, `SecretStore` runs jobs on its own thread with its own event loop.
+- Tests: fallback file with owner-only permissions; no key in any log (PD §8); the timeout
+  path.
+- Reviewers: jason-turner, neckbeard-nate, bryce-lelbach.
+
+**G6 — catalog layers.** M (4).
+- `CatalogStartup` (§4.5), `StationLayers` with the type rows, `MapCamera`, in-view counts,
+  `Selection`, background and requested refresh.
+- Tests: startup offline; never-answering transport; refresh accepted, kept and cancelled;
+  counts per type; selection kept over a swap.
+- Measured: frame hitches during a background USGS refresh.
+- Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin.
+
+**G7a — map layers.** M (3.5).
+- Sources, style layers and filters, `css()`, `SpriteAtlas`, basemaps per theme with the
+  override, tile-cache and client parameters.
+- Tests: GUI pixels for markers and type switches; sprite files at DPR 1 and 2 (offscreen,
+  `QT_SCALE_FACTOR`); content-addressed reuse.
+- Measured: layer cost with and without glyphs; filter change; theme-switch stall; transcode;
+  USGS chunking decision.
+- Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate.
+
+**G7b — picking and selection.** M (2.5).
+- `MapPointer`, hover and selection sources and rings, label items, fly-to.
+- Tests: tap and hover through the harness against overlapping markers; ring pixel after a
+  click.
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
+
+**G7c — controls, scale bar, keyboard.** S (2).
+- §5.6, and the camera remembered in `state/camera` (§4.10).
+- Tests: scale-bar values at several zooms and both unit systems; map keys; reset; camera
+  remembered.
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
+
+**G7d — Mapbox and Esri.** S (1.5), after their terms are checked (D81).
+- §5.1: the `MapView` recreated for Mapbox, the Esri raster style.
+- Tests: switching to and from Mapbox restores the camera and the layers; the token comes
+  from `SecretStore`; Esri style built locally (golden).
+- Reviewers: architecture-clarity-reviewer, neckbeard-nate.
+
+**G8 — frosted cards.** M (3.5).
+- `Backdrop`, the card shader, `RenderEnvironment`, the setting.
+- Tests: rule through `Appearance`; watchdog samples; GUI pixel through a card.
+- Measured: the frost costs of §2.2 in the app.
+- Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach (render thread),
+  neckbeard-nate.
+
+**G9 — shell layout.** M (4).
+- Top row, brand menu, macOS menu bar, rail and panel frames, Data tab, Details frame, toast
+  area, shortcuts, first-run card.
+- Tests: Tab order across the shell; shortcuts; Data rows bound to `StationLayers`;
+  first-run dismissal remembered.
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
+
+**G10a — query.** M (2.5).
+- `Query` and `QueryState`, menus, defaults, presets, units, zone list, `adopt`.
+- No network.
+- Tests: menus and defaults per provider and station type; `requestEdited` and
+  `displayChanged`; `adopt` emits nothing.
+- Reviewers: architecture-clarity-reviewer (lead), ben-deane, uncle-bob-martin.
+
+**G10b — selection fetch.** M (3).
+- `SelectionFetch` (§4.3).
+- Tests: the fetch rows of §8; `[stress]` with `--repeat until-fail`.
+- Reviewers: bryce-lelbach (lead), architecture-clarity-reviewer, ben-deane.
+
+**G10c — details.** M (3).
+- `Details`, display derivation, `SeriesListModel`, stat tiles, the panel's QML.
+- Tests: `state()` per outcome; re-derive without refetch; projection to QML; panel in the
+  harness.
+- Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin.
+
+**G11 — search, favorites, recents.** M (2.5).
+- Synchronous search time measured first (§4.8).
+- Tests: ranking order; generation and the latest-pending rule (if async); favorites cap;
+  syntax-bad entry dropped; unresolved entry kept and never written back pruned; recents
+  order and cap.
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach.
+
+**G12 — settings dialog and release check.** M (3.5).
+- Sections:
+  - Appearance;
+  - Units and time;
+  - Map (basemap; tile cache size and Clear);
+  - Data sources (USGS key; refresh state, last outcome, Refresh now with count and Cancel);
+  - Updates;
+  - About.
+- `ReleaseCheck`.
+- Tests: release notes with markup shown as plain text (B23 regression); `NotModified` keeps
+  the stored outcome; `CheckSkipped` silent unless requested; first-launch default on; tile
+  cache Clear at next start.
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate.
+
+**G13 — add data.** M (4.5).
+- `AddData` with its file list model, the drop overlay and routing, detection on the queue
+  with per-file progress and Cancel, D55, D74, D83, `ProjectLayerListModel` with its map
+  layer, Data rows, search and Details.
+- Tests: §8 drop rows; status per kind with `tests/fixtures/io` files; silent add; a folder; a
+  read error; Cancel during detection.
+- Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate.
+
+**G15 — CLI `fetch --progress`.** S (1).
+- Prints "n of m requests" from `fetch::Progress` (D43, D82). It needs nothing from the app,
+  so it does not wait for G10.
+- Tests: progress lines on standard error only; standard output byte-identical with and
+  without the flag; no lines when standard error is not a terminal, unless forced.
+- Reviewers: uncle-bob-martin, neckbeard-nate.
+
+**G16 — phase integration.** M (2.5).
+- Screenshot set; benchmark and frame numbers recorded in this page; accessibility sweep;
+  manual drag checklist per OS (three files from the file manager, with and without the
+  dialog open).
+- Reviewers: architecture-clarity-reviewer (lead), neckbeard-nate.
+
+**GH1 — chart benchmark on real hardware (D69), gate before Phase 5.** S (1.5) plus the
+owner's runs.
+- The prototype's chart benchmark becomes a tracked tool, `tools/bench/chart_bench/`: Qt
+  Graphs fed by M4 decimation, five series of a year at 1-minute data, zooming. It is built
+  with the Qt presets.
+- The owner runs it natively on one machine per OS. A 95th-percentile frame time above about
+  33 ms on an integrated GPU swaps the line renderer (D67).
+- Reviewers: neckbeard-nate (lead), jason-turner.
+
+**GH2 — frost and map run on real hardware.** S (0.5) plus the owner's runs, after G7a and
+G8.
+- On the same machines as GH1, the app's own measurements: frame cost of the station layers
+  while panning and zooming, the theme-switch stall (every source re-parsed), and the frost
+  costs. The watchdog threshold is checked against the frost numbers.
+- Reviewers: neckbeard-nate.
+
+**GM — compare mockup (D59), gate before Phase 5.** S (1.5); owner review.
+
+| WP | Depends on | Size | Wave |
+|---|---|---|---|
+| GP | — | 3 | 1 |
+| G0 | — | 3 | 1 |
+| G1 | — | 3 | 1 |
+| G2 | — | 3 | 1 |
+| G15 | — | 1 | 1 |
+| GH1 | — | 1.5 | 1 |
+| GM | — | 1.5 | 1 |
+| GV | G1, G2 | 3 | 2 |
+| GC | G2 | 3 | 2 |
+| G3b | G0 | 2 | 2 |
+| G5 | G0, GP | 3.5 | 2 |
+| W-K | G0 | 2 | 2 |
+| G3a | G0, GV, G5 | 2.5 | 3 |
+| G6 | G1, G2, GV, G5 | 4 | 3 |
+| G4a | G3a | 3 | 4 |
+| G7a | G3a, G6 | 3.5 | 4 |
+| G10a | G2, GV, G6 | 2.5 | 4 |
+| G4b | G4a | 2.5 | 5 |
+| G4c | G4a | 1.5 | 5 |
+| G7b | G7a | 2.5 | 5 |
+| G7c | G4a, G7a | 2 | 5 |
+| G7d | G7a, W-K | 1.5 | 5 |
+| G8 | G4a, G5 | 3.5 | 5 |
+| G10b | GP, G5, G10a | 3 | 5 |
+| G9 | G4b, G4c, G6 | 4 | 6 |
+| G12 | G4b, G4c, W-K, G6, G7a | 3.5 | 6 |
+| GH2 | G7a, G8 | 0.5 | 6 |
+| G10c | G9, G10b | 3 | 7 |
+| G11 | G7b, G9 | 2.5 | 7 |
+| G13 | G7b, G9, G10c, G11 | 4.5 | 8 |
+| G16 | all | 2.5 | 9 |
+
+G14 (session seam) of revision 1 is removed (D78).
+
+Each wave depends only on earlier waves. The total is about 82 days of work. The critical
+path takes about 28.5 working days:
+
+`G0 (or GP) → G5 → G3a → G4a → G4b → G9 → G10c → G13 → G16` (3 + 3.5 + 2.5 + 3 + 2.5 + 4 + 3 + 4.5 + 2.5)
+
+The fetch path `G5 → G6 → G10a → G10b` finishes at day 16, before G9 does at day 18.5, so it
+has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, GH2 and GM.
+
+---
+
+## 10. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Every frame number is from llvmpipe | GH1 and GH2 on real hardware; the frost watchdog; D67's renderer fallback |
+| `MapLibre.Location 4.0` is unreleased API at a pinned commit | Style parameters are used only in `ui`'s map QML; GUI tests exercise each parameter type, so a port bump that breaks one fails CI |
+| Style reloads (theme or basemap switch) re-parse every source | Measured in G7a on llvmpipe and in GH2 on real hardware; theme switches are rare; chunking considered in G7a |
+| The cause of 6.11.3's `cancelChain` deadlock is unknown | Rule 2 of §3.4; root cause in GP; stress tests in GP and G10b |
+| Glyph symbols over 17,000 USGS circles are unmeasured | Measured in G7a; minimum zoom raised or the glyph dropped |
+| HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
+| Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
+| Screen readers unverified | Accessibility tree tested; reader passes in Phase 6 |
+| The keychain may block or prompt on the GUI thread | W-K checks each backend; its own thread if needed; a 5 s bound at startup |
+| qmllint and `QML_FOREIGN`: a type the lint cannot see makes every access a warning, and the gate is zero warnings | G0 proves the pattern first |
+| GC adds about 1,000 `datums.json` requests to each CO-OPS refresh | Measured in GC; refresh is background and once per 30 days |
+| D69 forces our own line renderer | Phase 5's chart model and overlays are renderer-agnostic (D67) |
+
+---
+
+## 11. Questions for the owner
+
+None open. D70 settled the three questions of the first revision of this section: the
+prediction type holds harmonic stations only; air gap is its own CO-OPS type, and NDBC is
+split into buoys and fixed stations; and the CLI lists every type, with a `--type` filter.
+
+---
+
+## 12. Sync items for other documents
+
+Each is applied when the work package that builds it lands, not with this page.
+
+| Document | Change | WP |
+|---|---|---|
+| `docs/providers-design.md` §12 (W-K row) and §8 | W-K is S (2) with bryce-lelbach added; it checks per backend whether a keychain read blocks or prompts and, if so, runs `SecretStore` on its own thread; the key reaches the `Network` after `CatalogStartup`'s 5 s-bounded read (§4.5) | W-K |
+| `docs/rearchitecture-plan.md` §2.1 | Layout and the dependency line gain `src/view/`; `src/app/` is "view-models (QObject), AppState, settings"; QML registration is `QML_FOREIGN` in `ui`, not `QML_ELEMENT` in `app` | G0 |
+| `docs/rearchitecture-plan.md` §2.4 | "built-in clustering" superseded by D64; "decision pending" on basemaps by D3, D61 and D81; layers per station type (D70) | G7a |
+| `docs/rearchitecture-plan.md` §2.6, D19 | Left panel is the Data/Query rail (D50); sessions are `.movs` (D57) | G9 |
+| `docs/harmonics-engine.md` §9.2 | The "Tides" map layer becomes the tide-prediction station type of §5.2 (D70) | GC |
+| `docs/providers-design.md` §5.3 and `src/providers/include/mov/providers/network.hpp:39-42` | "The app sets none": the app sets no deadline, but stops a fetch after a stall of 120 s without progress (§4.3) | G10b |
+| `docs/providers-design.md` §6.4, §7 | "Not built (Phase 4)" points to §4.3 and §4.5; the two chain rules of §3.4 | G10b |
+| `docs/providers-design.md` §2.1 and the header comment of `cmake/Layering.cmake` | The layer diagram gains `view` | G0 |
+| `docs/providers-design.md` §6.5, §6.7 | Cache hits finish on the Network's thread; `refresh` takes `shared_ptr<const>` and exposes the build head | GP |
+| `docs/station-catalog.md` §10, §12 | The CO-OPS build keeps harmonic prediction-only stations; the CO-OPS counts | GC |
+| `docs/cli.md` §4 | `stations list` lists every station type, prediction-only CO-OPS stations included, and gains `--type T[,T...]` (tokens of §5.2) and a `types` column; §3 gains `fetch --progress` | GC, G15 |
+| `docs/packaging.md` Notices, Keep in sync | Font license files | G3b |
+| `CLAUDE.md` Build | The `view` layer; the `app` link and include rules; the QML harness; `qml_plain_text`; `tools/subset_icons.py` | G0, G3a, G3b |
+| `src/ui/include/mov/ui/startup.hpp:37-39` | The comment on moving `configure_projection_data` is done | G0 |
+
+---
+
+## 13. Review record (revision 1 → 2)
+
+| F | Finding | Resolution |
+|---|---|---|
+| 1 | `cancelChain` across a pool stage | S3, §3.4 rule 2, §4.3 chain shape; cache hits on the Network's thread (GP); stress tests; root cause in GP |
+| 2 | USGS `unwrap()` | Two explicit stages in `pending_`; one stall timer across both (§4.3) |
+| 3 | Deterministic stale drop | `stale_dropped()` and `staleDropped` (§4.3) |
+| 4 | Progress watcher | Reset at every restart, Cancel and Retry; progress only; mapped only while `Loading` for the current generation (§4.3) |
+| 5 | Units and zone | Display derivation with its own generation; raw held as `shared_ptr<const>`; affine stats as scalars (§4.4) |
+| 6 | Cancel semantics | Restore `Ready` only if its ref and query match; else `Cancelled` with Retry (§4.3) |
+| 7 | Pick handles | QML passes positions; `MapPointer` picks in C++; `StationPayload` and its invariant (§5.2, §5.3) |
+| 8 | Toast actions | `ToastSource` with token, withdraw and `QPointer`; fetch errors in the panel only (S9) |
+| 9 | Favorites | Syntax on read, resolution per installed catalog, never written back pruned (§4.8) |
+| 10 | Settings writer | Quit sequence, `flush()` future, `status()` errors, injectable debounce (§4.10) |
+| 11 | Serial queue | `SerialQueue`: stop tokens, priority, `clear`, destructor stated; consumers' rule; per-file progress and Cancel (§3.4, §4.9) |
+| 12 | Timeout | Stall timeout (S8); sync rows (§12) |
+| 13 | Catalog refresh | Silent background, requested with count and Cancel, keychain bound, `whenAll`, `cache_error` and warnings surfaced, build head held (§4.5) |
+| 14 | Style reload re-parses | Stated (§2.1, §5.1); measured in G7a; chunking considered |
+| 15 | Two chain rules | §3.4 |
+| 16 | Watchdog | Render-thread timestamps, render cost, idle gaps discarded, driver info in `sceneGraphInitialized`, invalidation, test samples (§6.5) |
+| 17 | Sprites | Content-addressed, temp plus rename, GUI render and pool write, path set in the GUI continuation (§5.5) |
+| 18 | Nits | Destruction order (§4.1); no `cancelChain` in destructors; stage check after `then()`; one fetch per turn; settled counts; `partial_sort` and latest-pending; catalogs by `shared_ptr<const>`; never-answering transport and quit test; update-check timeout; zone list on the pool; keychain per backend (W-K); USGS refresh hitches (G6) |
+| 19 | Wiring | Wiring table and click walk; `AppState` composition only; `CatalogStartup`; narrow references; `ui::run_application` (§4.1) |
+| 20 | Enforceable `app` rule | Link and include rules with twins; anchored module names; Core-only tests; `QML_FOREIGN` reason and `qt_extract_metatypes` (§3.2, §3.3); plan §2.1 sync |
+| 21 | Typed QML boundary, zoom | `GeoPoint`, `ViewBox`; style zoom derived in C++ (§5.4) |
+| 22 | Pure pick, `MapViewModel` split | `view::pick`; `MapCamera`, `MapPointer`, counts in `StationLayers`, expressions and sprites in the map glue (§4.1, §5.3, §5.5) |
+| 23 | `DetailsModel` | `SelectionFetch` extracted; `Details::state()` against the QML projection (§4.4) |
+| 24 | Tokens and scheme | Plain inputs bound in `Main.qml`; `resolve_dark` in `view`; `RenderEnvironment`; `css()` in the map glue; fresh engine per test (§6.1, §6.2) |
+| 25 | One serial executor | `providers::SerialQueue` with `run_guarded`, shared with the CLI; exception rule (§3.4) |
+| 26 | Settings split | `view` parse and serialize; `SettingsStore`; `SettingsWriter`; preferences apart from remembered state (§4.10) |
+| 27 | Clock seam | `Clock` and `TimerSource` (§4.11) |
+| 28 | Work packages | Graph fixed and acyclic (waves follow dependencies); owners assigned; test-support move in G0; G3, G4, G7, G10 and GH split; Tests lines everywhere; G15 independent; totals recomputed (§9) |
+| 29 | Speculative seams | Single `Selection`; no box selection; `nearest_on_ground` deferred to Phase 6; brute-force baseline; search measured before going async |
+| 30 | `qml_plain_text` | Exact type names, and `PlainText` required inside the design directory (§3.3) |
+| 31 | Nits | Naming (S12); `SecretStore`, `SearchIndex`, `ReleaseCheck`; `PointIndex` with strong units and `Neighbor`; property `active`; radius change and CLI goldens (§5.3); Inter-Bold dropped; `cancel_unfinished` on `QFuture<void>`, reason given (§4.3); CLI's `radians` deleted; transcode measured |
