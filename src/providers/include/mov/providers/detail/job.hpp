@@ -289,7 +289,7 @@ class Job final : public JobBase {
       if (finished_) {
         return;
       }
-      std::visit([this](auto& s) { perform(s); }, step);
+      std::visit([this](auto& s) { this->perform(s); }, step);
     }
   }
 

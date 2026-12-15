@@ -20,5 +20,7 @@ endif()
 
 if(MSVC)
     # Report the real __cplusplus, read sources as UTF-8, point at columns.
-    add_compile_options(/Zc:__cplusplus /utf-8 /diagnostics:column)
+    # /bigobj: template-heavy translation units (the providers' QFuture chains
+    # over the fetch variants) exceed COFF's default section limit (C1128).
+    add_compile_options(/Zc:__cplusplus /utf-8 /diagnostics:column /bigobj)
 endif()
