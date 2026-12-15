@@ -712,6 +712,53 @@ open. Do not guess; ask before proceeding past the phase that needs them.
     `PATH`, because `bin\` also holds Qt's DLLs. `docs/packaging.md` (The command-line
     tool) and `docs/cli.md` (Running it from a package) have the details.
 
+### Phase 4 GUI decisions (2026-12-14)
+
+Taken after the design-language mockups and the whole-application mockup (13 screens,
+style A). The mockups are not in the repository.
+
+49. **Design language: a house design system.** Qt Quick Controls Basic, styled
+    entirely from one token singleton (color roles, type scale, 4/8 px grid, radii,
+    elevation, motion), the same on every OS: floating cards over a full-bleed map.
+    Chosen over Material 3 and Fluent 2. The app bundles **Inter** (UI text, tabular
+    numerals for data) and **Material Symbols** (icons). Map controls sit at the window
+    edge. Light or dark follows the system; an unknown scheme is light; the user's
+    setting overrides.
+50. **Left panel: two tabs, Data and Query,** switched by a rail on the window edge.
+    Data holds the observation layers and the user's project layers with **Add data**;
+    Query holds time range, product, datum, units and time zone.
+51. **Model-to-gauge pairing snaps by location, as v4 does, improved.** v4
+    (`usertimeseries.cpp`, `getUniqueStationList`) takes the *first* station within a
+    hard-coded 0.00001° Euclidean distance in degrees. v5 takes the *nearest* station
+    by geodesic distance in metres within a tolerance the user can change, shows the
+    pairing distance, and lets the user change a pairing. Default tolerance and index
+    structure are set in the Phase 4 design document.
+52. **No automatic datum shift for model output.** As in v4, the user shifts a model
+    series manually.
+53. **Comparison statistics: RMSE, R² and the field's standard skill measures.** The
+    proposed set, fixed in the Phase 6 design document for the owner's review: mean
+    error (bias), RMSE, R², Willmott index of agreement, Nash–Sutcliffe efficiency,
+    scatter index, peak error and peak timing error.
+54. **HWM error classes as in the code, configurable.** `core::ErrorClasses` (seven
+    breaks, eight classes; `meters_default` and `feet_default`) stay the defaults; the
+    user can edit the breaks.
+55. **Add data adds silently** when every file is detected and nothing needs asking;
+    the dialog opens only for missing input, warnings or errors.
+56. **Project colors come from a fixed, validated palette by default;** the user can
+    override a layer's color.
+57. **Sessions are portable:** a session file embeds the data it shows, so it opens on
+    another machine without the source files. (The file extension is still open.)
+58. **The expanded chart is an in-window expansion** of the Details chart (as in the
+    mockup), not a separate window.
+59. **Several stations can be compared at once.** The design must stay clean and usable;
+    it gets its own mockup before Phase 5.
+60. **Tide predictions are a series on each gauge,** not a map layer of their own.
+61. **Basemap follows the theme:** the light basemap in light mode, the dark one in dark
+    mode; the user's choice overrides both. No offline basemap.
+62. **Favorites and recent stations are per user** (settings), not per session.
+63. **Shortcuts as mocked:** Ctrl K search, Ctrl O open session, Ctrl ⇧ O add data
+    (Cmd on macOS).
+
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
 What the Phase 2 work packages left for the owner. None is decided; ask before
