@@ -13,14 +13,18 @@
 #include <QUrlQuery>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <expected>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <utility>
 #include <variant>
 
 #include "mov/core/station.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
@@ -34,6 +38,12 @@ using namespace mov::providers;
 using namespace mov::providers::test;
 using Ndbc = core::provider::Ndbc;
 using Coops = core::provider::Coops;
+
+/// The catalog a refresh compares with, shared as the app holds it.
+template <class Catalog>
+std::shared_ptr<const Catalog> shared(Catalog catalog) {
+  return std::make_shared<const Catalog>(std::move(catalog));
+}
 
 QByteArray fixture_bytes(const std::string& path) {
   return QByteArray::fromStdString(
@@ -135,7 +145,8 @@ TEST_CASE("the store starts from the snapshot, or a newer valid cache",
   }
   SECTION("a refresh writes the cache, which the next load takes") {
     // The refresh is generated now, after the snapshot was.
-    const auto refreshed = finish(store.refresh<Ndbc>(recorded_ndbc()));
+    const auto refreshed =
+        finish(store.refresh<Ndbc>(shared(recorded_ndbc())).settled);
     REQUIRE(refreshed);
     REQUIRE(refreshed->catalog);
     CHECK(std::filesystem::exists(store.cache_path<Ndbc>()));
@@ -191,7 +202,8 @@ TEST_CASE("a refresh with under half the stations is refused (§7)",
 
   auto outage = fake_network(one_station);
   CatalogStore store{*outage.network, dir.path()};
-  const auto refreshed = finish(store.refresh<Ndbc>((*current)->value));
+  const auto refreshed =
+      finish(store.refresh<Ndbc>(shared((*current)->value)).settled);
   REQUIRE(refreshed);
   REQUIRE(not refreshed->catalog);
   const auto* refused =
@@ -211,7 +223,8 @@ TEST_CASE("a failed refresh keeps the catalog in use",
   const auto loaded = finish(store.load<Ndbc>());
   REQUIRE(loaded);
   REQUIRE(*loaded);
-  const auto refreshed = finish(store.refresh<Ndbc>((*loaded)->chosen.catalog));
+  const auto refreshed =
+      finish(store.refresh<Ndbc>(shared((*loaded)->chosen.catalog)).settled);
   REQUIRE(refreshed);
   REQUIRE(not refreshed->catalog);
   CHECK(
@@ -237,7 +250,8 @@ TEST_CASE("a lenient build that lost a unit does not replace the catalog",
     return coops_lists(r);
   });
   CatalogStore store{*partial.network, dir.path()};
-  const auto refreshed = finish(store.refresh<Coops>((*current)->value));
+  const auto refreshed =
+      finish(store.refresh<Coops>(shared((*current)->value)).settled);
   REQUIRE(refreshed);
   REQUIRE(not refreshed->catalog);
   const auto* incomplete = std::get_if<Incomplete>(&refreshed->catalog.error());
@@ -263,7 +277,8 @@ TEST_CASE("a CO-OPS refresh that lost most datum tables is refused",
     return coops_lists(r);
   });
   CatalogStore store{*no_tables.network, dir.path()};
-  const auto refreshed = finish(store.refresh<Coops>((*current)->value));
+  const auto refreshed =
+      finish(store.refresh<Coops>(shared((*current)->value)).settled);
   REQUIRE(refreshed);
   REQUIRE(not refreshed->catalog);
   const auto* too_few =
@@ -281,7 +296,8 @@ TEST_CASE("a refresh whose cache write fails is still the catalog to use",
   mov::test::write_bytes(blocked, "a file, not a directory");
   auto fake = fake_network(active_stations);
   CatalogStore store{*fake.network, blocked};
-  const auto refreshed = finish(store.refresh<Ndbc>(recorded_ndbc()));
+  const auto refreshed =
+      finish(store.refresh<Ndbc>(shared(recorded_ndbc())).settled);
   REQUIRE(refreshed);
   REQUIRE(refreshed->catalog);
   CHECK(refreshed->write_error.has_value());
@@ -324,9 +340,10 @@ TEST_CASE("a clock behind the snapshot's build still loads it",
   CHECK(not(*loaded)->chosen.catalog.empty());
 }
 
-TEST_CASE("cancelChain on a refresh reaches the build",
+TEST_CASE("a refresh cancelled during the build stops the build",
           "[providers][catalog][store][cancel]") {
-  // Cancelling the future refresh() returns cancels the build's job.
+  // cancel_unfinished on the build cancels its job, which aborts the
+  // exchange; the settle never runs and its future finishes cancelled.
   const mov::test::ScratchDir dir;
   auto fake = fake_network(
       [](const HttpRequest&) { return FakeResponse{.hang = true}; });
@@ -334,12 +351,52 @@ TEST_CASE("cancelChain on a refresh reaches the build",
   const auto loaded = finish(store.load<Ndbc>());
   REQUIRE(loaded);
   REQUIRE(*loaded);
-  QFuture<Refreshed<Ndbc>> f = store.refresh<Ndbc>((*loaded)->chosen.catalog);
+  CatalogRefresh<Ndbc> r =
+      store.refresh<Ndbc>(shared((*loaded)->chosen.catalog));
   REQUIRE(mov::test::drive_until(
       [&] { return fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
-  f.cancelChain();
+  const QFuture<void> build = r.build;
+  cancel_unfinished(r.build);
+  CHECK(not r.build.isValid());
+  CHECK(build.isCanceled());
   REQUIRE(mov::test::drive_until(
       [&] { return fake.log->count(FakeLog::Kind::aborted) == 1; }, 30s));
-  CHECK(not finish(f).has_value());
+  CHECK(finish(r.settled) == std::unexpected{mov::test::DriveError::canceled});
   CHECK(fake.log->live == 0);
+  CHECK(not std::filesystem::exists(store.cache_path<Ndbc>()));
+}
+
+TEST_CASE("a refresh cancelled once the build finished still settles",
+          "[providers][catalog][store][cancel]") {
+  // The cancel stops at the build, which has finished: the settle on the
+  // pool is never cancelled, so the outcome arrives and the cache is
+  // written.
+  const mov::test::ScratchDir dir;
+  auto fake = fake_network(active_stations);
+  CatalogStore store{*fake.network, dir.path()};
+  CatalogRefresh<Ndbc> r = store.refresh<Ndbc>(shared(recorded_ndbc()));
+  QFuture<void> build = r.build;
+  REQUIRE(mov::test::drive_until([&] { return build.isFinished(); }, 30s));
+  cancel_unfinished(r.build);
+  CHECK(not build.isCanceled());
+  const auto refreshed = finish(r.settled);
+  REQUIRE(refreshed);
+  CHECK(refreshed->catalog.has_value());
+  CHECK(std::filesystem::exists(store.cache_path<Ndbc>()));
+}
+
+TEST_CASE("a refresh's catalog in use is shared, not copied",
+          "[providers][catalog][store]") {
+  const mov::test::ScratchDir dir;
+  auto fake = fake_network(one_station);
+  CatalogStore store{*fake.network, dir.path()};
+  const auto current = shared(recorded_ndbc());
+  const CatalogRefresh<Ndbc> r = store.refresh<Ndbc>(current);
+  // The settle holds it until it is done.
+  CHECK(current.use_count() == 2);
+  const auto refreshed = finish(r.settled);
+  REQUIRE(refreshed);
+  CHECK(not refreshed->catalog.has_value());  // one station: refused
+  REQUIRE(
+      mov::test::drive_until([&] { return current.use_count() == 1; }, 30s));
 }

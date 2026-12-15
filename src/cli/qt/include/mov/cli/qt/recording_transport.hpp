@@ -89,7 +89,7 @@ using SaveError = std::variant<SaveErrc, io::Error>;
 /// no body of an earlier recording is overwritten with other bytes) and
 /// then `dir`/exchanges.json, each atomically, then removes the body files
 /// of an earlier recording there that the new one does not have: the
-/// format tests/providers/cassette.cpp reads. The bodies are named
+/// format tests/support/providers/cassette.cpp reads. The bodies are named
 /// `providers/cassettes/<dir's name>/<file>`
 /// (the fixture path the test resolves, so `dir` belongs in
 /// tests/fixtures/providers/cassettes/). `stop` is checked before each

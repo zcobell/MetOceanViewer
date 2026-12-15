@@ -10,9 +10,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
-#include <new>
 #include <set>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -335,14 +333,10 @@ TEST_CASE("Reporter: quiet drops warnings, never errors", "[cli][describe]") {
   CHECK(err == "metocean-data: error: boom\n");
 }
 
-TEST_CASE("guarded: an exception becomes a Diagnostic", "[cli][describe]") {
-  const auto on_throw = [](const Diagnostic& d) { return d.code; };
-  auto fine = [] { return std::string{"fine"}; };
-  CHECK(mov::cli::guarded(fine, on_throw) == "fine");
-  auto oom = []() -> std::string { throw std::bad_alloc{}; };
-  CHECK(mov::cli::guarded(oom, on_throw) == "out_of_memory");
-  auto other = []() -> std::string { throw std::runtime_error{"x"}; };
-  CHECK(mov::cli::guarded(other, on_throw) == "internal");
+TEST_CASE("thrown_diagnostic: out of memory, or a bug", "[cli][describe]") {
+  CHECK(mov::cli::thrown_diagnostic(true).code == "out_of_memory");
+  CHECK(mov::cli::thrown_diagnostic(false).code == "internal");
+  CHECK(mov::cli::thrown_diagnostic(false).severity == Severity::error);
 }
 
 TEST_CASE("describe: fetch warnings have their tokens", "[cli][describe]") {

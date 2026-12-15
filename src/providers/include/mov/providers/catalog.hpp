@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <variant>
@@ -96,6 +97,23 @@ struct Refreshed {
   fetch::Trail trail;
 };
 
+/// A refresh under way (CatalogStore::refresh): two futures, because they
+/// are held differently (docs/gui-design.md §3.4, §4.5).
+template <io::CatalogProvider P>
+struct CatalogRefresh {
+  /// The build, the head of the refresh: a job on the Network's thread.
+  /// To stop the refresh, cancel_unfinished(build) (chain.hpp); that
+  /// cancels the job, and `settled` then finishes cancelled. Never read:
+  /// its value goes to the settle.
+  QFuture<void> build;
+  /// The outcome, decided (and written to the cache) on the pool once the
+  /// build is done. Consume it with then(context, f) and take_finished();
+  /// never cancel it or a chain on it. It finishes cancelled, with no
+  /// value, when the build was cancelled; a cancel that comes after the
+  /// build finished stops nothing, and the outcome still arrives.
+  QFuture<Refreshed<P>> settled;
+};
+
 /// Loads and refreshes catalogs. The snapshot is the resource
 /// `:/mov/stations/<provider>.json.gz` (data/stations/ in the source tree);
 /// the cache is `<cache_dir>/<provider>.json`.
@@ -124,11 +142,12 @@ class CatalogStore {
   /// it (generated later, at least half the stations) and, for CO-OPS, it
   /// has at least half the datum tables; then it is written to the cache
   /// atomically. Otherwise Refreshed says why not (RefreshProblem).
-  /// cancelChain() on the returned future, while unfinished, cancels the
-  /// build. Whether a refresh is due is io::is_stale's (the app runs it at
-  /// most once per launch).
+  /// `current` is shared, never copied, and must not be null (a null one
+  /// ends the process: qFatal). Whether a refresh is due is io::is_stale's
+  /// (the app runs it at most once per launch).
   template <io::CatalogProvider P>
-  [[nodiscard]] QFuture<Refreshed<P>> refresh(io::Catalog<P> current);
+  [[nodiscard]] CatalogRefresh<P> refresh(
+      std::shared_ptr<const io::Catalog<P>> current);
 
   template <io::CatalogProvider P>
   [[nodiscard]] std::filesystem::path cache_path() const {

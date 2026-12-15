@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // `fetch`: the catalog, the selection, the memory bound, then the stations'
-// fetches (at most four at a time), then one task on the writer pool that
+// fetches (at most four at a time), then one task on the writer queue that
 // converts (--units), decides the outcome and writes the output
 // (docs/providers-design.md section 9.2).
 
@@ -332,7 +332,7 @@ Ending deliver_output(std::vector<Payload> payloads, const Closing& c,
 }
 
 /// Every station is done: --units, the outcome, then the output. Runs on
-/// the writer pool (complete() ends a run with no data without it).
+/// the writer queue (complete() ends a run with no data without it).
 Ending close_run(Closing c) {
   std::vector<Diagnostic> diagnostics;
   if (const auto units = c.units) {
@@ -631,7 +631,7 @@ class FetchSession final : public Session {
 
   void cancel_pending() override {
     for (auto& [index, future] : pending_) {
-      cancel_unfinished(
+      providers::cancel_unfinished(
           future);  // the job sees it (§6.4), aborts its exchanges
     }
     pending_.clear();

@@ -22,10 +22,29 @@ mov_add_test(
         test_network.cpp
         test_job_tasks.cpp
         test_catalog_store.cpp
+        test_chain.cpp
+        test_serial_queue.cpp
         test_qnam_transport.cpp
         bench_finish.cpp
     LIBRARIES mov::providers mov::test_providers Qt6::Core Qt6::Network Qt6::Concurrent
 )
+
+# The hidden [stress] cases (test_chain.cpp: both chain shapes the app keeps,
+# reselected at random points; docs/gui-design.md §8), as their own test, so
+# they can be repeated alone:
+#   ctest --preset dev-qt -R '^mov_providers_stress$' --repeat until-fail:200
+add_test(NAME mov_providers_stress COMMAND mov_providers_tests "[stress]" --warn NoAssertions)
+set_tests_properties(
+    mov_providers_stress
+    PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+)
+if(WIN32)
+    set_property(
+        TEST mov_providers_stress
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
 
 # Label live (§10.5; skipped unless MOV_LIVE_API=1): the shapes of the live
 # APIs as io reads them, and one fetch per provider through the real

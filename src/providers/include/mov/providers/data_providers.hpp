@@ -7,15 +7,16 @@
 // request into a QFuture of its value with the fetch's warnings and
 // statistics, or a Failure. Called on the Network's thread only (another
 // thread ends the process: qFatal). A result already in the session cache
-// comes back as a future of its own copy, made on the pool.
+// comes back as a future of its own copy, made on the pool and finished on
+// the Network's thread, as a job's future is.
 //
 // How a consumer holds a fetch (§6.4), here and in every caller:
 // - It attaches one continuation with a context, then(context, f), and
 //   keeps the future then() returns. To stop the fetch it calls
-//   cancelChain() on that future, and only while it has not finished
-//   (cancelChain on a finished chain deadlocked under Qt 6.11): the cancel
-//   reaches the provider's future and its job. Destroying the context drops a
-//   continuation not yet run.
+//   cancel_unfinished() on that future (chain.hpp: cancelChain() unless it
+//   has finished; under Qt 6.11.3 cancelChain() on some finished chains
+//   hangs): the cancel reaches the provider's future and its job.
+//   Destroying the context drops a continuation not yet run.
 // - The continuation takes the future, QFuture<Result<Value>>, and moves
 //   the value out with take_finished() (take_finished.hpp, takeResult on a
 //   finished future): a continuation that takes the value itself is handed

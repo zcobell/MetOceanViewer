@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -41,6 +42,10 @@ struct QtRun {
   std::string out;
   std::string err;
   std::shared_ptr<FakeLog> log;
+  /// Exchanges still open when the command had ended, before the runner
+  /// went (with settle_exchanges(), after the loop ran on until none was
+  /// left or 30 s passed): what the command itself failed to cancel.
+  std::size_t live_after_run{0};
 };
 
 class QtCli {
@@ -69,12 +74,21 @@ class QtCli {
     return *this;
   }
 
-  /// The interrupt arrives while the writer pool works, before the runner
+  /// The interrupt arrives while the writer queue works, before the runner
   /// hears of it: once a request has started, the first poll of the flag
   /// from a thread other than the main one sets it (the fetches' own tasks
   /// poll their job's flag, not this one).
   QtCli& interrupt_in_writer() {
     interrupt_in_writer_ = true;
+    return *this;
+  }
+
+  /// Once the command has ended, runs the loop on until no exchange is
+  /// open (at most 30 s) before the runner goes, so live_after_run shows
+  /// what the command left open rather than what the runner's teardown
+  /// would abort.
+  QtCli& settle_exchanges() {
+    settle_exchanges_ = true;
     return *this;
   }
 
@@ -148,6 +162,11 @@ class QtCli {
           60s);
       REQUIRE(done);
       result.code = *code;
+      if (settle_exchanges_ and *transport_log) {
+        std::ignore = mov::test::drive_until(
+            [&] { return (*transport_log)->live == 0; }, 30s);
+      }
+      result.live_after_run = *transport_log ? (*transport_log)->live : 0;
     }
     mov::test::flush_deferred_deletes();
     CHECK(providers::Network::live_jobs() == 0);
@@ -163,6 +182,7 @@ class QtCli {
   std::optional<std::size_t> interrupt_after_{};
   bool interrupted_before_start_{false};
   bool interrupt_in_writer_{false};
+  bool settle_exchanges_{false};
   qt::WriteSeries writer_{};
 };
 

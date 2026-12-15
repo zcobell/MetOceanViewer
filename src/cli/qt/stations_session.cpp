@@ -165,7 +165,7 @@ class ShowSession final : public Session {
 // ---- build ------------------------------------------------------------------
 
 /// The catalog written to its file, or formatted for standard output; runs
-/// on the writer pool. A stop before the write is interrupted (the io
+/// on the writer queue. A stop before the write is interrupted (the io
 /// writer itself takes no stop: a catalog is small).
 template <io::CatalogProvider P>
 Ending write_catalog(const io::Catalog<P>& catalog,
@@ -228,7 +228,7 @@ class BuildSession final : public Session {
   }
 
  private:
-  void cancel_pending() override { cancel_unfinished(pending_); }
+  void cancel_pending() override { providers::cancel_unfinished(pending_); }
 
   void on_catalog(providers::Result<io::Catalog<P>> r) {
     if (not running()) {

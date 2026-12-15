@@ -393,11 +393,16 @@ TEST_CASE("fetch: an interrupt ends the run with 130, nothing written",
       QtCli{[](const HttpRequest&) { return FakeResponse{.hang = true}; },
             dir.path()}
           .interrupt_after(1)
+          .settle_exchanges()
           .run(with(pensacola_hour,
                     {"--catalog", coops_catalog(), "-o", out.string()}));
   CHECK(r.code == 130);
   CHECK(not std::filesystem::exists(out));
   CHECK(r.log->count(mov::providers::test::FakeLog::Kind::aborted) == 1);
+  // The interrupt itself cancelled the fetch (cancel_unfinished), not the
+  // runner's teardown: before the fix, a pending chain was not isValid()
+  // and was never cancelled.
+  CHECK(r.live_after_run == 0);
 }
 
 TEST_CASE("fetch usgs: instantaneous discharge", "[cli][qt][fetch]") {
@@ -958,7 +963,7 @@ TEST_CASE("fetch --units --partial: a station not converted is left out",
   }
 }
 
-// ---- the writer pool: interrupts, failures, exceptions ----------------------
+// ---- the writer queue: interrupts, failures, exceptions ---------------------
 
 namespace {
 

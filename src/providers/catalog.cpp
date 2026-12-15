@@ -9,11 +9,13 @@
 #include <QStandardPaths>
 #include <QString>
 #include <QtConcurrent/QtConcurrentRun>
+#include <QtGlobal>
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -284,27 +286,36 @@ QFuture<std::expected<Loaded<P>, fetch::Error>> CatalogStore::load() const {
 }
 
 template <io::CatalogProvider P>
-QFuture<Refreshed<P>> CatalogStore::refresh(io::Catalog<P> current) {
+CatalogRefresh<P> CatalogStore::refresh(
+    std::shared_ptr<const io::Catalog<P>> current) {
+  if (not current) {
+    qFatal("CatalogStore::refresh: no current catalog");
+  }
+  QFuture<Result<io::Catalog<P>>> build = CatalogBuilder{*network_}.fetch<P>();
+  // The settle is a pool task after the build, not a stage that a cancel
+  // crosses: the owner cancels `build` only (gui-design.md §3.4, rule 2).
   // The build's result goes straight to the pool: nothing of it is looked
   // at, or copied, on the Network's thread.
-  return CatalogBuilder{*network_}.fetch<P>().then(
+  QFuture<Refreshed<P>> settled = build.then(
       QtFuture::Launch::Async,
       [current = std::move(current), path = cache_path<P>()](
           QFuture<Result<io::Catalog<P>>> built) noexcept -> Refreshed<P> {
         // guarded: a throw is a failed refresh, never a future that holds
         // an exception.
-        auto settled = detail::guarded<Refreshed<P>>([&] {
-          return settle(current, providers::take_finished(built), path);
+        auto outcome = detail::guarded<Refreshed<P>>([&] {
+          return settle(*current, providers::take_finished(built), path);
         });
-        if (settled) {
-          return *std::move(settled);
+        if (outcome) {
+          return *std::move(outcome);
         }
         return Refreshed<P>{
             .catalog = std::unexpected{RefreshProblem{fetch::Failure{
-                .error = std::move(settled).error(), .unit = {}}}},
+                .error = std::move(outcome).error(), .unit = {}}}},
             .write_error = std::nullopt,
             .trail = {}};
       });
+  return CatalogRefresh<P>{.build = QFuture<void>{build},
+                           .settled = std::move(settled)};
 }
 
 template QFuture<std::expected<Loaded<Coops>, fetch::Error>>
@@ -313,9 +324,11 @@ template QFuture<std::expected<Loaded<Usgs>, fetch::Error>>
 CatalogStore::load<Usgs>() const;
 template QFuture<std::expected<Loaded<Ndbc>, fetch::Error>>
 CatalogStore::load<Ndbc>() const;
-template QFuture<Refreshed<Coops>> CatalogStore::refresh<Coops>(
-    io::CoopsCatalog);
-template QFuture<Refreshed<Usgs>> CatalogStore::refresh<Usgs>(io::UsgsCatalog);
-template QFuture<Refreshed<Ndbc>> CatalogStore::refresh<Ndbc>(io::NdbcCatalog);
+template CatalogRefresh<Coops> CatalogStore::refresh<Coops>(
+    std::shared_ptr<const io::CoopsCatalog>);
+template CatalogRefresh<Usgs> CatalogStore::refresh<Usgs>(
+    std::shared_ptr<const io::UsgsCatalog>);
+template CatalogRefresh<Ndbc> CatalogStore::refresh<Ndbc>(
+    std::shared_ptr<const io::NdbcCatalog>);
 
 }  // namespace mov::providers

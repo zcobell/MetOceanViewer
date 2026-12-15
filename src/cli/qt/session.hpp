@@ -7,8 +7,6 @@
 
 #include <QFuture>
 #include <QObject>
-#include <QThreadPool>
-#include <QtConcurrent/QtConcurrentRun>
 #include <chrono>
 #include <cstdint>
 #include <expected>
@@ -34,16 +32,20 @@
 #include "mov/cli/selection.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/io/text_file.hpp"
+#include "mov/providers/chain.hpp"
+#include "mov/providers/guarded.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/serial_queue.hpp"
 #include "mov/providers/take_finished.hpp"
 
 namespace mov::cli::qt::detail {
 
-/// How a write on the writer pool ended: what to report, in order, and the
+/// How a write on the writer queue ended: what to report, in order, and the
 /// run's result.
 struct Ending {
   std::vector<Diagnostic> diagnostics;
@@ -55,7 +57,7 @@ struct RunContext {
   providers::Network* network;
   const RunnerConfig* config;
   const Reporter* reporter;
-  QThreadPool* writer;
+  providers::SerialQueue* writer;
   /// Whether the USGS requests carry a key (shown redacted by --dry-run).
   bool has_key{false};
   /// Set with --record-cassette: what the transport records, and where.
@@ -77,29 +79,30 @@ using CatalogLoad = std::expected<CatalogInUse<P>, Diagnostic>;
 inline constexpr std::uintmax_t max_stations_file_bytes = std::uintmax_t{1}
                                                           << 20;
 
-/// Runs `task` on the writer pool through guarded(): an exception becomes
-/// `on_throw(<its Diagnostic>)`, so nothing escapes the pool thread.
-template <class Task, class OnThrow>
-[[nodiscard]] auto run_guarded(QThreadPool* pool, Task task, OnThrow on_throw)
-    -> QFuture<std::invoke_result_t<Task&>> {
-  return QtConcurrent::run(pool,
-                           [task = std::move(task),
-                            on_throw = std::move(on_throw)]() mutable noexcept {
-                             return guarded(task, on_throw);
-                           });
+/// on_throw for providers::run_guarded: `on_throw(<the Diagnostic of what
+/// was thrown>)`, out_of_memory or internal (thrown_diagnostic).
+template <class OnThrow>
+[[nodiscard]] auto diagnosed(OnThrow on_throw) {
+  return [on_throw = std::move(on_throw)](providers::Thrown thrown) mutable {
+    return on_throw(
+        thrown_diagnostic(thrown == providers::Thrown::out_of_memory));
+  };
 }
 
-/// Cancels `chain`, the future of a fetch's continuation, unless it has
-/// finished (nothing left to stop), and lets it go. Never cancelChain() a
-/// finished chain: under Qt 6.11 that deadlocked on the main thread (a
-/// self-held mutex in QFutureInterfaceBase::cancelChain, caught by
-/// mov_cli_qt_tests under --repeat until-fail) for a chain whose parent, a
-/// pool task, had finished.
-inline void cancel_unfinished(QFuture<void>& chain) {
-  if (chain.isValid() and not chain.isFinished()) {
-    chain.cancelChain();
-  }
-  chain = QFuture<void>{};
+/// Runs `task` on the writer queue through providers::run_guarded: an
+/// exception becomes `on_throw(<its Diagnostic>)`, so nothing escapes the
+/// writer's thread. A writer task stops on the run's interrupt flag, which
+/// it captures; the queue's own stop is never used here.
+template <class Task, class OnThrow>
+[[nodiscard]] auto write_guarded(providers::SerialQueue& writer, Task task,
+                                 OnThrow on_throw)
+    -> QFuture<std::invoke_result_t<Task&>> {
+  return providers::run_guarded(
+      writer, providers::SerialQueue::Priority::normal,
+      [task = std::move(task)](const core::StopToken& /*unused*/) mutable {
+        return task();
+      },
+      diagnosed(std::move(on_throw)));
 }
 
 /// One command's run. A QObject so that it is the context of its own
@@ -128,15 +131,15 @@ class Session : public QObject {
   /// or not: an interrupt during the write only cancels what is pending.
   enum class Phase : std::uint8_t {
     running,  ///< loading, fetching
-    writing,  ///< a write_then task is on the writer pool
+    writing,  ///< a write_then task is on the writer queue
     done,     ///< finished (a recording may still be saving)
   };
 
-  /// Cancels every fetch the session has pending (cancel_unfinished on the
-  /// futures of their continuations). A catalog load is not held or
-  /// cancelled: a --catalog read polls the stop flag, the store's read is
-  /// short, and the load's continuation is dropped with the session or
-  /// returns at once once the run has finished.
+  /// Cancels every fetch the session has pending
+  /// (providers::cancel_unfinished on the futures of their continuations).
+  /// A catalog load is not held or cancelled: a --catalog read polls the
+  /// stop flag, the store's read is short, and the load's continuation is
+  /// dropped with the session or returns at once once the run has finished.
   virtual void cancel_pending() = 0;
 
   [[nodiscard]] bool running() const noexcept {
@@ -158,7 +161,7 @@ class Session : public QObject {
     ctx_.reporter->report(diagnostic);
   }
 
-  /// Runs `task` (which returns an Ending) on the writer pool, then reports
+  /// Runs `task` (which returns an Ending) on the writer queue, then reports
   /// its diagnostics and ends the run with its result. An exception in the
   /// task is a failed run with its Diagnostic. The task polls the flag;
   /// the run is interrupted when the flag says so and nothing was
@@ -167,7 +170,7 @@ class Session : public QObject {
   void write_then(Task task) {
     phase_ = Phase::writing;
     std::ignore =
-        run_guarded(ctx_.writer, std::move(task), [](Diagnostic d) {
+        write_guarded(*ctx_.writer, std::move(task), [](Diagnostic d) {
           return Ending{.diagnostics = {std::move(d)},
                         .result = CommandResult{.outcome = RunOutcome::failed}};
         }).then(this, [this](QFuture<Ending> f) {
