@@ -78,15 +78,9 @@ bool spin(Gate& g, const mov::core::StopToken& stop) {
   return false;
 }
 
-struct SpinRequest {
-  friend bool operator==(SpinRequest, SpinRequest) = default;
-};
-struct SpinUnit {
-  friend bool operator==(SpinUnit, SpinUnit) = default;
-};
-struct SpinTarget {
-  friend bool operator==(SpinTarget, SpinTarget) = default;
-};
+struct SpinRequest {};
+struct SpinUnit {};
+struct SpinTarget {};
 
 /// One unit of one exchange (GitHub's latest release URL, never sent: the
 /// FakeTransport answers).
@@ -240,9 +234,6 @@ struct Counted {
   Counted(Counted&&) noexcept = default;
   Counted& operator=(Counted&&) noexcept = default;
   ~Counted() = default;
-  friend bool operator==(const Counted& a, const Counted& b) {
-    return a.value == b.value;
-  }
 };
 
 /// SpinSpec without the spinning, whose value counts its copies.
