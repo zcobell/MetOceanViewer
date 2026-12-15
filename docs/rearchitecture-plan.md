@@ -826,6 +826,18 @@ style A). The mockups are not in the repository.
 87. **The settings file is read synchronously once in `main()`,** before the window
     exists: the one allowed exception to "no blocking GUI-thread I/O". The final save
     at quit goes through the background writer.
+88. **Multi-station compare is a compare tray (decided 2026-12-15, refines decision 59).**
+    The user builds an explicit set of up to **6** stations, each with a fixed color and
+    letter (A–F); Add is disabled past six, with the reason. One query serves the set;
+    each station fetches, cancels and retries on its own. Series share an axis only when
+    quantity, unit and datum all match; otherwise they stack on one time axis (no dual
+    y-axes). The expanded chart has Overlay and Stacked (small multiples) views.
+    Shift-click on the map adds a station; a plain click shows a candidate row in the
+    compare panel and the comparison stays. Selection and Details stay single-station.
+    There is **no set-wide datum switch** ("Use NAVD88"): each station keeps its own
+    query's datum (decision 52). Remaining details (measures, mixed quantities, axis
+    limit, palette overlap, undo, per-station exceptions, export, cross-station
+    statistics) are settled in the Phase 5 design.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
