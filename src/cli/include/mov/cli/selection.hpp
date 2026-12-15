@@ -22,16 +22,10 @@
 
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/to_command.hpp"
-#include "mov/core/geo.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 
 namespace mov::cli {
-
-/// The great-circle distance between two points on a sphere of radius
-/// 6371 km (the haversine formula), in kilometres.
-[[nodiscard]] double distance_km(const core::Location& a,
-                                 const core::Location& b) noexcept;
 
 enum class StationsFileErrc : std::uint8_t {
   /// A line that is not a station id of the provider.

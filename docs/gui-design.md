@@ -885,15 +885,16 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
 ### 5.3 Spatial index and picking
 
 **Index** (S5). `core::PointIndex` projects each point once to normalized Web Mercator
-`[0, 1)²`, clamping latitude to ±85.0511°. It stores the points in KDBush's layout: a `uint32`
-permutation and two coordinate arrays, sorted about the median on alternating axes with
-`std::nth_element`, with leaves of 64 points. That is about 20 bytes per point, 340 KB for
-17,000.
+(`x` in [0, 1), `y` in [0, 1]), clamping latitude to ±85.0511°. It stores the points in
+KDBush's layout: a `uint32` permutation and the points interleaved (x, y), sorted about the
+median on alternating axes with `std::ranges::nth_element`, with leaves of 64 points. That
+is 20 bytes per point, 340 KB for 17,000. `core-design.md` §2.15 has the details.
 
 ```cpp
 class PointIndex {
  public:
   static PointIndex build(std::span<const Location> points);                // O(n log n)
+  static constexpr PointIndex build(std::span<const MercatorPoint> points);
   void for_each_in(const MercatorBox&, std::invocable<std::uint32_t> auto&&) const;  // counts per type
   void for_each_within(MercatorPoint, MercatorDistance,
                        std::invocable<std::uint32_t, MercatorDistance> auto&&) const; // picking
@@ -902,7 +903,10 @@ class PointIndex {
 struct Neighbor { std::uint32_t index; MercatorDistance distance; };
 ```
 
-A box that crosses the antimeridian is split in two. Phase 6 adds
+Distances are measured the shorter way round in `x`, so a pick beside the antimeridian finds
+markers on the other side, as the map draws them. A `MercatorBox` whose west edge is east of
+its east edge crosses the antimeridian; the tree walk tests both of its parts. Of equally near
+points, `nearest_in_mercator` returns the lowest index. Phase 6 adds
 `nearest_on_ground(Location, Length)` for pairing: a Mercator box that bounds the circle,
 with a 1 % margin, then `core::distance` on the candidates. It is not built until it has a
 caller.
@@ -916,14 +920,33 @@ Why a static k-d tree:
   file is added, and a rebuild on the pool is O(n log n).
 - **It is flat.** Building allocates nothing per node, and queries allocate nothing at all.
 
-G1's benchmarks compare it with a brute-force scan at 17,000, 40,000 and 150,000 points, and
-this page records both numbers.
+G1's benchmarks compare it with a brute-force scan at 17,000, 40,000 and 150,000 points
+(`tests/core/bench_point_index.cpp`, hidden, run by name). The points are 80 % in clusters
+over the US Gulf and Atlantic coasts and 20 % anywhere; half the query centers are stations.
+A pick is `nearest_in_mercator` within 8 px; a view count is `for_each_in` over a
+1600 × 1000 px view. Mean of 30 samples, Release (GCC 14, `-O3`), Xeon E5-2696 v4 at
+2.2 GHz in the dev container, 2026-12-15:
+
+| | 17,000 | 40,000 | 150,000 |
+|---|---|---|---|
+| build from `Location`s (projection included) | 2.3 ms | 6.5 ms | 26.7 ms |
+| build from Mercator points | 1.8 ms | 4.0 ms | 17.3 ms |
+| one pick, zoom 4: index / brute force | 0.36 µs / 77 µs | 0.46 µs / 188 µs | 0.56 µs / 684 µs |
+| one pick, zoom 12: index / brute force | 0.30 µs / 75 µs | 0.37 µs / 177 µs | 0.42 µs / 675 µs |
+| one view count, zoom 5: index / brute force | 17 µs / 75 µs | 43 µs / 170 µs | 159 µs / 663 µs |
+| one view count, zoom 10: index / brute force | 0.58 µs / 58 µs | 0.82 µs / 139 µs | 1.7 µs / 527 µs |
+
+A zoom-5 view spans about 35° of longitude and covers most of the clustered band, so it
+reports a large share of all points: its time grows with n (×9 from 17,000 to 150,000), as
+the output does, while a pick's barely moves.
 
 **Distance** (D71). `core::distance(Location, Location) -> Length` is the haversine distance
-on a sphere of the WGS 84 mean radius, 6,371,008.8 m. The CLI's `distance_km` uses 6,371.0 km
-(`src/cli/selection.cpp:44, 165-172`) and switches to core in G1. Distances it prints change
-by up to 0.00014 %, so G1 checks the CLI goldens and deletes the CLI's file-local `radians`
-and `earth_radius_km`.
+on a sphere of the WGS 84 mean radius, 6,371,008.8 m. `core::initial_bearing` returns a
+`Bearing`, or `nullopt` for the same point or its antipode. The CLI's `--near` used its own
+`distance_km` on 6,371.0 km; since G1 it uses `core::distance`, and its `distance_km`,
+`radians` and `earth_radius_km` are gone. Distances grow by 0.00014 %. The CLI prints no
+distance, so no golden changed; a station within that margin of a `--near` radius can now
+fall outside it (a regression test in `tests/cli/test_network_pure.cpp` pins one).
 
 **Pick** (S6), in `view`:
 

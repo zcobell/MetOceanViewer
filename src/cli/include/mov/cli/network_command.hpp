@@ -90,7 +90,7 @@ class BoundingBox {
 };
 
 /// `--near LON,LAT[,KM]`: the one station nearest the point (great-circle
-/// distance on a sphere of 6371 km), within `radius_km` when given.
+/// distance, core::distance), within `radius_km` when given.
 struct Near {
   core::Location point;
   std::optional<double> radius_km{};
