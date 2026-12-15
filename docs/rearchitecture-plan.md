@@ -765,6 +765,21 @@ style A). The mockups are not in the repository.
     Off" setting.
 66. **Drags of non-file content are deferred** past parity (macOS Mail file promises,
     Outlook attachments); v4 never supported them. Dropped files on disk are supported.
+67. **Charts stay on Qt Graphs (decided 2026-12-15),** as §2.5 says, after a comparison
+    with an own chart item, Qt Charts, QCustomPlot, Qwt, JKQtPlotter and KD Chart. Qt
+    Graphs draws the lines and value axis from data decimated on our side (M4 per
+    pixel column, refilled with `replace()`). Our overlays supply what it lacks or gets
+    wrong in 6.11.3: date ticks and labels in the display time zone (its `DateTimeAxis`
+    cannot anchor ticks and ignores `timeZone`), the grid (its translucent grid colors
+    blend wrongly), the crosshair and readout, cursor-anchored zoom and pan, and the
+    overview brush. The fallback, if Qt Graphs is too slow, replaces only the line
+    renderer with an own scene-graph item; overlays and the chart model stay.
+68. **Chart PDF export is vector,** drawn by a painter from the same chart model; PNG
+    export renders the chart.
+69. **Real-hardware chart check at the first native Phase 4 builds,** on each OS before
+    Phase 5's chart work: five series of a year at 1-minute data, zooming. If the 95th
+    percentile frame time exceeds about 33 ms on an integrated GPU, the line renderer
+    is swapped (decision 67).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
