@@ -501,6 +501,7 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `DailySeries::make` | `ConstructionError` |
 | `unit_in`, `convert(TimeSeries, UnitSystem)` | `UnitError` |
 | `convert(DailySeries, …)` | `DailyUnitError` (`UnitError`'s alternatives and `StatisticNotConvertible`) |
+| `MercatorPoint`, `MercatorDistance`, `MercatorBox` `make` | `MercatorError`, `MercatorDistanceError`, `MercatorBoxError` |
 
 Errors carry no text; `core` and `io` have no `describe`. The English sentences of
 io's and fetch's errors and warnings live in one Qt-free place, `fetch/describe.hpp`,
@@ -687,6 +688,53 @@ station netCDF writer refuses the same (`on_unit_scale(CellMethod)`; a CLI test 
 that it agrees with core's `on_unit_scale` on every code). An identity map that renames the
 unit (hPa to mb) applies to every statistic, keeps the samples bit for bit and rewrites the
 unit.
+
+### 2.15 Map geometry — `mercator.hpp`, `point_index.hpp`, `great_circle.hpp` (Phase 4 G1)
+
+The GUI's picking and in-view counts and Phase 6's pairing (`docs/gui-design.md` §5.3).
+
+**Web Mercator.** `MercatorPoint` is a point on the normalized plane: `x` in [0, 1) east
+from the antimeridian, `y` in [0, 1] south from the latitude limit, as in MapLibre's tile
+coordinates. `MercatorPoint::make(MercatorXy)` checks finiteness and range;
+`to_mercator(Location)` clamps latitude to ±`mercator_latitude_limit` (85.0511…°, where
+the projected world is square) and sends the poles exactly to `y` = 0 and 1; longitude 180
+is `x` = 0. `from_mercator` inverts it within the limit. `MercatorDistance` is a finite,
+non-negative distance in world widths (a screen distance of `px` at style zoom `z` is
+`px / (512 · 2^z)`). `distance_in_mercator` measures the shorter way round in `x`, so points
+either side of the antimeridian are close, as on the map. `MercatorBox::make(north_west,
+south_east)` is closed on every side; `west() > east()` means it crosses the antimeridian.
+
+**`PointIndex`.** A static flat k-d tree in KDBush's layout. `build` copies the points
+with their input positions, splits each range at its median with `ranges::nth_element` on
+alternating axes (x first) down to leaves of at most 64 points, and keeps two arrays: the
+`uint32` positions and the points, interleaved (x, y) because every visit reads both.
+That is 20 bytes a point and nothing per node. Queries walk the tree with each subtree's
+bounding rectangle (from the splits) and allocate nothing:
+
+| Query | Returns |
+|---|---|
+| `for_each_in(box, f)` | `f(index)` for each point in the box |
+| `for_each_within(center, radius, f)` | `f(index, distance)` for each point at most `radius` away |
+| `nearest_in_mercator(center, radius)` | `optional<Neighbor>`: the nearest point at most `radius` away; the lowest index wins a tie |
+
+"At most `radius`" compares squared distances. Each subtree's lower bound is measured the
+shorter way round in `x`, so a query beside the antimeridian reaches the other side.
+`build(span<const MercatorPoint>)` and every query are `constexpr`; `build(span<const
+Location>)` projects first. Past 2³² − 1 points `build` throws `std::length_error`, as a
+vector does past its `max_size`.
+
+**Great circle** (decision 71). `distance(Location, Location) -> Length` is the haversine
+distance on a sphere of `earth_mean_radius`, the WGS 84 mean radius 6,371,008.8 m. The form
+is ill-conditioned only near the antipodes (decimetres). `initial_bearing` returns a
+`Bearing` (degrees clockwise from north in [0, 360)), or `nullopt` where no direction
+exists: the same point (the same pole at any longitudes included) or its antipode. The CLI's
+`--near` uses `distance`.
+
+**Constant evaluation.** `<cmath>` is not `constexpr` everywhere (§1.1), so the projection
+and the great-circle functions are not. The index needs only a square root, for the
+distances it reports: `detail::square_root` is `std::sqrt` at run time and Newton's
+iteration in a constant expression (within one ulp; exact when the root is
+representable).
 
 ## 3. HWM statistics — `hwm.hpp`, `hwm_stats.hpp` (D16, D17, D25)
 
@@ -1543,6 +1591,7 @@ src/core/include/mov/core/
   enum_set.hpp required.hpp
   version.hpp
   windows.hpp daily_series.hpp                                         provider vocabulary (§2.13)
+  mercator.hpp point_index.hpp great_circle.hpp                        map geometry (§2.15)
   provider/{coops,usgs,ndbc,capabilities}.hpp
   detail/core_key.hpp detail/numeric.hpp                              not API (core_detail_fence)
 src/core/core_access.hpp series_rebuild.hpp                            private to the core sources

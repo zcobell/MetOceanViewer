@@ -4,6 +4,7 @@
 #pragma once
 
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 
@@ -56,6 +57,31 @@ inline constexpr std::uint64_t double_exponent_mask = 0x7FF0'0000'0000'0000;
     return truncated - 1;
   }
   return truncated;
+}
+
+/// The square root of a finite v >= 0. At run time this is std::sqrt
+/// (correctly rounded). In a constant expression, where std::sqrt is not
+/// usable on every toolchain, it is Newton's iteration from above, stopped
+/// when a step no longer decreases: within one ulp of the true root, and
+/// exact when the root is representable
+/// (tests/core/test_numeric_constexpr.cpp).
+[[nodiscard]] constexpr double square_root(double v) noexcept {
+  if consteval {
+    if (v == 0.0) {
+      return 0.0;
+    }
+    // Any start >= sqrt(v) decreases monotonically to the root.
+    double root = v < 1.0 ? 1.0 : v;
+    for (;;) {
+      const double next = 0.5 * (root + (v / root));
+      if (not(next < root)) {
+        return root;
+      }
+      root = next;
+    }
+  } else {
+    return std::sqrt(v);
+  }
 }
 
 }  // namespace mov::core::detail
