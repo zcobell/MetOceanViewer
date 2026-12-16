@@ -17,6 +17,7 @@
 #include <optional>
 #include <ranges>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -198,6 +199,7 @@ constexpr core::StationType type_of(const ProductChoice& choice) {
 /// of them cannot be filled in place).
 constexpr std::vector<ProductChoice> every_choice() {
   std::vector<ProductChoice> out;
+  out.reserve(3 + 2 + 7 + (8 * 2) + 1);
   for (const Observed s : coops::every_observed) {
     out.emplace_back(ObservedLevel{.series = s});
   }
@@ -223,12 +225,19 @@ constexpr std::vector<ProductChoice> every_choice() {
 /// Whether no two choices are one product at the datum.
 constexpr bool one_to_one_at(Datum d) {
   const std::vector<ProductChoice> all = every_choice();
-  return std::ranges::all_of(all, [&](const ProductChoice& a) {
-    return std::ranges::count_if(all, [&](const ProductChoice& b) {
-             return coops::product_of(a, d) == coops::product_of(b, d);
-           }) == 1;
-  });
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    for (std::size_t j = i + 1; j < all.size(); ++j) {
+      if (coops::product_of(all[i], d) == coops::product_of(all[j], d)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
+/// One constant evaluation per datum: all of them at once take Clang past
+/// its constexpr step limit.
+template <Datum D>
+constexpr bool one_to_one_v = one_to_one_at(D);
 
 }  // namespace
 
@@ -291,23 +300,21 @@ TEST_CASE("a latest range that leaves the time scale is a problem",
 }
 
 TEST_CASE("the edges of the time scale", "[core][query][constexpr]") {
-  using std::chrono::milliseconds;
   constexpr std::int64_t max = core::max_abs_time_ms;
   // A span no range can have.
   STATIC_REQUIRE(
-      core::range_at(Latest{.span = *WindowSpan::make(milliseconds{INT64_MAX})},
-                     at_ms(0)) == std::unexpected{RangeOutOfBounds{}});
+      core::range_at(Latest{.span = WindowSpan::of<INT64_MAX>()}, at_ms(0)) ==
+      std::unexpected{RangeOutOfBounds{}});
   // now at the end of the scale: the end is its minute.
   constexpr std::int64_t last_minute = max / minute_ms * minute_ms;
   STATIC_REQUIRE(core::range_at(Latest{.span = one_day}, at_ms(max)) ==
                  range(last_minute - day_ms, last_minute));
   // A begin exactly at the start of the scale, and one past it.
+  STATIC_REQUIRE(core::range_at(Latest{.span = WindowSpan::of<max>()},
+                                at_ms(0)) == range(-max, 0));
   STATIC_REQUIRE(
-      core::range_at(Latest{.span = *WindowSpan::make(milliseconds{max})},
-                     at_ms(0)) == range(-max, 0));
-  STATIC_REQUIRE(
-      core::range_at(Latest{.span = *WindowSpan::make(milliseconds{max + 1})},
-                     at_ms(0)) == std::unexpected{RangeOutOfBounds{}});
+      core::range_at(Latest{.span = WindowSpan::of<max + 1>()}, at_ms(0)) ==
+      std::unexpected{RangeOutOfBounds{}});
 }
 
 TEST_CASE("each make_request error widens to a QueryProblem",
@@ -517,7 +524,9 @@ TEST_CASE("the CO-OPS defaults agree with the station types",
 TEST_CASE("a product choice is one product at each datum",
           "[core][query][constexpr]") {
   STATIC_REQUIRE(every_choice().size() == 3 + 2 + 7 + (8 * 2) + 1);
-  STATIC_REQUIRE(std::ranges::all_of(coops::every_datum, one_to_one_at));
+  STATIC_REQUIRE([]<std::size_t... I>(std::index_sequence<I...>) {
+    return (one_to_one_v<coops::every_datum[I]> and ...);
+  }(std::make_index_sequence<coops::every_datum.size()>{}));
 }
 
 TEST_CASE("the CO-OPS default query", "[core][query][constexpr]") {
@@ -532,8 +541,10 @@ TEST_CASE("the CO-OPS default query", "[core][query][constexpr]") {
   STATIC_REQUIRE_FALSE(
       coops::default_query(station_kind(8), latest).has_value());  // hilo only
   // A default query is a request.
-  STATIC_REQUIRE(
-      request(gauge(), *coops::default_query(gauge(), latest)).has_value());
+  STATIC_REQUIRE(coops::default_query(gauge(), latest)
+                     .transform([](const coops::Query& q) {
+                       return request(gauge(), q).has_value();
+                     }) == true);
 }
 
 TEST_CASE("the query of each provider", "[core][query][constexpr]") {

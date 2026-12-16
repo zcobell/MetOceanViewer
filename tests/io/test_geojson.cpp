@@ -75,7 +75,7 @@ std::string format(const PropertySchema& s,
 /// The parsed document; fails the test unless it is a FeatureCollection.
 Json parse(const std::string& text) {
   Json doc = Json::parse(text, nullptr, false);
-  REQUIRE_FALSE(doc.is_discarded());
+  REQUIRE(not doc.is_discarded());
   REQUIRE(doc.is_object());
   REQUIRE(doc.size() == 2);
   REQUIRE(doc["type"] == "FeatureCollection");

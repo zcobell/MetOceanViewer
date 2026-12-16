@@ -38,6 +38,7 @@ TEST_CASE("every station-type token is a property name other than active",
   // So every type and `active` make one schema.
   STATIC_REQUIRE([] {
     std::vector<PropertyName> names;
+    names.reserve(core::station_type_table.size() + 1);
     for (const core::StationTypeInfo& row : core::station_type_table) {
       names.push_back(*PropertyName::make(row.token));
     }
