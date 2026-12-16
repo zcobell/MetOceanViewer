@@ -263,7 +263,7 @@ TEST_CASE("select_stations: an area keeps the stations that offer it",
       coops,
       cli::Near{
           .point = core::Location::make({.lat = 29.0, .lon = -95.0}).value(),
-          .radius_km = std::nullopt},
+          .radius = std::nullopt},
       cli::offer_check(choice("wind_speed", std::nullopt, std::nullopt)),
       "the catalog", cli::HelpTopic::fetch);
   REQUIRE(near.has_value());
@@ -273,7 +273,7 @@ TEST_CASE("select_stations: an area keeps the stations that offer it",
   const auto too_far = cli::select_stations<Coops>(
       coops,
       cli::Near{.point = core::Location::make({.lat = 0.0, .lon = 0.0}).value(),
-                .radius_km = 10.0},
+                .radius = core::Length::in(10.0, core::LengthUnit::kilometer)},
       cli::offers_anything<Coops>(), "the catalog", cli::HelpTopic::fetch);
   REQUIRE(too_far.has_value());
   CHECK(too_far->entries.empty());
@@ -290,7 +290,7 @@ TEST_CASE("select_stations: --near measures on the WGS 84 mean radius",
         coops,
         cli::Near{
             .point = core::Location::make({.lat = 29.0, .lon = -95.0}).value(),
-            .radius_km = radius_km},
+            .radius = core::Length::in(radius_km, core::LengthUnit::kilometer)},
         cli::offers_anything<Coops>(), "the catalog", cli::HelpTopic::fetch);
   };
   const auto inside = near(15.26076);

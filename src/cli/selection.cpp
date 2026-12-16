@@ -87,30 +87,32 @@ Selected<P> in_box(const io::Catalog<P>& catalog, const BoundingBox& box,
 template <io::CatalogProvider P>
 Selected<P> nearest(const io::Catalog<P>& catalog, const Near& near,
                     const OfferCheck<P>& offers) {
+  // The nearest offered entry; of equally near ones, the first in the
+  // catalog (by id).
+  struct Candidate {
+    core::Length distance;
+    std::size_t position;
+  };
   Selected<P> out;
-  const io::CatalogEntry<P>* best = nullptr;
-  core::Length best_distance;
-  const std::optional<core::Length> radius =
-      near.radius_km.transform([](double km) {
-        return core::Length::in(km, core::LengthUnit::kilometer);
-      });
-  for (const io::CatalogEntry<P>& entry : catalog.entries()) {
+  std::optional<Candidate> best;
+  const auto entries = catalog.entries();
+  for (std::size_t position = 0; position < entries.size(); ++position) {
+    const io::CatalogEntry<P>& entry = entries[position];
     const core::Length d = core::distance(near.point, entry.station.location);
-    if (radius and d > *radius) {
+    if (near.radius and d > *near.radius) {
       continue;
     }
     if (not offers(entry)) {
       ++out.not_offered;
       continue;
     }
-    // Ties keep the first by id (the catalog's order).
-    if (best == nullptr or d < best_distance) {
-      best = &entry;
-      best_distance = d;
+    if (not best or
+        std::pair{d, position} < std::pair{best->distance, best->position}) {
+      best = Candidate{.distance = d, .position = position};
     }
   }
-  if (best != nullptr) {
-    out.entries.push_back(*best);
+  if (best) {
+    out.entries.push_back(entries[best->position]);
   }
   return out;
 }
