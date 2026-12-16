@@ -75,7 +75,7 @@ template <io::CatalogProvider P>
 std::string text_list(std::span<const io::CatalogEntry<P>> entries) {
   const std::vector<std::string> types = core::to_vector(
       entries | std::views::transform([](const io::CatalogEntry<P>& e) {
-        std::string text = types_text(e);
+        const std::string text = types_text(e);
         return text.empty() ? std::string{"-"} : text;
       }));
   const std::size_t id_width =
