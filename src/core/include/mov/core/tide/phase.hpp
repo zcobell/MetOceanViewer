@@ -7,7 +7,6 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
-#include <numbers>
 #include <optional>
 
 #include "mov/core/detail/numeric.hpp"
@@ -81,7 +80,7 @@ class Phase {
 
   [[nodiscard]] constexpr double degrees() const noexcept { return deg_; }
   [[nodiscard]] constexpr double radians() const noexcept {
-    return deg_ * (std::numbers::pi / 180.0);
+    return deg_ * detail::radians_per_degree;
   }
 
   friend constexpr bool operator==(Phase, Phase) = default;
