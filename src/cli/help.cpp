@@ -109,6 +109,9 @@ Selection (one of):
                             (W < E: a box cannot cross the 180th meridian)
   --near LON,LAT[,KM]       the nearest station that offers the request
                             (within KM kilometres)
+  --type T[,T...]           with --bbox or --near: only the stations of any
+                            of these types (default: every type; the
+                            tokens of 'stations --help')
 
 Times: --start T --end T, ISO 8601 UTC such as 2026-09-01T00:00:00Z; the end
 is exclusive. With --daily (USGS): dates YYYY-MM-DD.

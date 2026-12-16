@@ -290,11 +290,38 @@ TEST_CASE("fetch: the stations of an area that do not offer it are left out",
                 "salinity", "--interval", "6m", "--start",
                 "2026-10-01T00:00:00Z", "--end", "2026-10-02T00:00:00Z",
                 "--catalog", coops_catalog(), "-o", "-", "--format", "csv"});
-  // Seavey Island has salinity: the others are left out with one warning.
+  // Seavey Island has salinity: the others are left out with one warning,
+  // split by station type (decision 90).
   CHECK(r.code == 1);  // its request fails (500 from the script)
-  CHECK(r.err.find("station(s) of the area do not offer the request") !=
-        std::string::npos);
+  CHECK(r.err.find("10 station(s) of the area do not offer the request and "
+                   "were left out (by --type: water_level 5, met 2, air_gap "
+                   "1, predictions 2)") != std::string::npos);
   CHECK(not r.log->requests.empty());
+}
+
+TEST_CASE("fetch --type: an area's candidates are of those types",
+          "[cli][qt][fetch]") {
+  const mov::test::ScratchDir dir;
+  const auto r = QtCli{[](const HttpRequest&) {
+                         return FakeResponse{.what = FakeAnswer{.status = 500}};
+                       },
+                       dir.path()}
+                     .run({"fetch",      "coops",
+                           "--bbox",     "-180,-90,180,90",
+                           "--type",     "predictions",
+                           "--product",  "salinity",
+                           "--interval", "6m",
+                           "--start",    "2026-10-01T00:00:00Z",
+                           "--end",      "2026-10-02T00:00:00Z",
+                           "--catalog",  coops_catalog(),
+                           "-o",         "-",
+                           "--format",   "csv"});
+  // The two prediction-only stations serve no salinity: none is left.
+  CHECK(r.code == 3);
+  CHECK(r.err.find("2 station(s) of the area do not offer the request and "
+                   "were left out (by --type: predictions 2)") !=
+        std::string::npos);
+  CHECK(r.log->requests.empty());
 }
 
 TEST_CASE("fetch: no station of the area offers it, exit 3",

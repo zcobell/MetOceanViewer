@@ -101,12 +101,13 @@ class ListSession final : public Session {
     }
     const auto& catalog = loaded->catalog;
     const auto of_types = [types = list_.types](const io::CatalogEntry<P>& e) {
-      return not types or has_any_type(e, *types);
+      return has_any_type(e, types);
     };
     std::vector<io::CatalogEntry<P>> entries;
     if (selection) {
-      auto selected = select_stations(catalog, *selection, offers_anything<P>(),
-                                      loaded->name, HelpTopic::stations);
+      auto selected =
+          select_stations(catalog, *selection, offers_anything<P>(),
+                          list_.types, loaded->name, HelpTopic::stations);
       if (not selected) {
         usage(selected.error());
         return;
@@ -117,7 +118,7 @@ class ListSession final : public Session {
       if (selected_some and entries.empty()) {
         // Else an explicit --station that --type rules out lists nothing,
         // silently.
-        report(no_station_of_types<P>(*list_.types));
+        report(no_station_of_types<P>(list_.types));
       }
     } else {
       std::ranges::copy_if(catalog.entries(), std::back_inserter(entries),

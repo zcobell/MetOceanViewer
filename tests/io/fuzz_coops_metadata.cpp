@@ -9,7 +9,8 @@
 //    left out is counted by station_skipped: kept + skipped never exceeds
 //    the number of elements the list can have (its commas plus one);
 //  - the tide-prediction list merged alone (merge_station_lists) gives
-//    only any_interval stations, and every distinct id parsed is either an
+//    only any_interval stations, each with a station type (the merge's
+//    one keep rule, decision 91), and every distinct id parsed is either an
 //    entry or counted once by the merge's station_skipped;
 //  - a datum table, when there is one, is MSL-based (MSL at 0) and every
 //    datum offered is one the body named;
@@ -32,6 +33,7 @@
 #include "mov/core/ascii.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
@@ -139,7 +141,8 @@ void check_prediction_list(std::string_view body,
     fail();
   }
   if (not std::ranges::all_of(merged.value, [](const wc::CatalogEntry& e) {
-        return e.caps.predictions == cc::Predictions::any_interval;
+        return e.caps.predictions == cc::Predictions::any_interval and
+               mov::core::serves_anything(e.caps);
       })) {
     fail();
   }

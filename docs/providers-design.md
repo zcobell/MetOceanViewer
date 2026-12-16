@@ -1101,7 +1101,7 @@ there is one `Cancelled`.
 
 **Unit labels** say which unit something happened to:
 `UnitLabel = variant<Window{range}, DayWindow{days}, Page{window, index}, NdbcFile,
-Resolution{page}, CatalogPart{index}, LatestRelease>`, with `NdbcFile =
+Resolution{page}, CatalogPart{index}, DatumsPart{index}, LatestRelease>`, with `NdbcFile =
 variant<HistoricalFile{year}, MonthlyFile{year, month}, LatestMonthFile{year, month},
 RealtimeFile{year}>`. Page and part indices start at 0. A failed fetch is
 `Failure{Error error; optional<UnitLabel> unit}`; the unit is absent when no single
@@ -1189,7 +1189,7 @@ order, whatever order the exchanges completed in.
 | `usgs::ContinuousSpec` | `DataRequest<Continuous>` → `TimeSeries` | one per (epoch, window): the resolved epochs in precedence order (the epoch begun last first, decision 37), each epoch's windows of `split(aligned(range, 1 s), 1000 d)` in time order | the window's next page, under the paging rules below |
 | `usgs::DailySpec` | `DataRequest<Daily>` → `DailySeries` | one per epoch, in precedence order (daily values have no window limit) | the next page; pages come in no time order, so the guard checks no positions |
 | `ndbc::StdMetSpec` | `core::ndbc::StdMet` → `io::Part` | one file per source in precedence order, from the range and `now` (`ndbc::initial`): `h{y}` for each year of the range before the current one, from 1970; each past month of the current year in the range; `realtime2` when the range began before `now` and ends after `now` − 45 days | after an absent file (`ndbc::fallback`): last year's `h{y}` → that year's months; a month's letter spelling → its decimal one (October to December) → the latest-month file |
-| `catalog::CoopsListsSpec`, then `CoopsDatumsSpec` | `CoopsRequest` → `ListedStations`; `DatumsRequest` → `io::CoopsCatalog` | the four station lists; then one `datums.json` per listed station | none |
+| `catalog::CoopsListsSpec`, then `CoopsDatumsSpec` | `CoopsRequest` → `ListedStations`; `DatumsRequest` → `io::CoopsCatalog` | the four station lists; then one `datums.json` per asked station (every one in a full sweep; a refresh's carry-forward, decision 89) | none |
 | `catalog::UsgsCatalogSpec` | `UsgsRequest` → `io::UsgsCatalog` | the first page of the catalog query (D33) | the next page, at most `max_usgs_catalog_pages` (16) |
 | `catalog::NdbcCatalogSpec` | `NdbcRequest` → `io::NdbcCatalog` | `activestations.xml` | none |
 | `github::ReleaseSpec` | `ReleaseRequest{optional<EntityTag>}` → `Release` | the latest release | none |
@@ -1886,7 +1886,7 @@ lists' URLs.
 
 | Provider | Build |
 |---|---|
-| CO-OPS | the four station lists (water levels, met, air gap, tide predictions), merged by `io::wire::coops::merge_station_lists`; then each station's `datums.json`. A station whose datums failed is kept without a table |
+| CO-OPS | the four station lists (water levels, met, air gap, tide predictions), merged by `io::wire::coops::merge_station_lists`; then each station's `datums.json` (`FullSweep`). A station whose datums failed is kept without a table. A list of no station ("no data", or empty) is `NoData`: lost, never a catalog without its stations |
 | USGS | the map series of every site (D33), grouped into sites. Left out and counted: a series with neither a first nor a last date (`series_skipped` `no_period`, decision 45), a site left without series (`station_skipped` `no_series`), a site that repeats a series id (`station_skipped` `duplicate_series`) |
 | NDBC | `activestations.xml`: every listed station but the DART-only ones (`station_skipped` `dart_only`, decision 39) |
 
@@ -1923,9 +1923,29 @@ organization and application names, so they share it.
 | `RefreshProblem` | The catalog in use stays because |
 |---|---|
 | `fetch::Failure` | the build failed |
-| `Incomplete{failed_units}` | the lenient build lost a unit or a chain, so it is not the provider's whole list |
-| `TooFewDatumTables{current, refreshed}` | CO-OPS only: fewer than half as many stations with datum tables (rounded up); the `datums.json` exchanges failed wholesale |
+| `Incomplete{failed_units}` | the lenient build lost a unit or a chain of the provider's list, so it is not the whole list. A lost CO-OPS `datums.json` (`DatumsPart`) does not count: the station keeps its table |
+| `TooFewDatumTables{current, refreshed}` | CO-OPS only: fewer than half as many stations with datum tables (rounded up); the `datums.json` that were asked answered with no table wholesale |
 | `io::RefreshRefused` | `io::accept_refresh`: `NotNewer` (not generated strictly later) or `TooFewStations` (under half the stations, rounded up) |
+
+**A CO-OPS refresh carries the datums forward (decision 89).** Its request is
+`CoopsRequest{header, CarryForward{current}}` (`stations build` sends `FullSweep{}`).
+`CoopsBind` anti-joins the listed stations against `current`: it asks `datums.json` for a
+station new to the catalog, one without a table, and one of the refresh's slice
+(`fetch::catalog::refreshes_datums`); every other station keeps its current table and
+offered datums (`DatumsRequest::kept`). An asked station whose `datums.json` fails keeps
+them too; a new one has none, as a station with `"datums": null`. The slices: a station's
+is FNV-1a of its id modulo 6, a refresh's is its UTC day number by Fibonacci hashing
+(`floor(6 · frac(d · φ))`), so every machine asks the same sixth on a given day and no
+refresh interval, the 30-day staleness age included, returns to one slice every time
+(refreshes 1, 30 or 31 days apart cover all six within 8, 11 or 7). Once stage 1 lost a
+list, nothing is asked: `ListedStations::lost_lists` is not empty, `DatumsRequest::asked`
+is, and `CoopsDatumsSpec` (which `merges_without_data`) returns the listed stations with
+their kept tables, so stage 1's `UnitFailed` makes the refresh `Incomplete` without a
+`datums.json` sent. Only a lost list does that: `acceptable` leaves `DatumsPart` labels out
+of `Incomplete`. Against the 2026-12-16 snapshot a refresh asks 4 lists, the 133 stations
+without a table and one slice of the 1,265 with one (195 to 229): 332 to 366 requests,
+66 to 73 s at the host's 200 ms spacing, where the full sweep takes 1,402 requests and
+about 4 min 45 s (§7.1).
 
 Whether a refresh is due is `io::is_stale` (30 days). Running it at most once per
 launch is the app's (Phase 4).
@@ -2004,9 +2024,13 @@ Each provider's stations are one catalog (`io::Catalog<P>`, §4.6), in the forma
   the app, so both use one directory (N nit).
 - **Lookup:** a catalog is loaded once into an id-sorted table and searched by
   `find` (binary search), never re-parsed per lookup (B25).
-- **Refresh:** lenient and in the background. One station's failed `datums.json` keeps
-  the station without a table (N S7). A new catalog replaces the one in use only under
-  §6.7's rules, so an upstream outage cannot empty the map.
+- **Refresh:** lenient and in the background. CO-OPS carries the datum tables forward
+  (decision 89, §6.7): `datums.json` is asked for new stations, those without a table and
+  a rotating sixth of the rest, and a station whose `datums.json` fails keeps its current
+  table; only a lost station list makes the refresh incomplete, and then no `datums.json`
+  is asked. `stations build` keeps the full sweep, where a failed `datums.json` leaves the
+  station without a table (N S7). A new catalog replaces the one in use only under §6.7's
+  rules, so an upstream outage cannot empty the map.
 - **Phase 4, not built (P14):** at startup the app loads the catalog off the GUI
   thread and uses no network. It runs a refresh at most once per launch, when the
   loaded catalog is stale (`io::is_stale`, 30 days), and on the user's request.
@@ -3067,9 +3091,10 @@ are now the float's shortest text, 29.8127 rather than 29.812700). Build warning
 and the 4 gauges), `no_active_sensor` ×7; `datum_unknown` for HWI, LWI and PRVD02. The
 build took 4 min 43 s (the second 4 min 48 s): 1,402 requests (4 lists, 1,398 `datums.json`) at the CO-OPS
 host's 200 ms spacing (`fetch::policy`, at most 5 starts a second) need at least 280 s,
-so the spacing, not the network, sets the time. P10's 382 requests need at least 76 s:
-GC adds about 3.4 minutes to each CO-OPS refresh, which runs in the background at most
-once per launch and only when the catalog is more than 30 days old.
+so the spacing, not the network, sets the time. That is the snapshot build's full sweep.
+The app's refresh carries the tables forward (decision 89, §6.7): 332 to 366 requests,
+66 to 73 s (estimated from the request count and the spacing, not measured live), against
+P10's 382 requests and 76 s.
 
 Checks: ids unique and sorted in each file; every latitude and longitude in range, none at
 (0, 0); no USGS series without a period of record and no site without series. Two builds

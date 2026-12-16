@@ -263,12 +263,20 @@ struct CatalogPart {
   std::uint32_t index;
   friend constexpr bool operator==(CatalogPart, CatalogPart) = default;
 };
+/// A CO-OPS catalog build's datums.json of listed station `index` (0 for
+/// the first, in the order of the station lists' merge). Apart from
+/// CatalogPart so that a refresh tells a lost datums.json, which keeps the
+/// station's table, from a lost station list (decision 89).
+struct DatumsPart {
+  std::uint32_t index;
+  friend constexpr bool operator==(DatumsPart, DatumsPart) = default;
+};
 /// The update check's one exchange: the project's latest release.
 struct LatestRelease {
   friend constexpr bool operator==(LatestRelease, LatestRelease) = default;
 };
 using UnitLabel = std::variant<Window, DayWindow, Page, NdbcFile, Resolution,
-                               CatalogPart, LatestRelease>;
+                               CatalogPart, DatumsPart, LatestRelease>;
 
 /// A failed fetch: the error and, when one unit caused it, that unit.
 struct Failure {

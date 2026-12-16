@@ -603,7 +603,12 @@ No network request is made before the window is shown (P14):
 3. **`QtFuture::whenAll`** over the three installs and the keychain outcome (key, none or
    timed out). Then:
    - `set_usgs_key`;
-   - for each catalog that `io::is_stale` (30 days), one background `refresh<P>`;
+   - for each catalog that `io::is_stale` (30 days), one background `refresh<P>`. The
+     CO-OPS one carries the datum tables forward (decision 89,
+     `docs/providers-design.md` §6.7): about 330 to 370 requests, a little over a minute
+     at the host's spacing, where `stations build`'s full sweep takes about 1,400 and
+     nearly five minutes. A failed `datums.json` keeps the station's table; only a lost
+     station list leaves the catalog as it was (`Incomplete`);
    - then `ReleaseCheck::start()` if enabled and the last check is over 24 h old (§4.11).
 
 Refresh rules:

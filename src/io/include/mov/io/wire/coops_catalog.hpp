@@ -46,18 +46,20 @@ using CatalogEntry = io::CatalogEntry<core::provider::Coops>;
 ///   `any_interval`, subordinate `hilo_only`, absent `none`. A station listed
 ///   twice there with different types keeps the first and disagrees too.
 /// A station of the tide-prediction list that is in no other list (decision
-/// 70) is a catalog station when it is harmonic and its first record there
-/// has a usable listing: that name and position, validity unknown, and only
-/// `predictions: any_interval`; a later record with another listing makes
-/// it disagree. A subordinate one is left out: it serves high and low waters
-/// only, which v5.0 refuses at every interval. So is a harmonic one without
-/// a usable listing. A gauge's prediction record needs no listing.
-/// A station that offers nothing (no active water-level, met or air-gap
-/// sensor, and no predictions) is left out: decision 6, active stations
-/// only. Warnings: one `station_lists_disagree` (subject the smallest id that
-/// disagrees among the stations kept, count them), then `station_skipped`
-/// with subject `no_active_sensor`, `subordinate_only`, `name` and
-/// `position` (the ListingFault of a prediction-only station), each counting
+/// 70) is built from its first record there: that name and position,
+/// validity unknown, and only its predictions; a later record with another
+/// listing makes it disagree. A gauge's prediction record needs no listing.
+/// One rule keeps a station, whichever list named it: it has a station type
+/// (core::serves_anything, decision 91). So a station with no active
+/// water-level, met or air-gap sensor and no harmonic predictions is left
+/// out (decision 6, active stations only): `subordinate_only` when it has
+/// high and low waters only, which v5.0 refuses at every interval, else
+/// `no_active_sensor`. A prediction-only station the rule would keep but
+/// whose first record has no usable listing is left out by its ListingFault
+/// (`name`, `position`). Warnings: one `station_lists_disagree` (subject the
+/// smallest id that disagrees among the stations kept, count them), then
+/// `station_skipped` with subject `no_active_sensor`, `subordinate_only`,
+/// `name` and `position`, each counting
 /// the stations so left out. The entries come back sorted by id.
 [[nodiscard]] Read<std::vector<CatalogEntry>> merge_station_lists(
     const CatalogLists& lists);

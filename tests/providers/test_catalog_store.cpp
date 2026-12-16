@@ -14,15 +14,20 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/core/station.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/spec/catalog.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/chain.hpp"
@@ -102,6 +107,37 @@ FakeResponse coops_lists(const HttpRequest& r) {
     return body("datums.json");
   }
   return body("datums_null.json");
+}
+
+/// The recorded CO-OPS lists' catalog, built (every datums.json) at
+/// 2026-10-01: 8729840 has a table, the others none.
+io::CoopsCatalog recorded_coops() {
+  auto fake = fake_network(coops_lists,
+                           NetworkOptions{.clock_start = at(2026y / 10 / 1)});
+  const auto r = finish(CatalogBuilder{*fake.network}.fetch<Coops>());
+  REQUIRE(r);
+  REQUIRE(*r);
+  return (*r)->value;
+}
+
+/// The first day from 2026-10-02 whose refresh asks (asks = true) or does
+/// not ask the datums.json of a station with a table (decision 89).
+mov::core::Time refresh_day(std::string_view id, bool asks) {
+  for (int day = 0; day < 60; ++day) {
+    const auto t = at(2026y / 10 / 2) + std::chrono::days{day};
+    if (mov::fetch::catalog::refreshes_datums(station<Coops>(id), t) == asks) {
+      return t;
+    }
+  }
+  FAIL("no such day in 60");
+  return {};
+}
+
+std::size_t datums_requests(const std::vector<HttpRequest>& requests) {
+  return static_cast<std::size_t>(
+      std::ranges::count_if(requests, [](const HttpRequest& request) {
+        return request.url.path().endsWith(QStringLiteral("/datums.json"));
+      }));
 }
 
 }  // namespace
@@ -271,8 +307,81 @@ TEST_CASE("a lenient build that lost a unit does not replace the catalog",
   REQUIRE(not refreshed->outcome);
   const auto* incomplete = std::get_if<Incomplete>(&refreshed->outcome.error());
   REQUIRE(incomplete != nullptr);
-  CHECK(incomplete->failed_units.size() == 1);
+  CHECK(incomplete->failed_units == std::vector<mov::fetch::UnitLabel>{
+                                        mov::fetch::CatalogPart{.index = 1}});
+  // Stage 2 asks nothing once a list is lost (decision 89): the four
+  // lists only.
+  CHECK(datums_requests(partial.log->requests) == 0);
+  CHECK(partial.log->requests.size() == 4);
   CHECK(not std::filesystem::exists(store.cache_path<Coops>()));
+}
+
+TEST_CASE("a CO-OPS refresh carries the datum tables forward (decision 89)",
+          "[providers][catalog][store]") {
+  const mov::test::ScratchDir dir;
+  const io::CoopsCatalog full = recorded_coops();
+  // San Luis Pass is new to the catalog in use.
+  std::vector<io::CatalogEntry<Coops>> entries;
+  std::ranges::copy_if(
+      full.entries(), std::back_inserter(entries),
+      [](const auto& e) { return e.station.id != station<Coops>("8771972"); });
+  auto current = io::CoopsCatalog::make(full.header(), std::move(entries));
+  REQUIRE(current);
+  const auto tableless = static_cast<std::size_t>(std::ranges::count_if(
+      current->entries(),
+      [](const auto& e) { return not e.caps.datums.has_value(); }));
+  const auto* pensacola = current->find(station<Coops>("8729840"));
+  REQUIRE(pensacola != nullptr);
+  REQUIRE(pensacola->caps.datums.has_value());
+
+  SECTION("4 lists + new + without a table, when the slice is not its") {
+    auto fake = fake_network(
+        coops_lists,
+        NetworkOptions{.clock_start = refresh_day("8729840", false)});
+    CatalogStore store{*fake.network, dir.path()};
+    const auto refreshed =
+        finish(store.refresh<Coops>(shared(*current)).settled);
+    REQUIRE(refreshed);
+    REQUIRE(refreshed->outcome);
+    CHECK(fake.log->requests.size() == 4 + 1 + tableless);
+    CHECK(datums_requests(fake.log->requests) == 1 + tableless);
+    const auto& catalog = *refreshed->outcome->catalog;
+    CHECK(catalog.find(station<Coops>("8771972")) != nullptr);
+    CHECK(catalog.find(station<Coops>("8729840"))->caps == pensacola->caps);
+  }
+  SECTION("+ the slice: Pensacola asked again") {
+    auto fake = fake_network(
+        coops_lists,
+        NetworkOptions{.clock_start = refresh_day("8729840", true)});
+    CatalogStore store{*fake.network, dir.path()};
+    const auto refreshed =
+        finish(store.refresh<Coops>(shared(*current)).settled);
+    REQUIRE(refreshed);
+    REQUIRE(refreshed->outcome);
+    CHECK(fake.log->requests.size() == 4 + 1 + tableless + 1);
+  }
+  SECTION("a failed datums.json keeps the table and the refresh") {
+    auto fake = fake_network(
+        [](const HttpRequest& r) {
+          if (r.url.path().endsWith(
+                  QStringLiteral("/stations/8729840/datums.json"))) {
+            return FakeResponse{.what =
+                                    FakeAnswer{.status = 404, .body = "gone"}};
+          }
+          return coops_lists(r);
+        },
+        NetworkOptions{.clock_start = refresh_day("8729840", true)});
+    CatalogStore store{*fake.network, dir.path()};
+    const auto refreshed =
+        finish(store.refresh<Coops>(shared(*current)).settled);
+    REQUIRE(refreshed);
+    REQUIRE(refreshed->outcome);  // not Incomplete
+    CHECK(refreshed->outcome->catalog->find(station<Coops>("8729840"))->caps ==
+          pensacola->caps);
+    const auto lost = mov::fetch::lost_units(refreshed->trail);
+    REQUIRE(lost.size() == 1);
+    CHECK(std::holds_alternative<mov::fetch::DatumsPart>(lost.front()));
+  }
 }
 
 TEST_CASE("a CO-OPS refresh that lost most datum tables is refused",
@@ -284,15 +393,18 @@ TEST_CASE("a CO-OPS refresh that lost most datum tables is refused",
   REQUIRE(current);
   REQUIRE(*current);
   // Every datums.json answers "no data": a complete build, every station
-  // kept, no tables.
-  auto no_tables = fake_network([](const HttpRequest& r) {
-    if (r.url.path().contains(QStringLiteral("datums"))) {
-      return FakeResponse{
-          .what =
-              FakeAnswer{.body = fixture_bytes("io/coops/error_no_data.json")}};
-    }
-    return coops_lists(r);
-  });
+  // kept, no tables. On a day whose refresh asks 8729840's again (the
+  // others have no table, so are asked every time).
+  auto no_tables = fake_network(
+      [](const HttpRequest& r) {
+        if (r.url.path().contains(QStringLiteral("datums"))) {
+          return FakeResponse{
+              .what = FakeAnswer{
+                  .body = fixture_bytes("io/coops/error_no_data.json")}};
+        }
+        return coops_lists(r);
+      },
+      NetworkOptions{.clock_start = refresh_day("8729840", true)});
   CatalogStore store{*no_tables.network, dir.path()};
   const auto refreshed =
       finish(store.refresh<Coops>(shared((*current)->value)).settled);

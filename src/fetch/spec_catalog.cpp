@@ -4,8 +4,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <expected>
 #include <iterator>
+#include <memory>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -79,6 +82,37 @@ ListPage page_of(wc::StationList list, std::vector<wc::StationRecord> records) {
   return AirGapList{.records = std::move(records)};
 }
 
+/// The list a page read (ListPage's alternatives are in the order of
+/// every_station_list).
+wc::StationList list_of(const ListPage& page) {
+  return wc::every_station_list.at(page.index());
+}
+static_assert(std::variant_size_v<ListPage> == wc::every_station_list.size());
+
+/// The lists that gave no station: failed (lenient), or empty.
+std::vector<wc::StationList> lost_lists(const std::vector<ListPage>& parts) {
+  std::vector<wc::StationList> lost;
+  std::ranges::copy_if(
+      wc::every_station_list, std::back_inserter(lost),
+      [&](wc::StationList list) {
+        return std::ranges::none_of(parts, [&](const ListPage& part) {
+          return list_of(part) == list and CoopsListsSpec::has_data(part);
+        });
+      });
+  return lost;
+}
+
+/// A station list that answered no station: CO-OPS lists hundreds, so an
+/// empty one is lost, never a catalog without those stations.
+template <class List>
+ParseResult<ListPage> lifted_list(
+    std::expected<io::Read<std::vector<List>>, io::Error> read, auto make) {
+  if (read and read->value.empty()) {
+    return std::unexpected{Error{NoData{}}};
+  }
+  return lifted<ListPage>(std::move(read), std::move(make));
+}
+
 }  // namespace
 
 // ---- CO-OPS lists -----------------------------------------------------------
@@ -110,6 +144,7 @@ std::expected<io::Read<ListedStations>, Error> CoopsListsSpec::merge(
   if (stop.stop_requested()) {
     return cancelled();
   }
+  std::vector<wc::StationList> lost = lost_lists(parts);
   wc::CatalogLists lists;
   for (ListPage& part : parts) {
     std::visit(core::Overloaded{
@@ -126,6 +161,7 @@ std::expected<io::Read<ListedStations>, Error> CoopsListsSpec::merge(
   return wc::merge_station_lists(lists).transform(
       [&](std::vector<CoopsEntry> entries) {
         return ListedStations{.entries = std::move(entries),
+                              .lost_lists = std::move(lost),
                               .header = request.header};
       });
 }
@@ -142,43 +178,92 @@ ParseResult<ListPage> CoopsListsSpec::parse(const Target& target,
     return std::unexpected{refused(std::move(*refusal))};
   }
   if (std::holds_alternative<io::wire::NoData>(kind)) {
-    return io::Read<SlotResult<ListPage>>{.value = Absent{}, .warnings = {}};
+    // No station at all: the list is lost (lifted_list).
+    return std::unexpected{Error{NoData{}}};
   }
   if (target.list == wc::StationList::tide_predictions) {
-    return lifted<ListPage>(
+    return lifted_list(
         wc::parse_prediction_stations(body.text, ctx),
         [](std::vector<wc::PredictionStation> stations) {
           return ListPage{PredictionList{.stations = std::move(stations)}};
         });
   }
-  return lifted<ListPage>(wc::parse_stations(body.text, ctx),
-                          [&](std::vector<wc::StationRecord> records) {
-                            return page_of(target.list, std::move(records));
-                          });
+  return lifted_list(wc::parse_stations(body.text, ctx),
+                     [&](std::vector<wc::StationRecord> records) {
+                       return page_of(target.list, std::move(records));
+                     });
 }
 
 // ---- CO-OPS datums ----------------------------------------------------------
 
+CarryForward::CarryForward(std::shared_ptr<const io::CoopsCatalog> current)
+    : current_{std::move(current)} {
+  if (not current_) {
+    std::abort();  // a refresh without the catalog it refreshes
+  }
+}
+
+namespace {
+
+/// A full sweep: every station asked, none kept.
+DatumsRequest full_sweep(ListedStations listed) {
+  const auto count = static_cast<std::uint32_t>(listed.entries.size());
+  return DatumsRequest{
+      .entries = std::move(listed.entries),
+      .kept = std::vector<std::optional<wc::StationDatums>>(count),
+      .asked = core::to_vector(std::views::iota(std::uint32_t{0}, count)),
+      .header = std::move(listed.header)};
+}
+
+/// A refresh: each listed station keeps its current datums, and is asked
+/// when it is new, has no table, or is of the refresh's slice; with a list
+/// lost, none is asked.
+DatumsRequest carried_forward(const io::CoopsCatalog& current,
+                              ListedStations listed) {
+  DatumsRequest out{.entries = std::move(listed.entries),
+                    .kept = {},
+                    .asked = {},
+                    .header = std::move(listed.header)};
+  out.kept.reserve(out.entries.size());
+  const bool every_list = listed.lost_lists.empty();
+  for (std::uint32_t i = 0; const CoopsEntry& entry : out.entries) {
+    const CoopsEntry* had = current.find(entry.station.id);
+    out.kept.push_back(had == nullptr ? std::nullopt
+                                      : std::optional{wc::StationDatums{
+                                            .offered = had->caps.datums_offered,
+                                            .table = had->caps.datums}});
+    const bool due = had == nullptr or not had->caps.datums or
+                     refreshes_datums(entry.station.id, out.header.generated);
+    if (every_list and due) {
+      out.asked.push_back(i);
+    }
+    ++i;
+  }
+  return out;
+}
+
+}  // namespace
+
 std::expected<DatumsRequest, Failure> CoopsBind::bind(
-    const CoopsRequest& /*request*/, ListedStations listed) {
-  return DatumsRequest{.entries = std::move(listed.entries),
-                       .header = std::move(listed.header)};
+    const CoopsRequest& request, ListedStations listed) {
+  return std::visit(
+      core::Overloaded{
+          [&](const FullSweep&) { return full_sweep(std::move(listed)); },
+          [&](const CarryForward& carry) {
+            return carried_forward(carry.current(), std::move(listed));
+          }},
+      request.datums);
 }
 
 std::expected<std::vector<DatumsUnit>, Error> CoopsDatumsSpec::initial(
     const Request& request, core::Time /*now*/) {
-  coops::DatumStations stations;
-  stations.stations = core::to_vector(
-      request.entries | std::views::transform([](const CoopsEntry& entry) {
-        return entry.station.id;
+  return core::to_vector(
+      request.asked | std::views::transform([&](std::uint32_t index) {
+        const auto& id = request.entries.at(index).station.id;
+        return DatumsUnit{
+            .station = coops::DatumStation{.index = index, .station = id},
+            .request = wc::datums_target(id)};
       }));
-  return core::to_vector(coops::initial(stations) |
-                         std::views::transform([](coops::DatumStation& u) {
-                           io::wire::Composed spelled =
-                               wc::datums_target(u.station);
-                           return DatumsUnit{.station = std::move(u),
-                                             .request = std::move(spelled)};
-                         }));
 }
 
 std::expected<io::Read<io::CoopsCatalog>, Error> CoopsDatumsSpec::merge(
@@ -187,13 +272,20 @@ std::expected<io::Read<io::CoopsCatalog>, Error> CoopsDatumsSpec::merge(
   if (stop.stop_requested()) {
     return cancelled();
   }
-  // The identity is the listed stations without datums; each page combines
-  // its station's (with_datums).
+  // The identity is the listed stations without datums; each station takes
+  // its page's datums, else its kept ones (with_datums).
   std::vector<CoopsEntry> entries = std::move(request.entries);
+  std::vector<std::optional<wc::StationDatums>> datums =
+      std::move(request.kept);
+  datums.resize(entries.size());
   for (const Part& part : parts) {
-    if (part.index < entries.size()) {
-      entries[part.index] =
-          wc::with_datums(std::move(entries[part.index]), part.datums);
+    if (part.index < datums.size()) {
+      datums[part.index] = part.datums;
+    }
+  }
+  for (auto&& [entry, d] : std::views::zip(entries, datums)) {
+    if (d) {
+      entry = wc::with_datums(std::move(entry), *d);
     }
   }
   return catalog_of<core::provider::Coops>(

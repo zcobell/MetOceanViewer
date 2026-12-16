@@ -5,12 +5,16 @@
 
 // The station catalog builds (docs/providers-design.md §5.2, §6.7, §7): the
 // stages that fetch a provider's station list and build its catalog. Run
-// leniently in the background by the app's refresh, and by the CLI's
-// `stations build`. The catalog's header (when, from where) is the caller's:
+// leniently in the background by the app's refresh (which carries the
+// CO-OPS datums forward, CarryForward) and by the CLI's `stations build`
+// (FullSweep). The catalog's header (when, from where) is the caller's:
 // it comes with the request, so the merge builds the catalog on the pool.
 
+#include <chrono>
 #include <cstdint>
 #include <expected>
+#include <memory>
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -56,9 +60,78 @@ template <io::CatalogProvider P>
 
 // ---- CO-OPS: the station lists, then each station's datums ----------------
 
-/// A CO-OPS catalog build: every list, under `header`.
+/// Every listed station's datums.json: `stations build`, which makes the
+/// release snapshots.
+struct FullSweep {
+  friend constexpr bool operator==(FullSweep, FullSweep) = default;
+};
+
+/// A refresh's datums (decision 89): the catalog in use carries its tables
+/// forward. datums.json is asked only for a station new to the catalog, one
+/// without a table, and one of the refresh's slice (refreshes_datums); any
+/// other keeps its current table, and so does an asked one whose
+/// datums.json fails. Once a station list is lost, none is asked: the
+/// refresh is incomplete anyway. Two are equal when they share the catalog.
+class CarryForward {
+ public:
+  /// `current` is never null (a null one ends the process: std::abort).
+  explicit CarryForward(std::shared_ptr<const io::CoopsCatalog> current);
+  [[nodiscard]] const io::CoopsCatalog& current() const noexcept {
+    return *current_;
+  }
+  friend bool operator==(const CarryForward&, const CarryForward&) = default;
+
+ private:
+  std::shared_ptr<const io::CoopsCatalog> current_;
+};
+
+using DatumSweep = std::variant<FullSweep, CarryForward>;
+
+/// How many slices the stations with a table fall in: a refresh asks one
+/// slice's datums.json, a sixth of them (decision 89).
+inline constexpr std::uint32_t datum_slices = 6;
+
+/// The station's slice: FNV-1a (32-bit) of its id, modulo datum_slices.
+[[nodiscard]] constexpr std::uint32_t datum_slice(
+    const core::StationId<core::provider::Coops>& id) noexcept {
+  std::uint32_t hash = 2'166'136'261U;
+  for (const char c : id.value()) {
+    hash = (hash ^ static_cast<std::uint8_t>(c)) * 16'777'619U;
+  }
+  return hash % datum_slices;
+}
+
+/// The slice a refresh that starts at `generated` asks: its UTC day number
+/// d (days since 1970-01-01) by Fibonacci hashing, floor(datum_slices *
+/// frac(d * golden ratio)). Deterministic, so every machine asks the same
+/// stations on a given day; and, unlike d modulo datum_slices, no interval
+/// between refreshes returns to the same slice every time (the 30-day
+/// staleness age is a multiple of 6 days). Refreshes a day apart cover
+/// every slice within 8, 30 days apart within 11, 31 days apart within 7
+/// (measured for refreshes starting in 2022 to 2027).
+[[nodiscard]] constexpr std::uint32_t refresh_slice(
+    core::Time generated) noexcept {
+  const auto day = static_cast<std::uint64_t>(
+      std::chrono::floor<std::chrono::days>(generated)
+          .time_since_epoch()
+          .count());
+  const std::uint64_t fraction = (day * 0x9E37'79B9'7F4A'7C15ULL) >> 32U;
+  return static_cast<std::uint32_t>((fraction * datum_slices) >> 32U);
+}
+
+/// Whether a refresh that starts at `generated` asks the datums.json of a
+/// station that has a table: its slice is the refresh's.
+[[nodiscard]] constexpr bool refreshes_datums(
+    const core::StationId<core::provider::Coops>& id,
+    core::Time generated) noexcept {
+  return datum_slice(id) == refresh_slice(generated);
+}
+
+/// A CO-OPS catalog build: every list, under `header`, then the datums
+/// `datums` says.
 struct CoopsRequest {
   io::CatalogHeader header;
+  DatumSweep datums;
   friend bool operator==(const CoopsRequest&, const CoopsRequest&) = default;
 };
 
@@ -94,9 +167,11 @@ using ListPage =
     std::variant<WaterLevelList, MetList, AirGapList, PredictionList>;
 
 /// The stations the lists give, merged (merge_station_lists), before their
-/// datums, and the build's header.
+/// datums, the lists that gave none (failed, lenient), and the build's
+/// header.
 struct ListedStations {
   std::vector<CoopsEntry> entries;
+  std::vector<io::wire::coops::StationList> lost_lists;
   io::CatalogHeader header;
   friend bool operator==(const ListedStations&,
                          const ListedStations&) = default;
@@ -104,7 +179,9 @@ struct ListedStations {
 
 /// Stage 1: the four lists (io::wire::coops::every_station_list), one unit
 /// each, from the metadata API; a refusal (`{"errorMsg": ...}`) is a
-/// ServiceError.
+/// ServiceError, and a list of no station ("no data", or empty) is NoData:
+/// CO-OPS lists hundreds, so an empty one is lost, not a catalog without
+/// its stations.
 struct CoopsListsSpec {
   using Request = CoopsRequest;
   using Unit = ListUnit;
@@ -134,7 +211,8 @@ struct CoopsListsSpec {
   }
   [[nodiscard]] static bool has_data(const Part& part);
   /// The lists merged (io::wire::coops::merge_station_lists, its warnings
-  /// kept); a list that failed (lenient) is left out of the merge.
+  /// kept); a list that failed (lenient) is left out of the merge and
+  /// named in ListedStations::lost_lists.
   [[nodiscard]] static std::expected<io::Read<Value>, Error> merge(
       const Request& request, std::vector<Part> parts,
       const core::StopToken& stop);
@@ -148,9 +226,14 @@ struct CoopsListsSpec {
 };
 
 /// Stage 2's request (CoopsBind): the listed stations, which are the datums
-/// fold's identity, and the header.
+/// fold's identity; by entry, the datums it keeps unless its datums.json
+/// answers (a refresh's current ones; none in a full sweep or for a new
+/// station); the entries whose datums.json is asked, ascending; and the
+/// header.
 struct DatumsRequest {
   std::vector<CoopsEntry> entries;
+  std::vector<std::optional<io::wire::coops::StationDatums>> kept;
+  std::vector<std::uint32_t> asked;
   io::CatalogHeader header;
   friend bool operator==(const DatumsRequest&, const DatumsRequest&) = default;
 };
@@ -176,11 +259,14 @@ struct DatumsPage {
   friend bool operator==(const DatumsPage&, const DatumsPage&) = default;
 };
 
-/// Stage 2: one datums.json per station (fetch::coops::DatumStation). The
-/// value is the catalog: every listed station, each with its datums where
-/// they came back (io::wire::coops::with_datums folded over the listed
-/// entries), so a station whose datums.json failed (lenient) stays without
-/// a table.
+/// Stage 2: one datums.json per asked station (fetch::coops::DatumStation,
+/// labelled DatumsPart). The value is the catalog: every listed station,
+/// each with its datums (io::wire::coops::with_datums) where they came
+/// back, else its kept ones (DatumsRequest::kept), else none. So in a full
+/// sweep a station whose datums.json failed (lenient) stays without a
+/// table, and in a refresh it keeps its current one. The listed stations
+/// are the catalog whatever came back: with no station asked, or every
+/// datums.json lost, the stage still merges (merges_without_data).
 struct CoopsDatumsSpec {
   using Request = DatumsRequest;
   using Unit = DatumsUnit;
@@ -188,6 +274,7 @@ struct CoopsDatumsSpec {
   using Parsed = DatumsPage;
   using Part = DatumsPage;
   using Value = io::CoopsCatalog;
+  static constexpr bool merges_without_data = true;
 
   [[nodiscard]] static std::expected<std::vector<Unit>, Error> initial(
       const Request& request, core::Time now);
@@ -228,7 +315,8 @@ struct CoopsDatumsSpec {
                                                  const io::ReadContext& ctx);
 };
 
-/// The listed stations to stage 2's request.
+/// The listed stations to stage 2's request: in a full sweep every station
+/// is asked; a refresh carries its datums forward (CarryForward).
 struct CoopsBind {
   [[nodiscard]] static std::expected<DatumsRequest, Failure> bind(
       const CoopsRequest& request, ListedStations listed);

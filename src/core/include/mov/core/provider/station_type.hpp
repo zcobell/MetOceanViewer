@@ -21,7 +21,8 @@
 /// the map's per-type layers show and what `stations list --type` filters
 /// by. Each type belongs to one provider. A station has one or more of its
 /// provider's types, assigned from its capabilities by station_types; a
-/// CO-OPS station that serves nothing v5 offers has none.
+/// CO-OPS station that serves nothing v5 offers has none, and no catalog
+/// keeps it (serves_anything).
 namespace mov::core {
 
 enum class StationType : std::uint8_t {
@@ -168,6 +169,16 @@ station_types_of() noexcept {
   return detail::types_of_source<P::source>;
 }
 
+/// Provider P's types as a set: what `--type` filters by when not given.
+template <Provider P>
+[[nodiscard]] constexpr TypeSet every_type_of() noexcept {
+  TypeSet out;
+  for (const StationType t : station_types_of<P>()) {
+    out.insert(t);
+  }
+  return out;
+}
+
 /// No station type has the token.
 struct UnknownTypeToken {
   friend constexpr bool operator==(UnknownTypeToken,
@@ -245,6 +256,16 @@ inline constexpr std::array<std::string_view, 4> ndbc_buoy_platforms{
   return std::ranges::contains(ndbc_buoy_platforms, caps.platform_type.view())
              ? TypeSet{StationType::ndbc_buoy}
              : TypeSet{StationType::ndbc_fixed};
+}
+
+/// Whether a station serves anything v5 offers: whether it has a station
+/// type. A catalog keeps no other station (decision 91), whichever list
+/// named it; this is the CO-OPS merge's one keep rule
+/// (io::wire::coops::merge_station_lists).
+template <Provider P>
+[[nodiscard]] constexpr bool serves_anything(
+    const Capabilities<P>& caps) noexcept {
+  return not station_types(caps).empty();
 }
 
 }  // namespace mov::core

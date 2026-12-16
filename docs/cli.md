@@ -170,7 +170,8 @@ metocean-data fetch usgs  SELECTION (--parameter CODE [--sublocation NAME] | --s
                           [--daily --statistic mean|min|max|CODE] --start T --end T -o OUT|-
 metocean-data fetch ndbc  SELECTION [--column WSPD,PRES,...] --start T --end T -o OUT|-
 
-SELECTION := --station ID[,ID...] | --stations-file F | --bbox W,S,E,N | --near LON,LAT[,KM]
+SELECTION := --station ID[,ID...] | --stations-file F
+           | (--bbox W,S,E,N | --near LON,LAT[,KM]) [--type T[,T...]]
 run options: [--catalog FILE] [--partial] [--timeout SECONDS] [--dry-run]
              [--api-key-file FILE] [--max-samples N] [--units metric|english]
 ```
@@ -188,8 +189,14 @@ program, or the newer one the app has cached, or `--catalog FILE`.
   serve (its datums, say).
 - `--bbox W,S,E,N` takes the stations in the box that offer the request, and `--near
   LON,LAT[,KM]` the nearest one (within KM kilometres). The stations of the area that do
-  not offer the request are left out, with one warning. When none is left the run ends
-  with no data (exit 3).
+  not offer the request are left out, with one `not_offered` warning that counts them by
+  station type, each under the first of its types in the order of the §4 table: `12
+  station(s) of the area do not offer the request and were left out (by --type:
+  water_level 3, predictions 9)`. When none is left the run ends with no data (exit 3).
+- `--type T[,T...]` (decision 90) narrows an area to the stations of any of the given
+  types: the tokens, parser and usage errors of `stations list --type` (§4). Without it
+  every station of the area is a candidate. Named stations are taken whatever their types,
+  so `--type` with `--station` or `--stations-file` is a usage error (exit 2).
 - The USGS catalog holds the series of the map's parameters (discharge 00060, gage height
   00065, lake elevations 62620 and 62619). For those it decides; for any other parameter, a
   series by id, or daily values, the site's own series list decides when the fetch runs (a
@@ -295,8 +302,9 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
                              [--api-key-file FILE]
 ```
 
-- `list` prints the catalog's stations, all or those of a selection, of every station type
-  (CO-OPS prediction-only stations included) or, with `--type`, of any of the given types:
+- `list` prints the catalog's stations, all or those of a selection, of any of the given
+  types (`--type`; every type of the provider when not given, CO-OPS prediction-only
+  stations included):
   text (`ID LAT LON TYPES NAME`), CSV (`id,name,latitude,longitude,types`) or JSON, which is
   a catalog file of those stations (it can be given back as `--catalog`). An empty list is
   exit 3.
@@ -313,17 +321,18 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   --type buoy`) is a usage error (exit 2) that names the provider's tokens. When `--type`
   rules out every station of a selection, a `no_data` warning says so (exit 3).
 - The types column lists a station's types in the order of the table, separated by commas:
-  `water_level,met`. CSV quotes it when there are several (RFC 4180). A CO-OPS station of
-  no type (one whose only offer is high and low tide predictions) shows `-` in text and an
-  empty field in CSV. The JSON has no types: they follow from each station's
-  capabilities, and the catalog format has no member for them.
-- `show` prints one station: its name, location and record, its types (`(none)` for a
-  station of no type), and what it offers (CO-OPS: the `fetch coops` products it serves at
+  `water_level,met`. CSV quotes it when there are several (RFC 4180). The JSON has no
+  types: they follow from each station's capabilities, and the catalog format has no
+  member for them. No catalog that v5 builds has a station of no type (decision 91). A
+  `--catalog` written elsewhere may hold one (say, a CO-OPS station whose only offer is
+  high and low tide predictions): `list` leaves it out, as it has none of the given types,
+  and `show` prints its types as `(none)`.
+- `show` prints one station: its name, location and record, its types, and what it offers (CO-OPS: the `fetch coops` products it serves at
   its default datum and the datums it serves, STND only at a station with an observed
   series; USGS: its series; NDBC: owner, program and platform).
-- `build` fetches the provider's station lists (and, for CO-OPS, each station's
-  `datums.json`), as the app's catalog refresh does, and writes the catalog file
-  (`docs/station-catalog.md`). A request that failed fails the build (exit 1, nothing
+- `build` fetches the provider's station lists (and, for CO-OPS, every station's
+  `datums.json`: the full sweep, where the app's refresh asks only some, decision 89) and
+  writes the catalog file (`docs/station-catalog.md`). A request that failed fails the build (exit 1, nothing
   written); `--partial` keeps what came (exit 4).
 
 **The snapshots.** The catalogs compiled into the program are

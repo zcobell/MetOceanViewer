@@ -7,6 +7,7 @@
 #include <array>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <iterator>
@@ -14,6 +15,7 @@
 #include <optional>
 #include <ranges>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +23,7 @@
 
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/detail/station_catalog_text.hpp"
@@ -86,27 +89,40 @@ constexpr std::array listing_fault_tokens{std::string_view{"name"},
 static_assert(listing_fault_tokens.size() ==
               std::to_underlying(ListingFault::position) + 1U);
 
-// A harmonic station in no other list: its listing and predictions, no
-// dates, sensors or datums yet.
-CatalogEntry prediction_only(const StationId& id, const Listing& listing) {
-  return CatalogEntry{
-      .station = {.id = id,
-                  .name = listing.name,
-                  .location = listing.location,
-                  .validity = {}},
-      .caps = {.observed = {},
-               .met = {},
-               .air_gap = false,
-               .predictions = core::coops::Predictions::any_interval,
-               .datums = std::nullopt,
-               .datums_offered = {}}};
+// A station in the tide-prediction list only: its predictions, no
+// sensors, dates or datums yet.
+core::Capabilities<core::provider::Coops> prediction_only_caps(
+    PredictionType type) {
+  return {.observed = {},
+          .met = {},
+          .air_gap = false,
+          .predictions = predictions_of(type),
+          .datums = std::nullopt,
+          .datums_offered = {}};
 }
 
-// A station that offers no product: no active water-level, met or air-gap
-// sensor and no tide predictions.
-bool offers_nothing(const core::Capabilities<core::provider::Coops>& caps) {
-  return caps.observed.empty() and caps.met.empty() and not caps.air_gap and
-         caps.predictions == core::coops::Predictions::none;
+CatalogEntry prediction_only(
+    const StationId& id, const Listing& listing,
+    const core::Capabilities<core::provider::Coops>& caps) {
+  return CatalogEntry{.station = {.id = id,
+                                  .name = listing.name,
+                                  .location = listing.location,
+                                  .validity = {}},
+                      .caps = caps};
+}
+
+// Why a station without a station type (core::serves_anything) is left
+// out: subordinate predictions only, or nothing at all.
+enum class Unserved : std::uint8_t { no_active_sensor, subordinate_only };
+constexpr std::array unserved_tokens{std::string_view{"no_active_sensor"},
+                                     std::string_view{"subordinate_only"}};
+static_assert(unserved_tokens.size() ==
+              std::to_underlying(Unserved::subordinate_only) + 1U);
+
+Unserved unserved(const core::Capabilities<core::provider::Coops>& caps) {
+  return caps.predictions == core::coops::Predictions::hilo_only
+             ? Unserved::subordinate_only
+             : Unserved::no_active_sensor;
 }
 
 // merge_station_lists in its steps: the gauges, then the tide-prediction
@@ -125,46 +141,49 @@ class Merge {
     for (const auto& [id, p] : first_records(list)) {
       if (const auto e = entries_.find(id); e != entries_.end()) {
         e->second.caps.predictions = predictions_of(p->type);
-      } else if (p->type == PredictionType::subordinate) {
-        // High and low waters only, which v5.0 refuses at every interval.
-        ++subordinate_only_;
-      } else if (not p->listing) {
-        // No usable name or position to show it by.
+        continue;
+      }
+      const auto caps = prediction_only_caps(p->type);
+      if (p->listing) {
+        entries_.try_emplace(id, prediction_only(id, *p->listing, caps));
+      } else if (core::serves_anything(caps)) {
+        // Kept but for its listing: no usable name or position to show
+        // it by.
         ++unlisted_.at(std::to_underlying(p->listing.error()));
       } else {
-        entries_.try_emplace(id, prediction_only(id, *p->listing));
+        ++unserved_.at(std::to_underlying(unserved(caps)));
       }
     }
   }
 
+  // The one keep rule: a station with a station type (decision 91).
   [[nodiscard]] Read<std::vector<CatalogEntry>> merged() && {
     Read<std::vector<CatalogEntry>> out;
     out.value.reserve(entries_.size());
-    std::size_t idle = 0;
     for (auto& [id, entry] : entries_) {
-      if (offers_nothing(entry.caps)) {
-        ++idle;
-      } else {
+      if (core::serves_anything(entry.caps)) {
         out.value.push_back(std::move(entry));
+      } else {
+        ++unserved_.at(std::to_underlying(unserved(entry.caps)));
       }
     }
     report_disagreeing(out);
-    append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
-                                     .subject = "no_active_sensor",
-                                     .count = idle});
-    append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
-                                     .subject = "subordinate_only",
-                                     .count = subordinate_only_});
-    for (const auto [token, count] :
-         std::views::zip(listing_fault_tokens, unlisted_)) {
-      append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
-                                       .subject = std::string{token},
-                                       .count = count});
-    }
+    count_skipped(out, unserved_tokens, unserved_);
+    count_skipped(out, listing_fault_tokens, unlisted_);
     return out;
   }
 
  private:
+  static void count_skipped(Read<std::vector<CatalogEntry>>& out,
+                            std::span<const std::string_view> tokens,
+                            std::span<const std::size_t> counts) {
+    for (const auto [token, count] : std::views::zip(tokens, counts)) {
+      append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
+                                       .subject = std::string{token},
+                                       .count = count});
+    }
+  }
+
   void add_gauge(const StationRecord& r) {
     const auto [at, inserted] = entries_.try_emplace(
         r.station.id, CatalogEntry{.station = r.station, .caps = {}});
@@ -222,7 +241,7 @@ class Merge {
 
   std::map<StationId, CatalogEntry, std::less<>> entries_;
   std::set<StationId, std::less<>> disagree_;
-  std::size_t subordinate_only_ = 0;
+  std::array<std::size_t, unserved_tokens.size()> unserved_{};
   std::array<std::size_t, listing_fault_tokens.size()> unlisted_{};
 };
 

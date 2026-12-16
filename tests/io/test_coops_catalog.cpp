@@ -22,6 +22,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/query_defaults.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
@@ -532,6 +533,41 @@ TEST_CASE("a prediction-only station needs a usable listing",
           {.code = WarningCode::station_skipped,
            .subject = "position",
            .count = 2}});
+}
+
+TEST_CASE("a station with no station type is left out whichever list named it",
+          "[io][catalog][coops]") {
+  // Decision 91: core::serves_anything is the one keep rule.
+  using enum wc::PredictionType;
+  // A gauge-list station with no active sensor whose predictions are
+  // subordinate: no type, so left out as subordinate_only.
+  wc::StationRecord idle = record("8767931", "Lake Charles", 30.2, -93.28);
+  idle.observed = {};
+  // A subordinate prediction-only station without a usable listing: the
+  // type rule's reason, not its ListingFault.
+  const wc::PredictionStation unlisted{
+      .id = cat::id_of<Coops>("8764311"),
+      .type = subordinate,
+      .listing = std::unexpected{wc::ListingFault::position}};
+  const auto merged = wc::merge_station_lists(
+      {.water_levels = {idle},
+       .tide_predictions = {
+           prediction("8767931", "LAKE CHARLES", 30.2, -93.28, subordinate),
+           unlisted}});
+  CHECK(merged.value.empty());
+  CHECK(merged.warnings ==
+        std::vector<Warning>{{.code = WarningCode::station_skipped,
+                              .subject = "subordinate_only",
+                              .count = 2}});
+  // The same gauge with harmonic predictions has a type: kept.
+  const auto harmonic_gauge = wc::merge_station_lists(
+      {.water_levels = {idle},
+       .tide_predictions = {
+           prediction("8767931", "LAKE CHARLES", 30.2, -93.28, harmonic)}});
+  REQUIRE(harmonic_gauge.value.size() == 1);
+  CHECK(mov::core::station_types(harmonic_gauge.value.front().caps) ==
+        mov::core::TypeSet{mov::core::StationType::coops_predictions});
+  CHECK(harmonic_gauge.warnings.empty());
 }
 
 TEST_CASE("a prediction-only station listed twice with different listings",

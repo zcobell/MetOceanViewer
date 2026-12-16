@@ -301,13 +301,19 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
   come from the tide-prediction list. That list also adds the harmonic (type R) stations
   that are in no other list (decision 70): each with the list's name and position, no
   record dates, and only `"predictions":"any_interval"`; the app shows them as the
-  tide-prediction station type. The subordinate (type S) ones in no other list are left
-  out, counted as `station_skipped` `subordinate_only`: they serve high and low waters
-  only, which v5.0 refuses at every interval. A station that offers nothing (no active
-  sensor and no predictions) is left out (decision 6, active stations only), counted as
-  `station_skipped` `no_active_sensor`. Then each station's `datums.json`, the
-  prediction-only ones' included, adds its offered datums and its table; a failed
-  `datums.json` leaves the station without a table. A station without an observed
+  tide-prediction station type. One rule keeps a station, whichever list named it: it
+  has a station type (`core::serves_anything`, decision 91). The others are left out
+  (decision 6, active stations only) and counted: `station_skipped` `subordinate_only`
+  for one whose only offer is high and low waters (a subordinate, type S, station with no
+  active sensor), which v5.0 refuses at every interval, and `no_active_sensor` for one
+  that offers nothing. Then each station's `datums.json`, the prediction-only ones'
+  included, adds its offered datums and its table. `stations build` asks every station's
+  (the full sweep), and a failed `datums.json` leaves the station without a table. The
+  app's refresh carries the catalog in use forward (decision 89): it asks only for a
+  station new to the catalog, one without a table, and a rotating sixth of the rest
+  (`fetch::catalog::refreshes_datums`); every other station keeps its current table, and
+  so does one whose `datums.json` fails. Once a station list is lost, the refresh asks
+  none and is incomplete. A station without an observed
   series serves predictions only at its table's datums, and at MSL alone when it has no
   table (`core::serves`). The data API's documentation defines STND as the reference
   all of a station's data is collected to, and a station with no gauge collects none:

@@ -10,11 +10,13 @@
 
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -22,6 +24,7 @@
 
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/to_command.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 
@@ -68,24 +71,42 @@ template <io::CatalogProvider P>
 using OfferCheck =
     std::function<std::expected<void, std::string>(const io::CatalogEntry<P>&)>;
 
+/// The stations of an area left out because they do not offer the request,
+/// counted by station type (decision 90): each station under the first of
+/// its types the area takes, in table order (core::every_station_type).
+struct NotOffered {
+  /// Indexed by the type's position in core::every_station_type.
+  std::array<std::size_t, core::every_station_type.size()> by_type{};
+  [[nodiscard]] std::size_t total() const noexcept {
+    return std::reduce(by_type.begin(), by_type.end(), std::size_t{0});
+  }
+  friend constexpr bool operator==(const NotOffered&,
+                                   const NotOffered&) = default;
+};
+
+/// The counts of `left_out` in table order, each as `TOKEN COUNT` (the
+/// `--type` token), separated by ", ": "predictions 284, water_level 23".
+[[nodiscard]] std::string by_type_text(const NotOffered& left_out);
+
 /// What a selection chose: the entries, in the order named (a list) or by
 /// id (an area), and the stations of the area left out because they do
 /// not offer the request.
 template <io::CatalogProvider P>
 struct Selected {
   std::vector<io::CatalogEntry<P>> entries;
-  std::size_t not_offered{0};
+  NotOffered not_offered{};
 };
 
 /// The selection's stations. A named station the catalog does not list is
 /// not_in_catalog (`catalog_name` says which catalog), one that does not
-/// offer the request not_offered, both with HelpTopic `topic`. An area
-/// never fails: it may select nothing.
+/// offer the request not_offered, both with HelpTopic `topic`; its types
+/// do not matter. An area takes the stations of any of `types` and never
+/// fails: it may select nothing.
 template <io::CatalogProvider P>
 [[nodiscard]] std::expected<Selected<P>, UsageError> select_stations(
     const io::Catalog<P>& catalog, const ResolvedSelection<P>& selection,
-    const OfferCheck<P>& offers, std::string_view catalog_name,
-    HelpTopic topic);
+    const OfferCheck<P>& offers, core::TypeSet types,
+    std::string_view catalog_name, HelpTopic topic);
 
 /// The offer checks of each provider's request.
 [[nodiscard]] OfferCheck<core::provider::Coops> offer_check(
