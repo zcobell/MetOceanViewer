@@ -67,27 +67,42 @@ inline constexpr OptionSpec record_cassette_option{.name = "--record-cassette",
 // stations
 inline constexpr OptionSpec provider_option{.name = "--provider",
                                             .arity = Arity::value};
+inline constexpr OptionSpec type_option{.name = "--type",
+                                        .arity = Arity::value};
 
-inline constexpr std::array fetch_option_table{
-    station_option,     stations_file_option,
-    bbox_option,        near_option,
-    start_option,       end_option,
-    product_option,     interval_option,
-    datum_option,       parameter_option,
-    series_option,      sublocation_option,
-    daily_option,       statistic_option,
-    column_option,      catalog_option,
-    partial_option,     timeout_option,
-    dry_run_option,     api_key_file_option,
-    max_samples_option, record_cassette_option,
-    output_option,      format_option,
-    units_option};
+inline constexpr std::array fetch_option_table{station_option,
+                                               stations_file_option,
+                                               bbox_option,
+                                               near_option,
+                                               type_option,
+                                               start_option,
+                                               end_option,
+                                               product_option,
+                                               interval_option,
+                                               datum_option,
+                                               parameter_option,
+                                               series_option,
+                                               sublocation_option,
+                                               daily_option,
+                                               statistic_option,
+                                               column_option,
+                                               catalog_option,
+                                               partial_option,
+                                               timeout_option,
+                                               dry_run_option,
+                                               api_key_file_option,
+                                               max_samples_option,
+                                               record_cassette_option,
+                                               output_option,
+                                               format_option,
+                                               units_option};
 
 inline constexpr std::array stations_option_table{
-    provider_option, station_option,      stations_file_option,
-    bbox_option,     near_option,         format_option,
-    catalog_option,  output_option,       partial_option,
-    timeout_option,  api_key_file_option, record_cassette_option};
+    provider_option,       station_option, stations_file_option,
+    bbox_option,           near_option,    type_option,
+    format_option,         catalog_option, output_option,
+    partial_option,        timeout_option, api_key_file_option,
+    record_cassette_option};
 
 // MetOceanData's spellings (docs/providers-design.md section 9.4).
 inline constexpr std::array fetch_legacy_table{

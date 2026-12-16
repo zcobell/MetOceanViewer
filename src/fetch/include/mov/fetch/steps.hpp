@@ -283,6 +283,13 @@ concept HandlesData = requires(
   } -> std::same_as<std::expected<io::Read<typename S::Value>, Error>>;
 };
 
+/// A spec whose value stands without any part: its request is the merge's
+/// identity (a CO-OPS catalog's listed stations), so a stage with no unit,
+/// or none with data, still merges. It says so with
+/// `static constexpr bool merges_without_data = true;`.
+template <class S>
+concept MergesWithoutData = requires { requires S::merges_without_data; };
+
 }  // namespace detail
 
 /// One stage of a provider fetch, for the machine (§5.2). Static functions
@@ -304,7 +311,9 @@ concept HandlesData = requires(
 /// - merge(request, parts, stop): the parts folded in plan order from the
 ///   request's identity and finished into the stage's value, run by the
 ///   job on the pool for the Merge step (stop: the fetch was cancelled or
-///   is over).
+///   is over);
+/// - optionally `merges_without_data` (detail::MergesWithoutData): with no
+///   unit, or none with data, the stage still merges instead of failing.
 template <class S>
 concept FetchSpec =
     std::copyable<typename S::Request> and std::copyable<typename S::Unit> and

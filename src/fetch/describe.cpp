@@ -703,6 +703,9 @@ std::string describe(const UnitLabel& unit) {
           [](const CatalogPart& c) {
             return std::format("station list part {}", c.index + 1);
           },
+          [](const DatumsPart& d) {
+            return std::format("datums.json of listed station {}", d.index + 1);
+          },
           [](const LatestRelease&) {
             return std::string{"the latest release"};
           }},

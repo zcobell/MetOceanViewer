@@ -603,7 +603,12 @@ No network request is made before the window is shown (P14):
 3. **`QtFuture::whenAll`** over the three installs and the keychain outcome (key, none or
    timed out). Then:
    - `set_usgs_key`;
-   - for each catalog that `io::is_stale` (30 days), one background `refresh<P>`;
+   - for each catalog that `io::is_stale` (30 days), one background `refresh<P>`. The
+     CO-OPS one carries the datum tables forward (decision 89,
+     `docs/providers-design.md` §6.7): about 330 to 370 requests, a little over a minute
+     at the host's spacing, where `stations build`'s full sweep takes about 1,400 and
+     nearly five minutes. A failed `datums.json` keeps the station's table; only a lost
+     station list leaves the catalog as it was (`Incomplete`);
    - then `ReleaseCheck::start()` if enabled and the last check is over 24 h old (§4.11).
 
 Refresh rules:
@@ -671,7 +676,7 @@ Range, product and datum emit `requestEdited`. Units and zone emit `displayChang
 and `usgs::default_query` build the whole query, `nullopt` for a station with nothing to
 offer):
 - **CO-OPS gauge:** observed against predicted at 6-minute interval, at MLLW if offered,
-  else the first offered datum (STND is always served).
+  else the first offered datum (a gauge serves STND, listed or not).
 - **CO-OPS met or air-gap station:** its first met product (wind, pressure, the
   temperatures, then the rest), else air gap, even when it also has harmonic predictions.
 - **CO-OPS prediction-only station:** predictions at 6-minute interval with the same datum
@@ -899,7 +904,9 @@ in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC chan
 - **CLI** (D70): `stations list` lists every type by default and gains `--type T[,T...]`,
   taking the type tokens of the table above. A station is listed when it has any of the given
   types. A token that is unknown, or not one of the provider's types, is a usage error naming
-  the provider's tokens. The text, CSV and JSON outputs gain a `types` column.
+  the provider's tokens. The text and CSV outputs gain a `types` column; the JSON output
+  has none: it stays a valid catalog file, whose stations' types follow from their
+  capabilities.
 
 **Sources and layers** (S7). There is one GeoJSON source per provider (three), plus one per
 project layer. Each feature carries one boolean property per type it has, and `active: false`
@@ -1411,7 +1418,7 @@ reviewers listed.
 **GC — CO-OPS prediction-only stations and `stations --type`.** M (3).
 - §5.2: the io parser and merge; the `datums.json` fetch for these stations; the snapshot
   regenerated; refresh time measured.
-- CLI: `stations list --type` and the `types` column (§5.2).
+- CLI: `stations list --type` and the `types` column of the text and CSV outputs (§5.2).
 - Tests: parser fixture with name and position; merge cases (a harmonic station in no other
   list is kept, a subordinate one is left out and counted); SC worked example; CLI goldens
   for `list` with no `--type` (every type, predictions included), one type, several types,
@@ -1702,7 +1709,7 @@ Each is applied when the work package that builds it lands, not with this page.
 | `docs/providers-design.md` §2.1 and the header comment of `cmake/Layering.cmake` | The layer diagram gains `view` | G0 |
 | `docs/providers-design.md` §6.5, §6.7 | Cache hits finish on the Network's thread; `refresh` takes `shared_ptr<const>` and exposes the build head (applied in GP) | GP |
 | `docs/station-catalog.md` §10, §12 | The CO-OPS build keeps harmonic prediction-only stations; the CO-OPS counts | GC |
-| `docs/cli.md` §4 | `stations list` lists every station type, prediction-only CO-OPS stations included, and gains `--type T[,T...]` (tokens of §5.2) and a `types` column; §3 gains `fetch --progress` | GC, G15 |
+| `docs/cli.md` §4 | `stations list` lists every station type, prediction-only CO-OPS stations included, and gains `--type T[,T...]` (tokens of §5.2) and a `types` column in text and CSV (JSON stays a catalog file); §3 gains `fetch --progress` | GC, G15 |
 | `docs/packaging.md` Notices, Keep in sync | Font license files | G3b |
 | `CLAUDE.md` Build | The `view` layer; the `app` link and include rules; the QML harness; `qml_plain_text`; `tools/subset_icons.py` | G0, G3a, G3b |
 | `src/ui/include/mov/ui/startup.hpp:37-39` | The comment on moving `configure_projection_data` is done: the step is `io::use_projection_data_dir_if_present` (§3.1) | G0 |

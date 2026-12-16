@@ -71,6 +71,25 @@ Recorded 2026-10-15 16:49Z:
   datums_null.json        M stations/8517986/datums.json?units=metric (an air
                           gap station: "datums": null)
 
+Recorded 2026-12-16 08:17Z:
+  datums_prediction_only.json
+                          M stations/8769858/datums.json?units=metric (East
+                          Sabine Lake, a harmonic prediction station without
+                          a gauge)
+
+Recorded 2026-12-16 (review round 1 of GC):
+  datums_prediction_only_null.json
+                          M stations/8764311/datums.json?units=metric (Eugene
+                          Island, a harmonic prediction station without a
+                          gauge: "datums": null; the data API answered its
+                          predictions at MSL only)
+  datums_prediction_only_no_msl.json
+                          M stations/9450623/datums.json?units=metric (Big
+                          Salt Lake, a harmonic prediction station without a
+                          gauge: STND, MHHW and MHW, no MSL; the data API
+                          refused STND, MHHW, MHW, MLW and MLLW and answered
+                          at MSL, every value 0.0)
+
 Recorded 2026-10-15 16:49Z (16:49:53):
   water_level_mllw.json   the gateway_error.json request, repeated
 
@@ -97,7 +116,13 @@ differ from the response; "count" still gives the full list's size):
   stations_tidepredictions.json
                              M stations.json?type=tidepredictions: 1610367
                              (type S), 1612340, 8218617 (integer lat),
-                             8729840, TEC1603 (not a CO-OPS id) (of 3502)
+                             8729840, TEC1603 (not a CO-OPS id) (of 3502);
+                             8769858 added from the list of 2026-12-16
+                             08:14Z (type R, in no other list: a
+                             prediction-only station, decision 70). 1612340
+                             is a gauge, but not one of the trimmed
+                             water-level list's, so in the fixtures it is
+                             prediction-only too.
 
 Overlapping lists, recorded 2026-10-16 03:32Z and trimmed as above (252 of
 the 302 water-level and 314 met stations are in both lists; on that day

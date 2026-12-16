@@ -178,6 +178,7 @@ TEST_CASE("labels and warnings are described", "[fetch][describe]") {
       f::NdbcFile{f::RealtimeFile{.year = year{2026}}},
       f::Resolution{.page = 0},
       f::CatalogPart{.index = 3},
+      f::DatumsPart{.index = 41},
       f::LatestRelease{}};
   for (const auto& l : labels) {
     CHECK(not describe(l).empty());
@@ -185,7 +186,9 @@ TEST_CASE("labels and warnings are described", "[fetch][describe]") {
   CHECK(describe(labels[0]) ==
         "window [2026-10-01T00:00:00Z, 2026-10-02T00:00:00Z)");
   CHECK(describe(labels[3]) == "NDBC year file 2019");
-  CHECK(describe(labels[9]) == "the latest release");
+  CHECK(describe(labels[8]) == "station list part 4");
+  CHECK(describe(labels[9]) == "datums.json of listed station 42");
+  CHECK(describe(labels[10]) == "the latest release");
 
   const f::UnitLabel unit = labels[0];
   const std::vector<f::Warning> warnings{

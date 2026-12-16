@@ -109,6 +109,9 @@ Selection (one of):
                             (W < E: a box cannot cross the 180th meridian)
   --near LON,LAT[,KM]       the nearest station that offers the request
                             (within KM kilometres)
+  --type T[,T...]           with --bbox or --near: only the stations of any
+                            of these types (default: every type; the
+                            tokens of 'stations --help')
 
 Times: --start T --end T, ISO 8601 UTC such as 2026-09-01T00:00:00Z; the end
 is exclusive. With --daily (USGS): dates YYYY-MM-DD.
@@ -162,19 +165,25 @@ Run:
 
 constexpr std::string_view stations_help =
     R"(Usage: metocean-data stations list  --provider P [SELECTION]
+                                    [--type T[,T...]]
                                     [--format text|csv|json]
        metocean-data stations show  --provider P --station ID
-                                    [--format text|json]
+                                    [--format text|csv|json]
        metocean-data stations build --provider P -o FILE|-
 
 P is coops, usgs or ndbc.
 
   list      the catalog's stations (all, or --station, --stations-file,
-            --bbox or --near)
-  show      one station and what it offers
+            --bbox or --near), with their types
+  show      one station, its types and what it offers
   build     the provider's catalog from its station lists, written as a
             catalog file (the format of data/stations/*.json)
 
+  --type T[,T...]           list: only the stations of any of these types
+                            (default: every type). coops: water_level,
+                            met, air_gap, predictions (tide predictions
+                            only, no gauge); usgs: stream; ndbc: buoy,
+                            fixed
   --catalog FILE            list, show: read this catalog instead of the one
                             compiled in (or its newer cache)
   --partial                 build: keep a build that lost some of its

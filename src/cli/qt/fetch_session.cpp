@@ -446,7 +446,7 @@ class FetchSession final : public Session {
     }
     auto selected =
         select_stations(loaded->catalog, selection, offer_check(target_offer()),
-                        loaded->name, HelpTopic::fetch);
+                        target().types, loaded->name, HelpTopic::fetch);
     if (not selected) {
       usage(selected.error());
       return;
@@ -491,7 +491,8 @@ class FetchSession final : public Session {
     }
   }
 
-  void report_left_out(std::size_t count) const {
+  void report_left_out(const NotOffered& left_out) const {
+    const std::size_t count = left_out.total();
     if (count == 0) {
       return;
     }
@@ -499,8 +500,8 @@ class FetchSession final : public Session {
         .severity = Severity::warning,
         .code = "not_offered",
         .message = std::format("{} station(s) of the area do not offer the "
-                               "request and were left out",
-                               count),
+                               "request and were left out (by --type: {})",
+                               count, by_type_text(left_out)),
         .count = count});
   }
 

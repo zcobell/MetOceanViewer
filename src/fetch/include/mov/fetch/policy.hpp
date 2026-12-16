@@ -3,10 +3,11 @@
 
 #pragma once
 
-// What a fetch does with an exchange's outcome, and how hard it may press an
-// origin (docs/providers-design.md §5.3). The retry timing is retry.hpp's,
+// What a fetch does with an exchange's outcome, and how hard it may press a
+// host (docs/providers-design.md §5.3). The retry timing is retry.hpp's,
 // the per-exchange limits limits.hpp's.
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 
@@ -136,36 +137,61 @@ enum class Verdict : std::uint8_t {
 /// Whether the USGS API key is attached: a keyed client may press harder.
 enum class KeyPresence : std::uint8_t { none, present };
 
-/// Interactive work goes first: an origin gate admits a background exchange
-/// (a catalog refresh, the update check) only while no interactive one waits.
+/// Interactive work goes first: the gate admits a host's background
+/// exchange (a catalog refresh, the update check) only while no interactive
+/// one waits there.
 enum class Priority : std::uint8_t { interactive, background };
 
-/// How hard one origin is pressed, across every job: at most `max_in_flight`
-/// exchanges at once, starts at least `min_spacing` apart.
-struct OriginPolicy {
-  std::uint8_t max_in_flight;
-  std::chrono::milliseconds min_spacing;
-  friend constexpr bool operator==(OriginPolicy, OriginPolicy) = default;
-};
+/// A server the origins live on: admission is per host (OriginGate), so
+/// the two CO-OPS origins, which share api.tidesandcurrents.noaa.gov, share
+/// its places, spacing and cool-downs. Origins stay distinct everywhere
+/// else (classify, the wire spellings).
+enum class Host : std::uint8_t { coops, usgs, ndbc, github };
 
-/// The per-origin limits. CO-OPS publishes no number (throttling exists);
-/// USGS allows a keyed client more requests; NDBC is a file server, one at
-/// a time; the update check makes one request.
-[[nodiscard]] constexpr OriginPolicy policy(Origin origin,
-                                            KeyPresence key) noexcept {
-  using std::chrono::milliseconds;
-  constexpr std::uint8_t keyed_usgs = 4;
+/// Every host, in enumerator order.
+inline constexpr std::array<Host, 4> every_host{Host::coops, Host::usgs,
+                                                Host::ndbc, Host::github};
+
+[[nodiscard]] constexpr Host host_of(Origin origin) noexcept {
   switch (origin) {
     case Origin::coops_data:
     case Origin::coops_metadata:
-      return {.max_in_flight = 2, .min_spacing = milliseconds{200}};
+      return Host::coops;
     case Origin::usgs:
+      return Host::usgs;
+    case Origin::ndbc:
+      return Host::ndbc;
+    case Origin::github:
+      break;
+  }
+  return Host::github;
+}
+
+/// How hard one host is pressed, across every job and its origins: at most
+/// `max_in_flight` exchanges at once, starts at least `min_spacing` apart.
+struct HostPolicy {
+  std::uint8_t max_in_flight;
+  std::chrono::milliseconds min_spacing;
+  friend constexpr bool operator==(HostPolicy, HostPolicy) = default;
+};
+
+/// The per-host limits. CO-OPS publishes no number (throttling exists), and
+/// its data and metadata APIs are one server; USGS allows a keyed client
+/// more requests; NDBC is a file server, one at a time; the update check
+/// makes one request.
+[[nodiscard]] constexpr HostPolicy policy(Host host, KeyPresence key) noexcept {
+  using std::chrono::milliseconds;
+  constexpr std::uint8_t keyed_usgs = 4;
+  switch (host) {
+    case Host::coops:
+      return {.max_in_flight = 2, .min_spacing = milliseconds{200}};
+    case Host::usgs:
       return {.max_in_flight =
                   key == KeyPresence::present ? keyed_usgs : std::uint8_t{2},
               .min_spacing = milliseconds{0}};
-    case Origin::ndbc:
+    case Host::ndbc:
       return {.max_in_flight = 1, .min_spacing = milliseconds{250}};
-    case Origin::github:
+    case Host::github:
       break;
   }
   return {.max_in_flight = 1, .min_spacing = milliseconds{0}};

@@ -14,6 +14,7 @@ mov_add_test(
         test_retry_after.cpp
         test_then.cpp
         test_spec_catalog.cpp
+        test_catalog_refresh.cpp
         test_spec_contracts.cpp
         test_spec_coops.cpp
         test_spec_ndbc.cpp
