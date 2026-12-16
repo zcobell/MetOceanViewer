@@ -692,6 +692,12 @@ their SHA-256; CI's pre-commit job caches that directory.
   (above), including `metocean-data` in the bundle (macdeployqt with
   `-executable`, its signature, its `qt.conf` lookup) and in the Windows
   tree (windeployqt with a second binary, the installer and uninstaller).
+- Fonts on macOS and Windows: Inter's Medium and SemiBold files name
+  themselves `Inter Medium` and `Inter SemiBold` (name ID 1) with `Inter` as
+  the typographic family (name ID 16). On Linux (fontconfig) `Inter` at
+  weights 500 and 600 matches them; on CoreText and DirectWrite it is
+  unverified until the `qt` tests run there (`tests/ui/test_fonts.cpp`,
+  "Inter matches weights 400, 500 and 600").
 - The DMG background is a single 1x image; a Retina copy needs a
   multi-resolution TIFF (`tiffutil -cathidpicheck`).
 - The Inno Setup uninstaller is unsigned.
