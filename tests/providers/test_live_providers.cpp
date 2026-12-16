@@ -33,7 +33,7 @@
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/live.hpp"
-#include "provider_test_support.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 
 namespace {
 
@@ -42,11 +42,11 @@ namespace cc = mov::core::coops;
 namespace cu = mov::core::usgs;
 using mov::providers::Network;
 using mov::providers::QnamTransport;
-using mov::providers::test::at;
-using mov::providers::test::finish;
-using mov::providers::test::span;
-using mov::providers::test::station;
 using mov::providers::test::live::skip_if_unreachable;
+using mov::test::providers::at;
+using mov::test::providers::finish;
+using mov::test::providers::span;
+using mov::test::providers::station;
 using namespace std::chrono_literals;
 
 // A Network over the real transport, with the USGS key of the environment.
@@ -98,7 +98,7 @@ TEST_CASE("CO-OPS: an hour of six-minute water level",
       provider.fetch(
           cc::Request{
               .station = station<core::provider::Coops>("8729840"),
-              .range = span(at(2026, 10, 1), at(2026, 10, 1, 1)),
+              .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 1h)),
               .product =
                   cc::WaterLevel{
                       .kind =
@@ -122,7 +122,7 @@ TEST_CASE("CO-OPS: a refusal reaches the caller as the refusal it states",
       provider.fetch(
           cc::Request{
               .station = station<core::provider::Coops>("8729840"),
-              .range = span(at(2026, 10, 1), at(2026, 10, 1, 1)),
+              .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 1h)),
               .product =
                   cc::WaterLevel{
                       .kind =
@@ -150,7 +150,7 @@ TEST_CASE("USGS: two hours of discharge, resolved then fetched",
                  cu::Continuous{
                      .station = station<core::provider::Usgs>("USGS-01646500"),
                      .series = cu::ByParameter{.parameter = discharge},
-                     .range = span(at(2026, 10, 1), at(2026, 10, 1, 2))},
+                     .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 2h))},
                  live_options),
              drive_bound);
   const auto& value = value_of(r);

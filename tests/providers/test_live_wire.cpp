@@ -35,7 +35,7 @@
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/describe.hpp"
 #include "mov/test/live.hpp"
-#include "provider_test_support.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 
 namespace {
 
@@ -45,9 +45,10 @@ namespace cu = mov::core::usgs;
 namespace wire = mov::io::wire;
 namespace wc = mov::io::wire::coops;
 namespace wu = mov::io::wire::usgs;
-using mov::providers::test::at;
-using mov::providers::test::span;
-using mov::providers::test::station;
+using mov::test::providers::at;
+using mov::test::providers::span;
+using mov::test::providers::station;
+using namespace std::chrono_literals;
 using mov::providers::test::live::get;
 using mov::providers::test::live::Reply;
 using mov::providers::test::live::usgs_key;
@@ -106,7 +107,7 @@ TEST_CASE("CO-OPS: a refusal is the data API's error envelope",
       .kind = cc::ObservedLevel{.series = cc::Observed::six_minute},
       .datum = cc::Datum::mllw};
   const Reply r = get(coops_target(
-      "1234567", level, span(at(2026, 10, 1), at(2026, 10, 1, 0, 13))));
+      "1234567", level, span(at(2026y / 10 / 1), at(2026y / 10 / 1, 13min))));
   // HTTP 200 when the fixtures were recorded (2026-10); HTTP 400 with the
   // same body since at least 2026-12-13 (providers-design section 1.1). A
   // 200 is classified, a 400 read for its refusal (decision 40): the
@@ -149,7 +150,7 @@ TEST_CASE("USGS: a multi-page chain of continuous values continues by cursor",
   const cu::Continuous request{
       .station = station<core::provider::Usgs>("USGS-01646500"),
       .series = cu::ByParameter{.parameter = discharge},
-      .range = span(at(2026, 10, 1), at(2026, 10, 1, 0, 30))};
+      .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 30min))};
   const Reply resolution = get(wu::resolve_target(request), key);
   REQUIRE(resolution.status == http_ok);
   const auto series = page_of(

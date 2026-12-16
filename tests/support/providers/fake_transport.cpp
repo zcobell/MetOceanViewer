@@ -1,23 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "fake_transport.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 
 #include <QPointer>
 #include <QTimer>
 #include <QUrl>
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/fetch/machine.hpp"
 #include "mov/fetch/retry.hpp"
 #include "mov/fetch/spec/wire.hpp"
 
-namespace mov::providers::test {
+namespace mov::test::providers {
+
+using mov::providers::ExchangeControl;
 
 namespace {
 
@@ -54,13 +59,14 @@ class FakeExchange final : public ExchangeControl {
   std::shared_ptr<FakeState> state_;
 };
 
-[[nodiscard]] Completion completion_of(const FakeResponse& r) {
-  if (r.error) {
-    return *r.error;
+[[nodiscard]] Completion completion_of(const FakeResponse& response) {
+  if (const auto* error = std::get_if<fetch::TransportErrc>(&response.what)) {
+    return *error;
   }
+  const auto& r = std::get<FakeAnswer>(response.what);
   const std::optional<std::string_view> date =
       r.date ? std::optional<std::string_view>{*r.date} : std::nullopt;
-  return Answered{
+  return mov::providers::Answered{
       .response =
           fetch::Response{
               .status = r.status,
@@ -135,10 +141,11 @@ Exchange FakeTransport::start(HttpRequest request, QObject* receiver,
                 .completion = completion_of(response),
                 .done = std::move(done),
                 .log = log_});
-  if (response.hang) {
-    hanging_.push_back(Hanging{.state = state});
+  if (const auto* delay =
+          std::get_if<std::chrono::milliseconds>(&response.when)) {
+    deliver(state, *delay);
   } else {
-    deliver(state, response.delay);
+    hanging_.push_back(Hanging{.state = state});
   }
   return Exchange{std::make_unique<FakeExchange>(std::move(state))};
 }
@@ -150,7 +157,9 @@ bool FakeTransport::complete(const QString& url_part,
     if (state and not state->over and state->url.contains(url_part)) {
       hanging_.erase(it);
       state->completion = completion_of(response);
-      deliver(state, response.delay);
+      const auto* delay =
+          std::get_if<std::chrono::milliseconds>(&response.when);
+      deliver(state, delay != nullptr ? *delay : std::chrono::milliseconds{0});
       return true;
     }
   }
@@ -165,4 +174,4 @@ std::size_t FakeTransport::hanging() const {
       }));
 }
 
-}  // namespace mov::providers::test
+}  // namespace mov::test::providers

@@ -13,11 +13,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <new>
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 #include "mov/cli/to_command.hpp"
@@ -28,6 +26,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/warning.hpp"
 
@@ -96,24 +95,11 @@ struct UnitRefused;  // series_output.hpp
 using fetch::printable;
 using fetch::printable_path;
 
-/// What work that threw reports: `out_of_memory` for std::bad_alloc, else
-/// `internal` (a bug).
-[[nodiscard]] Diagnostic thrown_diagnostic(bool out_of_memory);
-
-/// Runs `f`; an exception becomes `on_throw(thrown_diagnostic(...))`. Every
-/// task of the writer pool runs through it, so nothing escapes a pool
-/// thread (an exception there would end the process).
-template <class F, class OnThrow>
-[[nodiscard]] std::invoke_result_t<F&> guarded(F& f,
-                                               OnThrow& on_throw) noexcept {
-  try {
-    return f();
-  } catch (const std::bad_alloc&) {
-    return on_throw(thrown_diagnostic(true));
-  } catch (...) {
-    return on_throw(thrown_diagnostic(false));
-  }
-}
+/// What work that threw reports: `out_of_memory` for std::bad_alloc,
+/// `internal` for anything else (a bug). The Qt edge runs its tasks through
+/// providers::run_guarded and makes both before a task starts, so the
+/// out-of-memory path allocates nothing.
+[[nodiscard]] Diagnostic thrown_diagnostic(fetch::Thrown thrown);
 
 /// `fetch.<alternative>` ("fetch.no_data", "fetch.deadline_exceeded").
 [[nodiscard]] std::string_view token(const fetch::Error& error) noexcept;

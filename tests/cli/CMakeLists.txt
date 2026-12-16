@@ -298,20 +298,16 @@ endif()
 # ---- the network commands (Qt) ----------------------------------------------
 #
 # fetch and stations in-process, over the providers' FakeTransport and
-# cassettes (tests/providers): no test here reaches the internet.
+# cassettes (mov::test_providers, tests/support/providers): no test here
+# reaches the internet.
 if(MOV_ENABLE_QT)
     find_package(Qt6 REQUIRED COMPONENTS Core Network)
     mov_add_test(
         mov_cli_qt_tests
         QT
-        SOURCES
-            qt/main.cpp
-            qt/test_network_commands.cpp
-            "${PROJECT_SOURCE_DIR}/tests/providers/cassette.cpp"
-            "${PROJECT_SOURCE_DIR}/tests/providers/fake_transport.cpp"
-        LIBRARIES mov::cli_qt Qt6::Core Qt6::Network
+        SOURCES qt/main.cpp qt/test_network_commands.cpp
+        LIBRARIES mov::cli_qt mov::test_providers Qt6::Core Qt6::Network
     )
-    target_include_directories(mov_cli_qt_tests PRIVATE "${PROJECT_SOURCE_DIR}/tests/providers")
     # A hidden case ("[.rss]", run alone): the peak memory of a large fetch
     # (getrusage, POSIX). A measurement, not a contract: it asserts no bound.
     if(NOT WIN32)

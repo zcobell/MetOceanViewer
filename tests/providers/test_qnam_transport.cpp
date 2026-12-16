@@ -34,9 +34,9 @@
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "provider_test_support.hpp"
 
 namespace {
 
@@ -44,6 +44,7 @@ namespace core = mov::core;
 namespace fetch = mov::fetch;
 using namespace mov::providers;
 using namespace mov::providers::test;
+using namespace mov::test::providers;
 using mov::fetch::TransportErrc;
 
 HttpRequest get(const QUrl& url, fetch::Origin origin = fetch::Origin::usgs) {
@@ -586,7 +587,7 @@ TEST_CASE("B23: after an update check and a fetch, no reply and no job is left",
             .major_version = 9, .minor_version = 0, .patch_version = 0})));
     const auto data = finish(coops.fetch(core::coops::Request{
         .station = station<core::provider::Coops>("8729840"),
-        .range = span(at(2026, 10, 1), at(2026, 10, 1, 0, 31)),
+        .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 31min)),
         .product = core::coops::WaterLevel{
             .kind =
                 core::coops::ObservedLevel{

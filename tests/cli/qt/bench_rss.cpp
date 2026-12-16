@@ -22,12 +22,12 @@
 #include <string_view>
 #include <vector>
 
-#include "fake_transport.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "qt_cli_harness.hpp"
 
@@ -36,6 +36,7 @@ namespace {
 namespace core = mov::core;
 namespace io = mov::io;
 using core::provider::Coops;
+using mov::cli::test::FakeAnswer;
 using mov::cli::test::FakeResponse;
 using mov::cli::test::QtCli;
 using mov::providers::HttpRequest;
@@ -98,7 +99,8 @@ FakeResponse water_levels(const HttpRequest& r) {
         0.4 + (0.001 * (i % 500)));
   }
   body += "]}";
-  return FakeResponse{.body = QByteArray::fromStdString(body)};
+  return FakeResponse{.what =
+                          FakeAnswer{.body = QByteArray::fromStdString(body)}};
 }
 
 long peak_rss_kib() {

@@ -4,25 +4,23 @@
 #pragma once
 
 // The three data providers (docs/providers-design.md §6.1): each turns a
-// request into a QFuture of its value with the fetch's warnings and
-// statistics, or a Failure. Called on the Network's thread only (another
-// thread ends the process: qFatal). A result already in the session cache
-// comes back as a future of its own copy, made on the pool.
+// request into a Head (chain.hpp) of its value with the fetch's warnings
+// and statistics, or a Failure. Called on the Network's thread only
+// (another thread ends the process: qFatal). A result already in the
+// session cache comes back as a Head of its own copy, made on the pool and
+// finished on the Network's thread, as a job's is.
 //
 // How a consumer holds a fetch (§6.4), here and in every caller:
-// - It attaches one continuation with a context, then(context, f), and
-//   keeps the future then() returns. To stop the fetch it calls
-//   cancelChain() on that future, and only while it has not finished
-//   (cancelChain on a finished chain deadlocked under Qt 6.11): the cancel
-//   reaches the provider's future and its job. Destroying the context drops a
-//   continuation not yet run.
-// - The continuation takes the future, QFuture<Result<Value>>, and moves
-//   the value out with take_finished() (take_finished.hpp, takeResult on a
-//   finished future): a continuation that takes the value itself is handed
-//   a copy. It runs only when the fetch was not cancelled, so the result is
-//   there.
-// - A continuation whose context lives on the Network's thread may run
-//   inside the job's finish (synchronously), and may start the next fetch.
+// - keep(head, context, f) attaches f with a context on the Network's
+//   thread and returns the KeptChain; KeptChain::cancel() stops the fetch
+//   (it reaches the provider's promise and its job). Destroying the
+//   context drops a stage not yet run.
+// - f takes the future, QFuture<Result<Value>>, and moves the value out
+//   with take_finished() (take_finished.hpp, takeResult on a finished
+//   future): a stage that takes the value itself is handed a copy. It runs
+//   only when the fetch was not cancelled, so the result is there.
+// - A stage runs inside the job's finish (synchronously), and may start
+//   the next fetch.
 
 #include <QFuture>
 #include <concepts>
@@ -38,14 +36,15 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/providers/network.hpp"
 
 namespace mov::providers {
 
-/// What a provider is: fetch(Request) gives a future of Result<Value>.
+/// What a provider is: fetch(Request) gives a Head of Result<Value>.
 template <class P>
 concept Fetcher = requires(P& p, typename P::Request r) {
-  { p.fetch(std::move(r)) } -> std::same_as<QFuture<Result<typename P::Value>>>;
+  { p.fetch(std::move(r)) } -> std::same_as<Head<Result<typename P::Value>>>;
 };
 
 /// A CO-OPS station's series in the product's shape (fetch::coops::Result).
@@ -59,8 +58,8 @@ class CoopsProvider {
 
   explicit CoopsProvider(Network& network) : network_{&network} {}
 
-  [[nodiscard]] QFuture<Result<Value>> fetch(Request request,
-                                             FetchOptions options = {});
+  [[nodiscard]] Head<Result<Value>> fetch(Request request,
+                                          FetchOptions options = {});
 
  private:
   Network* network_;
@@ -81,13 +80,13 @@ class UsgsProvider {
 
   /// Resolves the request to its series (every Primary epoch meeting the
   /// range, decision 37), then fetches and stitches them.
-  [[nodiscard]] QFuture<Result<Value>> fetch(Request request,
-                                             FetchOptions options = {});
+  [[nodiscard]] Head<Result<Value>> fetch(Request request,
+                                          FetchOptions options = {});
 
   /// Every continuous and daily series of a site, for the product picker
   /// (§6.6), as a set (a repeated series id fails DuplicateSeries); cached
   /// like results.
-  [[nodiscard]] QFuture<Result<core::usgs::SeriesSet>> series(
+  [[nodiscard]] Head<Result<core::usgs::SeriesSet>> series(
       const core::StationId<core::provider::Usgs>& station,
       FetchOptions options = {});
 
@@ -108,8 +107,8 @@ class NdbcProvider {
 
   explicit NdbcProvider(Network& network) : network_{&network} {}
 
-  [[nodiscard]] QFuture<Result<Value>> fetch(Request request,
-                                             FetchOptions options = {});
+  [[nodiscard]] Head<Result<Value>> fetch(Request request,
+                                          FetchOptions options = {});
 
  private:
   Network* network_;
