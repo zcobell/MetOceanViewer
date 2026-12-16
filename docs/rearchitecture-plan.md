@@ -779,7 +779,13 @@ style A). The mockups are not in the repository.
 69. **Real-hardware chart check at the first native Phase 4 builds,** on each OS before
     Phase 5's chart work: five series of a year at 1-minute data, zooming. If the 95th
     percentile frame time exceeds about 33 ms on an integrated GPU, the line renderer
-    is swapped (decision 67).
+    is swapped (decision 67). **Verdict rule (decided 2026-12-15):** the chart is
+    measured alone, without the map or panels. The judged workload draws realistic
+    outages, with the line broken at each gap; a gap-free run is reported only for
+    comparison. "About 33 ms" means p95 > 36.7 ms, judged only on a 60 Hz or 120 Hz
+    display or a variable-refresh one. Any other refresh rate gives "unconfirmed",
+    and so does a GPU whose type the driver does not report, unless the tester
+    declares it.
 70. **Station layers switch per station type (decided 2026-12-15).** Each provider's
     layer splits into types with their own switch in the Data tab (for example CO-OPS
     water level, meteorological and tide predictions; USGS stream gauges; NDBC buoys).
