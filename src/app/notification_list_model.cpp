@@ -80,10 +80,14 @@ void NotificationListModel::dismiss(int row) {
 
 void NotificationListModel::act(int row, int action) {
   const auto r = checked_row(row);
-  if (not r or not shown_[*r].toast.origin) {
+  if (not r) {
     return;
   }
-  const ToastOrigin& origin = *shown_[*r].toast.origin;
+  const std::optional<ToastOrigin>& has_origin = shown_[*r].toast.origin;
+  if (not has_origin) {
+    return;
+  }
+  const ToastOrigin& origin = *has_origin;
   if (action < 0 or static_cast<std::size_t>(action) >= origin.actions.size()) {
     return;
   }

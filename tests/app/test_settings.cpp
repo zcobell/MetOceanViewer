@@ -105,7 +105,7 @@ class WriterFixture {
   /// as far as the writer knows.
   SettingsWriter& start_writer(
       std::optional<UserSettings> confirmed = UserSettings{}) {
-    return writer.emplace(store, time, file, std::move(confirmed));
+    return writer.emplace(store, time, file, confirmed);
   }
   void quit() { writer.reset(); }
 };
@@ -211,9 +211,9 @@ TEST_CASE("a file QSettings cannot parse is a format error",
   const auto file = dir / "settings.ini";
   write_text(file, "[updates\nenabled=false\n");
   const auto read = mov::app::read_settings_file(file);
-  REQUIRE(read.report.error);
-  CHECK(read.report.error->fault == SettingsFileFault::format);
-  CHECK(read.report.error->file == file);
+  CHECK(read.report.error ==
+        mov::app::SettingsReadError{.fault = SettingsFileFault::format,
+                                    .file = file});
 }
 
 TEST_CASE("an unwritable settings file is an access error", "[app][settings]") {
@@ -280,7 +280,7 @@ TEST_CASE_METHOD(WriterFixture,
                  "a failed background write is reported once per session",
                  "[app][settings]") {
   file = unwritable(dir);
-  const SettingsWriter& w = start_writer();
+  SettingsWriter& w = start_writer();
   std::vector<SettingsWriteError> reported;
   QObject::connect(&w, &SettingsWriter::writeFailed,
                    [&](const SettingsWriteError& e) { reported.push_back(e); });
@@ -290,7 +290,7 @@ TEST_CASE_METHOD(WriterFixture,
     REQUIRE(mov::test::drive_until([&] { return not reported.empty(); }, 30s));
   }
   // The second failure came back too (a flush waits behind it), unreported.
-  CHECK(not finished(writer->flush()));
+  CHECK(not finished(w.flush()));
   CHECK(reported == std::vector{SettingsWriteError{
                         .cause = SettingsFileFault::access, .file = file}});
 }

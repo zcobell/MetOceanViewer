@@ -281,9 +281,7 @@ TEST_CASE("rejected settings: one message, a line each", "[app][messages]") {
        .value = "16",
        .fault = ValueFault::out_of_range},
   };
-  const std::optional<Message> m = to_message(problems);
-  REQUIRE(m.has_value());
-  const Message& many = *m;
+  const Message many = to_message(problems).value_or(Message{});
   CHECK_THAT(many, is_plain());
   CHECK(many.title == "Some settings were reset");
   CHECK(says(many, "2 stored settings"));
@@ -291,9 +289,9 @@ TEST_CASE("rejected settings: one message, a line each", "[app][messages]") {
   CHECK(says(many, "map/tileCacheMiB: 16 is out of range"));
   CHECK(many.details.count(u'\n') == 1);
   CHECK(escaped(many.details));
-  const std::optional<Message> one = to_message(std::span{problems}.first(1));
-  REQUIRE(one.has_value());
-  CHECK(says(*one, "A stored setting"));
+  const Message one =
+      to_message(std::span{problems}.first(1)).value_or(Message{});
+  CHECK(says(one, "A stored setting"));
 }
 
 TEST_CASE("no rejected setting, no message", "[app][messages]") {

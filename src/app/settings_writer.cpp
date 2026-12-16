@@ -49,7 +49,7 @@ SettingsWriter::SettingsWriter(SettingsStore& store, TimerSource& timers,
       file_{std::move(file)},
       quiet_{quiet},
       debounce_{timers.make_timer([this] { on_quiet(); })},
-      confirmed_{std::move(confirmed)},
+      confirmed_{confirmed},
       queue_{providers::SerialQueue::OnDestroy::drain,
              QStringLiteral("mov.settings")} {
   QObject::connect(store_, &SettingsStore::changed, this,
