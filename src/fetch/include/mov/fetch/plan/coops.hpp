@@ -63,7 +63,7 @@ struct DatumStation {
 [[nodiscard]] std::vector<DatumStation> initial(const DatumStations& request);
 
 [[nodiscard]] constexpr UnitLabel label(const DatumStation& unit) noexcept {
-  return CatalogPart{.index = unit.index};
+  return DatumsPart{.index = unit.index};
 }
 
 }  // namespace mov::fetch::coops

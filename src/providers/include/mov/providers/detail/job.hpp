@@ -385,7 +385,8 @@ class Job final : public JobBase {
                        token = stop_token(merge_stop_),
                        fits = std::move(fits)]() mutable noexcept -> MergeOut {
       MergeOut out{.merged = guarded_fetch<io::Read<typename S::Value>>([&] {
-                     return S::merge(request, std::move(parts), token);
+                     return S::merge(std::move(request), std::move(parts),
+                                     token);
                    }),
                    .copy = nullptr};
       if constexpr (is_final) {

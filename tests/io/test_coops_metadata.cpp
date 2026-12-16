@@ -54,6 +54,25 @@ Station id(std::string_view raw) {
   return *made;
 }
 
+// A station of the tide-prediction list.
+wc::PredictionStation predicted(std::string_view raw, std::string_view name,
+                                double lat, double lon,
+                                wc::PredictionType type) {
+  auto text = mov::core::StationText::make(std::string{name});
+  const auto at = mov::core::Location::make({.lat = lat, .lon = lon});
+  REQUIRE(text.has_value());
+  REQUIRE(at.has_value());
+  return {.id = id(raw),
+          .type = type,
+          .listing = wc::Listing{.name = *std::move(text), .location = *at}};
+}
+
+// A station of the tide-prediction list whose name or position is unusable.
+wc::PredictionStation unlisted(std::string_view raw, wc::PredictionType type,
+                               wc::ListingFault fault) {
+  return {.id = id(raw), .type = type, .listing = std::unexpected{fault}};
+}
+
 std::vector<wc::StationRecord> stations(std::string_view body) {
   auto r = wc::parse_stations(body, ReadContext{});
   REQUIRE(r.has_value());
@@ -325,26 +344,53 @@ TEST_CASE("station lists count sixteen elements a station",
 // ---- the tide-prediction list
 // -----------------------------------------------------------
 
-TEST_CASE("the prediction type of each station", "[io][wire][coops]") {
+TEST_CASE("the name, position and prediction type of each station",
+          "[io][wire][coops]") {
+  using enum wc::PredictionType;
   auto r = wc::parse_prediction_stations(
       coops_fixture("stations_tidepredictions.json"), ReadContext{});
   REQUIRE(r.has_value());
+  // As listed: capitals and an integer latitude. A float-precision
+  // coordinate (30.404399871826172) is the float's shortest text (30.4044);
+  // one a float does not hold (21.30333333333334) is kept.
   CHECK(r->value ==
         std::vector<wc::PredictionStation>{
-            {.id = id("1610367"), .type = wc::PredictionType::subordinate},
-            {.id = id("1612340"), .type = wc::PredictionType::harmonic},
-            {.id = id("8218617"), .type = wc::PredictionType::subordinate},
-            {.id = id("8729840"), .type = wc::PredictionType::harmonic}});
+            predicted("1610367", "Nonopapa, Niihau Island", 21.87, -160.235,
+                      subordinate),
+            predicted("1612340", "HONOLULU", 21.30333333333334,
+                      -157.8645277777778, harmonic),
+            predicted("8218617", "Mill Bay, Nass River, B.C.", 55.0, -129.9,
+                      subordinate),
+            predicted("8729840", "PENSACOLA", 30.4044, -87.2112, harmonic),
+            predicted("8769858", "East Sabine Lake", 29.8127, -93.8621,
+                      harmonic)});
   CHECK(r->warnings ==
         std::vector<Warning>{
             {.code = WarningCode::station_skipped, .subject = "id"}});
   auto odd = wc::parse_prediction_stations(
-      R"({"stations": [{"id": "1000001", "type": "X"},)"
-      R"( {"id": "1000002"}, {"id": "1000003", "type": 1},)"
-      R"( {"id": "1000004", "type": "S"}]})",
+      R"({"stations": [)"
+      R"({"id": "1000001", "lat": 1, "lng": 2, "type": "X"},)"
+      R"( {"id": "1000002", "lat": 1, "lng": 2},)"
+      R"( {"id": "1000003", "lat": 1, "lng": 2, "type": 1},)"
+      R"( {"id": "1000004", "lat": 1, "lng": 2, "type": "S"},)"
+      R"( {"id": "1000005", "name": 5, "lat": 1, "lng": 2, "type": "R"},)"
+      R"( {"id": "1000006", "name": "a\u0000b", "lat": 1, "lng": 2,)"
+      R"( "type": "R"},)"
+      R"( {"id": "1000007", "name": "N", "lat": 91, "lng": 2, "type": "R"},)"
+      R"( {"id": "1000008", "name": "N", "lng": 2, "type": "R"},)"
+      R"( {"id": "1000009", "name": "N", "lat": "1", "lng": 2, "type": "R"}]})",
       ReadContext{});
   REQUIRE(odd.has_value());
-  CHECK(odd->value.size() == 1);
+  // No name is the empty name. A bad name or position is kept as the
+  // listing's fault, for the merge to judge; a bad type leaves it out.
+  using enum wc::ListingFault;
+  CHECK(odd->value == std::vector<wc::PredictionStation>{
+                          predicted("1000004", "", 1.0, 2.0, subordinate),
+                          unlisted("1000005", harmonic, name),
+                          unlisted("1000006", harmonic, name),
+                          unlisted("1000007", harmonic, position),
+                          unlisted("1000008", harmonic, position),
+                          unlisted("1000009", harmonic, position)});
   CHECK(odd->warnings ==
         std::vector<Warning>{{.code = WarningCode::station_skipped,
                               .subject = "type",

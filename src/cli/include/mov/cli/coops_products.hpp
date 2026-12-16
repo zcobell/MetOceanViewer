@@ -53,8 +53,8 @@ enum class CoopsProductErrc : std::uint8_t {
 [[nodiscard]] std::string_view coops_datum_name(
     core::coops::Datum datum) noexcept;
 
-/// The `--datum` names of the datums a station serves: its station datum
-/// first (every station serves it), then those its datums.json lists.
+/// The `--datum` names of the datums a station serves (core::serves): its
+/// station datum first when served, then the others in `--datum` order.
 [[nodiscard]] std::vector<std::string_view> served_datum_names(
     const core::Capabilities<core::provider::Coops>& caps);
 

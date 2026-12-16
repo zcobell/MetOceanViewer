@@ -65,8 +65,16 @@ template <>
 struct Build<Coops> {
   using Plan = fetch::TwoStages<cat::CoopsListsSpec, cat::CoopsBind,
                                 cat::CoopsDatumsSpec>;
+  /// `stations build`: every station's datums.json.
   static cat::CoopsRequest request(io::CatalogHeader header) {
-    return {.header = std::move(header)};
+    return {.header = std::move(header), .datums = cat::FullSweep{}};
+  }
+  /// A refresh carries the datums of `current` forward (decision 89).
+  static cat::CoopsRequest refresh_request(
+      io::CatalogHeader header,
+      std::shared_ptr<const io::CoopsCatalog> current) {
+    return {.header = std::move(header),
+            .datums = cat::CarryForward{std::move(current)}};
   }
   static std::vector<io::wire::Target> sources() {
     return core::to_vector(
@@ -83,6 +91,12 @@ struct Build<Usgs> {
   static cat::UsgsRequest request(io::CatalogHeader header) {
     return {.header = std::move(header)};
   }
+  /// A refresh is a build.
+  static cat::UsgsRequest refresh_request(
+      io::CatalogHeader header,
+      const std::shared_ptr<const io::Catalog<Usgs>>& /*current*/) {
+    return request(std::move(header));
+  }
   static std::vector<io::wire::Target> sources() {
     return {io::wire::usgs::catalog_target()};
   }
@@ -93,6 +107,12 @@ struct Build<Ndbc> {
   using Plan = fetch::OneStage<cat::NdbcCatalogSpec>;
   static cat::NdbcRequest request(io::CatalogHeader header) {
     return {.header = std::move(header)};
+  }
+  /// A refresh is a build.
+  static cat::NdbcRequest refresh_request(
+      io::CatalogHeader header,
+      const std::shared_ptr<const io::Catalog<Ndbc>>& /*current*/) {
+    return request(std::move(header));
   }
   static std::vector<io::wire::Target> sources() {
     return {io::wire::ndbc::active_stations_target()};
@@ -157,7 +177,13 @@ template <io::CatalogProvider P>
 [[nodiscard]] std::expected<io::Catalog<P>, RefreshProblem> acceptable(
     const io::Catalog<P>& current, io::Catalog<P> refreshed,
     const fetch::Trail& trail) {
-  if (auto failed = fetch::lost_units(trail); not failed.empty()) {
+  // A lost datums.json kept its station's table (decision 89): only a lost
+  // list makes the build incomplete.
+  auto failed = fetch::lost_units(trail);
+  std::erase_if(failed, [](const fetch::UnitLabel& unit) {
+    return std::holds_alternative<fetch::DatumsPart>(unit);
+  });
+  if (not failed.empty()) {
     return std::unexpected{Incomplete{.failed_units = std::move(failed)}};
   }
   if constexpr (std::is_same_v<P, Coops>) {
@@ -221,14 +247,28 @@ template <io::CatalogProvider P>
 
 // ---- the build --------------------------------------------------------------
 
-template <io::CatalogProvider P>
-Head<Result<io::Catalog<P>>> CatalogBuilder::fetch(FetchOptions options) {
+namespace {
+
+/// The build of `request(header)`, its header made now (whole seconds).
+template <io::CatalogProvider P, class MakeRequest>
+[[nodiscard]] Head<Result<io::Catalog<P>>> start_build(Network& network,
+                                                       FetchOptions options,
+                                                       MakeRequest request) {
   using B = Build<P>;
   const core::Time generated =
-      std::chrono::floor<std::chrono::seconds>(NetworkAccess::now(*network_));
+      std::chrono::floor<std::chrono::seconds>(NetworkAccess::now(network));
   return detail::start_job<typename B::Plan, io::Catalog<P>>(
-      *network_, B::request(header_of(B::sources(), generated)), options,
+      network, request(header_of(B::sources(), generated)), options,
       [](io::Catalog<P>&& catalog) { return std::move(catalog); });
+}
+
+}  // namespace
+
+template <io::CatalogProvider P>
+Head<Result<io::Catalog<P>>> CatalogBuilder::fetch(FetchOptions options) {
+  return start_build<P>(*network_, options, [](io::CatalogHeader header) {
+    return Build<P>::request(std::move(header));
+  });
 }
 
 template Head<Result<io::CoopsCatalog>> CatalogBuilder::fetch<Coops>(
@@ -308,7 +348,10 @@ CatalogRefresh<P> CatalogStore::refresh(
   if (not current) {
     qFatal("CatalogStore::refresh: no current catalog");
   }
-  Head<Result<io::Catalog<P>>> head = CatalogBuilder{*network_}.fetch<P>();
+  Head<Result<io::Catalog<P>>> head = start_build<P>(
+      *network_, catalog_options(), [&current](io::CatalogHeader header) {
+        return Build<P>::refresh_request(std::move(header), current);
+      });
   ProgressView progress = head.progress();
   QFuture<Result<io::Catalog<P>>> build =
       detail::HeadAccess::future(std::move(head));

@@ -21,6 +21,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
@@ -95,6 +96,25 @@ constexpr CoopsCaps prediction_only() {
           .predictions = Predictions::any_interval,
           .datums = std::nullopt,
           .datums_offered = {}};
+}
+
+/// 9450623 Big Salt Lake on 2026-12-16: a prediction station without a
+/// gauge whose datums.json lists STND, MHHW and MHW but not MSL (no table).
+constexpr CoopsCaps big_salt_lake() {
+  return {.observed = {},
+          .met = {},
+          .predictions = Predictions::any_interval,
+          .datums = std::nullopt,
+          .datums_offered = {Datum::stnd, Datum::mhhw, Datum::mhw}};
+}
+
+/// A prediction station without a gauge whose datums.json makes a table.
+constexpr CoopsCaps prediction_only_with_table() {
+  return {.observed = {},
+          .met = {},
+          .predictions = Predictions::any_interval,
+          .datums = core::DatumTable{},
+          .datums_offered = {Datum::stnd, Datum::mhw, Datum::msl, Datum::mllw}};
 }
 
 /// A Great Lakes gauge: water level against IGLD85 and STND, no
@@ -362,7 +382,7 @@ TEST_CASE("a CO-OPS query becomes the request", "[core][query][constexpr]") {
                      .product = coops::product_of(paired6, Datum::mllw)});
   // A met product is offered whatever the datum.
   STATIC_REQUIRE(request(gauge(), query(wind6, Datum::igld85)).has_value());
-  // STND is always offered.
+  // STND is offered at a gauge, listed or not.
   STATIC_REQUIRE(request(gauge(), query(observed6, Datum::stnd)).has_value());
 }
 
@@ -412,7 +432,13 @@ TEST_CASE("the CO-OPS default datum is MLLW, else the first offered",
           "[core][query][constexpr]") {
   STATIC_REQUIRE(coops::default_datum(gauge()) == Datum::mllw);
   STATIC_REQUIRE(coops::default_datum(great_lakes()) == Datum::igld85);
-  STATIC_REQUIRE(coops::default_datum(prediction_only()) == Datum::stnd);
+  // A station without an observed series: MSL when it has no table.
+  STATIC_REQUIRE(coops::default_datum(prediction_only()) == Datum::msl);
+  STATIC_REQUIRE(coops::default_datum(big_salt_lake()) == Datum::msl);
+  STATIC_REQUIRE(coops::default_datum(prediction_only_with_table()) ==
+                 Datum::mllw);
+  // A gauge with no datum listed: STND.
+  STATIC_REQUIRE(coops::default_datum(station_kind(1)) == Datum::stnd);
   constexpr CoopsCaps no_mllw = [] {
     CoopsCaps caps = gauge();
     caps.datums_offered = {Datum::navd88, Datum::mhw, Datum::msl};
@@ -540,6 +566,19 @@ TEST_CASE("the CO-OPS default query", "[core][query][constexpr]") {
                               .datum = Datum::igld85});
   STATIC_REQUIRE_FALSE(
       coops::default_query(station_kind(8), latest).has_value());  // hilo only
+  // Prediction-only stations: predictions at a datum the station serves.
+  STATIC_REQUIRE(coops::default_query(prediction_only(), latest) ==
+                 coops::Query{.range = latest,
+                              .product = predicted6,
+                              .datum = Datum::msl});
+  STATIC_REQUIRE(coops::default_query(big_salt_lake(), latest) ==
+                 coops::Query{.range = latest,
+                              .product = predicted6,
+                              .datum = Datum::msl});
+  STATIC_REQUIRE(coops::default_query(prediction_only_with_table(), latest) ==
+                 coops::Query{.range = latest,
+                              .product = predicted6,
+                              .datum = Datum::mllw});
   // A default query is a request.
   STATIC_REQUIRE(coops::default_query(gauge(), latest)
                      .transform([](const coops::Query& q) {

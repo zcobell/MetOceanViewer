@@ -4,6 +4,8 @@
 // STATIC_REQUIRE checks for offered() over CO-OPS capabilities
 // (mov/core/provider/capabilities.hpp) and the NDBC vocabulary.
 
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <concepts>
@@ -75,6 +77,37 @@ constexpr CoopsCaps subordinate() {
           .predictions = Predictions::hilo_only,
           .datums = std::nullopt,
           .datums_offered = {Datum::mllw}};
+}
+
+/// 8764311 Eugene Island on 2026-12-16: harmonic predictions, no gauge,
+/// `"datums": null`.
+constexpr CoopsCaps eugene_island() {
+  return {.observed = {},
+          .met = {},
+          .predictions = Predictions::any_interval,
+          .datums = std::nullopt,
+          .datums_offered = {}};
+}
+
+/// 9450623 Big Salt Lake on 2026-12-16: harmonic predictions, no gauge;
+/// datums.json lists STND, MHHW and MHW but not MSL, so there is no table.
+constexpr CoopsCaps big_salt_lake() {
+  return {.observed = {},
+          .met = {},
+          .predictions = Predictions::any_interval,
+          .datums = std::nullopt,
+          .datums_offered = {Datum::stnd, Datum::mhhw, Datum::mhw}};
+}
+
+/// A prediction-only station whose datums.json makes a table (9452249 on
+/// 2026-12-16 lists STND and the tidal datums).
+constexpr CoopsCaps prediction_only_with_table() {
+  return {
+      .observed = {},
+      .met = {},
+      .predictions = Predictions::any_interval,
+      .datums = mov::core::DatumTable{},
+      .datums_offered = {Datum::stnd, Datum::mhhw, Datum::msl, Datum::mllw}};
 }
 
 constexpr Product level(coops::LevelKind kind, Datum d) {
@@ -174,6 +207,48 @@ TEST_CASE("predictions need the station's predictions and the datum",
   STATIC_REQUIRE(offered(great_lakes(), predicted(Datum::mllw)) ==
                  refused(NotOffered::predictions));
   STATIC_REQUIRE(is_offered(tidal(), predicted(Datum::stnd)));
+}
+
+TEST_CASE("a station without an observed series serves its table's datums",
+          "[core][capabilities][constexpr]") {
+  // With a table: exactly the listed datums, STND only when listed.
+  STATIC_REQUIRE(is_offered(prediction_only_with_table(), predicted()));
+  STATIC_REQUIRE(
+      is_offered(prediction_only_with_table(), predicted(Datum::stnd)));
+  STATIC_REQUIRE(
+      is_offered(prediction_only_with_table(), predicted(Datum::msl)));
+  STATIC_REQUIRE(
+      offered(prediction_only_with_table(), predicted(Datum::navd88)) ==
+      refused(NotOffered::datum));
+  constexpr auto unlisted_stnd = [] {
+    CoopsCaps caps = prediction_only_with_table();
+    caps.datums_offered = {Datum::msl, Datum::mllw};
+    return caps;
+  };
+  STATIC_REQUIRE(offered(unlisted_stnd(), predicted(Datum::stnd)) ==
+                 refused(NotOffered::datum));
+  // No table: MSL alone, whatever is listed.
+  STATIC_REQUIRE(is_offered(eugene_island(), predicted(Datum::msl)));
+  STATIC_REQUIRE(offered(eugene_island(), predicted(Datum::stnd)) ==
+                 refused(NotOffered::datum));
+  STATIC_REQUIRE(offered(eugene_island(), predicted(Datum::mllw)) ==
+                 refused(NotOffered::datum));
+  STATIC_REQUIRE(is_offered(big_salt_lake(), predicted(Datum::msl)));
+  STATIC_REQUIRE(std::ranges::all_of(
+      std::array{Datum::stnd, Datum::mhhw, Datum::mhw, Datum::mlw, Datum::mllw},
+      [](Datum d) {
+        return offered(big_salt_lake(), predicted(d)) ==
+               refused(NotOffered::datum);
+      }));
+  // A met station with predictions follows the same rule.
+  constexpr auto met_with_predictions = [] {
+    CoopsCaps caps = met_only();
+    caps.predictions = Predictions::any_interval;
+    return caps;
+  };
+  STATIC_REQUIRE(is_offered(met_with_predictions(), predicted(Datum::msl)));
+  STATIC_REQUIRE(offered(met_with_predictions(), predicted(Datum::stnd)) ==
+                 refused(NotOffered::datum));
 }
 
 TEST_CASE("a subordinate station has no prediction interval v5.0 offers",

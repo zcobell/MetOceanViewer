@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The admission gate (docs/providers-design.md §5.3): per-origin limits,
+// The admission gate (docs/providers-design.md §5.3): per-host limits,
 // spacing, cool-downs, withdrawal, turns across jobs, and background work
 // that still progresses behind interactive work.
 
@@ -37,7 +37,7 @@ Admit admit(std::uint32_t job, std::uint32_t id) {
 
 }  // namespace
 
-TEST_CASE("an origin admits up to max_in_flight, then on release",
+TEST_CASE("a host admits up to max_in_flight, then on release",
           "[fetch][gate]") {
   OriginGate gate{KeyPresence::none};
   CHECK(gate.enqueue(ticket(0, 1, Origin::usgs), t0) ==
@@ -45,11 +45,11 @@ TEST_CASE("an origin admits up to max_in_flight, then on release",
   CHECK(gate.enqueue(ticket(0, 2, Origin::usgs), t0) ==
         std::vector<Admit>{admit(0, 2)});
   CHECK(gate.enqueue(ticket(0, 3, Origin::usgs), t0).empty());  // 2 in flight
-  CHECK(gate.queued(Origin::usgs) == 1);
+  CHECK(gate.queued(Host::usgs) == 1);
   CHECK_FALSE(gate.next_wake());  // waits for a release, not the clock
   CHECK(gate.release(JobId{.value = 0}, ExchangeId{.value = 1}, t0) ==
         std::vector<Admit>{admit(0, 3)});
-  CHECK(gate.in_flight(Origin::usgs) == 2);
+  CHECK(gate.in_flight(Host::usgs) == 2);
 }
 
 TEST_CASE("starts are spaced and the gate says when to tick", "[fetch][gate]") {
@@ -124,6 +124,56 @@ TEST_CASE("interactive goes first, background still progresses",
                                     admit(0, 4), admit(0, 5)});
 }
 
+TEST_CASE("the two CO-OPS origins share one host's places", "[fetch][gate]") {
+  OriginGate gate{KeyPresence::none};
+  // Two places for both APIs: a third ticket waits, whichever API it is for.
+  CHECK(gate.enqueue(ticket(0, 1, Origin::coops_data), t0).size() == 1);
+  CHECK(
+      gate.enqueue(ticket(1, 2, Origin::coops_metadata), t0 + milliseconds{200})
+          .size() == 1);
+  CHECK(
+      gate.enqueue(ticket(1, 3, Origin::coops_metadata), t0 + milliseconds{400})
+          .empty());
+  CHECK(gate.in_flight(Host::coops) == 2);
+  CHECK(gate.queued(Host::coops) == 1);
+}
+
+TEST_CASE("CO-OPS starts are spaced across its two origins", "[fetch][gate]") {
+  OriginGate gate{KeyPresence::none};
+  CHECK(gate.enqueue(ticket(0, 1, Origin::coops_metadata), t0).size() == 1);
+  CHECK(gate.enqueue(ticket(1, 2, Origin::coops_data), t0).empty());
+  CHECK(gate.next_wake() == t0 + milliseconds{200});
+  CHECK(gate.tick(t0 + milliseconds{200}) == std::vector<Admit>{admit(1, 2)});
+}
+
+TEST_CASE("interactive CO-OPS data goes ahead of a background catalog build",
+          "[fetch][gate]") {
+  OriginGate gate{KeyPresence::none};
+  CHECK(gate.enqueue(ticket(9, 1, Origin::coops_metadata, Priority::background),
+                     t0)
+            .size() == 1);
+  CHECK(gate.enqueue(ticket(9, 2, Origin::coops_metadata, Priority::background),
+                     t0)
+            .empty());  // spacing
+  CHECK(gate.enqueue(ticket(0, 3, Origin::coops_data), t0).empty());
+  CHECK(gate.tick(t0 + milliseconds{200}) == std::vector<Admit>{admit(0, 3)});
+}
+
+TEST_CASE("a 429 from either CO-OPS API pauses both", "[fetch][gate]") {
+  OriginGate gate{KeyPresence::none};
+  CHECK(gate.cool_down(Origin::coops_metadata, milliseconds{5000}, t0).empty());
+  CHECK(gate.enqueue(ticket(0, 1, Origin::coops_data), t0).empty());
+  CHECK(gate.next_wake() == t0 + milliseconds{5000});
+  CHECK(gate.tick(t0 + milliseconds{5000}) == std::vector<Admit>{admit(0, 1)});
+  CHECK(gate.cool_down(Origin::coops_data, milliseconds{1000},
+                       t0 + milliseconds{5000})
+            .empty());
+  CHECK(gate.enqueue(ticket(1, 2, Origin::coops_metadata),
+                     t0 + milliseconds{5000})
+            .empty());
+  CHECK(gate.next_wake() == t0 + milliseconds{6000});
+}
+
 TEST_CASE("a feed back in time is taken as the latest seen", "[fetch][gate]") {
   OriginGate gate{KeyPresence::none};
   CHECK(gate.enqueue(ticket(0, 1, Origin::ndbc), t0 + milliseconds{1000})
@@ -159,8 +209,8 @@ TEST_CASE("a key changes the USGS limit and keeps queues and cool-downs",
   for (std::uint32_t i = 1; i <= 4; ++i) {
     static_cast<void>(gate.enqueue(ticket(1, i, Origin::usgs), t0));
   }
-  CHECK(gate.in_flight(Origin::usgs) == 2);
-  CHECK(gate.queued(Origin::usgs) == 2);
+  CHECK(gate.in_flight(Host::usgs) == 2);
+  CHECK(gate.queued(Host::usgs) == 2);
   // A key admits two more at once: the queue is kept, not rebuilt.
   CHECK(gate.set_key(KeyPresence::present, t0) ==
         std::vector<Admit>{admit(1, 3), admit(1, 4)});
@@ -169,5 +219,5 @@ TEST_CASE("a key changes the USGS limit and keeps queues and cool-downs",
   static_cast<void>(gate.enqueue(ticket(1, 5, Origin::usgs), t0));
   CHECK(gate.set_key(KeyPresence::none, t0).empty());
   CHECK(gate.release(JobId{.value = 1}, ExchangeId{.value = 1}, t0).empty());
-  CHECK(gate.queued(Origin::usgs) == 1);
+  CHECK(gate.queued(Host::usgs) == 1);
 }

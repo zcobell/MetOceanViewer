@@ -95,6 +95,8 @@ struct Started;
 /// - a successful Finish holds the merge of exactly the parts of the units
 ///   that neither failed nor were absent, in plan order (initial order; a
 ///   unit's successors right after it);
+/// - with no unit, or none with data, the fetch fails (the first unit's
+///   failure, else NoData) unless the spec merges_without_data;
 /// - Progress.done is monotone and reaches total on success.
 template <FetchSpec S>
 class Machine {
@@ -268,7 +270,8 @@ class Machine {
     }
     report_progress(cx);
     launch_range(0, nodes_.size(), cx);
-    maybe_finish(cx);  // no units at all: NoData
+    maybe_finish(cx);  // no units at all: NoData, or the merge
+                       // (MergesWithoutData)
   }
 
   [[nodiscard]] Slot& slot(SlotRef ref) {
@@ -809,18 +812,20 @@ class Machine {
       return;
     }
     const std::vector<std::size_t> order = plan_order();
-    if (std::ranges::none_of(
-            order, [&](std::size_t i) { return has_data(nodes_[i]); })) {
-      const auto failed = std::ranges::find_if(order, [&](std::size_t i) {
-        return std::holds_alternative<Failed>(nodes_[i].status);
-      });
-      if (failed == order.end()) {
-        finish_failure(cx.out, NoData{}, std::nullopt);
-      } else {
-        finish_failure(cx.out, std::get<Failed>(nodes_[*failed].status).error,
-                       nodes_[*failed].label);
+    if constexpr (not detail::MergesWithoutData<S>) {
+      if (std::ranges::none_of(
+              order, [&](std::size_t i) { return has_data(nodes_[i]); })) {
+        const auto failed = std::ranges::find_if(order, [&](std::size_t i) {
+          return std::holds_alternative<Failed>(nodes_[i].status);
+        });
+        if (failed == order.end()) {
+          finish_failure(cx.out, NoData{}, std::nullopt);
+        } else {
+          finish_failure(cx.out, std::get<Failed>(nodes_[*failed].status).error,
+                         nodes_[*failed].label);
+        }
+        return;
       }
-      return;
     }
     // The request goes with the parts: nothing after the merge needs it.
     Merge<typename S::Request, Part> merge{.request = std::move(request_),
