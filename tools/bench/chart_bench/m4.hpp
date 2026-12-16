@@ -8,7 +8,9 @@
 // A stand-in owned by the benchmark: Phase 5 designs the real decimation
 // (over core::TimeSeries and core::Bucket, series_ops.hpp) and its chart
 // model. This one exists so the benchmark measures Qt Graphs fed with what
-// Phase 5 will feed it: at most four points per pixel column.
+// Phase 5 will feed it: at most four points per pixel column. M4 is Jugel et
+// al., "M4: A Visualization-Oriented Time Series Data Aggregation", PVLDB 7(10),
+// 2014.
 
 #include <cstddef>
 #include <vector>
@@ -45,25 +47,29 @@ struct TimeWindow {
                                    const TimeWindow&) = default;
 };
 
-/// The decimated points of every run, concatenated, and where each run after
-/// the first begins in `points` (the line breaks there).
+/// The decimated points of every run that reaches the window, run after run.
+/// Run r's points end at run_ends[r] (one past its last point), so the chart
+/// draws each run as its own line and breaks it at the gaps.
 struct Decimated {
   std::vector<Point> points;
-  std::vector<std::size_t> run_starts;
+  std::vector<std::size_t> run_ends;
 };
 
 /// M4 decimation of `series` over `window` drawn `columns` pixels wide.
 ///
-/// For each run whose time span (first to last sample) overlaps the window:
+/// The window is cut into `columns` equal columns, [first + k·w,
+/// first + (k + 1)·w) with the last one closed. For each run whose time span
+/// (first to last sample) overlaps the window:
 /// - the last sample before the window and the first after it are kept, so
 ///   the line runs to the plot's edges;
-/// - if the run has at most 4 × `columns` samples inside the window they are
-///   all kept;
-/// - otherwise the window is cut into `columns` equal columns, [first + k·w,
-///   first + (k + 1)·w) with the last one closed, and each column keeps its
-///   first, minimum, maximum and last sample, in time order, each once.
+/// - if the run has at most 4 samples per column it touches, they are all
+///   kept;
+/// - otherwise each column keeps the run's first, minimum, maximum and last
+///   sample in it, in time order, each once. Of equal minima (maxima) the
+///   first is kept, as core::Bucket does.
 ///
-/// Returns nothing when `columns` is 0 or the window is empty.
+/// At most 4 × (columns + runs) + 2 × runs points. Returns nothing when
+/// `columns` is 0 or the window is empty.
 [[nodiscard]] Decimated m4_decimate(const Series& series, TimeWindow window,
                                     std::size_t columns);
 

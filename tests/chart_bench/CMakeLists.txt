@@ -2,23 +2,28 @@
 # Copyright (c) 2026 Zach Cobell
 
 # The chart benchmark (tools/bench/chart_bench). Its Qt-free part runs in
-# every preset; the program itself only in the Qt presets.
-mov_add_test(mov_chart_bench_tests SOURCES test_m4.cpp test_bench_core.cpp LIBRARIES mov_chart_bench_core)
+# every preset; the program itself where it is built (MOV_BUILD_CHART_BENCH).
+mov_add_test(
+    mov_chart_bench_tests
+    SOURCES test_m4.cpp test_bench_core.cpp test_stall_monitor.cpp
+    CONSTEXPR_SOURCES test_bench_core_constexpr.cpp
+    LIBRARIES mov::chart_bench_core
+)
+# The command line is the tool's only parser of outside input.
+mov_add_fuzz_test(
+    fuzz_chart_bench_command_line
+    SOURCES fuzz_command_line.cpp
+    LIBRARIES mov::chart_bench_core
+    CORPUS chart_bench/command_line
+)
 
-if(NOT MOV_ENABLE_QT)
+if(NOT TARGET chart_bench)
     return()
 endif()
 
-# Label gui: a tiny scenario for a few frames, the report's shape checked
-# (smoke.cmake); never a timing. On Linux under xvfb-run (24-bit screen for
-# GL), as tests/ui does.
-set(launcher "")
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    find_program(MOV_XVFB_RUN xvfb-run)
-    if(MOV_XVFB_RUN)
-        set(launcher "${MOV_XVFB_RUN}" --auto-servernum "--server-args=-screen 0 1600x1000x24")
-    endif()
-endif()
+# Label gui: tiny scenarios for a few frames, the report's shape checked
+# (smoke.cmake); never a timing.
+mov_gui_test_launcher(launcher)
 add_test(
     NAME chart_bench_smoke
     COMMAND
@@ -26,7 +31,7 @@ add_test(
 )
 set_tests_properties(
     chart_bench_smoke
-    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 120
+    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 180
 )
 
 # Label qt: what needs no window. --help and a usage error exit before Qt

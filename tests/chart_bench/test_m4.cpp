@@ -72,7 +72,7 @@ TEST_CASE("m4_decimate keeps every sample when there are few",
   const Series series{.runs = {make_run(0.0, iota_values(10))}};
   const Decimated d = m4_decimate(series, {.first_ms = 0.0, .last_ms = 9.0}, 3);
   CHECK(times_of(d) == std::vector<double>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
-  CHECK(d.run_starts.empty());
+  CHECK(d.run_ends == std::vector<std::size_t>{10});
 }
 
 TEST_CASE("m4_decimate keeps one sample beyond each edge of the window",
@@ -100,6 +100,15 @@ TEST_CASE("m4_decimate keeps first, minimum, maximum and last of each column",
   CHECK(times_of(d) == std::vector<double>{0, 2, 5, 7, 8, 9, 12, 15});
   CHECK(d.points[1] == Point{.time_ms = 2.0, .value = -3.0});
   CHECK(d.points[5] == Point{.time_ms = 9.0, .value = 7.0});
+}
+
+TEST_CASE("m4_decimate keeps the first of equal extremes, as core::Bucket",
+          "[chart_bench][m4]") {
+  // One column of 5 samples (more than 4), maxima at 1 and 3: the first is
+  // kept (std::minmax_element would keep the last).
+  const Series series{.runs = {make_run(0.0, {1.0, 5.0, 0.0, 5.0, 2.0})}};
+  const Decimated d = m4_decimate(series, {.first_ms = 0.0, .last_ms = 4.0}, 1);
+  CHECK(times_of(d) == std::vector<double>{0, 1, 2, 4});
 }
 
 TEST_CASE("m4_decimate keeps each index once", "[chart_bench][m4]") {
@@ -153,19 +162,19 @@ TEST_CASE("m4_decimate breaks the line between runs", "[chart_bench][m4]") {
         m4_decimate(series, {.first_ms = 5.0, .last_ms = 25.0}, 10);
     CHECK(times_of(d) ==
           std::vector<double>{4, 5, 6, 7, 8, 9, 20, 21, 22, 23, 24, 25, 26});
-    CHECK(d.run_starts == std::vector<std::size_t>{6});
+    CHECK(d.run_ends == std::vector<std::size_t>{6, 13});
   }
   SECTION("a window inside the gap is empty: nothing is drawn there") {
     const Decimated d =
         m4_decimate(series, {.first_ms = 12.0, .last_ms = 15.0}, 10);
     CHECK(d.points.empty());
-    CHECK(d.run_starts.empty());
+    CHECK(d.run_ends.empty());
   }
   SECTION("a run that ends before the window adds no neighbour") {
     const Decimated d =
         m4_decimate(series, {.first_ms = 15.0, .last_ms = 21.0}, 10);
     CHECK(times_of(d) == std::vector<double>{20, 21, 22});
-    CHECK(d.run_starts.empty());
+    CHECK(d.run_ends == std::vector<std::size_t>{3});
   }
   SECTION("a window before or after every run is empty") {
     CHECK(m4_decimate(series, {.first_ms = -5.0, .last_ms = -1.0}, 10)
@@ -177,7 +186,7 @@ TEST_CASE("m4_decimate breaks the line between runs", "[chart_bench][m4]") {
     const Decimated d =
         m4_decimate(series, {.first_ms = 21.0, .last_ms = 22.0}, 10);
     CHECK(times_of(d) == std::vector<double>{20, 21, 22, 23});
-    CHECK(d.run_starts.empty());
+    CHECK(d.run_ends == std::vector<std::size_t>{4});
   }
 }
 
@@ -188,4 +197,27 @@ TEST_CASE("m4_decimate keeps a run that straddles the window",
       .runs = {Run{.time_ms = {0.0, 10.0}, .value = {1.0, 2.0}}}};
   const Decimated d = m4_decimate(series, {.first_ms = 4.0, .last_ms = 6.0}, 5);
   CHECK(times_of(d) == std::vector<double>{0, 10});
+  CHECK(d.run_ends == std::vector<std::size_t>{2});
+}
+
+TEST_CASE("m4_decimate decimates each run by the columns it touches",
+          "[chart_bench][m4]") {
+  // 100 runs of 100 samples, 10 ms apart, in 100 columns of 110 ms: a run
+  // has 100 samples but touches one or two columns, so it keeps at most 8.
+  constexpr std::size_t runs = 100;
+  constexpr std::size_t columns = 100;
+  Series series;
+  for (std::size_t r = 0; r < runs; ++r) {
+    series.runs.push_back(
+        make_run(110.0 * static_cast<double>(r), iota_values(100)));
+  }
+  const Decimated d = m4_decimate(
+      series, {.first_ms = 0.0, .last_ms = 110.0 * runs}, columns);
+  REQUIRE(d.run_ends.size() == runs);
+  std::size_t begin = 0;
+  for (const std::size_t end : d.run_ends) {
+    CHECK(end - begin <= 8);
+    begin = end;
+  }
+  CHECK(d.points.size() <= 4 * (columns + runs) + 2 * runs);
 }

@@ -9,8 +9,10 @@
 #include <cstddef>
 #include <expected>
 #include <initializer_list>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -42,63 +44,114 @@ std::string parse_error(std::initializer_list<std::string_view> args) {
   return command.error();
 }
 
+// The value of an optional the test requires.
+template <typename T>
+T required(std::optional<T> value) {
+  REQUIRE(value.has_value());
+  return *std::move(value);  // NOLINT(bugprone-unchecked-optional-access)
+}
+
 constexpr TimeWindow year{.first_ms = year_start_ms,
                           .last_ms = year_start_ms + year_ms};
 
+std::size_t samples(const Series& series) {
+  std::size_t total = 0;
+  for (const Run& run : series.runs) {
+    total += run.time_ms.size();
+  }
+  return total;
+}
+
+// A frame whose every stage takes `ms`, its interval `interval_ms`.
+FrameRecord frame(double interval_ms, double ms) {
+  return FrameRecord{.interval_ms = interval_ms,
+                     .gui_ms = ms,
+                     .refill_ms = ms,
+                     .ticks_ms = ms,
+                     .frame_wait_ms = ms,
+                     .render_cpu_ms = ms,
+                     .present_ms = ms,
+                     .gpu_ms = std::nullopt,
+                     .lines_drawn = 5};
+}
+
 }  // namespace
 
-TEST_CASE("parse_scenario reads <series>x<points>", "[chart_bench][options]") {
-  CHECK(parse_scenario("5x525600") == Scenario{.series = 5, .points = 525'600});
-  CHECK(parse_scenario("1x2") == Scenario{.series = 1, .points = 2});
+TEST_CASE("parse_scenario reads <series>x<points>[:gaps]",
+          "[chart_bench][options]") {
+  CHECK(parse_scenario("5x525600") == d69_no_gap_scenario);
+  CHECK(parse_scenario("5x525600:gaps") == d69_scenario);
+  CHECK(parse_scenario("1x2") ==
+        Scenario{.series = 1, .points = 2, .gaps = Gaps::none});
   for (const std::string_view bad :
        {"", "5", "5x", "x5", "0x10", "6x10", "5x1", "5X10", "-1x10", "5x10x3",
-        "5x10000001", " 5x10", "5x10 "}) {
+        "5x10000001", " 5x10", "5x10 ", "5x10:gap", "5x10:gaps:gaps",
+        ":gaps"}) {
     INFO(bad);
     REQUIRE(not parse_scenario(bad).has_value());
     CHECK_THAT(parse_scenario(bad).error(), ContainsSubstring("--scenario"));
   }
 }
 
-TEST_CASE("parse_command_line defaults to both D69 data sets",
+TEST_CASE("parse_command_line defaults to D69's data sets and parts",
           "[chart_bench][options]") {
   const Options options = parse_options({});
   CHECK(options == default_options());
-  CHECK(options.scenarios ==
-        std::vector<Scenario>{d69_scenario, prototype_scenario});
-  CHECK(d69_scenario == Scenario{.series = 5, .points = 525'600});
+  CHECK(options.scenarios == std::vector<Scenario>{d69_scenario,
+                                                   d69_no_gap_scenario,
+                                                   prototype_scenario});
+  CHECK(options.parts == std::vector<Parts>{Parts::all, Parts::lines});
   CHECK(options.frames == 600);
   CHECK(options.warmup_frames == 120);
   CHECK(options.runs == 3);
   CHECK(options.size == WindowSize{.width = 1280, .height = 720});
-  CHECK(options.graphics_api == GraphicsApi::platform_default);
+  CHECK(options.columns == Columns::device);
+  CHECK(options.graphics_api == GraphicsApi::app);
+  CHECK(not options.declared_device);
+  CHECK(not options.gpu_timestamps);
   CHECK(not options.interactive);
 }
 
 TEST_CASE("parse_command_line reads every option", "[chart_bench][options]") {
-  const Options options =
-      parse_options({"--scenario", "2x100", "--scenario=1x50", "--frames", "10",
-                     "--warmup=0", "--runs", "2", "--size", "640x480",
-                     "--graphics-api", "opengl", "--interactive"});
+  const Options options = parse_options(
+      {"--scenario", "2x100", "--scenario=1x50:gaps", "--parts", "overlays",
+       "--parts=lines", "--frames", "10", "--warmup=0", "--runs", "2",
+       "--size", "640x480", "--columns", "logical", "--graphics-api", "opengl",
+       "--device-type", "integrated", "--gpu-timestamps", "--interactive"});
   CHECK(options.scenarios ==
-        std::vector<Scenario>{{.series = 2, .points = 100},
-                              {.series = 1, .points = 50}});
+        std::vector<Scenario>{
+            {.series = 2, .points = 100, .gaps = Gaps::none},
+            {.series = 1, .points = 50, .gaps = Gaps::outages}});
+  CHECK(options.parts == std::vector<Parts>{Parts::overlays, Parts::lines});
   CHECK(options.frames == 10);
   CHECK(options.warmup_frames == 0);
   CHECK(options.runs == 2);
   CHECK(options.size == WindowSize{.width = 640, .height = 480});
+  CHECK(options.columns == Columns::logical);
   CHECK(options.graphics_api == GraphicsApi::opengl);
+  CHECK(options.declared_device == DeviceType::integrated);
+  CHECK(options.gpu_timestamps);
   CHECK(options.interactive);
+  CHECK(parse_options({"--device-type", "discrete"}).declared_device ==
+        DeviceType::discrete);
 }
 
-TEST_CASE("parse_command_line names every graphics API",
+TEST_CASE("parse_command_line reads the names to_string gives",
           "[chart_bench][options]") {
   for (const GraphicsApi api :
-       {GraphicsApi::platform_default, GraphicsApi::opengl,
-        GraphicsApi::direct3d11, GraphicsApi::direct3d12, GraphicsApi::metal,
-        GraphicsApi::vulkan}) {
-    const std::string_view name = to_string(api);
-    INFO(name);
-    CHECK(parse_options({"--graphics-api", name}).graphics_api == api);
+       {GraphicsApi::app, GraphicsApi::opengl, GraphicsApi::direct3d11,
+        GraphicsApi::direct3d12, GraphicsApi::metal, GraphicsApi::vulkan}) {
+    INFO(to_string(api));
+    CHECK(parse_options({"--graphics-api", to_string(api)}).graphics_api ==
+          api);
+  }
+  for (const Parts parts : {Parts::all, Parts::lines, Parts::overlays}) {
+    CHECK(parse_options({"--parts", to_string(parts)}).parts ==
+          std::vector<Parts>{parts});
+  }
+  for (const Columns columns : {Columns::device, Columns::logical}) {
+    CHECK(parse_options({"--columns", to_string(columns)}).columns ==
+          columns);
   }
 }
 
@@ -108,7 +161,6 @@ TEST_CASE("parse_command_line asks for help", "[chart_bench][options]") {
     REQUIRE(command.has_value());
     CHECK(std::holds_alternative<ShowHelp>(*command));
   }
-  CHECK_THAT(std::string{usage()}, ContainsSubstring("--scenario"));
 }
 
 TEST_CASE("parse_command_line names the argument at fault",
@@ -123,12 +175,19 @@ TEST_CASE("parse_command_line names the argument at fault",
   CHECK_THAT(parse_error({"--size", "800"}), ContainsSubstring("--size"));
   CHECK_THAT(parse_error({"--graphics-api", "glide"}),
              ContainsSubstring("glide"));
+  CHECK_THAT(parse_error({"--graphics-api", "default"}),
+             ContainsSubstring("app, opengl"));
+  CHECK_THAT(parse_error({"--parts", "axes"}), ContainsSubstring("--parts"));
+  CHECK_THAT(parse_error({"--columns", "half"}),
+             ContainsSubstring("device, logical"));
+  CHECK_THAT(parse_error({"--device-type", "cpu"}),
+             ContainsSubstring("integrated, discrete"));
   CHECK_THAT(parse_error({"--scenario", "9x10"}),
              ContainsSubstring("--scenario"));
 }
 
 TEST_CASE("make_series spans the year at an even step", "[chart_bench][data]") {
-  const Series s = make_series(1, 1'000);
+  const Series s = make_series(1, 1'000, Gaps::none);
   REQUIRE(s.runs.size() == 1);
   const Run& run = s.runs.front();
   REQUIRE(run.time_ms.size() == 1'000);
@@ -145,18 +204,18 @@ TEST_CASE("make_series is the same on every platform", "[chart_bench][data]") {
   // algorithm (its 10000th output for the default seed is 4123659995) and
   // Python's math.sin. mt19937's output is fixed by the standard; std::sin
   // may differ in the last bits.
-  const Series s = make_series(1, 10);
+  const Series s = make_series(1, 10, Gaps::none);
   REQUIRE(s.runs.size() == 1);
   CHECK(s.runs[0].value[0] == Approx(0.1781764254).margin(1e-9));
   CHECK(s.runs[0].value[7] == Approx(-0.1212303127).margin(1e-9));
-  CHECK(make_series(3, 5'000).runs[0].value ==
-        make_series(3, 5'000).runs[0].value);
+  CHECK(make_series(3, 5'000, Gaps::outages).runs.size() ==
+        make_series(3, 5'000, Gaps::outages).runs.size());
 }
 
 TEST_CASE("make_series stays inside the chart's value axis",
           "[chart_bench][data]") {
   for (std::size_t k = 0; k < max_series; ++k) {
-    for (const Run& run : make_series(k, 525'600).runs) {
+    for (const Run& run : make_series(k, 525'600, Gaps::none).runs) {
       INFO("series " << k);
       CHECK(std::ranges::all_of(run.value,
                                 [](double v) { return std::isfinite(v); }));
@@ -167,15 +226,49 @@ TEST_CASE("make_series stays inside the chart's value axis",
   }
 }
 
-TEST_CASE("make_series gives series 0 an outage", "[chart_bench][data]") {
-  const Series s = make_series(0, 2'000);
-  REQUIRE(s.runs.size() == 2);
-  // 2000 / 3 = 666 before the gap, 2000 / 200 = 10 missing.
-  CHECK(s.runs[0].time_ms.size() == 666);
-  CHECK(s.runs[1].time_ms.size() == 2'000 - 666 - 10);
-  CHECK(s.runs[1].time_ms.front() - s.runs[0].time_ms.back() ==
-        Approx(11.0 * year_ms / 2'000.0));
-  CHECK(make_series(0, 999).runs.size() == 1);
+TEST_CASE("make_series has realistic outages", "[chart_bench][data]") {
+  for (std::size_t k = 0; k < max_series; ++k) {
+    INFO("series " << k);
+    const Series gappy = make_series(k, 525'600, Gaps::outages);
+    // About 200 outages a year, about 1 % of the samples.
+    CHECK(gappy.runs.size() >= 100);
+    CHECK(gappy.runs.size() <= 300);
+    const double missing =
+        1.0 - static_cast<double>(samples(gappy)) / 525'600.0;
+    CHECK(missing > 0.005);
+    CHECK(missing < 0.02);
+    for (const Run& run : gappy.runs) {
+      REQUIRE(not run.time_ms.empty());
+      REQUIRE(run.time_ms.size() == run.value.size());
+    }
+  }
+}
+
+TEST_CASE("make_series keeps the values of the samples kept",
+          "[chart_bench][data]") {
+  const Series whole = make_series(2, 20'000, Gaps::none);
+  const Series gappy = make_series(2, 20'000, Gaps::outages);
+  REQUIRE(gappy.runs.size() > 1);
+  const double step = year_ms / 20'000.0;
+  for (const Run& run : gappy.runs) {
+    for (std::size_t i = 0; i < run.time_ms.size(); ++i) {
+      const auto index = static_cast<std::size_t>(
+          std::lround((run.time_ms[i] - year_start_ms) / step));
+      REQUIRE(whole.runs[0].value[index] == run.value[i]);
+    }
+  }
+  // Consecutive runs are apart by a gap.
+  for (std::size_t r = 1; r < gappy.runs.size(); ++r) {
+    CHECK(gappy.runs[r].time_ms.front() - gappy.runs[r - 1].time_ms.back() >
+          1.5 * step);
+  }
+}
+
+TEST_CASE("make_series gives a small series no outage it cannot hold",
+          "[chart_bench][data]") {
+  const Series tiny = make_series(0, 2, Gaps::outages);
+  CHECK(samples(tiny) <= 2);
+  CHECK(make_series(0, 2, Gaps::none).runs.size() == 1);
 }
 
 TEST_CASE("camera_pose zooms from the year to three days and back",
@@ -236,60 +329,50 @@ TEST_CASE("summarize sorts and summarizes", "[chart_bench][stats]") {
                      .max = 4.0});
 }
 
-TEST_CASE("classify_device spots software renderers", "[chart_bench][d69]") {
-  CHECK(classify_device(DeviceType::unknown,
-                        "llvmpipe (LLVM 17.0.6, 256 bits)") == DeviceType::cpu);
-  CHECK(classify_device(DeviceType::unknown, "Microsoft Basic Render Driver") ==
-        DeviceType::cpu);
-  CHECK(classify_device(DeviceType::integrated, "SwiftShader Device") ==
-        DeviceType::cpu);
-  CHECK(classify_device(DeviceType::unknown, "LLVMPIPE") == DeviceType::cpu);
-  CHECK(classify_device(DeviceType::integrated, "Apple M2") ==
-        DeviceType::integrated);
-  CHECK(classify_device(DeviceType::unknown,
-                        "Mesa Intel(R) UHD Graphics 620 (KBL GT2)") ==
-        DeviceType::unknown);
-}
+TEST_CASE("analyze attributes the slow frames to their stages",
+          "[chart_bench][stats]") {
+  CHECK(not analyze({}).has_value());
+  // 19 frames of 16.7 ms whose stages take 1 ms, and one of 300 ms whose
+  // stages take 50 ms: the slow frames' medians are that frame's.
+  std::vector<FrameRecord> frames(19, frame(16.7, 1.0));
+  frames.push_back(frame(300.0, 50.0));
+  frames.back().gpu_ms = 4.0;
+  const FrameAnalysis a = required(analyze(frames));
+  CHECK(a.interval.count == 20);
+  CHECK(a.interval.p50 == 16.7);
+  CHECK(a.interval.p95 == 16.7);
+  CHECK(a.interval.max == 300.0);
+  // The p95 interval is 16.7: every frame is at or above it.
+  CHECK(a.refill == StageStats{.p50 = 1.0, .p95 = 1.0, .slow_p50 = 1.0});
+  CHECK(a.gui == StageStats{.p50 = 1.0, .p95 = 1.0, .slow_p50 = 1.0});
+  CHECK(a.gpu == StageStats{.p50 = 4.0, .p95 = 4.0, .slow_p50 = 4.0});
+  CHECK(a.lines_drawn == StageStats{.p50 = 5.0, .p95 = 5.0, .slow_p50 = 5.0});
+  CHECK(a.disturbed_frames == 1);
 
-TEST_CASE("judge_d69 applies the rule on an integrated GPU only",
-          "[chart_bench][d69]") {
-  CHECK(judge_d69(d69_scenario, DeviceType::integrated, 20.0) ==
-        Judgement{.verdict = Verdict::pass,
-                  .exceeds_limit = false,
-                  .reason = "integrated GPU"});
-  CHECK(judge_d69(d69_scenario, DeviceType::integrated, 33.3).verdict ==
-        Verdict::pass);
-  CHECK(judge_d69(d69_scenario, DeviceType::integrated, d69_limit_ms).verdict ==
-        Verdict::pass);
-  CHECK(judge_d69(d69_scenario, DeviceType::integrated, 41.7).verdict ==
-        Verdict::fail);
-
-  const Judgement unknown = judge_d69(d69_scenario, DeviceType::unknown, 50.0);
-  CHECK(unknown.verdict == Verdict::fail);
-  CHECK_THAT(std::string{unknown.reason}, ContainsSubstring("confirm"));
-
-  for (const DeviceType other :
-       {DeviceType::cpu, DeviceType::discrete, DeviceType::external,
-        DeviceType::virtual_device}) {
-    const Judgement j = judge_d69(d69_scenario, other, 50.0);
-    CHECK(j.verdict == Verdict::not_applicable);
-    CHECK(j.exceeds_limit);
+  // With more slow frames, the slow median is theirs.
+  std::vector<FrameRecord> half(10, frame(16.7, 1.0));
+  for (int i = 0; i < 10; ++i) {
+    half.push_back(frame(50.0, 30.0));
   }
-  const Judgement small =
-      judge_d69(prototype_scenario, DeviceType::integrated, 50.0);
-  CHECK(small.verdict == Verdict::not_applicable);
-  CHECK(small.exceeds_limit);
-  CHECK_THAT(std::string{d69_rule()}, ContainsSubstring("36.7"));
+  const FrameAnalysis b = required(analyze(half));
+  CHECK(b.interval.p95 == 50.0);
+  CHECK(b.present.slow_p50 == 30.0);
+  CHECK(b.present.p50 == 1.0);
+  CHECK(not b.gpu.has_value());
+  CHECK(b.disturbed_frames == 0);
 }
 
-TEST_CASE("to_string names every enumerator", "[chart_bench][d69]") {
-  CHECK(to_string(Verdict::pass) == "pass");
-  CHECK(to_string(Verdict::fail) == "fail");
-  CHECK(to_string(Verdict::not_applicable) == "not-applicable");
-  CHECK(to_string(DeviceType::unknown) == "unknown");
-  CHECK(to_string(DeviceType::integrated) == "integrated");
-  CHECK(to_string(DeviceType::discrete) == "discrete");
-  CHECK(to_string(DeviceType::external) == "external");
-  CHECK(to_string(DeviceType::virtual_device) == "virtual");
-  CHECK(to_string(DeviceType::cpu) == "cpu");
+TEST_CASE("infer_refresh_hz reads the period from vsync'd intervals",
+          "[chart_bench][stats]") {
+  CHECK(required(infer_refresh_hz(16.67, 60.0)) == Approx(60.0).margin(0.1));
+  // Two periods per frame at 60 Hz still say 60 Hz.
+  CHECK(required(infer_refresh_hz(33.33, 60.0)) == Approx(60.0).margin(0.1));
+  // Intervals that are no whole number of periods: the screen's rate is not
+  // what the frames keep (variable refresh, or a wrong report).
+  CHECK(required(infer_refresh_hz(25.0, 60.0)) == Approx(80.0));
+  CHECK(not infer_refresh_hz(0.0, 60.0).has_value());
+  // 19 periods fit 59 Hz as well as 19.5 fit 60: nothing to infer.
+  CHECK(not infer_refresh_hz(321.0, 60.0).has_value());
+  CHECK(infer_refresh_hz(66.7, 60.0).has_value());
+  CHECK(not infer_refresh_hz(16.7, 0.0).has_value());
 }

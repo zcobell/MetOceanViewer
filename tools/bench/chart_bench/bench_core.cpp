@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <charconv>
 #include <cmath>
 #include <cstddef>
@@ -24,8 +25,7 @@
 
 namespace mov::bench {
 
-// ---- Command line
-// ------------------------------------------------------------
+// Command line
 
 namespace {
 
@@ -35,22 +35,56 @@ constexpr std::size_t max_runs = 1'000;
 constexpr std::size_t min_side = 200;
 constexpr std::size_t max_side = 16'384;
 
-struct NamedApi {
+template <typename T>
+struct Named {
   std::string_view name;
-  GraphicsApi api;
-};
-constexpr std::array named_apis{
-    NamedApi{.name = "default", .api = GraphicsApi::platform_default},
-    NamedApi{.name = "opengl", .api = GraphicsApi::opengl},
-    NamedApi{.name = "d3d11", .api = GraphicsApi::direct3d11},
-    NamedApi{.name = "d3d12", .api = GraphicsApi::direct3d12},
-    NamedApi{.name = "metal", .api = GraphicsApi::metal},
-    NamedApi{.name = "vulkan", .api = GraphicsApi::vulkan},
+  T value;
 };
 
+constexpr std::array named_apis{
+    Named<GraphicsApi>{.name = "app", .value = GraphicsApi::app},
+    Named<GraphicsApi>{.name = "opengl", .value = GraphicsApi::opengl},
+    Named<GraphicsApi>{.name = "d3d11", .value = GraphicsApi::direct3d11},
+    Named<GraphicsApi>{.name = "d3d12", .value = GraphicsApi::direct3d12},
+    Named<GraphicsApi>{.name = "metal", .value = GraphicsApi::metal},
+    Named<GraphicsApi>{.name = "vulkan", .value = GraphicsApi::vulkan},
+};
+constexpr std::array named_parts{
+    Named<Parts>{.name = "all", .value = Parts::all},
+    Named<Parts>{.name = "lines", .value = Parts::lines},
+    Named<Parts>{.name = "overlays", .value = Parts::overlays},
+};
+constexpr std::array named_columns{
+    Named<Columns>{.name = "device", .value = Columns::device},
+    Named<Columns>{.name = "logical", .value = Columns::logical},
+};
+constexpr std::array named_device_types{
+    Named<DeviceType>{.name = "integrated", .value = DeviceType::integrated},
+    Named<DeviceType>{.name = "discrete", .value = DeviceType::discrete},
+};
+
+// The value named `text` in `names`, or an error listing the names.
+template <typename T, std::size_t N>
+[[nodiscard]] std::expected<T, std::string> parse_name(
+    std::string_view option, std::string_view text,
+    const std::array<Named<T>, N>& names) {
+  const auto found = std::ranges::find(names, text, &Named<T>::name);
+  if (found != names.end()) {
+    return found->value;
+  }
+  std::string expected;
+  for (const Named<T>& named : names) {
+    expected += expected.empty() ? "" : ", ";
+    expected += named.name;
+  }
+  return std::unexpected{
+      std::format("{}: expected one of {}, got \"{}\"", option, expected, text)};
+}
+
 // A whole decimal number in [low, high].
-std::optional<std::size_t> to_count(std::string_view text, std::size_t low,
-                                    std::size_t high) {
+[[nodiscard]] std::optional<std::size_t> to_count(std::string_view text,
+                                                  std::size_t low,
+                                                  std::size_t high) {
   std::size_t value = 0;
   const char* const first = text.data();
   const char* const end = first + text.size();
@@ -62,7 +96,7 @@ std::optional<std::size_t> to_count(std::string_view text, std::size_t low,
 }
 
 // "<a>x<b>" as two numbers, each in [low, high].
-std::optional<std::pair<std::size_t, std::size_t>> to_pair(
+[[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> to_pair(
     std::string_view text, std::size_t low, std::size_t high) {
   const std::size_t x = text.find('x');
   if (x == std::string_view::npos) {
@@ -76,7 +110,8 @@ std::optional<std::pair<std::size_t, std::size_t>> to_pair(
   return std::pair{*a, *b};
 }
 
-std::expected<WindowSize, std::string> parse_size(std::string_view text) {
+[[nodiscard]] std::expected<WindowSize, std::string> parse_size(
+    std::string_view text) {
   const auto pair = to_pair(text, min_side, max_side);
   if (not pair) {
     return std::unexpected{std::format(
@@ -87,21 +122,9 @@ std::expected<WindowSize, std::string> parse_size(std::string_view text) {
                     .height = static_cast<int>(pair->second)};
 }
 
-std::expected<GraphicsApi, std::string> parse_api(std::string_view text) {
-  const auto found = std::ranges::find(named_apis, text, &NamedApi::name);
-  if (found == named_apis.end()) {
-    return std::unexpected{std::format(
-        "--graphics-api: expected default, opengl, d3d11, d3d12, metal or "
-        "vulkan, got \"{}\"",
-        text)};
-  }
-  return found->api;
-}
-
-std::expected<std::size_t, std::string> parse_count(std::string_view option,
-                                                    std::string_view text,
-                                                    std::size_t low,
-                                                    std::size_t high) {
+[[nodiscard]] std::expected<std::size_t, std::string> parse_count(
+    std::string_view option, std::string_view text, std::size_t low,
+    std::size_t high) {
   const auto value = to_count(text, low, high);
   if (not value) {
     return std::unexpected{
@@ -111,21 +134,40 @@ std::expected<std::size_t, std::string> parse_count(std::string_view option,
   return *value;
 }
 
+// The command line read so far. A repeatable option's first use replaces
+// its default.
+struct ParseState {
+  Options options = default_options();
+  bool scenarios_given = false;
+  bool parts_given = false;
+};
+
+template <typename T>
+void append_first_replaces(std::vector<T>& values, bool& given, T value) {
+  if (not given) {
+    values.clear();
+    given = true;
+  }
+  values.push_back(value);
+}
+
 // Applies one option that takes a value.
-std::expected<void, std::string> apply(std::string_view option,
-                                       std::string_view value,
-                                       bool& scenarios_given,
-                                       Options& options) {
+[[nodiscard]] std::expected<void, std::string> apply(ParseState& state,
+                                                     std::string_view option,
+                                                     std::string_view value) {
+  Options& options = state.options;
   const auto store = [](auto& field) {
     return [&field](auto parsed) { field = parsed; };
   };
   if (option == "--scenario") {
-    if (not scenarios_given) {
-      options.scenarios.clear();
-      scenarios_given = true;
-    }
-    return parse_scenario(value).transform(
-        [&](Scenario s) { options.scenarios.push_back(s); });
+    return parse_scenario(value).transform([&](Scenario s) {
+      append_first_replaces(options.scenarios, state.scenarios_given, s);
+    });
+  }
+  if (option == "--parts") {
+    return parse_name(option, value, named_parts).transform([&](Parts p) {
+      append_first_replaces(options.parts, state.parts_given, p);
+    });
   }
   if (option == "--frames") {
     return parse_count(option, value, 1, max_frames)
@@ -142,46 +184,77 @@ std::expected<void, std::string> apply(std::string_view option,
   if (option == "--size") {
     return parse_size(value).transform(store(options.size));
   }
+  if (option == "--columns") {
+    return parse_name(option, value, named_columns)
+        .transform(store(options.columns));
+  }
   if (option == "--graphics-api") {
-    return parse_api(value).transform(store(options.graphics_api));
+    return parse_name(option, value, named_apis)
+        .transform(store(options.graphics_api));
+  }
+  if (option == "--device-type") {
+    return parse_name(option, value, named_device_types)
+        .transform([&](DeviceType t) { options.declared_device = t; });
   }
   return std::unexpected{std::format("unknown option \"{}\"", option)};
+}
+
+// Applies a flag; false if `arg` is not one.
+[[nodiscard]] bool apply_flag(Options& options, std::string_view arg) {
+  if (arg == "--interactive") {
+    options.interactive = true;
+    return true;
+  }
+  if (arg == "--gpu-timestamps") {
+    options.gpu_timestamps = true;
+    return true;
+  }
+  return false;
 }
 
 }  // namespace
 
 Options default_options() {
-  return Options{.scenarios = {d69_scenario, prototype_scenario},
-                 .frames = 600,
-                 .warmup_frames = 120,
-                 .runs = 3,
-                 .size = {.width = 1280, .height = 720},
-                 .graphics_api = GraphicsApi::platform_default,
-                 .interactive = false};
+  return Options{
+      .scenarios = {d69_scenario, d69_no_gap_scenario, prototype_scenario},
+      .parts = {Parts::all, Parts::lines},
+      .frames = 600,
+      .warmup_frames = 120,
+      .runs = 3,
+      .size = {.width = 1280, .height = 720},
+      .columns = Columns::device,
+      .graphics_api = GraphicsApi::app,
+      .declared_device = std::nullopt,
+      .gpu_timestamps = false,
+      .interactive = false};
 }
 
 std::expected<Scenario, std::string> parse_scenario(std::string_view text) {
-  const auto pair = to_pair(text, 1, max_points);
+  constexpr std::string_view gaps_suffix = ":gaps";
+  const bool gaps = text.ends_with(gaps_suffix);
+  const auto pair = to_pair(
+      gaps ? text.substr(0, text.size() - gaps_suffix.size()) : text, 1,
+      max_points);
   if (not pair or pair->first > max_series or pair->second < 2) {
     return std::unexpected{std::format(
-        "--scenario: expected <series>x<points>, 1 to {} series of 2 to {} "
-        "points, got \"{}\"",
+        "--scenario: expected <series>x<points>[:gaps], 1 to {} series of 2 "
+        "to {} points, got \"{}\"",
         max_series, max_points, text)};
   }
-  return Scenario{.series = pair->first, .points = pair->second};
+  return Scenario{.series = pair->first,
+                  .points = pair->second,
+                  .gaps = gaps ? Gaps::outages : Gaps::none};
 }
 
 std::expected<Command, std::string> parse_command_line(
     std::span<const std::string_view> args) {
-  Options options = default_options();
-  bool scenarios_given = false;
+  ParseState state;
   for (std::size_t i = 0; i < args.size(); ++i) {
     const std::string_view arg = args[i];
     if (arg == "--help" or arg == "-h") {
       return ShowHelp{};
     }
-    if (arg == "--interactive") {
-      options.interactive = true;
+    if (apply_flag(state.options, arg)) {
       continue;
     }
     // --option=value or --option value
@@ -195,62 +268,70 @@ std::expected<Command, std::string> parse_command_line(
     } else {
       return std::unexpected{std::format("{}: missing its value", arg)};
     }
-    if (auto applied = apply(option, value, scenarios_given, options);
-        not applied) {
+    if (auto applied = apply(state, option, value); not applied) {
       return std::unexpected{std::move(applied).error()};
     }
   }
-  return options;
+  return std::move(state.options);
 }
 
-std::string_view usage() {
-  return R"(Usage: chart_bench [options]
-
-Qt Graphs fed with M4-decimated data, zoomed and panned by script (GH1, D69).
-Prints one JSON line per run on stdout and a one-line summary per run on
-stderr. See tools/bench/chart_bench/README.md.
-
-  --scenario SxP       S series (1-5) of P points over one year; repeatable.
-                       Default: --scenario 5x525600 --scenario 3x87600
-  --frames N           measured frames per run (default 600)
-  --warmup N           unmeasured frames before them (default 120)
-  --runs N             runs per scenario (default 3)
-  --size WxH           window size in logical pixels (default 1280x720)
-  --graphics-api API   default, opengl, d3d11, d3d12, metal or vulkan
-                       (default: Qt's choice for the platform)
-  --interactive        show the first scenario for use by hand: wheel to
-                       zoom, drag to pan; no measurement
-  -h, --help           this text
-)";
-}
-
-std::string_view to_string(GraphicsApi api) {
-  const auto found = std::ranges::find(named_apis, api, &NamedApi::api);
-  return found->name;
-}
-
-// ---- Data and the scripted camera
-// --------------------------------------------
+// Data and the scripted camera
 
 namespace {
 
 // Uniform in [-1, 1) from mt19937, whose output the standard fixes (the
 // standard's distributions are implementation-defined).
-double uniform(std::mt19937& engine) {
+[[nodiscard]] double uniform(std::mt19937& engine) {
   constexpr double scale = 0x1p-31;
   return static_cast<double>(engine()) * scale - 1.0;
 }
 
+// Where samples are missing: bursts starting at random, about one per
+// `period` samples, each 1 to 2 × mean_length samples long, from their own
+// engine so the values do not depend on them. Some 200 outages and 1 % of
+// the samples over a year at 1-minute data.
+class Outages {
+ public:
+  Outages(std::size_t index, std::size_t points)
+      : engine_{1'000U + static_cast<std::uint32_t>(index)},
+        period_{std::max<std::size_t>(1, points / outages_per_year(points))},
+        mean_length_{std::max<std::size_t>(
+            1, points / 100 / outages_per_year(points))} {}
+
+  // Whether sample i (asked in order) is missing.
+  [[nodiscard]] bool missing(std::size_t i) {
+    if (i < end_) {
+      return true;
+    }
+    if (engine_() % period_ == 0) {
+      end_ = i + 1 + engine_() % (2 * mean_length_);
+      return true;
+    }
+    return false;
+  }
+
+ private:
+  [[nodiscard]] static std::size_t outages_per_year(std::size_t points) {
+    return std::max<std::size_t>(1, points / 2'628);
+  }
+
+  std::mt19937 engine_;
+  std::size_t period_;
+  std::size_t mean_length_;
+  std::size_t end_ = 0;
+};
+
 }  // namespace
 
-Series make_series(std::size_t index, std::size_t points) {
+Series make_series(std::size_t index, std::size_t points, Gaps gaps) {
   constexpr double hour_ms = 3'600'000.0;
   constexpr double two_pi = 2.0 * std::numbers::pi;
   const double step_ms = year_ms / static_cast<double>(points);
   const auto k = static_cast<double>(index);
   std::mt19937 engine{42U + static_cast<std::uint32_t>(index)};
-  Run all{.time_ms = std::vector<double>(points),
-          .value = std::vector<double>(points)};
+  Outages outages{index, points};
+  Series series;
+  bool in_gap = true;  // the first sample kept starts a run
   double surge = 0.0;
   for (std::size_t i = 0; i < points; ++i) {
     const double hours = static_cast<double>(i) * step_ms / hour_ms;
@@ -258,24 +339,24 @@ Series make_series(std::size_t index, std::size_t points) {
     const double tide = 0.45 * std::sin(two_pi * hours / 12.42 + 0.3 * k) +
                         0.18 * std::sin(two_pi * hours / 23.93) +
                         0.1 * std::sin(two_pi * hours / (24.0 * 14.77));
-    all.time_ms[i] = year_start_ms + static_cast<double>(i) * step_ms;
-    all.value[i] = tide + surge + 0.03 * uniform(engine) + 0.05 * k;
+    const double value = tide + surge + 0.03 * uniform(engine) + 0.05 * k;
+    if (gaps == Gaps::outages and outages.missing(i)) {
+      in_gap = true;
+      continue;
+    }
+    if (in_gap) {
+      series.runs.emplace_back();
+      if (gaps == Gaps::none) {
+        series.runs.back().time_ms.reserve(points);
+        series.runs.back().value.reserve(points);
+      }
+      in_gap = false;
+    }
+    series.runs.back().time_ms.push_back(year_start_ms +
+                                         static_cast<double>(i) * step_ms);
+    series.runs.back().value.push_back(value);
   }
-  if (index != 0 or points < 1'000) {
-    return Series{.runs = {std::move(all)}};
-  }
-  // An outage of 1/200 of the series a third of the way in.
-  const std::size_t gap_begin = points / 3;
-  const std::size_t gap_end = gap_begin + points / 200;
-  const auto slice = [](const std::vector<double>& v, std::size_t from,
-                        std::size_t to) {
-    return std::vector<double>(v.begin() + static_cast<std::ptrdiff_t>(from),
-                               v.begin() + static_cast<std::ptrdiff_t>(to));
-  };
-  return Series{.runs = {Run{.time_ms = slice(all.time_ms, 0, gap_begin),
-                             .value = slice(all.value, 0, gap_begin)},
-                         Run{.time_ms = slice(all.time_ms, gap_end, points),
-                             .value = slice(all.value, gap_end, points)}}};
+  return series;
 }
 
 TimeWindow camera_pose(double phase, TimeWindow full) {
@@ -293,10 +374,10 @@ TimeWindow camera_pose(double phase, TimeWindow full) {
                     .last_ms = std::min(first + span, full.last_ms)};
 }
 
-// ---- Statistics
-// ----------------------------------------------------------------
+// Statistics
 
 double percentile(std::span<const double> sorted, double q) {
+  assert(not sorted.empty() and q > 0.0 and q <= 1.0);
   const double rank = std::ceil(q * static_cast<double>(sorted.size()));
   const auto index = static_cast<std::size_t>(std::max(rank, 1.0)) - 1;
   return sorted[std::min(index, sorted.size() - 1)];
@@ -316,92 +397,82 @@ std::optional<Summary> summarize(std::vector<double> samples) {
                  .max = samples.back()};
 }
 
-// ---- D69
-// -------------------------------------------------------------------------
+namespace {
 
-std::string_view to_string(DeviceType type) {
-  switch (type) {
-    case DeviceType::unknown:
-      return "unknown";
-    case DeviceType::integrated:
-      return "integrated";
-    case DeviceType::discrete:
-      return "discrete";
-    case DeviceType::external:
-      return "external";
-    case DeviceType::virtual_device:
-      return "virtual";
-    case DeviceType::cpu:
-      return "cpu";
+// A stage's statistics; `value` gives a frame's (nullopt: not measured).
+// nullopt if no frame has one.
+template <typename Value>
+[[nodiscard]] std::optional<StageStats> stage(
+    std::span<const FrameRecord> frames, double slow_interval_ms,
+    Value value) {
+  std::vector<double> all;
+  std::vector<double> slow;
+  all.reserve(frames.size());
+  for (const FrameRecord& frame : frames) {
+    if (const std::optional<double> v = value(frame)) {
+      all.push_back(*v);
+      if (frame.interval_ms >= slow_interval_ms) {
+        slow.push_back(*v);
+      }
+    }
   }
-  std::unreachable();
+  if (all.empty() or slow.empty()) {
+    return std::nullopt;
+  }
+  std::ranges::sort(all);
+  std::ranges::sort(slow);
+  return StageStats{.p50 = percentile(all, 0.50),
+                    .p95 = percentile(all, 0.95),
+                    .slow_p50 = percentile(slow, 0.50)};
 }
 
-DeviceType classify_device(DeviceType reported, std::string_view device_name) {
-  // Mesa llvmpipe and softpipe (OpenGL), lavapipe (Vulkan), SwiftShader,
-  // and Windows' WARP ("Microsoft Basic Render Driver").
-  constexpr std::array software{"llvmpipe", "softpipe", "lavapipe",
-                                "swiftshader", "microsoft basic render"};
-  std::string lower(device_name);
-  std::ranges::transform(lower, lower.begin(), [](char c) {
-    return c >= 'A' and c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-  });
-  const bool is_software = std::ranges::any_of(
-      software, [&lower](std::string_view s) { return lower.contains(s); });
-  return is_software ? DeviceType::cpu : reported;
+// A stage every frame has.
+template <typename Value>
+[[nodiscard]] StageStats always(std::span<const FrameRecord> frames,
+                                double slow_interval_ms, Value value) {
+  return stage(frames, slow_interval_ms,
+               [&value](const FrameRecord& frame) -> std::optional<double> {
+                 return value(frame);
+               })
+      .value_or(StageStats{.p50 = 0.0, .p95 = 0.0, .slow_p50 = 0.0});
 }
 
-std::string_view to_string(Verdict verdict) {
-  switch (verdict) {
-    case Verdict::pass:
-      return "pass";
-    case Verdict::fail:
-      return "fail";
-    case Verdict::not_applicable:
-      return "not-applicable";
-  }
-  std::unreachable();
-}
+}  // namespace
 
-std::string_view d69_rule() {
-  return "D69: on an integrated GPU, a 95th-percentile frame interval above "
-         "about 33 ms (judged as > 36.7 ms, to allow for vsync steps) for 5 "
-         "series x 525600 points swaps the line renderer (D67)";
-}
-
-Judgement judge_d69(Scenario scenario, DeviceType device,
-                    double p95_interval_ms) {
-  const bool exceeds = p95_interval_ms > d69_limit_ms;
-  const auto judged = [exceeds](std::string_view reason) {
-    return Judgement{.verdict = exceeds ? Verdict::fail : Verdict::pass,
-                     .exceeds_limit = exceeds,
-                     .reason = reason};
-  };
-  const auto not_judged = [exceeds](std::string_view reason) {
-    return Judgement{.verdict = Verdict::not_applicable,
-                     .exceeds_limit = exceeds,
-                     .reason = reason};
-  };
-  if (scenario != d69_scenario) {
-    return not_judged("D69 is judged on 5 series x 525600 points only");
+std::optional<FrameAnalysis> analyze(std::span<const FrameRecord> frames) {
+  std::vector<double> intervals;
+  intervals.reserve(frames.size());
+  for (const FrameRecord& frame : frames) {
+    intervals.push_back(frame.interval_ms);
   }
-  switch (device) {
-    case DeviceType::integrated:
-      return judged("integrated GPU");
-    case DeviceType::unknown:
-      return judged(
-          "the driver reports no device type: judged as integrated; confirm "
-          "the GPU");
-    case DeviceType::cpu:
-      return not_judged(
-          "software renderer: its numbers rank designs, they say nothing "
-          "about a GPU");
-    case DeviceType::discrete:
-    case DeviceType::external:
-    case DeviceType::virtual_device:
-      return not_judged("D69's limit is for an integrated GPU");
+  const auto interval = summarize(std::move(intervals));
+  if (not interval) {
+    return std::nullopt;
   }
-  std::unreachable();
+  // The slow frames: at or above the p95 interval, at least one frame.
+  const double slow = interval->p95;
+  return FrameAnalysis{
+      .interval = *interval,
+      .gui = stage(frames, slow, [](const FrameRecord& f) { return f.gui_ms; }),
+      .refill = always(frames, slow,
+                       [](const FrameRecord& f) { return f.refill_ms; }),
+      .ticks =
+          always(frames, slow, [](const FrameRecord& f) { return f.ticks_ms; }),
+      .frame_wait = always(
+          frames, slow, [](const FrameRecord& f) { return f.frame_wait_ms; }),
+      .render_cpu = always(
+          frames, slow, [](const FrameRecord& f) { return f.render_cpu_ms; }),
+      .present = always(frames, slow,
+                        [](const FrameRecord& f) { return f.present_ms; }),
+      .gpu = stage(frames, slow, [](const FrameRecord& f) { return f.gpu_ms; }),
+      .lines_drawn = always(frames, slow,
+                            [](const FrameRecord& f) {
+                              return static_cast<double>(f.lines_drawn);
+                            }),
+      .disturbed_frames = static_cast<std::size_t>(
+          std::ranges::count_if(frames, [](const FrameRecord& f) {
+            return f.interval_ms > disturbed_interval_ms;
+          }))};
 }
 
 }  // namespace mov::bench

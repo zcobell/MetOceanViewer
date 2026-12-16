@@ -7,8 +7,9 @@
 # here (one per line of src/providers/job.cpp, the non-exec call of a
 # main.cpp, an exec() in a main.cpp below a layer directory, a QTest wait,
 # an unmarked pause in src/io/atomic_file.cpp and a marked one in another
-# file), must not report comments, a layer's main() exec(), the test
-# driver, the marked pause or the tests/cmake fixtures, must read lines
+# file, a tool's thread), must not report comments, a layer's or a
+# benchmark's main() exec(), the test driver, the marked pause, the chart
+# benchmark's stall monitor or the tests/cmake fixtures, must read lines
 # right (src/providers/lexing.cpp), must accept the clean tree and must fail
 # on a missing root or subdirectory and on a directory without C++ files.
 
@@ -65,6 +66,8 @@ set(expected
     "src/providers/lexing.cpp: [exec] void comment_in_string()"
     "src/io/atomic_file.cpp: [sleep] ::Sleep(unmarked_ms)"
     "src/io/retry.cpp: [sleep] void sibling()"
+    "tools/bench/demo/main.cpp: [event_loop] QCoreApplication::sendPostedEvents()"
+    "tools/tide/worker.cpp: [std_thread] std::thread tool_worker"
 )
 foreach(reported IN LISTS expected)
     string(FIND "${output}" "${reported}" position)
@@ -76,6 +79,8 @@ foreach(
     silent
     "comments.cpp: ["
     "src/cli/main.cpp: [exec]"
+    "tools/bench/demo/main.cpp: [exec]"
+    "stall_monitor.cpp: ["
     "qt_drive.hpp: ["
     "tests/cmake/"
     "hardware_concurrency"
