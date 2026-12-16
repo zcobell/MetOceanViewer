@@ -143,7 +143,8 @@ TEST_CASE("guarded: the task's value, or on_throw's for what it threw",
   auto value = [] { return 7; };
   auto oom = []() -> int { throw std::bad_alloc{}; };
   auto bug = []() -> int { throw std::runtime_error{"a bug"}; };
-  auto odd = []() -> int { throw 3; };
+  // Not a std::exception: guarded() catches anything.
+  auto odd = []() -> int { throw 3; };  // NOLINT(hicpp-exception-baseclass)
   CHECK(guarded(value, on_throw) == 7);
   CHECK(guarded(oom, on_throw) == -1);
   CHECK(guarded(bug, on_throw) == -2);

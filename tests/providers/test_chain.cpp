@@ -149,7 +149,7 @@ struct Hits {
         network,
         detail::Cached<int>{.value = std::make_shared<const int>(7),
                             .trail = {}},
-        [copies = copies](int&& v) {
+        [copies = copies](int v) {
           ++*copies;
           return v;
         });
@@ -237,7 +237,7 @@ TEST_CASE("KeptChain::cancel cancels an unfinished chain and lets it go",
   QObject context;
   bool ran = false;
   KeptChain chain = keep(head_of(promise.future()), context,
-                         [&](QFuture<int>) { ran = true; });
+                         [&](const QFuture<int>&) { ran = true; });
   chain.cancel();
   CHECK(promise.isCanceled());  // the cancel reached the head
   chain.cancel();               // holds nothing now
@@ -253,7 +253,7 @@ TEST_CASE("KeptChain::cancel leaves a finished chain and its head alone",
   QObject context;
   bool ran = false;
   KeptChain chain = keep(head_of(promise.future()), context,
-                         [&](QFuture<int>) { ran = true; });
+                         [&](const QFuture<int>&) { ran = true; });
   promise.addResult(1);
   promise.finish();  // the stage runs here: same thread
   REQUIRE(ran);
@@ -285,7 +285,8 @@ TEST_CASE("a chain kept on a finished, released head cancels and returns",
   // stage's link to it dangles. cancel() must not walk it (a regression
   // shows as ctest's timeout).
   QObject context;
-  KeptChain chain = keep(head_of(finished_42()), context, [](QFuture<int>) {});
+  KeptChain chain =
+      keep(head_of(finished_42()), context, [](const QFuture<int>&) {});
   chain.cancel();
   SUCCEED("cancel returned");
 }
@@ -360,7 +361,7 @@ TEST_CASE("a cache hit cancelled before its copy is not copied, gets no result",
   ParkedPool parked;
   const QFuture<Result<int>> head = raw(hits.hit(*fake.network));
   KeptChain chain = keep(head_of(head), context,
-                         [&](QFuture<Result<int>>) { called = true; });
+                         [&](const QFuture<Result<int>>&) { called = true; });
   chain.cancel();
   CHECK(head.isCanceled());
   parked.release();

@@ -174,7 +174,8 @@ TEST_CASE("TaskStop cancels its running task, which sees it through its token",
   Ran ran;
   Gate gate;
   const Posted<bool> held = gate.hold(queue);
-  Posted<std::string> next = queue.post(Priority::normal, named(ran, "next"));
+  const Posted<std::string> next =
+      queue.post(Priority::normal, named(ran, "next"));
   next.stop.cancel();  // not this one: it is queued, and goes
   const Posted<std::string> last =
       queue.post(Priority::normal, named(ran, "last"));
@@ -405,7 +406,8 @@ TEST_CASE("a task that posts itself again lets the join finish",
   auto runs = std::make_shared<std::atomic<int>>(0);
   {
     SerialQueue queue{OnDestroy::drain, test_thread};
-    std::ignore = queue.post(Priority::normal, Repost{&queue, runs});
+    std::ignore =
+        queue.post(Priority::normal, Repost{.queue = &queue, .runs = runs});
     REQUIRE(mov::test::drive_until([&] { return runs->load() > 3; }, 30s));
   }
   // Reached: once the destructor began, the repost was refused.
