@@ -6,6 +6,7 @@
 // writes, the station lists and the key file (docs/providers-design.md
 // section 9).
 
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -13,7 +14,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <optional>
+#include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -462,14 +466,16 @@ TEST_CASE("columns_of: the columns a request names", "[cli][fetched]") {
 TEST_CASE("format_station_list: text, CSV and a catalog", "[cli][stations]") {
   const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
   // Pensacola, East Sabine Lake (predictions only), San Luis Pass.
-  const auto entries = coops.entries().subspan(6, 3);
+  const std::vector<io::CatalogEntry<Coops>> entries{
+      *coops.find(id<Coops>("8729840")), *coops.find(id<Coops>("8769858")),
+      *coops.find(id<Coops>("8771972"))};
   const auto csv = cli::format_station_list<Coops>(coops.header(), entries,
                                                    cli::ListFormat::csv);
   REQUIRE(csv.has_value());
   CHECK(*csv ==
         "id,name,latitude,longitude,types\n"
         "8729840,Pensacola,30.404400,-87.211200,\"water_level,met\"\n"
-        "8769858,East Sabine Lake,29.812700,-93.862099,predictions\n"
+        "8769858,East Sabine Lake,29.812700,-93.862100,predictions\n"
         "8771972,San Luis Pass,29.095000,-95.113300,\"water_level,met\"\n");
   const auto text = cli::format_station_list<Coops>(coops.header(), entries,
                                                     cli::ListFormat::text);
@@ -487,17 +493,26 @@ TEST_CASE("format_station_list: text, CSV and a catalog", "[cli][stations]") {
   CHECK(std::get<io::Catalog<Coops>>(back->value).size() == 3);
 }
 
-TEST_CASE("types_text and has_any_type: the station's types",
+TEST_CASE("types_text: a station's type tokens, by provider",
           "[cli][stations]") {
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  CHECK(cli::types_text(*coops.find(id<Coops>("8729840"))) ==
+        "water_level,met");
+  CHECK(cli::types_text(*coops.find(id<Coops>("8517986"))) == "air_gap");
+  CHECK(cli::types_text(*coops.find(id<Coops>("8769858"))) == "predictions");
+  const auto ndbc = catalog<Ndbc>("io/station_catalog/ndbc.json");
+  CHECK(cli::types_text(*ndbc.find(id<Ndbc>("41001"))) == "buoy");
+  CHECK(cli::types_text(*ndbc.find(id<Ndbc>("BURL1"))) == "fixed");
+  const auto usgs = catalog<Usgs>("io/station_catalog/usgs.json");
+  CHECK(cli::types_text(*usgs.find(id<Usgs>("USGS-07010000"))) == "stream");
+}
+
+TEST_CASE("has_any_type: a station of any of the types", "[cli][stations]") {
   using core::StationType;
   using core::TypeSet;
   const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
   const auto& pensacola = *coops.find(id<Coops>("8729840"));
-  const auto& bridge = *coops.find(id<Coops>("8517986"));
   const auto& sabine = *coops.find(id<Coops>("8769858"));
-  CHECK(cli::types_text(pensacola) == "water_level,met");
-  CHECK(cli::types_text(bridge) == "air_gap");
-  CHECK(cli::types_text(sabine) == "predictions");
   CHECK(cli::has_any_type(pensacola, TypeSet{StationType::coops_met}));
   CHECK(cli::has_any_type(
       pensacola, {StationType::coops_air_gap, StationType::coops_water_level}));
@@ -505,22 +520,64 @@ TEST_CASE("types_text and has_any_type: the station's types",
                               TypeSet{StationType::coops_predictions}));
   CHECK(cli::has_any_type(sabine, TypeSet{StationType::coops_predictions}));
   CHECK(not cli::has_any_type(sabine, TypeSet{}));
-  // A station of no type: only a CO-OPS one (subordinate predictions only).
-  auto subordinate = sabine;
+}
+
+TEST_CASE("a station of no type lists '-' for its types", "[cli][stations]") {
+  // Only a CO-OPS station can have none: subordinate predictions only.
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  auto subordinate = *coops.find(id<Coops>("8769858"));
   subordinate.caps.predictions = cc::Predictions::hilo_only;
   CHECK(cli::types_text(subordinate).empty());
   const auto text = cli::format_station_list<Coops>(
       coops.header(), std::span{&subordinate, 1}, cli::ListFormat::text);
   REQUIRE(text.has_value());
   CHECK(*text == "8769858    29.81270    -93.86210  -  East Sabine Lake\n");
+  const auto show = cli::format_station_show<Coops>(coops.header(), subordinate,
+                                                    cli::ListFormat::text);
+  REQUIRE(show.has_value());
+  CHECK(show->find("types:    (none)\n") != std::string::npos);
+}
 
-  const auto ndbc = catalog<Ndbc>("io/station_catalog/ndbc.json");
-  for (const auto& e : ndbc.entries()) {
-    const std::string t = cli::types_text(e);
-    CHECK((t == "buoy" or t == "fixed"));
+TEST_CASE("format_station_show: a prediction-only station's datums",
+          "[cli][stations]") {
+  // No observed series: STND only when its table lists it, and MSL alone
+  // without a table.
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  auto sabine = *coops.find(id<Coops>("8769858"));
+  const auto show = [&] {
+    const auto text = cli::format_station_show<Coops>(coops.header(), sabine,
+                                                      cli::ListFormat::text);
+    REQUIRE(text.has_value());
+    return *text;
+  };
+  const std::string with_table = show();
+  CHECK(with_table.find("products: predictions\n") != std::string::npos);
+  CHECK(with_table.find("datums:   stnd mhhw mhw mtl msl mlw mllw navd88\n") !=
+        std::string::npos);
+  sabine.caps.datums = std::nullopt;
+  const std::string without = show();
+  CHECK(without.find("products: predictions\n") != std::string::npos);
+  CHECK(without.find("datums:   msl\n") != std::string::npos);
+}
+
+TEST_CASE("stations --help names every station type", "[cli][stations]") {
+  const auto help = mov::test::CliHarness{}.run({"stations", "--help"});
+  REQUIRE(help.code == 0);
+  // The --type paragraph, as words.
+  const auto from = help.out.find("  --type ");
+  REQUIRE(from != std::string::npos);
+  const auto to = help.out.find("\n  --", from + 1);
+  std::string paragraph = help.out.substr(from, to - from);
+  std::ranges::replace_if(
+      paragraph,
+      [](char c) { return not((c >= 'a' and c <= 'z') or c == '_'); }, ' ');
+  std::set<std::string, std::less<>> words;
+  for (const auto word : paragraph | std::views::split(' ')) {
+    words.emplace(word.begin(), word.end());
   }
-  const auto usgs = catalog<Usgs>("io/station_catalog/usgs.json");
-  CHECK(cli::types_text(usgs.entries().front()) == "stream");
+  for (const core::StationTypeInfo& type : core::station_type_table) {
+    CHECK(words.contains(type.token));
+  }
 }
 
 TEST_CASE("format_station_show: what a station offers", "[cli][stations]") {

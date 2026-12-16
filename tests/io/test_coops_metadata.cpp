@@ -62,11 +62,15 @@ wc::PredictionStation predicted(std::string_view raw, std::string_view name,
   const auto at = mov::core::Location::make({.lat = lat, .lon = lon});
   REQUIRE(text.has_value());
   REQUIRE(at.has_value());
-  return {.station = {.id = id(raw),
-                      .name = *std::move(text),
-                      .location = *at,
-                      .validity = {}},
-          .type = type};
+  return {.id = id(raw),
+          .type = type,
+          .listing = wc::Listing{.name = *std::move(text), .location = *at}};
+}
+
+// A station of the tide-prediction list whose name or position is unusable.
+wc::PredictionStation unlisted(std::string_view raw, wc::PredictionType type,
+                               wc::ListingFault fault) {
+  return {.id = id(raw), .type = type, .listing = std::unexpected{fault}};
 }
 
 std::vector<wc::StationRecord> stations(std::string_view body) {
@@ -346,7 +350,9 @@ TEST_CASE("the name, position and prediction type of each station",
   auto r = wc::parse_prediction_stations(
       coops_fixture("stations_tidepredictions.json"), ReadContext{});
   REQUIRE(r.has_value());
-  // As listed: capitals, float-precision positions, an integer latitude.
+  // As listed: capitals and an integer latitude. A float-precision
+  // coordinate (30.404399871826172) is the float's shortest text (30.4044);
+  // one a float does not hold (21.30333333333334) is kept.
   CHECK(r->value ==
         std::vector<wc::PredictionStation>{
             predicted("1610367", "Nonopapa, Niihau Island", 21.87, -160.235,
@@ -355,10 +361,9 @@ TEST_CASE("the name, position and prediction type of each station",
                       -157.8645277777778, harmonic),
             predicted("8218617", "Mill Bay, Nass River, B.C.", 55.0, -129.9,
                       subordinate),
-            predicted("8729840", "PENSACOLA", 30.404399871826172,
-                      -87.21119689941406, harmonic),
-            predicted("8769858", "East Sabine Lake", 29.812700271606445,
-                      -93.86209869384766, harmonic)});
+            predicted("8729840", "PENSACOLA", 30.4044, -87.2112, harmonic),
+            predicted("8769858", "East Sabine Lake", 29.8127, -93.8621,
+                      harmonic)});
   CHECK(r->warnings ==
         std::vector<Warning>{
             {.code = WarningCode::station_skipped, .subject = "id"}});
@@ -376,19 +381,20 @@ TEST_CASE("the name, position and prediction type of each station",
       R"( {"id": "1000009", "name": "N", "lat": "1", "lng": 2, "type": "R"}]})",
       ReadContext{});
   REQUIRE(odd.has_value());
-  // No name is the empty name.
+  // No name is the empty name. A bad name or position is kept as the
+  // listing's fault, for the merge to judge; a bad type leaves it out.
+  using enum wc::ListingFault;
   CHECK(odd->value == std::vector<wc::PredictionStation>{
-                          predicted("1000004", "", 1.0, 2.0, subordinate)});
-  CHECK(
-      odd->warnings ==
-      std::vector<Warning>{
-          {.code = WarningCode::station_skipped, .subject = "name", .count = 2},
-          {.code = WarningCode::station_skipped,
-           .subject = "position",
-           .count = 3},
-          {.code = WarningCode::station_skipped,
-           .subject = "type",
-           .count = 3}});
+                          predicted("1000004", "", 1.0, 2.0, subordinate),
+                          unlisted("1000005", harmonic, name),
+                          unlisted("1000006", harmonic, name),
+                          unlisted("1000007", harmonic, position),
+                          unlisted("1000008", harmonic, position),
+                          unlisted("1000009", harmonic, position)});
+  CHECK(odd->warnings ==
+        std::vector<Warning>{{.code = WarningCode::station_skipped,
+                              .subject = "type",
+                              .count = 3}});
   CHECK(parse_error_in(
             wc::parse_prediction_stations(R"({"x": []})", ReadContext{}))
             .code() == ParseErrc::bad_member);

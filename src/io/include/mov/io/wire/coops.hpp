@@ -422,29 +422,44 @@ enum class PredictionType : std::uint8_t {
   subordinate  // type S: high and low waters only
 };
 
-/// One station of the tide-prediction list.
+/// A station's name and position as a list gives them.
+struct Listing {
+  core::StationText name;
+  core::Location location;
+  friend bool operator==(const Listing&, const Listing&) = default;
+};
+
+/// Why a list's name or position of a station is not usable.
+enum class ListingFault : std::uint8_t {
+  name,     // missing, not a string, or not station text
+  position  // lat or lng missing or not a number, or not a Location
+};
+
+/// One station of the tide-prediction list. The list has no dates.
 struct PredictionStation {
-  /// Name and position as listed (the list spells some names in capitals,
-  /// "PENSACOLA", and gives positions to float precision). The list has no
-  /// dates: validity unknown and ongoing.
-  core::GaugeStation<core::provider::Coops> station;
+  core::StationId<core::provider::Coops> id;
   PredictionType type;
+  /// The name and position as listed (the list spells some names in
+  /// capitals, "PENSACOLA", and gives positions to float precision), or why
+  /// they are not usable. Only a station in no other list needs them
+  /// (merge_station_lists), so a fault here costs a gauge nothing.
+  std::expected<Listing, ListingFault> listing;
   friend bool operator==(const PredictionStation&,
                          const PredictionStation&) = default;
 };
 
 /// Parses the tide-prediction list. A station whose id is not a CO-OPS id
-/// (the list holds TEC ids), whose name is not station text, whose position
-/// is not a Location, whose members have the wrong JSON type, or whose type
-/// is not R or S, is left out: `station_skipped` by reason (`id`, `name`,
-/// `position`, `member`, `type`). Errors as parse_stations.
+/// (the list holds TEC ids), that is not a JSON object, or whose type is not
+/// R or S, is left out: `station_skipped` by reason (`id`, `member`,
+/// `type`). A fault in its name or position is kept in its listing.
+/// Errors as parse_stations.
 [[nodiscard]] std::expected<Read<std::vector<PredictionStation>>, Error>
 parse_prediction_stations(std::string_view body, const ReadContext& ctx);
 
 /// What a station's datums.json says.
 struct StationDatums {
-  /// The listed datums the data API takes (core::coops::Datum). STND is
-  /// served at every station whether listed or not (core::offered).
+  /// The listed datums the data API takes (core::coops::Datum). Which of
+  /// them a station serves is core::serves's question.
   core::coops::DatumSet offered;
   /// The heights, relative to STND, as a table; nullopt when MSL is not
   /// listed (Great Lakes stations list only their low water datum; air-gap

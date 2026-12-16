@@ -6,7 +6,7 @@ id,name,latitude,longitude,types
 8517986,Verrazano-Narrows Air Gap,40.606224,-74.044830,air_gap
 8575437,Chesapeake Bay Bridge Visibility,38.994804,-76.388110,met
 8729840,Pensacola,30.404400,-87.211200,"water_level,met"
-8769858,East Sabine Lake,29.812700,-93.862099,predictions
+8769858,East Sabine Lake,29.812700,-93.862100,predictions
 8771972,San Luis Pass,29.095000,-95.113300,"water_level,met"
 8775302,Texas State Aquarium Visibility,27.812500,-97.388610,met
 9063020,Buffalo,42.877445,-78.890470,"water_level,met"

@@ -46,16 +46,19 @@ using CatalogEntry = io::CatalogEntry<core::provider::Coops>;
 ///   `any_interval`, subordinate `hilo_only`, absent `none`. A station listed
 ///   twice there with different types keeps the first and disagrees too.
 /// A station of the tide-prediction list that is in no other list (decision
-/// 70) is a catalog station when it is harmonic: the list's name and
-/// position, validity unknown, and only `predictions: any_interval`. A
-/// subordinate one is left out: it serves high and low waters only, which
-/// v5.0 refuses at every interval.
+/// 70) is a catalog station when it is harmonic and its first record there
+/// has a usable listing: that name and position, validity unknown, and only
+/// `predictions: any_interval`; a later record with another listing makes
+/// it disagree. A subordinate one is left out: it serves high and low waters
+/// only, which v5.0 refuses at every interval. So is a harmonic one without
+/// a usable listing. A gauge's prediction record needs no listing.
 /// A station that offers nothing (no active water-level, met or air-gap
 /// sensor, and no predictions) is left out: decision 6, active stations
 /// only. Warnings: one `station_lists_disagree` (subject the smallest id that
-/// disagrees among the stations kept, count them), one `station_skipped`
-/// with subject `no_active_sensor` and one with `subordinate_only`, each
-/// counting the stations so left out. The entries come back sorted by id.
+/// disagrees among the stations kept, count them), then `station_skipped`
+/// with subject `no_active_sensor`, `subordinate_only`, `name` and
+/// `position` (the ListingFault of a prediction-only station), each counting
+/// the stations so left out. The entries come back sorted by id.
 [[nodiscard]] Read<std::vector<CatalogEntry>> merge_station_lists(
     const CatalogLists& lists);
 

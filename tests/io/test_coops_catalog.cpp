@@ -5,8 +5,10 @@
 // sections 4.8 and 7): the cross-list merge policy and datums.json.
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <expected>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,8 +20,11 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
+#include "mov/core/windows.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/io/warning.hpp"
@@ -70,8 +75,12 @@ wc::StationRecord record(std::string_view id, std::string_view name, double lat,
 wc::PredictionStation prediction(std::string_view id, std::string_view name,
                                  double lat, double lon,
                                  wc::PredictionType type) {
+  const auto station = cat::entry<Coops>(id, name, lat, lon).station;
   return wc::PredictionStation{
-      .station = cat::entry<Coops>(id, name, lat, lon).station, .type = type};
+      .id = station.id,
+      .type = type,
+      .listing =
+          wc::Listing{.name = station.name, .location = station.location}};
 }
 
 const wc::CatalogEntry& find(const std::vector<wc::CatalogEntry>& entries,
@@ -302,6 +311,30 @@ TEST_CASE("a station that offers nothing is left out and counted",
                               .count = 2}});
 }
 
+TEST_CASE("only the stations kept are counted as disagreeing",
+          "[io][catalog][coops]") {
+  // Lake Charles disagrees with itself but offers nothing; Pensacola
+  // disagrees and is kept.
+  wc::StationRecord idle = record("8767931", "Lake Charles", 30.2, -93.28);
+  idle.observed = {};
+  wc::StationRecord idle_again = idle;
+  idle_again.station.name = cat::text("Lake Charles Bridge");
+  const auto gauge = record("8729840", "Pensacola", 30.4044, -87.2112);
+  auto moved = gauge;
+  moved.station.location =
+      cat::entry<Coops>("8729840", "P", 30.5, -87.2).station.location;
+  const auto merged = wc::merge_station_lists(
+      {.water_levels = {gauge}, .met = {moved}, .air_gap = {idle, idle_again}});
+  REQUIRE(merged.value.size() == 1);
+  CHECK(merged.warnings ==
+        std::vector<Warning>{{.code = WarningCode::station_lists_disagree,
+                              .subject = "8729840",
+                              .count = 1},
+                             {.code = WarningCode::station_skipped,
+                              .subject = "no_active_sensor",
+                              .count = 1}});
+}
+
 TEST_CASE("the recorded overlapping lists merge without a disagreement",
           "[io][catalog][coops]") {
   const auto levels = list("stations_waterlevels_overlap.json");
@@ -407,7 +440,12 @@ TEST_CASE(
   CHECK(merged.value.at(0).station == gauge.station);
   CHECK(merged.value.at(0).caps.predictions == cc::Predictions::any_interval);
   const wc::CatalogEntry& kept = merged.value.at(1);
-  CHECK(kept.station == sabine.station);
+  REQUIRE(sabine.listing.has_value());
+  CHECK(kept.station ==
+        mov::core::GaugeStation<Coops>{.id = sabine.id,
+                                       .name = sabine.listing->name,
+                                       .location = sabine.listing->location,
+                                       .validity = {}});
   CHECK(kept.caps == mov::core::Capabilities<Coops>{
                          .observed = {},
                          .met = {},
@@ -450,6 +488,84 @@ TEST_CASE("a prediction-only station listed twice with different types",
                               .count = 1}});
 }
 
+TEST_CASE("a gauge keeps its predictions whatever its prediction record lists",
+          "[io][catalog][coops]") {
+  // The prediction list's name and position matter only for a station in
+  // no other list: a gauge whose record has "lat": null keeps any_interval.
+  const auto gauge = record("8729840", "Pensacola", 30.4044, -87.2112);
+  const auto merged = wc::merge_station_lists(
+      {.water_levels = {gauge},
+       .tide_predictions = {
+           wc::PredictionStation{
+               .id = gauge.station.id,
+               .type = wc::PredictionType::harmonic,
+               .listing = std::unexpected{wc::ListingFault::position}},
+           prediction("8729840", "PENSACOLA", 30.4044, -87.2112,
+                      wc::PredictionType::harmonic)}});
+  REQUIRE(merged.value.size() == 1);
+  CHECK(merged.value.front().station == gauge.station);
+  CHECK(merged.value.front().caps.predictions == cc::Predictions::any_interval);
+  // Nor do two listings of a gauge disagree.
+  CHECK(merged.warnings.empty());
+}
+
+TEST_CASE("a prediction-only station needs a usable listing",
+          "[io][catalog][coops]") {
+  using enum wc::PredictionType;
+  using enum wc::ListingFault;
+  const auto unlisted = [](std::string_view id, wc::ListingFault fault) {
+    return wc::PredictionStation{.id = cat::id_of<Coops>(id),
+                                 .type = harmonic,
+                                 .listing = std::unexpected{fault}};
+  };
+  const auto merged = wc::merge_station_lists(
+      {.tide_predictions = {
+           unlisted("8764311", position), unlisted("8764312", position),
+           unlisted("8764313", name),
+           prediction("8769858", "East Sabine Lake", 29.8, -93.9, harmonic)}});
+  REQUIRE(merged.value.size() == 1);
+  CHECK(merged.value.front().station.id.value() == "8769858");
+  CHECK(
+      merged.warnings ==
+      std::vector<Warning>{
+          {.code = WarningCode::station_skipped, .subject = "name", .count = 1},
+          {.code = WarningCode::station_skipped,
+           .subject = "position",
+           .count = 2}});
+}
+
+TEST_CASE("a prediction-only station listed twice with different listings",
+          "[io][catalog][coops]") {
+  using enum wc::PredictionType;
+  const auto twice = [](wc::PredictionStation second) {
+    return wc::merge_station_lists(
+        {.tide_predictions = {
+             prediction("8769858", "East Sabine Lake", 29.8, -93.9, harmonic),
+             std::move(second)}});
+  };
+  const std::vector<Warning> disagrees{
+      {.code = WarningCode::station_lists_disagree,
+       .subject = "8769858",
+       .count = 1}};
+  // The first record's listing is kept.
+  const auto renamed =
+      twice(prediction("8769858", "E. Sabine Lake", 29.8, -93.9, harmonic));
+  REQUIRE(renamed.value.size() == 1);
+  CHECK(renamed.value.front().station.name.view() == "East Sabine Lake");
+  CHECK(renamed.warnings == disagrees);
+  CHECK(twice(prediction("8769858", "East Sabine Lake", 29.9, -93.9, harmonic))
+            .warnings == disagrees);
+  CHECK(twice(wc::PredictionStation{
+                  .id = cat::id_of<Coops>("8769858"),
+                  .type = harmonic,
+                  .listing = std::unexpected{wc::ListingFault::name}})
+            .warnings == disagrees);
+  // Positions are compared as the catalog holds them.
+  CHECK(twice(prediction("8769858", "East Sabine Lake", 29.8000001, -93.9,
+                         harmonic))
+            .warnings.empty());
+}
+
 TEST_CASE("with_datums adds the offered datums and the table",
           "[io][catalog][coops]") {
   wc::CatalogEntry e = cat::entry<Coops>("9063020", "Buffalo", 42.877, -78.89);
@@ -470,4 +586,71 @@ TEST_CASE("with_datums adds the offered datums and the table",
   CHECK(not without.caps.datums.has_value());
   CHECK(without.caps.datums_offered ==
         cc::DatumSet{cc::Datum::igld85, cc::Datum::stnd});
+}
+
+TEST_CASE("a prediction-only station serves its table's datums, else MSL alone",
+          "[io][catalog][coops]") {
+  using cc::Datum;
+  const auto predictions_at = [](Datum d) {
+    return cc::Product{cc::WaterLevel{
+        .kind = cc::PredictedLevel{.interval = cc::PredictionInterval::six},
+        .datum = d}};
+  };
+  const auto prediction_only = [](std::string_view id, std::string_view name,
+                                  std::string_view fixture) {
+    const auto merged = wc::merge_station_lists(
+        {.tide_predictions = {
+             prediction(id, name, 29.8, -91.4, wc::PredictionType::harmonic)}});
+    REQUIRE(merged.value.size() == 1);
+    return wc::with_datums(merged.value.front(), datums(fixture));
+  };
+  const mov::core::QueryRange latest = mov::core::Latest{
+      .span = mov::core::WindowSpan::of<1, std::chrono::days>()};
+  const auto default_query_at = [&](const wc::CatalogEntry& e, Datum d) {
+    return cc::default_query(e.caps, latest) ==
+           cc::Query{
+               .range = latest,
+               .product =
+                   cc::PredictedLevel{.interval = cc::PredictionInterval::six},
+               .datum = d};
+  };
+
+  // 8764311 Eugene Island: "datums": null. MSL alone.
+  const auto eugene = prediction_only("8764311", "Eugene Island",
+                                      "datums_prediction_only_null.json");
+  CHECK(eugene.caps.datums_offered.empty());
+  CHECK(not eugene.caps.datums.has_value());
+  CHECK(mov::core::offered(eugene.caps, predictions_at(Datum::msl)));
+  for (const Datum d : {Datum::stnd, Datum::mllw}) {
+    CHECK(mov::core::offered(eugene.caps, predictions_at(d)) ==
+          std::unexpected{cc::NotOffered::datum});
+  }
+  CHECK(default_query_at(eugene, Datum::msl));
+
+  // 9450623 Big Salt Lake: STND, MHHW and MHW listed, no MSL, so no table:
+  // MSL alone, none of the listed datums.
+  const auto big_salt = prediction_only("9450623", "Big Salt Lake",
+                                        "datums_prediction_only_no_msl.json");
+  CHECK(big_salt.caps.datums_offered ==
+        cc::DatumSet{Datum::stnd, Datum::mhhw, Datum::mhw});
+  CHECK(not big_salt.caps.datums.has_value());
+  CHECK(mov::core::offered(big_salt.caps, predictions_at(Datum::msl)));
+  for (const Datum d :
+       {Datum::stnd, Datum::mhhw, Datum::mhw, Datum::mlw, Datum::mllw}) {
+    CHECK(mov::core::offered(big_salt.caps, predictions_at(d)) ==
+          std::unexpected{cc::NotOffered::datum});
+  }
+  CHECK(default_query_at(big_salt, Datum::msl));
+
+  // 8769858 East Sabine Lake: a table, so its listed datums, STND among
+  // them, and not one it does not list.
+  const auto sabine = prediction_only("8769858", "East Sabine Lake",
+                                      "datums_prediction_only.json");
+  REQUIRE(sabine.caps.datums.has_value());
+  for (const Datum d : {Datum::stnd, Datum::navd88, Datum::mllw, Datum::msl}) {
+    CHECK(mov::core::offered(sabine.caps, predictions_at(d)));
+  }
+  CHECK(mov::core::offered(sabine.caps, predictions_at(Datum::igld85)) ==
+        std::unexpected{cc::NotOffered::datum});
+  CHECK(default_query_at(sabine, Datum::mllw));
 }

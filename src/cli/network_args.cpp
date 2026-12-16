@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -702,10 +703,49 @@ std::expected<FetchTarget, UsageError> to_ndbc(const CommandSpec& command,
 
 // ---- fetch ------------------------------------------------------------------
 
-constexpr std::array<std::string_view, 3> provider_words{"coops", "usgs",
-                                                         "ndbc"};
+/// The providers in ProviderName order: the `--provider` word, the source
+/// of its stations, and the word with its article for a message.
+struct ProviderRow {
+  std::string_view word;
+  core::DataSource source;
+  std::string_view a_word;
+};
+
+constexpr std::array provider_rows{
+    ProviderRow{.word = "coops",
+                .source = core::DataSource::noaa_coops,
+                .a_word = "a coops"},
+    ProviderRow{
+        .word = "usgs", .source = core::DataSource::usgs, .a_word = "a usgs"},
+    ProviderRow{
+        .word = "ndbc", .source = core::DataSource::ndbc, .a_word = "an ndbc"},
+};
 static_assert(static_cast<std::size_t>(ProviderName::ndbc) + 1 ==
-              provider_words.size());
+              provider_rows.size());
+// Every station type is of a provider in the table.
+static_assert(std::ranges::all_of(core::station_type_table,
+                                  [](const core::StationTypeInfo& type) {
+                                    return std::ranges::contains(
+                                        provider_rows, type.source,
+                                        &ProviderRow::source);
+                                  }));
+
+constexpr auto provider_words = [] {
+  std::array<std::string_view, provider_rows.size()> out{};
+  std::ranges::transform(provider_rows, out.begin(), &ProviderRow::word);
+  return out;
+}();
+
+/// The row of the provider whose stations come from `source`: one of the
+/// table's for a station type's source (the static_assert above).
+const ProviderRow& provider_row(core::DataSource source) {
+  const auto row =
+      std::ranges::find(provider_rows, source, &ProviderRow::source);
+  if (row == provider_rows.end()) {
+    std::abort();  // a station type of a source with no provider
+  }
+  return *row;
+}
 
 std::expected<ProviderName, UsageError> provider_of(const CommandSpec& command,
                                                     std::string_view word,
@@ -917,26 +957,36 @@ std::expected<ListFormat, UsageError> parse_list_format(
                             names, "text, csv or json");
 }
 
-/// The provider's word in `--provider` for a station type's source.
-constexpr std::string_view provider_word(core::DataSource source) noexcept {
-  switch (source) {
-    case core::DataSource::noaa_coops:
-      return "coops";
-    case core::DataSource::usgs:
-      return "usgs";
-    case core::DataSource::ndbc:
-      return "ndbc";
-    case core::DataSource::harmonics:
-    case core::DataSource::adcirc:
-    case core::DataSource::dflowfm:
-    case core::DataSource::user:
-      break;
-  }
-  return "another provider";  // no station type belongs to these
+/// P's station-type tokens, for a message: "water_level, met, air_gap,
+/// predictions".
+template <core::Provider P>
+std::string type_token_list() {
+  return core::joined(core::station_types_of<P>() |
+                          std::views::transform([](core::StationType t) {
+                            return core::to_token(t);
+                          }),
+                      ", ");
+}
+
+/// What `--type` takes for P, said for a token that is not one of P's types.
+template <core::Provider P>
+std::string type_expected(const core::StationTypeTokenError& error) {
+  const std::string_view word = provider_row(P::source).word;
+  return std::visit(
+      core::Overloaded{[&](core::UnknownTypeToken) {
+                         return std::format("{} types, separated by commas: {}",
+                                            word, type_token_list<P>());
+                       },
+                       [&](core::OtherProviderTypeToken other) {
+                         return std::format("{} type; {} types: {}",
+                                            provider_row(other.owner).a_word,
+                                            word, type_token_list<P>());
+                       }},
+      error);
 }
 
 /// `--type T[,T...]`: each a type of P's stations, once (nullopt: not
-/// given). An unknown token, or another provider's, names P's tokens.
+/// given).
 template <core::Provider P>
 std::expected<std::optional<core::TypeSet>, UsageError> parse_types(
     const CommandSpec& command, const Scanned& scanned) {
@@ -944,31 +994,18 @@ std::expected<std::optional<core::TypeSet>, UsageError> parse_types(
   if (not value) {
     return std::optional<core::TypeSet>{};
   }
-  const std::string tokens =
-      core::joined(core::station_types_of<P>() |
-                       std::views::transform([](core::StationType t) {
-                         return core::to_token(t);
-                       }),
-                   ", ");
-  const std::string_view word = provider_word(P::source);
-  const std::string expected = std::format(
-      "types of {} stations, separated by commas: {}", word, tokens);
+  // split_commas("") has no part, which would filter by no type and so
+  // list nothing: refused as a token no type has.
   if (value->empty()) {
-    return Usage{bad_value(command, type_option.name, *value, expected)};
+    return Usage{bad_value(command, type_option.name, *value,
+                           type_expected<P>(core::UnknownTypeToken{}))};
   }
   core::TypeSet out;
   for (const std::string_view part : split_commas(*value)) {
     const auto type = core::parse_station_type<P>(part);
     if (not type) {
-      const auto owner = std::ranges::find(core::station_type_table, part,
-                                           &core::StationTypeInfo::token);
-      return Usage{bad_value(
-          command, type_option.name, part,
-          type.error() == core::StationTypeTokenError::other_provider and
-                  owner != core::station_type_table.end()
-              ? std::format("a type of {} stations ({}), not of {} ones", word,
-                            tokens, provider_word(owner->source))
-              : expected)};
+      return Usage{bad_value(command, type_option.name, part,
+                             type_expected<P>(type.error()))};
     }
     if (out.contains(*type)) {
       return Usage{

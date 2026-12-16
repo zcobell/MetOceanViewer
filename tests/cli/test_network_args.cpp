@@ -420,9 +420,10 @@ TEST_CASE("stations list --type: usage errors name the provider's tokens",
   CHECK(unknown.code == UsageErrc::bad_value);
   CHECK(unknown.subject == "--type");
   CHECK(unknown.value == "tide");
-  CHECK(unknown.expected ==
-        "types of coops stations, separated by commas: water_level, met, "
-        "air_gap, predictions");
+  const std::string coops_types =
+      "coops types, separated by commas: water_level, met, air_gap, "
+      "predictions";
+  CHECK(unknown.expected == coops_types);
   // Case-sensitive.
   CHECK(usage_of({"stations", "list", "--provider", "coops", "--type", "MET"})
             .value == "MET");
@@ -431,19 +432,22 @@ TEST_CASE("stations list --type: usage errors name the provider's tokens",
   CHECK(other.code == UsageErrc::bad_value);
   CHECK(other.value == "buoy");
   CHECK(other.expected ==
-        "a type of coops stations (water_level, met, air_gap, predictions), "
-        "not of ndbc ones");
+        "an ndbc type; coops types: water_level, met, air_gap, predictions");
   CHECK(usage_of({"stations", "list", "--provider", "ndbc", "--type", "stream"})
-            .expected ==
-        "a type of ndbc stations (buoy, fixed), not of usgs "
-        "ones");
+            .expected == "a usgs type; ndbc types: buoy, fixed");
   CHECK(usage_of(
             {"stations", "list", "--provider", "usgs", "--type", "predictions"})
-            .expected ==
-        "a type of usgs stations (stream), not of coops "
-        "ones");
-  CHECK(usage_of({"stations", "list", "--provider", "coops", "--type", ""})
-            .value.empty());
+            .expected == "a coops type; usgs types: stream");
+  // An empty value, and an empty token before or after a comma, name no
+  // type.
+  for (const std::string_view value : {"", ",met", "met,"}) {
+    const auto empty =
+        usage_of({"stations", "list", "--provider", "coops", "--type", value});
+    CHECK(empty.code == UsageErrc::bad_value);
+    CHECK(empty.subject == "--type");
+    CHECK(empty.value.empty());
+    CHECK(empty.expected == coops_types);
+  }
   CHECK(
       usage_of({"stations", "list", "--provider", "coops", "--type", "met,met"})
           .expected == "each type once");

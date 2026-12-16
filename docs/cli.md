@@ -309,19 +309,22 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   | `usgs` | `stream` (every site) |
   | `ndbc` | `buoy` (platform `buoy`, `tao`, `dart` or `usv`), `fixed` (any other platform) |
 
-  A token that is unknown, given twice, or another provider's (`--provider coops --type
-  buoy`) is a usage error (exit 2) that names the provider's tokens.
+  A token that is unknown, empty, given twice, or another provider's (`--provider coops
+  --type buoy`) is a usage error (exit 2) that names the provider's tokens. When `--type`
+  rules out every station of a selection, a `no_data` warning says so (exit 3).
 - The types column lists a station's types in the order of the table, separated by commas:
   `water_level,met`. CSV quotes it when there are several (RFC 4180). A CO-OPS station of
   no type (one whose only offer is high and low tide predictions) shows `-` in text and an
   empty field in CSV. The JSON has no types: they follow from each station's
   capabilities, and the catalog format has no member for them.
-- `show` prints one station: its name, location and record, its types, and what it offers
-  (CO-OPS: the `fetch coops` products it serves and its datums; USGS: its series; NDBC:
-  owner, program and platform).
-- `build` fetches the provider's station lists, as the app's catalog refresh does, and
-  writes the catalog file (`docs/station-catalog.md`). A list that failed fails the build
-  (exit 1, nothing written); `--partial` keeps it (exit 4).
+- `show` prints one station: its name, location and record, its types (`(none)` for a
+  station of no type), and what it offers (CO-OPS: the `fetch coops` products it serves at
+  its default datum and the datums it serves, STND only at a station with an observed
+  series; USGS: its series; NDBC: owner, program and platform).
+- `build` fetches the provider's station lists (and, for CO-OPS, each station's
+  `datums.json`), as the app's catalog refresh does, and writes the catalog file
+  (`docs/station-catalog.md`). A request that failed fails the build (exit 1, nothing
+  written); `--partial` keeps what came (exit 4).
 
 **The snapshots.** The catalogs compiled into the program are
 `data/stations/noaa_coops.json.gz`, `usgs.json.gz` and `ndbc.json.gz`, gzipped catalog files

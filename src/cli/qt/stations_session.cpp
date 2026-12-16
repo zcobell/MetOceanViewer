@@ -7,11 +7,13 @@
 // data/stations/ are made (tools/update_station_snapshot.sh).
 
 #include <QFuture>
+#include <algorithm>
 #include <chrono>
 #include <expected>
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -54,6 +56,17 @@ Diagnostic format_problem(const io::FormatError& error) {
 // ---- list and show ----------------------------------------------------------
 
 template <io::CatalogProvider P>
+Diagnostic no_station_of_types(core::TypeSet types) {
+  return Diagnostic{
+      .severity = Severity::warning,
+      .code = "no_data",
+      .message = std::format("no station selected is of --type {}",
+                             types_text<P>(types)),
+      .subject = {},
+      .count = 1};
+}
+
+template <io::CatalogProvider P>
 class ListSession final : public Session {
  public:
   ListSession(RunContext context, StationsList<P> list,
@@ -87,6 +100,9 @@ class ListSession final : public Session {
       return;
     }
     const auto& catalog = loaded->catalog;
+    const auto of_types = [types = list_.types](const io::CatalogEntry<P>& e) {
+      return not types or has_any_type(e, *types);
+    };
     std::vector<io::CatalogEntry<P>> entries;
     if (selection) {
       auto selected = select_stations(catalog, *selection, offers_anything<P>(),
@@ -96,14 +112,16 @@ class ListSession final : public Session {
         return;
       }
       entries = std::move(selected->entries);
+      const bool selected_some = not entries.empty();
+      std::erase_if(entries, std::not_fn(of_types));
+      if (selected_some and entries.empty()) {
+        // Else an explicit --station that --type rules out lists nothing,
+        // silently.
+        report(no_station_of_types<P>(*list_.types));
+      }
     } else {
-      entries.assign(catalog.entries().begin(), catalog.entries().end());
-    }
-    if (list_.types) {
-      std::erase_if(entries,
-                    [types = *list_.types](const io::CatalogEntry<P>& e) {
-                      return not has_any_type(e, types);
-                    });
+      std::ranges::copy_if(catalog.entries(), std::back_inserter(entries),
+                           of_types);
     }
     auto text = format_station_list<P>(
         catalog.header(), std::span<const io::CatalogEntry<P>>{entries},
@@ -218,7 +236,8 @@ class BuildSession final : public Session {
   void begin() override {
     // Always lenient, whatever --partial says: a build without --partial
     // refuses an incomplete catalog after the fetch (on_catalog), so that
-    // every station list that failed is reported, not only the first.
+    // every request that failed (a station list, or a CO-OPS datums.json)
+    // is reported, not only the first.
     providers::FetchOptions fetch_options = providers::catalog_options();
     fetch_options.priority = fetch::Priority::interactive;
     if (options_.timeout) {
@@ -256,8 +275,9 @@ class BuildSession final : public Session {
       report(Diagnostic{.severity = Severity::error,
                         .code = "incomplete_catalog",
                         .message =
-                            "some of the station lists failed (above): nothing "
-                            "written (--partial writes what came)"});
+                            "some of the requests (station lists or "
+                            "datums.json) failed (above): nothing written "
+                            "(--partial writes what came)"});
       finish(CommandResult{.outcome = RunOutcome::failed});
       return;
     }

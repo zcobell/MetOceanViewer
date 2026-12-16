@@ -5,6 +5,7 @@
 // in mov_fetch_tests_relaxed_constexpr (see mov_add_test in
 // tests/CMakeLists.txt).
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -13,8 +14,10 @@
 #include <optional>
 
 #include "mov/fetch/limits.hpp"
+#include "mov/fetch/origin.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/fetch/retry.hpp"
+#include "mov/io/wire/origin.hpp"
 #include "mov/io/wire/service.hpp"
 
 using mov::fetch::classify;
@@ -117,32 +120,52 @@ TEST_CASE("other statuses fail, out-of-range ones included",
   STATIC_REQUIRE(classify(Origin::ndbc, 1200) == Verdict::fail);
 }
 
-// ---- origin policies ------------------------------------------------------
+// ---- host policies --------------------------------------------------------
 
+using mov::fetch::every_host;
+using mov::fetch::Host;
+using mov::fetch::host_of;
+using mov::fetch::HostPolicy;
 using mov::fetch::KeyPresence;
-using mov::fetch::OriginPolicy;
 using mov::fetch::policy;
 using std::chrono::milliseconds;
 
-TEST_CASE("each origin's concurrency and spacing", "[fetch][policy]") {
+TEST_CASE("each host's concurrency and spacing", "[fetch][policy]") {
   STATIC_REQUIRE(
-      policy(Origin::coops_data, KeyPresence::none) ==
-      OriginPolicy{.max_in_flight = 2, .min_spacing = milliseconds{200}});
+      policy(Host::coops, KeyPresence::none) ==
+      HostPolicy{.max_in_flight = 2, .min_spacing = milliseconds{200}});
   STATIC_REQUIRE(
-      policy(Origin::coops_metadata, KeyPresence::present) ==
-      OriginPolicy{.max_in_flight = 2, .min_spacing = milliseconds{200}});
+      policy(Host::coops, KeyPresence::present) ==
+      HostPolicy{.max_in_flight = 2, .min_spacing = milliseconds{200}});
   STATIC_REQUIRE(
-      policy(Origin::usgs, KeyPresence::none) ==
-      OriginPolicy{.max_in_flight = 2, .min_spacing = milliseconds{0}});
+      policy(Host::usgs, KeyPresence::none) ==
+      HostPolicy{.max_in_flight = 2, .min_spacing = milliseconds{0}});
   STATIC_REQUIRE(
-      policy(Origin::usgs, KeyPresence::present) ==
-      OriginPolicy{.max_in_flight = 4, .min_spacing = milliseconds{0}});
+      policy(Host::usgs, KeyPresence::present) ==
+      HostPolicy{.max_in_flight = 4, .min_spacing = milliseconds{0}});
   STATIC_REQUIRE(
-      policy(Origin::ndbc, KeyPresence::none) ==
-      OriginPolicy{.max_in_flight = 1, .min_spacing = milliseconds{250}});
+      policy(Host::ndbc, KeyPresence::none) ==
+      HostPolicy{.max_in_flight = 1, .min_spacing = milliseconds{250}});
   STATIC_REQUIRE(
-      policy(Origin::github, KeyPresence::none) ==
-      OriginPolicy{.max_in_flight = 1, .min_spacing = milliseconds{0}});
+      policy(Host::github, KeyPresence::none) ==
+      HostPolicy{.max_in_flight = 1, .min_spacing = milliseconds{0}});
+}
+
+TEST_CASE("the CO-OPS origins are one host, the others one each",
+          "[fetch][policy]") {
+  STATIC_REQUIRE(host_of(Origin::coops_data) == Host::coops);
+  STATIC_REQUIRE(host_of(Origin::coops_metadata) == Host::coops);
+  STATIC_REQUIRE(host_of(Origin::usgs) == Host::usgs);
+  STATIC_REQUIRE(host_of(Origin::ndbc) == Host::ndbc);
+  STATIC_REQUIRE(host_of(Origin::github) == Host::github);
+  // Every host has an origin.
+  STATIC_REQUIRE(std::ranges::all_of(every_host, [](Host h) {
+    return std::ranges::any_of(mov::fetch::every_origin,
+                               [h](Origin o) { return host_of(o) == h; });
+  }));
+  // The two share a server: io's base spells them alike.
+  STATIC_REQUIRE(mov::io::wire::base(Origin::coops_data) ==
+                 mov::io::wire::base(Origin::coops_metadata));
 }
 
 // ---- retry policy and backoff ---------------------------------------------

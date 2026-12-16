@@ -77,6 +77,19 @@ Recorded 2026-12-16 08:17Z:
                           Sabine Lake, a harmonic prediction station without
                           a gauge)
 
+Recorded 2026-12-16 (review round 1 of GC):
+  datums_prediction_only_null.json
+                          M stations/8764311/datums.json?units=metric (Eugene
+                          Island, a harmonic prediction station without a
+                          gauge: "datums": null; the data API answered its
+                          predictions at MSL only)
+  datums_prediction_only_no_msl.json
+                          M stations/9450623/datums.json?units=metric (Big
+                          Salt Lake, a harmonic prediction station without a
+                          gauge: STND, MHHW and MHW, no MSL; the data API
+                          refused STND, MHHW, MHW, MLW and MLLW and answered
+                          at MSL, every value 0.0)
+
 Recorded 2026-10-15 16:49Z (16:49:53):
   water_level_mllw.json   the gateway_error.json request, repeated
 

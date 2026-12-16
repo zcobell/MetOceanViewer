@@ -182,14 +182,14 @@ std::expected<std::vector<DatumsUnit>, Error> CoopsDatumsSpec::initial(
 }
 
 std::expected<io::Read<io::CoopsCatalog>, Error> CoopsDatumsSpec::merge(
-    const Request& request, const std::vector<Part>& parts,
+    Request request, const std::vector<Part>& parts,
     const core::StopToken& stop) {
   if (stop.stop_requested()) {
     return cancelled();
   }
   // The identity is the listed stations without datums; each page combines
   // its station's (with_datums).
-  std::vector<CoopsEntry> entries = request.entries;
+  std::vector<CoopsEntry> entries = std::move(request.entries);
   for (const Part& part : parts) {
     if (part.index < entries.size()) {
       entries[part.index] =

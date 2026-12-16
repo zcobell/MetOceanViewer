@@ -11,6 +11,7 @@
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <expected>
@@ -128,10 +129,19 @@ TEST_CASE("a CO-OPS catalog built from the lists and each station's datums",
   const auto r = finish(provider.fetch<Coops>());
   REQUIRE(r);
   REQUIRE(*r);
-  const auto* pensacola = (*r)->value.find(station<Coops>("8729840"));
+  const io::CoopsCatalog& catalog = (*r)->value;
+  const auto* pensacola = catalog.find(station<Coops>("8729840"));
   REQUIRE(pensacola != nullptr);
   CHECK(pensacola->caps.datums.has_value());
-  CHECK((*r)->value.header().sources.size() == 4);
+  CHECK(catalog.header().sources.size() == 4);
+  // The four lists, then one datums.json per station, the prediction-only
+  // ones' included (8769858 East Sabine Lake).
+  CHECK(fake.log->requests.size() == 4 + catalog.size());
+  CHECK(catalog.find(station<Coops>("8769858")) != nullptr);
+  CHECK(std::ranges::count_if(fake.log->requests, [](const auto& request) {
+          return request.url.path().endsWith(
+              QStringLiteral("/stations/8769858/datums.json"));
+        }) == 1);
 }
 
 TEST_CASE("the store starts from the snapshot, or a newer valid cache",

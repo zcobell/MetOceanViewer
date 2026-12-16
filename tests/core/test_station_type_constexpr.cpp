@@ -27,9 +27,11 @@ using coops::Met;
 using coops::Observed;
 using coops::Predictions;
 using core::DataSource;
+using core::OtherProviderTypeToken;
 using core::StationType;
 using core::StationTypeTokenError;
 using core::TypeSet;
+using core::UnknownTypeToken;
 using CoopsCaps = core::Capabilities<provider::Coops>;
 using UsgsCaps = core::Capabilities<provider::Usgs>;
 using NdbcCaps = core::Capabilities<provider::Ndbc>;
@@ -126,15 +128,17 @@ TEST_CASE("a type token parses back for its provider only",
     return parsed == t;
   }));
   STATIC_REQUIRE(core::parse_station_type<provider::Usgs>("met") ==
-                 std::unexpected{StationTypeTokenError::other_provider});
+                 std::unexpected{StationTypeTokenError{OtherProviderTypeToken{
+                     .owner = core::DataSource::noaa_coops}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Coops>("buoy") ==
-                 std::unexpected{StationTypeTokenError::other_provider});
+                 std::unexpected{StationTypeTokenError{
+                     OtherProviderTypeToken{.owner = core::DataSource::ndbc}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Coops>("Met") ==
-                 std::unexpected{StationTypeTokenError::unknown});
+                 std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Coops>("") ==
-                 std::unexpected{StationTypeTokenError::unknown});
+                 std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Ndbc>("buoys") ==
-                 std::unexpected{StationTypeTokenError::unknown});
+                 std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
 }
 
 TEST_CASE("CO-OPS types follow the sensors; predictions only without one",

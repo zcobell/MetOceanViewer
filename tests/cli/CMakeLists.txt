@@ -249,14 +249,14 @@ if(MOV_ENABLE_QT)
         CODE 2
         ARGS stations list --provider coops --type tides
         STDERR_REGEX
-            "invalid value 'tides' for --type: types of coops stations, separated by commas: water_level, met, air_gap, predictions"
+            "invalid value 'tides' for --type: coops types, separated by commas: water_level, met, air_gap, predictions"
     )
     mov_add_cli_test(
         stations_list_other_provider_type
         CODE 2
         ARGS stations list --provider coops --type water_level,buoy
         STDERR_REGEX
-            "invalid value .buoy. for --type: a type of coops stations .water_level, met, air_gap, predictions., not of ndbc ones"
+            "invalid value 'buoy' for --type: an ndbc type; coops types: water_level, met, air_gap, predictions"
     )
     # The proj.db a package ships beside the program (decision 48): found
     # without MOV_PROJ_DATA, and used exactly, so an empty one is an error

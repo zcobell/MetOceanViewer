@@ -16,11 +16,16 @@
 
 namespace mov::cli {
 
-/// The station's types (core::station_types) as their tokens in the type
-/// table's order, separated by commas ("water_level,met"); empty for a
-/// station with none.
+/// P's types among `types` as their tokens in the type table's order,
+/// separated by commas ("water_level,met"); empty for none.
 template <io::CatalogProvider P>
-[[nodiscard]] std::string types_text(const io::CatalogEntry<P>& entry);
+[[nodiscard]] std::string types_text(core::TypeSet types);
+
+/// The station's types (core::station_types) as types_text.
+template <io::CatalogProvider P>
+[[nodiscard]] std::string types_text(const io::CatalogEntry<P>& entry) {
+  return types_text<P>(core::station_types(entry.caps));
+}
 
 /// Whether the station has any of `types`: what `stations list --type`
 /// keeps.

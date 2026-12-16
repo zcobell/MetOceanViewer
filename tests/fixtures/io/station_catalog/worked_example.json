@@ -4,6 +4,6 @@
  "stations":[
 {"id":"8517986","name":"Verrazano-Narrows Air Gap","lon":-74.04483,"lat":40.606224,"first":"2008-03-20","coops":{"air_gap":true}},
 {"id":"8729840","name":"Pensacola","lon":-87.2112,"lat":30.4044,"first":"1923-04-30","coops":{"observed":["six_minute","one_minute","hourly"],"met":["air_temperature","water_temperature","wind","air_pressure"],"predictions":"any_interval","datums_offered":["MHHW","MHW","MTL","MSL","MLW","MLLW","NAVD88","STND"],"datums":{"MHHW":0.195,"MHW":0.186,"MTL":0.003,"MLW":-0.179,"MLLW":-0.188,"NAVD88":-0.09,"STND":-2.757}}},
-{"id":"8769858","name":"East Sabine Lake","lon":-93.862099,"lat":29.8127,"coops":{"predictions":"any_interval","datums_offered":["MHHW","MHW","MTL","MSL","MLW","MLLW","NAVD88","STND"],"datums":{"MHHW":0.121,"MHW":0.114,"MTL":-0.001,"MLW":-0.115,"MLLW":-0.147,"NAVD88":-0.019,"STND":-9.316}}},
+{"id":"8769858","name":"East Sabine Lake","lon":-93.8621,"lat":29.8127,"coops":{"predictions":"any_interval","datums_offered":["MHHW","MHW","MTL","MSL","MLW","MLLW","NAVD88","STND"],"datums":{"MHHW":0.121,"MHW":0.114,"MTL":-0.001,"MLW":-0.115,"MLLW":-0.147,"NAVD88":-0.019,"STND":-9.316}}},
 {"id":"9063020","name":"Buffalo","lon":-78.89047,"lat":42.877445,"first":"1860-04-01","coops":{"observed":["six_minute","hourly"],"met":["air_temperature","water_temperature","wind","air_pressure","humidity"],"datums_offered":["IGLD85"]}}
 ]}

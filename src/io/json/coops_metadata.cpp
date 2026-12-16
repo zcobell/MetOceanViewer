@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -32,6 +33,7 @@
 #include "mov/io/detail/coops_json.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/reporting.hpp"
+#include "mov/io/detail/text.hpp"
 #include "mov/io/detail/text_position.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
@@ -351,6 +353,18 @@ Kept<core::ValidRange> validity_of(const json::Value& station) {
   return *range;
 }
 
+// The lists give some coordinates to float precision: 29.812700271606445
+// is the float nearest 29.8127. Such a coordinate (one a float holds
+// exactly) is read as the float's shortest text, so a catalog holds 29.8127,
+// not 29.812700. `x` is a valid latitude or longitude: within float range.
+double as_listed(double x) {
+  const auto f = static_cast<float>(x);
+  if (static_cast<double>(f) != x) {
+    return x;
+  }
+  return io::detail::parse_double(std::format("{}", f)).value_or(x);
+}
+
 Kept<core::Location> location_of(const json::Value& station) {
   const json::Value* lat = json::member(station, "lat");
   const json::Value* lng = json::member(station, "lng");
@@ -365,7 +379,11 @@ Kept<core::Location> location_of(const json::Value& station) {
   if (not location) {
     return std::unexpected{Skip::position};
   }
-  return *location;
+  // The shortest text lies within the float's rounding of a valid
+  // coordinate, so it is valid too.
+  return core::Location::make({.lat = as_listed(location->lat()),
+                               .lon = as_listed(location->lon())})
+      .value_or(*location);
 }
 
 // IGLD85 at a Great Lakes station (`greatlakes` true).
@@ -389,11 +407,35 @@ std::string_view raw_id_of(const json::Value& station) {
   return text == nullptr ? std::string_view{} : std::string_view{*text};
 }
 
-// What every list says of a station: its id, name and position (validity
-// unknown and ongoing). Checked in this order, so a station left out is
-// counted by its first fault.
-Kept<core::GaugeStation<core::provider::Coops>> listed_station(
-    const json::Value& station) {
+// A station's name and position as a list gives them; name checked first.
+std::expected<Listing, ListingFault> listing_of(const json::Value& station) {
+  const auto name_text = optional_text(station, "name");
+  if (not name_text) {
+    return std::unexpected{ListingFault::name};
+  }
+  auto name = core::StationText::make(std::string{name_text->value_or("")});
+  if (not name) {
+    return std::unexpected{ListingFault::name};
+  }
+  const auto location = location_of(station);
+  if (not location) {
+    return std::unexpected{ListingFault::position};
+  }
+  return Listing{.name = *std::move(name), .location = *location};
+}
+
+Skip skip_of(ListingFault fault) noexcept {
+  switch (fault) {
+    case ListingFault::name:
+      return Skip::name;
+    case ListingFault::position:
+      break;
+  }
+  return Skip::position;
+}
+
+// A list element's id; Skip::member when it is not a JSON object.
+Kept<StationId> id_of(const json::Value& station) {
   if (json::as_object(station) == nullptr) {
     return std::unexpected{Skip::member};
   }
@@ -401,22 +443,27 @@ Kept<core::GaugeStation<core::provider::Coops>> listed_station(
   if (not id) {
     return std::unexpected{Skip::id};
   }
-  const auto name_text = optional_text(station, "name");
-  if (not name_text) {
-    return std::unexpected{Skip::name};
+  return *id;
+}
+
+// What every station list says of a station: its id, name and position
+// (validity unknown and ongoing). Checked in this order, so a station left
+// out is counted by its first fault.
+Kept<core::GaugeStation<core::provider::Coops>> listed_station(
+    const json::Value& station) {
+  const auto id = id_of(station);
+  if (not id) {
+    return std::unexpected{id.error()};
   }
-  auto name = core::StationText::make(std::string{name_text->value_or("")});
-  if (not name) {
-    return std::unexpected{Skip::name};
+  auto listing = listing_of(station);
+  if (not listing) {
+    return std::unexpected{skip_of(listing.error())};
   }
-  const auto location = location_of(station);
-  if (not location) {
-    return std::unexpected{location.error()};
-  }
-  return core::GaugeStation<core::provider::Coops>{.id = *id,
-                                                   .name = *std::move(name),
-                                                   .location = *location,
-                                                   .validity = {}};
+  return core::GaugeStation<core::provider::Coops>{
+      .id = *id,
+      .name = std::move(listing->name),
+      .location = listing->location,
+      .validity = {}};
 }
 
 Kept<StationRecord> station_of(const json::Value& station,
@@ -465,16 +512,19 @@ Kept<PredictionType> prediction_type_of(const json::Value& station) {
   return std::unexpected{Skip::type};
 }
 
+// The id and type decide; the name and position are kept as listed or as
+// the fault, for the merge to judge (a gauge does not need them).
 Kept<PredictionStation> prediction_station_of(const json::Value& station) {
-  auto listed = listed_station(station);
-  if (not listed) {
-    return std::unexpected{listed.error()};
+  const auto id = id_of(station);
+  if (not id) {
+    return std::unexpected{id.error()};
   }
   const auto type = prediction_type_of(station);
   if (not type) {
     return std::unexpected{type.error()};
   }
-  return PredictionStation{.station = *std::move(listed), .type = *type};
+  return PredictionStation{
+      .id = *id, .type = *type, .listing = listing_of(station)};
 }
 
 // ---- datums

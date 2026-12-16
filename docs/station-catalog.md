@@ -114,7 +114,7 @@ optional; an absent member is the default.
 | `met` | array of tokens | `[]` | The met products of the active sensors: `air_temperature`, `water_temperature`, `wind`, `air_pressure`, `humidity`, `conductivity`, `salinity`, `visibility`. |
 | `air_gap` | boolean | `false` | An active `AIR GAP` sensor (the bridges of the air-gap list). |
 | `predictions` | token | `none` | From the tide-prediction list: `any_interval` (a harmonic station, type R), `hilo_only` (a subordinate station, type S, which serves high and low waters only), `none` (not in the list). Not the station's `tidal` flag (providers-design §1.1). |
-| `datums_offered` | array of tokens | `[]` | The datums the data API serves at the station that the core can name: `MHHW`, `MHW`, `MTL`, `MSL`, `MLW`, `MLLW`, `NAVD88`, `STND`, `IGLD85` (decision 32: never `NGVD29`). STND is served at every station whether listed or not (`core::offered`). |
+| `datums_offered` | array of tokens | `[]` | The datums the data API serves at the station that the core can name: `MHHW`, `MHW`, `MTL`, `MSL`, `MLW`, `MLLW`, `NAVD88`, `STND`, `IGLD85` (decision 32: never `NGVD29`). A station with an observed series also serves STND, listed or not; one without serves exactly these when it has `datums`, and MSL alone when it has none (`core::serves`; section 10). |
 | `datums` | object | absent | The station's datum table: heights in metres above its MSL, keyed by the core datum tokens (`MHHW`, `MHW`, `MTL`, `MLW`, `MLLW`, `NAVD88`, `NGVD29`, `IGLD85`, `STND`, `HAT`, `LAT`, `DTL`). `MSL` is the pivot: absent, or exactly 0. Absent when the station's `datums.json` failed or listed no MSL (the Great Lakes stations). |
 
 A token array lists each token at most once (at most 64 elements). Tokens are case-sensitive.
@@ -307,7 +307,13 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
   sensor and no predictions) is left out (decision 6, active stations only), counted as
   `station_skipped` `no_active_sensor`. Then each station's `datums.json`, the
   prediction-only ones' included, adds its offered datums and its table; a failed
-  `datums.json` leaves the station without a table.
+  `datums.json` leaves the station without a table. A station without an observed
+  series serves predictions only at its table's datums, and at MSL alone when it has no
+  table (`core::serves`). The data API's documentation defines STND as the reference
+  all of a station's data is collected to, and a station with no gauge collects none:
+  on 2026-12-16 8764311 (`"datums": null`) answered predictions at MSL and refused STND
+  and MLLW, and 9450623 (STND, MHHW and MHW listed, no MSL) refused all five of STND,
+  MHHW, MHW, MLW and MLLW and answered at MSL, with every value 0.0.
 
 ---
 
@@ -339,7 +345,7 @@ site with one series about 300 (v4 had 10,503 sites: about 3 MB). The snapshots 
 P10 (2026-12-13, providers-design §7.1), plain and gzipped: NDBC 1,317, 242,347 and 38,601;
 USGS 16,902 sites with 27,925 series, 7,231,831 and 1,250,050. The CO-OPS snapshot was
 rebuilt in GC (2026-12-16) when the harmonic prediction stations without a gauge joined it:
-1,398 stations (1,023 of the tide-prediction type), 408,674 and 64,076 bytes; P10's had 378,
+1,398 stations (1,023 of the tide-prediction type), 407,228 and 63,150 bytes; P10's had 378,
 122,846 and 18,072.
 
 ---
@@ -359,7 +365,7 @@ tests read, write back byte for byte, and validate against the schema.
  "stations":[
 {"id":"8517986","name":"Verrazano-Narrows Air Gap","lon":-74.04483,"lat":40.606224,"first":"2008-03-20","coops":{"air_gap":true}},
 {"id":"8729840","name":"Pensacola","lon":-87.2112,"lat":30.4044,"first":"1923-04-30","coops":{"observed":["six_minute","one_minute","hourly"],"met":["air_temperature","water_temperature","wind","air_pressure"],"predictions":"any_interval","datums_offered":["MHHW","MHW","MTL","MSL","MLW","MLLW","NAVD88","STND"],"datums":{"MHHW":0.195,"MHW":0.186,"MTL":0.003,"MLW":-0.179,"MLLW":-0.188,"NAVD88":-0.09,"STND":-2.757}}},
-{"id":"8769858","name":"East Sabine Lake","lon":-93.862099,"lat":29.8127,"coops":{"predictions":"any_interval","datums_offered":["MHHW","MHW","MTL","MSL","MLW","MLLW","NAVD88","STND"],"datums":{"MHHW":0.121,"MHW":0.114,"MTL":-0.001,"MLW":-0.115,"MLLW":-0.147,"NAVD88":-0.019,"STND":-9.316}}},
+{"id":"8769858","name":"East Sabine Lake","lon":-93.8621,"lat":29.8127,"coops":{"predictions":"any_interval","datums_offered":["MHHW","MHW","MTL","MSL","MLW","MLLW","NAVD88","STND"],"datums":{"MHHW":0.121,"MHW":0.114,"MTL":-0.001,"MLW":-0.115,"MLLW":-0.147,"NAVD88":-0.019,"STND":-9.316}}},
 {"id":"9063020","name":"Buffalo","lon":-78.89047,"lat":42.877445,"first":"1860-04-01","coops":{"observed":["six_minute","hourly"],"met":["air_temperature","water_temperature","wind","air_pressure","humidity"],"datums_offered":["IGLD85"]}}
 ]}
 ```

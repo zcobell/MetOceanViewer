@@ -213,8 +213,11 @@ struct CoopsDatumsSpec {
   [[nodiscard]] static bool has_data(const Part& /*part*/) noexcept {
     return true;  // a station's datums (a table or none) are its data
   }
+  /// The request by value: its entries become the catalog's, so a caller
+  /// that moves it in copies none. (A part's datums are a fixed-size value:
+  /// moving one would copy it.)
   [[nodiscard]] static std::expected<io::Read<Value>, Error> merge(
-      const Request& request, const std::vector<Part>& parts,
+      Request request, const std::vector<Part>& parts,
       const core::StopToken& stop);
 
   [[nodiscard]] static WireRequest wire(const Target& target) {

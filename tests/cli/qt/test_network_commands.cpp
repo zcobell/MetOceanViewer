@@ -559,12 +559,21 @@ TEST_CASE("stations list and show", "[cli][qt][stations]") {
   CHECK(predictions.out ==
         "id,name,latitude,longitude,types\n"
         "1612340,HONOLULU,21.303333,-157.864528,predictions\n"
-        "8769858,East Sabine Lake,29.812700,-93.862099,predictions\n");
+        "8769858,East Sabine Lake,29.812700,-93.862100,predictions\n");
   const auto none = QtCli{never, dir.path()}.run(
       {"stations", "list", "--provider", "coops", "--catalog", coops_catalog(),
        "--bbox", "-90,25,-80,31", "--type", "air_gap"});
   CHECK(none.code == 3);
   CHECK(none.out.empty());
+  // An explicit --station that --type rules out says so on standard error.
+  const auto ruled_out = QtCli{never, dir.path()}.run(
+      {"stations", "list", "--provider", "coops", "--catalog", coops_catalog(),
+       "--station", "8729840", "--type", "air_gap,predictions"});
+  CHECK(ruled_out.code == 3);
+  CHECK(ruled_out.out.empty());
+  CHECK(ruled_out.err ==
+        "metocean-data: warning: no station selected is of --type "
+        "air_gap,predictions\n");
   const auto show = QtCli{never, dir.path()}.run(
       {"stations", "show", "--provider", "coops", "--catalog", coops_catalog(),
        "--station", "8729840"});

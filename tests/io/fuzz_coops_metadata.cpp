@@ -8,6 +8,9 @@
 //  - every station kept has a CO-OPS id (seven digits), and every station
 //    left out is counted by station_skipped: kept + skipped never exceeds
 //    the number of elements the list can have (its commas plus one);
+//  - the tide-prediction list merged alone (merge_station_lists) gives
+//    only any_interval stations, and every distinct id parsed is either an
+//    entry or counted once by the merge's station_skipped;
 //  - a datum table, when there is one, is MSL-based (MSL at 0) and every
 //    datum offered is one the body named;
 //  - a refusal is a ParseError (FormatError for datums.json's units and
@@ -19,6 +22,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <functional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -32,6 +37,7 @@
 #include "mov/io/read_limits.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/io/wire/coops.hpp"
+#include "mov/io/wire/coops_catalog.hpp"
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
                                       std::size_t size);
@@ -115,6 +121,30 @@ void check_datums(std::string_view body) {
   }
 }
 
+void check_prediction_list(std::string_view body,
+                           const mov::io::ReadContext& ctx) {
+  auto r = wc::parse_prediction_stations(body, ctx);
+  check_list(r, body,
+             [](const wc::PredictionStation& s) { return s.id.value(); });
+  if (not r) {
+    return;
+  }
+  std::set<std::string, std::less<>> ids;
+  for (const wc::PredictionStation& s : r->value) {
+    ids.emplace(s.id.value());
+  }
+  const auto merged =
+      wc::merge_station_lists({.tide_predictions = std::move(r->value)});
+  if (merged.value.size() + skipped(merged.warnings) != ids.size()) {
+    fail();
+  }
+  if (not std::ranges::all_of(merged.value, [](const wc::CatalogEntry& e) {
+        return e.caps.predictions == cc::Predictions::any_interval;
+      })) {
+    fail();
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
@@ -133,9 +163,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
           [](const wc::StationRecord& s) { return s.station.id.value(); });
       break;
     case 1:
-      check_list(
-          wc::parse_prediction_stations(body, ctx), body,
-          [](const wc::PredictionStation& s) { return s.station.id.value(); });
+      check_prediction_list(body, ctx);
       break;
     default:
       check_datums(body);

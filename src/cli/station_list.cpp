@@ -22,6 +22,7 @@
 #include "mov/core/joined.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/to_vector.hpp"
@@ -115,15 +116,16 @@ std::string day_text(std::optional<std::chrono::sys_days> day,
 }
 
 /// The products `fetch coops` takes that the station offers, at their
-/// default interval (and in its station datum, which every station serves).
+/// default interval (and at the station's default datum, which it serves).
 std::string coops_offers(const core::Capabilities<Coops>& caps) {
-  const auto offered = [&caps](std::string_view name) {
-    auto choice = coops_product(name, std::nullopt, core::coops::Datum::stnd);
-    if (not choice) {
-      choice = coops_product(name, std::nullopt, std::nullopt);
-    }
-    return choice and core::offered(caps, choice->product());
-  };
+  const auto offered =
+      [&caps, datum = core::coops::default_datum(caps)](std::string_view name) {
+        auto choice = coops_product(name, std::nullopt, datum);
+        if (not choice) {
+          choice = coops_product(name, std::nullopt, std::nullopt);
+        }
+        return choice and core::offered(caps, choice->product());
+      };
   const std::string products =
       core::joined(coops_product_names() | std::views::filter(offered), " ");
   const std::string datums = core::joined(served_datum_names(caps), " ");
@@ -179,8 +181,7 @@ std::string text_show(const io::CatalogEntry<P>& e) {
 }  // namespace
 
 template <io::CatalogProvider P>
-std::string types_text(const io::CatalogEntry<P>& entry) {
-  const core::TypeSet types = core::station_types(entry.caps);
+std::string types_text(core::TypeSet types) {
   return core::joined(core::station_types_of<P>() |
                           std::views::filter([types](core::StationType t) {
                             return types.contains(t);
@@ -226,9 +227,9 @@ std::expected<std::string, io::FormatError> format_station_show(
   return json_of(header, std::span{&entry, 1});
 }
 
-template std::string types_text<Coops>(const io::CatalogEntry<Coops>&);
-template std::string types_text<Usgs>(const io::CatalogEntry<Usgs>&);
-template std::string types_text<Ndbc>(const io::CatalogEntry<Ndbc>&);
+template std::string types_text<Coops>(core::TypeSet);
+template std::string types_text<Usgs>(core::TypeSet);
+template std::string types_text<Ndbc>(core::TypeSet);
 template std::expected<std::string, io::FormatError> format_station_list<Coops>(
     const io::CatalogHeader&, std::span<const io::CatalogEntry<Coops>>,
     ListFormat);

@@ -364,7 +364,7 @@ template <> struct Capabilities<provider::Ndbc> {
 
 /// Whether the station's catalog entry offers the request: one check for the CLI and
 /// the app's picker. CO-OPS: the level kind (product, interval, predictions; hilo_only
-/// is `interval`), then the datum (STND is always offered); met needs the sensor. USGS:
+/// is `interval`), then the datum (`serves`); met needs the sensor. USGS:
 /// by parameter, parameter then statistic (00011 for continuous, a daily one for
 /// daily); by id, series then the collection of its statistic.
 [[nodiscard]] constexpr std::expected<void, coops::NotOffered> offered(const Capabilities<provider::Coops>&, const coops::Product&) noexcept;
@@ -1058,7 +1058,7 @@ the map. Where the build differs from revision 2, and why: Appendix B, §5.7.
 | Header (`src/fetch/include/mov/fetch/`) | Holds |
 |---|---|
 | `origin.hpp` | `Origin` (io's) and `every_origin` |
-| `policy.hpp` | `TransportErrc`, `Verdict`, the three `classify` overloads, `reads_body`, `KeyPresence`, `Priority`, `OriginPolicy`, `policy(Origin, KeyPresence)` (§5.3) |
+| `policy.hpp` | `TransportErrc`, `Verdict`, the three `classify` overloads, `reads_body`, `KeyPresence`, `Priority`, `Host`, `host_of`, `HostPolicy`, `policy(Host, KeyPresence)` (§5.3) |
 | `retry.hpp` | `Jitter`, `RetryPolicy`, `backoff`, `retry_after`, `parse_http_date`, `format_imf_fixdate` (§5.3) |
 | `limits.hpp` | `ExchangeLimits`, `ThroughputCheck` (§5.3) |
 | `gate.hpp` | `OriginGate`, `JobId`, `Ticket`, `Admit` (§5.3) |
@@ -1275,17 +1275,21 @@ the origin for its `Retry-After`, else the policy's `base`, and is kept: the dat
 good. The machine also holds its own sends to a cooling origin; a hold longer than
 `max_retry_after` fails the unit `RateLimited`.
 
-**Origin limits.** `policy(Origin, KeyPresence) -> OriginPolicy{max_in_flight,
-min_spacing}`, across every job:
+**Host limits.** Admission is per server: `host_of(Origin) -> Host`, and
+`policy(Host, KeyPresence) -> HostPolicy{max_in_flight, min_spacing}`, across every job
+and every origin of the host. The two CO-OPS origins are one host
+(api.tidesandcurrents.noaa.gov): they share its places and spacing, a 429 from either
+pauses both, and an interactive `coops_data` ticket goes ahead of a background
+`coops_metadata` one. Origins stay distinct for classification and the wire.
 
-| Origin | `max_in_flight` | `min_spacing` |
-|---|---|---|
-| `coops_data`, `coops_metadata` | 2 | 200 ms |
-| `usgs` | 2 without a key, 4 with one | 0 |
-| `ndbc` | 1 | 250 ms |
-| `github` | 1 | 0 |
+| Host | Origins | `max_in_flight` | `min_spacing` |
+|---|---|---|---|
+| `coops` | `coops_data`, `coops_metadata` | 2 | 200 ms |
+| `usgs` | `usgs` | 2 without a key, 4 with one | 0 |
+| `ndbc` | `ndbc` | 1 | 250 ms |
+| `github` | `github` | 1 | 0 |
 
-**`OriginGate`** (`gate.hpp`) applies them: a second pure state machine, which the
+**`OriginGate`** (`gate.hpp`) applies them, per host: a second pure state machine, which the
 `Network` drives (§6.3). Every call takes `now` and returns the exchanges to start
 (`Admit{job, exchange}`).
 
@@ -1294,7 +1298,7 @@ min_spacing}`, across every job:
 | `enqueue(Ticket{job, exchange, origin, priority}, now)` | queues an exchange |
 | `release(job, exchange, now)` | the exchange is over, or a queued one is withdrawn |
 | `abort_job(job, now)` | withdraws every ticket of the job, queued or in flight |
-| `cool_down(origin, pause, now)` | holds the origin's tickets; the longest cool-down wins |
+| `cool_down(origin, pause, now)` | holds the tickets of the origin's host; the longest cool-down wins |
 | `set_key(KeyPresence, now)` | the new limits apply at once; queues, tickets in flight and cool-downs stay |
 | `tick(now)`, `next_wake()` | admits what spacing or a cool-down held back; when the driver must tick next |
 
@@ -2296,7 +2300,7 @@ then the deferred deletions flushed (`flush_deferred_deletes`).
 | `fuzz_station_catalog` | `parse(format(c)) == c` with no warning, and `format` is idempotent |
 | `fuzz_rfc3339` | error column inside the text; canonical form re-parses |
 | `fuzz_fetch_machine` (bytes → an event script) | §5.5's laws; no step after `Finish` |
-| `fuzz_fetch_gate` (bytes → a script of gate calls) | never more than `max_in_flight` per origin; starts `min_spacing` apart; nothing admitted during a cool-down; a withdrawn ticket never admitted; each ticket admitted once, in its job's order; background progressing behind interactive work; nothing left waiting that the rules allow |
+| `fuzz_fetch_gate` (bytes → a script of gate calls) | never more than `max_in_flight` per host; starts `min_spacing` apart; nothing admitted during a cool-down; a withdrawn ticket never admitted; each ticket admitted once, in its job's order; background progressing behind interactive work; nothing left waiting that the rules allow |
 | `fuzz_retry_after` | `retry_after` is nullopt or at least 1 s; an HTTP-date that parses formats as an IMF-fixdate that parses back to the same instant |
 | `fuzz_github_release` | no crash or UB; an `html_url` outside the project's releases is refused |
 | `fuzz_to_command` (arguments separated by NUL) | never crashes; a usage error renders without a control byte; parsing twice gives the same command |
@@ -3054,12 +3058,15 @@ key was used: the catalog is one request (one page), and USGS did not rate-limit
 dev container, keyless). 1,398 stations, 1,020 more than P10's 378 and none removed:
 1,023 of the tide-prediction type (`docs/gui-design.md` §5.2), the 1,020 harmonic
 stations of the prediction list that are in no other list and 3 gauges whose sensors are
-all inactive; 1,265 with a datum table (2 prediction-only stations have none); predictions
-1,260 `any_interval`, 4 `hilo_only`. 408,674 bytes plain, 64,076 gzipped. Build warnings:
+all inactive; 1,265 with a datum table (2 prediction-only stations have none, 8764311 and 9450623,
+and so serve predictions at MSL only: `core::serves`); predictions
+1,260 `any_interval`, 4 `hilo_only`. 407,228 bytes plain, 63,150 gzipped (rebuilt again
+after GC's review, the same stations: the tide-prediction list's float-precision positions
+are now the float's shortest text, 29.8127 rather than 29.812700). Build warnings:
 `station_skipped` `id` ×379, `subordinate_only` ×1,859 (2,242 type S less the 379 TEC ids
 and the 4 gauges), `no_active_sensor` ×7; `datum_unknown` for HWI, LWI and PRVD02. The
-build took 4 min 43 s: 1,402 requests (4 lists, 1,398 `datums.json`) at the CO-OPS
-origin's 200 ms spacing (`fetch::policy`, at most 5 starts a second) need at least 280 s,
+build took 4 min 43 s (the second 4 min 48 s): 1,402 requests (4 lists, 1,398 `datums.json`) at the CO-OPS
+host's 200 ms spacing (`fetch::policy`, at most 5 starts a second) need at least 280 s,
 so the spacing, not the network, sets the time. P10's 382 requests need at least 76 s:
 GC adds about 3.4 minutes to each CO-OPS refresh, which runs in the background at most
 once per launch and only when the catalog is more than 30 days old.

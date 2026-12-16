@@ -10,6 +10,7 @@
 #include <expected>
 #include <span>
 #include <string_view>
+#include <variant>
 
 #include "mov/core/enum_set.hpp"
 #include "mov/core/enum_table.hpp"
@@ -167,10 +168,22 @@ station_types_of() noexcept {
   return detail::types_of_source<P::source>;
 }
 
-enum class StationTypeTokenError : std::uint8_t {
-  unknown,         // no type has the token
-  other_provider,  // the token names another provider's type
+/// No station type has the token.
+struct UnknownTypeToken {
+  friend constexpr bool operator==(UnknownTypeToken,
+                                   UnknownTypeToken) = default;
 };
+
+/// The token names a type of another provider's stations: `owner`'s.
+struct OtherProviderTypeToken {
+  DataSource owner;
+  friend constexpr bool operator==(OtherProviderTypeToken,
+                                   OtherProviderTypeToken) = default;
+};
+
+/// Why a token is not one of a provider's station types.
+using StationTypeTokenError =
+    std::variant<UnknownTypeToken, OtherProviderTypeToken>;
 
 /// Provider P's type with exactly this token (case-sensitive): the CLI's
 /// `--type` filter.
@@ -180,10 +193,10 @@ parse_station_type(std::string_view token) noexcept {
   const auto row =
       std::ranges::find(station_type_table, token, &StationTypeInfo::token);
   if (row == station_type_table.end()) {
-    return std::unexpected{StationTypeTokenError::unknown};
+    return std::unexpected{UnknownTypeToken{}};
   }
   if (row->source != P::source) {
-    return std::unexpected{StationTypeTokenError::other_provider};
+    return std::unexpected{OtherProviderTypeToken{.owner = row->source}};
   }
   return row->type;
 }
