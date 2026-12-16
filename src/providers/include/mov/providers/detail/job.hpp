@@ -39,7 +39,6 @@
 #include <QTimer>
 #include <QtConcurrent/QtConcurrentRun>
 #include <QtGlobal>
-#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
@@ -47,7 +46,6 @@
 #include <deque>
 #include <expected>
 #include <functional>
-#include <limits>
 #include <map>
 #include <memory>
 #include <new>
@@ -75,6 +73,7 @@
 #include "mov/providers/detail/promise.hpp"
 #include "mov/providers/detail/result_cache.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/progress.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/providers/transport.hpp"
 
@@ -193,6 +192,10 @@ class Job final : public JobBase {
   ~Job() override { stop_tasks(); }
 
   [[nodiscard]] QFuture<Result> future() { return promise_.future(); }
+  /// What the head's ProgressView reads.
+  [[nodiscard]] std::shared_ptr<ProgressFeed> progress_feed() const {
+    return progress_;
+  }
 
   /// Starts the machine and performs its first steps.
   void begin(typename Plan::Request request, fetch::Options options) {
@@ -433,13 +436,11 @@ class Job final : public JobBase {
     }
   }
 
-  void perform(fetch::Progress& progress) {
-    const auto clamp = [](std::uint32_t v) {
-      return static_cast<int>(
-          std::min<std::uint32_t>(v, std::numeric_limits<int>::max()));
-    };
-    promise_.setProgressRange(0, clamp(progress.total));
-    promise_.setProgressValue(clamp(progress.done));
+  // Every change reaches the head's ProgressView (progress.hpp), queued to
+  // each watcher; the promise's own progress is not used (Qt drops values
+  // that follow one another within 40 ms).
+  void perform(const fetch::Progress& progress) {
+    progress_->publish(progress);
   }
 
   template <class V>
@@ -499,6 +500,7 @@ class Job final : public JobBase {
   Store store_;
   QPromise<Result> promise_;
   QFutureWatcher<Result> watcher_;
+  std::shared_ptr<ProgressFeed> progress_ = std::make_shared<ProgressFeed>();
   struct Queued {
     Event event;
     std::optional<fetch::ExchangeId> completed;
@@ -543,9 +545,11 @@ template <class Plan, class Out>
       std::move(store));
   Job<Plan, Out>& ref = *job;
   QFuture<Result<Out>> future = ref.future();
+  std::shared_ptr<ProgressFeed> progress = ref.progress_feed();
   NetworkAccess::add(network, std::move(job));
   ref.begin(std::move(request), NetworkAccess::options(network, options));
-  return HeadAccess::make(std::move(future), network.thread());
+  return HeadAccess::make(std::move(future), network.thread(),
+                          std::move(progress));
 }
 
 /// A cache hit as the consumer's own value: copied and projected on the

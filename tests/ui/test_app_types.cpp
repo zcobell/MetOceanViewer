@@ -15,8 +15,12 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/settings_file.hpp"
+#include "mov/app/settings_store.hpp"
+#include "mov/app/settings_writer.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
+#include "mov/test/scratch_dir.hpp"
 #include "point_sink.hpp"
 
 using mov::app::GeoPoint;
@@ -33,7 +37,14 @@ constexpr mov::core::Time start{std::chrono::sys_days{
 
 TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   mov::test::ManualTime time{start};
-  mov::app::AppState state{{.clock = time, .timer_source = time}};
+  const mov::test::ScratchDir dir;
+  const mov::app::SettingsRead read{};
+  mov::app::SettingsStore store{read.parsed.settings};
+  mov::app::SettingsWriter writer{store, time, dir / "settings.ini"};
+  mov::app::AppState state{{.clock = time,
+                            .timer_source = time,
+                            .settings_read = read,
+                            .settings_writer = writer}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(
@@ -45,6 +56,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                      QVariant::fromValue(static_cast<QObject*>(&sink))}}));
 
   CHECK(probe.property("appState").value<QObject*>() == &state);
+  CHECK(probe.property("notifications").value<QObject*>() ==
+        state.notifications());
 
   SECTION("a geoPoint property, written in QML as an object") {
     const QVariant home = probe.property("home");

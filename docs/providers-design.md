@@ -1471,6 +1471,7 @@ their rules. Where the build differs from revision 2, and why: Appendix B, §6.1
 | `take_finished.hpp` | `take_finished`: how a continuation moves its result out (§6.4) |
 | `catalog.hpp` | `CatalogBuilder`, `CatalogStore`, `Loaded`, `CatalogRefresh`, `RefreshStop`, `Refreshed`, `Accepted`, `RefreshProblem` (§6.7) |
 | `chain.hpp` | `Head`, `keep`, `KeptChain`: how an owner keeps and stops a fetch (§6.4) |
+| `progress.hpp` | `ProgressView`, `ProgressWatch`: a fetch's progress, read-only (§6.4) |
 | `serial_queue.hpp`, `guarded.hpp` | `SerialQueue`, `Posted`, `TaskStop` (one task at a time on a thread of its own; `docs/gui-design.md` §3.4); `run_guarded`: a task's throw becomes a value (over `fetch::guarded` and `Thrown`, `mov/fetch/thrown.hpp`) |
 | `update_check.hpp` | `UpdateCheck`, `classify_update`, `UpdateOutcome` (§6.8) |
 | `transport.hpp`, `qnam_transport.hpp` | the `Transport` seam, `HttpRequest`, `Completion`, `Exchange`; the real transport (§6.2) |
@@ -1627,7 +1628,7 @@ fetch(request, options)                                    [the Network's thread
                 .then(job) -> post event::Merged
     Abort    -> destroy the Exchanges (their destructors abort), withdraw the queued
                 tickets, set the named parses' stop flags
-    Progress -> promise.setProgressRange / setProgressValue
+    Progress -> the head's ProgressView: recorded, and queued to each watch (§6.4)
     Finish   -> insert the cache's copy (a complete success only); add the result
                 unless the promise is cancelled; retire the job; promise.finish()
 ```
@@ -1715,6 +1716,35 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   there.
 - **Destroying the context drops a continuation not yet run.** The CLI's `Session` is
   the context of its own continuations for that reason.
+
+**Progress, read-only** (`progress.hpp`, G5). An owner shows "3 of 5 requests"
+(decision 82) without a second way to stop or read the fetch:
+
+- `Head<T>::progress()` returns a `ProgressView`, a copyable value that is taken before
+  `keep()` consumes the head. It has `latest()` (the last `fetch::Progress` the job
+  reported, `nullopt` before the first) and `watch(context, on_change)`. It has no
+  cancel, no future and no result.
+- `watch()` returns a move-only `ProgressWatch`. The callback first gets the latest
+  progress (a job reports `{0, n}` inside `fetch()`, before anyone can watch), then every
+  later change in order. Each call is queued to `context` and never made from inside the
+  job, so the callback may cancel the fetch through its `KeptChain`, start another fetch,
+  or destroy the watch. Destroying the watch or the context ends the calls, including
+  calls already queued.
+- The caller, `context` and the head share one thread, as for `keep()`; anything else
+  ends the process (`qFatal`). The job, the watch and every call are then on the
+  `Network`'s thread, so the job's `detail::ProgressFeed` needs no lock.
+- Because calls are queued, a change can arrive after the kept stage has run, as the
+  last `{n, n}` usually does. An owner that has moved on ignores it (`SelectionFetch`
+  maps progress only while `Loading` for the current generation) or destroys the watch
+  first.
+- A head with no job behind it (a cache hit, finished at once) reports nothing.
+
+The job no longer sets the promise's progress (`QFutureInterface::setProgressValue`).
+Qt drops a value that follows the previous one within 40 ms (its limit of 25 reports per
+second), so the last `3 of 5` before a pause could be lost. A `QFutureWatcher` on a copy
+of the head would also give its holder `cancel()`. `test_progress.cpp` pins every
+property above, including the CLI's use: `head.progress().watch(*this, f)` and then
+`keep(std::move(head), *this, g)`, as `launch_more` will do (G15).
 
 **Destruction.** `~Network` moves its jobs out and shuts each down (its exchanges
 aborted, its tasks stopped, its promise cancelled and finished) before the transport

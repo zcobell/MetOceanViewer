@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The settings file as values (mov/view/settings.hpp; docs/gui-design.md
+// §4.10): each codec's round trip and bad values, the reader's defaults and
+// problems, and parse_user_settings against serialize_user_settings. The
+// sample keys below stand for the ones each work package adds; when a real
+// key arrives, its rows join the last cases.
+
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "mov/view/settings.hpp"
+
+namespace {
+
+using namespace mov::view;
+
+enum class Shade : std::uint8_t { system, light, dark };
+
+constexpr Choice shades{
+    std::array{std::pair{Shade::system, std::string_view{"System"}},
+               std::pair{Shade::light, std::string_view{"Light"}},
+               std::pair{Shade::dark, std::string_view{"Dark"}}}};
+constexpr IntegerIn<int> cache_mib{.min = 64, .max = 8192};
+
+/// A schema as the app's will be: defaults in the initializers.
+struct Sample {
+  Shade shade = Shade::system;
+  bool enabled = true;
+  int cache = 2048;
+  friend bool operator==(const Sample&, const Sample&) = default;
+};
+
+struct ParsedSample {
+  Sample sample;
+  std::vector<SettingProblem> problems;
+};
+
+ParsedSample parse_sample(const SettingsEntries& entries) {
+  SettingsReader reader{entries};
+  const Sample defaults;
+  Sample sample{
+      .shade = reader.read("look/shade", shades, defaults.shade),
+      .enabled = reader.read("updates/enabled", Flag{}, defaults.enabled),
+      .cache = reader.read("map/cacheMiB", cache_mib, defaults.cache)};
+  return {.sample = sample, .problems = std::move(reader).problems()};
+}
+
+SettingsEntries serialize_sample(const Sample& s) {
+  return {{"look/shade", shades.format(s.shade)},
+          {"updates/enabled", Flag::format(s.enabled)},
+          {"map/cacheMiB", IntegerIn<int>::format(s.cache)}};
+}
+
+SettingProblem rejected(std::string key, std::string value, ValueFault fault) {
+  return {.key = std::move(key),
+          .what = SettingRejected{.value = std::move(value), .fault = fault}};
+}
+
+}  // namespace
+
+TEST_CASE("Choice reads each token exactly and writes it back",
+          "[view][settings]") {
+  CHECK(shades.parse("Dark") == Shade::dark);
+  CHECK(shades.parse("System") == Shade::system);
+  CHECK(shades.parse("dark") == std::unexpected{ValueFault::unreadable});
+  CHECK(shades.parse(" Dark") == std::unexpected{ValueFault::unreadable});
+  CHECK(shades.parse("") == std::unexpected{ValueFault::unreadable});
+  for (const Shade s : {Shade::system, Shade::light, Shade::dark}) {
+    CHECK(shades.parse(shades.format(s)) == s);
+  }
+}
+
+TEST_CASE("Flag reads true and false only", "[view][settings]") {
+  CHECK(Flag::parse("true") == true);
+  CHECK(Flag::parse("false") == false);
+  CHECK(Flag::parse("1") == std::unexpected{ValueFault::unreadable});
+  CHECK(Flag::parse("True") == std::unexpected{ValueFault::unreadable});
+  CHECK(Flag::format(true) == "true");
+  CHECK(Flag::format(false) == "false");
+}
+
+TEST_CASE("IntegerIn reads decimal integers inside its range",
+          "[view][settings]") {
+  CHECK(cache_mib.parse("64") == 64);
+  CHECK(cache_mib.parse("8192") == 8192);
+  CHECK(cache_mib.parse("63") == std::unexpected{ValueFault::out_of_range});
+  CHECK(cache_mib.parse("8193") == std::unexpected{ValueFault::out_of_range});
+  CHECK(cache_mib.parse("-1") == std::unexpected{ValueFault::out_of_range});
+  CHECK(cache_mib.parse("99999999999999999999") ==
+        std::unexpected{ValueFault::out_of_range});
+  CHECK(cache_mib.parse("") == std::unexpected{ValueFault::unreadable});
+  CHECK(cache_mib.parse("2 GiB") == std::unexpected{ValueFault::unreadable});
+  CHECK(cache_mib.parse("+100") == std::unexpected{ValueFault::unreadable});
+  CHECK(cache_mib.parse("0x100") == std::unexpected{ValueFault::unreadable});
+  CHECK(cache_mib.parse("100 ") == std::unexpected{ValueFault::unreadable});
+  CHECK(cache_mib.parse(IntegerIn<int>::format(4096)) == 4096);
+  constexpr IntegerIn<std::int64_t> any{
+      .min = std::numeric_limits<std::int64_t>::min(),
+      .max = std::numeric_limits<std::int64_t>::max()};
+  CHECK(any.parse("-9223372036854775808") ==
+        std::numeric_limits<std::int64_t>::min());
+  CHECK(any.parse("9223372036854775808") ==
+        std::unexpected{ValueFault::out_of_range});
+}
+
+TEST_CASE("a reader takes the stored values and reports nothing",
+          "[view][settings]") {
+  const ParsedSample parsed = parse_sample({{"look/shade", "Dark"},
+                                            {"updates/enabled", "false"},
+                                            {"map/cacheMiB", "512"}});
+  CHECK(parsed.sample ==
+        Sample{.shade = Shade::dark, .enabled = false, .cache = 512});
+  CHECK(parsed.problems.empty());
+}
+
+TEST_CASE("a missing key takes its default and is reported, quietly",
+          "[view][settings]") {
+  const ParsedSample parsed = parse_sample({});
+  CHECK(parsed.sample == Sample{});
+  REQUIRE(parsed.problems.size() == 3);
+  CHECK(parsed.problems[0] ==
+        SettingProblem{.key = "look/shade", .what = SettingMissing{}});
+  CHECK(parsed.problems[1].key == "updates/enabled");
+  CHECK(parsed.problems[2].key == "map/cacheMiB");
+  for (const SettingProblem& p : parsed.problems) {
+    CHECK(not worth_telling(p));
+  }
+}
+
+TEST_CASE("each bad value takes its key's default and is reported",
+          "[view][settings]") {
+  const ParsedSample parsed = parse_sample({{"look/shade", "Purple"},
+                                            {"updates/enabled", "yes"},
+                                            {"map/cacheMiB", "16"},
+                                            {"other/key", "kept out"}});
+  CHECK(parsed.sample == Sample{});
+  CHECK(parsed.problems ==
+        std::vector{rejected("look/shade", "Purple", ValueFault::unreadable),
+                    rejected("updates/enabled", "yes", ValueFault::unreadable),
+                    rejected("map/cacheMiB", "16", ValueFault::out_of_range)});
+  for (const SettingProblem& p : parsed.problems) {
+    CHECK(worth_telling(p));
+  }
+}
+
+TEST_CASE("one bad value leaves the other keys' values", "[view][settings]") {
+  const ParsedSample parsed = parse_sample({{"look/shade", "Light"},
+                                            {"updates/enabled", "maybe"},
+                                            {"map/cacheMiB", "100"}});
+  CHECK(parsed.sample ==
+        Sample{.shade = Shade::light, .enabled = true, .cache = 100});
+  CHECK(parsed.problems == std::vector{rejected("updates/enabled", "maybe",
+                                                ValueFault::unreadable)});
+}
+
+TEST_CASE("serialize then parse gives back every value", "[view][settings]") {
+  for (const Shade shade : {Shade::system, Shade::light, Shade::dark}) {
+    for (const bool enabled : {true, false}) {
+      for (const int cache : {64, 2048, 8192}) {
+        const Sample sample{.shade = shade, .enabled = enabled, .cache = cache};
+        const ParsedSample back = parse_sample(serialize_sample(sample));
+        CHECK(back.sample == sample);
+        CHECK(back.problems.empty());
+      }
+    }
+  }
+}
+
+TEST_CASE("the user's settings round-trip, and unknown keys are ignored",
+          "[view][settings]") {
+  for (const bool updates : {true, false}) {
+    const UserSettings settings{.preferences = {.updates_enabled = updates},
+                                .remembered = {}};
+    const ParsedSettings back =
+        parse_user_settings(serialize_user_settings(settings));
+    CHECK(back.settings == settings);
+    CHECK(back.problems.empty());
+  }
+  // A newer version's key: neither used nor reported.
+  SettingsEntries newer = serialize_user_settings(UserSettings{});
+  newer.emplace("future/feature", "on");
+  const ParsedSettings parsed = parse_user_settings(newer);
+  CHECK(parsed.settings == UserSettings{});
+  CHECK(parsed.problems.empty());
+}
+
+TEST_CASE("the user's settings: the file's text, defaults and bad values",
+          "[view][settings]") {
+  CHECK(serialize_user_settings(UserSettings{}) ==
+        SettingsEntries{{"updates/enabled", "true"}});
+  CHECK(parse_user_settings({{"updates/enabled", "false"}})
+            .settings.preferences.updates_enabled == false);
+
+  // A first run: every default, every key missing, nothing worth telling.
+  const ParsedSettings first = parse_user_settings({});
+  CHECK(first.settings == UserSettings{});
+  CHECK(first.settings.preferences.updates_enabled);  // decision 76
+  CHECK(first.problems ==
+        std::vector{SettingProblem{.key = "updates/enabled",
+                                   .what = SettingMissing{}}});
+
+  const ParsedSettings bad = parse_user_settings({{"updates/enabled", "no"}});
+  CHECK(bad.settings == UserSettings{});
+  CHECK(bad.problems ==
+        std::vector{rejected("updates/enabled", "no", ValueFault::unreadable)});
+}

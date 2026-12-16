@@ -5,7 +5,8 @@ import QtQuick
 import MetOceanViewer
 
 // app's types as QML sees them (src/ui/qml_types/app_types.hpp): the object
-// type AppState as a required property, and the structured value type
+// type AppState as a required property, its NotificationListModel, and the
+// structured value type
 // geoPoint written as a JavaScript object, kept in a property and passed to
 // a C++ method, as the map will hand positions to the app.
 Item {
@@ -13,6 +14,7 @@ Item {
 
     required property AppState appState
     required property PointSink sink
+    readonly property NotificationListModel notifications: probe.appState.notifications
 
     property geoPoint home: ({
             lat: 34.0,

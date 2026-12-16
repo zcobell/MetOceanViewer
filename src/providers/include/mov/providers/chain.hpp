@@ -11,6 +11,7 @@
 // - keep(head, context, f): the one way to consume a Head. It attaches f
 //   with `context` on the same thread and returns the KeptChain.
 // - KeptChain::cancel(): stops the fetch unless the chain has finished.
+// - Head<T>::progress(): the fetch's progress, read-only (progress.hpp).
 //
 // A future of a pool task (run_guarded, CatalogStore::load, a
 // SerialQueue's Posted) is not a Head, so it cannot be kept, and a chain
@@ -20,9 +21,12 @@
 #include <QObject>
 #include <QThread>
 #include <QtGlobal>
+#include <memory>
 #include <optional>
 #include <type_traits>
 #include <utility>
+
+#include "mov/providers/progress.hpp"
 
 namespace mov::providers {
 
@@ -47,13 +51,24 @@ class Head {
   Head& operator=(Head&&) noexcept = default;
   ~Head() = default;
 
+  /// The fetch's progress, read-only: take it before keep() consumes the
+  /// head, and watch it there (ProgressView::watch). A job's head reports
+  /// its units; any other head (a cache hit) reports nothing.
+  [[nodiscard]] ProgressView progress() const {
+    return ProgressView{progress_, thread_};
+  }
+
  private:
   friend struct detail::HeadAccess;
-  Head(QFuture<T> future, const QThread* thread) noexcept
-      : future_{std::move(future)}, thread_{thread} {}
+  Head(QFuture<T> future, const QThread* thread,
+       std::shared_ptr<detail::ProgressFeed> progress) noexcept
+      : future_{std::move(future)},
+        thread_{thread},
+        progress_{std::move(progress)} {}
 
   QFuture<T> future_;
   const QThread* thread_;
+  std::shared_ptr<detail::ProgressFeed> progress_;
 };
 
 /// The future of a stage kept on a Head, and the way to stop it.
@@ -121,10 +136,12 @@ class KeptChain {
 namespace detail {
 
 struct HeadAccess {
+  /// A head finishing on `thread`, with the job's progress, or none.
   template <class T>
-  [[nodiscard]] static Head<T> make(QFuture<T> future,
-                                    const QThread* thread) noexcept {
-    return Head<T>{std::move(future), thread};
+  [[nodiscard]] static Head<T> make(
+      QFuture<T> future, const QThread* thread,
+      std::shared_ptr<detail::ProgressFeed> progress = nullptr) noexcept {
+    return Head<T>{std::move(future), thread, std::move(progress)};
   }
   template <class T>
   [[nodiscard]] static QFuture<T> future(Head<T>&& head) noexcept {

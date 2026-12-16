@@ -362,7 +362,9 @@ still has (PD §6.4).
    mount) never polls, so the join is unbounded then; accepted for now.
 2. **Settings writer:** stop the debounce timer, `clear()` the queued writes (not the running
    one), enqueue the final snapshot (D87), then the join, which runs it. Destroying the queue
-   never cancels the final write.
+   never cancels the final write. The snapshot is skipped when nothing changed since the file
+   was read and every earlier write is confirmed, so an untouched file keeps a value this
+   version rejects (a newer version's).
 
 **Blocking and the house rule.** D87's settings read in `main()` is the one blocking I/O while
 the app runs. The queue joins happen in teardown, after the event loop has returned, with no
@@ -412,11 +414,13 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
   declaration order is the teardown order of §3.4. A member that owns a `SerialQueue` gets its
   teardown steps in an explicit destructor body. The `Network` is declared after the members it
   uses, so it goes first and shuts its jobs down before its transport (PD §6.4).
-- **Tests with a fake transport behind the real window** (the offline and quit tier of §8)
-  need an injection seam. It will be a `CompositionRoot(AppServicesOptions)` constructor, where
-  the options carry the transport factory, the clock and timer source, and the directories,
-  as `cli::qt::RunnerConfig` does for the CLI. Not built in G0; the first test that needs it
-  adds it.
+- **The injection seam** is `CompositionRoot(AppServicesOptions)` (G5): the settings file,
+  the catalog cache directory and the transport factory, as `cli::qt::RunnerConfig` does for
+  the CLI. `AppServicesOptions::for_user()` is the application's (QSettings' user-scope INI
+  file, `CatalogStore::default_cache_dir()`, `QnamTransport`); `in_directory(dir)` puts both
+  files in a scratch directory, for the render self-test and the tests, which must not touch
+  the user's. The clock and timer source are not injected yet: the first test that needs a
+  `ManualTime` behind the real window adds them.
 - **Cancellation on destruction:** a view-model's destructor does not need `cancelChain()`.
   Destroying the context drops its continuations, and the `Network`'s destruction cancels
   the jobs.
@@ -500,7 +504,7 @@ emit `requestEdited`, so no edge returns to `SelectionFetch`. A test asserts tha
 - `pending_` (a `KeptChain`, §3.4 rule 2);
 - the generation;
 - the stall timer;
-- the progress watcher.
+- the progress watch (`progress_`, a `ProgressWatch`).
 
 Its typed outcome is a variant: `Fetched{shared_ptr<const RawSeries>}`, `Failed{fetch::Failure}`,
 `Stalled`, `Cancelled`, or `NotOffered{QueryProblem}`. Every kept chain is a `KeptChain`:
@@ -509,7 +513,9 @@ the owner cancels it but never reads it.
 ```cpp
 void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // GUI thread
   Head<Result<RawSeries>> head = provider.fetch(request, options);  // Network's thread (GP)
-  watch_progress(head);                          // G5: see below
+  progress_ = head.progress().watch(*this, [this, gen](fetch::Progress p) {
+    on_progress(gen, p);                         // G5: see below
+  });
   const auto stage = ++stage_;
   KeptChain chain = keep(std::move(head), *this, [this, gen](QFuture<Result<RawSeries>> f) {
     auto result = take_finished(f);
@@ -526,7 +532,7 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
 - **`restart()`** first stops the current fetch:
   - `pending_.cancel()`;
   - stop the stall timer;
-  - reset the watcher with `setFuture(QFuture<void>{})`;
+  - drop the watch (`progress_ = {}`), which also drops its queued calls;
   - increment the generation.
 
   Then it builds the request. A `QueryProblem` gives `NotOffered`, and nothing is fetched.
@@ -545,10 +551,10 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   `Network`'s own limits still apply per exchange (30 s without a byte, the throughput floor,
   PD §5.3). The stall timer covers what they do not: waiting behind the origin gate and
   cool-downs. No deadline is set in `FetchOptions` (§12).
-- **Progress** (D82): `done of total` from the watcher, which G5 attaches to the head
-  through a read-only view that `Head` does not have yet (GP gave it none: a `QFuture` copy
-  would let the owner cancel outside `KeptChain`), mapped to the state only while it is
-  `Loading` for the current generation.
+- **Progress** (D82): `done of total` from a `ProgressWatch` on the head's read-only
+  `ProgressView` (G5, PD §6.4): `head.progress().watch(*this, f)` before `keep()`. Neither
+  can cancel or read the fetch. Calls are queued, so the last one may come after the stage;
+  progress is mapped to the state only while it is `Loading` for the current generation.
 - **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
   result has the current `StationRef` and query, `Details` shows it again. Otherwise the
   state is `Cancelled`, which has a Retry button.
@@ -634,14 +640,18 @@ Errors stay values up to `app`. `app::to_message` builds `Message{title, body, d
 `fetch::describe` (PD §6.9), `io::Error`, `RefreshProblem` and `QueryProblem`. QML shows
 messages as plain text only.
 
-`NotificationListModel` holds toasts, shown bottom center:
+`NotificationListModel` holds toasts, shown bottom center. Its rows are the visible toasts
+(roles `kind`, `title`, `body`, `details`, `actions`); QML calls `dismiss(row)` and
+`act(row, action)`, which check the indices.
 - **Kinds:** info, success, warning, error.
 - **Lifetime:** errors stay until dismissed; the others leave after 6 s (from `TimerSource`).
 - **Limit:** at most three are visible; a fourth waits.
 - **Announcement:** each new toast is announced (`Accessible.announce`).
 
 A toast action is `{label, QPointer<ToastSource> source, ActionId, std::uint64_t token}`.
-`ToastSource` is a small `QObject` interface: `act(ActionId, token)` and `withdraw(token)`.
+`ToastSource` is a small `QObject` interface: `act(ActionId, token)`, which the model calls
+after closing the toast, and `withdraw(token)`, which signals `withdrawn(token)` to the
+model.
 - The source checks the token, which is the generation of the request the toast is about,
   before acting.
 - When the request is superseded, the source withdraws the toast.
@@ -748,20 +758,27 @@ statuses; its options pane stays empty until Phase 6.
 **Three parts:**
 - **`view::parse_user_settings`** takes the file's key/value strings and returns
   `UserSettings` plus a list of problems. A missing or out-of-range value takes its default
-  and is reported as a problem. `view::serialize_user_settings` is its inverse. Both are
-  tested exhaustively in `view`.
+  and is reported as a problem: `SettingMissing`, or `SettingRejected{value, fault}` for a
+  value that is unreadable or out of range. `view::serialize_user_settings` is its inverse.
+  Both are tested exhaustively in `view`. Each key is one `SettingsReader::read` with a codec
+  (`Choice`, `Flag`, `IntegerIn`; `mov/view/settings.hpp` says how to add one).
 - **`SettingsStore`** (app) holds the current `UserSettings`, applies changes on the GUI
   thread and notifies.
 - **`SettingsWriter`** (app) schedules writes on the settings queue.
 
-**Reading.** `main()` reads the file once, synchronously (D87, `IniFormat`, user scope).
-Problems become one toast after startup.
+**Reading.** `main()` reads the file once, synchronously (D87, `IniFormat`, user scope), as
+`AppServices` is made (`app::read_settings_file`). Problems become one toast after startup
+(`settings_read_toast`, posted by `AppState`): an unreadable file, or the rejected values
+listed in its details. A missing key is not told: every key is missing on a first run.
 
 **Writing:**
 - **Debounce:** a change is written after a 500 ms quiet period (`TimerSource`), last write
   wins.
 - **`flush()`** returns `QFuture<expected<void, SettingsWriteError>>`, built from
-  `QSettings::status()` after `sync()`. A failure raises one toast per session.
+  `QSettings::status()` after `sync()`. A failure raises one toast per session (the writer's
+  `writeFailed` fires once; `AppState` posts the toast).
+- **Each write** sets every key `serialize_user_settings` names and leaves the others, so a
+  newer version's keys survive.
 - **At quit:** the teardown order of §3.4. The writer stops the debounce, clears queued
   writes (not the running one) and enqueues the final snapshot. The settings queue's join runs
   it, and the queue's destructor never cancels it (D87).
@@ -778,7 +795,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `map/tileCacheMiB` | 64–8192 | 2048 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user default, seeds a session | G10a |
 | `defaults/displayZone` | IANA id | the system zone | preference | user default, seeds a session | G10a |
-| `updates/enabled` | bool | true (D76) | preference | user | G12 |
+| `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
 | `state/updates` | last check, ETag, outcome | none | remembered | user | G12 |
