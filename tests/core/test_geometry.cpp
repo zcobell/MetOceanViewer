@@ -336,7 +336,7 @@ TEST_CASE("square_root: correctly rounded, bit for bit std::sqrt",
     SplitMix rng{20261215};
     int checked = 0;
     while (checked < 1'000'000) {
-      const double v = std::bit_cast<double>(rng.next() >> 1U);
+      const auto v = std::bit_cast<double>(rng.next() >> 1U);
       if (not core::detail::is_finite(v)) {
         continue;
       }

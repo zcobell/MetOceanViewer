@@ -90,8 +90,8 @@ Selected<P> nearest(const io::Catalog<P>& catalog, const Near& near,
   // The nearest offered entry; of equally near ones, the first in the
   // catalog (by id).
   struct Candidate {
-    core::Length distance;
-    std::size_t position;
+    core::Length distance{};
+    std::size_t position{};
   };
   Selected<P> out;
   std::optional<Candidate> best;

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <numbers>
+#include <type_traits>
 
 // Floating-point helpers that are constexpr on every supported toolchain.
 // std::fabs and std::llround (P0533) are not constant expressions on Clang 20
@@ -156,7 +157,10 @@ inline void square_root_of_negative_or_non_finite() noexcept {}
 /// negative or non-finite v is a precondition violation; in a constant
 /// expression it does not compile.
 [[nodiscard]] constexpr double square_root(double v) noexcept {
-  if consteval {
+  // Not `if consteval`: clang-tidy 20's static analyzer dereferences the
+  // missing condition of an `if consteval` when a report's path crosses it
+  // and crashes (tests/core/test_geometry_constexpr.cpp, relaxed variant).
+  if (std::is_constant_evaluated()) {
     if (not is_finite(v) or v < 0.0) {
       square_root_of_negative_or_non_finite();
     }
