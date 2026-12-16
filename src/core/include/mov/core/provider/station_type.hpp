@@ -96,8 +96,24 @@ inline constexpr std::array station_type_table{
 
 /// The provider whose stations have the type.
 [[nodiscard]] constexpr DataSource source_of(StationType t) noexcept {
-  return info(t).source;
+  switch (t) {
+    case StationType::coops_water_level:
+    case StationType::coops_met:
+    case StationType::coops_air_gap:
+    case StationType::coops_predictions:
+      return DataSource::noaa_coops;
+    case StationType::usgs_stream:
+      return DataSource::usgs;
+    case StationType::ndbc_buoy:
+    case StationType::ndbc_fixed:
+      break;
+  }
+  return DataSource::ndbc;
 }
+static_assert(std::ranges::all_of(station_type_table,
+                                  [](const StationTypeInfo& row) {
+                                    return source_of(row.type) == row.source;
+                                  }));
 
 namespace detail {
 
@@ -181,20 +197,17 @@ parse_station_type(std::string_view token) noexcept {
 /// with none of these.
 [[nodiscard]] constexpr TypeSet station_types(
     const Capabilities<provider::Coops>& caps) noexcept {
-  TypeSet types;
-  if (not caps.observed.empty()) {
-    types.insert(StationType::coops_water_level);
-  }
-  if (not caps.met.empty()) {
-    types.insert(StationType::coops_met);
-  }
-  if (caps.air_gap) {
-    types.insert(StationType::coops_air_gap);
-  }
-  if (types.empty() and caps.predictions == coops::Predictions::any_interval) {
-    types.insert(StationType::coops_predictions);
-  }
-  return types;
+  const auto when = [](bool has, StationType t) {
+    return has ? TypeSet{t} : TypeSet{};
+  };
+  const TypeSet sensors =
+      when(not caps.observed.empty(), StationType::coops_water_level) |
+      when(not caps.met.empty(), StationType::coops_met) |
+      when(caps.air_gap, StationType::coops_air_gap);
+  return sensors.empty() and
+                 caps.predictions == coops::Predictions::any_interval
+             ? TypeSet{StationType::coops_predictions}
+             : sensors;
 }
 
 /// Every USGS site is a stream gauge.
@@ -203,12 +216,22 @@ parse_station_type(std::string_view token) noexcept {
   return TypeSet{StationType::usgs_stream};
 }
 
-/// An NDBC station is a buoy when its platform type is exactly "buoy", else
-/// a fixed station (an empty platform type included).
+/// The NDBC platform types (activestations.xml `type`) of buoys (decision
+/// 70): moored buoys, the TAO array, DART buoys (those with only DART data
+/// are not in the catalog, decision 39) and uncrewed surface vehicles. The
+/// fixed ones are C-MAN stations (`fixed`), oil rigs (`oilrig`) and
+/// `other`.
+inline constexpr std::array<std::string_view, 4> ndbc_buoy_platforms{
+    "buoy", "tao", "dart", "usv"};
+
+/// An NDBC station is a buoy when its platform type is one of
+/// ndbc_buoy_platforms (exactly: no case folding), else a fixed station. A
+/// platform type the list does not have, an empty one included, is fixed.
 [[nodiscard]] constexpr TypeSet station_types(
     const Capabilities<provider::Ndbc>& caps) noexcept {
-  return caps.platform_type.view() == "buoy" ? TypeSet{StationType::ndbc_buoy}
-                                             : TypeSet{StationType::ndbc_fixed};
+  return std::ranges::contains(ndbc_buoy_platforms, caps.platform_type.view())
+             ? TypeSet{StationType::ndbc_buoy}
+             : TypeSet{StationType::ndbc_fixed};
 }
 
 }  // namespace mov::core

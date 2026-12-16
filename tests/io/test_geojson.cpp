@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The GeoJSON writer (mov/io/geojson.hpp): its golden file, and its output
-// parsed back with nlohmann/json (tests may include it; src may not outside
-// src/io/json/).
+// The GeoJSON writer (mov/io/geojson.hpp): property names and schemas, its
+// golden file, and its output parsed back with nlohmann/json (tests may
+// include it; src may not outside src/io/json/), as an ordered_json so the
+// order of the properties is checked too.
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
@@ -11,13 +12,16 @@
 #include <cstdint>
 #include <expected>
 #include <fstream>
+#include <initializer_list>
 #include <ios>
 #include <limits>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "mov/core/geo.hpp"
@@ -28,10 +32,14 @@
 namespace core = mov::core;
 namespace io = mov::io;
 
-using io::BoolProperty;
 using io::PointFeature;
 using io::PropertyName;
 using io::PropertyNameError;
+using io::PropertySchema;
+using io::PropertySchemaError;
+using io::PropertyValues;
+using io::ValueOutsideSchema;
+using Json = nlohmann::ordered_json;
 
 namespace {
 
@@ -47,13 +55,26 @@ PropertyName name(std::string_view text) {
   return *n;
 }
 
-BoolProperty flag(std::string_view text, bool value) {
-  return {.name = name(text), .value = value};
+PropertySchema schema(std::initializer_list<std::string_view> texts) {
+  std::vector<PropertyName> names;
+  for (const std::string_view t : texts) {
+    names.push_back(name(t));
+  }
+  auto made = PropertySchema::make(names);
+  REQUIRE(made.has_value());
+  return *std::move(made);
+}
+
+std::string format(const PropertySchema& s,
+                   std::span<const PointFeature> features) {
+  auto text = io::format_point_features(s, features);
+  REQUIRE(text.has_value());
+  return *std::move(text);
 }
 
 /// The parsed document; fails the test unless it is a FeatureCollection.
-nlohmann::json parse(const std::string& text) {
-  nlohmann::json doc = nlohmann::json::parse(text, nullptr, false);
+Json parse(const std::string& text) {
+  Json doc = Json::parse(text, nullptr, false);
   REQUIRE_FALSE(doc.is_discarded());
   REQUIRE(doc.is_object());
   REQUIRE(doc.size() == 2);
@@ -62,33 +83,39 @@ nlohmann::json parse(const std::string& text) {
   return doc;
 }
 
-/// Feature `f` of `doc` against `expected`: a Point at its longitude and
-/// latitude, exactly, and the properties `want` in order.
-void check_feature(const nlohmann::json& f, const core::Location& location,
-                   std::span<const BoolProperty> want) {
+/// Feature `f` of a document against `feature`: a Point at its longitude
+/// and latitude, exactly, and its present values in schema order.
+void check_feature(const Json& f, const PropertySchema& s,
+                   const PointFeature& feature) {
   REQUIRE(f.is_object());
   CHECK(f.size() == 3);
   CHECK(f["type"] == "Feature");
-  const nlohmann::json& geometry = f["geometry"];
+  const Json& geometry = f["geometry"];
   CHECK(geometry.size() == 2);
   CHECK(geometry["type"] == "Point");
-  const nlohmann::json& xy = geometry["coordinates"];
+  const Json& xy = geometry["coordinates"];
   REQUIRE(xy.is_array());
   REQUIRE(xy.size() == 2);
   REQUIRE(xy[0].is_number());
   REQUIRE(xy[1].is_number());
-  // Exact: the shortest text reads back as the same double (-0 as 0: a
-  // reader takes "-0" for the integer 0).
-  CHECK(xy[0].get<double>() == location.lon());
-  CHECK(xy[1].get<double>() == location.lat());
-  const nlohmann::json& properties = f["properties"];
+  // Exact: the shortest text reads back as the same double (-0 == 0).
+  CHECK(xy[0].get<double>() == feature.location.lon());
+  CHECK(xy[1].get<double>() == feature.location.lat());
+  const Json& properties = f["properties"];
   REQUIRE(properties.is_object());
-  REQUIRE(properties.size() == want.size());
-  for (const BoolProperty& p : want) {
-    const std::string key{p.name.view()};
-    REQUIRE(properties.contains(key));
-    CHECK(properties[key] == p.value);
+  auto written = properties.items().begin();
+  for (std::size_t c = 0; c < s.names().size(); ++c) {
+    const std::optional<bool> value = feature.values.at(c);
+    if (not value) {
+      CHECK_FALSE(properties.contains(std::string{s.names()[c].view()}));
+      continue;
+    }
+    REQUIRE(written != properties.items().end());
+    CHECK(written.key() == s.names()[c].view());  // in schema order
+    CHECK(written.value() == *value);
+    ++written;
   }
+  CHECK(written == properties.items().end());
 }
 
 void check_golden(const std::string& actual, std::string_view file) {
@@ -119,51 +146,76 @@ TEST_CASE("a property name is a lower-case identifier", "[io][geojson]") {
     CHECK(PropertyName::make(bad) ==
           std::unexpected{PropertyNameError::invalid_character});
   }
-  STATIC_REQUIRE(PropertyName::make("active")->view() == "active");
-  STATIC_REQUIRE(*PropertyName::make("met") == *PropertyName::make("met"));
-  STATIC_REQUIRE(*PropertyName::make("met") != *PropertyName::make("me"));
+}
+
+TEST_CASE("a schema names each property once", "[io][geojson]") {
+  const PropertySchema s = schema({"water_level", "met", "active"});
+  CHECK(s.names().size() == 3);
+  CHECK(s.column(name("met")) == 1);
+  CHECK_FALSE(s.column(name("stream")).has_value());
+  CHECK(s == schema({"water_level", "met", "active"}));
+  CHECK_FALSE(s == schema({"met", "water_level", "active"}));
+  const PropertySchema none = schema({});
+  CHECK(none.names().empty());
+  // A name twice is refused, not deduplicated.
+  const std::array twice{name("met"), name("active"), name("met")};
+  CHECK(PropertySchema::make(twice) ==
+        std::unexpected{PropertySchemaError::duplicate});
+  // At most max_properties.
+  std::vector<PropertyName> many;
+  for (std::size_t i = 0; i <= PropertySchema::max_properties; ++i) {
+    many.push_back(name("p" + std::to_string(i)));
+  }
+  CHECK(PropertySchema::make(
+            std::span{many}.first(PropertySchema::max_properties))
+            .has_value());
+  CHECK(PropertySchema::make(many) ==
+        std::unexpected{PropertySchemaError::too_many});
 }
 
 TEST_CASE("points are written as their golden GeoJSON", "[io][geojson]") {
-  const std::array gauge{flag("water_level", true), flag("met", true)};
-  const std::array ended{flag("stream", true), flag("active", false)};
+  const PropertySchema s = schema({"water_level", "met", "stream", "active"});
   const std::array features{
-      PointFeature{.location = at(30.4044, -87.2112), .properties = gauge},
-      PointFeature{.location = at(29.58, -96.417222), .properties = ended},
+      PointFeature{.location = at(30.4044, -87.2112),
+                   .values = {true, true, std::nullopt, std::nullopt}},
+      PointFeature{.location = at(29.58, -96.417222),
+                   .values = {std::nullopt, std::nullopt, true, false}},
       // No properties; the antimeridian (-180 is normalized to 180).
-      PointFeature{.location = at(-14.28, -180.0), .properties = {}},
-      // A whole number and negative zero; the pole.
-      PointFeature{.location = at(90.0, -0.0), .properties = {}},
+      PointFeature{.location = at(-14.28, -180.0), .values = {}},
+      // A whole number and negative zero, written as 0; the pole.
+      PointFeature{.location = at(90.0, -0.0), .values = {}},
+      PointFeature{.location = at(-0.0, 1.5), .values = {}},
   };
-  const std::string text = io::format_point_features(features);
+  const std::string text = format(s, features);
   check_golden(text, "points.geojson");
 
-  const nlohmann::json doc = parse(text);
+  const Json doc = parse(text);
   REQUIRE(doc["features"].size() == features.size());
   for (std::size_t i = 0; i < features.size(); ++i) {
     CAPTURE(i);
-    check_feature(doc["features"][i], features[i].location,
-                  features[i].properties);
+    check_feature(doc["features"][i], s, features[i]);
   }
 }
 
 TEST_CASE("no points are an empty collection", "[io][geojson]") {
-  const std::string text = io::format_point_features({});
+  const std::string text = format(schema({"active"}), {});
   CHECK(text == R"({"type":"FeatureCollection","features":[]})");
   CHECK(parse(text)["features"].empty());
 }
 
-TEST_CASE("of two properties with one name the first is written",
-          "[io][geojson]") {
-  const std::array twice{flag("met", true), flag("active", false),
-                         flag("met", false), flag("active", true)};
+TEST_CASE("a value past the schema is refused", "[io][geojson]") {
+  const PropertySchema s = schema({"met", "active"});
+  PropertyValues outside{};
+  outside.at(3) = false;
   const std::array features{
-      PointFeature{.location = at(1.0, 2.0), .properties = twice}};
-  const std::string text = io::format_point_features(features);
-  CHECK(text.find(R"("properties":{"met":true,"active":false}})") !=
-        std::string::npos);
-  check_feature(parse(text)["features"][0], features[0].location,
-                std::span{twice}.first(2));
+      PointFeature{.location = at(1.0, 2.0), .values = {true, false}},
+      PointFeature{.location = at(1.0, 2.0), .values = outside},
+      PointFeature{.location = at(1.0, 2.0), .values = {true, true, true}}};
+  CHECK(io::format_point_features(s, features) ==
+        std::unexpected{ValueOutsideSchema{.feature = 1, .column = 3}});
+  CHECK(io::format_point_features(s, std::span{features}.first(1)).has_value());
+  CHECK(io::format_point_features(schema({}), std::span{features}.first(1)) ==
+        std::unexpected{ValueOutsideSchema{.feature = 0, .column = 0}});
 }
 
 TEST_CASE("random points read back exactly, in input order", "[io][geojson]") {
@@ -174,41 +226,36 @@ TEST_CASE("random points read back exactly, in input order", "[io][geojson]") {
   const auto unit = [&bits] {
     return static_cast<double>(bits() >> 11) * 0x1.0p-53;  // [0, 1)
   };
-  const std::array names{name("water_level"), name("met"), name("air_gap"),
-                         name("predictions"), name("active")};
+  const PropertySchema s =
+      schema({"water_level", "met", "air_gap", "predictions", "active"});
   constexpr std::size_t count = 2'000;
-  std::vector<core::Location> locations;
-  std::vector<std::vector<BoolProperty>> properties(count);
-  locations.reserve(count);
+  std::vector<PointFeature> features;
+  features.reserve(count + 4);
   for (std::size_t i = 0; i < count; ++i) {
-    locations.push_back(at((unit() * 180.0) - 90.0, (unit() * 360.0) - 180.0));
+    PointFeature f{
+        .location = at((unit() * 180.0) - 90.0, (unit() * 360.0) - 180.0),
+        .values = {}};
     const std::uint64_t mask = bits();
-    for (std::size_t k = 0; k < names.size(); ++k) {
-      if (((mask >> k) & 1U) != 0) {
-        properties[i].push_back(
-            {.name = names[k], .value = ((mask >> (k + 8)) & 1U) != 0});
+    for (std::size_t c = 0; c < s.names().size(); ++c) {
+      if (((mask >> c) & 1U) != 0) {
+        f.values.at(c) = ((mask >> (c + 8)) & 1U) != 0;
       }
     }
+    features.push_back(f);
   }
   // Extremes of the double: the smallest subnormal, the extremes of the
   // range, a value with all 17 significant digits.
-  const std::array extremes{at(std::numeric_limits<double>::denorm_min(),
-                               -std::numeric_limits<double>::denorm_min()),
-                            at(-90.0, 180.0),
-                            at(89.99999999999999, -179.99999999999997),
-                            at(0.1 + 0.2, 1e-300)};
-  locations.insert(locations.end(), extremes.begin(), extremes.end());
-  properties.resize(locations.size());
-
-  std::vector<PointFeature> features;
-  features.reserve(locations.size());
-  for (std::size_t i = 0; i < locations.size(); ++i) {
-    features.push_back({.location = locations[i], .properties = properties[i]});
+  for (const core::Location& extreme :
+       {at(std::numeric_limits<double>::denorm_min(),
+           -std::numeric_limits<double>::denorm_min()),
+        at(-90.0, 180.0), at(89.99999999999999, -179.99999999999997),
+        at(0.1 + 0.2, 1e-300)}) {
+    features.push_back({.location = extreme, .values = {true}});
   }
-  const nlohmann::json doc = parse(io::format_point_features(features));
+  const Json doc = parse(format(s, features));
   REQUIRE(doc["features"].size() == features.size());
   for (std::size_t i = 0; i < features.size(); ++i) {
     CAPTURE(i);
-    check_feature(doc["features"][i], locations[i], properties[i]);
+    check_feature(doc["features"][i], s, features[i]);
   }
 }

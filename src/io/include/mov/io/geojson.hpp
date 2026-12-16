@@ -8,14 +8,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "mov/core/geo.hpp"
 
 /// GeoJSON (RFC 7946) for the map's station sources (docs/gui-design.md
 /// section 5.2): points with boolean properties, written with std::format.
+/// Each collection names its properties once (PropertySchema); a feature
+/// holds a value per name.
 namespace mov::io {
 
 enum class PropertyNameError : std::uint8_t {
@@ -72,19 +77,78 @@ class PropertyName {
   std::uint8_t size_;
 };
 
-/// A boolean property of a feature.
-struct BoolProperty {
-  PropertyName name;
-  bool value;
-  friend constexpr bool operator==(const BoolProperty&,
-                                   const BoolProperty&) = default;
+enum class PropertySchemaError : std::uint8_t {
+  too_many,   // more than PropertySchema::max_properties names
+  duplicate,  // a name twice
 };
 
-/// A point and its properties, as format_point_features takes them. The
-/// span must outlive the call.
+/// The properties of every feature of a collection, by name and in order:
+/// column c of a feature's values is the property names()[c]. At most
+/// max_properties names, each once. Built only by make.
+class PropertySchema {
+ public:
+  /// Seven station types and `active` fit with room to spare.
+  static constexpr std::size_t max_properties = 16;
+
+  [[nodiscard]] static constexpr std::expected<PropertySchema,
+                                               PropertySchemaError>
+  make(std::span<const PropertyName> names) {
+    if (names.size() > max_properties) {
+      return std::unexpected{PropertySchemaError::too_many};
+    }
+    for (std::size_t i = 0; i < names.size(); ++i) {
+      if (std::ranges::contains(names.first(i), names[i])) {
+        return std::unexpected{PropertySchemaError::duplicate};
+      }
+    }
+    return PropertySchema{std::vector(names.begin(), names.end())};
+  }
+
+  [[nodiscard]] constexpr std::span<const PropertyName> names()
+      const& noexcept {
+    return names_;
+  }
+  std::span<const PropertyName> names() const&& = delete;
+
+  /// The column of a name; nullopt when the schema does not have it.
+  [[nodiscard]] constexpr std::optional<std::size_t> column(
+      const PropertyName& name) const noexcept {
+    const auto found = std::ranges::find(names_, name);
+    if (found == names_.end()) {
+      return std::nullopt;
+    }
+    return static_cast<std::size_t>(found - names_.begin());
+  }
+
+  friend constexpr bool operator==(const PropertySchema&,
+                                   const PropertySchema&) = default;
+
+ private:
+  explicit constexpr PropertySchema(std::vector<PropertyName> names)
+      : names_{std::move(names)} {}
+
+  std::vector<PropertyName> names_;
+};
+
+/// A feature's property values by schema column: true, false, or absent
+/// (nullopt: the feature has no such property, and it is not written).
+using PropertyValues =
+    std::array<std::optional<bool>, PropertySchema::max_properties>;
+
+/// A point and its property values, columns of the collection's schema.
 struct PointFeature {
   core::Location location;
-  std::span<const BoolProperty> properties;
+  PropertyValues values;
+  friend constexpr bool operator==(const PointFeature&,
+                                   const PointFeature&) = default;
+};
+
+/// A feature with a value in a column past its schema's names.
+struct ValueOutsideSchema {
+  std::size_t feature;
+  std::size_t column;
+  friend constexpr bool operator==(const ValueOutsideSchema&,
+                                   const ValueOutsideSchema&) = default;
 };
 
 /// A FeatureCollection of the points, on one line and without white space:
@@ -94,11 +158,13 @@ struct PointFeature {
 ///    "properties":{"water_level":true,"met":true}},...]}
 ///
 /// Feature i is features[i]. Coordinates are longitude then latitude, each
-/// in the shortest text that reads back as the same double. Properties are
-/// written in the given order; of two with one name the first is written
-/// and the second skipped, so a name appears once per feature. A feature
-/// without properties has "properties":{}.
-[[nodiscard]] std::string format_point_features(
-    std::span<const PointFeature> features);
+/// in the shortest text that reads back as the same double (-0 is written
+/// as 0). A feature's properties are its present values, in schema order;
+/// one without any has "properties":{}. ValueOutsideSchema, for the first
+/// feature with one, when a value is present in a column the schema has no
+/// name for.
+[[nodiscard]] std::expected<std::string, ValueOutsideSchema>
+format_point_features(const PropertySchema& schema,
+                      std::span<const PointFeature> features);
 
 }  // namespace mov::io

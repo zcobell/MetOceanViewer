@@ -113,8 +113,11 @@ enum class PredictionInterval : std::uint8_t {
 /// The common grid of observed and predicted levels fetched as a pair.
 enum class PairedGrid : std::uint8_t { six_minute, hourly };
 
+/// Required, like every member of a level kind and a met product: a
+/// default series would make a default LevelKind, and so a default product
+/// choice.
 struct ObservedLevel {
-  Observed series;
+  Required<Observed> series;
   friend constexpr bool operator==(ObservedLevel, ObservedLevel) = default;
 };
 struct PredictedLevel {
@@ -129,6 +132,7 @@ struct ObservedVsPredicted {
 };
 using LevelKind =
     std::variant<ObservedLevel, PredictedLevel, ObservedVsPredicted>;
+static_assert(not std::is_default_constructible_v<LevelKind>);
 
 /// Water level of any kind. The API requires a datum for every kind and has
 /// no neutral default, so the datum is Required: leaving it out does not

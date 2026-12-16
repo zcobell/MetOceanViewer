@@ -134,10 +134,7 @@ std::expected<void, std::string> coops_offer(
 /// The parameters of the map filter (decision 33): the catalog holds every
 /// instantaneous series of these, so it answers for them.
 bool catalog_decides(const cu::ParameterCode& parameter) {
-  constexpr std::array<std::string_view, 4> map_parameters{"00060", "00065",
-                                                           "62620", "62619"};
-  return std::ranges::find(map_parameters, parameter.view()) !=
-         map_parameters.end();
+  return std::ranges::contains(cu::map_parameters, parameter);
 }
 
 std::expected<void, std::string> usgs_offer(const io::CatalogEntry<Usgs>& entry,

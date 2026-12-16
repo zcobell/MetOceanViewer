@@ -178,16 +178,20 @@ TEST_CASE("every USGS site is a stream gauge",
 
 TEST_CASE("an NDBC station is a buoy by its platform type, else fixed",
           "[core][station_type][constexpr]") {
-  STATIC_REQUIRE(ndbc_types("buoy") == TypeSet{StationType::ndbc_buoy});
-  STATIC_REQUIRE(ndbc_types("fixed") == TypeSet{StationType::ndbc_fixed});
-  // The other platform types of activestations.xml (2026-12-15).
-  STATIC_REQUIRE(ndbc_types("oilrig") == TypeSet{StationType::ndbc_fixed});
-  STATIC_REQUIRE(ndbc_types("tao") == TypeSet{StationType::ndbc_fixed});
-  STATIC_REQUIRE(ndbc_types("dart") == TypeSet{StationType::ndbc_fixed});
-  STATIC_REQUIRE(ndbc_types("usv") == TypeSet{StationType::ndbc_fixed});
-  STATIC_REQUIRE(ndbc_types("other") == TypeSet{StationType::ndbc_fixed});
-  // Exact: no case folding, no trimming; and an empty type is fixed.
-  STATIC_REQUIRE(ndbc_types("Buoy") == TypeSet{StationType::ndbc_fixed});
-  STATIC_REQUIRE(ndbc_types("") == TypeSet{StationType::ndbc_fixed});
+  constexpr TypeSet buoy{StationType::ndbc_buoy};
+  constexpr TypeSet fixed{StationType::ndbc_fixed};
+  // The platform types of activestations.xml (2026-12-15), decision 70.
+  STATIC_REQUIRE(ndbc_types("buoy") == buoy);
+  STATIC_REQUIRE(ndbc_types("tao") == buoy);
+  STATIC_REQUIRE(ndbc_types("dart") == buoy);
+  STATIC_REQUIRE(ndbc_types("usv") == buoy);
+  STATIC_REQUIRE(ndbc_types("fixed") == fixed);
+  STATIC_REQUIRE(ndbc_types("oilrig") == fixed);
+  STATIC_REQUIRE(ndbc_types("other") == fixed);
+  // Exact: no case folding, no trimming; an unknown or empty type is fixed.
+  STATIC_REQUIRE(ndbc_types("Buoy") == fixed);
+  STATIC_REQUIRE(ndbc_types(" buoy") == fixed);
+  STATIC_REQUIRE(ndbc_types("glider") == fixed);
+  STATIC_REQUIRE(ndbc_types("") == fixed);
   STATIC_REQUIRE(within_provider<provider::Ndbc>(ndbc_types("buoy")));
 }

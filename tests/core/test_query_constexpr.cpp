@@ -6,20 +6,26 @@
 // and their problems, and the CO-OPS defaults (query_defaults.hpp).
 
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <optional>
+#include <ranges>
 #include <type_traits>
 #include <variant>
+#include <vector>
 
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/query_defaults.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/windows.hpp"
@@ -42,6 +48,7 @@ using coops::PredictedLevel;
 using coops::PredictionInterval;
 using coops::Predictions;
 using coops::ProductChoice;
+using coops::RequestProblem;
 using core::Between;
 using core::Latest;
 using core::QueryProblem;
@@ -51,7 +58,6 @@ using core::TimeRange;
 using core::WindowSpan;
 using mov::test::at_ms;
 using CoopsCaps = core::Capabilities<provider::Coops>;
-using NdbcCaps = core::Capabilities<provider::Ndbc>;
 
 namespace {
 
@@ -121,13 +127,13 @@ constexpr coops::Query query(ProductChoice product, Datum datum) {
   return {.range = Latest{.span = one_day}, .product = product, .datum = datum};
 }
 
-constexpr std::expected<coops::Request, QueryProblem> request(
+constexpr std::expected<coops::Request, RequestProblem> request(
     const CoopsCaps& caps, const coops::Query& q) {
   return core::make_request(coops_station(), caps, q, noonish);
 }
 
-constexpr std::optional<QueryProblem> problem(const CoopsCaps& caps,
-                                              const coops::Query& q) {
+constexpr std::optional<RequestProblem> problem(const CoopsCaps& caps,
+                                                const coops::Query& q) {
   const auto r = request(caps, q);
   if (r) {
     return std::nullopt;
@@ -143,6 +149,86 @@ constexpr ProductChoice predicted6{
     PredictedLevel{.interval = PredictionInterval::six}};
 constexpr ProductChoice wind6{
     Meteorological{.product = Met::wind, .interval = MetInterval::six_minute}};
+
+/// Whether Q can be built without a product: it cannot when the product
+/// has no default.
+template <class Q>
+constexpr bool builds_without_product = requires {
+  Q{.range = core::QueryRange{Latest{.span = one_day}}, .datum = Datum::mllw};
+};
+template <class Q>
+constexpr bool builds_with_product = requires {
+  Q{.range = core::QueryRange{Latest{.span = one_day}},
+    .product = ProductChoice{coops::AirGap{}},
+    .datum = Datum::mllw};
+};
+
+/// The 24 kinds of CO-OPS station: with or without an observed series, a
+/// met sensor and air gap, by each kind of predictions.
+constexpr std::array every_prediction_kind{
+    Predictions::none, Predictions::hilo_only, Predictions::any_interval};
+constexpr CoopsCaps station_kind(int i) {
+  return {
+      .observed = (i & 1) != 0 ? coops::ObservedSet{Observed::six_minute}
+                               : coops::ObservedSet{},
+      .met = (i & 2) != 0 ? coops::MetSet{Met::humidity} : coops::MetSet{},
+      .air_gap = (i & 4) != 0,
+      .predictions = every_prediction_kind.at(static_cast<std::size_t>(i / 8)),
+      .datums = std::nullopt,
+      .datums_offered = {}};
+}
+constexpr auto station_kinds = std::views::iota(0, 24);
+
+/// The station type a product is shown under.
+constexpr core::StationType type_of(const ProductChoice& choice) {
+  if (std::holds_alternative<ObservedLevel>(choice) or
+      std::holds_alternative<ObservedVsPredicted>(choice)) {
+    return core::StationType::coops_water_level;
+  }
+  if (std::holds_alternative<PredictedLevel>(choice)) {
+    return core::StationType::coops_predictions;
+  }
+  if (std::holds_alternative<Meteorological>(choice)) {
+    return core::StationType::coops_met;
+  }
+  return core::StationType::coops_air_gap;
+}
+
+/// Every product choice (a vector: a choice has no default, so an array
+/// of them cannot be filled in place).
+constexpr std::vector<ProductChoice> every_choice() {
+  std::vector<ProductChoice> out;
+  for (const Observed s : coops::every_observed) {
+    out.emplace_back(ObservedLevel{.series = s});
+  }
+  for (const PairedGrid g : {PairedGrid::six_minute, PairedGrid::hourly}) {
+    out.emplace_back(ObservedVsPredicted{.grid = g});
+  }
+  for (const PredictionInterval p :
+       {PredictionInterval::one, PredictionInterval::five,
+        PredictionInterval::six, PredictionInterval::ten,
+        PredictionInterval::fifteen, PredictionInterval::thirty,
+        PredictionInterval::sixty}) {
+    out.emplace_back(PredictedLevel{.interval = p});
+  }
+  for (const Met m : coops::every_met) {
+    for (const MetInterval i : {MetInterval::six_minute, MetInterval::hourly}) {
+      out.emplace_back(Meteorological{.product = m, .interval = i});
+    }
+  }
+  out.emplace_back(coops::AirGap{});
+  return out;
+}
+
+/// Whether no two choices are one product at the datum.
+constexpr bool one_to_one_at(Datum d) {
+  const std::vector<ProductChoice> all = every_choice();
+  return std::ranges::all_of(all, [&](const ProductChoice& a) {
+    return std::ranges::count_if(all, [&](const ProductChoice& b) {
+             return coops::product_of(a, d) == coops::product_of(b, d);
+           }) == 1;
+  });
+}
 
 }  // namespace
 
@@ -201,7 +287,40 @@ TEST_CASE("a latest range that leaves the time scale is a problem",
   STATIC_REQUIRE(core::make_request(coops_station(), gauge(),
                                     query(paired6, Datum::mllw),
                                     at_ms(INT64_MIN)) ==
-                 std::unexpected{QueryProblem{RangeOutOfBounds{}}});
+                 std::unexpected{RequestProblem{RangeOutOfBounds{}}});
+}
+
+TEST_CASE("the edges of the time scale", "[core][query][constexpr]") {
+  using std::chrono::milliseconds;
+  constexpr std::int64_t max = core::max_abs_time_ms;
+  // A span no range can have.
+  STATIC_REQUIRE(
+      core::range_at(Latest{.span = *WindowSpan::make(milliseconds{INT64_MAX})},
+                     at_ms(0)) == std::unexpected{RangeOutOfBounds{}});
+  // now at the end of the scale: the end is its minute.
+  constexpr std::int64_t last_minute = max / minute_ms * minute_ms;
+  STATIC_REQUIRE(core::range_at(Latest{.span = one_day}, at_ms(max)) ==
+                 range(last_minute - day_ms, last_minute));
+  // A begin exactly at the start of the scale, and one past it.
+  STATIC_REQUIRE(
+      core::range_at(Latest{.span = *WindowSpan::make(milliseconds{max})},
+                     at_ms(0)) == range(-max, 0));
+  STATIC_REQUIRE(
+      core::range_at(Latest{.span = *WindowSpan::make(milliseconds{max + 1})},
+                     at_ms(0)) == std::unexpected{RangeOutOfBounds{}});
+}
+
+TEST_CASE("each make_request error widens to a QueryProblem",
+          "[core][query][constexpr]") {
+  STATIC_REQUIRE(core::to_query_problem(RangeOutOfBounds{}) ==
+                 QueryProblem{RangeOutOfBounds{}});
+  STATIC_REQUIRE(core::to_query_problem(RequestProblem{RangeOutOfBounds{}}) ==
+                 QueryProblem{RangeOutOfBounds{}});
+  STATIC_REQUIRE(core::to_query_problem(RequestProblem{NotOffered::datum}) ==
+                 QueryProblem{NotOffered::datum});
+  STATIC_REQUIRE(core::to_query_problem(core::usgs::RequestProblem{
+                     core::usgs::NotOffered::statistic}) ==
+                 QueryProblem{core::usgs::NotOffered::statistic});
 }
 
 TEST_CASE("a product choice at a datum is the product",
@@ -245,25 +364,25 @@ TEST_CASE("every CO-OPS problem is the offered() reason",
   // product: no water level at a met station; no such met sensor; no air gap.
   STATIC_REQUIRE(
       problem(met_station({Met::wind}), query(observed6, Datum::mllw)) ==
-      QueryProblem{NotOffered::product});
+      RequestProblem{NotOffered::product});
   STATIC_REQUIRE(
       problem(gauge(), query(Meteorological{.product = Met::salinity,
                                             .interval = MetInterval::hourly},
                              Datum::mllw)) ==
-      QueryProblem{NotOffered::product});
+      RequestProblem{NotOffered::product});
   STATIC_REQUIRE(problem(gauge(), query(coops::AirGap{}, Datum::mllw)) ==
-                 QueryProblem{NotOffered::product});
+                 RequestProblem{NotOffered::product});
   // interval: a series the gauge lacks.
   STATIC_REQUIRE(
       problem(gauge(), query(ObservedLevel{.series = Observed::one_minute},
                              Datum::mllw)) ==
-      QueryProblem{NotOffered::interval});
+      RequestProblem{NotOffered::interval});
   // predictions: a gauge without them, asked for the pair.
   STATIC_REQUIRE(problem(great_lakes(), query(paired6, Datum::igld85)) ==
-                 QueryProblem{NotOffered::predictions});
+                 RequestProblem{NotOffered::predictions});
   // datum: one the station does not list.
   STATIC_REQUIRE(problem(gauge(), query(paired6, Datum::igld85)) ==
-                 QueryProblem{NotOffered::datum});
+                 RequestProblem{NotOffered::datum});
 }
 
 TEST_CASE("an NDBC query becomes standard met over its range",
@@ -272,15 +391,14 @@ TEST_CASE("an NDBC query becomes standard met over its range",
     return *core::StationId<provider::Ndbc>::make("42040");
   };
   constexpr TimeRange fixed = range(0, day_ms);
-  STATIC_REQUIRE(core::make_request(ndbc_station(), NdbcCaps{},
+  STATIC_REQUIRE(core::make_request(ndbc_station(),
                                     core::ndbc::Query{.range = Between{fixed}},
                                     noonish) ==
                  core::ndbc::StdMet{.station = ndbc_station(), .range = fixed});
-  STATIC_REQUIRE(
-      core::make_request(ndbc_station(), NdbcCaps{},
-                         core::ndbc::Query{.range = Latest{.span = one_day}},
-                         at_ms(INT64_MIN)) ==
-      std::unexpected{QueryProblem{RangeOutOfBounds{}}});
+  STATIC_REQUIRE(core::make_request(
+                     ndbc_station(),
+                     core::ndbc::Query{.range = Latest{.span = one_day}},
+                     at_ms(INT64_MIN)) == std::unexpected{RangeOutOfBounds{}});
 }
 
 TEST_CASE("the CO-OPS default datum is MLLW, else the first offered",
@@ -341,17 +459,8 @@ TEST_CASE("the CO-OPS default product, by station type",
   STATIC_REQUIRE_FALSE(coops::default_product(subordinate).has_value());
 }
 
-TEST_CASE("the CO-OPS default product order covers every met product once",
+TEST_CASE("every default product is a request at a full station",
           "[core][query][constexpr]") {
-  STATIC_REQUIRE(std::ranges::all_of(coops::every_met, [](Met m) {
-    return std::ranges::count_if(
-               coops::default_product_order, [m](const ProductChoice& c) {
-                 // Not get_if: GCC 14 with ASan cannot compare the address of
-                 // a static object with null in a constant expression.
-                 return std::holds_alternative<Meteorological>(c) and
-                        std::get<Meteorological>(c).product == m;
-               }) == 1;
-  }));
   // Every default product with the default datum is a query make_request
   // accepts at a station that offers everything.
   constexpr CoopsCaps everything = [] {
@@ -369,4 +478,66 @@ TEST_CASE("the CO-OPS default product order covers every met product once",
         return request(everything, query(c, coops::default_datum(everything)))
             .has_value();
       }));
+}
+
+TEST_CASE("there is no default product", "[core][query][constexpr]") {
+  STATIC_REQUIRE_FALSE(std::is_default_constructible_v<ProductChoice>);
+  STATIC_REQUIRE_FALSE(std::is_default_constructible_v<coops::LevelKind>);
+  STATIC_REQUIRE_FALSE(std::is_default_constructible_v<ObservedLevel>);
+  STATIC_REQUIRE_FALSE(builds_without_product<coops::Query>);
+  STATIC_REQUIRE(builds_with_product<coops::Query>);
+}
+
+TEST_CASE("the CO-OPS defaults agree with the station types",
+          "[core][query][constexpr]") {
+  // A station has a default product exactly when it has a type, and the
+  // product is shown under one of its types.
+  STATIC_REQUIRE(std::ranges::all_of(station_kinds, [](int i) {
+    const CoopsCaps caps = station_kind(i);
+    const core::TypeSet types = core::station_types(caps);
+    const auto product = coops::default_product(caps);
+    return product.has_value() == not types.empty() and
+           (not product or types.contains(type_of(*product)));
+  }));
+  // A met station with harmonic predictions starts at its sensor.
+  constexpr CoopsCaps met_with_predictions = [] {
+    CoopsCaps caps = met_station({Met::humidity});
+    caps.predictions = Predictions::any_interval;
+    return caps;
+  }();
+  STATIC_REQUIRE(
+      coops::default_product(met_with_predictions) ==
+      ProductChoice{Meteorological{.product = Met::humidity,
+                                   .interval = MetInterval::six_minute}});
+  STATIC_REQUIRE(
+      coops::default_product(station_kind(4 + 16)) ==  // air gap, predictions
+      ProductChoice{coops::AirGap{}});
+}
+
+TEST_CASE("a product choice is one product at each datum",
+          "[core][query][constexpr]") {
+  STATIC_REQUIRE(every_choice().size() == 3 + 2 + 7 + (8 * 2) + 1);
+  STATIC_REQUIRE(std::ranges::all_of(coops::every_datum, one_to_one_at));
+}
+
+TEST_CASE("the CO-OPS default query", "[core][query][constexpr]") {
+  constexpr core::QueryRange latest = Latest{.span = one_day};
+  STATIC_REQUIRE(
+      coops::default_query(gauge(), latest) ==
+      coops::Query{.range = latest, .product = paired6, .datum = Datum::mllw});
+  STATIC_REQUIRE(coops::default_query(great_lakes(), latest) ==
+                 coops::Query{.range = latest,
+                              .product = observed6,
+                              .datum = Datum::igld85});
+  STATIC_REQUIRE_FALSE(
+      coops::default_query(station_kind(8), latest).has_value());  // hilo only
+  // A default query is a request.
+  STATIC_REQUIRE(
+      request(gauge(), *coops::default_query(gauge(), latest)).has_value());
+}
+
+TEST_CASE("the query of each provider", "[core][query][constexpr]") {
+  STATIC_REQUIRE(std::same_as<core::Query<provider::Coops>, coops::Query>);
+  STATIC_REQUIRE(std::same_as<core::Query<provider::Usgs>, core::usgs::Query>);
+  STATIC_REQUIRE(std::same_as<core::Query<provider::Ndbc>, core::ndbc::Query>);
 }

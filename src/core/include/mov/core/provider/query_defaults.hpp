@@ -5,8 +5,8 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <optional>
-#include <span>
 #include <variant>
 
 #include "mov/core/provider/capabilities.hpp"
@@ -22,7 +22,7 @@ namespace mov::core::coops {
 
 /// MLLW, then the tidal datums from high to low, NAVD88 and IGLD85, and the
 /// station datum last: every station serves STND, so the order always ends
-/// in an offered datum.
+/// in a datum the station serves.
 inline constexpr std::array default_datum_order{
     Datum::mllw, Datum::mhhw,   Datum::mhw,    Datum::mtl, Datum::msl,
     Datum::mlw,  Datum::navd88, Datum::igld85, Datum::stnd};
@@ -30,29 +30,26 @@ static_assert(default_datum_order.size() == every_datum.size() and
               std::ranges::is_permutation(default_datum_order, every_datum) and
               default_datum_order.back() == Datum::stnd);
 
-/// The first datum of default_datum_order the station offers (STND at
+/// The first datum of default_datum_order the station serves (STND at
 /// worst).
 [[nodiscard]] constexpr Datum default_datum(
     const Capabilities<provider::Coops>& caps) noexcept {
-  const auto found =
-      std::ranges::find_if(default_datum_order, [&caps](Datum d) {
-        return d == Datum::stnd or caps.datums_offered.contains(d);
-      });
-  return *found;  // STND is last and always matches
+  return *std::ranges::find_if(default_datum_order, [&caps](Datum d) {
+    return serves(caps, d);  // STND is last and always served
+  });
 }
 
-/// Water level first: observed against predicted (the 6-minute grid, then
-/// hourly), observed alone (6-minute, hourly, 1-minute), then predictions
-/// alone at 6 minutes (a prediction-only station). Then the met products
-/// at 6 minutes, wind, pressure and the temperatures first (the order of
-/// NDBC's default column), and air gap last: the station-type table's order.
+/// Observed against predicted (the 6-minute grid, then hourly), observed
+/// alone (6-minute, hourly, 1-minute); the met products at 6 minutes, wind,
+/// pressure and the temperatures first (NDBC's default column order); air
+/// gap; and predictions alone last, so a met or air-gap station that is
+/// also a harmonic prediction station starts at its sensor.
 inline constexpr auto default_product_order = std::to_array<ProductChoice>({
     ObservedVsPredicted{.grid = PairedGrid::six_minute},
     ObservedVsPredicted{.grid = PairedGrid::hourly},
     ObservedLevel{.series = Observed::six_minute},
     ObservedLevel{.series = Observed::hourly},
     ObservedLevel{.series = Observed::one_minute},
-    PredictedLevel{.interval = PredictionInterval::six},
     Meteorological{.product = Met::wind, .interval = MetInterval::six_minute},
     Meteorological{.product = Met::air_pressure,
                    .interval = MetInterval::six_minute},
@@ -69,11 +66,23 @@ inline constexpr auto default_product_order = std::to_array<ProductChoice>({
     Meteorological{.product = Met::visibility,
                    .interval = MetInterval::six_minute},
     AirGap{},
+    PredictedLevel{.interval = PredictionInterval::six},
 });
 
+// Every met product is in the order once, so every met station has a
+// default. (holds_alternative and get, not get_if: GCC 14 with ASan cannot
+// compare the address of a static object with null in a constant
+// expression.)
+static_assert(std::ranges::all_of(every_met, [](Met m) {
+  return std::ranges::count_if(default_product_order, [m](const auto& c) {
+           return std::holds_alternative<Meteorological>(c) and
+                  std::get<Meteorological>(c).product == m;
+         }) == 1;
+}));
+
 /// The first product of default_product_order the station offers at its
-/// default datum; nullopt for a station that offers none (no water level,
-/// harmonic predictions, met sensor or air gap).
+/// default datum; nullopt for a station that offers none (it has no station
+/// type: station_types).
 [[nodiscard]] constexpr std::optional<ProductChoice> default_product(
     const Capabilities<provider::Coops>& caps) noexcept {
   const Datum datum = default_datum(caps);
@@ -87,21 +96,46 @@ inline constexpr auto default_product_order = std::to_array<ProductChoice>({
   return *found;
 }
 
+/// The query a newly selected station starts at: its default product at
+/// its default datum over `range`; nullopt when it offers no product.
+[[nodiscard]] constexpr std::optional<Query> default_query(
+    const Capabilities<provider::Coops>& caps, const QueryRange& range) {
+  return default_product(caps).transform([&](const ProductChoice& product) {
+    return Query{
+        .range = range, .product = product, .datum = default_datum(caps)};
+  });
+}
+
 }  // namespace mov::core::coops
 
 namespace mov::core::usgs {
 
 /// Water level against a datum (62620 NAVD88, 62619 NGVD29), then gage
-/// height (00065), then discharge (00060): the parameters of the map's
-/// sites (decision 33), water level first.
+/// height (00065), then discharge (00060): the map's parameters, water
+/// level first.
 inline constexpr std::array default_parameter_order{
     *ParameterCode::make("62620"), *ParameterCode::make("62619"),
     *ParameterCode::make("00065"), *ParameterCode::make("00060")};
+static_assert(std::ranges::is_permutation(default_parameter_order,
+                                          map_parameters));
 
 /// The continuous series of the first parameter of default_parameter_order
 /// that the site has a Primary instantaneous series of, at the sublocation
 /// map_default chooses; nullopt when it has none of them.
-[[nodiscard]] std::optional<ByParameter> default_series(const SeriesSet& site);
+[[nodiscard]] std::optional<ByParameter> default_series(const SiteSeries& site);
+
+/// The series a fetch of a newly selected site asks for
+/// (docs/gui-design.md section 4.3): the wanted parameter, at the
+/// sublocation map_default chooses, when the site has a Primary
+/// instantaneous series of it; else default_series. nullopt: there is
+/// nothing to ask the site.
+[[nodiscard]] std::optional<ByParameter> choose_series(
+    const SiteSeries& site, const std::optional<ParameterCode>& wanted);
+
+/// The query a newly selected site starts at: its default series over
+/// `range`; nullopt when it has none.
+[[nodiscard]] std::optional<Query> default_query(const SiteSeries& site,
+                                                 const QueryRange& range);
 
 }  // namespace mov::core::usgs
 
@@ -113,16 +147,10 @@ inline constexpr std::array default_column_order{
     Quantity::wind_speed, Quantity::wave_height, Quantity::air_pressure,
     Quantity::air_temperature, Quantity::water_temperature};
 
-/// The first quantity of default_column_order among `available` (the
-/// columns a result holds data in); nullopt when none is.
-[[nodiscard]] constexpr std::optional<Quantity> default_column(
-    std::span<const QuantityId> available) noexcept {
-  const auto has = [available](Quantity q) {
-    return std::ranges::any_of(available, [q](const QuantityId& id) {
-      return std::holds_alternative<Quantity>(id) and
-             std::get<Quantity>(id) == q;
-    });
-  };
+/// The first quantity of default_column_order that `has` (whether a result
+/// holds data in the column); nullopt when it has none of them.
+template <std::predicate<Quantity> Has>
+[[nodiscard]] constexpr std::optional<Quantity> default_column(Has has) {
   const auto found = std::ranges::find_if(default_column_order, has);
   if (found == default_column_order.end()) {
     return std::nullopt;

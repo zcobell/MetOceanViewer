@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -80,11 +79,6 @@ enum class Endpoint : std::uint8_t {
 /// for more is refused ("Limit of 50000 exceeded"). Without `limit` the
 /// server sends 10.
 inline constexpr std::uint32_t page_rows = 50000;
-
-/// The parameters of the map layer (decision 33): discharge, gage height,
-/// and the estuary or ocean water level over NAVD88 and NGVD29.
-inline constexpr std::array<std::string_view, 4> map_parameters{
-    "00060", "00065", "62620", "62619"};
 
 // ---- targets
 // -------------------------------------------------------------------

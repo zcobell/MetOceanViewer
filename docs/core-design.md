@@ -501,7 +501,8 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `DailySeries::make` | `ConstructionError` |
 | `unit_in`, `convert(TimeSeries, UnitSystem)` | `UnitError` |
 | `convert(DailySeries, …)` | `DailyUnitError` (`UnitError`'s alternatives and `StatisticNotConvertible`) |
-| `range_at` / `make_request` | `RangeOutOfBounds` / `QueryProblem` (`RangeOutOfBounds`, `coops::NotOffered`, `usgs::NotOffered`) |
+| `range_at` / `make_request` | `RangeOutOfBounds`; `make_request`: CO-OPS and USGS `RequestProblem` (`RangeOutOfBounds` or the provider's `NotOffered`), NDBC `RangeOutOfBounds`; `to_query_problem` widens each to `QueryProblem` |
+| `PropertySchema::make` / `format_point_features` | `PropertySchemaError` / `ValueOutsideSchema` |
 | `parse_station_type` | `StationTypeTokenError` |
 
 Errors carry no text; `core` and `io` have no `describe`. The English sentences of
@@ -693,54 +694,83 @@ unit.
 ### 2.15 Queries and station types — `provider/query.hpp`, `provider/query_defaults.hpp`, `provider/station_type.hpp` (Phase 4 G2)
 
 What the app's Query tab asks and how each catalog station is typed (`docs/gui-design.md`
-§4.2, §4.7, §5.2). Both are in core so the CLI can use them (D70, D77).
+§4.2, §4.3, §4.7, §5.2). Both are in core so the CLI can use them (D70, D77).
 
-- **Query.** One struct per provider holds what a request needs; units and the display
-  zone only change how a result is shown and stay in the view. The range is a
-  `QueryRange`: `Latest{WindowSpan}` (a preset; it ends at now floored to the minute) or
+- **Query.** One struct per provider holds what a request needs, and `Query<P>` names it
+  the way `Capabilities<P>` names the capabilities. Units and the display zone only change
+  how a result is shown and stay in the view. The range is a `QueryRange`:
+  `Latest{WindowSpan}` (a preset; it ends at now floored to the minute) or
   `Between{TimeRange}` (Custom). `range_at(range, now)` resolves it and is
   `RangeOutOfBounds` only when the floored end or the begin leaves ±`max_abs_time_ms`.
   - `coops::Query{range, product, datum}`: `ProductChoice` is a product without its
-    datum (the three level kinds, `Meteorological`, `AirGap`), and the datum is
-    `Required`. It is kept while a met product is chosen, so choosing water level again
-    brings it back. `product_of(choice, datum)` builds the `Product`.
-  - `usgs::Query{range, series}`: an `optional<ByParameter>`, `nullopt` until a series is
-    chosen. Continuous values only, since a day range is the site's calendar days, which
-    core never derives from instants (D34).
+    datum (the three level kinds, `Meteorological`, `AirGap`). Neither it nor
+    `LevelKind` has a default (`ObservedLevel::series` is `Required`), so a query without
+    a product does not compile. The datum is `Required` too. It is kept while a met
+    product is chosen, so choosing water level again brings it back.
+    `product_of(choice, datum)` builds the `Product`, one product per choice at each
+    datum.
+  - `usgs::Query{range, series}`: a `ByParameter`, from `choose_series`. Continuous values
+    only, since a day range is the site's calendar days, which core never derives from
+    instants (D34).
   - `ndbc::Query{range}`: every column comes in one request, so the column shown is the
     view's choice.
-- **`make_request(station, caps, query, now)`** returns the provider's request type or a
-  `QueryProblem` (`RangeOutOfBounds`, `coops::NotOffered`, `usgs::NotOffered`). The range
-  is checked first, then `offered`. With no series named, USGS takes `default_series`, or
-  `NotOffered::parameter` when the site has none. USGS `caps` must be the site's metadata
-  series (`UsgsProvider::series`), not the catalog's D33 subset. NDBC refuses only a
-  range; its `caps` parameter is there so the three overloads have one shape. CO-OPS and
-  NDBC are constexpr. Each result converts to `ProviderRequest`, the variant of the three
-  request types.
+  - A query is the tab's state, not a request: two `Latest` queries are equal at
+    different times, and two queries can make one request. To decide whether to fetch
+    again, compare what `make_request` returns.
+- **`make_request(…, query, now)`**, one overload per provider. The range is checked
+  first, then `offered`. Each returns its own narrow error, and
+  `to_query_problem` widens any of them to `QueryProblem` (`RangeOutOfBounds`,
+  `coops::NotOffered`, `usgs::NotOffered`):
+  - CO-OPS `(station, caps, query, now)`: `coops::RequestProblem` =
+    `variant<RangeOutOfBounds, coops::NotOffered>`. constexpr.
+  - USGS `(station, SiteSeries, query, now)`: `usgs::RequestProblem` =
+    `variant<RangeOutOfBounds, usgs::NotOffered>`. `usgs::SiteSeries` holds the site's
+    metadata series (`UsgsProvider::series`) and is built only explicitly from a
+    `SeriesSet`. The catalog's `Capabilities<Usgs>` hold only the D33 subset, so they
+    do not compile there.
+  - NDBC `(station, query, now)`: `RangeOutOfBounds` only. constexpr.
+
+  Each result converts to `ProviderRequest`, the variant of the three request types.
 - **Defaults** (§4.7), each an order of preference and the first entry the station offers:
-  - `coops::default_datum` takes the first offered datum of MLLW, MHHW, MHW, MTL, MSL,
-    MLW, NAVD88, IGLD85, STND. STND is last and always offered, so the function is total.
+  - `coops::default_datum` takes the first datum of MLLW, MHHW, MHW, MTL, MSL, MLW,
+    NAVD88, IGLD85, STND that the station `serves` (STND always, the others when listed;
+    `offered` uses the same predicate). STND is last, so the function is total.
   - `coops::default_product` tries water level first: the 6-minute pair, the hourly pair,
-    observed at 6 minutes, hourly and 1 minute, then predictions at 6 minutes. Then the
-    met products at 6 minutes (wind, pressure, air and water temperature, then the rest),
-    and air gap last. Every candidate is checked at the default datum. The result is
-    `nullopt` for a station that offers none of them.
-  - `usgs::default_series` tries 62620, 62619, 00065, then 00060, each with an
-    instantaneous Primary series, at the sublocation `map_default` picks.
-  - `ndbc::default_column(available)` takes WSPD, WVHT, PRES, ATMP, then WTMP.
+    observed at 6 minutes, hourly and 1 minute. Then the met products at 6 minutes (wind,
+    pressure, air and water temperature, then the rest), air gap, and predictions at 6
+    minutes last, so a met or air-gap station with harmonic predictions starts at its
+    sensor. Every candidate is checked at the default datum. A `static_assert` checks
+    that every met product is in the order once. The tests check two laws over all 24
+    kinds of station (observed, met and air gap each present or not, times three kinds
+    of predictions): there is a default exactly when `station_types` is not empty, and
+    the default is shown under one of those types.
+  - `coops::default_query(caps, range)` is that product at that datum, or `nullopt`.
+  - `usgs::map_parameters` are the D33 parameter codes: 00060, 00065, 62620, 62619. The
+    catalog target (io) and the CLI's offer check use them. `default_series(site)` tries
+    `default_parameter_order` (62620, 62619, 00065, then 00060; a `static_assert` checks
+    that it is a permutation of `map_parameters`), each with an instantaneous Primary
+    series, at the sublocation `map_default` picks.
+    `choose_series(site, wanted)` is the wanted parameter at that sublocation when the
+    site has it, else `default_series`. `nullopt` means there is nothing to ask.
+    `usgs::default_query(site, range)` is `default_series` over the range.
+  - `ndbc::default_column(has)` takes WSPD, WVHT, PRES, ATMP, then WTMP, the first for
+    which the predicate `has(Quantity)` holds.
 - **Station types** (D70). `StationType` has one enumerator per type of every provider,
   and `TypeSet = EnumSet<StationType>`. `station_type_table` gives each type's provider
   and token (`water_level`, `met`, `air_gap`, `predictions`, `stream`, `buoy`, `fixed`).
   A `static_assert` checks that the table is indexed by enumerator, that each token is
-  unique and an identifier, and that each provider's rows form one run.
-  `station_types_of<P>()` lists P's types in table order. `parse_station_type<P>(token)`
-  is `unknown` or `other_provider` (for the CLI's `--type` usage error).
-  `station_types(caps)` assigns the types:
+  unique and an identifier, and that each provider's rows form one run. `source_of` is an
+  exhaustive switch, asserted against the table. `station_types_of<P>()` lists P's types
+  in table order. `parse_station_type<P>(token)` is `unknown` or `other_provider` (for
+  the CLI's `--type` usage error). `station_types(caps)` assigns the types:
   - CO-OPS: water level, met and air gap by their sensors. Predictions only when the
     station has none of them and harmonic predictions (`any_interval`). A station that
     serves none of these, such as a subordinate station without sensors, has no type.
   - USGS: every site is `stream`.
-  - NDBC: `buoy` when the platform type is exactly `buoy`, else `fixed`.
+  - NDBC: `buoy` when the platform type is one of `ndbc_buoy_platforms` (`buoy`, `tao`,
+    `dart`, `usv`; stations with only DART data are not in the catalog, D39), exactly.
+    Every other platform type is `fixed`: `fixed` (C-MAN), `oilrig`, `other`, and any
+    type NDBC adds.
 
 ## 3. HWM statistics — `hwm.hpp`, `hwm_stats.hpp` (D16, D17, D25)
 
@@ -1583,17 +1613,27 @@ series, GRS80) and Web Mercator without PROJ; the tests agree to 1e-7 degrees.
 
 ### 5.10 GeoJSON — `geojson.hpp` (Phase 4 G2)
 
-`format_point_features(span<const PointFeature>)` writes the map's station sources
+`format_point_features(schema, span<const PointFeature>)` writes the map's station sources
 (`docs/gui-design.md` §5.2): a `FeatureCollection` on one line without white space, feature
 *i* from input *i*. Each feature is a `Point`, longitude then latitude in the shortest
-text that reads back as the same double (`json_text::append_shortest`). Its properties
-are booleans in the given order; of two with one name the first is written, so a name
-appears once. A `PropertyName` is a lower-case ASCII identifier of at most 32 characters
-that holds its own characters. It needs no escaping and reads the same in a MapLibre
-`["get", name]` expression. The writer uses `std::format` and the JSON text helpers, not
+text that reads back as the same double (`json_text::append_shortest`), with -0 written
+as 0.
+
+- A `PropertyName` is a lower-case ASCII identifier of at most 32 characters that holds
+  its own characters. It needs no escaping and reads the same in a MapLibre
+  `["get", name]` expression. Every station-type token is one, and none is `active`.
+- A `PropertySchema` names a collection's properties once, in order. `make` refuses a
+  name twice (`duplicate`) or more than 16 names (`too_many`).
+- A `PointFeature` is a `Location` and its `PropertyValues`: one `optional<bool>` per
+  schema column, 16 of them. A feature's properties are its present values in schema
+  order. A value in a column past the schema's names is `ValueOutsideSchema{feature,
+  column}`, and nothing is written.
+
+The writer uses `std::format`, the JSON text helpers and `core::append_joined`, not
 nlohmann. It parses nothing, so it has no fuzz target. The tests compare a golden file
-(`tests/fixtures/io/geojson/`) and parse the output back with nlohmann, exactly, for
-2,000 seeded random points and the extremes of a double.
+(`tests/fixtures/io/geojson/`) and parse the output back with `nlohmann::ordered_json`,
+checking values exactly and properties in order, for 2,000 seeded random points and the
+extremes of a double.
 
 ---
 

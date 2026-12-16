@@ -4,9 +4,11 @@
 #pragma once
 
 #include <chrono>
+#include <concepts>
 #include <cstdint>
 #include <expected>
-#include <optional>
+#include <type_traits>
+#include <utility>
 #include <variant>
 
 #include "mov/core/overloaded.hpp"
@@ -77,23 +79,47 @@ struct RangeOutOfBounds {
       range);
 }
 
-/// Why a query is not sent: its range does not fit, or the station does not
-/// offer its product (CO-OPS) or series (USGS). Shown in the Query tab.
+/// Why a query is not sent, whatever the provider: its range does not fit,
+/// or the station does not offer its product (CO-OPS) or series (USGS).
+/// Shown in the Query tab. Each make_request returns a narrower error;
+/// to_query_problem widens it.
 using QueryProblem =
     std::variant<RangeOutOfBounds, coops::NotOffered, usgs::NotOffered>;
 
-/// A request of any provider: what make_request returns, whichever station
-/// was selected.
+/// An error of one make_request as a QueryProblem.
+[[nodiscard]] constexpr QueryProblem to_query_problem(
+    RangeOutOfBounds /*problem*/) noexcept {
+  return RangeOutOfBounds{};
+}
+template <class... A>
+  requires(std::constructible_from<QueryProblem, A> and ...)
+[[nodiscard]] constexpr QueryProblem to_query_problem(
+    const std::variant<A...>& problem) noexcept {
+  // RangeOutOfBounds is made anew, not copied: see make_request.
+  return std::visit(Overloaded{[](const RangeOutOfBounds&) -> QueryProblem {
+                                 return RangeOutOfBounds{};
+                               },
+                               [](const auto& p) -> QueryProblem { return p; }},
+                    problem);
+}
+
+/// A request of any provider.
 using ProviderRequest =
     std::variant<coops::Request, usgs::Request, ndbc::StdMet>;
 
 }  // namespace mov::core
 
+/// The queries. A query is the Query tab's state, not a request: two queries
+/// with a Latest range are equal at different times, and two different
+/// queries can make the same request. To decide whether to fetch again,
+/// compare the requests make_request returns, not the queries.
 namespace mov::core::coops {
 
-/// A CO-OPS product without its datum: what the product menu picks.
+/// A CO-OPS product without its datum: what the product menu picks. Not
+/// default-constructible: there is no default product.
 using ProductChoice = std::variant<ObservedLevel, PredictedLevel,
                                    ObservedVsPredicted, Meteorological, AirGap>;
+static_assert(not std::is_default_constructible_v<ProductChoice>);
 
 /// The product a choice is at a datum. The datum is used by water level
 /// only: a met product and air gap have none.
@@ -120,20 +146,52 @@ struct Query {
   friend constexpr bool operator==(const Query&, const Query&) = default;
 };
 
+/// Why a CO-OPS query makes no request.
+using RequestProblem = std::variant<RangeOutOfBounds, NotOffered>;
+
 }  // namespace mov::core::coops
 
 namespace mov::core::usgs {
 
+/// The series of one site as its metadata lists them
+/// (UsgsProvider::series): every continuous and daily series. The station
+/// catalog's Capabilities<Usgs> hold only the map's series (decision 33),
+/// so they are a different type and cannot be passed where the site's
+/// series are needed. Built only explicitly, from the fetched set.
+class SiteSeries {
+ public:
+  explicit SiteSeries(SeriesSet series) : caps_{.series = std::move(series)} {}
+
+  [[nodiscard]] const SeriesSet& series() const& noexcept {
+    return caps_.series;
+  }
+  const SeriesSet& series() const&& = delete;
+  /// The set as capabilities, for offered().
+  [[nodiscard]] const Capabilities<provider::Usgs>& capabilities()
+      const& noexcept {
+    return caps_;
+  }
+  const Capabilities<provider::Usgs>& capabilities() const&& = delete;
+
+  friend bool operator==(const SiteSeries&, const SiteSeries&) = default;
+
+ private:
+  Capabilities<provider::Usgs> caps_;
+};
+
 /// The Query tab's state for a USGS site: continuous values of a parameter
-/// at a sublocation, or, before one is chosen, nullopt for the site's
-/// default series (default_series). Daily values are not asked here: a
-/// day range is the site's calendar days, which the core does not derive
-/// from instants (decision 34).
+/// at a sublocation (choose_series picks it once the site's series are
+/// known). Daily values are not asked here: a day range is the site's
+/// calendar days, which the core does not derive from instants (decision
+/// 34).
 struct Query {
   QueryRange range;
-  std::optional<ByParameter> series;
+  ByParameter series;
   friend bool operator==(const Query&, const Query&) = default;
 };
+
+/// Why a USGS query makes no request.
+using RequestProblem = std::variant<RangeOutOfBounds, NotOffered>;
 
 }  // namespace mov::core::usgs
 
@@ -151,17 +209,40 @@ struct Query {
 
 namespace mov::core {
 
+namespace detail {
+
+template <class P>
+struct QueryOf;
+template <>
+struct QueryOf<provider::Coops> {
+  using type = coops::Query;
+};
+template <>
+struct QueryOf<provider::Usgs> {
+  using type = usgs::Query;
+};
+template <>
+struct QueryOf<provider::Ndbc> {
+  using type = ndbc::Query;
+};
+
+}  // namespace detail
+
+/// The query of provider P, as Capabilities<P> are its capabilities.
+template <Provider P>
+using Query = typename detail::QueryOf<P>::type;
+
 /// The CO-OPS request of a query: RangeOutOfBounds, else
 /// coops::NotOffered when the station does not offer the product at the
 /// query's datum (offered()).
-[[nodiscard]] constexpr std::expected<coops::Request, QueryProblem>
+[[nodiscard]] constexpr std::expected<coops::Request, coops::RequestProblem>
 make_request(const StationId<provider::Coops>& station,
              const Capabilities<provider::Coops>& caps,
              const coops::Query& query, Time now) {
   const auto range = range_at(query.range, now);
   if (not range) {
-    // A new value, not range.error(): MSVC 19.44 reads copying an empty
-    // class out of an expected as a read of an uninitialized symbol in a
+    // A new value, not range.error(): MSVC 19.44 takes copying an empty
+    // class out of an expected for a read of an uninitialized symbol in a
     // constant expression.
     return std::unexpected{RangeOutOfBounds{}};
   }
@@ -173,30 +254,20 @@ make_request(const StationId<provider::Coops>& station,
       .station = station, .range = *range, .product = product};
 }
 
-/// The USGS request of a query: continuous values of the query's series,
-/// or of the site's default series (usgs::default_series) when it names
-/// none. RangeOutOfBounds; else usgs::NotOffered: `parameter` when the
-/// query names no series and the site has no default one, otherwise
-/// offered()'s reason. `caps` holds the site's series as its metadata lists
-/// them (UsgsProvider::series), not the station catalog's subset.
-[[nodiscard]] std::expected<usgs::Request, QueryProblem> make_request(
-    const StationId<provider::Usgs>& station,
-    const Capabilities<provider::Usgs>& caps, const usgs::Query& query,
-    Time now);
+/// The USGS request of a query: continuous values of its series.
+/// RangeOutOfBounds, else usgs::NotOffered with offered()'s reason.
+[[nodiscard]] std::expected<usgs::Request, usgs::RequestProblem> make_request(
+    const StationId<provider::Usgs>& station, const usgs::SiteSeries& site,
+    const usgs::Query& query, Time now);
 
-/// The NDBC request of a query: standard met over the query's range, or
-/// RangeOutOfBounds. Every station is asked; one without the files fails at
-/// the fetch. `caps` is taken so the three overloads have one shape.
-[[nodiscard]] constexpr std::expected<ndbc::StdMet, QueryProblem> make_request(
-    const StationId<provider::Ndbc>& station,
-    const Capabilities<provider::Ndbc>& /*caps*/, const ndbc::Query& query,
-    Time now) {
+/// The NDBC request of a query: standard met over its range. Every station
+/// is asked; one without the files fails at the fetch.
+[[nodiscard]] constexpr std::expected<ndbc::StdMet, RangeOutOfBounds>
+make_request(const StationId<provider::Ndbc>& station, const ndbc::Query& query,
+             Time now) {
   const auto range = range_at(query.range, now);
   if (not range) {
-    // A new value, not range.error(): MSVC 19.44 reads copying an empty
-    // class out of an expected as a read of an uninitialized symbol in a
-    // constant expression.
-    return std::unexpected{RangeOutOfBounds{}};
+    return std::unexpected{RangeOutOfBounds{}};  // a new value, as above
   }
   return ndbc::StdMet{.station = station, .range = *range};
 }
