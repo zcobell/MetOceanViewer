@@ -158,7 +158,7 @@ TEST_CASE("a watch delivers each change of a fetch's progress, in order",
           Progress{.done = static_cast<std::uint32_t>(i + 1), .total = 3});
   }
   REQUIRE(mov::test::drive_until([&] { return ok.has_value(); }, 30s));
-  CHECK(*ok);
+  CHECK(ok == true);
   CHECK(view.latest() == Progress{.done = 3, .total = 3});
   CHECK(not seen.off_thread);
   mov::test::flush_deferred_deletes();
@@ -319,6 +319,7 @@ TEST_CASE("a cache hit's head reports nothing", "[providers][progress]") {
   REQUIRE(finish(provider.fetch(request)));
   Head<Result<CoopsValue>> hit = provider.fetch(request);
   CHECK(not hit.progress().latest());
-  REQUIRE(finish(std::move(hit)));
+  const auto served = finish(std::move(hit));
+  REQUIRE(served);
   CHECK(fake.log->requests.size() == 1);
 }

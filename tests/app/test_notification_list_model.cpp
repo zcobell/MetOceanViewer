@@ -5,6 +5,7 @@
 // expiry, the cap of three, sticky errors, actions with the source alive
 // and gone, withdrawal, and rows QML cannot get wrong. Time is a ManualTime.
 
+#include <QAbstractItemModel>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
@@ -46,9 +47,12 @@ Toast toast(Kind kind, const QString& title,
                .actions = std::move(actions)};
 }
 
+/// The rows, asked as QML asks: through QAbstractItemModel.
+int rows(const QAbstractItemModel& model) { return model.rowCount(); }
+
 QStringList titles(const NotificationListModel& model) {
   QStringList out;
-  for (int row = 0; row < model.rowCount(); ++row) {
+  for (int row = 0; row < rows(model); ++row) {
     out.push_back(model.data(model.index(row), NotificationListModel::TitleRole)
                       .toString());
   }
@@ -79,21 +83,23 @@ TEST_CASE("a toast shows its message and leaves after six seconds",
   mov::test::ManualTime time{start};
   NotificationListModel model{time};
   model.post(toast(Kind::success, QStringLiteral("Saved")));
-  REQUIRE(model.rowCount() == 1);
+  REQUIRE(rows(model) == 1);
   const QModelIndex row = model.index(0);
   CHECK(model.data(row, NotificationListModel::KindRole).value<Kind>() ==
         Kind::success);
   CHECK(model.data(row, NotificationListModel::BodyRole).toString() ==
         "Saved body");
-  CHECK(model.data(row, NotificationListModel::DetailsRole).toString() == "");
-  CHECK(model.data(row, NotificationListModel::ActionsRole).toStringList() ==
-        QStringList{});
+  CHECK(
+      model.data(row, NotificationListModel::DetailsRole).toString().isEmpty());
+  CHECK(model.data(row, NotificationListModel::ActionsRole)
+            .toStringList()
+            .isEmpty());
   CHECK(model.data(row, Qt::DisplayRole).isNull());
   CHECK(model.roleNames().value(NotificationListModel::TitleRole) == "title");
   time.advance(NotificationListModel::lifetime - 1ms);
-  CHECK(model.rowCount() == 1);
+  CHECK(rows(model) == 1);
   time.advance(1ms);
-  CHECK(model.rowCount() == 0);
+  CHECK(rows(model) == 0);
 }
 
 TEST_CASE("an error stays until it is dismissed", "[app][toasts]") {
@@ -101,10 +107,10 @@ TEST_CASE("an error stays until it is dismissed", "[app][toasts]") {
   NotificationListModel model{time};
   model.post(toast(Kind::error, QStringLiteral("Failed")));
   time.advance(1h);
-  REQUIRE(model.rowCount() == 1);
+  REQUIRE(rows(model) == 1);
   CHECK(time.active_timers() == 0);
   model.dismiss(0);
-  CHECK(model.rowCount() == 0);
+  CHECK(rows(model) == 0);
 }
 
 TEST_CASE("three toasts show at once; the next waits for a free row",
@@ -131,7 +137,7 @@ TEST_CASE("three toasts show at once; the next waits for a free row",
   time.advance(3s);
   CHECK(titles(model) == QStringList{"e"});
   time.advance(3s);
-  CHECK(model.rowCount() == 0);
+  CHECK(rows(model) == 0);
   CHECK(model.waiting() == 0);
 }
 
@@ -154,7 +160,7 @@ TEST_CASE("an action goes to its source with its token, and closes the toast",
   model.act(0, 1);
   CHECK(source.acted ==
         std::vector{RecordingSource::Acted{.id = details, .token = 7}});
-  CHECK(model.rowCount() == 0);
+  CHECK(rows(model) == 0);
 }
 
 TEST_CASE("an action whose source is gone only closes the toast",
@@ -169,7 +175,7 @@ TEST_CASE("an action whose source is gone only closes the toast",
                                 .token = 1}}));
   source.reset();
   model.act(0, 0);
-  CHECK(model.rowCount() == 0);
+  CHECK(rows(model) == 0);
 }
 
 TEST_CASE("a source withdraws the toasts of a superseded request",
@@ -213,7 +219,7 @@ TEST_CASE("rows and actions out of range are ignored", "[app][toasts]") {
   model.act(-1, 0);
   model.act(0, 1);
   model.act(0, -1);
-  CHECK(model.rowCount() == 1);
+  CHECK(rows(model) == 1);
   CHECK(source.acted.empty());
   CHECK(model.data(model.index(1), NotificationListModel::TitleRole).isNull());
   CHECK(model.rowCount(model.index(0)) == 0);  // a list: no children

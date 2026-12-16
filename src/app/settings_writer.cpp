@@ -73,7 +73,7 @@ providers::Posted<SettingsWriter::Written> SettingsWriter::post_snapshot() {
   return providers::run_guarded(
       queue_, providers::SerialQueue::Priority::normal,
       [file = file_, entries = view::serialize_user_settings(
-                         store_->current())](core::StopToken /*stop*/) {
+                         store_->current())](const core::StopToken& /*stop*/) {
         return write_settings_file(file, entries);
       },
       // Made here, so a write that ran out of memory reports without

@@ -10,6 +10,7 @@
 
 #include <QChar>
 #include <QString>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
@@ -47,16 +48,10 @@ namespace io = mov::io;
 /// No control character but a line break, and no line break in the title.
 bool plain(const Message& m) {
   const auto clean = [](const QString& s, bool lines) {
-    for (const QChar c : s) {
-      if (c == u'\n' and lines) {
-        continue;
-      }
-      if (c.category() == QChar::Other_Control or
-          c.category() == QChar::Other_Format) {
-        return false;
-      }
-    }
-    return true;
+    return std::ranges::all_of(s, [lines](QChar c) {
+      return (c == u'\n' and lines) or (c.category() != QChar::Other_Control and
+                                        c.category() != QChar::Other_Format);
+    });
   };
   return not m.title.isEmpty() and not m.body.isEmpty() and
          clean(m.title, false) and clean(m.body, false) and
@@ -214,15 +209,14 @@ TEST_CASE("the startup toast tells of an unreadable file or rejected values",
       .what = mov::view::SettingRejected{
           .value = "x", .fault = mov::view::ValueFault::unreadable}});
   const auto toast = mov::app::settings_read_toast(rejected);
-  REQUIRE(toast);
-  CHECK(toast->kind == Toast::Kind::warning);
-  CHECK(toast->message == to_message(rejected.parsed.problems));
+  const auto kind = [](const Toast& t) { return t.kind; };
+  const auto message = [](const Toast& t) { return t.message; };
+  CHECK(toast.transform(kind) == Toast::Kind::warning);
+  CHECK(toast.transform(message) == to_message(rejected.parsed.problems));
 
-  const SettingsRead unreadable{
-      .parsed = {},
-      .error = mov::app::SettingsReadError{
-          .fault = mov::app::SettingsFileFault::access, .file = "s.ini"}};
-  const auto file_toast = mov::app::settings_read_toast(unreadable);
-  REQUIRE(file_toast);
-  CHECK(file_toast->message == to_message(*unreadable.error));
+  const mov::app::SettingsReadError error{
+      .fault = mov::app::SettingsFileFault::access, .file = "s.ini"};
+  const SettingsRead unreadable{.parsed = {}, .error = error};
+  CHECK(mov::app::settings_read_toast(unreadable).transform(message) ==
+        to_message(error));
 }

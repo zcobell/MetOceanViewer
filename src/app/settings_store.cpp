@@ -5,12 +5,11 @@
 
 #include <QThread>
 #include <QtCore/QtGlobal>
-#include <utility>
 
 namespace mov::app {
 
 SettingsStore::SettingsStore(view::UserSettings initial, QObject* parent)
-    : QObject{parent}, current_{std::move(initial)} {}
+    : QObject{parent}, current_{initial} {}
 
 SettingsStore::~SettingsStore() = default;
 
@@ -21,7 +20,7 @@ void SettingsStore::set(view::UserSettings next) {
   if (next == current_) {
     return;
   }
-  current_ = std::move(next);
+  current_ = next;
   Q_EMIT changed();
 }
 

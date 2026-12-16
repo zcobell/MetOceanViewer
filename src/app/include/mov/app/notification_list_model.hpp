@@ -64,10 +64,11 @@ class NotificationListModel final : public QAbstractListModel {
   /// Toasts posted and not yet shown.
   [[nodiscard]] std::size_t waiting() const noexcept { return waiting_.size(); }
 
-  [[nodiscard]] int rowCount(
-      const QModelIndex& parent = QModelIndex{}) const override;
+  // No default arguments on overrides: a call through the model's own
+  // type names them; one through QAbstractItemModel gets Qt's.
+  [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
   [[nodiscard]] QVariant data(const QModelIndex& index,
-                              int role = Qt::DisplayRole) const override;
+                              int role) const override;
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
  private:

@@ -19,7 +19,7 @@ constexpr std::string_view updates_enabled = "updates/enabled";
 ParsedSettings parse_user_settings(const SettingsEntries& entries) {
   SettingsReader reader{entries};
   const UserSettings defaults;
-  UserSettings settings{
+  const UserSettings settings{
       .preferences = {.updates_enabled =
                           reader.read(updates_enabled, Flag{},
                                       defaults.preferences.updates_enabled)},

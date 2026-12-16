@@ -24,8 +24,8 @@ providers::Posted<QueuedRead<io::FileDetection>> NetcdfQueue::detect(
     std::filesystem::path file, io::ReadLimits limits) {
   return providers::run_guarded(
       queue_, providers::SerialQueue::Priority::high,
-      [file = std::move(file),
-       limits](core::StopToken /*stop*/) -> QueuedRead<io::FileDetection> {
+      [file = std::move(file), limits](
+          const core::StopToken& /*stop*/) -> QueuedRead<io::FileDetection> {
         auto detected = io::detect_file(file, limits);
         if (not detected) {
           return std::unexpected{ReadError{std::move(detected).error()}};

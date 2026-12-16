@@ -46,7 +46,7 @@ struct ParsedSample {
 ParsedSample parse_sample(const SettingsEntries& entries) {
   SettingsReader reader{entries};
   const Sample defaults;
-  Sample sample{
+  const Sample sample{
       .shade = reader.read("look/shade", shades, defaults.shade),
       .enabled = reader.read("updates/enabled", Flag{}, defaults.enabled),
       .cache = reader.read("map/cacheMiB", cache_mib, defaults.cache)};

@@ -166,7 +166,7 @@ TEST_CASE("the writer saves a change after a quiet period, the last one",
   const auto file = dir / "settings.ini";
   mov::test::ManualTime time{start};
   SettingsStore store{UserSettings{}};
-  SettingsWriter writer{store, time, file};
+  const SettingsWriter writer{store, time, file};
 
   store.set(with_updates(false));
   time.advance(499ms);
@@ -224,7 +224,7 @@ TEST_CASE("quitting saves a change the debounce still held",
   mov::test::ManualTime time{start};
   SettingsStore store{UserSettings{}};
   {
-    SettingsWriter writer{store, time, file};
+    const SettingsWriter writer{store, time, file};
     store.set(with_updates(false));
   }  // the final snapshot, run by the queue's join: no event loop needed
   CHECK(stored_updates(file) == false);

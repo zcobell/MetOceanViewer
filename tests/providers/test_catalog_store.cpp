@@ -403,7 +403,7 @@ TEST_CASE("a refresh reports its build's progress, read-only",
   const mov::test::ScratchDir dir;
   auto fake = fake_network(active_stations);
   CatalogStore store{*fake.network, dir.path()};
-  CatalogRefresh<Ndbc> r = store.refresh<Ndbc>(shared(recorded_ndbc()));
+  const CatalogRefresh<Ndbc> r = store.refresh<Ndbc>(shared(recorded_ndbc()));
   QObject context;
   std::vector<mov::fetch::Progress> seen;
   const ProgressWatch watch = r.progress.watch(
