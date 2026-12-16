@@ -26,6 +26,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/warning.hpp"
 
@@ -94,10 +95,11 @@ struct UnitRefused;  // series_output.hpp
 using fetch::printable;
 using fetch::printable_path;
 
-/// What work that threw reports: `out_of_memory` for std::bad_alloc, else
-/// `internal` (a bug). The Qt edge runs its tasks through
-/// providers::run_guarded, whose on_throw makes this.
-[[nodiscard]] Diagnostic thrown_diagnostic(bool out_of_memory);
+/// What work that threw reports: `out_of_memory` for std::bad_alloc,
+/// `internal` for anything else (a bug). The Qt edge runs its tasks through
+/// providers::run_guarded and makes both before a task starts, so the
+/// out-of-memory path allocates nothing.
+[[nodiscard]] Diagnostic thrown_diagnostic(fetch::Thrown thrown);
 
 /// `fetch.<alternative>` ("fetch.no_data", "fetch.deadline_exceeded").
 [[nodiscard]] std::string_view token(const fetch::Error& error) noexcept;

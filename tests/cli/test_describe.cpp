@@ -24,6 +24,7 @@
 #include "mov/core/hwm_stats.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/netcdf_library.hpp"
 #include "mov/io/warning.hpp"
@@ -334,9 +335,13 @@ TEST_CASE("Reporter: quiet drops warnings, never errors", "[cli][describe]") {
 }
 
 TEST_CASE("thrown_diagnostic: out of memory, or a bug", "[cli][describe]") {
-  CHECK(mov::cli::thrown_diagnostic(true).code == "out_of_memory");
-  CHECK(mov::cli::thrown_diagnostic(false).code == "internal");
-  CHECK(mov::cli::thrown_diagnostic(false).severity == Severity::error);
+  using mov::fetch::Thrown;
+  CHECK(mov::cli::thrown_diagnostic(Thrown::out_of_memory).code ==
+        "out_of_memory");
+  CHECK(mov::cli::thrown_diagnostic(Thrown::other).code == "internal");
+  CHECK(mov::cli::thrown_diagnostic(Thrown::other).severity == Severity::error);
+  CHECK(mov::cli::thrown_diagnostic(Thrown::out_of_memory).severity ==
+        Severity::error);
 }
 
 TEST_CASE("describe: fetch warnings have their tokens", "[cli][describe]") {

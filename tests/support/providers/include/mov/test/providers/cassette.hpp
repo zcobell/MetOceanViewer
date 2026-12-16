@@ -20,7 +20,7 @@
 
 #include "mov/test/providers/fake_transport.hpp"
 
-namespace mov::providers::test {
+namespace mov::test::providers {
 
 class Cassette {
  public:
@@ -49,4 +49,4 @@ class Cassette {
   std::shared_ptr<State> state_ = std::make_shared<State>();
 };
 
-}  // namespace mov::providers::test
+}  // namespace mov::test::providers

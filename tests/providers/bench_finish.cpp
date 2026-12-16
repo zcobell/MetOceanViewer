@@ -40,14 +40,14 @@ namespace {
 namespace cu = mov::core::usgs;
 namespace core = mov::core;
 using namespace mov::providers;
-using namespace mov::providers::test;
+using namespace mov::test::providers;
 using Clock = std::chrono::steady_clock;
 
 constexpr std::size_t page_rows = 50'000;
 constexpr std::size_t total_rows = 730 * 1440;
 
 QByteArray page(std::size_t index) {
-  const core::Time start = at(2024, 1, 1);
+  const core::Time start = at(2024y / 1 / 1);
   const std::size_t first = index * page_rows;
   const std::size_t rows = std::min(page_rows, total_rows - first);
   std::string body = R"({"type":"FeatureCollection","features":[)";
@@ -103,19 +103,19 @@ TEST_CASE("benchmark: a two-year one-minute USGS result on the Network thread",
       mov::test::fixture("io/usgs/series_by_parameter.json")));
   auto fake = fake_network([&](const HttpRequest& r) {
     if (r.url.path().contains(QStringLiteral("combined-metadata"))) {
-      return FakeResponse{.body = series};
+      return FakeResponse{.what = FakeAnswer{.body = series}};
     }
     const QString cursor =
         QUrlQuery{r.url}.queryItemValue(QStringLiteral("cursor"));
     const std::size_t index =
         cursor.isEmpty() ? 0 : cursor.mid(1).toULongLong();
-    return FakeResponse{.body = pages.at(index)};
+    return FakeResponse{.what = FakeAnswer{.body = pages.at(index)}};
   });
   UsgsProvider provider{*fake.network};
   const cu::Continuous request{
       .station = station<core::provider::Usgs>("USGS-01646500"),
       .series = cu::ByParameter{.parameter = *cu::ParameterCode::make("00060")},
-      .range = span(at(2024, 1, 1), at(2025, 12, 31))};
+      .range = span(at(2024y / 1 / 1), at(2025y / 12 / 31))};
 
   std::chrono::microseconds fetch_stall{};
   {

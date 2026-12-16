@@ -34,6 +34,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/io/text_file.hpp"
@@ -79,30 +80,41 @@ using CatalogLoad = std::expected<CatalogInUse<P>, Diagnostic>;
 inline constexpr std::uintmax_t max_stations_file_bytes = std::uintmax_t{1}
                                                           << 20;
 
-/// on_throw for providers::run_guarded: `on_throw(<the Diagnostic of what
-/// was thrown>)`, out_of_memory or internal (thrown_diagnostic).
-template <class OnThrow>
-[[nodiscard]] auto diagnosed(OnThrow on_throw) {
-  return [on_throw = std::move(on_throw)](providers::Thrown thrown) mutable {
-    return on_throw(
-        thrown_diagnostic(thrown == providers::Thrown::out_of_memory));
+/// on_throw for providers::run_guarded: the value `make` builds from the
+/// Diagnostic of what was thrown (thrown_diagnostic). Both are built here,
+/// before the task starts, so the out-of-memory path allocates nothing:
+/// on_throw only moves the matching one out.
+template <class Make>
+[[nodiscard]] auto diagnosed(Make make) {
+  using R = std::invoke_result_t<Make&, Diagnostic>;
+  static_assert(std::is_nothrow_move_constructible_v<R>);
+  return [out_of_memory = make(thrown_diagnostic(fetch::Thrown::out_of_memory)),
+          other = make(thrown_diagnostic(fetch::Thrown::other))](
+             fetch::Thrown thrown) mutable noexcept -> R {
+    switch (thrown) {
+      case fetch::Thrown::out_of_memory:
+        return std::move(out_of_memory);
+      case fetch::Thrown::other:
+        break;
+    }
+    return std::move(other);
   };
 }
 
 /// Runs `task` on the writer queue through providers::run_guarded: an
-/// exception becomes `on_throw(<its Diagnostic>)`, so nothing escapes the
-/// writer's thread. A writer task stops on the run's interrupt flag, which
-/// it captures; the queue's own stop is never used here.
-template <class Task, class OnThrow>
+/// exception becomes `make(<its Diagnostic>)` (diagnosed), so nothing
+/// escapes the writer's thread. A writer task stops on the run's interrupt
+/// flag, which it captures; the task's own stop is never used here.
+template <class Task, class Make>
 [[nodiscard]] auto write_guarded(providers::SerialQueue& writer, Task task,
-                                 OnThrow on_throw)
+                                 Make make)
     -> QFuture<std::invoke_result_t<Task&>> {
   return providers::run_guarded(
-      writer, providers::SerialQueue::Priority::normal,
-      [task = std::move(task)](const core::StopToken& /*unused*/) mutable {
-        return task();
-      },
-      diagnosed(std::move(on_throw)));
+             writer, providers::SerialQueue::Priority::normal,
+             [task = std::move(task)](
+                 const core::StopToken& /*unused*/) mutable { return task(); },
+             diagnosed(std::move(make)))
+      .result;
 }
 
 /// One command's run. A QObject so that it is the context of its own
@@ -135,8 +147,8 @@ class Session : public QObject {
     done,     ///< finished (a recording may still be saving)
   };
 
-  /// Cancels every fetch the session has pending
-  /// (providers::cancel_unfinished on the futures of their continuations).
+  /// Cancels every fetch the session has pending (KeptChain::cancel on the
+  /// chains it keeps).
   /// A catalog load is not held or cancelled: a --catalog read polls the
   /// stop flag, the store's read is short, and the load's continuation is
   /// dropped with the session or returns at once once the run has finished.

@@ -20,12 +20,16 @@
 
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/providers/cassette.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
 
-namespace mov::providers::test {
+namespace mov::test::providers {
+
+using mov::providers::Network;
+using mov::providers::NetworkOptions;
 
 using namespace std::chrono_literals;
 
@@ -48,7 +52,7 @@ struct FakeNetwork {
   return out;
 }
 
-/// Drives a fetch to its end and checks that its job is gone.
+/// Drives a future to its end and checks that no job is left.
 template <class T>
 [[nodiscard]] std::expected<T, mov::test::DriveError> finish(
     QFuture<T> future, std::chrono::milliseconds timeout = 60s) {
@@ -57,15 +61,28 @@ template <class T>
   return r;
 }
 
-/// The UTC instant of a civil date and time.
-[[nodiscard]] inline core::Time at(int y, unsigned mo, unsigned d,
-                                   unsigned h = 0, unsigned mi = 0) {
-  const std::chrono::sys_days day{std::chrono::year{y} /
-                                  std::chrono::month{mo} / std::chrono::day{d}};
-  return core::Time{
-      std::chrono::duration_cast<std::chrono::milliseconds>(
-          day.time_since_epoch()) +
-      std::chrono::milliseconds{(h * 3'600'000LL) + (mi * 60'000LL)}};
+/// Drives a fetch to its end and checks that its job is gone. A fetch
+/// that finished cancelled is DriveError::canceled.
+template <class T>
+[[nodiscard]] std::expected<T, mov::test::DriveError> finish(
+    mov::providers::Head<T> head, std::chrono::milliseconds timeout = 60s) {
+  return finish(mov::providers::detail::HeadAccess::future(std::move(head)),
+                timeout);
+}
+
+/// The future behind a Head, for the tests that pin how Qt and a job treat
+/// a future held raw (§1.5, §6.4); an owner keeps a Head instead.
+template <class T>
+[[nodiscard]] QFuture<T> raw(mov::providers::Head<T> head) {
+  return mov::providers::detail::HeadAccess::future(std::move(head));
+}
+
+/// The UTC instant of a civil date and a time of day.
+[[nodiscard]] inline core::Time at(std::chrono::year_month_day day,
+                                   std::chrono::milliseconds time_of_day = {}) {
+  return core::Time{std::chrono::duration_cast<std::chrono::milliseconds>(
+                        std::chrono::sys_days{day}.time_since_epoch()) +
+                    time_of_day};
 }
 
 [[nodiscard]] inline core::TimeRange span(core::Time a, core::Time b) {
@@ -89,4 +106,4 @@ inline void check_used_up(const Cassette& cassette) {
   CHECK(cassette.unused() == 0);
 }
 
-}  // namespace mov::providers::test
+}  // namespace mov::test::providers

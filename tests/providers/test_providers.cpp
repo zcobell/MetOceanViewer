@@ -38,7 +38,7 @@ namespace cc = mov::core::coops;
 namespace cu = mov::core::usgs;
 namespace core = mov::core;
 using namespace mov::providers;
-using namespace mov::providers::test;
+using namespace mov::test::providers;
 
 cc::Request water_level(cc::LevelKind kind, core::TimeRange range) {
   return {.station = station<core::provider::Coops>("8729840"),
@@ -55,7 +55,7 @@ TEST_CASE("CO-OPS: a water level from a recorded exchange",
   CoopsProvider provider{*fake.network};
   const auto r = finish(provider.fetch(
       water_level(cc::ObservedLevel{.series = cc::Observed::six_minute},
-                  span(at(2026, 10, 1), at(2026, 10, 1, 1)))));
+                  span(at(2026y / 10 / 1), at(2026y / 10 / 1, 1h)))));
   check_used_up(cassette);
   REQUIRE(r);
   REQUIRE(*r);
@@ -72,7 +72,7 @@ TEST_CASE("CO-OPS: observed versus predicted, two exchanges a window",
   CoopsProvider provider{*fake.network};
   const auto r = finish(provider.fetch(
       water_level(cc::ObservedVsPredicted{.grid = cc::PairedGrid::six_minute},
-                  span(at(2026, 10, 1), at(2026, 10, 1, 1)))));
+                  span(at(2026y / 10 / 1), at(2026y / 10 / 1, 1h)))));
   check_used_up(cassette);
   REQUIRE(r);
   REQUIRE(*r);
@@ -90,13 +90,13 @@ TEST_CASE("CO-OPS: one-minute water level over two windows, in plan order",
   CoopsProvider provider{*fake.network};
   const auto r = finish(provider.fetch(
       water_level(cc::ObservedLevel{.series = cc::Observed::one_minute},
-                  span(at(2026, 10, 1), at(2026, 10, 5, 0, 10)))));
+                  span(at(2026y / 10 / 1), at(2026y / 10 / 5, 10min)))));
   check_used_up(cassette);
   REQUIRE(r);
   REQUIRE(*r);
   const auto& series = std::get<core::TimeSeries>((*r)->value.data);
-  CHECK(series.times().front() == at(2026, 10, 1));
-  CHECK(series.times().back() == at(2026, 10, 5, 0, 9));
+  CHECK(series.times().front() == at(2026y / 10 / 1));
+  CHECK(series.times().back() == at(2026y / 10 / 5, 9min));
   CHECK((*r)->trail.stats.exchanges == 2);
 }
 
@@ -111,7 +111,7 @@ TEST_CASE("CO-OPS: a refusal answered with HTTP 400 is the refusal it states",
   CoopsProvider provider{*fake.network};
   const cc::Request request{
       .station = station<core::provider::Coops>("8729840"),
-      .range = span(at(2026, 10, 1), at(2026, 10, 1, 1)),
+      .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 1h)),
       .product = cc::WaterLevel{
           .kind = cc::ObservedLevel{.series = cc::Observed::six_minute},
           .datum = cc::Datum::igld85}};
@@ -136,12 +136,13 @@ TEST_CASE("CO-OPS: a 400 whose body states no refusal fails as that status",
   const QByteArray gateway =
       R"({"message": "Network error communicating with endpoint"})";
   auto fake = fake_network([&gateway](const mov::providers::HttpRequest&) {
-    return mov::providers::test::FakeResponse{.status = 400, .body = gateway};
+    return mov::test::providers::FakeResponse{
+        .what = FakeAnswer{.status = 400, .body = gateway}};
   });
   CoopsProvider provider{*fake.network};
   const auto r = finish(provider.fetch(cc::Request{
       .station = station<core::provider::Coops>("8729840"),
-      .range = span(at(2026, 10, 1), at(2026, 10, 1, 1)),
+      .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 1h)),
       .product = cc::WaterLevel{
           .kind = cc::ObservedLevel{.series = cc::Observed::six_minute},
           .datum = cc::Datum::mllw}}));
@@ -161,7 +162,7 @@ TEST_CASE("USGS: instantaneous values, resolved then fetched",
   const cu::Continuous request{
       .station = station<core::provider::Usgs>("USGS-01646500"),
       .series = cu::ByParameter{.parameter = *cu::ParameterCode::make("00060")},
-      .range = span(at(2026, 10, 1), at(2026, 10, 1, 2))};
+      .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 2h))};
   const auto r = finish(provider.fetch(request));
   check_used_up(cassette);
   REQUIRE(r);
@@ -202,7 +203,7 @@ TEST_CASE("USGS: a site of several sublocations is AmbiguousSeries",
   const cu::Continuous request{
       .station = station<core::provider::Usgs>("USGS-02431011"),
       .series = cu::ByParameter{.parameter = *cu::ParameterCode::make("00065")},
-      .range = span(at(2026, 10, 1), at(2026, 10, 1, 2))};
+      .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 2h))};
   const auto r = finish(provider.fetch(request));
   check_used_up(cassette);
   REQUIRE(r);
@@ -227,14 +228,15 @@ TEST_CASE("NDBC: an absent month falls back to the latest file and realtime2",
           "[providers][ndbc][cassette]") {
   const auto cassette = Cassette::load("ndbc_latest_month");
   // The plan depends on `now`: the day the cassette was recorded.
-  auto fake = fake_network(cassette.script(),
-                           NetworkOptions{.clock_start = at(2026, 10, 16, 6)});
+  auto fake =
+      fake_network(cassette.script(),
+                   NetworkOptions{.clock_start = at(2026y / 10 / 16, 6h)});
   NdbcProvider provider{*fake.network};
   // Last month's finalized file is not there yet (404): its latest file
   // stands in, clipped to the request; realtime2 has the rest.
   const core::ndbc::StdMet request{
       .station = station<core::provider::Ndbc>("41002"),
-      .range = span(at(2026, 9, 30, 22), at(2026, 10, 1, 2))};
+      .range = span(at(2026y / 9 / 30, 22h), at(2026y / 10 / 1, 2h))};
   const auto r = finish(provider.fetch(request));
   check_used_up(cassette);
   REQUIRE(r);
@@ -243,8 +245,8 @@ TEST_CASE("NDBC: an absent month falls back to the latest file and realtime2",
   REQUIRE(not columns.empty());
   const auto& first = columns.begin()->second;
   REQUIRE(not first.empty());
-  CHECK(first.times().front() >= at(2026, 9, 30, 22));
-  CHECK(first.times().back() < at(2026, 10, 1, 2));
+  CHECK(first.times().front() >= at(2026y / 9 / 30, 22h));
+  CHECK(first.times().back() < at(2026y / 10 / 1, 2h));
   std::size_t fell_back = 0;
   for (const auto& w : (*r)->trail.warnings) {
     if (const auto* f = std::get_if<mov::fetch::FetchWarning>(&w)) {
@@ -263,12 +265,13 @@ TEST_CASE("NDBC: a finalized October is its letter spelling",
   // Recorded 2026-12-13: October finalized, its letter file served first,
   // so neither the decimal spelling nor the latest file is asked for. The
   // range ends over 45 days before the clock: no realtime2.
-  auto fake = fake_network(cassette.script(),
-                           NetworkOptions{.clock_start = at(2026, 12, 13, 3)});
+  auto fake =
+      fake_network(cassette.script(),
+                   NetworkOptions{.clock_start = at(2026y / 12 / 13, 3h)});
   NdbcProvider provider{*fake.network};
   const core::ndbc::StdMet request{
       .station = station<core::provider::Ndbc>("41002"),
-      .range = span(at(2026, 10, 2), at(2026, 10, 3))};
+      .range = span(at(2026y / 10 / 2), at(2026y / 10 / 3))};
   const auto r = finish(provider.fetch(request));
   check_used_up(cassette);
   REQUIRE(r);
@@ -277,22 +280,23 @@ TEST_CASE("NDBC: a finalized October is its letter spelling",
   REQUIRE(not columns.empty());
   const auto& first = columns.begin()->second;
   REQUIRE(first.size() == 144);  // one day of 10-minute rows
-  CHECK(first.times().front() == at(2026, 10, 2));
-  CHECK(first.times().back() == at(2026, 10, 2, 23, 50));
+  CHECK(first.times().front() == at(2026y / 10 / 2));
+  CHECK(first.times().back() == at(2026y / 10 / 2, 23h + 50min));
   CHECK(fake.log->requests.size() == 1);
 }
 
 TEST_CASE("NDBC: a past year's file is inflated by its gzip magic",
           "[providers][ndbc][cassette]") {
   const auto cassette = Cassette::load("ndbc_historical_gzip");
-  auto fake = fake_network(cassette.script(),
-                           NetworkOptions{.clock_start = at(2026, 12, 13, 3)});
+  auto fake =
+      fake_network(cassette.script(),
+                   NetworkOptions{.clock_start = at(2026y / 12 / 13, 3h)});
   NdbcProvider provider{*fake.network};
   // Served as application/x-gzip without Content-Encoding: the transport
   // hands the compressed bytes on, and the parse inflates them.
   const core::ndbc::StdMet request{
       .station = station<core::provider::Ndbc>("41002"),
-      .range = span(at(1973, 1, 1), at(1974, 1, 1))};
+      .range = span(at(1973y / 1 / 1), at(1974y / 1 / 1))};
   const auto r = finish(provider.fetch(request));
   check_used_up(cassette);
   REQUIRE(r);
@@ -302,8 +306,8 @@ TEST_CASE("NDBC: a past year's file is inflated by its gzip magic",
   const auto& first = columns.begin()->second;
   CHECK(first.size() == 461);  // every row of 1973 (io's provenance)
   // The file holds 1973-12-01 01:00 to 1973-12-31 21:00.
-  CHECK(first.times().front() == at(1973, 12, 1, 1));
-  CHECK(first.times().back() == at(1973, 12, 31, 21));
+  CHECK(first.times().front() == at(1973y / 12 / 1, 1h));
+  CHECK(first.times().back() == at(1973y / 12 / 31, 21h));
 }
 
 TEST_CASE("the update check reads GitHub's latest release",
@@ -328,7 +332,7 @@ TEST_CASE("a 304 to the update check is NotModified, not a skipped check",
           "[providers][update]") {
   auto fake = fake_network([](const HttpRequest& r) {
     CHECK(r.if_none_match == mov::fetch::EntityTag::make("W/\"old\""));
-    return FakeResponse{.status = 304, .body = ""};
+    return FakeResponse{.what = FakeAnswer{.status = 304, .body = ""}};
   });
   UpdateCheck check{*fake.network};
   const auto r =

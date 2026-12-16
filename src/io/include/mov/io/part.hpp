@@ -64,6 +64,17 @@ class Part {
  public:
   using Columns = std::map<ColumnKey, core::TimeSeries>;
 
+  Part() = default;
+  Part(const Part&) = default;
+  Part& operator=(const Part&) = default;
+  /// noexcept, though MSVC's std::map move may allocate (a new head node):
+  /// a move that may throw is a copy wherever std::move_if_noexcept
+  /// decides (vector growth, the providers' futures), and a Part may hold
+  /// years of NDBC rows. A failed allocation here ends the process.
+  Part(Part&&) noexcept = default;
+  Part& operator=(Part&&) noexcept = default;
+  ~Part() = default;
+
   /// Adds a series under ColumnKey::of(series); DuplicateColumn when the
   /// part has its quantity already (the part is unchanged).
   [[nodiscard]] std::expected<void, DuplicateColumn> insert(

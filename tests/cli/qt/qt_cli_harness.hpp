@@ -33,9 +33,11 @@
 
 namespace mov::cli::test {
 
-using providers::test::FakeLog;
-using providers::test::FakeResponse;
-using providers::test::FakeTransport;
+using mov::test::providers::FakeAnswer;
+using mov::test::providers::FakeLog;
+using mov::test::providers::FakeResponse;
+using mov::test::providers::FakeTransport;
+using mov::test::providers::Hang;
 
 struct QtRun {
   int code{-1};

@@ -9,12 +9,14 @@
 // data directory) and refreshes it in the background.
 
 #include <QFuture>
+#include <QThread>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -22,6 +24,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/io/warning.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/providers/network.hpp"
 
 namespace mov::providers {
@@ -41,13 +44,13 @@ namespace mov::providers {
 /// (whole seconds); its sources are the lists' URLs.
 ///
 /// The Network must outlive the builder. `fetch` is a provider fetch: the
-/// Network's thread only, held and cancelled as data_providers.hpp says.
+/// Network's thread only, kept and cancelled as data_providers.hpp says.
 class CatalogBuilder {
  public:
   explicit CatalogBuilder(Network& network) : network_{&network} {}
 
   template <io::CatalogProvider P>
-  [[nodiscard]] QFuture<Result<io::Catalog<P>>> fetch(
+  [[nodiscard]] Head<Result<io::Catalog<P>>> fetch(
       FetchOptions options = catalog_options());
 
  private:
@@ -86,31 +89,67 @@ struct TooFewDatumTables {
 using RefreshProblem = std::variant<fetch::Failure, io::RefreshRefused,
                                     Incomplete, TooFewDatumTables>;
 
-/// A refresh: the catalog now in use (accepted over the current one), or
-/// why the old one stays; whether writing it to the cache failed (the
-/// accepted catalog is still the one to use, this session); and the
-/// fetch's warnings either way.
+/// A refreshed catalog that replaces the one in use, and whether writing it
+/// to the cache failed (it is still the one to use, this session).
+template <io::CatalogProvider P>
+struct Accepted {
+  std::shared_ptr<const io::Catalog<P>> catalog;
+  std::optional<io::Error> write_error;
+};
+
+/// A refresh's outcome: the accepted catalog, or why the one in use stays;
+/// and the build's warnings either way. A cancelled refresh has no
+/// outcome: its future finishes cancelled (an owner that must hear of it
+/// observes that, onCanceled, beside the value).
 template <io::CatalogProvider P>
 struct Refreshed {
-  std::expected<io::Catalog<P>, RefreshProblem> catalog;
-  std::optional<io::Error> write_error;
+  std::expected<Accepted<P>, RefreshProblem> outcome;
   fetch::Trail trail;
 };
 
-/// A refresh under way (CatalogStore::refresh): two futures, because they
-/// are held differently (docs/gui-design.md §3.4, §4.5).
+/// How the owner stops a refresh: cancel() stops the build, a job on the
+/// Network's thread, unless it has finished; CatalogRefresh::settled then
+/// finishes cancelled. Once the build has finished, cancel() does nothing:
+/// the settle runs on, writes the cache, and its outcome arrives. On the
+/// Network's thread (another ends the process: qFatal). Move-only; a
+/// default RefreshStop stops nothing, and neither destroying one nor
+/// assigning over it cancels anything.
+class RefreshStop {
+ public:
+  RefreshStop() noexcept = default;
+  RefreshStop(const RefreshStop&) = delete;
+  RefreshStop& operator=(const RefreshStop&) = delete;
+  RefreshStop(RefreshStop&& other) noexcept
+      : build_{std::exchange(other.build_, std::nullopt)},
+        thread_{other.thread_} {}
+  RefreshStop& operator=(RefreshStop&& other) noexcept {
+    build_ = std::exchange(other.build_, std::nullopt);
+    thread_ = other.thread_;
+    return *this;
+  }
+  ~RefreshStop() = default;
+
+  void cancel();
+
+ private:
+  friend class CatalogStore;
+  RefreshStop(QFuture<void> build, const QThread* thread) noexcept
+      : build_{std::move(build)}, thread_{thread} {}
+
+  /// The build's head; it has no parent, so cancelling it walks no chain.
+  std::optional<QFuture<void>> build_;
+  const QThread* thread_{nullptr};
+};
+
+/// A refresh under way (CatalogStore::refresh).
 template <io::CatalogProvider P>
 struct CatalogRefresh {
-  /// The build, the head of the refresh: a job on the Network's thread.
-  /// To stop the refresh, cancel_unfinished(build) (chain.hpp); that
-  /// cancels the job, and `settled` then finishes cancelled. Never read:
-  /// its value goes to the settle.
-  QFuture<void> build;
+  RefreshStop stop;
   /// The outcome, decided (and written to the cache) on the pool once the
   /// build is done. Consume it with then(context, f) and take_finished();
-  /// never cancel it or a chain on it. It finishes cancelled, with no
-  /// value, when the build was cancelled; a cancel that comes after the
-  /// build finished stops nothing, and the outcome still arrives.
+  /// it is a pool future: never cancel it or a chain on it (stop is the
+  /// way). It finishes cancelled, with no value, when stop cancelled the
+  /// build.
   QFuture<Refreshed<P>> settled;
 };
 
@@ -143,7 +182,8 @@ class CatalogStore {
   /// has at least half the datum tables; then it is written to the cache
   /// atomically. Otherwise Refreshed says why not (RefreshProblem).
   /// `current` is shared, never copied, and must not be null (a null one
-  /// ends the process: qFatal). Whether a refresh is due is io::is_stale's
+  /// ends the process: qFatal); the accepted catalog is made shared on the
+  /// pool. Whether a refresh is due is io::is_stale's
   /// (the app runs it at most once per launch).
   template <io::CatalogProvider P>
   [[nodiscard]] CatalogRefresh<P> refresh(

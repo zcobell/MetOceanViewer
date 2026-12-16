@@ -34,6 +34,7 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/io/text_file.hpp"
 #include "mov/providers/catalog.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "session.hpp"
@@ -219,16 +220,15 @@ class BuildSession final : public Session {
           std::chrono::duration_cast<std::chrono::milliseconds>(
               *options_.timeout);
     }
-    pending_ =
-        providers::CatalogBuilder{*ctx_.network}
-            .fetch<P>(fetch_options)
-            .then(this, [this](QFuture<providers::Result<io::Catalog<P>>> f) {
-              on_catalog(providers::take_finished(f));
-            });
+    pending_ = providers::keep(
+        providers::CatalogBuilder{*ctx_.network}.fetch<P>(fetch_options), *this,
+        [this](QFuture<providers::Result<io::Catalog<P>>> f) {
+          on_catalog(providers::take_finished(f));
+        });
   }
 
  private:
-  void cancel_pending() override { providers::cancel_unfinished(pending_); }
+  void cancel_pending() override { pending_.cancel(); }
 
   void on_catalog(providers::Result<io::Catalog<P>> r) {
     if (not running()) {
@@ -265,7 +265,7 @@ class BuildSession final : public Session {
 
   StationsBuild build_;
   NetworkRunOptions options_;
-  QFuture<void> pending_;
+  providers::KeptChain pending_;
 };
 
 template <io::CatalogProvider P>

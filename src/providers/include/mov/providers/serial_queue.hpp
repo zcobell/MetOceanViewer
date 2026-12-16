@@ -10,65 +10,151 @@
 
 #include <QFuture>
 #include <QPromise>
+#include <QRunnable>
+#include <QString>
+#include <QThread>
 #include <QThreadPool>
+#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <type_traits>
 #include <utility>
+#include <variant>
 
 #include "mov/core/stop_token.hpp"
-#include "mov/providers/guarded.hpp"
+#include "mov/fetch/thrown.hpp"
+#include "mov/providers/detail/promise.hpp"
 
 namespace mov::providers {
 
+class SerialQueue;
+
+namespace detail {
+
+/// A queued task, its type erased (SerialQueue's).
+class SerialTask {
+ public:
+  SerialTask() = default;
+  SerialTask(const SerialTask&) = delete;
+  SerialTask& operator=(const SerialTask&) = delete;
+  SerialTask(SerialTask&&) = delete;
+  SerialTask& operator=(SerialTask&&) = delete;
+  virtual ~SerialTask() = default;
+
+  /// Runs the task unless its future was cancelled, and keeps its value
+  /// (on the queue's thread).
+  virtual void run() noexcept = 0;
+  /// After run(): stores the value unless the future was cancelled, then
+  /// finishes it; its continuations run or are queued here.
+  virtual void finish() noexcept = 0;
+  /// Cancels and finishes the future of a task that will not run.
+  virtual void drop() noexcept = 0;
+};
+
+}  // namespace detail
+
+/// Stops one posted task: cancel() takes it out of the queue at once (its
+/// future finishes cancelled, without waiting for the queue's thread) or,
+/// when it is running, cancels its future, which the task sees at its next
+/// StopToken poll. A task that has finished is not touched, and neither is
+/// any other task. Any thread; a no-op once the queue is gone. A default
+/// TaskStop stops nothing.
+class TaskStop {
+ public:
+  TaskStop() noexcept = default;
+  void cancel() const;
+
+ private:
+  friend class SerialQueue;
+  struct Core;
+  TaskStop(std::weak_ptr<Core> core, std::uint64_t id) noexcept
+      : core_{std::move(core)}, id_{id} {}
+
+  std::weak_ptr<Core> core_;
+  std::uint64_t id_{0};
+};
+
+/// A posted task: its future and its stop. The future is a pool future,
+/// not a Head (chain.hpp): consume it with then(context, f) or
+/// then(QtFuture::Launch::Async, f), and stop the task with `stop` only,
+/// never through a chain.
+template <class T>
+struct Posted {
+  QFuture<T> result;
+  TaskStop stop;
+};
+
 /// Runs the tasks posted to it one at a time on its own thread: `high`
-/// tasks first, in the order posted, then `normal` ones, in the order
-/// posted. Each task gets a future of its own, finished on the queue's
-/// thread; a consumer attaches then(context, f) or
-/// then(QtFuture::Launch::Async, f) and never cancels through that chain.
+/// tasks before `normal` ones, each kind in the order posted (a high task
+/// goes after the high tasks already queued). Each task gets a future of
+/// its own, finished on the queue's thread, and a TaskStop.
 ///
-/// Only the owner stops work, and only with clear() and stop(): the queue
-/// never cancels on its own. Its destructor neither clears nor stops: it
-/// runs every task still queued, then joins its thread (the owner clears
-/// and stops first when it wants less). post(), clear() and stop() may be
-/// called from any thread, a task's included, until destruction begins.
+/// Only the owner stops work: TaskStop::cancel(), clear(), cancel_all()
+/// and, by choosing OnDestroy::cancel, its destruction. Otherwise the queue
+/// cancels only a task posted while it is being destroyed.
+///
+/// Threads:
+/// - post(), clear(), cancel_all() and TaskStop::cancel() may be called
+///   from any thread, a task's included.
+/// - The queue's thread lives as long as the queue. Qt does not report a
+///   failure to start it (an OS limit): the queue then never runs a task,
+///   and its destructor waits for ever (as the global pool would).
+/// - The destructor joins that thread, so it must not run on it (a task
+///   that destroys its own queue ends the process: qFatal). A pool stage
+///   or a continuation without a context that may outlive the owner must
+///   not capture a SerialQueue&.
+///
+/// Destruction: post() from then on returns a future already cancelled and
+/// finished; OnDestroy::drain runs every task still queued, then joins
+/// (the settings writer: the last write must land); OnDestroy::cancel
+/// cancels them all first (cancel_all(); the netCDF reads).
+///
+/// What still ends the process: a task's continuation that throws or
+/// allocates past memory while Qt dispatches it from finish(), and Qt's
+/// result store failing to allocate (detail::add_result_or_die).
 class SerialQueue {
  public:
   enum class Priority : std::uint8_t {
     normal,
     high,  ///< ahead of every normal task (file detection)
   };
+  /// What the destructor does with the tasks still queued.
+  enum class OnDestroy : std::uint8_t { drain, cancel };
 
-  SerialQueue();
+  /// `thread_name` names the queue's thread (a debugger tells the netCDF
+  /// queue from the settings writer by it).
+  SerialQueue(OnDestroy on_destroy, const QString& thread_name);
   SerialQueue(const SerialQueue&) = delete;
   SerialQueue& operator=(const SerialQueue&) = delete;
   SerialQueue(SerialQueue&&) = delete;
   SerialQueue& operator=(SerialQueue&&) = delete;
-  /// Runs every task still queued, then joins the queue's thread.
   ~SerialQueue();
 
   /// Queues `task`, which is called once on the queue's thread with a
-  /// StopToken that reports whether the task's future was cancelled
-  /// (stop(), or cancel() on that future). The future finishes with the
-  /// task's value, or cancelled with none when the task was cancelled
-  /// before or while it ran. `task` must not throw: wrap it with
-  /// run_guarded() below. post() itself throws only std::bad_alloc, and
-  /// then queues nothing.
+  /// StopToken that reports whether the task's future was cancelled. The
+  /// future finishes with the task's value, or cancelled with none when
+  /// the task was stopped before or while it ran, or posted while the
+  /// queue is being destroyed. `task` must not throw: wrap it with
+  /// run_guarded() below. The token and the task's state are made here, on
+  /// the caller's thread; post() throws only std::bad_alloc, and then
+  /// queues nothing.
   template <class F>
     requires std::is_nothrow_invocable_v<F&, core::StopToken> and
              (not std::is_reference_v<
                  std::invoke_result_t<F&, core::StopToken>>)
-  [[nodiscard]] QFuture<std::invoke_result_t<F&, core::StopToken>> post(
+  [[nodiscard]] Posted<std::invoke_result_t<F&, core::StopToken>> post(
       Priority priority, F task) {
     using T = std::invoke_result_t<F&, core::StopToken>;
+    static_assert(std::is_void_v<T> or std::is_nothrow_move_constructible_v<T>,
+                  "a task's value moves without throwing");
     auto job = std::make_unique<TaskOf<T, F>>(std::move(task));
     QFuture<T> future = job->future();
-    enqueue(Entry{.priority = priority,
-                  .future = QFuture<void>{future},
-                  .task = std::move(job)});
-    return future;
+    const std::uint64_t id =
+        enqueue(priority, QFuture<void>{future}, std::move(job));
+    return Posted<T>{.result = std::move(future), .stop = stop_of(id)};
   }
 
   /// Cancels and finishes the future of every task not yet running, so
@@ -76,94 +162,65 @@ class SerialQueue {
   /// goes on; a task posted afterwards runs.
   void clear();
 
-  /// Cancels the running task's future; the task sees it at its next
-  /// StopToken poll and its future reports cancelled. Nothing queued is
-  /// touched, and a task whose future has finished is not cancelled
-  /// (unlike cancel() on that future, which can land after it finished).
-  void stop();
+  /// clear(), and cancels the running task too, in one step: no task
+  /// posted before the call runs to completion uncancelled.
+  void cancel_all();
 
  private:
-  /// A queued task, its type erased.
-  class Task {
-   public:
-    Task() = default;
-    Task(const Task&) = delete;
-    Task& operator=(const Task&) = delete;
-    Task(Task&&) = delete;
-    Task& operator=(Task&&) = delete;
-    virtual ~Task() = default;
-
-    /// Runs the task, unless its future was cancelled, and stores its
-    /// value unless the future was cancelled by then (on the queue's
-    /// thread).
-    virtual void run() noexcept = 0;
-    /// Finishes the future after run(); its continuations run or are
-    /// queued here.
-    virtual void finish() noexcept = 0;
-    /// Cancels and finishes the future of a task that will not run.
-    virtual void drop() noexcept = 0;
-  };
-
   template <class T, class F>
   class TaskOf;
 
-  struct Entry {
-    Priority priority = Priority::normal;
-    /// The task's future, kept to cancel it while it runs (stop()).
-    QFuture<void> future{};
-    std::unique_ptr<Task> task{};
-  };
-
-  void enqueue(Entry entry);
+  [[nodiscard]] std::uint64_t enqueue(Priority priority, QFuture<void> future,
+                                      std::unique_ptr<detail::SerialTask> task);
+  [[nodiscard]] TaskStop stop_of(std::uint64_t id) const noexcept {
+    return TaskStop{core_, id};
+  }
   /// The worker: runs tasks until none is queued.
-  void drain() noexcept;
+  static void drain(TaskStop::Core& core) noexcept;
 
-  std::mutex mutex_;
-  std::deque<Entry> queued_;
-  /// The running task's future, from before the task starts until before
-  /// its future finishes (stop() cancels it under the mutex, so a stop
-  /// never lands on a finished future); none when idle.
-  QFuture<void> running_;
-  /// Whether a worker is on the pool (it clears this when the deque is
-  /// empty, under the mutex).
-  bool draining_ = false;
+  /// The queue's state, shared with the TaskStops (which may outlive it).
+  std::shared_ptr<TaskStop::Core> core_;
+  OnDestroy on_destroy_;
+  /// The worker, made once: starting it allocates nothing of ours.
+  std::unique_ptr<QRunnable> worker_;
   /// Last member, destroyed first: its destructor waits for the worker,
-  /// which drains the deque, before the deque and the mutex go.
+  /// which drains the deque, before the worker and the state go.
   QThreadPool pool_;
 };
 
 template <class T, class F>
-class SerialQueue::TaskOf final : public Task {
+class SerialQueue::TaskOf final : public detail::SerialTask {
  public:
-  explicit TaskOf(F task) : task_{std::move(task)} {}
+  explicit TaskOf(F task)
+      : task_{std::move(task)},
+        stop_{[future = QFuture<void>{promise_.future()}] {
+          return future.isCanceled();
+        }} {}
 
-  [[nodiscard]] QFuture<T> future() const { return promise_.future(); }
+  [[nodiscard]] QFuture<T> future() { return promise_.future(); }
 
   void run() noexcept override {
     promise_.start();
-    if (not promise_.isCanceled()) {
-      core::StopToken stop{[future = QFuture<void>{promise_.future()}] {
-        return future.isCanceled();
-      }};
-      if constexpr (std::is_void_v<T>) {
-        task_(std::move(stop));
-      } else {
-        T value = task_(std::move(stop));
-        // A result is added only to a future still wanted. Storing it may
-        // allocate; if that fails the future reports cancelled rather
-        // than the thread ending the process.
-        try {
-          if (not promise_.isCanceled()) {
-            promise_.addResult(std::move(value));
-          }
-        } catch (...) {
-          promise_.future().cancel();
-        }
-      }
+    if (promise_.isCanceled()) {
+      return;
+    }
+    if constexpr (std::is_void_v<T>) {
+      task_(std::move(stop_));
+    } else {
+      value_.emplace(task_(std::move(stop_)));
     }
   }
 
-  void finish() noexcept override { promise_.finish(); }
+  void finish() noexcept override {
+    if constexpr (not std::is_void_v<T>) {
+      // A result is added only to a future still wanted; a stop that came
+      // while the task ran leaves it cancelled, with none.
+      if (value_ and not promise_.isCanceled()) {
+        detail::add_result_or_die(promise_, *std::move(value_));
+      }
+    }
+    promise_.finish();
+  }
 
   void drop() noexcept override {
     promise_.future().cancel();
@@ -171,25 +228,29 @@ class SerialQueue::TaskOf final : public Task {
   }
 
  private:
-  F task_;
   QPromise<T> promise_;
+  F task_;
+  core::StopToken stop_;
+  std::conditional_t<std::is_void_v<T>, std::monostate, std::optional<T>>
+      value_{};
 };
 
-/// Posts `task` (called with the StopToken) to `queue` through guarded():
-/// a throw becomes on_throw's value, so the future always finishes with a
-/// value unless the task is cancelled.
+/// Posts `task` (called with the StopToken) to `queue` through
+/// fetch::guarded(): a throw becomes on_throw's value, so the future always
+/// finishes with a value unless the task is stopped.
 template <class Task, class OnThrow>
   requires std::is_invocable_v<Task&, core::StopToken> and
-           std::is_invocable_r_v<std::invoke_result_t<Task&, core::StopToken>,
-                                 OnThrow&, Thrown>
-[[nodiscard]] QFuture<std::invoke_result_t<Task&, core::StopToken>> run_guarded(
+           std::is_nothrow_invocable_r_v<
+               std::invoke_result_t<Task&, core::StopToken>, OnThrow&,
+               fetch::Thrown>
+[[nodiscard]] Posted<std::invoke_result_t<Task&, core::StopToken>> run_guarded(
     SerialQueue& queue, SerialQueue::Priority priority, Task task,
     OnThrow on_throw) {
   return queue.post(priority,
                     [task = std::move(task), on_throw = std::move(on_throw)](
                         core::StopToken stop) mutable noexcept {
                       auto call = [&] { return task(std::move(stop)); };
-                      return guarded(call, on_throw);
+                      return fetch::guarded(call, on_throw);
                     });
 }
 

@@ -31,6 +31,7 @@
 #include "mov/fetch/steps.hpp"
 #include "mov/io/wire/github.hpp"
 #include "mov/io/wire/origin.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/providers/detail/job.hpp"
 #include "mov/providers/detail/result_cache.hpp"
 #include "mov/providers/network.hpp"
@@ -43,7 +44,7 @@ namespace {
 
 namespace fetch = mov::fetch;
 using namespace mov::providers;
-using namespace mov::providers::test;
+using namespace mov::test::providers;
 
 /// What a spinning task saw. Shared with the pool: atomics only.
 struct Gate {
@@ -141,13 +142,14 @@ static_assert(fetch::WireSpec<SpinSpec>);
 using Plan = fetch::OneStage<SpinSpec>;
 
 QFuture<Result<int>> start(Network& network) {
-  return detail::start_job<Plan, int>(network, SpinRequest{}, FetchOptions{},
-                                      [](int v) { return v; });
+  return raw(detail::start_job<Plan, int>(
+      network, SpinRequest{}, FetchOptions{}, [](int v) { return v; }));
 }
 
 FakeNetwork answering() {
-  return fake_network(
-      [](const HttpRequest&) { return FakeResponse{.body = "{}"}; });
+  return fake_network([](const HttpRequest&) {
+    return FakeResponse{.what = FakeAnswer{.body = "{}"}};
+  });
 }
 
 }  // namespace
@@ -256,8 +258,8 @@ static_assert(fetch::WireSpec<CountSpec>);
 using CountPlan = fetch::OneStage<CountSpec>;
 using CountJob = detail::Job<CountPlan, Counted>;
 
-QFuture<Result<Counted>> start_counted(Network& network,
-                                       CountJob::Store store = std::nullopt) {
+Head<Result<Counted>> start_counted(Network& network,
+                                    CountJob::Store store = std::nullopt) {
   return detail::start_job<CountPlan, Counted>(
       network, SpinRequest{}, FetchOptions{},
       [](Counted&& c) { return std::move(c); }, std::move(store));
@@ -266,17 +268,18 @@ QFuture<Result<Counted>> start_counted(Network& network,
 /// Consumes a fetch as every caller does (data_providers.hpp): a
 /// continuation with a context that takes the future and moves the value
 /// out. The value, once the loop has run it.
-std::optional<int> consume(QFuture<Result<Counted>> future) {
+std::optional<int> consume(Head<Result<Counted>> head) {
   QObject context;
   std::optional<int> value;
   bool done = false;
-  std::ignore = future.then(&context, [&](QFuture<Result<Counted>> f) {
-    const Result<Counted> r = take_finished(f);
-    if (r) {
-      value = r->value.value;
-    }
-    done = true;
-  });
+  const KeptChain kept =
+      keep(std::move(head), context, [&](QFuture<Result<Counted>> f) {
+        const Result<Counted> r = take_finished(f);
+        if (r) {
+          value = r->value.value;
+        }
+        done = true;
+      });
   REQUIRE(mov::test::drive_until([&] { return done; }, 30s));
   mov::test::flush_deferred_deletes();
   CHECK(Network::live_jobs() == 0);
@@ -339,18 +342,18 @@ TEST_CASE("a continuation on the Network's thread may start the next fetch",
   QObject context;
   std::optional<int> second;
   bool done = false;
-  std::ignore = start_counted(*fake.network)
-                    .then(&context, [&](QFuture<Result<Counted>> f) {
-                      CHECK(take_finished(f).has_value());
-                      std::ignore =
-                          start_counted(*fake.network)
-                              .then(&context, [&](QFuture<Result<Counted>> g) {
-                                const auto r = take_finished(g);
-                                second = r ? std::optional<int>{r->value.value}
-                                           : std::nullopt;
-                                done = true;
-                              });
+  KeptChain next;
+  const KeptChain first = keep(
+      start_counted(*fake.network), context, [&](QFuture<Result<Counted>> f) {
+        CHECK(take_finished(f).has_value());
+        next = keep(start_counted(*fake.network), context,
+                    [&](QFuture<Result<Counted>> g) {
+                      const auto r = take_finished(g);
+                      second =
+                          r ? std::optional<int>{r->value.value} : std::nullopt;
+                      done = true;
                     });
+      });
   REQUIRE(mov::test::drive_until([&] { return done; }, 30s));
   CHECK(second == 1);
   CHECK(fake.log->requests.size() == 2);

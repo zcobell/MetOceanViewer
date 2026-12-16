@@ -3,7 +3,6 @@
 
 #include "mov/providers/data_providers.hpp"
 
-#include <QFuture>
 #include <chrono>
 #include <cstddef>
 #include <limits>
@@ -24,6 +23,7 @@
 #include "mov/fetch/spec/plan.hpp"
 #include "mov/fetch/spec/usgs.hpp"
 #include "mov/io/part.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/providers/detail/job.hpp"
 #include "mov/providers/detail/result_cache.hpp"
 
@@ -105,11 +105,10 @@ template <class V>
 /// whose complete result is cached when `cacheable` (the job copies it on
 /// the pool, in its merge task).
 template <class Plan, class Out, class Key, class Project>
-[[nodiscard]] QFuture<Result<Out>> cached_fetch(Network& network, Key key,
-                                                typename Plan::Request request,
-                                                const FetchOptions& options,
-                                                Project project,
-                                                bool cacheable) {
+[[nodiscard]] Head<Result<Out>> cached_fetch(Network& network, Key key,
+                                             typename Plan::Request request,
+                                             const FetchOptions& options,
+                                             Project project, bool cacheable) {
   using V = typename Plan::Value;
   detail::assert_on_network_thread(network);
   if (auto hit = NetworkAccess::cache(network).find<Key, V>(key)) {
@@ -136,8 +135,8 @@ template <class Plan, class Out, class Key, class Project>
 
 }  // namespace
 
-QFuture<Result<CoopsValue>> CoopsProvider::fetch(Request request,
-                                                 FetchOptions options) {
+Head<Result<CoopsValue>> CoopsProvider::fetch(Request request,
+                                              FetchOptions options) {
   using Plan = fetch::OneStage<fetch::coops::DataSpec>;
   const bool cacheable =
       settled(request.range.end(), NetworkAccess::now(*network_));
@@ -151,13 +150,13 @@ QFuture<Result<CoopsValue>> CoopsProvider::fetch(Request request,
       cacheable);
 }
 
-QFuture<Result<UsgsValue>> UsgsProvider::fetch(Request request,
-                                               FetchOptions options) {
+Head<Result<UsgsValue>> UsgsProvider::fetch(Request request,
+                                            FetchOptions options) {
   const bool cacheable =
       settled(end_of(request), NetworkAccess::now(*network_));
   const Request key = request;
   return std::visit(
-      [&](auto& r) -> QFuture<Result<Value>> {
+      [&](auto& r) -> Head<Result<Value>> {
         using C = std::remove_cvref_t<decltype(r)>;
         using Spec = typename fetch::usgs::DataSpecOf<C>::type;
         using Plan = fetch::TwoStages<fetch::usgs::SeriesSpec<C>,
@@ -176,7 +175,7 @@ QFuture<Result<UsgsValue>> UsgsProvider::fetch(Request request,
       request);
 }
 
-QFuture<Result<cu::SeriesSet>> UsgsProvider::series(
+Head<Result<cu::SeriesSet>> UsgsProvider::series(
     const core::StationId<core::provider::Usgs>& station,
     FetchOptions options) {
   using Station = core::StationId<core::provider::Usgs>;
@@ -186,8 +185,8 @@ QFuture<Result<cu::SeriesSet>> UsgsProvider::series(
       [](cu::SeriesSet&& set) { return std::move(set); }, true);
 }
 
-QFuture<Result<NdbcValue>> NdbcProvider::fetch(Request request,
-                                               FetchOptions options) {
+Head<Result<NdbcValue>> NdbcProvider::fetch(Request request,
+                                            FetchOptions options) {
   using Plan = fetch::OneStage<fetch::ndbc::StdMetSpec>;
   const bool cacheable =
       settled(request.range.end(), NetworkAccess::now(*network_));
