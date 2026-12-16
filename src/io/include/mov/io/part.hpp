@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -95,6 +96,11 @@ class Part {
   friend struct PartAccess;
   Columns columns_;
 };
+
+// What a QFuture result needs to move rather than copy (move_if_noexcept;
+// providers::take_finished asserts it).
+static_assert(std::is_nothrow_move_constructible_v<Part> and
+              std::is_nothrow_move_assignable_v<Part>);
 
 /// Two parts disagree on a column's unit and neither converts to the other
 /// (either may be unset).
