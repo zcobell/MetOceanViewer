@@ -18,8 +18,9 @@
 namespace mov::io::wire::coops {
 
 /// The parsed station lists a CO-OPS catalog is built from
-/// (station_list_target): water level, met and air gap give the stations,
-/// the tide-prediction list only says which of them have predictions.
+/// (station_list_target): water level, met and air gap give the gauges; the
+/// tide-prediction list says which of them have predictions and adds the
+/// harmonic stations that are in no other list.
 struct CatalogLists {
   std::vector<StationRecord> water_levels{};
   std::vector<StationRecord> met{};
@@ -44,14 +45,17 @@ using CatalogEntry = io::CatalogEntry<core::provider::Coops>;
 /// - its predictions are its type in the tide-prediction list: harmonic
 ///   `any_interval`, subordinate `hilo_only`, absent `none`. A station listed
 ///   twice there with different types keeps the first and disagrees too.
-///   Prediction stations in no other list are not catalog stations (most
-///   are subordinate stations without a gauge).
+/// A station of the tide-prediction list that is in no other list (decision
+/// 70) is a catalog station when it is harmonic: the list's name and
+/// position, validity unknown, and only `predictions: any_interval`. A
+/// subordinate one is left out: it serves high and low waters only, which
+/// v5.0 refuses at every interval.
 /// A station that offers nothing (no active water-level, met or air-gap
 /// sensor, and no predictions) is left out: decision 6, active stations
 /// only. Warnings: one `station_lists_disagree` (subject the smallest id that
-/// disagrees, count the stations), one `station_skipped` (subject
-/// `no_active_sensor`, count the stations left out). The entries come back
-/// sorted by id.
+/// disagrees among the stations kept, count them), one `station_skipped`
+/// with subject `no_active_sensor` and one with `subordinate_only`, each
+/// counting the stations so left out. The entries come back sorted by id.
 [[nodiscard]] Read<std::vector<CatalogEntry>> merge_station_lists(
     const CatalogLists& lists);
 

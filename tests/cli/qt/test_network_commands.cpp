@@ -13,6 +13,7 @@
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -501,8 +502,21 @@ TEST_CASE("stations build coops: the snapshot format, to standard output",
   const auto back =
       io::parse_station_catalog(r.out, utc("2099-01-01T00:00:00Z"), {});
   REQUIRE(back);
-  CHECK(std::get<io::Catalog<Coops>>(back->value)
-            .find(core::StationId<Coops>::make("8729840").value()) != nullptr);
+  const auto& built = std::get<io::Catalog<Coops>>(back->value);
+  CHECK(built.find(core::StationId<Coops>::make("8729840").value()) != nullptr);
+  // A harmonic prediction station in no other list is a catalog station,
+  // and its datums.json is fetched like a gauge's (decision 70).
+  CHECK(built.find(core::StationId<Coops>::make("8769858").value()) != nullptr);
+  REQUIRE(r.log != nullptr);
+  const auto urls = r.log->urls();
+  CHECK(std::ranges::any_of(urls, [](const QString& url) {
+    return url.contains(QStringLiteral("/stations/8769858/datums.json"));
+  }));
+  // A subordinate one is not, and nothing is fetched for it.
+  CHECK(built.find(core::StationId<Coops>::make("1610367").value()) == nullptr);
+  CHECK(std::ranges::none_of(urls, [](const QString& url) {
+    return url.contains(QStringLiteral("/stations/1610367/"));
+  }));
 }
 
 TEST_CASE("stations build: a failed list fails the build unless --partial",
@@ -535,8 +549,22 @@ TEST_CASE("stations list and show", "[cli][qt][stations]") {
        "--bbox", "-90,25,-80,31", "--format", "csv"});
   CHECK(list.code == 0);
   CHECK(list.out ==
-        "id,name,latitude,longitude\n"
-        "8729840,Pensacola,30.404400,-87.211200\n");
+        "id,name,latitude,longitude,types\n"
+        "8729840,Pensacola,30.404400,-87.211200,\"water_level,met\"\n");
+  // --type keeps the stations of any of the types; none is exit 3.
+  const auto predictions = QtCli{never, dir.path()}.run(
+      {"stations", "list", "--provider", "coops", "--catalog", coops_catalog(),
+       "--type", "predictions", "--format", "csv"});
+  CHECK(predictions.code == 0);
+  CHECK(predictions.out ==
+        "id,name,latitude,longitude,types\n"
+        "1612340,HONOLULU,21.303333,-157.864528,predictions\n"
+        "8769858,East Sabine Lake,29.812700,-93.862099,predictions\n");
+  const auto none = QtCli{never, dir.path()}.run(
+      {"stations", "list", "--provider", "coops", "--catalog", coops_catalog(),
+       "--bbox", "-90,25,-80,31", "--type", "air_gap"});
+  CHECK(none.code == 3);
+  CHECK(none.out.empty());
   const auto show = QtCli{never, dir.path()}.run(
       {"stations", "show", "--provider", "coops", "--catalog", coops_catalog(),
        "--station", "8729840"});

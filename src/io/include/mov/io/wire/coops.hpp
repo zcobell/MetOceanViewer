@@ -424,15 +424,20 @@ enum class PredictionType : std::uint8_t {
 
 /// One station of the tide-prediction list.
 struct PredictionStation {
-  core::StationId<core::provider::Coops> id;
+  /// Name and position as listed (the list spells some names in capitals,
+  /// "PENSACOLA", and gives positions to float precision). The list has no
+  /// dates: validity unknown and ongoing.
+  core::GaugeStation<core::provider::Coops> station;
   PredictionType type;
   friend bool operator==(const PredictionStation&,
                          const PredictionStation&) = default;
 };
 
 /// Parses the tide-prediction list. A station whose id is not a CO-OPS id
-/// (the list holds TEC ids), or whose type is not R or S, is left out:
-/// `station_skipped` by reason (`id`, `type`). Errors as parse_stations.
+/// (the list holds TEC ids), whose name is not station text, whose position
+/// is not a Location, whose members have the wrong JSON type, or whose type
+/// is not R or S, is left out: `station_skipped` by reason (`id`, `name`,
+/// `position`, `member`, `type`). Errors as parse_stations.
 [[nodiscard]] std::expected<Read<std::vector<PredictionStation>>, Error>
 parse_prediction_stations(std::string_view body, const ReadContext& ctx);
 

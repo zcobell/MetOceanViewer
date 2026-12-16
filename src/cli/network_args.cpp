@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,6 +34,7 @@
 #include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -874,6 +876,8 @@ constexpr std::array verb_rules{
              .applies = {.list = true, .show = false, .build = false}},
     VerbRule{.option = near_option,
              .applies = {.list = true, .show = false, .build = false}},
+    VerbRule{.option = type_option,
+             .applies = {.list = true, .show = false, .build = false}},
     VerbRule{.option = format_option,
              .applies = {.list = true, .show = true, .build = false}},
     VerbRule{.option = catalog_option,
@@ -913,6 +917,68 @@ std::expected<ListFormat, UsageError> parse_list_format(
                             names, "text, csv or json");
 }
 
+/// The provider's word in `--provider` for a station type's source.
+constexpr std::string_view provider_word(core::DataSource source) noexcept {
+  switch (source) {
+    case core::DataSource::noaa_coops:
+      return "coops";
+    case core::DataSource::usgs:
+      return "usgs";
+    case core::DataSource::ndbc:
+      return "ndbc";
+    case core::DataSource::harmonics:
+    case core::DataSource::adcirc:
+    case core::DataSource::dflowfm:
+    case core::DataSource::user:
+      break;
+  }
+  return "another provider";  // no station type belongs to these
+}
+
+/// `--type T[,T...]`: each a type of P's stations, once (nullopt: not
+/// given). An unknown token, or another provider's, names P's tokens.
+template <core::Provider P>
+std::expected<std::optional<core::TypeSet>, UsageError> parse_types(
+    const CommandSpec& command, const Scanned& scanned) {
+  const auto value = scanned.value(type_option);
+  if (not value) {
+    return std::optional<core::TypeSet>{};
+  }
+  const std::string tokens =
+      core::joined(core::station_types_of<P>() |
+                       std::views::transform([](core::StationType t) {
+                         return core::to_token(t);
+                       }),
+                   ", ");
+  const std::string_view word = provider_word(P::source);
+  const std::string expected = std::format(
+      "types of {} stations, separated by commas: {}", word, tokens);
+  if (value->empty()) {
+    return Usage{bad_value(command, type_option.name, *value, expected)};
+  }
+  core::TypeSet out;
+  for (const std::string_view part : split_commas(*value)) {
+    const auto type = core::parse_station_type<P>(part);
+    if (not type) {
+      const auto owner = std::ranges::find(core::station_type_table, part,
+                                           &core::StationTypeInfo::token);
+      return Usage{bad_value(
+          command, type_option.name, part,
+          type.error() == core::StationTypeTokenError::other_provider and
+                  owner != core::station_type_table.end()
+              ? std::format("a type of {} stations ({}), not of {} ones", word,
+                            tokens, provider_word(owner->source))
+              : expected)};
+    }
+    if (out.contains(*type)) {
+      return Usage{
+          bad_value(command, type_option.name, part, "each type once")};
+    }
+    out.insert(*type);
+  }
+  return std::optional<core::TypeSet>{out};
+}
+
 template <core::Provider P>
 std::expected<StationsAction, UsageError> to_list(const CommandSpec& command,
                                                   const Scanned& scanned) {
@@ -920,9 +986,13 @@ std::expected<StationsAction, UsageError> to_list(const CommandSpec& command,
   if (not selection) {
     return Usage{std::move(selection).error()};
   }
+  const auto types = parse_types<P>(command, scanned);
+  if (not types) {
+    return Usage{types.error()};
+  }
   return parse_list_format(command, scanned).transform([&](ListFormat f) {
-    return StationsAction{
-        StationsList<P>{.selection = *std::move(selection), .format = f}};
+    return StationsAction{StationsList<P>{
+        .selection = *std::move(selection), .types = *types, .format = f}};
   });
 }
 

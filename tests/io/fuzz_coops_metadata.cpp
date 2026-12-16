@@ -133,8 +133,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
           [](const wc::StationRecord& s) { return s.station.id.value(); });
       break;
     case 1:
-      check_list(wc::parse_prediction_stations(body, ctx), body,
-                 [](const wc::PredictionStation& s) { return s.id.value(); });
+      check_list(
+          wc::parse_prediction_stations(body, ctx), body,
+          [](const wc::PredictionStation& s) { return s.station.id.value(); });
       break;
     default:
       check_datums(body);

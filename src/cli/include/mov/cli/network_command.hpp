@@ -21,6 +21,7 @@
 
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -254,11 +255,15 @@ struct FetchCommand {
 /// How `stations list` and `stations show` print.
 enum class ListFormat : std::uint8_t { text, csv, json };
 
-/// `stations list --provider P [SELECTION]`: the catalog's stations, all or
-/// the selected ones (no request, so every station offers it).
+/// `stations list --provider P [SELECTION] [--type T[,T...]]`: the
+/// catalog's stations, all or the selected ones (no request, so every
+/// station offers it), of every type or of any of `types` (P's types,
+/// core::station_types).
 template <core::Provider P>
 struct StationsList {
   std::optional<Selection<P>> selection;
+  /// nullopt: every station, whatever its types.
+  std::optional<core::TypeSet> types;
   ListFormat format;
   friend bool operator==(const StationsList&, const StationsList&) = default;
 };

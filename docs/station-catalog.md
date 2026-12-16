@@ -298,10 +298,16 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
   are the first list's (water level, then met, then air gap); stations whose later lists
   give another name or position (compared as the catalog holds positions, rounded) are
   counted in one `station_lists_disagree` warning naming the first of them. Its predictions
-  come from the tide-prediction list. A station that offers nothing (no active sensor and
-  no predictions) is left out (decision 6, active stations only), counted as
-  `station_skipped` `no_active_sensor`. Then each station's `datums.json` adds its offered
-  datums and its table; a failed `datums.json` leaves the station without a table.
+  come from the tide-prediction list. That list also adds the harmonic (type R) stations
+  that are in no other list (decision 70): each with the list's name and position, no
+  record dates, and only `"predictions":"any_interval"`; the app shows them as the
+  tide-prediction station type. The subordinate (type S) ones in no other list are left
+  out, counted as `station_skipped` `subordinate_only`: they serve high and low waters
+  only, which v5.0 refuses at every interval. A station that offers nothing (no active
+  sensor and no predictions) is left out (decision 6, active stations only), counted as
+  `station_skipped` `no_active_sensor`. Then each station's `datums.json`, the
+  prediction-only ones' included, adds its offered datums and its table; a failed
+  `datums.json` leaves the station without a table.
 
 ---
 
@@ -309,9 +315,10 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
 
 - `tests/fixtures/io/station_catalog/` holds the golden files and the cases; `cases.txt` gives
   each file's reader verdict and schema verdict (`valid`, `invalid`, or `any` for a newer
-  minor). `coops_lists.json` is the catalog of the recorded CO-OPS lists (two of their eleven
-  stations offer nothing and are left out) and `datums.json` bodies in
-  `tests/fixtures/io/coops/`; the worked example (§13) is three of its stations.
+  minor). `coops_lists.json` is the catalog of the recorded CO-OPS lists and `datums.json`
+  bodies in `tests/fixtures/io/coops/`: of the lists' eleven gauges two offer nothing and
+  are left out, and of their prediction stations in no other list two are harmonic and
+  kept, two subordinate and left out. The worked example (§13) is four of its stations.
 - The C++ tests (`tests/io/test_station_catalog*.cpp`, `test_coops_catalog.cpp`) check the
   goldens byte for byte, the round trip over generated catalogs, every rule of §8 with its
   line and column, the versioning, the limits and the load and refresh rules, and that the
@@ -329,17 +336,19 @@ How MetOceanViewer uses a catalog (providers-design §7); pure functions in
 
 A station line is about 200 bytes (the CO-OPS and NDBC goldens average 204 and 215); a USGS
 site with one series about 300 (v4 had 10,503 sites: about 3 MB). The snapshots committed in
-P10 (2026-12-13, providers-design §7.1), plain and gzipped: CO-OPS 378 stations, 122,846
-and 18,072 bytes; NDBC 1,317, 242,347 and 38,601; USGS 16,902 sites with 27,925 series,
-7,231,831 and 1,250,050.
+P10 (2026-12-13, providers-design §7.1), plain and gzipped: NDBC 1,317, 242,347 and 38,601;
+USGS 16,902 sites with 27,925 series, 7,231,831 and 1,250,050. The CO-OPS snapshot was
+rebuilt in GC (2026-12-16) when the harmonic prediction stations without a gauge joined it:
+1,398 stations (1,023 of the tide-prediction type), 408,674 and 64,076 bytes; P10's had 378,
+122,846 and 18,072.
 
 ---
 
 ## 13. Worked example
 
-This file is complete and valid: three stations of the recorded CO-OPS lists of 2026-10-15 (a
-bridge with an air-gap sensor, a harmonic tide station with its datums, and a Great Lakes
-station whose datums.json has no MSL). It is the fixture `worked_example.json`, which the
+This file is complete and valid: four stations of the recorded CO-OPS lists (a bridge with an
+air-gap sensor, a harmonic tide station with its datums, a harmonic prediction station
+without a gauge, and a Great Lakes station whose datums.json has no MSL). It is the fixture `worked_example.json`, which the
 tests read, write back byte for byte, and validate against the schema.
 
 <!-- worked-example:begin -->
@@ -350,9 +359,12 @@ tests read, write back byte for byte, and validate against the schema.
  "stations":[
 {"id":"8517986","name":"Verrazano-Narrows Air Gap","lon":-74.04483,"lat":40.606224,"first":"2008-03-20","coops":{"air_gap":true}},
 {"id":"8729840","name":"Pensacola","lon":-87.2112,"lat":30.4044,"first":"1923-04-30","coops":{"observed":["six_minute","one_minute","hourly"],"met":["air_temperature","water_temperature","wind","air_pressure"],"predictions":"any_interval","datums_offered":["MHHW","MHW","MTL","MSL","MLW","MLLW","NAVD88","STND"],"datums":{"MHHW":0.195,"MHW":0.186,"MTL":0.003,"MLW":-0.179,"MLLW":-0.188,"NAVD88":-0.09,"STND":-2.757}}},
+{"id":"8769858","name":"East Sabine Lake","lon":-93.862099,"lat":29.8127,"coops":{"predictions":"any_interval","datums_offered":["MHHW","MHW","MTL","MSL","MLW","MLLW","NAVD88","STND"],"datums":{"MHHW":0.121,"MHW":0.114,"MTL":-0.001,"MLW":-0.115,"MLLW":-0.147,"NAVD88":-0.019,"STND":-9.316}}},
 {"id":"9063020","name":"Buffalo","lon":-78.89047,"lat":42.877445,"first":"1860-04-01","coops":{"observed":["six_minute","hourly"],"met":["air_temperature","water_temperature","wind","air_pressure","humidity"],"datums_offered":["IGLD85"]}}
 ]}
 ```
 
 Pensacola's datums are its `datums.json` values (relative to STND) minus MSL's 2.757 m:
-MLLW 2.569 − 2.757 = −0.188, and STND itself −2.757.
+MLLW 2.569 − 2.757 = −0.188, and STND itself −2.757. East Sabine Lake is in the
+tide-prediction list only: it has no `first` (the list gives no dates) and no sensors, and
+its datums come from its own `datums.json` (MLLW 9.169 − 9.316 = −0.147).

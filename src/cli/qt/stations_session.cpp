@@ -99,6 +99,12 @@ class ListSession final : public Session {
     } else {
       entries.assign(catalog.entries().begin(), catalog.entries().end());
     }
+    if (list_.types) {
+      std::erase_if(entries,
+                    [types = *list_.types](const io::CatalogEntry<P>& e) {
+                      return not has_any_type(e, types);
+                    });
+    }
     auto text = format_station_list<P>(
         catalog.header(), std::span<const io::CatalogEntry<P>>{entries},
         list_.format);

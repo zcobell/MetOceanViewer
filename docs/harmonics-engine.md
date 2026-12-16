@@ -1302,10 +1302,13 @@ class TidesProvider {   // a providers::Fetcher (docs/providers-design.md §6.1,
   file…". On choose, the file is validated off-thread (`validate_harmonics`) and its summary is
   shown before acceptance: version, counts by kind and source, licences with counts, warnings.
 - **Startup.** If a path is set, the file is loaded in the background (plan §2.3). A missing or
-  invalid file disables the Tides layer with an inline message, never a modal error. No file is
-  bundled (decision 31).
-- **Map layer** "Tides" replaces XTide in plan §2.6: distinct icons for reference and subordinate
-  stations, a source filter, and GeoJSON from C++ (plan §2.4).
+  invalid file leaves its stations off the map with an inline message, never a modal error.
+  No file is bundled (decision 31).
+- **Map layer.** The file's stations join the tide-prediction station type of
+  `docs/gui-design.md` §5.2 (decision 70), where the CO-OPS harmonic stations without a gauge
+  already are, instead of a "Tides" layer of their own; that type replaces XTide in plan
+  §2.6. It is off by default. Within it, reference and subordinate stations have distinct
+  icons and a source filter, and the GeoJSON is built in C++ (plan §2.4).
 - **Details panel.** Name, id, source, effective licence, attribution (all as plain text),
   `record`, flags, and "Predictions, not observations. Not for navigation."
 - **Datum selector.** Exactly the datums §5 can deliver, with "(computed)" on computed ones.

@@ -794,9 +794,11 @@ so the CLI's `stations build` and the app's refresh share them (§6.7). A statio
 several lists is one entry: the union of its capabilities, the first record's name and
 position (water level, then met, then air gap), the join of its validity ranges, and
 its predictions from the tide-prediction list (harmonic `any_interval`, subordinate
-`hilo_only`, absent `none`). A station that offers nothing is left out (D6). The
-warnings are one `station_lists_disagree` and one `station_skipped`
-(`no_active_sensor`), each with its count.
+`hilo_only`, absent `none`). A harmonic station of that list that is in no other list is
+an entry too (D70, GC): the list's name and position, only `predictions: any_interval`,
+and its `datums.json` fetched like a gauge's. A subordinate one is left out. A station
+that offers nothing is left out (D6). The warnings are one `station_lists_disagree` and
+`station_skipped` `no_active_sensor` and `subordinate_only`, each with its count.
 
 **USGS classification.** There is no `NoData`: an empty page is a page.
 `classify_body` returns the refusal when the body is markup or its first member is
@@ -1973,7 +1975,7 @@ gate. The file is a `std::shared_ptr<const core::tide::HarmonicsFile>`, immutabl
 
 | Provider | Source | Kept | Count (2026-12-13, §7.1) |
 |---|---|---|---|
-| NOAA CO-OPS | `type=waterlevels` ∪ `type=met` ∪ `type=airgap` with `expand=details,sensors`, `type=tidepredictions` for the prediction type, then `datums.json` per station | active only (D6): a station that offers nothing is left out | 378 |
+| NOAA CO-OPS | `type=waterlevels` ∪ `type=met` ∪ `type=airgap` with `expand=details,sensors`, `type=tidepredictions` for the prediction type and the harmonic stations in no other list (D70, GC), then `datums.json` per station | active only (D6): a station that offers nothing is left out, and so is a subordinate prediction station in no other list | 1,398 (2026-12-16, GC; 378 before) |
 | USGS | `combined-metadata`, `statistic_id=00011`, `parameter_code=00060,00065,62620,62619` (D33), paged | sites with ≥ 1 such series that has a period of record (D45), ended series included | 16,902 sites (v4: 10,503) |
 | NDBC | `activestations.xml` | every listed station but the DART-only ones (D39) | 1,317 (v4: 357) |
 | Harmonics (H9, not built) | the user's file | HE §9.2 | — |
@@ -3046,6 +3048,21 @@ key was used: the catalog is one request (one page), and USGS did not rate-limit
 | `noaa_coops.json.gz` | 378 (247 with a datum table; predictions: 240 `any_interval`, 4 `hilo_only`) | 122,846, 18,072 | `station_skipped` `id` ×379 (the prediction list's ids that are not station ids), `no_active_sensor` ×8; `datum_unknown` for HWI, LWI and PRVD02 | waterlevels 303 ∪ met 315 ∪ airgap 21 = 386 ids; the 8 left out are the `no_active_sensor` ones |
 | `usgs.json.gz` | 16,902 sites, 27,925 series (00060 14,318; 00065 13,432; 62620 144; 62619 31; all statistic 00011) | 7,231,831, 1,250,050 | `series_skipped` `position` ×16 (rows without geometry), `no_period` ×1,139 (decision 45); `station_skipped` `no_series` ×554 | 29,080 rows listed, 17,456 sites with a position; October's measurement was 29,017 rows of 17,438 sites (§1.2). 27,649 series are Primary; 79 sites have no Primary series; 7,588 series ended before 2026-11 and stay (D33); 11 sites belong to other agencies (`VA087-` 6, `TX071-` 3, `USCE-`, `USFS-`) |
 | `ndbc.json.gz` | 1,317 | 242,347, 38,601 | `station_skipped` `dart_only` ×40 | 1,357 listed − 40 DART-only (D39). 41002 and 42040 are present, as are the 394 stations whose every feed is `"n"`, 36 of them DART platforms with `dart="n"` (D39 keeps them). 36 four-character and 18 seven-digit ids (D38) |
+
+**Rebuilt in GC (2026-12-16 08:33–08:38 UTC):** the CO-OPS snapshot only, with
+`tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data coops` (Debug build,
+dev container, keyless). 1,398 stations, 1,020 more than P10's 378 and none removed:
+1,023 of the tide-prediction type (`docs/gui-design.md` §5.2), the 1,020 harmonic
+stations of the prediction list that are in no other list and 3 gauges whose sensors are
+all inactive; 1,265 with a datum table (2 prediction-only stations have none); predictions
+1,260 `any_interval`, 4 `hilo_only`. 408,674 bytes plain, 64,076 gzipped. Build warnings:
+`station_skipped` `id` ×379, `subordinate_only` ×1,859 (2,242 type S less the 379 TEC ids
+and the 4 gauges), `no_active_sensor` ×7; `datum_unknown` for HWI, LWI and PRVD02. The
+build took 4 min 43 s: 1,402 requests (4 lists, 1,398 `datums.json`) at the CO-OPS
+origin's 200 ms spacing (`fetch::policy`, at most 5 starts a second) need at least 280 s,
+so the spacing, not the network, sets the time. P10's 382 requests need at least 76 s:
+GC adds about 3.4 minutes to each CO-OPS refresh, which runs in the background at most
+once per launch and only when the catalog is more than 30 days old.
 
 Checks: ids unique and sorted in each file; every latitude and longitude in range, none at
 (0, 0); no USGS series without a period of record and no site without series. Two builds

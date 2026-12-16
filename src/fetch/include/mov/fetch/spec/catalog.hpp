@@ -70,7 +70,8 @@ struct ListUnit {
 };
 
 /// A list read, keyed by the list it is: the water-level, met and air-gap
-/// lists give station records, the tide-prediction list prediction types.
+/// lists give station records, the tide-prediction list prediction stations
+/// (their types, and the harmonic ones in no other list).
 struct WaterLevelList {
   std::vector<io::wire::coops::StationRecord> records;
   friend bool operator==(const WaterLevelList&,

@@ -18,6 +18,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -65,6 +66,14 @@ wc::StationRecord record(std::string_view id, std::string_view name, double lat,
                            .datums = {}};
 }
 
+// A station of the tide-prediction list.
+wc::PredictionStation prediction(std::string_view id, std::string_view name,
+                                 double lat, double lon,
+                                 wc::PredictionType type) {
+  return wc::PredictionStation{
+      .station = cat::entry<Coops>(id, name, lat, lon).station, .type = type};
+}
+
 const wc::CatalogEntry& find(const std::vector<wc::CatalogEntry>& entries,
                              std::string_view id) {
   for (const wc::CatalogEntry& e : entries) {
@@ -90,10 +99,14 @@ mov::io::CoopsCatalog recorded_catalog() {
          return std::move(r->value);
        }()});
   // 8767931 (an air-gap bridge whose sensor is inactive) and 9435373 (a met
-  // station without sensors) offer nothing.
+  // station without sensors) offer nothing; 1610367 and 8218617 are
+  // subordinate prediction stations in no other list.
   CHECK(merged.warnings ==
         std::vector<Warning>{{.code = WarningCode::station_skipped,
                               .subject = "no_active_sensor",
+                              .count = 2},
+                             {.code = WarningCode::station_skipped,
+                              .subject = "subordinate_only",
                               .count = 2}});
   std::vector<wc::CatalogEntry> entries;
   for (wc::CatalogEntry& e : merged.value) {
@@ -104,6 +117,8 @@ mov::io::CoopsCatalog recorded_catalog() {
       e = wc::with_datums(std::move(e), datums("datums_great_lakes.json"));
     } else if (id == "8517986") {
       e = wc::with_datums(std::move(e), datums("datums_null.json"));
+    } else if (id == "8769858") {
+      e = wc::with_datums(std::move(e), datums("datums_prediction_only.json"));
     }
     entries.push_back(std::move(e));
   }
@@ -130,10 +145,29 @@ mov::io::CoopsCatalog recorded_catalog() {
 TEST_CASE("the recorded station lists make the golden CO-OPS catalog",
           "[io][catalog][coops]") {
   const mov::io::CoopsCatalog catalog = recorded_catalog();
-  // 4 water level, 5 met, 2 air gap, less 2 that offer nothing.
-  REQUIRE(catalog.size() == 9);
+  // 4 water level, 5 met, 2 air gap, less 2 that offer nothing, and the 2
+  // harmonic prediction stations in no other list.
+  REQUIRE(catalog.size() == 11);
   CHECK(catalog.find(cat::id_of<Coops>("8767931")) == nullptr);
   CHECK(catalog.find(cat::id_of<Coops>("9435373")) == nullptr);
+  CHECK(catalog.find(cat::id_of<Coops>("1610367")) == nullptr);
+  CHECK(catalog.find(cat::id_of<Coops>("8218617")) == nullptr);
+
+  // A prediction-only station: the list's name and position, predictions
+  // and its datums.json, nothing else.
+  const auto& sabine = *catalog.find(cat::id_of<Coops>("8769858"));
+  CHECK(sabine.station.name.view() == "East Sabine Lake");
+  CHECK(sabine.station.validity == mov::core::ValidRange{});
+  CHECK(sabine.caps.observed.empty());
+  CHECK(sabine.caps.met.empty());
+  CHECK(not sabine.caps.air_gap);
+  CHECK(sabine.caps.predictions == cc::Predictions::any_interval);
+  CHECK(sabine.caps.datums_offered.contains(cc::Datum::mllw));
+  CHECK(sabine.caps.datums.has_value());
+  // The gauge keeps the water-level list's name, not the prediction list's
+  // "PENSACOLA".
+  CHECK(catalog.find(cat::id_of<Coops>("8729840"))->station.name.view() ==
+        "Pensacola");
 
   const auto& pensacola = *catalog.find(cat::id_of<Coops>("8729840"));
   CHECK(pensacola.caps.predictions == cc::Predictions::any_interval);
@@ -183,7 +217,7 @@ TEST_CASE("each station of the worked example is a line of the golden catalog",
         line.ends_with(',') ? line.substr(0, line.size() - 1) : line;
     CHECK(golden.find(bare) != std::string::npos);
   }
-  CHECK(stations == 3);
+  CHECK(stations == 4);
 }
 
 TEST_CASE("a station in several lists is one entry with the union of them",
@@ -257,8 +291,8 @@ TEST_CASE("a station that offers nothing is left out and counted",
       {.water_levels = {predicted},
        .met = {idle_met},
        .air_gap = {idle},
-       .tide_predictions = {{.id = cat::id_of<Coops>("1612340"),
-                             .type = wc::PredictionType::harmonic}}});
+       .tide_predictions = {prediction("1612340", "HONOLULU", 21.3, -157.86,
+                                       wc::PredictionType::harmonic)}});
   // Predictions alone are something to offer.
   REQUIRE(merged.value.size() == 1);
   CHECK(merged.value.front().station.id.value() == "1612340");
@@ -331,18 +365,14 @@ TEST_CASE("predictions come from the tide-prediction list's type",
   const auto a = record("1612340", "Honolulu", 21.3, -157.86);
   const auto b = record("1610367", "Nonopapa", 21.87, -160.23);
   const auto c = record("8729840", "Pensacola", 30.4044, -87.2112);
+  using enum wc::PredictionType;
   const auto merged = wc::merge_station_lists(
       {.water_levels = {a, b, c},
-       .tide_predictions = {{.id = cat::id_of<Coops>("1612340"),
-                             .type = wc::PredictionType::harmonic},
-                            {.id = cat::id_of<Coops>("1610367"),
-                             .type = wc::PredictionType::subordinate},
-                            // Twice, with another type: the first is kept.
-                            {.id = cat::id_of<Coops>("1610367"),
-                             .type = wc::PredictionType::harmonic},
-                            // Not in any station list: not a catalog station.
-                            {.id = cat::id_of<Coops>("8218617"),
-                             .type = wc::PredictionType::subordinate}}});
+       .tide_predictions = {
+           prediction("1612340", "HONOLULU", 21.3, -157.86, harmonic),
+           prediction("1610367", "NONOPAPA", 21.87, -160.23, subordinate),
+           // Twice, with another type: the first is kept.
+           prediction("1610367", "NONOPAPA", 21.87, -160.23, harmonic)}});
   REQUIRE(merged.value.size() == 3);
   CHECK(find(merged.value, "1612340").caps.predictions ==
         cc::Predictions::any_interval);
@@ -353,6 +383,70 @@ TEST_CASE("predictions come from the tide-prediction list's type",
   CHECK(merged.warnings ==
         std::vector<Warning>{{.code = WarningCode::station_lists_disagree,
                               .subject = "1610367",
+                              .count = 1}});
+}
+
+TEST_CASE(
+    "a harmonic station in no other list is kept, a subordinate one "
+    "is left out and counted",
+    "[io][catalog][coops]") {
+  using enum wc::PredictionType;
+  const auto gauge = record("8729840", "Pensacola", 30.4044, -87.2112);
+  const wc::PredictionStation sabine =
+      prediction("8769858", "East Sabine Lake", 29.812700271606445,
+                 -93.86209869384766, harmonic);
+  const auto merged = wc::merge_station_lists(
+      {.water_levels = {gauge},
+       .tide_predictions = {
+           prediction("8729840", "PENSACOLA", 30.404399871826172,
+                      -87.21119689941406, harmonic),
+           sabine, prediction("8218617", "Mill Bay", 55.0, -129.9, subordinate),
+           prediction("1610367", "Nonopapa", 21.87, -160.235, subordinate)}});
+  REQUIRE(merged.value.size() == 2);
+  // Sorted by id; the gauge's name and position are the water-level list's.
+  CHECK(merged.value.at(0).station == gauge.station);
+  CHECK(merged.value.at(0).caps.predictions == cc::Predictions::any_interval);
+  const wc::CatalogEntry& kept = merged.value.at(1);
+  CHECK(kept.station == sabine.station);
+  CHECK(kept.caps == mov::core::Capabilities<Coops>{
+                         .observed = {},
+                         .met = {},
+                         .air_gap = false,
+                         .predictions = cc::Predictions::any_interval,
+                         .datums = std::nullopt,
+                         .datums_offered = {}});
+  // The prediction list's other spelling of the gauge is no disagreement.
+  CHECK(merged.warnings ==
+        std::vector<Warning>{{.code = WarningCode::station_skipped,
+                              .subject = "subordinate_only",
+                              .count = 2}});
+}
+
+TEST_CASE("a prediction-only station listed twice with different types",
+          "[io][catalog][coops]") {
+  using enum wc::PredictionType;
+  // Harmonic first: kept, and it disagrees.
+  const auto first_harmonic = wc::merge_station_lists(
+      {.tide_predictions = {
+           prediction("8769858", "East Sabine Lake", 29.8, -93.9, harmonic),
+           prediction("8769858", "East Sabine Lake", 29.8, -93.9,
+                      subordinate)}});
+  REQUIRE(first_harmonic.value.size() == 1);
+  CHECK(first_harmonic.value.front().caps.predictions ==
+        cc::Predictions::any_interval);
+  CHECK(first_harmonic.warnings ==
+        std::vector<Warning>{{.code = WarningCode::station_lists_disagree,
+                              .subject = "8769858",
+                              .count = 1}});
+  // Subordinate first: left out, so no disagreement is reported for it.
+  const auto first_subordinate = wc::merge_station_lists(
+      {.tide_predictions = {
+           prediction("8769858", "East Sabine Lake", 29.8, -93.9, subordinate),
+           prediction("8769858", "East Sabine Lake", 29.8, -93.9, harmonic)}});
+  CHECK(first_subordinate.value.empty());
+  CHECK(first_subordinate.warnings ==
+        std::vector<Warning>{{.code = WarningCode::station_skipped,
+                              .subject = "subordinate_only",
                               .count = 1}});
 }
 

@@ -20,6 +20,7 @@
 #include "mov/cli/selection.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -379,6 +380,80 @@ TEST_CASE("stations: list, show and build", "[cli][stations]") {
       stations_of({"stations", "build", "--provider", "usgs", "-o", "-"});
   CHECK(std::holds_alternative<cli::ToStdout>(
       std::get<cli::StationsBuild>(to_stdout.action).output));
+}
+
+TEST_CASE("stations list --type: the provider's type tokens",
+          "[cli][stations]") {
+  using mov::core::StationType;
+  using mov::core::TypeSet;
+  // No --type: every station, whatever its types.
+  CHECK(std::get<cli::StationsList<Coops>>(
+            stations_of({"stations", "list", "--provider", "coops"}).action)
+            .types == std::nullopt);
+  CHECK(std::get<cli::StationsList<Coops>>(
+            stations_of({"stations", "list", "--provider", "coops", "--type",
+                         "predictions"})
+                .action)
+            .types == TypeSet{StationType::coops_predictions});
+  CHECK(std::get<cli::StationsList<Coops>>(
+            stations_of({"stations", "list", "--provider", "coops", "--type",
+                         "met,water_level", "--bbox", "-90,25,-80,31"})
+                .action)
+            .types ==
+        TypeSet{StationType::coops_water_level, StationType::coops_met});
+  CHECK(std::get<cli::StationsList<Ndbc>>(
+            stations_of(
+                {"stations", "list", "--provider", "ndbc", "--type", "buoy"})
+                .action)
+            .types == TypeSet{StationType::ndbc_buoy});
+  CHECK(std::get<cli::StationsList<Usgs>>(
+            stations_of(
+                {"stations", "list", "--provider", "usgs", "--type", "stream"})
+                .action)
+            .types == TypeSet{StationType::usgs_stream});
+}
+
+TEST_CASE("stations list --type: usage errors name the provider's tokens",
+          "[cli][stations]") {
+  const auto unknown = usage_of({"stations", "list", "--provider", "coops",
+                                 "--type", "water_level,tide"});
+  CHECK(unknown.code == UsageErrc::bad_value);
+  CHECK(unknown.subject == "--type");
+  CHECK(unknown.value == "tide");
+  CHECK(unknown.expected ==
+        "types of coops stations, separated by commas: water_level, met, "
+        "air_gap, predictions");
+  // Case-sensitive.
+  CHECK(usage_of({"stations", "list", "--provider", "coops", "--type", "MET"})
+            .value == "MET");
+  const auto other =
+      usage_of({"stations", "list", "--provider", "coops", "--type", "buoy"});
+  CHECK(other.code == UsageErrc::bad_value);
+  CHECK(other.value == "buoy");
+  CHECK(other.expected ==
+        "a type of coops stations (water_level, met, air_gap, predictions), "
+        "not of ndbc ones");
+  CHECK(usage_of({"stations", "list", "--provider", "ndbc", "--type", "stream"})
+            .expected ==
+        "a type of ndbc stations (buoy, fixed), not of usgs "
+        "ones");
+  CHECK(usage_of(
+            {"stations", "list", "--provider", "usgs", "--type", "predictions"})
+            .expected ==
+        "a type of usgs stations (stream), not of coops "
+        "ones");
+  CHECK(usage_of({"stations", "list", "--provider", "coops", "--type", ""})
+            .value.empty());
+  CHECK(
+      usage_of({"stations", "list", "--provider", "coops", "--type", "met,met"})
+          .expected == "each type once");
+  // list only.
+  CHECK(usage_of({"stations", "show", "--provider", "coops", "--station",
+                  "8729840", "--type", "met"})
+            .code == UsageErrc::not_applicable);
+  CHECK(usage_of({"stations", "build", "--provider", "coops", "-o", "x",
+                  "--type", "met"})
+            .code == UsageErrc::not_applicable);
 }
 
 TEST_CASE("stations: usage errors", "[cli][stations]") {

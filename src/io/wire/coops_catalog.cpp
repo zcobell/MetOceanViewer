@@ -95,16 +95,33 @@ Read<std::vector<CatalogEntry>> merge_station_lists(const CatalogLists& lists) {
       caps.datums_offered = caps.datums_offered | r.datums;
     }
   }
-  std::map<StationId, PredictionType, std::less<>> types;
+  // Each id's first record in the tide-prediction list.
+  std::map<StationId, const PredictionStation*, std::less<>> predicted;
   for (const PredictionStation& p : lists.tide_predictions) {
-    const auto [at, inserted] = types.try_emplace(p.id, p.type);
-    if (not inserted and at->second != p.type and entries.contains(p.id)) {
-      disagree.insert(p.id);
+    const auto [at, inserted] = predicted.try_emplace(p.station.id, &p);
+    if (not inserted and at->second->type != p.type) {
+      disagree.insert(p.station.id);
     }
   }
-  for (const auto& [id, type] : types) {
+  std::size_t subordinate_only = 0;
+  for (const auto& [id, p] : predicted) {
     if (const auto e = entries.find(id); e != entries.end()) {
-      e->second.caps.predictions = predictions_of(type);
+      e->second.caps.predictions = predictions_of(p->type);
+    } else if (p->type == PredictionType::harmonic) {
+      // A prediction-only station: the list's name and position.
+      entries.try_emplace(
+          id, CatalogEntry{.station = p->station,
+                           .caps = {.observed = {},
+                                    .met = {},
+                                    .air_gap = false,
+                                    .predictions =
+                                        core::coops::Predictions::any_interval,
+                                    .datums = std::nullopt,
+                                    .datums_offered = {}}});
+    } else {
+      // High and low waters only, which v5.0 refuses at every interval.
+      ++subordinate_only;
+      disagree.erase(id);
     }
   }
 
@@ -127,6 +144,9 @@ Read<std::vector<CatalogEntry>> merge_station_lists(const CatalogLists& lists) {
   append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
                                    .subject = "no_active_sensor",
                                    .count = skipped});
+  append_if_counted(out.warnings, {.code = WarningCode::station_skipped,
+                                   .subject = "subordinate_only",
+                                   .count = subordinate_only});
   return out;
 }
 

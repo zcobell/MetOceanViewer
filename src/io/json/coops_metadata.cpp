@@ -81,6 +81,9 @@ constexpr json::Keep station_list_schema{.fields = station_list_fields};
 
 constexpr std::array prediction_station_fields{
     json::Field{.name = "id", .keep = &json::leaf},
+    json::Field{.name = "name", .keep = &json::leaf},
+    json::Field{.name = "lat", .keep = &json::leaf},
+    json::Field{.name = "lng", .keep = &json::leaf},
     json::Field{.name = "type", .keep = &json::leaf}};
 constexpr json::Keep prediction_station_schema{.fields =
                                                    prediction_station_fields};
@@ -386,8 +389,11 @@ std::string_view raw_id_of(const json::Value& station) {
   return text == nullptr ? std::string_view{} : std::string_view{*text};
 }
 
-Kept<StationRecord> station_of(const json::Value& station,
-                               UnknownSensors& unknown) {
+// What every list says of a station: its id, name and position (validity
+// unknown and ongoing). Checked in this order, so a station left out is
+// counted by its first fault.
+Kept<core::GaugeStation<core::provider::Coops>> listed_station(
+    const json::Value& station) {
   if (json::as_object(station) == nullptr) {
     return std::unexpected{Skip::member};
   }
@@ -407,6 +413,18 @@ Kept<StationRecord> station_of(const json::Value& station,
   if (not location) {
     return std::unexpected{location.error()};
   }
+  return core::GaugeStation<core::provider::Coops>{.id = *id,
+                                                   .name = *std::move(name),
+                                                   .location = *location,
+                                                   .validity = {}};
+}
+
+Kept<StationRecord> station_of(const json::Value& station,
+                               UnknownSensors& unknown) {
+  auto listed = listed_station(station);
+  if (not listed) {
+    return std::unexpected{listed.error()};
+  }
   const auto validity = validity_of(station);
   if (not validity) {
     return std::unexpected{validity.error()};
@@ -424,36 +442,39 @@ Kept<StationRecord> station_of(const json::Value& station,
   for (const auto& [sensor_name, count] : unknown_here) {
     unknown[sensor_name] += count;
   }
-  return StationRecord{.station = {.id = *id,
-                                   .name = *std::move(name),
-                                   .location = *location,
-                                   .validity = *validity},
+  listed->validity = *validity;
+  return StationRecord{.station = *std::move(listed),
                        .observed = offer->observed,
                        .met = offer->met,
                        .air_gap = offer->air_gap,
                        .datums = *datums};
 }
 
-Kept<PredictionStation> prediction_station_of(const json::Value& station) {
-  if (json::as_object(station) == nullptr) {
-    return std::unexpected{Skip::member};
-  }
-  const auto id = StationId::make(raw_id_of(station));
-  if (not id) {
-    return std::unexpected{Skip::id};
-  }
+Kept<PredictionType> prediction_type_of(const json::Value& station) {
   const auto type = optional_text(station, "type");
   if (not type) {
     return std::unexpected{Skip::type};
   }
   const std::string_view kind = type->value_or(std::string_view{});
   if (kind == "R") {
-    return PredictionStation{.id = *id, .type = PredictionType::harmonic};
+    return PredictionType::harmonic;
   }
   if (kind == "S") {
-    return PredictionStation{.id = *id, .type = PredictionType::subordinate};
+    return PredictionType::subordinate;
   }
   return std::unexpected{Skip::type};
+}
+
+Kept<PredictionStation> prediction_station_of(const json::Value& station) {
+  auto listed = listed_station(station);
+  if (not listed) {
+    return std::unexpected{listed.error()};
+  }
+  const auto type = prediction_type_of(station);
+  if (not type) {
+    return std::unexpected{type.error()};
+  }
+  return PredictionStation{.station = *std::move(listed), .type = *type};
 }
 
 // ---- datums
@@ -670,11 +691,11 @@ parse_prediction_stations(std::string_view body, const ReadContext& ctx) {
             not room) {
           return room;
         }
-        auto station_type = prediction_station_of(element);
-        if (station_type) {
-          out.value.push_back(*station_type);
+        auto station = prediction_station_of(element);
+        if (station) {
+          out.value.push_back(*std::move(station));
         } else {
-          skipped.add(station_type.error());
+          skipped.add(station.error());
         }
         return {};
       });

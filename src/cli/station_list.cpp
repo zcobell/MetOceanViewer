@@ -22,7 +22,9 @@
 #include "mov/core/joined.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/station_catalog.hpp"
 
@@ -50,27 +52,44 @@ std::string csv_field(std::string_view text) {
   return out;
 }
 
+constexpr std::string_view csv_header = "id,name,latitude,longitude,types\n";
+
 template <io::CatalogProvider P>
 std::string csv_row(const io::CatalogEntry<P>& e) {
-  return std::format("{},{},{:.6f},{:.6f}\n", csv_field(e.station.id.value()),
-                     csv_field(printable(e.station.name.view())),
-                     e.station.location.lat(), e.station.location.lon());
+  return std::format(
+      "{},{},{:.6f},{:.6f},{}\n", csv_field(e.station.id.value()),
+      csv_field(printable(e.station.name.view())), e.station.location.lat(),
+      e.station.location.lon(), csv_field(types_text(e)));
+}
+
+/// The widest of the texts' sizes, and at least `least`.
+template <std::ranges::input_range R>
+std::size_t widest(R&& texts, std::size_t least) {
+  return std::ranges::fold_left(
+      std::forward<R>(texts) |
+          std::views::transform([](std::string_view t) { return t.size(); }),
+      least, std::ranges::max);
 }
 
 template <io::CatalogProvider P>
 std::string text_list(std::span<const io::CatalogEntry<P>> entries) {
-  // The widest id, and at least 2.
-  const std::size_t width =
-      std::ranges::fold_left(entries | std::views::transform([](const auto& e) {
-                               return e.station.id.value().size();
-                             }),
-                             std::size_t{2}, std::ranges::max);
+  const std::vector<std::string> types = core::to_vector(
+      entries | std::views::transform([](const io::CatalogEntry<P>& e) {
+        std::string text = types_text(e);
+        return text.empty() ? std::string{"-"} : text;
+      }));
+  const std::size_t id_width =
+      widest(entries | std::views::transform([](const io::CatalogEntry<P>& e) {
+               return e.station.id.value();
+             }),
+             2);
+  const std::size_t types_width = widest(types, 1);
   std::string out;
-  for (const auto& e : entries) {
-    out +=
-        std::format("{:<{}}  {:10.5f}  {:11.5f}  {}\n", e.station.id.value(),
-                    width, e.station.location.lat(), e.station.location.lon(),
-                    printable(e.station.name.view()));
+  for (const auto& [e, t] : std::views::zip(entries, types)) {
+    out += std::format("{:<{}}  {:10.5f}  {:11.5f}  {:<{}}  {}\n",
+                       e.station.id.value(), id_width, e.station.location.lat(),
+                       e.station.location.lon(), t, types_width,
+                       printable(e.station.name.view()));
   }
   return out;
 }
@@ -147,15 +166,30 @@ std::string offers(const core::Capabilities<Ndbc>& caps) {
 template <io::CatalogProvider P>
 std::string text_show(const io::CatalogEntry<P>& e) {
   const auto& s = e.station;
+  const std::string types = types_text(e);
   return std::format(
       "station:  {}\nname:     {}\nlocation: {:.6f} N, {:.6f} E\n"
-      "reports:  {} to {}\n{}",
+      "reports:  {} to {}\ntypes:    {}\n{}",
       s.id.value(), printable(s.name.view()), s.location.lat(),
       s.location.lon(), day_text(s.validity.first(), "unknown"),
-      day_text(s.validity.last(), "now"), offers(e.caps));
+      day_text(s.validity.last(), "now"), types.empty() ? "(none)" : types,
+      offers(e.caps));
 }
 
 }  // namespace
+
+template <io::CatalogProvider P>
+std::string types_text(const io::CatalogEntry<P>& entry) {
+  const core::TypeSet types = core::station_types(entry.caps);
+  return core::joined(core::station_types_of<P>() |
+                          std::views::filter([types](core::StationType t) {
+                            return types.contains(t);
+                          }) |
+                          std::views::transform([](core::StationType t) {
+                            return core::to_token(t);
+                          }),
+                      ",");
+}
 
 template <io::CatalogProvider P>
 std::expected<std::string, io::FormatError> format_station_list(
@@ -165,7 +199,7 @@ std::expected<std::string, io::FormatError> format_station_list(
     case ListFormat::text:
       return text_list(entries);
     case ListFormat::csv: {
-      std::string out{"id,name,latitude,longitude\n"};
+      std::string out{csv_header};
       for (const auto& e : entries) {
         out += csv_row(e);
       }
@@ -185,13 +219,16 @@ std::expected<std::string, io::FormatError> format_station_show(
     case ListFormat::text:
       return text_show(entry);
     case ListFormat::csv:
-      return "id,name,latitude,longitude\n" + csv_row(entry);
+      return std::string{csv_header} + csv_row(entry);
     case ListFormat::json:
       break;
   }
   return json_of(header, std::span{&entry, 1});
 }
 
+template std::string types_text<Coops>(const io::CatalogEntry<Coops>&);
+template std::string types_text<Usgs>(const io::CatalogEntry<Usgs>&);
+template std::string types_text<Ndbc>(const io::CatalogEntry<Ndbc>&);
 template std::expected<std::string, io::FormatError> format_station_list<Coops>(
     const io::CatalogHeader&, std::span<const io::CatalogEntry<Coops>>,
     ListFormat);

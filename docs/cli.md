@@ -288,18 +288,37 @@ metocean-data fetch ndbc --near -88,29.5,200 --column WSPD,WDIR,PRES \
 ## 4. stations
 
 ```
-metocean-data stations list  --provider P [SELECTION] [--format text|csv|json] [--catalog FILE]
+metocean-data stations list  --provider P [SELECTION] [--type T[,T...]] [--format text|csv|json]
+                             [--catalog FILE]
 metocean-data stations show  --provider P --station ID [--format text|csv|json] [--catalog FILE]
 metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECONDS]
                              [--api-key-file FILE]
 ```
 
-- `list` prints the catalog's stations, all or those of a selection: text (`ID LAT LON
-  NAME`), CSV (`id,name,latitude,longitude`) or JSON, which is a catalog file of those
-  stations (it can be given back as `--catalog`). An empty list is exit 3.
-- `show` prints one station: its name, location and record, and what it offers (CO-OPS: the
-  `fetch coops` products it serves and its datums; USGS: its series; NDBC: owner, program
-  and platform).
+- `list` prints the catalog's stations, all or those of a selection, of every station type
+  (CO-OPS prediction-only stations included) or, with `--type`, of any of the given types:
+  text (`ID LAT LON TYPES NAME`), CSV (`id,name,latitude,longitude,types`) or JSON, which is
+  a catalog file of those stations (it can be given back as `--catalog`). An empty list is
+  exit 3.
+- `--type T[,T...]` takes the provider's type tokens (`docs/gui-design.md` §5.2, decision
+  70), exact and lower case. A station is listed when it has any of them.
+
+  | Provider | Types |
+  |---|---|
+  | `coops` | `water_level` (an observed water-level series), `met` (a met sensor), `air_gap` (an air-gap sensor), `predictions` (harmonic tide predictions and none of the others: a prediction station without a gauge) |
+  | `usgs` | `stream` (every site) |
+  | `ndbc` | `buoy` (platform `buoy`, `tao`, `dart` or `usv`), `fixed` (any other platform) |
+
+  A token that is unknown, given twice, or another provider's (`--provider coops --type
+  buoy`) is a usage error (exit 2) that names the provider's tokens.
+- The types column lists a station's types in the order of the table, separated by commas:
+  `water_level,met`. CSV quotes it when there are several (RFC 4180). A CO-OPS station of
+  no type (one whose only offer is high and low tide predictions) shows `-` in text and an
+  empty field in CSV. The JSON has no types: they follow from each station's
+  capabilities, and the catalog format has no member for them.
+- `show` prints one station: its name, location and record, its types, and what it offers
+  (CO-OPS: the `fetch coops` products it serves and its datums; USGS: its series; NDBC:
+  owner, program and platform).
 - `build` fetches the provider's station lists, as the app's catalog refresh does, and
   writes the catalog file (`docs/station-catalog.md`). A list that failed fails the build
   (exit 1, nothing written); `--partial` keeps it (exit 4).
