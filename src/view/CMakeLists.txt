@@ -5,7 +5,6 @@
 # §3.1, decision 77): what is shown and how, as pure functions over values.
 # Qt-free, under the 90 % coverage gate of core, io and fetch; it may link
 # core, io and fetch (cmake/Layering.cmake). app links it; the CLI does not,
-# so a design change never touches what the CLI links. Header-only until a
-# rule needs a source file.
+# so a design change never touches what the CLI links.
 
-mov_add_module(view)
+mov_add_module(view SOURCES marker.cpp pick.cpp station_payload.cpp PUBLIC_LINK mov::core mov::io)

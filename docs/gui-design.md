@@ -941,8 +941,9 @@ Draw order, bottom to top. Every layer sits above the basemap's labels.
 | 6 | hover | one-feature source, ring |
 | 7 | selection | one-feature source, ring in `Tokens.accent` |
 
-**Payload.** `view::build_station_payload(const io::Catalog<P>&, TypeTable)` runs on the pool
-and returns `StationPayload` with four members:
+**Payload.** `view::build_station_payload(const io::Catalog<P>&)` (one overload per
+provider; the types come from `core::station_types`) runs on the pool and returns
+`StationPayload` with four members:
 - `geojson` (`std::string`);
 - `index` (`core::PointIndex`);
 - `refs` (`std::vector<StationRef>`);
@@ -950,7 +951,14 @@ and returns `StationPayload` with four members:
 
 **Invariant:** feature *i* of `geojson`, point *i* of `index`, `refs[i]` and `types[i]` are
 the same station. Only this function builds a payload, and its test checks the invariant
-on every catalog fixture.
+on every catalog fixture and on the three snapshots. A station without a type (a CO-OPS
+station that serves nothing v5 offers) is never drawn, so it is left out of the payload.
+
+A USGS site is `active: false` when none of its series is current: a series is current
+when it has no last day, or a last day at most 30 days before the day the catalog was
+generated (`view::usgs_site_current`). A last day is the day of the last value, so
+"no last day" alone would end every site a day after the catalog was fetched (PD's open
+question for P5).
 
 `StationLayers` converts `geojson` from `std::string` to `QString` on the pool, in the
 same task that builds the payload, and the GUI thread hands that `QString` to the
@@ -1056,10 +1064,15 @@ fall outside it (a regression test in `tests/cli/test_network_pure.cpp` pins one
 
 ```cpp
 std::optional<Pick> pick(std::span<const PickLayer> layers,   // topmost first
-                         MercatorPoint pointer, StyleZoom zoom, Pixels tolerance);
-struct PickLayer { const StationPayload& payload; TypeSet enabled; MarkerKind kind; };
+                         MercatorPoint pointer, ViewScale scale, Pixels tolerance);
+struct PickLayer { std::reference_wrapper<const StationPayload> payload; TypeSet enabled;
+                   MarkerKind kind; };
 struct Pick { std::size_t layer; std::uint32_t feature; };
 ```
+
+`ViewScale` is the view's world widths per pixel (§5.4). Pick converts pixels with it
+directly and takes the style zoom for the radius table from it (`scale.zoom()`), so the
+tolerance does not go through the zoom and back.
 
 1. For each layer from the top, gather the features within the largest drawn radius at
    `zoom` whose types intersect `enabled`. A hit is a feature whose drawn disc contains the

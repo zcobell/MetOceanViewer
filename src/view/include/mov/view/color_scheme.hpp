@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <cstdint>
+
+namespace mov::view {
+
+/// The user's theme setting (`appearance/theme`, docs/gui-design.md section
+/// 4.10).
+enum class ThemePreference : std::uint8_t { system, light, dark };
+
+/// What the platform says its color scheme is (Qt::ColorScheme). Unknown is
+/// common: under xcb without a desktop, on the offscreen platform, and with
+/// GNOME or KDE but no D-Bus (docs/gui-design.md section 2.2).
+enum class SystemScheme : std::uint8_t { unknown, light, dark };
+
+/// Whether the theme is dark (docs/gui-design.md section 6.2, decision 49):
+/// Light and Dark are what they say; System follows the platform and takes
+/// Unknown as light.
+[[nodiscard]] constexpr bool resolve_dark(ThemePreference preference,
+                                          SystemScheme system) noexcept {
+  switch (preference) {
+    case ThemePreference::light:
+      return false;
+    case ThemePreference::dark:
+      return true;
+    case ThemePreference::system:
+      break;
+  }
+  return system == SystemScheme::dark;
+}
+
+}  // namespace mov::view
