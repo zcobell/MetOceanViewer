@@ -14,10 +14,8 @@
 #include <string_view>
 #include <vector>
 
-#include "mov/core/geo.hpp"
 #include "mov/core/point_index.hpp"
 #include "mov/core/provider/station_type.hpp"
-#include "mov/core/provider/usgs.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/io/geojson.hpp"
 #include "mov/io/station_catalog.hpp"
@@ -26,19 +24,34 @@ namespace mov::view {
 
 namespace {
 
-// Every type token is a property name, so the schema below always builds.
-static_assert(std::ranges::all_of(
-    core::station_type_table, [](const core::StationTypeInfo& row) {
-      return io::PropertyName::make(row.token).has_value();
-    }));
-
 /// The property a USGS site that is not current carries, as `false`.
 constexpr std::string_view active_property = "active";
 
-/// Whether P's features carry the `active` property (decision 33's ended
-/// series are USGS's).
+/// Whether P's features carry the `active` property (decision 92's
+/// current sites are USGS's).
 template <io::CatalogProvider P>
 constexpr bool has_active_property = std::same_as<P, core::provider::Usgs>;
+
+/// The columns of P's schema: its types, plus `active` where P has it.
+template <io::CatalogProvider P>
+constexpr std::size_t column_count =
+    core::station_types_of<P>().size() + (has_active_property<P> ? 1U : 0U);
+
+// The schema below always builds: every type token is a property name and
+// none is `active`, so the names are unique (core's tokens are), and each
+// provider's columns fit.
+static_assert(std::ranges::all_of(
+    core::station_type_table, [](const core::StationTypeInfo& row) {
+      return io::PropertyName::make(row.token).has_value() and
+             row.token != active_property;
+    }));
+static_assert(io::PropertyName::make(active_property).has_value());
+static_assert(column_count<core::provider::Coops> <=
+                  io::PropertySchema::max_properties and
+              column_count<core::provider::Usgs> <=
+                  io::PropertySchema::max_properties and
+              column_count<core::provider::Ndbc> <=
+                  io::PropertySchema::max_properties);
 
 [[nodiscard]] io::PropertyName property_name(std::string_view text) {
   return io::PropertyName::make(text).value();  // checked above
@@ -56,38 +69,38 @@ template <io::CatalogProvider P>
   if constexpr (has_active_property<P>) {
     names.push_back(property_name(active_property));
   }
-  return io::PropertySchema::make(names).value();  // at most 8 unique names
+  return io::PropertySchema::make(names).value();  // asserted above
 }
 
-/// The `active` value of an entry: false for a USGS site that is not
-/// current, else absent.
+/// A catalog entry the map draws, with its types, derived once.
 template <io::CatalogProvider P>
-[[nodiscard]] std::optional<bool> active_value(
-    [[maybe_unused]] const io::CatalogEntry<P>& entry,
-    [[maybe_unused]] std::chrono::sys_days generated) {
-  if constexpr (has_active_property<P>) {
-    if (not usgs_site_current(entry.caps, generated)) {
-      return false;
-    }
-  }
-  return std::nullopt;
-}
+struct Drawn {
+  std::reference_wrapper<const io::CatalogEntry<P>> entry;
+  core::TypeSet types;
+};
 
+/// The feature of a drawn entry: `true` in the column of each type it has,
+/// and, for P with the property, `false` in the `active` column when the
+/// site is not current.
 template <io::CatalogProvider P>
-[[nodiscard]] io::PointFeature feature_of(const io::CatalogEntry<P>& entry,
+[[nodiscard]] io::PointFeature feature_of(const Drawn<P>& drawn,
                                           std::chrono::sys_days generated) {
+  const io::CatalogEntry<P>& entry = drawn.entry.get();
   const std::span<const core::StationType> columns =
       core::station_types_of<P>();
-  const core::TypeSet types = core::station_types(entry.caps);
   io::PropertyValues values{};
   std::ranges::transform(columns, values.begin(),
-                         [&types](core::StationType t) -> std::optional<bool> {
-                           if (types.contains(t)) {
+                         [&drawn](core::StationType t) -> std::optional<bool> {
+                           if (drawn.types.contains(t)) {
                              return true;
                            }
                            return std::nullopt;
                          });
-  values[columns.size()] = active_value(entry, generated);
+  if constexpr (has_active_property<P>) {
+    if (not core::usgs_site_current(entry.caps, generated)) {
+      values[columns.size()] = false;
+    }
+  }
   return {.location = entry.station.location, .values = values};
 }
 
@@ -98,23 +111,21 @@ namespace detail {
 struct PayloadBuilder {
   template <io::CatalogProvider P>
   [[nodiscard]] static StationPayload build(const io::Catalog<P>& catalog) {
-    using Entry = io::CatalogEntry<P>;
-    const auto drawn = core::to_vector(
-        catalog.entries() | std::views::filter([](const Entry& e) {
-          return not core::station_types(e.caps).empty();
-        }) |
-        std::views::transform([](const Entry& e) { return std::cref(e); }));
-    const auto entries =
-        drawn | std::views::transform(
-                    [](std::reference_wrapper<const Entry> e) -> const Entry& {
-                      return e.get();
-                    });
+    const auto drawn =
+        core::to_vector(catalog.entries() |
+                        std::views::transform([](const io::CatalogEntry<P>& e) {
+                          return Drawn<P>{.entry = std::cref(e),
+                                          .types = core::station_types(e.caps)};
+                        }) |
+                        std::views::filter([](const Drawn<P>& d) {
+                          return not d.types.empty();
+                        }));
     const auto generated =
         std::chrono::floor<std::chrono::days>(catalog.header().generated);
 
     const auto features = core::to_vector(
-        entries | std::views::transform([generated](const Entry& e) {
-          return feature_of(e, generated);
+        drawn | std::views::transform([generated](const Drawn<P>& d) {
+          return feature_of(d, generated);
         }));
     const auto locations = core::to_vector(
         features | std::views::transform(&io::PointFeature::location));
@@ -123,26 +134,16 @@ struct PayloadBuilder {
     return StationPayload{
         io::format_point_features(schema_of<P>(), features).value(),
         core::PointIndex::build(locations),
-        core::to_vector(entries | std::views::transform([](const Entry& e) {
-                          return StationRef{CatalogRef<P>{.id = e.station.id}};
-                        })),
-        core::to_vector(entries | std::views::transform([](const Entry& e) {
-                          return core::station_types(e.caps);
+        core::to_vector(drawn | std::views::transform([](const Drawn<P>& d) {
+                          return PayloadStation{
+                              .ref = StationRef{CatalogRef<P>{
+                                  .id = d.entry.get().station.id}},
+                              .types = d.types};
                         }))};
   }
 };
 
 }  // namespace detail
-
-bool usgs_site_current(const core::Capabilities<core::provider::Usgs>& caps,
-                       std::chrono::sys_days generated) noexcept {
-  const std::chrono::sys_days oldest = generated - usgs_current_within;
-  return std::ranges::any_of(caps.series.items(),
-                             [oldest](const core::usgs::SeriesInfo& s) {
-                               const auto last = s.validity.last();
-                               return not last or *last >= oldest;
-                             });
-}
 
 StationPayload build_station_payload(
     const io::Catalog<core::provider::Coops>& catalog) {

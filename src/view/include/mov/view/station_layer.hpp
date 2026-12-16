@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+#include "mov/core/enum_table.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/view/marker.hpp"
+
+/// The map's station layers in draw order (docs/gui-design.md section 5.2):
+/// which marker each draws, which station types it may show, and where it
+/// sits in the stack. The map glue builds the style layers from this table
+/// and pick ranks layers by it, so the layer drawn on top is the one picked
+/// first.
+namespace mov::view {
+
+/// The catalog station layers, topmost first.
+enum class CatalogLayer : std::uint8_t {
+  coops_gauges,
+  ndbc,
+  usgs,
+  coops_predictions,
+};
+inline constexpr std::array every_catalog_layer{
+    CatalogLayer::coops_gauges, CatalogLayer::ndbc, CatalogLayer::usgs,
+    CatalogLayer::coops_predictions};
+
+/// One row of the layer table.
+struct CatalogLayerInfo {
+  CatalogLayer layer;
+  MarkerKind marker;
+  /// The types whose stations the layer may draw. It draws a station when
+  /// the station's types meet these and the types the user shows.
+  core::TypeSet types;
+};
+
+/// The catalog layers, topmost first: a layer's rank is its row. Every
+/// station type is drawn by exactly one layer.
+inline constexpr std::array catalog_layer_table{
+    CatalogLayerInfo{.layer = CatalogLayer::coops_gauges,
+                     .marker = MarkerKind::gauge,
+                     .types = {core::StationType::coops_water_level,
+                               core::StationType::coops_met,
+                               core::StationType::coops_air_gap}},
+    CatalogLayerInfo{
+        .layer = CatalogLayer::ndbc,
+        .marker = MarkerKind::gauge,
+        .types = {core::StationType::ndbc_buoy, core::StationType::ndbc_fixed}},
+    CatalogLayerInfo{.layer = CatalogLayer::usgs,
+                     .marker = MarkerKind::gauge,
+                     .types = {core::StationType::usgs_stream}},
+    CatalogLayerInfo{.layer = CatalogLayer::coops_predictions,
+                     .marker = MarkerKind::prediction,
+                     .types = {core::StationType::coops_predictions}},
+};
+
+/// The layer's row.
+[[nodiscard]] constexpr const CatalogLayerInfo& info(
+    CatalogLayer layer) noexcept {
+  return catalog_layer_table[static_cast<std::size_t>(layer)];
+}
+
+/// Where a layer sits in the stack, counted from the top: 0 is drawn above
+/// every other layer, and pick tries the lower ranks first.
+[[nodiscard]] constexpr std::size_t rank_of(CatalogLayer layer) noexcept {
+  return static_cast<std::size_t>(layer);
+}
+
+/// The rank every project layer shares: below every catalog layer, as
+/// project stations are drawn at the bottom of the stack (section 5.2).
+/// Among themselves, project layers keep the order they are given to pick.
+inline constexpr std::size_t project_layer_rank = catalog_layer_table.size();
+
+namespace detail {
+
+[[nodiscard]] constexpr bool valid_layer_table() noexcept {
+  const auto& t = catalog_layer_table;
+  // Each type in exactly one row.
+  const bool partition = std::ranges::all_of(
+      core::every_station_type, [&t](core::StationType type) {
+        return std::ranges::count_if(t, [type](const CatalogLayerInfo& row) {
+                 return row.types.contains(type);
+               }) == 1;
+      });
+  return core::indexed_by_enumerator(t, &CatalogLayerInfo::layer) and
+         partition and std::ranges::none_of(t, [](const CatalogLayerInfo& row) {
+           return row.marker == MarkerKind::project;
+         });
+}
+static_assert(valid_layer_table());
+
+}  // namespace detail
+
+}  // namespace mov::view

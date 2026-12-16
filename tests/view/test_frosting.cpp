@@ -17,12 +17,12 @@ namespace view = mov::view;
 namespace {
 
 using view::ContrastPreference;
-using view::DeviceType;
 using view::RendererFacts;
+using view::RhiDeviceType;
 using view::TranslucentPanels;
-using view::Watchdog;
+using view::WatchdogState;
 
-RendererFacts device(DeviceType type, std::string_view name) {
+RendererFacts device(RhiDeviceType type, std::string_view name) {
   return view::RhiDevice{.type = type, .name = std::string{name}};
 }
 
@@ -30,23 +30,23 @@ RendererFacts device(DeviceType type, std::string_view name) {
 
 TEST_CASE("renders_on_gpu", "[view][frosting]") {
   CHECK(view::renders_on_gpu(
-      device(DeviceType::discrete, "NVIDIA GeForce RTX 4070")));
-  CHECK(view::renders_on_gpu(device(DeviceType::integrated, "Apple M2")));
+      device(RhiDeviceType::discrete, "NVIDIA GeForce RTX 4070")));
+  CHECK(view::renders_on_gpu(device(RhiDeviceType::integrated, "Apple M2")));
   CHECK(view::renders_on_gpu(
-      device(DeviceType::unknown, "Mesa Intel(R) UHD Graphics 620")));
+      device(RhiDeviceType::unknown, "Mesa Intel(R) UHD Graphics 620")));
   CHECK(not view::renders_on_gpu(view::SoftwareAdaptation{}));
-  CHECK(not view::renders_on_gpu(device(DeviceType::cpu, "")));
+  CHECK(not view::renders_on_gpu(device(RhiDeviceType::cpu, "")));
   // llvmpipe on OpenGL reports an unknown device: named, case ignored.
   CHECK(not view::renders_on_gpu(
-      device(DeviceType::unknown, "llvmpipe (LLVM 15.0.7, 256 bits)")));
+      device(RhiDeviceType::unknown, "llvmpipe (LLVM 15.0.7, 256 bits)")));
   CHECK(not view::renders_on_gpu(
-      device(DeviceType::unknown, "LLVMPIPE (LLVM 19.1.7, 256 bits)")));
+      device(RhiDeviceType::unknown, "LLVMPIPE (LLVM 19.1.7, 256 bits)")));
   CHECK(not view::renders_on_gpu(
-      device(DeviceType::integrated, "Google SwiftShader")));
+      device(RhiDeviceType::integrated, "Google SwiftShader")));
   CHECK(not view::renders_on_gpu(
-      device(DeviceType::unknown, "Microsoft Basic Render Driver")));
+      device(RhiDeviceType::unknown, "Microsoft Basic Render Driver")));
   CHECK(not view::renders_on_gpu(
-      device(DeviceType::unknown, "microsoft basic render driver")));
+      device(RhiDeviceType::unknown, "microsoft basic render driver")));
 }
 
 namespace {
@@ -54,27 +54,28 @@ namespace {
 /// The rule of docs/gui-design.md section 6.5, written out as its four
 /// conditions, to check the function against every combination.
 bool rule(TranslucentPanels setting, bool gpu, ContrastPreference contrast,
-          Watchdog watchdog) {
+          WatchdogState watchdog) {
   const bool on_or_auto = setting != TranslucentPanels::off;
   const bool skips = setting == TranslucentPanels::on;
   return on_or_auto and (skips or gpu) and
          contrast != ContrastPreference::high_contrast and
-         (skips or watchdog == Watchdog::clear);
+         (skips or watchdog == WatchdogState::clear);
 }
 
 bool frosting_truth_table() {
   const std::array renderers{
       RendererFacts{view::SoftwareAdaptation{}},
-      device(DeviceType::cpu, "CPU"),
-      device(DeviceType::unknown, "llvmpipe (LLVM 15.0.7, 256 bits)"),
-      device(DeviceType::discrete, "AMD Radeon RX 7600"),
+      device(RhiDeviceType::cpu, "CPU"),
+      device(RhiDeviceType::unknown, "llvmpipe (LLVM 15.0.7, 256 bits)"),
+      device(RhiDeviceType::discrete, "AMD Radeon RX 7600"),
   };
   for (const auto setting : {TranslucentPanels::automatic,
                              TranslucentPanels::on, TranslucentPanels::off}) {
     for (const RendererFacts& renderer : renderers) {
       for (const auto contrast : {ContrastPreference::no_preference,
                                   ContrastPreference::high_contrast}) {
-        for (const auto watchdog : {Watchdog::clear, Watchdog::tripped}) {
+        for (const auto watchdog :
+             {WatchdogState::clear, WatchdogState::tripped}) {
           if (view::frosting_enabled(setting, renderer, contrast, watchdog) !=
               rule(setting, view::renders_on_gpu(renderer), contrast,
                    watchdog)) {
@@ -90,25 +91,32 @@ bool frosting_truth_table() {
 }  // namespace
 
 TEST_CASE("frosting_enabled truth table", "[view][frosting]") {
-  const auto gpu = [] { return device(DeviceType::discrete, "GPU"); };
+  const auto gpu = [] { return device(RhiDeviceType::discrete, "GPU"); };
   constexpr auto no_pref = ContrastPreference::no_preference;
   constexpr auto high = ContrastPreference::high_contrast;
   CHECK(view::frosting_enabled(TranslucentPanels::automatic, gpu(), no_pref,
-                               Watchdog::clear));
+                               WatchdogState::clear));
   CHECK(not view::frosting_enabled(TranslucentPanels::automatic, gpu(), no_pref,
-                                   Watchdog::tripped));
+                                   WatchdogState::tripped));
   CHECK(not view::frosting_enabled(TranslucentPanels::automatic,
                                    view::SoftwareAdaptation{}, no_pref,
-                                   Watchdog::clear));
+                                   WatchdogState::clear));
   CHECK(not view::frosting_enabled(TranslucentPanels::automatic, gpu(), high,
-                                   Watchdog::clear));
+                                   WatchdogState::clear));
   // On skips the renderer and the watchdog, never the contrast.
   CHECK(view::frosting_enabled(TranslucentPanels::on,
                                view::SoftwareAdaptation{}, no_pref,
-                               Watchdog::tripped));
+                               WatchdogState::tripped));
   CHECK(not view::frosting_enabled(TranslucentPanels::on, gpu(), high,
-                                   Watchdog::clear));
+                                   WatchdogState::clear));
   CHECK(not view::frosting_enabled(TranslucentPanels::off, gpu(), no_pref,
-                                   Watchdog::clear));
+                                   WatchdogState::clear));
   CHECK(frosting_truth_table());
+}
+
+TEST_CASE("an empty name is in every device name", "[view][frosting]") {
+  CHECK(view::detail::contains_ignoring_case("llvmpipe", ""));
+  CHECK(view::detail::contains_ignoring_case("", ""));
+  CHECK(view::detail::contains_ignoring_case("Mesa LLVMpipe", "llvmPIPE"));
+  CHECK(not view::detail::contains_ignoring_case("", "llvmpipe"));
 }

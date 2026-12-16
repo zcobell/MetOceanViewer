@@ -15,6 +15,7 @@
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/station.hpp"
 
 namespace coops = mov::core::coops;
@@ -240,4 +241,55 @@ TEST_CASE("air gap needs its sensor", "[core][capabilities][constexpr]") {
                  refused(NotOffered::product));
   STATIC_REQUIRE(offered(bridge, met(Met::wind)) ==
                  refused(NotOffered::product));
+}
+
+namespace {
+
+using coops::ProductChoice;
+
+/// The datum-free offered agrees with the datum form at STND, which every
+/// station serves, for each choice: the datum form is the datum-free check
+/// plus the datum.
+constexpr bool datum_free_agrees_at_stnd(const CoopsCaps& caps) {
+  const ProductChoice choices[] = {
+      ObservedLevel{.series = Observed::six_minute},
+      ObservedLevel{.series = Observed::one_minute},
+      PredictedLevel{.interval = PredictionInterval::sixty},
+      ObservedVsPredicted{.grid = PairedGrid::hourly},
+      Meteorological{.product = Met::wind, .interval = MetInterval::hourly},
+      coops::AirGap{}};
+  for (const ProductChoice& choice : choices) {
+    if (offered(caps, choice) !=
+        offered(caps, mov::core::coops::product_of(choice, Datum::stnd))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST_CASE("the datum-free offered leaves the datum out",
+          "[core][capabilities][constexpr]") {
+  // A datum the station does not serve refuses the product, not the choice.
+  STATIC_REQUIRE(offered(met_only(), ProductChoice{ObservedLevel{
+                                         .series = Observed::six_minute}}) ==
+                 refused(NotOffered::product));
+  STATIC_REQUIRE(offered(great_lakes(), ProductChoice{ObservedLevel{
+                                            .series = Observed::one_minute}})
+                     .has_value());
+  STATIC_REQUIRE(
+      offered(great_lakes(), observed(Observed::one_minute, Datum::mllw)) ==
+      refused(NotOffered::datum));
+  STATIC_REQUIRE(
+      offered(subordinate(), ProductChoice{PredictedLevel{
+                                 .interval = PredictionInterval::six}}) ==
+      refused(NotOffered::interval));
+  STATIC_REQUIRE(offered(tidal(), ProductChoice{coops::AirGap{}}) ==
+                 refused(NotOffered::product));
+  STATIC_REQUIRE(datum_free_agrees_at_stnd(tidal()));
+  STATIC_REQUIRE(datum_free_agrees_at_stnd(great_lakes()));
+  STATIC_REQUIRE(datum_free_agrees_at_stnd(met_only()));
+  STATIC_REQUIRE(datum_free_agrees_at_stnd(subordinate()));
+  STATIC_REQUIRE(datum_free_agrees_at_stnd(CoopsCaps{}));
 }

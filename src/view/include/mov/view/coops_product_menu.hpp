@@ -105,16 +105,13 @@ static_assert(valid_coops_product_menu());
 
 }  // namespace detail
 
-/// Whether the station offers a row's product at some datum it serves:
-/// core::offered at STND, which every station serves. A datum the datum
-/// menu lists is one the station serves, and offered checks the datum only
-/// after the product, so the answer is the same at every such datum.
+/// Whether the station offers a row's product at some datum: the
+/// datum-free core::offered. The datum menu lists only datums the station
+/// serves, so the row is offered at each of them.
 [[nodiscard]] constexpr bool offers(
     const core::Capabilities<core::provider::Coops>& caps,
     const CoopsMenuRow& row) noexcept {
-  return core::offered(caps, core::coops::product_of(row.choice,
-                                                     core::coops::Datum::stnd))
-      .has_value();
+  return core::offered(caps, row.choice).has_value();
 }
 
 /// The rows of coops_product_menu the station offers, in menu order. Empty

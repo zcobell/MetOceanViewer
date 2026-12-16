@@ -7,11 +7,12 @@
 
 namespace mov::view {
 
-/// The user's theme setting (`appearance/theme`, docs/gui-design.md section
-/// 4.10).
+/// The user's theme choice: the `appearance/theme` setting
+/// (docs/gui-design.md section 4.10), whose key G3a adds.
 enum class ThemePreference : std::uint8_t { system, light, dark };
 
-/// What the platform says its color scheme is (Qt::ColorScheme). Unknown is
+/// What the platform says its color scheme is (Qt::ColorScheme). Never a
+/// setting: the platform's, read when it changes. Unknown is
 /// common: under xcb without a desktop, on the offscreen platform, and with
 /// GNOME or KDE but no D-Bus (docs/gui-design.md section 2.2).
 enum class SystemScheme : std::uint8_t { unknown, light, dark };

@@ -13,6 +13,7 @@
 #include <ranges>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -87,6 +88,18 @@ class PointIndex {
   /// when there is none. Of equally near points, the lowest index wins.
   [[nodiscard]] constexpr std::optional<Neighbor> nearest_in_mercator(
       MercatorPoint center, MercatorDistance radius) const;
+
+  /// The nearest point for which `accept(index)` holds, at a distance of at
+  /// most `radius`; nullopt when there is none. Of equally near accepted
+  /// points, the lowest index wins. The same branch and bound as the
+  /// unfiltered query, on squared distances: a rejected point never
+  /// narrows the reach, so a predicate that rejects most points costs up
+  /// to a for_each_within over the radius, never more. `accept` is called
+  /// at most once per point within the radius.
+  template <class Accept>
+    requires std::predicate<Accept&, std::uint32_t>
+  [[nodiscard]] constexpr std::optional<Neighbor> nearest_in_mercator(
+      MercatorPoint center, MercatorDistance radius, Accept&& accept) const;
 
   /// Equal if and only if built from equal sequences of points: the
   /// permutation and the permuted points together recover the input.
@@ -320,13 +333,15 @@ class PointIndex {
     std::uint32_t id;
   };
 
-  // The reach is the radius until a point is found, then the best distance,
-  // so far subtrees are pruned. It stays inclusive, so an equally near point
-  // with a lower id is still visited and wins.
+  // The reach is the radius until an accepted point is found, then the best
+  // distance, so far subtrees are pruned. It stays inclusive, so an equally
+  // near point with a lower id is still visited and wins.
+  template <class Accept>
   struct Nearest {
     const PointIndex& index;
     MercatorPoint center;
     double radius_sq;
+    Accept& accept;
     std::optional<Best> best{};
 
     [[nodiscard]] constexpr double limit_sq() const noexcept {
@@ -346,11 +361,15 @@ class PointIndex {
     constexpr void visit(std::size_t slot) {
       const Best found{.distance_sq = index.squared_distance(center, slot),
                        .id = index.ids_[slot]};
-      if (found.distance_sq > radius_sq) {
+      if (found.distance_sq > limit_sq()) {
         return;
       }
-      if (not best or std::pair{found.distance_sq, found.id} <
-                          std::pair{best->distance_sq, best->id}) {
+      if (best and std::pair{found.distance_sq, found.id} >
+                       std::pair{best->distance_sq, best->id}) {
+        return;
+      }
+      // Only a point that would win is asked about.
+      if (std::invoke(accept, found.id)) {
         best = found;
       }
     }
@@ -388,8 +407,18 @@ constexpr void PointIndex::for_each_within(MercatorPoint center,
 
 constexpr std::optional<Neighbor> PointIndex::nearest_in_mercator(
     MercatorPoint center, MercatorDistance radius) const {
-  Nearest search{
-      .index = *this, .center = center, .radius_sq = squared(radius)};
+  return nearest_in_mercator(center, radius,
+                             [](std::uint32_t) noexcept { return true; });
+}
+
+template <class Accept>
+  requires std::predicate<Accept&, std::uint32_t>
+constexpr std::optional<Neighbor> PointIndex::nearest_in_mercator(
+    MercatorPoint center, MercatorDistance radius, Accept&& accept) const {
+  Nearest<std::remove_reference_t<Accept>> search{.index = *this,
+                                                  .center = center,
+                                                  .radius_sq = squared(radius),
+                                                  .accept = accept};
   descend(root(), search);
   return search.best.transform([](const Best& b) {
     return Neighbor{.index = b.id,

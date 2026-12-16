@@ -87,6 +87,17 @@ void check_queries(const PointIndex& index,
   CAPTURE(radius.world_widths(), center.x(), center.y());
   CHECK(index.nearest_in_mercator(center, radius) ==
         mov::test::brute_nearest(points, center, radius));
+  // Filtered: a third of the points, and none. The predicate is asked at
+  // most once per point within the radius.
+  const auto every_third = [](std::uint32_t i) { return i % 3U == 1U; };
+  std::size_t asked = 0;
+  CHECK(index.nearest_in_mercator(center, radius, [&](std::uint32_t i) {
+    ++asked;
+    return every_third(i);
+  }) == mov::test::brute_nearest(points, center, radius, every_third));
+  CHECK(asked <= mov::test::brute_within(points, center, radius).size());
+  CHECK(not index.nearest_in_mercator(center, radius,
+                                      [](std::uint32_t) { return false; }));
   CHECK(mov::test::indexed_within(index, points, center, radius) ==
         mov::test::brute_within(points, center, radius));
 }

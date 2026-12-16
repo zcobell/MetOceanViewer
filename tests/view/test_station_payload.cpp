@@ -58,15 +58,17 @@ std::string catalog_text(std::string_view provider, std::string_view stations) {
 
 /// Whether the payload holds the station `i` the way its catalog entry
 /// describes it: the same position in the GeoJSON and in the index, the
-/// types as properties, and `active` exactly where usgs_site_current says.
+/// types as properties, and `active` exactly where core::usgs_site_current
+/// says.
 template <class P>
 void check_station(const view::StationPayload& payload, const Json& feature,
                    std::size_t i, const io::CatalogEntry<P>& entry,
                    std::chrono::sys_days generated) {
-  CHECK(payload.refs()[i] ==
-        view::StationRef{view::CatalogRef<P>{.id = entry.station.id}});
   const core::TypeSet types = core::station_types(entry.caps);
-  CHECK(payload.types()[i] == types);
+  CHECK(payload.stations()[i] ==
+        view::PayloadStation{.ref = view::StationRef{view::CatalogRef<P>{
+                                 .id = entry.station.id}},
+                             .types = types});
   CHECK(not types.empty());
 
   const core::Location& at = entry.station.location;
@@ -82,7 +84,7 @@ void check_station(const view::StationPayload& payload, const Json& feature,
     }
   }
   if constexpr (std::same_as<P, Usgs>) {
-    if (not view::usgs_site_current(entry.caps, generated)) {
+    if (not core::usgs_site_current(entry.caps, generated)) {
       expected["active"] = false;
     }
   }
@@ -96,8 +98,8 @@ void check_station(const view::StationPayload& payload, const Json& feature,
 }
 
 /// The payload invariant (docs/gui-design.md section 5.2): feature i, point
-/// i, refs[i] and types[i] are station i of the catalog's stations that
-/// have a type, in catalog order.
+/// i and stations[i] are station i of the catalog's stations that have a
+/// type, in catalog order.
 template <class P>
 void check_invariant(const io::Catalog<P>& catalog) {
   const view::StationPayload payload = view::build_station_payload(catalog);
@@ -112,8 +114,7 @@ void check_invariant(const io::Catalog<P>& catalog) {
     }
   }
   REQUIRE(payload.size() == drawn.size());
-  REQUIRE(payload.refs().size() == drawn.size());
-  REQUIRE(payload.types().size() == drawn.size());
+  REQUIRE(payload.stations().size() == drawn.size());
   REQUIRE(payload.index().size() == drawn.size());
   REQUIRE(features.size() == drawn.size());
   const auto generated =
@@ -147,13 +148,14 @@ TEST_CASE("a CO-OPS payload holds the stations that have a type",
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-66.982,44.904]},"properties":{"predictions":true}},)"
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-74.044831,40.606224]},"properties":{"air_gap":true}},)"
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},"properties":{"water_level":true,"met":true}}]})");
-  CHECK(std::vector(payload.refs().begin(), payload.refs().end()) ==
-        std::vector{ref<Coops>("8410140"), ref<Coops>("8517986"),
-                    ref<Coops>("8729840")});
-  CHECK(std::vector(payload.types().begin(), payload.types().end()) ==
-        std::vector{core::TypeSet{ST::coops_predictions},
-                    core::TypeSet{ST::coops_air_gap},
-                    core::TypeSet{ST::coops_water_level, ST::coops_met}});
+  CHECK(std::vector(payload.stations().begin(), payload.stations().end()) ==
+        std::vector{view::PayloadStation{.ref = ref<Coops>("8410140"),
+                                         .types = {ST::coops_predictions}},
+                    view::PayloadStation{.ref = ref<Coops>("8517986"),
+                                         .types = {ST::coops_air_gap}},
+                    view::PayloadStation{
+                        .ref = ref<Coops>("8729840"),
+                        .types = {ST::coops_water_level, ST::coops_met}}});
   CHECK(payload.index().size() == 3);
   check_invariant(catalog);
 }
@@ -183,7 +185,7 @@ TEST_CASE("an empty catalog makes an empty payload", "[view][payload]") {
   CHECK(payload == view::build_station_payload(catalog));
 }
 
-TEST_CASE("a USGS site is inactive when every series ended a while before",
+TEST_CASE("a USGS site that is not current is active: false",
           "[view][payload]") {
   // Generated 2026-10-15: current back to 2026-09-15.
   const auto series = [](std::string_view id, std::string_view last) {
@@ -227,21 +229,6 @@ TEST_CASE("a USGS site is inactive when every series ended a while before",
   CHECK(properties(3) == Json{{"stream", true}});  // one series current
   CHECK(properties(4) == Json{{"stream", true}, {"active", false}});  // none
   check_invariant(catalog);
-}
-
-TEST_CASE("usgs_site_current at the edge of the window", "[view][payload]") {
-  using std::chrono::days;
-  const auto catalog = catalog_from_text<Usgs>(catalog_text(
-      "usgs",
-      R"({"id":"USGS-01","name":"","lon":-90,"lat":30,"usgs":{"series":[{"id":"00000000000000000000000000000001","parameter":"00065","statistic":"00011","last":"2026-09-15"}]}})"));
-  const auto& caps = catalog.entries()[0].caps;
-  const std::chrono::sys_days last =
-      std::chrono::year{2026} / std::chrono::September / 15;
-  CHECK(view::usgs_site_current(caps, last));
-  CHECK(view::usgs_site_current(caps, last - days{365}));
-  CHECK(view::usgs_site_current(caps, last + view::usgs_current_within));
-  CHECK(not view::usgs_site_current(
-      caps, last + view::usgs_current_within + days{1}));
 }
 
 TEST_CASE("the payload invariant holds on every catalog fixture",

@@ -26,7 +26,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
-#include "mov/view/marker.hpp"
+#include "mov/view/view_scale.hpp"
 
 namespace mov::test::view {
 

@@ -3,74 +3,134 @@
 
 #include "mov/view/pick.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <span>
+#include <utility>
+#include <variant>
+#include <vector>
 
 #include "mov/core/mercator.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/point_index.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/station_layer.hpp"
+#include "mov/view/view_scale.hpp"
 
 namespace mov::view {
 
 namespace {
 
-/// Whether `a` is nearer than `b`, the lower feature first among equals.
-[[nodiscard]] bool nearer(const core::Neighbor& a,
-                          const core::Neighbor& b) noexcept {
-  return a.distance < b.distance or
-         (a.distance == b.distance and a.index < b.index);
-}
+/// A layer's nearest drawn station within reach of the pointer.
+struct Candidate {
+  std::size_t rank;
+  /// The layer's position in pick's span.
+  std::size_t position;
+  core::MercatorDistance distance;
+  /// Whether the pointer is inside the station's drawn disc.
+  bool hit;
+  StationRef ref;
+};
 
-/// The nearest feature of the layer within `reach` of `pointer`.
-[[nodiscard]] std::optional<core::Neighbor> nearest_shown(
-    const PickLayer& layer, core::MercatorPoint pointer,
-    core::MercatorDistance reach) {
-  const StationPayload& payload = layer.payload.get();
-  if (layer.enabled.empty()) {
-    return std::nullopt;
+/// What pick asks of every layer: the pointer, the scale's zoom, and the
+/// tolerance as a distance.
+struct Probe {
+  core::MercatorPoint pointer;
+  ViewScale scale;
+  StyleZoom zoom;
+  core::MercatorDistance tolerance;
+
+  /// The nearest station `accept` takes within the larger of the marker's
+  /// radius and the tolerance: one search answers both of pick's steps.
+  template <class Accept, class RefOf>
+  [[nodiscard]] std::optional<Candidate> nearest(
+      const core::PointIndex& index, MarkerKind marker, std::size_t rank,
+      std::size_t position, Accept accept, RefOf ref_of) const {
+    const core::MercatorDistance radius =
+        scale.distance_of(marker_radius(marker, zoom));
+    return index
+        .nearest_in_mercator(pointer, std::max(radius, tolerance), accept)
+        .transform([&](const core::Neighbor& n) {
+          return Candidate{.rank = rank,
+                           .position = position,
+                           .distance = n.distance,
+                           .hit = n.distance <= radius,
+                           .ref = ref_of(n.index)};
+        });
   }
-  std::optional<core::Neighbor> best;
-  payload.index().for_each_within(
-      pointer, reach, [&](const core::Neighbor& candidate) {
-        const bool shown =
-            not(payload.types()[candidate.index] & layer.enabled).empty();
-        if (shown and (not best or nearer(candidate, *best))) {
-          best = candidate;
-        }
-      });
-  return best;
-}
+
+  [[nodiscard]] std::optional<Candidate> candidate(const PickLayer& layer,
+                                                   std::size_t position) const {
+    return std::visit(
+        core::Overloaded{
+            [&](const CatalogPickLayer& l) -> std::optional<Candidate> {
+              const CatalogLayerInfo& row = info(l.layer);
+              const core::TypeSet drawn = l.shown & row.types;
+              if (drawn.empty()) {
+                return std::nullopt;
+              }
+              const std::span<const PayloadStation> stations =
+                  l.payload.stations();
+              return nearest(
+                  l.payload.index(), row.marker, rank_of(l.layer), position,
+                  [stations, drawn](std::uint32_t i) {
+                    return not(stations[i].types & drawn).empty();
+                  },
+                  [stations](std::uint32_t i) { return stations[i].ref; });
+            },
+            [&](const ProjectPickLayer& l) -> std::optional<Candidate> {
+              const std::span<const ProjectStationRef> refs = l.payload.refs();
+              return nearest(
+                  l.payload.index(), MarkerKind::project, project_layer_rank,
+                  position, [](std::uint32_t) { return true; },
+                  [refs](std::uint32_t i) { return StationRef{refs[i]}; });
+            }},
+        layer);
+  }
+};
 
 }  // namespace
 
-std::optional<Pick> pick(std::span<const PickLayer> layers,
-                         core::MercatorPoint pointer, ViewScale scale,
-                         Pixels tolerance) {
-  const StyleZoom zoom = scale.zoom();
+std::optional<StationRef> pick(std::span<const PickLayer> layers,
+                               core::MercatorPoint pointer, ViewScale scale,
+                               Pixels tolerance) {
+  const Probe probe{.pointer = pointer,
+                    .scale = scale,
+                    .zoom = scale.zoom(),
+                    .tolerance = scale.distance_of(tolerance)};
+  // One search per layer, then the layers in stacking order: by (rank,
+  // position), unique per layer.
+  std::vector<Candidate> found;
+  found.reserve(layers.size());
   for (std::size_t i = 0; i < layers.size(); ++i) {
-    const core::MercatorDistance radius =
-        scale.distance_of(marker_radius(layers[i].kind, zoom));
-    if (const auto hit = nearest_shown(layers[i], pointer, radius)) {
-      return Pick{.layer = i, .feature = hit->index};
+    if (auto c = probe.candidate(layers[i], i)) {
+      found.push_back(std::move(*c));
     }
   }
-  struct Nearest {
-    Pick pick;
-    core::MercatorDistance distance;
-  };
-  const core::MercatorDistance reach = scale.distance_of(tolerance);
-  std::optional<Nearest> best;
-  for (std::size_t i = 0; i < layers.size(); ++i) {
-    const auto found = nearest_shown(layers[i], pointer, reach);
-    // Strictly nearer only: a tie keeps the higher layer, met first.
-    if (found and (not best or found->distance < best->distance)) {
-      best = Nearest{.pick = {.layer = i, .feature = found->index},
-                     .distance = found->distance};
-    }
+  std::ranges::sort(found, {}, [](const Candidate& c) {
+    return std::pair{c.rank, c.position};
+  });
+  // 1. The first layer with a hit: key (rank, position). Within the layer,
+  // nearest_in_mercator chose by (distance, position in the payload).
+  if (const auto hit = std::ranges::find_if(found, &Candidate::hit);
+      hit != found.end()) {
+    return hit->ref;
   }
-  return best.transform([](const Nearest& n) { return n.pick; });
+  // 2. The nearest center within the tolerance: key (distance, rank,
+  // position). min_element keeps the first of equals, and `found` is in
+  // (rank, position) order.
+  auto within = found | std::views::filter([&probe](const Candidate& c) {
+                  return c.distance <= probe.tolerance;
+                });
+  const auto nearest =
+      std::ranges::min_element(within, {}, &Candidate::distance);
+  if (nearest == within.end()) {
+    return std::nullopt;
+  }
+  return nearest->ref;
 }
 
 }  // namespace mov::view

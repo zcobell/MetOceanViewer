@@ -2,12 +2,14 @@
 // Copyright (c) 2026 Zach Cobell
 
 // view::pick (docs/gui-design.md section 5.3): hits inside the drawn disc,
-// the tolerance, overlapping layers, ties, disabled types, the antimeridian,
-// and the radius changing with the zoom.
+// the tolerance, the stacking order of the layer table, project layers in
+// list order, ties, shown types, the antimeridian, and the radius changing
+// with the zoom.
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,13 +19,16 @@
 
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
-#include "mov/view/marker.hpp"
+#include "mov/view/layer_id.hpp"
 #include "mov/view/pick.hpp"
+#include "mov/view/project_payload.hpp"
+#include "mov/view/station_layer.hpp"
 #include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
 #include "view_test_support.hpp"
@@ -38,12 +43,14 @@ using mov::test::view::Ndbc;
 using mov::test::view::px;
 using mov::test::view::scale_at;
 using mov::test::view::Screen;
-using view::MarkerKind;
-using view::Pick;
+using view::CatalogLayer;
+using view::CatalogPickLayer;
 using view::PickLayer;
+using view::ProjectPickLayer;
 using ST = core::StationType;
 
-constexpr double zoom = 8.0;  // station radius 5 px, prediction 4 px
+// Radii at zoom 8: gauge 5 px, prediction 4 px, project 5.5 px.
+constexpr double zoom = 8.0;
 
 core::StationText text(std::string_view s) {
   auto t = core::StationText::make(std::string{s});
@@ -78,29 +85,37 @@ view::StationPayload payload(std::vector<io::CatalogEntry<Ndbc>> entries) {
   return view::build_station_payload(*c);
 }
 
-/// The id of the station a pick found.
-std::string picked_id(std::span<const PickLayer> layers,
-                      const std::optional<Pick>& picked) {
-  if (not picked) {
-    FAIL("nothing picked");
-    return {};
+/// The station a pick found: a catalog id, or "project <layer>/<station>".
+std::string name_of(const std::optional<view::StationRef>& found) {
+  if (not found) {
+    return "nothing";
   }
-  const Pick p = *picked;
-  REQUIRE(p.layer < layers.size());
-  const auto& ref = layers[p.layer].payload.get().refs()[p.feature];
   return std::visit(
-      [](const auto& r) -> std::string {
-        if constexpr (requires { r.id; }) {
-          return std::string{r.id.value()};
-        } else {
-          return "project";
-        }
-      },
-      ref);
+      core::Overloaded{[](const view::ProjectStationRef& r) {
+                         return "project " + std::to_string(r.layer.value()) +
+                                "/" + std::to_string(r.station);
+                       },
+                       [](const auto& r) { return std::string{r.id.value()}; }},
+      *found);
+}
+
+view::ProjectPayload project(std::uint32_t layer,
+                             std::vector<core::Location> stations) {
+  return view::build_project_payload(view::LayerId{layer}, stations);
 }
 
 const core::TypeSet buoys{ST::ndbc_buoy};
 const core::TypeSet all_ndbc{ST::ndbc_buoy, ST::ndbc_fixed};
+
+PickLayer ndbc_layer(const view::StationPayload& p,
+                     core::TypeSet shown = all_ndbc) {
+  return CatalogPickLayer{
+      .payload = p, .shown = shown, .layer = CatalogLayer::ndbc};
+}
+
+PickLayer project_layer(const view::ProjectPayload& p) {
+  return ProjectPickLayer{.payload = p};
+}
 
 }  // namespace
 
@@ -110,8 +125,8 @@ TEST_CASE("pick finds nothing without layers or stations", "[view][pick]") {
   const auto pointer = screen.point(0, 0);
   CHECK(not view::pick({}, pointer, scale, view::pick_tolerance));
   const auto empty = payload({});
-  const std::array layers{PickLayer{
-      .payload = empty, .enabled = all_ndbc, .kind = MarkerKind::station}};
+  const auto no_project = project(1, {});
+  const std::array layers{ndbc_layer(empty), project_layer(no_project)};
   CHECK(not view::pick(layers, pointer, scale, view::pick_tolerance));
 }
 
@@ -120,14 +135,13 @@ TEST_CASE("pick hits a marker whose disc holds the pointer", "[view][pick]") {
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
   const auto p = payload({ndbc("41001", screen.location(3, 0)),
                           ndbc("41002", screen.location(40, 0))});
-  const std::array layers{PickLayer{
-      .payload = p, .enabled = all_ndbc, .kind = MarkerKind::station}};
+  const std::array layers{ndbc_layer(p)};
   const auto found =
       view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance);
-  CHECK(found == Pick{.layer = 0, .feature = 0});
-  CHECK(picked_id(layers, found) == "41001");
-  CHECK(picked_id(layers, view::pick(layers, screen.point(38, 1), scale,
-                                     view::pick_tolerance)) == "41002");
+  CHECK(found ==
+        view::StationRef{view::CatalogRef<Ndbc>{.id = id_of<Ndbc>("41001")}});
+  CHECK(name_of(view::pick(layers, screen.point(38, 1), scale,
+                           view::pick_tolerance)) == "41002");
 }
 
 TEST_CASE("pick takes the nearest center within the tolerance",
@@ -135,11 +149,10 @@ TEST_CASE("pick takes the nearest center within the tolerance",
   const auto scale = scale_at(zoom);
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
   const auto p = payload({ndbc("41001", screen.location(7, 0))});
-  const std::array layers{PickLayer{
-      .payload = p, .enabled = all_ndbc, .kind = MarkerKind::station}};
+  const std::array layers{ndbc_layer(p)};
   // 7 px: outside the 5 px disc, inside the 8 px tolerance.
-  CHECK(picked_id(layers, view::pick(layers, screen.point(0, 0), scale,
-                                     view::pick_tolerance)) == "41001");
+  CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "41001");
   // 9 px: outside both.
   CHECK(
       not view::pick(layers, screen.point(-2, 0), scale, view::pick_tolerance));
@@ -148,19 +161,31 @@ TEST_CASE("pick takes the nearest center within the tolerance",
   CHECK(not view::pick(layers, screen.point(0, 0), scale, px(1)));
 }
 
-TEST_CASE("pick: the topmost layer with a hit wins", "[view][pick]") {
+TEST_CASE("pick: the higher layer of the table with a hit wins",
+          "[view][pick]") {
   const auto scale = scale_at(zoom);
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
-  const auto top = payload({ndbc("41001", screen.location(4, 0))});
-  const auto bottom = payload({ndbc("41002", screen.location(1, 0))});
-  const std::array layers{
-      PickLayer{
-          .payload = top, .enabled = all_ndbc, .kind = MarkerKind::station},
-      PickLayer{
-          .payload = bottom, .enabled = all_ndbc, .kind = MarkerKind::station}};
-  // Both discs hold the pointer; the bottom center is nearer, the top wins.
+  const auto buoys_payload = payload({ndbc("41001", screen.location(4, 0))});
+  const auto files = project(1, {screen.location(1, 0)});
+  // Both discs hold the pointer and the project center is nearer, but NDBC
+  // is drawn above project stations: it wins, whatever the list order.
+  const std::array layers{project_layer(files), ndbc_layer(buoys_payload)};
+  CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "41001");
+}
+
+TEST_CASE("pick: project layers stack in the order given", "[view][pick]") {
+  const auto scale = scale_at(zoom);
+  const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
+  const auto first = project(1, {screen.location(4, 0)});
+  const auto second = project(2, {screen.location(1, 0)});
+  const std::array layers{project_layer(first), project_layer(second)};
   CHECK(view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance) ==
-        Pick{.layer = 0, .feature = 0});
+        view::StationRef{
+            view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0}});
+  const std::array swapped{project_layer(second), project_layer(first)};
+  CHECK(name_of(view::pick(swapped, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "project 2/0");
 }
 
 TEST_CASE("pick: within a layer the nearest center wins", "[view][pick]") {
@@ -169,33 +194,44 @@ TEST_CASE("pick: within a layer the nearest center wins", "[view][pick]") {
   const auto p = payload({ndbc("41001", screen.location(4, 0)),
                           ndbc("41002", screen.location(0, 2)),
                           ndbc("41003", screen.location(-3, -3))});
-  const std::array layers{PickLayer{
-      .payload = p, .enabled = all_ndbc, .kind = MarkerKind::station}};
-  CHECK(picked_id(layers, view::pick(layers, screen.point(0, 0), scale,
-                                     view::pick_tolerance)) == "41002");
+  const std::array layers{ndbc_layer(p)};
+  CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "41002");
+  const auto files = project(3, {screen.location(4, 0), screen.location(0, 2),
+                                 screen.location(-3, -3)});
+  const std::array projects{project_layer(files)};
+  CHECK(name_of(view::pick(projects, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "project 3/1");
 }
 
-TEST_CASE("pick: the marker kind sets the disc", "[view][pick]") {
+TEST_CASE("pick: the marker sets the disc", "[view][pick]") {
   const auto scale = scale_at(zoom);
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
-  // A prediction marker is 4 px at zoom 8, a station marker 5 px.
-  const auto top = payload({ndbc("41001", screen.location(4.5, 0))});
-  const auto bottom = payload({ndbc("41002", screen.location(-4.8, 0))});
+  core::Capabilities<Coops> harmonic{};
+  harmonic.predictions = core::coops::Predictions::any_interval;
+  auto c =
+      io::CoopsCatalog::make({.generated = {}, .sources = {}},
+                             {{.station = {.id = id_of<Coops>("8720001"),
+                                           .name = text("8720001"),
+                                           .location = screen.location(4.5, 0),
+                                           .validity = {}},
+                               .caps = harmonic}});
+  REQUIRE(c.has_value());
+  const auto coops = view::build_station_payload(*c);
+  const auto files = project(1, {screen.location(-5, 0)});
   const std::array layers{
-      PickLayer{
-          .payload = top, .enabled = all_ndbc, .kind = MarkerKind::prediction},
-      PickLayer{
-          .payload = bottom, .enabled = all_ndbc, .kind = MarkerKind::station}};
-  // The top center is nearer but its disc misses: the bottom hit wins.
-  CHECK(view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance) ==
-        Pick{.layer = 1, .feature = 0});
-  // Drawn as a station, the top disc holds the pointer too, and wins.
-  const std::array as_stations{
-      PickLayer{
-          .payload = top, .enabled = all_ndbc, .kind = MarkerKind::station},
-      layers[1]};
-  CHECK(view::pick(as_stations, screen.point(0, 0), scale,
-                   view::pick_tolerance) == Pick{.layer = 0, .feature = 0});
+      PickLayer{CatalogPickLayer{.payload = coops,
+                                 .shown = core::TypeSet{ST::coops_predictions},
+                                 .layer = CatalogLayer::coops_predictions}},
+      project_layer(files)};
+  // The prediction ring (4 px) is drawn above the project square but
+  // misses at 4.5 px; the square's inscribed disc (5.5 px) holds the
+  // pointer at 5 px, so it wins.
+  CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "project 1/0");
+  // At 3.5 px both hold it, and the ring is on top.
+  CHECK(name_of(view::pick(layers, screen.point(1, 0), scale,
+                           view::pick_tolerance)) == "8720001");
 }
 
 TEST_CASE("pick: the disc grows with the zoom", "[view][pick]") {
@@ -205,8 +241,7 @@ TEST_CASE("pick: the disc grows with the zoom", "[view][pick]") {
     const auto scale = scale_at(z);
     const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
     const auto p = payload({ndbc("41001", screen.location(0, 8.5))});
-    const std::array layers{PickLayer{
-        .payload = p, .enabled = all_ndbc, .kind = MarkerKind::station}};
+    const std::array layers{ndbc_layer(p)};
     const auto found =
         view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance);
     CHECK(found.has_value() == (z == 16.0));
@@ -216,66 +251,66 @@ TEST_CASE("pick: the disc grows with the zoom", "[view][pick]") {
 TEST_CASE("pick ties", "[view][pick]") {
   const auto scale = scale_at(zoom);
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
-  const auto at = screen.location(6, 0);  // outside the disc, in tolerance
+  // Outside the gauge disc (5 px) and the project disc (5.5 px), within
+  // the tolerance.
+  const auto at = screen.location(6, 0);
 
-  SECTION("within a layer, the lower feature") {
+  SECTION("within a layer, the lower position in the payload") {
     const auto p = payload({ndbc("41001", at), ndbc("41002", at)});
-    const std::array layers{PickLayer{
-        .payload = p, .enabled = all_ndbc, .kind = MarkerKind::station}};
-    CHECK(view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance) ==
-          Pick{.layer = 0, .feature = 0});
+    const std::array layers{ndbc_layer(p)};
+    CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                             view::pick_tolerance)) == "41001");
     // In the disc too.
-    CHECK(view::pick(layers, screen.point(5, 0), scale, view::pick_tolerance) ==
-          Pick{.layer = 0, .feature = 0});
+    CHECK(name_of(view::pick(layers, screen.point(5, 0), scale,
+                             view::pick_tolerance)) == "41001");
   }
   SECTION("by the tolerance, the higher layer") {
-    const auto top = payload({ndbc("41001", at)});
-    const auto bottom = payload({ndbc("41002", at)});
-    const std::array layers{
-        PickLayer{
-            .payload = top, .enabled = all_ndbc, .kind = MarkerKind::station},
-        PickLayer{.payload = bottom,
-                  .enabled = all_ndbc,
-                  .kind = MarkerKind::station}};
-    CHECK(view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance) ==
-          Pick{.layer = 0, .feature = 0});
+    const auto p = payload({ndbc("41001", at)});
+    const auto files = project(1, {at});
+    const std::array layers{project_layer(files), ndbc_layer(p)};
+    CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                             view::pick_tolerance)) == "41001");
+    const auto more = project(2, {at});
+    const std::array projects{project_layer(more), project_layer(files)};
+    CHECK(name_of(view::pick(projects, screen.point(0, 0), scale,
+                             view::pick_tolerance)) == "project 2/0");
   }
   SECTION("by the tolerance, a nearer center in a lower layer") {
-    const auto top = payload({ndbc("41001", at)});
-    const auto bottom = payload({ndbc("41002", screen.location(-5.5, 0))});
-    const std::array layers{
-        PickLayer{
-            .payload = top, .enabled = all_ndbc, .kind = MarkerKind::station},
-        PickLayer{.payload = bottom,
-                  .enabled = all_ndbc,
-                  .kind = MarkerKind::station}};
-    CHECK(view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance) ==
-          Pick{.layer = 1, .feature = 0});
+    const auto p = payload({ndbc("41001", screen.location(7, 0))});
+    const auto files = project(1, {screen.location(-6, 0)});
+    const std::array layers{ndbc_layer(p), project_layer(files)};
+    CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                             view::pick_tolerance)) == "project 1/0");
   }
 }
 
-TEST_CASE("pick skips disabled types", "[view][pick]") {
+TEST_CASE("pick skips the types not shown", "[view][pick]") {
   const auto scale = scale_at(zoom);
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
   const auto p = payload({ndbc("BURL1", screen.location(1, 0), "fixed"),
                           ndbc("41001", screen.location(6, 0), "buoy")});
-  const std::array buoys_only{
-      PickLayer{.payload = p, .enabled = buoys, .kind = MarkerKind::station}};
   // The fixed station under the pointer is hidden: the buoy in tolerance.
-  CHECK(picked_id(buoys_only, view::pick(buoys_only, screen.point(0, 0), scale,
-                                         view::pick_tolerance)) == "41001");
-  const std::array both{PickLayer{
-      .payload = p, .enabled = all_ndbc, .kind = MarkerKind::station}};
-  CHECK(picked_id(both, view::pick(both, screen.point(0, 0), scale,
-                                   view::pick_tolerance)) == "BURL1");
-  const std::array none{PickLayer{
-      .payload = p, .enabled = core::TypeSet{}, .kind = MarkerKind::station}};
+  const std::array buoys_only{ndbc_layer(p, buoys)};
+  CHECK(name_of(view::pick(buoys_only, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "41001");
+  const std::array both{ndbc_layer(p)};
+  CHECK(name_of(view::pick(both, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "BURL1");
+  // The session's whole set shows what the layer may draw of it.
+  const std::array session{ndbc_layer(
+      p, core::TypeSet{ST::ndbc_buoy, ST::ndbc_fixed, ST::usgs_stream})};
+  CHECK(name_of(view::pick(session, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "BURL1");
+  const std::array none{ndbc_layer(p, core::TypeSet{})};
   CHECK(not view::pick(none, screen.point(0, 0), scale, view::pick_tolerance));
   // Another provider's types show nothing of this payload.
-  const std::array other{PickLayer{.payload = p,
-                                   .enabled = core::TypeSet{ST::usgs_stream},
-                                   .kind = MarkerKind::station}};
+  const std::array other{ndbc_layer(p, core::TypeSet{ST::usgs_stream})};
   CHECK(not view::pick(other, screen.point(0, 0), scale, view::pick_tolerance));
+  // Nor does another layer: the USGS layer draws no NDBC type.
+  const std::array wrong_layer{PickLayer{CatalogPickLayer{
+      .payload = p, .shown = all_ndbc, .layer = CatalogLayer::usgs}}};
+  CHECK(not view::pick(wrong_layer, screen.point(0, 0), scale,
+                       view::pick_tolerance));
 }
 
 TEST_CASE("pick across the antimeridian", "[view][pick]") {
@@ -285,10 +320,9 @@ TEST_CASE("pick across the antimeridian", "[view][pick]") {
   const auto west = screen.point(-3, 0);
   REQUIRE(west.x() > 0.99);
   const auto p = payload({ndbc("51001", core::from_mercator(west))});
-  const std::array layers{PickLayer{
-      .payload = p, .enabled = all_ndbc, .kind = MarkerKind::station}};
-  CHECK(view::pick(layers, screen.point(0, 0), scale, view::pick_tolerance) ==
-        Pick{.layer = 0, .feature = 0});
+  const std::array layers{ndbc_layer(p)};
+  CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "51001");
 }
 
 TEST_CASE("pick over one CO-OPS payload drawn as two layers", "[view][pick]") {
@@ -312,25 +346,27 @@ TEST_CASE("pick over one CO-OPS payload drawn as two layers", "[view][pick]") {
       {entry("8720001", 2, harmonic), entry("8720002", -3, gauge)});
   REQUIRE(c.has_value());
   const auto p = view::build_station_payload(*c);
-  // Draw order, topmost first: gauges above predictions.
+  const core::TypeSet shown{ST::coops_water_level, ST::coops_predictions};
+  // Listed bottom first: pick stacks them by the table, gauges on top.
   const std::array layers{
-      PickLayer{.payload = p,
-                .enabled = core::TypeSet{ST::coops_water_level},
-                .kind = MarkerKind::station},
-      PickLayer{.payload = p,
-                .enabled = core::TypeSet{ST::coops_predictions},
-                .kind = MarkerKind::prediction}};
+      PickLayer{CatalogPickLayer{.payload = p,
+                                 .shown = shown,
+                                 .layer = CatalogLayer::coops_predictions}},
+      PickLayer{CatalogPickLayer{
+          .payload = p, .shown = shown, .layer = CatalogLayer::coops_gauges}}};
   // Both discs hold the pointer: the gauge layer is on top.
-  CHECK(picked_id(layers, view::pick(layers, screen.point(0, 0), scale,
-                                     view::pick_tolerance)) == "8720002");
+  CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
+                           view::pick_tolerance)) == "8720002");
+  // With the gauges off, only the prediction station is there.
+  const std::array predictions_only{layers[0]};
+  CHECK(name_of(view::pick(predictions_only, screen.point(-1, 0), scale,
+                           view::pick_tolerance)) == "8720001");
   // With the predictions off, the prediction station is not there.
-  const std::array gauges_only{layers[0]};
-  CHECK(picked_id(gauges_only, view::pick(gauges_only, screen.point(3, 0),
-                                          scale, view::pick_tolerance)) ==
-        "8720002");
-  // With the gauges off, only the prediction station is.
-  const std::array predictions_only{layers[1]};
-  CHECK(picked_id(predictions_only,
-                  view::pick(predictions_only, screen.point(-1, 0), scale,
-                             view::pick_tolerance)) == "8720001");
+  const core::TypeSet gauges{ST::coops_water_level};
+  const std::array gauges_only{
+      PickLayer{CatalogPickLayer{.payload = p,
+                                 .shown = gauges,
+                                 .layer = CatalogLayer::coops_predictions}}};
+  CHECK(not view::pick(gauges_only, screen.point(3, 0), scale,
+                       view::pick_tolerance));
 }

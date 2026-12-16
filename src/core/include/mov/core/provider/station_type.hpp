@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -233,5 +234,21 @@ inline constexpr std::array<std::string_view, 4> ndbc_buoy_platforms{
              ? TypeSet{StationType::ndbc_buoy}
              : TypeSet{StationType::ndbc_fixed};
 }
+
+/// How long a USGS series stays current after its last value, counted
+/// back from the day the catalog was generated (decision 92). The catalog
+/// itself may be up to 30 days old before it is refreshed
+/// (docs/station-catalog.md section 10, `is_stale`), so a site drawn
+/// current may have stopped reporting up to about 60 days ago.
+inline constexpr std::chrono::days usgs_current_within{30};
+
+/// Whether a USGS site is current (decision 92; a site that is not is
+/// drawn dimmed): one of its series has no last day, or a last day at most
+/// usgs_current_within before `generated`. A series' last day is the day
+/// of its last value (decision 33 keeps ended series), so "no last day"
+/// alone would end every site a day after the catalog was fetched. A site
+/// with no series is not current.
+[[nodiscard]] bool usgs_site_current(const Capabilities<provider::Usgs>& caps,
+                                     std::chrono::sys_days generated) noexcept;
 
 }  // namespace mov::core

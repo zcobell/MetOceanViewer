@@ -504,7 +504,7 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `range_at` / `make_request` | `RangeOutOfBounds`; `make_request`: CO-OPS and USGS `RequestProblem` (`RangeOutOfBounds` or the provider's `NotOffered`), NDBC `RangeOutOfBounds`; `to_query_problem` widens each to `QueryProblem` |
 | `PropertySchema::make` / `format_point_features` | `PropertySchemaError` / `ValueOutsideSchema` |
 | `parse_station_type` | `StationTypeTokenError` |
-| `MercatorPoint::make`, `MercatorDistance::in_world_widths` / `of_pixels`, `MercatorBox::make` / `of_view` | `MercatorError`, `MercatorDistanceError`, `MercatorBoxError` |
+| `MercatorPoint::make`, `MercatorDistance::in_world_widths`, `MercatorBox::make` / `of_view` | `MercatorError`, `MercatorDistanceError`, `MercatorBoxError` |
 | `PointIndex::build` past 2³² − 1 points | throws `std::length_error`: a resource limit, like a vector past its `max_size`, not a domain error and not a precedent for throwing |
 
 Errors carry no text; `core` and `io` have no `describe`. The English sentences of
@@ -703,10 +703,13 @@ coordinates. `MercatorPoint::make(MercatorXy)` checks finiteness and range;
 `to_mercator(Location)` clamps latitude to ±`mercator_latitude_limit` (85.0511…°, where
 the projected world is square) and sends the poles exactly to `y` = 0 and 1; longitude 180
 is `x` = 0. `from_mercator` inverts it within the limit. `MercatorDistance` is a finite,
-non-negative distance in world widths: `in_world_widths(d)`, or `of_pixels(px,
-world_widths_per_pixel)` with the scale taken from the view (its Mercator width over its
-width in pixels), so no zoom level and `2^zoom` round trip rounds it. It is totally
-ordered (`weak_ordering`). `MercatorPoint` and `MercatorDistance` store `-0.0` as `+0.0`.
+non-negative distance in world widths: `in_world_widths(d)`. Screen pixels become one
+through `view::ViewScale::distance_of` alone (`docs/gui-design.md` §5.4), with the scale
+taken from the view, so no zoom level and `2^zoom` round trip rounds it. `MercatorPoint`
+and `MercatorDistance` store `-0.0` as `+0.0`, so `MercatorDistance` is strongly ordered
+(`compare_finite`). `finite.hpp` holds the checks every such type makes: `is_finite`,
+`without_negative_zero` and `compare_finite`, public because `view`'s `Pixels`,
+`StyleZoom` and `ViewScale` make them too.
 `distance_in_mercator` measures the shorter way round in `x`, so points either side of the
 antimeridian are close, as on the map.
 
@@ -736,6 +739,7 @@ bounding rectangle (from the splits) and allocate nothing:
 | `for_each_in(box, f)` | `f(index)` for each point in the box | O(√n + k) for k points |
 | `for_each_within(center, radius, f)` | `f(Neighbor)` for each point at most `radius` away | O(√n + k) |
 | `nearest_in_mercator(center, radius)` | `optional<Neighbor>`: the nearest point at most `radius` away; the lowest index wins a tie | O(log n + t) on average, t the points at exactly the best distance |
+| `nearest_in_mercator(center, radius, accept)` | the same over the points `accept(index)` takes; `accept` is asked only of a point that would win | O(log n + t) when most points are taken; up to `for_each_within`'s when few are |
 
 "At most `radius`" compares squared distances, inclusively. Each subtree's lower bound is
 measured the shorter way round in `x` with the same `wrapped_dx` as the points'

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "mov/core/provider/station_type.hpp"
 
 namespace mov::view {
@@ -27,15 +29,11 @@ namespace mov::view {
   return false;
 }
 
-/// The types shown_by_default holds for: the enabled types of a new session.
-inline constexpr core::TypeSet default_shown_types = [] {
-  core::TypeSet shown;
-  for (const core::StationType t : core::every_station_type) {
-    if (shown_by_default(t)) {
-      shown.insert(t);
-    }
-  }
-  return shown;
-}();
+/// The types shown_by_default holds for: the shown types of a new session.
+inline constexpr core::TypeSet default_shown_types = std::ranges::fold_left(
+    core::every_station_type, core::TypeSet{},
+    [](core::TypeSet shown, core::StationType t) {
+      return shown_by_default(t) ? shown | core::TypeSet{t} : shown;
+    });
 
 }  // namespace mov::view

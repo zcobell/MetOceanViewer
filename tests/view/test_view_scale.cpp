@@ -9,7 +9,7 @@
 #include <limits>
 
 #include "mov/core/mercator.hpp"
-#include "mov/view/marker.hpp"
+#include "mov/view/view_scale.hpp"
 #include "view_test_support.hpp"
 
 namespace {
@@ -26,7 +26,7 @@ double zoom_of(double world_widths_per_pixel) {
 
 }  // namespace
 
-TEST_CASE("the style zoom of a view", "[view][marker]") {
+TEST_CASE("the style zoom of a view", "[view][view_scale]") {
   // The world 512 px wide is zoom 0; each doubling is one zoom more.
   CHECK(zoom_of(1.0 / 512) == 0.0);
   CHECK(zoom_of(1.0 / (512 * 256)) == 8.0);
@@ -42,7 +42,7 @@ TEST_CASE("the style zoom of a view", "[view][marker]") {
   CHECK(std::abs(scale->zoom().value() - std::log2(12.5)) < 1e-14);
 }
 
-TEST_CASE("the style zoom is finite at every scale", "[view][marker]") {
+TEST_CASE("the style zoom is finite at every scale", "[view][view_scale]") {
   const double largest = zoom_of(std::numeric_limits<double>::denorm_min());
   const double smallest = zoom_of(std::numeric_limits<double>::max());
   CHECK(largest > 1000.0);

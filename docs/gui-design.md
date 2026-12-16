@@ -200,7 +200,7 @@ design change never touches what the CLI links (D77).
 | `core` | the station-type table and `station_types` (§5.2; shared with the CLI's `--type`), `PointIndex`, Web Mercator, `distance` and `initial_bearing` (§5.3), `make_request` and `QueryProblem`, default product orders (CO-OPS product and datum, USGS parameter, NDBC column) |
 | `io` | `format_point_features`, a GeoJSON writer (§5.2). The CO-OPS prediction-list parser keeps name and position (GC). |
 | `providers` | GP: `SerialQueue` (§3.4); `keep` and `KeptChain` (rule 2 as a type) and `run_guarded`, from `src/cli/qt/session.hpp:79-103`; cache hits finished on the Network's thread; `CatalogStore::refresh` reworked (§4.5) |
-| `view` | `StationRef` and `LayerId`; each type's default visibility (§5.2); the marker radius table and `pick` (§5.3); `build_station_payload` (§5.2); time-range presets; CO-OPS product menu rows; palette slots; `resolve_dark` and `frosting_enabled` (§6); `parse_user_settings` and `serialize_user_settings` (§4.10); the watchdog decision (§6.5) |
+| `view` | `StationRef` and `LayerId`; each type's default visibility (§5.2); the marker radius table, the station-layer table and `pick` (§5.3); `build_station_payload` and `build_project_payload` (§5.2); time-range presets; CO-OPS product menu rows; palette slots; `resolve_dark` and `frosting_enabled` (§6); `parse_user_settings` and `serialize_user_settings` (§4.10); the watchdog decision (§6.5) |
 | `app` | composition objects and view-models (§4), `SettingsStore`, `SettingsWriter`, `SecretStore`, `Clock` and timers, search folding, messages |
 | `ui` | QML modules `MetOceanViewer.Design` and `MetOceanViewer`; the composition function; font registration; `QML_FOREIGN` registrations; map glue (`SpriteAtlas`, style expressions, `css()`); `RenderEnvironment` and the frame watchdog |
 
@@ -903,7 +903,7 @@ in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC chan
 
 **Sources and layers** (S7). There is one GeoJSON source per provider (three), plus one per
 project layer. Each feature carries one boolean property per type it has, and `active: false`
-for a USGS site whose series have all ended (D33):
+for a USGS site that is not current (D92; the rule is under **Payload** below):
 
 ```json
 {"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},
@@ -929,7 +929,10 @@ the dev container, G7a splits it into sources of about 4,000 features each (in i
 installed one per frame. That does not help a style reload, which re-adds every source in one
 batch.
 
-Draw order, bottom to top. Every layer sits above the basemap's labels.
+Draw order, bottom to top. Every layer sits above the basemap's labels. `view`'s
+`catalog_layer_table` (`station_layer.hpp`) holds layers 2 to 5, topmost first, with each
+one's marker and the types it may draw; the map glue builds the style layers from it, and
+pick ranks layers by it (§5.3).
 
 | # | Layer | Style |
 |---|---|---|
@@ -942,23 +945,25 @@ Draw order, bottom to top. Every layer sits above the basemap's labels.
 | 7 | selection | one-feature source, ring in `Tokens.accent` |
 
 **Payload.** `view::build_station_payload(const io::Catalog<P>&)` (one overload per
-provider; the types come from `core::station_types`) runs on the pool and returns
-`StationPayload` with four members:
+provider; the types come from `core::station_types`, once per station) runs on the pool
+and returns `StationPayload` with three members:
 - `geojson` (`std::string`);
 - `index` (`core::PointIndex`);
-- `refs` (`std::vector<StationRef>`);
-- `types` (`std::vector<TypeSet>`).
+- `stations` (`std::vector<PayloadStation>`, each a `StationRef` and its `TypeSet`).
 
-**Invariant:** feature *i* of `geojson`, point *i* of `index`, `refs[i]` and `types[i]` are
-the same station. Only this function builds a payload, and its test checks the invariant
-on every catalog fixture and on the three snapshots. A station without a type (a CO-OPS
-station that serves nothing v5 offers) is never drawn, so it is left out of the payload.
+**Invariant:** feature *i* of `geojson`, point *i* of `index` and `stations[i]` are the
+same station. Only this function builds a payload, and its test checks the invariant on
+every catalog fixture and on the three snapshots. A station without a type (a CO-OPS
+station that serves nothing v5 offers) is never drawn, so it is left out of the payload
+(D91). A project layer's `ProjectPayload` (`view::build_project_payload(LayerId,
+span<const Location>)`) has the same shape without types: G13 adds the properties its
+markers and labels draw.
 
-A USGS site is `active: false` when none of its series is current: a series is current
-when it has no last day, or a last day at most 30 days before the day the catalog was
-generated (`view::usgs_site_current`). A last day is the day of the last value, so
-"no last day" alone would end every site a day after the catalog was fetched (PD's open
-question for P5).
+A USGS site is `active: false` when none of its series is current (D92): a series is
+current when it has no last day, or a last day at most 30 days before the day the catalog
+was generated (`core::usgs_site_current`, beside `station_types` so the CLI can use it).
+A last day is the day of the last value, so "no last day" alone would end every site a day
+after the catalog was fetched.
 
 `StationLayers` converts `geojson` from `std::string` to `QString` on the pool, in the
 same task that builds the payload, and the GUI thread hands that `QString` to the
@@ -991,6 +996,9 @@ class PointIndex {
   void for_each_within(MercatorPoint, MercatorDistance, F&&) const;  // O(√n + k)
   // O(log n + t) on average, t the points at exactly the best distance
   std::optional<Neighbor> nearest_in_mercator(MercatorPoint, MercatorDistance) const;
+  template <class Accept> requires std::predicate<Accept&, std::uint32_t>  // picking
+  std::optional<Neighbor> nearest_in_mercator(MercatorPoint, MercatorDistance,
+                                              Accept&&) const;
 };
 struct Neighbor { std::uint32_t index; MercatorDistance distance; };
 ```
@@ -999,8 +1007,10 @@ Distances are measured the shorter way round in `x`, so a pick beside the antime
 markers on the other side, as the map draws them. A `MercatorBox` is `{west, width, north,
 south}`; one whose `west + width` passes 1 crosses the antimeridian, and width 1 is the
 whole world. `MercatorBox::of_view` builds the box a view shows (§5.4). A tolerance in
-pixels becomes `MercatorDistance::of_pixels(px, world_widths_per_pixel)`, the scale taken
-from the view. Of equally near points, `nearest_in_mercator` returns the lowest index. Phase 6 adds
+pixels becomes a distance through `view::ViewScale::distance_of` (§5.4), the scale taken
+from the view. Of equally near points, `nearest_in_mercator` returns the lowest index; with
+a predicate it returns the nearest point the predicate accepts, by the same branch and
+bound on squared distances. Phase 6 adds
 `nearest_on_ground(Location, Length)` for pairing: a Mercator box that bounds the circle,
 with a 1 % margin, then `core::distance` on the candidates. It is not built until it has a
 caller.
@@ -1063,26 +1073,34 @@ fall outside it (a regression test in `tests/cli/test_network_pure.cpp` pins one
 **Pick** (S6), in `view`:
 
 ```cpp
-std::optional<Pick> pick(std::span<const PickLayer> layers,   // topmost first
-                         MercatorPoint pointer, ViewScale scale, Pixels tolerance);
-struct PickLayer { std::reference_wrapper<const StationPayload> payload; TypeSet enabled;
-                   MarkerKind kind; };
-struct Pick { std::size_t layer; std::uint32_t feature; };
+std::optional<StationRef> pick(std::span<const PickLayer> layers,  // any order
+                               MercatorPoint pointer, ViewScale scale, Pixels tolerance);
+struct CatalogPickLayer { const StationPayload& payload; TypeSet shown; CatalogLayer layer; };
+struct ProjectPickLayer { const ProjectPayload& payload; };
+using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
 ```
 
 `ViewScale` is the view's world widths per pixel (§5.4). Pick converts pixels with it
 directly and takes the style zoom for the radius table from it (`scale.zoom()`), so the
-tolerance does not go through the zoom and back.
+tolerance does not go through the zoom and back. A catalog layer's row of
+`catalog_layer_table` gives its marker, the types it may draw and its rank; a station is in
+the layer when its types meet both those types and `shown`. Every project layer has
+`project_layer_rank`, below the catalog layers, and project layers keep their list order.
+The map glue (G7a) builds the `PickLayer`s for each pick from the visible layers and does
+not keep them: they refer to payloads it replaces on a refresh.
 
-1. For each layer from the top, gather the features within the largest drawn radius at
-   `zoom` whose types intersect `enabled`. A hit is a feature whose drawn disc contains the
-   pointer. The top layer with a hit wins, and within it the nearest center wins.
-2. With no hit, the nearest center within `tolerance` (8 px) wins. Ties go to the higher
-   layer.
+Each layer answers with one filtered `nearest_in_mercator` within the larger of its drawn
+radius at `scale.zoom()` and `tolerance`. Then:
+1. A hit is a station whose drawn disc contains the pointer (for a project square, its
+   inscribed disc). The first layer by (rank, position in `layers`) with a hit wins; within
+   it, the station by (distance, position in the payload).
+2. With no hit, the station by (distance, rank, position in `layers`, position in the
+   payload) within `tolerance` (`pick_tolerance`, 8 px, for click and hover) wins.
 
 The marker radius is one table in `view` (radius by style zoom, per marker kind). The map
 glue generates the MapLibre `interpolate` expression from it, so drawing and picking cannot
-disagree. Tests cover overlapping markers, ties and disabled types.
+disagree. The radii and the tolerance are provisional until G7b and GH2 try them. Tests
+cover overlapping markers, the stacking order, ties and types not shown.
 
 ### 5.4 Camera and zoom
 
@@ -1107,8 +1125,10 @@ own convention. With bearing and tilt at 0:
 
 where Δx_mercator is the view's width in normalized Mercator units. Picking (§5.3) and the
 radius expression (`["zoom"]`) use the same value. The pick tolerance in world widths is
-`MercatorDistance::of_pixels(8, Δx_mercator / widthPx)`, straight from the view rather
-than through `style_zoom` and back.
+`view::ViewScale::distance_of(8 px)`, the scale `Δx_mercator / widthPx` straight from the
+view rather than through `style_zoom` and back. It is the one conversion from pixels to
+Mercator distances, and it is total: a product past the largest double is the largest
+distance.
 
 `settled` is emitted 150 ms after the last change (`TimerSource`). The in-view counts per type
 (`for_each_in`) are recomputed only then, and a row emits only if its count changed.
@@ -1192,7 +1212,9 @@ test builds a fresh engine, so a test cannot leak these inputs into the next.
 
 ### 6.2 Color scheme
 
-`view::resolve_dark(Preference, SystemScheme) -> bool` decides whether the theme is dark:
+`view::resolve_dark(ThemePreference, SystemScheme) -> bool` decides whether the theme is
+dark. `ThemePreference` (`system`, `light`, `dark`) is the `appearance/theme` setting;
+`SystemScheme` is the platform's hint, never a setting:
 - `Light` and `Dark` are what they say.
 - `System` follows the system hint, and treats `Unknown` as light (§2.2: `Unknown` is
   common).
@@ -1269,8 +1291,10 @@ The costs behind this design are in §2.2.
   from `mapToItem(map, 0, 0)`), applies tint and saturation, and cuts the rounded corners
   with a signed distance function. A card that slides updates the uniform every frame of its
   transition. Menus and dialogs stay solid.
-- **The rule** is `view::frosting_enabled(Setting, RendererFacts, Contrast, bool tripped)`.
-  Cards are frosted only when all four hold:
+- **The rule** is `view::frosting_enabled(TranslucentPanels, RendererFacts,
+  ContrastPreference, WatchdogState)`. `TranslucentPanels` is the
+  `appearance/translucentPanels` setting (G8 adds the key); the contrast and the watchdog
+  state are never settings. Cards are frosted only when all four hold:
   1. the setting is Auto or On (Off forces solid; On skips conditions 2 and 4);
   2. the renderer is a GPU: `graphicsApi()` is not `Software`, `deviceType` is not
      `CpuDevice`, and the device name contains none of `llvmpipe`, `SwiftShader` or
@@ -1283,13 +1307,15 @@ The costs behind this design are in §2.2.
   - **Lifetime.** It stops sampling on `sceneGraphInvalidated`.
   - **Samples.** While the map moves, it takes timestamps on the render thread in
     `beforeFrameBegin` and `afterFrameEnd` (direct connections), plus
-    `lastCompletedGpuTime()` when timestamps are enabled. It posts each frame's render cost
-    (CPU plus GPU) to the GUI thread, and discards any interval that spans an idle gap
-    (over 100 ms).
-  - **Decision.** `view::watchdog_trips(samples)` trips when the median render cost over 2 s
-    of movement exceeds 25 ms with frosting on. Frosting then stays off for the session. The
-    decision measures render cost, not frame interval, so a slow drag on a fast GPU, or GUI
-    stalls that bunch frames, cannot trip it.
+    `lastCompletedGpuTime()` when timestamps are enabled. It posts every frame's start
+    (`view::FrameClock`) and render cost (CPU plus GPU) to the GUI thread. The view, not the
+    ui, discounts an interval that spans an idle gap (over 100 ms).
+  - **Decision.** `view::watchdog_trips(samples)` trips when the lower median render cost
+    over the latest 2 s of movement (`view::judged_frames`) exceeds 25 ms with frosting on.
+    G8 holds the result as a `WatchdogState` latch that only trips: frosting then stays off
+    for the session. Samples before `judged_frames` may be dropped. The decision measures
+    render cost, not frame interval, so a slow drag on a fast GPU, or GUI stalls that bunch
+    frames, cannot trip it. The three thresholds are provisional until GH2.
   - **Tests.** Both of those cases are test samples.
 - **Platform settings.** Qt has no API for macOS "Reduce transparency" or Windows
   "Transparency effects"; the setting covers them.
@@ -1468,7 +1494,8 @@ reviewers listed.
 - `Tokens` (replacing `Theme.qml`) with its `dark` and `frosted` inputs; `Appearance` with the
   theme preference, read and written through `SettingsStore` (G5); `TextLabel`, `NumberLabel`,
   `Icon`; the `qml_plain_text` gate.
-- Tests: contrast; scheme cases through `Appearance`; gate twin.
+- Tests: contrast; scheme cases through `Appearance`; gate twin; `Tokens.projectPalette`
+  has `view::PaletteSlot::count` colors.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 
 **G3b — fonts and licenses.** S (2).

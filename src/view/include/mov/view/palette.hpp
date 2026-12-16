@@ -18,7 +18,8 @@ namespace mov::view {
 /// which layer gets which slot is the view's (next_palette_slot).
 class PaletteSlot {
  public:
-  /// The palette's size.
+  /// The palette's size: the length of `Tokens.projectPalette`, which
+  /// G3a's token test pins to this count.
   static constexpr std::size_t count = 8;
 
   /// The slot at `index`; nullopt from count on.
@@ -41,9 +42,7 @@ class PaletteSlot {
 };
 
 /// The slot for a new project layer, given the slots of the layers there
-/// are: the slot fewest of them use, the lowest of those. Layers added one
-/// after another therefore take the slots in order, 0 to 7, then 0 again;
-/// a slot freed by a removed layer is the next one taken.
+/// are: the slot fewest of them use, the lowest of those.
 [[nodiscard]] constexpr PaletteSlot next_palette_slot(
     std::span<const PaletteSlot> in_use) noexcept {
   std::array<std::size_t, PaletteSlot::count> uses{};

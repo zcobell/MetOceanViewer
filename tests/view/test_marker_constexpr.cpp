@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The marker radius tables and their interpolation (mov/view/marker.hpp).
+
+#include <algorithm>
+#include <array>
+#include <catch2/catch_test_macros.hpp>
+#include <ranges>
+
+#include "mov/view/marker.hpp"
+#include "mov/view/view_scale.hpp"
+
+namespace {
+
+namespace view = mov::view;
+using view::MarkerKind;
+
+constexpr view::Pixels px(double v) { return *view::Pixels::make(v); }
+constexpr view::StyleZoom z(double v) { return *view::StyleZoom::make(v); }
+
+}  // namespace
+
+TEST_CASE("every radius table is monotone", "[view][marker]") {
+  for (const MarkerKind kind : view::every_marker_kind) {
+    const auto stops = view::radius_stops(kind);
+    CHECK(view::is_radius_table(stops));
+  }
+  STATIC_REQUIRE(std::ranges::all_of(view::every_marker_kind, [](MarkerKind k) {
+    return view::is_radius_table(view::radius_stops(k));
+  }));
+  // Interpolated, the radius never shrinks as the zoom grows.
+  STATIC_REQUIRE(std::ranges::all_of(view::every_marker_kind, [](MarkerKind k) {
+    const auto at = [k](int tenths) {
+      return view::marker_radius(k, z(tenths / 10.0));
+    };
+    return std::ranges::all_of(std::views::iota(-20, 240),
+                               [&](int t) { return at(t) <= at(t + 1); });
+  }));
+}
+
+TEST_CASE("is_radius_table refuses a table that is not", "[view][marker]") {
+  using view::RadiusStop;
+  constexpr auto stop = [](double zoom, double radius) {
+    return RadiusStop{.zoom = z(zoom), .radius = px(radius)};
+  };
+  STATIC_REQUIRE(not view::is_radius_table({}));
+  constexpr std::array one{stop(4, 3)};
+  STATIC_REQUIRE(view::is_radius_table(one));
+  constexpr std::array same_zoom{stop(4, 3), stop(4, 4)};
+  STATIC_REQUIRE(not view::is_radius_table(same_zoom));
+  constexpr std::array zoom_back{stop(4, 3), stop(2, 4)};
+  STATIC_REQUIRE(not view::is_radius_table(zoom_back));
+  constexpr std::array shrinking{stop(2, 4), stop(4, 3)};
+  STATIC_REQUIRE(not view::is_radius_table(shrinking));
+  constexpr std::array flat{stop(2, 4), stop(4, 4)};
+  STATIC_REQUIRE(view::is_radius_table(flat));
+}
+
+TEST_CASE("marker_radius interpolates the table linearly", "[view][marker]") {
+  // The gauge table: 2.5 px at zoom 0, 3.5 at 4, 5 at 8, 7 at 12, 9 at 16.
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(0)) == px(2.5));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(8)) == px(5));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(10)) == px(6));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(16)) == px(9));
+  // Held outside the stops.
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(-2)) == px(2.5));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(22)) == px(9));
+  // Each kind has its own table.
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::prediction, z(8)) == px(4));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::project, z(8)) == px(5.5));
+  STATIC_REQUIRE(view::radius_stops(MarkerKind::project).back().radius ==
+                 px(9.5));
+  // A prediction ring is drawn smaller than a gauge at every zoom.
+  STATIC_REQUIRE(std::ranges::all_of(std::views::iota(0, 17), [](int zoom) {
+    return view::marker_radius(MarkerKind::prediction, z(zoom)) <
+           view::marker_radius(MarkerKind::gauge, z(zoom));
+  }));
+}
+
+TEST_CASE("marker_radius stays between the stops it interpolates",
+          "[view][marker]") {
+  // std::lerp is exact at the ends and monotonic between them.
+  STATIC_REQUIRE(std::ranges::all_of(view::every_marker_kind, [](MarkerKind k) {
+    const auto stops = view::radius_stops(k);
+    return std::ranges::all_of(std::views::iota(0, 160), [&](int tenths) {
+      const view::Pixels r = view::marker_radius(k, z(tenths / 10.0));
+      return stops.front().radius <= r and r <= stops.back().radius;
+    });
+  }));
+}

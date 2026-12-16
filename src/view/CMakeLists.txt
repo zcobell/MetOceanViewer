@@ -7,4 +7,8 @@
 # core, io and fetch (cmake/Layering.cmake). app links it; the CLI does not,
 # so a design change never touches what the CLI links.
 
-mov_add_module(view SOURCES marker.cpp pick.cpp station_payload.cpp PUBLIC_LINK mov::core mov::io)
+mov_add_module(
+    view
+    SOURCES pick.cpp project_payload.cpp station_payload.cpp view_scale.cpp
+    PUBLIC_LINK mov::core mov::io
+)

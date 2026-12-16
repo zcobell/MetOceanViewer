@@ -98,15 +98,16 @@ struct Capabilities<provider::Ndbc> {
   return datum == coops::Datum::stnd or caps.datums_offered.contains(datum);
 }
 
-/// Whether the station offers the product: one check for the CLI and the
-/// app's picker. Water level is checked in this order: the level kind
-/// (product when the station has no water level, interval when it lacks the
-/// observed series or has only high/low predictions, predictions when it
-/// has none), then the datum (STND is always served). A met product, and air
-/// gap, need their sensor.
+/// Whether the station offers the product at some datum: its level kind,
+/// met sensor or air gap sensor, the datum left out. Water level is
+/// refused as product when the station has no observed series (an
+/// observed kind) or no predictions (a predicted kind), interval when it
+/// lacks the observed series or has only high/low predictions. A met
+/// product, and air gap, need their sensor. The product menu asks this
+/// (view::offered_rows); the datum form below builds on it.
 [[nodiscard]] constexpr std::expected<void, coops::NotOffered> offered(
     const Capabilities<provider::Coops>& caps,
-    const coops::Product& product) noexcept {
+    const coops::ProductChoice& choice) noexcept {
   using coops::NotOffered;
   using Offer = std::expected<void, NotOffered>;
   const auto series_offered = [&caps](coops::Observed s) -> Offer {
@@ -130,28 +131,13 @@ struct Capabilities<provider::Ndbc> {
     }
     return {};
   };
-  const auto datum_offered = [&caps](coops::Datum d) -> Offer {
-    if (not serves(caps, d)) {
-      return std::unexpected{NotOffered::datum};
-    }
-    return {};
-  };
   return std::visit(
       Overloaded{
-          [&](const coops::WaterLevel& w) -> Offer {
-            const Offer kind = std::visit(
-                Overloaded{[&](coops::ObservedLevel o) {
-                             return series_offered(o.series);
-                           },
-                           [&](coops::PredictedLevel) {
-                             return predictions_offered();
-                           },
-                           [&](coops::ObservedVsPredicted p) {
-                             return series_offered(coops::observed(p.grid))
-                                 .and_then(predictions_offered);
-                           }},
-                w.kind);
-            return kind.and_then([&] { return datum_offered(w.datum.get()); });
+          [&](coops::ObservedLevel o) { return series_offered(o.series); },
+          [&](coops::PredictedLevel) { return predictions_offered(); },
+          [&](coops::ObservedVsPredicted p) {
+            return series_offered(coops::observed(p.grid))
+                .and_then(predictions_offered);
           },
           [&caps](coops::Meteorological m) -> Offer {
             if (not caps.met.contains(m.product)) {
@@ -165,6 +151,33 @@ struct Capabilities<provider::Ndbc> {
             }
             return {};
           }},
+      choice);
+}
+
+/// Whether the station offers the product: one check for the CLI and the
+/// app's picker. The product's choice first (the datum-free offered above:
+/// product, interval, predictions), then, for water level, the datum
+/// (STND is always served).
+[[nodiscard]] constexpr std::expected<void, coops::NotOffered> offered(
+    const Capabilities<provider::Coops>& caps,
+    const coops::Product& product) noexcept {
+  using Offer = std::expected<void, coops::NotOffered>;
+  return std::visit(
+      Overloaded{[&caps](const coops::WaterLevel& w) -> Offer {
+                   return offered(caps, coops::choice_of(w.kind))
+                       .and_then([&]() -> Offer {
+                         if (not serves(caps, w.datum.get())) {
+                           return std::unexpected{coops::NotOffered::datum};
+                         }
+                         return {};
+                       });
+                 },
+                 [&caps](coops::Meteorological m) -> Offer {
+                   return offered(caps, coops::ProductChoice{m});
+                 },
+                 [&caps](coops::AirGap a) -> Offer {
+                   return offered(caps, coops::ProductChoice{a});
+                 }},
       product);
 }
 
