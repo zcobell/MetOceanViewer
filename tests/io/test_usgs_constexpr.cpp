@@ -32,11 +32,6 @@ TEST_CASE("USGS endpoints and the map parameters", "[io][usgs][constexpr]") {
   STATIC_REQUIRE(endpoint_of(mov::core::usgs::Collection::daily) ==
                  Endpoint::daily);
   STATIC_REQUIRE(mov::io::wire::usgs::page_rows == 50000);
-  // Decision 33: every map parameter is a parameter code.
-  STATIC_REQUIRE(mov::io::wire::usgs::map_parameters.size() == 4);
-  STATIC_REQUIRE(mov::core::usgs::ParameterCode::make(
-                     mov::io::wire::usgs::map_parameters[2])
-                     .has_value());
 }
 
 TEST_CASE("a refused link names its reason", "[io][usgs][constexpr]") {

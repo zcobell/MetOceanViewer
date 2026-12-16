@@ -91,6 +91,13 @@ struct Capabilities<provider::Ndbc> {
   friend bool operator==(const Capabilities&, const Capabilities&) = default;
 };
 
+/// Whether the station serves water level against the datum: STND at every
+/// station (its own zero), any other datum when datums.json lists it.
+[[nodiscard]] constexpr bool serves(const Capabilities<provider::Coops>& caps,
+                                    coops::Datum datum) noexcept {
+  return datum == coops::Datum::stnd or caps.datums_offered.contains(datum);
+}
+
 /// Whether the station offers the product: one check for the CLI and the
 /// app's picker. Water level is checked in this order: the level kind
 /// (product when the station has no water level, interval when it lacks the
@@ -124,7 +131,7 @@ struct Capabilities<provider::Ndbc> {
     return {};
   };
   const auto datum_offered = [&caps](coops::Datum d) -> Offer {
-    if (d != coops::Datum::stnd and not caps.datums_offered.contains(d)) {
+    if (not serves(caps, d)) {
       return std::unexpected{NotOffered::datum};
     }
     return {};

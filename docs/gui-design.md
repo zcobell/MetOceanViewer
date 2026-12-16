@@ -485,9 +485,14 @@ emit `requestEdited`, so no edge returns to `SelectionFetch`. A test asserts tha
   `QTimeZone`, for display only.
 - **Units.** Values stay `core::Length`, `Speed` and the like until `app` formats them for
   display.
-- **Requests.** `core::make_request(capabilities, QueryState, now)` returns
-  `expected<ProviderRequest, QueryProblem>`. A `QueryProblem` (`core::coops::NotOffered`,
-  `core::usgs::NotOffered`) is shown in the Query tab and never sent.
+- **Requests.** `core::make_request(…, query, now)` has one overload per provider (core
+  design §2.16): CO-OPS takes the station's capabilities, USGS a `core::usgs::SiteSeries`
+  (the site's metadata series, built explicitly from `seriesKnown`'s set, so the catalog's
+  D33 subset does not compile there), NDBC nothing more. Each returns its request or a
+  narrow error, which `core::to_query_problem` widens to a `QueryProblem`
+  (`RangeOutOfBounds`, `core::coops::NotOffered`, `core::usgs::NotOffered`). A
+  `QueryProblem` is shown in the Query tab and never sent. A query is state, not a
+  request: whether to fetch again is decided by comparing the requests, not the queries.
 
 ### 4.3 The selection fetch
 
@@ -527,8 +532,10 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   Then it builds the request. A `QueryProblem` gives `NotOffered`, and nothing is fetched.
 - **USGS is two explicit stages.** The first is `usgs.series(id).then(this, f)`, stored in
   `pending_`. `f` drops the result if the generation changed. Otherwise it emits
-  `seriesKnown`, chooses the query's parameter if the site has it (else `core`'s default
-  order, then `usgs::map_default`), and calls `start_data(gen, …)`, which replaces `pending_`.
+  `seriesKnown`, then calls `core::usgs::choose_series(site, wanted)`: the query's parameter
+  if the site has it, else `core`'s default order, each at the sublocation
+  `usgs::map_default` picks. `nullopt` gives `NotOffered`; a series goes through
+  `make_request` to `start_data(gen, …)`, which replaces `pending_`.
   So one `pending_.cancel()` stops whichever stage is running. `unwrap()` is not used: it
   cancels the nested future only when the outer one was already cancelled
   (`qfuture_impl.h:871-875`).
@@ -660,9 +667,13 @@ display zone. It offers:
 
 Range, product and datum emit `requestEdited`. Units and zone emit `displayChanged`.
 
-**Defaults for a newly selected station** (`core` default orders):
+**Defaults for a newly selected station** (`core` default orders; `coops::default_query`
+and `usgs::default_query` build the whole query, `nullopt` for a station with nothing to
+offer):
 - **CO-OPS gauge:** observed against predicted at 6-minute interval, at MLLW if offered,
   else the first offered datum (STND is always served).
+- **CO-OPS met or air-gap station:** its first met product (wind, pressure, the
+  temperatures, then the rest), else air gap, even when it also has harmonic predictions.
 - **CO-OPS prediction-only station:** predictions at 6-minute interval with the same datum
   rule.
 - **USGS:** 62620, 62619 or 00065 before 00060.

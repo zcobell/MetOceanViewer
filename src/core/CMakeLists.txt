@@ -26,6 +26,10 @@ target_sources(mov_core PRIVATE series_ops.cpp datum_shift.cpp unit_system.cpp)
 # daily series.
 target_sources(mov_core PRIVATE daily_series.cpp provider_usgs.cpp)
 
+# The app's queries and their default products, and the station types
+# (docs/gui-design.md sections 4.7 and 5.2).
+target_sources(mov_core PRIVATE query.cpp)
+
 # Map geometry (docs/gui-design.md section 5.3): Web Mercator, the point
 # index and great-circle distance.
 target_sources(mov_core PRIVATE mercator.cpp point_index.cpp great_circle.cpp)

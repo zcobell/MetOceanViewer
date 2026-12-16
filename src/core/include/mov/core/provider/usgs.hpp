@@ -90,6 +90,14 @@ class ParameterCode {
   std::array<char, 5> chars_;
 };
 
+/// The parameters of the map's USGS layer (decision 33): discharge, gage
+/// height, and the estuary or ocean water level over NAVD88 and NGVD29. A
+/// site is in the station catalog when it has an instantaneous series of
+/// one of them, and the catalog holds every such series.
+inline constexpr std::array map_parameters{
+    *ParameterCode::make("00060"), *ParameterCode::make("00065"),
+    *ParameterCode::make("62620"), *ParameterCode::make("62619")};
+
 /// A USGS statistic code: five ASCII digits. A different type from
 /// ParameterCode, so the two cannot be swapped.
 class StatisticId {

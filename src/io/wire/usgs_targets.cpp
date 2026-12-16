@@ -199,7 +199,11 @@ Composed site_series_target(const Station& station) {
 }
 
 Composed catalog_target() {
-  const std::string parameters = core::joined(map_parameters, ",");
+  const std::string parameters =
+      core::joined(core::usgs::map_parameters, ",",
+                   [](std::string& out, const core::usgs::ParameterCode& p) {
+                     out += p.view();
+                   });
   constexpr core::usgs::StatisticId instantaneous =
       core::usgs::StatisticId::instantaneous();
   std::vector<QueryParam> query{
