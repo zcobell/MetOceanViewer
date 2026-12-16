@@ -227,11 +227,13 @@ in the binaries are source file names in third-party assertions.
 
 The packages still ship `proj.db` and use exactly that file. The database is
 then a plain file in the package: it can be inspected and replaced, and it is
-the same on Windows, whose PROJ is a DLL. At startup
-`mov::ui::configure_projection_data()` hands `mov::io::set_projection_data_dir`
-the directory `app_identity::proj_data_dir`, relative to the executable
-(`../share/metoceanviewer/proj`, or `../Resources/proj` in the bundle), when
-it holds a `proj.db`. **Behavior change in `mov::io`:** with a configured
+the same on Windows, whose PROJ is a DLL. At startup the application
+(`mov::ui::prepare_process()`) and metocean-data call
+`mov::io::use_projection_data_dir_if_present` with the directory
+`app_identity::proj_data_dir`, relative to the executable
+(`../share/metoceanviewer/proj`, or `../Resources/proj` in the bundle); it
+hands the directory to `mov::io::set_projection_data_dir` when it holds a
+`proj.db`. **Behavior change in `mov::io`:** with a configured
 directory (or `MOV_PROJ_DATA`), PROJ opens exactly `<dir>/proj.db`, and a
 missing or broken file is `database_unavailable`. Before this change PROJ
 could silently use its built-in copy. `mov::io::projection_database_path()`
@@ -240,8 +242,7 @@ directory. `tests/io/test_projection.cpp` and the ctest
 `metoceanviewer_self_test_detects_missing_proj_db` pin the behavior; removing
 `proj.db` from an unpacked AppImage makes `--self-test` fail. One CMake
 variable sets both the relative path and the install destination, and the
-build tree gets the same layout. (`configure_projection_data` moves to
-`src/app` with the application state in Phase 4.)
+build tree gets the same layout.
 
 ### Notices
 

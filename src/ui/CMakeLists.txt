@@ -2,8 +2,9 @@
 # Copyright (c) 2026 Zach Cobell
 
 # The Qt Quick shell:
-#   mov_ui          startup code and the --self-test, shared by the app and
-#                   the Qt tests
+#   mov_ui          the composition (CompositionRoot, run_application), startup
+#                   code and the --self-test, shared by the app and the Qt
+#                   tests
 #   mov_ui_qml      QML module "MetOceanViewer" (qml/)
 #   metoceanviewer  the application
 # qt_standard_project_setup() runs in the top-level CMakeLists.txt, next to
@@ -18,13 +19,14 @@ add_subdirectory(qml)
 # registers the module so that loadFromModule() finds it without a
 # Q_IMPORT_QML_PLUGIN in main(). QMapLibre::Core is for
 # QMapLibre::supportedRendererType(); the map itself is the geoservices plugin,
-# loaded at run time (mov_stage_maplibre_runtime). mov::io is for the PROJ
-# data directory and the self-test, which also checks Qt Network's TLS and
-# Qt Sql's SQLite driver.
+# loaded at run time (mov_stage_maplibre_runtime). mov::app is the
+# application state the composition owns. mov::io is for the PROJ data
+# directory and the self-test, which also checks Qt Network's TLS and Qt
+# Sql's SQLite driver.
 mov_add_module(
     ui
-    SOURCES startup.cpp self_test.cpp
-    PUBLIC_LINK Qt6::Gui Qt6::Qml
+    SOURCES application.cpp startup.cpp self_test.cpp
+    PUBLIC_LINK mov::app Qt6::Gui Qt6::Qml
     PRIVATE_LINK mov::core mov::io Qt6::Quick Qt6::Location Qt6::Network Qt6::Sql QMapLibre::Core mov_ui_qmlplugin
 )
 # mov/ui/app_identity.hpp: the identity and layout values the packages use too
