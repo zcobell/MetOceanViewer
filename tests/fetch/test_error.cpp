@@ -7,6 +7,9 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
+#include <new>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <system_error>
 #include <type_traits>
@@ -16,6 +19,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/part.hpp"
+#include "mov/fetch/thrown.hpp"
 
 namespace {
 
@@ -129,4 +133,30 @@ TEST_CASE("lost_units names the units a lenient fetch left out, in order",
       .stats = {}};
   CHECK(lost_units(t) == std::vector<UnitLabel>{a, b});
   CHECK(lost_units(Trail{}).empty());
+}
+
+TEST_CASE("guarded: the task's value, or on_throw's for what it threw",
+          "[fetch][error][thrown]") {
+  auto on_throw = [](Thrown thrown) noexcept {
+    return thrown == Thrown::out_of_memory ? -1 : -2;
+  };
+  auto value = [] { return 7; };
+  auto oom = []() -> int { throw std::bad_alloc{}; };
+  auto bug = []() -> int { throw std::runtime_error{"a bug"}; };
+  // Not a std::exception: guarded() catches anything.
+  auto odd = []() -> int { throw 3; };  // NOLINT(hicpp-exception-baseclass)
+  CHECK(guarded(value, on_throw) == 7);
+  CHECK(guarded(oom, on_throw) == -1);
+  CHECK(guarded(bug, on_throw) == -2);
+  CHECK(guarded(odd, on_throw) == -2);
+}
+
+TEST_CASE("error_of and thrown_of: a task's throw as a fetch error and back",
+          "[fetch][error][thrown]") {
+  CHECK(error_of(Thrown::out_of_memory) == Error{OutOfMemory{}});
+  CHECK(error_of(Thrown::other) == Error{TaskFailed{}});
+  for (const Thrown t : {Thrown::out_of_memory, Thrown::other}) {
+    CHECK(thrown_of(error_of(t)) == t);
+  }
+  CHECK(thrown_of(Error{NoData{}}) == std::nullopt);
 }

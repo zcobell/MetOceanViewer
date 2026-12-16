@@ -10,7 +10,6 @@
 #pragma once
 
 #include <QObject>
-#include <QThreadPool>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -23,6 +22,7 @@
 #include "mov/cli/series_output.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/serial_queue.hpp"
 #include "mov/providers/transport.hpp"
 
 namespace mov::cli::qt {
@@ -51,7 +51,7 @@ struct RunnerConfig {
   core::StopToken interrupted{};
   /// What a station netCDF file records as its creation.
   std::function<std::chrono::sys_seconds()> now;
-  /// Writes a fetch's file output, on the writer pool (the tests put a
+  /// Writes a fetch's file output, on the writer queue (the tests put a
   /// writer that throws, fails or is interrupted here).
   WriteSeries write_series = cli::write_series;
 };
@@ -85,7 +85,7 @@ class NetworkRunner final : public QObject {
   RunnerConfig config_;
   // The writes of outputs and cassettes, one at a time (netCDF-C is not
   // thread-safe).
-  QThreadPool writer_;
+  providers::SerialQueue writer_;
   // Declared before the session: destroyed after it, so the session's
   // pending futures are cancelled before their jobs' Network goes.
   std::unique_ptr<providers::Network> network_;

@@ -27,10 +27,10 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <variant>
 #include <vector>
 
-#include "fake_transport.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/usgs.hpp"
@@ -40,9 +40,10 @@
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "provider_test_support.hpp"
 
 namespace {
 
@@ -50,7 +51,7 @@ namespace cc = mov::core::coops;
 namespace cu = mov::core::usgs;
 namespace core = mov::core;
 using namespace mov::providers;
-using namespace mov::providers::test;
+using namespace mov::test::providers;
 using Kind = FakeLog::Kind;
 
 cc::Request one_minute(core::TimeRange range) {
@@ -83,7 +84,7 @@ QByteArray coops_body(const HttpRequest& r) {
 }
 
 FakeResponse ok(QByteArray body) {
-  return FakeResponse{.body = std::move(body)};
+  return FakeResponse{.what = FakeAnswer{.body = std::move(body)}};
 }
 
 /// The first time each URL was started, in order.
@@ -102,10 +103,10 @@ std::vector<QString> started(const FakeLog& log) {
 TEST_CASE("cancelChain on a two-level continuation reaches the job",
           "[providers][network][cancel]") {
   auto fake = fake_network(
-      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; });
   CoopsProvider provider{*fake.network};
-  QFuture<Result<CoopsValue>> head =
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 2))));
+  QFuture<Result<CoopsValue>> head = raw(
+      provider.fetch(one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 2)))));
   auto tail = head.then([](Result<CoopsValue> r) { return r; })
                   .then([](Result<CoopsValue> r) { return r.has_value(); });
   REQUIRE(mov::test::drive_until(
@@ -122,12 +123,12 @@ TEST_CASE("cancel on a continuation does not reach the job (§1.5)",
           "[providers][network][cancel]") {
   auto fake = fake_network([](const HttpRequest& r) {
     FakeResponse response = ok(coops_body(r));
-    response.delay = 100ms;
+    response.when = 100ms;
     return response;
   });
   CoopsProvider provider{*fake.network};
-  QFuture<Result<CoopsValue>> head =
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))));
+  QFuture<Result<CoopsValue>> head = raw(provider.fetch(
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)))));
   auto tail = head.then([](Result<CoopsValue> r) { return r.has_value(); });
   tail.cancel();
   const auto r = finish(head);
@@ -142,24 +143,27 @@ TEST_CASE("a fetch cancelled before its exchange is sent",
   // the second waits in the gate and is cancelled there.
   auto fake = fake_network([](const HttpRequest& r) {
     return r.url.path().contains(QStringLiteral("41001"))
-               ? FakeResponse{.status = 404, .body = "", .hang = true}
-               : FakeResponse{.status = 404, .body = ""};
+               ? FakeResponse{.what = FakeAnswer{.status = 404, .body = ""},
+                              .when = Hang{}}
+               : FakeResponse{.what = FakeAnswer{.status = 404, .body = ""}};
   });
   NdbcProvider provider{*fake.network};
   const auto request = [](std::string_view id) {
-    return core::ndbc::StdMet{.station = station<core::provider::Ndbc>(id),
-                              .range = span(at(2020, 1, 1), at(2020, 2, 1))};
+    return core::ndbc::StdMet{
+        .station = station<core::provider::Ndbc>(id),
+        .range = span(at(2020y / 1 / 1), at(2020y / 2 / 1))};
   };
-  auto holder = provider.fetch(request("41001"));
-  auto waiting = provider.fetch(request("41002"));
+  auto holder = raw(provider.fetch(request("41001")));
+  auto waiting = raw(provider.fetch(request("41002")));
   CHECK(fake.log->requests.size() == 1);
   waiting.cancelChain();
   CHECK(mov::test::drive(waiting, 30s) ==
         std::unexpected{mov::test::DriveError::canceled});
   // The holder's later files (fallbacks) answer at once; only the first
   // hangs until now.
-  REQUIRE(fake.transport->complete(QStringLiteral("41001"),
-                                   FakeResponse{.status = 404, .body = ""}));
+  REQUIRE(fake.transport->complete(
+      QStringLiteral("41001"),
+      FakeResponse{.what = FakeAnswer{.status = 404, .body = ""}}));
   REQUIRE(finish(holder));
   REQUIRE(fake.log->requests.size() == 1);
   CHECK(fake.log->count(Kind::aborted) == 0);
@@ -169,12 +173,12 @@ TEST_CASE("a fetch cancelled while its exchange is in flight",
           "[providers][network][cancel]") {
   auto fake = fake_network([](const HttpRequest& r) {
     FakeResponse response = ok(coops_body(r));
-    response.delay = 100ms;
+    response.when = 100ms;
     return response;
   });
   CoopsProvider provider{*fake.network};
-  QFuture<Result<CoopsValue>> f =
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))));
+  QFuture<Result<CoopsValue>> f = raw(provider.fetch(
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)))));
   f.cancelChain();
   CHECK(finish(f) == std::unexpected{mov::test::DriveError::canceled});
   CHECK(fake.log->count(Kind::completed) == 0);
@@ -187,8 +191,8 @@ TEST_CASE("cancelling a finished fetch changes nothing",
   auto fake =
       fake_network([](const HttpRequest& r) { return ok(coops_body(r)); });
   CoopsProvider provider{*fake.network};
-  QFuture<Result<CoopsValue>> f =
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))));
+  QFuture<Result<CoopsValue>> f = raw(provider.fetch(
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)))));
   const auto r = finish(f);
   REQUIRE(r);
   f.cancelChain();
@@ -199,10 +203,10 @@ TEST_CASE("cancelling a finished fetch changes nothing",
 TEST_CASE("a destroyed Network cancels its jobs before its transport goes",
           "[providers][network][cancel]") {
   auto fake = fake_network(
-      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; });
   CoopsProvider provider{*fake.network};
-  const QFuture<Result<CoopsValue>> f =
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 2))));
+  const QFuture<Result<CoopsValue>> f = raw(
+      provider.fetch(one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 2)))));
   REQUIRE(mov::test::drive_until(
       [&] { return fake.log->count(Kind::started) == 1; }, 30s));
   fake.network.reset();
@@ -221,7 +225,7 @@ TEST_CASE("completions out of order give the result in plan order",
   auto fake = fake_network([&bodies](const HttpRequest& r) {
     bodies.emplace(query(r, QStringLiteral("begin_date")).left(8),
                    coops_body(r));
-    return FakeResponse{.hang = true};
+    return FakeResponse{.when = Hang{}};
   });
   const auto answer = [&](const QString& begin) {
     REQUIRE(
@@ -230,7 +234,8 @@ TEST_CASE("completions out of order give the result in plan order",
                                      ok(bodies.at(begin))));
   };
   CoopsProvider provider{*fake.network};
-  auto f = provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 10))));
+  auto f = raw(provider.fetch(
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 10)))));
   answer(QStringLiteral("20261005"));
   answer(QStringLiteral("20261001"));
   answer(QStringLiteral("20261009"));
@@ -239,8 +244,8 @@ TEST_CASE("completions out of order give the result in plan order",
   REQUIRE(*r);
   const auto& series = std::get<core::TimeSeries>((*r)->value.data);
   REQUIRE(series.size() == 9);
-  CHECK(series.times().front() == at(2026, 10, 1));
-  CHECK(series.times().back() == at(2026, 10, 9, 0, 2));
+  CHECK(series.times().front() == at(2026y / 10 / 1));
+  CHECK(series.times().back() == at(2026y / 10 / 9, 2min));
   // The second window answered first.
   const auto first_done = std::ranges::find(fake.log->events, Kind::completed,
                                             &FakeLog::Entry::kind);
@@ -257,7 +262,7 @@ TEST_CASE("a lenient fetch keeps the windows that parsed (--partial)",
   });
   CoopsProvider provider{*fake.network};
   const auto r = finish(
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 6))),
+      provider.fetch(one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 6))),
                      FetchOptions{.priority = mov::fetch::Priority::interactive,
                                   .strictness = mov::fetch::Strictness::lenient,
                                   .timeout = std::nullopt,
@@ -276,10 +281,10 @@ TEST_CASE("a lenient fetch keeps the windows that parsed (--partial)",
 
 TEST_CASE("a timeout ends a hung fetch", "[providers][network]") {
   auto fake = fake_network(
-      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; });
   CoopsProvider provider{*fake.network};
   const auto r = finish(
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 2))),
+      provider.fetch(one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 2))),
                      FetchOptions{.priority = mov::fetch::Priority::interactive,
                                   .strictness = mov::fetch::Strictness::strict,
                                   .timeout = std::chrono::milliseconds{150},
@@ -296,12 +301,12 @@ TEST_CASE("a cached result is a copy of its own, its trail the data's",
       fake_network([](const HttpRequest& r) { return ok(coops_body(r)); });
   CoopsProvider provider{*fake.network};
   const auto request =
-      one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10)));
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)));
   const auto first = finish(provider.fetch(request));
   REQUIRE(first);
   REQUIRE(*first);
-  const QFuture<Result<CoopsValue>> again = provider.fetch(request);
-  QFuture<Result<CoopsValue>> third = provider.fetch(request);
+  const QFuture<Result<CoopsValue>> again = raw(provider.fetch(request));
+  QFuture<Result<CoopsValue>> third = raw(provider.fetch(request));
   third.cancelChain();  // one consumer's cancel leaves the other's result
   const auto second = finish(again);
   REQUIRE(second);
@@ -321,7 +326,7 @@ TEST_CASE("a lenient result that lost a unit is not cached",
                                                         : ok(coops_body(r));
   });
   CoopsProvider provider{*fake.network};
-  const auto request = one_minute(span(at(2026, 10, 1), at(2026, 10, 6)));
+  const auto request = one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 6)));
   const FetchOptions lenient{.strictness = mov::fetch::Strictness::lenient};
   REQUIRE(finish(provider.fetch(request, lenient)));
   const auto sent = fake.log->requests.size();
@@ -335,10 +340,10 @@ TEST_CASE("cancelling a fetch never starts its queued exchanges",
   // queued. The Abort withdraws the queued ones before it frees the
   // in-flight places, so the gate admits none of them.
   auto fake = fake_network(
-      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; });
   CoopsProvider provider{*fake.network};
-  QFuture<Result<CoopsValue>> f =
-      provider.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 21))));
+  QFuture<Result<CoopsValue>> f = raw(provider.fetch(
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 21)))));
   REQUIRE(mov::test::drive_until(
       [&] { return fake.log->count(Kind::started) == 2; }, 30s));
   f.cancelChain();
@@ -366,15 +371,15 @@ TEST_CASE("the API key goes to USGS only, never into a URL",
           "[providers][network][key]") {
   auto fake = fake_network([](const HttpRequest& r) {
     if (r.origin == mov::fetch::Origin::usgs) {
-      return FakeResponse{.status = 404, .body = "{}"};
+      return FakeResponse{.what = FakeAnswer{.status = 404, .body = "{}"}};
     }
     return ok(coops_body(r));
   });
   fake.network->set_usgs_key(*ApiKey::make("k3y-for-tests"));
   CoopsProvider coops{*fake.network};
   UsgsProvider usgs{*fake.network};
-  REQUIRE(finish(
-      coops.fetch(one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))))));
+  REQUIRE(finish(coops.fetch(
+      one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min))))));
   REQUIRE(finish(usgs.series(station<core::provider::Usgs>("USGS-01646500"))));
   REQUIRE(fake.log->requests.size() == 2);
   for (const HttpRequest& r : fake.log->requests) {
@@ -398,17 +403,20 @@ TEST_CASE("a 429 cools the origin down for every job",
   auto fake = fake_network([&](const HttpRequest&) {
     sent.push_back(std::chrono::steady_clock::now());
     if (++calls == 1) {
-      return FakeResponse{.status = 429, .body = "", .retry_after = "1"};
+      return FakeResponse{
+          .what = FakeAnswer{.status = 429, .body = "", .retry_after = "1"}};
     }
-    return FakeResponse{.status = 404, .body = ""};
+    return FakeResponse{.what = FakeAnswer{.status = 404, .body = ""}};
   });
   NdbcProvider provider{*fake.network};
-  const core::ndbc::StdMet a{.station = station<core::provider::Ndbc>("41002"),
-                             .range = span(at(2020, 1, 1), at(2020, 2, 1))};
-  const core::ndbc::StdMet b{.station = station<core::provider::Ndbc>("42040"),
-                             .range = span(at(2020, 1, 1), at(2020, 2, 1))};
-  auto fa = provider.fetch(a);
-  auto fb = provider.fetch(b);
+  const core::ndbc::StdMet a{
+      .station = station<core::provider::Ndbc>("41002"),
+      .range = span(at(2020y / 1 / 1), at(2020y / 2 / 1))};
+  const core::ndbc::StdMet b{
+      .station = station<core::provider::Ndbc>("42040"),
+      .range = span(at(2020y / 1 / 1), at(2020y / 2 / 1))};
+  auto fa = raw(provider.fetch(a));
+  auto fb = raw(provider.fetch(b));
   REQUIRE(mov::test::drive(fa, 60s));
   REQUIRE(finish(fb));
   REQUIRE(sent.size() == 3);
@@ -422,28 +430,33 @@ TEST_CASE("background work waits while interactive work is queued",
           "[providers][network][gate]") {
   // The blocker's first file hangs until both others are queued.
   auto fake = fake_network([](const HttpRequest& r) {
-    return FakeResponse{.status = 404,
-                        .body = "",
-                        .hang = r.url.path().contains(QStringLiteral("41001"))};
+    const bool blocker = r.url.path().contains(QStringLiteral("41001"));
+    return FakeResponse{
+        .what = FakeAnswer{.status = 404, .body = ""},
+        .when = blocker ? std::variant<std::chrono::milliseconds, Hang>{Hang{}}
+                        : std::chrono::milliseconds{0}};
   });
   NdbcProvider provider{*fake.network};
   const auto request = [](std::string_view id) {
-    return core::ndbc::StdMet{.station = station<core::provider::Ndbc>(id),
-                              .range = span(at(2020, 1, 1), at(2020, 2, 1))};
+    return core::ndbc::StdMet{
+        .station = station<core::provider::Ndbc>(id),
+        .range = span(at(2020y / 1 / 1), at(2020y / 2 / 1))};
   };
-  auto blocker = provider.fetch(request("41001"));
-  auto background =
+  auto blocker = raw(provider.fetch(request("41001")));
+  auto background = raw(
       provider.fetch(request("41002"),
                      FetchOptions{.priority = mov::fetch::Priority::background,
                                   .strictness = mov::fetch::Strictness::strict,
                                   .timeout = std::nullopt,
-                                  .retry = std::nullopt});
-  auto interactive = provider.fetch(request("41003"));
+                                  .retry = std::nullopt}));
+  auto interactive = raw(provider.fetch(request("41003")));
   // The blocker's later files would hang too: answer each as it comes.
   REQUIRE(mov::test::drive_until(
       [&] {
-        static_cast<void>(fake.transport->complete(
-            QStringLiteral("41001"), FakeResponse{.status = 404, .body = ""}));
+        // false once nothing waits: the blocker's files come one at a time.
+        std::ignore = fake.transport->complete(
+            QStringLiteral("41001"),
+            FakeResponse{.what = FakeAnswer{.status = 404, .body = ""}});
         return blocker.isFinished();
       },
       60s));
@@ -479,7 +492,7 @@ TEST_CASE("nothing a fetch logs names a URL or the key (L11)",
   {
     auto fake = fake_network([](const HttpRequest& r) {
       if (r.origin == mov::fetch::Origin::usgs) {
-        return FakeResponse{.status = 500, .body = "down"};
+        return FakeResponse{.what = FakeAnswer{.status = 500, .body = "down"}};
       }
       return ok(coops_body(r));
     });
@@ -487,7 +500,7 @@ TEST_CASE("nothing a fetch logs names a URL or the key (L11)",
     CoopsProvider coops{*fake.network};
     UsgsProvider usgs{*fake.network};
     CHECK(finish(coops.fetch(
-        one_minute(span(at(2026, 10, 1), at(2026, 10, 1, 0, 10))))));
+        one_minute(span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min))))));
     CHECK(finish(usgs.series(
                      station<core::provider::Usgs>("USGS-01646500"),
                      FetchOptions{

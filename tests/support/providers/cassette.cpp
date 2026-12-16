@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "cassette.hpp"
+#include "mov/test/providers/cassette.hpp"
 
 #include <QByteArray>
 #include <QJsonArray>
@@ -19,12 +19,12 @@
 #include <utility>
 #include <vector>
 
-#include "fake_transport.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/scratch_dir.hpp"
 
-namespace mov::providers::test {
+namespace mov::test::providers {
 
 namespace {
 
@@ -38,7 +38,7 @@ namespace {
 }
 
 [[nodiscard]] FakeResponse response_of(const QJsonObject& o) {
-  FakeResponse r;
+  FakeAnswer r;
   r.status = o.value("status").toInt(200);
   if (o.contains("body")) {
     r.body = bytes_of(o.value("body").toString().toStdString());
@@ -51,7 +51,7 @@ namespace {
   if (o.contains("date")) {
     r.date = o.value("date").toString().toStdString();
   }
-  return r;
+  return FakeResponse{.what = std::move(r)};
 }
 
 }  // namespace
@@ -79,7 +79,7 @@ FakeTransport::Script Cassette::script() const {
     auto it = state->answers.find(url);
     if (it == state->answers.end() or it->second.empty()) {
       state->unmatched.push_back(url);
-      return FakeResponse{.error = fetch::TransportErrc::connection_refused};
+      return FakeResponse{.what = fetch::TransportErrc::connection_refused};
     }
     FakeResponse r = std::move(it->second.front());
     it->second.erase(it->second.begin());
@@ -113,4 +113,4 @@ std::string Cassette::text(const std::string& name) {
   return mov::test::read_bytes(cassette_dir() / name / "exchanges.json");
 }
 
-}  // namespace mov::providers::test
+}  // namespace mov::test::providers

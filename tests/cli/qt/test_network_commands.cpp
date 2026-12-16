@@ -31,8 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include "cassette.hpp"
-#include "fake_transport.hpp"
 #include "mov/cli/qt/runner.hpp"
 #include "mov/cli/series_output.hpp"
 #include "mov/core/geo.hpp"
@@ -44,6 +42,8 @@
 #include "mov/io/error.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/cassette.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "qt_cli_harness.hpp"
 
@@ -54,10 +54,12 @@ namespace io = mov::io;
 namespace cu = core::usgs;
 using core::provider::Coops;
 using core::provider::Usgs;
+using mov::cli::test::FakeAnswer;
 using mov::cli::test::FakeResponse;
+using mov::cli::test::Hang;
 using mov::cli::test::QtCli;
 using mov::providers::HttpRequest;
-using mov::providers::test::Cassette;
+using mov::test::providers::Cassette;
 
 core::Time utc(std::string_view text) {
   return core::parse_utc_datetime(text).value();
@@ -148,7 +150,9 @@ std::filesystem::path potomac(
 FakeResponse coops_lists(const HttpRequest& r) {
   const QString type = QUrlQuery{r.url}.queryItemValue(QStringLiteral("type"));
   const auto body = [](const char* name) {
-    return FakeResponse{.body = fixture_bytes(std::string{"io/coops/"} + name)};
+    return FakeResponse{
+        .what =
+            FakeAnswer{.body = fixture_bytes(std::string{"io/coops/"} + name)}};
   };
   if (type == "waterlevels") {
     return body("stations_waterlevels.json");
@@ -169,8 +173,9 @@ FakeResponse coops_lists(const HttpRequest& r) {
 }
 
 FakeResponse active_stations(const HttpRequest& /*r*/) {
-  return FakeResponse{.body = fixture_bytes("io/ndbc/activestations.xml"),
-                      .content_type = "text/xml"};
+  return FakeResponse{
+      .what = FakeAnswer{.body = fixture_bytes("io/ndbc/activestations.xml"),
+                         .content_type = "text/xml"}};
 }
 
 const std::vector<std::string> pensacola_hour{
@@ -223,11 +228,12 @@ TEST_CASE("fetch: a strict failure leaves the target as it was",
   const mov::test::ScratchDir dir;
   const auto out = dir.path() / "kept.csv";
   spit(out, "old\n");
-  const auto r =
-      QtCli{[](const HttpRequest&) { return FakeResponse{.status = 404}; },
-            dir.path()}
-          .run(with(pensacola_hour,
-                    {"--catalog", coops_catalog(), "-o", out.string()}));
+  const auto r = QtCli{[](const HttpRequest&) {
+                         return FakeResponse{.what = FakeAnswer{.status = 404}};
+                       },
+                       dir.path()}
+                     .run(with(pensacola_hour, {"--catalog", coops_catalog(),
+                                                "-o", out.string()}));
   CHECK(r.code == 1);
   CHECK(r.err.find("metocean-data: error: station 8729840: ") !=
         std::string::npos);
@@ -243,7 +249,7 @@ TEST_CASE("fetch --partial: what succeeded is written, exit 4",
     return [answer = Cassette::load("coops_water_level").script()](
                const HttpRequest& r) {
       if (r.url.toString().contains(QStringLiteral("8729841"))) {
-        return FakeResponse{.status = 404};
+        return FakeResponse{.what = FakeAnswer{.status = 404}};
       }
       return answer(r);
     };
@@ -275,7 +281,9 @@ TEST_CASE("fetch: the stations of an area that do not offer it are left out",
           "[cli][qt][fetch]") {
   const mov::test::ScratchDir dir;
   const auto r =
-      QtCli{[](const HttpRequest&) { return FakeResponse{.status = 500}; },
+      QtCli{[](const HttpRequest&) {
+              return FakeResponse{.what = FakeAnswer{.status = 500}};
+            },
             dir.path()}
           .run({"fetch", "coops", "--bbox", "-180,-90,180,90", "--product",
                 "salinity", "--interval", "6m", "--start",
@@ -292,7 +300,9 @@ TEST_CASE("fetch: no station of the area offers it, exit 3",
           "[cli][qt][fetch]") {
   const mov::test::ScratchDir dir;
   const auto none =
-      QtCli{[](const HttpRequest&) { return FakeResponse{.status = 500}; },
+      QtCli{[](const HttpRequest&) {
+              return FakeResponse{.what = FakeAnswer{.status = 500}};
+            },
             dir.path()}
           .run({"fetch", "coops", "--bbox", "-100,20,-80,32", "--product",
                 "salinity", "--start", "2026-10-01T00:00:00Z", "--end",
@@ -390,14 +400,19 @@ TEST_CASE("fetch: an interrupt ends the run with 130, nothing written",
   const mov::test::ScratchDir dir;
   const auto out = dir.path() / "never.csv";
   const auto r =
-      QtCli{[](const HttpRequest&) { return FakeResponse{.hang = true}; },
+      QtCli{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
             dir.path()}
           .interrupt_after(1)
+          .settle_exchanges()
           .run(with(pensacola_hour,
                     {"--catalog", coops_catalog(), "-o", out.string()}));
   CHECK(r.code == 130);
   CHECK(not std::filesystem::exists(out));
-  CHECK(r.log->count(mov::providers::test::FakeLog::Kind::aborted) == 1);
+  CHECK(r.log->count(mov::test::providers::FakeLog::Kind::aborted) == 1);
+  // The interrupt itself cancelled the fetch (KeptChain::cancel), not the
+  // runner's teardown: before the fix, a pending chain was not isValid()
+  // and was never cancelled.
+  CHECK(r.live_after_run == 0);
 }
 
 TEST_CASE("fetch usgs: instantaneous discharge", "[cli][qt][fetch]") {
@@ -495,7 +510,7 @@ TEST_CASE("stations build: a failed list fails the build unless --partial",
   const mov::test::ScratchDir dir;
   const auto script = [](const HttpRequest& r) {
     if (QUrlQuery{r.url}.queryItemValue(QStringLiteral("type")) == "airgap") {
-      return FakeResponse{.status = 404};
+      return FakeResponse{.what = FakeAnswer{.status = 404}};
     }
     return coops_lists(r);
   };
@@ -657,7 +672,7 @@ TEST_CASE("--record-cassette: a strict failure saves what came, once",
   const auto r =
       QtCli{[answer](const HttpRequest& q) {
               if (q.url.toString().contains(QStringLiteral("8729841"))) {
-                return FakeResponse{.status = 404};
+                return FakeResponse{.what = FakeAnswer{.status = 404}};
               }
               return answer(q);
             },
@@ -865,7 +880,7 @@ TEST_CASE("fetch --units: a series that cannot be converted fails the run",
   // The site's discharge in a unit text no family knows.
   const auto script = [base = cassette.script()](const HttpRequest& request) {
     FakeResponse response = base(request);
-    response.body.replace("ft^3/s", "ft NGVD");
+    std::get<FakeAnswer>(response.what).body.replace("ft^3/s", "ft NGVD");
     return response;
   };
   const auto out = dir.path() / "discharge.csv";
@@ -888,7 +903,7 @@ namespace {
 /// USGS-01646501, whose discharge is in a unit text no family knows. The
 /// data requests are the same for both (by the series' id), so each is
 /// answered by whichever cassette has not answered it yet.
-mov::providers::test::FakeTransport::Script potomac_and_unknown_unit() {
+mov::test::providers::FakeTransport::Script potomac_and_unknown_unit() {
   return [first = Cassette::load("usgs_continuous").script(),
           twin = Cassette::load("usgs_continuous").script()](
              const HttpRequest& request) {
@@ -897,11 +912,13 @@ mov::providers::test::FakeTransport::Script potomac_and_unknown_unit() {
       as_first.url = QUrl{request.url.toString().replace(
           QStringLiteral("USGS-01646501"), QStringLiteral("USGS-01646500"))};
       FakeResponse response = twin(as_first);
-      response.body.replace("ft^3/s", "ft NGVD");
+      std::get<FakeAnswer>(response.what).body.replace("ft^3/s", "ft NGVD");
       return response;
     }
     const FakeResponse response = first(request);
-    return response.error ? twin(request) : response;
+    return std::holds_alternative<mov::fetch::TransportErrc>(response.what)
+               ? twin(request)
+               : response;
   };
 }
 
@@ -958,7 +975,7 @@ TEST_CASE("fetch --units --partial: a station not converted is left out",
   }
 }
 
-// ---- the writer pool: interrupts, failures, exceptions ----------------------
+// ---- the writer queue: interrupts, failures, exceptions ---------------------
 
 namespace {
 
@@ -1073,7 +1090,7 @@ TEST_CASE("fetch --timeout: a fetch past its deadline fails, exit 1",
   const mov::test::ScratchDir dir;
   const auto start = std::chrono::steady_clock::now();
   const auto r =
-      QtCli{[](const HttpRequest&) { return FakeResponse{.hang = true}; },
+      QtCli{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
             dir.path()}
           .run(with(pensacola_hour,
                     {"--catalog", coops_catalog(), "-o", "-", "--format", "csv",
@@ -1082,7 +1099,7 @@ TEST_CASE("fetch --timeout: a fetch past its deadline fails, exit 1",
   CHECK(r.code == 1);
   CHECK(r.err.find("\"fetch.deadline_exceeded\"") != std::string::npos);
   CHECK(std::chrono::steady_clock::now() - start >= std::chrono::seconds{1});
-  CHECK(r.log->count(mov::providers::test::FakeLog::Kind::aborted) == 1);
+  CHECK(r.log->count(mov::test::providers::FakeLog::Kind::aborted) == 1);
 }
 
 TEST_CASE("fetch usgs --api-key-file: the key goes to the transport",

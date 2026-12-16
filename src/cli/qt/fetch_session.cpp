@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // `fetch`: the catalog, the selection, the memory bound, then the stations'
-// fetches (at most four at a time), then one task on the writer pool that
+// fetches (at most four at a time), then one task on the writer queue that
 // converts (--units), decides the outcome and writes the output
 // (docs/providers-design.md section 9.2).
 
@@ -51,6 +51,7 @@
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/text_file.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/take_finished.hpp"
@@ -332,7 +333,7 @@ Ending deliver_output(std::vector<Payload> payloads, const Closing& c,
 }
 
 /// Every station is done: --units, the outcome, then the output. Runs on
-/// the writer pool (complete() ends a run with no data without it).
+/// the writer queue (complete() ends a run with no data without it).
 Ending close_run(Closing c) {
   std::vector<Diagnostic> diagnostics;
   if (const auto units = c.units) {
@@ -548,7 +549,7 @@ class FetchSession final : public Session {
 
   /// Starts fetches up to max_in_flight, then completes the run when every
   /// station is done. A fetch can finish at once (a range the spec
-  /// refuses, say), and then its continuation runs inside then(): the
+  /// refuses, say), and then its stage runs inside keep(): the
   /// station is entered in pending_ before, and the on_station that runs
   /// there calls back here only to return (launching_), so the stack does
   /// not grow with the stations and completion is decided once, below.
@@ -560,17 +561,17 @@ class FetchSession final : public Session {
     while (running() and pending_.size() < max_in_flight and
            next_ < stations_.size()) {
       const std::size_t i = next_++;
-      // The continuation's future is what cancel_pending() cancels (the
-      // cancel reaches the provider's job). The station is entered before
-      // then(), which may run the continuation at once; that erases the
-      // entry (or clears them all), and then the future is not kept.
-      pending_.emplace(i, QFuture<void>{});
-      QFuture<void> chained =
-          provider_
-              .fetch(request_for(stations_[i].station.id, target()), options())
-              .then(this, [this, i](QFuture<Result> f) {
-                on_station(i, providers::take_finished(f));
-              });
+      // The kept chain is what cancel_pending() cancels (the cancel
+      // reaches the provider's job). The station is entered before keep(),
+      // which may run the stage at once; that erases the entry (or clears
+      // them all), and then the chain is not kept.
+      pending_.emplace(i, providers::KeptChain{});
+      providers::KeptChain chained = providers::keep(
+          provider_.fetch(request_for(stations_[i].station.id, target()),
+                          options()),
+          *this, [this, i](QFuture<Result> f) {
+            on_station(i, providers::take_finished(f));
+          });
       if (const auto it = pending_.find(i); it != pending_.end()) {
         it->second = std::move(chained);
       }
@@ -630,9 +631,8 @@ class FetchSession final : public Session {
   }
 
   void cancel_pending() override {
-    for (auto& [index, future] : pending_) {
-      cancel_unfinished(
-          future);  // the job sees it (§6.4), aborts its exchanges
+    for (auto& [index, chain] : pending_) {
+      chain.cancel();  // the job sees it (§6.4), aborts its exchanges
     }
     pending_.clear();
   }
@@ -669,7 +669,7 @@ class FetchSession final : public Session {
   // Each station in flight by index: the futures of their continuations,
   // which cancel_pending() cancels. (The catalog's load is not held: see
   // Session::cancel_pending.)
-  std::map<std::size_t, QFuture<void>> pending_;
+  std::map<std::size_t, providers::KeptChain> pending_;
   bool launching_{false};
   std::size_t next_{0};
 };

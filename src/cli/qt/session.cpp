@@ -102,8 +102,8 @@ void Session::finish(CommandResult result) {
   }
   using Saved = std::expected<void, SaveError>;
   std::ignore =
-      run_guarded(
-          ctx_.writer,
+      write_guarded(
+          *ctx_.writer,
           [dir = *ctx_.cassette_dir, recording = *ctx_.recording,
            stop =
                ctx_.config->interrupted]() -> std::expected<void, Diagnostic> {
