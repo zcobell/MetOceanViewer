@@ -568,9 +568,12 @@ TEST_CASE("stations --help names every station type", "[cli][stations]") {
   REQUIRE(from != std::string::npos);
   const auto to = help.out.find("\n  --", from + 1);
   std::string paragraph = help.out.substr(from, to - from);
-  std::ranges::replace_if(
-      paragraph,
-      [](char c) { return not((c >= 'a' and c <= 'z') or c == '_'); }, ' ');
+  // Only the letters and '_' of a token: the rest separates words.
+  const auto separates = [](char c) {
+    const bool in_token = (c >= 'a' and c <= 'z') or c == '_';
+    return not in_token;
+  };
+  std::ranges::replace_if(paragraph, separates, ' ');
   std::set<std::string, std::less<>> words;
   for (const auto word : paragraph | std::views::split(' ')) {
     words.emplace(word.begin(), word.end());
