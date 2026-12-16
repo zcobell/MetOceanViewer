@@ -14,9 +14,10 @@ namespace mov::app {
 ///
 /// Adding a member: members are destroyed in reverse order of declaration,
 /// so the declaration order is the teardown order of docs/gui-design.md
-/// §3.4. A member that owns a SerialQueue needs its teardown steps (clear,
-/// stop, then the join) in an explicit destructor body here, which runs
-/// before any member is destroyed.
+/// §3.4. A SerialQueue's own OnDestroy covers a plain drain or cancel; a
+/// member that needs more (the settings writer: clear(), then the final
+/// snapshot, then the join) takes those steps in an explicit destructor
+/// body here, which runs before any member is destroyed.
 class AppServices {
  public:
   AppServices() = default;

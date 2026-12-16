@@ -14,19 +14,26 @@
 #include <QString>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "mov/fetch/policy.hpp"
 #include "mov/providers/transport.hpp"
 
-namespace mov::providers::test {
+namespace mov::test::providers {
 
-/// A scripted answer.
-struct FakeResponse {
+using mov::providers::Completion;
+using mov::providers::Exchange;
+using mov::providers::HttpRequest;
+using mov::providers::Transport;
+
+/// A scripted HTTP answer.
+struct FakeAnswer {
   int status = 200;
   QByteArray body{};
   QByteArray content_type = "application/json";
@@ -35,11 +42,17 @@ struct FakeResponse {
   std::optional<std::string> retry_after = std::nullopt;
   std::optional<std::string> date = std::nullopt;
   std::optional<std::int64_t> rate_remaining = std::nullopt;
-  /// A failure below HTTP instead of a response.
-  std::optional<fetch::TransportErrc> error = std::nullopt;
-  std::chrono::milliseconds delay{0};
-  /// Answer only when the test calls FakeTransport::complete (or never).
-  bool hang = false;
+};
+
+/// Answered only when the test calls FakeTransport::complete (or never).
+struct Hang {};
+
+/// What a request gets, and when: an answer or a failure below HTTP, after
+/// a delay or on the test's word.
+struct FakeResponse {
+  std::variant<FakeAnswer, fetch::TransportErrc> what{FakeAnswer{}};
+  std::variant<std::chrono::milliseconds, Hang> when{
+      std::chrono::milliseconds{0}};
 };
 
 /// What happened, in order.
@@ -78,7 +91,8 @@ class FakeTransport final : public Transport {
   /// with `response` (queued on its receiver, like any answer); false when
   /// none is hanging. The test decides the order of completions, so no
   /// timer races another.
-  bool complete(const QString& url_part, const FakeResponse& response);
+  [[nodiscard]] bool complete(const QString& url_part,
+                              const FakeResponse& response);
   /// Hanging exchanges not yet answered or aborted.
   [[nodiscard]] std::size_t hanging() const;
 
@@ -89,4 +103,4 @@ class FakeTransport final : public Transport {
   std::vector<Hanging> hanging_;
 };
 
-}  // namespace mov::providers::test
+}  // namespace mov::test::providers

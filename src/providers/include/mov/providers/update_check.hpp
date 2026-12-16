@@ -6,13 +6,13 @@
 // The update check (docs/providers-design.md §6.8): GitHub's latest
 // release, asked in the background with the ETag of the last answer.
 
-#include <QFuture>
 #include <optional>
 #include <variant>
 
 #include "mov/core/version.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/github.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/providers/network.hpp"
 
 namespace mov::providers {
@@ -55,8 +55,8 @@ using UpdateOutcome =
     const Result<fetch::github::Release>& result, core::VersionNumber current);
 
 /// Asks GitHub for the project's latest release. The Network must outlive
-/// it; `fetch` is a provider fetch: the Network's thread only, held and
-/// cancelled as data_providers.hpp says.
+/// it; `fetch` is a provider fetch: the Network's thread only, its Head
+/// kept and cancelled as chain.hpp says.
 class UpdateCheck {
  public:
   using Request = fetch::github::ReleaseRequest;
@@ -67,7 +67,7 @@ class UpdateCheck {
   /// One background exchange, not retried. `request.etag` goes out as
   /// If-None-Match; a 304 comes back as HttpError{304}, and
   /// classify_update turns it and every other failure into an outcome.
-  [[nodiscard]] QFuture<Result<Value>> fetch(Request request = {});
+  [[nodiscard]] Head<Result<Value>> fetch(Request request = {});
 
  private:
   Network* network_;

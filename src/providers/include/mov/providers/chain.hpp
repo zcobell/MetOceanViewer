@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+// How an owner holds and stops a fetch (docs/providers-design.md §6.4,
+// docs/gui-design.md §3.4 rule 2), as types:
+//
+// - Head<T>: a future that finishes on the Network's thread (a provider
+//   fetch, a cache hit, a catalog build). Only the providers make one.
+// - keep(head, context, f): the one way to consume a Head. It attaches f
+//   with `context` on the same thread and returns the KeptChain.
+// - KeptChain::cancel(): stops the fetch unless the chain has finished.
+//
+// A future of a pool task (run_guarded, CatalogStore::load, a
+// SerialQueue's Posted) is not a Head, so it cannot be kept, and a chain
+// that crosses a pool stage is never cancelled.
+
+#include <QFuture>
+#include <QObject>
+#include <QThread>
+#include <QtGlobal>
+#include <optional>
+#include <type_traits>
+#include <utility>
+
+namespace mov::providers {
+
+template <class T>
+class Head;
+class KeptChain;
+
+namespace detail {
+/// Makes and opens Heads and KeptChains: the providers' and their tests'.
+struct HeadAccess;
+}  // namespace detail
+
+/// A future that finishes on `thread`, the Network's (a job's promise, a
+/// cache hit's, CatalogBuilder::fetch's). Move-only; consume it with
+/// keep(). Dropping it lets the fetch run to its end unobserved.
+template <class T>
+class Head {
+ public:
+  Head(const Head&) = delete;
+  Head& operator=(const Head&) = delete;
+  Head(Head&&) noexcept = default;
+  Head& operator=(Head&&) noexcept = default;
+  ~Head() = default;
+
+ private:
+  friend struct detail::HeadAccess;
+  Head(QFuture<T> future, const QThread* thread) noexcept
+      : future_{std::move(future)}, thread_{thread} {}
+
+  QFuture<T> future_;
+  const QThread* thread_;
+};
+
+/// The future of a stage kept on a Head, and the way to stop it.
+///
+/// Precondition, checked by keep(): every link of the chain finishes on the
+/// thread that kept it. The head finishes on the Network's thread, the
+/// stage on its context's, and both are the calling thread. So the chain
+/// is unfinished exactly while its head is, a cancel stops at a live head,
+/// and the stage of a head that had already finished ran inside keep().
+///
+/// Move-only. A default KeptChain holds nothing; so does one that was
+/// cancelled or moved from. Neither destroying nor assigning over a
+/// KeptChain cancels it: the owner calls cancel().
+class KeptChain {
+ public:
+  KeptChain() noexcept = default;
+  KeptChain(const KeptChain&) = delete;
+  KeptChain& operator=(const KeptChain&) = delete;
+  KeptChain(KeptChain&& other) noexcept
+      : chain_{std::exchange(other.chain_, std::nullopt)},
+        thread_{other.thread_} {}
+  KeptChain& operator=(KeptChain&& other) noexcept {
+    chain_ = std::exchange(other.chain_, std::nullopt);
+    thread_ = other.thread_;
+    return *this;
+  }
+  ~KeptChain() = default;
+
+  /// Cancels the chain unless it has finished, which reaches the head and
+  /// the job behind it, and lets it go. On the thread that kept it (another
+  /// ends the process: qFatal).
+  ///
+  /// A finished chain is never cancelled. Under Qt 6.11.3 a stage attached
+  /// to a head that had already finished keeps a pointer to the head
+  /// (QFutureInterfaceBasePrivate::nonConcludedParent) after the head is
+  /// freed, and cancelChain() then locks a mutex in freed memory and hangs
+  /// (QTBUG-151272, fixed for Qt 6.12; §6.4). Such a stage ran inside
+  /// keep(), so its chain is finished, and the stale pointer is never
+  /// walked.
+  ///
+  /// "Unfinished" is isFinished() alone: QFuture::isValid() is false for a
+  /// continuation that has not started, the very chain to cancel.
+  void cancel() {
+    if (not chain_) {
+      return;
+    }
+    if (QThread::currentThread() != thread_) {
+      qFatal("KeptChain::cancel: on another thread than keep()'s");
+    }
+    if (not chain_->isFinished()) {
+      chain_->cancelChain();
+    }
+    chain_.reset();
+  }
+
+ private:
+  friend struct detail::HeadAccess;
+  KeptChain(QFuture<void> chain, const QThread* thread) noexcept
+      : chain_{std::move(chain)}, thread_{thread} {}
+
+  std::optional<QFuture<void>> chain_;
+  const QThread* thread_{nullptr};
+};
+
+namespace detail {
+
+struct HeadAccess {
+  template <class T>
+  [[nodiscard]] static Head<T> make(QFuture<T> future,
+                                    const QThread* thread) noexcept {
+    return Head<T>{std::move(future), thread};
+  }
+  template <class T>
+  [[nodiscard]] static QFuture<T> future(Head<T>&& head) noexcept {
+    return std::move(head.future_);
+  }
+  template <class T>
+  [[nodiscard]] static const QThread* thread(const Head<T>& head) noexcept {
+    return head.thread_;
+  }
+  [[nodiscard]] static KeptChain kept(QFuture<void> chain,
+                                      const QThread* thread) noexcept {
+    return KeptChain{std::move(chain), thread};
+  }
+};
+
+}  // namespace detail
+
+/// Attaches `f` to `head` with `context` (head.then(&context, f)) and keeps
+/// the chain. `f` takes the head's future, finished and not cancelled, and
+/// moves the value out with take_finished(); it does not run when the chain
+/// was cancelled, or when `context` was destroyed first.
+///
+/// On the head's thread, with `context` on it too (anything else ends the
+/// process: qFatal): that is KeptChain's precondition. When the head has
+/// finished already, `f` runs inside keep().
+template <class T, class F>
+  requires std::is_void_v<std::invoke_result_t<F&, QFuture<T>>>
+[[nodiscard]] KeptChain keep(Head<T> head, QObject& context, F f) {
+  const QThread* here = QThread::currentThread();
+  if (detail::HeadAccess::thread(head) != here or context.thread() != here) {
+    qFatal("keep: the head, its context and the caller share one thread");
+  }
+  QFuture<void> chain =
+      detail::HeadAccess::future(std::move(head)).then(&context, std::move(f));
+  return detail::HeadAccess::kept(std::move(chain), here);
+}
+
+}  // namespace mov::providers

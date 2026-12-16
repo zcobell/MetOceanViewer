@@ -493,11 +493,15 @@ std::string_view describe(core::SelectionError error) noexcept {
   std::unreachable();  // the switch is total
 }
 
-Diagnostic thrown_diagnostic(bool out_of_memory) {
-  return out_of_memory
-             ? error_of("out_of_memory",
-                        "out of memory: the data is too large to hold")
-             : error_of("internal", "the work failed unexpectedly (a bug)");
+Diagnostic thrown_diagnostic(fetch::Thrown thrown) {
+  switch (thrown) {
+    case fetch::Thrown::out_of_memory:
+      return error_of("out_of_memory",
+                      "out of memory: the data is too large to hold");
+    case fetch::Thrown::other:
+      break;
+  }
+  return error_of("internal", "the work failed unexpectedly (a bug)");
 }
 
 std::string_view token(const fetch::Error& error) noexcept {

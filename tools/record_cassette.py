@@ -9,7 +9,8 @@ Record a FakeTransport cassette from the live APIs.
 Fetches each URL in order, keyless, with the User-Agent the providers send,
 and writes tests/fixtures/providers/cassettes/<name>/: body1, body2, ...
 (byte for byte; gzip is decompressed, as QnamTransport hands bodies to the
-parse) and exchanges.json in the format tests/providers/cassette.cpp reads.
+parse) and exchanges.json in the format
+tests/support/providers/cassette.cpp reads.
 Give the URLs exactly as the provider composes them (fully encoded): run
 the test first, and it prints every request the cassette does not hold.
 

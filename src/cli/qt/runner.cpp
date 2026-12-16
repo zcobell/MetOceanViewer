@@ -5,6 +5,7 @@
 
 #include <QFuture>
 #include <QObject>
+#include <QString>
 #include <QThreadPool>
 #include <chrono>
 #include <expected>
@@ -32,6 +33,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/api_key.hpp"
@@ -140,13 +142,14 @@ std::string generated(const io::CatalogHeader& header) {
 // ---- the runner -------------------------------------------------------------
 
 NetworkRunner::NetworkRunner(RunnerConfig config, QObject* parent)
-    : QObject{parent}, config_{std::move(config)} {
-  writer_.setMaxThreadCount(1);
-}
+    : QObject{parent},
+      config_{std::move(config)},
+      writer_{providers::SerialQueue::OnDestroy::drain,
+              QStringLiteral("mov.cli.writer")} {}
 
 // The members go in reverse order: the session (its futures), the
-// network (its jobs), then the writer pool, whose destructor lets a write
-// in progress finish (it stops on the flag) and captures nothing of ours.
+// network (its jobs), then the writer queue, whose destructor runs what is
+// queued (a write stops on the flag) and captures nothing of ours.
 NetworkRunner::~NetworkRunner() = default;
 
 void NetworkRunner::start(const NetworkAction& action, const Reporter& reporter,
@@ -236,8 +239,8 @@ QFuture<CatalogLoad<P>> load_catalog(
     const std::optional<std::filesystem::path>& file) {
   const core::Time now = clock_of(*context.config);
   if (file) {
-    return run_guarded(
-        QThreadPool::globalInstance(),
+    return providers::run_guarded(
+        *QThreadPool::globalInstance(),
         [file = *file, now,
          stop = context.config->interrupted]() -> CatalogLoad<P> {
           auto read =
@@ -253,9 +256,9 @@ QFuture<CatalogLoad<P>> load_catalog(
               .name = std::format("the catalog {}", printable_path(file)),
               .warnings = described(read->warnings, file)};
         },
-        [](Diagnostic d) -> CatalogLoad<P> {
+        diagnosed([](Diagnostic d) -> CatalogLoad<P> {
           return std::unexpected{std::move(d)};
-        });
+        }));
   }
   const providers::CatalogStore store{*context.network,
                                       context.config->cache_dir};
@@ -270,10 +273,10 @@ QFuture<CatalogLoad<P>> load_catalog(
           const std::optional<io::Error> io_error =
               fetch::as_io(loaded.error());
           return std::unexpected{
-              io_error ? describe(*io_error, path)
-                       : thrown_diagnostic(
-                             std::holds_alternative<fetch::OutOfMemory>(
-                                 loaded.error()))};
+              io_error
+                  ? describe(*io_error, path)
+                  : thrown_diagnostic(fetch::thrown_of(loaded.error())
+                                          .value_or(fetch::Thrown::other))};
         }
         std::vector<Diagnostic> warnings = described(loaded->warnings, path);
         if (loaded->cache_error) {
