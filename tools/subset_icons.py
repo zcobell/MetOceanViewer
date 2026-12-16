@@ -4,8 +4,9 @@
 """
 Subset the Material Symbols Rounded icon font to the icons the QML uses.
 
-    tools/dev/run.sh python3 tools/subset_icons.py          # write the outputs
-    tools/dev/run.sh python3 tools/subset_icons.py --check  # verify they are current
+    tools/dev/run.sh python3 tools/subset_icons.py                    # write the outputs
+    tools/dev/run.sh python3 tools/subset_icons.py --check            # verify they are current
+    tools/dev/run.sh python3 tools/subset_icons.py --verify-upstream  # Inter's release (weekly CI)
 
 Inputs (docs/gui-design.md §6.3, §7):
 
@@ -23,36 +24,59 @@ Outputs (committed; rerun after editing an input):
 
 Both modes also verify the vendored Inter files and the Inter license text
 against [inter] in SOURCES.txt, and that the fonts directory holds no font
-SOURCES.txt does not list.
+SOURCES.txt does not list. --verify-upstream instead downloads Inter's
+release archive and checks it, and the files it holds, against the same pins.
 
-The upstream font (about 15 MB), its .codepoints file and LICENSE are
-downloaded once from the pinned commit into a cache ($MOV_FONT_CACHE, by
-default ~/.cache/metoceanviewer/upstream-fonts) and verified by SHA-256; a
-download also fails if upstream has gained a NOTICE file (Apache-2.0 §4(d)).
-The subset is byte-reproducible for one fontTools version: the pin in
-tools/dev/requirements.txt and the icon-font hook's additional_dependencies in
-.pre-commit-config.yaml, which must stay equal.
+Upstream files are downloaded once per pin (the icon font is about 15 MB,
+Inter's archive about 34 MB), verified by SHA-256, and kept in a cache:
+$MOV_FONT_CACHE, else $XDG_CACHE_HOME/metoceanviewer/upstream-fonts, else
+~/.cache/metoceanviewer/upstream-fonts. In the dev image ~ is the container's
+HOME, ~/.cache/metoceanviewer-dev/home on the host. A cached file that does
+not match its pin is downloaded again. The first download for a commit also
+looks for an upstream NOTICE file (Apache-2.0 §4(d)) and fails if there is one.
 
-Exit status: 0 current (or written), 1 stale (--check), 2 bad input, a
-checksum mismatch or a failed download.
+The subset is byte-reproducible for one fontTools version, FONTTOOLS below; it
+is pinned equal in tools/dev/requirements.txt and in the icon-font hooks'
+additional_dependencies in .pre-commit-config.yaml (tools/test_subset_icons.py
+checks), and the script refuses any other version.
+
+Exit status: 0 current (or written), 1 stale (--check), 2 anything else: bad
+input, a checksum mismatch, a failed download, a file it cannot read or write,
+or the wrong fontTools.
 """
+
+from __future__ import annotations  # TTFont in annotations, without fontTools
 
 import argparse
 import configparser
 import hashlib
+import http.client
 import io
+import json
 import os
 import re
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import override
 
-from fontTools import subset
-from fontTools.ttLib import TTFont
+# fontTools is needed to subset, not for --verify-upstream; a missing or
+# different version is reported by require_fonttools().
+try:
+    import fontTools
+    from fontTools import subset
+    from fontTools.ttLib import TTFont
+except ImportError:
+    fontTools = None
+
+# The fontTools version the committed subset was made with.
+FONTTOOLS = "4.69.1"
 
 REPO = Path(__file__).resolve().parent.parent
 # Paths relative to the repository root (--root).
@@ -68,10 +92,17 @@ AXES = ("FILL", "GRAD", "opsz", "wght")
 # FILL 1 swaps in the filled glyphs through rclt's FeatureVariations; rlig
 # (ligatures from icon names) is dropped, as the QML addresses codepoints.
 LAYOUT_FEATURES = ["rclt"]
-# Upstream files are a few MB; anything far larger is not what was pinned.
+# The largest upstream file, Inter's release archive, is about 34 MB; anything
+# far larger is not what was pinned.
 MAX_DOWNLOAD = 64 * 1024 * 1024
-TIMEOUT_SECONDS = 60
+# One download's whole time, and the most one socket operation may wait.
+TOTAL_SECONDS = 300
+SOCKET_TIMEOUT_SECONDS = 60
+CHUNK = 1024 * 1024
 RAW_HOST = "https://raw.githubusercontent.com/google/material-design-icons"
+# Where an Apache-2.0 NOTICE file could be, besides the font's directory.
+NOTICE_NAMES = ("NOTICE", "NOTICE.txt", "NOTICE.md")
+SUBSET_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.ttf")
 # Words QML does not accept as a property name (ECMAScript reserved words and
 # QML's own keywords).
 RESERVED = frozenset({
@@ -88,7 +119,11 @@ QML_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
 class Failure(Exception):
-    """Bad input, a checksum mismatch or a failed download: exit status 2."""
+    """Anything but a stale output: exit status 2."""
+
+
+class NotFound(Exception):
+    """The server answered 404."""
 
 
 @dataclass(frozen=True)
@@ -109,13 +144,55 @@ def sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def require_fonttools() -> None:
+    found = getattr(fontTools, "version", None)
+    if found != FONTTOOLS:
+        message = (
+            f"needs fontTools {FONTTOOLS}, found {found or 'none'}: the subset's bytes "
+            "depend on its version. Run it in the dev image "
+            "(tools/dev/run.sh python3 tools/subset_icons.py) or through pre-commit"
+        )
+        raise Failure(message)
+
+
+def read_file(path: Path) -> bytes:
+    try:
+        return path.read_bytes()
+    except OSError as error:
+        message = f"cannot read {path}: {error}"
+        raise Failure(message) from error
+
+
+def write_atomically(path: Path, data: bytes) -> None:
+    """Write data to path through a temporary file, so no reader sees half of it."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(
+            dir=path.parent, prefix=f".{path.name}."
+        )
+        try:
+            with os.fdopen(descriptor, "wb") as file:
+                file.write(data)
+            # mkstemp makes the file 0600; a shared cache and the repository
+            # want it readable by all.
+            Path(temporary).chmod(0o644)
+            Path(temporary).replace(path)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
+    except OSError as error:
+        message = f"cannot write {path}: {error}"
+        raise Failure(message) from error
+
+
 def read_sources(root: Path) -> configparser.ConfigParser:
     parser = configparser.ConfigParser(interpolation=None)
     parser.optionxform = str  # file names keep their case
     try:
-        text = (root / SOURCES).read_text(encoding="utf-8")
-        parser.read_string(text, source=str(SOURCES))
-    except (OSError, configparser.Error) as error:
+        parser.read_string(
+            read_file(root / SOURCES).decode("utf-8"), source=str(SOURCES)
+        )
+    except (UnicodeDecodeError, configparser.Error) as error:
         message = f"{SOURCES}: {error}"
         raise Failure(message) from error
     for section in ("inter", "material-symbols-rounded"):
@@ -132,36 +209,58 @@ def upstream_pins(sources: configparser.ConfigParser) -> Upstream:
     except KeyError as error:
         message = f"{SOURCES}: [material-symbols-rounded] lacks {error}"
         raise Failure(message) from error
+    problems = []
     if not re.fullmatch(r"[0-9a-f]{40}", upstream.commit):
-        message = (
-            f"{SOURCES}: commit must be a full 40-digit SHA-1, not {upstream.commit!r}"
+        problems.append(
+            f"commit must be a full 40-digit SHA-1, not {upstream.commit!r}"
         )
-        raise Failure(message)
+    if not SUBSET_NAME.fullmatch(upstream.subset):
+        problems.append(
+            f"subset must be a plain .ttf file name, not {upstream.subset!r}"
+        )
+    problems.extend(
+        f"{path!r} must be a relative path within the repository"
+        for path in (upstream.font, upstream.codepoints, upstream.license_file)
+        if path.startswith("/") or ".." in Path(path).parts
+    )
+    if problems:
+        raise Failure("\n".join(f"{SOURCES}: {problem}" for problem in problems))
     return upstream
+
+
+def pinned_inter_files(sources: configparser.ConfigParser) -> dict[str, str]:
+    return {
+        name: digest
+        for name, digest in sources["inter"].items()
+        if name.endswith(".ttf")
+    }
 
 
 def verify_inter(root: Path, sources: configparser.ConfigParser) -> None:
     """Check the Inter files and license text against their pins, and that no font is unlisted."""
     inter = sources["inter"]
-    pinned = {name: digest for name, digest in inter.items() if name.endswith(".ttf")}
+    pinned = pinned_inter_files(sources)
     problems = []
     for name, digest in pinned.items():
         path = root / FONTS / name
         if not path.is_file():
             problems.append(f"{FONTS / name}: missing")
-        elif sha256(path.read_bytes()) != digest:
+        elif sha256(read_file(path)) != digest:
             problems.append(f"{FONTS / name}: SHA-256 differs from {SOURCES}")
     listed = pinned.keys() | {upstream_pins(sources).subset}  # the subset: an output
+    try:
+        present = sorted((root / FONTS).iterdir())
+    except OSError as error:
+        message = f"cannot list {root / FONTS}: {error}"
+        raise Failure(message) from error
     problems.extend(
         f"{FONTS / path.name}: a font {SOURCES} does not list"
-        for path in sorted((root / FONTS).iterdir())
+        for path in present
         if path.suffix.lower() in {".ttf", ".otf", ".woff", ".woff2"}
         and path.name not in listed
     )
     notice = root / INTER_NOTICE
-    if not notice.is_file() or sha256(notice.read_bytes()) != inter.get(
-        "license_sha256"
-    ):
+    if not notice.is_file() or sha256(read_file(notice)) != inter.get("license_sha256"):
         problems.append(
             f"{INTER_NOTICE}: missing, or not the license_sha256 of [inter]"
         )
@@ -182,85 +281,157 @@ def raw_url(commit: str, path: str) -> str:
     return f"{RAW_HOST}/{commit}/{urllib.parse.quote(path)}"
 
 
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Follow redirects to https only: a pinned download never drops to http."""
+
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: object,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        if urllib.parse.urlsplit(newurl).scheme != "https":
+            message = f"{req.full_url}: refused a redirect to {newurl}"
+            raise Failure(message)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_HttpsOnly)
+
+
 def download(url: str) -> bytes:
+    """Return the body at url. Raises NotFound on a 404, Failure on any other error."""
     request = urllib.request.Request(
         url, headers={"User-Agent": "metoceanviewer-tools"}
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-        data = response.read(MAX_DOWNLOAD + 1)
-    if len(data) > MAX_DOWNLOAD:
-        message = f"{url}: larger than {MAX_DOWNLOAD} bytes"
+    deadline = time.monotonic() + TOTAL_SECONDS
+    chunks = []
+    size = 0
+    try:
+        with _OPENER.open(request, timeout=SOCKET_TIMEOUT_SECONDS) as response:
+            while chunk := response.read(CHUNK):
+                size += len(chunk)
+                if size > MAX_DOWNLOAD:
+                    message = f"{url}: larger than {MAX_DOWNLOAD} bytes"
+                    raise Failure(message)
+                if time.monotonic() > deadline:
+                    message = f"{url}: not downloaded within {TOTAL_SECONDS} s"
+                    raise Failure(message)
+                chunks.append(chunk)
+    except urllib.error.HTTPError as error:
+        if error.code == 404:
+            raise NotFound(url) from error
+        message = f"cannot download {url}: {error}"
+        raise Failure(message) from error
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        message = f"cannot download {url}: {error}"
+        raise Failure(message) from error
+    return b"".join(chunks)
+
+
+def fetch_cached(cached: Path, url: str, digest: str) -> bytes:
+    """Return the file at url: the cached copy if it matches digest, else downloaded and cached."""
+    if cached.is_file():
+        data = read_file(cached)
+        if sha256(data) == digest:
+            return data
+        print(
+            f"{cached}: {len(data)} bytes, SHA-256 {sha256(data)}, not the pinned "
+            f"{digest}; downloading it again",
+            file=sys.stderr,
+        )
+    print(f"downloading {url}", file=sys.stderr)
+    try:
+        data = download(url)
+    except NotFound as error:
+        message = f"cannot download {url}: not found"
+        raise Failure(message) from error
+    if sha256(data) != digest:
+        message = f"{url}: {len(data)} bytes, SHA-256 {sha256(data)}, but {SOURCES} pins {digest}"
         raise Failure(message)
+    write_atomically(cached, data)
     return data
 
 
-def exists_upstream(url: str) -> bool:
-    try:
-        download(url)
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return False
-        raise
-    return True
+def fetch(cache: Path, upstream: Upstream, path: str, digest: str) -> bytes:
+    """Return the upstream file at the pinned commit, verified."""
+    return fetch_cached(
+        cache / upstream.commit / Path(path).name,
+        raw_url(upstream.commit, path),
+        digest,
+    )
 
 
 def check_no_notice(cache: Path, upstream: Upstream) -> None:
     """
     Check that upstream has no NOTICE file (Apache-2.0 §4(d): one would have to ship).
 
-    Checked once per pinned commit; the cache remembers the answer.
+    Checked once per pinned commit; the cache remembers the answer. A 404 is
+    trusted only after the LICENSE of the same commit was found in this run.
     """
     checked = cache / upstream.commit / "no-notice"
     if checked.is_file():
         return
-    candidates = ("NOTICE", f"{Path(upstream.font).parent.as_posix()}/NOTICE")
+    license_url = raw_url(upstream.commit, upstream.license_file)
     try:
-        found = [
-            path
-            for path in candidates
-            if exists_upstream(raw_url(upstream.commit, path))
-        ]
-    except (OSError, urllib.error.URLError) as error:
-        message = f"cannot look for upstream NOTICE files: {error}"
+        download(license_url)
+    except NotFound as error:
+        message = f"{license_url}: not found, so a missing NOTICE cannot be told from a wrong URL"
         raise Failure(message) from error
+    directories = ("", f"{Path(upstream.font).parent.as_posix()}/")
+    found = []
+    for path in (
+        directory + name for directory in directories for name in NOTICE_NAMES
+    ):
+        try:
+            download(raw_url(upstream.commit, path))
+        except NotFound:
+            continue
+        found.append(path)
     if found:
         message = f"upstream has a NOTICE file ({', '.join(found)}): ship it beside the license (Apache-2.0 §4(d)) and update this script"
         raise Failure(message)
     write_atomically(checked, b"")
 
 
-def write_atomically(path: Path, data: bytes) -> None:
-    """Write data to path through a temporary file, so no reader sees half of it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
-        try:
-            temporary.write(data)
-        except BaseException:
-            temporary.close()
-            Path(temporary.name).unlink()
-            raise
-    Path(temporary.name).replace(path)
-
-
-def fetch(cache: Path, upstream: Upstream, path: str, digest: str) -> bytes:
-    """Return the upstream file at the pinned commit, from the cache or downloaded, verified."""
-    cached = cache / upstream.commit / Path(path).name
-    if cached.is_file():
-        data = cached.read_bytes()
-        if sha256(data) == digest:
-            return data
-    url = raw_url(upstream.commit, path)
-    print(f"downloading {url}", file=sys.stderr)
+def verify_upstream_inter(root: Path, cache: Path) -> None:
+    """Check Inter's release archive, and the files taken from it, against SOURCES.txt."""
+    inter = read_sources(root)["inter"]
     try:
-        data = download(url)
-    except (OSError, urllib.error.URLError) as error:
-        message = f"cannot download {url}: {error} (needed once per pinned commit; cached in {cache})"
+        url, digest, version = inter["url"], inter["sha256"], inter["version"]
+        archive_dir, license_member = inter["archive_dir"], inter["license_member"]
+        license_digest = inter["license_sha256"]
+    except KeyError as error:
+        message = f"{SOURCES}: [inter] lacks {error}"
         raise Failure(message) from error
-    if sha256(data) != digest:
-        message = f"{url}: SHA-256 {sha256(data)}, but {SOURCES} pins {digest}"
-        raise Failure(message)
-    write_atomically(cached, data)
-    return data
+    name = Path(urllib.parse.urlsplit(url).path).name
+    data = fetch_cached(cache / f"inter-{version}" / name, url, digest)
+    members = {
+        f"{archive_dir}/{file}": pin
+        for file, pin in pinned_inter_files(read_sources(root)).items()
+    }
+    members[license_member] = license_digest
+    problems = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for member, pin in members.items():
+                try:
+                    content = archive.read(member)
+                except KeyError:
+                    problems.append(f"{name}: no {member}")
+                    continue
+                if sha256(content) != pin:
+                    problems.append(f"{name}: {member} is not the one {SOURCES} pins")
+    except zipfile.BadZipFile as error:
+        message = f"{name}: {error}"
+        raise Failure(message) from error
+    if problems:
+        raise Failure("\n".join(problems))
+    print(f"{name}: {len(members)} files match {SOURCES}")
 
 
 def parse_codepoints(text: str) -> dict[str, int]:
@@ -290,8 +461,8 @@ def parse_codepoints(text: str) -> dict[str, int]:
 def read_names(root: Path, codepoints: dict[str, int]) -> dict[str, int]:
     """Read icons.txt: the names, each a QML property name known upstream, sorted."""
     try:
-        lines = (root / NAMES).read_text(encoding="utf-8").splitlines()
-    except OSError as error:
+        lines = read_file(root / NAMES).decode("utf-8").splitlines()
+    except UnicodeDecodeError as error:
         message = f"{NAMES}: {error}"
         raise Failure(message) from error
     names: dict[str, int] = {}
@@ -391,7 +562,7 @@ pragma Singleton
 import QtQml
 
 QtObject {{
-    readonly property string fontFamily: "{family}"
+    readonly property string fontFamily: {json.dumps(family)}
 
 {properties}
 }}
@@ -424,6 +595,7 @@ LICENSE file of that commit. The repository has no NOTICE file.
 
 
 def outputs(root: Path, cache: Path) -> dict[Path, bytes]:
+    require_fonttools()
     sources = read_sources(root)
     verify_inter(root, sources)
     upstream = upstream_pins(sources)
@@ -435,7 +607,12 @@ def outputs(root: Path, cache: Path) -> dict[Path, bytes]:
         cache, upstream, upstream.license_file, upstream.license_sha256
     )
     check_no_notice(cache, upstream)
-    names = read_names(root, parse_codepoints(codepoints_data.decode("utf-8")))
+    try:
+        codepoints = parse_codepoints(codepoints_data.decode("utf-8"))
+    except UnicodeDecodeError as error:
+        message = f"{upstream.codepoints}: {error}"
+        raise Failure(message) from error
+    names = read_names(root, codepoints)
     subset_data, family = make_subset(font_data, names, upstream)
     return {
         FONTS / upstream.subset: subset_data,
@@ -444,36 +621,49 @@ def outputs(root: Path, cache: Path) -> dict[Path, bytes]:
     }
 
 
+def update(root: Path, files: dict[Path, bytes], *, check: bool) -> list[Path]:
+    """Write the outputs that differ (atomically), or with check only list them."""
+    stale = []
+    for relative, data in files.items():
+        path = root / relative
+        if path.is_file() and read_file(path) == data:
+            continue
+        stale.append(relative)
+        if not check:
+            write_atomically(path, data)
+            print(f"wrote {relative} ({len(data)} bytes)")
+    return stale
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--check", action="store_true", help="fail if a committed output is stale"
+    )
+    mode.add_argument(
+        "--verify-upstream",
+        action="store_true",
+        help="download Inter's release and check it against SOURCES.txt",
     )
     parser.add_argument(
         "--root", type=Path, default=REPO, help="the repository root (tests)"
     )
     parser.add_argument(
         "--cache",
-        help="upstream download cache (default $MOV_FONT_CACHE or ~/.cache/...)",
+        help="upstream download cache (default $MOV_FONT_CACHE, else $XDG_CACHE_HOME or ~/.cache, /metoceanviewer/upstream-fonts)",
     )
     args = parser.parse_args()
+    cache = cache_dir(args.cache)
     try:
-        files = outputs(args.root, cache_dir(args.cache))
-    except Failure as failure:
+        if args.verify_upstream:
+            verify_upstream_inter(args.root, cache)
+            return 0
+        stale = update(args.root, outputs(args.root, cache), check=args.check)
+    except (Failure, OSError) as failure:
         print(f"subset_icons: {failure}", file=sys.stderr)
         return 2
-    stale = []
-    for relative, data in files.items():
-        path = args.root / relative
-        if path.is_file() and path.read_bytes() == data:
-            continue
-        if args.check:
-            stale.append(relative)
-            continue
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        print(f"wrote {relative} ({len(data)} bytes)")
-    if stale:
+    if args.check and stale:
         print("stale (run tools/subset_icons.py):", *stale, sep="\n  ", file=sys.stderr)
         return 1
     return 0

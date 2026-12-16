@@ -3,19 +3,23 @@
 # ship from packaging/licenses/fonts/ (cmake/Packaging.cmake).
 #
 # tools/subset_icons.py reads this file: it downloads and verifies
-# [material-symbols-rounded] to make the icon subset, and --check verifies the
-# Inter files and both license texts against the checksums below.
+# [material-symbols-rounded] to make the icon subset; every run verifies the
+# vendored Inter files and license text against [inter], and
+# --verify-upstream (weekly in CI) Inter's release archive.
 
 [inter]
 version = 4.1
 license = OFL-1.1; the copyright line declares no Reserved Font Name
 url = https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
 sha256 = 9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e
-# extras/ttf/ in the archive, unmodified (weights 400, 500, 600).
+# The files taken from the archive, unmodified: <archive_dir>/<name> (weights
+# 400, 500, 600) and the license text.
+archive_dir = extras/ttf
+license_member = LICENSE.txt
 Inter-Regular.ttf = 40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82
 Inter-Medium.ttf = 97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872
 Inter-SemiBold.ttf = 78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3
-# LICENSE.txt in the archive, as packaging/licenses/fonts/Inter-OFL-1.1.txt.
+# license_member, as packaging/licenses/fonts/Inter-OFL-1.1.txt.
 license_sha256 = 262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a
 
 [material-symbols-rounded]

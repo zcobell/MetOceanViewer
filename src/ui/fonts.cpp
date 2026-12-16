@@ -3,7 +3,6 @@
 
 #include "mov/ui/fonts.hpp"
 
-#include <QDir>
 #include <QFont>
 #include <QFontDatabase>
 #include <QGuiApplication>
@@ -11,29 +10,19 @@
 #include <QStringList>
 #include <QUtf8StringView>
 #include <QtLogging>
+#include <span>
+#include <string_view>
 
 #include "mov/ui/app_identity.hpp"
 
 namespace mov::ui {
 
-namespace {
-
-// qt_add_qml_module puts RESOURCES under /qt/qml/<URI path>/, keeping their
-// path relative to the module's directory (src/ui/qml/design/CMakeLists.txt).
-[[nodiscard]] QString bundled_fonts_dir() {
-  return QStringLiteral(":/qt/qml/") +
-         QUtf8StringView{app_identity::qml_module}.toString() +
-         QStringLiteral("/Design/fonts");
-}
-
-}  // namespace
-
-FontRegistration register_fonts() {
+FontRegistration register_fonts(std::span<const std::string_view> files) {
   FontRegistration registration;
-  const QDir dir(bundled_fonts_dir());
-  for (const QString& name :
-       dir.entryList({QStringLiteral("*.ttf")}, QDir::Files, QDir::Name)) {
-    const QString path = dir.filePath(name);
+  const QString dir =
+      QUtf8StringView{app_identity::design_fonts_dir}.toString();
+  for (const std::string_view file : files) {
+    const QString path = dir + u'/' + QUtf8StringView{file}.toString();
     const int id = QFontDatabase::addApplicationFont(path);
     if (id < 0) {
       qWarning("Cannot load the bundled font %ls", qUtf16Printable(path));

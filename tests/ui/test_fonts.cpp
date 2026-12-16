@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 
+#include "mov/ui/app_identity.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/self_test.hpp"
 
@@ -113,8 +114,8 @@ TEST_CASE("The self-test's font check names what is missing") {
 TEST_CASE("Every icon of the Icons singleton is a glyph of the icon font") {
   static_cast<void>(register_again());
   QQmlEngine engine;
-  auto* const icons =
-      engine.singletonInstance<QObject*>("MetOceanViewer.Design", "Icons");
+  auto* const icons = engine.singletonInstance<QObject*>(
+      qstring(mov::ui::app_identity::design_module), "Icons");
   REQUIRE(icons != nullptr);
   CHECK(icons->property("fontFamily").toString() == symbols);
 

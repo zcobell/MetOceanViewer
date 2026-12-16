@@ -109,9 +109,11 @@ repos:
   # The icon font subset, Icons.qml and the icon font's notice are what
   # tools/subset_icons.py makes from icons.txt and the pins in SOURCES.txt;
   # it also verifies the vendored Inter files. It downloads the pinned
-  # upstream font once into ~/.cache/metoceanviewer/upstream-fonts (network
-  # needed once per pin). fontTools: the same version as
-  # tools/dev/requirements.txt (the subset's bytes depend on it).
+  # upstream font once into its cache ($MOV_FONT_CACHE, else
+  # ~/.cache/metoceanviewer/upstream-fonts; network needed once per pin).
+  # fontTools: FONTTOOLS in the script, equal in both hooks and in
+  # tools/dev/requirements.txt (the subset's bytes depend on it; the
+  # self-test checks the three pins).
   - id: icon-font
     name: icon font subset is current (tools/subset_icons.py --check)
     entry: python tools/subset_icons.py --check
@@ -124,7 +126,7 @@ repos:
     entry: python tools/test_subset_icons.py
     language: python
     additional_dependencies: [fonttools==4.69.1]
-    files: ^tools/(subset_icons|test_subset_icons)\.py$
+    files: ^(tools/(subset_icons|test_subset_icons)\.py|tools/dev/requirements\.txt|\.pre-commit-config\.yaml)$
     pass_filenames: false
   - id: lizard-self-test
     name: lizard counts and/or (self-test)

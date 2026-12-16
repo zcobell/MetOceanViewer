@@ -11,7 +11,9 @@
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QUtf8StringView>
 #include <QtEnvironmentVariables>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <sstream>
@@ -98,8 +100,8 @@ TEST_CASE("The self-test fails without the PROJ database") {
   std::ostringstream out;
   // Fonts as registered, so only the PROJ check fails.
   const mov::ui::FontRegistration fonts{
-      .families = {QStringLiteral("Inter"),
-                   QStringLiteral("Material Symbols Rounded")},
+      .families = {QUtf8StringView{mov::ui::body_font_family}.toString(),
+                   QUtf8StringView{mov::ui::icon_font_family}.toString()},
       .failed = {}};
   const bool passed = mov::ui::run_self_test(out, fonts);
   qunsetenv("MOV_PROJ_DATA");
@@ -110,17 +112,27 @@ TEST_CASE("The self-test fails without the PROJ database") {
   CHECK(out.str().find("(from MOV_PROJ_DATA)") != std::string::npos);
 }
 
-// The font check can fail: a package whose binary lacks a font (a resource
-// dropped from the Design module) must fail the smoke test. The check itself
-// is tested in test_fonts.cpp.
-TEST_CASE("The self-test fails without a bundled font") {
+// The font check can fail: a package whose binary lacks a font file (a
+// resource dropped from the Design module) must fail the smoke test, even
+// when the family survives in the other weights. Here the list names a weight
+// the module does not carry. The check itself is tested in test_fonts.cpp.
+TEST_CASE("The self-test fails when a bundled font file is missing") {
+  using namespace std::string_view_literals;
+  constexpr std::array files{"Inter-Regular.ttf"sv, "Inter-Thin.ttf"sv,
+                             "MaterialSymbolsRounded.ttf"sv};
+  QFontDatabase::removeAllApplicationFonts();
+  const mov::ui::FontRegistration fonts = mov::ui::register_fonts(files);
+  // Back to the application's fonts for the test cases that follow.
+  QFontDatabase::removeAllApplicationFonts();
+  static_cast<void>(mov::ui::register_fonts());
+
   std::ostringstream out;
-  const bool passed = mov::ui::run_self_test(
-      out, mov::ui::FontRegistration{.families = {QStringLiteral("Inter")},
-                                     .failed = {}});
+  const bool passed = mov::ui::run_self_test(out, fonts);
   INFO(out.str());
   CHECK_FALSE(passed);
-  CHECK(out.str().find("FAIL fonts: not registered: Material Symbols "
-                       "Rounded") != std::string::npos);
+  const std::string missing =
+      std::string{mov::ui::app_identity::design_fonts_dir} + "/Inter-Thin.ttf";
+  CHECK(out.str().find("FAIL fonts: cannot load " + missing) !=
+        std::string::npos);
   CHECK(out.str().find("self-test FAILED") != std::string::npos);
 }

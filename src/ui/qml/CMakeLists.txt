@@ -8,7 +8,9 @@
 # foreign registrations of app's types (../qml_types/), which are only
 # macros, so mov::warnings is not applied.
 
-# MetOceanViewer.Design: the design system's module (icons, fonts).
+# MetOceanViewer.Design: the design system's module (icons, fonts). Nothing
+# here imports it yet; when Main.qml or a control first does, link
+# mov_ui_design to mov_ui_qml below, so qmlcachegen and qmllint see its types.
 add_subdirectory(design)
 
 # Before qt_add_qml_module, which writes the qmldir.

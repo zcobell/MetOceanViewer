@@ -12,6 +12,15 @@
 
 # The QML module's URI: qml/CMakeLists.txt and app_identity.hpp.
 set(MOV_QML_MODULE_URI MetOceanViewer)
+# The design system's module (qml/design/) and the fonts it carries as
+# resources, named once: its RESOURCES and app_identity.hpp's
+# bundled_font_files, which register_fonts() loads, both come from here.
+# qt_add_qml_module puts RESOURCES under :/qt/qml/<URI as a path>/.
+set(MOV_DESIGN_QML_MODULE_URI ${MOV_QML_MODULE_URI}.Design)
+string(REPLACE "." "/" MOV_DESIGN_QML_MODULE_PATH "${MOV_DESIGN_QML_MODULE_URI}")
+set(MOV_BUNDLED_FONTS Inter-Regular.ttf Inter-Medium.ttf Inter-SemiBold.ttf MaterialSymbolsRounded.ttf)
+list(TRANSFORM MOV_BUNDLED_FONTS REPLACE "^(.+)$" "std::string_view{\"\\1\"}" OUTPUT_VARIABLE bundled_fonts_cxx)
+list(JOIN bundled_fonts_cxx ",\n    " MOV_BUNDLED_FONTS_CXX)
 add_subdirectory(qml)
 
 # mov_ui_qmlplugin, not just mov_ui_qml: the module is a static QML plugin, and

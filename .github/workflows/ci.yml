@@ -439,6 +439,10 @@ jobs:
   pre-commit:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    env:
+      # tools/subset_icons.py's download cache (the icon-font hooks), cached
+      # below.
+      MOV_FONT_CACHE: ${{ github.workspace }}/../upstream-fonts
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -456,6 +460,6 @@ jobs:
       # SHA-256 against SOURCES.txt; tools/subset_icons.py).
       - uses: actions/cache@v6
         with:
-          path: ~/.cache/metoceanviewer/upstream-fonts
+          path: ${{ env.MOV_FONT_CACHE }}
           key: upstream-fonts-${{ hashFiles('src/ui/qml/design/fonts/SOURCES.txt') }}
       - run: pre-commit run --all-files --show-diff-on-failure --color always

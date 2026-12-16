@@ -12,6 +12,7 @@
 #include <QUtf8StringView>
 #include <QVariant>
 #include <QVariantMap>
+#include <QtLogging>
 #include <cstdlib>
 #include <expected>
 #include <iostream>
@@ -101,6 +102,11 @@ int run_application(int& argc, char** argv) {
   const QGuiApplication application(argc, argv);
   prepare_process();
   const FontRegistration fonts = register_fonts();
+  // The application runs without them (Qt's fallback fonts), so a warning;
+  // the self-test fails on it.
+  if (const auto checked = check_fonts(fonts); not checked) {
+    qWarning("Bundled fonts: %s", checked.error().c_str());
+  }
   const SelfTestMode mode = self_test_mode(QGuiApplication::arguments());
   return mode == SelfTestMode::none ? run_main_window()
                                     : run_requested_self_test(mode, fonts);

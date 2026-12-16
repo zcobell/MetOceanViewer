@@ -36,8 +36,11 @@ if [[ $# -ne 1 || ! -f "$1" ]]; then
   exit 2
 fi
 package="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-# The input of the convert check, from the checkout this script is in.
-fixtures="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/fixtures/cli/utm15n"
+# The input of the convert check and the font notices, from the checkout
+# this script is in.
+checkout="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+fixtures="${checkout}/tests/fixtures/cli/utm15n"
+font_notices="${checkout}/packaging/licenses/fonts"
 [[ -f "${fixtures}/fort.61" ]] || { echo "smoke-test: no ${fixtures}/fort.61" >&2; exit 2; }
 render="${MOV_SMOKE_RENDER:-1}"
 work="$(mktemp -d)"
@@ -86,12 +89,15 @@ native_path() {
 }
 
 # The notices a package must carry in its license directory <docdir>
-# (docs/packaging.md, Notices): spot checks of the application's own and the
-# bundled fonts' (cmake/Packaging.cmake installs them).
+# (docs/packaging.md, Notices): the application's license, and the bundled
+# fonts' notices exactly as packaging/licenses/fonts/ in this checkout has
+# them (cmake/Packaging.cmake installs them).
 check_notices() {
   local notice
-  for notice in LICENSE third-party/fonts/Inter-OFL-1.1.txt third-party/fonts/MaterialSymbols-Apache-2.0.txt; do
-    [[ -s "$1/${notice}" ]] || fail "no ${notice} in the package's license directory ($1)"
+  [[ -s "$1/LICENSE" ]] || fail "no LICENSE in the package's license directory ($1)"
+  for notice in README.txt Inter-OFL-1.1.txt MaterialSymbols-Apache-2.0.txt; do
+    cmp -s "${font_notices}/${notice}" "$1/third-party/fonts/${notice}" ||
+      fail "third-party/fonts/${notice} in the package ($1) is missing or differs from ${font_notices}"
   done
   echo "notices: present in $1"
 }
@@ -175,7 +181,9 @@ case "${package}" in
       fail "no display and no xvfb-run: cannot test the xcb platform"
     fi
     QT_QPA_PLATFORM=offscreen run_self_test --self-test "${package}"
-    (cd "${work}" && "${package}" --appimage-extract >/dev/null)
+    # Only the license directory (the runtime takes one pattern).
+    (cd "${work}" && "${package}" --appimage-extract 'usr/share/doc/metoceanviewer/*' >/dev/null) ||
+      fail "--appimage-extract of usr/share/doc/metoceanviewer failed"
     check_notices "${work}/squashfs-root/usr/share/doc/metoceanviewer"
     # The tool: as the first argument, and through a link of its name (the
     # AppImage runtime passes the name it was started by in ARGV0).

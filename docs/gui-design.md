@@ -1470,7 +1470,13 @@ reviewers listed.
 - `Tokens` (replacing `Theme.qml`) with its `dark` and `frosted` inputs; `Appearance` with the
   theme preference, read and written through `SettingsStore` (G5); `TextLabel`, `NumberLabel`,
   `Icon`; the `qml_plain_text` gate.
-- Tests: contrast; scheme cases through `Appearance`; gate twin.
+- Tests: contrast; scheme cases through `Appearance`; gate twin; `Tokens`' body size equals
+  `ui::body_font_pixel_size`, the application font `register_fonts()` sets (G3b), or is
+  taken from it.
+- The Controls style is chosen by import: the application's QML imports
+  `QtQuick.Controls.Basic` (D49, D80), and nothing sets a style at run time. G3b's
+  `tests/ui/test_default_font.cpp` pins that a `Text` and a Basic `Label` default to the body
+  font; Templates-based controls keep that test true or extend it.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 
 **G3b — fonts and licenses.** S (2).
