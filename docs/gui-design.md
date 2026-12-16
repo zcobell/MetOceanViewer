@@ -201,8 +201,13 @@ design change never touches what the CLI links (D77).
 | `io` | `format_point_features`, a GeoJSON writer (§5.2). The CO-OPS prediction-list parser keeps name and position (GC). |
 | `providers` | GP: `SerialQueue` (§3.4); `cancel_unfinished` and `run_guarded`, moved from `src/cli/qt/session.hpp:79-103`; cache hits finished on the Network's thread; `CatalogStore::refresh` reworked (§4.5) |
 | `view` | `StationRef` and `LayerId`; each type's default visibility (§5.2); the marker radius table and `pick` (§5.3); `build_station_payload` (§5.2); time-range presets; CO-OPS product menu rows; palette slots; `resolve_dark` and `frosting_enabled` (§6); `parse_user_settings` and `serialize_user_settings` (§4.10); the watchdog decision (§6.5) |
-| `app` | composition objects and view-models (§4), `SettingsStore`, `SettingsWriter`, `SecretStore`, `Clock` and timers, search folding, messages; `configure_projection_data`, moved from `ui` as its header asks (`src/ui/include/mov/ui/startup.hpp:37-39`) |
+| `app` | composition objects and view-models (§4), `SettingsStore`, `SettingsWriter`, `SecretStore`, `Clock` and timers, search folding, messages |
 | `ui` | QML modules `MetOceanViewer.Design` and `MetOceanViewer`; the composition function; font registration; `QML_FOREIGN` registrations; map glue (`SpriteAtlas`, style expressions, `css()`); `RenderEnvironment` and the frame watchdog |
+
+The packaged-`proj.db` startup step, which `ui` and the CLI each had, lives in `io`
+(`io::use_projection_data_dir_if_present`), not in `app` as revision 2 planned: the CLI calls
+it too, and the CLI may not link `app`. Each executable still finds its own packaged directory
+from its own identity constants.
 
 Rule for reviewers: a function that needs no `QObject`, signal or Qt type goes down. Domain
 rules go to `core`; presentation rules go to `view`. `app` converts, schedules and holds
@@ -255,10 +260,16 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
   `QmlIntegration` by prefix. A case in `tests/cmake/layering` links `Qt6::Qml` into an `app`
   target and must fail the configure.
 - **Include rule.** `CheckQtFreeSources.cmake` becomes `CheckQtIncludes.cmake`. It still
-  rejects every Qt include in the Qt-free layers. For `app` it rejects module-qualified
-  includes of the forbidden modules: `<Qt(Gui|Qml|QmlIntegration|Quick|QuickControls2|QuickTemplates2|Location|Positioning|Widgets|Graphs)(/[^>]*)?>`.
-  Class headers such as `<QColor>` need no rule: their directories are not on `app`'s include
-  path, so they fail to compile. `tests/cmake/qt_include` gains an `app` case.
+  rejects every Qt include in the Qt-free layers. For `app` and `tests/app` it is an
+  allow-list: a module-qualified include `[<"](Qt[A-Za-z0-9]*)(/|[>"])` fails unless its whole
+  module name is in `MOV_LAYER_app_QT_ALLOWED` (`Core`, `Concurrent`), so `QtQmlModels` and
+  `QtCoreXyz` fail too. Class headers such as `<QColor>` need no rule: their directories are
+  not on `app`'s include path, so they fail to compile. `tests/cmake/qt_include` gains an
+  `app` case. The `app_qt_includes` test is a text scan and runs in every build.
+- **`view` and `providers`.** `MOV_LAYER_view_MAY_NOT_LINK providers` names the rule the
+  Qt-free check implied. A layer's pattern also covers its suffixed targets (`mov_ui_qml`,
+  `mov_ui_qmlplugin`, `mov_cli_qt`). `mov_app_tests` and `mov_test_manual_time` are held to
+  `app`'s link rule.
 - **`qml_plain_text`** (S10, with a `_rejects_violations` twin):
   - Outside `src/ui/qml/design/`, it rejects any element whose type is exactly `Text`,
     `Label`, `TextEdit` or `TextArea` (matched as `(^|[\s{:;])(Text|Label|TextEdit|TextArea)\s*\{`;
@@ -342,7 +353,7 @@ and never cancel through a chain.
 `ui::run_application(argc, argv)`, called by `main()`, composes the application:
 
 ```text
-QGuiApplication; read settings (D87); fonts; graphics API
+graphics API; QGuiApplication; read settings (D87); fonts
 AppServices  (owner; seen only by run_application)
   Clock + TimerSource, SettingsStore, SettingsWriter(SerialQueue), SecretStore,
   NetcdfQueue(SerialQueue), Network(QnamTransport), Coops/Usgs/NdbcProvider,
@@ -354,9 +365,26 @@ AppState     (composition only: owns the view-models, holds no logic)
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
 
+- **Graphics API first.** Qt requires `QQuickWindow::setGraphicsApi` before the first
+  `QQuickWindow`. `run_application` and the Qt tests' `main()` call `select_graphics_api()`
+  before the `QGuiApplication`, as Qt's documentation advises ("early in their main()").
+- **`ui::CompositionRoot`** holds `AppServices`, `AppState` and the engine as members.
+  `AppState`'s constructor takes `AppStateServices{.clock, .timer_source, …}`: references into
+  `AppServices`, which the root passes. A service joins that struct when the first view-model
+  needs it. `load_main_window()` returns `expected<QQuickWindow*, QString>` and refuses a
+  second call. `run_application` reads `select_graphics_api(); QGuiApplication;
+  prepare_process();` then `run_requested_self_test(mode)` or `run_main_window()`; both end in
+  the application's one `exec()`.
 - **Destruction order:** first the engine, then `AppState` (the view-models), then
-  `AppServices`. `AppServices` destroys the `Network` first, which shuts its jobs down before
-  its transport (PD §6.4), and the serial queues last.
+  `AppServices`. `AppServices`' members are destroyed in reverse order of declaration, so the
+  declaration order is the teardown order of §3.4. A member that owns a `SerialQueue` gets its
+  teardown steps in an explicit destructor body. The `Network` is declared after the members it
+  uses, so it goes first and shuts its jobs down before its transport (PD §6.4).
+- **Tests with a fake transport behind the real window** (the offline and quit tier of §8)
+  need an injection seam. It will be a `CompositionRoot(AppServicesOptions)` constructor, where
+  the options carry the transport factory, the clock and timer source, and the directories,
+  as `cli::qt::RunnerConfig` does for the CLI. Not built in G0; the first test that needs it
+  adds it.
 - **Cancellation on destruction:** a view-model's destructor does not need `cancelChain()`.
   Destroying the context drops its continuations, and the `Network`'s destruction cancels
   the jobs.
@@ -736,13 +764,17 @@ cache settings, secrets, and the harmonics file (with H9).
 
 ### 4.11 Clock and timers; the release check
 
-**`app::Clock`** follows `Network`'s scheme
+**`app::Clock`**: the application's is `SteadyWallClock`, which follows `Network`'s scheme
 (`src/providers/include/mov/providers/network.hpp:61-66, 106-112`): a base reading,
-`NetworkOptions::clock_start` when set, advanced by the steady clock.
+`NetworkOptions::clock_start` when set, advanced by the steady clock. When the `Network` joins
+`AppServices`, it is made with `clock_start = clock.now()` from `AppServices`' clock, so the
+app has one "now".
 
 **`app::TimerSource`** creates single-shot timers:
 - **`QtTimerSource`** uses `QTimer`;
-- **`ManualTimerSource`**, for tests, fires when the test advances it.
+- **`mov::test::ManualTime`** (`tests/support`, linked as `mov::test_manual_time`), for tests,
+  is both the `Clock` and the `TimerSource`. Its timers fire when the test advances it, and
+  time never goes back, even when a callback advances it again.
 
 Every view-model that waits takes one: `SelectionFetch` (stall), `NotificationListModel`
 (expiry), `SettingsWriter` (debounce), `MapCamera` (settle), `CatalogStartup` (keychain
@@ -1235,7 +1267,7 @@ The approved mockup, described:
 | Tier | What | Label |
 |---|---|---|
 | `core`, `io`, `view` | `PointIndex` against brute force on seeded random sets: duplicates, poles, the antimeridian, empty, one point. `distance` and bearing tables. Mercator round trip. GeoJSON goldens, parsed back with nlohmann. Payload invariant on every catalog fixture. `station_types` tables. `pick` with overlaps, ties and disabled types. Radius table monotone. Presets. Menu rows against `offered` (`STATIC_REQUIRE`). `make_request` and every `QueryProblem`. `resolve_dark`, `frosting_enabled` and `watchdog_trips` truth tables. `parse_user_settings` and `serialize_user_settings` round trip, and each bad value. | every preset; 90 % gate |
-| `app` view-models | Built over `AppServices` parts, with a `FakeTransport` replaying cassettes and a `ManualTimerSource`, under `QCoreApplication`. Selection fetch per provider. Reselection cancels: the job's exchange aborts and `Network::live_jobs() == 0` after `drive`. A stale result is dropped (counter). Stall, Cancel (restore and `Cancelled`), Retry. Units or zone change without a refetch. USGS series then data, cancelled in either stage. `adopt` emits nothing. Startup and refresh. Favorites resolution. Search ranking. Settings writer: debounce, flush, failure, quit. Toasts: expiry, cap, sticky errors, actions after the source is gone, withdrawal. Add data statuses and the silent rule. | `qt`, every CI OS |
+| `app` view-models | Built over `AppServices` parts, with a `FakeTransport` replaying cassettes and a `mov::test::ManualTime`, under `QCoreApplication`. Selection fetch per provider. Reselection cancels: the job's exchange aborts and `Network::live_jobs() == 0` after `drive`. A stale result is dropped (counter). Stall, Cancel (restore and `Cancelled`), Retry. Units or zone change without a refetch. USGS series then data, cancelled in either stage. `adopt` emits nothing. Startup and refresh. Favorites resolution. Search ranking. Settings writer: debounce, flush, failure, quit. Toasts: expiry, cap, sticky errors, actions after the source is gone, withdrawal. Add data statuses and the silent rule. | `qt`, every CI OS |
 | QML | `mov::test::QuickHarness` (D72) loads a component in a fresh offscreen engine. It sends key and mouse events with `QCoreApplication::sendEvent` (§2.1: `QTest` helpers call `processEvents`), dumps the `QAccessibleInterface` tree, and waits only through `drive_until`. One test per control (the checklist of §6.4). Panels with real view-models: Query reflects capabilities, Data type rows and counts, search keyboard flow, `ModalHost` focus return. | `qt` |
 | Drops | Drags injected with `QWindowSystemInterface::handleDrag`/`handleDrop` (`Qt6::GuiPrivate`, tests only): files on the map, mixed URLs, text refused, a folder refused, a drop with the dialog open, a drop on the scrim. | `qt` |
 | Contrast | WCAG ratios of §6.1 from the loaded `Tokens`, in both themes | `qt` |
@@ -1246,7 +1278,7 @@ The approved mockup, described:
 
 - **Async in tests.** Only `drive` and `drive_until` turn the event loop (PD §10.2), and
   completions are ordered by `FakeTransport::complete`.
-- **Moved in G0.** `FakeTransport`, the cassettes and `provider_test_support` move from
+- **Moved in GP.** `FakeTransport`, the cassettes and `provider_test_support` move from
   `tests/providers` to `tests/support`.
 - **Performance is measured, never assumed.** Hidden benchmarks (`"[.][benchmark]"`, run in
   a Release build by name) cover the index against brute force, GeoJSON and payload builds per
@@ -1275,6 +1307,8 @@ reviewers listed.
   task.
 - `CatalogStore::refresh` takes `shared_ptr<const Catalog>` and returns the build head apart
   from the settled result (§4.5).
+- The test-support move of §8: `FakeTransport`, the cassettes and `provider_test_support` to
+  `tests/support`.
 - Root-cause the 6.11.3 `cancelChain` deadlock (`session.hpp:92-103`), and record whether
   rule 2 of §3.4 is enough or a Qt bug report is needed.
 - Tests: `[stress]` for both chain shapes; queue order, priority, `clear`, stop token,
@@ -1298,8 +1332,8 @@ reviewers listed.
 - `qt_extract_metatypes` and the `QML_FOREIGN` pattern proven on one object type and one value
   type.
 - `ui::run_application` with the destruction order; `AppState` (composition only).
-- `Clock` and `TimerSource`; `configure_projection_data` moved.
-- `QuickHarness`; the test-support move.
+- `Clock` and `TimerSource`; the packaged-`proj.db` step in one place (`io`, §3.1).
+- `QuickHarness`.
 - Tests: layering and include twins; the harness self-test; the skeleton's `tests/ui` stays
   green.
 - Reviewers: architecture-clarity-reviewer (lead), jason-turner (CMake), uncle-bob-martin.
@@ -1579,7 +1613,7 @@ Each is applied when the work package that builds it lands, not with this page.
 | `docs/cli.md` §4 | `stations list` lists every station type, prediction-only CO-OPS stations included, and gains `--type T[,T...]` (tokens of §5.2) and a `types` column; §3 gains `fetch --progress` | GC, G15 |
 | `docs/packaging.md` Notices, Keep in sync | Font license files | G3b |
 | `CLAUDE.md` Build | The `view` layer; the `app` link and include rules; the QML harness; `qml_plain_text`; `tools/subset_icons.py` | G0, G3a, G3b |
-| `src/ui/include/mov/ui/startup.hpp:37-39` | The comment on moving `configure_projection_data` is done | G0 |
+| `src/ui/include/mov/ui/startup.hpp:37-39` | The comment on moving `configure_projection_data` is done: the step is `io::use_projection_data_dir_if_present` (§3.1) | G0 |
 
 ---
 

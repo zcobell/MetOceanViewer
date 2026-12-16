@@ -188,20 +188,29 @@ add_custom_target(live_api_tests)
 add_subdirectory(core)
 add_subdirectory(io)
 add_subdirectory(fetch)
+add_subdirectory(view)
 add_subdirectory(cli)
 add_subdirectory(live)
 if(MOV_ENABLE_QT)
     add_subdirectory(providers)
+    add_subdirectory(app)
     add_subdirectory(ui)
 endif()
 
-# core, io and fetch stay Qt-free at the source level too; cmake/Layering.cmake
-# guards the link level.
+# The Qt-free layers (core, io, fetch, view) stay Qt-free at the source level
+# too; cmake/Layering.cmake guards the link level.
 mov_qt_free_source_dirs(qt_free_dirs)
 add_test(
     NAME qt_free_sources
+    COMMAND ${CMAKE_COMMAND} "-DMOV_SOURCE_DIRS=${qt_free_dirs}" -P "${PROJECT_SOURCE_DIR}/cmake/CheckQtIncludes.cmake"
+)
+# app and its tests include only Qt Core and Concurrent by module path. A
+# text scan, so it runs in every build, Qt or not.
+add_test(
+    NAME app_qt_includes
     COMMAND
-        ${CMAKE_COMMAND} "-DMOV_SOURCE_DIRS=${qt_free_dirs}" -P "${PROJECT_SOURCE_DIR}/cmake/CheckQtFreeSources.cmake"
+        ${CMAKE_COMMAND} "-DMOV_SOURCE_DIRS=${PROJECT_SOURCE_DIR}/src/app;${PROJECT_SOURCE_DIR}/tests/app"
+        "-DMOV_ALLOWED_QT_MODULES=${MOV_LAYER_app_QT_ALLOWED}" -P "${PROJECT_SOURCE_DIR}/cmake/CheckQtIncludes.cmake"
 )
 
 # Names in mov::core::detail are core-private (detail/core_key.hpp): no other

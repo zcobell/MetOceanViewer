@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 Zach Cobell
+
+# mov_view: the presentation rules of the application (docs/gui-design.md
+# §3.1, decision 77): what is shown and how, as pure functions over values.
+# Qt-free, under the 90 % coverage gate of core, io and fetch; it may link
+# core, io and fetch (cmake/Layering.cmake). app links it; the CLI does not,
+# so a design change never touches what the CLI links. Header-only until a
+# rule needs a source file.
+
+mov_add_module(view)

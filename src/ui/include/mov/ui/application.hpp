@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QQmlApplicationEngine>
+#include <QString>
+#include <QVariantMap>
+#include <expected>
+
+#include "mov/app/app_services.hpp"
+#include "mov/app/app_state.hpp"
+
+class QQuickWindow;
+
+namespace mov::ui {
+
+/// The application's objects (docs/gui-design.md §4.1): AppServices, then
+/// AppState, then the QML engine, made in that order and destroyed in the
+/// reverse, as members are. The engine goes first, and with it every QML
+/// object that refers to AppState; then AppState; then AppServices, whose
+/// services AppState was given.
+class CompositionRoot {
+ public:
+  CompositionRoot();
+  CompositionRoot(const CompositionRoot&) = delete;
+  CompositionRoot& operator=(const CompositionRoot&) = delete;
+  CompositionRoot(CompositionRoot&&) = delete;
+  CompositionRoot& operator=(CompositionRoot&&) = delete;
+  ~CompositionRoot();
+
+  /// Loads the main window (app_identity::qml_module, main_window_type)
+  /// with its required property app_identity::main_window_state_property
+  /// set to the AppState, and any other initial `properties` (the GUI tests
+  /// and the render self-test set basemapStyle). Once per root: a second
+  /// call fails. Returns the window, or why it did not load (the QML
+  /// errors themselves are logged).
+  [[nodiscard]] std::expected<QQuickWindow*, QString> load_main_window(
+      QVariantMap properties = {});
+
+  [[nodiscard]] QQmlApplicationEngine& engine() noexcept { return engine_; }
+  [[nodiscard]] app::AppState& state() noexcept { return state_; }
+
+ private:
+  app::AppServices services_;
+  app::AppState state_;
+  QQmlApplicationEngine engine_;
+  bool loaded_ = false;
+};
+
+/// The application, called by main(): the startup steps
+/// (mov/ui/startup.hpp), then either the --self-test the command line asks
+/// for (mov/ui/self_test.hpp) or the main window, and the event loop.
+/// Returns the exit code.
+[[nodiscard]] int run_application(int& argc, char** argv);
+
+}  // namespace mov::ui

@@ -14,7 +14,6 @@
 #include <QIcon>
 #include <QImage>
 #include <QPointer>
-#include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickWindow>
@@ -25,6 +24,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
+#include <QUtf8StringView>
 #include <QVariantMap>
 #include <algorithm>
 #include <array>
@@ -47,6 +47,7 @@
 #include "mov/io/netcdf_library.hpp"
 #include "mov/io/projection.hpp"
 #include "mov/ui/app_identity.hpp"
+#include "mov/ui/application.hpp"
 #include "mov/ui/startup.hpp"
 
 #if defined(_WIN32)
@@ -64,10 +65,6 @@ using namespace std::chrono_literals;
 
 // A check's outcome: a detail to print on success, the reason on failure.
 using Outcome = std::expected<std::string, std::string>;
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 // The maplibre plugin file Qt's plugin search would find, for the report.
 [[nodiscard]] std::optional<QString> maplibre_plugin_file() {
@@ -110,8 +107,8 @@ using Outcome = std::expected<std::string, std::string>;
 [[nodiscard]] Outcome check_main_qml() {
   QQmlEngine engine;
   QQmlComponent component(&engine);
-  component.loadFromModule(to_qstring(app_identity::qml_module),
-                           to_qstring(app_identity::main_window_type));
+  component.loadFromModule(QUtf8StringView{app_identity::qml_module},
+                           QUtf8StringView{app_identity::main_window_type});
   if (not component.isReady()) {
     return std::unexpected{component.errorString().trimmed().toStdString()};
   }
@@ -286,7 +283,7 @@ bool run_self_test(std::ostream& out) {
   return passed;
 }
 
-bool start_render_self_test(QQmlApplicationEngine& engine, std::ostream& out) {
+bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
   // The style file lives as long as the check (the lambda below holds it).
   auto style_dir = std::make_shared<QTemporaryDir>();
   const QString style_path = style_dir->filePath(QStringLiteral("style.json"));
@@ -300,14 +297,15 @@ bool start_render_self_test(QQmlApplicationEngine& engine, std::ostream& out) {
     return false;
   }
   style.close();
-  engine.setInitialProperties({{QStringLiteral("basemapStyle"),
-                                QUrl::fromLocalFile(style_path).toString()}});
-  if (not load_main_window(engine)) {
-    out << "FAIL map renders: the main window did not load\n" << std::flush;
+  const auto loaded =
+      root.load_main_window({{QStringLiteral("basemapStyle"),
+                              QUrl::fromLocalFile(style_path).toString()}});
+  if (not loaded) {
+    out << "FAIL map renders: " << loaded.error().toStdString() << '\n'
+        << std::flush;
     return false;
   }
-  const QPointer<QQuickWindow> window =
-      qobject_cast<QQuickWindow*>(engine.rootObjects().constFirst());
+  const QPointer<QQuickWindow> window = *loaded;
 
   // Polled from the event loop (no nested loop): MapLibre draws the colour
   // on its first frames after the map is ready, and a later re-render may
@@ -315,7 +313,7 @@ bool start_render_self_test(QQmlApplicationEngine& engine, std::ostream& out) {
   // passes.
   QElapsedTimer elapsed;
   elapsed.start();
-  auto* const poll = new QTimer(&engine);  // owned by the engine
+  auto* const poll = new QTimer(&root.engine());  // owned by the engine
   QObject::connect(
       poll, &QTimer::timeout, poll, [poll, window, style_dir, elapsed, &out] {
         constexpr auto deadline = 30s;
