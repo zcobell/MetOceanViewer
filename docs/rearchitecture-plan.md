@@ -864,6 +864,11 @@ style A). The mockups are not in the repository.
     rule drops a station with no station type (for example, no active sensor and only
     subordinate high/low predictions), whichever list it came from; the drop is counted
     in the build log. `--type` defaults to all of the provider's types.
+92. **A USGS site is current when one of its series has data within 30 days (decided
+    2026-12-16, GV).** A series is current when it has no last day, or a last day at most
+    30 days before the day the catalog was generated; a site with no current series is
+    drawn dimmed on the map. The rule lives in `core` beside `station_types`, so the CLI
+    can use it.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
