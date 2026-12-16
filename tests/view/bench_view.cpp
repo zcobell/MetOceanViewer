@@ -80,3 +80,48 @@ TEST_CASE("a pick over the three provider layers", "[.][benchmark][view]") {
     };
   }
 }
+
+TEST_CASE("a pick zoomed out, where the reach holds thousands of stations",
+          "[.][benchmark][view]") {
+  const auto coops = payload_of(snapshot("noaa_coops"));
+  const auto usgs = payload_of(snapshot("usgs"));
+  const auto ndbc = payload_of(snapshot("ndbc"));
+  const auto shown = view::default_shown_types;
+  const std::array layers{
+      view::PickLayer{.payload = coops,
+                      .enabled = shown,
+                      .kind = view::MarkerKind::station},
+      view::PickLayer{
+          .payload = ndbc, .enabled = shown, .kind = view::MarkerKind::station},
+      view::PickLayer{
+          .payload = usgs, .enabled = shown, .kind = view::MarkerKind::station},
+      view::PickLayer{.payload = coops,
+                      .enabled = shown,
+                      .kind = view::MarkerKind::prediction}};
+  struct Place {
+    const char* name;
+    core::Location location;
+  };
+  for (const Place& place :
+       {Place{.name = "Washington DC",
+              .location = *core::Location::make({.lat = 38.9, .lon = -77.04})},
+        Place{.name = "Mobile Bay",
+              .location = *core::Location::make({.lat = 30.4, .lon = -88.0})}}) {
+    const auto pointer = core::to_mercator(place.location);
+    for (const double zoom : {0.0, 1.0, 2.0, 3.0}) {
+      const auto scale = mov::test::view::scale_at(zoom);
+      // k: the stations within the tolerance of the pointer, all layers.
+      std::size_t k = 0;
+      for (const view::PickLayer& layer : layers) {
+        layer.payload.get().index().for_each_within(
+            pointer, scale.distance_of(view::pick_tolerance),
+            [&k](const core::Neighbor&) { ++k; });
+      }
+      BENCHMARK(std::string{"pick at zoom "} +
+                std::to_string(static_cast<int>(zoom)) + " over " +
+                place.name + ", k = " + std::to_string(k)) {
+        return view::pick(layers, pointer, scale, view::pick_tolerance);
+      };
+    }
+  }
+}
