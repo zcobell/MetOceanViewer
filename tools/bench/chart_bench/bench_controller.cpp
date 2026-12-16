@@ -294,11 +294,11 @@ void print_line(const QJsonObject& object) {
       << std::flush;
 }
 
-[[nodiscard]] QJsonObject line_head(QString kind) {
+[[nodiscard]] QJsonObject line_head(const QString& kind) {
   QJsonObject line = system_json();
   line.insert("tool", QStringLiteral("chart_bench"));
   line.insert("format", json_format);
-  line.insert("kind", std::move(kind));
+  line.insert("kind", kind);
   return line;
 }
 
@@ -666,9 +666,10 @@ D69Input BenchController::d69_input(
       .p95_interval_ms = interval ? interval->p95 : 0.0};
 }
 
-void BenchController::print_error(QString error, const QString& detail) {
+void BenchController::print_error(const QString& error,
+                                  const QString& detail) {
   QJsonObject line = line_head(QStringLiteral("error"));
-  line.insert("error", std::move(error));
+  line.insert("error", error);
   if (not detail.isEmpty()) {
     line.insert("detail", detail);
   }

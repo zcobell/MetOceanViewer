@@ -7,7 +7,6 @@
 
 #include "stall_monitor.hpp"
 
-using mov::bench::Checkpoint;
 using mov::bench::stall_line;
 using mov::bench::StallMonitor;
 

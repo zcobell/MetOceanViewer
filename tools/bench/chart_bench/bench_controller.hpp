@@ -126,7 +126,7 @@ class BenchController : public QObject {
   void end(ExitCode code);
   void set_phase(Phase phase);
   void show_pose(std::size_t frame, std::size_t total);
-  void print_error(QString error, const QString& detail);
+  void print_error(const QString& error, const QString& detail);
   [[nodiscard]] const Scenario& scenario() const;
   [[nodiscard]] Parts parts() const;
   [[nodiscard]] Checkpoint checkpoint() const;
