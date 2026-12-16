@@ -12,6 +12,8 @@
 //   with `context` on the same thread and returns the KeptChain.
 // - KeptChain::cancel(): stops the fetch unless the chain has finished.
 // - Head<T>::progress(): the fetch's progress, read-only (progress.hpp).
+// - keep(head, context, f, on_progress): keep() with the progress watched
+//   until the result or the cancel, and never after either.
 //
 // A future of a pool task (run_guarded, CatalogStore::load, a
 // SerialQueue's Posted) is not a Head, so it cannot be kept, and a chain
@@ -89,10 +91,12 @@ class KeptChain {
   KeptChain& operator=(const KeptChain&) = delete;
   KeptChain(KeptChain&& other) noexcept
       : chain_{std::exchange(other.chain_, std::nullopt)},
-        thread_{other.thread_} {}
+        thread_{other.thread_},
+        watch_{std::move(other.watch_)} {}
   KeptChain& operator=(KeptChain&& other) noexcept {
     chain_ = std::exchange(other.chain_, std::nullopt);
     thread_ = other.thread_;
+    watch_ = std::move(other.watch_);
     return *this;
   }
   ~KeptChain() = default;
@@ -111,12 +115,19 @@ class KeptChain {
   ///
   /// "Unfinished" is isFinished() alone: QFuture::isValid() is false for a
   /// continuation that has not started, the very chain to cancel.
+  ///
+  /// A chain kept with a progress callback also stops its progress: no
+  /// change is delivered after cancel(), queued ones included.
   void cancel() {
     if (not chain_) {
       return;
     }
     if (QThread::currentThread() != thread_) {
       qFatal("KeptChain::cancel: on another thread than keep()'s");
+    }
+    if (watch_) {
+      *watch_ = ProgressWatch{};
+      watch_.reset();
     }
     if (not chain_->isFinished()) {
       chain_->cancelChain();
@@ -131,6 +142,9 @@ class KeptChain {
 
   std::optional<QFuture<void>> chain_;
   const QThread* thread_{nullptr};
+  /// The progress watch of keep(head, context, f, on_progress), shared with
+  /// the stage, which releases it before calling f; null otherwise.
+  std::shared_ptr<ProgressWatch> watch_;
 };
 
 namespace detail {
@@ -150,6 +164,12 @@ struct HeadAccess {
   template <class T>
   [[nodiscard]] static const QThread* thread(const Head<T>& head) noexcept {
     return head.thread_;
+  }
+  /// `chain` holding `watch` too, so that cancel() releases it.
+  [[nodiscard]] static KeptChain with_watch(
+      KeptChain chain, std::shared_ptr<ProgressWatch> watch) noexcept {
+    chain.watch_ = std::move(watch);
+    return chain;
   }
   [[nodiscard]] static KeptChain kept(QFuture<void> chain,
                                       const QThread* thread) noexcept {
@@ -177,6 +197,29 @@ template <class T, class F>
   QFuture<void> chain =
       detail::HeadAccess::future(std::move(head)).then(&context, std::move(f));
   return detail::HeadAccess::kept(std::move(chain), here);
+}
+
+/// keep(), with the fetch's progress delivered to `on_progress` on
+/// `context` (ProgressView::watch) until the stage runs or the chain is
+/// cancelled, and never after: the stage releases the watch before it calls
+/// `f`, and KeptChain::cancel() releases it too. So no progress arrives
+/// after `f` or the cancel, a change queued before either included.
+/// Destroying the KeptChain without cancel() leaves the watch to the stage.
+///
+/// The thread rules are keep()'s and ProgressView::watch's.
+template <class T, class F, class P>
+  requires std::is_void_v<std::invoke_result_t<F&, QFuture<T>>> and
+           std::is_invocable_v<P&, fetch::Progress>
+[[nodiscard]] KeptChain keep(Head<T> head, QObject& context, F f,
+                             P on_progress) {
+  auto watch = std::make_shared<ProgressWatch>(
+      head.progress().watch(context, std::move(on_progress)));
+  KeptChain chain = keep(std::move(head), context,
+                         [watch, f = std::move(f)](QFuture<T> future) mutable {
+                           *watch = ProgressWatch{};
+                           f(std::move(future));
+                         });
+  return detail::HeadAccess::with_watch(std::move(chain), std::move(watch));
 }
 
 }  // namespace mov::providers

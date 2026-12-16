@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/app/message.hpp"
+#include "mov/app/to_message.hpp"
 
 #include <QString>
 #include <QStringList>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <format>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -58,18 +61,38 @@ namespace {
   return QStringLiteral("An internal error stopped it.");
 }
 
+/// What the app was doing with the settings file.
+enum class FileUse : std::uint8_t { read, write };
+
+[[nodiscard]] std::string_view verb(FileUse use) noexcept {
+  switch (use) {
+    case FileUse::read:
+      return "read";
+    case FileUse::write:
+      break;
+  }
+  return "write";
+}
+
+/// Why the settings file could not be read or written.
 [[nodiscard]] QString file_fault_body(SettingsFileFault fault,
                                       const std::filesystem::path& file,
-                                      std::string_view verb) {
+                                      FileUse use) {
   const std::string path = fetch::printable_path(file);
   switch (fault) {
     case SettingsFileFault::access:
-      return text(std::format("MetOceanViewer may not {} {}.", verb, path));
+      return text(std::format("MetOceanViewer cannot {} {}.", verb(use), path));
     case SettingsFileFault::format:
       break;
   }
-  return text(std::format(
-      "The file {} is not a settings file MetOceanViewer can {}.", path, verb));
+  return text(
+      std::format("The file {} is not a settings file MetOceanViewer can {}.",
+                  path, verb(use)));
+}
+
+/// The title of every message about a file the app could not read.
+[[nodiscard]] QString file_not_read() {
+  return QStringLiteral("The file could not be read");
 }
 
 [[nodiscard]] QString refused_body(const io::RefreshRefused& refused) {
@@ -122,9 +145,8 @@ namespace {
 }
 
 [[nodiscard]] QString problem_line(const view::SettingProblem& problem) {
-  const auto& rejected = std::get<view::SettingRejected>(problem.what);
-  const std::string value = fetch::printable(rejected.value);
-  switch (rejected.fault) {
+  const std::string value = fetch::printable(problem.value);
+  switch (problem.fault) {
     case view::ValueFault::unreadable:
       return text(std::format("{}: \"{}\" is not one of its values",
                               fetch::printable(problem.key), value));
@@ -144,7 +166,7 @@ Message to_message(const fetch::Failure& failure) {
 }
 
 Message to_message(const io::Error& error) {
-  return Message{.title = QStringLiteral("The file could not be read"),
+  return Message{.title = file_not_read(),
                  .body = sentence(fetch::describe(error)),
                  .details = {}};
 }
@@ -153,8 +175,7 @@ Message to_message(const ReadError& error) {
   return std::visit(
       core::Overloaded{[](const io::Error& e) { return to_message(e); },
                        [](fetch::Thrown thrown) {
-                         return Message{.title = QStringLiteral(
-                                            "The file could not be read"),
+                         return Message{.title = file_not_read(),
                                         .body = thrown_body(thrown),
                                         .details = {}};
                        }},
@@ -220,32 +241,34 @@ Message to_message(const core::QueryProblem& problem) {
 }
 
 Message to_message(const SettingsReadError& error) {
-  return Message{.title = QStringLiteral("Your settings could not be read"),
-                 .body = file_fault_body(error.fault, error.file, "read") +
-                         QStringLiteral(" The defaults are used."),
-                 .details = {}};
+  return Message{
+      .title = QStringLiteral("Your settings could not be read"),
+      .body = file_fault_body(error.fault, error.file, FileUse::read) +
+              QStringLiteral(" The defaults are used."),
+      .details = {}};
 }
 
 Message to_message(const SettingsWriteError& error) {
   return Message{
       .title = QStringLiteral("Your settings could not be saved"),
-      .body = std::visit(core::Overloaded{[&](SettingsFileFault fault) {
-                                            return file_fault_body(
-                                                fault, error.file, "write");
-                                          },
-                                          [](fetch::Thrown thrown) {
-                                            return thrown_body(thrown);
-                                          }},
-                         error.cause),
+      .body = std::visit(
+          core::Overloaded{
+              [&](SettingsFileFault fault) {
+                return file_fault_body(fault, error.file, FileUse::write);
+              },
+              [](fetch::Thrown thrown) { return thrown_body(thrown); }},
+          error.cause),
       .details = {}};
 }
 
-Message to_message(std::span<const view::SettingProblem> problems) {
+std::optional<Message> to_message(
+    std::span<const view::SettingProblem> problems) {
+  if (problems.empty()) {
+    return std::nullopt;
+  }
   QStringList lines;
   for (const view::SettingProblem& problem : problems) {
-    if (view::worth_telling(problem)) {
-      lines.push_back(problem_line(problem));
-    }
+    lines.push_back(problem_line(problem));
   }
   return Message{
       .title = QStringLiteral("Some settings were reset"),

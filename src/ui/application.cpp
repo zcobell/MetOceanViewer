@@ -32,7 +32,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
       state_{app::AppStateServices{
           .clock = services_.clock(),
           .timer_source = services_.timer_source(),
-          .settings_read = services_.settings_read(),
+          .settings_report = services_.settings_report(),
           .settings_writer = services_.settings_writer(),
       }} {
   // QML refers to the state; it never owns it.

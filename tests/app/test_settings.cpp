@@ -11,19 +11,27 @@
 #include <QObject>
 #include <QSettings>
 #include <QString>
+#include <QtCore/QtGlobal>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <mutex>
 #include <optional>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
+#include "mov/app/settings_toasts.hpp"
 #include "mov/app/settings_writer.hpp"
+#include "mov/app/toast.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/test/manual_time.hpp"
@@ -49,11 +57,12 @@ UserSettings with_updates(bool enabled) {
                       .remembered = {}};
 }
 
-/// What the file holds for updates/enabled, read the way main() reads it.
+/// What the file holds for updates/enabled, read the way main() reads it;
+/// nullopt unless the read is clean.
 std::optional<bool> stored_updates(const std::filesystem::path& file) {
   const auto read = mov::app::read_settings_file(file);
-  if (read.parsed.problems.empty()) {
-    return read.parsed.settings.preferences.updates_enabled;
+  if (read.report.clean()) {
+    return read.settings.preferences.updates_enabled;
   }
   return std::nullopt;
 }
@@ -61,6 +70,11 @@ std::optional<bool> stored_updates(const std::filesystem::path& file) {
 void write_text(const std::filesystem::path& file, const char* text) {
   std::ofstream out{file, std::ios::binary};
   out << text;
+}
+
+std::string read_text(const std::filesystem::path& file) {
+  std::ifstream in{file, std::ios::binary};
+  return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
 }
 
 /// A file that cannot be written: its directory is a regular file.
@@ -76,16 +90,71 @@ T finished(QFuture<T> future) {
   return mov::providers::take_finished(future);
 }
 
+/// A writer over a store in a scratch directory, on manual time. The
+/// writer is made by start(), once the case has chosen `file`; quit()
+/// destroys it, which runs the final write.
+class WriterFixture {
+ protected:
+  mov::test::ScratchDir dir;
+  std::filesystem::path file = dir / "settings.ini";
+  mov::test::ManualTime time{start};
+  SettingsStore store{UserSettings{}};
+  std::optional<SettingsWriter> writer;
+
+  /// `confirmed` defaults to a first run's: the file holds the defaults
+  /// as far as the writer knows.
+  SettingsWriter& start_writer(
+      std::optional<UserSettings> confirmed = UserSettings{}) {
+    return writer.emplace(store, time, file, std::move(confirmed));
+  }
+  void quit() { writer.reset(); }
+};
+
+/// The warnings logged while it lives (qInstallMessageHandler).
+class LoggedWarnings {
+ public:
+  LoggedWarnings() : previous_{qInstallMessageHandler(&capture)} {
+    const std::scoped_lock lock{mutex()};
+    lines().clear();
+  }
+  LoggedWarnings(const LoggedWarnings&) = delete;
+  LoggedWarnings& operator=(const LoggedWarnings&) = delete;
+  LoggedWarnings(LoggedWarnings&&) = delete;
+  LoggedWarnings& operator=(LoggedWarnings&&) = delete;
+  ~LoggedWarnings() { qInstallMessageHandler(previous_); }
+
+  [[nodiscard]] static std::vector<std::string> seen() {
+    const std::scoped_lock lock{mutex()};
+    return lines();
+  }
+
+ private:
+  static void capture(QtMsgType /*type*/, const QMessageLogContext& /*ctx*/,
+                      const QString& message) {
+    const std::scoped_lock lock{mutex()};
+    lines().push_back(message.toStdString());
+  }
+  static std::mutex& mutex() {
+    static std::mutex m;
+    return m;
+  }
+  static std::vector<std::string>& lines() {
+    static std::vector<std::string> l;
+    return l;
+  }
+  QtMessageHandler previous_;
+};
+
 }  // namespace
 
-TEST_CASE("a missing settings file is a first run: defaults, no error",
+// ---- the file ---------------------------------------------------------------
+
+TEST_CASE("a missing settings file is a first run: defaults, nothing to tell",
           "[app][settings]") {
   const mov::test::ScratchDir dir;
   const auto read = mov::app::read_settings_file(dir / "settings.ini");
-  CHECK(not read.error);
-  CHECK(read.parsed.settings == UserSettings{});
-  REQUIRE(read.parsed.problems.size() == 1);
-  CHECK(not mov::view::worth_telling(read.parsed.problems[0]));
+  CHECK(read.report.clean());
+  CHECK(read.settings == UserSettings{});
 }
 
 TEST_CASE("the settings file round-trips through QSettings",
@@ -95,9 +164,8 @@ TEST_CASE("the settings file round-trips through QSettings",
   REQUIRE(mov::app::write_settings_file(
       file, mov::view::serialize_user_settings(with_updates(false))));
   const auto read = mov::app::read_settings_file(file);
-  CHECK(not read.error);
-  CHECK(read.parsed.settings == with_updates(false));
-  CHECK(read.parsed.problems.empty());
+  CHECK(read.report.clean());
+  CHECK(read.settings == with_updates(false));
 }
 
 TEST_CASE("a write keeps the keys it does not name", "[app][settings]") {
@@ -112,16 +180,19 @@ TEST_CASE("a write keeps the keys it does not name", "[app][settings]") {
         "false");
 }
 
-TEST_CASE("a bad stored value takes its default and is a problem to tell",
+TEST_CASE("a rejected stored value takes its default and is reported",
           "[app][settings]") {
   const mov::test::ScratchDir dir;
   const auto file = dir / "settings.ini";
   write_text(file, "[updates]\nenabled=sometimes\n");
   const auto read = mov::app::read_settings_file(file);
-  CHECK(not read.error);
-  CHECK(read.parsed.settings == UserSettings{});
-  REQUIRE(read.parsed.problems.size() == 1);
-  CHECK(mov::view::worth_telling(read.parsed.problems[0]));
+  CHECK(not read.report.error);
+  CHECK(read.settings == UserSettings{});
+  CHECK(read.report.rejected ==
+        std::vector{mov::view::SettingProblem{
+            .key = "updates/enabled",
+            .value = "sometimes",
+            .fault = mov::view::ValueFault::unreadable}});
 }
 
 TEST_CASE("an unquoted value with commas reads back as written",
@@ -130,10 +201,19 @@ TEST_CASE("an unquoted value with commas reads back as written",
   const auto file = dir / "settings.ini";
   write_text(file, "[updates]\nenabled=true,false\n");
   const auto read = mov::app::read_settings_file(file);
-  REQUIRE(read.parsed.problems.size() == 1);
-  const auto& rejected =
-      std::get<mov::view::SettingRejected>(read.parsed.problems[0].what);
-  CHECK(rejected.value == "true,false");
+  REQUIRE(read.report.rejected.size() == 1);
+  CHECK(read.report.rejected[0].value == "true,false");
+}
+
+TEST_CASE("a file QSettings cannot parse is a format error",
+          "[app][settings]") {
+  const mov::test::ScratchDir dir;
+  const auto file = dir / "settings.ini";
+  write_text(file, "[updates\nenabled=false\n");
+  const auto read = mov::app::read_settings_file(file);
+  REQUIRE(read.report.error);
+  CHECK(read.report.error->fault == SettingsFileFault::format);
+  CHECK(read.report.error->file == file);
 }
 
 TEST_CASE("an unwritable settings file is an access error", "[app][settings]") {
@@ -146,28 +226,33 @@ TEST_CASE("an unwritable settings file is an access error", "[app][settings]") {
         SettingsWriteError{.cause = SettingsFileFault::access, .file = file});
 }
 
-TEST_CASE("the store notifies once per change, never for the same values",
+// ---- the store --------------------------------------------------------------
+
+TEST_CASE("the store notifies once per change", "[app][settings]") {
+  SettingsStore store{UserSettings{}};
+  int changes = 0;
+  QObject::connect(&store, &SettingsStore::changed, [&] { ++changes; });
+  store.update([](UserSettings& s) { s.preferences.updates_enabled = false; });
+  CHECK(changes == 1);
+  CHECK(store.current() == with_updates(false));
+}
+
+TEST_CASE("the store says nothing when the values do not change",
           "[app][settings]") {
   SettingsStore store{UserSettings{}};
   int changes = 0;
   QObject::connect(&store, &SettingsStore::changed, [&] { ++changes; });
   store.set(UserSettings{});
+  store.update([](UserSettings&) {});
   CHECK(changes == 0);
-  store.update([](UserSettings& s) { s.preferences.updates_enabled = false; });
-  CHECK(changes == 1);
-  CHECK(store.current() == with_updates(false));
-  store.update([](UserSettings& s) { s.preferences.updates_enabled = false; });
-  CHECK(changes == 1);
 }
 
-TEST_CASE("the writer saves a change after a quiet period, the last one",
-          "[app][settings]") {
-  const mov::test::ScratchDir dir;
-  const auto file = dir / "settings.ini";
-  mov::test::ManualTime time{start};
-  SettingsStore store{UserSettings{}};
-  const SettingsWriter writer{store, time, file};
+// ---- the writer -------------------------------------------------------------
 
+TEST_CASE_METHOD(WriterFixture,
+                 "the writer saves a change after a quiet period, the last one",
+                 "[app][settings]") {
+  start_writer();
   store.set(with_updates(false));
   time.advance(499ms);
   store.set(with_updates(true));
@@ -180,100 +265,144 @@ TEST_CASE("the writer saves a change after a quiet period, the last one",
   CHECK(time.active_timers() == 0);
 }
 
-TEST_CASE("flush writes now and says it landed", "[app][settings]") {
-  const mov::test::ScratchDir dir;
-  const auto file = dir / "settings.ini";
-  mov::test::ManualTime time{start};
-  SettingsStore store{UserSettings{}};
-  SettingsWriter writer{store, time, file};
+TEST_CASE_METHOD(WriterFixture, "flush writes now and says it landed",
+                 "[app][settings]") {
+  SettingsWriter& w = start_writer();
   store.set(with_updates(false));
   CHECK(time.active_timers() == 1);
-  const SettingsWriter::Written written = finished(writer.flush());
+  const SettingsWriter::Written written = finished(w.flush());
   CHECK(written);
   CHECK(time.active_timers() == 0);  // the debounce is covered
   CHECK(stored_updates(file) == false);
 }
 
-TEST_CASE("a failed write is reported once per session", "[app][settings]") {
-  const mov::test::ScratchDir dir;
-  const auto file = unwritable(dir);
-  mov::test::ManualTime time{start};
-  SettingsStore store{UserSettings{}};
-  SettingsWriter writer{store, time, file};
+TEST_CASE_METHOD(WriterFixture,
+                 "a failed background write is reported once per session",
+                 "[app][settings]") {
+  file = unwritable(dir);
+  const SettingsWriter& w = start_writer();
   std::vector<SettingsWriteError> reported;
-  QObject::connect(&writer, &SettingsWriter::writeFailed,
+  QObject::connect(&w, &SettingsWriter::writeFailed,
                    [&](const SettingsWriteError& e) { reported.push_back(e); });
-
-  const SettingsWriter::Written first = finished(writer.flush());
-  REQUIRE(not first);
-  CHECK(first.error().cause ==
-        std::variant<SettingsFileFault, mov::fetch::Thrown>{
-            SettingsFileFault::access});
-  // A debounced write fails too, and is not reported again.
-  store.set(with_updates(false));
-  time.advance(SettingsWriter::default_quiet);
-  const SettingsWriter::Written second = finished(writer.flush());
-  CHECK(not second);
-  CHECK(reported.size() == 1);
+  for (const bool value : {false, true}) {
+    store.set(with_updates(value));
+    time.advance(SettingsWriter::default_quiet);
+    REQUIRE(mov::test::drive_until([&] { return not reported.empty(); }, 30s));
+  }
+  // The second failure came back too (a flush waits behind it), unreported.
+  CHECK(not finished(writer->flush()));
+  CHECK(reported == std::vector{SettingsWriteError{
+                        .cause = SettingsFileFault::access, .file = file}});
 }
 
-TEST_CASE("quitting saves a change the debounce still held",
-          "[app][settings]") {
-  const mov::test::ScratchDir dir;
-  const auto file = dir / "settings.ini";
-  mov::test::ManualTime time{start};
-  SettingsStore store{UserSettings{}};
-  {
-    const SettingsWriter writer{store, time, file};
-    store.set(with_updates(false));
-  }  // the final snapshot, run by the queue's join: no event loop needed
+TEST_CASE_METHOD(WriterFixture, "flush returns its failure and reports nothing",
+                 "[app][settings]") {
+  file = unwritable(dir);
+  SettingsWriter& w = start_writer();
+  int reported = 0;
+  QObject::connect(&w, &SettingsWriter::writeFailed,
+                   [&](const SettingsWriteError&) { ++reported; });
+  const SettingsWriter::Written written = finished(w.flush());
+  REQUIRE(not written);
+  CHECK(written.error().cause ==
+        std::variant<SettingsFileFault, mov::fetch::Thrown>{
+            SettingsFileFault::access});
+  CHECK(reported == 0);
+}
+
+TEST_CASE_METHOD(WriterFixture, "quitting saves a change the debounce held",
+                 "[app][settings]") {
+  start_writer();
+  store.set(with_updates(false));
+  quit();  // the final snapshot, run by the queue's join: no event loop
   CHECK(stored_updates(file) == false);
 }
 
-TEST_CASE("quitting writes the latest snapshot over a queued one",
-          "[app][settings]") {
-  const mov::test::ScratchDir dir;
-  const auto file = dir / "settings.ini";
-  mov::test::ManualTime time{start};
-  SettingsStore store{UserSettings{}};
-  {
-    SettingsWriter writer{store, time, file};
-    store.set(with_updates(false));
-    std::ignore = writer.flush();  // queued, maybe dropped by clear()
-    store.set(with_updates(true));
-    store.set(with_updates(false));
-    store.set(with_updates(true));
-  }
+TEST_CASE_METHOD(WriterFixture,
+                 "quitting writes the latest snapshot over a queued one",
+                 "[app][settings]") {
+  SettingsWriter& w = start_writer();
+  store.set(with_updates(false));
+  std::ignore = w.flush();  // queued, maybe dropped by the shutdown
+  store.set(with_updates(true));
+  store.set(with_updates(false));
+  store.set(with_updates(true));
+  quit();
   CHECK(stored_updates(file) == true);
 }
 
-TEST_CASE("quitting after a failed write tries once more", "[app][settings]") {
-  const mov::test::ScratchDir dir;
-  const auto file = unwritable(dir);
-  mov::test::ManualTime time{start};
-  SettingsStore store{UserSettings{}};
-  {
-    SettingsWriter writer{store, time, file};
-    store.set(with_updates(false));
-    REQUIRE(not finished(writer.flush()));
-    // The cause goes away before the quit.
-    std::filesystem::remove(file.parent_path());
-    std::filesystem::create_directory(file.parent_path());
-  }
+TEST_CASE_METHOD(WriterFixture, "quitting after a failed write tries once more",
+                 "[app][settings]") {
+  file = unwritable(dir);
+  SettingsWriter& w = start_writer();
+  store.set(with_updates(false));
+  REQUIRE(not finished(w.flush()));
+  // The cause goes away before the quit.
+  std::filesystem::remove(file.parent_path());
+  std::filesystem::create_directory(file.parent_path());
+  quit();
   CHECK(stored_updates(file) == false);
 }
 
-TEST_CASE("quitting with nothing changed leaves the file alone",
-          "[app][settings]") {
-  const mov::test::ScratchDir dir;
-  const auto file = dir / "settings.ini";
-  write_text(file, "[updates]\nenabled=later\n");  // a value it rejects
-  mov::test::ManualTime time{start};
-  SettingsStore store{mov::app::read_settings_file(file).parsed.settings};
-  {
-    const SettingsWriter writer{store, time, file};
-  }
+TEST_CASE_METHOD(WriterFixture, "the final write's failure is logged",
+                 "[app][settings]") {
+  file = unwritable(dir);
+  const LoggedWarnings warnings;
+  start_writer();
+  store.set(with_updates(false));
+  quit();
+  CHECK(std::ranges::count_if(
+            LoggedWarnings::seen(), [](const std::string& line) {
+              return line.find("did not land") != std::string::npos;
+            }) == 1);
+}
+
+TEST_CASE_METHOD(WriterFixture,
+                 "quitting with nothing changed leaves a clean file alone",
+                 "[app][settings]") {
+  // Spaced as QSettings never writes it: any rewrite would show.
+  const char* const text = "[updates]\nenabled = false\n[future]\nkey = on\n";
+  write_text(file, text);
+  const auto read = mov::app::read_settings_file(file);
+  REQUIRE(read.report.clean());
+  store.set(read.settings);
+  start_writer(read.settings);
+  quit();
+  CHECK(read_text(file) == text);
+}
+
+TEST_CASE_METHOD(WriterFixture,
+                 "a rejected value is replaced at quit, and told only once",
+                 "[app][settings]") {
+  write_text(file, "[updates]\nenabled=later\n[future]\nkey=on\n");
+  const auto first = mov::app::read_settings_file(file);
+  CHECK(mov::app::settings_report_toast(first.report));
+  start_writer(std::nullopt);  // the report is not clean
+  quit();
+  const auto second = mov::app::read_settings_file(file);
+  CHECK(second.report.clean());
+  CHECK(not mov::app::settings_report_toast(second.report));
   const QSettings settings{QFileInfo{file}.filePath(), QSettings::IniFormat};
-  CHECK(settings.value(QStringLiteral("updates/enabled")).toString() ==
-        "later");
+  CHECK(settings.value(QStringLiteral("future/key")).toString() == "on");
+}
+
+TEST_CASE_METHOD(WriterFixture,
+                 "a file with a format error is rewritten at quit, and told "
+                 "only once",
+                 "[app][settings]") {
+  write_text(file, "[updates\nenabled=false\n");
+  const auto first = mov::app::read_settings_file(file);
+  REQUIRE(first.report.error);
+  const auto toast = mov::app::settings_report_toast(first.report);
+  CHECK(toast.transform([](const mov::app::Toast& t) { return t.kind; }) ==
+        mov::app::Toast::Kind::warning);
+  const LoggedWarnings warnings;
+  start_writer(std::nullopt);
+  quit();
+  CHECK(not std::ranges::any_of(LoggedWarnings::seen(), [](const auto& line) {
+    return line.find("did not land") != std::string::npos;
+  }));  // QSettings writes over a file it could not parse, and says so
+  const auto second = mov::app::read_settings_file(file);
+  CHECK(second.report.clean());
+  CHECK(not mov::app::settings_report_toast(second.report));
 }

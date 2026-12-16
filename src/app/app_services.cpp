@@ -3,12 +3,13 @@
 
 #include "mov/app/app_services.hpp"
 
-#include <QCoreApplication>
 #include <QFileInfo>
-#include <QSettings>
+#include <QStandardPaths>
+#include <QString>
 #include <QtCore/QtGlobal>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "mov/app/settings_file.hpp"
@@ -36,11 +37,12 @@ namespace {
 }  // namespace
 
 AppServicesOptions AppServicesOptions::for_user() {
-  const QSettings user{QSettings::IniFormat, QSettings::UserScope,
-                       QCoreApplication::organizationName(),
-                       QCoreApplication::applicationName()};
+  // Not QSettings(IniFormat, UserScope, ...).fileName(): that constructor
+  // reads the files it would use.
+  const QString dir =
+      QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
   return AppServicesOptions{
-      .settings_file = QFileInfo{user.fileName()}.filesystemFilePath(),
+      .settings_file = QFileInfo{dir}.filesystemFilePath() / "settings.ini",
       .cache_dir = providers::CatalogStore::default_cache_dir(),
       .transport = make_qnam_transport,
   };
@@ -54,9 +56,14 @@ AppServicesOptions AppServicesOptions::in_directory(
 }
 
 AppServices::AppServices(AppServicesOptions options)
-    : settings_read_{read_settings_file(options.settings_file)},
-      settings_{settings_read_.parsed.settings},
-      settings_writer_{settings_, timer_source_, options.settings_file},
+    : AppServices{options, read_settings_file(options.settings_file)} {}
+
+AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
+    : settings_report_{std::move(read.report)},
+      settings_store_{read.settings},
+      settings_writer_{settings_store_, timer_source_, options.settings_file,
+                       settings_report_.clean() ? std::optional{read.settings}
+                                                : std::nullopt},
       network_{providers::NetworkOptions{.clock_start = clock_.now()},
                make_transport(options)},
       catalogs_{network_, std::move(options.cache_dir)},
@@ -65,6 +72,11 @@ AppServices::AppServices(AppServicesOptions options)
       ndbc_{network_},
       update_check_{network_} {}
 
-AppServices::~AppServices() = default;
+AppServices::~AppServices() {
+  // Step 1 of the teardown (app_services.hpp): both shutdowns start before
+  // either queue joins.
+  netcdf_.cancel_all();
+  settings_writer_.shut_down();
+}
 
 }  // namespace mov::app

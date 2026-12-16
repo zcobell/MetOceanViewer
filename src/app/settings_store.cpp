@@ -8,12 +8,12 @@
 
 namespace mov::app {
 
-SettingsStore::SettingsStore(view::UserSettings initial, QObject* parent)
+SettingsStore::SettingsStore(const view::UserSettings& initial, QObject* parent)
     : QObject{parent}, current_{initial} {}
 
 SettingsStore::~SettingsStore() = default;
 
-void SettingsStore::set(view::UserSettings next) {
+void SettingsStore::set(const view::UserSettings& next) {
   if (QThread::currentThread() != thread()) {
     qFatal("SettingsStore::set: on another thread than the store's");
   }

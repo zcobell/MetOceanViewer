@@ -21,6 +21,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/view/settings.hpp"
 #include "point_sink.hpp"
 
 using mov::app::GeoPoint;
@@ -38,12 +39,13 @@ constexpr mov::core::Time start{std::chrono::sys_days{
 TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   mov::test::ManualTime time{start};
   const mov::test::ScratchDir dir;
-  const mov::app::SettingsRead read{};
-  mov::app::SettingsStore store{read.parsed.settings};
-  mov::app::SettingsWriter writer{store, time, dir / "settings.ini"};
+  const mov::app::SettingsReport report{};
+  mov::app::SettingsStore store{mov::view::UserSettings{}};
+  const mov::app::SettingsWriter writer{store, time, dir / "settings.ini",
+                                        mov::view::UserSettings{}};
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
-                            .settings_read = read,
+                            .settings_report = report,
                             .settings_writer = writer}};
   mov::test::PointSink sink;
   QuickHarness harness;

@@ -9,12 +9,11 @@
 // strings. The app reads and writes the file (QSettings, IniFormat) and
 // holds the current UserSettings (app::SettingsStore).
 //
-// Adding a key (each by the work package that first reads it, §4.10;
-// G5 added updates/enabled, so that the store and writer have a key):
+// Adding a key (§4.10 lists them):
 //  1. a member of Preferences (what the user chose) or Remembered (what
 //     the app noticed), with its default as the member's initializer;
-//  2. one reader.read(...) in parse_user_settings and one entry in
-//     serialize_user_settings (settings.cpp), with a codec below;
+//  2. its SettingKey (name and codec) in settings.cpp, read in
+//     parse_user_settings and written in serialize_user_settings;
 //  3. its rows in tests/view/test_settings.cpp: the round trip of every
 //     value and each bad value.
 
@@ -33,7 +32,6 @@
 #include <system_error>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 namespace mov::view {
@@ -47,37 +45,19 @@ enum class ValueFault : std::uint8_t {
   out_of_range,  ///< of the key's kind, but outside what the key allows
 };
 
-/// The file has no value for the key: a first run, or a key that this
-/// version added. Reported, though nothing is wrong with the file.
-struct SettingMissing {
-  friend bool operator==(const SettingMissing&,
-                         const SettingMissing&) = default;
-};
-
-/// The file's value for the key is not one of its values.
-struct SettingRejected {
+/// A value the file has for a key that is not one of the key's values: the
+/// key took its default instead. A missing key is no problem (it takes its
+/// default quietly: every key is missing on a first run), so every problem
+/// is one the user is told of.
+struct SettingProblem {
+  std::string key;
   /// The value as the file has it (text from outside: printed through
   /// fetch::printable at the edge).
   std::string value;
   ValueFault fault;
-  friend bool operator==(const SettingRejected&,
-                         const SettingRejected&) = default;
-};
-
-/// A key whose default was used instead of what the file has.
-struct SettingProblem {
-  std::string key;
-  std::variant<SettingMissing, SettingRejected> what;
   friend bool operator==(const SettingProblem&,
                          const SettingProblem&) = default;
 };
-
-/// Whether the user should hear of it: a rejected value, not a missing one
-/// (every key is missing on a first run).
-[[nodiscard]] constexpr bool worth_telling(
-    const SettingProblem& problem) noexcept {
-  return std::holds_alternative<SettingRejected>(problem.what);
-}
 
 // ---- codecs: one value kind each, text in and out ---------------------------
 
@@ -151,7 +131,9 @@ struct Flag {
 };
 
 /// A decimal integer in [min, max]. Digits that overflow I are out of
-/// range; anything but an optional minus and digits is unreadable.
+/// range; anything but an optional minus and digits is unreadable. format
+/// writes a value outside the range as the nearer bound, so what it writes
+/// always reads back.
 template <std::integral I>
 struct IntegerIn {
   I min;
@@ -173,8 +155,23 @@ struct IntegerIn {
     }
     return value;
   }
-  [[nodiscard]] static std::string format(I value) {
-    return std::to_string(value);
+  [[nodiscard]] std::string format(I value) const {
+    return std::to_string(std::clamp(value, min, max));
+  }
+};
+
+/// A key of the file: its name ("group/name") and the codec of its values.
+/// One per key, used by both the reader and the writer, so the two cannot
+/// disagree on either.
+template <class T, SettingCodec<T> Codec>
+struct SettingKey {
+  std::string_view name;
+  Codec codec;
+
+  /// The key's entry for `value`.
+  [[nodiscard]] std::pair<std::string, std::string> entry(
+      const T& value) const {
+    return {std::string{name}, codec.format(value)};
   }
 };
 
@@ -185,22 +182,18 @@ class SettingsReader {
       : entries_{&entries} {}
 
   /// The value stored under `key`, or `fallback` (the key's default) when
-  /// there is none or it is not one of the key's values; that is then a
-  /// problem.
-  template <class T, SettingCodec<T> Codec>
-  [[nodiscard]] T read(std::string_view key, const Codec& codec, T fallback) {
-    const auto it = entries_->find(key);
+  /// there is none, or when it is not one of the key's values: a problem.
+  template <class T, class Codec>
+  [[nodiscard]] T read(const SettingKey<T, Codec>& key, T fallback) {
+    const auto it = entries_->find(key.name);
     if (it == entries_->end()) {
-      problems_.push_back(
-          SettingProblem{.key = std::string{key}, .what = SettingMissing{}});
       return fallback;
     }
-    auto parsed = codec.parse(it->second);
+    auto parsed = key.codec.parse(it->second);
     if (not parsed) {
-      problems_.push_back(SettingProblem{
-          .key = std::string{key},
-          .what =
-              SettingRejected{.value = it->second, .fault = parsed.error()}});
+      problems_.push_back(SettingProblem{.key = std::string{key.name},
+                                         .value = it->second,
+                                         .fault = parsed.error()});
       return fallback;
     }
     return *std::move(parsed);
@@ -239,14 +232,15 @@ struct UserSettings {
   friend bool operator==(const UserSettings&, const UserSettings&) = default;
 };
 
-/// The settings a file holds, with each key that took its default.
+/// The settings a file holds, with each value it had that was rejected.
 struct ParsedSettings {
   UserSettings settings;
   std::vector<SettingProblem> problems;
 };
 
-/// The settings in `entries`: each key's value, or its default (a
-/// problem). Keys it does not know (a newer version's) are ignored.
+/// The settings in `entries`: each key's value, or its default when the key
+/// is missing or its value rejected (a problem). Keys it does not know (a
+/// newer version's) are ignored.
 [[nodiscard]] ParsedSettings parse_user_settings(
     const SettingsEntries& entries);
 

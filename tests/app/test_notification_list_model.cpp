@@ -3,7 +3,8 @@
 
 // Toasts (mov/app/notification_list_model.hpp; docs/gui-design.md §4.6):
 // expiry, the cap of three, sticky errors, actions with the source alive
-// and gone, withdrawal, and rows QML cannot get wrong. Time is a ManualTime.
+// and gone, withdrawal, coalescing of like toasts, and rows QML cannot get
+// wrong. Time is a ManualTime.
 
 #include <QAbstractItemModel>
 #include <QModelIndex>
@@ -15,6 +16,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -29,8 +31,10 @@ using namespace std::chrono_literals;
 using mov::app::ActionId;
 using mov::app::Message;
 using mov::app::NotificationListModel;
+using mov::app::RequestGeneration;
 using mov::app::Toast;
 using mov::app::ToastAction;
+using mov::app::ToastOrigin;
 using mov::app::ToastSource;
 using Kind = Toast::Kind;
 
@@ -38,13 +42,22 @@ using Kind = Toast::Kind;
 constexpr mov::core::Time start{std::chrono::sys_days{
     std::chrono::year{2026} / std::chrono::December / 15}};
 
-Toast toast(Kind kind, const QString& title,
-            std::vector<ToastAction> actions = {}) {
+Toast toast(Kind kind, const QString& title) {
   return Toast{.kind = kind,
                .message = Message{.title = title,
                                   .body = title + QStringLiteral(" body"),
                                   .details = {}},
-               .actions = std::move(actions)};
+               .origin = std::nullopt};
+}
+
+/// A toast about request `generation` of `source`, with `actions`.
+Toast toast_from(ToastSource& source, std::uint64_t generation, Kind kind,
+                 const QString& title, std::vector<ToastAction> actions = {}) {
+  Toast t = toast(kind, title);
+  t.origin = ToastOrigin{.source = &source,
+                         .generation = RequestGeneration{generation},
+                         .actions = std::move(actions)};
+  return t;
 }
 
 /// The rows, asked as QML asks: through QAbstractItemModel.
@@ -64,17 +77,21 @@ class RecordingSource final : public ToastSource {
  public:
   struct Acted {
     ActionId id;
-    std::uint64_t token;
+    RequestGeneration generation;
     friend bool operator==(const Acted&, const Acted&) = default;
   };
-  void act(ActionId id, std::uint64_t token) override {
-    acted.push_back({.id = id, .token = token});
+  void act(ActionId id, RequestGeneration generation) override {
+    acted.push_back({.id = id, .generation = generation});
   }
   std::vector<Acted> acted;
 };
 
 constexpr ActionId retry{1};
 constexpr ActionId details{2};
+
+std::vector<ToastAction> retry_action() {
+  return {ToastAction{.label = QStringLiteral("Retry"), .id = retry}};
+}
 
 }  // namespace
 
@@ -141,25 +158,29 @@ TEST_CASE("three toasts show at once; the next waits for a free row",
   CHECK(model.waiting() == 0);
 }
 
-TEST_CASE("an action goes to its source with its token, and closes the toast",
-          "[app][toasts]") {
+TEST_CASE("an action goes to its source with its generation", "[app][toasts]") {
   mov::test::ManualTime time{start};
   NotificationListModel model{time};
   RecordingSource source;
-  model.post(toast(Kind::warning, QStringLiteral("Refresh failed"),
-                   {ToastAction{.label = QStringLiteral("Retry"),
-                                .source = &source,
-                                .id = retry,
-                                .token = 7},
-                    ToastAction{.label = QStringLiteral("Details"),
-                                .source = &source,
-                                .id = details,
-                                .token = 7}}));
+  model.post(toast_from(
+      source, 7, Kind::warning, QStringLiteral("Refresh failed"),
+      {ToastAction{.label = QStringLiteral("Retry"), .id = retry},
+       ToastAction{.label = QStringLiteral("Details"), .id = details}}));
   CHECK(model.data(model.index(0), NotificationListModel::ActionsRole)
             .toStringList() == QStringList{"Retry", "Details"});
   model.act(0, 1);
   CHECK(source.acted ==
-        std::vector{RecordingSource::Acted{.id = details, .token = 7}});
+        std::vector{RecordingSource::Acted{
+            .id = details, .generation = RequestGeneration{7}}});
+}
+
+TEST_CASE("an action closes its toast", "[app][toasts]") {
+  mov::test::ManualTime time{start};
+  NotificationListModel model{time};
+  RecordingSource source;
+  model.post(toast_from(source, 1, Kind::error, QStringLiteral("Failed"),
+                        retry_action()));
+  model.act(0, 0);
   CHECK(rows(model) == 0);
 }
 
@@ -168,11 +189,8 @@ TEST_CASE("an action whose source is gone only closes the toast",
   mov::test::ManualTime time{start};
   NotificationListModel model{time};
   auto source = std::make_unique<RecordingSource>();
-  model.post(toast(Kind::info, QStringLiteral("Update available"),
-                   {ToastAction{.label = QStringLiteral("Download"),
-                                .source = source.get(),
-                                .id = retry,
-                                .token = 1}}));
+  model.post(toast_from(*source, 1, Kind::info,
+                        QStringLiteral("Update available"), retry_action()));
   source.reset();
   model.act(0, 0);
   CHECK(rows(model) == 0);
@@ -184,35 +202,91 @@ TEST_CASE("a source withdraws the toasts of a superseded request",
   NotificationListModel model{time};
   RecordingSource source;
   RecordingSource other;
-  const auto about = [](RecordingSource& s, std::uint64_t token) {
-    return std::vector{ToastAction{.label = QStringLiteral("Retry"),
-                                   .source = &s,
-                                   .id = retry,
-                                   .token = token}};
+  const auto post = [&](RecordingSource& s, std::uint64_t generation,
+                        const char* title) {
+    model.post(toast_from(s, generation, Kind::error, QString::fromUtf8(title),
+                          retry_action()));
   };
-  model.post(toast(Kind::error, QStringLiteral("old 1"), about(source, 1)));
-  model.post(toast(Kind::error, QStringLiteral("other 1"), about(other, 1)));
-  model.post(toast(Kind::error, QStringLiteral("old 2"), about(source, 1)));
-  model.post(
-      toast(Kind::error, QStringLiteral("waiting old"), about(source, 1)));
-  model.post(toast(Kind::error, QStringLiteral("new"), about(source, 2)));
+  post(source, 1, "old 1");
+  post(other, 1, "other 1");
+  post(source, 1, "old 2");
+  post(source, 1, "waiting old");
+  post(source, 2, "new");
   REQUIRE(model.waiting() == 2);
 
-  source.withdraw(1);
+  source.withdraw(RequestGeneration{1});
   CHECK(titles(model) == QStringList{"other 1", "new"});
   CHECK(model.waiting() == 0);
   CHECK(source.acted.empty());
+}
+
+TEST_CASE("a toast without actions can still be withdrawn", "[app][toasts]") {
+  mov::test::ManualTime time{start};
+  NotificationListModel model{time};
+  RecordingSource source;
+  model.post(toast_from(source, 3, Kind::info, QStringLiteral("Loading")));
+  model.post(toast(Kind::info, QStringLiteral("no origin")));
+  source.withdraw(RequestGeneration{3});
+  CHECK(titles(model) == QStringList{"no origin"});
+}
+
+TEST_CASE("a toast like one still waiting is not queued twice",
+          "[app][toasts]") {
+  mov::test::ManualTime time{start};
+  NotificationListModel model{time};
+  for (const char* title : {"a", "b", "c", "d", "d", "e"}) {
+    model.post(toast(Kind::error, QString::fromUtf8(title)));
+  }
+  CHECK(model.waiting() == 2);  // d once, then e
+  model.dismiss(0);
+  model.dismiss(0);
+  CHECK(titles(model) == QStringList{"c", "d", "e"});
+}
+
+TEST_CASE("a waiting toast is replaced by a like one, keeping its place",
+          "[app][toasts]") {
+  mov::test::ManualTime time{start};
+  NotificationListModel model{time};
+  RecordingSource old_source;
+  RecordingSource new_source;
+  for (const char* title : {"a", "b", "c"}) {
+    model.post(toast(Kind::error, QString::fromUtf8(title)));
+  }
+  model.post(toast_from(old_source, 1, Kind::error, QStringLiteral("d"),
+                        retry_action()));
+  model.post(toast(Kind::error, QStringLiteral("e")));
+  model.post(toast_from(new_source, 5, Kind::error, QStringLiteral("d"),
+                        retry_action()));
+  CHECK(model.waiting() == 2);
+  model.dismiss(0);
+  CHECK(titles(model) == QStringList{"b", "c", "d"});
+  model.act(2, 0);  // the later toast's origin answers
+  CHECK(old_source.acted.empty());
+  CHECK(new_source.acted ==
+        std::vector{RecordingSource::Acted{
+            .id = retry, .generation = RequestGeneration{5}}});
+}
+
+TEST_CASE("a toast that differs from the waiting ones is queued",
+          "[app][toasts]") {
+  mov::test::ManualTime time{start};
+  NotificationListModel model{time};
+  for (const char* title : {"a", "b", "c", "d"}) {
+    model.post(toast(Kind::error, QString::fromUtf8(title)));
+  }
+  model.post(toast(Kind::warning, QStringLiteral("d")));  // another kind
+  Toast other_body = toast(Kind::error, QStringLiteral("d"));
+  other_body.message.body = QStringLiteral("something else");
+  model.post(other_body);
+  CHECK(model.waiting() == 3);
 }
 
 TEST_CASE("rows and actions out of range are ignored", "[app][toasts]") {
   mov::test::ManualTime time{start};
   NotificationListModel model{time};
   RecordingSource source;
-  model.post(toast(Kind::error, QStringLiteral("a"),
-                   {ToastAction{.label = QStringLiteral("Retry"),
-                                .source = &source,
-                                .id = retry,
-                                .token = 0}}));
+  model.post(
+      toast_from(source, 0, Kind::error, QStringLiteral("a"), retry_action()));
   model.dismiss(-1);
   model.dismiss(1);
   model.act(1, 0);
@@ -232,26 +306,17 @@ TEST_CASE("a source may post a toast from its action", "[app][toasts]") {
   class Reposting final : public ToastSource {
    public:
     explicit Reposting(NotificationListModel& m) : model_{&m} {}
-    void act(ActionId /*id*/, std::uint64_t token) override {
-      model_->post(Toast{.kind = Kind::info,
-                         .message = Message{.title = QStringLiteral("again"),
-                                            .body = {},
-                                            .details = {}},
-                         .actions = {ToastAction{.label = QStringLiteral("x"),
-                                                 .source = this,
-                                                 .id = retry,
-                                                 .token = token + 1}}});
+    void act(ActionId /*id*/, RequestGeneration generation) override {
+      model_->post(toast_from(*this, generation.value + 1, Kind::info,
+                              QStringLiteral("again"), retry_action()));
     }
 
    private:
     NotificationListModel* model_;
   };
   Reposting source{model};
-  model.post(toast(Kind::error, QStringLiteral("first"),
-                   {ToastAction{.label = QStringLiteral("Retry"),
-                                .source = &source,
-                                .id = retry,
-                                .token = 0}}));
+  model.post(toast_from(source, 0, Kind::error, QStringLiteral("first"),
+                        retry_action()));
   model.act(0, 0);
   CHECK(titles(model) == QStringList{"again"});
 }

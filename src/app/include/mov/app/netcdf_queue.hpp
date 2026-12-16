@@ -15,6 +15,7 @@
 #include <utility>
 #include <variant>
 
+#include "mov/app/read_error.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
@@ -23,13 +24,6 @@
 #include "mov/providers/serial_queue.hpp"
 
 namespace mov::app {
-
-/// Why a queued read has no value: the reader's error, or what it threw.
-using ReadError = std::variant<io::Error, fetch::Thrown>;
-
-/// A queued read's outcome.
-template <class V>
-using QueuedRead = std::expected<V, ReadError>;
 
 namespace detail {
 
@@ -56,7 +50,8 @@ concept QueuedReader = std::invocable<R&, const io::ReadContext&> and requires {
 /// task with its TaskStop (immediate for a task still queued, at the next
 /// stop poll for the running one), never through a chain. Destroying the
 /// queue cancels every task, the running one at its next poll, then waits
-/// for it (§3.4 teardown, step 1). Any thread may post.
+/// for it (the teardown order is AppServices', app_services.hpp). Any
+/// thread may post.
 class NetcdfQueue {
  public:
   NetcdfQueue();
@@ -74,12 +69,30 @@ class NetcdfQueue {
   [[nodiscard]] auto read(R reader, io::ReadLimits limits = {}) {
     using V = typename detail::ReaderValue<
         std::invoke_result_t<R&, const io::ReadContext&>>::type;
-    return providers::run_guarded(
-        queue_, providers::SerialQueue::Priority::normal,
-        [reader = std::move(reader),
-         limits](core::StopToken stop) mutable -> QueuedRead<V> {
-          auto value = reader(
+    return post<V>(
+        providers::SerialQueue::Priority::normal,
+        [reader = std::move(reader), limits](core::StopToken stop) mutable {
+          return reader(
               io::ReadContext{.limits = limits, .stop = std::move(stop)});
+        });
+  }
+
+  /// Cancels every task, the running one at its next stop poll, without
+  /// waiting: the first step of the teardown, so that the join that
+  /// follows is short (app_services.hpp).
+  void cancel_all() { queue_.cancel_all(); }
+
+ private:
+  /// Runs `task` (StopToken -> expected<V, io::Error>) on the queue with
+  /// `priority`, its error or throw as a ReadError.
+  template <class V, class Task>
+  [[nodiscard]] providers::Posted<QueuedRead<V>> post(
+      providers::SerialQueue::Priority priority, Task task) {
+    return providers::run_guarded(
+        queue_, priority,
+        [task =
+             std::move(task)](core::StopToken stop) mutable -> QueuedRead<V> {
+          auto value = task(std::move(stop));
           if (not value) {
             return std::unexpected{ReadError{std::move(value).error()}};
           }
@@ -90,7 +103,6 @@ class NetcdfQueue {
         });
   }
 
- private:
   providers::SerialQueue queue_;
 };
 

@@ -4,14 +4,12 @@
 #pragma once
 
 #include <QObject>
-#include <optional>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/timer.hpp"
-#include "mov/app/toast.hpp"
 
 namespace mov::app {
 
@@ -21,21 +19,17 @@ namespace mov::app {
 struct AppStateServices {
   Clock& clock;
   TimerSource& timer_source;
-  /// For the toast that reports a settings file read with problems.
-  const SettingsRead& settings_read;
-  /// For the toast that reports a failed settings write.
-  SettingsWriter& settings_writer;
+  /// What the startup read of the settings file found, told in a toast.
+  const SettingsReport& settings_report;
+  /// Listened to only (const): its writeFailed() becomes a toast.
+  const SettingsWriter& settings_writer;
 };
-
-/// The toast that tells the user about the settings file read at startup:
-/// one for an unreadable file, else one for the stored values that were
-/// not used (view::worth_telling); none when there is nothing to tell.
-[[nodiscard]] std::optional<Toast> settings_read_toast(
-    const SettingsRead& read);
 
 /// What the QML window sees (docs/gui-design.md §4.1): the root window takes
 /// it as its required property `appState`. Composition only: it owns the
-/// view-models and wires them, and holds no logic and no state of its own.
+/// view-models and connects them to the services and to each other (the
+/// settings toasts: settings_toasts.hpp); what a view-model decides is in
+/// the view-model, and AppState holds no state beyond them.
 /// Its owner, ui::CompositionRoot, destroys it after the QML engine and
 /// before AppServices. Registered for QML by ui as the uncreatable type
 /// `AppState` (src/ui/qml_types/app_types.hpp). Not final: QML's

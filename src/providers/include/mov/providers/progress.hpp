@@ -22,6 +22,7 @@
 #include <QtGlobal>
 #include <functional>
 #include <memory>
+#include <new>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -44,28 +45,46 @@ struct ProgressWatcher {
 
 /// Delivers a fetch's progress until it is destroyed or assigned over
 /// (ProgressView::watch). Move-only; a default ProgressWatch delivers
-/// nothing. Destroy it on its context's thread.
+/// nothing. It records the thread that made it, the head's: destroying or
+/// assigning over an active watch elsewhere ends the process (qFatal).
 class ProgressWatch {
  public:
   ProgressWatch() noexcept = default;
   ProgressWatch(const ProgressWatch&) = delete;
   ProgressWatch& operator=(const ProgressWatch&) = delete;
-  ProgressWatch(ProgressWatch&&) noexcept = default;
-  ProgressWatch& operator=(ProgressWatch&&) noexcept = default;
-  ~ProgressWatch() = default;
+  ProgressWatch(ProgressWatch&& other) noexcept
+      : watcher_{std::move(other.watcher_)}, thread_{other.thread_} {}
+  ProgressWatch& operator=(ProgressWatch&& other) noexcept {
+    if (this != &other) {
+      release();
+      watcher_ = std::move(other.watcher_);
+      thread_ = other.thread_;
+    }
+    return *this;
+  }
+  ~ProgressWatch() { release(); }
 
-  /// Whether it delivers: made by watch() and not moved from.
+  /// Whether it can still deliver: made by watch() on a view with a
+  /// feed (a job's head), and neither moved from nor assigned over.
   [[nodiscard]] bool active() const noexcept { return watcher_ != nullptr; }
 
  private:
   friend class ProgressView;
-  explicit ProgressWatch(
-      std::shared_ptr<detail::ProgressWatcher> watcher) noexcept
-      : watcher_{std::move(watcher)} {}
+  ProgressWatch(std::shared_ptr<detail::ProgressWatcher> watcher,
+                const QThread* thread) noexcept
+      : watcher_{std::move(watcher)}, thread_{thread} {}
+
+  void release() noexcept {
+    if (watcher_ and QThread::currentThread() != thread_) {
+      qFatal("ProgressWatch: released on another thread than its watch()'s");
+    }
+    watcher_.reset();
+  }
 
   /// The feed holds it weakly: destroying the watch ends the deliveries,
   /// queued ones included.
   std::shared_ptr<detail::ProgressWatcher> watcher_;
+  const QThread* thread_{nullptr};
 };
 
 namespace detail {
@@ -77,8 +96,10 @@ namespace detail {
 class ProgressFeed {
  public:
   /// Records `progress` and queues it to every live watcher, unless it
-  /// equals the progress recorded last.
-  void publish(fetch::Progress progress) {
+  /// equals the progress recorded last. Progress is advisory: a delivery
+  /// that cannot allocate (Qt's queued call) is dropped, and latest() and
+  /// the next change still tell.
+  void publish(fetch::Progress progress) noexcept {
     if (latest_ == progress) {
       return;
     }
@@ -86,7 +107,11 @@ class ProgressFeed {
     std::erase_if(watchers_,
                   [](const std::weak_ptr<Watcher>& w) { return w.expired(); });
     for (const std::weak_ptr<Watcher>& watcher : watchers_) {
-      deliver(watcher, progress);
+      try {
+        deliver(watcher, progress);
+      } catch (const std::bad_alloc&) {  // NOLINT(bugprone-empty-catch)
+        // Dropped, as the comment above says.
+      }
     }
   }
 
@@ -127,7 +152,8 @@ class ProgressFeed {
 /// own (a cache hit, finished at once) gives a view that reports nothing.
 ///
 /// On the head's thread only, the Network's: there the job reports, and
-/// there each change is delivered.
+/// there each change is delivered. latest() and watch() elsewhere end the
+/// process (qFatal).
 class ProgressView {
  public:
   /// Reports nothing.
@@ -136,38 +162,48 @@ class ProgressView {
   /// The progress the fetch reported last; nullopt before its first report,
   /// and always for a view that reports nothing.
   [[nodiscard]] std::optional<fetch::Progress> latest() const {
+    check_thread("ProgressView::latest: on another thread than the head's");
     return feed_ ? feed_->latest_ : std::nullopt;
   }
 
   /// Calls `on_change` with the latest progress, if the fetch has reported
   /// one (a fetch reports {0, n} as it starts, before a consumer can
   /// watch), then with each later change, in order, until the returned
-  /// watch is destroyed or `context` is. Each call is queued on `context`,
-  /// never made from inside the fetch: the callback may cancel the fetch
-  /// (through its KeptChain), start another or destroy the watch. So a
-  /// change can arrive after the kept stage has run; an owner that has
-  /// moved on ignores it, or destroys the watch first.
+  /// watch is destroyed or `context` is. On a view that reports nothing the
+  /// watch is inactive.
+  ///
+  /// Each call is queued on `context`, never made from inside the fetch:
+  /// the callback may cancel the fetch (through its KeptChain), start
+  /// another or destroy the watch. The job reports its last change before
+  /// it finishes, and Qt queues the kept stage behind it, so the last
+  /// {n, n} arrives before the stage. A change queued before
+  /// KeptChain::cancel() still arrives after it. An owner that must hear
+  /// nothing after the result or the cancel, whatever the dispatch order,
+  /// uses the keep() that takes the progress callback (chain.hpp).
   ///
   /// The caller and `context` are on the head's thread (anything else ends
-  /// the process: qFatal), as for keep(); the watch is destroyed there too.
+  /// the process: qFatal), as for keep(); the watch is released there too.
   [[nodiscard]] ProgressWatch watch(
       QObject& context, std::function<void(fetch::Progress)> on_change) const {
-    const QThread* here = QThread::currentThread();
-    if (context.thread() != here or (thread_ != nullptr and thread_ != here)) {
+    check_thread(
+        "ProgressView::watch: the head, the context and the caller share "
+        "one thread");
+    if (context.thread() != QThread::currentThread()) {
       qFatal(
-          "ProgressView::watch: the head, the context and the caller "
-          "share one thread");
+          "ProgressView::watch: the head, the context and the caller share "
+          "one thread");
+    }
+    if (not feed_) {
+      return {};
     }
     auto watcher =
         std::make_shared<detail::ProgressWatcher>(detail::ProgressWatcher{
             .context = &context, .on_change = std::move(on_change)});
-    if (feed_) {
-      feed_->watchers_.push_back(watcher);
-      if (feed_->latest_) {
-        detail::ProgressFeed::deliver(watcher, *feed_->latest_);
-      }
+    feed_->watchers_.push_back(watcher);
+    if (feed_->latest_) {
+      detail::ProgressFeed::deliver(watcher, *feed_->latest_);
     }
-    return ProgressWatch{std::move(watcher)};
+    return ProgressWatch{std::move(watcher), QThread::currentThread()};
   }
 
  private:
@@ -176,6 +212,13 @@ class ProgressView {
   ProgressView(std::shared_ptr<detail::ProgressFeed> feed,
                const QThread* thread) noexcept
       : feed_{std::move(feed)}, thread_{thread} {}
+
+  /// A view that reports nothing (no head) may be read anywhere.
+  void check_thread(const char* message) const {
+    if (thread_ != nullptr and thread_ != QThread::currentThread()) {
+      qFatal("%s", message);
+    }
+  }
 
   std::shared_ptr<detail::ProgressFeed> feed_;
   const QThread* thread_{nullptr};

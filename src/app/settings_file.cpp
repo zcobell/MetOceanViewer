@@ -59,8 +59,11 @@ SettingsRead read_settings_file(const std::filesystem::path& file) {
   if (const auto fault = fault_of(settings.status())) {
     error = SettingsReadError{.fault = *fault, .file = file};
   }
-  return SettingsRead{.parsed = view::parse_user_settings(entries),
-                      .error = std::move(error)};
+  view::ParsedSettings parsed = view::parse_user_settings(entries);
+  return SettingsRead{
+      .settings = parsed.settings,
+      .report = SettingsReport{.error = std::move(error),
+                               .rejected = std::move(parsed.problems)}};
 }
 
 std::expected<void, SettingsWriteError> write_settings_file(

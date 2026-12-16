@@ -19,13 +19,14 @@ mov_add_module(
         app_services.cpp
         app_state.cpp
         clock.cpp
-        message.cpp
         netcdf_queue.cpp
         notification_list_model.cpp
         settings_file.cpp
         settings_store.cpp
+        settings_toasts.cpp
         settings_writer.cpp
         timer.cpp
+        to_message.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
         include/mov/app/app_state.hpp

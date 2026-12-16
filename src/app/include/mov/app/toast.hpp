@@ -12,6 +12,7 @@
 #include <QString>
 #include <compare>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 #include "mov/app/message.hpp"
@@ -24,10 +25,18 @@ struct ActionId {
   friend constexpr auto operator<=>(ActionId, ActionId) = default;
 };
 
-/// Who answers a toast's actions: a view-model that posted toasts about
-/// its requests. Each toast carries a token, the generation of the request
-/// it is about; the source checks it before acting, and withdraws the
-/// toasts of a request it has superseded.
+/// The generation of a source's request that a toast is about: the source
+/// counts its requests, and a toast about a superseded one is stale.
+struct RequestGeneration {
+  std::uint64_t value;
+  friend constexpr auto operator<=>(RequestGeneration,
+                                    RequestGeneration) = default;
+};
+
+/// Who answers a toast's actions and may take its toasts back: a
+/// view-model that posts toasts about its requests. It checks the
+/// generation before acting, and withdraws the toasts of a request it has
+/// superseded.
 class ToastSource : public QObject {
   Q_OBJECT
 
@@ -39,26 +48,34 @@ class ToastSource : public QObject {
   ToastSource& operator=(ToastSource&&) = delete;
   ~ToastSource() override = default;
 
-  /// The user chose action `id` of a toast about request `token`; the
-  /// toast is gone already.
-  virtual void act(ActionId id, std::uint64_t token) = 0;
+  /// The user chose action `id` of a toast about request `generation`;
+  /// the toast is gone already.
+  virtual void act(ActionId id, RequestGeneration generation) = 0;
 
-  /// Takes back every toast of this source about request `token`, shown
-  /// or waiting.
-  void withdraw(std::uint64_t token) { Q_EMIT withdrawn(token); }
+  /// Takes back every toast of this source about request `generation`,
+  /// shown or waiting.
+  void withdraw(RequestGeneration generation) {
+    Q_EMIT withdrawn(this, generation);
+  }
 
  Q_SIGNALS:
-  void withdrawn(std::uint64_t token);
+  void withdrawn(mov::app::ToastSource* source,
+                 mov::app::RequestGeneration generation);
 };
 
-/// A button on a toast. A source that is gone by the time the user
-/// chooses it makes it do nothing but close the toast.
+/// A button on a toast: its label and the action it names to the source.
 struct ToastAction {
   QString label;
-  QPointer<ToastSource> source;
   ActionId id;
-  /// The generation of the request the toast is about.
-  std::uint64_t token;
+};
+
+/// Where a toast comes from: the source and the request it is about, and
+/// the actions the source answers. A source that is gone by the time the
+/// user chooses an action makes it do nothing but close the toast.
+struct ToastOrigin {
+  QPointer<ToastSource> source;
+  RequestGeneration generation;
+  std::vector<ToastAction> actions;
 };
 
 /// One notification.
@@ -72,7 +89,10 @@ struct Toast {
   /// An error stays until dismissed; the others leave on their own.
   Kind kind;
   Message message;
-  std::vector<ToastAction> actions;
+  /// None for a toast no source answers or withdraws (the settings
+  /// toasts); a toast with an origin may have no actions and still be
+  /// withdrawn.
+  std::optional<ToastOrigin> origin;
 };
 
 }  // namespace mov::app

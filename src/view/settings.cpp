@@ -4,15 +4,15 @@
 #include "mov/view/settings.hpp"
 
 #include <string>
-#include <string_view>
 #include <utility>
 
 namespace mov::view {
 
 namespace {
 
-// The keys, as the file names them (docs/gui-design.md §4.10).
-constexpr std::string_view updates_enabled = "updates/enabled";
+// The keys (docs/gui-design.md §4.10).
+constexpr SettingKey<bool, Flag> updates_enabled_key{.name = "updates/enabled",
+                                                     .codec = {}};
 
 }  // namespace
 
@@ -21,7 +21,7 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
   const UserSettings defaults;
   const UserSettings settings{
       .preferences = {.updates_enabled =
-                          reader.read(updates_enabled, Flag{},
+                          reader.read(updates_enabled_key,
                                       defaults.preferences.updates_enabled)},
       .remembered = {}};
   return ParsedSettings{.settings = settings,
@@ -30,8 +30,7 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
 
 SettingsEntries serialize_user_settings(const UserSettings& settings) {
   return {
-      {std::string{updates_enabled},
-       Flag::format(settings.preferences.updates_enabled)},
+      updates_enabled_key.entry(settings.preferences.updates_enabled),
   };
 }
 

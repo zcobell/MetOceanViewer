@@ -22,6 +22,7 @@
 #include <format>
 #include <memory>
 #include <optional>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -287,6 +288,72 @@ TEST_CASE("a callback may destroy its own watch", "[providers][progress]") {
   CHECK(no_job_left());
 }
 
+TEST_CASE("a plain watch hears the last change before the kept stage",
+          "[providers][progress]") {
+  // The job reports {3, 3} and then finishes. Qt queues the stage on its
+  // context as the feed queues the change, so they arrive in that order.
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  std::vector<std::string> order;
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  const ProgressWatch watch = head.progress().watch(
+      context, [&](Progress p) { order.push_back(std::format("{}", p.done)); });
+  const KeptChain chain = keep(
+      std::move(head), context,
+      [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); });
+  for (std::size_t i = 0; i < 2; ++i) {
+    REQUIRE(answer(fake, i));
+    REQUIRE(mov::test::drive_until([&] { return order.size() == i + 2; }, 30s));
+  }
+  REQUIRE(answer(fake, 2));
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 5; }, 30s));
+  CHECK(order == std::vector<std::string>{"0", "1", "2", "3", "stage"});
+}
+
+TEST_CASE("keep with a progress callback: every change, then the result",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  std::vector<std::string> order;
+  const KeptChain chain = keep(
+      provider.fetch(ten_days()), context,
+      [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); },
+      [&](Progress p) { order.push_back(std::format("{}", p.done)); });
+  for (std::size_t i = 0; i < 2; ++i) {
+    REQUIRE(answer(fake, i));
+    REQUIRE(mov::test::drive_until([&] { return order.size() == i + 2; }, 30s));
+  }
+  REQUIRE(answer(fake, 2));
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 5; }, 30s));
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 5; }, 100ms));
+  CHECK(order == std::vector<std::string>{"0", "1", "2", "3", "stage"});
+}
+
+TEST_CASE("keep with a progress callback: nothing after cancel()",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  int calls = 0;
+  bool ran = false;
+  KeptChain chain = keep(
+      provider.fetch(ten_days()), context,
+      [&](const QFuture<Result<CoopsValue>>&) { ran = true; },
+      [&](Progress) { ++calls; });
+  // The {0, 3} replay is queued; the cancel drops it.
+  chain.cancel();
+  CHECK(no_job_left());
+  REQUIRE(not mov::test::drive_until([&] { return calls > 0 or ran; }, 100ms));
+}
+
 TEST_CASE("a head without progress of its own reports nothing",
           "[providers][progress]") {
   QPromise<int> promise;
@@ -299,7 +366,7 @@ TEST_CASE("a head without progress of its own reports nothing",
   CHECK(not view.latest());
   const ProgressWatch watch =
       view.watch(context, [&](Progress) { called = true; });
-  CHECK(watch.active());
+  CHECK(not watch.active());
   promise.finish();
   REQUIRE(not mov::test::drive_until([&] { return called; }, 50ms));
   CHECK(not ProgressView{}.latest());

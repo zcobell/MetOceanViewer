@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <optional>
 #include <variant>
+#include <vector>
 
 #include "mov/fetch/thrown.hpp"
 #include "mov/view/settings.hpp"
@@ -45,13 +46,27 @@ struct SettingsWriteError {
                          const SettingsWriteError&) = default;
 };
 
-/// What reading the file at startup gave.
-struct SettingsRead {
-  /// The settings, each key's default where the file has no usable value.
-  view::ParsedSettings parsed;
+/// What the startup read found wrong, told once in a toast after startup
+/// (settings_report_toast). Either makes the file one to rewrite at quit,
+/// so the toast is not shown again.
+struct SettingsReport {
   /// Set when the file could not be read at all. A missing file is not an
   /// error: it is a first run.
   std::optional<SettingsReadError> error;
+  /// Values the file has that were rejected for their defaults.
+  std::vector<view::SettingProblem> rejected;
+
+  /// Nothing to tell: the file holds exactly the settings read from it.
+  [[nodiscard]] bool clean() const noexcept {
+    return not error and rejected.empty();
+  }
+};
+
+/// What reading the file at startup gave.
+struct SettingsRead {
+  /// The settings, each key's default where the file has no usable value.
+  view::UserSettings settings;
+  SettingsReport report;
 };
 
 /// Reads `file` (IniFormat). Blocking: main() only (decision 87).

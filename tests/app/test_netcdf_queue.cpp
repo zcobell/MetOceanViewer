@@ -180,6 +180,30 @@ TEST_CASE("a stop takes a queued read out and stops the running one",
   CHECK(not queued_ran.load());
 }
 
+TEST_CASE("cancel_all stops the running read and drops the rest",
+          "[app][netcdf_queue]") {
+  NetcdfQueue queue;
+  const Spinner first;
+  const auto running = queue.read(first.reader());
+  REQUIRE(mov::test::drive_until([&] { return first.started->load(); }, 30s));
+  const auto queued =
+      queue.read([](const io::ReadContext&) -> std::expected<int, io::Error> {
+        return 1;
+      });
+  queue.cancel_all();
+  CHECK(queued.result.isCanceled());
+  REQUIRE(
+      mov::test::drive_until([&] { return running.result.isFinished(); }, 30s));
+  CHECK(running.result.isCanceled());
+  CHECK(first.stopped->load());
+  // The queue still takes work.
+  const auto after =
+      queue.read([](const io::ReadContext&) -> std::expected<int, io::Error> {
+        return 2;
+      });
+  CHECK(finished(after.result) == QueuedRead<int>{2});
+}
+
 TEST_CASE("destroying the queue stops the running read and drops the rest",
           "[app][netcdf_queue]") {
   const Spinner first;

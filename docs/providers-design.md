@@ -1731,13 +1731,22 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   or destroy the watch. Destroying the watch or the context ends the calls, including
   calls already queued.
 - The caller, `context` and the head share one thread, as for `keep()`; anything else
-  ends the process (`qFatal`). The job, the watch and every call are then on the
-  `Network`'s thread, so the job's `detail::ProgressFeed` needs no lock.
-- Because calls are queued, a change can arrive after the kept stage has run, as the
-  last `{n, n}` usually does. An owner that has moved on ignores it (`SelectionFetch`
-  maps progress only while `Loading` for the current generation) or destroys the watch
-  first.
-- A head with no job behind it (a cache hit, finished at once) reports nothing.
+  ends the process (`qFatal`). `latest()` and `~ProgressWatch` check the thread the same
+  way. The job, the watch and every call are then on the `Network`'s thread, so the
+  job's `detail::ProgressFeed` needs no lock.
+- A watch on a view with no feed (a head with no job behind it: a cache hit, finished at
+  once) is inactive and reports nothing; `active()` says so.
+- **Order.** The job reports its last change before it finishes, and Qt queues the kept
+  stage behind that call, so the last `{n, n}` arrives before the stage (measured,
+  `test_progress.cpp`). A change queued before `KeptChain::cancel()` still arrives after
+  the cancel. An owner that must hear nothing after the result or the cancel, whatever
+  the dispatch order, uses `keep(head, context, f, on_progress)`: the chain owns the
+  watch and drops it before calling `f` and in `cancel()`. `SelectionFetch` uses it, and
+  maps progress only while `Loading` for the current generation.
+- A job's shutdown (`~Network`) does not close its feed; it only stops publishing, so a
+  watch hears no change after it.
+- Progress is advisory: a delivery that cannot allocate (`std::bad_alloc` while queueing
+  the call) is dropped, not fatal (`ProgressFeed::publish` is `noexcept`).
 - `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
   settle (§6.7); the settle reports no progress of its own.
 
@@ -1746,7 +1755,8 @@ Qt drops a value that follows the previous one within 40 ms (its limit of 25 rep
 second), so the last `3 of 5` before a pause could be lost. A `QFutureWatcher` on a copy
 of the head would also give its holder `cancel()`. `test_progress.cpp` pins every
 property above, including the CLI's use: `head.progress().watch(*this, f)` and then
-`keep(std::move(head), *this, g)`, as `launch_more` will do (G15).
+`keep(std::move(head), *this, g)`, as `launch_more` will do (G15), and the order of the
+last change and the stage, with and without the progress overload.
 
 **Destruction.** `~Network` moves its jobs out and shuts each down (its exchanges
 aborted, its tasks stopped, its promise cancelled and finished) before the transport

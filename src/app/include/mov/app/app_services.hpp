@@ -32,9 +32,10 @@ struct AppServicesOptions {
   /// tests put a FakeTransport here). Must be set.
   std::function<std::unique_ptr<providers::Transport>()> transport;
 
-  /// The user's: QSettings' user-scope INI file and CatalogStore's
-  /// default cache directory, both named after the application (call it
-  /// once the QCoreApplication has its names), and QnamTransport.
+  /// The user's: settings.ini in QStandardPaths::AppConfigLocation and
+  /// CatalogStore's default cache directory, both named after the
+  /// application (call it once the QCoreApplication has its names), and
+  /// QnamTransport. Reads no file.
   [[nodiscard]] static AppServicesOptions for_user();
   /// Every file in `dir` (settings.ini, stations/), and QnamTransport: the
   /// render self-test's and the tests', which must not touch the user's.
@@ -47,15 +48,25 @@ struct AppServicesOptions {
 /// references it hands on (AppStateServices), never AppServices. Made and
 /// destroyed on the GUI thread.
 ///
-/// Members are destroyed in reverse order of declaration, so the
-/// declaration order is the teardown order of docs/gui-design.md §3.4:
-/// the providers and the catalog store, then the Network (its jobs
-/// cancelled before its transport goes, providers-design §6.4), then the
-/// netCDF queue (cancels what is queued and waits for the running read),
-/// then the settings writer (its final snapshot, then the join).
+/// Teardown (after the event loop has returned), in this order:
+/// 1. The destructor's body starts both queues' shutdowns, so neither
+///    waits behind the other: the netCDF queue cancels every task
+///    (cancel_all; the running read stops at its next poll), and the
+///    settings writer stops its debounce, drops its queued writes and
+///    queues the final snapshot (SettingsWriter::shut_down).
+/// 2. The members go in reverse order of declaration: the update check
+///    and the data providers (handles on the Network; a fetch in flight is
+///    the Network's), the catalog store, then the Network, which shuts its
+///    jobs down (their exchanges aborted, their heads cancelled) before
+///    its transport goes (providers-design §6.4).
+/// 3. The netCDF queue joins: it waits for the running read to reach its
+///    next stop poll. A read blocked inside netCDF-C (a hung network
+///    mount) never polls, and the join is then unbounded.
+/// 4. The settings writer's queue runs the final write, then joins; nothing
+///    cancels that write (decision 87).
 class AppServices {
  public:
-  /// Reads the settings file (blocking: main() only).
+  /// Reads the settings file (blocking: main() only, decision 87).
   explicit AppServices(AppServicesOptions options);
   AppServices(const AppServices&) = delete;
   AppServices& operator=(const AppServices&) = delete;
@@ -65,12 +76,14 @@ class AppServices {
 
   [[nodiscard]] Clock& clock() noexcept { return clock_; }
   [[nodiscard]] TimerSource& timer_source() noexcept { return timer_source_; }
-  /// What reading the settings file at startup found (one toast reports
-  /// its problems, AppState).
-  [[nodiscard]] const SettingsRead& settings_read() const noexcept {
-    return settings_read_;
+  /// What the startup read of the settings file found wrong (AppState
+  /// tells it once, settings_report_toast).
+  [[nodiscard]] const SettingsReport& settings_report() const noexcept {
+    return settings_report_;
   }
-  [[nodiscard]] SettingsStore& settings() noexcept { return settings_; }
+  [[nodiscard]] SettingsStore& settings_store() noexcept {
+    return settings_store_;
+  }
   [[nodiscard]] SettingsWriter& settings_writer() noexcept {
     return settings_writer_;
   }
@@ -87,10 +100,14 @@ class AppServices {
   }
 
  private:
+  /// The public constructor's, with the settings file read: `options` is
+  /// the public constructor's own, which this one moves from.
+  AppServices(AppServicesOptions& options, SettingsRead read);
+
   SteadyWallClock clock_;
   QtTimerSource timer_source_;
-  SettingsRead settings_read_;
-  SettingsStore settings_;
+  SettingsReport settings_report_;
+  SettingsStore settings_store_;
   SettingsWriter settings_writer_;
   NetcdfQueue netcdf_;
   providers::Network network_;

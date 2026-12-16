@@ -5,7 +5,6 @@
 
 #include <QObject>
 #include <concepts>
-#include <utility>
 
 #include "mov/view/settings.hpp"
 
@@ -19,7 +18,8 @@ class SettingsStore final : public QObject {
   Q_OBJECT
 
  public:
-  explicit SettingsStore(view::UserSettings initial, QObject* parent = nullptr);
+  explicit SettingsStore(const view::UserSettings& initial,
+                         QObject* parent = nullptr);
   SettingsStore(const SettingsStore&) = delete;
   SettingsStore& operator=(const SettingsStore&) = delete;
   SettingsStore(SettingsStore&&) = delete;
@@ -32,14 +32,14 @@ class SettingsStore final : public QObject {
 
   /// Replaces the settings; when they differ from the current ones,
   /// emits changed() once. On the store's thread.
-  void set(view::UserSettings next);
+  void set(const view::UserSettings& next);
 
   /// Applies `edit` to a copy of the settings, then set()s it.
   template <std::invocable<view::UserSettings&> F>
   void update(F edit) {
     view::UserSettings next = current_;
     edit(next);
-    set(std::move(next));
+    set(next);
   }
 
  Q_SIGNALS:

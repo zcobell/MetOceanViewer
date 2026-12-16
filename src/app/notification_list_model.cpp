@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QModelIndex>
 #include <QObject>
+#include <QPointer>
 #include <QStringList>
 #include <QVariant>
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "mov/app/toast.hpp"
@@ -23,11 +25,16 @@ namespace mov::app {
 
 namespace {
 
-[[nodiscard]] bool is_about(const Toast& toast, const QObject* source,
-                            std::uint64_t token) {
-  return std::ranges::any_of(toast.actions, [&](const ToastAction& a) {
-    return a.source.data() == source and a.token == token;
-  });
+[[nodiscard]] bool is_about(const Toast& toast, const ToastSource* source,
+                            RequestGeneration generation) {
+  return toast.origin and toast.origin->source.data() == source and
+         toast.origin->generation == generation;
+}
+
+/// Same kind, title and body: the user would see the same toast twice.
+[[nodiscard]] bool looks_the_same(const Toast& a, const Toast& b) {
+  return a.kind == b.kind and a.message.title == b.message.title and
+         a.message.body == b.message.body;
 }
 
 }  // namespace
@@ -39,40 +46,54 @@ NotificationListModel::NotificationListModel(TimerSource& timers,
 NotificationListModel::~NotificationListModel() = default;
 
 void NotificationListModel::post(Toast toast) {
-  for (const ToastAction& action : toast.actions) {
-    if (not action.source.isNull()) {
-      QObject::connect(action.source.data(), &ToastSource::withdrawn, this,
-                       &NotificationListModel::on_withdrawn,
-                       Qt::UniqueConnection);
-    }
+  if (toast.origin and not toast.origin->source.isNull()) {
+    QObject::connect(toast.origin->source.data(), &ToastSource::withdrawn, this,
+                     &NotificationListModel::on_withdrawn,
+                     Qt::UniqueConnection);
   }
   if (shown_.size() < max_visible) {
     show(std::move(toast));
+    return;
+  }
+  const auto same = std::ranges::find_if(
+      waiting_, [&](const Toast& w) { return looks_the_same(w, toast); });
+  if (same != waiting_.end()) {
+    *same = std::move(toast);  // the newer origin answers its actions
   } else {
     waiting_.push_back(std::move(toast));
   }
 }
 
-void NotificationListModel::dismiss(int row) {
+std::optional<std::size_t> NotificationListModel::checked_row(
+    int row) const noexcept {
   if (row < 0 or static_cast<std::size_t>(row) >= shown_.size()) {
-    return;
+    return std::nullopt;
   }
-  remove_row(static_cast<std::size_t>(row));
+  return static_cast<std::size_t>(row);
+}
+
+void NotificationListModel::dismiss(int row) {
+  if (const auto r = checked_row(row)) {
+    remove_row(*r);
+  }
 }
 
 void NotificationListModel::act(int row, int action) {
-  if (row < 0 or static_cast<std::size_t>(row) >= shown_.size()) {
+  const auto r = checked_row(row);
+  if (not r or not shown_[*r].toast.origin) {
     return;
   }
-  const auto& actions = shown_[static_cast<std::size_t>(row)].toast.actions;
-  if (action < 0 or static_cast<std::size_t>(action) >= actions.size()) {
+  const ToastOrigin& origin = *shown_[*r].toast.origin;
+  if (action < 0 or static_cast<std::size_t>(action) >= origin.actions.size()) {
     return;
   }
-  const ToastAction chosen = actions[static_cast<std::size_t>(action)];
+  const ActionId id = origin.actions[static_cast<std::size_t>(action)].id;
+  const QPointer<ToastSource> source = origin.source;
+  const RequestGeneration generation = origin.generation;
   // The toast goes first: the source may post another, or withdraw.
-  remove_row(static_cast<std::size_t>(row));
-  if (ToastSource* source = chosen.source.data()) {
-    source->act(chosen.id, chosen.token);
+  remove_row(*r);
+  if (ToastSource* live = source.data()) {
+    live->act(id, generation);
   }
 }
 
@@ -97,9 +118,11 @@ QVariant NotificationListModel::data(const QModelIndex& index, int role) const {
       return toast.message.details;
     case ActionsRole: {
       QStringList labels;
-      labels.reserve(static_cast<qsizetype>(toast.actions.size()));
-      for (const ToastAction& a : toast.actions) {
-        labels.push_back(a.label);
+      if (toast.origin) {
+        labels.reserve(static_cast<qsizetype>(toast.origin->actions.size()));
+        for (const ToastAction& a : toast.origin->actions) {
+          labels.push_back(a.label);
+        }
       }
       return labels;
     }
@@ -146,14 +169,16 @@ void NotificationListModel::expire(std::uint64_t id) {
   }
 }
 
-void NotificationListModel::on_withdrawn(std::uint64_t token) {
-  const QObject* source = sender();
-  std::erase_if(waiting_,
-                [&](const Toast& t) { return is_about(t, source, token); });
-  // From the last row up, so the rows above keep their indices; each
-  // removal may promote a waiting toast, which is about another request.
+void NotificationListModel::on_withdrawn(const ToastSource* source,
+                                         RequestGeneration generation) {
+  std::erase_if(waiting_, [&](const Toast& t) {
+    return is_about(t, source, generation);
+  });
+  // From the last row up, so the rows still to visit keep their indices.
+  // A removal may promote a waiting toast to the end: it is about another
+  // request (the matching ones were erased above), and lands past `row`.
   for (std::size_t row = shown_.size(); row-- > 0;) {
-    if (row < shown_.size() and is_about(shown_[row].toast, source, token)) {
+    if (is_about(shown_[row].toast, source, generation)) {
       remove_row(row);
     }
   }

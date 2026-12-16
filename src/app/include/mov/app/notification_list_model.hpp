@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <deque>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "mov/app/timer.hpp"
@@ -23,21 +24,25 @@ namespace mov::app {
 
 /// The toasts on screen (docs/gui-design.md §4.6), shown bottom center.
 /// Its rows are the visible toasts, oldest first: at most `max_visible`;
-/// a later toast waits and is shown, in order, when a row frees. An error
-/// stays until dismissed; any other toast leaves `lifetime` after it is
-/// shown (a TimerSource timer, so tests drive it). QML acts on a row by
-/// its index, which the model checks against its rows; no handle crosses.
-/// Each new toast is announced by the toast area (Accessible.announce).
+/// a later toast waits and is shown, in order, when a row frees. A toast
+/// posted while an identical one (same kind, title and body) waits takes
+/// that one's place instead of queueing a duplicate. An error stays until
+/// dismissed; any other toast leaves `lifetime` after it is shown (a
+/// TimerSource timer, so tests drive it). QML acts on a row by its index,
+/// which the model checks against its rows; no handle crosses. Each new
+/// toast is announced by the toast area (Accessible.announce).
 class NotificationListModel final : public QAbstractListModel {
   Q_OBJECT
 
  public:
   enum Role : int {
-    KindRole = Qt::UserRole + 1,  ///< Toast::Kind
+    /// A Toast::Kind. The gadget is not registered for QML here: the toast
+    /// area's package registers it (QML_FOREIGN) to compare by name.
+    KindRole = Qt::UserRole + 1,
     TitleRole,
     BodyRole,
     DetailsRole,
-    ActionsRole,  ///< the actions' labels, a QStringList
+    ActionsRole,  ///< the actions' labels, a QStringList (empty: none)
   };
 
   static constexpr std::size_t max_visible = 3;
@@ -51,7 +56,8 @@ class NotificationListModel final : public QAbstractListModel {
   NotificationListModel& operator=(NotificationListModel&&) = delete;
   ~NotificationListModel() override;
 
-  /// Shows `toast`, or queues it behind the visible ones.
+  /// Shows `toast`, or queues it behind the visible ones (in place of an
+  /// identical waiting toast).
   void post(Toast toast);
 
   /// Closes the toast in `row`; a row that does not exist is ignored.
@@ -79,11 +85,14 @@ class NotificationListModel final : public QAbstractListModel {
     std::unique_ptr<Timer> expiry;
   };
 
+  /// `row` as an index into the rows, if it is one.
+  [[nodiscard]] std::optional<std::size_t> checked_row(int row) const noexcept;
   void show(Toast toast);
   void remove_row(std::size_t row);
   void expire(std::uint64_t id);
-  /// A source's ToastSource::withdrawn: removes its toasts about `token`.
-  void on_withdrawn(std::uint64_t token);
+  /// ToastSource::withdrawn: removes the toasts of `source` about
+  /// `generation`, shown or waiting.
+  void on_withdrawn(const ToastSource* source, RequestGeneration generation);
   /// Shows waiting toasts while there is room.
   void promote();
 
