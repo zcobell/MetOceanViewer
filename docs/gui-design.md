@@ -888,25 +888,30 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
 (`x` in [0, 1), `y` in [0, 1]), clamping latitude to ±85.0511°. It stores the points in
 KDBush's layout: a `uint32` permutation and the points interleaved (x, y), sorted about the
 median on alternating axes with `std::ranges::nth_element`, with leaves of 64 points. That
-is 20 bytes per point, 340 KB for 17,000. `core-design.md` §2.15 has the details.
+is 20 bytes per point retained, 340 KB for 17,000 (about 44 bytes per point at the peak of a
+build). `core-design.md` §2.15 has the details.
 
 ```cpp
 class PointIndex {
  public:
-  static PointIndex build(std::span<const Location> points);                // O(n log n)
+  static PointIndex build(std::span<const Location> points);  // O(n log n) expected
   static constexpr PointIndex build(std::span<const MercatorPoint> points);
-  void for_each_in(const MercatorBox&, std::invocable<std::uint32_t> auto&&) const;  // counts per type
-  void for_each_within(MercatorPoint, MercatorDistance,
-                       std::invocable<std::uint32_t, MercatorDistance> auto&&) const; // picking
+  template <class F> requires std::invocable<F&, std::uint32_t>  // counts per type
+  void for_each_in(const MercatorBox&, F&&) const;                // O(√n + k)
+  template <class F> requires std::invocable<F&, Neighbor>       // picking
+  void for_each_within(MercatorPoint, MercatorDistance, F&&) const;  // O(√n + k)
+  // O(log n + t) on average, t the points at exactly the best distance
   std::optional<Neighbor> nearest_in_mercator(MercatorPoint, MercatorDistance) const;
 };
 struct Neighbor { std::uint32_t index; MercatorDistance distance; };
 ```
 
 Distances are measured the shorter way round in `x`, so a pick beside the antimeridian finds
-markers on the other side, as the map draws them. A `MercatorBox` whose west edge is east of
-its east edge crosses the antimeridian; the tree walk tests both of its parts. Of equally near
-points, `nearest_in_mercator` returns the lowest index. Phase 6 adds
+markers on the other side, as the map draws them. A `MercatorBox` is `{west, width, north,
+south}`; one whose `west + width` passes 1 crosses the antimeridian, and width 1 is the
+whole world. `MercatorBox::of_view` builds the box a view shows (§5.4). A tolerance in
+pixels becomes `MercatorDistance::of_pixels(px, world_widths_per_pixel)`, the scale taken
+from the view. Of equally near points, `nearest_in_mercator` returns the lowest index. Phase 6 adds
 `nearest_on_ground(Location, Length)` for pairing: a Mercator box that bounds the circle,
 with a 1 % margin, then `core::distance` on the candidates. It is not built until it has a
 caller.
@@ -921,34 +926,48 @@ Why a static k-d tree:
 - **It is flat.** Building allocates nothing per node, and queries allocate nothing at all.
 
 G1's benchmarks compare it with a brute-force scan at 17,000, 40,000 and 150,000 points
-(`tests/core/bench_point_index.cpp`, hidden, run by name). The points are 80 % in clusters
-over the US Gulf and Atlantic coasts and 20 % anywhere; half the query centers are stations.
-A pick is `nearest_in_mercator` within 8 px; a view count is `for_each_in` over a
-1600 × 1000 px view. Mean of 30 samples, Release (GCC 14, `-O3`), Xeon E5-2696 v4 at
-2.2 GHz in the dev container, 2026-12-15:
+(`tests/core/bench_point_index.cpp`, hidden). The points are 80 % in clusters over the US
+Gulf and Atlantic coasts and 20 % anywhere. A pick is `nearest_in_mercator` within 8 px; a
+view count is `for_each_in` over a 1600 × 1000 px view from `MercatorBox::of_view`. Half
+the query centers are 1 to 6 px from a station in a random direction, as a click is, and
+half anywhere in the band. Before anything is timed, every pick and every view box is
+checked against the brute force. Each batch is 1,000 queries over the same centers, so the
+table is **warm throughput** (data and tree in cache), not the latency of a first query.
+Release (GCC 14, `-O3`), Xeon E5-2696 v4 at 2.2 GHz, in the dev container, pinned to one
+core, 2026-12-15:
+
+```sh
+cmake --build --preset release --target mov_core_geometry_tests
+taskset -c 2 build/release/tests/core/mov_core_geometry_tests "[benchmark]" \
+    --benchmark-samples 100 -r xml -o bench.xml
+```
+
+Each figure is the bootstrap low mean of 100 samples divided by the 1,000 queries of a
+batch:
 
 | | 17,000 | 40,000 | 150,000 |
 |---|---|---|---|
-| build from `Location`s (projection included) | 2.7 ms | 6.3 ms | 27.4 ms |
-| build from Mercator points | 1.9 ms | 4.7 ms | 23.8 ms |
-| one pick, zoom 4: index / brute force | 0.40 µs / 86 µs | 0.49 µs / 192 µs | 0.61 µs / 746 µs |
-| one pick, zoom 12: index / brute force | 0.31 µs / 81 µs | 0.42 µs / 191 µs | 0.47 µs / 739 µs |
-| one view count, zoom 5: index / brute force | 20 µs / 87 µs | 44 µs / 180 µs | 175 µs / 721 µs |
-| one view count, zoom 10: index / brute force | 0.73 µs / 69 µs | 0.90 µs / 152 µs | 1.8 µs / 567 µs |
+| build from `Location`s (projection included) | 3.1 ms | 7.4 ms | 32.2 ms |
+| build from Mercator points | 1.9 ms | 4.8 ms | 21.8 ms |
+| one pick, zoom 4: index / brute force | 0.56 µs / 91 µs | 0.74 µs / 210 µs | 0.86 µs / 794 µs |
+| one pick, zoom 12: index / brute force | 0.38 µs / 90 µs | 0.44 µs / 210 µs | 0.54 µs / 789 µs |
+| one view count, zoom 5: index / brute force | 22 µs / 92 µs | 52 µs / 216 µs | 189 µs / 810 µs |
+| one view count, zoom 10: index / brute force | 0.74 µs / 78 µs | 1.1 µs / 183 µs | 2.0 µs / 684 µs |
 
-The host is shared with other builds (the run held the build lock, not the machine): an
-earlier run of the same brute force came out 8 to 10 % faster, so read the table to about
-10 %.
+For every row the bootstrap interval of the mean lies within 3 % of the low mean, so the
+run itself supports figures to about 3 %. The host is shared with other builds (the run
+held the build lock, not the machine), so another run may differ by more.
 
 A zoom-5 view spans about 35° of longitude and covers most of the clustered band, so it
-reports a large share of all points: its time grows with n (×9 from 17,000 to 150,000), as
-the output does, while a pick's barely moves.
+reports a large share of all points: its time grows with n (×8.6 from 17,000 to 150,000),
+as the output does, while a pick's barely moves.
 
 **Distance** (D71). `core::distance(Location, Location) -> Length` is the haversine distance
 on a sphere of the WGS 84 mean radius, 6,371,008.8 m. `core::initial_bearing` returns a
-`Bearing`, or `nullopt` for the same point or its antipode. The CLI's `--near` used its own
-`distance_km` on 6,371.0 km; since G1 it uses `core::distance`, and its `distance_km`,
-`radians` and `earth_radius_km` are gone. Distances grow by 0.00014 %. The CLI prints no
+`Bearing`, or `nullopt` for the same point, its antipode, or any destination from a pole.
+The CLI's `--near` used its own `distance_km` on 6,371.0 km; since G1 it uses
+`core::distance` against a radius parsed as a `Length`, and its `distance_km`, `radians`
+and `earth_radius_km` are gone. Distances grow by 0.00014 %. The CLI prints no
 distance, so no golden changed; a station within that margin of a `--near` radius can now
 fall outside it (a regression test in `tests/cli/test_network_pure.cpp` pins one).
 
@@ -974,7 +993,11 @@ disagree. Tests cover overlapping markers, ties and disabled types.
 ### 5.4 Camera and zoom
 
 `MapCamera` holds the current `ViewBox`, which QML sets on every change of `center`,
-`zoomLevel`, `width` or `height`:
+`zoomLevel`, `width` or `height`. The `MercatorBox` for the in-view counts comes from
+`MercatorBox::of_view`: the center plus and minus half the view's Mercator width and
+height, never the corners' wrapped coordinates, which cannot tell a view across the
+antimeridian from one that is not, nor a view wider than the world from a narrow one (a
+view one world wide or wider is the whole world):
 
 ```qml
 mapCamera.setView({northWest: c(0, 0), southEast: c(width, height), widthPx: width, heightPx: height})
@@ -989,7 +1012,9 @@ own convention. With bearing and tilt at 0:
   `style_zoom = log2(widthPx / (512 · Δx_mercator))`
 
 where Δx_mercator is the view's width in normalized Mercator units. Picking (§5.3) and the
-radius expression (`["zoom"]`) use the same value.
+radius expression (`["zoom"]`) use the same value. The pick tolerance in world widths is
+`MercatorDistance::of_pixels(8, Δx_mercator / widthPx)`, straight from the view rather
+than through `style_zoom` and back.
 
 `settled` is emitted 150 ms after the last change (`TimerSource`). The in-view counts per type
 (`for_each_in`) are recomputed only then, and a row emits only if its count changed.
