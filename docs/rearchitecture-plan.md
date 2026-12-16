@@ -175,8 +175,12 @@ src/fetch/       # NO Qt: fetch orchestration: stages, merging, retry and origin
                  #   sans-IO machine, the provider error type (docs/providers-design.md §5)
 src/providers/   # Qt (Core public; Network, Concurrent private), built only with MOV_ENABLE_QT:
                  #   NOAA CO-OPS, USGS, NDBC, tide harmonics; the network edge
-src/app/         # view-models (QObject / QML_ELEMENT), AppState, commands, settings (arrives in Phase 4)
-src/ui/          # startup code (mov_ui), main.cpp and the metoceanviewer executable
+src/view/        # NO Qt: presentation rules (marker radii, picking, presets, menu rows, theme rules;
+                 #   decision 77, docs/gui-design.md §3.1)
+src/app/         # Qt Core and Concurrent only: view-models (QObject), AppState, settings, clock and
+                 #   timers; no QML macros (docs/gui-design.md §3)
+src/ui/          # the composition (run_application), startup code (mov_ui), main.cpp, the
+                 #   metoceanviewer executable; QML registration of app's types (QML_FOREIGN)
 src/ui/qml/      # QML module MetOceanViewer: map shell, panels, chart, theme
 src/cli/         # metocean-data CLI (+ hwm-stats subcommand)
 tools/           # station-list builder
@@ -185,9 +189,10 @@ packaging/       # macos/, windows/, linux/ — CPack config, icons, DMG backgro
 docs/
 ```
 
-Dependencies may only point in one direction: `core ← io ← fetch ← providers ← app ← ui`.
-Enforce this with CMake target dependencies, so that `core`, `io` and `fetch` cannot link Qt.
-The CLI depends on `providers` and below, never on `app` or `ui`.
+Dependencies may only point in one direction: `core ← io ← fetch ← providers ← view ← app ← ui`.
+Enforce this with CMake target dependencies, so that `core`, `io`, `fetch` and `view` cannot
+link Qt (`view` therefore links only `core`, `io` and `fetch`), and `app` cannot link Qt Gui,
+Qml or Quick. The CLI depends on `providers` and below, never on `view`, `app` or `ui`.
 
 ### 2.2 Type-driven domain model (Ben Deane style: make illegal states unrepresentable)
 
@@ -779,7 +784,13 @@ style A). The mockups are not in the repository.
 69. **Real-hardware chart check at the first native Phase 4 builds,** on each OS before
     Phase 5's chart work: five series of a year at 1-minute data, zooming. If the 95th
     percentile frame time exceeds about 33 ms on an integrated GPU, the line renderer
-    is swapped (decision 67).
+    is swapped (decision 67). **Verdict rule (decided 2026-12-15):** the chart is
+    measured alone, without the map or panels. The judged workload draws realistic
+    outages, with the line broken at each gap; a gap-free run is reported only for
+    comparison. "About 33 ms" means p95 > 36.7 ms, judged only on a 60 Hz or 120 Hz
+    display or a variable-refresh one. Any other refresh rate gives "unconfirmed",
+    and so does a GPU whose type the driver does not report, unless the tester
+    declares it.
 70. **Station layers switch per station type (decided 2026-12-15).** Each provider's
     layer splits into types with their own switch in the Data tab (for example CO-OPS
     water level, meteorological and tide predictions; USGS stream gauges; NDBC buoys).
@@ -787,7 +798,8 @@ style A). The mockups are not in the repository.
     where gauge-less tide predictions live (refines decision 60). The type holds only
     harmonic stations (about 1,020), which give full predictions; subordinate stations
     (high/low only) are left out. Air gap is its own CO-OPS type; NDBC splits into
-    buoys and fixed stations. The CLI's `stations` listing includes every type and
+    buoys (platform types buoy, tao, dart and usv; DART-only stations stay hidden,
+    decision 39) and fixed stations (C-MAN `fixed`, `oilrig`, `other`). The CLI's `stations` listing includes every type and
     gains a `--type` filter.
 71. **Pairing distance is spherical great-circle, default tolerance 100 m** (refines
     decision 51).
@@ -826,6 +838,18 @@ style A). The mockups are not in the repository.
 87. **The settings file is read synchronously once in `main()`,** before the window
     exists: the one allowed exception to "no blocking GUI-thread I/O". The final save
     at quit goes through the background writer.
+88. **Multi-station compare is a compare tray (decided 2026-12-15, refines decision 59).**
+    The user builds an explicit set of up to **6** stations, each with a fixed color and
+    letter (A–F); Add is disabled past six, with the reason. One query serves the set;
+    each station fetches, cancels and retries on its own. Series share an axis only when
+    quantity, unit and datum all match; otherwise they stack on one time axis (no dual
+    y-axes). The expanded chart has Overlay and Stacked (small multiples) views.
+    Shift-click on the map adds a station; a plain click shows a candidate row in the
+    compare panel and the comparison stays. Selection and Details stay single-station.
+    There is **no set-wide datum switch** ("Use NAVD88"): each station keeps its own
+    query's datum (decision 52). Remaining details (measures, mixed quantities, axis
+    limit, palette overlap, undo, per-station exceptions, export, cross-station
+    statistics) are settled in the Phase 5 design.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

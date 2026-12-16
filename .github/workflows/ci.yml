@@ -51,10 +51,10 @@ jobs:
             qt-arch: win64_msvc2022_64
     env:
       # 'true': install Qt and configure with MOV_ENABLE_QT=ON, which adds the
-      # providers (src/providers), the Qt Quick app (src/ui), their Qt and GUI
-      # tests and the vcpkg feature "gui" (MapLibre Native Qt). The Qt-free
-      # path (core, io, fetch) stays covered by the sanitizer, fuzz and
-      # coverage jobs.
+      # providers (src/providers), the app state (src/app), the Qt Quick app
+      # (src/ui), their Qt and GUI tests and the vcpkg feature "gui" (MapLibre
+      # Native Qt). The Qt-free path (core, io, fetch, view) stays covered by
+      # the sanitizer, fuzz and coverage jobs.
       BUILD_QT: 'true'
     defaults:
       run:
@@ -320,7 +320,7 @@ jobs:
           arch: linux_gcc_64
       # Builds, runs the tests and writes build/coverage-qt/coverage-report/;
       # fails below the floors in the coverage preset (80% overall and for
-      # src/providers, 90% per Qt-free layer). The output is kept for the next
+      # src/providers and src/app, 90% per Qt-free layer). The output is kept for the next
       # step: gcovr prints its traceback as plain lines, which the annotations
       # list only by first line.
       - name: Coverage

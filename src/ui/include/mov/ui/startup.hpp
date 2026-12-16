@@ -4,18 +4,17 @@
 #pragma once
 
 #include <filesystem>
-#include <optional>
 
-class QQmlApplicationEngine;
-
-/// Startup steps shared by the application's main() and the Qt tests, in
-/// call order. None of them touches the network: the map fetches its style and
-/// tiles asynchronously, and offline is a normal state.
+/// Startup steps shared by run_application (mov/ui/application.hpp) and the
+/// Qt tests, in call order. None of them touches the network: the map fetches
+/// its style and tiles asynchronously, and offline is a normal state.
 namespace mov::ui {
 
 /// Makes Qt Quick render with the graphics API MapLibre Native Qt was built
 /// for (chosen per platform in cmake/vcpkg-ports/maplibre-native-qt/
-/// portfile.cmake). Must run before the QGuiApplication exists.
+/// portfile.cmake). Qt requires it before the first QQuickWindow; the
+/// application and the Qt tests call it first in main(), before the
+/// QGuiApplication, as Qt's documentation advises.
 void select_graphics_api();
 
 /// Sets the application identity (names, organization, desktop file name,
@@ -30,17 +29,10 @@ void set_application_metadata();
 /// Must run after the QGuiApplication exists.
 [[nodiscard]] std::filesystem::path packaged_projection_data_dir();
 
-/// Tells mov::io to open the packaged proj.db when that directory has one,
-/// and returns the directory; otherwise PROJ keeps its own defaults and the
-/// result is nullopt. `MOV_PROJ_DATA` in the environment still overrides it
-/// (mov::io::set_projection_data_dir). Must run after the QGuiApplication
-/// exists and before the first projection. Moves to src/app with the
-/// application state (AppState) once that exists.
-std::optional<std::filesystem::path> configure_projection_data();
-
-/// Loads the main window (app_identity::qml_module, main_window_type) into
-/// `engine`. Returns false if it failed to load; the QML errors are already
-/// logged.
-[[nodiscard]] bool load_main_window(QQmlApplicationEngine& engine);
+/// The process-wide steps once the QGuiApplication exists, shared by
+/// run_application and the Qt tests' main(): set_application_metadata(),
+/// then PROJ pointed at packaged_projection_data_dir() if it holds a
+/// proj.db (io::use_projection_data_dir_if_present).
+void prepare_process();
 
 }  // namespace mov::ui

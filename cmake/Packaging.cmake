@@ -111,11 +111,11 @@ endfunction()
 # mov_stage_projection_data(<target>)
 #
 # Copies proj.db to MOV_APP_PROJ_DATA_DIR relative to <target>'s executable,
-# where mov::ui::configure_projection_data() (and metocean-data's main())
-# looks for it, exactly as in an installed package. Two targets can share the
-# directory (src/ui and src/cli both reach src/share/...) and link at the
-# same time: cmake/stage-file.cmake copies only a changed file, through a
-# file of the target's own renamed into place.
+# where the application and metocean-data look for it at startup
+# (mov::io::use_projection_data_dir_if_present), exactly as in an installed
+# package. Two targets can share the directory (src/ui and src/cli both reach
+# src/share/...) and link at the same time: cmake/stage-file.cmake copies
+# only a changed file, through a file of the target's own renamed into place.
 function(mov_stage_projection_data target)
     _mov_require_proj_db()
     add_custom_command(

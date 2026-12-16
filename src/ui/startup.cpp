@@ -8,14 +8,11 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QMapLibre/Utils>
-#include <QQmlApplicationEngine>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QString>
+#include <QUtf8StringView>
 #include <filesystem>
-#include <optional>
-#include <string_view>
-#include <system_error>
 #include <utility>
 
 #include "mov/core/version.hpp"
@@ -39,10 +36,6 @@ QSGRendererInterface::GraphicsApi to_graphics_api(
   std::unreachable();
 }
 
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
 }  // namespace
 
 void select_graphics_api() {
@@ -53,42 +46,39 @@ void select_graphics_api() {
 }
 
 void set_application_metadata() {
-  QGuiApplication::setApplicationName(to_qstring(app_identity::name));
-  QGuiApplication::setApplicationDisplayName(to_qstring(app_identity::name));
+  QGuiApplication::setApplicationName(
+      QUtf8StringView{app_identity::name}.toString());
+  QGuiApplication::setApplicationDisplayName(
+      QUtf8StringView{app_identity::name}.toString());
   QGuiApplication::setApplicationVersion(QString::fromUtf8(core::version()));
   // The organization name and domain namespace QSettings; the desktop file
   // name is the Linux .desktop entry's basename (the application id).
-  QGuiApplication::setOrganizationName(to_qstring(app_identity::name));
+  QGuiApplication::setOrganizationName(
+      QUtf8StringView{app_identity::name}.toString());
   QGuiApplication::setOrganizationDomain(QStringLiteral("zcobell.github.io"));
-  QGuiApplication::setDesktopFileName(to_qstring(app_identity::id));
+  QGuiApplication::setDesktopFileName(
+      QUtf8StringView{app_identity::id}.toString());
   // qt_add_qml_module puts RESOURCES under /qt/qml/<URI path>/ (the default
   // resource prefix of qt_standard_project_setup(REQUIRES 6.5+)), keeping
   // their path relative to src/ui/qml.
-  QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/qt/qml/") +
-                                       to_qstring(app_identity::qml_module) +
-                                       QStringLiteral("/images/app-icon.svg")));
+  QGuiApplication::setWindowIcon(
+      QIcon(QStringLiteral(":/qt/qml/") +
+            QUtf8StringView{app_identity::qml_module}.toString() +
+            QStringLiteral("/images/app-icon.svg")));
 }
 
 std::filesystem::path packaged_projection_data_dir() {
   const QDir dir(QCoreApplication::applicationDirPath() + u'/' +
-                 to_qstring(app_identity::proj_data_dir));
+                 QUtf8StringView{app_identity::proj_data_dir}.toString());
   return dir.filesystemAbsolutePath();
 }
 
-std::optional<std::filesystem::path> configure_projection_data() {
-  std::filesystem::path dir = packaged_projection_data_dir();
-  std::error_code ignored;
-  if (not std::filesystem::is_regular_file(dir / "proj.db", ignored)) {
-    return std::nullopt;
-  }
-  io::set_projection_data_dir(dir);
-  return dir;
-}
-
-bool load_main_window(QQmlApplicationEngine& engine) {
-  engine.loadFromModule(to_qstring(app_identity::qml_module),
-                        to_qstring(app_identity::main_window_type));
-  return not engine.rootObjects().isEmpty();
+void prepare_process() {
+  set_application_metadata();
+  // Without a staged proj.db, PROJ's defaults; the self-test's PROJ check
+  // catches a package that lacks it.
+  static_cast<void>(
+      io::use_projection_data_dir_if_present(packaged_projection_data_dir()));
 }
 
 }  // namespace mov::ui
