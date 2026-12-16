@@ -95,8 +95,8 @@ repos:
     entry: python tools/lizard_cli.py
     language: python
     additional_dependencies: [lizard==1.24.1]
-    args: [-l, cpp, -C, '15', -L, '100', -a, '6', --warnings_only, src]
-    files: ^src/.*\.(cpp|hpp|h|cc|cxx|hxx|ipp|inl|tpp)$
+    args: [-l, cpp, -C, '15', -L, '100', -a, '6', --warnings_only, src, tools/bench]
+    files: ^(src|tools/bench)/.*\.(cpp|hpp|h|cc|cxx|hxx|ipp|inl|tpp)$
     pass_filenames: false
   # The committed icons and DMG background are what tools/make_icons.py makes
   # from their SVG sources (needs rsvg-convert: the dev image, CI's job).

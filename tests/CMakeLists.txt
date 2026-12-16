@@ -152,6 +152,22 @@ function(_mov_test_executable name)
     endif()
 endfunction()
 
+# mov_gui_test_launcher(<out_var>)
+#
+# The launcher of a test that renders (label gui): on Linux, xvfb-run when it
+# is found, with a 24-bit screen (its default is 8-bit; GL wants 24); empty
+# elsewhere. Such a test also takes RESOURCE_LOCK xvfb.
+function(mov_gui_test_launcher out_var)
+    set(launcher "")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_program(MOV_XVFB_RUN xvfb-run)
+        if(MOV_XVFB_RUN)
+            set(launcher "${MOV_XVFB_RUN}" --auto-servernum "--server-args=-screen 0 1600x1000x24")
+        endif()
+    endif()
+    set(${out_var} "${launcher}" PARENT_SCOPE)
+endfunction()
+
 function(_mov_add_qt_test_executable name label sources libraries)
     _mov_test_executable(${name} SOURCES ${sources} LIBRARIES ${libraries})
     set_tests_properties(${name} PROPERTIES LABELS ${label} TIMEOUT 120)
@@ -159,15 +175,9 @@ function(_mov_add_qt_test_executable name label sources libraries)
         set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT QT_QPA_PLATFORM=offscreen)
     else()
         set_tests_properties(${name} PROPERTIES RESOURCE_LOCK xvfb)
-        if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-            find_program(MOV_XVFB_RUN xvfb-run)
-            if(MOV_XVFB_RUN)
-                # xvfb-run's default screen is 8-bit; GL wants 24.
-                set_property(
-                    TARGET ${name}
-                    PROPERTY TEST_LAUNCHER "${MOV_XVFB_RUN}" --auto-servernum "--server-args=-screen 0 1600x1000x24"
-                )
-            endif()
+        mov_gui_test_launcher(launcher)
+        if(launcher)
+            set_property(TARGET ${name} PROPERTY TEST_LAUNCHER ${launcher})
         endif()
     endif()
     if(WIN32)
@@ -191,6 +201,7 @@ add_subdirectory(fetch)
 add_subdirectory(view)
 add_subdirectory(cli)
 add_subdirectory(live)
+add_subdirectory(chart_bench)
 if(MOV_ENABLE_QT)
     add_subdirectory(providers)
     add_subdirectory(app)

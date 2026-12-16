@@ -217,7 +217,7 @@ it runs from the build tree without environment variables.
   `cmake --preset ci-macos -DMOV_ENABLE_QT=ON "-DCMAKE_PREFIX_PATH=$QT_ROOT_DIR"`
   then `cmake --build --preset ci-macos` (`ci-windows` likewise, from a Visual
   Studio developer prompt). Run `open build/ci-macos/src/ui/MetOceanViewer.app`,
-  or `build\ci-windows\src\ui\metoceanviewer.exe` with Qt's `bin` on `PATH`.
+  or `build\ci-windows\metoceanviewer.exe` with Qt's `bin` on `PATH`.
   On Windows use a release-type configuration (`ci-windows` is RelWithDebInfo):
   MapLibre is built in release only, and a Debug app would load Qt's debug DLLs
   beside the release ones MapLibre links.
