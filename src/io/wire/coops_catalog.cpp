@@ -137,7 +137,7 @@ class Merge {
     }
   }
 
-  [[nodiscard]] Read<std::vector<CatalogEntry>> result() && {
+  [[nodiscard]] Read<std::vector<CatalogEntry>> merged() && {
     Read<std::vector<CatalogEntry>> out;
     out.value.reserve(entries_.size());
     std::size_t idle = 0;
@@ -232,7 +232,7 @@ Read<std::vector<CatalogEntry>> merge_station_lists(const CatalogLists& lists) {
   Merge merge;
   merge.add_gauges(lists);
   merge.add_predictions(lists.tide_predictions);
-  return std::move(merge).result();
+  return std::move(merge).merged();
 }
 
 CatalogEntry with_datums(CatalogEntry entry, const StationDatums& datums) {
