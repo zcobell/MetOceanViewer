@@ -68,8 +68,11 @@
 #include "mov/fetch/spec/plan.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/fetch/steps.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/providers/chain.hpp"
+#include "mov/providers/detail/promise.hpp"
 #include "mov/providers/detail/result_cache.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/take_finished.hpp"
@@ -139,17 +142,19 @@ class JobBase : public QObject {
   fetch::JobId id_;
 };
 
-/// Runs `f` on the pool's terms: an exception becomes an Error value,
-/// OutOfMemory for std::bad_alloc and TaskFailed for anything else.
+/// Runs `f` through fetch::guarded: an exception becomes an Error value,
+/// OutOfMemory for std::bad_alloc and TaskFailed for anything else
+/// (fetch::error_of).
 template <class R, class F>
-[[nodiscard]] std::expected<R, fetch::Error> guarded(F&& f) noexcept {
-  try {
+[[nodiscard]] std::expected<R, fetch::Error> guarded_fetch(F&& f) noexcept {
+  auto call = [&]() -> std::expected<R, fetch::Error> {
     return std::forward<F>(f)();
-  } catch (const std::bad_alloc&) {
-    return std::unexpected{fetch::Error{fetch::OutOfMemory{}}};
-  } catch (...) {
-    return std::unexpected{fetch::Error{fetch::TaskFailed{}}};
-  }
+  };
+  auto on_throw =
+      [](fetch::Thrown thrown) noexcept -> std::expected<R, fetch::Error> {
+    return std::unexpected{fetch::error_of(thrown)};
+  };
+  return fetch::guarded(call, on_throw);
 }
 
 /// How a job hands its value to the result cache; absent when the cache
@@ -340,7 +345,7 @@ class Job final : public JobBase {
         return std::string_view{b.constData(),
                                 static_cast<std::size_t>(b.size())};
       };
-      return guarded<typename ParseResult::value_type>([&] {
+      return guarded_fetch<typename ParseResult::value_type>([&] {
         return S::parse(target,
                         fetch::Body{.text = view(answered.body),
                                     .content_type = view(answered.content_type),
@@ -376,7 +381,7 @@ class Job final : public JobBase {
                        parts = std::move(merge.in_plan_order),
                        token = stop_token(merge_stop_),
                        fits = std::move(fits)]() mutable noexcept -> MergeOut {
-      MergeOut out{.merged = guarded<io::Read<typename S::Value>>([&] {
+      MergeOut out{.merged = guarded_fetch<io::Read<typename S::Value>>([&] {
                      return S::merge(request, std::move(parts), token);
                    }),
                    .copy = nullptr};
@@ -528,7 +533,7 @@ inline void assert_on_network_thread(const Network& network) {
 
 /// Starts a job of `Plan` on the Network's thread and returns its future.
 template <class Plan, class Out>
-[[nodiscard]] QFuture<Result<Out>> start_job(
+[[nodiscard]] Head<Result<Out>> start_job(
     Network& network, typename Plan::Request request,
     const FetchOptions& options, typename Job<Plan, Out>::Project project,
     typename Job<Plan, Out>::Store store = std::nullopt) {
@@ -540,23 +545,56 @@ template <class Plan, class Out>
   QFuture<Result<Out>> future = ref.future();
   NetworkAccess::add(network, std::move(job));
   ref.begin(std::move(request), NetworkAccess::options(network, options));
-  return future;
+  return HeadAccess::make(std::move(future), network.thread());
 }
 
 /// A cache hit as the consumer's own value: copied and projected on the
-/// pool, never on the Network's thread.
+/// pool, never on the Network's thread, and handed over through a promise
+/// that is finished on the Network's thread, as a job's is. So a
+/// consumer's head never finishes on a pool thread, and a cancel of the
+/// consumer's chain reaches this promise and stops there, never walking
+/// into a pool task (docs/gui-design.md §3.4, rule 2).
+///
+/// A hit cancelled before its copy starts (the consumer selected another
+/// station) is not copied: the task sees the consumer's future cancelled
+/// and returns nothing. A cancelled promise gets no result. If the Network
+/// goes first, Qt destroys the hand-over with it (on the Network's thread),
+/// and the promise's destructor cancels and finishes the future, so a copy
+/// not yet started is skipped too.
 template <class V, class Out, class F>
-[[nodiscard]] QFuture<Result<Out>> from_cache(Cached<V> hit, F project) {
-  return QtConcurrent::run([hit = std::move(hit),
-                            project =
-                                std::move(project)]() noexcept -> Result<Out> {
-    auto copy = guarded<Out>([&] { return project(V{*hit.value}); });
-    if (not copy) {
-      return std::unexpected{fetch::Failure{.error = std::move(copy).error(),
-                                            .unit = std::nullopt}};
-    }
-    return fetch::Fetched<Out>{.value = *std::move(copy), .trail = hit.trail};
-  });
+[[nodiscard]] Head<Result<Out>> from_cache(Network& network, Cached<V> hit,
+                                           F project) {
+  QPromise<Result<Out>> promise;
+  promise.start();
+  QFuture<Result<Out>> future = promise.future();
+  std::ignore =
+      QtConcurrent::run(
+          [hit = std::move(hit), project = std::move(project),
+           wanted = future]() noexcept -> std::optional<Result<Out>> {
+            if (wanted.isCanceled()) {
+              return std::nullopt;
+            }
+            auto copy = guarded_fetch<fetch::Fetched<Out>>([&] {
+              return fetch::Fetched<Out>{.value = project(V{*hit.value}),
+                                         .trail = hit.trail};
+            });
+            if (not copy) {
+              return Result<Out>{std::unexpected{fetch::Failure{
+                  .error = std::move(copy).error(), .unit = std::nullopt}}};
+            }
+            return Result<Out>{*std::move(copy)};
+          })
+          .then(&network,
+                [promise = std::move(promise)](
+                    QFuture<std::optional<Result<Out>>> copied) mutable {
+                  std::optional<Result<Out>> result =
+                      providers::take_finished(copied);
+                  if (result and not promise.isCanceled()) {
+                    add_result_or_die(promise, *std::move(result));
+                  }
+                  promise.finish();
+                });
+  return HeadAccess::make(std::move(future), network.thread());
 }
 
 }  // namespace mov::providers::detail

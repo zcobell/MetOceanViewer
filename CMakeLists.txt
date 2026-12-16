@@ -68,6 +68,10 @@ if(MOV_ENABLE_QT)
 endif()
 
 add_subdirectory(src)
+# Developer tools built with the project, never installed: the chart
+# benchmark (GH1). Its Qt-free part is built always, so its tests run in
+# every preset; the program only with MOV_BUILD_CHART_BENCH.
+add_subdirectory(tools/bench/chart_bench)
 
 # The packages of the application (CPack), after src/ has declared its
 # install rules.

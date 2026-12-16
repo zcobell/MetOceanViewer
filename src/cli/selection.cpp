@@ -5,12 +5,10 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
 #include <format>
-#include <numbers>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -25,11 +23,13 @@
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/ascii.hpp"
+#include "mov/core/great_circle.hpp"
 #include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/units.hpp"
 #include "mov/io/station_catalog.hpp"
 
 namespace mov::cli {
@@ -40,12 +40,6 @@ using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 namespace cu = core::usgs;
-
-constexpr double earth_radius_km = 6371.0;
-
-double radians(double degrees) noexcept {
-  return degrees * std::numbers::pi / 180.0;
-}
 
 template <io::CatalogProvider P>
 std::expected<Selected<P>, UsageError> named(const io::Catalog<P>& catalog,
@@ -93,26 +87,32 @@ Selected<P> in_box(const io::Catalog<P>& catalog, const BoundingBox& box,
 template <io::CatalogProvider P>
 Selected<P> nearest(const io::Catalog<P>& catalog, const Near& near,
                     const OfferCheck<P>& offers) {
+  // The nearest offered entry; of equally near ones, the first in the
+  // catalog (by id).
+  struct Candidate {
+    core::Length distance{};
+    std::size_t position{};
+  };
   Selected<P> out;
-  const io::CatalogEntry<P>* best = nullptr;
-  double best_km = 0.0;
-  for (const io::CatalogEntry<P>& entry : catalog.entries()) {
-    const double km = distance_km(near.point, entry.station.location);
-    if (near.radius_km and km > *near.radius_km) {
+  std::optional<Candidate> best;
+  const auto entries = catalog.entries();
+  for (std::size_t position = 0; position < entries.size(); ++position) {
+    const io::CatalogEntry<P>& entry = entries[position];
+    const core::Length d = core::distance(near.point, entry.station.location);
+    if (near.radius and d > *near.radius) {
       continue;
     }
     if (not offers(entry)) {
       ++out.not_offered;
       continue;
     }
-    // Ties keep the first by id (the catalog's order).
-    if (best == nullptr or km < best_km) {
-      best = &entry;
-      best_km = km;
+    if (not best or
+        std::pair{d, position} < std::pair{best->distance, best->position}) {
+      best = Candidate{.distance = d, .position = position};
     }
   }
-  if (best != nullptr) {
-    out.entries.push_back(*best);
+  if (best) {
+    out.entries.push_back(entries[best->position]);
   }
   return out;
 }
@@ -158,15 +158,6 @@ std::expected<void, std::string> usgs_offer(const io::CatalogEntry<Usgs>& entry,
 }
 
 }  // namespace
-
-double distance_km(const core::Location& a, const core::Location& b) noexcept {
-  const double dlat = radians(b.lat() - a.lat());
-  const double dlon = radians(b.lon() - a.lon());
-  const double h = (std::sin(dlat / 2) * std::sin(dlat / 2)) +
-                   (std::cos(radians(a.lat())) * std::cos(radians(b.lat())) *
-                    std::sin(dlon / 2) * std::sin(dlon / 2));
-  return 2.0 * earth_radius_km * std::asin(std::sqrt(std::min(1.0, h)));
-}
 
 UsageError usage_error(const StationsFileError& error,
                        const std::filesystem::path& file, HelpTopic topic) {

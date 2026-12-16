@@ -13,27 +13,37 @@
 #include <QUrlQuery>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <expected>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <utility>
 #include <variant>
 
-#include "fake_transport.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
+#include "mov/providers/chain.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "provider_test_support.hpp"
 
 namespace {
 
 namespace core = mov::core;
 namespace io = mov::io;
 using namespace mov::providers;
-using namespace mov::providers::test;
+using namespace mov::test::providers;
 using Ndbc = core::provider::Ndbc;
 using Coops = core::provider::Coops;
+
+/// The catalog a refresh compares with, shared as the app holds it.
+template <class Catalog>
+std::shared_ptr<const Catalog> shared(Catalog catalog) {
+  return std::make_shared<const Catalog>(std::move(catalog));
+}
 
 QByteArray fixture_bytes(const std::string& path) {
   return QByteArray::fromStdString(
@@ -41,17 +51,19 @@ QByteArray fixture_bytes(const std::string& path) {
 }
 
 FakeResponse active_stations(const HttpRequest& /*r*/) {
-  return FakeResponse{.body = fixture_bytes("io/ndbc/activestations.xml"),
-                      .content_type = "text/xml"};
+  return FakeResponse{
+      .what = FakeAnswer{.body = fixture_bytes("io/ndbc/activestations.xml"),
+                         .content_type = "text/xml"}};
 }
 
 /// A list of one station.
 FakeResponse one_station(const HttpRequest& /*r*/) {
-  return FakeResponse{.body =
-                          R"(<?xml version="1.0"?><stations>)"
-                          R"(<station id="41002" lat="31.743" lon="-74.955" )"
-                          R"(name="S Hatteras" met="y"/></stations>)",
-                      .content_type = "text/xml"};
+  return FakeResponse{
+      .what = FakeAnswer{
+          .body = R"(<?xml version="1.0"?><stations>)"
+                  R"(<station id="41002" lat="31.743" lon="-74.955" )"
+                  R"(name="S Hatteras" met="y"/></stations>)",
+          .content_type = "text/xml"}};
 }
 
 /// The NDBC catalog of the recorded list, built at 2026-10-01: what a
@@ -59,7 +71,7 @@ FakeResponse one_station(const HttpRequest& /*r*/) {
 /// snapshot, whose content changes with every rebuild of data/stations/.
 io::NdbcCatalog recorded_ndbc() {
   auto fake = fake_network(active_stations,
-                           NetworkOptions{.clock_start = at(2026, 10, 1)});
+                           NetworkOptions{.clock_start = at(2026y / 10 / 1)});
   const auto r = finish(CatalogBuilder{*fake.network}.fetch<Ndbc>());
   REQUIRE(r);
   REQUIRE(*r);
@@ -69,7 +81,9 @@ io::NdbcCatalog recorded_ndbc() {
 FakeResponse coops_lists(const HttpRequest& r) {
   const QString type = QUrlQuery{r.url}.queryItemValue(QStringLiteral("type"));
   const auto body = [](const char* name) {
-    return FakeResponse{.body = fixture_bytes(std::string{"io/coops/"} + name)};
+    return FakeResponse{
+        .what =
+            FakeAnswer{.body = fixture_bytes(std::string{"io/coops/"} + name)}};
   };
   if (type == "waterlevels") {
     return body("stations_waterlevels.json");
@@ -135,15 +149,17 @@ TEST_CASE("the store starts from the snapshot, or a newer valid cache",
   }
   SECTION("a refresh writes the cache, which the next load takes") {
     // The refresh is generated now, after the snapshot was.
-    const auto refreshed = finish(store.refresh<Ndbc>(recorded_ndbc()));
+    const auto refreshed =
+        finish(store.refresh<Ndbc>(shared(recorded_ndbc())).settled);
     REQUIRE(refreshed);
-    REQUIRE(refreshed->catalog);
+    REQUIRE(refreshed->outcome);
     CHECK(std::filesystem::exists(store.cache_path<Ndbc>()));
     const auto again = finish(store.load<Ndbc>());
     REQUIRE(again);
     REQUIRE(*again);
     CHECK((*again)->chosen.origin == io::CatalogOrigin::cache);
-    CHECK((*again)->chosen.catalog.size() == refreshed->catalog->size());
+    CHECK((*again)->chosen.catalog.size() ==
+          refreshed->outcome->catalog->size());
   }
   SECTION("a future-dated cache is reported once and ignored") {
     mov::test::write_bytes(
@@ -183,7 +199,7 @@ TEST_CASE("a refresh with under half the stations is refused (§7)",
   const mov::test::ScratchDir dir;
   // The current catalog: the recorded list.
   auto full = fake_network(active_stations,
-                           NetworkOptions{.clock_start = at(2026, 10, 1)});
+                           NetworkOptions{.clock_start = at(2026y / 10 / 1)});
   const auto current = finish(CatalogBuilder{*full.network}.fetch<Ndbc>());
   REQUIRE(current);
   REQUIRE(*current);
@@ -191,11 +207,12 @@ TEST_CASE("a refresh with under half the stations is refused (§7)",
 
   auto outage = fake_network(one_station);
   CatalogStore store{*outage.network, dir.path()};
-  const auto refreshed = finish(store.refresh<Ndbc>((*current)->value));
+  const auto refreshed =
+      finish(store.refresh<Ndbc>(shared((*current)->value)).settled);
   REQUIRE(refreshed);
-  REQUIRE(not refreshed->catalog);
+  REQUIRE(not refreshed->outcome);
   const auto* refused =
-      std::get_if<io::RefreshRefused>(&refreshed->catalog.error());
+      std::get_if<io::RefreshRefused>(&refreshed->outcome.error());
   REQUIRE(refused != nullptr);
   CHECK(std::holds_alternative<io::TooFewStations>(*refused));
   CHECK(not std::filesystem::exists(store.cache_path<Ndbc>()));
@@ -205,17 +222,18 @@ TEST_CASE("a failed refresh keeps the catalog in use",
           "[providers][catalog][store]") {
   const mov::test::ScratchDir dir;
   auto fake = fake_network([](const HttpRequest&) {
-    return FakeResponse{.status = 404, .body = "gone"};
+    return FakeResponse{.what = FakeAnswer{.status = 404, .body = "gone"}};
   });
   CatalogStore store{*fake.network, dir.path()};
   const auto loaded = finish(store.load<Ndbc>());
   REQUIRE(loaded);
   REQUIRE(*loaded);
-  const auto refreshed = finish(store.refresh<Ndbc>((*loaded)->chosen.catalog));
+  const auto refreshed =
+      finish(store.refresh<Ndbc>(shared((*loaded)->chosen.catalog)).settled);
   REQUIRE(refreshed);
-  REQUIRE(not refreshed->catalog);
+  REQUIRE(not refreshed->outcome);
   CHECK(
-      std::holds_alternative<mov::fetch::Failure>(refreshed->catalog.error()));
+      std::holds_alternative<mov::fetch::Failure>(refreshed->outcome.error()));
   CHECK(not CatalogStore::default_cache_dir().empty());
 }
 
@@ -224,23 +242,24 @@ TEST_CASE("a lenient build that lost a unit does not replace the catalog",
   // The metadata API's met list is down; the other three lists
   // and the datums build a smaller catalog, which is not the whole list.
   const mov::test::ScratchDir dir;
-  auto full =
-      fake_network(coops_lists, NetworkOptions{.clock_start = at(2026, 10, 1)});
+  auto full = fake_network(coops_lists,
+                           NetworkOptions{.clock_start = at(2026y / 10 / 1)});
   const auto current = finish(CatalogBuilder{*full.network}.fetch<Coops>());
   REQUIRE(current);
   REQUIRE(*current);
 
   auto partial = fake_network([](const HttpRequest& r) {
     if (QUrlQuery{r.url}.queryItemValue(QStringLiteral("type")) == "met") {
-      return FakeResponse{.status = 404, .body = "gone"};
+      return FakeResponse{.what = FakeAnswer{.status = 404, .body = "gone"}};
     }
     return coops_lists(r);
   });
   CatalogStore store{*partial.network, dir.path()};
-  const auto refreshed = finish(store.refresh<Coops>((*current)->value));
+  const auto refreshed =
+      finish(store.refresh<Coops>(shared((*current)->value)).settled);
   REQUIRE(refreshed);
-  REQUIRE(not refreshed->catalog);
-  const auto* incomplete = std::get_if<Incomplete>(&refreshed->catalog.error());
+  REQUIRE(not refreshed->outcome);
+  const auto* incomplete = std::get_if<Incomplete>(&refreshed->outcome.error());
   REQUIRE(incomplete != nullptr);
   CHECK(incomplete->failed_units.size() == 1);
   CHECK(not std::filesystem::exists(store.cache_path<Coops>()));
@@ -249,8 +268,8 @@ TEST_CASE("a lenient build that lost a unit does not replace the catalog",
 TEST_CASE("a CO-OPS refresh that lost most datum tables is refused",
           "[providers][catalog][store]") {
   const mov::test::ScratchDir dir;
-  auto full =
-      fake_network(coops_lists, NetworkOptions{.clock_start = at(2026, 10, 1)});
+  auto full = fake_network(coops_lists,
+                           NetworkOptions{.clock_start = at(2026y / 10 / 1)});
   const auto current = finish(CatalogBuilder{*full.network}.fetch<Coops>());
   REQUIRE(current);
   REQUIRE(*current);
@@ -258,16 +277,19 @@ TEST_CASE("a CO-OPS refresh that lost most datum tables is refused",
   // kept, no tables.
   auto no_tables = fake_network([](const HttpRequest& r) {
     if (r.url.path().contains(QStringLiteral("datums"))) {
-      return FakeResponse{.body = fixture_bytes("io/coops/error_no_data.json")};
+      return FakeResponse{
+          .what =
+              FakeAnswer{.body = fixture_bytes("io/coops/error_no_data.json")}};
     }
     return coops_lists(r);
   });
   CatalogStore store{*no_tables.network, dir.path()};
-  const auto refreshed = finish(store.refresh<Coops>((*current)->value));
+  const auto refreshed =
+      finish(store.refresh<Coops>(shared((*current)->value)).settled);
   REQUIRE(refreshed);
-  REQUIRE(not refreshed->catalog);
+  REQUIRE(not refreshed->outcome);
   const auto* too_few =
-      std::get_if<TooFewDatumTables>(&refreshed->catalog.error());
+      std::get_if<TooFewDatumTables>(&refreshed->outcome.error());
   REQUIRE(too_few != nullptr);
   CHECK(too_few->current >= 1);
   CHECK(too_few->refreshed == 0);
@@ -281,10 +303,11 @@ TEST_CASE("a refresh whose cache write fails is still the catalog to use",
   mov::test::write_bytes(blocked, "a file, not a directory");
   auto fake = fake_network(active_stations);
   CatalogStore store{*fake.network, blocked};
-  const auto refreshed = finish(store.refresh<Ndbc>(recorded_ndbc()));
+  const auto refreshed =
+      finish(store.refresh<Ndbc>(shared(recorded_ndbc())).settled);
   REQUIRE(refreshed);
-  REQUIRE(refreshed->catalog);
-  CHECK(refreshed->write_error.has_value());
+  REQUIRE(refreshed->outcome);
+  CHECK(refreshed->outcome->write_error.has_value());
 }
 
 TEST_CASE("the compiled-in snapshots list stations (P10)",
@@ -315,7 +338,7 @@ TEST_CASE("a clock behind the snapshot's build still loads it",
   // wrote, so it is not refused as future-dated.
   const mov::test::ScratchDir dir;
   auto fake = fake_network(active_stations,
-                           NetworkOptions{.clock_start = at(2020, 1, 1)});
+                           NetworkOptions{.clock_start = at(2020y / 1 / 1)});
   const CatalogStore store{*fake.network, dir.path()};
   const auto loaded = finish(store.load<Ndbc>());
   REQUIRE(loaded);
@@ -324,22 +347,62 @@ TEST_CASE("a clock behind the snapshot's build still loads it",
   CHECK(not(*loaded)->chosen.catalog.empty());
 }
 
-TEST_CASE("cancelChain on a refresh reaches the build",
+TEST_CASE("a refresh stopped during the build stops the build",
           "[providers][catalog][store][cancel]") {
-  // Cancelling the future refresh() returns cancels the build's job.
+  // RefreshStop::cancel cancels the build's job, which aborts the
+  // exchange; the settle never runs and its future finishes cancelled.
   const mov::test::ScratchDir dir;
   auto fake = fake_network(
-      [](const HttpRequest&) { return FakeResponse{.hang = true}; });
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; });
   CatalogStore store{*fake.network, dir.path()};
   const auto loaded = finish(store.load<Ndbc>());
   REQUIRE(loaded);
   REQUIRE(*loaded);
-  QFuture<Refreshed<Ndbc>> f = store.refresh<Ndbc>((*loaded)->chosen.catalog);
+  CatalogRefresh<Ndbc> r =
+      store.refresh<Ndbc>(shared((*loaded)->chosen.catalog));
   REQUIRE(mov::test::drive_until(
       [&] { return fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
-  f.cancelChain();
+  r.stop.cancel();
+  r.stop.cancel();  // holds nothing now
   REQUIRE(mov::test::drive_until(
       [&] { return fake.log->count(FakeLog::Kind::aborted) == 1; }, 30s));
-  CHECK(not finish(f).has_value());
+  CHECK(finish(r.settled) == std::unexpected{mov::test::DriveError::canceled});
   CHECK(fake.log->live == 0);
+  CHECK(not std::filesystem::exists(store.cache_path<Ndbc>()));
+  RefreshStop{}.cancel();  // a default stop stops nothing
+}
+
+TEST_CASE("a refresh stopped after its build finished still settles",
+          "[providers][catalog][store][cancel]") {
+  // The stop reaches only the build, which has finished (the settle wrote
+  // the cache): the settle on the pool is never cancelled, so the outcome
+  // arrives.
+  const mov::test::ScratchDir dir;
+  auto fake = fake_network(active_stations);
+  CatalogStore store{*fake.network, dir.path()};
+  CatalogRefresh<Ndbc> r = store.refresh<Ndbc>(shared(recorded_ndbc()));
+  REQUIRE(mov::test::drive_until(
+      [&] { return std::filesystem::exists(store.cache_path<Ndbc>()); }, 30s));
+  r.stop.cancel();
+  const auto refreshed = finish(r.settled);
+  REQUIRE(refreshed);
+  REQUIRE(refreshed->outcome.has_value());
+  CHECK(refreshed->outcome->catalog != nullptr);
+  CHECK(not refreshed->outcome->write_error);
+}
+
+TEST_CASE("a refresh's catalog in use is shared, not copied",
+          "[providers][catalog][store]") {
+  const mov::test::ScratchDir dir;
+  auto fake = fake_network(one_station);
+  CatalogStore store{*fake.network, dir.path()};
+  const auto current = shared(recorded_ndbc());
+  const CatalogRefresh<Ndbc> r = store.refresh<Ndbc>(current);
+  // The settle holds it until it is done.
+  CHECK(current.use_count() == 2);
+  const auto refreshed = finish(r.settled);
+  REQUIRE(refreshed);
+  CHECK(not refreshed->outcome.has_value());  // one station: refused
+  REQUIRE(
+      mov::test::drive_until([&] { return current.use_count() == 1; }, 30s));
 }

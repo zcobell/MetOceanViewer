@@ -30,6 +30,10 @@ target_sources(mov_core PRIVATE daily_series.cpp provider_usgs.cpp)
 # (docs/gui-design.md sections 4.7 and 5.2).
 target_sources(mov_core PRIVATE query.cpp)
 
+# Map geometry (docs/gui-design.md section 5.3): Web Mercator, the point
+# index and great-circle distance.
+target_sources(mov_core PRIVATE mercator.cpp point_index.cpp great_circle.cpp)
+
 # Tide engine (docs/harmonics-engine.md section 2): constituents, the
 # built-in catalogue, SP 98 astronomy and the yearly nodal scheme.
 target_sources(mov_core PRIVATE tide/astronomy.cpp tide/constituent.cpp tide/year_arguments.cpp)

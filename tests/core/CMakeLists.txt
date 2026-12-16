@@ -34,6 +34,21 @@ mov_add_test(
     LIBRARIES mov::core
 )
 
+# Map geometry (docs/gui-design.md section 5.3): Web Mercator, PointIndex and
+# great-circle distance. bench_point_index.cpp holds hidden benchmarks
+# ("[benchmark]", run on a Release build).
+mov_add_test(
+    mov_core_geometry_tests
+    SOURCES test_geometry.cpp test_point_index.cpp bench_point_index.cpp
+    CONSTEXPR_SOURCES test_geometry_constexpr.cpp
+    LIBRARIES mov::core
+)
+# The compile-time index checks build and search 150-point trees: more than
+# cl's default 100,000 constexpr steps (Clang allows 1,048,576).
+if(MSVC AND NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set_source_files_properties(test_geometry_constexpr.cpp PROPERTIES COMPILE_OPTIONS "/constexpr:steps2000000")
+endif()
+
 mov_add_fuzz_test(fuzz_parse_version SOURCES fuzz_parse_version.cpp LIBRARIES mov::core CORPUS core/parse_version)
 mov_add_fuzz_test(fuzz_parse_unit SOURCES fuzz_parse_unit.cpp LIBRARIES mov::core CORPUS core/parse_unit)
 mov_add_fuzz_test(

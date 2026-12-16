@@ -32,7 +32,7 @@ UpdateOutcome classify_update(const Result<fetch::github::Release>& result,
   return NoNewerRelease{.etag = release.etag};
 }
 
-QFuture<Result<fetch::github::Release>> UpdateCheck::fetch(Request request) {
+Head<Result<fetch::github::Release>> UpdateCheck::fetch(Request request) {
   using Plan = fetch::OneStage<fetch::github::ReleaseSpec>;
   return detail::start_job<Plan, Value>(
       *network_, std::move(request),

@@ -3,17 +3,19 @@
 #
 # cmake -D "MOV_REPO=<root>" -P CheckBlockingCalls.cmake
 #
-# Fails if a C++ file under <root>/src or <root>/tests blocks a thread or
+# Fails if a C++ file under <root>/src, tests or tools blocks a thread or
 # spins a nested event loop (plan §2.3 and §7, docs/providers-design.md
 # §2.2): work is chained with QFuture::then and QPromise, and the only event
-# loops are the one `exec()` of each program's main() and the test driver
+# loops are each program's one `exec()` (marked `// gate: event-loop` where
+# it is not metocean-data's main()) and the test driver
 # mov::test::drive_until (tests/support/include/mov/test/qt_drive.hpp),
 # which may use all of them. One line elsewhere may pause: io's Windows
-# atomic rename between its retries, marked `// gate: bounded-retry`.
+# atomic rename between its retries, marked `// gate: bounded-retry`; and
+# the chart benchmark's stall monitor, a thread of its own.
 #
-# Only src/ and tests/ are scanned, on purpose: they hold all v5 C++. The
-# legacy v4 trees block by design and are frozen (plan §6 decision 4), and
-# tools/ holds no C++. The gates' own fixtures (tests/cmake/) are skipped.
+# Only src/, tests/ and tools/ are scanned, on purpose: they hold all v5
+# C++. The legacy v4 trees block by design and are frozen (plan §6 decision
+# 4). The gates' own fixtures (tests/cmake/) are skipped.
 # The rules apply to every layer, core and io included, on purpose: those
 # are single-threaded pure functions over values (CLAUDE.md), so a wait or a
 # QFuture read there is a design error too, and a false positive (a method
@@ -89,17 +91,24 @@ set(std_thread_allowed "${driver}|^tests/io/test_projection\\.cpp$")
 set(future_result_allowed "${driver}|^src/providers/include/mov/providers/take_finished\\.hpp$")
 # Each program runs its event loop once: metocean-data in its main(), the
 # application in ui::run_application's one marked call (docs/gui-design.md
-# §4.1).
+# §4.1), a benchmark (tools/bench) in its main()'s marked call.
 set(exec_allowed "${driver}|^src/cli/main\\.cpp$")
 set(exec_marker "// gate: event-loop")
-set(exec_marker_paths "^src/ui/application\\.cpp$")
+set(exec_marker_paths "^src/ui/application\\.cpp$|^tools/bench/[^/]+/main\\.cpp$")
+# The chart benchmark's stall monitor is a thread of its own that pauses
+# between looks at the GUI thread's progress and ends the process when that
+# stopped (tools/bench/chart_bench/stall_monitor.hpp): the whole file, which
+# does nothing else.
+set(stall_monitor "^tools/bench/chart_bench/stall_monitor\\.(cpp|hpp)$")
+set(std_thread_allowed "${std_thread_allowed}|${stall_monitor}")
+set(sleep_allowed "${driver}|${stall_monitor}")
 # The Windows atomic rename retries a file another process holds open, with a
 # bounded pause (docs/core-design.md §4.4) on a worker thread: only its
 # marked line.
 set(sleep_marker "// gate: bounded-retry")
 set(sleep_marker_paths "^src/io/atomic_file\\.cpp$")
 
-mov_scan_banned(violations ROOT "${MOV_REPO}" DIRS src tests EXCLUDE "^tests/cmake/" RULES ${rules})
+mov_scan_banned(violations ROOT "${MOV_REPO}" DIRS src tests tools EXCLUDE "^tests/cmake/" RULES ${rules})
 
 if(violations)
     message(
@@ -109,4 +118,4 @@ if(violations)
         "docs/providers-design.md §2.2.\n  ${violations}"
     )
 endif()
-message(STATUS "No blocking calls or nested event loops under ${MOV_REPO}/src and ${MOV_REPO}/tests")
+message(STATUS "No blocking calls or nested event loops under ${MOV_REPO}/src, tests and tools")

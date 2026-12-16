@@ -33,7 +33,7 @@ Bug tags: `B#` = plan §1.2, `N#` = LF §14, `A#` = LF §13 ambiguity, `D#` = pl
 | C8 | Errors | Errors are narrow per function inside core. io and each layer above have **one** error variant (`io::Error`). Provided: a generic `lift<V>` and `Read<T>` (value plus warnings) as a writer monad (`transform`, `and_then`, `and_then_read`, and the applicative `collect` / `collect_read`). `describe()` is called only at the edge. |
 | C9 | Dry and sentinel rules | D16 (`raw <= -999` → `Dry`) applies **only to model-output readers**: ADCIRC elevation (ASCII and nc) and HWM modeled values. IMEDS masks only the **exact** legacy sentinels −99999, −9999, −DBL_MAX and −1.7977e+308 (v4's printed −DBL_MAX, N18), giving `Missing` plus a count warning. ADCIRC non-elevation outputs: `raw <= -999` → `Missing` (fill, N7 partner rule). D-Flow: no dry rule (SN §8.2). Fortran `NaN`/`Inf`/`****` tokens in model text → `Missing` plus a count warning. |
 | C10 | HWM | Moments monoid with private state, folded left in order. σ uses `n−1` (D17). R² through the origin is **uncentred**, `1 − SSres/Σy²` (D25). `LinearFit = variant<ThroughOrigin, Free>`. |
-| C11 | Threading | **No mutex in io.** io's netCDF functions are documented as not thread-safe. The **caller serializes**: providers and app own one serial queue (`QThreadPool` with `maxThreadCount(1)` plus `QtConcurrent::run(&pool, …)`). Every `nc_*` call goes through one choke point, which asserts against concurrent or re-entrant entry in debug builds. Reads go in bounded blocks and poll a `core::StopToken` (`stop_token.hpp`, a predicate wrapper, not `std::stop_token`; io names it `io::StopToken`) between them. |
+| C11 | Threading | **No mutex in io.** io's netCDF functions are documented as not thread-safe. The **caller serializes**: providers and app own one serial queue (`providers::SerialQueue`, `docs/gui-design.md` §3.4; the CLI's writer is one too). Every `nc_*` call goes through one choke point, which asserts against concurrent or re-entrant entry in debug builds. Reads go in bounded blocks and poll a `core::StopToken` (`stop_token.hpp`, a predicate wrapper, not `std::stop_token`; io names it `io::StopToken`) between them. |
 | C12 | Sizes and names | Every count is computed with `checked_product`. `ReadLimits` (elements, attribute bytes, text bytes, elements per block, result bytes) is enforced before allocation, and exceeding it gives `too_large`. Selection is required (`StationSelection`), never defaulted to all. Every netCDF name parameter is an `NcNameRef` (non-empty, NUL-terminated, at most `NC_MAX_NAME` bytes, no embedded NUL; literals are checked `consteval`). |
 | C13 | Time arithmetic | Every file time goes through `checked_time` (a floating-point and an integral overload, both taking the unit as `std::chrono::milliseconds`). It rejects non-finite values, offsets beyond 2^53 ms and overflow. `CfTimeUnits` stores an integer unit in milliseconds; `CfClock` checks the (units, calendar) pair once per variable. |
 | C14 | Ids and names | ADCIRC and D-Flow ids are the 0-based index. A station without a name keeps an empty one: no reader makes one up, a display shows the id, and only the station netCDF writer substitutes `"Station <id>"`. ADCIRC netCDF reads `station_name`. Legacy sources cut names at the first NUL, then collapse white space; bytes that are not UTF-8 become U+FFFD with a warning. v5 CF files keep names exactly; an embedded NUL there is `bad_encoding`. Duplicate ids in lenient sources (IMEDS, foreign and legacy netCDF) get `#2`, `#3` suffixes plus a warning. |
@@ -504,6 +504,8 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `range_at` / `make_request` | `RangeOutOfBounds`; `make_request`: CO-OPS and USGS `RequestProblem` (`RangeOutOfBounds` or the provider's `NotOffered`), NDBC `RangeOutOfBounds`; `to_query_problem` widens each to `QueryProblem` |
 | `PropertySchema::make` / `format_point_features` | `PropertySchemaError` / `ValueOutsideSchema` |
 | `parse_station_type` | `StationTypeTokenError` |
+| `MercatorPoint::make`, `MercatorDistance::in_world_widths` / `of_pixels`, `MercatorBox::make` / `of_view` | `MercatorError`, `MercatorDistanceError`, `MercatorBoxError` |
+| `PointIndex::build` past 2³² − 1 points | throws `std::length_error`: a resource limit, like a vector past its `max_size`, not a domain error and not a precedent for throwing |
 
 Errors carry no text; `core` and `io` have no `describe`. The English sentences of
 io's and fetch's errors and warnings live in one Qt-free place, `fetch/describe.hpp`,
@@ -691,7 +693,79 @@ that it agrees with core's `on_unit_scale` on every code). An identity map that 
 unit (hPa to mb) applies to every statistic, keeps the samples bit for bit and rewrites the
 unit.
 
-### 2.15 Queries and station types — `provider/query.hpp`, `provider/query_defaults.hpp`, `provider/station_type.hpp` (Phase 4 G2)
+### 2.15 Map geometry — `mercator.hpp`, `point_index.hpp`, `great_circle.hpp` (Phase 4 G1)
+
+The GUI's picking and in-view counts and Phase 6's pairing (`docs/gui-design.md` §5.3).
+
+**Web Mercator.** `MercatorPoint` is a point on the normalized plane: `x` in [0, 1) east
+from the antimeridian, `y` in [0, 1] south from the latitude limit, as in MapLibre's tile
+coordinates. `MercatorPoint::make(MercatorXy)` checks finiteness and range;
+`to_mercator(Location)` clamps latitude to ±`mercator_latitude_limit` (85.0511…°, where
+the projected world is square) and sends the poles exactly to `y` = 0 and 1; longitude 180
+is `x` = 0. `from_mercator` inverts it within the limit. `MercatorDistance` is a finite,
+non-negative distance in world widths: `in_world_widths(d)`, or `of_pixels(px,
+world_widths_per_pixel)` with the scale taken from the view (its Mercator width over its
+width in pixels), so no zoom level and `2^zoom` round trip rounds it. It is totally
+ordered (`weak_ordering`). `MercatorPoint` and `MercatorDistance` store `-0.0` as `+0.0`.
+`distance_in_mercator` measures the shorter way round in `x`, so points either side of the
+antimeridian are close, as on the map.
+
+`MercatorBox::make({.west, .width, .north, .south})` is closed on every side: `x` from
+`west` in [0, 1) eastward across `width` in [0, 1] world widths, `y` from `north` to
+`south`. Width 1 is the whole world round (`spans_world()`), width 0 a line. When
+`east() = west + width` passes 1 the box crosses the antimeridian and goes on from `x` = 0
+to `east() − 1`. `MercatorBox::of_view({.center_x, .center_y, .width, .height})` is what a
+map view shows: the center (unwrapped, any finite `x`) plus and minus half the extent,
+reduced once into [0, 1) with `x − floor(x)` (a result that rounds to 1.0 is 0), `y`
+clamped to [0, 1], and the whole world from a width of 1 up. The camera builds it from the
+center and extent, not from the corners' wrapped longitudes, which cannot tell a view
+across the antimeridian from one that is not, nor a view wider than the world from a narrow
+one.
+
+**`PointIndex`.** A static flat k-d tree in KDBush's layout. `build` copies the points
+with their input positions, splits each range at its median with `ranges::nth_element` on
+alternating axes (x first) down to leaves of at most 64 points, and keeps two arrays: the
+`uint32` positions and the points, interleaved (x, y) because every visit reads both.
+That is 20 bytes a point retained and nothing per node; building peaks at about 44 bytes
+a point (the entries being split, then the two arrays). Building takes O(n log n) expected
+time (`nth_element` is linear on average). Queries walk the tree with each subtree's
+bounding rectangle (from the splits) and allocate nothing:
+
+| Query | Returns | Cost |
+|---|---|---|
+| `for_each_in(box, f)` | `f(index)` for each point in the box | O(√n + k) for k points |
+| `for_each_within(center, radius, f)` | `f(Neighbor)` for each point at most `radius` away | O(√n + k) |
+| `nearest_in_mercator(center, radius)` | `optional<Neighbor>`: the nearest point at most `radius` away; the lowest index wins a tie | O(log n + t) on average, t the points at exactly the best distance |
+
+"At most `radius`" compares squared distances, inclusively. Each subtree's lower bound is
+measured the shorter way round in `x` with the same `wrapped_dx` as the points'
+distances, so it is never above any of them, not even by an ulp, and an inclusive limit
+never prunes a point at exactly that limit. The nearest search orders candidates by
+(distance², index) and reaches as far as the best so far. Two indexes are equal if and
+only if they were built from equal sequences.
+`build(span<const MercatorPoint>)` and every query are `constexpr`; `build(span<const
+Location>)` projects first. Past 2³² − 1 points `build` throws `std::length_error`, as a
+vector does past its `max_size`.
+
+**Great circle** (decision 71). `distance(Location, Location) -> Length` is the haversine
+distance on a sphere of `earth_mean_radius`, the WGS 84 mean radius 6,371,008.8 m. The form
+is ill-conditioned only near the antipodes (decimetres). `initial_bearing` returns a
+`Bearing` (degrees clockwise from north in [0, 360)), or `nullopt` where no direction
+exists: the same point, its antipode, or any `to` from a pole (every way from the north
+pole is south). The CLI's `--near` uses `distance`, with its radius parsed as a `Length`;
+of equally near stations the first in the catalog wins.
+
+**Constant evaluation.** `<cmath>` is not `constexpr` everywhere (§1.1), so the projection
+and the great-circle functions are not. The index needs only a square root, for the
+distances it reports: `detail::square_root` is `std::sqrt` at run time and
+`detail::correctly_rounded_square_root` in a constant expression, a digit-by-digit
+integer square root of the 53-bit mantissa with a guard and a sticky bit, so the two agree
+bit for bit (a run-time test checks a million random bit patterns, subnormals included).
+A negative or non-finite argument makes the constant expression ill-formed; `-0.0`
+returns `-0.0`, as `std::sqrt` does. `detail::radians_per_degree` is the one
+degrees-to-radians constant.
+
+### 2.16 Queries and station types — `provider/query.hpp`, `provider/query_defaults.hpp`, `provider/station_type.hpp` (Phase 4 G2)
 
 What the app's Query tab asks and how each catalog station is typed (`docs/gui-design.md`
 §4.2, §4.3, §4.7, §5.2). Both are in core so the CLI can use them (D70, D77).
@@ -1651,6 +1725,7 @@ src/core/include/mov/core/
   enum_set.hpp required.hpp
   version.hpp
   windows.hpp daily_series.hpp                                         provider vocabulary (§2.13)
+  mercator.hpp point_index.hpp great_circle.hpp                        map geometry (§2.15)
   provider/{coops,usgs,ndbc,capabilities}.hpp
   detail/core_key.hpp detail/numeric.hpp                              not API (core_detail_fence)
 src/core/core_access.hpp series_rebuild.hpp                            private to the core sources

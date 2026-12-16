@@ -199,7 +199,7 @@ design change never touches what the CLI links (D77).
 |---|---|
 | `core` | the station-type table and `station_types` (§5.2; shared with the CLI's `--type`), `PointIndex`, Web Mercator, `distance` and `initial_bearing` (§5.3), `make_request` and `QueryProblem`, default product orders (CO-OPS product and datum, USGS parameter, NDBC column) |
 | `io` | `format_point_features`, a GeoJSON writer (§5.2). The CO-OPS prediction-list parser keeps name and position (GC). |
-| `providers` | GP: `SerialQueue` (§3.4); `cancel_unfinished` and `run_guarded`, moved from `src/cli/qt/session.hpp:79-103`; cache hits finished on the Network's thread; `CatalogStore::refresh` reworked (§4.5) |
+| `providers` | GP: `SerialQueue` (§3.4); `keep` and `KeptChain` (rule 2 as a type) and `run_guarded`, from `src/cli/qt/session.hpp:79-103`; cache hits finished on the Network's thread; `CatalogStore::refresh` reworked (§4.5) |
 | `view` | `StationRef` and `LayerId`; each type's default visibility (§5.2); the marker radius table and `pick` (§5.3); `build_station_payload` (§5.2); time-range presets; CO-OPS product menu rows; palette slots; `resolve_dark` and `frosting_enabled` (§6); `parse_user_settings` and `serialize_user_settings` (§4.10); the watchdog decision (§6.5) |
 | `app` | composition objects and view-models (§4), `SettingsStore`, `SettingsWriter`, `SecretStore`, `Clock` and timers, search folding, messages |
 | `ui` | QML modules `MetOceanViewer.Design` and `MetOceanViewer`; the composition function; font registration; `QML_FOREIGN` registrations; map glue (`SpriteAtlas`, style expressions, `css()`); `RenderEnvironment` and the frame watchdog |
@@ -300,34 +300,66 @@ Two chain rules, checked in review and pinned by the stress tests of §8:
 
 1. **CPU work is a pool task**: `QtConcurrent::run` or `then(QtFuture::Launch::Async, …)`,
    never a GUI-thread continuation.
-2. **A future that is kept so it can be cancelled ends in a GUI-thread stage** `then(context,
-   …)`. `cancelChain()` is called only on such a future, and only while it is unfinished
-   (`cancel_unfinished`). A pool stage is never part of a chain that is cancelled. Work after
-   it is a new task, dropped by generation.
+2. **A chain that is kept so it can be cancelled is a provider head and one GUI-thread
+   stage**, and only `KeptChain::cancel()` cancels it, only while it is unfinished. The types
+   enforce it (`mov/providers/chain.hpp`): a provider fetch, a cache hit and a catalog build
+   return a `Head<T>`, which finishes on the Network's thread; `keep(head, context, f)`
+   attaches the one stage and returns a move-only `KeptChain`, the only thing that cancels.
+   Its precondition, checked with `qFatal`: the head, the context and the caller share one
+   thread, so every link finishes on the thread that cancels. A default `KeptChain` holds
+   nothing; destroying or assigning one cancels nothing. Nobody calls `cancelChain()` or
+   `cancel()` on a head directly. A pool stage is never part of a chain that is cancelled:
+   `run_guarded` on the pool and a SerialQueue's `Posted` are not heads, so no chain on them
+   can be kept. Work after the stage is a new task, dropped by generation.
 
-Rule 2 avoids the case where Qt 6.11.3's `cancelChain()` deadlocked on a self-held mutex:
-a chain whose parent, a pool task, had finished (`src/cli/qt/session.hpp:92-102`). GP finds
-the root cause before G10b builds on the pattern (§9).
+Rule 2 avoids Qt 6.11.3's `cancelChain()` hang: a continuation attached to a head that had
+already finished keeps a link to the head after it is freed, and `cancelChain()` locks a
+mutex in the freed block (QTBUG-151272, fixed for Qt 6.12). GP found the root cause and
+showed the rule sufficient, also against a cross-thread race in `cancelChain()` that Qt
+still has (PD §6.4).
 
 **`SerialQueue`** (providers, GP; replaces the CLI's one-thread writer pool,
 `src/cli/qt/runner.cpp:142-150`):
-- `post(Priority, F) -> QFuture<T>`, where `F` is `T(core::StopToken)`. The token polls the
-  task's `QPromise::isCanceled()`, so the owner stops a task with `future.cancel()` on the
-  task's own future (not a chain). io readers take it through `ReadContext::stop`.
-- The queue keeps its own pending tasks, in a deque under its mutex. One worker runnable on
-  the pool takes the next task when it finishes one, so the deque drains without the event
-  loop. `High` priority goes to the front (file detection).
-- `clear()` cancels the promise of every pending (not yet running) task, so each one's future
-  reports cancelled. `stop()` cancels the running task's promise, which the task sees at its
-  next poll. The owner calls them; the queue never does on its own.
+- `SerialQueue(OnDestroy, thread_name)`: both required. `OnDestroy::drain` runs what is
+  still queued at destruction (the settings writer, the CLI's writer); `OnDestroy::cancel`
+  cancels it and the running task (the netCDF queue). The name is the worker thread's, so
+  the two queues are told apart in a debugger.
+- `post(Priority, F) -> Posted<T>{QFuture<T> result; TaskStop stop}`, where `F` is
+  `T(core::StopToken)`, noexcept. The token polls the task's `QPromise::isCanceled()`; io
+  readers take it through `ReadContext::stop`. `T` is void or has a noexcept move.
+- `TaskStop::cancel()` stops that one task, under the queue's mutex: a task still queued is
+  taken out and its future finishes cancelled at once, without waiting for the worker; the
+  running task is cancelled only if it is that task, and sees it at its next poll; a
+  finished task, or a queue that is gone, is left alone. `result.cancel()` also reaches the
+  token, but a queued task then waits for the worker to drop it.
+- The queue keeps its own pending tasks, in a deque under its mutex. One worker runnable,
+  made once, on the queue's one-thread pool (threads never expire) takes the next task when
+  it finishes one, so the deque drains without the event loop. A `High` task goes after the
+  earlier `High` tasks and before every `Normal` one (file detection); each priority is FIFO.
+- `clear()` cancels every task not yet running (the settings writer before its final
+  snapshot). `cancel_all()` also cancels the running task, under the same lock. The owner
+  calls them; the queue cancels nothing on its own, except as `OnDestroy::cancel` says.
+- A task's value is added in the worker's finish step, after the task is no longer the
+  running one. So a future that finished with a value is never cancelled, and a stop that
+  lands while the task runs leaves it cancelled with no value. If adding the value throws,
+  the process ends (`qFatal`): loud, not a silent cancel.
 - `run_guarded` turns a throw into a value.
-- The destructor neither clears nor stops. It joins: the worker drains whatever is still
-  queued, and the destructor of the queue's one-thread `QThreadPool` member waits for it, as
-  in the CLI's runner (`src/cli/qt/runner.cpp:142-150`).
+- The destructor first marks the queue closing under its mutex; a later `post()` (from a
+  task reposting itself, or another thread) returns a future already finished cancelled.
+  Then it applies `OnDestroy` and joins: the destructor of the queue's `QThreadPool` member
+  waits for the worker, as in the CLI's runner (`src/cli/qt/runner.cpp:142-150`).
+- Thread rules (in the header): never destroyed from its own thread (`qFatal`); a
+  `SerialQueue&` is not captured by a pool stage or a context-less continuation that can
+  outlive the owner. A failed OS thread start is silent in Qt (as for the global pool):
+  the queue and its destructor then hang. What still terminates in its noexcept frames is
+  Qt's continuation dispatch inside `QPromise::finish()`.
+- Progress is the task's state (queued, running, done), which D82 needs; `post()` has no
+  progress channel.
 
 **Teardown order** (after `exec()` returns, in `AppServices`' destructor):
-1. **netCDF queue:** `clear()`, then `stop()`, then the join, which waits for the running read
-   to reach its next stop poll.
+1. **netCDF queue** (`OnDestroy::cancel`): `cancel_all()`, then the join, which waits for the
+   running read to reach its next stop poll. A read blocked inside netCDF-C (a hung network
+   mount) never polls, so the join is unbounded then; accepted for now.
 2. **Settings writer:** stop the debounce timer, `clear()` the queued writes (not the running
    one), enqueue the final snapshot (D87), then the join, which runs it. Destroying the queue
    never cancels the final write.
@@ -342,7 +374,7 @@ rule. The `no_blocking_calls` gate (`cmake/CheckBlockingCalls.cmake`) still pass
   exists in `providers`, `app` or `ui`.
 
 Consumers of a queue's future attach `then(context, …)` or `then(QtFuture::Launch::Async, …)`
-and never cancel through a chain.
+and never cancel through a chain: they stop the task with its `TaskStop`.
 
 ---
 
@@ -454,7 +486,7 @@ emit `requestEdited`, so no edge returns to `SelectionFetch`. A test asserts tha
 - **Units.** Values stay `core::Length`, `Speed` and the like until `app` formats them for
   display.
 - **Requests.** `core::make_request(…, query, now)` has one overload per provider (core
-  design §2.15): CO-OPS takes the station's capabilities, USGS a `core::usgs::SiteSeries`
+  design §2.16): CO-OPS takes the station's capabilities, USGS a `core::usgs::SiteSeries`
   (the site's metadata series, built explicitly from `seriesKnown`'s set, so the catalog's
   D33 subset does not compile there), NDBC nothing more. Each returns its request or a
   narrow error, which `core::to_query_problem` widens to a `QueryProblem`
@@ -465,22 +497,21 @@ emit `requestEdited`, so no edge returns to `SelectionFetch`. A test asserts tha
 ### 4.3 The selection fetch
 
 `SelectionFetch` owns the fetch of the current selection and nothing else:
-- `pending_` (a `QFuture<void>`);
+- `pending_` (a `KeptChain`, §3.4 rule 2);
 - the generation;
 - the stall timer;
 - the progress watcher.
 
 Its typed outcome is a variant: `Fetched{shared_ptr<const RawSeries>}`, `Failed{fetch::Failure}`,
-`Stalled`, `Cancelled`, or `NotOffered{QueryProblem}`. Every kept chain is stored as a
-`QFuture<void>`, which any `QFuture<U>` converts to (`qfuture.h:47-55`), because the owner
-cancels it but never reads it. `cancel_unfinished` therefore takes a `QFuture<void>&`.
+`Stalled`, `Cancelled`, or `NotOffered{QueryProblem}`. Every kept chain is a `KeptChain`:
+the owner cancels it but never reads it.
 
 ```cpp
 void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // GUI thread
-  auto head = provider.fetch(request, options);  // finishes on the Network's thread (GP)
-  watcher_.setFuture(QFuture<void>{head});       // progress only; never reads the result
+  Head<Result<RawSeries>> head = provider.fetch(request, options);  // Network's thread (GP)
+  watch_progress(head);                          // G5: see below
   const auto stage = ++stage_;
-  QFuture<void> chain = head.then(this, [this, gen](QFuture<Result<RawSeries>> f) {
+  KeptChain chain = keep(std::move(head), *this, [this, gen](QFuture<Result<RawSeries>> f) {
     auto result = take_finished(f);
     if (gen != generation_) { ++stale_dropped_; Q_EMIT staleDropped(); return; }
     finish(gen, std::move(result));              // outcome(Fetched or Failed)
@@ -493,7 +524,7 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   dirty. A zero-delay timer then calls `restart()` once, so a selection that also changes
   the query costs one fetch.
 - **`restart()`** first stops the current fetch:
-  - `cancel_unfinished(pending_)`;
+  - `pending_.cancel()`;
   - stop the stall timer;
   - reset the watcher with `setFuture(QFuture<void>{})`;
   - increment the generation.
@@ -505,7 +536,7 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   if the site has it, else `core`'s default order, each at the sublocation
   `usgs::map_default` picks. `nullopt` gives `NotOffered`; a series goes through
   `make_request` to `start_data(gen, …)`, which replaces `pending_`.
-  So one `cancel_unfinished` stops whichever stage is running. `unwrap()` is not used: it
+  So one `pending_.cancel()` stops whichever stage is running. `unwrap()` is not used: it
   cancels the nested future only when the outer one was already cancelled
   (`qfuture_impl.h:871-875`).
 - **Stall timeout** (S8). The timer restarts at every progress change and at the USGS stage
@@ -514,7 +545,9 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   `Network`'s own limits still apply per exchange (30 s without a byte, the throughput floor,
   PD §5.3). The stall timer covers what they do not: waiting behind the origin gate and
   cool-downs. No deadline is set in `FetchOptions` (§12).
-- **Progress** (D82): `done of total` from the watcher, mapped to the state only while it is
+- **Progress** (D82): `done of total` from the watcher, which G5 attaches to the head
+  through a read-only view that `Head` does not have yet (GP gave it none: a `QFuture` copy
+  would let the owner cancel outside `KeptChain`), mapped to the state only while it is
   `Loading` for the current generation.
 - **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
   result has the current `StationRef` and query, `Details` shows it again. Otherwise the
@@ -584,9 +617,13 @@ Refresh rules:
 GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
 - It takes `shared_ptr<const io::Catalog<P>>`. The GUI thread no longer copies a catalog by
   value.
-- It returns the build's head future and the settled result separately. Cancel calls
-  `cancel_unfinished` on the head, never across the settle stage that runs on the pool
-  (`src/providers/catalog.cpp:286-291`).
+- It returns `CatalogRefresh{RefreshStop stop; QFuture<Refreshed<P>> settled}`. Cancel calls
+  `stop.cancel()`, which reaches the build (a Network-thread head) only, never the settle
+  stage that runs on the pool. `RefreshStop` is move-only and has only `cancel()`.
+- `Refreshed<P>{expected<Accepted<P>, RefreshProblem> outcome; fetch::Trail trail}`, with
+  `Accepted<P>{shared_ptr<const Catalog<P>> catalog; optional<io::Error> write_error}` made
+  on the pool. A cancelled refresh has no outcome: `settled` finishes cancelled, and the
+  Settings flow observes that (`onCanceled`) as well as the value.
 
 G6 measures frame hitches during a background USGS refresh: `QnamTransport` reads replies on
 the GUI thread.
@@ -693,7 +730,8 @@ Phase 4 accepts only the formats D74 lists.
 - A folder is refused with a message (D83).
 
 **Detection** runs `io::detect_file` on the netCDF queue at `High` priority. Each file has
-its own status, progress and Cancel (`future.cancel()` on its task).
+its own status, progress (queued, running, done) and Cancel (`TaskStop::cancel()` on its
+task: immediate for a task still queued, at the next stop poll for the running one).
 
 | Detected kind | Phase 4 |
 |---|---|
@@ -928,24 +966,33 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
 ### 5.3 Spatial index and picking
 
 **Index** (S5). `core::PointIndex` projects each point once to normalized Web Mercator
-`[0, 1)²`, clamping latitude to ±85.0511°. It stores the points in KDBush's layout: a `uint32`
-permutation and two coordinate arrays, sorted about the median on alternating axes with
-`std::nth_element`, with leaves of 64 points. That is about 20 bytes per point, 340 KB for
-17,000.
+(`x` in [0, 1), `y` in [0, 1]), clamping latitude to ±85.0511°. It stores the points in
+KDBush's layout: a `uint32` permutation and the points interleaved (x, y), sorted about the
+median on alternating axes with `std::ranges::nth_element`, with leaves of 64 points. That
+is 20 bytes per point retained, 340 KB for 17,000 (about 44 bytes per point at the peak of a
+build). `core-design.md` §2.15 has the details.
 
 ```cpp
 class PointIndex {
  public:
-  static PointIndex build(std::span<const Location> points);                // O(n log n)
-  void for_each_in(const MercatorBox&, std::invocable<std::uint32_t> auto&&) const;  // counts per type
-  void for_each_within(MercatorPoint, MercatorDistance,
-                       std::invocable<std::uint32_t, MercatorDistance> auto&&) const; // picking
+  static PointIndex build(std::span<const Location> points);  // O(n log n) expected
+  static constexpr PointIndex build(std::span<const MercatorPoint> points);
+  template <class F> requires std::invocable<F&, std::uint32_t>  // counts per type
+  void for_each_in(const MercatorBox&, F&&) const;                // O(√n + k)
+  template <class F> requires std::invocable<F&, Neighbor>       // picking
+  void for_each_within(MercatorPoint, MercatorDistance, F&&) const;  // O(√n + k)
+  // O(log n + t) on average, t the points at exactly the best distance
   std::optional<Neighbor> nearest_in_mercator(MercatorPoint, MercatorDistance) const;
 };
 struct Neighbor { std::uint32_t index; MercatorDistance distance; };
 ```
 
-A box that crosses the antimeridian is split in two. Phase 6 adds
+Distances are measured the shorter way round in `x`, so a pick beside the antimeridian finds
+markers on the other side, as the map draws them. A `MercatorBox` is `{west, width, north,
+south}`; one whose `west + width` passes 1 crosses the antimeridian, and width 1 is the
+whole world. `MercatorBox::of_view` builds the box a view shows (§5.4). A tolerance in
+pixels becomes `MercatorDistance::of_pixels(px, world_widths_per_pixel)`, the scale taken
+from the view. Of equally near points, `nearest_in_mercator` returns the lowest index. Phase 6 adds
 `nearest_on_ground(Location, Length)` for pairing: a Mercator box that bounds the circle,
 with a 1 % margin, then `core::distance` on the candidates. It is not built until it has a
 caller.
@@ -959,14 +1006,51 @@ Why a static k-d tree:
   file is added, and a rebuild on the pool is O(n log n).
 - **It is flat.** Building allocates nothing per node, and queries allocate nothing at all.
 
-G1's benchmarks compare it with a brute-force scan at 17,000, 40,000 and 150,000 points, and
-this page records both numbers.
+G1's benchmarks compare it with a brute-force scan at 17,000, 40,000 and 150,000 points
+(`tests/core/bench_point_index.cpp`, hidden). The points are 80 % in clusters over the US
+Gulf and Atlantic coasts and 20 % anywhere. A pick is `nearest_in_mercator` within 8 px; a
+view count is `for_each_in` over a 1600 × 1000 px view from `MercatorBox::of_view`. Half
+the query centers are 1 to 6 px from a station in a random direction, as a click is, and
+half anywhere in the band. Before anything is timed, every pick and every view box is
+checked against the brute force. Each batch is 1,000 queries over the same centers, so the
+table is **warm throughput** (data and tree in cache), not the latency of a first query.
+Release (GCC 14, `-O3`), Xeon E5-2696 v4 at 2.2 GHz, in the dev container, pinned to one
+core, 2026-12-15:
+
+```sh
+cmake --build --preset release --target mov_core_geometry_tests
+taskset -c 2 build/release/tests/core/mov_core_geometry_tests "[benchmark]" \
+    --benchmark-samples 100 -r xml -o bench.xml
+```
+
+Each figure is the bootstrap low mean of 100 samples divided by the 1,000 queries of a
+batch:
+
+| | 17,000 | 40,000 | 150,000 |
+|---|---|---|---|
+| build from `Location`s (projection included) | 3.1 ms | 7.4 ms | 32.2 ms |
+| build from Mercator points | 1.9 ms | 4.8 ms | 21.8 ms |
+| one pick, zoom 4: index / brute force | 0.56 µs / 91 µs | 0.74 µs / 210 µs | 0.86 µs / 794 µs |
+| one pick, zoom 12: index / brute force | 0.38 µs / 90 µs | 0.44 µs / 210 µs | 0.54 µs / 789 µs |
+| one view count, zoom 5: index / brute force | 22 µs / 92 µs | 52 µs / 216 µs | 189 µs / 810 µs |
+| one view count, zoom 10: index / brute force | 0.74 µs / 78 µs | 1.1 µs / 183 µs | 2.0 µs / 684 µs |
+
+For every row the bootstrap interval of the mean lies within 3 % of the low mean, so the
+run itself supports figures to about 3 %. The host is shared with other builds (the run
+held the build lock, not the machine), so another run may differ by more.
+
+A zoom-5 view spans about 35° of longitude and covers most of the clustered band, so it
+reports a large share of all points: its time grows with n (×8.6 from 17,000 to 150,000),
+as the output does, while a pick's barely moves.
 
 **Distance** (D71). `core::distance(Location, Location) -> Length` is the haversine distance
-on a sphere of the WGS 84 mean radius, 6,371,008.8 m. The CLI's `distance_km` uses 6,371.0 km
-(`src/cli/selection.cpp:44, 165-172`) and switches to core in G1. Distances it prints change
-by up to 0.00014 %, so G1 checks the CLI goldens and deletes the CLI's file-local `radians`
-and `earth_radius_km`.
+on a sphere of the WGS 84 mean radius, 6,371,008.8 m. `core::initial_bearing` returns a
+`Bearing`, or `nullopt` for the same point, its antipode, or any destination from a pole.
+The CLI's `--near` used its own `distance_km` on 6,371.0 km; since G1 it uses
+`core::distance` against a radius parsed as a `Length`, and its `distance_km`, `radians`
+and `earth_radius_km` are gone. Distances grow by 0.00014 %. The CLI prints no
+distance, so no golden changed; a station within that margin of a `--near` radius can now
+fall outside it (a regression test in `tests/cli/test_network_pure.cpp` pins one).
 
 **Pick** (S6), in `view`:
 
@@ -990,7 +1074,11 @@ disagree. Tests cover overlapping markers, ties and disabled types.
 ### 5.4 Camera and zoom
 
 `MapCamera` holds the current `ViewBox`, which QML sets on every change of `center`,
-`zoomLevel`, `width` or `height`:
+`zoomLevel`, `width` or `height`. The `MercatorBox` for the in-view counts comes from
+`MercatorBox::of_view`: the center plus and minus half the view's Mercator width and
+height, never the corners' wrapped coordinates, which cannot tell a view across the
+antimeridian from one that is not, nor a view wider than the world from a narrow one (a
+view one world wide or wider is the whole world):
 
 ```qml
 mapCamera.setView({northWest: c(0, 0), southEast: c(width, height), widthPx: width, heightPx: height})
@@ -1005,7 +1093,9 @@ own convention. With bearing and tilt at 0:
   `style_zoom = log2(widthPx / (512 · Δx_mercator))`
 
 where Δx_mercator is the view's width in normalized Mercator units. Picking (§5.3) and the
-radius expression (`["zoom"]`) use the same value.
+radius expression (`["zoom"]`) use the same value. The pick tolerance in world widths is
+`MercatorDistance::of_pixels(8, Δx_mercator / widthPx)`, straight from the view rather
+than through `style_zoom` and back.
 
 `settled` is emitted 150 ms after the last change (`TimerSource`). The in-view counts per type
 (`for_each_in`) are recomputed only then, and a row emits only if its count changed.
@@ -1299,21 +1389,23 @@ Sizes are in working days. Each package ends green in CI and is reviewed before 
 reviewers listed.
 
 **GP — provider changes for the app.** M (3).
-- `SerialQueue` (§3.4). `cancel_unfinished` and `run_guarded` move from
-  `src/cli/qt/session.hpp` to providers; the CLI switches to all three.
+- `SerialQueue` (§3.4). `run_guarded` and the CLI's chain cancel (now `keep` and
+  `KeptChain`) move from `src/cli/qt/session.hpp` to providers; the CLI switches to them.
 - Cache hits finish on the Network's thread. `detail::from_cache`
   (`src/providers/include/mov/providers/detail/job.hpp:546-561`) still projects on the pool,
   then finishes a `QPromise` from `.then(network, …)`, so a consumer's head is never a pool
   task.
-- `CatalogStore::refresh` takes `shared_ptr<const Catalog>` and returns the build head apart
+- `CatalogStore::refresh` takes `shared_ptr<const Catalog>` and returns a `RefreshStop` apart
   from the settled result (§4.5).
 - The test-support move of §8: `FakeTransport`, the cassettes and `provider_test_support` to
   `tests/support`.
 - Root-cause the 6.11.3 `cancelChain` deadlock (`session.hpp:92-103`), and record whether
   rule 2 of §3.4 is enough or a Qt bug report is needed.
-- Tests: `[stress]` for both chain shapes; queue order, priority, `clear`, stop token,
-  destructor (drains the queue, cancels nothing, including a task posted after `clear()`);
-  refresh cancel during the build and during the settle.
+- Tests: `[stress]` for both chain shapes and for the queue (posters, clears, cancels and
+  stops from several threads); queue order, priority, `TaskStop`, `clear`, `cancel_all`,
+  stop token, both `OnDestroy`s, a post during the join, a self-reposting task; a cache hit
+  cancelled before its copy (global pool parked); refresh stopped during and after the
+  build.
 - Reviewers: bryce-lelbach (lead), ben-deane, neckbeard-nate.
 
 **GC — CO-OPS prediction-only stations and `stations --type`.** M (3).
@@ -1574,7 +1666,7 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 | Every frame number is from llvmpipe | GH1 and GH2 on real hardware; the frost watchdog; D67's renderer fallback |
 | `MapLibre.Location 4.0` is unreleased API at a pinned commit | Style parameters are used only in `ui`'s map QML; GUI tests exercise each parameter type, so a port bump that breaks one fails CI |
 | Style reloads (theme or basemap switch) re-parse every source | Measured in G7a on llvmpipe and in GH2 on real hardware; theme switches are rare; chunking considered in G7a |
-| The cause of 6.11.3's `cancelChain` deadlock is unknown | Rule 2 of §3.4; root cause in GP; stress tests in GP and G10b |
+| 6.11.3's `cancelChain` hang (QTBUG-151272; root cause found in GP, PD §6.4) | Rule 2 of §3.4, shown sufficient in GP; stress tests in GP and G10b |
 | Glyph symbols over 17,000 USGS circles are unmeasured | Measured in G7a; minimum zoom raised or the glyph dropped |
 | HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
@@ -1608,7 +1700,7 @@ Each is applied when the work package that builds it lands, not with this page.
 | `docs/providers-design.md` §5.3 and `src/providers/include/mov/providers/network.hpp:39-42` | "The app sets none": the app sets no deadline, but stops a fetch after a stall of 120 s without progress (§4.3) | G10b |
 | `docs/providers-design.md` §6.4, §7 | "Not built (Phase 4)" points to §4.3 and §4.5; the two chain rules of §3.4 | G10b |
 | `docs/providers-design.md` §2.1 and the header comment of `cmake/Layering.cmake` | The layer diagram gains `view` | G0 |
-| `docs/providers-design.md` §6.5, §6.7 | Cache hits finish on the Network's thread; `refresh` takes `shared_ptr<const>` and exposes the build head | GP |
+| `docs/providers-design.md` §6.5, §6.7 | Cache hits finish on the Network's thread; `refresh` takes `shared_ptr<const>` and exposes the build head (applied in GP) | GP |
 | `docs/station-catalog.md` §10, §12 | The CO-OPS build keeps harmonic prediction-only stations; the CO-OPS counts | GC |
 | `docs/cli.md` §4 | `stations list` lists every station type, prediction-only CO-OPS stations included, and gains `--type T[,T...]` (tokens of §5.2) and a `types` column; §3 gains `fetch --progress` | GC, G15 |
 | `docs/packaging.md` Notices, Keep in sync | Font license files | G3b |
