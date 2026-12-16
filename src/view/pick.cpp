@@ -32,8 +32,22 @@ struct Candidate {
   core::MercatorDistance distance;
   /// Whether the pointer is inside the station's drawn disc.
   bool hit;
-  StationRef ref;
+  /// The station's position in its layer's payload; only the winner's
+  /// StationRef is built.
+  std::uint32_t index;
 };
+
+/// The StationRef of the station at `index` in `layer`'s payload.
+[[nodiscard]] StationRef ref_at(const PickLayer& layer, std::uint32_t index) {
+  return std::visit(
+      core::Overloaded{[index](const CatalogPickLayer& l) {
+                         return l.payload.stations()[index].ref;
+                       },
+                       [index](const ProjectPickLayer& l) {
+                         return StationRef{l.payload.refs()[index]};
+                       }},
+      layer);
+}
 
 /// What pick asks of every layer: the pointer, the scale's zoom, and the
 /// tolerance as a distance.
@@ -45,10 +59,12 @@ struct Probe {
 
   /// The nearest station `accept` takes within the larger of the marker's
   /// radius and the tolerance: one search answers both of pick's steps.
-  template <class Accept, class RefOf>
-  [[nodiscard]] std::optional<Candidate> nearest(
-      const core::PointIndex& index, MarkerKind marker, std::size_t rank,
-      std::size_t position, Accept accept, RefOf ref_of) const {
+  template <class Accept>
+  [[nodiscard]] std::optional<Candidate> nearest(const core::PointIndex& index,
+                                                 MarkerKind marker,
+                                                 std::size_t rank,
+                                                 std::size_t position,
+                                                 Accept accept) const {
     const core::MercatorDistance radius =
         scale.distance_of(marker_radius(marker, zoom));
     return index
@@ -58,7 +74,7 @@ struct Probe {
                            .position = position,
                            .distance = n.distance,
                            .hit = n.distance <= radius,
-                           .ref = ref_of(n.index)};
+                           .index = n.index};
         });
   }
 
@@ -74,19 +90,15 @@ struct Probe {
               }
               const std::span<const PayloadStation> stations =
                   l.payload.stations();
-              return nearest(
-                  l.payload.index(), row.marker, rank_of(l.layer), position,
-                  [stations, drawn](std::uint32_t i) {
-                    return not(stations[i].types & drawn).empty();
-                  },
-                  [stations](std::uint32_t i) { return stations[i].ref; });
+              return nearest(l.payload.index(), row.marker, rank_of(l.layer),
+                             position, [stations, drawn](std::uint32_t i) {
+                               return not(stations[i].types & drawn).empty();
+                             });
             },
             [&](const ProjectPickLayer& l) -> std::optional<Candidate> {
-              const std::span<const ProjectStationRef> refs = l.payload.refs();
-              return nearest(
-                  l.payload.index(), MarkerKind::project, project_layer_rank,
-                  position, [](std::uint32_t) { return true; },
-                  [refs](std::uint32_t i) { return StationRef{refs[i]}; });
+              return nearest(l.payload.index(), MarkerKind::project,
+                             project_layer_rank, position,
+                             [](std::uint32_t) { return true; });
             }},
         layer);
   }
@@ -106,8 +118,8 @@ std::optional<StationRef> pick(std::span<const PickLayer> layers,
   std::vector<Candidate> found;
   found.reserve(layers.size());
   for (std::size_t i = 0; i < layers.size(); ++i) {
-    if (auto c = probe.candidate(layers[i], i)) {
-      found.push_back(std::move(*c));
+    if (const auto c = probe.candidate(layers[i], i)) {
+      found.push_back(*c);
     }
   }
   std::ranges::sort(found, {}, [](const Candidate& c) {
@@ -117,7 +129,7 @@ std::optional<StationRef> pick(std::span<const PickLayer> layers,
   // nearest_in_mercator chose by (distance, position in the payload).
   if (const auto hit = std::ranges::find_if(found, &Candidate::hit);
       hit != found.end()) {
-    return hit->ref;
+    return ref_at(layers[hit->position], hit->index);
   }
   // 2. The nearest center within the tolerance: key (distance, rank,
   // position). min_element keeps the first of equals, and `found` is in
@@ -130,7 +142,7 @@ std::optional<StationRef> pick(std::span<const PickLayer> layers,
   if (nearest == within.end()) {
     return std::nullopt;
   }
-  return nearest->ref;
+  return ref_at(layers[nearest->position], nearest->index);
 }
 
 }  // namespace mov::view
