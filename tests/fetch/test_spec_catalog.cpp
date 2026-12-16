@@ -44,6 +44,11 @@ mov::io::CatalogHeader header() {
   return {.generated = at(2026, 10, 16), .sources = {}};
 }
 
+/// A CO-OPS build that asks every station's datums.json.
+cat::CoopsRequest full_sweep() {
+  return {.header = header(), .datums = cat::FullSweep{}};
+}
+
 std::optional<Canned> coops(std::string_view name) {
   return Canned{.body = fixture_text("io/coops/" + std::string{name})};
 }
@@ -77,8 +82,8 @@ std::optional<Canned> coops_catalog(const WireRequest& w) {
 TEST_CASE("a CO-OPS catalog is the merged lists, each station's datums added",
           "[fetch][spec][catalog]") {
   SpecDriver<CoopsPlan> driver{coops_catalog};
-  const auto r = driver.run({.header = header()}, mov::fetch::test::lenient(),
-                            at(2026, 10, 16));
+  const auto r =
+      driver.run(full_sweep(), mov::fetch::test::lenient(), at(2026, 10, 16));
   REQUIRE(r);
   REQUIRE(not r->value.empty());
   CHECK(r->value.header() == header());
@@ -99,7 +104,7 @@ TEST_CASE("a CO-OPS list the metadata API refuses fails a strict build",
           "[fetch][spec][catalog]") {
   SpecDriver<CoopsPlan> driver{
       [](const WireRequest&) { return coops("mdapi_error_type.json"); }};
-  const auto r = driver.run({.header = header()}, {}, at(2026, 10, 16));
+  const auto r = driver.run(full_sweep(), {}, at(2026, 10, 16));
   REQUIRE(not r);
   CHECK(std::holds_alternative<mov::io::wire::ServiceError>(r.error().error));
 }
@@ -112,7 +117,7 @@ TEST_CASE("the metadata API's 400 is read for its refusal (decision 40)",
       c->status = 400;
       return c;
     }};
-    const auto r = driver.run({.header = header()}, {}, at(2026, 10, 16));
+    const auto r = driver.run(full_sweep(), {}, at(2026, 10, 16));
     REQUIRE(not r);
     const auto* e = std::get_if<mov::io::wire::ServiceError>(&r.error().error);
     REQUIRE(e != nullptr);
@@ -130,7 +135,7 @@ TEST_CASE("the metadata API's 400 is read for its refusal (decision 40)",
       }
       return c;
     }};
-    const auto r = driver.run({.header = header()}, {}, at(2026, 10, 16));
+    const auto r = driver.run(full_sweep(), {}, at(2026, 10, 16));
     REQUIRE(not r);
     CHECK(r.error().error ==
           mov::fetch::Error{mov::fetch::HttpError{
@@ -296,7 +301,7 @@ TEST_CASE(
     }
     return coops_catalog(w);
   }};
-  const auto r = driver.run({.header = header()}, {}, at(2026, 10, 16));
+  const auto r = driver.run(full_sweep(), {}, at(2026, 10, 16));
   REQUIRE(r);
   REQUIRE(not r->value.empty());
   for (const auto& entry : r->value.entries()) {

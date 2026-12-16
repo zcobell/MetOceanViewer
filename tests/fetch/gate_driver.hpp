@@ -128,7 +128,7 @@ class GateDriver {
     auto it = queued_.begin();
     std::advance(it, static_cast<std::ptrdiff_t>(arg % queued_.size()));
     const Key k = it->first;
-    const Class c{it->second.origin, it->second.priority};
+    const Class c{host_of(it->second.origin), it->second.priority};
     queued_.erase(it);
     note_removed(k, c);
     withdrawn_.insert(k);
@@ -141,8 +141,8 @@ class GateDriver {
     std::erase_if(queued_, [&](const auto& e) {
       if (e.first.job == job) {
         withdrawn_.insert(e.first);
-        removed.emplace_back(e.first,
-                             Class{e.second.origin, e.second.priority});
+        removed.emplace_back(
+            e.first, Class{host_of(e.second.origin), e.second.priority});
         return true;
       }
       return false;
@@ -152,7 +152,7 @@ class GateDriver {
     }
     std::erase_if(in_flight_, [&](const Key& k) {
       if (k.job == job) {
-        --in_flight_by_origin_[origin_of_.at(k)];
+        --in_flight_by_host_[host_of(origin_of_.at(k))];
         return true;
       }
       return false;
@@ -163,7 +163,7 @@ class GateDriver {
   void cool_down(std::uint8_t arg) {
     const Origin o = every_origin[arg % every_origin.size()];
     const std::chrono::milliseconds pause{std::int64_t{arg} * 100};
-    auto& until = cool_until_[o];
+    auto& until = cool_until_[host_of(o)];
     until = std::max(until, now_ + pause);
     check(gate_.cool_down(o, pause, now_));
   }
@@ -190,7 +190,7 @@ class GateDriver {
 
   void forget_in_flight(const Key& k) {
     in_flight_.erase(k);
-    --in_flight_by_origin_[origin_of_.at(k)];
+    --in_flight_by_host_[host_of(origin_of_.at(k))];
   }
 
   /// The laws, after a call that admitted `admits` at now_.
@@ -213,22 +213,23 @@ class GateDriver {
     }
     const Queued q = found->second;
     queued_.erase(found);
-    note_removed(k, {q.origin, q.priority});
-    const OriginPolicy p = policy(q.origin, key_);
-    if (now_ < cool_until_[q.origin]) {
-      fail("admitted during the origin's cool-down");
+    const Host h = host_of(q.origin);
+    note_removed(k, {h, q.priority});
+    const HostPolicy p = policy(h, key_);
+    if (now_ < cool_until_[h]) {
+      fail("admitted during the host's cool-down");
     }
-    if (const auto last = last_start_.find(q.origin);
+    if (const auto last = last_start_.find(h);
         last != last_start_.end() and now_ - last->second < p.min_spacing) {
       fail("admitted closer than min_spacing");
     }
-    last_start_[q.origin] = now_;
-    if (++in_flight_by_origin_[q.origin] > p.max_in_flight) {
+    last_start_[h] = now_;
+    if (++in_flight_by_host_[h] > p.max_in_flight) {
       fail("more in flight than max_in_flight");
     }
-    // FIFO within a job: nothing of this job, origin and class queued before.
+    // FIFO within a job: nothing of this job, host and class queued before.
     for (const auto& [other, oq] : queued_) {
-      if (other.job == k.job and oq.origin == q.origin and
+      if (other.job == k.job and host_of(oq.origin) == h and
           oq.priority == q.priority and oq.order < q.order) {
         fail("a job's tickets admitted out of order");
       }
@@ -239,11 +240,11 @@ class GateDriver {
     ++admitted_;
   }
 
-  using Class = std::pair<Origin, Priority>;
+  using Class = std::pair<Host, Priority>;
 
   [[nodiscard]] bool waits(JobId job, const Class& c) const {
     return std::ranges::any_of(queued_, [&](const auto& e) {
-      return e.first.job == job and e.second.origin == c.first and
+      return e.first.job == job and host_of(e.second.origin) == c.first and
              e.second.priority == c.second;
     });
   }
@@ -259,12 +260,13 @@ class GateDriver {
   /// job waiting in the class when a job went goes before that job goes
   /// again (unless it left the queue meanwhile).
   void fairness(const Key& k, const Queued& q) {
+    const Host h = host_of(q.origin);
     const bool background_waits =
         std::ranges::any_of(queued_, [&](const auto& e) {
-          return e.second.origin == q.origin and
+          return host_of(e.second.origin) == h and
                  e.second.priority == Priority::background;
         });
-    auto& streak = streak_[q.origin];
+    auto& streak = streak_[h];
     if (q.priority == Priority::interactive) {
       streak = background_waits ? streak + 1 : 0;
       if (streak > background_after_) {
@@ -273,7 +275,7 @@ class GateDriver {
     } else {
       streak = 0;
     }
-    const Class c{q.origin, q.priority};
+    const Class c{h, q.priority};
     Turns& t = turns_[c];
     if (const auto prev = t.waiting.find(k.job); prev != t.waiting.end()) {
       for (const auto& [other, epoch] : prev->second) {
@@ -285,7 +287,7 @@ class GateDriver {
     }
     std::map<JobId, std::uint64_t> waiting;
     for (const auto& [other, oq] : queued_) {
-      if (other.job != k.job and oq.origin == q.origin and
+      if (other.job != k.job and host_of(oq.origin) == h and
           oq.priority == q.priority) {
         waiting.emplace(other.job, epoch_[{c, other.job}]);
       }
@@ -301,19 +303,20 @@ class GateDriver {
 
   /// After any call, nothing the rules allow is left waiting.
   void nothing_left_waiting() {
-    for (const Origin o : every_origin) {
-      const OriginPolicy p = policy(o, key_);
-      const bool waiting = std::ranges::any_of(
-          queued_, [&](const auto& e) { return e.second.origin == o; });
-      const bool room = in_flight_by_origin_[o] < p.max_in_flight;
-      const bool cooled = now_ >= cool_until_[o];
-      const auto last = last_start_.find(o);
+    for (const Host h : every_host) {
+      const HostPolicy p = policy(h, key_);
+      const bool waiting = std::ranges::any_of(queued_, [&](const auto& e) {
+        return host_of(e.second.origin) == h;
+      });
+      const bool room = in_flight_by_host_[h] < p.max_in_flight;
+      const bool cooled = now_ >= cool_until_[h];
+      const auto last = last_start_.find(h);
       const bool spaced =
           last == last_start_.end() or now_ - last->second >= p.min_spacing;
       if (waiting and room and cooled and spaced) {
         fail("a ticket the rules allow was left waiting");
       }
-      if (gate_.in_flight(o) != in_flight_by_origin_[o]) {
+      if (gate_.in_flight(h) != in_flight_by_host_[h]) {
         fail("the gate's in-flight count disagrees");
       }
     }
@@ -336,10 +339,10 @@ class GateDriver {
   std::set<Key> in_flight_;
   std::set<Key> withdrawn_;
   std::map<Key, Origin> origin_of_;
-  std::map<Origin, std::size_t> in_flight_by_origin_;
-  std::map<Origin, core::Time> cool_until_;
-  std::map<Origin, core::Time> last_start_;
-  std::map<Origin, std::uint32_t> streak_;
+  std::map<Host, std::size_t> in_flight_by_host_;
+  std::map<Host, core::Time> cool_until_;
+  std::map<Host, core::Time> last_start_;
+  std::map<Host, std::uint32_t> streak_;
   std::map<Class, Turns> turns_;
   std::map<std::pair<Class, JobId>, std::uint64_t> epoch_;
   std::size_t admitted_ = 0;

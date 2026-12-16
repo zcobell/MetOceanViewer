@@ -20,6 +20,7 @@
 #include "mov/cli/selection.hpp"
 #include "mov/cli/to_command.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -37,12 +38,11 @@ using mov::core::provider::Ndbc;
 using mov::core::provider::Usgs;
 
 std::expected<cli::Command, cli::UsageError> parse(
-    std::initializer_list<std::string_view> args) {
-  const std::vector<std::string_view> v{args};
-  return cli::to_command(v);
+    const std::vector<std::string_view>& args) {
+  return cli::to_command(args);
 }
 
-cli::FetchCommand fetch_of(std::initializer_list<std::string_view> args) {
+cli::FetchCommand fetch_of(const std::vector<std::string_view>& args) {
   const auto command = parse(args);
   if (not command) {
     FAIL("usage error: " << command.error().subject << ": "
@@ -53,7 +53,7 @@ cli::FetchCommand fetch_of(std::initializer_list<std::string_view> args) {
   return *fetch;
 }
 
-cli::StationsCommand stations_of(std::initializer_list<std::string_view> args) {
+cli::StationsCommand stations_of(const std::vector<std::string_view>& args) {
   const auto command = parse(args);
   if (not command) {
     FAIL("usage error: " << command.error().subject << ": "
@@ -64,7 +64,7 @@ cli::StationsCommand stations_of(std::initializer_list<std::string_view> args) {
   return *stations;
 }
 
-cli::UsageError usage_of(std::initializer_list<std::string_view> args) {
+cli::UsageError usage_of(const std::vector<std::string_view>& args) {
   const auto command = parse(args);
   REQUIRE(not command.has_value());
   return command.error();
@@ -379,6 +379,143 @@ TEST_CASE("stations: list, show and build", "[cli][stations]") {
       stations_of({"stations", "build", "--provider", "usgs", "-o", "-"});
   CHECK(std::holds_alternative<cli::ToStdout>(
       std::get<cli::StationsBuild>(to_stdout.action).output));
+}
+
+TEST_CASE("stations list --type: the provider's type tokens",
+          "[cli][stations]") {
+  using mov::core::StationType;
+  using mov::core::TypeSet;
+  // No --type: every type of the provider (decision 91).
+  CHECK(std::get<cli::StationsList<Coops>>(
+            stations_of({"stations", "list", "--provider", "coops"}).action)
+            .types == mov::core::every_type_of<Coops>());
+  CHECK(std::get<cli::StationsList<Coops>>(
+            stations_of({"stations", "list", "--provider", "coops", "--type",
+                         "predictions"})
+                .action)
+            .types == TypeSet{StationType::coops_predictions});
+  CHECK(std::get<cli::StationsList<Coops>>(
+            stations_of({"stations", "list", "--provider", "coops", "--type",
+                         "met,water_level", "--bbox", "-90,25,-80,31"})
+                .action)
+            .types ==
+        TypeSet{StationType::coops_water_level, StationType::coops_met});
+  CHECK(std::get<cli::StationsList<Ndbc>>(
+            stations_of(
+                {"stations", "list", "--provider", "ndbc", "--type", "buoy"})
+                .action)
+            .types == TypeSet{StationType::ndbc_buoy});
+  CHECK(std::get<cli::StationsList<Usgs>>(
+            stations_of(
+                {"stations", "list", "--provider", "usgs", "--type", "stream"})
+                .action)
+            .types == TypeSet{StationType::usgs_stream});
+}
+
+TEST_CASE("stations list --type: usage errors name the provider's tokens",
+          "[cli][stations]") {
+  const auto unknown = usage_of({"stations", "list", "--provider", "coops",
+                                 "--type", "water_level,tide"});
+  CHECK(unknown.code == UsageErrc::bad_value);
+  CHECK(unknown.subject == "--type");
+  CHECK(unknown.value == "tide");
+  const std::string coops_types =
+      "coops types, separated by commas: water_level, met, air_gap, "
+      "predictions";
+  CHECK(unknown.expected == coops_types);
+  // Case-sensitive.
+  CHECK(usage_of({"stations", "list", "--provider", "coops", "--type", "MET"})
+            .value == "MET");
+  const auto other =
+      usage_of({"stations", "list", "--provider", "coops", "--type", "buoy"});
+  CHECK(other.code == UsageErrc::bad_value);
+  CHECK(other.value == "buoy");
+  CHECK(other.expected ==
+        "an ndbc type; coops types: water_level, met, air_gap, predictions");
+  CHECK(usage_of({"stations", "list", "--provider", "ndbc", "--type", "stream"})
+            .expected == "a usgs type; ndbc types: buoy, fixed");
+  CHECK(usage_of(
+            {"stations", "list", "--provider", "usgs", "--type", "predictions"})
+            .expected == "a coops type; usgs types: stream");
+  // An empty value, and an empty token before or after a comma, name no
+  // type.
+  for (const std::string_view value : {"", ",met", "met,"}) {
+    const auto empty =
+        usage_of({"stations", "list", "--provider", "coops", "--type", value});
+    CHECK(empty.code == UsageErrc::bad_value);
+    CHECK(empty.subject == "--type");
+    CHECK(empty.value.empty());
+    CHECK(empty.expected == coops_types);
+  }
+  CHECK(
+      usage_of({"stations", "list", "--provider", "coops", "--type", "met,met"})
+          .expected == "each type once");
+  // list only.
+  CHECK(usage_of({"stations", "show", "--provider", "coops", "--station",
+                  "8729840", "--type", "met"})
+            .code == UsageErrc::not_applicable);
+  CHECK(usage_of({"stations", "build", "--provider", "coops", "-o", "x",
+                  "--type", "met"})
+            .code == UsageErrc::not_applicable);
+}
+
+TEST_CASE("fetch --type: an area's station types (decision 90)",
+          "[cli][fetch]") {
+  using mov::core::StationType;
+  using mov::core::TypeSet;
+  const auto coops_target = [](const cli::FetchCommand& f) {
+    return std::get<cli::CoopsFetch>(f.target);
+  };
+  const std::initializer_list<std::string_view> rest{
+      "--product", "water_level",
+      "--datum",   "msl",
+      "--start",   "2026-10-01T00:00:00Z",
+      "--end",     "2026-10-02T00:00:00Z",
+      "-o",        "x.csv"};
+  const auto with = [&rest](std::initializer_list<std::string_view> head) {
+    std::vector<std::string_view> args{head};
+    args.insert(args.end(), rest.begin(), rest.end());
+    return args;
+  };
+  // Not given: every type of the provider.
+  CHECK(coops_target(
+            fetch_of(with({"fetch", "coops", "--bbox", "-90,25,-80,31"})))
+            .types == mov::core::every_type_of<Coops>());
+  CHECK(coops_target(fetch_of(with({"fetch", "coops", "--bbox", "-90,25,-80,31",
+                                    "--type", "water_level,met"})))
+            .types ==
+        TypeSet{StationType::coops_water_level, StationType::coops_met});
+  CHECK(coops_target(fetch_of(with({"fetch", "coops", "--near", "-88,30",
+                                    "--type", "predictions"})))
+            .types == TypeSet{StationType::coops_predictions});
+  CHECK(std::get<cli::NdbcFetch>(
+            fetch_of({"fetch", "ndbc", "--near", "-88.5,30.1,50", "--type",
+                      "buoy", "--start", "2026-10-01T00:00:00Z", "--end",
+                      "2026-10-02T00:00:00Z", "-o", "x.csv"})
+                .target)
+            .types == TypeSet{StationType::ndbc_buoy});
+  // The tokens, parser and errors of stations list.
+  const auto other = usage_of(
+      with({"fetch", "coops", "--bbox", "-90,25,-80,31", "--type", "buoy"}));
+  CHECK(other.code == UsageErrc::bad_value);
+  CHECK(other.subject == "--type");
+  CHECK(other.expected ==
+        "an ndbc type; coops types: water_level, met, air_gap, predictions");
+  CHECK(usage_of(with({"fetch", "coops", "--bbox", "-90,25,-80,31", "--type",
+                       "met,met"}))
+            .expected == "each type once");
+  CHECK(usage_of(
+            with({"fetch", "coops", "--bbox", "-90,25,-80,31", "--type", ""}))
+            .expected ==
+        "coops types, separated by commas: water_level, met, air_gap, "
+        "predictions");
+  // Named stations are taken whatever their types.
+  for (const std::string_view selection : {"--station", "--stations-file"}) {
+    const auto named = usage_of(
+        with({"fetch", "coops", selection, "8729840", "--type", "met"}));
+    CHECK(named.code == UsageErrc::not_applicable);
+    CHECK(named.subject == "--type");
+  }
 }
 
 TEST_CASE("stations: usage errors", "[cli][stations]") {

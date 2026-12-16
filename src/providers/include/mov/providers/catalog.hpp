@@ -38,8 +38,9 @@ namespace mov::providers {
 }
 
 /// Builds a provider's catalog from its station list: CO-OPS the four
-/// station lists then each station's datums.json (a station whose datums
-/// failed is kept without a table), USGS the map series of every site, NDBC
+/// station lists then every station's datums.json (a station whose datums
+/// failed is kept without a table; CatalogStore::refresh asks only some,
+/// decision 89), USGS the map series of every site, NDBC
 /// activestations.xml. The header's `generated` is the build's start
 /// (whole seconds); its sources are the lists' URLs.
 ///
@@ -68,8 +69,10 @@ struct Loaded {
   std::optional<io::Error> cache_error;
 };
 
-/// A lenient build lost units (UnitFailed) or chains (ChainStopped): it is
-/// not the provider's whole list, so it does not replace the catalog.
+/// A lenient build lost units (UnitFailed) or chains (ChainStopped) of the
+/// provider's list: it is not the whole list, so it does not replace the
+/// catalog. A CO-OPS datums.json lost (fetch::DatumsPart) is not counted:
+/// the station keeps its table (decision 89).
 struct Incomplete {
   std::vector<fetch::UnitLabel> failed_units;
   friend bool operator==(const Incomplete&, const Incomplete&) = default;
@@ -175,9 +178,13 @@ class CatalogStore {
   template <io::CatalogProvider P>
   [[nodiscard]] QFuture<std::expected<Loaded<P>, fetch::Error>> load() const;
 
-  /// Builds a new catalog (CatalogBuilder, lenient, background) and
+  /// Builds a new catalog (as CatalogBuilder does, lenient, background;
+  /// CO-OPS carries `current`'s datum tables forward and asks datums.json
+  /// only for a station new to the catalog, one without a table, and a
+  /// sixth of the rest, fetch::catalog::CarryForward, decision 89) and
   /// decides on the pool whether it replaces `current`. It does when the
-  /// build is complete (no failed unit or chain), io::accept_refresh takes
+  /// build is complete (no failed unit or chain of the lists; a lost
+  /// datums.json keeps the station's table), io::accept_refresh takes
   /// it (generated later, at least half the stations) and, for CO-OPS, it
   /// has at least half the datum tables; then it is written to the cache
   /// atomically. Otherwise Refreshed says why not (RefreshProblem).

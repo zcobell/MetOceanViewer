@@ -21,6 +21,7 @@
 #include "mov/core/ascii.hpp"
 #include "mov/core/enum_table.hpp"
 #include "mov/core/joined.hpp"
+#include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 
 namespace mov::cli {
@@ -282,11 +283,14 @@ std::string_view coops_datum_name(cc::Datum datum) noexcept {
 
 std::vector<std::string_view> served_datum_names(
     const core::Capabilities<core::provider::Coops>& caps) {
-  // The station datum first: every station serves it.
-  std::vector<std::string_view> out{coops_datum_name(cc::Datum::stnd)};
+  // The station datum first when served (a station with an observed series).
+  std::vector<std::string_view> out;
+  if (core::serves(caps, cc::Datum::stnd)) {
+    out.push_back(coops_datum_name(cc::Datum::stnd));
+  }
   std::ranges::copy(datum_rows | std::views::filter([&caps](const DatumRow& r) {
                       return r.datum != cc::Datum::stnd and
-                             caps.datums_offered.contains(r.datum);
+                             core::serves(caps, r.datum);
                     }) | std::views::transform(&DatumRow::name),
                     std::back_inserter(out));
   return out;

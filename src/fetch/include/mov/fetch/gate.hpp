@@ -4,9 +4,10 @@
 #pragma once
 
 // The admission gate (docs/providers-design.md §5.3, §6.3): which queued
-// exchange of which job may start now, per origin. A second pure state
-// machine beside the fetch machine; the providers' Network drives it (feeds the
-// calls, starts what it admits, sets a timer for next_wake()).
+// exchange of which job may start now, per host (host_of the exchange's
+// origin). A second pure state machine beside the fetch machine; the
+// providers' Network drives it (feeds the calls, starts what it admits, sets
+// a timer for next_wake()).
 
 #include <algorithm>
 #include <array>
@@ -50,11 +51,14 @@ struct Admit {
   friend constexpr bool operator==(Admit, Admit) = default;
 };
 
-/// Per origin (policy(Origin, KeyPresence)): at most max_in_flight
-/// exchanges at once, starts at least min_spacing apart, none during a
-/// cool-down. Interactive tickets go ahead of background ones, but after
-/// `background_after` interactive admissions in a row with background work
-/// waiting, one background ticket goes, so background still progresses.
+/// Per host (policy(Host, KeyPresence)), whichever of its origins a ticket
+/// is for: at most max_in_flight exchanges at once, starts at least
+/// min_spacing apart, none during a cool-down. Interactive tickets go ahead
+/// of background ones, but after `background_after` interactive admissions
+/// in a row with background work waiting, one background ticket goes, so
+/// background still progresses. So a 429 from either CO-OPS API pauses
+/// both, and an interactive coops_data ticket goes ahead of a background
+/// coops_metadata one.
 /// Within a class the jobs take turns (round-robin), each job's tickets in
 /// the order they were queued.
 ///
@@ -78,7 +82,7 @@ class OriginGate {
   /// Every ticket of the job, queued or in flight, is withdrawn.
   [[nodiscard]] std::vector<Admit> abort_job(JobId job, core::Time now);
 
-  /// The origin holds its tickets for `pause` from now (the longest
+  /// The origin's host holds its tickets for `pause` from now (the longest
   /// cool-down wins).
   [[nodiscard]] std::vector<Admit> cool_down(Origin origin,
                                              std::chrono::milliseconds pause,
@@ -87,7 +91,7 @@ class OriginGate {
   /// Time passed: admits what spacing or a cool-down held back.
   [[nodiscard]] std::vector<Admit> tick(core::Time now);
 
-  /// The key presence changed (policy(Origin, KeyPresence)): queues, tickets
+  /// The key presence changed (policy(Host, KeyPresence)): queues, tickets
   /// in flight and cool-downs stay; admits what the new limits allow. With
   /// fewer places than now in flight, nothing more starts until enough end.
   [[nodiscard]] std::vector<Admit> set_key(KeyPresence key, core::Time now);
@@ -96,14 +100,14 @@ class OriginGate {
   /// by a release); nullopt when none is waiting on the clock.
   [[nodiscard]] std::optional<core::Time> next_wake() const;
 
-  /// Exchanges of an origin in flight, and waiting.
-  [[nodiscard]] std::size_t in_flight(Origin origin) const;
-  [[nodiscard]] std::size_t queued(Origin origin) const;
+  /// Exchanges of a host in flight, and waiting.
+  [[nodiscard]] std::size_t in_flight(Host host) const;
+  [[nodiscard]] std::size_t queued(Host host) const;
 
  private:
   using Key = std::pair<JobId, ExchangeId>;
 
-  /// One priority class of one origin: per job, its tickets in order, and
+  /// One priority class of one host: per job, its tickets in order, and
   /// the jobs' turn order.
   struct ClassQueue {
     std::map<JobId, std::deque<ExchangeId>> tickets;
@@ -120,7 +124,7 @@ class OriginGate {
     [[nodiscard]] std::size_t size() const;
   };
 
-  struct OriginState {
+  struct HostState {
     ClassQueue interactive;
     ClassQueue background;
     std::set<Key> in_flight;
@@ -129,18 +133,18 @@ class OriginGate {
     std::uint32_t interactive_streak = 0;
   };
 
-  [[nodiscard]] OriginState& state(Origin origin) {
-    return origins_[static_cast<std::size_t>(std::to_underlying(origin))];
+  [[nodiscard]] HostState& state(Host host) {
+    return hosts_[static_cast<std::size_t>(std::to_underlying(host))];
   }
-  [[nodiscard]] const OriginState& state(Origin origin) const {
-    return origins_[static_cast<std::size_t>(std::to_underlying(origin))];
+  [[nodiscard]] const HostState& state(Host host) const {
+    return hosts_[static_cast<std::size_t>(std::to_underlying(host))];
   }
 
-  /// The earliest time spacing and the cool-down allow a start at `o`.
-  [[nodiscard]] core::Time ready_at(Origin o) const;
-  /// Admits at every origin what the rules allow at now.
+  /// The earliest time spacing and the cool-down allow a start at `h`.
+  [[nodiscard]] core::Time ready_at(Host h) const;
+  /// Admits at every host what the rules allow at now.
   [[nodiscard]] std::vector<Admit> pump(core::Time now);
-  void pump_origin(Origin o, core::Time now, std::vector<Admit>& out);
+  void pump_host(Host h, core::Time now, std::vector<Admit>& out);
   [[nodiscard]] core::Time advance(core::Time now) {
     latest_ = std::max(latest_, now);
     return latest_;
@@ -148,9 +152,9 @@ class OriginGate {
 
   KeyPresence key_;
   std::uint8_t background_after_;
-  std::array<OriginState, every_origin.size()> origins_{};
-  /// Where each ticket is: its origin, while queued or in flight.
-  std::map<Key, Origin> where_;
+  std::array<HostState, every_host.size()> hosts_{};
+  /// Where each ticket is: its host, while queued or in flight.
+  std::map<Key, Host> where_;
   core::Time latest_{core::Time::min()};
 };
 

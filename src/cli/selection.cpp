@@ -9,10 +9,12 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <variant>
@@ -27,6 +29,7 @@
 #include "mov/core/joined.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/capabilities.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/units.hpp"
@@ -67,18 +70,45 @@ std::expected<Selected<P>, UsageError> named(const io::Catalog<P>& catalog,
   return out;
 }
 
+/// An area's candidate: a station of any of the types it takes. One that
+/// does not offer the request is counted under the first of those types.
+template <io::CatalogProvider P>
+class AreaFilter {
+ public:
+  AreaFilter(const OfferCheck<P>& offers, core::TypeSet types)
+      : offers_{&offers}, types_{types} {}
+
+  /// Whether the area takes the entry; false for one it counts in `out`.
+  [[nodiscard]] bool takes(const io::CatalogEntry<P>& entry,
+                           NotOffered& out) const {
+    const core::TypeSet taken = core::station_types(entry.caps) & types_;
+    if (taken.empty()) {
+      return false;
+    }
+    if ((*offers_)(entry)) {
+      return true;
+    }
+    const auto first = std::ranges::find_if(
+        core::every_station_type,
+        [&](core::StationType t) { return taken.contains(t); });
+    ++out.by_type.at(static_cast<std::size_t>(
+        std::ranges::distance(core::every_station_type.begin(), first)));
+    return false;
+  }
+
+ private:
+  const OfferCheck<P>* offers_;
+  core::TypeSet types_;
+};
+
 template <io::CatalogProvider P>
 Selected<P> in_box(const io::Catalog<P>& catalog, const BoundingBox& box,
-                   const OfferCheck<P>& offers) {
+                   const AreaFilter<P>& filter) {
   Selected<P> out;
   for (const io::CatalogEntry<P>& entry : catalog.entries()) {
-    if (not box.contains(entry.station.location)) {
-      continue;
-    }
-    if (offers(entry)) {
+    if (box.contains(entry.station.location) and
+        filter.takes(entry, out.not_offered)) {
       out.entries.push_back(entry);
-    } else {
-      ++out.not_offered;
     }
   }
   return out;
@@ -86,7 +116,7 @@ Selected<P> in_box(const io::Catalog<P>& catalog, const BoundingBox& box,
 
 template <io::CatalogProvider P>
 Selected<P> nearest(const io::Catalog<P>& catalog, const Near& near,
-                    const OfferCheck<P>& offers) {
+                    const AreaFilter<P>& filter) {
   // The nearest offered entry; of equally near ones, the first in the
   // catalog (by id).
   struct Candidate {
@@ -102,8 +132,7 @@ Selected<P> nearest(const io::Catalog<P>& catalog, const Near& near,
     if (near.radius and d > *near.radius) {
       continue;
     }
-    if (not offers(entry)) {
-      ++out.not_offered;
+    if (not filter.takes(entry, out.not_offered)) {
       continue;
     }
     if (not best or
@@ -219,8 +248,9 @@ std::expected<StationList<P>, StationsFileError> parse_stations_file(
 template <io::CatalogProvider P>
 std::expected<Selected<P>, UsageError> select_stations(
     const io::Catalog<P>& catalog, const ResolvedSelection<P>& selection,
-    const OfferCheck<P>& offers, std::string_view catalog_name,
-    HelpTopic topic) {
+    const OfferCheck<P>& offers, core::TypeSet types,
+    std::string_view catalog_name, HelpTopic topic) {
+  const AreaFilter<P> area{offers, types};
   return std::visit(
       core::Overloaded{
           [&](const StationList<P>& list) {
@@ -228,12 +258,23 @@ std::expected<Selected<P>, UsageError> select_stations(
           },
           [&](const BoundingBox& box)
               -> std::expected<Selected<P>, UsageError> {
-            return in_box(catalog, box, offers);
+            return in_box(catalog, box, area);
           },
           [&](const Near& near) -> std::expected<Selected<P>, UsageError> {
-            return nearest(catalog, near, offers);
+            return nearest(catalog, near, area);
           }},
       selection);
+}
+
+std::string by_type_text(const NotOffered& left_out) {
+  return core::joined(
+      std::views::zip(core::every_station_type, left_out.by_type) |
+          std::views::filter(
+              [](const auto& row) { return std::get<1>(row) > 0; }),
+      ", ", [](std::string& out, const auto& row) {
+        std::format_to(std::back_inserter(out), "{} {}",
+                       core::to_token(std::get<0>(row)), std::get<1>(row));
+      });
 }
 
 OfferCheck<Coops> offer_check(const CoopsChoice& choice) {
@@ -256,16 +297,16 @@ template std::expected<StationList<Coops>, StationsFileError>
     parse_stations_file<Coops>(std::string_view);
 template std::expected<Selected<Coops>, UsageError> select_stations<Coops>(
     const io::Catalog<Coops>&, const ResolvedSelection<Coops>&,
-    const OfferCheck<Coops>&, std::string_view, HelpTopic);
+    const OfferCheck<Coops>&, core::TypeSet, std::string_view, HelpTopic);
 template std::expected<StationList<Usgs>, StationsFileError>
     parse_stations_file<Usgs>(std::string_view);
 template std::expected<Selected<Usgs>, UsageError> select_stations<Usgs>(
     const io::Catalog<Usgs>&, const ResolvedSelection<Usgs>&,
-    const OfferCheck<Usgs>&, std::string_view, HelpTopic);
+    const OfferCheck<Usgs>&, core::TypeSet, std::string_view, HelpTopic);
 template std::expected<StationList<Ndbc>, StationsFileError>
     parse_stations_file<Ndbc>(std::string_view);
 template std::expected<Selected<Ndbc>, UsageError> select_stations<Ndbc>(
     const io::Catalog<Ndbc>&, const ResolvedSelection<Ndbc>&,
-    const OfferCheck<Ndbc>&, std::string_view, HelpTopic);
+    const OfferCheck<Ndbc>&, core::TypeSet, std::string_view, HelpTopic);
 
 }  // namespace mov::cli

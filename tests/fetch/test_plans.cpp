@@ -232,7 +232,7 @@ TEST_CASE("the CO-OPS datums stage is one unit per station",
   REQUIRE(units.size() == 2);
   CHECK(units[1].station == *Id::make("8761724"));
   CHECK(mov::fetch::coops::label(units[1]) ==
-        UnitLabel{mov::fetch::CatalogPart{.index = 1}});
+        UnitLabel{mov::fetch::DatumsPart{.index = 1}});
 }
 
 // ---- paging -----------------------------------------------------------------

@@ -91,6 +91,28 @@
    "tideType": ""
   },
   {
+   "state": "LA",
+   "tidepredoffsets": {
+    "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8769858/tidepredoffsets.json"
+   },
+   "type": "R",
+   "timemeridian": 0,
+   "reference_id": "",
+   "timezonecorr": -6,
+   "id": "8769858",
+   "name": "East Sabine Lake",
+   "lat": 29.812700271606445,
+   "lng": -93.86209869384766,
+   "affiliations": "",
+   "portscode": "",
+   "products": null,
+   "disclaimers": null,
+   "notices": null,
+   "self": null,
+   "expand": null,
+   "tideType": ""
+  },
+  {
    "state": "",
    "tidepredoffsets": {
     "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/TEC1603/tidepredoffsets.json"

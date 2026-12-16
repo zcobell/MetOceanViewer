@@ -21,6 +21,7 @@
 
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -156,6 +157,10 @@ class CoopsChoice {
 
 struct CoopsFetch {
   Selection<core::provider::Coops> selection;
+  /// `--type` (decision 90): an area selects among the stations of any of
+  /// these types (all of the provider's when not given); named stations
+  /// take no `--type`.
+  core::TypeSet types = core::every_type_of<core::provider::Coops>();
   CoopsChoice choice;
   core::TimeRange range;
   friend bool operator==(const CoopsFetch&, const CoopsFetch&) = default;
@@ -181,12 +186,20 @@ using UsgsQuery = std::variant<UsgsContinuousQuery, UsgsDailyQuery>;
 
 struct UsgsFetch {
   Selection<core::provider::Usgs> selection;
+  /// `--type` (decision 90): an area selects among the stations of any of
+  /// these types (all of the provider's when not given); named stations
+  /// take no `--type`.
+  core::TypeSet types = core::every_type_of<core::provider::Usgs>();
   UsgsQuery query;
   friend bool operator==(const UsgsFetch&, const UsgsFetch&) = default;
 };
 
 struct NdbcFetch {
   Selection<core::provider::Ndbc> selection;
+  /// `--type` (decision 90): an area selects among the stations of any of
+  /// these types (all of the provider's when not given); named stations
+  /// take no `--type`.
+  core::TypeSet types = core::every_type_of<core::provider::Ndbc>();
   core::TimeRange range;
   /// The standard-met columns to keep, by quantity, in the order given;
   /// empty: every column the files have.
@@ -254,11 +267,14 @@ struct FetchCommand {
 /// How `stations list` and `stations show` print.
 enum class ListFormat : std::uint8_t { text, csv, json };
 
-/// `stations list --provider P [SELECTION]`: the catalog's stations, all or
-/// the selected ones (no request, so every station offers it).
+/// `stations list --provider P [SELECTION] [--type T[,T...]]`: the
+/// catalog's stations, all or the selected ones (no request, so every
+/// station offers it), of any of `types` (P's types, core::station_types;
+/// all of them when `--type` is not given, decision 91).
 template <core::Provider P>
 struct StationsList {
   std::optional<Selection<P>> selection;
+  core::TypeSet types = core::every_type_of<P>();
   ListFormat format;
   friend bool operator==(const StationsList&, const StationsList&) = default;
 };

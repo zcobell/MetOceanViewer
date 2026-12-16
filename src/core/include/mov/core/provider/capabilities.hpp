@@ -67,8 +67,8 @@ struct Capabilities<provider::Coops> {
   coops::Predictions predictions = coops::Predictions::none;
   /// Heights from datums.json; nullopt when that failed or had no MSL.
   std::optional<DatumTable> datums;
-  /// The datums.json names that are coops::Datum values. STND need not be
-  /// listed: every station serves its station datum, and offered() says so.
+  /// The datums.json names that are coops::Datum values. What the station
+  /// serves follows from these, `observed` and `datums`: serves().
   coops::DatumSet datums_offered;
   friend constexpr bool operator==(const Capabilities&,
                                    const Capabilities&) = default;
@@ -91,19 +91,30 @@ struct Capabilities<provider::Ndbc> {
   friend bool operator==(const Capabilities&, const Capabilities&) = default;
 };
 
-/// Whether the station serves water level against the datum: STND at every
-/// station (its own zero), any other datum when datums.json lists it.
+/// Whether the station serves water level against the datum. A station
+/// with an observed series serves STND (the zero its data is collected to,
+/// listed or not) and every datum datums.json lists. A station without one
+/// (prediction-only, or met or air gap with predictions) has no collected
+/// data to hold STND: it serves exactly the datums of its table (which
+/// always holds MSL), and MSL alone when it has no table. The data API
+/// refuses the rest: on 2026-12-16 8764311 (`"datums": null`) answered
+/// predictions at MSL only, and 9450623 (STND, MHHW and MHW listed, no MSL,
+/// so no table) refused STND, MHHW, MHW, MLW and MLLW and answered at MSL.
 [[nodiscard]] constexpr bool serves(const Capabilities<provider::Coops>& caps,
                                     coops::Datum datum) noexcept {
-  return datum == coops::Datum::stnd or caps.datums_offered.contains(datum);
+  if (not caps.observed.empty()) {
+    return datum == coops::Datum::stnd or caps.datums_offered.contains(datum);
+  }
+  return datum == coops::Datum::msl or
+         (caps.datums.has_value() and caps.datums_offered.contains(datum));
 }
 
 /// Whether the station offers the product: one check for the CLI and the
 /// app's picker. Water level is checked in this order: the level kind
 /// (product when the station has no water level, interval when it lacks the
 /// observed series or has only high/low predictions, predictions when it
-/// has none), then the datum (STND is always served). A met product, and air
-/// gap, need their sensor.
+/// has none), then the datum (serves). A met product, and air gap, need
+/// their sensor.
 [[nodiscard]] constexpr std::expected<void, coops::NotOffered> offered(
     const Capabilities<provider::Coops>& caps,
     const coops::Product& product) noexcept {
