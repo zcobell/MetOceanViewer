@@ -95,7 +95,7 @@ using mov::bench::to_int;
     return to_int(ExitCode::setup_failed);
   }
   controller.start(*window);
-  const int status = QGuiApplication::exec();
+  const int status = QGuiApplication::exec();  // gate: event-loop
   return controller.exit_code() ? to_int(*controller.exit_code()) : status;
 }
 

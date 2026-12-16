@@ -1,7 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 Zach Cobell
 
-# Both executables share main.cpp (the app's startup steps, then Catch2).
+# mov_ui_qt_tests and mov_ui_tests share main.cpp (the app's startup steps,
+# then Catch2).
+
+# Qt6::GuiPrivate (the harness's key path) is found on request only.
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+
+# MetOceanViewerTests: the QML probes of the harness and registration tests.
+add_subdirectory(qml)
 
 # Label qt: identity, version and the maplibre plugin, without GL.
 mov_add_test(mov_ui_qt_tests QT SOURCES main.cpp test_application.cpp LIBRARIES mov::ui mov::core Qt6::Location)
@@ -57,6 +64,19 @@ if(WIN32)
     )
 endif()
 
+# Label qt: the QML harness (mov/test/quick_harness.hpp) and its self-test,
+# app's types as QML sees them, and the composition root. On Qt Quick's
+# software renderer (quick_main.cpp), so no GL; no map is loaded. The
+# harness's key path is Qt's platform input API (Qt6::GuiPrivate).
+mov_add_test(
+    mov_ui_quick_tests
+    QT
+    SOURCES quick_main.cpp test_quick_harness.cpp test_app_types.cpp test_composition_root.cpp
+    LIBRARIES mov::ui mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate
+)
+# mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
+mov_stage_maplibre_runtime(mov_ui_quick_tests)
+
 # Label gui: rendering, and the screenshot for humans.
 mov_add_test(mov_ui_tests GUI SOURCES main.cpp test_main_window.cpp LIBRARIES mov::ui Qt6::Quick Qt6::Location)
 mov_stage_maplibre_runtime(mov_ui_tests)
@@ -67,8 +87,8 @@ set(check_qml_format "${PROJECT_SOURCE_DIR}/cmake/CheckQmlFormat.cmake")
 add_test(
     NAME qml_format
     COMMAND
-        ${CMAKE_COMMAND} "-DQMLFORMAT=$<TARGET_FILE:Qt6::qmlformat>" "-DMOV_QML_DIRS=${PROJECT_SOURCE_DIR}/src/ui" -P
-        "${check_qml_format}"
+        ${CMAKE_COMMAND} "-DQMLFORMAT=$<TARGET_FILE:Qt6::qmlformat>"
+        "-DMOV_QML_DIRS=${PROJECT_SOURCE_DIR}/src/ui;${CMAKE_CURRENT_SOURCE_DIR}/qml" -P "${check_qml_format}"
 )
 add_test(
     NAME qml_format_rejects_unformatted

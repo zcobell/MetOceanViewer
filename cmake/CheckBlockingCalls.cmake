@@ -6,10 +6,12 @@
 # Fails if a C++ file under <root>/src, tests or tools blocks a thread or
 # spins a nested event loop (plan §2.3 and §7, docs/providers-design.md
 # §2.2): work is chained with QFuture::then and QPromise, and the only event
-# loops are the one `exec()` of each program's main() and the test driver
+# loops are each program's one `exec()` (marked `// gate: event-loop` where
+# it is not metocean-data's main()) and the test driver
 # mov::test::drive_until (tests/support/include/mov/test/qt_drive.hpp),
 # which may use all of them. One line elsewhere may pause: io's Windows
-# atomic rename between its retries, marked `// gate: bounded-retry`.
+# atomic rename between its retries, marked `// gate: bounded-retry`; and
+# the chart benchmark's stall monitor, a thread of its own.
 #
 # Only src/, tests/ and tools/ are scanned, on purpose: they hold all v5
 # C++. The legacy v4 trees block by design and are frozen (plan §6 decision
@@ -87,10 +89,14 @@ set(std_thread_allowed "${driver}|^tests/io/test_projection\\.cpp$")
 # A continuation moves its finished future's result out through the one
 # helper that refuses an unfinished future (docs/providers-design.md §6.4).
 set(future_result_allowed "${driver}|^src/providers/include/mov/providers/take_finished\\.hpp$")
-# Each program's main() runs its event loop once, a benchmark's too.
-set(exec_allowed "${driver}|^src/[^/]+/main\\.cpp$|^tools/bench/[^/]+/main\\.cpp$")
+# Each program runs its event loop once: metocean-data in its main(), the
+# application in ui::run_application's one marked call (docs/gui-design.md
+# §4.1), a benchmark (tools/bench) in its main()'s marked call.
+set(exec_allowed "${driver}|^src/cli/main\\.cpp$")
+set(exec_marker "// gate: event-loop")
+set(exec_marker_paths "^src/ui/application\\.cpp$|^tools/bench/[^/]+/main\\.cpp$")
 # The chart benchmark's stall monitor is a thread of its own that pauses
-# between looks at the GUI thread's progress, and ends the process when it
+# between looks at the GUI thread's progress and ends the process when that
 # stopped (tools/bench/chart_bench/stall_monitor.hpp): the whole file, which
 # does nothing else.
 set(stall_monitor "^tools/bench/chart_bench/stall_monitor\\.(cpp|hpp)$")
