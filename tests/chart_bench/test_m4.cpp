@@ -211,8 +211,8 @@ TEST_CASE("m4_decimate decimates each run by the columns it touches",
     series.runs.push_back(
         make_run(110.0 * static_cast<double>(r), iota_values(100)));
   }
-  const Decimated d = m4_decimate(
-      series, {.first_ms = 0.0, .last_ms = 110.0 * runs}, columns);
+  const Decimated d =
+      m4_decimate(series, {.first_ms = 0.0, .last_ms = 110.0 * runs}, columns);
   REQUIRE(d.run_ends.size() == runs);
   std::size_t begin = 0;
   for (const std::size_t end : d.run_ends) {

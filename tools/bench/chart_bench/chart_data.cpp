@@ -13,6 +13,7 @@
 #include <QString>
 #include <QStringView>
 #include <QTime>
+#include <QTimeZone>
 #include <QVariant>
 #include <QtGraphs/QXYSeries>
 #include <algorithm>
@@ -31,8 +32,7 @@
 
 namespace mov::bench {
 
-// ---- TickModel
-// -----------------------------------------------------------------
+// TickModel
 
 int TickModel::rowCount(const QModelIndex& parent) const {
   return parent.isValid() ? 0 : static_cast<int>(ticks_.size());
@@ -79,8 +79,7 @@ void TickModel::set(std::vector<TimeTick> ticks) {
   }
 }
 
-// ---- Time ticks
-// ----------------------------------------------------------------
+// Time ticks
 
 namespace {
 
@@ -129,74 +128,107 @@ constexpr std::array tick_steps{
   return tick_steps.back();
 }
 
-}  // namespace
+// The ticks of one view, one step: the calendar walks below add a tick for
+// each boundary inside the view. Ticks are at least min_tick_spacing_px
+// apart, so at most `most` fit; the bound, with QDate::isValid, keeps a
+// malformed zone or date from looping on.
+class TickWalk {
+ public:
+  TickWalk(QTimeZone zone, TimeWindow view, double width_px)
+      : zone_{std::move(zone)},
+        view_{view},
+        ms_per_px_{(view.last_ms - view.first_ms) / width_px},
+        step_{pick_step(ms_per_px_)},
+        most_{static_cast<std::size_t>(width_px / 30.0) + 4} {}
 
-std::vector<TimeTick> ChartData::compute_ticks() const {
-  std::vector<TimeTick> ticks;
-  const double first_ms = view_.first_ms;
-  const double last_ms = view_.last_ms;
-  if (not(last_ms > first_ms) or not(plot_width_ > 0.0)) {
-    return ticks;
+  [[nodiscard]] std::vector<TimeTick> walk() && {
+    const QDate start = QDateTime::fromMSecsSinceEpoch(
+                            static_cast<qint64>(view_.first_ms), zone_)
+                            .date();
+    if (step_.months > 0) {
+      by_months(start);
+    } else if (step_.ms >= day_ms) {
+      by_days(start);
+    } else {
+      within_days(start);
+    }
+    return std::move(ticks_);
   }
-  const double ms_per_px = (last_ms - first_ms) / plot_width_;
-  const TickStep& step = pick_step(ms_per_px);
-  // Ticks are at least min_tick_spacing_px apart; the bound keeps a
-  // malformed zone or date from looping on.
-  const auto most = static_cast<std::size_t>(plot_width_ / 30.0) + 4;
-  const QTime midnight{0, 0};
-  const auto add = [&](const QDateTime& at) {
+
+ private:
+  [[nodiscard]] QDateTime midnight_of(QDate day) const {
+    return QDateTime{day, QTime{0, 0}, zone_};
+  }
+
+  // Whether `day`'s midnight may still hold a tick.
+  [[nodiscard]] bool open(QDate day) const {
+    return day.isValid() and ticks_.size() < most_ and
+           static_cast<double>(midnight_of(day).toMSecsSinceEpoch()) <=
+               view_.last_ms;
+  }
+
+  void add(const QDateTime& at) {
     const auto ms = static_cast<double>(at.toMSecsSinceEpoch());
-    if (ms < first_ms or ms > last_ms) {
+    if (ms < view_.first_ms or ms > view_.last_ms) {
       return;
     }
     // Below half a day, the tick at midnight carries the date.
     const bool dated =
-        step.ms > 0 and step.ms < 12 * hour_ms and at.time() == midnight;
-    ticks.push_back(TimeTick{.position = (ms - first_ms) / ms_per_px,
-                             .label = at.toString(dated ? date_format
-                                                        : step.format)});
-  };
-  const auto end = static_cast<qint64>(last_ms);
-  const QDate start =
-      QDateTime::fromMSecsSinceEpoch(static_cast<qint64>(first_ms), zone_)
-          .date();
-  const auto midnight_of = [&](QDate day) {
-    return QDateTime{day, midnight, zone_};
-  };
-  if (step.months > 0) {
-    const int month = (start.month() - 1) / step.months * step.months + 1;
-    for (QDate day{start.year(), month, 1};
-         day.isValid() and ticks.size() < most and
-         midnight_of(day).toMSecsSinceEpoch() <= end;
-         day = day.addMonths(step.months)) {
+        step_.ms > 0 and step_.ms < 12 * hour_ms and at.time() == QTime{0, 0};
+    ticks_.push_back(
+        TimeTick{.position = (ms - view_.first_ms) / ms_per_px_,
+                 .label = at.toString(dated ? date_format : step_.format)});
+  }
+
+  void by_months(QDate start) {
+    const int month = (start.month() - 1) / step_.months * step_.months + 1;
+    for (QDate day{start.year(), month, 1}; open(day);
+         day = day.addMonths(step_.months)) {
       add(midnight_of(day));
     }
-  } else if (step.ms >= day_ms) {
-    const auto days = step.ms / day_ms;
-    for (QDate day = start.addDays(-(start.toJulianDay() % days));
-         day.isValid() and ticks.size() < most and
-         midnight_of(day).toMSecsSinceEpoch() <= end;
+  }
+
+  void by_days(QDate start) {
+    const auto days = step_.ms / day_ms;
+    for (QDate day = start.addDays(-(start.toJulianDay() % days)); open(day);
          day = day.addDays(days)) {
       add(midnight_of(day));
     }
-  } else {
-    // From each local midnight, so ticks fall on round local times on DST
-    // days too.
-    for (QDate day = start; day.isValid() and ticks.size() < most and
-                            midnight_of(day).toMSecsSinceEpoch() <= end;
-         day = day.addDays(1)) {
+  }
+
+  // From each local midnight, so ticks fall on round local times on DST
+  // days too.
+  void within_days(QDate start) {
+    for (QDate day = start; open(day); day = day.addDays(1)) {
       const qint64 next = midnight_of(day.addDays(1)).toMSecsSinceEpoch();
       for (qint64 ms = midnight_of(day).toMSecsSinceEpoch();
-           ms < next and ticks.size() < most; ms += step.ms) {
+           ms < next and ticks_.size() < most_; ms += step_.ms) {
         add(QDateTime::fromMSecsSinceEpoch(ms, zone_));
       }
     }
   }
-  return ticks;
+
+  QTimeZone zone_;
+  TimeWindow view_;
+  double ms_per_px_;
+  TickStep step_;
+  std::size_t most_;
+  std::vector<TimeTick> ticks_;
+};
+
+}  // namespace
+
+std::vector<TimeTick> ChartData::compute_ticks() const {
+  if (not(view_.last_ms > view_.first_ms) or not(plot_width_ > 0.0)) {
+    return {};
+  }
+  return TickWalk{zone_,
+                  {.first_ms = view_.first_ms, .last_ms = view_.last_ms},
+                  plot_width_}
+      .walk();
 }
 
-// ---- ChartData
-// -----------------------------------------------------------------
+// ChartData
 
 ChartData::ChartData(QObject* parent)
     : QObject{parent},
@@ -284,12 +316,12 @@ void ChartData::fillOverview(QXYSeries* line, double width_px) const {
 void ChartData::moveView(double first_ms, double last_ms) {
   constexpr double min_span_ms = 30.0 * 60'000.0;
   const double extent = full_.last_ms - full_.first_ms;
-  const double span = std::max(min_span_ms, std::min(last_ms - first_ms, extent));
+  const double span =
+      std::max(min_span_ms, std::min(last_ms - first_ms, extent));
   const double start =
       std::max(full_.first_ms, std::min(first_ms, full_.last_ms - span));
   set_view({.first_ms = start, .last_ms = start + span},
-           view_.hovering ? std::optional{view_.hover_fraction}
-                          : std::nullopt);
+           view_.hovering ? std::optional{view_.hover_fraction} : std::nullopt);
 }
 
 void ChartData::setHover(bool hovering, double fraction) {

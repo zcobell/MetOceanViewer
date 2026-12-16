@@ -26,11 +26,11 @@ namespace mov::bench {
 /// What the graphics API says about the GPU (QRhi::driverInfo), read on the
 /// render thread once the scene graph exists.
 struct DeviceInfo {
-  QString backend;                ///< QRhi::backendName(): OpenGL, Metal, ...
-  std::optional<GraphicsApi> api; ///< the backend as a GraphicsApi
-  QString name;                   ///< the adapter or renderer name
-  DeviceType reported;            ///< as the driver reports it
-  DeviceType type;                ///< classify_device(reported, name)
+  QString backend;                 ///< QRhi::backendName(): OpenGL, Metal, ...
+  std::optional<GraphicsApi> api;  ///< the backend as a GraphicsApi
+  QString name;                    ///< the adapter or renderer name
+  DeviceType reported;             ///< as the driver reports it
+  DeviceType type;                 ///< classify_device(reported, name)
   std::uint64_t vendor_id;
   std::uint64_t device_id;
   QString driver;  ///< GL_VERSION on OpenGL; empty elsewhere
@@ -76,9 +76,7 @@ class BenchController : public QObject {
   void start(QQuickWindow& window);
 
   /// How the benchmark ended, once it has: main() returns it.
-  [[nodiscard]] std::optional<ExitCode> exit_code() const {
-    return exit_code_;
-  }
+  [[nodiscard]] std::optional<ExitCode> exit_code() const { return exit_code_; }
 
   [[nodiscard]] ChartData* data() { return &data_; }
   [[nodiscard]] bool animating() const;

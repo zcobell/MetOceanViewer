@@ -113,11 +113,27 @@ TEST_CASE("parse_command_line defaults to D69's data sets and parts",
 }
 
 TEST_CASE("parse_command_line reads every option", "[chart_bench][options]") {
-  const Options options = parse_options(
-      {"--scenario", "2x100", "--scenario=1x50:gaps", "--parts", "overlays",
-       "--parts=lines", "--frames", "10", "--warmup=0", "--runs", "2",
-       "--size", "640x480", "--columns", "logical", "--graphics-api", "opengl",
-       "--device-type", "integrated", "--gpu-timestamps", "--interactive"});
+  const Options options = parse_options({"--scenario",
+                                         "2x100",
+                                         "--scenario=1x50:gaps",
+                                         "--parts",
+                                         "overlays",
+                                         "--parts=lines",
+                                         "--frames",
+                                         "10",
+                                         "--warmup=0",
+                                         "--runs",
+                                         "2",
+                                         "--size",
+                                         "640x480",
+                                         "--columns",
+                                         "logical",
+                                         "--graphics-api",
+                                         "opengl",
+                                         "--device-type",
+                                         "integrated",
+                                         "--gpu-timestamps",
+                                         "--interactive"});
   CHECK(options.scenarios ==
         std::vector<Scenario>{
             {.series = 2, .points = 100, .gaps = Gaps::none},
@@ -150,8 +166,7 @@ TEST_CASE("parse_command_line reads the names to_string gives",
           std::vector<Parts>{parts});
   }
   for (const Columns columns : {Columns::device, Columns::logical}) {
-    CHECK(parse_options({"--columns", to_string(columns)}).columns ==
-          columns);
+    CHECK(parse_options({"--columns", to_string(columns)}).columns == columns);
   }
 }
 

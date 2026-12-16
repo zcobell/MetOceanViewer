@@ -16,7 +16,8 @@ namespace mov::bench {
 
 namespace {
 
-// The columns of a window: column k is [first + k·width, first + (k + 1)·width).
+// The columns of a window: column k is [first + k·width, first + (k +
+// 1)·width).
 struct Grid {
   TimeWindow window;
   std::size_t columns;

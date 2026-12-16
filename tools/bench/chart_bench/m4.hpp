@@ -9,8 +9,8 @@
 // (over core::TimeSeries and core::Bucket, series_ops.hpp) and its chart
 // model. This one exists so the benchmark measures Qt Graphs fed with what
 // Phase 5 will feed it: at most four points per pixel column. M4 is Jugel et
-// al., "M4: A Visualization-Oriented Time Series Data Aggregation", PVLDB 7(10),
-// 2014.
+// al., "M4: A Visualization-Oriented Time Series Data Aggregation", PVLDB
+// 7(10), 2014.
 
 #include <cstddef>
 #include <vector>

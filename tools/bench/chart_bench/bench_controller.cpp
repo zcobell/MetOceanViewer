@@ -140,19 +140,19 @@ constexpr int json_format = 2;
 [[nodiscard]] DeviceInfo read_device(QRhi& rhi) {
   const QRhiDriverInfo info = rhi.driverInfo();
   const DeviceType reported = to_device_type(info.deviceType);
-  return DeviceInfo{.backend = QString::fromLatin1(rhi.backendName()),
-                    .api = to_graphics_api(rhi.backend()),
-                    .name = QString::fromUtf8(info.deviceName),
-                    .reported = reported,
-                    .type = classify_device(
-                        reported, std::string_view{info.deviceName.constData(),
-                                                   static_cast<std::size_t>(
-                                                       info.deviceName.size())}),
-                    .vendor_id = info.vendorId,
-                    .device_id = info.deviceId,
-                    .driver = rhi.backend() == QRhi::OpenGLES2
-                                  ? opengl_version()
-                                  : QString{}};
+  return DeviceInfo{
+      .backend = QString::fromLatin1(rhi.backendName()),
+      .api = to_graphics_api(rhi.backend()),
+      .name = QString::fromUtf8(info.deviceName),
+      .reported = reported,
+      .type = classify_device(
+          reported,
+          std::string_view{info.deviceName.constData(),
+                           static_cast<std::size_t>(info.deviceName.size())}),
+      .vendor_id = info.vendorId,
+      .device_id = info.deviceId,
+      .driver =
+          rhi.backend() == QRhi::OpenGLES2 ? opengl_version() : QString{}};
 }
 
 [[nodiscard]] QJsonValue to_json(const std::optional<Summary>& summary) {
@@ -221,8 +221,7 @@ constexpr int json_format = 2;
   const auto text = [](auto value) { return to_qstring(to_string(value)); };
   QJsonObject graphics{
       {"app_api", text(app_graphics_api(this_platform()))},
-      {"requested_api",
-       text(resolve(options.graphics_api, this_platform()))},
+      {"requested_api", text(resolve(options.graphics_api, this_platform()))},
       {"declared_device_type", options.declared_device
                                    ? QJsonValue{text(*options.declared_device)}
                                    : QJsonValue::Null},
@@ -249,7 +248,8 @@ constexpr int json_format = 2;
   return screen != nullptr ? screen->refreshRate() : 0.0;
 }
 
-[[nodiscard]] QJsonObject window_json(const QQuickWindow& window, bool exposed) {
+[[nodiscard]] QJsonObject window_json(const QQuickWindow& window,
+                                      bool exposed) {
   return QJsonObject{{"width", window.width()},
                      {"height", window.height()},
                      {"device_pixel_ratio", window.effectiveDevicePixelRatio()},
@@ -263,11 +263,10 @@ constexpr int json_format = 2;
       interval ? infer_refresh_hz(interval->p50, screen) : std::nullopt;
   const bool keeps =
       inferred and std::abs(*inferred - screen) <= d69.refresh_tolerance_hz;
-  return QJsonObject{
-      {"screen_hz", rounded(screen)},
-      {"inferred_hz", inferred ? QJsonValue{rounded(*inferred)}
-                               : QJsonValue::Null},
-      {"keeps_period", keeps}};
+  return QJsonObject{{"screen_hz", rounded(screen)},
+                     {"inferred_hz", inferred ? QJsonValue{rounded(*inferred)}
+                                              : QJsonValue::Null},
+                     {"keeps_period", keeps}};
 }
 
 [[nodiscard]] QJsonObject d69_json(const D69Input& input) {
@@ -276,17 +275,16 @@ constexpr int json_format = 2;
   for (const double hz : d69.refresh_hz) {
     refresh.append(hz);
   }
-  return QJsonObject{
-      {"rule", to_qstring(d69_rule())},
-      {"limit_ms", d69.limit_ms},
-      {"judged_gaps", to_qstring(to_string(d69.gaps))},
-      {"budget", QStringLiteral("chart")},
-      {"refresh_hz", refresh},
-      {"refresh_tolerance_hz", d69.refresh_tolerance_hz},
-      {"p95_ms", rounded(input.p95_interval_ms)},
-      {"exceeds_limit", judgement.exceeds_limit},
-      {"verdict", to_qstring(to_string(judgement.verdict))},
-      {"reason", to_qstring(judgement.reason)}};
+  return QJsonObject{{"rule", to_qstring(d69_rule())},
+                     {"limit_ms", d69.limit_ms},
+                     {"judged_gaps", to_qstring(to_string(d69.gaps))},
+                     {"budget", QStringLiteral("chart")},
+                     {"refresh_hz", refresh},
+                     {"refresh_tolerance_hz", d69.refresh_tolerance_hz},
+                     {"p95_ms", rounded(input.p95_interval_ms)},
+                     {"exceeds_limit", judgement.exceeds_limit},
+                     {"verdict", to_qstring(to_string(judgement.verdict))},
+                     {"reason", to_qstring(judgement.reason)}};
 }
 
 void print_line(const QJsonObject& object) {
@@ -464,9 +462,9 @@ void BenchController::on_measured_frame(const RawFrame& frame) {
   if (last_swap_) {
     records_.push_back(FrameRecord{
         .interval_ms = to_ms(frame.swapped - *last_swap_),
-        .gui_ms = frame.tick ? std::optional{to_ms(frame.sync_start -
-                                                   *frame.tick)}
-                             : std::nullopt,
+        .gui_ms = frame.tick
+                      ? std::optional{to_ms(frame.sync_start - *frame.tick)}
+                      : std::nullopt,
         .refill_ms = to_ms(frame.costs.refill),
         .ticks_ms = to_ms(frame.costs.ticks),
         .frame_wait_ms = to_ms(frame.sync_start - frame.frame_begin),
@@ -507,9 +505,7 @@ const Scenario& BenchController::scenario() const {
   return options_.scenarios.at(scenario_index_);
 }
 
-Parts BenchController::parts() const {
-  return options_.parts.at(parts_index_);
-}
+Parts BenchController::parts() const { return options_.parts.at(parts_index_); }
 
 void BenchController::begin_scenario() {
   const auto start = Clock::now();
@@ -591,8 +587,9 @@ void BenchController::finish_run() {
   line.insert("first_frame_ms", rounded(first_frame_ms_));
   line.insert("frame_interval_ms", to_json(interval));
   line.insert("stages_ms", stages_json(analysis));
-  line.insert("lines_drawn", to_json(analysis ? std::optional{analysis->lines_drawn}
-                                              : std::nullopt));
+  line.insert(
+      "lines_drawn",
+      to_json(analysis ? std::optional{analysis->lines_drawn} : std::nullopt));
   line.insert("disturbed_frames",
               static_cast<qint64>(analysis ? analysis->disturbed_frames : 0));
   line.insert("disturbed", disturbed);
@@ -630,8 +627,9 @@ void BenchController::finish_parts() {
   line.insert("window", window_json(*window_, not parts_hidden_));
   line.insert("frame_interval_ms", to_json(interval));
   line.insert("stages_ms", stages_json(analysis));
-  line.insert("lines_drawn", to_json(analysis ? std::optional{analysis->lines_drawn}
-                                              : std::nullopt));
+  line.insert(
+      "lines_drawn",
+      to_json(analysis ? std::optional{analysis->lines_drawn} : std::nullopt));
   line.insert("disturbed", parts_disturbed_);
   const QJsonObject verdict = d69_json(input);
   line.insert("d69", verdict);
@@ -640,7 +638,8 @@ void BenchController::finish_parts() {
       "chart_bench: {}x{} {} {} pooled over {} runs: frame interval p95 {} "
       "ms; D69 {} ({})\n",
       scenario().series, scenario().points, to_string(scenario().gaps),
-      to_string(parts()), options_.runs, interval ? rounded(interval->p95) : 0.0,
+      to_string(parts()), options_.runs,
+      interval ? rounded(interval->p95) : 0.0,
       verdict.value("verdict").toString().toStdString(),
       verdict.value("reason").toString().toStdString());
 
@@ -682,9 +681,9 @@ void BenchController::print_error(QString error, const QString& detail) {
   // What the run had measured so far.
   const auto analysis = analyze(records_);
   line.insert("frames_measured", static_cast<qint64>(records_.size()));
-  line.insert("frame_interval_ms",
-              to_json(analysis ? std::optional{analysis->interval}
-                               : std::nullopt));
+  line.insert(
+      "frame_interval_ms",
+      to_json(analysis ? std::optional{analysis->interval} : std::nullopt));
   line.insert("stages_ms", stages_json(analysis));
   print_line(line);
 }

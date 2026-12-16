@@ -93,18 +93,17 @@ TEST_CASE("judge_d69 judges an integrated GPU, declared or reported",
                  Verdict::unconfirmed);
   STATIC_REQUIRE(verdict_with_device(DeviceType::unknown,
                                      DeviceType::integrated) == Verdict::pass);
-  STATIC_REQUIRE(verdict_with_device(DeviceType::unknown,
-                                     DeviceType::discrete) ==
-                 Verdict::not_applicable);
+  STATIC_REQUIRE(
+      verdict_with_device(DeviceType::unknown, DeviceType::discrete) ==
+      Verdict::not_applicable);
   // The declared type decides over the driver's.
   STATIC_REQUIRE(verdict_with_device(DeviceType::discrete,
                                      DeviceType::integrated) == Verdict::pass);
-  STATIC_REQUIRE(verdict_with_device(DeviceType::integrated,
-                                     DeviceType::discrete) ==
-                 Verdict::not_applicable);
+  STATIC_REQUIRE(
+      verdict_with_device(DeviceType::integrated, DeviceType::discrete) ==
+      Verdict::not_applicable);
   // A software renderer is never judged, whatever is declared.
-  STATIC_REQUIRE(verdict_with_device(DeviceType::cpu,
-                                     DeviceType::integrated) ==
+  STATIC_REQUIRE(verdict_with_device(DeviceType::cpu, DeviceType::integrated) ==
                  Verdict::not_applicable);
   STATIC_REQUIRE(verdict_with_device(DeviceType::external, std::nullopt) ==
                  Verdict::not_applicable);
@@ -157,9 +156,9 @@ TEST_CASE("classify_device spots software renderers", "[chart_bench][d69]") {
   STATIC_REQUIRE(classify_device(DeviceType::unknown,
                                  "llvmpipe (LLVM 17.0.6, 256 bits)") ==
                  DeviceType::cpu);
-  STATIC_REQUIRE(classify_device(DeviceType::unknown,
-                                 "Microsoft Basic Render Driver") ==
-                 DeviceType::cpu);
+  STATIC_REQUIRE(
+      classify_device(DeviceType::unknown, "Microsoft Basic Render Driver") ==
+      DeviceType::cpu);
   STATIC_REQUIRE(classify_device(DeviceType::integrated,
                                  "SwiftShader Device") == DeviceType::cpu);
   STATIC_REQUIRE(classify_device(DeviceType::unknown, "LLVMPIPE") ==

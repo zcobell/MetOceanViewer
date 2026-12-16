@@ -77,8 +77,8 @@ template <typename T, std::size_t N>
     expected += expected.empty() ? "" : ", ";
     expected += named.name;
   }
-  return std::unexpected{
-      std::format("{}: expected one of {}, got \"{}\"", option, expected, text)};
+  return std::unexpected{std::format("{}: expected one of {}, got \"{}\"",
+                                     option, expected, text)};
 }
 
 // A whole decimal number in [low, high].
@@ -232,9 +232,9 @@ Options default_options() {
 std::expected<Scenario, std::string> parse_scenario(std::string_view text) {
   constexpr std::string_view gaps_suffix = ":gaps";
   const bool gaps = text.ends_with(gaps_suffix);
-  const auto pair = to_pair(
-      gaps ? text.substr(0, text.size() - gaps_suffix.size()) : text, 1,
-      max_points);
+  const auto pair =
+      to_pair(gaps ? text.substr(0, text.size() - gaps_suffix.size()) : text, 1,
+              max_points);
   if (not pair or pair->first > max_series or pair->second < 2) {
     return std::unexpected{std::format(
         "--scenario: expected <series>x<points>[:gaps], 1 to {} series of 2 "
@@ -403,8 +403,7 @@ namespace {
 // nullopt if no frame has one.
 template <typename Value>
 [[nodiscard]] std::optional<StageStats> stage(
-    std::span<const FrameRecord> frames, double slow_interval_ms,
-    Value value) {
+    std::span<const FrameRecord> frames, double slow_interval_ms, Value value) {
   std::vector<double> all;
   std::vector<double> slow;
   all.reserve(frames.size());

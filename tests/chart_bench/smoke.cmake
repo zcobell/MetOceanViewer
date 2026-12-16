@@ -94,10 +94,18 @@ function(expect_common line)
         expect_type("${line}" NUMBER window ${member})
     endforeach()
     expect_type("${line}" BOOLEAN window exposed)
-    foreach(member IN ITEMS count mean p50 p95 p99 max)
+    foreach(
+        member
+        IN
+        ITEMS count mean p50 p95 p99 max
+    )
         expect_type("${line}" NUMBER frame_interval_ms ${member})
     endforeach()
-    foreach(stage IN ITEMS refill ticks frame_wait render_cpu present)
+    foreach(
+        stage
+        IN
+        ITEMS refill ticks frame_wait render_cpu present
+    )
         foreach(member IN ITEMS p50 p95 slow_p50)
             expect_type("${line}" NUMBER stages_ms ${stage} ${member})
         endforeach()
@@ -106,7 +114,11 @@ function(expect_common line)
     # GPU timestamps are off by default.
     expect_type("${line}" NULL stages_ms gpu_earlier_frame)
     expect_type("${line}" BOOLEAN disturbed)
-    foreach(member IN ITEMS rule verdict reason judged_gaps budget)
+    foreach(
+        member
+        IN
+        ITEMS rule verdict reason judged_gaps budget
+    )
         expect_type("${line}" STRING d69 ${member})
     endforeach()
     foreach(member IN ITEMS limit_ms p95_ms refresh_tolerance_hz)

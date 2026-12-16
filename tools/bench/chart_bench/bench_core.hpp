@@ -319,16 +319,16 @@ inline constexpr double disturbed_interval_ms = 250.0;
 /// synchronizes and records (render_cpu_ms), then submits and presents
 /// (present_ms, where a vsync wait shows).
 struct FrameRecord {
-  double interval_ms;           ///< from the previous frame's swap
-  std::optional<double> gui_ms; ///< animation tick to sync start
-  double refill_ms;             ///< decimating and refilling the lines
-  double ticks_ms;              ///< computing the time ticks
-  double frame_wait_ms;         ///< beforeFrameBegin to beforeSynchronizing
-  double render_cpu_ms;         ///< beforeSynchronizing to afterRendering
-  double present_ms;            ///< afterRendering to afterFrameEnd
+  double interval_ms;            ///< from the previous frame's swap
+  std::optional<double> gui_ms;  ///< animation tick to sync start
+  double refill_ms;              ///< decimating and refilling the lines
+  double ticks_ms;               ///< computing the time ticks
+  double frame_wait_ms;          ///< beforeFrameBegin to beforeSynchronizing
+  double render_cpu_ms;          ///< beforeSynchronizing to afterRendering
+  double present_ms;             ///< afterRendering to afterFrameEnd
   /// GPU time of an earlier, completed frame (timestamps on only).
   std::optional<double> gpu_ms;
-  std::size_t lines_drawn;      ///< line series with points (one per run)
+  std::size_t lines_drawn;  ///< line series with points (one per run)
 };
 
 /// A stage over the frames of a run: its median and 95th percentile, and its
@@ -376,8 +376,8 @@ inline constexpr double max_inferred_periods = 4.5;
   if (periods > max_inferred_periods) {
     return std::nullopt;
   }
-  const auto whole = std::max<std::int64_t>(
-      1, static_cast<std::int64_t>(periods + 0.5));
+  const auto whole =
+      std::max<std::int64_t>(1, static_cast<std::int64_t>(periods + 0.5));
   return static_cast<double>(whole) * 1000.0 / median_interval_ms;
 }
 
@@ -430,9 +430,9 @@ namespace detail {
     DeviceType reported, std::string_view device_name) {
   // Mesa llvmpipe and softpipe (OpenGL), lavapipe (Vulkan), SwiftShader,
   // and Windows' WARP ("Microsoft Basic Render Driver").
-  constexpr std::array<std::string_view, 5> software{
-      "llvmpipe", "softpipe", "lavapipe", "swiftshader",
-      "microsoft basic render"};
+  constexpr std::array<std::string_view, 5> software{"llvmpipe", "softpipe",
+                                                     "lavapipe", "swiftshader",
+                                                     "microsoft basic render"};
   const auto named = [device_name](std::string_view word) {
     return not std::ranges::search(device_name, word, std::ranges::equal_to{},
                                    detail::ascii_lower, detail::ascii_lower)
@@ -502,8 +502,7 @@ static_assert(d69_rule().contains(d69_limit_text));
 static_assert(detail::mentions(d69_rule(), d69.points));
 static_assert(d69_rule().contains("5 series"));
 static_assert(d69.gaps == Gaps::outages and d69_rule().contains("outages"));
-static_assert(d69.refresh_tolerance_hz == 1.0 and
-              d69_rule().contains("+/- 1"));
+static_assert(d69.refresh_tolerance_hz == 1.0 and d69_rule().contains("+/- 1"));
 static_assert(detail::mentions(d69_rule(), 60) and
               detail::mentions(d69_rule(), 120));
 

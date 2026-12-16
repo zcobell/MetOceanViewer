@@ -33,12 +33,7 @@ endif()
 set(QT_NO_PRIVATE_MODULE_WARNING ON)
 find_package(Qt6 ${MOV_QT_MINIMUM_VERSION} REQUIRED COMPONENTS Graphs GuiPrivate)
 
-set(chart_bench_sources
-    main.cpp
-    bench_controller.cpp
-    chart_data.cpp
-    system_info.cpp
-)
+set(chart_bench_sources main.cpp bench_controller.cpp chart_data.cpp system_info.cpp)
 # A console program on Windows (no WIN32), so the JSON reaches the terminal;
 # a plain executable on macOS (no bundle). qt_standard_project_setup puts it
 # at the build directory's top on Windows (with the Qt DLLs' neighbours).
