@@ -142,7 +142,10 @@ class ViewScale {
     if (width.value() == 0.0) {
       return std::unexpected{ViewScaleError::not_positive};
     }
-    return make(view.width / width.value());
+    // width is positive here; the max only keeps MSVC 19.44 from warning
+    // C4723 (potential divide by 0) about the branch above once inlined.
+    return make(view.width /
+                std::max(width.value(), std::numeric_limits<double>::min()));
   }
 
   [[nodiscard]] constexpr double world_widths_per_pixel() const noexcept {

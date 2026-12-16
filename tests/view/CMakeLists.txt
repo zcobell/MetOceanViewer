@@ -9,7 +9,7 @@
 find_package(nlohmann_json CONFIG REQUIRED)
 mov_add_test(
     mov_view_tests
-    SOURCES test_marker.cpp test_pick.cpp test_station_payload.cpp test_station_ref.cpp bench_view.cpp
+    SOURCES test_frosting.cpp test_marker.cpp test_pick.cpp test_station_payload.cpp test_station_ref.cpp bench_view.cpp
     CONSTEXPR_SOURCES test_layer_id_constexpr.cpp test_view_rules_constexpr.cpp
     LIBRARIES mov::view nlohmann_json::nlohmann_json
 )

@@ -4,13 +4,16 @@
 // The view's tables and rules, checked at compile time (STATIC_REQUIRE; the
 // _relaxed_constexpr twin runs them): each station type's default
 // visibility, the marker radius table, the time-range presets, the CO-OPS
-// product menu against core::offered, the palette slots, resolve_dark,
-// frosting_enabled and watchdog_trips (docs/gui-design.md section 8).
+// product menu against core::offered, the palette slots, resolve_dark and
+// watchdog_trips (docs/gui-design.md section 8). frosting_enabled is in
+// test_frosting.cpp: its RendererFacts holds a std::string, and libc++ 18
+// does not make such a variant a literal type.
 
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <compare>
 #include <cstddef>
 #include <initializer_list>
 #include <limits>
@@ -18,7 +21,6 @@
 #include <ranges>
 #include <span>
 #include <stdexcept>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -84,7 +86,7 @@ TEST_CASE("Pixels are finite and not negative", "[view][marker]") {
   STATIC_REQUIRE(px(-0.0) == px(0.0));
   STATIC_REQUIRE(px(1) < px(2));
   STATIC_REQUIRE(px(2) > px(1));
-  STATIC_REQUIRE((px(2) <=> px(2)) == 0);
+  STATIC_REQUIRE(std::is_eq(px(2) <=> px(2)));
 }
 
 TEST_CASE("a StyleZoom is any finite zoom", "[view][marker]") {
@@ -96,7 +98,7 @@ TEST_CASE("a StyleZoom is any finite zoom", "[view][marker]") {
   STATIC_REQUIRE(z(-0.0) == z(0.0));
   STATIC_REQUIRE(z(1) < z(2));
   STATIC_REQUIRE(z(2) > z(1));
-  STATIC_REQUIRE((z(2) <=> z(2)) == 0);
+  STATIC_REQUIRE(std::is_eq(z(2) <=> z(2)));
 }
 
 TEST_CASE("a ViewScale turns pixels into Mercator distances",
@@ -327,8 +329,10 @@ TEST_CASE("the CO-OPS menu agrees with core::offered", "[view][menu]") {
 
 TEST_CASE("palette slots are 0 to 7", "[view][palette]") {
   constexpr auto index_of = [](view::PaletteSlot s) { return s.index(); };
-  STATIC_REQUIRE(view::PaletteSlot::make(0).transform(index_of) == std::size_t{0});
-  STATIC_REQUIRE(view::PaletteSlot::make(7).transform(index_of) == std::size_t{7});
+  STATIC_REQUIRE(view::PaletteSlot::make(0).transform(index_of) ==
+                 std::size_t{0});
+  STATIC_REQUIRE(view::PaletteSlot::make(7).transform(index_of) ==
+                 std::size_t{7});
   STATIC_REQUIRE(not view::PaletteSlot::make(8));
   STATIC_REQUIRE(view::PaletteSlot::make(2) < view::PaletteSlot::make(3));
 }
@@ -390,120 +394,6 @@ TEST_CASE("resolve_dark truth table", "[view][appearance]") {
   STATIC_REQUIRE(not view::resolve_dark(P::system, S::unknown));
   STATIC_REQUIRE(not view::resolve_dark(P::system, S::light));
   STATIC_REQUIRE(view::resolve_dark(P::system, S::dark));
-}
-
-// ---- frosting --------------------------------------------------------------
-
-namespace {
-
-using view::ContrastPreference;
-using view::DeviceType;
-using view::RendererFacts;
-using view::TranslucentPanels;
-using view::Watchdog;
-
-constexpr RendererFacts device(DeviceType type, std::string_view name) {
-  return view::RhiDevice{.type = type, .name = std::string{name}};
-}
-
-}  // namespace
-
-TEST_CASE("renders_on_gpu", "[view][frosting]") {
-  STATIC_REQUIRE(view::renders_on_gpu(
-      device(DeviceType::discrete, "NVIDIA GeForce RTX 4070")));
-  STATIC_REQUIRE(
-      view::renders_on_gpu(device(DeviceType::integrated, "Apple M2")));
-  STATIC_REQUIRE(view::renders_on_gpu(
-      device(DeviceType::unknown, "Mesa Intel(R) UHD Graphics 620")));
-  STATIC_REQUIRE(not view::renders_on_gpu(view::SoftwareAdaptation{}));
-  STATIC_REQUIRE(not view::renders_on_gpu(device(DeviceType::cpu, "")));
-  // llvmpipe on OpenGL reports an unknown device: named, case ignored.
-  STATIC_REQUIRE(not view::renders_on_gpu(
-      device(DeviceType::unknown, "llvmpipe (LLVM 15.0.7, 256 bits)")));
-  STATIC_REQUIRE(not view::renders_on_gpu(
-      device(DeviceType::unknown, "LLVMPIPE (LLVM 19.1.7, 256 bits)")));
-  STATIC_REQUIRE(not view::renders_on_gpu(
-      device(DeviceType::integrated, "Google SwiftShader")));
-  STATIC_REQUIRE(not view::renders_on_gpu(
-      device(DeviceType::unknown, "Microsoft Basic Render Driver")));
-  STATIC_REQUIRE(not view::renders_on_gpu(
-      device(DeviceType::unknown, "microsoft basic render driver")));
-}
-
-namespace {
-
-/// The rule of docs/gui-design.md section 6.5, written out as its four
-/// conditions, to check the function against every combination.
-constexpr bool rule(TranslucentPanels setting, bool gpu,
-                    ContrastPreference contrast, Watchdog watchdog) {
-  const bool on_or_auto = setting != TranslucentPanels::off;
-  const bool skips = setting == TranslucentPanels::on;
-  return on_or_auto and (skips or gpu) and
-         contrast != ContrastPreference::high_contrast and
-         (skips or watchdog == Watchdog::clear);
-}
-
-/// The renderers of the truth table. Made one at a time, not kept in an
-/// array: GCC 14 cannot copy a short std::string held in an array element
-/// in a constant expression.
-constexpr RendererFacts renderer_case(int i) {
-  switch (i) {
-    case 0:
-      return view::SoftwareAdaptation{};
-    case 1:
-      return device(DeviceType::cpu, "CPU");
-    case 2:
-      return device(DeviceType::unknown, "llvmpipe (LLVM 15.0.7, 256 bits)");
-    default:
-      break;
-  }
-  return device(DeviceType::discrete, "AMD Radeon RX 7600");
-}
-
-constexpr bool frosting_truth_table() {
-  for (const auto setting : {TranslucentPanels::automatic,
-                             TranslucentPanels::on, TranslucentPanels::off}) {
-    for (int r = 0; r < 4; ++r) {
-      const RendererFacts renderer = renderer_case(r);
-      for (const auto contrast : {ContrastPreference::no_preference,
-                                  ContrastPreference::high_contrast}) {
-        for (const auto watchdog : {Watchdog::clear, Watchdog::tripped}) {
-          if (view::frosting_enabled(setting, renderer, contrast, watchdog) !=
-              rule(setting, view::renders_on_gpu(renderer), contrast,
-                   watchdog)) {
-            return false;
-          }
-        }
-      }
-    }
-  }
-  return true;
-}
-
-}  // namespace
-
-TEST_CASE("frosting_enabled truth table", "[view][frosting]") {
-  constexpr auto gpu = [] { return device(DeviceType::discrete, "GPU"); };
-  constexpr auto no_pref = ContrastPreference::no_preference;
-  constexpr auto high = ContrastPreference::high_contrast;
-  STATIC_REQUIRE(view::frosting_enabled(TranslucentPanels::automatic, gpu(),
-                                        no_pref, Watchdog::clear));
-  STATIC_REQUIRE(not view::frosting_enabled(TranslucentPanels::automatic, gpu(),
-                                            no_pref, Watchdog::tripped));
-  STATIC_REQUIRE(not view::frosting_enabled(TranslucentPanels::automatic,
-                                            view::SoftwareAdaptation{}, no_pref,
-                                            Watchdog::clear));
-  STATIC_REQUIRE(not view::frosting_enabled(TranslucentPanels::automatic, gpu(),
-                                            high, Watchdog::clear));
-  // On skips the renderer and the watchdog, never the contrast.
-  STATIC_REQUIRE(view::frosting_enabled(TranslucentPanels::on,
-                                        view::SoftwareAdaptation{}, no_pref,
-                                        Watchdog::tripped));
-  STATIC_REQUIRE(not view::frosting_enabled(TranslucentPanels::on, gpu(), high,
-                                            Watchdog::clear));
-  STATIC_REQUIRE(not view::frosting_enabled(TranslucentPanels::off, gpu(),
-                                            no_pref, Watchdog::clear));
-  STATIC_REQUIRE(frosting_truth_table());
 }
 
 // ---- watchdog --------------------------------------------------------------
