@@ -25,5 +25,8 @@ inline constexpr std::string_view proj_data_dir = "@MOV_APP_PROJ_DATA_DIR@";
 /// The QML module of the user interface and its main window type.
 inline constexpr std::string_view qml_module = "@MOV_QML_MODULE_URI@";
 inline constexpr std::string_view main_window_type = "Main";
+/// The main window's required property that takes the AppState
+/// (src/ui/qml/Main.qml).
+inline constexpr std::string_view main_window_state_property = "appState";
 
 }  // namespace mov::ui::app_identity

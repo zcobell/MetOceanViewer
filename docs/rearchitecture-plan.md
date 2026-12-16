@@ -175,8 +175,12 @@ src/fetch/       # NO Qt: fetch orchestration: stages, merging, retry and origin
                  #   sans-IO machine, the provider error type (docs/providers-design.md §5)
 src/providers/   # Qt (Core public; Network, Concurrent private), built only with MOV_ENABLE_QT:
                  #   NOAA CO-OPS, USGS, NDBC, tide harmonics; the network edge
-src/app/         # view-models (QObject / QML_ELEMENT), AppState, commands, settings (arrives in Phase 4)
-src/ui/          # startup code (mov_ui), main.cpp and the metoceanviewer executable
+src/view/        # NO Qt: presentation rules (marker radii, picking, presets, menu rows, theme rules;
+                 #   decision 77, docs/gui-design.md §3.1)
+src/app/         # Qt Core and Concurrent only: view-models (QObject), AppState, settings, clock and
+                 #   timers; no QML macros (docs/gui-design.md §3)
+src/ui/          # the composition (run_application), startup code (mov_ui), main.cpp, the
+                 #   metoceanviewer executable; QML registration of app's types (QML_FOREIGN)
 src/ui/qml/      # QML module MetOceanViewer: map shell, panels, chart, theme
 src/cli/         # metocean-data CLI (+ hwm-stats subcommand)
 tools/           # station-list builder
@@ -185,9 +189,10 @@ packaging/       # macos/, windows/, linux/ — CPack config, icons, DMG backgro
 docs/
 ```
 
-Dependencies may only point in one direction: `core ← io ← fetch ← providers ← app ← ui`.
-Enforce this with CMake target dependencies, so that `core`, `io` and `fetch` cannot link Qt.
-The CLI depends on `providers` and below, never on `app` or `ui`.
+Dependencies may only point in one direction: `core ← io ← fetch ← providers ← view ← app ← ui`.
+Enforce this with CMake target dependencies, so that `core`, `io`, `fetch` and `view` cannot
+link Qt (`view` therefore links only `core`, `io` and `fetch`), and `app` cannot link Qt Gui,
+Qml or Quick. The CLI depends on `providers` and below, never on `view`, `app` or `ui`.
 
 ### 2.2 Type-driven domain model (Ben Deane style: make illegal states unrepresentable)
 

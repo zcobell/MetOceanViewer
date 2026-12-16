@@ -13,3 +13,14 @@ target_include_directories(
     INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/generated"
 )
 target_compile_features(mov_test_support INTERFACE cxx_std_23)
+
+# mov::test_manual_time: mov::test::ManualTime (mov/test/manual_time.hpp),
+# the Clock and TimerSource of the app layer's tests. It builds on app's
+# interfaces, so it is held to app's layer rules.
+if(MOV_ENABLE_QT)
+    add_library(mov_test_manual_time STATIC manual_time.cpp)
+    add_library(mov::test_manual_time ALIAS mov_test_manual_time)
+    target_link_libraries(mov_test_manual_time PUBLIC mov::app mov::test_support PRIVATE mov::options mov::warnings)
+    mov_enable_static_analysis(mov_test_manual_time)
+    mov_enforce_layer(mov_test_manual_time app)
+endif()

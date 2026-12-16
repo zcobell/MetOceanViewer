@@ -41,7 +41,7 @@ endfunction()
 #   coverage-report/coverage.json gcovr JSON (input to the per-layer gates)
 #   coverage-report/summary.txt   text summary (also printed)
 # and fail if line coverage of src/ is below MOV_COVERAGE_FAIL_UNDER, or that of
-# any Qt-free layer (src/core, src/io, src/fetch) below
+# any Qt-free layer (src/core, src/io, src/fetch, src/view) below
 # MOV_COVERAGE_LAYER_FAIL_UNDER. Fuzz and live tests are not part of the run.
 function(mov_add_coverage_target)
     find_program(MOV_GCOVR gcovr REQUIRED)
@@ -81,28 +81,31 @@ function(mov_add_coverage_target)
             ${MOV_COVERAGE_LAYER_FAIL_UNDER}
         )
     endforeach()
-    # With the Qt layers (coverage-qt), providers is held to the overall floor
-    # on its own (docs/providers-design.md §10.6), so the Qt-free layers'
-    # surplus cannot carry it.
+    # With the Qt layers (coverage-qt), providers and app are each held to
+    # the overall floor on their own (docs/providers-design.md §10.6,
+    # docs/gui-design.md §8), so the Qt-free layers' surplus cannot carry
+    # them.
     if(MOV_ENABLE_QT)
-        list(
-            APPEND layer_gates
-            COMMAND
-            ${CMAKE_COMMAND}
-            -E
-            echo
-            "Layer gate src/providers: line coverage >= ${MOV_COVERAGE_FAIL_UNDER}%"
-            COMMAND
-            ${MOV_GCOVR}
-            ${gcovr_common}
-            --json-add-tracefile
-            "${report_dir}/coverage.json"
-            --filter
-            "${PROJECT_SOURCE_DIR}/src/providers/"
-            --txt-summary
-            --fail-under-line
-            ${MOV_COVERAGE_FAIL_UNDER}
-        )
+        foreach(layer IN ITEMS providers app)
+            list(
+                APPEND layer_gates
+                COMMAND
+                ${CMAKE_COMMAND}
+                -E
+                echo
+                "Layer gate src/${layer}: line coverage >= ${MOV_COVERAGE_FAIL_UNDER}%"
+                COMMAND
+                ${MOV_GCOVR}
+                ${gcovr_common}
+                --json-add-tracefile
+                "${report_dir}/coverage.json"
+                --filter
+                "${PROJECT_SOURCE_DIR}/src/${layer}/"
+                --txt-summary
+                --fail-under-line
+                ${MOV_COVERAGE_FAIL_UNDER}
+            )
+        endforeach()
     endif()
 
     add_custom_target(

@@ -5,10 +5,12 @@
 #
 # cmake/CheckBlockingCalls.cmake must report every banned call in the tree
 # here (one per line of src/providers/job.cpp, the non-exec call of a
-# main.cpp, an exec() in a main.cpp below a layer directory, a QTest wait,
-# an unmarked pause in src/io/atomic_file.cpp and a marked one in another
-# file), must not report comments, a layer's main() exec(), the test
-# driver, the marked pause or the tests/cmake fixtures, must read lines
+# main.cpp, an exec() in a main.cpp below a layer directory and in the
+# application's main(), a QTest wait, an unmarked pause in
+# src/io/atomic_file.cpp and a marked one in another file, an unmarked
+# exec() in src/ui/application.cpp and a marked one in another file), must
+# not report comments, metocean-data's main() exec(), the test driver, the
+# marked pause, the marked exec() or the tests/cmake fixtures, must read lines
 # right (src/providers/lexing.cpp), must accept the clean tree and must fail
 # on a missing root or subdirectory and on a directory without C++ files.
 
@@ -65,6 +67,9 @@ set(expected
     "src/providers/lexing.cpp: [exec] void comment_in_string()"
     "src/io/atomic_file.cpp: [sleep] ::Sleep(unmarked_ms)"
     "src/io/retry.cpp: [sleep] void sibling()"
+    "src/ui/main.cpp: [exec] return app.exec()"
+    "src/ui/application.cpp: [exec] int second_loop()"
+    "src/ui/window.cpp: [exec] int window_loop()"
 )
 foreach(reported IN LISTS expected)
     string(FIND "${output}" "${reported}" position)
@@ -82,6 +87,7 @@ foreach(
     "never waitForFinished"
     "never processEvents"
     "::Sleep(pause_ms)"
+    "src/ui/application.cpp: [exec] return QGuiApplication::exec()"
 )
     string(FIND "${output}" "${silent}" position)
     if(NOT position EQUAL -1)
