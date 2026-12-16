@@ -26,6 +26,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/fetch/steps.hpp"
 
@@ -90,10 +91,10 @@ class BoundingBox {
 };
 
 /// `--near LON,LAT[,KM]`: the one station nearest the point (great-circle
-/// distance on a sphere of 6371 km), within `radius_km` when given.
+/// distance, core::distance), within `radius` when given.
 struct Near {
   core::Location point;
-  std::optional<double> radius_km{};
+  std::optional<core::Length> radius{};
   friend constexpr bool operator==(const Near&, const Near&) = default;
 };
 

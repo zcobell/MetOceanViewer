@@ -38,6 +38,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/detail/text.hpp"
@@ -153,9 +154,11 @@ std::expected<Near, UsageError> parse_near(const CommandSpec& command,
   if (not point or not radius_ok) {
     return Usage{bad_value(command, near_option.name, value, expected)};
   }
-  return Near{.point = *point,
-              .radius_km = n->size() == 3 ? std::optional<double>{(*n)[2]}
-                                          : std::nullopt};
+  const std::optional<core::Length> radius =
+      n->size() == 3 ? std::optional{core::Length::in(
+                           (*n)[2], core::LengthUnit::kilometer)}
+                     : std::nullopt;
+  return Near{.point = *point, .radius = radius};
 }
 
 /// One selection: nullopt when none is given; two are a usage error.

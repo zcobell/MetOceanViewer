@@ -200,13 +200,6 @@ TEST_CASE("parse_coops_datum: names, any case", "[cli][coops_products]") {
 
 // ---- selections -------------------------------------------------------------
 
-TEST_CASE("distance_km: the haversine distance", "[cli][selection]") {
-  const auto a = core::Location::make({.lat = 0.0, .lon = 0.0}).value();
-  const auto b = core::Location::make({.lat = 0.0, .lon = 1.0}).value();
-  CHECK(cli::distance_km(a, b) == Catch::Approx(111.195).epsilon(1e-4));
-  CHECK(cli::distance_km(a, a) == 0.0);
-}
-
 TEST_CASE("parse_stations_file: ids, comments and blank lines",
           "[cli][selection]") {
   const auto list =
@@ -270,7 +263,7 @@ TEST_CASE("select_stations: an area keeps the stations that offer it",
       coops,
       cli::Near{
           .point = core::Location::make({.lat = 29.0, .lon = -95.0}).value(),
-          .radius_km = std::nullopt},
+          .radius = std::nullopt},
       cli::offer_check(choice("wind_speed", std::nullopt, std::nullopt)),
       "the catalog", cli::HelpTopic::fetch);
   REQUIRE(near.has_value());
@@ -280,10 +273,33 @@ TEST_CASE("select_stations: an area keeps the stations that offer it",
   const auto too_far = cli::select_stations<Coops>(
       coops,
       cli::Near{.point = core::Location::make({.lat = 0.0, .lon = 0.0}).value(),
-                .radius_km = 10.0},
+                .radius = core::Length::in(10.0, core::LengthUnit::kilometer)},
       cli::offers_anything<Coops>(), "the catalog", cli::HelpTopic::fetch);
   REQUIRE(too_far.has_value());
   CHECK(too_far->entries.empty());
+}
+
+TEST_CASE("select_stations: --near measures on the WGS 84 mean radius",
+          "[cli][selection][regression]") {
+  // San Luis Pass (29.095, -95.1133) is 15.2607362 km from (29, -95) on a
+  // sphere of 6371 km and 15.2607572 km on the mean radius of 6371.0088 km
+  // (decision 71). A radius between the two now leaves it out.
+  const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
+  const auto near = [&coops](double radius_km) {
+    return cli::select_stations<Coops>(
+        coops,
+        cli::Near{
+            .point = core::Location::make({.lat = 29.0, .lon = -95.0}).value(),
+            .radius = core::Length::in(radius_km, core::LengthUnit::kilometer)},
+        cli::offers_anything<Coops>(), "the catalog", cli::HelpTopic::fetch);
+  };
+  const auto inside = near(15.26076);
+  REQUIRE(inside.has_value());
+  REQUIRE(inside->entries.size() == 1);
+  CHECK(inside->entries[0].station.id == id<Coops>("8771972"));
+  const auto between = near(15.2607467);
+  REQUIRE(between.has_value());
+  CHECK(between->entries.empty());
 }
 
 TEST_CASE("BoundingBox: its bounds", "[cli][selection]") {

@@ -24,6 +24,7 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
 
 namespace {
 
@@ -142,7 +143,8 @@ TEST_CASE("fetch: the selections", "[cli][fetch]") {
       std::get<cli::Near>(std::get<cli::NdbcFetch>(near.target).selection);
   CHECK(n.point.lon() == -88.5);
   CHECK(n.point.lat() == 30.1);
-  CHECK(n.radius_km == 50.0);
+  CHECK(n.radius ==
+        mov::core::Length::in(50.0, mov::core::LengthUnit::kilometer));
   const auto file = fetch_of({"fetch", "ndbc", "--stations-file", "ids.txt",
                               "--start", "2026-10-01T00:00:00Z", "--end",
                               "2026-10-02T00:00:00Z", "-o", "x.nc"});
