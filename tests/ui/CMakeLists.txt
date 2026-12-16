@@ -10,8 +10,14 @@ find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
 # MetOceanViewerTests: the QML probes of the harness and registration tests.
 add_subdirectory(qml)
 
-# Label qt: identity, version and the maplibre plugin, without GL.
-mov_add_test(mov_ui_qt_tests QT SOURCES main.cpp test_application.cpp LIBRARIES mov::ui mov::core Qt6::Location)
+# Label qt: identity, version, the maplibre plugin and the bundled fonts,
+# without GL.
+mov_add_test(
+    mov_ui_qt_tests
+    QT
+    SOURCES main.cpp test_application.cpp test_fonts.cpp
+    LIBRARIES mov::ui mov::core Qt6::Location
+)
 mov_stage_maplibre_runtime(mov_ui_qt_tests)
 mov_stage_projection_data(mov_ui_qt_tests)
 

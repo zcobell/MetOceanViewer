@@ -5,12 +5,13 @@
 # Smoke test of a package: unpacks or installs it the way a user would, then
 # runs the packaged application's self-tests (src/ui/self_test.cpp):
 # --self-test (the maplibre plugin, QML imports, the SVG icon plugin, TLS,
-# SQLite, the packaged proj.db, netCDF; no window or GL) and
-# --self-test=render (one map frame drawn with GL; MOV_SMOKE_RENDER=0 skips it
-# where there is no GL). Then it runs the packaged command-line tool,
-# metocean-data, offline: --version, an unknown command (its exit status must
-# come through), the compiled-in NDBC catalog, and a convert that needs the
-# packaged proj.db.
+# SQLite, the bundled fonts, the packaged proj.db, netCDF; no window or GL)
+# and --self-test=render (one map frame drawn with GL; MOV_SMOKE_RENDER=0
+# skips it where there is no GL). It checks that the package carries the
+# license notices (the application's and the bundled fonts'). Then it runs
+# the packaged command-line tool, metocean-data, offline: --version, an
+# unknown command (its exit status must come through), the compiled-in NDBC
+# catalog, and a convert that needs the packaged proj.db.
 #
 #   packaging/smoke-test.sh MetOceanViewer-<v>-linux-x86_64.AppImage
 #       on the xcb platform (under xvfb-run when there is no display; fails
@@ -82,6 +83,17 @@ native_path() {
   else
     printf '%s' "$1"
   fi
+}
+
+# The notices a package must carry in its license directory <docdir>
+# (docs/packaging.md, Notices): spot checks of the application's own and the
+# bundled fonts' (cmake/Packaging.cmake installs them).
+check_notices() {
+  local notice
+  for notice in LICENSE third-party/fonts/Inter-OFL-1.1.txt third-party/fonts/MaterialSymbols-Apache-2.0.txt; do
+    [[ -s "$1/${notice}" ]] || fail "no ${notice} in the package's license directory ($1)"
+  done
+  echo "notices: present in $1"
 }
 
 # Runs <command...> <arguments...> with its station catalog cache in the work
@@ -163,6 +175,8 @@ case "${package}" in
       fail "no display and no xvfb-run: cannot test the xcb platform"
     fi
     QT_QPA_PLATFORM=offscreen run_self_test --self-test "${package}"
+    (cd "${work}" && "${package}" --appimage-extract >/dev/null)
+    check_notices "${work}/squashfs-root/usr/share/doc/metoceanviewer"
     # The tool: as the first argument, and through a link of its name (the
     # AppImage runtime passes the name it was started by in ARGV0).
     cli_tests "${package}" metocean-data
@@ -179,6 +193,7 @@ case "${package}" in
     codesign --verify --deep --strict --verbose=2 "${app}"
     codesign --verify --strict --verbose=2 "${app}/Contents/MacOS/metocean-data"
     self_tests "${app}/Contents/MacOS/MetOceanViewer"
+    check_notices "${app}/Contents/Resources/licenses"
     cli_tests "${app}/Contents/MacOS/metocean-data"
     ;;
   *.zip)
@@ -189,6 +204,7 @@ case "${package}" in
     # render test uses (runners have no OpenGL driver).
     [[ -f "$(dirname "${exe}")/opengl32sw.dll" ]] || fail "no opengl32sw.dll beside the executable"
     QT_OPENGL=software self_tests "${exe}"
+    check_notices "$(dirname "${exe}")/../share/doc/metoceanviewer"
     cli_tests "$(dirname "${exe}")/metocean-data.exe"
     ;;
   *.exe)
@@ -199,6 +215,7 @@ case "${package}" in
     cleanup_steps+=("'${installed}/unins000.exe' /VERYSILENT /SUPPRESSMSGBOXES /NORESTART")
     reg query "${progid_key}" >/dev/null || fail "the installer did not register ${progid_key}"
     QT_OPENGL=software self_tests "${installed}/bin/metoceanviewer.exe"
+    check_notices "${installed}/share/doc/metoceanviewer"
     cli_tests "${installed}/bin/metocean-data.exe"
 
     # Uninstall. The uninstaller copies itself to a temporary file and returns

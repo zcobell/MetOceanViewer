@@ -18,6 +18,7 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/ui/app_identity.hpp"
+#include "mov/ui/fonts.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/startup.hpp"
 
@@ -68,9 +69,10 @@ namespace {
 
 // The packaging smoke test (docs/packaging.md): reports on stdout and exits
 // with its verdict.
-[[nodiscard]] int run_requested_self_test(SelfTestMode mode) {
+[[nodiscard]] int run_requested_self_test(SelfTestMode mode,
+                                          const FontRegistration& fonts) {
   attach_parent_console();
-  if (not run_self_test(std::cout)) {
+  if (not run_self_test(std::cout, fonts)) {
     return EXIT_FAILURE;
   }
   if (mode == SelfTestMode::basic) {
@@ -98,9 +100,10 @@ int run_application(int& argc, char** argv) {
   select_graphics_api();
   const QGuiApplication application(argc, argv);
   prepare_process();
+  const FontRegistration fonts = register_fonts();
   const SelfTestMode mode = self_test_mode(QGuiApplication::arguments());
   return mode == SelfTestMode::none ? run_main_window()
-                                    : run_requested_self_test(mode);
+                                    : run_requested_self_test(mode, fonts);
 }
 
 }  // namespace mov::ui

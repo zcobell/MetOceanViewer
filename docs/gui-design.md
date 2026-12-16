@@ -1193,9 +1193,9 @@ basemap follows `dark` (D61).
 
 ### 6.3 Icons
 
-Material Symbols Rounded are addressed by codepoint (S11): `Icons.search` is `"\ue8b6"`.
+Material Symbols Rounded are addressed by codepoint (S11): `Icons.search` is `"\uef7a"`.
 - The generated `Icons.qml` lists only the icons the app uses, so qmllint rejects an unknown
-  name.
+  name. The list is `src/ui/qml/design/icons.txt`; `Icons.fontFamily` is the font's family.
 - The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the active rail tab,
   `wght`, `opsz`, `GRAD`) and a color role.
 - An icon is `Accessible.ignored`. The button around it carries the name.
@@ -1329,24 +1329,32 @@ The approved mockup, described:
 | Material Symbols Rounded | the variable font (about 15 MB upstream), subset to the codepoints in `Icons.qml`, keeping the `FILL`, `wght`, `opsz` and `GRAD` axes | Apache-2.0 | upstream commit and SHA-256 pinned |
 
 - **`tools/subset_icons.py`** writes the subset font and `Icons.qml` from upstream's
-  `.codepoints` file and a list of used names. It uses fontTools `pyftsubset`, which is added
-  to the dev image. A pre-commit hook, `icon-font`, runs `--check`, as the `icons` hook does
-  for `tools/make_icons.py`.
+  `.codepoints` file and a list of used names (`icons.txt`). It uses fontTools `pyftsubset`,
+  which is added to the dev image. A pre-commit hook, `icon-font`, runs `--check`, as the
+  `icons` hook does for `tools/make_icons.py`. As built: the subset keeps the `rclt` feature,
+  whose feature variations swap in the filled glyphs at `FILL` 1, and drops the `rlig`
+  ligatures; the script downloads the pinned upstream files once into a cache, also verifies
+  the Inter files against `SOURCES.txt`, and writes the icon font's notice (below).
 - **Resources.** The fonts are `RESOURCES` of the Design module, compiled into the binary, so
   they reach all three packages without install rules. Each file stays under pre-commit's
   1000 KB cap.
 - **Registration.** `ui::register_fonts()` calls `QFontDatabase::addApplicationFont` before
   the engine loads, and sets Inter at the body size as the application font. `--self-test`
   fails if `applicationFontFamilies` lacks Inter or Material Symbols Rounded, so the package
-  smoke test catches a missing font.
+  smoke test catches a missing font. As built: `register_fonts()` returns a
+  `FontRegistration` (families registered, files that failed), which `run_application`
+  passes to the self-test's `check_fonts`.
 - **Fallback.** Glyphs Inter lacks, such as CJK station names, fall back through Qt's font
   merging.
 - **Notices.** `packaging/licenses/fonts/Inter-OFL-1.1.txt` and
   `MaterialSymbols-Apache-2.0.txt` go under `third-party/fonts/` in each package's license
   directory (`docs/packaging.md`).
   - Apache-2.0 §4(b): the notice says the icon font is a subset made by
-    `tools/subset_icons.py` and names the upstream commit.
-  - Apache-2.0 §4(d): an upstream NOTICE file, if there is one, is included.
+    `tools/subset_icons.py` and names the upstream commit. The script writes it, and also
+    names the subset in the font's own name table (description, name ID 10).
+  - Apache-2.0 §4(d): an upstream NOTICE file, if there is one, is included. Upstream has
+    none at the pinned commit; the script fails when a new pin has one.
+  - The smoke test checks that each package's license directory holds both files.
 - **Source.** The fonts and the script are in the repository, so the release source archive
   carries them (D29). `SOURCES.txt` lists the upstream URLs and checksums.
 

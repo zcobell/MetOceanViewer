@@ -323,9 +323,11 @@ function(mov_install_app target)
     install(FILES "${MOV_PROJ_DB}" DESTINATION "${MOV_INSTALL_DATADIR}/proj")
 
     # Notices: the application's license, every shipped port's (the
-    # maplibre-native-qt port's covers MapLibre's vendored code) and Qt's
+    # maplibre-native-qt port's covers MapLibre's vendored code), Qt's
     # (packaging/licenses/qt, tools/fetch_qt_licenses.py: Qt's binaries carry
-    # none). The AppImage adds the Ubuntu packages' (appimage.cmake).
+    # none) and the bundled fonts' (packaging/licenses/fonts; the fonts are
+    # resources of the binary, src/ui/qml/design/fonts/SOURCES.txt). The
+    # AppImage adds the Ubuntu packages' (appimage.cmake).
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION ${MOV_INSTALL_DOCDIR})
     _mov_vcpkg_notices(notices)
     foreach(notice IN LISTS notices)
@@ -334,6 +336,7 @@ function(mov_install_app target)
         install(FILES "${notice}" DESTINATION "${MOV_INSTALL_DOCDIR}/third-party" RENAME "${port}.txt")
     endforeach()
     install(DIRECTORY "${MOV_PACKAGING_DIR}/licenses/qt/" DESTINATION "${MOV_INSTALL_DOCDIR}/third-party/qt")
+    install(DIRECTORY "${MOV_PACKAGING_DIR}/licenses/fonts/" DESTINATION "${MOV_INSTALL_DOCDIR}/third-party/fonts")
 
     # Qt itself: macdeployqt and windeployqt through Qt's deploy API, run at
     # install time after the files above are in place. On Linux, linuxdeploy

@@ -5,6 +5,7 @@
 // so they run on every CI platform.
 
 #include <QCoreApplication>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QString>
@@ -20,6 +21,7 @@
 #include "maplibre_provider.hpp"
 #include "mov/core/version.hpp"
 #include "mov/ui/app_identity.hpp"
+#include "mov/ui/fonts.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/startup.hpp"
 
@@ -63,11 +65,16 @@ TEST_CASE("--self-test and --self-test=render are recognised") {
 // The build stages what a package ships (the maplibre plugin, proj.db), so
 // the self-test passes here as it must in a package.
 TEST_CASE("The self-test passes in the build tree") {
+  // The test main() registered the fonts already; this registration is the
+  // one the self-test sees.
+  QFontDatabase::removeAllApplicationFonts();
+  const mov::ui::FontRegistration fonts = mov::ui::register_fonts();
   std::ostringstream out;
-  const bool passed = mov::ui::run_self_test(out);
+  const bool passed = mov::ui::run_self_test(out, fonts);
   INFO(out.str());
   CHECK(passed);
   CHECK(out.str().find("self-test passed") != std::string::npos);
+  CHECK(out.str().find("ok   fonts: ") != std::string::npos);
   // It names the database it checked: the staged copy. Compared as files, not
   // as text: the report spells the path as Qt does (forward slashes,
   // normalized), std::filesystem as the platform does.
@@ -89,11 +96,31 @@ TEST_CASE("The self-test fails without the PROJ database") {
   REQUIRE(empty.isValid());
   REQUIRE(qputenv("MOV_PROJ_DATA", empty.path().toUtf8()));
   std::ostringstream out;
-  const bool passed = mov::ui::run_self_test(out);
+  // Fonts as registered, so only the PROJ check fails.
+  const mov::ui::FontRegistration fonts{
+      .families = {QStringLiteral("Inter"),
+                   QStringLiteral("Material Symbols Rounded")},
+      .failed = {}};
+  const bool passed = mov::ui::run_self_test(out, fonts);
   qunsetenv("MOV_PROJ_DATA");
   INFO(out.str());
   CHECK_FALSE(passed);
   CHECK(out.str().find("FAIL PROJ database: no usable proj.db; looked in") !=
         std::string::npos);
   CHECK(out.str().find("(from MOV_PROJ_DATA)") != std::string::npos);
+}
+
+// The font check can fail: a package whose binary lacks a font (a resource
+// dropped from the Design module) must fail the smoke test. The check itself
+// is tested in test_fonts.cpp.
+TEST_CASE("The self-test fails without a bundled font") {
+  std::ostringstream out;
+  const bool passed = mov::ui::run_self_test(
+      out, mov::ui::FontRegistration{.families = {QStringLiteral("Inter")},
+                                     .failed = {}});
+  INFO(out.str());
+  CHECK_FALSE(passed);
+  CHECK(out.str().find("FAIL fonts: not registered: Material Symbols "
+                       "Rounded") != std::string::npos);
+  CHECK(out.str().find("self-test FAILED") != std::string::npos);
 }

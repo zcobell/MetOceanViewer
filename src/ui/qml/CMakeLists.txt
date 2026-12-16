@@ -8,6 +8,9 @@
 # foreign registrations of app's types (../qml_types/), which are only
 # macros, so mov::warnings is not applied.
 
+# MetOceanViewer.Design: the design system's module (icons, fonts).
+add_subdirectory(design)
+
 # Before qt_add_qml_module, which writes the qmldir.
 set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 

@@ -36,6 +36,7 @@ them it is skipped with a notice and the packages are unsigned (see
 | VERSIONINFO, manifest, installer sections | `packaging/windows/` |
 | Icons, DMG background | `packaging/icons/`, `packaging/macos/dmg-background.png`, made by `tools/make_icons.py` |
 | Qt's license texts | `packaging/licenses/qt/`, fetched by `tools/fetch_qt_licenses.py` |
+| Fonts, their license texts | `src/ui/qml/design/fonts/` (resources of the binary; `SOURCES.txt` pins them), `packaging/licenses/fonts/`; the icon subset by `tools/subset_icons.py` |
 | Self-test, smoke test | `src/ui/self_test.cpp` (`--self-test`), `packaging/smoke-test.sh` |
 | CI | `.github/workflows/package.yml` |
 | AppImage build image | `tools/dev/appimage/Dockerfile` |
@@ -255,6 +256,12 @@ The packages carry the GPL-3.0 `LICENSE` and, under `third-party/`:
 - `qt/`: the license texts of the Qt modules shipped, at `QT_VERSION`
   (`packaging/licenses/qt/`; Qt's binaries carry none; refresh with
   `python3 tools/fetch_qt_licenses.py` after a Qt bump);
+- `fonts/`: the licenses of the fonts compiled into the binary
+  ([Fonts](#fonts)): `Inter-OFL-1.1.txt`, Inter's `LICENSE.txt` as released,
+  and `MaterialSymbols-Apache-2.0.txt`, which `tools/subset_icons.py` writes:
+  a notice that the icon font is a subset and of which upstream commit
+  (Apache-2.0 §4(b)), then upstream's `LICENSE` (upstream has no `NOTICE`
+  file, §4(d); the script fails if one appears);
 - in the AppImage, `usr/share/doc/<package>/copyright` of every Ubuntu
   library linuxdeploy bundled. The packaging script maps each library to its
   package (`dpkg-query --search`), adds missing files and fails on a library
@@ -628,6 +635,7 @@ Values repeated across files; change them together.
 | Bare Ubuntu 22.04 package list | `package.yml` (smoke test) and the list under [Linux](#linux) |
 | `lukka/get-cmake` pin | `ci.yml` and `package.yml` |
 | Qt license texts | `packaging/licenses/qt/` follows `QT_VERSION` (`tools/fetch_qt_licenses.py`) |
+| Fonts | `src/ui/qml/design/fonts/SOURCES.txt` pins every font file and license text by SHA-256; the icon subset, `Icons.qml` and `MaterialSymbols-Apache-2.0.txt` follow `icons.txt` and those pins (`tools/subset_icons.py`; the pre-commit hook `icon-font` checks). The fontTools version is pinned twice, equal: `tools/dev/requirements.txt` and the hook's `additional_dependencies` |
 | Qt source archives | `packaging/sources/qt-sources.sha256` follows `QT_VERSION` and the Qt modules the packages ship (Qt's online repository, `qt6_<version>_unix_line_endings_src`) |
 | Icons | `packaging/icons/`, `packaging/macos/dmg-background.png` follow their SVGs (`tools/make_icons.py`; the pre-commit hook `icons` checks) |
 | AppImage toolchain | `tools/versions.env` (`APPIMAGE_*`, `LINUXDEPLOY_*`), read by `tools/dev/run.sh` and `packaging/CMakeLists.txt`; `APPIMAGE_GCC_VERSION` and the GCC version in `APPIMAGE_LIBSTDCXX_URL` move together (the runtime may be newer, never older) |
@@ -647,6 +655,29 @@ job, which runs the `icons` hook (`--check`). The outputs are committed
 tools/dev/run.sh python3 tools/make_icons.py          # rewrite
 tools/dev/run.sh python3 tools/make_icons.py --check  # verify they are current
 ```
+
+## Fonts
+
+Inter (text; OFL-1.1) and Material Symbols Rounded (icons; Apache-2.0) are
+resources of the `MetOceanViewer.Design` QML module, compiled into the
+binary, so every package carries them without an install rule
+(`docs/gui-design.md` §7). `mov::ui::register_fonts()` registers them at
+startup, and `--self-test` fails unless both families registered
+(`ok   fonts: Inter, Material Symbols Rounded`). Inter's three weights are
+the release's static TTFs, unmodified (about 1.25 MB). The icon font is a
+subset of the 15 MB upstream variable font to the icons `icons.txt` names
+(about 65 kB for 23 icons), keeping its four axes:
+
+```sh
+tools/dev/run.sh python3 tools/subset_icons.py          # after editing icons.txt or SOURCES.txt
+tools/dev/run.sh python3 tools/subset_icons.py --check  # verify (the icon-font hook)
+```
+
+The script downloads the pinned upstream files once into
+`~/.cache/metoceanviewer/upstream-fonts` (`$MOV_FONT_CACHE`) and verifies
+their SHA-256; CI's pre-commit job caches that directory.
+`tools/test_subset_icons.py` (hook `icon-font-self-test`) checks that
+`--check` catches a stale subset.
 
 ## Known gaps
 
