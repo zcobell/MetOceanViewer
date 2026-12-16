@@ -89,6 +89,7 @@ void SettingsWriter::report(const Written& written) {
   if (written) {
     return;
   }
+  unsaved_ = true;  // so the quit tries once more (a full disk may clear)
   qWarning(
       "settings: a write of %s did not land",
       qUtf8Printable(QString::fromStdU16String(file_.generic_u16string())));

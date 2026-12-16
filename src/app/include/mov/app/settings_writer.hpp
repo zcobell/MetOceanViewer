@@ -75,7 +75,7 @@ class SettingsWriter final : public QObject {
   std::filesystem::path file_;
   std::chrono::milliseconds quiet_;
   std::unique_ptr<Timer> debounce_;
-  /// A change not yet handed to the queue.
+  /// A change not yet handed to the queue, or a write that failed.
   bool unsaved_ = false;
   /// Writes queued whose outcome has not come back to this thread.
   std::size_t unconfirmed_ = 0;

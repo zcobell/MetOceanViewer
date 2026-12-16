@@ -363,8 +363,8 @@ still has (PD §6.4).
 2. **Settings writer:** stop the debounce timer, `clear()` the queued writes (not the running
    one), enqueue the final snapshot (D87), then the join, which runs it. Destroying the queue
    never cancels the final write. The snapshot is skipped when nothing changed since the file
-   was read and every earlier write is confirmed, so an untouched file keeps a value this
-   version rejects (a newer version's).
+   was read and every earlier write is confirmed and landed, so an untouched file keeps a
+   value this version rejects (a newer version's).
 
 **Blocking and the house rule.** D87's settings read in `main()` is the one blocking I/O while
 the app runs. The queue joins happen in teardown, after the event loop has returned, with no

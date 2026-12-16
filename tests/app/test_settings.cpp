@@ -247,6 +247,22 @@ TEST_CASE("quitting writes the latest snapshot over a queued one",
   CHECK(stored_updates(file) == true);
 }
 
+TEST_CASE("quitting after a failed write tries once more", "[app][settings]") {
+  const mov::test::ScratchDir dir;
+  const auto file = unwritable(dir);
+  mov::test::ManualTime time{start};
+  SettingsStore store{UserSettings{}};
+  {
+    SettingsWriter writer{store, time, file};
+    store.set(with_updates(false));
+    REQUIRE(not finished(writer.flush()));
+    // The cause goes away before the quit.
+    std::filesystem::remove(file.parent_path());
+    std::filesystem::create_directory(file.parent_path());
+  }
+  CHECK(stored_updates(file) == false);
+}
+
 TEST_CASE("quitting with nothing changed leaves the file alone",
           "[app][settings]") {
   const mov::test::ScratchDir dir;
