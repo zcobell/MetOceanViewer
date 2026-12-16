@@ -7,22 +7,15 @@
 #include <cmath>
 #include <numbers>
 
+#include "mov/core/detail/numeric.hpp"
 #include "mov/core/geo.hpp"
 
 namespace mov::core {
 
-namespace {
-
-constexpr double degrees_to_radians = std::numbers::pi / 180.0;
-
-}  // namespace
-
 MercatorPoint to_mercator(Location p) noexcept {
   // Location keeps lon in (-180, 180], so x is in (0, 1]; 180 wraps to 0.
-  double x = (p.lon() + 180.0) / 360.0;
-  if (x >= 1.0) {
-    x -= 1.0;
-  }
+  const double unwrapped = (p.lon() + 180.0) / 360.0;
+  const double x = unwrapped >= 1.0 ? unwrapped - 1.0 : unwrapped;
   // At and beyond the limit the edges are exact, whatever the last bit of
   // asinh(tan(limit)) is.
   if (p.lat() >= mercator_latitude_limit) {
@@ -31,7 +24,7 @@ MercatorPoint to_mercator(Location p) noexcept {
   if (p.lat() <= -mercator_latitude_limit) {
     return *MercatorPoint::make({.x = x, .y = 1.0});
   }
-  const double phi = p.lat() * degrees_to_radians;
+  const double phi = p.lat() * detail::radians_per_degree;
   // y = (1 - ln(tan(pi/4 + phi/2)) / pi) / 2, with ln(tan(...)) written as
   // asinh(tan(phi)), which keeps its precision near the equator. The clamp
   // absorbs a last-bit overshoot just inside the limit.
@@ -43,7 +36,7 @@ MercatorPoint to_mercator(Location p) noexcept {
 Location from_mercator(MercatorPoint p) noexcept {
   const double lat =
       std::atan(std::sinh(std::numbers::pi * (1.0 - (2.0 * p.y())))) /
-      degrees_to_radians;
+      detail::radians_per_degree;
   // x in [0, 1) gives lon in [-180, 180); Location turns -180 into 180.
   const double lon = (p.x() * 360.0) - 180.0;
   return *Location::make({.lat = lat, .lon = lon});

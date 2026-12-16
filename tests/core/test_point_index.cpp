@@ -5,6 +5,7 @@
 // edge cases on real positions: the antimeridian, the poles, duplicates, the
 // empty index and a single point.
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -12,6 +13,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "mov/core/geo.hpp"
@@ -27,6 +29,7 @@ using core::MercatorPoint;
 using core::Neighbor;
 using core::PointIndex;
 using mov::test::mercator;
+using mov::test::projected;
 using mov::test::SplitMix;
 using mov::test::world_widths;
 
@@ -34,15 +37,6 @@ namespace {
 
 Location at(double lat, double lon) {
   return Location::make({.lat = lat, .lon = lon}).value();
-}
-
-std::vector<MercatorPoint> projected(std::span<const Location> points) {
-  std::vector<MercatorPoint> out;
-  out.reserve(points.size());
-  for (const Location& p : points) {
-    out.push_back(core::to_mercator(p));
-  }
-  return out;
 }
 
 // Points on a coarse grid (many exact duplicates) near the antimeridian and
@@ -70,12 +64,31 @@ std::optional<std::uint32_t> index_of(const std::optional<Neighbor>& n) {
 MercatorBox random_box(SplitMix& rng) {
   const double x0 = rng.unit();
   const double x1 = rng.unit();
-  const double y0 = rng.unit();
-  const double y1 = rng.unit();
+  const auto [north, south] = std::minmax({rng.unit(), rng.unit()});
   // West and east in either order: half the boxes cross the antimeridian.
-  return MercatorBox::make(mercator(x0, y0 < y1 ? y0 : y1),
-                           mercator(x1, y0 < y1 ? y1 : y0))
-      .value();
+  return mov::test::box_between(x0, x1, north, south);
+}
+
+// A query center: every fourth one of the points, so zero distances occur;
+// every fourth on the row of one of the points but elsewhere in x, so ties
+// in y meet the wrap; the rest anywhere.
+MercatorPoint query_center(std::span<const MercatorPoint> points, int q,
+                           SplitMix& rng) {
+  if (points.empty() or q % 4 >= 2) {
+    return mercator(rng.unit(), rng.unit());
+  }
+  const MercatorPoint site = points[rng.next() % points.size()];
+  return q % 4 == 0 ? site : mercator(rng.unit(), site.y());
+}
+
+void check_queries(const PointIndex& index,
+                   std::span<const MercatorPoint> points, MercatorPoint center,
+                   MercatorDistance radius) {
+  CAPTURE(radius.world_widths(), center.x(), center.y());
+  CHECK(index.nearest_in_mercator(center, radius) ==
+        mov::test::brute_nearest(points, center, radius));
+  CHECK(mov::test::indexed_within(index, points, center, radius) ==
+        mov::test::brute_within(points, center, radius));
 }
 
 // Every kind of query at many centers and radii, on the index and by scan.
@@ -86,20 +99,20 @@ void check_against_brute_force(std::span<const MercatorPoint> points,
   SplitMix rng{seed};
   constexpr std::array radii{0.0, 1e-4, 3e-3, 0.02, 0.1, 0.4, 0.75};
   for (int q = 0; q < 40; ++q) {
-    // Every fourth center is one of the points, so zero distances occur.
-    const MercatorPoint center = (q % 4 == 0 and not points.empty())
-                                     ? points[rng.next() % points.size()]
-                                     : mercator(rng.unit(), rng.unit());
+    CAPTURE(q);
+    const MercatorPoint center = query_center(points, q, rng);
     for (const double r : radii) {
-      const MercatorDistance radius = world_widths(r);
-      CAPTURE(q, r, center.x(), center.y());
-      CHECK(index.nearest_in_mercator(center, radius) ==
-            mov::test::brute_nearest(points, center, radius));
-      CHECK(mov::test::indexed_within(index, points, center, radius) ==
-            mov::test::brute_within(points, center, radius));
+      check_queries(index, points, center, world_widths(r));
+    }
+    // A limit exactly at one point's distance, where an inclusive
+    // comparison decides and a bound an ulp too high would prune.
+    if (not points.empty()) {
+      const MercatorPoint target = points[rng.next() % points.size()];
+      check_queries(index, points, center,
+                    core::distance_in_mercator(center, target));
     }
     const MercatorBox b = random_box(rng);
-    CAPTURE(q, b.west(), b.east(), b.north(), b.south());
+    CAPTURE(b.west(), b.width(), b.north(), b.south());
     CHECK(mov::test::indexed_in(index, b) == mov::test::brute_in(points, b));
   }
 }
@@ -129,12 +142,36 @@ TEST_CASE("PointIndex matches a brute-force scan on duplicates at the edges",
   check_against_brute_force(points, seed + 11);
 }
 
+TEST_CASE("PointIndex: copies at a limit equal to their distance",
+          "[core][point_index][antimeridian][regression]") {
+  // Identical points across the antimeridian from the query, at exactly the
+  // limit. The subtree bound once rounded differently from the points' own
+  // distance and sat an ulp above it, which pruned subtrees of copies:
+  // nearest returned 1, and within found 136 of 264.
+  const std::size_t n = GENERATE(std::size_t{264}, std::size_t{300});
+  const auto [site_x, center_x] =
+      GENERATE(std::pair{0.75, 0.00025}, std::pair{0.25, 0.99975},
+               std::pair{0.999, 0.4995});
+  CAPTURE(n, site_x, center_x);
+  const std::vector<MercatorPoint> points(n, mercator(site_x, 0.5));
+  const PointIndex index = PointIndex::build(std::span{points});
+  const MercatorPoint center = mercator(center_x, 0.5);
+  const MercatorDistance d = core::distance_in_mercator(center, points[0]);
+  CHECK(index.nearest_in_mercator(center, d) ==
+        Neighbor{.index = 0, .distance = d});
+  const auto within = mov::test::indexed_within(index, points, center, d);
+  REQUIRE(within.has_value());
+  CHECK(within.value_or(std::vector<std::uint32_t>{}).size() == n);
+  check_queries(index, points, center, d);
+}
+
 TEST_CASE("PointIndex: the empty index finds nothing", "[core][point_index]") {
   const PointIndex index = PointIndex::build(std::span<const Location>{});
   CHECK(index.empty());
   CHECK(not index.nearest_in_mercator(mercator(0.5, 0.5), world_widths(10.0)));
   const MercatorBox world =
-      MercatorBox::make(mercator(0.0, 0.0), mercator(0.999, 1.0)).value();
+      MercatorBox::make({.west = 0.0, .width = 1.0, .north = 0.0, .south = 1.0})
+          .value();
   CHECK(mov::test::indexed_in(index, world).empty());
 }
 
@@ -143,13 +180,17 @@ TEST_CASE("PointIndex: one point", "[core][point_index]") {
   const PointIndex index = PointIndex::build(points);
   REQUIRE(index.size() == 1);
   const MercatorPoint p = core::to_mercator(points[0]);
-  CHECK(index.nearest_in_mercator(p, world_widths(0.0)) ==
-        Neighbor{.index = 0, .distance = world_widths(0.0)});
-  const MercatorPoint beside = mercator(p.x() + 0.001, p.y());
-  CHECK(index.nearest_in_mercator(beside, world_widths(0.0009)) ==
-        std::nullopt);
-  const auto found = index.nearest_in_mercator(beside, world_widths(0.0011));
-  CHECK(index_of(found) == std::optional<std::uint32_t>{0});
+  SECTION("found at its own position") {
+    CHECK(index.nearest_in_mercator(p, world_widths(0.0)) ==
+          Neighbor{.index = 0, .distance = world_widths(0.0)});
+  }
+  SECTION("found only within the radius") {
+    const MercatorPoint beside = mercator(p.x() + 0.001, p.y());
+    CHECK(index.nearest_in_mercator(beside, world_widths(0.0009)) ==
+          std::nullopt);
+    const auto found = index.nearest_in_mercator(beside, world_widths(0.0011));
+    CHECK(index_of(found) == std::optional<std::uint32_t>{0});
+  }
 }
 
 TEST_CASE("PointIndex: neighbors across the antimeridian",
@@ -160,32 +201,36 @@ TEST_CASE("PointIndex: neighbors across the antimeridian",
   const PointIndex index = PointIndex::build(points);
   const auto mercator_points = projected(points);
 
-  // From -179.85, the point at -179.8 is 0.05 degrees east and the one at
-  // 179.9 is 0.25 degrees west, across the antimeridian.
-  const MercatorPoint query = core::to_mercator(at(51.0, -179.85));
-  const auto nearest = index.nearest_in_mercator(query, world_widths(0.01));
-  CHECK(index_of(nearest) == std::optional<std::uint32_t>{1});
-
   const MercatorPoint on_180 = core::to_mercator(at(51.0, 180.0));
-  CHECK(on_180.x() == 0.0);
-  const auto from_180 = index.nearest_in_mercator(on_180, world_widths(0.01));
-  CHECK(index_of(from_180) ==
-        std::optional<std::uint32_t>{0});  // 0.1 degrees west, against 0.2 east
+  REQUIRE(on_180.x() == 0.0);
 
-  // Within half a degree of 180 on the 51st parallel: both sides, not 170.
-  const MercatorDistance half_degree = world_widths(0.5 / 360.0);
-  CHECK(
-      mov::test::indexed_within(index, mercator_points, on_180, half_degree) ==
-      std::vector<std::uint32_t>{0, 1});
-
-  // A box from 179 east to -179 holds the three points near 180.
-  const MercatorBox across =
-      MercatorBox::make(core::to_mercator(at(60.0, 179.0)),
-                        core::to_mercator(at(-20.0, -179.0)))
-          .value();
-  REQUIRE(across.crosses_antimeridian());
-  CHECK(mov::test::indexed_in(index, across) ==
-        std::vector<std::uint32_t>{0, 1, 3});
+  SECTION("nearest looks across") {
+    // From -179.85, the point at -179.8 is 0.05 degrees east and the one at
+    // 179.9 is 0.25 degrees west, across the antimeridian.
+    const MercatorPoint query = core::to_mercator(at(51.0, -179.85));
+    const auto nearest = index.nearest_in_mercator(query, world_widths(0.01));
+    CHECK(index_of(nearest) == std::optional<std::uint32_t>{1});
+    // From 180 itself: 0.1 degrees west, against 0.2 east.
+    const auto from_180 = index.nearest_in_mercator(on_180, world_widths(0.01));
+    CHECK(index_of(from_180) == std::optional<std::uint32_t>{0});
+  }
+  SECTION("within reaches both sides") {
+    // Within half a degree of 180 on the 51st parallel: not 170.
+    const MercatorDistance half_degree = world_widths(0.5 / 360.0);
+    CHECK(mov::test::indexed_within(index, mercator_points, on_180,
+                                    half_degree) ==
+          std::vector<std::uint32_t>{0, 1});
+  }
+  SECTION("a box across the antimeridian") {
+    // From 179 east to -179 holds the three points near 180.
+    const MercatorPoint north_west = core::to_mercator(at(60.0, 179.0));
+    const MercatorPoint south_east = core::to_mercator(at(-20.0, -179.0));
+    const MercatorBox across = mov::test::box_between(
+        north_west.x(), south_east.x(), north_west.y(), south_east.y());
+    REQUIRE(across.crosses_antimeridian());
+    CHECK(mov::test::indexed_in(index, across) ==
+          std::vector<std::uint32_t>{0, 1, 3});
+  }
 }
 
 TEST_CASE("PointIndex: the poles clamp to the Mercator edges",
@@ -208,8 +253,7 @@ TEST_CASE("PointIndex: the poles clamp to the Mercator edges",
   CHECK(mov::test::indexed_within(index, mercator_points, mercator(0.375, 1.0),
                                   world_widths(0.0)) ==
         std::vector<std::uint32_t>{2, 4});
-  const MercatorBox top =
-      MercatorBox::make(mercator(0.0, 0.0), mercator(0.9999, 0.0)).value();
+  const MercatorBox top = mov::test::box_between(0.0, 0.9999, 0.0, 0.0);
   CHECK(mov::test::indexed_in(index, top) ==
         std::vector<std::uint32_t>{0, 1, 3});
 }
@@ -229,12 +273,11 @@ TEST_CASE("PointIndex: duplicate positions", "[core][point_index]") {
   const auto nearest = index.nearest_in_mercator(site, world_widths(0.01));
   CHECK(nearest == Neighbor{.index = 0, .distance = world_widths(0.0)});
   std::size_t at_site = 0;
-  index.for_each_within(site, world_widths(0.0),
-                        [&at_site](std::uint32_t i, MercatorDistance d) {
-                          CHECK(i % 4 < 2);
-                          CHECK(d == world_widths(0.0));
-                          ++at_site;
-                        });
+  index.for_each_within(site, world_widths(0.0), [&at_site](Neighbor n) {
+    CHECK(n.index % 4 < 2);
+    CHECK(n.distance == world_widths(0.0));
+    ++at_site;
+  });
   CHECK(at_site == 100);
 }
 

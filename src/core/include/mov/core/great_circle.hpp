@@ -40,11 +40,9 @@ class Bearing {
 };
 
 /// The direction in which the great circle from `from` to `to` leaves
-/// `from`. nullopt where no direction is defined: when `to` is `from` (the
-/// same pole at any two longitudes included) or its antipode. From a
-/// pole, the bearing is taken against the pole's own longitude as its
-/// meridian (from the north pole every way is south: 180 minus the
-/// longitude difference).
+/// `from`. nullopt where no direction is defined: when `to` is `from` or its
+/// antipode, and whenever `from` is a pole, where every way is south (or
+/// north) and north has no direction.
 [[nodiscard]] std::optional<Bearing> initial_bearing(Location from,
                                                      Location to) noexcept;
 

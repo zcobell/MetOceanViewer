@@ -11,12 +11,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "mov/core/detail/numeric.hpp"
+#include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/point_index.hpp"
+#include "mov/core/to_vector.hpp"
 
 namespace mov::test {
 
@@ -57,6 +61,12 @@ class SplitMix {
   return out;
 }
 
+/// `points` on the Mercator plane, in order.
+[[nodiscard]] inline std::vector<core::MercatorPoint> projected(
+    std::span<const core::Location> points) {
+  return core::to_vector(points | std::views::transform(core::to_mercator));
+}
+
 [[nodiscard]] constexpr double squared_distance(core::MercatorPoint a,
                                                 core::MercatorPoint b) {
   return core::detail::squared_mercator_distance(a.x(), a.y(), b.x(), b.y());
@@ -68,21 +78,30 @@ class SplitMix {
     std::span<const core::MercatorPoint> points, core::MercatorPoint center,
     core::MercatorDistance radius) {
   const double limit = radius.world_widths() * radius.world_widths();
-  std::optional<std::uint32_t> best;
-  double best_sq = 0.0;
+  std::optional<std::pair<double, std::uint32_t>> best;
   for (std::size_t i = 0; i < points.size(); ++i) {
-    const double d_sq = squared_distance(center, points[i]);
-    if (d_sq <= limit and (not best or d_sq < best_sq)) {
-      best = static_cast<std::uint32_t>(i);
-      best_sq = d_sq;
+    const std::pair found{squared_distance(center, points[i]),
+                          static_cast<std::uint32_t>(i)};
+    if (found.first <= limit and (not best or found < *best)) {
+      best = found;
     }
   }
-  if (not best) {
-    return std::nullopt;
-  }
-  return core::Neighbor{.index = *best,
-                        .distance = *core::MercatorDistance::make(
-                            core::detail::square_root(best_sq))};
+  return best.transform([](const std::pair<double, std::uint32_t>& b) {
+    return core::Neighbor{.index = b.second,
+                          .distance = *core::MercatorDistance::in_world_widths(
+                              core::detail::square_root(b.first))};
+  });
+}
+
+/// The positions 0 .. points.size() - 1 that satisfy `keep`, ascending.
+template <class Keep>
+[[nodiscard]] constexpr std::vector<std::uint32_t> positions_where(
+    std::span<const core::MercatorPoint> points, Keep keep) {
+  return core::to_vector(
+      std::views::iota(std::uint32_t{0},
+                       static_cast<std::uint32_t>(points.size())) |
+      std::views::filter(
+          [points, &keep](std::uint32_t i) { return keep(points[i]); }));
 }
 
 /// The indices of the points within `radius`, ascending.
@@ -90,25 +109,16 @@ class SplitMix {
     std::span<const core::MercatorPoint> points, core::MercatorPoint center,
     core::MercatorDistance radius) {
   const double limit = radius.world_widths() * radius.world_widths();
-  std::vector<std::uint32_t> out;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    if (squared_distance(center, points[i]) <= limit) {
-      out.push_back(static_cast<std::uint32_t>(i));
-    }
-  }
-  return out;
+  return positions_where(points, [center, limit](core::MercatorPoint p) {
+    return squared_distance(center, p) <= limit;
+  });
 }
 
 /// The indices of the points in `box`, ascending.
 [[nodiscard]] constexpr std::vector<std::uint32_t> brute_in(
     std::span<const core::MercatorPoint> points, const core::MercatorBox& box) {
-  std::vector<std::uint32_t> out;
-  for (std::size_t i = 0; i < points.size(); ++i) {
-    if (box.contains(points[i])) {
-      out.push_back(static_cast<std::uint32_t>(i));
-    }
-  }
-  return out;
+  return positions_where(
+      points, [&box](core::MercatorPoint p) { return box.contains(p); });
 }
 
 /// What for_each_within reports, ascending by index. Fails (returns
@@ -119,12 +129,12 @@ indexed_within(const core::PointIndex& index,
                core::MercatorPoint center, core::MercatorDistance radius) {
   std::vector<std::uint32_t> out;
   bool distances_match = true;
-  index.for_each_within(
-      center, radius, [&](std::uint32_t i, core::MercatorDistance d) {
-        out.push_back(i);
-        distances_match = distances_match and
-                          d == core::distance_in_mercator(center, points[i]);
-      });
+  index.for_each_within(center, radius, [&](core::Neighbor n) {
+    out.push_back(n.index);
+    distances_match =
+        distances_match and
+        n.distance == core::distance_in_mercator(center, points[n.index]);
+  });
   if (not distances_match) {
     return std::nullopt;
   }
@@ -146,7 +156,17 @@ indexed_within(const core::PointIndex& index,
 }
 
 [[nodiscard]] constexpr core::MercatorDistance world_widths(double d) {
-  return *core::MercatorDistance::make(d);
+  return *core::MercatorDistance::in_world_widths(d);
+}
+
+/// The box from `west` east to `east` (across the antimeridian when east <
+/// west), north to south.
+[[nodiscard]] constexpr core::MercatorBox box_between(double west, double east,
+                                                      double north,
+                                                      double south) {
+  const double width = east >= west ? east - west : east + 1.0 - west;
+  return *core::MercatorBox::make(
+      {.west = west, .width = width, .north = north, .south = south});
 }
 
 }  // namespace mov::test

@@ -8,11 +8,13 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <numbers>
 #include <optional>
 
@@ -152,9 +154,14 @@ TEST_CASE("distance and initial_bearing: reference table",
                   .b = {.lat = -36.8485, .lon = 174.7633},
                   .meters = 2155901.303831338,
                   .bearing = 105.57565358519378},
-      // From the south pole every way is north (against the pole's meridian).
+      // From the south pole every way is north: no bearing.
       DistanceRow{.a = {.lat = -90.0, .lon = 0.0},
                   .b = {.lat = 0.0, .lon = 0.0},
+                  .meters = 10007557.221017962,
+                  .bearing = std::nullopt},
+      // To a pole there is one: due north.
+      DistanceRow{.a = {.lat = 0.0, .lon = 0.0},
+                  .b = {.lat = 90.0, .lon = 45.0},
                   .meters = 10007557.221017962,
                   .bearing = 0.0},
       // The same point, and the same pole at two longitudes.
@@ -212,22 +219,33 @@ TEST_CASE("distance uses the WGS 84 mean radius",
         Catch::Approx(8.8 * std::numbers::pi / 2.0).epsilon(1e-9));
 }
 
-TEST_CASE("initial_bearing: the compass points and the north pole",
+TEST_CASE("initial_bearing: the compass points and the poles",
           "[core][geometry][great_circle]") {
-  const Location origin = at(0.0, 0.0);
-  CHECK(degrees(core::initial_bearing(origin, at(1.0, 0.0))) == 0.0);
-  CHECK(degrees(core::initial_bearing(origin, at(0.0, 1.0))) == 90.0);
-  CHECK(degrees(core::initial_bearing(origin, at(-1.0, 0.0))) == 180.0);
-  CHECK(degrees(core::initial_bearing(origin, at(0.0, -1.0))) == 270.0);
-  // From the north pole: 180 minus the longitude difference.
-  CHECK(degrees(core::initial_bearing(at(90.0, 0.0), at(0.0, 30.0))) ==
-        Catch::Approx(150.0).margin(1e-9));
-  CHECK(degrees(core::initial_bearing(at(90.0, 0.0), at(0.0, -30.0))) ==
-        Catch::Approx(210.0).margin(1e-9));
-  // Due north just west of 0 must not come out as 360.
-  const auto north = core::initial_bearing(at(10.0, -1e-13), at(20.0, -1e-13));
-  CHECK(degrees(north) >= 0.0);
-  CHECK(degrees(north) < 360.0);
+  SECTION("the four compass points") {
+    const Location origin = at(0.0, 0.0);
+    CHECK(degrees(core::initial_bearing(origin, at(1.0, 0.0))) == 0.0);
+    CHECK(degrees(core::initial_bearing(origin, at(0.0, 1.0))) == 90.0);
+    CHECK(degrees(core::initial_bearing(origin, at(-1.0, 0.0))) == 180.0);
+    CHECK(degrees(core::initial_bearing(origin, at(0.0, -1.0))) == 270.0);
+  }
+  SECTION("none from a pole, where every way is south or every way north") {
+    CHECK(not core::initial_bearing(at(90.0, 0.0), at(0.0, 30.0)));
+    CHECK(not core::initial_bearing(at(90.0, 0.0), at(0.0, -30.0)));
+    CHECK(not core::initial_bearing(at(-90.0, 120.0), at(10.0, 0.0)));
+    CHECK(not core::initial_bearing(at(90.0, 10.0), at(90.0, -120.0)));
+  }
+  SECTION("toward a pole: due north or due south") {
+    CHECK(degrees(core::initial_bearing(at(10.0, 30.0), at(90.0, 0.0))) ==
+          Catch::Approx(0.0).margin(1e-9));
+    CHECK(degrees(core::initial_bearing(at(10.0, 30.0), at(-90.0, 0.0))) ==
+          Catch::Approx(180.0).margin(1e-9));
+  }
+  SECTION("due north just west of 0 is 0, not 360") {
+    const auto north =
+        core::initial_bearing(at(10.0, -1e-13), at(20.0, -1e-13));
+    CHECK(degrees(north) >= 0.0);
+    CHECK(degrees(north) < 360.0);
+  }
 }
 
 TEST_CASE("distance is a metric on random points",
@@ -252,21 +270,79 @@ TEST_CASE("distance is a metric on random points",
   }
 }
 
-TEST_CASE("square_root agrees between compile time and run time",
+TEST_CASE("MercatorDistance::of_pixels: an overflowing product",
+          "[core][geometry][mercator]") {
+  CHECK(core::MercatorDistance::of_pixels(1e300, 1e300).error() ==
+        core::MercatorDistanceError::not_finite);
+}
+
+TEST_CASE("square_root: correctly rounded, bit for bit std::sqrt",
           "[core][geometry]") {
+  using core::detail::correctly_rounded_square_root;
   using core::detail::square_root;
-  // The constant-evaluated Newton iteration is within one ulp of std::sqrt.
-  constexpr std::array inputs{2.0,    3.0,  0.5,  1e-10,
-                              0.0123, 7e-5, 1.75, 0x1.0p-1074};
-  constexpr std::array roots{square_root(inputs[0]), square_root(inputs[1]),
-                             square_root(inputs[2]), square_root(inputs[3]),
-                             square_root(inputs[4]), square_root(inputs[5]),
-                             square_root(inputs[6]), square_root(inputs[7])};
-  for (std::size_t i = 0; i < inputs.size(); ++i) {
-    const double expected = std::sqrt(inputs[i]);
-    CAPTURE(inputs[i], roots[i], expected);
-    CHECK(square_root(inputs[i]) == expected);
-    CHECK(std::abs(roots[i] - expected) <=
-          std::abs(std::nextafter(expected, 2.0 * expected + 1.0) - expected));
+  // What constant evaluation computes, bit for bit what std::sqrt returns.
+  const auto agrees = [](double v) {
+    return std::bit_cast<std::uint64_t>(correctly_rounded_square_root(v)) ==
+           std::bit_cast<std::uint64_t>(std::sqrt(v));
+  };
+  // CHECKs only a disagreement, so a million agreeing inputs stay cheap,
+  // and counts them for the section's own CHECK.
+  int disagreements = 0;
+  const auto check = [&agrees, &disagreements](double v) {
+    if (not agrees(v)) {
+      ++disagreements;
+      CAPTURE(v, std::sqrt(v), correctly_rounded_square_root(v));
+      CHECK(agrees(v));
+    }
+  };
+  SECTION("in constant expressions") {
+    constexpr std::array inputs{2.0,    3.0,  0.5,  1e-10,
+                                0.0123, 7e-5, 1.75, 0x1.0p-1074};
+    constexpr std::array roots{square_root(inputs[0]), square_root(inputs[1]),
+                               square_root(inputs[2]), square_root(inputs[3]),
+                               square_root(inputs[4]), square_root(inputs[5]),
+                               square_root(inputs[6]), square_root(inputs[7])};
+    for (std::size_t i = 0; i < inputs.size(); ++i) {
+      CAPTURE(inputs[i]);
+      CHECK(roots[i] == std::sqrt(inputs[i]));
+    }
+  }
+  SECTION("edges: zeros, subnormals, powers of two, the largest double") {
+    for (const double v :
+         {0.0, -0.0, 0x1.0p-1074, 0x1.0p-1073, 0x1.ffffffffffffep-1023,
+          0x0.fffffffffffffp-1022, 0x1.0p-1022, 0.25, 0.5, 1.0, 2.0, 4.0,
+          0x1.fffffffffffffp-1, 0x1.0000000000001p+0,
+          std::numeric_limits<double>::max()}) {
+      check(v);
+    }
+    CHECK(disagreements == 0);
+  }
+  SECTION("squares of doubles and their neighbors") {
+    // Roots that are representable, and the inputs an ulp either side of
+    // them, where rounding is closest to a tie.
+    SplitMix rng{1};
+    for (int i = 0; i < 100'000; ++i) {
+      const double r = 1.0 + rng.unit();
+      const double v = r * r;
+      check(v);
+      check(std::nextafter(v, 0.0));
+      check(std::nextafter(v, 8.0));
+    }
+    CHECK(disagreements == 0);
+  }
+  SECTION("random bit patterns") {
+    // Every finite positive double is equally likely: all exponents,
+    // subnormals included.
+    SplitMix rng{20261215};
+    int checked = 0;
+    while (checked < 1'000'000) {
+      const double v = std::bit_cast<double>(rng.next() >> 1U);
+      if (not core::detail::is_finite(v)) {
+        continue;
+      }
+      ++checked;
+      check(v);
+    }
+    CHECK(disagreements == 0);
   }
 }
