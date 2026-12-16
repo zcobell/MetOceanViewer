@@ -80,10 +80,14 @@ view::StationPayload payload(std::vector<io::CatalogEntry<Ndbc>> entries) {
 
 /// The id of the station a pick found.
 std::string picked_id(std::span<const PickLayer> layers,
-                      const std::optional<Pick>& p) {
-  REQUIRE(p.has_value());
-  REQUIRE(p->layer < layers.size());
-  const auto& ref = layers[p->layer].payload.get().refs()[p->feature];
+                      const std::optional<Pick>& picked) {
+  if (not picked) {
+    FAIL("nothing picked");
+    return {};
+  }
+  const Pick p = *picked;
+  REQUIRE(p.layer < layers.size());
+  const auto& ref = layers[p.layer].payload.get().refs()[p.feature];
   return std::visit(
       [](const auto& r) -> std::string {
         if constexpr (requires { r.id; }) {

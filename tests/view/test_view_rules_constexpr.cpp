@@ -17,6 +17,7 @@
 #include <optional>
 #include <ranges>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -325,16 +326,21 @@ TEST_CASE("the CO-OPS menu agrees with core::offered", "[view][menu]") {
 // ---- palette ---------------------------------------------------------------
 
 TEST_CASE("palette slots are 0 to 7", "[view][palette]") {
-  STATIC_REQUIRE(view::PaletteSlot::make(0)->index() == 0);
-  STATIC_REQUIRE(view::PaletteSlot::make(7)->index() == 7);
+  constexpr auto index_of = [](view::PaletteSlot s) { return s.index(); };
+  STATIC_REQUIRE(view::PaletteSlot::make(0).transform(index_of) == std::size_t{0});
+  STATIC_REQUIRE(view::PaletteSlot::make(7).transform(index_of) == std::size_t{7});
   STATIC_REQUIRE(not view::PaletteSlot::make(8));
-  STATIC_REQUIRE(*view::PaletteSlot::make(2) < *view::PaletteSlot::make(3));
+  STATIC_REQUIRE(view::PaletteSlot::make(2) < view::PaletteSlot::make(3));
 }
 
 namespace {
 
 constexpr view::PaletteSlot slot(std::size_t i) {
-  return *view::PaletteSlot::make(i);
+  const auto made = view::PaletteSlot::make(i);
+  if (not made) {
+    throw std::out_of_range{"no such palette slot"};
+  }
+  return *made;
 }
 
 /// The slots of n layers added one after another.
@@ -591,6 +597,7 @@ TEST_CASE("the watchdog trips when more than half the window is costly",
           "[view][frosting]") {
   constexpr auto alternating = [](int costly_every) {
     std::vector<FrameSample> s;
+    s.reserve(101);
     for (int i = 0; i < 101; ++i) {
       s.push_back(
           {.began = milliseconds{20} * i,
