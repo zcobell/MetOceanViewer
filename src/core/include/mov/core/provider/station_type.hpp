@@ -11,6 +11,7 @@
 #include <expected>
 #include <span>
 #include <string_view>
+#include <variant>
 
 #include "mov/core/enum_set.hpp"
 #include "mov/core/enum_table.hpp"
@@ -21,7 +22,8 @@
 /// the map's per-type layers show and what `stations list --type` filters
 /// by. Each type belongs to one provider. A station has one or more of its
 /// provider's types, assigned from its capabilities by station_types; a
-/// CO-OPS station that serves nothing v5 offers has none.
+/// CO-OPS station that serves nothing v5 offers has none, and no catalog
+/// keeps it (serves_anything).
 namespace mov::core {
 
 enum class StationType : std::uint8_t {
@@ -168,10 +170,32 @@ station_types_of() noexcept {
   return detail::types_of_source<P::source>;
 }
 
-enum class StationTypeTokenError : std::uint8_t {
-  unknown,         // no type has the token
-  other_provider,  // the token names another provider's type
+/// Provider P's types as a set: what `--type` filters by when not given.
+template <Provider P>
+[[nodiscard]] constexpr TypeSet every_type_of() noexcept {
+  TypeSet out;
+  for (const StationType t : station_types_of<P>()) {
+    out.insert(t);
+  }
+  return out;
+}
+
+/// No station type has the token.
+struct UnknownTypeToken {
+  friend constexpr bool operator==(UnknownTypeToken,
+                                   UnknownTypeToken) = default;
 };
+
+/// The token names a type of another provider's stations: `owner`'s.
+struct OtherProviderTypeToken {
+  DataSource owner;
+  friend constexpr bool operator==(OtherProviderTypeToken,
+                                   OtherProviderTypeToken) = default;
+};
+
+/// Why a token is not one of a provider's station types.
+using StationTypeTokenError =
+    std::variant<UnknownTypeToken, OtherProviderTypeToken>;
 
 /// Provider P's type with exactly this token (case-sensitive): the CLI's
 /// `--type` filter.
@@ -181,10 +205,10 @@ parse_station_type(std::string_view token) noexcept {
   const auto row =
       std::ranges::find(station_type_table, token, &StationTypeInfo::token);
   if (row == station_type_table.end()) {
-    return std::unexpected{StationTypeTokenError::unknown};
+    return std::unexpected{UnknownTypeToken{}};
   }
   if (row->source != P::source) {
-    return std::unexpected{StationTypeTokenError::other_provider};
+    return std::unexpected{OtherProviderTypeToken{.owner = row->source}};
   }
   return row->type;
 }
@@ -250,5 +274,15 @@ inline constexpr std::chrono::days usgs_current_within{30};
 /// with no series is not current.
 [[nodiscard]] bool usgs_site_current(const Capabilities<provider::Usgs>& caps,
                                      std::chrono::sys_days generated) noexcept;
+
+/// Whether a station serves anything v5 offers: whether it has a station
+/// type. A catalog keeps no other station (decision 91), whichever list
+/// named it; this is the CO-OPS merge's one keep rule
+/// (io::wire::coops::merge_station_lists).
+template <Provider P>
+[[nodiscard]] constexpr bool serves_anything(
+    const Capabilities<P>& caps) noexcept {
+  return not station_types(caps).empty();
+}
 
 }  // namespace mov::core

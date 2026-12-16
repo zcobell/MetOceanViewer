@@ -21,8 +21,9 @@
 namespace mov::core::coops {
 
 /// MLLW, then the tidal datums from high to low, NAVD88 and IGLD85, and the
-/// station datum last: every station serves STND, so the order always ends
-/// in a datum the station serves.
+/// station datum last. A station with an observed series serves STND and
+/// one without serves MSL (serves), so the order always holds a datum the
+/// station serves.
 inline constexpr std::array default_datum_order{
     Datum::mllw, Datum::mhhw,   Datum::mhw,    Datum::mtl, Datum::msl,
     Datum::mlw,  Datum::navd88, Datum::igld85, Datum::stnd};
@@ -31,12 +32,12 @@ static_assert(default_datum_order.size() == every_datum.size() and
               default_datum_order.back() == Datum::stnd);
 
 /// The first datum of default_datum_order the station serves (STND at
-/// worst).
+/// worst for a station with an observed series, MSL for one without).
 [[nodiscard]] constexpr Datum default_datum(
     const Capabilities<provider::Coops>& caps) noexcept {
-  return *std::ranges::find_if(default_datum_order, [&caps](Datum d) {
-    return serves(caps, d);  // STND is last and always served
-  });
+  // Found: serves holds STND or MSL, both in the order.
+  return *std::ranges::find_if(default_datum_order,
+                               [&caps](Datum d) { return serves(caps, d); });
 }
 
 /// Observed against predicted (the 6-minute grid, then hourly), observed

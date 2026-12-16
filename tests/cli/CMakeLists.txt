@@ -211,6 +211,53 @@ if(MOV_ENABLE_QT)
         STDOUT_REGEX "8729840 https://api\\.tidesandcurrents\\.noaa\\.gov/api/prod/datagetter\\?product=water_level"
         STDERR_EMPTY
     )
+    # stations list over the CO-OPS golden catalog, in each format: every
+    # type (prediction-only stations included; the JSON is the catalog
+    # itself), one type, and several (decision 70). Goldens in
+    # tests/fixtures/cli/stations/.
+    set(coops_golden "${cli_fixtures}/io/station_catalog/coops_lists.json")
+    foreach(format text csv json)
+        if(format STREQUAL "json")
+            set(all_golden "${coops_golden}")
+        else()
+            set(all_golden "${cli_fixtures}/cli/stations/coops_all.${format}")
+        endif()
+        mov_add_cli_test(
+            stations_list_all_${format}
+            CODE 0
+            ARGS stations list --provider coops --catalog "${coops_golden}" --format ${format}
+            STDOUT_FILE "${all_golden}"
+            STDERR_EMPTY
+        )
+        mov_add_cli_test(
+            stations_list_predictions_${format}
+            CODE 0
+            ARGS stations list --provider coops --catalog "${coops_golden}" --type predictions --format ${format}
+            STDOUT_FILE "${cli_fixtures}/cli/stations/coops_predictions.${format}"
+            STDERR_EMPTY
+        )
+        mov_add_cli_test(
+            stations_list_air_gap_met_${format}
+            CODE 0
+            ARGS stations list --provider coops --catalog "${coops_golden}" --type air_gap,met --format ${format}
+            STDOUT_FILE "${cli_fixtures}/cli/stations/coops_air_gap_met.${format}"
+            STDERR_EMPTY
+        )
+    endforeach()
+    mov_add_cli_test(
+        stations_list_unknown_type
+        CODE 2
+        ARGS stations list --provider coops --type tides
+        STDERR_REGEX
+            "invalid value 'tides' for --type: coops types, separated by commas: water_level, met, air_gap, predictions"
+    )
+    mov_add_cli_test(
+        stations_list_other_provider_type
+        CODE 2
+        ARGS stations list --provider coops --type water_level,buoy
+        STDERR_REGEX
+            "invalid value 'buoy' for --type: an ndbc type; coops types: water_level, met, air_gap, predictions"
+    )
     # The proj.db a package ships beside the program (decision 48): found
     # without MOV_PROJ_DATA, and used exactly, so an empty one is an error
     # even where PROJ has a copy built in (Linux, macOS). WGS 84 / UTM 15N:

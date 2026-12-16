@@ -364,7 +364,7 @@ template <> struct Capabilities<provider::Ndbc> {
 
 /// Whether the station's catalog entry offers the request: one check for the CLI and
 /// the app's picker. CO-OPS: the level kind (product, interval, predictions; hilo_only
-/// is `interval`), then the datum (STND is always offered); met needs the sensor. USGS:
+/// is `interval`), then the datum (`serves`); met needs the sensor. USGS:
 /// by parameter, parameter then statistic (00011 for continuous, a daily one for
 /// daily); by id, series then the collection of its statistic.
 [[nodiscard]] constexpr std::expected<void, coops::NotOffered> offered(const Capabilities<provider::Coops>&, const coops::Product&) noexcept;
@@ -794,9 +794,11 @@ so the CLI's `stations build` and the app's refresh share them (§6.7). A statio
 several lists is one entry: the union of its capabilities, the first record's name and
 position (water level, then met, then air gap), the join of its validity ranges, and
 its predictions from the tide-prediction list (harmonic `any_interval`, subordinate
-`hilo_only`, absent `none`). A station that offers nothing is left out (D6). The
-warnings are one `station_lists_disagree` and one `station_skipped`
-(`no_active_sensor`), each with its count.
+`hilo_only`, absent `none`). A harmonic station of that list that is in no other list is
+an entry too (D70, GC): the list's name and position, only `predictions: any_interval`,
+and its `datums.json` fetched like a gauge's. A subordinate one is left out. A station
+that offers nothing is left out (D6). The warnings are one `station_lists_disagree` and
+`station_skipped` `no_active_sensor` and `subordinate_only`, each with its count.
 
 **USGS classification.** There is no `NoData`: an empty page is a page.
 `classify_body` returns the refusal when the body is markup or its first member is
@@ -1056,7 +1058,7 @@ the map. Where the build differs from revision 2, and why: Appendix B, §5.7.
 | Header (`src/fetch/include/mov/fetch/`) | Holds |
 |---|---|
 | `origin.hpp` | `Origin` (io's) and `every_origin` |
-| `policy.hpp` | `TransportErrc`, `Verdict`, the three `classify` overloads, `reads_body`, `KeyPresence`, `Priority`, `OriginPolicy`, `policy(Origin, KeyPresence)` (§5.3) |
+| `policy.hpp` | `TransportErrc`, `Verdict`, the three `classify` overloads, `reads_body`, `KeyPresence`, `Priority`, `Host`, `host_of`, `HostPolicy`, `policy(Host, KeyPresence)` (§5.3) |
 | `retry.hpp` | `Jitter`, `RetryPolicy`, `backoff`, `retry_after`, `parse_http_date`, `format_imf_fixdate` (§5.3) |
 | `limits.hpp` | `ExchangeLimits`, `ThroughputCheck` (§5.3) |
 | `gate.hpp` | `OriginGate`, `JobId`, `Ticket`, `Admit` (§5.3) |
@@ -1099,7 +1101,7 @@ there is one `Cancelled`.
 
 **Unit labels** say which unit something happened to:
 `UnitLabel = variant<Window{range}, DayWindow{days}, Page{window, index}, NdbcFile,
-Resolution{page}, CatalogPart{index}, LatestRelease>`, with `NdbcFile =
+Resolution{page}, CatalogPart{index}, DatumsPart{index}, LatestRelease>`, with `NdbcFile =
 variant<HistoricalFile{year}, MonthlyFile{year, month}, LatestMonthFile{year, month},
 RealtimeFile{year}>`. Page and part indices start at 0. A failed fetch is
 `Failure{Error error; optional<UnitLabel> unit}`; the unit is absent when no single
@@ -1187,7 +1189,7 @@ order, whatever order the exchanges completed in.
 | `usgs::ContinuousSpec` | `DataRequest<Continuous>` → `TimeSeries` | one per (epoch, window): the resolved epochs in precedence order (the epoch begun last first, decision 37), each epoch's windows of `split(aligned(range, 1 s), 1000 d)` in time order | the window's next page, under the paging rules below |
 | `usgs::DailySpec` | `DataRequest<Daily>` → `DailySeries` | one per epoch, in precedence order (daily values have no window limit) | the next page; pages come in no time order, so the guard checks no positions |
 | `ndbc::StdMetSpec` | `core::ndbc::StdMet` → `io::Part` | one file per source in precedence order, from the range and `now` (`ndbc::initial`): `h{y}` for each year of the range before the current one, from 1970; each past month of the current year in the range; `realtime2` when the range began before `now` and ends after `now` − 45 days | after an absent file (`ndbc::fallback`): last year's `h{y}` → that year's months; a month's letter spelling → its decimal one (October to December) → the latest-month file |
-| `catalog::CoopsListsSpec`, then `CoopsDatumsSpec` | `CoopsRequest` → `ListedStations`; `DatumsRequest` → `io::CoopsCatalog` | the four station lists; then one `datums.json` per listed station | none |
+| `catalog::CoopsListsSpec`, then `CoopsDatumsSpec` | `CoopsRequest` → `ListedStations`; `DatumsRequest` → `io::CoopsCatalog` | the four station lists; then one `datums.json` per asked station (every one in a full sweep; a refresh's carry-forward, decision 89) | none |
 | `catalog::UsgsCatalogSpec` | `UsgsRequest` → `io::UsgsCatalog` | the first page of the catalog query (D33) | the next page, at most `max_usgs_catalog_pages` (16) |
 | `catalog::NdbcCatalogSpec` | `NdbcRequest` → `io::NdbcCatalog` | `activestations.xml` | none |
 | `github::ReleaseSpec` | `ReleaseRequest{optional<EntityTag>}` → `Release` | the latest release | none |
@@ -1273,17 +1275,21 @@ the origin for its `Retry-After`, else the policy's `base`, and is kept: the dat
 good. The machine also holds its own sends to a cooling origin; a hold longer than
 `max_retry_after` fails the unit `RateLimited`.
 
-**Origin limits.** `policy(Origin, KeyPresence) -> OriginPolicy{max_in_flight,
-min_spacing}`, across every job:
+**Host limits.** Admission is per server: `host_of(Origin) -> Host`, and
+`policy(Host, KeyPresence) -> HostPolicy{max_in_flight, min_spacing}`, across every job
+and every origin of the host. The two CO-OPS origins are one host
+(api.tidesandcurrents.noaa.gov): they share its places and spacing, a 429 from either
+pauses both, and an interactive `coops_data` ticket goes ahead of a background
+`coops_metadata` one. Origins stay distinct for classification and the wire.
 
-| Origin | `max_in_flight` | `min_spacing` |
-|---|---|---|
-| `coops_data`, `coops_metadata` | 2 | 200 ms |
-| `usgs` | 2 without a key, 4 with one | 0 |
-| `ndbc` | 1 | 250 ms |
-| `github` | 1 | 0 |
+| Host | Origins | `max_in_flight` | `min_spacing` |
+|---|---|---|---|
+| `coops` | `coops_data`, `coops_metadata` | 2 | 200 ms |
+| `usgs` | `usgs` | 2 without a key, 4 with one | 0 |
+| `ndbc` | `ndbc` | 1 | 250 ms |
+| `github` | `github` | 1 | 0 |
 
-**`OriginGate`** (`gate.hpp`) applies them: a second pure state machine, which the
+**`OriginGate`** (`gate.hpp`) applies them, per host: a second pure state machine, which the
 `Network` drives (§6.3). Every call takes `now` and returns the exchanges to start
 (`Admit{job, exchange}`).
 
@@ -1292,7 +1298,7 @@ min_spacing}`, across every job:
 | `enqueue(Ticket{job, exchange, origin, priority}, now)` | queues an exchange |
 | `release(job, exchange, now)` | the exchange is over, or a queued one is withdrawn |
 | `abort_job(job, now)` | withdraws every ticket of the job, queued or in flight |
-| `cool_down(origin, pause, now)` | holds the origin's tickets; the longest cool-down wins |
+| `cool_down(origin, pause, now)` | holds the tickets of the origin's host; the longest cool-down wins |
 | `set_key(KeyPresence, now)` | the new limits apply at once; queues, tickets in flight and cool-downs stay |
 | `tick(now)`, `next_wake()` | admits what spacing or a cool-down held back; when the driver must tick next |
 
@@ -1880,7 +1886,7 @@ lists' URLs.
 
 | Provider | Build |
 |---|---|
-| CO-OPS | the four station lists (water levels, met, air gap, tide predictions), merged by `io::wire::coops::merge_station_lists`; then each station's `datums.json`. A station whose datums failed is kept without a table |
+| CO-OPS | the four station lists (water levels, met, air gap, tide predictions), merged by `io::wire::coops::merge_station_lists`; then each station's `datums.json` (`FullSweep`). A station whose datums failed is kept without a table. A list of no station ("no data", or empty) is `NoData`: lost, never a catalog without its stations |
 | USGS | the map series of every site (D33), grouped into sites. Left out and counted: a series with neither a first nor a last date (`series_skipped` `no_period`, decision 45), a site left without series (`station_skipped` `no_series`), a site that repeats a series id (`station_skipped` `duplicate_series`) |
 | NDBC | `activestations.xml`: every listed station but the DART-only ones (`station_skipped` `dart_only`, decision 39) |
 
@@ -1917,9 +1923,29 @@ organization and application names, so they share it.
 | `RefreshProblem` | The catalog in use stays because |
 |---|---|
 | `fetch::Failure` | the build failed |
-| `Incomplete{failed_units}` | the lenient build lost a unit or a chain, so it is not the provider's whole list |
-| `TooFewDatumTables{current, refreshed}` | CO-OPS only: fewer than half as many stations with datum tables (rounded up); the `datums.json` exchanges failed wholesale |
+| `Incomplete{failed_units}` | the lenient build lost a unit or a chain of the provider's list, so it is not the whole list. A lost CO-OPS `datums.json` (`DatumsPart`) does not count: the station keeps its table |
+| `TooFewDatumTables{current, refreshed}` | CO-OPS only: fewer than half as many stations with datum tables (rounded up); the `datums.json` that were asked answered with no table wholesale |
 | `io::RefreshRefused` | `io::accept_refresh`: `NotNewer` (not generated strictly later) or `TooFewStations` (under half the stations, rounded up) |
+
+**A CO-OPS refresh carries the datums forward (decision 89).** Its request is
+`CoopsRequest{header, CarryForward{current}}` (`stations build` sends `FullSweep{}`).
+`CoopsBind` anti-joins the listed stations against `current`: it asks `datums.json` for a
+station new to the catalog, one without a table, and one of the refresh's slice
+(`fetch::catalog::refreshes_datums`); every other station keeps its current table and
+offered datums (`DatumsRequest::kept`). An asked station whose `datums.json` fails keeps
+them too; a new one has none, as a station with `"datums": null`. The slices: a station's
+is FNV-1a of its id modulo 6, a refresh's is its UTC day number by Fibonacci hashing
+(`floor(6 · frac(d · φ))`), so every machine asks the same sixth on a given day and no
+refresh interval, the 30-day staleness age included, returns to one slice every time
+(refreshes 1, 30 or 31 days apart cover all six within 8, 11 or 7). Once stage 1 lost a
+list, nothing is asked: `ListedStations::lost_lists` is not empty, `DatumsRequest::asked`
+is, and `CoopsDatumsSpec` (which `merges_without_data`) returns the listed stations with
+their kept tables, so stage 1's `UnitFailed` makes the refresh `Incomplete` without a
+`datums.json` sent. Only a lost list does that: `acceptable` leaves `DatumsPart` labels out
+of `Incomplete`. Against the 2026-12-16 snapshot a refresh asks 4 lists, the 133 stations
+without a table and one slice of the 1,265 with one (195 to 229): 332 to 366 requests,
+66 to 73 s at the host's 200 ms spacing, where the full sweep takes 1,402 requests and
+about 4 min 45 s (§7.1).
 
 Whether a refresh is due is `io::is_stale` (30 days). Running it at most once per
 launch is the app's (Phase 4).
@@ -1973,7 +1999,7 @@ gate. The file is a `std::shared_ptr<const core::tide::HarmonicsFile>`, immutabl
 
 | Provider | Source | Kept | Count (2026-12-13, §7.1) |
 |---|---|---|---|
-| NOAA CO-OPS | `type=waterlevels` ∪ `type=met` ∪ `type=airgap` with `expand=details,sensors`, `type=tidepredictions` for the prediction type, then `datums.json` per station | active only (D6): a station that offers nothing is left out | 378 |
+| NOAA CO-OPS | `type=waterlevels` ∪ `type=met` ∪ `type=airgap` with `expand=details,sensors`, `type=tidepredictions` for the prediction type and the harmonic stations in no other list (D70, GC), then `datums.json` per station | active only (D6): a station that offers nothing is left out, and so is a subordinate prediction station in no other list | 1,398 (2026-12-16, GC; 378 before) |
 | USGS | `combined-metadata`, `statistic_id=00011`, `parameter_code=00060,00065,62620,62619` (D33), paged | sites with ≥ 1 such series that has a period of record (D45), ended series included | 16,902 sites (v4: 10,503) |
 | NDBC | `activestations.xml` | every listed station but the DART-only ones (D39) | 1,317 (v4: 357) |
 | Harmonics (H9, not built) | the user's file | HE §9.2 | — |
@@ -1998,9 +2024,13 @@ Each provider's stations are one catalog (`io::Catalog<P>`, §4.6), in the forma
   the app, so both use one directory (N nit).
 - **Lookup:** a catalog is loaded once into an id-sorted table and searched by
   `find` (binary search), never re-parsed per lookup (B25).
-- **Refresh:** lenient and in the background. One station's failed `datums.json` keeps
-  the station without a table (N S7). A new catalog replaces the one in use only under
-  §6.7's rules, so an upstream outage cannot empty the map.
+- **Refresh:** lenient and in the background. CO-OPS carries the datum tables forward
+  (decision 89, §6.7): `datums.json` is asked for new stations, those without a table and
+  a rotating sixth of the rest, and a station whose `datums.json` fails keeps its current
+  table; only a lost station list makes the refresh incomplete, and then no `datums.json`
+  is asked. `stations build` keeps the full sweep, where a failed `datums.json` leaves the
+  station without a table (N S7). A new catalog replaces the one in use only under §6.7's
+  rules, so an upstream outage cannot empty the map.
 - **Phase 4, not built (P14):** at startup the app loads the catalog off the GUI
   thread and uses no network. It runs a refresh at most once per launch, when the
   loaded catalog is stale (`io::is_stale`, 30 days), and on the user's request.
@@ -2294,7 +2324,7 @@ then the deferred deletions flushed (`flush_deferred_deletes`).
 | `fuzz_station_catalog` | `parse(format(c)) == c` with no warning, and `format` is idempotent |
 | `fuzz_rfc3339` | error column inside the text; canonical form re-parses |
 | `fuzz_fetch_machine` (bytes → an event script) | §5.5's laws; no step after `Finish` |
-| `fuzz_fetch_gate` (bytes → a script of gate calls) | never more than `max_in_flight` per origin; starts `min_spacing` apart; nothing admitted during a cool-down; a withdrawn ticket never admitted; each ticket admitted once, in its job's order; background progressing behind interactive work; nothing left waiting that the rules allow |
+| `fuzz_fetch_gate` (bytes → a script of gate calls) | never more than `max_in_flight` per host; starts `min_spacing` apart; nothing admitted during a cool-down; a withdrawn ticket never admitted; each ticket admitted once, in its job's order; background progressing behind interactive work; nothing left waiting that the rules allow |
 | `fuzz_retry_after` | `retry_after` is nullopt or at least 1 s; an HTTP-date that parses formats as an IMF-fixdate that parses back to the same instant |
 | `fuzz_github_release` | no crash or UB; an `html_url` outside the project's releases is refused |
 | `fuzz_to_command` (arguments separated by NUL) | never crashes; a usage error renders without a control byte; parsing twice gives the same command |
@@ -3046,6 +3076,25 @@ key was used: the catalog is one request (one page), and USGS did not rate-limit
 | `noaa_coops.json.gz` | 378 (247 with a datum table; predictions: 240 `any_interval`, 4 `hilo_only`) | 122,846, 18,072 | `station_skipped` `id` ×379 (the prediction list's ids that are not station ids), `no_active_sensor` ×8; `datum_unknown` for HWI, LWI and PRVD02 | waterlevels 303 ∪ met 315 ∪ airgap 21 = 386 ids; the 8 left out are the `no_active_sensor` ones |
 | `usgs.json.gz` | 16,902 sites, 27,925 series (00060 14,318; 00065 13,432; 62620 144; 62619 31; all statistic 00011) | 7,231,831, 1,250,050 | `series_skipped` `position` ×16 (rows without geometry), `no_period` ×1,139 (decision 45); `station_skipped` `no_series` ×554 | 29,080 rows listed, 17,456 sites with a position; October's measurement was 29,017 rows of 17,438 sites (§1.2). 27,649 series are Primary; 79 sites have no Primary series; 7,588 series ended before 2026-11 and stay (D33); 11 sites belong to other agencies (`VA087-` 6, `TX071-` 3, `USCE-`, `USFS-`) |
 | `ndbc.json.gz` | 1,317 | 242,347, 38,601 | `station_skipped` `dart_only` ×40 | 1,357 listed − 40 DART-only (D39). 41002 and 42040 are present, as are the 394 stations whose every feed is `"n"`, 36 of them DART platforms with `dart="n"` (D39 keeps them). 36 four-character and 18 seven-digit ids (D38) |
+
+**Rebuilt in GC (2026-12-16 08:33–08:38 UTC):** the CO-OPS snapshot only, with
+`tools/update_station_snapshot.sh build/dev-qt/src/cli/metocean-data coops` (Debug build,
+dev container, keyless). 1,398 stations, 1,020 more than P10's 378 and none removed:
+1,023 of the tide-prediction type (`docs/gui-design.md` §5.2), the 1,020 harmonic
+stations of the prediction list that are in no other list and 3 gauges whose sensors are
+all inactive; 1,265 with a datum table (2 prediction-only stations have none, 8764311 and 9450623,
+and so serve predictions at MSL only: `core::serves`); predictions
+1,260 `any_interval`, 4 `hilo_only`. 407,228 bytes plain, 63,150 gzipped (rebuilt again
+after GC's review, the same stations: the tide-prediction list's float-precision positions
+are now the float's shortest text, 29.8127 rather than 29.812700). Build warnings:
+`station_skipped` `id` ×379, `subordinate_only` ×1,859 (2,242 type S less the 379 TEC ids
+and the 4 gauges), `no_active_sensor` ×7; `datum_unknown` for HWI, LWI and PRVD02. The
+build took 4 min 43 s (the second 4 min 48 s): 1,402 requests (4 lists, 1,398 `datums.json`) at the CO-OPS
+host's 200 ms spacing (`fetch::policy`, at most 5 starts a second) need at least 280 s,
+so the spacing, not the network, sets the time. That is the snapshot build's full sweep.
+The app's refresh carries the tables forward (decision 89, §6.7): 332 to 366 requests,
+66 to 73 s (estimated from the request count and the spacing, not measured live), against
+P10's 382 requests and 76 s.
 
 Checks: ids unique and sorted in each file; every latitude and longitude in range, none at
 (0, 0); no USGS series without a period of record and no site without series. Two builds

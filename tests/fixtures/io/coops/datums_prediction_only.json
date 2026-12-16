@@ -1,0 +1,96 @@
+{
+  "accepted": "Jul 08 2021",
+  "superseded": "",
+  "epoch": "1983-2001",
+  "units": "meters",
+  "OrthometricDatum": "NAVD88",
+  "datums": [
+    {
+      "name": "STND",
+      "description": "Station Datum",
+      "value": 0.0
+    },
+    {
+      "name": "MHHW",
+      "description": "Mean Higher-High Water",
+      "value": 9.437
+    },
+    {
+      "name": "MHW",
+      "description": "Mean High Water",
+      "value": 9.43
+    },
+    {
+      "name": "DTL",
+      "description": "Mean Diurnal Tide Level",
+      "value": 9.303
+    },
+    {
+      "name": "MTL",
+      "description": "Mean Tide Level",
+      "value": 9.315
+    },
+    {
+      "name": "MSL",
+      "description": "Mean Sea Level",
+      "value": 9.316
+    },
+    {
+      "name": "MLW",
+      "description": "Mean Low Water",
+      "value": 9.201
+    },
+    {
+      "name": "MLLW",
+      "description": "Mean Lower-Low Water",
+      "value": 9.169
+    },
+    {
+      "name": "GT",
+      "description": "Great Diurnal Range",
+      "value": 0.268
+    },
+    {
+      "name": "MN",
+      "description": "Mean Range of Tide",
+      "value": 0.229
+    },
+    {
+      "name": "DHQ",
+      "description": "Mean Diurnal High Water Inequality",
+      "value": 0.007
+    },
+    {
+      "name": "DLQ",
+      "description": "Mean Diurnal Low Water Inequality",
+      "value": 0.032
+    },
+    {
+      "name": "NAVD88",
+      "description": "North American Vertical Datum of 1988",
+      "value": 9.297
+    }
+  ],
+  "LAT": 8.891,
+  "LATdate": "20050110",
+  "LATtime": "18:12",
+  "HAT": 9.578,
+  "HATdate": "20251012",
+  "HATtime": "11:54",
+  "min": null,
+  "mindate": "",
+  "mintime": "",
+  "max": null,
+  "maxdate": "",
+  "maxtime": "",
+  "disclaimers": {
+    "disclaimers": [],
+    "self": null
+  },
+  "DatumAnalysisPeriod": [
+    "12/01/2019 - 06/30/2020"
+  ],
+  "NGSLink": "",
+  "ctrlStation": "8770520 Rainbow Bridge, TX",
+  "self": "https://api.tidesandcurrents.noaa.gov/mdapi/prod/webapi/stations/8769858/datums.json"
+}

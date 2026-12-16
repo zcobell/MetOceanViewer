@@ -29,6 +29,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
@@ -299,8 +300,16 @@ TEST_CASE("the worked example of the spec reads and writes back unchanged",
   REQUIRE(read.has_value());
   CHECK(read->warnings.empty());
   const auto& c = std::get<io::CoopsCatalog>(read->value);
-  CHECK(c.size() == 3);
+  CHECK(c.size() == 4);
   CHECK(cat::format(c) == text);
+
+  // A prediction-only station (decision 70): no record dates, no sensors.
+  const auto* sabine = c.find(cat::id_of<Coops>("8769858"));
+  REQUIRE(sabine != nullptr);
+  CHECK(sabine->station.validity == mov::core::ValidRange{});
+  CHECK(sabine->caps.observed.empty());
+  CHECK(sabine->caps.predictions == cc::Predictions::any_interval);
+  CHECK(sabine->caps.datums.has_value());
 
   const auto* pensacola_entry = c.find(cat::id_of<Coops>("8729840"));
   REQUIRE(pensacola_entry != nullptr);

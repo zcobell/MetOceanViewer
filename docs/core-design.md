@@ -629,7 +629,9 @@ is unrepresentable rather than checked.
   `usgs::NotOffered {parameter, statistic, series}`). The CO-OPS `offered` is constexpr
   and checks the level kind (`product` when the station has no water level, `interval`
   when it lacks the series or has only high/low predictions, `predictions`), then the
-  datum, with STND always offered (every station serves its station datum); met needs
+  datum (`serves`: a station with an observed series serves STND, listed or not, and
+  its listed datums; one without serves exactly its table's datums, or MSL alone when it
+  has no table, because the data API refuses STND and the listed datums there); met needs
   the sensor. The USGS `offered` checks the parameter, then the statistic (00011 for
   continuous, a daily one for daily), or by id the series and then its collection. It
   answers for whatever set it is given: the station catalog holds only the D33 map

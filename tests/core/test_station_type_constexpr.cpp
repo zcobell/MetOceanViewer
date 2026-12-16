@@ -27,9 +27,11 @@ using coops::Met;
 using coops::Observed;
 using coops::Predictions;
 using core::DataSource;
+using core::OtherProviderTypeToken;
 using core::StationType;
 using core::StationTypeTokenError;
 using core::TypeSet;
+using core::UnknownTypeToken;
 using CoopsCaps = core::Capabilities<provider::Coops>;
 using UsgsCaps = core::Capabilities<provider::Usgs>;
 using NdbcCaps = core::Capabilities<provider::Ndbc>;
@@ -112,6 +114,46 @@ TEST_CASE("the type table names each type once, by provider",
       std::array{StationType::ndbc_buoy, StationType::ndbc_fixed}));
   // A harmonics file has no station types (yet: H9).
   STATIC_REQUIRE(core::station_types_of<provider::Harmonics>().empty());
+
+  // every_type_of: the same types as a set.
+  STATIC_REQUIRE(core::every_type_of<provider::Coops>() ==
+                 TypeSet{StationType::coops_water_level, StationType::coops_met,
+                         StationType::coops_air_gap,
+                         StationType::coops_predictions});
+  STATIC_REQUIRE(core::every_type_of<provider::Usgs>() ==
+                 TypeSet{StationType::usgs_stream});
+  STATIC_REQUIRE(core::every_type_of<provider::Ndbc>() ==
+                 TypeSet{StationType::ndbc_buoy, StationType::ndbc_fixed});
+  STATIC_REQUIRE(core::every_type_of<provider::Harmonics>().empty());
+}
+
+TEST_CASE("a station serves something exactly when it has a type",
+          "[core][station_type][constexpr]") {
+  // Decision 91: the catalogs' one keep rule.
+  STATIC_REQUIRE(
+      core::serves_anything(coops_caps({.observed = true,
+                                        .met = false,
+                                        .air_gap = false,
+                                        .predictions = Predictions::none})));
+  STATIC_REQUIRE(core::serves_anything(
+      coops_caps({.observed = false,
+                  .met = false,
+                  .air_gap = false,
+                  .predictions = Predictions::any_interval})));
+  // No sensor: subordinate (high and low waters only) or no predictions.
+  STATIC_REQUIRE(not core::serves_anything(
+      coops_caps({.observed = false,
+                  .met = false,
+                  .air_gap = false,
+                  .predictions = Predictions::hilo_only})));
+  STATIC_REQUIRE(not core::serves_anything(
+      coops_caps({.observed = false,
+                  .met = false,
+                  .air_gap = false,
+                  .predictions = Predictions::none})));
+  // A USGS site and an NDBC station always have a type.
+  STATIC_REQUIRE(core::serves_anything(UsgsCaps{}));
+  STATIC_REQUIRE(core::serves_anything(NdbcCaps{}));
 }
 
 TEST_CASE("a type token parses back for its provider only",
@@ -126,15 +168,17 @@ TEST_CASE("a type token parses back for its provider only",
     return parsed == t;
   }));
   STATIC_REQUIRE(core::parse_station_type<provider::Usgs>("met") ==
-                 std::unexpected{StationTypeTokenError::other_provider});
+                 std::unexpected{StationTypeTokenError{OtherProviderTypeToken{
+                     .owner = core::DataSource::noaa_coops}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Coops>("buoy") ==
-                 std::unexpected{StationTypeTokenError::other_provider});
+                 std::unexpected{StationTypeTokenError{
+                     OtherProviderTypeToken{.owner = core::DataSource::ndbc}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Coops>("Met") ==
-                 std::unexpected{StationTypeTokenError::unknown});
+                 std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Coops>("") ==
-                 std::unexpected{StationTypeTokenError::unknown});
+                 std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Ndbc>("buoys") ==
-                 std::unexpected{StationTypeTokenError::unknown});
+                 std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
 }
 
 TEST_CASE("CO-OPS types follow the sensors; predictions only without one",
