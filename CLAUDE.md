@@ -93,8 +93,8 @@ tools/dev/run.sh cmake --workflow --preset asan       # ASan + UBSan
 tools/dev/run.sh cmake --workflow --preset fuzz       # Clang libFuzzer targets, MOV_FUZZ_SECONDS each
 tools/dev/run.sh cmake --workflow --preset release    # as shipped (no stdlib hardening)
 tools/dev/run.sh cmake --workflow --preset coverage   # report in build/coverage/coverage-report/;
-                                                      # fails < 80% lines overall or < 90% in src/core, src/io, src/fetch
-tools/dev/run.sh cmake --workflow --preset coverage-qt  # the same with the Qt layers (providers) measured too
+                                                      # fails < 80% lines overall or < 90% in src/core, src/io, src/fetch, src/view
+tools/dev/run.sh cmake --workflow --preset coverage-qt  # the same with the Qt layers measured too (providers, app: 80% each)
 tools/dev/run.sh ctest --preset dev -R <regex>        # rerun selected tests
 # Live provider APIs (label live, excluded by every preset; a preset's filter also applies
 # to -L, so run by build directory):
@@ -140,10 +140,13 @@ tools/dev/run.sh pre-commit run --all-files
   `mov_add_module(<layer> SOURCES ... PUBLIC_LINK ... PRIVATE_LINK ...)` in
   `src/<layer>/CMakeLists.txt`; headers go in `src/<layer>/include/mov/<layer>/`.
   The configure fails if a layer links upward, a Qt-free layer (core, io,
-  fetch, view) links Qt, or app links a Qt module of
-  `MOV_LAYER_app_QT_FORBIDDEN` (Gui, Qml, Quick, ...: app is Qt Core and
-  Concurrent only); the `qt_free_sources` and `app_qt_includes` tests
-  (`cmake/CheckQtIncludes.cmake`) fail on such an `#include`. app's headers
+  fetch, view) links Qt, view links providers, or app links a Qt module of
+  `MOV_LAYER_app_QT_FORBIDDEN` (Gui, Qml, Quick, ...). A layer's suffixed
+  targets (`mov_ui_qml`) count as the layer. The `qt_free_sources` test
+  (`cmake/CheckQtIncludes.cmake`) fails on a Qt `#include` in a Qt-free
+  layer, and `app_qt_includes` on a module-qualified include in `src/app`
+  or `tests/app` of a module outside `MOV_LAYER_app_QT_ALLOWED` (Core,
+  Concurrent); `tests/app` is held to app's link rule too. app's headers
   carry no QML macros: `src/ui/qml_types/` registers its types with
   `QML_FOREIGN` (docs/gui-design.md §3.2).
 - Tests: one Catch2 executable per module under `tests/<module>/`, added with
@@ -158,8 +161,11 @@ tools/dev/run.sh pre-commit run --all-files
   `mov::test::drive_until` (`mov/test/qt_drive.hpp`). QML is tested with
   `mov::test::QuickHarness` (`mov/test/quick_harness.hpp`; not Qt Quick Test
   nor QTest's event helpers): a component in a fresh engine, events sent to
-  its window, the accessibility tree as text. Test-only QML goes in the
+  its window, the accessibility tree as text; a QML warning fails the test
+  (`mov/test/qml_warnings.hpp`). Test-only QML goes in the
   `MetOceanViewerTests` module (`tests/ui/qml/`), linted with the app's QML.
+  App tests take their time from `mov::test::ManualTime`
+  (`mov::test_manual_time`), both Clock and TimerSource.
 - Source gates (ctest, each with a `_rejects_violations` twin over
   `tests/cmake/`): `no_blocking_calls` (no nested event loop or blocking
   wait), `no_ignore_ssl_errors`, `third_party_include_gate` (nlohmann/json and

@@ -8,6 +8,22 @@
 // foreign declarations, compiled into the MetOceanViewer module, register
 // them. The type registrar finds the types in mov_app's metatypes
 // (qt_extract_metatypes in src/app/CMakeLists.txt).
+//
+// Exposing another app type to QML:
+//  1. In its app header, Q_OBJECT (an object type) or Q_GADGET (a value
+//     type). An object type is not final: QML's registration derives from
+//     it.
+//  2. List the header in mov_app's SOURCES (src/app/CMakeLists.txt):
+//     AUTOMOC does not scan include/ by itself, and without moc the type
+//     has no metatype for the registrar to find.
+//  3. Add a <Name>Foreign struct here: QML_FOREIGN(mov::app::<Name>) with
+//     QML_NAMED_ELEMENT and QML_UNCREATABLE for an object type the
+//     composition makes, or QML_VALUE_TYPE(<lowerName>) and
+//     QML_STRUCTURED_VALUE for a value type.
+//  4. A value type's fields are Q_PROPERTY(... MEMBER ... FINAL), and it
+//     has operator==, which QML uses to compare values.
+//  5. Add a line to a probe in tests/ui/qml/ForeignTypesProbe.qml that uses
+//     the type, so qmllint and tests/ui/test_app_types.cpp see it resolve.
 
 #include <QtQmlIntegration/qqmlintegration.h>
 

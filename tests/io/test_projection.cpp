@@ -472,20 +472,27 @@ TEST_CASE("the database used is the configured directory's proj.db",
 
 // The packaged-database startup step of the application and metocean-data:
 // a directory counts only when it holds a proj.db file.
-TEST_CASE("configure_packaged_projection_data takes a directory with proj.db",
+TEST_CASE("use_projection_data_dir_if_present takes a directory with proj.db",
           "[io][projection][database]") {
+  using mov::io::use_projection_data_dir_if_present;
   const mov::test::ScratchDir empty;
-  CHECK_FALSE(mov::io::configure_packaged_projection_data(empty.path()));
-  CHECK_FALSE(
-      mov::io::configure_packaged_projection_data(empty / "does-not-exist"));
-  // A directory named proj.db is no database.
-  std::filesystem::create_directory(empty / "proj.db");
-  CHECK_FALSE(mov::io::configure_packaged_projection_data(empty.path()));
+  SECTION("an empty directory") {
+    CHECK_FALSE(use_projection_data_dir_if_present(empty.path()));
+  }
+  SECTION("a directory that does not exist") {
+    CHECK_FALSE(use_projection_data_dir_if_present(empty / "does-not-exist"));
+  }
+  SECTION("a directory named proj.db is no database") {
+    std::filesystem::create_directory(empty / "proj.db");
+    CHECK_FALSE(use_projection_data_dir_if_present(empty.path()));
+  }
 #if defined(MOV_TEST_PROJ_DATA_DIR)
-  // The build's own database, so the setting (first call wins) is the one
-  // the other cases use anyway.
-  const std::filesystem::path shipped{MOV_TEST_PROJ_DATA_DIR};
-  CHECK(mov::io::configure_packaged_projection_data(shipped) == shipped);
+  SECTION("the build's own database") {
+    // The setting (first call wins) is then the one the other cases use
+    // anyway.
+    CHECK(use_projection_data_dir_if_present(
+        std::filesystem::path{MOV_TEST_PROJ_DATA_DIR}));
+  }
 #endif
 }
 

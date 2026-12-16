@@ -9,12 +9,13 @@
 
 #include "mov/app/timer.hpp"
 #include "mov/core/time.hpp"
+#include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
 
 using namespace std::chrono_literals;
-using mov::app::ManualTimerSource;
 using mov::app::QtTimerSource;
 using mov::app::Timer;
+using mov::test::ManualTime;
 
 namespace {
 
@@ -24,11 +25,11 @@ constexpr mov::core::Time start{std::chrono::sys_days{
 
 }  // namespace
 
-// ---- ManualTimerSource
-// -------------------------------------------------------
+// ---- mov::test::ManualTime (tests/support), the app tests' time ----------
 
-TEST_CASE("Manual time stands still until it is advanced", "[app][timer]") {
-  ManualTimerSource time{start};
+TEST_CASE("Manual time stands still until it is advanced",
+          "[app][manual_time]") {
+  ManualTime time{start};
   CHECK(time.now() == start);
   time.advance(1500ms);
   CHECK(time.now() == start + 1500ms);
@@ -38,8 +39,8 @@ TEST_CASE("Manual time stands still until it is advanced", "[app][timer]") {
 }
 
 TEST_CASE("Manual timers fire in order of due time, then of start",
-          "[app][timer]") {
-  ManualTimerSource time{start};
+          "[app][manual_time]") {
+  ManualTime time{start};
   std::vector<std::string> fired;
   std::vector<mov::core::Time> seen_at;
   const auto record = [&](const std::string& name) {
@@ -72,8 +73,8 @@ TEST_CASE("Manual timers fire in order of due time, then of start",
   CHECK(time.active_timers() == 0);
 }
 
-TEST_CASE("A manual timer fires once per start", "[app][timer]") {
-  ManualTimerSource time{start};
+TEST_CASE("A manual timer fires once per start", "[app][manual_time]") {
+  ManualTime time{start};
   int count = 0;
   const auto timer = time.make_timer([&count] { ++count; });
   CHECK_FALSE(timer->active());
@@ -88,8 +89,8 @@ TEST_CASE("A manual timer fires once per start", "[app][timer]") {
 }
 
 TEST_CASE("Restarting a manual timer moves its deadline; stopping drops it",
-          "[app][timer]") {
-  ManualTimerSource time{start};
+          "[app][manual_time]") {
+  ManualTime time{start};
   int count = 0;
   const auto timer = time.make_timer([&count] { ++count; });
   timer->start(100ms);
@@ -109,8 +110,9 @@ TEST_CASE("Restarting a manual timer moves its deadline; stopping drops it",
   CHECK_FALSE(timer->active());
 }
 
-TEST_CASE("A negative delay makes a manual timer due now", "[app][timer]") {
-  ManualTimerSource time{start};
+TEST_CASE("A negative delay makes a manual timer due now",
+          "[app][manual_time]") {
+  ManualTime time{start};
   int count = 0;
   const auto timer = time.make_timer([&count] { ++count; });
   timer->start(-5s);
@@ -120,8 +122,8 @@ TEST_CASE("A negative delay makes a manual timer due now", "[app][timer]") {
 }
 
 TEST_CASE("A manual timer's callback may restart, start or destroy timers",
-          "[app][timer]") {
-  ManualTimerSource time{start};
+          "[app][manual_time]") {
+  ManualTime time{start};
   std::vector<mov::core::Time> ticks;
   std::unique_ptr<Timer> ticker;
   ticker = time.make_timer([&] {
@@ -147,11 +149,11 @@ TEST_CASE("A manual timer's callback may restart, start or destroy timers",
 }
 
 TEST_CASE("Destroying a manual timer stops it; it may outlive the source",
-          "[app][timer]") {
+          "[app][manual_time]") {
   int count = 0;
   std::unique_ptr<Timer> survivor;
   {
-    ManualTimerSource time{start};
+    ManualTime time{start};
     auto timer = time.make_timer([&count] { ++count; });
     timer->start(10ms);
     timer.reset();
@@ -167,10 +169,29 @@ TEST_CASE("Destroying a manual timer stops it; it may outlive the source",
   CHECK_FALSE(survivor->active());
 }
 
-// ---- QtTimerSource
-// -----------------------------------------------------------
+TEST_CASE("Manual time never goes back when a callback advances it",
+          "[app][manual_time]") {
+  ManualTime time{start};
+  std::vector<mov::core::Time> seen_at;
+  const auto early = time.make_timer([&] {
+    seen_at.push_back(time.now());
+    time.advance(500ms);  // re-entrant: moves the clock past `later`
+  });
+  const auto later = time.make_timer([&] { seen_at.push_back(time.now()); });
+  early->start(100ms);
+  later->start(200ms);
 
-TEST_CASE("A Qt timer fires once from the event loop", "[app][timer][qt]") {
+  time.advance(300ms);
+  // `later` fired in the inner call, at its due time; the outer call ends
+  // at the inner call's end, not at its own earlier one.
+  CHECK(seen_at == std::vector{start + 100ms, start + 200ms});
+  CHECK(time.now() == start + 600ms);
+  CHECK(time.active_timers() == 0);
+}
+
+// ---- QtTimerSource, the application's timers ------------------------------
+
+TEST_CASE("A Qt timer fires once from the event loop", "[app][timer]") {
   QtTimerSource source;
   int count = 0;
   const auto timer = source.make_timer([&count] { ++count; });
@@ -185,7 +206,7 @@ TEST_CASE("A Qt timer fires once from the event loop", "[app][timer][qt]") {
 }
 
 TEST_CASE("A stopped Qt timer does not fire; a negative delay is zero",
-          "[app][timer][qt]") {
+          "[app][timer]") {
   QtTimerSource source;
   int stopped_count = 0;
   int negative_count = 0;
@@ -200,7 +221,7 @@ TEST_CASE("A stopped Qt timer does not fire; a negative delay is zero",
 }
 
 TEST_CASE("A Qt timer's callback may restart or destroy its timer",
-          "[app][timer][qt]") {
+          "[app][timer]") {
   QtTimerSource source;
   int ticks = 0;
   std::unique_ptr<Timer> ticker;

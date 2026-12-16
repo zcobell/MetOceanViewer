@@ -4,18 +4,10 @@
 #pragma once
 
 #include <chrono>
-#include <cstddef>
 #include <functional>
 #include <memory>
 
-#include "mov/app/clock.hpp"
-#include "mov/core/time.hpp"
-
 namespace mov::app {
-
-namespace detail {
-struct ManualTime;
-}  // namespace detail
 
 /// A single-shot timer made by a TimerSource. It calls its callback on the
 /// thread that made it, from the event loop, once per start(). Destroying
@@ -39,9 +31,8 @@ class Timer {
 };
 
 /// Makes the timers of the view-models that wait (docs/gui-design.md
-/// §4.11): a fetch's stall, a toast's expiry, the settings writer's
-/// debounce, the camera's settle. The app's is QtTimerSource; tests use
-/// ManualTimerSource, so no test depends on wall time.
+/// §4.11). The application's is QtTimerSource; tests use
+/// mov::test::ManualTime (tests/support), so no test depends on wall time.
 class TimerSource {
  public:
   TimerSource() = default;
@@ -51,44 +42,17 @@ class TimerSource {
   TimerSource& operator=(TimerSource&&) = delete;
   virtual ~TimerSource() = default;
 
-  /// A stopped timer that calls `fired` each time it fires. The timer may
+  /// A stopped timer that calls `on_fire` each time it fires. The timer may
   /// outlive the source.
   [[nodiscard]] virtual std::unique_ptr<Timer> make_timer(
-      std::function<void()> fired) = 0;
+      std::function<void()> on_fire) = 0;
 };
 
 /// Timers on QTimer: the event loop of the calling thread fires them.
 class QtTimerSource final : public TimerSource {
  public:
   [[nodiscard]] std::unique_ptr<Timer> make_timer(
-      std::function<void()> fired) override;
-};
-
-/// Time for tests: a clock that stands still and timers that fire only
-/// inside advance(), with no event loop. Being both the Clock and the
-/// TimerSource of the code under test, its readings and its timers agree.
-class ManualTimerSource final : public TimerSource, public Clock {
- public:
-  explicit ManualTimerSource(core::Time start);
-
-  [[nodiscard]] std::unique_ptr<Timer> make_timer(
-      std::function<void()> fired) override;
-
-  [[nodiscard]] core::Time now() const override;
-
-  /// Moves the clock `by` forward (a negative `by` is zero: time never goes
-  /// back), firing each timer that falls due on the way, in order of due
-  /// time, then of start. During a callback now() is that timer's due time.
-  /// A timer a callback starts fires in the same call if it falls due by
-  /// the end.
-  void advance(std::chrono::milliseconds by);
-
-  /// The timers started and not yet fired, stopped or destroyed.
-  [[nodiscard]] std::size_t active_timers() const;
-
- private:
-  // Shared with the timers, which may outlive the source.
-  std::shared_ptr<detail::ManualTime> time_;
+      std::function<void()> on_fire) override;
 };
 
 }  // namespace mov::app

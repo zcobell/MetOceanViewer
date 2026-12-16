@@ -5,21 +5,31 @@
 
 #include <QObject>
 
+#include "mov/app/clock.hpp"
+#include "mov/app/timer.hpp"
+
 namespace mov::app {
 
-/// What the QML window sees: the root window takes it as its required
-/// property `appState`, and each panel the view-models it uses
-/// (docs/gui-design.md §4.1, S2). Composition only: it owns the view-models
-/// and holds no logic, no state of its own and no reference to AppServices.
-/// It is destroyed after the QML engine and before AppServices. Registered
-/// for QML by ui as the uncreatable type `AppState`
+/// What AppState may pass to the view-models it builds: references into
+/// AppServices, which outlives AppState. A view-model takes only the ones
+/// it uses. A service joins this list when the first view-model needs it.
+struct AppStateServices {
+  Clock& clock;
+  TimerSource& timer_source;
+};
+
+/// What the QML window sees (docs/gui-design.md §4.1): the root window takes
+/// it as its required property `appState`. Composition only: it will own
+/// the view-models and holds no logic and no state of its own. Its owner,
+/// ui::CompositionRoot, destroys it after the QML engine and before
+/// AppServices. Registered for QML by ui as the uncreatable type `AppState`
 /// (src/ui/qml_types/app_types.hpp). Not final: QML's registration derives
 /// from every registered object type, creatable or not.
 class AppState : public QObject {
   Q_OBJECT
 
  public:
-  AppState();
+  explicit AppState(AppStateServices services);
   AppState(const AppState&) = delete;
   AppState& operator=(const AppState&) = delete;
   AppState(AppState&&) = delete;

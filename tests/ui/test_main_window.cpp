@@ -8,10 +8,7 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QImage>
-#include <QList>
 #include <QObject>
-#include <QQmlEngine>
-#include <QQmlError>
 #include <QQuickWindow>
 #include <QString>
 #include <QUrl>
@@ -19,11 +16,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdlib>
+#include <string>
 #include <utility>
 
 #include "maplibre_provider.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
 
 using namespace std::chrono_literals;
@@ -33,27 +33,22 @@ namespace {
 // The background colour of tests/fixtures/ui/background-style.json.
 const QColor fixture_background{0x12, 0xab, 0x34};
 
-// Loads the composition's main window and fails the test on every QML
-// warning, reported as it happens: to QML, a binding that fails at run time
-// (an unresolved type, an undefined property) is only a warning.
-QQuickWindow& load_main_window(mov::ui::Composition& composition,
+// Loads the composition root's main window and waits until it is exposed.
+// The caller holds a mov::test::QmlWarnings on root.engine(), so every QML
+// warning fails the test.
+QQuickWindow& load_main_window(mov::ui::CompositionRoot& root,
                                const QVariantMap& properties = {}) {
-  QObject::connect(
-      &composition.engine(), &QQmlEngine::warnings,
-      [](const QList<QQmlError>& warnings) {
-        for (const QQmlError& warning : warnings) {
-          FAIL_CHECK("QML warning: " << warning.toString().toStdString());
-        }
-      });
-  REQUIRE(composition.load_main_window(properties));
-  auto* const window = qobject_cast<QQuickWindow*>(
-      composition.engine().rootObjects().constFirst());
-  REQUIRE(window != nullptr);
-  // The window's required property is the composition's AppState.
-  REQUIRE(window->property("appState").value<QObject*>() ==
-          &composition.state());
-  REQUIRE(mov::test::drive_until([window] { return window->isExposed(); }, 5s));
-  return *window;
+  const auto loaded = root.load_main_window(properties);
+  INFO((loaded ? QString{} : loaded.error()).toStdString());
+  REQUIRE(loaded.has_value());
+  QQuickWindow& window = **loaded;
+  // The window's required property is the root's AppState.
+  const std::string state_property{
+      mov::ui::app_identity::main_window_state_property};
+  REQUIRE(window.property(state_property.c_str()).value<QObject*>() ==
+          &root.state());
+  REQUIRE(mov::test::drive_until([&window] { return window.isExposed(); }, 5s));
+  return window;
 }
 
 // Waits until the Qt Location Map (MapView.map) is ready: the plugin has
@@ -122,14 +117,19 @@ bool same_colour(const QColor& a, const QColor& b) {
 TEST_CASE("The main window renders its map with MapLibre") {
   mov::test::require_maplibre_provider();
 
-  mov::ui::Composition composition;
+  mov::ui::CompositionRoot root;
+  const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
           QString::fromStdString(
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   QQuickWindow& window =
-      load_main_window(composition, {{QStringLiteral("basemapStyle"), style}});
+      load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
+  // One main window per root.
+  const auto again = root.load_main_window();
+  REQUIRE_FALSE(again.has_value());
+  CHECK(again.error().contains(QStringLiteral("loaded already")));
   wait_for_map(window);
 
   // Sample from mapReady on. With this static style MapLibre draws the
@@ -159,8 +159,9 @@ TEST_CASE("The main window renders its map with MapLibre") {
 // an empty map and still passes.
 TEST_CASE("Screenshot of the main window with the default basemap",
           "[screenshot]") {
-  mov::ui::Composition composition;
-  QQuickWindow& window = load_main_window(composition);
+  mov::ui::CompositionRoot root;
+  const mov::test::QmlWarnings warnings{root.engine()};
+  QQuickWindow& window = load_main_window(root);
   wait_for_map(window);
   if (not wait_for_settled_frames(window, 20s)) {
     WARN("The map was still changing after 20 s");

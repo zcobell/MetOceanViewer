@@ -2,7 +2,7 @@
 # Copyright (c) 2026 Zach Cobell
 
 # The Qt Quick shell:
-#   mov_ui          the composition (Composition, run_application), startup
+#   mov_ui          the composition (CompositionRoot, run_application), startup
 #                   code and the --self-test, shared by the app and the Qt
 #                   tests
 #   mov_ui_qml      QML module "MetOceanViewer" (qml/)

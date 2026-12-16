@@ -10,13 +10,20 @@
 
 namespace mov::app {
 
-MonotonicClock::MonotonicClock(std::optional<core::Time> start)
-    : created_{std::chrono::steady_clock::now()},
-      base_{start.value_or(
-          std::chrono::time_point_cast<std::chrono::milliseconds>(
-              std::chrono::system_clock::now()))} {}
+namespace {
 
-core::Time MonotonicClock::now() const {
+[[nodiscard]] core::Time system_now() {
+  return std::chrono::time_point_cast<std::chrono::milliseconds>(
+      std::chrono::system_clock::now());
+}
+
+}  // namespace
+
+SteadyWallClock::SteadyWallClock(std::optional<core::Time> start)
+    : created_{std::chrono::steady_clock::now()},
+      base_{start ? *start : system_now()} {}
+
+core::Time SteadyWallClock::now() const {
   return base_ + std::chrono::duration_cast<std::chrono::milliseconds>(
                      std::chrono::steady_clock::now() - created_);
 }

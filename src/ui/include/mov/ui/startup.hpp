@@ -12,7 +12,9 @@ namespace mov::ui {
 
 /// Makes Qt Quick render with the graphics API MapLibre Native Qt was built
 /// for (chosen per platform in cmake/vcpkg-ports/maplibre-native-qt/
-/// portfile.cmake). Must run before the QGuiApplication exists.
+/// portfile.cmake). Qt requires it before the first QQuickWindow; the
+/// application and the Qt tests call it first in main(), before the
+/// QGuiApplication, as Qt's documentation advises.
 void select_graphics_api();
 
 /// Sets the application identity (names, organization, desktop file name,
@@ -24,8 +26,13 @@ void set_application_metadata();
 /// The directory a package ships proj.db in: app_identity::proj_data_dir
 /// relative to the executable (share/metoceanviewer/proj beside bin/, or
 /// Resources/proj in a macOS bundle; the build tree has the same layout).
-/// The startup step io::configure_packaged_projection_data takes it. Must
-/// run after the QGuiApplication exists.
+/// Must run after the QGuiApplication exists.
 [[nodiscard]] std::filesystem::path packaged_projection_data_dir();
+
+/// The process-wide steps once the QGuiApplication exists, shared by
+/// run_application and the Qt tests' main(): set_application_metadata(),
+/// then PROJ pointed at packaged_projection_data_dir() if it holds a
+/// proj.db (io::use_projection_data_dir_if_present).
+void prepare_process();
 
 }  // namespace mov::ui

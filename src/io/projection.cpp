@@ -170,14 +170,13 @@ void set_projection_data_dir(const std::filesystem::path& dir) {
   });
 }
 
-std::optional<std::filesystem::path> configure_packaged_projection_data(
-    const std::filesystem::path& dir) {
+bool use_projection_data_dir_if_present(const std::filesystem::path& dir) {
   std::error_code ignored;
   if (not std::filesystem::is_regular_file(dir / "proj.db", ignored)) {
-    return std::nullopt;
+    return false;
   }
   set_projection_data_dir(dir);
-  return dir;
+  return true;
 }
 
 std::optional<std::filesystem::path> projection_database_path() {

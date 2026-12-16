@@ -6,12 +6,13 @@ import MetOceanViewer
 
 // app's types as QML sees them (src/ui/qml_types/app_types.hpp): the object
 // type AppState as a required property, and the structured value type
-// geoPoint written as a JavaScript object, as the map will hand positions
-// to the app.
+// geoPoint written as a JavaScript object, kept in a property and passed to
+// a C++ method, as the map will hand positions to the app.
 Item {
     id: probe
 
     required property AppState appState
+    required property PointSink sink
 
     property geoPoint home: ({
             lat: 34.0,
@@ -24,6 +25,20 @@ Item {
             lat: latitude,
             lon: longitude
         };
+    }
+
+    function tap(latitude: real, longitude: real) {
+        probe.sink.tapAt({
+            lat: latitude,
+            lon: longitude
+        });
+    }
+
+    // An object without `lon`: the field keeps its default.
+    function tapLatitudeOnly(latitude: real) {
+        probe.sink.tapAt({
+            lat: latitude
+        });
     }
 
     width: 10

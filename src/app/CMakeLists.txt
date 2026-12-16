@@ -3,9 +3,10 @@
 
 # mov_app: the application's state and orchestration on Qt Core
 # (docs/gui-design.md §3, §4): AppState and the view-models, AppServices,
-# the clock and timers. No Qt Gui, Qml or Quick, linked or included
-# (MOV_LAYER_app_QT_FORBIDDEN in cmake/Layering.cmake; the app_qt_includes
-# test), so app and its tests build against Qt Core and Concurrent alone.
+# the clock and timers. It links none of the Qt modules of
+# MOV_LAYER_app_QT_FORBIDDEN (Gui, Qml, Quick, ...) and includes by module
+# path only those of MOV_LAYER_app_QT_ALLOWED (Core, Concurrent; the
+# app_qt_includes test), both in cmake/Layering.cmake.
 # Its headers carry no QML macros: ui registers the types QML sees
 # (src/ui/qml_types/), finding them in the metatypes extracted here.
 # Built with the Qt layers (MOV_ENABLE_QT).

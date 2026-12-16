@@ -8,14 +8,11 @@
 #include <QGuiApplication>
 #include <catch2/catch_session.hpp>
 
-#include "mov/io/projection.hpp"
 #include "mov/ui/startup.hpp"
 
 int main(int argc, char* argv[]) {
   mov::ui::select_graphics_api();
   const QGuiApplication app(argc, argv);
-  mov::ui::set_application_metadata();
-  mov::io::configure_packaged_projection_data(
-      mov::ui::packaged_projection_data_dir());
+  mov::ui::prepare_process();
   return Catch::Session().run(argc, argv);
 }

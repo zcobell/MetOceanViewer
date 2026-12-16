@@ -198,22 +198,20 @@ if(MOV_ENABLE_QT)
 endif()
 
 # The Qt-free layers (core, io, fetch, view) stay Qt-free at the source level
-# too, and app includes no Qt module it may not link; cmake/Layering.cmake
-# guards the link level.
+# too; cmake/Layering.cmake guards the link level.
 mov_qt_free_source_dirs(qt_free_dirs)
 add_test(
     NAME qt_free_sources
     COMMAND ${CMAKE_COMMAND} "-DMOV_SOURCE_DIRS=${qt_free_dirs}" -P "${PROJECT_SOURCE_DIR}/cmake/CheckQtIncludes.cmake"
 )
-if(TARGET mov_app)
-    add_test(
-        NAME app_qt_includes
-        COMMAND
-            ${CMAKE_COMMAND} "-DMOV_SOURCE_DIRS=${PROJECT_SOURCE_DIR}/src/app"
-            "-DMOV_FORBIDDEN_QT_MODULES=${MOV_LAYER_app_QT_FORBIDDEN}" -P
-            "${PROJECT_SOURCE_DIR}/cmake/CheckQtIncludes.cmake"
-    )
-endif()
+# app and its tests include only Qt Core and Concurrent by module path. A
+# text scan, so it runs in every build, Qt or not.
+add_test(
+    NAME app_qt_includes
+    COMMAND
+        ${CMAKE_COMMAND} "-DMOV_SOURCE_DIRS=${PROJECT_SOURCE_DIR}/src/app;${PROJECT_SOURCE_DIR}/tests/app"
+        "-DMOV_ALLOWED_QT_MODULES=${MOV_LAYER_app_QT_ALLOWED}" -P "${PROJECT_SOURCE_DIR}/cmake/CheckQtIncludes.cmake"
+)
 
 # Names in mov::core::detail are core-private (detail/core_key.hpp): no other
 # layer, and no test of another layer, uses them.

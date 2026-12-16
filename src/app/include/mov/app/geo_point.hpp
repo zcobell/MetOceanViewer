@@ -9,8 +9,9 @@ namespace mov::app {
 
 /// A position on the map as QML hands it over (docs/gui-design.md §3.2):
 /// degrees north and east, as the map reports them, not yet validated. QML
-/// writes one as `({lat: c.latitude, lon: c.longitude})`; the app converts
-/// it to a core::Location where it needs one. Registered for QML by ui as
+/// writes one as `({lat: c.latitude, lon: c.longitude})`; a field the
+/// object leaves out stays 0.0. The app converts it to a core::Location
+/// where it needs one. Registered for QML by ui as
 /// the value type `geoPoint` (src/ui/qml_types/app_types.hpp).
 struct GeoPoint {
   Q_GADGET

@@ -11,8 +11,8 @@
 namespace mov::app {
 
 /// The application's reading of the time (docs/gui-design.md §4.11). Every
-/// view-model that needs "now" takes a Clock, so a test sets the time
-/// (ManualTimerSource is one) and no test depends on the wall clock.
+/// view-model that needs "now" takes a Clock, so a test sets the time and no
+/// test depends on the wall clock.
 class Clock {
  public:
   Clock() = default;
@@ -25,13 +25,13 @@ class Clock {
   [[nodiscard]] virtual core::Time now() const = 0;
 };
 
-/// The Network's scheme (providers::NetworkOptions::clock_start): the
-/// system clock read once when the clock is made, or `start` when given,
-/// then advanced by the steady clock only. Readings never go back, and a
-/// change of the computer's clock does not move them.
-class MonotonicClock final : public Clock {
+/// Wall-clock time that only the steady clock moves, the Network's scheme
+/// (providers::NetworkOptions::clock_start): `start`, or the system clock
+/// read once when the clock is made, plus the steady time since. Readings
+/// never go back, and a change of the computer's clock does not move them.
+class SteadyWallClock final : public Clock {
  public:
-  explicit MonotonicClock(std::optional<core::Time> start = std::nullopt);
+  explicit SteadyWallClock(std::optional<core::Time> start = std::nullopt);
 
   [[nodiscard]] core::Time now() const override;
 

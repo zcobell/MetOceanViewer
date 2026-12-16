@@ -4,17 +4,22 @@
 #include <catch2/catch_test_macros.hpp>
 #include <concepts>
 #include <cstdint>
+#include <limits>
 #include <type_traits>
 
 #include "mov/view/layer_id.hpp"
 
 using mov::view::LayerId;
 
+// No cost over the integer it wraps.
+static_assert(sizeof(LayerId) == sizeof(std::uint32_t));
+
 TEST_CASE("A LayerId keeps the value it was handed out with",
           "[view][layer_id]") {
   STATIC_REQUIRE(LayerId{0}.value() == 0);
   STATIC_REQUIRE(LayerId{7}.value() == 7);
-  STATIC_REQUIRE(LayerId{UINT32_MAX}.value() == UINT32_MAX);
+  constexpr std::uint32_t largest = std::numeric_limits<std::uint32_t>::max();
+  STATIC_REQUIRE(LayerId{largest}.value() == largest);
 }
 
 TEST_CASE("LayerIds compare by value", "[view][layer_id]") {

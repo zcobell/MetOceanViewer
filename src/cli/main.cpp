@@ -99,7 +99,9 @@ int run_on_event_loop(int& argc, char** argv,
   QCoreApplication::setApplicationName(QStringLiteral(MOV_APP_NAME));
   QCoreApplication::setOrganizationName(QStringLiteral(MOV_APP_NAME));
   QCoreApplication::setOrganizationDomain(QStringLiteral(MOV_APP_DOMAIN));
-  mov::io::configure_packaged_projection_data(packaged_projection_data_dir());
+  // Without a staged proj.db, PROJ's defaults (docs/packaging.md).
+  static_cast<void>(mov::io::use_projection_data_dir_if_present(
+      packaged_projection_data_dir()));
 
   cli::qt::NetworkRunner runner{cli::qt::RunnerConfig{
       .network = {.cache_bytes = 0, .cache_entries = 0},

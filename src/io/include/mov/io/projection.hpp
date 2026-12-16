@@ -59,13 +59,16 @@ using ToLocationError = std::variant<ProjectionError, core::LocationError>;
 /// any thread, but a Projector reads the setting only when it is made.
 void set_projection_data_dir(const std::filesystem::path& dir);
 
-/// Points PROJ at the proj.db a package ships, if `dir` holds one: calls
-/// set_projection_data_dir(dir) and returns `dir`. Otherwise (a build tree
-/// whose executable has no staged copy) it changes nothing, PROJ keeps its
-/// defaults and the result is nullopt. The application and metocean-data
+/// Calls set_projection_data_dir(dir) if `dir` holds a proj.db file and
+/// returns whether it did. Otherwise it changes nothing and PROJ keeps its
+/// defaults: a build tree whose executable has no staged copy runs on with
+/// the database PROJ was built to find. The application and metocean-data
 /// call it at startup with the directory their package puts proj.db in
-/// (docs/packaging.md, PROJ data). `MOV_PROJ_DATA` still overrides it.
-std::optional<std::filesystem::path> configure_packaged_projection_data(
+/// (docs/packaging.md, PROJ data), and ignore the result. A package that
+/// lacks its database therefore starts anyway; the application's
+/// `--self-test` (check_projection_database in src/ui/self_test.cpp) is
+/// what catches it. `MOV_PROJ_DATA` still overrides the directory.
+[[nodiscard]] bool use_projection_data_dir_if_present(
     const std::filesystem::path& dir);
 
 /// The proj.db a Projector made now would use (after the rules of

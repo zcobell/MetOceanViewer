@@ -7,74 +7,100 @@
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQmlEngine>
+#include <QQuickWindow>
 #include <QString>
+#include <QUtf8StringView>
 #include <QVariant>
 #include <QVariantMap>
 #include <cstdlib>
+#include <expected>
 #include <iostream>
-#include <string_view>
-#include <utility>
 
-#include "mov/io/projection.hpp"
+#include "mov/app/app_state.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/startup.hpp"
 
 namespace mov::ui {
 
-namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
-
-}  // namespace
-
-Composition::Composition() {
+CompositionRoot::CompositionRoot()
+    : state_{app::AppStateServices{
+          .clock = services_.clock(),
+          .timer_source = services_.timer_source(),
+      }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
 }
 
-Composition::~Composition() = default;
+CompositionRoot::~CompositionRoot() = default;
 
-bool Composition::load_main_window(QVariantMap properties) {
-  properties.insert(QStringLiteral("appState"),
-                    QVariant::fromValue(static_cast<QObject*>(&state_)));
+std::expected<QQuickWindow*, QString> CompositionRoot::load_main_window(
+    QVariantMap properties) {
+  if (loaded_) {
+    return std::unexpected{QStringLiteral("the main window is loaded already")};
+  }
+  loaded_ = true;
+  properties.insert(
+      QUtf8StringView{app_identity::main_window_state_property}.toString(),
+      QVariant::fromValue(static_cast<QObject*>(&state_)));
   engine_.setInitialProperties(properties);
-  engine_.loadFromModule(to_qstring(app_identity::qml_module),
-                         to_qstring(app_identity::main_window_type));
-  return not engine_.rootObjects().isEmpty();
+  engine_.loadFromModule(QUtf8StringView{app_identity::qml_module},
+                         QUtf8StringView{app_identity::main_window_type});
+  if (engine_.rootObjects().isEmpty()) {
+    return std::unexpected{
+        QStringLiteral("the main window did not load (see the QML errors)")};
+  }
+  auto* const window =
+      qobject_cast<QQuickWindow*>(engine_.rootObjects().constFirst());
+  if (window == nullptr) {
+    return std::unexpected{
+        QStringLiteral("the main window's root is not a Window")};
+  }
+  return window;
 }
+
+namespace {
+
+// The application's one event loop, whichever mode runs.
+[[nodiscard]] int run_event_loop() {
+  return QGuiApplication::exec();  // gate: event-loop
+}
+
+// The packaging smoke test (docs/packaging.md): reports on stdout and exits
+// with its verdict.
+[[nodiscard]] int run_requested_self_test(SelfTestMode mode) {
+  attach_parent_console();
+  if (not run_self_test(std::cout)) {
+    return EXIT_FAILURE;
+  }
+  if (mode == SelfTestMode::basic) {
+    return EXIT_SUCCESS;
+  }
+  CompositionRoot root;
+  if (not start_render_self_test(root, std::cout)) {
+    return EXIT_FAILURE;
+  }
+  return run_event_loop();
+}
+
+[[nodiscard]] int run_main_window() {
+  CompositionRoot root;
+  if (const auto window = root.load_main_window(); not window) {
+    std::cerr << "metoceanviewer: " << window.error().toStdString() << '\n';
+    return EXIT_FAILURE;
+  }
+  return run_event_loop();
+}
+
+}  // namespace
 
 int run_application(int& argc, char** argv) {
   select_graphics_api();
   const QGuiApplication application(argc, argv);
-  set_application_metadata();
-  io::configure_packaged_projection_data(packaged_projection_data_dir());
-
-  // The packaging smoke test (docs/packaging.md): reports on stdout and
-  // exits with its verdict.
-  if (const auto mode = self_test_mode(QGuiApplication::arguments());
-      mode != SelfTestMode::none) {
-    attach_parent_console();
-    if (not run_self_test(std::cout)) {
-      return EXIT_FAILURE;
-    }
-    if (mode == SelfTestMode::basic) {
-      return EXIT_SUCCESS;
-    }
-    Composition composition;
-    if (not start_render_self_test(composition, std::cout)) {
-      return EXIT_FAILURE;
-    }
-    return QGuiApplication::exec();
-  }
-
-  Composition composition;
-  if (not composition.load_main_window()) {
-    return EXIT_FAILURE;
-  }
-  return QGuiApplication::exec();
+  prepare_process();
+  const SelfTestMode mode = self_test_mode(QGuiApplication::arguments());
+  return mode == SelfTestMode::none ? run_main_window()
+                                    : run_requested_self_test(mode);
 }
 
 }  // namespace mov::ui

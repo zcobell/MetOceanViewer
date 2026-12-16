@@ -7,7 +7,8 @@
 # other case must fail with a layering violation. A case listed in
 # expected_match_<case> must also be reported as matching that pattern
 # fragment: a module name is matched whole (Qml never stands for
-# QmlIntegration).
+# QmlIntegration), view's excluded layer is named, and a layer's suffixed
+# targets (mov_ui_qml) count as the layer.
 
 set(violating_cases
     genex_link
@@ -37,7 +38,12 @@ set(violating_cases
     app_includes_gui_dir
     app_links_location_framework
     app_links_ui
+    app_links_ui_qml
+    cli_links_ui_qmlplugin
 )
+set(expected_match_view_links_providers "\\(providers\\)\\(_")
+set(expected_match_app_links_ui_qml "\\^mov\\(_\\|::\\)\\(ui\\|cli\\)\\(_")
+set(expected_match_cli_links_ui_qmlplugin "\\|ui\\)\\(_")
 set(expected_match_app_links_qml "::Qml\\(Private\\)")
 set(expected_match_app_links_qml_integration "::QmlIntegration\\(Private\\)")
 set(expected_match_app_links_gui_private "::Gui\\(Private\\)")

@@ -8,10 +8,11 @@
 #   core <- io <- fetch <- providers <- view <- app <- ui
 #                                       (a layer links only layers below it)
 #   cli  -> providers, fetch, io, core  (never view, app or ui)
-#   core, io, fetch and view never link Qt; view, which comes after
-#   providers only so that app may link it, therefore cannot link providers
-#   app links no Qt module of MOV_LAYER_app_QT_FORBIDDEN (Qt Core and
-#   Concurrent only: no Gui, Qml or Quick; docs/gui-design.md §3.3)
+#   core, io, fetch and view never link Qt
+#   view never links providers (MOV_LAYER_view_MAY_NOT_LINK): it comes
+#   after providers only so that app may link it
+#   app links none of the Qt modules of MOV_LAYER_app_QT_FORBIDDEN (no Gui,
+#   Qml or Quick; docs/gui-design.md §3.3)
 #
 # mov_add_module(<layer> [SOURCES ...] [PUBLIC_LINK ...] [PRIVATE_LINK ...])
 #   creates the static library mov_<layer> (alias mov::<layer>) from
@@ -35,8 +36,8 @@
 # is still a Qt link. It cannot see link flags added through
 # CMAKE_*_LINKER_FLAGS or toolchain files. The source-level counterpart is
 # cmake/CheckQtIncludes.cmake: the qt_free_sources test (no Qt include in a
-# Qt-free layer) and app_qt_includes (no include of a forbidden module in
-# app).
+# Qt-free layer) and app_qt_includes (in app and its tests, module-qualified
+# includes of MOV_LAYER_app_QT_ALLOWED's modules only).
 
 # Lowest first.
 set(MOV_LAYERS
@@ -49,8 +50,8 @@ set(MOV_LAYERS
     ui
 )
 set(MOV_QT_FREE_LAYERS core io fetch view)
-# Qt modules a Qt layer may not link (directly or through anything it links)
-# nor include: MOV_LAYER_<layer>_QT_FORBIDDEN. Each name is a whole module,
+# Qt modules a Qt layer may not link, directly or through anything it links:
+# MOV_LAYER_<layer>_QT_FORBIDDEN. Each name is a whole module,
 # so Qml does not cover QmlIntegration; a module's private part
 # (Qt6::GuiPrivate) counts as the module.
 set(MOV_LAYER_app_QT_FORBIDDEN
@@ -65,6 +66,13 @@ set(MOV_LAYER_app_QT_FORBIDDEN
     Widgets
     Graphs
 )
+# The Qt modules app's sources may include by module path (<QtCore/QTimer>,
+# <QtConcurrent>): an allow-list, where the link rule above is a deny-list,
+# because a module's headers can be reached without linking it.
+set(MOV_LAYER_app_QT_ALLOWED Core Concurrent)
+# Layers below a layer in the order that it may still not link:
+# MOV_LAYER_<layer>_MAY_NOT_LINK. view is Qt-free, and providers is Qt.
+set(MOV_LAYER_view_MAY_NOT_LINK providers)
 # Layers outside the stack, with the layers each may link.
 set(MOV_SIDE_LAYERS cli)
 set(MOV_LAYER_cli_MAY_LINK core io fetch providers)
@@ -102,15 +110,26 @@ function(_mov_layer_may_link layer out_var)
     endif()
 endfunction()
 
+# A layer's targets: mov_<layer>, mov::<layer> and suffixed ones such as
+# mov_ui_qml, mov_ui_qmlplugin or mov_cli_qt.
+function(_mov_layer_target_regex layers out_var)
+    list(JOIN layers "|" alternatives)
+    set(${out_var} "^mov(_|::)(${alternatives})(_[A-Za-z0-9_]+)?$" PARENT_SCOPE)
+endfunction()
+
 # Record that <target> belongs to <layer>: it may link only the layers below
-# it, no Qt if the layer is Qt-free, and none of the layer's forbidden Qt
-# modules otherwise.
+# it but those of MOV_LAYER_<layer>_MAY_NOT_LINK, no Qt if the layer is
+# Qt-free, and none of the layer's forbidden Qt modules otherwise.
 function(mov_enforce_layer target layer)
     _mov_layer_may_link(${layer} allowed)
     set(forbidden ${MOV_LAYERS} ${MOV_SIDE_LAYERS})
     list(REMOVE_ITEM forbidden ${layer} ${allowed})
-    list(JOIN forbidden "|" forbidden_alternatives)
-    set(patterns "^mov(_|::)(${forbidden_alternatives})$")
+    _mov_layer_target_regex("${forbidden}" layer_regex)
+    set(patterns "${layer_regex}")
+    if(MOV_LAYER_${layer}_MAY_NOT_LINK)
+        _mov_layer_target_regex("${MOV_LAYER_${layer}_MAY_NOT_LINK}" excluded_regex)
+        list(APPEND patterns "${excluded_regex}")
+    endif()
     if(layer IN_LIST MOV_QT_FREE_LAYERS)
         list(APPEND patterns "${_mov_qt_token_regex}")
     else()

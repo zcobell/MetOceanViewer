@@ -83,7 +83,8 @@ elseif(CASE STREQUAL "upward_link")
 elseif(CASE STREQUAL "view_links_qt")
     target_link_libraries(mov_view PRIVATE Qt6::Core)
 elseif(CASE STREQUAL "view_links_providers")
-    # Below view in the order, but Qt: the Qt-free check is transitive.
+    # Below view in the order, but excluded by name
+    # (MOV_LAYER_view_MAY_NOT_LINK), before its Qt is reached.
     target_link_libraries(mov_view PRIVATE mov::providers)
 elseif(CASE STREQUAL "fetch_links_view")
     target_link_libraries(mov_fetch INTERFACE mov::view)
@@ -113,6 +114,13 @@ elseif(CASE STREQUAL "app_links_location_framework")
     target_link_libraries(mov_app PRIVATE /opt/qt/lib/QtLocation.framework)
 elseif(CASE STREQUAL "app_links_ui")
     target_link_libraries(mov_app PRIVATE mov::ui)
+elseif(CASE STREQUAL "app_links_ui_qml")
+    # A layer's suffixed targets belong to it.
+    add_library(mov_ui_qml STATIC stub.cpp)
+    target_link_libraries(mov_app PRIVATE mov_ui_qml)
+elseif(CASE STREQUAL "cli_links_ui_qmlplugin")
+    add_library(mov_ui_qmlplugin INTERFACE)
+    target_link_libraries(mov_cli PRIVATE mov_ui_qmlplugin)
 else()
     message(FATAL_ERROR "unknown CASE '${CASE}'")
 endif()

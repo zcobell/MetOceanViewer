@@ -5,7 +5,11 @@
 
 namespace mov::app {
 
-AppState::AppState() = default;
+AppState::AppState(AppStateServices services) {
+  // No view-model yet: each one built here takes its references from
+  // `services`.
+  static_cast<void>(services);
+}
 
 AppState::~AppState() = default;
 

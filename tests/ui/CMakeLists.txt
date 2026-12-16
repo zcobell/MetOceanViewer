@@ -4,6 +4,9 @@
 # mov_ui_qt_tests and mov_ui_tests share main.cpp (the app's startup steps,
 # then Catch2).
 
+# Qt6::GuiPrivate (the harness's key path) is found on request only.
+find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+
 # MetOceanViewerTests: the QML probes of the harness and registration tests.
 add_subdirectory(qml)
 
@@ -62,14 +65,17 @@ if(WIN32)
 endif()
 
 # Label qt: the QML harness (mov/test/quick_harness.hpp) and its self-test,
-# app's types as QML sees them, and the composition. On Qt Quick's software
-# renderer (quick_main.cpp), so no GL; no map is loaded.
+# app's types as QML sees them, and the composition root. On Qt Quick's
+# software renderer (quick_main.cpp), so no GL; no map is loaded. The
+# harness's key path is Qt's platform input API (Qt6::GuiPrivate).
 mov_add_test(
     mov_ui_quick_tests
     QT
-    SOURCES quick_main.cpp test_quick_harness.cpp test_app_types.cpp
-    LIBRARIES mov::ui mov_ui_test_qmlplugin Qt6::Quick
+    SOURCES quick_main.cpp test_quick_harness.cpp test_app_types.cpp test_composition_root.cpp
+    LIBRARIES mov::ui mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate
 )
+# mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
+mov_stage_maplibre_runtime(mov_ui_quick_tests)
 
 # Label gui: rendering, and the screenshot for humans.
 mov_add_test(mov_ui_tests GUI SOURCES main.cpp test_main_window.cpp LIBRARIES mov::ui Qt6::Quick Qt6::Location)

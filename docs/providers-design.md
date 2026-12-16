@@ -165,7 +165,8 @@ without Qt, and io could not name a product).
 
 - `cmake/Layering.cmake`: `MOV_LAYERS core io fetch providers view app ui`;
   `MOV_QT_FREE_LAYERS core io fetch view`; `MOV_LAYER_cli_MAY_LINK core io fetch providers`;
-  `MOV_LAYER_app_QT_FORBIDDEN` (docs/gui-design.md §3.3).
+  `MOV_LAYER_view_MAY_NOT_LINK providers`; `MOV_LAYER_app_QT_FORBIDDEN` and
+  `MOV_LAYER_app_QT_ALLOWED` (docs/gui-design.md §3.3).
   The coverage gate and `qt_free_sources` follow `mov_qt_free_source_dirs`. A layer
   declared without `SOURCES` is header-only (an `INTERFACE` library).
   `tests/cmake/layering` covers the edges.
@@ -194,8 +195,8 @@ without Qt, and io could not name a product).
   - the std types: `std::future`, `shared_future`, `async`, `promise`, `packaged_task`,
     and as types `std::thread`, `jthread`, `latch`, `barrier`, the semaphores and the
     condition variables;
-  - `exec(` outside `src/<layer>/main.cpp` and `src/ui/application.cpp` (`ui::run_application`,
-    which the app's `main()` calls); it also hits `QSqlQuery::exec`.
+  - `exec(` outside `src/cli/main.cpp` and the one line of `src/ui/application.cpp` marked
+    `// gate: event-loop` (`ui::run_application`'s event loop); it also hits `QSqlQuery::exec`.
 
   Allowed: everything in `tests/support/include/mov/test/qt_drive.hpp`, the one test
   driver (`mov::test::drive_until(predicate, timeout)`, which rethrows the predicate's
