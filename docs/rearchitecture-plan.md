@@ -850,6 +850,20 @@ style A). The mockups are not in the repository.
     query's datum (decision 52). Remaining details (measures, mixed quantities, axis
     limit, palette overlap, undo, per-station exceptions, export, cross-station
     statistics) are settled in the Phase 5 design.
+89. **The catalog refresh carries datums forward (decided 2026-12-16, GC).** A refresh
+    fetches `datums.json` only for stations new to the catalog, stations without a
+    table, and a rotating sixth of the rest; every other station keeps its current
+    table. A station whose `datums.json` fails keeps its current table instead of
+    failing the refresh; only a lost station list makes a refresh incomplete.
+    `stations build` keeps the full sweep for release snapshots.
+90. **Area fetches take `--type` (decided 2026-12-16, GC).** `fetch --bbox` and
+    `fetch --near` accept the same `--type` filter as `stations list`. Without it,
+    every station is a candidate, and the "not offered" warning is split by station
+    type.
+91. **Every catalog station serves something v5 offers (decided 2026-12-16, GC).** One
+    rule drops a station with no station type (for example, no active sensor and only
+    subordinate high/low predictions), whichever list it came from; the drop is counted
+    in the build log. `--type` defaults to all of the provider's types.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
