@@ -1738,6 +1738,8 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   maps progress only while `Loading` for the current generation) or destroys the watch
   first.
 - A head with no job behind it (a cache hit, finished at once) reports nothing.
+- `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
+  settle (§6.7); the settle reports no progress of its own.
 
 The job no longer sets the promise's progress (`QFutureInterface::setProgressValue`).
 Qt drops a value that follows the previous one within 40 ms (its limit of 25 reports per
@@ -1929,8 +1931,8 @@ organization and application names, so they share it.
   (`io::parse_station_snapshot`, decision 44); the cache keeps it.
 - **`refresh<P>(shared_ptr<const Catalog<P>> current) -> CatalogRefresh<P>`** builds a
   new catalog and decides on the pool whether it replaces `current` (shared, never
-  copied; null ends the process). `CatalogRefresh{RefreshStop stop;
-  QFuture<Refreshed<P>> settled}`: the owner stops a refresh with `stop.cancel()`,
+  copied; null ends the process). `CatalogRefresh{RefreshStop stop; ProgressView progress;
+  QFuture<Refreshed<P>> settled}`: `progress` is the build's, read-only (§6.4); the owner stops a refresh with `stop.cancel()`,
   which cancels the build's job (a Network-thread head, finished or not checked as for
   `KeptChain`), and then `settled` finishes cancelled; it consumes `settled` with
   `then(context, f)` and never cancels it. `RefreshStop` is move-only and has only
@@ -3121,6 +3123,6 @@ test support to `tests/support/providers/`, and found the root cause of the 6.11
 | `SerialQueue`: `stop()` cancels the running task's promise | No `stop()`. `post()` returns `Posted<T>{result, stop}`; `TaskStop::cancel()` takes a queued task out at once or cancels the running task only if it is that one, under the queue's mutex; `clear()` and `cancel_all()` for the owner. The worker adds a task's value after clearing the running task, so a stop never lands on a future finished with a value | A stop that landed on a finished future would mark it cancelled, and a context continuation not yet run would then be dropped though the value is there. `cancel()` on a task's own future, which the owner may also use, has that window. Per-task stops serve Add data's per-file Cancel. |
 | `SerialQueue` destructor: drains, cancels nothing | `OnDestroy { drain, cancel }` and a thread name, both required. The destructor marks the queue closing first; a later post comes back finished cancelled. The worker runnable is made once and the pool's thread never expires. Adding a value that throws ends the process | The netCDF queue cancels at teardown, the settings writer drains; a debugger tells the threads apart; a task that reposts itself cannot keep the join alive; no allocation in the worker's noexcept frames. |
 | `SerialQueue::post` takes `T(StopToken)` | It also requires the task to be `noexcept`; a task that may throw goes through `run_guarded` | Nothing may escape the queue's thread. |
-| `CatalogStore::refresh` returns the build head and the settled result separately | `CatalogRefresh<P>{RefreshStop stop; QFuture<Refreshed<P>> settled}`; `Refreshed{expected<Accepted<P>, RefreshProblem> outcome; Trail trail}` | `RefreshStop` only cancels: no owner reads or chains on the build, whose value belongs to the settle. An accepted catalog and its write error exist only together. |
+| `CatalogStore::refresh` returns the build head and the settled result separately | `CatalogRefresh<P>{RefreshStop stop; ProgressView progress; QFuture<Refreshed<P>> settled}`; `Refreshed{expected<Accepted<P>, RefreshProblem> outcome; Trail trail}` | `RefreshStop` only cancels: no owner reads or chains on the build, whose value belongs to the settle. An accepted catalog and its write error exist only together. |
 | Test support moves to `tests/support` (G0, given to GP) | `mov::test_providers`, a static library in `tests/support/providers/` with headers under `mov/test/providers/`, built with the Qt layers; `local_http_server` and `live_client` stay in `tests/providers` | The Qt-free `mov::test_support` stays Qt-free; only the providers' tests use the local server. |
 | `[stress]` cases run "by name" | Hidden (`[.][stress]`) in `mov_providers_tests`, and the ctest test `mov_providers_stress` (label `qt`) runs them in every Qt preset. Repeat with `ctest --preset dev-qt -R '^mov_providers_stress$' --repeat until-fail:200` | A separate ctest name is what `--repeat` needs, and the cases cost about a second. |

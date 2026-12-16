@@ -8,6 +8,7 @@
 
 #include <QByteArray>
 #include <QFuture>
+#include <QObject>
 #include <QString>
 #include <QUrl>
 #include <QUrlQuery>
@@ -19,15 +20,19 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/core/station.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/steps.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/chain.hpp"
+#include "mov/providers/progress.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
+#include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 
 namespace {
@@ -389,6 +394,26 @@ TEST_CASE("a refresh stopped after its build finished still settles",
   REQUIRE(refreshed->outcome.has_value());
   CHECK(refreshed->outcome->catalog != nullptr);
   CHECK(not refreshed->outcome->write_error);
+}
+
+TEST_CASE("a refresh reports its build's progress, read-only",
+          "[providers][catalog][store][progress]") {
+  // Watched as RefreshStop is used: on the Network's thread, before the
+  // build has answered. NDBC's build is one request.
+  const mov::test::ScratchDir dir;
+  auto fake = fake_network(active_stations);
+  CatalogStore store{*fake.network, dir.path()};
+  CatalogRefresh<Ndbc> r = store.refresh<Ndbc>(shared(recorded_ndbc()));
+  QObject context;
+  std::vector<mov::fetch::Progress> seen;
+  const ProgressWatch watch = r.progress.watch(
+      context, [&seen](mov::fetch::Progress p) { seen.push_back(p); });
+  const auto refreshed = finish(r.settled);
+  REQUIRE(refreshed);
+  REQUIRE(mov::test::drive_until([&] { return seen.size() == 2; }, 30s));
+  CHECK(seen == std::vector<mov::fetch::Progress>{{.done = 0, .total = 1},
+                                                  {.done = 1, .total = 1}});
+  CHECK(r.progress.latest() == mov::fetch::Progress{.done = 1, .total = 1});
 }
 
 TEST_CASE("a refresh's catalog in use is shared, not copied",

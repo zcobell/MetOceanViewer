@@ -623,9 +623,14 @@ Refresh rules:
 GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
 - It takes `shared_ptr<const io::Catalog<P>>`. The GUI thread no longer copies a catalog by
   value.
-- It returns `CatalogRefresh{RefreshStop stop; QFuture<Refreshed<P>> settled}`. Cancel calls
-  `stop.cancel()`, which reaches the build (a Network-thread head) only, never the settle
-  stage that runs on the pool. `RefreshStop` is move-only and has only `cancel()`.
+- It returns `CatalogRefresh{RefreshStop stop; ProgressView progress; QFuture<Refreshed<P>>
+  settled}`. Cancel calls `stop.cancel()`, which reaches the build (a Network-thread head)
+  only, never the settle stage that runs on the pool. `RefreshStop` is move-only and has only
+  `cancel()`. `progress` (G5) is the build head's read-only view (PD §6.4), taken before the
+  settle; the "3 of 9 requests" line watches it on the Network's thread. `then` does not
+  forward a future's progress, so `settled` carries none. The settle reports nothing, so the
+  last `{n, n}` can arrive before `settled` finishes. A stall rule for the refresh and the
+  policy for a refresh requested while one runs are G6's.
 - `Refreshed<P>{expected<Accepted<P>, RefreshProblem> outcome; fetch::Trail trail}`, with
   `Accepted<P>{shared_ptr<const Catalog<P>> catalog; optional<io::Error> write_error}` made
   on the pool. A cancelled refresh has no outcome: `settled` finishes cancelled, and the

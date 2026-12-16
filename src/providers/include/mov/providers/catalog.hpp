@@ -26,6 +26,7 @@
 #include "mov/io/warning.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/progress.hpp"
 
 namespace mov::providers {
 
@@ -145,6 +146,10 @@ class RefreshStop {
 template <io::CatalogProvider P>
 struct CatalogRefresh {
   RefreshStop stop;
+  /// The build's progress, read-only ("3 of 9 requests"; progress.hpp):
+  /// watch it on the Network's thread. The settle after the build reports
+  /// none, so the last {n, n} can come before `settled` finishes.
+  ProgressView progress;
   /// The outcome, decided (and written to the cache) on the pool once the
   /// build is done. Consume it with then(context, f) and take_finished();
   /// it is a pool future: never cancel it or a chain on it (stop is the
