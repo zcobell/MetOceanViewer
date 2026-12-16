@@ -1466,9 +1466,9 @@ their rules. Where the build differs from revision 2, and why: Appendix B, §6.1
 | `network.hpp` | `Network`, `NetworkOptions`, `FetchOptions`, `Result<V>` (§6.1) |
 | `data_providers.hpp` | `CoopsProvider`, `UsgsProvider`, `NdbcProvider`, their values, `Fetcher`; the consumer rules of §6.4 |
 | `take_finished.hpp` | `take_finished`: how a continuation moves its result out (§6.4) |
-| `catalog.hpp` | `CatalogBuilder`, `CatalogStore`, `Loaded`, `CatalogRefresh`, `Refreshed`, `RefreshProblem` (§6.7) |
-| `chain.hpp` | `cancel_unfinished`: how an owner stops a chain it keeps (§6.4) |
-| `serial_queue.hpp`, `guarded.hpp` | `SerialQueue` (one task at a time on a thread of its own; `docs/gui-design.md` §3.4); `guarded`, `run_guarded` and `Thrown`: a task's throw becomes a value |
+| `catalog.hpp` | `CatalogBuilder`, `CatalogStore`, `Loaded`, `CatalogRefresh`, `RefreshStop`, `Refreshed`, `Accepted`, `RefreshProblem` (§6.7) |
+| `chain.hpp` | `Head`, `keep`, `KeptChain`: how an owner keeps and stops a fetch (§6.4) |
+| `serial_queue.hpp`, `guarded.hpp` | `SerialQueue`, `Posted`, `TaskStop` (one task at a time on a thread of its own; `docs/gui-design.md` §3.4); `run_guarded`: a task's throw becomes a value (over `fetch::guarded` and `Thrown`, `mov/fetch/thrown.hpp`) |
 | `update_check.hpp` | `UpdateCheck`, `classify_update`, `UpdateOutcome` (§6.8) |
 | `transport.hpp`, `qnam_transport.hpp` | the `Transport` seam, `HttpRequest`, `Completion`, `Exchange`; the real transport (§6.2) |
 | `api_key.hpp`, `url.hpp`, `user_agent.hpp` | `ApiKey` (§8), `to_qurl`, `default_user_agent` |
@@ -1523,8 +1523,9 @@ per command, on the main thread (§9.2). It owns, in destruction order: the jobs
 - **User agent.** `MetOceanViewer/<version> (+https://github.com/zcobell/MetOceanViewer)`,
   on every request.
 
-**The providers** hold a `Network*` and nothing else. Each `fetch` returns a future of
-its own result, `QFuture<Result<Value>>`:
+**The providers** hold a `Network*` and nothing else. Each `fetch` returns the head of its
+own result, `Head<Result<Value>>` (`chain.hpp`, §6.4): a `QFuture<Result<Value>>` that
+finishes on the `Network`'s thread, which only `keep()` opens:
 
 | Provider | `fetch` takes | `Value` | Plan |
 |---|---|---|---|
@@ -1544,7 +1545,7 @@ its own result, `QFuture<Result<Value>>`:
 - `fetch::series_of` (`spec/series.hpp`) takes any of the three values apart into
   plain series for whatever shows or writes it.
 - `Fetcher<P>` is the concept the three data providers model: `p.fetch(Request)` gives
-  `QFuture<Result<P::Value>>`.
+  `Head<Result<P::Value>>`.
 
 ### 6.2 Transport
 
@@ -1639,7 +1640,8 @@ fetch(request, options)                                    [the Network's thread
   body fails the unit `TaskFailed` instead of hanging.
 - **Tasks.** Parses and the merge run on the global pool with values moved in and out
   (the body, the target, the parts). A task that throws is a value: `OutOfMemory` for
-  `bad_alloc`, `TaskFailed` for anything else (`detail::guarded`). Each has a
+  `bad_alloc`, `TaskFailed` for anything else (`detail::guarded_fetch`, over
+  `fetch::guarded` and `fetch::error_of(Thrown)` in `mov/fetch/thrown.hpp`). Each has a
   `core::StopToken` that is set by its own flag (an `Abort`, the job's end), or when
   the promise is cancelled or finished; a task that outlives its job stops too.
 - **Result rule.** The job adds the result before `finish()` unless the promise is
@@ -1676,29 +1678,37 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
 **How a consumer holds a fetch** (stated at the declarations in
 `data_providers.hpp`):
 
-- **One continuation, with a context.** The consumer attaches `then(context, f)` and
-  keeps the future `then()` returns. A future is never handed to two consumers; a
-  cache hit gives each consumer a future of its own, finished on the `Network`'s
-  thread like a job's.
-- **Cancel with `cancelChain()` on the kept future.** On Qt 6.11.3 that reaches the
-  job's promise (§1.5); `cancel()` on a continuation does not, and is not used. A test
-  pins both (§10.2), so a Qt update that changes them fails CI.
-- **Never `cancelChain()` a finished chain.** `providers::cancel_unfinished(QFuture<void>&)`
-  (`chain.hpp`) cancels only when the chain has not finished, then lets the future go.
-  On Qt 6.11.3, `cancelChain()` on a finished chain whose head finished before `then()`
-  attached it hangs (below). "Unfinished" is `not isFinished()` alone: `isValid()` is
-  false for a continuation that has not started, so the CLI's first version, which
-  also required it, never cancelled a pending fetch (fixed in GP; Appendix B §6.12).
+- **One stage, with a context: `keep(head, context, f)`** (`chain.hpp`). A fetch's
+  `Head<T>` is move-only and opens only through `keep()`, which attaches `f` (it takes
+  the `QFuture<T>` and returns void) with `then(&context, f)` and returns a move-only
+  `KeptChain`. A head is never handed to two consumers; a cache hit gives each consumer
+  a head of its own, finished on the `Network`'s thread like a job's.
+- **Cancel with `KeptChain::cancel()`.** It calls `cancelChain()` on the kept future,
+  which on Qt 6.11.3 reaches the job's promise (§1.5); `cancel()` on a continuation
+  does not, and is not used. A test pins both (§10.2), so a Qt update that changes them
+  fails CI. A default `KeptChain` holds nothing; destroying or assigning one cancels
+  nothing; `cancel()` lets the future go.
+- **Never `cancelChain()` a finished chain.** `KeptChain::cancel()` cancels only when
+  the chain has not finished. On Qt 6.11.3, `cancelChain()` on a finished chain whose
+  head finished before `then()` attached it hangs (below). "Unfinished" is
+  `not isFinished()` alone: `isValid()` is false for a continuation that has not
+  started, so the CLI's first version, which also required it, never cancelled a
+  pending fetch (fixed in GP; Appendix B §6.12).
 - **Keep only chains that a cancel can walk safely** (`docs/gui-design.md` §3.4): a
   kept chain is one stage with a context on the `Network`'s thread, attached directly
-  to a head that finishes on that thread (a job's promise, a cache hit's promise,
-  `CatalogRefresh::build`). Work after the head that runs on the pool (a refresh's
-  settle, a display derivation) is never part of a chain that is cancelled.
+  to a head that finishes on that thread (a job's promise, a cache hit's promise, the
+  refresh's build). The types hold it: only the providers make a `Head` (through
+  `detail::HeadAccess`), and `keep()` ends the process (`qFatal`) unless the head, the
+  context and the caller share one thread. Work after the head that runs on the pool
+  (a refresh's settle, a display derivation, `run_guarded` on the pool) is never part
+  of a chain that is cancelled.
 - **Take the future, not the value.** Qt hands a continuation that takes the value a
   copy. Every continuation takes the `QFuture<T>` and moves the result out with
   `take_finished(future)`: `takeResult()` on a finished future, `qFatal` on one that
   is not, and the one future read the `no_blocking_calls` gate allows outside the test
-  driver. A continuation does not run when the chain was cancelled, so the result is
+  driver. `takeResult()` moves with `std::move_if_noexcept`, so `take_finished` requires
+  a `T` with a noexcept move (a `static_assert`); `io::Part` declares one, since MSVC's
+  `std::map` move may throw and would make every NDBC result a deep copy. A continuation does not run when the chain was cancelled, so the result is
   there.
 - **Destroying the context drops a continuation not yet run.** The CLI's `Session` is
   the context of its own continuations for that reason.
@@ -1739,7 +1749,7 @@ after it had finished. It no longer holds a load at all.
 | `then()` attached while the head runs | returns |
 | The CLI's old pattern raced: `run`, `then(&context, …)` at once, loop until finished, `cancelChain()`; 2,000 chains a process, 20 processes | 4 processes hung |
 | The same as a Catch2 case: 1,000 chains, the loop driven until all finished and the pool idle, then `cancelChain()` on each; `ctest --repeat until-fail:200` | failed on the first repetition in both runs: once hung until the 60 s timeout, once aborted after 30 s with glibc's `malloc(): unsorted double linked list corrupted` (the lock had written into the freed block; the pool's idle threads expire after 30 s, and freeing their memory found the damage) |
-| Those chains through `cancel_unfinished` | 200 of 200 passed (0.05-0.15 s each) |
+| Those chains through `cancel_unfinished` (now `KeptChain::cancel`) | 200 of 200 passed (0.05-0.15 s each) |
 | `mov_providers_stress` (§10.2), `--repeat until-fail:200` | 200 of 200 passed (2.9-3.0 s each) |
 
 **Upstream.** This is QTBUG-151272 (also QTBUG-148551), fixed by "QFuture: don't keep a
@@ -1754,7 +1764,7 @@ keep, on 6.11.3 as on 6.12:
 
 - The stale link exists only on a continuation attached to a head that had already
   finished. With a context on the calling thread that continuation has finished when
-  `then()` returns, so `cancel_unfinished` never cancels it (`test_chain.cpp` pins that
+  `then()` returns, so `KeptChain::cancel` never cancels it (`test_chain.cpp` pins that
   Qt runs it inside `then()`).
 - A kept chain is unfinished only while its head is: head and stage share a thread, and
   the head's finish runs the stage synchronously. So the walk reaches a live, unfinished
@@ -1767,7 +1777,9 @@ keep, on 6.11.3 as on 6.12:
   here.
 
 A test (`test_chain.cpp`, "Qt fixed QTBUG-151272") skips before Qt 6.12 and from then on
-checks that `cancelChain()` on such a continuation returns. `cancel_unfinished` stays
+checks that `cancelChain()` on such a continuation returns. Another, on every Qt,
+keeps a stage on a finished, released head and cancels the `KeptChain`: the 6.11.3 hang
+made deterministic, which a regression turns into ctest's timeout. `KeptChain` stays
 after the fix: cancelling a finished chain does nothing useful, and the rule keeps the
 cross-thread race out of reach.
 
@@ -1840,9 +1852,13 @@ and the update check do not.
   consumer's own copy there; the copy comes back to the `Network`'s thread
   (`then(network, …)`), which finishes the consumer's promise (`detail::from_cache`).
   So a consumer's head never finishes on a pool thread (§6.4), and a cancel reaches
-  the promise and stops there: a cancelled promise gets no result, though the copy
-  already started runs to its end. If the `Network` goes first, the hand-over is
-  dropped and the promise's destructor cancels and finishes it.
+  the promise and stops there: a cancelled promise gets no result. The pool task holds
+  the consumer's future and skips the copy if it is already cancelled when the task
+  starts, so a user reselecting through cached stations while the pool is busy pays
+  for one copy, not one per reselection; a copy already started runs to its end. If
+  adding the copy to the promise throws, the process ends (`qFatal`). If the
+  `Network` goes first, the hand-over is dropped and the promise's destructor cancels
+  and finishes it, so the parked copy is skipped too.
 - **A hit's trail** says what the data says (io warnings, `PartlyAbsent`, `FellBack`),
   not what the first fetch cost: no stats, `Retried` or `CooledDown`.
 
@@ -1880,15 +1896,20 @@ organization and application names, so they share it.
   (`io::parse_station_snapshot`, decision 44); the cache keeps it.
 - **`refresh<P>(shared_ptr<const Catalog<P>> current) -> CatalogRefresh<P>`** builds a
   new catalog and decides on the pool whether it replaces `current` (shared, never
-  copied; null ends the process). `CatalogRefresh{QFuture<void> build;
-  QFuture<Refreshed<P>> settled}`: the owner stops a refresh with
-  `cancel_unfinished(build)`, which cancels the build's job, and then `settled`
-  finishes cancelled; it consumes `settled` with `then(context, f)` and never cancels
-  it. A cancel after the build finished stops nothing: the settle runs on, writes the
-  cache, and its outcome arrives (§6.4; `docs/gui-design.md` §4.5). `Refreshed{expected<Catalog<P>,
-  RefreshProblem> catalog; optional<io::Error> write_error; Trail trail}`. A failed
-  cache write leaves the accepted catalog in use for the session and reports the
-  error.
+  copied; null ends the process). `CatalogRefresh{RefreshStop stop;
+  QFuture<Refreshed<P>> settled}`: the owner stops a refresh with `stop.cancel()`,
+  which cancels the build's job (a Network-thread head, finished or not checked as for
+  `KeptChain`), and then `settled` finishes cancelled; it consumes `settled` with
+  `then(context, f)` and never cancels it. `RefreshStop` is move-only and has only
+  `cancel()`, so the build cannot be read or chained on. A cancel after the build
+  finished stops nothing: the settle runs on, writes the cache, and its outcome
+  arrives (§6.4; `docs/gui-design.md` §4.5).
+  `Refreshed{expected<Accepted<P>, RefreshProblem> outcome; Trail trail}`, with
+  `Accepted{shared_ptr<const Catalog<P>> catalog; optional<io::Error> write_error}`
+  made on the pool. A cancelled refresh has no `Refreshed`: `settled` finishes
+  cancelled, which the owner observes (`onCanceled`). A failed cache write leaves the
+  accepted catalog in use for the session and reports the error. A settle that
+  throws is `Failure{OutOfMemory or TaskFailed}` (`fetch::guarded`).
 
 | `RefreshProblem` | The catalog in use stays because |
 |---|---|
@@ -2114,7 +2135,7 @@ transport.
   quietly with the exit code it would have had.
 - **SIGINT** (Br): the handler only counts the signal and wakes the loop. The runner
   then calls the session's `interrupt()`: it cancels every pending fetch
-  (`cancel_unfinished`, §6.4) and ends the run as interrupted at once. It does not wait
+  (`KeptChain::cancel`, §6.4) and ends the run as interrupted at once. It does not wait
   for the cancelled jobs; they are destroyed with the command's `Network`. When an
   output is being written, the writer stops on the flag (`Cancelled`, the target
   untouched) or commits first, and the write's continuation ends the run. The commit
@@ -2231,9 +2252,9 @@ stable code to each (`fetch.<error>`, `fetch.<warning>`, `warning.<code>`, …;
 | Origin gate | a 429 cools the origin down for every job; background work waits for interactive work |
 | Result cache | a hit gives a copy of its own; a lenient result that lost a unit, and a range that ends near now, are not cached |
 | Secrets | the key goes to USGS only and never into a URL; nothing a fetch logs names a URL or the key (L11) |
-| Catalog store (`test_catalog_store.cpp`) | the builds; snapshot or newer valid cache; a future-dated cache and another provider's; every `RefreshProblem`; a failed cache write; a clock behind the snapshot's build; a refresh cancelled during the build (the exchange aborted, `settled` cancelled) and after it (the outcome still arrives); the current catalog shared, not copied |
-| Chains (`test_chain.cpp`) | `cancel_unfinished` on an unfinished chain (not `isValid()`: reaches the head) and on a finished one (head untouched); Qt runs a same-thread continuation of a finished head inside `then()`; the QTBUG-151272 check from Qt 6.12; a cache hit finishes on the `Network`'s thread, gets no result when cancelled, and is finished when the `Network` goes first. Hidden `[stress]` cases, run as the ctest `mov_providers_stress`: a job's chain and a cache hit's, reselected 400 times at random points (0-3 ms apart, some twice in a turn), with no cancelled chain delivering and no job or exchange left |
-| `SerialQueue` (`test_serial_queue.cpp`) | high tasks first, each kind in post order; `clear` cancels what is queued and nothing else, and a cleared task's consumer is not called; `stop` and the stop token; cancel on a task's own future; a task cancelled before it starts never runs; a void task; a task that posts to its own queue; the destructor runs what is queued and cancels nothing, a task posted after `clear` included; `guarded` and `run_guarded` on a queue and on a pool |
+| Catalog store (`test_catalog_store.cpp`) | the builds; snapshot or newer valid cache; a future-dated cache and another provider's; every `RefreshProblem`; a failed cache write; a clock behind the snapshot's build; a refresh stopped during the build (the exchange aborted, `settled` cancelled) and after it (the outcome still arrives); a default `RefreshStop`; the current catalog shared, not copied |
+| Chains (`test_chain.cpp`) | `KeptChain::cancel` on an unfinished chain (reaches the head) and on a finished one (head untouched), twice, default and moved-from; Qt runs a same-thread stage of a finished head inside `keep()`; a chain kept on a finished, released head cancels and returns (the 6.11.3 hang, deterministic: a regression is ctest's timeout); the QTBUG-151272 check from Qt 6.12; a cache hit finishes on the `Network`'s thread. With the global pool parked (one thread, held by a gate task) so the order is fixed: 50 reselections of a cache hit before any copy cost one copy, delivered once; a hit cancelled before its copy is not copied and gets no result; a `Network` destroyed first cancels and finishes the hit at once and its copy is skipped. Hidden `[stress]` cases, run as the ctest `mov_providers_stress`: a job's chain and a cache hit's, reselected 400 times at random points (0-3 ms apart, some twice in a turn), with no cancelled chain delivering and no job or exchange left |
+| `SerialQueue` (`test_serial_queue.cpp`) | high tasks first, each kind in post order; the thread's name; `TaskStop` on a queued task (finished cancelled at once), on its running task (the token), and on a finished task, another's or a gone queue's (nothing); `clear` cancels what is queued and nothing else, and a cleared task's consumer is not called; `cancel_all`; cancel on a task's own future; a task cancelled before it starts never runs; a void task; a task that posts to its own queue; `OnDestroy::drain` runs what is queued, a task posted after `clear` included; `OnDestroy::cancel` cancels it and the running task; a post from another thread during the join comes back cancelled; a self-reposting task lets the join finish; `run_guarded` on a queue and on a pool. Hidden `[stress]` (in `mov_providers_stress`): four threads post 300 tasks each (high and normal) while a fifth calls `clear`, `cancel_all` and `TaskStop::cancel` at random; never two tasks at once, FIFO per poster and priority, every future finished, none with a value cancelled |
 
 The parse and merge cancellations use a toy plan whose tasks spin until released or
 stopped. The transport's own edge cases (an abort between a completion's posting and
@@ -3050,20 +3071,23 @@ Measured in the dev-qt (Debug) build before the snapshots were gzipped,
 
 ### 6.12 As built (GP): provider changes for the app
 
-GP (`docs/gui-design.md` §9) built `SerialQueue`, moved `cancel_unfinished` and
-`run_guarded` from the CLI into providers (`chain.hpp`, `guarded.hpp`,
-`serial_queue.hpp`), made cache hits finish on the `Network`'s thread, split
-`CatalogStore::refresh` into its build and its settled outcome, moved the providers'
+GP (`docs/gui-design.md` §9) built `SerialQueue`, made rule 2 a type (`Head`, `keep`,
+`KeptChain` in `chain.hpp`, replacing the CLI's `cancel_unfinished`), moved
+`run_guarded` from the CLI into providers (`guarded.hpp`, `serial_queue.hpp`; the
+Qt-free `guarded` and `Thrown` into `mov/fetch/thrown.hpp`), made cache hits finish on
+the `Network`'s thread, split `CatalogStore::refresh` into a `RefreshStop` and its
+settled outcome, moved the providers'
 test support to `tests/support/providers/`, and found the root cause of the 6.11.3
 `cancelChain()` hang (§6.4). The CLI runs on all of it with its goldens unchanged.
 
 | The design said | Built | Why |
 |---|---|---|
-| `cancel_unfinished`: cancel when `isValid()` and not `isFinished()` (the CLI's, §6.4) | Cancel when not `isFinished()` | `QFuture::isValid()` is false for a continuation that has not started, so the CLI never cancelled a pending fetch: an interrupt or a strict failure left the other stations' exchanges running until the runner's `Network` went. Regression tests: `test_chain.cpp` (the head is cancelled) and the CLI's interrupt case (no exchange open once the run has ended, before the runner goes). |
-| `run_guarded` "turns a throw into a value" | `guarded(task, on_throw)` calls `on_throw(Thrown)` (`out_of_memory` for `std::bad_alloc`, else `other`); `run_guarded(SerialQueue&, Priority, task, on_throw)` and `run_guarded(QThreadPool&, task, on_throw)`. `detail::guarded<R>` (the jobs' tasks) maps `Thrown` to `OutOfMemory` or `TaskFailed` through it. The CLI's `diagnosed(on_throw)` turns `Thrown` into its `Diagnostic` (`thrown_diagnostic`); `cli::guarded` is gone | One guard for every layer, with the narrowest type that says what happened; the CLI keeps its tokens. |
+| `cancel_unfinished`: cancel when `isValid()` and not `isFinished()` (the CLI's, §6.4) | `KeptChain::cancel()`: cancel when not `isFinished()` | `QFuture::isValid()` is false for a continuation that has not started, so the CLI never cancelled a pending fetch: an interrupt or a strict failure left the other stations' exchanges running until the runner's `Network` went. Regression tests: `test_chain.cpp` (the head is cancelled) and the CLI's interrupt case (no exchange open once the run has ended, before the runner goes). |
+| `run_guarded` "turns a throw into a value" | `fetch::guarded(task, on_throw)` (Qt-free, `mov/fetch/thrown.hpp`) calls `on_throw(Thrown)` (`out_of_memory` for `std::bad_alloc`, else `other`); `on_throw` must be noexcept and return the task's type. `fetch::error_of(Thrown)` gives `OutOfMemory` or `TaskFailed`, `thrown_of(const Error&)` the inverse. `run_guarded(SerialQueue&, Priority, task, on_throw)` and `run_guarded(QThreadPool&, task, on_throw)`. `detail::guarded_fetch<R>` (the jobs' tasks) and the catalog settle use it. The CLI's `diagnosed(make)` pre-builds both `Ending`s, so its out-of-memory path does not allocate; `thrown_diagnostic` switches over `Thrown` exhaustively; `cli::guarded` is gone | One guard for every layer, with the narrowest type that says what happened; the CLI keeps its tokens. |
 | Qt Concurrent private to providers | Public | `run_guarded(QThreadPool&, …)` and the jobs' pool tasks are templates in public headers; their users compile `QtConcurrent::run`. |
-| `SerialQueue`: `stop()` cancels the running task's promise | `stop()` cancels under the queue's mutex, and the worker clears the running task under it before the task's future finishes | A stop that landed on a finished future would mark it cancelled, and a context continuation not yet run would then be dropped though the value is there. `cancel()` on a task's own future, which the owner may also use, has that window. |
+| `SerialQueue`: `stop()` cancels the running task's promise | No `stop()`. `post()` returns `Posted<T>{result, stop}`; `TaskStop::cancel()` takes a queued task out at once or cancels the running task only if it is that one, under the queue's mutex; `clear()` and `cancel_all()` for the owner. The worker adds a task's value after clearing the running task, so a stop never lands on a future finished with a value | A stop that landed on a finished future would mark it cancelled, and a context continuation not yet run would then be dropped though the value is there. `cancel()` on a task's own future, which the owner may also use, has that window. Per-task stops serve Add data's per-file Cancel. |
+| `SerialQueue` destructor: drains, cancels nothing | `OnDestroy { drain, cancel }` and a thread name, both required. The destructor marks the queue closing first; a later post comes back finished cancelled. The worker runnable is made once and the pool's thread never expires. Adding a value that throws ends the process | The netCDF queue cancels at teardown, the settings writer drains; a debugger tells the threads apart; a task that reposts itself cannot keep the join alive; no allocation in the worker's noexcept frames. |
 | `SerialQueue::post` takes `T(StopToken)` | It also requires the task to be `noexcept`; a task that may throw goes through `run_guarded` | Nothing may escape the queue's thread. |
-| `CatalogStore::refresh` returns the build head and the settled result separately | `CatalogRefresh<P>{QFuture<void> build; QFuture<Refreshed<P>> settled}` | The head is typed `QFuture<void>` so that no owner reads it: its value belongs to the settle. |
+| `CatalogStore::refresh` returns the build head and the settled result separately | `CatalogRefresh<P>{RefreshStop stop; QFuture<Refreshed<P>> settled}`; `Refreshed{expected<Accepted<P>, RefreshProblem> outcome; Trail trail}` | `RefreshStop` only cancels: no owner reads or chains on the build, whose value belongs to the settle. An accepted catalog and its write error exist only together. |
 | Test support moves to `tests/support` (G0, given to GP) | `mov::test_providers`, a static library in `tests/support/providers/` with headers under `mov/test/providers/`, built with the Qt layers; `local_http_server` and `live_client` stay in `tests/providers` | The Qt-free `mov::test_support` stays Qt-free; only the providers' tests use the local server. |
 | `[stress]` cases run "by name" | Hidden (`[.][stress]`) in `mov_providers_tests`, and the ctest test `mov_providers_stress` (label `qt`) runs them in every Qt preset. Repeat with `ctest --preset dev-qt -R '^mov_providers_stress$' --repeat until-fail:200` | A separate ctest name is what `--repeat` needs, and the cases cost about a second. |
