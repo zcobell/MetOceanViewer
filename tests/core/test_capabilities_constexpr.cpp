@@ -12,11 +12,13 @@
 #include <expected>
 #include <optional>
 #include <type_traits>
+#include <variant>
 
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/station.hpp"
 
 namespace coops = mov::core::coops;
@@ -315,4 +317,69 @@ TEST_CASE("air gap needs its sensor", "[core][capabilities][constexpr]") {
                  refused(NotOffered::product));
   STATIC_REQUIRE(offered(bridge, met(Met::wind)) ==
                  refused(NotOffered::product));
+}
+
+namespace {
+
+using coops::ProductChoice;
+
+/// The datum form is the datum-free check, then, for water level, serves:
+/// for each choice at each datum.
+constexpr bool datum_form_is_choice_then_datum(const CoopsCaps& caps) {
+  const std::array<ProductChoice, 6> choices{
+      ObservedLevel{.series = Observed::six_minute},
+      ObservedLevel{.series = Observed::one_minute},
+      PredictedLevel{.interval = PredictionInterval::sixty},
+      ObservedVsPredicted{.grid = PairedGrid::hourly},
+      Meteorological{.product = Met::wind, .interval = MetInterval::hourly},
+      coops::AirGap{}};
+  const std::array datums{Datum::stnd, Datum::msl, Datum::mhhw, Datum::mllw};
+  for (const ProductChoice& choice : choices) {
+    const bool level = not std::holds_alternative<Meteorological>(choice) and
+                       not std::holds_alternative<coops::AirGap>(choice);
+    for (const Datum d : datums) {
+      const auto expected =
+          offered(caps, choice)
+              .and_then([&]() -> std::expected<void, NotOffered> {
+                if (level and not serves(caps, d)) {
+                  return refused(NotOffered::datum);
+                }
+                return {};
+              });
+      if (offered(caps, mov::core::coops::product_of(choice, d)) != expected) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST_CASE("the datum-free offered leaves the datum out",
+          "[core][capabilities][constexpr]") {
+  // A datum the station does not serve refuses the product, not the choice.
+  STATIC_REQUIRE(offered(met_only(), ProductChoice{ObservedLevel{
+                                         .series = Observed::six_minute}}) ==
+                 refused(NotOffered::product));
+  STATIC_REQUIRE(offered(great_lakes(), ProductChoice{ObservedLevel{
+                                            .series = Observed::one_minute}})
+                     .has_value());
+  STATIC_REQUIRE(
+      offered(great_lakes(), observed(Observed::one_minute, Datum::mllw)) ==
+      refused(NotOffered::datum));
+  STATIC_REQUIRE(
+      offered(subordinate(), ProductChoice{PredictedLevel{
+                                 .interval = PredictionInterval::six}}) ==
+      refused(NotOffered::interval));
+  STATIC_REQUIRE(offered(tidal(), ProductChoice{coops::AirGap{}}) ==
+                 refused(NotOffered::product));
+  STATIC_REQUIRE(datum_form_is_choice_then_datum(tidal()));
+  STATIC_REQUIRE(datum_form_is_choice_then_datum(great_lakes()));
+  STATIC_REQUIRE(datum_form_is_choice_then_datum(met_only()));
+  STATIC_REQUIRE(datum_form_is_choice_then_datum(subordinate()));
+  STATIC_REQUIRE(datum_form_is_choice_then_datum(CoopsCaps{}));
+  STATIC_REQUIRE(datum_form_is_choice_then_datum(eugene_island()));
+  STATIC_REQUIRE(datum_form_is_choice_then_datum(big_salt_lake()));
+  STATIC_REQUIRE(datum_form_is_choice_then_datum(prediction_only_with_table()));
 }
