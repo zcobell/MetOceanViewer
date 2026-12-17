@@ -3,12 +3,14 @@
 
 #include "mov/ui/application.hpp"
 
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QString>
+#include <QTemporaryDir>
 #include <QUtf8StringView>
 #include <QVariant>
 #include <QVariantMap>
@@ -16,7 +18,9 @@
 #include <cstdlib>
 #include <expected>
 #include <iostream>
+#include <utility>
 
+#include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/fonts.hpp"
@@ -25,10 +29,13 @@
 
 namespace mov::ui {
 
-CompositionRoot::CompositionRoot()
-    : state_{app::AppStateServices{
+CompositionRoot::CompositionRoot(app::AppServicesOptions options)
+    : services_{std::move(options)},
+      state_{app::AppStateServices{
           .clock = services_.clock(),
           .timer_source = services_.timer_source(),
+          .settings_report = services_.settings_report(),
+          .settings_writer = services_.settings_writer(),
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
@@ -79,7 +86,14 @@ namespace {
   if (mode == SelfTestMode::basic) {
     return EXIT_SUCCESS;
   }
-  CompositionRoot root;
+  // Not the user's settings or catalog cache: a directory of its own.
+  const QTemporaryDir scratch;
+  if (not scratch.isValid()) {
+    std::cout << "FAIL map renders: no temporary directory\n" << std::flush;
+    return EXIT_FAILURE;
+  }
+  CompositionRoot root{app::AppServicesOptions::in_directory(
+      QFileInfo{scratch.path()}.filesystemFilePath())};
   if (not start_render_self_test(root, std::cout)) {
     return EXIT_FAILURE;
   }
@@ -87,7 +101,7 @@ namespace {
 }
 
 [[nodiscard]] int run_main_window() {
-  CompositionRoot root;
+  CompositionRoot root{app::AppServicesOptions::for_user()};
   if (const auto window = root.load_main_window(); not window) {
     std::cerr << "metoceanviewer: " << window.error().toStdString() << '\n';
     return EXIT_FAILURE;

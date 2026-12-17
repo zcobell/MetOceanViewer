@@ -22,7 +22,10 @@ namespace mov::ui {
 /// services AppState was given.
 class CompositionRoot {
  public:
-  CompositionRoot();
+  /// Reads the settings file `options` names (blocking: main() and the
+  /// tests only). The application passes AppServicesOptions::for_user();
+  /// the self-test and the tests a scratch directory's.
+  explicit CompositionRoot(app::AppServicesOptions options);
   CompositionRoot(const CompositionRoot&) = delete;
   CompositionRoot& operator=(const CompositionRoot&) = delete;
   CompositionRoot(CompositionRoot&&) = delete;
