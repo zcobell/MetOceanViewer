@@ -6,6 +6,7 @@
 // platform's scheme, which ui hands in.
 
 #include <QObject>
+#include <QVariant>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_tostring.hpp>
@@ -193,11 +194,12 @@ TEST_CASE("Appearance announces a new theme with dark already resolved",
 
 TEST_CASE("Appearance ignores a theme that is none of the three",
           "[app][appearance]") {
-  // As QML may write an int to the enum property.
+  // An int written to the enum property, as QML may: the meta-object
+  // passes it on unchecked.
   SettingsStore store{with_theme(ThemePreference::dark)};
   Appearance appearance{store};
   const SignalCounts seen{appearance};
-  appearance.setTheme(static_cast<Theme>(3));
+  CHECK(appearance.setProperty("theme", QVariant{3}));
   CHECK(appearance.theme() == Theme::Dark);
   CHECK(store.current() == with_theme(ThemePreference::dark));
   CHECK(seen.theme_changes == 0);
