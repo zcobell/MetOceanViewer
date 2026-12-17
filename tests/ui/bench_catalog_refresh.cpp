@@ -217,18 +217,20 @@ TEST_CASE("frame hitches during a background USGS catalog refresh",
       [&] { return not refresher.state(mov::core::DataSource::usgs).running; },
       120s));
   const auto& last = refresher.state(mov::core::DataSource::usgs).last;
-  REQUIRE(last.has_value());
-  const auto* accepted = std::get_if<mov::app::RefreshAccepted>(&*last);
+  const auto* accepted = last.has_value()
+                             ? std::get_if<mov::app::RefreshAccepted>(&*last)
+                             : nullptr;
   REQUIRE(accepted != nullptr);
   REQUIRE(installed.has_value());
+  const qint64 installed_at = installed.value_or(start);
   (void)mov::test::drive_until([] { return false; }, 500ms);
   std::cout << std::format(
       "{{\"refresh_seconds\":{:.2f},\"sites\":{},\"was\":{}}}\n",
-      Ms{std::chrono::nanoseconds{*installed - start}}.count() / 1000.0,
+      Ms{std::chrono::nanoseconds{installed_at - start}}.count() / 1000.0,
       accepted->stations, accepted->previous);
   log.report("refresh", start, log.now());
-  log.report("refresh_install_500ms", *installed - 250'000'000,
-             *installed + 250'000'000);
+  log.report("refresh_install_500ms", installed_at - 250'000'000,
+             installed_at + 250'000'000);
 
   // Contrast: the layer built on the GUI thread, mid-animation.
   (void)mov::test::drive_until([] { return false; }, 1s);

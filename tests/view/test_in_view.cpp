@@ -6,6 +6,7 @@
 // antimeridian, and checked against a scan of every station on the
 // snapshots.
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <cstdint>
@@ -152,7 +153,7 @@ TEST_CASE("the counts match a scan of every station on the snapshots",
           "[view][in_view]") {
   // Views of the US coasts at a few zooms, and one across the antimeridian
   // (the Aleutians and Hawaii's buoys).
-  const core::MercatorBox views[] = {
+  const std::array views{
       degrees(-98, -60, 47, 23), degrees(-90.5, -86.5, 31.5, 29.5),
       degrees(-76.2, -75.9, 37.1, 36.9), degrees(160, -150, 60, 15)};
   for (const std::string_view provider : {"noaa_coops", "usgs", "ndbc"}) {

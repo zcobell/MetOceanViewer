@@ -64,7 +64,12 @@ TEST_CASE("the selection is kept over a catalog swap", "[app][selection]") {
                    [&] { ++changes; });
   selection.select(ref<Ndbc>("ZZZZ1"));
   REQUIRE(changes == 1);
-  REQUIRE(layers.in_catalog(*selection.current()));
+  // The station a selection names: whether it is in the catalog in use.
+  const auto selected_in_catalog = [&] {
+    const auto& current = selection.current();
+    return current.has_value() and layers.in_catalog(*current);
+  };
+  REQUIRE(selected_in_catalog());
 
   // A new catalog without ZZZZ1: the selection stays; only its ring goes.
   layers.install<Ndbc>(layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text(
@@ -72,10 +77,10 @@ TEST_CASE("the selection is kept over a catalog swap", "[app][selection]") {
       R"({"id":"41002","name":"a","lon":-76.3382,"lat":33.3606,"ndbc":{"platform_type":"buoy"}})"))));
   CHECK(changes == 1);
   CHECK(selection.current() == ref<Ndbc>("ZZZZ1"));
-  CHECK(not layers.in_catalog(*selection.current()));
+  CHECK(not selected_in_catalog());
 
   // And one with it again: back in the catalog, the selection untouched.
   layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
   CHECK(changes == 1);
-  CHECK(layers.in_catalog(*selection.current()));
+  CHECK(selected_in_catalog());
 }

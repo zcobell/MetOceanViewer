@@ -92,9 +92,11 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
         Q_ARG(double, 29.0), Q_ARG(double, -84.0), Q_ARG(double, 1600.0),
         Q_ARG(double, 1000.0)));
     const auto& view = state.mapCamera()->current();
-    REQUIRE(view.has_value());
-    CHECK(view->box.contains(mov::core::to_mercator(
-        *mov::core::Location::make({.lat = 30.4, .lon = -87.2}))));
+    const auto pensacola =
+        mov::core::Location::make({.lat = 30.4, .lon = -87.2});
+    REQUIRE(pensacola.has_value());
+    CHECK((view.has_value() and
+           view->box.contains(mov::core::to_mercator(*pensacola))));
   }
 
   SECTION("a geoPoint property, written in QML as an object") {

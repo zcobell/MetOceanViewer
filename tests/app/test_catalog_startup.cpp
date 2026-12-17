@@ -52,7 +52,6 @@ using mov::providers::Network;
 using mov::test::app::Coops;
 using mov::test::app::Ndbc;
 using mov::test::app::Usgs;
-using mov::test::providers::FakeLog;
 using mov::test::providers::FakeResponse;
 using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
@@ -153,11 +152,11 @@ TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
   CHECK(not rig.startup.is_settled());
   CHECK(settled == 0);
   for (const DS s : {DS::noaa_coops, DS::usgs, DS::ndbc}) {
+    CAPTURE(s);
     const auto& load = rig.startup.load(s);
-    REQUIRE(load.has_value());
-    REQUIRE(load->has_value());
-    CHECK((*load)->origin == mov::io::CatalogOrigin::snapshot);
-    CHECK(not(*load)->cache_error);
+    CHECK((load.has_value() and load->has_value() and
+           (*load)->origin == mov::io::CatalogOrigin::snapshot and
+           not(*load)->cache_error));
   }
   REQUIRE(rig.layers.layer<Coops>() != nullptr);
   REQUIRE(rig.layers.layer<Usgs>() != nullptr);
@@ -177,9 +176,10 @@ TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
                                  60s));
   CHECK(not rig.fake.log->requests.empty());
   for (const DS s : {DS::noaa_coops, DS::usgs, DS::ndbc}) {
+    CAPTURE(s);
     const auto& last = rig.refresher.state(s).last;
-    REQUIRE(last.has_value());
-    CHECK(std::holds_alternative<mov::app::RefreshKept>(*last));
+    CHECK((last.has_value() and
+           std::holds_alternative<mov::app::RefreshKept>(*last)));
   }
   // Offline changes nothing on the map, and says nothing.
   CHECK(rig.layers.layer<Usgs>() == usgs_before);

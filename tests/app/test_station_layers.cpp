@@ -73,6 +73,13 @@ mov::app::SharedLayer<Ndbc> ndbc_layer() {
 {"id":"SGOF1","name":"b","lon":-84.858,"lat":29.408,"ndbc":{"platform_type":"fixed"}})")));
 }
 
+/// A provider's counts, which must be known.
+mov::view::InViewCounts known_counts(const StationLayers& layers, DS source) {
+  const auto counts = layers.counts(source);
+  REQUIRE(counts.has_value());
+  return counts.value_or(mov::view::InViewCounts{});
+}
+
 /// The box of the degrees given.
 core::MercatorBox degrees(double west, double east, double north,
                           double south) {
@@ -185,13 +192,12 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   CHECK(not layers.counts(DS::noaa_coops).has_value());
 
   layers.set_view(gulf());
-  const auto counts = layers.counts(DS::noaa_coops);
-  REQUIRE(counts.has_value());
-  CHECK(counts->of(ST::coops_water_level) == 2);
-  CHECK(counts->of(ST::coops_met) == 1);
-  CHECK(counts->of(ST::coops_air_gap) == 0);
-  CHECK(counts->of(ST::coops_predictions) == 1);
-  CHECK(counts->drawn == 2);  // Panama City's predictions are not shown
+  const mov::view::InViewCounts counts = known_counts(layers, DS::noaa_coops);
+  CHECK(counts.of(ST::coops_water_level) == 2);
+  CHECK(counts.of(ST::coops_met) == 1);
+  CHECK(counts.of(ST::coops_air_gap) == 0);
+  CHECK(counts.of(ST::coops_predictions) == 1);
+  CHECK(counts.drawn == 2);  // Panama City's predictions are not shown
   // USGS has no layer: still unknown.
   CHECK(not layers.counts(DS::usgs).has_value());
   CHECK(not layers.counts(DS::user).has_value());  // not a provider row
@@ -239,7 +245,7 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   CHECK(layers.shownTypes() == QStringList{"water_level", "met", "air_gap",
                                            "predictions", "stream", "buoy",
                                            "fixed"});
-  CHECK(layers.counts(DS::noaa_coops)->drawn == 3);
+  CHECK(known_counts(layers, DS::noaa_coops).drawn == 3);
   // Only what changed: the predictions' switch, and CO-OPS's switch, mixed
   // state and count. The type counts did not change.
   REQUIRE(log.changes.size() == 2);
@@ -260,8 +266,8 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   rows.setShown(row_of(DS::noaa_coops), false);
   CHECK(shown_changes == 2);
   CHECK((layers.shown() & mov::view::types_of(DS::noaa_coops)).empty());
-  CHECK(layers.counts(DS::noaa_coops)->drawn == 0);
-  CHECK(layers.counts(DS::noaa_coops)->of(ST::coops_water_level) == 2);
+  CHECK(known_counts(layers, DS::noaa_coops).drawn == 0);
+  CHECK(known_counts(layers, DS::noaa_coops).of(ST::coops_water_level) == 2);
   CHECK(cell(rows, row_of(DS::noaa_coops), StationTypeListModel::ShownRole) ==
         false);
   CHECK(cell(rows, row_of(DS::noaa_coops),
@@ -334,5 +340,5 @@ TEST_CASE("the camera's settled view reaches the counts", "[app][layers]") {
   CHECK(not layers.counts(DS::noaa_coops).has_value());
   rig.time.advance(mov::app::MapCamera::settle_delay);
   REQUIRE(layers.counts(DS::noaa_coops).has_value());
-  CHECK(layers.counts(DS::noaa_coops)->drawn == 2);
+  CHECK(known_counts(layers, DS::noaa_coops).drawn == 2);
 }

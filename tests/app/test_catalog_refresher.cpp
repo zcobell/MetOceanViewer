@@ -69,6 +69,12 @@ bool running(const CatalogRefresher& r) {
   return r.state(DS::ndbc).running.has_value();
 }
 
+/// NDBC's refresh is under way and ends in a toast.
+bool requested(const CatalogRefresher& r) {
+  const auto& run = r.state(DS::ndbc).running;
+  return run.has_value() and run->requested;
+}
+
 template <class Outcome>
 const Outcome* last_as(const CatalogRefresher& r) {
   const auto& last = r.state(DS::ndbc).last;
@@ -124,8 +130,8 @@ TEST_CASE("an accepted refresh replaces the layer and keeps the selection",
   // Both selections stay; the one whose station left loses only its ring.
   CHECK(selection_changes == 0);
   CHECK(gone.current() == ref<Ndbc>("ZZZZ1"));
-  CHECK(not rig.layers.in_catalog(*gone.current()));
-  CHECK(rig.layers.in_catalog(*kept.current()));
+  CHECK(not rig.layers.in_catalog(ref<Ndbc>("ZZZZ1")));
+  CHECK(rig.layers.in_catalog(ref<Ndbc>("41002")));
   // Background: silent.
   CHECK(rig.toasts.rowCount(QModelIndex{}) == 0);
   CHECK(not rig.refresher.refreshing());
@@ -141,7 +147,7 @@ TEST_CASE("a requested refresh shows its progress and ends in a toast",
   CHECK(not rig.refresher.state(DS::noaa_coops).running);
   CHECK(not rig.refresher.state(DS::usgs).running);
   REQUIRE(running(rig.refresher));
-  CHECK(rig.refresher.state(DS::ndbc).running->requested);
+  CHECK(requested(rig.refresher));
   // The build's progress, one request: {0, 1} then {1, 1}.
   std::vector<mov::fetch::Progress> seen;
   QObject::connect(&rig.refresher, &CatalogRefresher::changed, &rig.refresher,
@@ -239,7 +245,8 @@ TEST_CASE("a refresh with no progress for two minutes is stopped",
   // The first progress, {0, 1}, restarts the timer.
   REQUIRE(mov::test::drive_until(
       [&] {
-        return rig.refresher.state(DS::ndbc).running->progress.has_value();
+        const auto& run = rig.refresher.state(DS::ndbc).running;
+        return run.has_value() and run->progress.has_value();
       },
       30s));
   rig.time.advance(CatalogRefresher::stall_timeout - 1s);
@@ -263,11 +270,11 @@ TEST_CASE("a request while a background refresh runs joins it",
   REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background));
   REQUIRE(mov::test::drive_until(
       [&] { return rig.fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
-  CHECK(not rig.refresher.state(DS::ndbc).running->requested);
+  CHECK(not requested(rig.refresher));
   const int before = changes;
 
   REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
-  CHECK(rig.refresher.state(DS::ndbc).running->requested);
+  CHECK(requested(rig.refresher));
   CHECK(changes == before + 1);
   // Joined again, or by a background one: nothing new.
   REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
@@ -298,7 +305,7 @@ TEST_CASE("the refresher destroyed with a refresh under way",
   // Before the Network, as in AppState: the settle, cancelled when the
   // Network goes, reaches nothing of the refresher (it once ran a
   // then(this).onCanceled(this) handler on the object being destroyed).
-  mov::test::ScratchDir dir;
+  const mov::test::ScratchDir dir;
   mov::test::ManualTime time{
       mov::test::providers::at(std::chrono::year{2026} / 11 / 15)};
   auto fake = mov::test::providers::fake_network(hang);

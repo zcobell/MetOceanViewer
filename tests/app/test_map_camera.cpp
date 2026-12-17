@@ -39,8 +39,10 @@ ViewBox gulf() {
 }
 
 bool contains(const MapCamera& camera, double lat, double lon) {
-  return camera.current()->box.contains(mov::core::to_mercator(
-      *mov::core::Location::make({.lat = lat, .lon = lon})));
+  const auto& view = camera.current();
+  const auto at = mov::core::Location::make({.lat = lat, .lon = lon});
+  return view.has_value() and at.has_value() and
+         view->box.contains(mov::core::to_mercator(*at));
 }
 
 }  // namespace
@@ -58,8 +60,10 @@ TEST_CASE("the camera keeps the view the map reports", "[app][camera]") {
   CHECK(contains(camera, 30.4, -87.2));      // Pensacola
   CHECK(not contains(camera, 40.6, -74.0));  // New York
   // About zoom 5.3: 1600 px over 20 degrees.
-  CHECK(std::abs(camera.current()->scale.zoom().value() -
-                 std::log2(1600.0 / (512.0 * 20.0 / 360.0))) < 1e-9);
+  const auto& view = camera.current();
+  CHECK((view.has_value() and
+         std::abs(view->scale.zoom().value() -
+                  std::log2(1600.0 / (512.0 * 20.0 / 360.0))) < 1e-9));
   CHECK(not camera.settled_view());
   CHECK(time.active_timers() == 1);
 
