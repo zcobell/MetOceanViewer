@@ -117,7 +117,13 @@ mov_add_test(
 # defaults and the station types.
 mov_add_test(
     mov_core_provider_tests
-    SOURCES test_windows.cpp test_usgs.cpp test_capabilities.cpp test_daily_series.cpp test_query.cpp
+    SOURCES
+        test_windows.cpp
+        test_usgs.cpp
+        test_capabilities.cpp
+        test_daily_series.cpp
+        test_query.cpp
+        test_station_type.cpp
     CONSTEXPR_SOURCES
         test_windows_constexpr.cpp
         test_coops_constexpr.cpp
