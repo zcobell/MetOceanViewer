@@ -659,7 +659,13 @@ TEST_CASE(
     CHECK(command.error().subject == "--progress");
   }
   // A separate word is not its value: it is a stray argument.
-  CHECK(not parse(ndbc({"-o", "x.csv", "--progress", "always"})).has_value());
+  const auto stray = parse(ndbc({"-o", "x.csv", "--progress", "always"}));
+  REQUIRE(not stray.has_value());
+  CHECK(stray.error().code == UsageErrc::extra_argument);
+  CHECK(stray.error().subject == "always");
+  // --help still wins when it follows the bare option.
+  CHECK(parse(ndbc({"--progress", "--help"})) ==
+        cli::Command{.action = cli::ShowHelp{.topic = cli::HelpTopic::fetch}});
   // Only fetch has it.
   const auto stations =
       parse({"stations", "list", "--provider", "coops", "--progress"});

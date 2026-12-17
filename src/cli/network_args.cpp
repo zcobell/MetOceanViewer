@@ -501,6 +501,8 @@ constexpr std::array<std::string_view, 3> progress_words{"never", "auto",
                                                          "always"};
 static_assert(static_cast<std::size_t>(ProgressMode::always) + 1 ==
               progress_words.size());
+// A bare --progress is a word of the option.
+static_assert(std::ranges::contains(progress_words, progress_option.bare));
 
 std::expected<ProgressMode, UsageError> parse_progress(
     const CommandSpec& command, const Scanned& scanned) {

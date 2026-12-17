@@ -9,6 +9,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <span>
@@ -39,29 +40,28 @@ struct CommandResult {
   bool committed{false};
 };
 
-/// Prints diagnostics in the format and verbosity asked for.
+/// Whether a Reporter writes the progress lines of `fetch --progress`
+/// (start() decides, from the option and the terminal).
+enum class ProgressLines : std::uint8_t { hidden, shown };
+
+/// Prints diagnostics in the format and verbosity asked for, and, when
+/// `ProgressLines::shown`, the progress lines.
 class Reporter {
  public:
-  /// `show_progress`: whether progress() writes anything (`fetch
-  /// --progress`, resolved against the terminal by start()).
   Reporter(DiagnosticsOptions options,
            std::function<void(std::string_view)> write_stderr,
-           bool show_progress = false)
+           ProgressLines progress_lines = ProgressLines::hidden)
       : options_{options},
         write_stderr_{std::move(write_stderr)},
-        show_progress_{show_progress} {}
+        progress_lines_{progress_lines} {}
 
   /// Errors always; warnings unless quiet.
   void report(const Diagnostic& diagnostic) const;
 
-  /// Whether progress() writes.
-  [[nodiscard]] bool shows_progress() const noexcept { return show_progress_; }
-
-  /// One progress line, as written (newline included), to standard error;
-  /// nothing unless shows_progress(). Not a diagnostic: --quiet and
-  /// --diagnostics do not change it.
+  /// One progress line, newline included, to standard error; nothing when
+  /// hidden. Not a diagnostic: --quiet and --diagnostics do not change it.
   void progress(std::string_view line) const {
-    if (show_progress_) {
+    if (progress_lines_ == ProgressLines::shown) {
       write_stderr_(line);
     }
   }
@@ -69,7 +69,7 @@ class Reporter {
  private:
   DiagnosticsOptions options_;
   std::function<void(std::string_view)> write_stderr_;
-  bool show_progress_;
+  ProgressLines progress_lines_;
 };
 
 /// Starts a network command; calls `done` exactly once, with the result.

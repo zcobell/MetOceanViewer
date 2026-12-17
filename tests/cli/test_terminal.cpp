@@ -9,7 +9,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cerrno>
 #include <cstddef>
-#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -152,6 +151,31 @@ TEST_CASE("terminal: write_all writes everything to a file",
   CHECK(mov::test::read_bytes(dir / "out.bin") == bytes);
 }
 
+TEST_CASE("terminal: a closed standard error is reopened, not reused",
+          "[cli][terminal]") {
+  const int ended = in_child([] {
+    close(2);
+    terminal::keep_standard_descriptors_open();
+    // Descriptor 2 is open again (on /dev/null), so a file opened next
+    // is not "standard error".
+    if (fcntl(2, F_GETFD) == -1) {
+      return 50;
+    }
+    const int next = open("/dev/null", O_RDONLY);
+    return next > 2 ? 0 : 51;
+  });
+  CHECK(ended == 0);
+}
+
+TEST_CASE("terminal: a file is not a terminal", "[cli][terminal]") {
+  const mov::test::ScratchDir dir;
+  const std::string path = (dir / "plain.bin").string();
+  const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  REQUIRE(fd >= 0);
+  CHECK_FALSE(terminal::is_terminal(fd));
+  close(fd);
+}
+
 // (MSVC's CRT treats a bad descriptor as an invalid parameter and aborts.)
 TEST_CASE("terminal: a bad descriptor is an error", "[cli][terminal]") {
   const auto written = terminal::write_all(-1, "x");
@@ -169,16 +193,8 @@ TEST_CASE("terminal: EPIPE is a closed pipe, other errors are not",
   CHECK(not terminal::is_broken_pipe(std::error_code{}));
 }
 
-TEST_CASE("terminal: is_terminal is false for a file and an invalid descriptor",
+TEST_CASE("terminal: a negative descriptor is not a terminal",
           "[cli][terminal]") {
+  // (MSVC's _isatty would abort on it: is_terminal checks first.)
   CHECK_FALSE(terminal::is_terminal(-1));
-  std::FILE* file = std::tmpfile();
-  REQUIRE(file != nullptr);
-#if defined(_WIN32)
-  const int fd = _fileno(file);
-#else
-  const int fd = fileno(file);
-#endif
-  CHECK_FALSE(terminal::is_terminal(fd));
-  std::fclose(file);
 }

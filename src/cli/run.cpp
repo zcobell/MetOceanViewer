@@ -88,18 +88,22 @@ std::string_view word_of(const Action& action) {
 }
 
 /// `fetch --progress`: always, or auto on a terminal.
-bool shows_progress(const Action& action, const Services& services) {
+ProgressLines resolve_progress(const Action& action, const Services& services) {
   const auto* fetch = std::get_if<FetchCommand>(&action);
   if (fetch == nullptr) {
-    return false;
+    return ProgressLines::hidden;
   }
+  const auto shown = [](bool on) {
+    return on ? ProgressLines::shown : ProgressLines::hidden;
+  };
   switch (fetch->progress) {
     case ProgressMode::never:
-      return false;
+      return ProgressLines::hidden;
     case ProgressMode::automatic:
-      return services.stderr_is_terminal and services.stderr_is_terminal();
+      return shown(services.stderr_is_terminal and
+                   services.stderr_is_terminal());
     case ProgressMode::always:
-      return true;
+      return ProgressLines::shown;
   }
   std::unreachable();  // the switch is total
 }
@@ -189,7 +193,7 @@ void start(std::span<const std::string_view> args, const Services& services,
   auto state = std::make_shared<RunState>(RunState{
       .services = services,
       .reporter = Reporter{command->diagnostics, services.write_stderr,
-                           shows_progress(command->action, services)}});
+                           resolve_progress(command->action, services)}});
   if (not is_network(command->action)) {
     const Context context{.services = services, .reporter = state->reporter};
     on_exit(finalize(dispatch(*command, context), context));

@@ -233,7 +233,23 @@ void write_stderr(std::string_view bytes) noexcept {
   static_cast<void>(ignored);
 }
 
+void keep_standard_descriptors_open() noexcept {
+#if !defined(_WIN32)
+  for (int fd = 0; fd <= 2; ++fd) {
+    if (fcntl(fd, F_GETFD) == -1 and errno == EBADF) {
+      // The lowest free descriptor is `fd` itself: the ones below are open.
+      static_cast<void>(open("/dev/null", O_RDWR));
+    }
+  }
+#endif
+}
+
 bool is_terminal(int fd) noexcept {
+  // The CRT's invalid-parameter handler ends the process on a negative
+  // descriptor (_isatty); isatty just fails with EBADF.
+  if (fd < 0) {
+    return false;
+  }
 #if defined(_WIN32)
   return _isatty(fd) != 0;
 #else
@@ -241,7 +257,15 @@ bool is_terminal(int fd) noexcept {
 #endif
 }
 
-bool stderr_is_terminal() noexcept { return is_terminal(2); }
+bool stderr_is_terminal() noexcept {
+#if defined(_WIN32)
+  // _isatty is true for NUL too; only a console has a console mode.
+  DWORD mode = 0;
+  return GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE), &mode) != 0;
+#else
+  return is_terminal(2);
+#endif
+}
 
 bool is_broken_pipe(std::error_code ec) noexcept {
   return ec == std::errc::broken_pipe;

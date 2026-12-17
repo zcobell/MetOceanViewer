@@ -97,6 +97,8 @@ std::expected<Given, UsageError> scan_option(
     return Given{.name = spec->name, .value = *text.value};
   }
   if (spec->arity == Arity::optional_value) {
+    // Never the next argument: `--progress -o x` and `--progress always` must
+    // not read the following word as the value.
     return Given{.name = spec->name, .value = spec->bare};
   }
   if (i + 1 >= args.size()) {

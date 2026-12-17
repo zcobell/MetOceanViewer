@@ -39,6 +39,10 @@ using mov::test::providers::FakeResponse;
 using mov::test::providers::FakeTransport;
 using mov::test::providers::Hang;
 
+/// What QtCli::interrupt_on_stderr leaves in the error text where it
+/// interrupted: whatever follows was written after the interrupt.
+inline constexpr std::string_view interrupt_marker = "[interrupt]\n";
+
 struct QtRun {
   int code{-1};
   std::string out;
@@ -91,6 +95,13 @@ class QtCli {
   /// would abort.
   QtCli& settle_exchanges() {
     settle_exchanges_ = true;
+    return *this;
+  }
+
+  /// The interrupt arrives from inside the first write to standard error that
+  /// starts with `prefix` (after it, and `interrupt_marker` is appended).
+  QtCli& interrupt_on_stderr(std::string prefix) {
+    interrupt_on_stderr_ = std::move(prefix);
     return *this;
   }
 
@@ -151,7 +162,16 @@ class QtCli {
             result.out += bytes;
             return {};
           },
-          .write_stderr = [&result](std::string_view s) { result.err += s; },
+          .write_stderr =
+              [&](std::string_view s) {
+                result.err += s;
+                if (interrupt_on_stderr_ and not flag->load() and
+                    s.starts_with(*interrupt_on_stderr_)) {
+                  flag->store(true);
+                  result.err += interrupt_marker;
+                  runner.interrupt();
+                }
+              },
           .interrupted = core::StopToken{[flag] { return flag->load(); }},
           .now = [] { return std::chrono::sys_seconds{}; },
           .start_network = runner.starter(),
@@ -192,6 +212,7 @@ class QtCli {
   bool interrupted_before_start_{false};
   bool interrupt_in_writer_{false};
   bool settle_exchanges_{false};
+  std::optional<std::string> interrupt_on_stderr_{};
   bool terminal_{false};
   qt::WriteSeries writer_{};
 };

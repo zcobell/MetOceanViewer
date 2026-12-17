@@ -139,6 +139,7 @@ int run_on_event_loop(int& argc, char** argv,
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  cli::terminal::keep_standard_descriptors_open();
   std::vector<std::string_view> args;
   try {
     if (argc > 1) {
