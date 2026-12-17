@@ -8,11 +8,14 @@
 #include <QGuiApplication>
 #include <catch2/catch_session.hpp>
 
+#include "mov/ui/fonts.hpp"
 #include "mov/ui/startup.hpp"
 
 int main(int argc, char* argv[]) {
   mov::ui::select_graphics_api();
   const QGuiApplication app(argc, argv);
   mov::ui::prepare_process();
+  // test_fonts.cpp checks the registration itself.
+  static_cast<void>(mov::ui::register_fonts());
   return Catch::Session().run(argc, argv);
 }

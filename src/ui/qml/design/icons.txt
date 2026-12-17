@@ -1,0 +1,40 @@
+# The Material Symbols Rounded icons the QML uses, one name per line, as in
+# upstream's .codepoints file (https://fonts.google.com/icons). After editing,
+# run `tools/dev/run.sh python3 tools/subset_icons.py`: it rewrites Icons.qml
+# and the subset font (docs/gui-design.md §6.3, §7). A name must be a QML
+# property name: lower-case first letter, not a JavaScript reserved word.
+
+# Shell: brand menu, search, global actions (§6.6)
+menu
+search
+dark_mode
+light_mode
+help
+settings
+
+# Rail tabs: Data, Query
+database
+tune
+
+# Data tab: provider and type switches, Add data
+visibility
+visibility_off
+add
+
+# Details panel: favorite, close, Retry
+star
+close
+refresh
+
+# Pickers, menus, toasts
+expand_more
+chevron_right
+check
+check_circle
+info
+warning
+error
+
+# Map controls: basemap picker, zoom out (zoom in is `add`)
+layers
+remove
