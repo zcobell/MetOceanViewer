@@ -233,6 +233,16 @@ void write_stderr(std::string_view bytes) noexcept {
   static_cast<void>(ignored);
 }
 
+bool is_terminal(int fd) noexcept {
+#if defined(_WIN32)
+  return _isatty(fd) != 0;
+#else
+  return isatty(fd) != 0;
+#endif
+}
+
+bool stderr_is_terminal() noexcept { return is_terminal(2); }
+
 bool is_broken_pipe(std::error_code ec) noexcept {
   return ec == std::errc::broken_pipe;
 }

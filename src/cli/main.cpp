@@ -66,6 +66,8 @@ cli::Services terminal_services() {
             return std::chrono::floor<std::chrono::seconds>(
                 std::chrono::system_clock::now());
           },
+      .start_network = {},
+      .stderr_is_terminal = cli::terminal::stderr_is_terminal,
   };
 }
 

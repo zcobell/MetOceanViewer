@@ -67,6 +67,13 @@ void drain_interrupt_pipe(int fd) noexcept;
 /// write_all to standard error (descriptor 2), errors ignored.
 void write_stderr(std::string_view bytes) noexcept;
 
+/// Whether descriptor `fd` is a terminal (isatty; false for a closed or
+/// invalid descriptor).
+[[nodiscard]] bool is_terminal(int fd) noexcept;
+
+/// is_terminal(2): where `fetch --progress=auto` decides.
+[[nodiscard]] bool stderr_is_terminal() noexcept;
+
 /// The reader of the pipe went away (EPIPE): the end of the output is not
 /// wanted, which is not a failure of the run.
 [[nodiscard]] bool is_broken_pipe(std::error_code ec) noexcept;

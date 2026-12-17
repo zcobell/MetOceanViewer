@@ -149,6 +149,11 @@ Run:
   --timeout SECONDS         each station's fetch fails past this
   --dry-run                 print the planned requests; no network, nothing
                             written
+  --progress[=WHEN]         print "fetch: n of m requests" lines to standard
+                            error: always, never, or auto (the default for a
+                            bare --progress): only on a terminal. The total
+                            grows as stations start; --quiet does not hide
+                            the lines
   --api-key-file FILE       usgs: the API key (else MOV_USGS_API_KEY); the
                             file must not be readable by others
   --max-samples N           refuse a plan estimated above N samples

@@ -42,16 +42,34 @@ struct CommandResult {
 /// Prints diagnostics in the format and verbosity asked for.
 class Reporter {
  public:
+  /// `show_progress`: whether progress() writes anything (`fetch
+  /// --progress`, resolved against the terminal by start()).
   Reporter(DiagnosticsOptions options,
-           std::function<void(std::string_view)> write_stderr)
-      : options_{options}, write_stderr_{std::move(write_stderr)} {}
+           std::function<void(std::string_view)> write_stderr,
+           bool show_progress = false)
+      : options_{options},
+        write_stderr_{std::move(write_stderr)},
+        show_progress_{show_progress} {}
 
   /// Errors always; warnings unless quiet.
   void report(const Diagnostic& diagnostic) const;
 
+  /// Whether progress() writes.
+  [[nodiscard]] bool shows_progress() const noexcept { return show_progress_; }
+
+  /// One progress line, as written (newline included), to standard error;
+  /// nothing unless shows_progress(). Not a diagnostic: --quiet and
+  /// --diagnostics do not change it.
+  void progress(std::string_view line) const {
+    if (show_progress_) {
+      write_stderr_(line);
+    }
+  }
+
  private:
   DiagnosticsOptions options_;
   std::function<void(std::string_view)> write_stderr_;
+  bool show_progress_;
 };
 
 /// Starts a network command; calls `done` exactly once, with the result.
@@ -79,6 +97,9 @@ struct Services {
   /// loop). Empty in a build without the Qt layers, where those commands
   /// are a usage error (needs_network).
   StartNetwork start_network{};
+  /// Whether standard error is a terminal (`fetch --progress=auto`). Empty:
+  /// no.
+  std::function<bool()> stderr_is_terminal{};
 };
 
 /// One diagnostic as the line `report` writes, newline included:

@@ -94,6 +94,12 @@ class QtCli {
     return *this;
   }
 
+  /// Whether standard error is a terminal (`--progress=auto`); default no.
+  QtCli& terminal(bool is_terminal) {
+    terminal_ = is_terminal;
+    return *this;
+  }
+
   /// Writes a fetch's file output in place of write_series.
   QtCli& writer(qt::WriteSeries w) {
     writer_ = std::move(w);
@@ -148,7 +154,8 @@ class QtCli {
           .write_stderr = [&result](std::string_view s) { result.err += s; },
           .interrupted = core::StopToken{[flag] { return flag->load(); }},
           .now = [] { return std::chrono::sys_seconds{}; },
-          .start_network = runner.starter()};
+          .start_network = runner.starter(),
+          .stderr_is_terminal = [terminal = terminal_] { return terminal; }};
       const std::vector<std::string_view> views{args.begin(), args.end()};
       std::optional<int> code;
       start(views, services, [&code](int c) { code = c; });
@@ -185,6 +192,7 @@ class QtCli {
   bool interrupted_before_start_{false};
   bool interrupt_in_writer_{false};
   bool settle_exchanges_{false};
+  bool terminal_{false};
   qt::WriteSeries writer_{};
 };
 

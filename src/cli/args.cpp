@@ -96,6 +96,9 @@ std::expected<Given, UsageError> scan_option(
   if (text.value) {
     return Given{.name = spec->name, .value = *text.value};
   }
+  if (spec->arity == Arity::optional_value) {
+    return Given{.name = spec->name, .value = spec->bare};
+  }
   if (i + 1 >= args.size()) {
     return Usage{usage(UsageErrc::missing_value, command, name)};
   }

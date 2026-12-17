@@ -570,9 +570,11 @@ class FetchSession final : public Session {
       providers::KeptChain chained = providers::keep(
           provider_.fetch(request_for(stations_[i].station.id, target()),
                           options()),
-          *this, [this, i](QFuture<Result> f) {
+          *this,
+          [this, i](QFuture<Result> f) {
             on_station(i, providers::take_finished(f));
-          });
+          },
+          [this, i](fetch::Progress p) { on_progress(i, p); });
       if (const auto it = pending_.find(i); it != pending_.end()) {
         it->second = std::move(chained);
       }
@@ -581,6 +583,31 @@ class FetchSession final : public Session {
     if (running() and pending_.empty() and next_ == stations_.size()) {
       complete();
     }
+  }
+
+  /// `--progress`: one line when the requests done or known, summed over
+  /// the stations started so far, change. A finished station keeps its last
+  /// count (a failed one stays short of its total); one that reported none
+  /// (a cache hit) adds nothing. keep() delivers nothing after a station's
+  /// result or a cancel, and the run's end is checked too.
+  void on_progress(std::size_t station, fetch::Progress p) {
+    if (not running() or not ctx_.reporter->shows_progress()) {
+      return;
+    }
+    progress_[station] = p;
+    std::uint64_t done = 0;
+    std::uint64_t total = 0;
+    for (const auto& [index, each] : progress_) {
+      done += each.done;
+      total += each.total;
+    }
+    const auto sum = std::pair{done, total};
+    if (total == 0 or sum == last_progress_) {
+      return;
+    }
+    last_progress_ = sum;
+    ctx_.reporter->progress(
+        std::format("fetch: {} of {} requests\n", done, total));
   }
 
   void on_station(std::size_t i, Result r) {
@@ -673,6 +700,9 @@ class FetchSession final : public Session {
   std::map<std::size_t, providers::KeptChain> pending_;
   bool launching_{false};
   std::size_t next_{0};
+  // Each station's last reported progress, and the sum last printed.
+  std::map<std::size_t, fetch::Progress> progress_;
+  std::pair<std::uint64_t, std::uint64_t> last_progress_{0, 0};
 };
 
 }  // namespace

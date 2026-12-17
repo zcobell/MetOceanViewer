@@ -1220,3 +1220,147 @@ TEST_CASE("fetch usgs --api-key-file: the key goes to the transport",
   }
 #endif
 }
+
+// ---- fetch --progress -------------------------------------------------------
+
+namespace {
+
+/// The "fetch: n of m requests" lines of `err`, in order.
+std::vector<std::string> progress_lines(const std::string& err) {
+  std::vector<std::string> lines;
+  std::size_t at = 0;
+  while (at < err.size()) {
+    const std::size_t end = err.find('\n', at);
+    const std::string line = err.substr(at, end - at);
+    if (line.starts_with("fetch: ")) {
+      lines.push_back(line);
+    }
+    at = end == std::string::npos ? err.size() : end + 1;
+  }
+  return lines;
+}
+
+std::vector<std::string> pensacola_csv(
+    std::initializer_list<std::string> tail) {
+  return with(with(pensacola_hour, {"--catalog", coops_catalog(), "-o", "-",
+                                    "--format", "csv"}),
+              tail);
+}
+
+}  // namespace
+
+TEST_CASE("fetch --progress=always: lines on standard error, last is n of n",
+          "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  const auto cassette = Cassette::load("coops_water_level");
+  const auto r = QtCli{cassette.script(), dir.path()}.run(
+      pensacola_csv({"--progress=always"}));
+  INFO(r.err);
+  CHECK(r.code == 0);
+  const auto lines = progress_lines(r.err);
+  REQUIRE(not lines.empty());
+  CHECK(lines.back() == "fetch: 1 of 1 requests");
+  CHECK(std::ranges::adjacent_find(lines) == lines.end());  // each a change
+  CHECK(r.out.find("8729840,Pensacola") != std::string::npos);
+  CHECK(r.out.find("fetch: ") == std::string::npos);
+}
+
+TEST_CASE("fetch --progress: standard output is byte-identical",
+          "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  // A cassette is spent by one run: each run replays a fresh one.
+  const auto fresh = [] {
+    return Cassette::load("coops_water_level").script();
+  };
+  const auto plain = QtCli{fresh(), dir.path()}.run(pensacola_csv({}));
+  const auto shown =
+      QtCli{fresh(), dir.path()}.run(pensacola_csv({"--progress=always"}));
+  CHECK(plain.code == shown.code);
+  CHECK(not plain.out.empty());
+  CHECK(plain.out == shown.out);
+  CHECK(progress_lines(plain.err).empty());
+}
+
+TEST_CASE("fetch --progress: bare is auto, lines only on a terminal",
+          "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  // A cassette is spent by one run: each run replays a fresh one.
+  const auto fresh = [] {
+    return Cassette::load("coops_water_level").script();
+  };
+  const auto piped =
+      QtCli{fresh(), dir.path()}.run(pensacola_csv({"--progress"}));
+  CHECK(piped.code == 0);
+  CHECK(progress_lines(piped.err).empty());
+  const auto tty = QtCli{fresh(), dir.path()}.terminal(true).run(
+      pensacola_csv({"--progress"}));
+  CHECK(tty.code == 0);
+  CHECK(not progress_lines(tty.err).empty());
+  CHECK(tty.out == piped.out);
+  const auto never = QtCli{fresh(), dir.path()}.terminal(true).run(
+      pensacola_csv({"--progress=never"}));
+  CHECK(progress_lines(never.err).empty());
+  const auto absent =
+      QtCli{fresh(), dir.path()}.terminal(true).run(pensacola_csv({}));
+  CHECK(progress_lines(absent.err).empty());
+  const auto forced = QtCli{fresh(), dir.path()}.terminal(false).run(
+      pensacola_csv({"--progress=always"}));
+  CHECK(not progress_lines(forced.err).empty());
+}
+
+TEST_CASE("fetch --progress: an interrupt's cancel is the last line",
+          "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+            dir.path()}
+          .interrupt_after(1)
+          .settle_exchanges()
+          .run(pensacola_csv({"--progress=always"}));
+  CHECK(r.code == 130);
+  // The request started ({0, 1}); nothing follows the cancel.
+  const auto lines = progress_lines(r.err);
+  CHECK(lines.size() <= 1);
+  for (const auto& line : lines) {
+    CHECK(line == "fetch: 0 of 1 requests");
+  }
+}
+
+TEST_CASE("fetch --progress: stations that report nothing print nothing",
+          "[cli][qt][fetch][progress]") {
+  // A plan past the unit limit: each job ends inside begin() with no
+  // progress (the same shape as a cache hit's head): no line, no crash.
+  const mov::test::ScratchDir dir;
+  const auto catalog = two_pensacolas(dir.path());
+  const mov::providers::NetworkOptions clock{.clock_start =
+                                                 utc("2026-10-16T00:00:00Z")};
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}
+          .options(clock)
+          .run({"fetch",
+                "coops",
+                "--station",
+                "8729840,8729841",
+                "--product",
+                "water_level",
+                "--interval",
+                "1m",
+                "--datum",
+                "MSL",
+                "--start",
+                "1900-01-01T00:00:00Z",
+                "--end",
+                "2026-01-01T00:00:00Z",
+                "--catalog",
+                catalog.string(),
+                "-o",
+                "-",
+                "--format",
+                "csv",
+                "--max-samples",
+                "1000000000",
+                "--partial",
+                "--progress=always"});
+  CHECK((r.code == 1 or r.code == 3));
+  CHECK(progress_lines(r.err).empty());
+}

@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cerrno>
 #include <cstddef>
+#include <cstdio>
 #include <filesystem>
 #include <string>
 #include <system_error>
@@ -166,4 +167,18 @@ TEST_CASE("terminal: EPIPE is a closed pipe, other errors are not",
   CHECK(not terminal::is_broken_pipe(
       std::make_error_code(std::errc::no_space_on_device)));
   CHECK(not terminal::is_broken_pipe(std::error_code{}));
+}
+
+TEST_CASE("terminal: is_terminal is false for a file and an invalid descriptor",
+          "[cli][terminal]") {
+  CHECK_FALSE(terminal::is_terminal(-1));
+  std::FILE* file = std::tmpfile();
+  REQUIRE(file != nullptr);
+#if defined(_WIN32)
+  const int fd = _fileno(file);
+#else
+  const int fd = fileno(file);
+#endif
+  CHECK_FALSE(terminal::is_terminal(fd));
+  std::fclose(file);
 }
