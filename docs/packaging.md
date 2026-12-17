@@ -36,6 +36,7 @@ them it is skipped with a notice and the packages are unsigned (see
 | VERSIONINFO, manifest, installer sections | `packaging/windows/` |
 | Icons, DMG background | `packaging/icons/`, `packaging/macos/dmg-background.png`, made by `tools/make_icons.py` |
 | Qt's license texts | `packaging/licenses/qt/`, fetched by `tools/fetch_qt_licenses.py` |
+| Fonts, their license texts | `src/ui/qml/design/fonts/` (resources of the binary; `SOURCES.txt` pins them), `packaging/licenses/fonts/`; the icon subset by `tools/subset_icons.py` |
 | Self-test, smoke test | `src/ui/self_test.cpp` (`--self-test`), `packaging/smoke-test.sh` |
 | CI | `.github/workflows/package.yml` |
 | AppImage build image | `tools/dev/appimage/Dockerfile` |
@@ -255,6 +256,15 @@ The packages carry the GPL-3.0 `LICENSE` and, under `third-party/`:
 - `qt/`: the license texts of the Qt modules shipped, at `QT_VERSION`
   (`packaging/licenses/qt/`; Qt's binaries carry none; refresh with
   `python3 tools/fetch_qt_licenses.py` after a Qt bump);
+- `fonts/`: the licenses of the fonts compiled into the binary
+  ([Fonts](#fonts)), which are separate works aggregated with the
+  GPL-3.0-or-later program and keep their own licenses (plan §6.93):
+  `README.txt`, which says so; `Inter-OFL-1.1.txt`, Inter's `LICENSE.txt` as
+  released; and `MaterialSymbols-Apache-2.0.txt`, which
+  `tools/subset_icons.py` writes: a notice that the icon font is a subset and
+  of which upstream commit (Apache-2.0 §4(b)), then upstream's `LICENSE`
+  (upstream has no `NOTICE` file, §4(d); the script fails if one appears).
+  The smoke test compares the three with `packaging/licenses/fonts/`;
 - in the AppImage, `usr/share/doc/<package>/copyright` of every Ubuntu
   library linuxdeploy bundled. The packaging script maps each library to its
   package (`dpkg-query --search`), adds missing files and fails on a library
@@ -637,6 +647,7 @@ Values repeated across files; change them together.
 | Bare Ubuntu 22.04 package list | `package.yml` (smoke test) and the list under [Linux](#linux) |
 | `lukka/get-cmake` pin | `ci.yml` and `package.yml` |
 | Qt license texts | `packaging/licenses/qt/` follows `QT_VERSION` (`tools/fetch_qt_licenses.py`) |
+| Fonts | `src/ui/qml/design/fonts/SOURCES.txt` pins every font file and license text by SHA-256; the icon subset, `Icons.qml` and `MaterialSymbols-Apache-2.0.txt` follow `icons.txt` and those pins (`tools/subset_icons.py`; the pre-commit hook `icon-font` checks). The fontTools version is `FONTTOOLS` in the script, pinned equal in `tools/dev/requirements.txt` and both hooks' `additional_dependencies` (the self-test checks). `MOV_BUNDLED_FONTS` (`src/ui/CMakeLists.txt`) lists the files in `src/ui/qml/design/fonts/` |
 | Qt source archives | `packaging/sources/qt-sources.sha256` follows `QT_VERSION` and the Qt modules the packages ship (Qt's online repository, `qt6_<version>_unix_line_endings_src`) |
 | Icons | `packaging/icons/`, `packaging/macos/dmg-background.png` follow their SVGs (`tools/make_icons.py`; the pre-commit hook `icons` checks) |
 | AppImage toolchain | `tools/versions.env` (`APPIMAGE_*`, `LINUXDEPLOY_*`), read by `tools/dev/run.sh` and `packaging/CMakeLists.txt`; `APPIMAGE_GCC_VERSION` and the GCC version in `APPIMAGE_LIBSTDCXX_URL` move together (the runtime may be newer, never older) |
@@ -657,6 +668,38 @@ tools/dev/run.sh python3 tools/make_icons.py          # rewrite
 tools/dev/run.sh python3 tools/make_icons.py --check  # verify they are current
 ```
 
+## Fonts
+
+Inter (text; OFL-1.1) and Material Symbols Rounded (icons; Apache-2.0) are
+resources of the `MetOceanViewer.Design` QML module, compiled into the
+binary, so every package carries them without an install rule
+(`docs/gui-design.md` §7). `mov::ui::register_fonts()` registers them at
+startup, and `--self-test` fails unless every file loaded and both families
+registered (`ok   fonts: Inter, …, Material Symbols Rounded`). The files are
+named once, `MOV_BUNDLED_FONTS` in `src/ui/CMakeLists.txt`: the module's
+resources and the list `register_fonts()` loads (`app_identity.hpp`). Inter's three weights are
+the release's static TTFs, unmodified (about 1.25 MB). The icon font is a
+subset of the 15 MB upstream variable font to the icons `icons.txt` names
+(about 65 kB for 23 icons), keeping its four axes:
+
+```sh
+tools/dev/run.sh python3 tools/subset_icons.py          # after editing icons.txt or SOURCES.txt
+tools/dev/run.sh python3 tools/subset_icons.py --check  # verify (the icon-font hook)
+```
+
+The script downloads the pinned upstream files once into a cache
+(`$MOV_FONT_CACHE`, else `$XDG_CACHE_HOME/metoceanviewer/upstream-fonts`,
+else `~/.cache/metoceanviewer/upstream-fonts`; in the dev image `~` is
+`~/.cache/metoceanviewer-dev/home` on the host) and verifies their SHA-256.
+CI's pre-commit job sets `MOV_FONT_CACHE` and caches that directory. The
+script refuses a fontTools other than its `FONTTOOLS`, because the subset's
+bytes depend on it. `tools/test_subset_icons.py` (hook
+`icon-font-self-test`) checks that `--check` catches a stale subset, that
+every other failure exits 2 (offline too), and that the three fontTools pins
+agree. `--verify-upstream`, run weekly by `package.yml`, downloads Inter's
+release archive and checks it and the files taken from it against
+`SOURCES.txt`.
+
 ## Known gaps
 
 - The smoke test runs `metocean-data` offline only, so no package test
@@ -670,6 +713,12 @@ tools/dev/run.sh python3 tools/make_icons.py --check  # verify they are current
   (above), including `metocean-data` in the bundle (macdeployqt with
   `-executable`, its signature, its `qt.conf` lookup) and in the Windows
   tree (windeployqt with a second binary, the installer and uninstaller).
+- Fonts on macOS and Windows: Inter's Medium and SemiBold files name
+  themselves `Inter Medium` and `Inter SemiBold` (name ID 1) with `Inter` as
+  the typographic family (name ID 16). On Linux (fontconfig) `Inter` at
+  weights 500 and 600 matches them; on CoreText and DirectWrite it is
+  unverified until the `qt` tests run there (`tests/ui/test_fonts.cpp`,
+  "Inter matches weights 400, 500 and 600").
 - The DMG background is a single 1x image; a Retina copy needs a
   multi-resolution TIFF (`tiffutil -cathidpicheck`).
 - The Inno Setup uninstaller is unsigned.

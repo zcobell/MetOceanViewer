@@ -11,7 +11,8 @@
 #                      MOV_REQUIRE_SIGNING=true), then a draft GitHub Release
 #   manual run         the same packages as workflow artifacts, no release
 #   pull request       when packaging inputs change; unsigned, no attestation
-#   weekly             catches tool and runner drift; unsigned
+#   weekly             catches tool and runner drift; unsigned; also checks
+#                      the vendored fonts against their upstream release
 #
 # UNVERIFIED: the macOS and Windows jobs have not run yet; the first manual
 # run is their test (docs/packaging.md, "What the owner must do").
@@ -513,6 +514,20 @@ jobs:
             build/package-windows/src/ui/metoceanviewer.pdb
             build/package-windows/src/cli/metocean-data.pdb
           if-no-files-found: error
+
+  # The vendored Inter files against Inter's release archive (SOURCES.txt
+  # pins both); the icon font's upstream is checked on every pre-commit run.
+  fonts-upstream:
+    name: Bundled fonts match their upstream release
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # --verify-upstream needs no fontTools: the runner's Python 3.12 will do.
+      - run: python3 tools/subset_icons.py --verify-upstream --cache "${RUNNER_TEMP}/upstream-fonts"
 
   release:
     name: Draft release

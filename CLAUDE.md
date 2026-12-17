@@ -119,6 +119,8 @@ MOV_DEV_IMAGE=appimage tools/dev/run.sh cmake --workflow --preset package-linux
 tools/dev/run.sh packaging/smoke-test.sh build/package-linux/packages/<name>.AppImage
 #   runs metoceanviewer --self-test and --self-test=render from the package
 tools/dev/run.sh python3 tools/make_icons.py       # after editing an icon SVG (outputs are committed)
+tools/dev/run.sh python3 tools/subset_icons.py     # after editing src/ui/qml/design/icons.txt: the icon
+                                                   # font subset and Icons.qml (committed; hook icon-font)
 python3 tools/fetch_qt_licenses.py                 # after a Qt bump (packaging/licenses/qt)
 
 # clang-tidy gate (CI runs the same; the tidy preset includes the Qt layers):

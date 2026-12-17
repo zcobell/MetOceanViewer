@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <array>
 #include <string_view>
 
 namespace mov::ui::app_identity {
@@ -25,6 +26,17 @@ inline constexpr std::string_view proj_data_dir = "@MOV_APP_PROJ_DATA_DIR@";
 /// The QML module of the user interface and its main window type.
 inline constexpr std::string_view qml_module = "@MOV_QML_MODULE_URI@";
 inline constexpr std::string_view main_window_type = "Main";
+/// The design system's QML module (src/ui/qml/design/).
+inline constexpr std::string_view design_module = "@MOV_DESIGN_QML_MODULE_URI@";
+/// The resource directory of its fonts: qt_add_qml_module puts RESOURCES
+/// under :/qt/qml/<URI as a path>/.
+inline constexpr std::string_view design_fonts_dir =
+    ":/qt/qml/@MOV_DESIGN_QML_MODULE_PATH@/fonts";
+/// The font files there, which register_fonts() loads (MOV_BUNDLED_FONTS in
+/// src/ui/CMakeLists.txt, also the module's RESOURCES).
+inline constexpr std::array bundled_font_files{
+    @MOV_BUNDLED_FONTS_CXX@};
+
 /// The main window's required property that takes the AppState
 /// (src/ui/qml/Main.qml).
 inline constexpr std::string_view main_window_state_property = "appState";

@@ -10,3 +10,5 @@ docs/schemas/** text eol=lf
 *.qml text eol=lf
 # The station snapshots compiled into the program, gzipped (decision 44).
 *.gz binary
+# Fonts compiled into the application (src/ui/qml/design/fonts/).
+*.ttf binary
