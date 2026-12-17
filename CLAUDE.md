@@ -172,7 +172,15 @@ tools/dev/run.sh pre-commit run --all-files
   `tests/cmake/`): `no_blocking_calls` (no nested event loop or blocking
   wait), `no_ignore_ssl_errors`, `third_party_include_gate` (nlohmann/json and
   zlib only in `src/io/json/` and `src/io/gzip.cpp`); see
-  `docs/providers-design.md` §2.2.
+  `docs/providers-design.md` §2.2. `qml_plain_text`: QML under `src/ui` shows
+  text only through `MetOceanViewer.Design`'s `TextLabel`, `NumberLabel` and
+  `Icon`, never a bare `Text`/`Label`/`TextEdit`/`TextArea` nor a markup
+  format, and the design directory's text elements set
+  `textFormat: Text.PlainText` (docs/gui-design.md §3.3).
+- Design system (`src/ui/qml/design/`, module `MetOceanViewer.Design`):
+  colors, sizes and durations come from the `Tokens` singleton (inputs `dark`,
+  bound in `Main.qml` to `appState.appearance`, and `frosted`); a color change
+  must keep `tests/ui/test_tokens.cpp`'s WCAG contrast cases green.
 - `MOV_ENABLE_QT` (the `-qt` presets and `tidy`) finds Qt, selects the vcpkg
   feature `gui` (MapLibre Native Qt, overlay port `cmake/vcpkg-ports/`) and adds
   `src/providers`, `src/app`, `src/ui` (QML module, `metoceanviewer` executable)

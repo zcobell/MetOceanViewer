@@ -280,6 +280,14 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
     `textFormat: Text.PlainText`. `Text` defaults to `AutoText`, which renders markup it
     detects.
   - The script matches braces, like the other source gates.
+  - As built (`cmake/CheckQmlPlainText.cmake`): it reads every `.qml` file under `src/ui`,
+    not the test probes in `tests/ui/qml`. It tokenizes rather than matching lines, so
+    comments and string and template literals are skipped, an element is a name followed by
+    `{` (blanks, line breaks and comments between them allowed), and "its block" means the
+    element's own braces, not a nested element's. Inside the design directory a qualified
+    text type (`T.Label {`) must set `PlainText` too. A brace that does not match is
+    reported. Outside the design directory a qualified type is not matched, as specified
+    above, so `T.Label` there is held only by review.
 - Existing gates also cover the new code: `no_blocking_calls`, `no_ignore_ssl_errors`,
   clang-tidy, `all_qmllint`, `qml_format`.
 
@@ -840,7 +848,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 
 | Key | Value | Default | Kind | Scope (D73) | WP |
 |---|---|---|---|---|---|
-| `appearance/theme` | System, Light, Dark | System | preference | user | G3a |
+| `appearance/theme` | `System`, `Light`, `Dark` | `System` | preference | user | G3a |
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
 | `map/tileCacheMiB` | 64–8192 | 2048 | preference | user | G7a (G12 shows it) |
@@ -1280,6 +1288,28 @@ test builds a fresh engine, so a test cannot leak these inputs into the next.
   3:1.
 - Markers against both basemaps: at least 3:1.
 
+As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
+- **Names.** The type scale is `overlineSize`, `captionSize`, `labelSize`, `bodySize`,
+  `titleSize` and `headlineSize`, with `overlineTracking`, `weightRegular`, `weightMedium`
+  and `weightSemiBold`. Spacing is `space1` to `space6` (4 to 24), radii `radiusSmall`,
+  `radiusMedium` and `radiusLarge`, then `controlHeight`, `focusRingWidth` (2) and `iconSize`
+  (20). Motion is `durationShort`, `durationMedium`, `durationLong` and `easing`. Each
+  elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in MultiEffect's
+  terms.
+- **Values.** No mockup values were at hand. The colors were chosen for the contrast test
+  and pass it with margin; the owner may still tune them.
+- **What the test checks.** Text on the four solid surfaces (`surfaceSolid`,
+  `surfaceSunken`, `surfaceHover`, `surfaceSelected`), plus `textOnAccent` on `accent`
+  at 4.5:1. The frosted `surface` sits over the blurred map, which no fixed color stands
+  for, so it is not checked. "Both basemaps" means each theme against the basemap it
+  shows by default (D61): light against `positron`, dark against `dark`. A user who picks
+  the other basemap gets no contrast guarantee. The land and water colors are the
+  styles' `background` and `water` fills, copied into the test with the date they were
+  read. Markers are `coops`, `usgs` and `ndbc`, plus `selectionRing` and `hoverRing`.
+- **Pinned beside it.** `projectPalette` has `view::PaletteSlot::count` colors and
+  `hwmClasses` one per class of `core::ErrorClasses`. `bodySize` equals
+  `ui::body_font_pixel_size`. The inputs start false in every engine.
+
 ### 6.2 Color scheme
 
 `view::resolve_dark(ThemePreference, SystemScheme) -> bool` decides whether the theme is
@@ -1296,6 +1326,21 @@ updates on `colorSchemeChanged`. The answer is never read back from `styleHints`
 dialogs and title bars only. That write is a request, and `System` writes `Unknown`. The
 basemap follows `dark` (D61).
 
+As built (G3a):
+- **`app::Appearance`** holds no copy of the preference that could drift. It reads the
+  preference from `SettingsStore` and follows `SettingsStore::changed`, so a change made
+  through the store (the Settings dialog) reaches it too. `setTheme` writes to the store.
+  QML sees `theme` (the enum `Appearance.System`, `.Light`, `.Dark`, which mirrors
+  `view::ThemePreference`) and `dark`.
+- **The platform's scheme.** `app` cannot read `QStyleHints` (Qt Gui), so
+  `ui::follow_system_color_scheme(hints, appearance)` passes the scheme now and on every
+  `colorSchemeChanged`. `CompositionRoot` calls it. The scheme is never stored.
+- **Not built yet.** The write-back to `styleHints.colorScheme` belongs to
+  `RenderEnvironment` (G8). Once the app writes the scheme, `colorScheme` reports the
+  app's own request, not the platform's. G8 must therefore stop passing the scheme to
+  `Appearance` while the preference is Light or Dark, and read it again after writing
+  `Unknown`.
+
 ### 6.3 Icons
 
 Material Symbols Rounded are addressed by codepoint (S11): `Icons.search` is `"\uef7a"`.
@@ -1304,6 +1349,10 @@ Material Symbols Rounded are addressed by codepoint (S11): `Icons.search` is `"\
 - The `Icon` control sets the family, `font.variableAxes` (`FILL` 1 for the active rail tab,
   `wght`, `opsz`, `GRAD`) and a color role.
 - An icon is `Accessible.ignored`. The button around it carries the name.
+- As built (G3a): `Icon { glyph: Icons.search }`, with `filled`, `weight` (`wght`), `grade`
+  (`GRAD`) and `size` (pixels, default `Tokens.iconSize`). The optical size (`opsz`)
+  follows `size`, clamped to the font's 20 to 48. The color defaults to
+  `Tokens.textSecondary`.
 
 ### 6.4 House controls
 

@@ -289,9 +289,9 @@ if(NOT MSVC)
 endif()
 
 # No nested event loop and no blocking call (plan §2.3, providers-design.md
-# §2.2), no TLS certificate check turned off (§6.2), nlohmann/json and zlib
-# private to io (harmonics-engine.md §6.5); each gate rejects what it exists
-# to reject.
+# §2.2), no TLS certificate check turned off (§6.2), no QML text that may
+# render markup (gui-design.md §3.3), nlohmann/json and zlib private to io
+# (harmonics-engine.md §6.5); each gate rejects what it exists to reject.
 add_test(
     NAME no_blocking_calls
     COMMAND
@@ -313,6 +313,16 @@ add_test(
     COMMAND
         ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}" -P
         "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ignore_ssl_errors/run.cmake"
+)
+add_test(
+    NAME qml_plain_text
+    COMMAND ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}" -P "${PROJECT_SOURCE_DIR}/cmake/CheckQmlPlainText.cmake"
+)
+add_test(
+    NAME qml_plain_text_rejects_violations
+    COMMAND
+        ${CMAKE_COMMAND} "-DMOV_REPO=${PROJECT_SOURCE_DIR}" -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/qml_plain_text/run.cmake"
 )
 add_test(
     NAME third_party_include_gate

@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import MetOceanViewer.Design
 
 // Placeholder top bar, floating over the map. A Pane, so clicks on it do not
 // reach the map underneath.
@@ -12,21 +13,21 @@ Pane {
 
     signal aboutRequested
 
-    padding: Theme.spacing / 2
-    leftPadding: Theme.spacing * 2
+    padding: Tokens.space1
+    leftPadding: Tokens.space4
     background: Rectangle {
-        color: Theme.surface
-        border.color: Theme.border
-        radius: Theme.radius
+        color: Tokens.surface
+        border.color: Tokens.outline
+        radius: Tokens.radiusMedium
     }
 
     RowLayout {
         anchors.fill: parent
-        spacing: Theme.spacing
+        spacing: Tokens.space2
 
-        Label {
+        TextLabel {
             text: Application.displayName
-            font.bold: true
+            font.weight: Tokens.weightSemiBold
         }
 
         Item {

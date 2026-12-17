@@ -2,9 +2,10 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The application font reaches QML: text that sets no font is body text
-// (docs/gui-design.md §6.1, §7). quick_main.cpp registers the fonts as the
-// application does. The controls run under the Basic style, the one the
-// application's QML imports (QtQuick.Controls.Basic; decisions 49 and 80).
+// (docs/gui-design.md §6.1, §7), the design system's text controls
+// included. quick_main.cpp registers the fonts as the application does.
+// The controls run under the Basic style, the one the application's QML
+// imports (QtQuick.Controls.Basic; decisions 49 and 80).
 
 #include <QFont>
 #include <QObject>
@@ -19,15 +20,17 @@
 using mov::test::QuickHarness;
 using mov::test::require_loaded;
 
-TEST_CASE("A Text and a Basic Label default to the body font", "[ui][fonts]") {
+TEST_CASE("A Text, a Basic Label and the house labels default to the body font",
+          "[ui][fonts]") {
   QuickHarness harness;
   static_cast<void>(require_loaded(harness.load_source(R"(
 import QtQuick
 import QtQuick.Controls.Basic
+import MetOceanViewer.Design
 
 Item {
     width: 200
-    height: 60
+    height: 120
 
     Label {
         objectName: "label"
@@ -39,11 +42,24 @@ Item {
         y: 30
         text: "Text"
     }
+
+    TextLabel {
+        objectName: "textLabel"
+        y: 60
+        text: "TextLabel"
+    }
+
+    NumberLabel {
+        objectName: "numberLabel"
+        y: 90
+        text: "12.5"
+    }
 }
 )")));
   const QString body = QUtf8StringView{mov::ui::body_font_family}.toString();
   for (const QString& name :
-       {QStringLiteral("label"), QStringLiteral("text")}) {
+       {QStringLiteral("label"), QStringLiteral("text"),
+        QStringLiteral("textLabel"), QStringLiteral("numberLabel")}) {
     const QQuickItem* const item = harness.find(name);
     INFO(name.toStdString());
     REQUIRE(item != nullptr);
