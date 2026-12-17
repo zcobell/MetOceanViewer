@@ -5,13 +5,16 @@
 
 #include <QStringList>
 #include <cstdint>
+#include <expected>
 #include <iosfwd>
+#include <string>
 
 /// The packaging smoke test (docs/packaging.md): `metoceanviewer --self-test`
 /// checks that a packaged application finds what it loads at run time.
 namespace mov::ui {
 
 class CompositionRoot;
+struct FontRegistration;
 
 enum class SelfTestMode : std::uint8_t {
   none,    // no self-test: start the application
@@ -32,6 +35,8 @@ void attach_parent_console();
 ///     its mapping engine;
 ///   - the main window's QML compiles (every QML import is deployed);
 ///   - the window icon renders (the SVG image plugin is deployed);
+///   - the bundled fonts registered (check_fonts on `fonts`, what
+///     register_fonts() returned);
 ///   - Qt's TLS backend works (HTTPS tiles) and Qt Sql has SQLite (MapLibre's
 ///     tile cache);
 ///   - Windows: the active code page is UTF-8 (the manifest is embedded);
@@ -39,9 +44,16 @@ void attach_parent_console();
 ///     not some other copy, and converts EPSG:26915;
 ///   - the netCDF-C version.
 /// No window, GL or network. Call it after the startup steps of startup.hpp
-/// (prepare_process).
+/// (prepare_process) and register_fonts() (mov/ui/fonts.hpp).
 /// Returns true when every check passed.
-[[nodiscard]] bool run_self_test(std::ostream& out);
+[[nodiscard]] bool run_self_test(std::ostream& out,
+                                 const FontRegistration& fonts);
+
+/// The font check of --self-test: every bundled font file loaded, and the
+/// registered families include body_font_family and icon_font_family
+/// (mov/ui/fonts.hpp). Returns the families, or what failed.
+[[nodiscard]] std::expected<std::string, std::string> check_fonts(
+    const FontRegistration& fonts);
 
 /// --self-test=render: loads the root's main window with a local
 /// background-only style and, from the event loop, waits (at most 30 s) until

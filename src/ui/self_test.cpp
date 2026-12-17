@@ -48,6 +48,7 @@
 #include "mov/io/projection.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/ui/fonts.hpp"
 #include "mov/ui/startup.hpp"
 
 #if defined(_WIN32)
@@ -263,13 +264,39 @@ void attach_parent_console() {
 #endif
 }
 
-bool run_self_test(std::ostream& out) {
+std::expected<std::string, std::string> check_fonts(
+    const FontRegistration& fonts) {
+  if (not fonts.failed.isEmpty()) {
+    return std::unexpected{
+        "cannot load " + fonts.failed.join(QStringLiteral(", ")).toStdString()};
+  }
+  QStringList missing;
+  for (const std::string_view family : {body_font_family, icon_font_family}) {
+    const QString name = QUtf8StringView{family}.toString();
+    if (not fonts.families.contains(name)) {
+      missing.append(name);
+    }
+  }
+  if (not missing.isEmpty()) {
+    return std::unexpected{
+        "not registered: " + missing.join(QStringLiteral(", ")).toStdString() +
+        " (registered: " +
+        (fonts.families.isEmpty()
+             ? std::string{"none"}
+             : fonts.families.join(QStringLiteral(", ")).toStdString()) +
+        ")"};
+  }
+  return fonts.families.join(QStringLiteral(", ")).toStdString();
+}
+
+bool run_self_test(std::ostream& out, const FontRegistration& fonts) {
   // Every check runs (in order: a braced list is evaluated left to right),
   // so one run reports every missing piece.
   const std::array results{
       report(out, "maplibre geoservices plugin", check_maplibre_plugin()),
       report(out, "QML module", check_main_qml()),
       report(out, "window icon", check_window_icon()),
+      report(out, "fonts", check_fonts(fonts)),
       report(out, "TLS", check_tls()),
       report(out, "SQL driver", check_sqlite()),
 #if defined(_WIN32)
