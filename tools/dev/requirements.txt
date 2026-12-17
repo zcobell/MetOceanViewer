@@ -8,6 +8,11 @@
 # Keep in step with AQT_SOURCE in .github/actions/setup-qt/action.yml.
 aqtinstall @ git+https://github.com/miurahr/aqtinstall@076e1659807d0b362a3ed684d54c2e9c775eb9c7
 gcovr==8.6
+# tools/subset_icons.py (the icon font subset). The subset's bytes depend on
+# the version: keep it equal to the icon-font hook's additional_dependencies
+# in .pre-commit-config.yaml. Not needed in the AppImage image (Python 3.10;
+# fontTools 4.69 needs 3.11).
+fonttools==4.69.1; python_version >= "3.11"
 # The station catalog schema test (tests/io; tools/check_json_schemas.py).
 jsonschema==4.26.0
 # Its dependencies, at the versions tools/compliance/requirements.txt pins.

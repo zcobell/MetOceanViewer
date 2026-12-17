@@ -1,0 +1,37 @@
+# Upstream sources of the fonts in this directory, which are RESOURCES of the
+# MetOceanViewer.Design QML module (docs/gui-design.md §7). Their licenses
+# ship from packaging/licenses/fonts/ (cmake/Packaging.cmake).
+#
+# tools/subset_icons.py reads this file: it downloads and verifies
+# [material-symbols-rounded] to make the icon subset; every run verifies the
+# vendored Inter files and license text against [inter], and
+# --verify-upstream (weekly in CI) Inter's release archive.
+
+[inter]
+version = 4.1
+license = OFL-1.1; the copyright line declares no Reserved Font Name
+url = https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip
+sha256 = 9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e
+# The files taken from the archive, unmodified: <archive_dir>/<name> (weights
+# 400, 500, 600) and the license text.
+archive_dir = extras/ttf
+license_member = LICENSE.txt
+Inter-Regular.ttf = 40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82
+Inter-Medium.ttf = 97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872
+Inter-SemiBold.ttf = 78a843fade9d4612a5567302fb595b56976eb5fcebf4fea5a5912d638bafcde3
+# license_member, as packaging/licenses/fonts/Inter-OFL-1.1.txt.
+license_sha256 = 262481e844521b326f5ecd053e59b98c8b2da78c8ee1bdbb6e8174305e54935a
+
+[material-symbols-rounded]
+version = 2.978
+license = Apache-2.0; the repository has no NOTICE file at this commit
+repository = https://github.com/google/material-design-icons
+commit = 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7
+font = variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf
+font_sha256 = 7e74e36533ccee12c2b81e75bfcf3ccf123d3bb7e7e46d65d94445f23db0c97c
+codepoints = variablefont/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].codepoints
+codepoints_sha256 = a7404d9e5a1b63f496cf05ace45d386075886b5a7f123fba9f29527cb6006fde
+license_file = LICENSE
+license_sha256 = 58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd
+# Made by tools/subset_icons.py from these and ../icons.txt.
+subset = MaterialSymbolsRounded.ttf

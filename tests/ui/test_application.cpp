@@ -5,12 +5,15 @@
 // so they run on every CI platform.
 
 #include <QCoreApplication>
+#include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
+#include <QUtf8StringView>
 #include <QtEnvironmentVariables>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <sstream>
@@ -20,6 +23,7 @@
 #include "maplibre_provider.hpp"
 #include "mov/core/version.hpp"
 #include "mov/ui/app_identity.hpp"
+#include "mov/ui/fonts.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/startup.hpp"
 
@@ -63,11 +67,16 @@ TEST_CASE("--self-test and --self-test=render are recognised") {
 // The build stages what a package ships (the maplibre plugin, proj.db), so
 // the self-test passes here as it must in a package.
 TEST_CASE("The self-test passes in the build tree") {
+  // The test main() registered the fonts already; this registration is the
+  // one the self-test sees.
+  QFontDatabase::removeAllApplicationFonts();
+  const mov::ui::FontRegistration fonts = mov::ui::register_fonts();
   std::ostringstream out;
-  const bool passed = mov::ui::run_self_test(out);
+  const bool passed = mov::ui::run_self_test(out, fonts);
   INFO(out.str());
   CHECK(passed);
   CHECK(out.str().find("self-test passed") != std::string::npos);
+  CHECK(out.str().find("ok   fonts: ") != std::string::npos);
   // It names the database it checked: the staged copy. Compared as files, not
   // as text: the report spells the path as Qt does (forward slashes,
   // normalized), std::filesystem as the platform does.
@@ -89,11 +98,41 @@ TEST_CASE("The self-test fails without the PROJ database") {
   REQUIRE(empty.isValid());
   REQUIRE(qputenv("MOV_PROJ_DATA", empty.path().toUtf8()));
   std::ostringstream out;
-  const bool passed = mov::ui::run_self_test(out);
+  // Fonts as registered, so only the PROJ check fails.
+  const mov::ui::FontRegistration fonts{
+      .families = {QUtf8StringView{mov::ui::body_font_family}.toString(),
+                   QUtf8StringView{mov::ui::icon_font_family}.toString()},
+      .failed = {}};
+  const bool passed = mov::ui::run_self_test(out, fonts);
   qunsetenv("MOV_PROJ_DATA");
   INFO(out.str());
   CHECK_FALSE(passed);
   CHECK(out.str().find("FAIL PROJ database: no usable proj.db; looked in") !=
         std::string::npos);
   CHECK(out.str().find("(from MOV_PROJ_DATA)") != std::string::npos);
+}
+
+// The font check can fail: a package whose binary lacks a font file (a
+// resource dropped from the Design module) must fail the smoke test, even
+// when the family survives in the other weights. Here the list names a weight
+// the module does not carry. The check itself is tested in test_fonts.cpp.
+TEST_CASE("The self-test fails when a bundled font file is missing") {
+  using namespace std::string_view_literals;
+  constexpr std::array files{"Inter-Regular.ttf"sv, "Inter-Thin.ttf"sv,
+                             "MaterialSymbolsRounded.ttf"sv};
+  QFontDatabase::removeAllApplicationFonts();
+  const mov::ui::FontRegistration fonts = mov::ui::register_fonts(files);
+  // Back to the application's fonts for the test cases that follow.
+  QFontDatabase::removeAllApplicationFonts();
+  static_cast<void>(mov::ui::register_fonts());
+
+  std::ostringstream out;
+  const bool passed = mov::ui::run_self_test(out, fonts);
+  INFO(out.str());
+  CHECK_FALSE(passed);
+  const std::string missing =
+      std::string{mov::ui::app_identity::design_fonts_dir} + "/Inter-Thin.ttf";
+  CHECK(out.str().find("FAIL fonts: cannot load " + missing) !=
+        std::string::npos);
+  CHECK(out.str().find("self-test FAILED") != std::string::npos);
 }
