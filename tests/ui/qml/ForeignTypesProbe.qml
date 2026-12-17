@@ -5,16 +5,23 @@ import QtQuick
 import MetOceanViewer
 
 // app's types as QML sees them (src/ui/qml_types/app_types.hpp): the object
-// type AppState as a required property, its NotificationListModel, and the
-// structured value type
-// geoPoint written as a JavaScript object, kept in a property and passed to
-// a C++ method, as the map will hand positions to the app.
+// type AppState as a required property, its view-models, and the structured
+// value types geoPoint (written as a JavaScript object, kept in a property
+// and passed to a C++ method, as the map will hand positions to the app) and
+// viewBox (geoPoints inside, passed to MapCamera.setView as the map does).
 Item {
     id: probe
 
     required property AppState appState
     required property PointSink sink
     readonly property NotificationListModel notifications: probe.appState.notifications
+    readonly property StationLayers stationLayers: probe.appState.stationLayers
+    readonly property StationTypeListModel networkRows: probe.stationLayers.rows
+    readonly property MapCamera mapCamera: probe.appState.mapCamera
+    readonly property Selection selection: probe.appState.selection
+    readonly property CatalogRefresher catalogRefresher: probe.appState.catalogRefresher
+    readonly property bool selectionActive: probe.selection.active
+    readonly property bool refreshing: probe.catalogRefresher.refreshing
 
     property geoPoint home: ({
             lat: 34.0,
@@ -40,6 +47,22 @@ Item {
     function tapLatitudeOnly(latitude: real) {
         probe.sink.tapAt({
             lat: latitude
+        });
+    }
+
+    // The view of a map whose corners are these, as the map reports it.
+    function showView(north: real, west: real, south: real, east: real, width: real, height: real) {
+        probe.mapCamera.setView({
+            northWest: {
+                lat: north,
+                lon: west
+            },
+            southEast: {
+                lat: south,
+                lon: east
+            },
+            widthPx: width,
+            heightPx: height
         });
     }
 

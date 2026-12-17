@@ -85,7 +85,13 @@ mov_add_test(
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
 
 # Label gui: rendering, and the screenshot for humans.
-mov_add_test(mov_ui_tests GUI SOURCES main.cpp test_main_window.cpp LIBRARIES mov::ui Qt6::Quick Qt6::Location)
+# bench_catalog_refresh.cpp is a hidden benchmark ("[.][benchmark]"), run by name.
+mov_add_test(
+    mov_ui_tests
+    GUI
+    SOURCES main.cpp test_main_window.cpp bench_catalog_refresh.cpp
+    LIBRARIES mov::ui Qt6::Quick Qt6::Location
+)
 mov_stage_maplibre_runtime(mov_ui_tests)
 target_compile_definitions(mov_ui_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 

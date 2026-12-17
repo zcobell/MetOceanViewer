@@ -41,6 +41,12 @@ class CompositionRoot {
   [[nodiscard]] std::expected<QQuickWindow*, QString> load_main_window(
       QVariantMap properties = {});
 
+  /// Starts the station layers' startup (app::CatalogStartup) once
+  /// `window` has shown its first frame, so no request is made before the
+  /// window is shown (docs/gui-design.md §4.5). The application's main
+  /// window only: the self-test and the tests do not fetch.
+  void start_catalogs_when_shown(QQuickWindow& window);
+
   [[nodiscard]] QQmlApplicationEngine& engine() noexcept { return engine_; }
   [[nodiscard]] app::AppState& state() noexcept { return state_; }
 

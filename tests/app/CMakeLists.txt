@@ -10,12 +10,17 @@ mov_add_test(
     SOURCES
         main.cpp
         test_app_services.cpp
+        test_catalog_refresher.cpp
+        test_catalog_startup.cpp
         test_clock.cpp
         test_geo_point.cpp
+        test_map_camera.cpp
         test_message.cpp
         test_netcdf_queue.cpp
         test_notification_list_model.cpp
+        test_selection.cpp
         test_settings.cpp
+        test_station_layers.cpp
         test_timer.cpp
     LIBRARIES mov::app mov::test_manual_time mov::test_providers Qt6::Core
 )

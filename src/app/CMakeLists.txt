@@ -18,23 +18,38 @@ mov_add_module(
     SOURCES
         app_services.cpp
         app_state.cpp
+        catalog_refresher.cpp
+        catalog_startup.cpp
         clock.cpp
+        map_camera.cpp
         netcdf_queue.cpp
         notification_list_model.cpp
+        provider_layer.cpp
+        selection.cpp
         settings_file.cpp
         settings_store.cpp
         settings_toasts.cpp
         settings_writer.cpp
+        station_layers.cpp
+        station_type_list_model.cpp
         timer.cpp
         to_message.cpp
+        view_box.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
         include/mov/app/app_state.hpp
+        include/mov/app/catalog_refresher.hpp
+        include/mov/app/catalog_startup.hpp
         include/mov/app/geo_point.hpp
+        include/mov/app/map_camera.hpp
         include/mov/app/notification_list_model.hpp
+        include/mov/app/selection.hpp
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
+        include/mov/app/station_layers.hpp
+        include/mov/app/station_type_list_model.hpp
         include/mov/app/toast.hpp
+        include/mov/app/view_box.hpp
     PUBLIC_LINK mov::providers mov::view Qt6::Core
     PRIVATE_LINK Qt6::Concurrent
 )

@@ -11,13 +11,20 @@
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <memory>
 #include <vector>
 
 #include "mov/app/app_state.hpp"
+#include "mov/app/catalog_startup.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/mercator.hpp"
+#include "mov/providers/catalog.hpp"
+#include "mov/providers/network.hpp"
+#include "mov/providers/qnam_transport.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -43,10 +50,18 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   mov::app::SettingsStore store{mov::view::UserSettings{}};
   const mov::app::SettingsWriter writer{store, time, dir / "settings.ini",
                                         mov::view::UserSettings{}};
+  // Never asked: the startup is not started.
+  mov::providers::Network network{
+      mov::providers::NetworkOptions{},
+      std::make_unique<mov::providers::QnamTransport>()};
+  mov::providers::CatalogStore catalogs{network, dir / "stations"};
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
                             .settings_report = report,
-                            .settings_writer = writer}};
+                            .settings_writer = writer,
+                            .catalogs = catalogs,
+                            .network = network,
+                            .read_usgs_key = mov::app::no_usgs_key}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(
@@ -60,6 +75,27 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("appState").value<QObject*>() == &state);
   CHECK(probe.property("notifications").value<QObject*>() ==
         state.notifications());
+  CHECK(probe.property("stationLayers").value<QObject*>() ==
+        state.stationLayers());
+  CHECK(probe.property("networkRows").value<QObject*>() ==
+        state.stationLayers()->rows());
+  CHECK(probe.property("mapCamera").value<QObject*>() == state.mapCamera());
+  CHECK(probe.property("selection").value<QObject*>() == state.selection());
+  CHECK(probe.property("catalogRefresher").value<QObject*>() ==
+        state.catalogRefresher());
+  CHECK(not probe.property("selectionActive").toBool());
+  CHECK(not probe.property("refreshing").toBool());
+
+  SECTION("a viewBox, written in QML as an object, reaches the camera") {
+    REQUIRE(QMetaObject::invokeMethod(
+        &probe, "showView", Q_ARG(double, 31.0), Q_ARG(double, -90.0),
+        Q_ARG(double, 29.0), Q_ARG(double, -84.0), Q_ARG(double, 1600.0),
+        Q_ARG(double, 1000.0)));
+    const auto& view = state.mapCamera()->current();
+    REQUIRE(view.has_value());
+    CHECK(view->box.contains(mov::core::to_mercator(
+        *mov::core::Location::make({.lat = 30.4, .lon = -87.2}))));
+  }
 
   SECTION("a geoPoint property, written in QML as an object") {
     const QVariant home = probe.property("home");

@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <optional>
+
+#include "mov/view/station_ref.hpp"
+
+namespace mov::app {
+
+/// The selected station, if any (docs/gui-design.md §1.3, §4.1, §5.5): one
+/// view::StationRef, which names the station by its id, never by an index
+/// into a catalog. So a refresh that replaces the catalog leaves the
+/// selection as it was; whether the station is still in the catalog (its
+/// ring) is StationLayers::contains. The pointer, search, favorites and
+/// recents select in C++ (QML holds no handles, §4.2); QML only clears
+/// (Esc, the panel's close button). Registered for QML by ui as the
+/// uncreatable type `Selection`. GUI thread. Not final: QML's registration
+/// derives from it.
+class Selection : public QObject {
+  Q_OBJECT
+  /// Whether a station is selected.
+  Q_PROPERTY(bool active READ active NOTIFY changed FINAL)
+
+ public:
+  using QObject::QObject;
+  Selection(const Selection&) = delete;
+  Selection& operator=(const Selection&) = delete;
+  Selection(Selection&&) = delete;
+  Selection& operator=(Selection&&) = delete;
+  ~Selection() override;
+
+  /// Selects `ref`; changed() unless it is selected already.
+  void select(const view::StationRef& ref);
+  /// Clears the selection; changed() unless there was none.
+  Q_INVOKABLE void clear();
+
+  [[nodiscard]] const std::optional<view::StationRef>& current()
+      const noexcept {
+    return current_;
+  }
+  [[nodiscard]] bool active() const noexcept { return current_.has_value(); }
+
+ Q_SIGNALS:
+  /// current() is another station, or none.
+  void changed();
+
+ private:
+  std::optional<view::StationRef> current_;
+};
+
+}  // namespace mov::app

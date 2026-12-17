@@ -616,8 +616,8 @@ No network request is made before the window is shown (P14):
    - Reports what the load left behind. `Loaded::cache_error`, when the cache could not be
      read and the snapshot is used, is logged and shown under Settings › Data sources. The
      load's warnings are logged and counted there. Neither raises a toast.
-3. **`QtFuture::whenAll`** over the three installs and the keychain outcome (key, none or
-   timed out). Then:
+3. **Once the three installs and the keychain outcome (key, none or timed out) are in**
+   (a count in `CatalogStartup`; nothing is sent before). Then:
    - `set_usgs_key`;
    - for each catalog that `io::is_stale` (30 days), one background `refresh<P>`. The
      CO-OPS one carries the datum tables forward (decision 89,
@@ -648,14 +648,60 @@ GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
   `stop.cancel()` can still arrive after it: the Settings flow drops its watch when it
   cancels, or ignores progress once it has left its refreshing state (`settled` is not a
   head, so `keep`'s progress overload does not apply). A stall rule for the refresh and the
-  policy for a refresh requested while one runs are G6's.
+  policy for a refresh requested while one runs are G6's (below).
 - `Refreshed<P>{expected<Accepted<P>, RefreshProblem> outcome; fetch::Trail trail}`, with
   `Accepted<P>{shared_ptr<const Catalog<P>> catalog; optional<io::Error> write_error}` made
   on the pool. A cancelled refresh has no outcome: `settled` finishes cancelled, and the
   Settings flow observes that (`onCanceled`) as well as the value.
 
+`app::CatalogRefresher` runs the refreshes (G6). One per provider at a time:
+- **Stall.** A refresh whose build reports no progress for 120 s is stopped as stalled.
+- **A request during a refresh** of the same provider joins it: that refresh now ends in a
+  toast. During a stop it is refused.
+- **Cancel** stops every refresh under way. One whose build has finished cannot stop: its
+  outcome arrives and is installed.
+- **The layer** of an accepted catalog is built on the pool (`app::build_layer_on_pool`); the
+  refresh stays under way until it is installed.
+- **Toasts** (requested refreshes only, one per provider): success; a warning when the
+  catalog is kept, stalled, or accepted but not saved; an error when its layer could not be
+  built (the cache already holds it); none after a cancel.
+
 G6 measures frame hitches during a background USGS refresh: `QnamTransport` reads replies on
-the GUI thread.
+the GUI thread. **Method:** `tests/ui/bench_catalog_refresh.cpp` (hidden, `[catalog-refresh]`)
+animates a window continuously and runs a real `CatalogRefresher` refresh of USGS through
+`QnamTransport`. It replaces the snapshot's layer (16,902 sites). The reply comes from
+`tools/bench/catalog_refresh/serve_usgs_catalog.py`, run in another process: one
+`combined-metadata` page rebuilt from the snapshot (27,925 rows, 21.2 MB, 1.54 MB gzipped).
+`tools/bench/catalog_refresh/run.sh <mov_ui_tests> 3` runs it three ways, three times each:
+- plain: identity, all at once;
+- gzip: gzip, all at once;
+- paced: gzip at 2 MB/s.
+
+The benchmark reports two measures:
+- **frame interval:** the time between `afterAnimating` signals on the GUI thread;
+- **loop stall:** the longest gap of a 2 ms GUI-thread heartbeat.
+
+Host for the numbers below: dev container, Release build (`release` preset with
+`MOV_ENABLE_QT=ON`), Xvfb 24-bit with Mesa llvmpipe (OpenGL, the default render loop), Xeon
+E5-2696 v4, 20 threads, 2026-12-17. They are the ranges over the three runs.
+
+| Phase | Frame interval max (ms) | Frames > 33 ms | Loop stall max (ms) |
+|---|---|---|---|
+| Idle (2.9 s) | 16.8–16.9 | 0 | 2.5–2.6 |
+| Refresh, plain (≈ 0.55 s to install) | 26.3–27.2 | 0 | 13.8–13.9 |
+| Refresh, gzip (≈ 0.61 s) | 16.9–77.5 | 0–1 | 67.9–70.8 |
+| Refresh, paced (≈ 1.3 s) | 18.7–20.6 | 0 | 7.8–9.5 |
+| Install, ±250 ms | ≤ 16.9 | 0 | ≤ 3.0 |
+| For contrast: the USGS layer built on the GUI thread | ≤ 25.1 | 0 | 10.7–12.1 |
+
+The frame interval p50 is 16 ms and p95 is ≤ 17.1 ms in every phase. The hitch is Qt's
+inflate of a gzip reply on the GUI thread: when the whole reply arrives at once, the loop stalls
+for about 70 ms. Only one gzip run in three showed it as a long frame (77.5 ms), and the frame
+counts of the other two fell four frames short of 60 Hz. At 2 MB/s the inflate is spread out and
+the stall is under 10 ms. The pool stages (parse, merge, settle, layer build) and the install do
+not show on the GUI thread. In Release the layer build itself costs about 11 ms of GUI-thread
+time, so building it on the pool saves that much. These numbers cover neither MapLibre's parse of
+the new source nor a GPU (G7a, GH2).
 
 ### 4.6 Errors, messages, toasts
 
@@ -942,14 +988,16 @@ any of its types is on.
 | CO-OPS | Air gap (`air_gap`) | `air_gap` | on |
 | CO-OPS | Tide predictions (`predictions`) | no observed, met or air gap, and `predictions` is `any_interval` | **off** |
 | USGS | Stream gauges (`stream`) | every site | on |
-| NDBC | Buoys (`buoy`) | `platform_type` `buoy` | on |
+| NDBC | Buoys (`buoy`) | `platform_type` `buoy`, `tao`, `dart` or `usv` (`core::ndbc_buoy_platforms`) | on |
 | NDBC | Fixed stations (`fixed`) | any other `platform_type` | on |
 
 A gauge with predictions stays a gauge, and its predictions are a series in Details (D60). The
 predictions type holds only harmonic stations without a gauge, about 1,020 (D70). Subordinate
 stations serve high and low waters only, which v5.0 refuses at every interval (§2.1), so they
-stay out. HE §9.2's harmonics-file stations join the type with H9. G6 lists the NDBC
-`platform_type` values in the snapshot to confirm the buoy rule.
+stay out. HE §9.2's harmonics-file stations join the type with H9. The NDBC snapshot of
+2026-12-13 (1,317 stations) has these `platform_type` values: `fixed` 710, `buoy` 438,
+`oilrig` 54, `tao` 48, `dart` 36, `other` 29, `usv` 2. So 524 are buoys and 793 fixed
+stations; every value is one of the seven, and none is empty.
 
 **Catalog change (GC).** Today, `merge_station_lists` leaves out prediction stations that are
 in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC changes this:
@@ -1185,7 +1233,11 @@ view one world wide or wider is the whole world):
 mapCamera.setView({northWest: c(0, 0), southEast: c(width, height), widthPx: width, heightPx: height})
 ```
 
-Here `c(x, y)` is `map.toCoordinate(Qt.point(x, y))` as a `GeoPoint`.
+Here `c(x, y)` is `map.toCoordinate(Qt.point(x, y))` as a `GeoPoint`. `view::camera_view`
+turns the corners into that view: its height from their Mercator y, its width the eastward
+span from the west corner to the east one plus the whole worlds that bring it nearest to
+`height · widthPx / heightPx` (square pixels), so the wrapped corners only fix the view's
+place within a world. A box with no pixels or a north below its south is ignored.
 
 **Style zoom.** C++ derives the style zoom from the view rather than trusting a tile
 convention. MapLibre's zoom counts 512-px tiles, while Qt Location's `zoomLevel` follows its

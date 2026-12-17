@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <chrono>
+#include <memory>
+#include <optional>
+
+#include "mov/app/timer.hpp"
+#include "mov/app/view_box.hpp"
+#include "mov/view/camera_view.hpp"
+
+namespace mov::app {
+
+/// What the map shows (docs/gui-design.md §5.4). QML calls setView on every
+/// change of the map's center, zoom or size; the camera keeps the view it
+/// derives (view::camera_view) for the pointer's picks, and emits settled()
+/// once the view has stood still for settle_delay, for the work that is not
+/// worth redoing on every frame of a pan (the in-view counts).
+/// Registered for QML by ui as the uncreatable type `MapCamera`. GUI
+/// thread. Not final: QML's registration derives from it.
+class MapCamera : public QObject {
+  Q_OBJECT
+
+ public:
+  /// How long the view stands still before settled().
+  static constexpr std::chrono::milliseconds settle_delay{150};
+
+  /// `timers` makes the settle timer; it may go before the camera.
+  explicit MapCamera(TimerSource& timers, QObject* parent = nullptr);
+  MapCamera(const MapCamera&) = delete;
+  MapCamera& operator=(const MapCamera&) = delete;
+  MapCamera(MapCamera&&) = delete;
+  MapCamera& operator=(MapCamera&&) = delete;
+  ~MapCamera() override;
+
+  /// The map's new view. A box that makes no view (a corner off the map, an
+  /// empty window) is ignored, and the last view stays. The same view again
+  /// changes nothing; another one (re)starts the settle timer.
+  Q_INVOKABLE void setView(const mov::app::ViewBox& box);
+
+  /// The latest view, or nullopt before the first.
+  [[nodiscard]] const std::optional<view::CameraView>& current()
+      const noexcept {
+    return current_;
+  }
+  /// The view of the last settled(), or nullopt before the first.
+  [[nodiscard]] const std::optional<view::CameraView>& settled_view()
+      const noexcept {
+    return settled_;
+  }
+
+ Q_SIGNALS:
+  /// The view has not changed for settle_delay: settled_view() is it.
+  void settled();
+
+ private:
+  void settle();
+
+  std::optional<view::CameraView> current_;
+  std::optional<view::CameraView> settled_;
+  std::unique_ptr<Timer> settle_timer_;
+};
+
+}  // namespace mov::app
