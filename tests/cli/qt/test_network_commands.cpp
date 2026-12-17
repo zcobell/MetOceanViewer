@@ -1374,7 +1374,7 @@ TEST_CASE("fetch --progress: the lines sum the stations",
   CHECK(lines.back() == "fetch: 2 of 2 requests");
 }
 
-TEST_CASE("fetch --progress --partial: a station that fails ends short",
+TEST_CASE("fetch --progress --partial: a failed request counts as finished",
           "[cli][qt][fetch][progress]") {
   const mov::test::ScratchDir dir;
   const auto catalog = two_pensacolas(dir.path());
@@ -1384,7 +1384,10 @@ TEST_CASE("fetch --progress --partial: a station that fails ends short",
   CHECK(r.code == 4);
   const auto lines = progress_lines(r.err);
   REQUIRE(not lines.empty());
-  CHECK(lines.back() == "fetch: 1 of 2 requests");
+  // The 404 is a finished request: the count ends at 2 of 2, and the
+  // failure is the exit code and the warning.
+  CHECK(lines.back() == "fetch: 2 of 2 requests");
+  CHECK(r.err.find("warning: station 8729841") != std::string::npos);
 }
 
 TEST_CASE(
