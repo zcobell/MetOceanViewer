@@ -172,8 +172,8 @@ TEST_CASE("The main window's tokens follow the user's theme") {
           QString::fromStdString(
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
-  QQuickWindow& window =
-      load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
+  const QQuickWindow* const window =
+      &load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
   auto* const tokens = root.engine().singletonInstance<QObject*>(
       "MetOceanViewer.Design", "Tokens");
   REQUIRE(tokens != nullptr);
@@ -188,12 +188,12 @@ TEST_CASE("The main window's tokens follow the user's theme") {
   appearance.setTheme(mov::app::Appearance::Theme::Light);
   CHECK_FALSE(tokens->property("dark").toBool());
   const QColor light = sunken();
-  CHECK(window.color() == light);
+  CHECK(window->color() == light);
 
   appearance.setTheme(mov::app::Appearance::Theme::Dark);
   CHECK(tokens->property("dark").toBool());
   CHECK(sunken() != light);
-  CHECK(window.color() == sunken());
+  CHECK(window->color() == sunken());
 }
 
 // For a human to look at, not a gate on the basemap: with the default

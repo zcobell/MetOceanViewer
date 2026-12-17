@@ -43,13 +43,13 @@ QColor token_color(QuickHarness& harness, const char* name) {
 
 TEST_CASE("TextLabel shows its text as plain text", "[ui][design]") {
   QuickHarness harness;
-  QObject& label = require_loaded(harness.load(
+  const QObject* const label = &require_loaded(harness.load(
       QStringLiteral("MetOceanViewer.Design"), QStringLiteral("TextLabel"),
       {{QStringLiteral("text"), markup}}));
   REQUIRE(harness.show());
-  CHECK(label.property("textFormat").toInt() == plain_text);
+  CHECK(label->property("textFormat").toInt() == plain_text);
   // Markup would drop the tags from the text Qt lays out.
-  CHECK(label.property("text").toString() == markup);
+  CHECK(label->property("text").toString() == markup);
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  StaticText \"<b>bold</b> &amp; <i>more</i>\"\n");
@@ -58,27 +58,27 @@ TEST_CASE("TextLabel shows its text as plain text", "[ui][design]") {
 TEST_CASE("TextLabel is body text in the primary color, in both themes",
           "[ui][design]") {
   QuickHarness harness;
-  QObject& label = require_loaded(harness.load(
+  const QObject* const label = &require_loaded(harness.load(
       QStringLiteral("MetOceanViewer.Design"), QStringLiteral("TextLabel"),
       {{QStringLiteral("text"), QStringLiteral("Station")}}));
-  const auto font = label.property("font").value<QFont>();
+  const auto font = label->property("font").value<QFont>();
   CHECK(font.family() == QUtf8StringView{mov::ui::body_font_family}.toString());
   CHECK(font.pixelSize() == mov::ui::body_font_pixel_size);
-  CHECK(label.property("color").value<QColor>() ==
+  CHECK(label->property("color").value<QColor>() ==
         token_color(harness, "textPrimary"));
   REQUIRE(tokens_of(harness).setProperty("dark", true));
-  CHECK(label.property("color").value<QColor>() ==
+  CHECK(label->property("color").value<QColor>() ==
         token_color(harness, "textPrimary"));
 }
 
 TEST_CASE("NumberLabel uses tabular digits, plain text", "[ui][design]") {
   QuickHarness harness;
-  QObject& number = require_loaded(harness.load(
+  const QObject* const number = &require_loaded(harness.load(
       QStringLiteral("MetOceanViewer.Design"), QStringLiteral("NumberLabel"),
       {{QStringLiteral("text"), QStringLiteral("1.25")}}));
   REQUIRE(harness.show());
-  CHECK(number.property("textFormat").toInt() == plain_text);
-  const auto font = number.property("font").value<QFont>();
+  CHECK(number->property("textFormat").toInt() == plain_text);
+  const auto font = number->property("font").value<QFont>();
   CHECK(font.featureValue(QFont::Tag{"tnum"}) == 1);
   // The feature keeps the application font and the body size.
   CHECK(font.family() == QUtf8StringView{mov::ui::body_font_family}.toString());

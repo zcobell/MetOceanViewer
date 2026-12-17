@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <string>
 #include <tuple>
+#include <utility>
 
 #include "mov/core/hwm.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -54,7 +55,7 @@ double contrast(const QColor& a, const QColor& b) {
 
 /// Land (the style's background) and water (its `water` fill layer).
 struct Basemap {
-  const char* name;
+  const char* name = "";
   QColor land;
   QColor water;
 };
@@ -72,14 +73,7 @@ const Basemap dark_matter{
 /// The Tokens singleton of a fresh engine.
 class Tokens {
  public:
-  Tokens() {
-    // A component that imports the module, so the engine has it.
-    static_cast<void>(require_loaded(harness_.load_source(
-        "import QtQuick\nimport MetOceanViewer.Design\nItem {}\n")));
-    tokens_ = harness_.engine().singletonInstance<QObject*>(
-        "MetOceanViewer.Design", "Tokens");
-    REQUIRE(tokens_ != nullptr);
-  }
+  Tokens() : tokens_{singleton(harness_)} {}
 
   void set(const char* input, bool value) {
     REQUIRE(tokens_->setProperty(input, value));
@@ -101,8 +95,18 @@ class Tokens {
   }
 
  private:
+  static QObject* singleton(QuickHarness& harness) {
+    // A component that imports the module, so the engine has it.
+    static_cast<void>(require_loaded(harness.load_source(
+        "import QtQuick\nimport MetOceanViewer.Design\nItem {}\n")));
+    auto* const tokens = harness.engine().singletonInstance<QObject*>(
+        "MetOceanViewer.Design", "Tokens");
+    REQUIRE(tokens != nullptr);
+    return tokens;
+  }
+
   QuickHarness harness_;
-  QObject* tokens_ = nullptr;
+  QObject* tokens_;
 };
 
 struct Theme {
@@ -209,20 +213,19 @@ TEST_CASE("The project palette has a color for each palette slot",
     INFO("theme " << theme.name);
     tokens.set("dark", theme.dark);
     const QList<QColor> palette = tokens.colors("projectPalette");
-    CHECK(static_cast<std::size_t>(palette.size()) ==
-          mov::view::PaletteSlot::count);
+    CHECK(std::cmp_equal(palette.size(), mov::view::PaletteSlot::count));
     CHECK(std::ranges::all_of(palette,
                               [](const QColor& c) { return c.isValid(); }));
   }
 }
 
 TEST_CASE("The HWM ramp has a color for each error class", "[ui][tokens]") {
-  Tokens tokens;
+  const Tokens tokens;
   // Seven breaks make eight classes (core::ErrorClasses).
   constexpr std::size_t classes =
       std::tuple_size_v<mov::core::ErrorClasses::Breaks> + 1;
   const QList<QColor> ramp = tokens.colors("hwmClasses");
-  CHECK(static_cast<std::size_t>(ramp.size()) == classes);
+  CHECK(std::cmp_equal(ramp.size(), classes));
   CHECK(std::ranges::all_of(ramp, [](const QColor& c) { return c.isValid(); }));
 }
 
