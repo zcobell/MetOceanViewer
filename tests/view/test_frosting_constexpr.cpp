@@ -150,9 +150,10 @@ TEST_CASE("judged_frames is the latest 2 s of movement", "[view][frosting]") {
     frames(s, 120, milliseconds{20}, milliseconds{5}, milliseconds{0});
     const auto window = view::judged_frames(s);
     std::vector<FrameSample> kept(window.begin(), window.end());
-    for (std::vector<FrameSample>* v : {&s, &kept}) {
-      frames(*v, 60, milliseconds{20}, milliseconds{40}, milliseconds{2400});
-    }
+    // Two calls, not a loop over {&s, &kept}: that loop is an internal
+    // compiler error in MSVC 19.44 at compile time.
+    frames(s, 60, milliseconds{20}, milliseconds{40}, milliseconds{2400});
+    frames(kept, 60, milliseconds{20}, milliseconds{40}, milliseconds{2400});
     return view::watchdog_trips(s) == view::watchdog_trips(kept) and
            std::ranges::equal(view::judged_frames(s),
                               view::judged_frames(kept));
