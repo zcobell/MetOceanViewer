@@ -1735,20 +1735,41 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   later change in order. Each call is queued to `context` and never made from inside the
   job, so the callback may cancel the fetch through its `KeptChain`, start another fetch,
   or destroy the watch. Destroying the watch or the context ends the calls, including
-  calls already queued.
+  calls already queued. (The four-argument `keep()` below may make its last call
+  synchronously.)
 - The caller, `context` and the head share one thread, as for `keep()`; anything else
   ends the process (`qFatal`). `latest()` and `~ProgressWatch` check the thread the same
   way. The job, the watch and every call are then on the `Network`'s thread, so the
   job's `detail::ProgressFeed` needs no lock.
 - A watch on a view with no feed (a head with no job behind it: a cache hit, finished at
   once) is inactive and reports nothing; `active()` says so.
-- **Order.** The job reports its last change before it finishes, and Qt queues the kept
-  stage behind that call, so the last `{n, n}` arrives before the stage (measured,
-  `test_progress.cpp`). A change queued before `KeptChain::cancel()` still arrives after
-  the cancel. An owner that must hear nothing after the result or the cancel, whatever
-  the dispatch order, uses `keep(head, context, f, on_progress)`: the chain owns the
-  watch and drops it before calling `f` and in `cancel()`. `SelectionFetch` uses it, and
-  maps progress only while `Loading` for the current generation.
+- **Order.** A plain watch's calls are queued, so a change can arrive after the kept
+  stage, the last `{n, n}` included. A job finishes in the turn that reports its last
+  change in two cases, and the same-thread stage then runs inside `finish()`, before the
+  change's queued call:
+  - always when the last unit ends a fetch that fails: a unit settled absent (a 404) or
+    failed leniently with no data anywhere gives `NoData` in the same step
+    (`maybe_finish`);
+  - when the merge finishes on the pool before its continuation is attached. Qt then runs
+    the continuation at once, and the job's drain handles the merged event in the same
+    turn. This showed up as a flake under load: about one full run in two with the pool
+    on two CPUs, never on a cold pool.
+
+  A change queued before `KeptChain::cancel()` also arrives after the cancel.
+- `keep(head, context, f, on_progress)` gives the order an owner needs. The chain owns
+  the watch. Changes are queued calls, as for `watch()`, except possibly the last. The
+  stage drops the watch, which drops a call still queued. If the latest progress was not
+  the last change `on_progress` heard, the stage tells it synchronously, then calls `f`.
+  When the head had finished already, that is inside `keep()`.
+  - So `on_progress` always hears the last change before `f`, and nothing after `f` or
+    the cancel. A change between two others can be skipped that way, never the last.
+  - The synchronous call has `f`'s rules: it runs inside the head's `finish()` (or
+    `keep()`). If it cancels the chain or destroys `context`, `f` is not called (a
+    shared `stopped` flag and a `QPointer` on the context).
+  - `cancel()` drops the watch too.
+
+  `SelectionFetch` and the CLI's `launch_more` (G15) use it. `SelectionFetch` maps
+  progress only while `Loading` for the current generation.
 - A job's shutdown (`~Network`) does not close its feed; it only stops publishing, so a
   watch hears no change after it.
 - Progress is advisory: a delivery that cannot allocate (`std::bad_alloc` while queueing
@@ -1760,9 +1781,11 @@ The job no longer sets the promise's progress (`QFutureInterface::setProgressVal
 Qt drops a value that follows the previous one within 40 ms (its limit of 25 reports per
 second), so the last `3 of 5` before a pause could be lost. A `QFutureWatcher` on a copy
 of the head would also give its holder `cancel()`. `test_progress.cpp` pins every
-property above, including the CLI's use: `head.progress().watch(*this, f)` and then
-`keep(std::move(head), *this, g)`, as `launch_more` will do (G15), and the order of the
-last change and the stage, with and without the progress overload.
+property above, including the owners' use, `keep(std::move(head), *this, g,
+on_progress)`, as `launch_more` (G15) and `SelectionFetch` do. It also pins both
+finish-in-the-same-turn cases (a scripted head, and a fetch answered 404 everywhere), with
+and without the progress overload, and a cancel or a destroyed context inside the
+synchronous last call.
 
 **Destruction.** `~Network` moves its jobs out and shuts each down (its exchanges
 aborted, its tasks stopped, its promise cancelled and finished) before the transport

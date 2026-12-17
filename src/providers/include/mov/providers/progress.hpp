@@ -174,12 +174,16 @@ class ProgressView {
   ///
   /// Each call is queued on `context`, never made from inside the fetch:
   /// the callback may cancel the fetch (through its KeptChain), start
-  /// another or destroy the watch. The job reports its last change before
-  /// it finishes, and Qt queues the kept stage behind it, so the last
-  /// {n, n} arrives before the stage. A change queued before
-  /// KeptChain::cancel() still arrives after it. An owner that must hear
-  /// nothing after the result or the cancel, whatever the dispatch order,
-  /// uses the keep() that takes the progress callback (chain.hpp).
+  /// another or destroy the watch. Because calls are queued, a change can
+  /// arrive after the kept stage, the last {n, n} included. A job finishes
+  /// in the turn that reports its last change always when the last unit
+  /// ends a fetch that fails (a 404 everywhere, say), and when its merge
+  /// finishes before the continuation is attached; the stage then runs
+  /// before the change's queued call. A change queued before
+  /// KeptChain::cancel() also arrives after it. An owner that must hear the
+  /// last change before the result, and nothing after the result or the
+  /// cancel, uses keep(head, context, f, on_progress) (chain.hpp), whose
+  /// last call may be synchronous.
   ///
   /// The caller and `context` are on the head's thread (anything else ends
   /// the process: qFatal), as for keep(); the watch is released there too.
