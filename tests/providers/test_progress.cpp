@@ -99,6 +99,45 @@ struct Seen {
   QThread* thread = QThread::currentThread();
 };
 
+/// A head of the test's own: a promise and a progress feed on this
+/// thread, which report and finish when the test says, as a job does
+/// (publish, then finish in the same turn).
+class ScriptedHead {
+ public:
+  ScriptedHead() {
+    promise_.start();
+    feed_->publish(Progress{.done = 0, .total = 2});
+  }
+
+  [[nodiscard]] Head<int> head() {
+    return detail::HeadAccess::make(promise_.future(), QThread::currentThread(),
+                                    feed_);
+  }
+
+  /// Two changes, then the result, in one turn: the stage (its context on
+  /// this thread) runs inside finish(), before the changes' queued calls.
+  void report_and_finish() {
+    feed_->publish(Progress{.done = 1, .total = 2});
+    feed_->publish(Progress{.done = 2, .total = 2});
+    finish();
+  }
+
+  void finish() {
+    promise_.addResult(1);
+    promise_.finish();
+  }
+
+ private:
+  QPromise<int> promise_;
+  std::shared_ptr<detail::ProgressFeed> feed_ =
+      std::make_shared<detail::ProgressFeed>();
+};
+
+/// A progress callback that appends `done` to `order`.
+auto recorder_of(std::vector<std::string>& order) {
+  return [&order](Progress p) { order.push_back(std::format("{}", p.done)); };
+}
+
 /// Runs the loop until the cancelled job has shut down and is deleted.
 bool no_job_left() {
   return mov::test::drive_until([] { return Network::live_jobs() == 0; }, 30s);
@@ -288,29 +327,64 @@ TEST_CASE("a callback may destroy its own watch", "[providers][progress]") {
   CHECK(no_job_left());
 }
 
-TEST_CASE("a plain watch hears the last change before the kept stage",
+TEST_CASE("a plain watch can hear the last change after the kept stage",
           "[providers][progress]") {
-  // The job reports {3, 3} and then finishes. Qt queues the stage on its
-  // context as the feed queues the change, so they arrive in that order.
-  auto fake = fake_network(
-      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
-      NetworkOptions{.cache_bytes = 0});
-  CoopsProvider provider{*fake.network};
+  // A job can finish in the turn that reports its last change: when its
+  // merge is done before the continuation is attached, the merged event
+  // is handled in the same drain. The stage then runs inside finish(),
+  // before the change's queued call. The head below does the same,
+  // deterministically.
+  ScriptedHead scripted;
   QObject context;
   std::vector<std::string> order;
-  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
-  const ProgressWatch watch = head.progress().watch(
-      context, [&](Progress p) { order.push_back(std::format("{}", p.done)); });
+  Head<int> head = scripted.head();
+  const ProgressWatch watch =
+      head.progress().watch(context, recorder_of(order));
+  const KeptChain chain =
+      keep(std::move(head), context,
+           [&](const QFuture<int>&) { order.emplace_back("stage"); });
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 1; }, 30s));
+  scripted.report_and_finish();
+  CHECK(order == std::vector<std::string>{"0", "stage"});
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 4; }, 30s));
+  CHECK(order == std::vector<std::string>{"0", "stage", "1", "2"});
+}
+
+TEST_CASE(
+    "keep with a progress callback: the last change before the result, "
+    "in the same turn",
+    "[providers][progress][regression]") {
+  // The flake of a loaded run: the stage ran before the last change's
+  // queued call, and dropped it. The stage now hands on the latest
+  // progress first; the change between is skipped, never the last.
+  ScriptedHead scripted;
+  QObject context;
+  std::vector<std::string> order;
   const KeptChain chain = keep(
-      std::move(head), context,
-      [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); });
-  for (std::size_t i = 0; i < 2; ++i) {
-    REQUIRE(answer(fake, i));
-    REQUIRE(mov::test::drive_until([&] { return order.size() == i + 2; }, 30s));
-  }
-  REQUIRE(answer(fake, 2));
-  REQUIRE(mov::test::drive_until([&] { return order.size() == 5; }, 30s));
-  CHECK(order == std::vector<std::string>{"0", "1", "2", "3", "stage"});
+      scripted.head(), context,
+      [&](const QFuture<int>&) { order.emplace_back("stage"); },
+      recorder_of(order));
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 1; }, 30s));
+  scripted.report_and_finish();
+  CHECK(order == std::vector<std::string>{"0", "2", "stage"});
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 3; }, 100ms));
+}
+
+TEST_CASE(
+    "keep with a progress callback: a last change already heard is "
+    "not told again",
+    "[providers][progress]") {
+  ScriptedHead scripted;
+  QObject context;
+  std::vector<std::string> order;
+  const KeptChain chain = keep(
+      scripted.head(), context,
+      [&](const QFuture<int>&) { order.emplace_back("stage"); },
+      recorder_of(order));
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 1; }, 30s));
+  scripted.finish();
+  CHECK(order == std::vector<std::string>{"0", "stage"});
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 2; }, 100ms));
 }
 
 TEST_CASE("keep with a progress callback: every change, then the result",

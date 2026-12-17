@@ -1742,13 +1742,21 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   job's `detail::ProgressFeed` needs no lock.
 - A watch on a view with no feed (a head with no job behind it: a cache hit, finished at
   once) is inactive and reports nothing; `active()` says so.
-- **Order.** The job reports its last change before it finishes, and Qt queues the kept
-  stage behind that call, so the last `{n, n}` arrives before the stage (measured,
-  `test_progress.cpp`). A change queued before `KeptChain::cancel()` still arrives after
-  the cancel. An owner that must hear nothing after the result or the cancel, whatever
-  the dispatch order, uses `keep(head, context, f, on_progress)`: the chain owns the
-  watch and drops it before calling `f` and in `cancel()`. `SelectionFetch` uses it, and
-  maps progress only while `Loading` for the current generation.
+- **Order.** A plain watch's calls are queued, so a change can arrive after the kept
+  stage, the last `{n, n}` included. The job reports its last change and then merges.
+  When the merge finishes on the pool before its continuation is attached, Qt runs the
+  continuation at once, and the job's drain handles the merged event in the same turn.
+  It then finishes, and the same-thread stage runs inside `finish()`, before the change's
+  queued call. This showed up as a flake under load: about one full run in two with the
+  pool on two CPUs, never on a cold pool. A change queued before `KeptChain::cancel()`
+  also arrives after the cancel.
+- `keep(head, context, f, on_progress)` gives the order an owner needs. The chain owns
+  the watch. The stage drops the watch, hands `on_progress` the latest progress if that
+  was not the last change it heard, and then calls `f`. `cancel()` drops the watch too.
+  So `on_progress` always hears the last change before `f` and nothing after `f` or the
+  cancel. A change between two others can be skipped that way, never the last.
+  `SelectionFetch` uses it, and maps progress only while `Loading` for the current
+  generation.
 - A job's shutdown (`~Network`) does not close its feed; it only stops publishing, so a
   watch hears no change after it.
 - Progress is advisory: a delivery that cannot allocate (`std::bad_alloc` while queueing

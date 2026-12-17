@@ -13,7 +13,8 @@
 // - KeptChain::cancel(): stops the fetch unless the chain has finished.
 // - Head<T>::progress(): the fetch's progress, read-only (progress.hpp).
 // - keep(head, context, f, on_progress): keep() with the progress watched
-//   until the result or the cancel, and never after either.
+//   until the result or the cancel, and never after either; the last
+//   change always reaches on_progress before f.
 //
 // A future of a pool task (run_guarded, CatalogStore::load, a
 // SerialQueue's Posted) is not a Head, so it cannot be kept, and a chain
@@ -199,12 +200,37 @@ template <class T, class F>
   return detail::HeadAccess::kept(std::move(chain), here);
 }
 
+namespace detail {
+
+/// The callback of keep(head, context, f, on_progress), and the last
+/// progress it was given.
+template <class P>
+struct ProgressRelay {
+  P on_progress;
+  std::optional<fetch::Progress> heard;
+
+  void tell(fetch::Progress progress) {
+    heard = progress;
+    on_progress(progress);
+  }
+};
+
+}  // namespace detail
+
 /// keep(), with the fetch's progress delivered to `on_progress` on
 /// `context` (ProgressView::watch) until the stage runs or the chain is
-/// cancelled, and never after: the stage releases the watch before it calls
-/// `f`, and KeptChain::cancel() releases it too. So no progress arrives
-/// after `f` or the cancel, a change queued before either included.
-/// Destroying the KeptChain without cancel() leaves the watch to the stage.
+/// cancelled, and never after.
+///
+/// - The stage releases the watch, then gives `on_progress` the fetch's
+///   latest progress if that was not the last one it heard, then calls
+///   `f`. So `on_progress` always hears the last change before `f`, even
+///   when the job finished in the turn that reported it (the change's
+///   queued call had not run yet); a change between two others may be
+///   skipped that way, never the last.
+/// - KeptChain::cancel() releases the watch too: no progress arrives after
+///   the cancel, a change queued before it included.
+/// - Destroying the KeptChain without cancel() leaves the watch to the
+///   stage.
 ///
 /// The thread rules are keep()'s and ProgressView::watch's.
 template <class T, class F, class P>
@@ -212,13 +238,22 @@ template <class T, class F, class P>
            std::is_invocable_v<P&, fetch::Progress>
 [[nodiscard]] KeptChain keep(Head<T> head, QObject& context, F f,
                              P on_progress) {
-  auto watch = std::make_shared<ProgressWatch>(
-      head.progress().watch(context, std::move(on_progress)));
-  KeptChain chain = keep(std::move(head), context,
-                         [watch, f = std::move(f)](QFuture<T> future) mutable {
-                           *watch = ProgressWatch{};
-                           f(std::move(future));
-                         });
+  auto relay =
+      std::make_shared<detail::ProgressRelay<P>>(detail::ProgressRelay<P>{
+          .on_progress = std::move(on_progress), .heard = std::nullopt});
+  const ProgressView view = head.progress();
+  auto watch = std::make_shared<ProgressWatch>(view.watch(
+      context, [relay](fetch::Progress progress) { relay->tell(progress); }));
+  KeptChain chain =
+      keep(std::move(head), context,
+           [watch, view, relay, f = std::move(f)](QFuture<T> future) mutable {
+             *watch = ProgressWatch{};  // drops the calls still queued
+             if (const std::optional<fetch::Progress> last = view.latest();
+                 last and last != relay->heard) {
+               relay->tell(*last);
+             }
+             f(std::move(future));
+           });
   return detail::HeadAccess::with_watch(std::move(chain), std::move(watch));
 }
 
