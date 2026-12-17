@@ -31,6 +31,7 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/notification_list_model.hpp"
 
 namespace mov::ui::qml {
 
@@ -40,6 +41,14 @@ struct AppStateForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::AppState)
   QML_NAMED_ELEMENT(AppState)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The toasts (AppState::notifications), a list model the toast area shows.
+struct NotificationListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::NotificationListModel)
+  QML_NAMED_ELEMENT(NotificationListModel)
   QML_UNCREATABLE("Created by the composition")
 };
 

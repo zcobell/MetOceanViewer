@@ -1,0 +1,392 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// A fetch's progress, read-only (mov/providers/progress.hpp;
+// docs/providers-design.md §6.4): every change a job reports reaches a
+// watch, queued on its context, in order; nothing arrives once the watch or
+// its context is gone; the view can neither cancel nor read the result.
+// The first case mirrors the CLI's fetch session (launch_more in
+// src/cli/qt/fetch_session.cpp): the progress is watched, then the head is
+// kept, with the same context.
+
+#include <QFuture>
+#include <QObject>
+#include <QPromise>
+#include <QString>
+#include <QThread>
+#include <QUrl>
+#include <QUrlQuery>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+#include <format>
+#include <memory>
+#include <optional>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+#include "mov/core/provider/coops.hpp"
+#include "mov/core/station.hpp"
+#include "mov/fetch/steps.hpp"
+#include "mov/providers/chain.hpp"
+#include "mov/providers/data_providers.hpp"
+#include "mov/providers/progress.hpp"
+#include "mov/providers/take_finished.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
+#include "mov/test/qt_drive.hpp"
+
+namespace {
+
+namespace cc = mov::core::coops;
+namespace core = mov::core;
+using mov::fetch::Progress;
+using namespace mov::providers;
+using namespace mov::test::providers;
+
+/// Ten days of one-minute water level: three requests of at most four days
+/// (core::coops::max_window).
+cc::Request ten_days() {
+  const core::Time begin = at(2026y / 10 / 1);
+  return {.station = station<core::provider::Coops>("8729840"),
+          .range = span(begin, begin + std::chrono::days{10}),
+          .product = cc::WaterLevel{
+              .kind = cc::ObservedLevel{.series = cc::Observed::one_minute},
+              .datum = cc::Datum::msl}};
+}
+
+/// Three records from the request's begin_date.
+QByteArray coops_body(const HttpRequest& r) {
+  const QString begin = QUrlQuery{r.url}.queryItemValue(
+      QStringLiteral("begin_date"), QUrl::FullyDecoded);
+  const QString day = begin.left(4) + "-" + begin.mid(4, 2) + "-" +
+                      begin.mid(6, 2) + begin.mid(8);
+  QByteArray body = R"({"metadata":{"id":"8729840"},"data":[)";
+  for (int i = 0; i < 3; ++i) {
+    body += std::format(
+                R"({}{{"t":"{}{}","v":"{}","s":"0","f":"0,0,0,0","q":"v"}})",
+                i == 0 ? "" : ",", day.left(15).toStdString(), i, i)
+                .c_str();
+  }
+  return body + "]}";
+}
+
+/// Answers the `index`th request with its three records, once it is sent.
+bool answer(const FakeNetwork& fake, std::size_t index) {
+  if (not mov::test::drive_until(
+          [&] { return fake.log->requests.size() > index; }, 30s)) {
+    return false;
+  }
+  const HttpRequest& r = fake.log->requests[index];
+  return fake.transport->complete(
+      r.url.toString(QUrl::FullyEncoded),
+      FakeResponse{.what = FakeAnswer{.body = coops_body(r)}});
+}
+
+/// What a watch delivered, and on which thread.
+struct Seen {
+  std::vector<Progress> changes;
+  bool off_thread = false;
+
+  [[nodiscard]] auto recorder() {
+    return [this](Progress p) {
+      off_thread = off_thread or QThread::currentThread() != thread;
+      changes.push_back(p);
+    };
+  }
+  QThread* thread = QThread::currentThread();
+};
+
+/// Runs the loop until the cancelled job has shut down and is deleted.
+bool no_job_left() {
+  return mov::test::drive_until([] { return Network::live_jobs() == 0; }, 30s);
+}
+
+// What a ProgressView offers: no cancel, no result, no future. (Named
+// members, not calls: the no_blocking_calls gate reads any `.result(`.)
+template <class V>
+concept Cancels = requires { &V::cancel; };
+template <class V>
+concept HandsOutAFuture = requires { &V::future; };
+template <class V>
+concept HandsOutAResult = requires { &V::result; };
+static_assert(Cancels<mov::providers::KeptChain>);  // the probe works
+static_assert(not Cancels<ProgressView> and not Cancels<ProgressWatch>);
+static_assert(not HandsOutAFuture<ProgressView>);
+static_assert(not HandsOutAResult<ProgressView>);
+static_assert(std::is_copy_constructible_v<ProgressView>);
+static_assert(not std::is_copy_constructible_v<ProgressWatch>);
+
+}  // namespace
+
+TEST_CASE("a watch delivers each change of a fetch's progress, in order",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  Seen seen;
+  std::optional<bool> ok;
+
+  // As the CLI's launch_more does: the head goes straight into keep(),
+  // with its progress watched first, on the same context.
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  const ProgressView view = head.progress();
+  // The fetch reported {0, 3} as it started, inside fetch().
+  CHECK(view.latest() == Progress{.done = 0, .total = 3});
+  const ProgressWatch watch = view.watch(context, seen.recorder());
+  CHECK(watch.active());
+  const KeptChain chain =
+      keep(std::move(head), context, [&](QFuture<Result<CoopsValue>> f) {
+        ok = take_finished(f).has_value();
+      });
+
+  // Queued: nothing is delivered before the loop runs.
+  CHECK(seen.changes.empty());
+  REQUIRE(
+      mov::test::drive_until([&] { return seen.changes.size() == 1; }, 30s));
+  CHECK(seen.changes.back() == Progress{.done = 0, .total = 3});
+
+  // Each answer is one change, delivered before the next answer.
+  for (std::size_t i = 0; i < 3; ++i) {
+    REQUIRE(answer(fake, i));
+    REQUIRE(mov::test::drive_until([&] { return seen.changes.size() == i + 2; },
+                                   30s));
+    CHECK(seen.changes.back() ==
+          Progress{.done = static_cast<std::uint32_t>(i + 1), .total = 3});
+  }
+  REQUIRE(mov::test::drive_until([&] { return ok.has_value(); }, 30s));
+  CHECK(ok == true);
+  CHECK(view.latest() == Progress{.done = 3, .total = 3});
+  CHECK(not seen.off_thread);
+  mov::test::flush_deferred_deletes();
+  CHECK(Network::live_jobs() == 0);
+  // Nothing more comes once the fetch is over.
+  REQUIRE(not mov::test::drive_until([&] { return seen.changes.size() > 4; },
+                                     50ms));
+}
+
+TEST_CASE("a watch started late gets the latest progress first",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  const ProgressView view = head.progress();
+  KeptChain chain =
+      keep(std::move(head), context, [](const QFuture<Result<CoopsValue>>&) {});
+  REQUIRE(answer(fake, 0));
+  REQUIRE(mov::test::drive_until(
+      [&] { return view.latest() == Progress{.done = 1, .total = 3}; }, 30s));
+
+  Seen seen;
+  const ProgressWatch watch = view.watch(context, seen.recorder());
+  REQUIRE(
+      mov::test::drive_until([&] { return not seen.changes.empty(); }, 30s));
+  CHECK(seen.changes == std::vector{Progress{.done = 1, .total = 3}});
+  chain.cancel();
+  CHECK(no_job_left());
+}
+
+TEST_CASE("nothing is delivered once the watch is gone",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  Seen seen;
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  ProgressWatch watch = head.progress().watch(context, seen.recorder());
+  KeptChain chain =
+      keep(std::move(head), context, [](const QFuture<Result<CoopsValue>>&) {});
+  // The {0, 3} replay is queued; dropping the watch drops it too.
+  watch = ProgressWatch{};
+  CHECK(not watch.active());
+  REQUIRE(answer(fake, 0));
+  REQUIRE(not mov::test::drive_until([&] { return not seen.changes.empty(); },
+                                     100ms));
+  chain.cancel();
+  CHECK(no_job_left());
+}
+
+TEST_CASE("nothing is delivered once the context is gone",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject chain_context;
+  Seen seen;
+  ProgressWatch watch;
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  {
+    QObject context;
+    watch = head.progress().watch(context, seen.recorder());
+  }  // the queued {0, 3} goes with the context
+  KeptChain chain = keep(std::move(head), chain_context,
+                         [](const QFuture<Result<CoopsValue>>&) {});
+  REQUIRE(answer(fake, 0));
+  REQUIRE(not mov::test::drive_until([&] { return not seen.changes.empty(); },
+                                     100ms));
+  CHECK(watch.active());  // the watch itself is harmless after its context
+  chain.cancel();
+  CHECK(no_job_left());
+}
+
+TEST_CASE("a cancelled fetch reports no more, and its watch outlives it",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  Seen seen;
+  bool ran = false;
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  const ProgressView view = head.progress();
+  const ProgressWatch watch = view.watch(context, seen.recorder());
+  KeptChain chain =
+      keep(std::move(head), context,
+           [&](const QFuture<Result<CoopsValue>>&) { ran = true; });
+  REQUIRE(
+      mov::test::drive_until([&] { return seen.changes.size() == 1; }, 30s));
+  chain.cancel();  // the view did not stop the fetch: the chain does
+  CHECK(no_job_left());
+  CHECK(fake.transport->hanging() == 0);
+  REQUIRE(not mov::test::drive_until([&] { return seen.changes.size() > 1; },
+                                     100ms));
+  CHECK(not ran);
+  CHECK(view.latest() == Progress{.done = 0, .total = 3});
+}
+
+TEST_CASE("a callback may destroy its own watch", "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  int calls = 0;
+  ProgressWatch watch;
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  watch = head.progress().watch(context, [&](Progress) {
+    ++calls;
+    watch = ProgressWatch{};
+  });
+  KeptChain chain =
+      keep(std::move(head), context, [](const QFuture<Result<CoopsValue>>&) {});
+  REQUIRE(mov::test::drive_until([&] { return calls == 1; }, 30s));
+  REQUIRE(answer(fake, 0));
+  REQUIRE(not mov::test::drive_until([&] { return calls > 1; }, 100ms));
+  CHECK(not watch.active());
+  chain.cancel();
+  CHECK(no_job_left());
+}
+
+TEST_CASE("a plain watch hears the last change before the kept stage",
+          "[providers][progress]") {
+  // The job reports {3, 3} and then finishes. Qt queues the stage on its
+  // context as the feed queues the change, so they arrive in that order.
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  std::vector<std::string> order;
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  const ProgressWatch watch = head.progress().watch(
+      context, [&](Progress p) { order.push_back(std::format("{}", p.done)); });
+  const KeptChain chain = keep(
+      std::move(head), context,
+      [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); });
+  for (std::size_t i = 0; i < 2; ++i) {
+    REQUIRE(answer(fake, i));
+    REQUIRE(mov::test::drive_until([&] { return order.size() == i + 2; }, 30s));
+  }
+  REQUIRE(answer(fake, 2));
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 5; }, 30s));
+  CHECK(order == std::vector<std::string>{"0", "1", "2", "3", "stage"});
+}
+
+TEST_CASE("keep with a progress callback: every change, then the result",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  std::vector<std::string> order;
+  const KeptChain chain = keep(
+      provider.fetch(ten_days()), context,
+      [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); },
+      [&](Progress p) { order.push_back(std::format("{}", p.done)); });
+  for (std::size_t i = 0; i < 2; ++i) {
+    REQUIRE(answer(fake, i));
+    REQUIRE(mov::test::drive_until([&] { return order.size() == i + 2; }, 30s));
+  }
+  REQUIRE(answer(fake, 2));
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 5; }, 30s));
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 5; }, 100ms));
+  CHECK(order == std::vector<std::string>{"0", "1", "2", "3", "stage"});
+}
+
+TEST_CASE("keep with a progress callback: nothing after cancel()",
+          "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  int calls = 0;
+  bool ran = false;
+  KeptChain chain = keep(
+      provider.fetch(ten_days()), context,
+      [&](const QFuture<Result<CoopsValue>>&) { ran = true; },
+      [&](Progress) { ++calls; });
+  // The {0, 3} replay is queued; the cancel drops it.
+  chain.cancel();
+  CHECK(no_job_left());
+  REQUIRE(not mov::test::drive_until([&] { return calls > 0 or ran; }, 100ms));
+}
+
+TEST_CASE("a head without progress of its own reports nothing",
+          "[providers][progress]") {
+  QPromise<int> promise;
+  promise.start();
+  const Head<int> head =
+      detail::HeadAccess::make(promise.future(), QThread::currentThread());
+  QObject context;
+  bool called = false;
+  const ProgressView view = head.progress();
+  CHECK(not view.latest());
+  const ProgressWatch watch =
+      view.watch(context, [&](Progress) { called = true; });
+  CHECK(not watch.active());
+  promise.finish();
+  REQUIRE(not mov::test::drive_until([&] { return called; }, 50ms));
+  CHECK(not ProgressView{}.latest());
+}
+
+TEST_CASE("a cache hit's head reports nothing", "[providers][progress]") {
+  auto fake = fake_network([](const HttpRequest& r) {
+    return FakeResponse{.what = FakeAnswer{.body = coops_body(r)}};
+  });
+  CoopsProvider provider{*fake.network};
+  const cc::Request request{
+      .station = station<core::provider::Coops>("8729840"),
+      .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)),
+      .product = cc::WaterLevel{
+          .kind = cc::ObservedLevel{.series = cc::Observed::one_minute},
+          .datum = cc::Datum::msl}};
+  REQUIRE(finish(provider.fetch(request)));
+  Head<Result<CoopsValue>> hit = provider.fetch(request);
+  CHECK(not hit.progress().latest());
+  const auto served = finish(std::move(hit));
+  REQUIRE(served);
+  CHECK(fake.log->requests.size() == 1);
+}
