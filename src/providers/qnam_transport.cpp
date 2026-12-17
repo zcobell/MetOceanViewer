@@ -332,8 +332,8 @@ QnamTransport::QnamTransport(fetch::ExchangeLimits limits)
 
 QnamTransport::~QnamTransport() = default;
 
-Exchange QnamTransport::open(HttpRequest request, QObject* receiver,
-                             Done done, Received received) {
+Exchange QnamTransport::open(HttpRequest request, QObject* receiver, Done done,
+                             Received received) {
   auto state = std::make_shared<State>(State{
       .reply = nullptr,
       .url = request.url,

@@ -67,11 +67,9 @@ struct StartupRig : RefreshRig {
                  .on_usgs_key = mov::app::usgs_key_sink(*fake.network)},
                 layers,
                 refresher} {
-    QObject::connect(&layers, &mov::app::StationLayers::installed, &layers,
-                     [this] {
-                       requests_at_install.push_back(
-                           fake.log->requests.size());
-                     });
+    QObject::connect(
+        &layers, &mov::app::StationLayers::installed, &layers,
+        [this] { requests_at_install.push_back(fake.log->requests.size()); });
   }
 
   [[nodiscard]] bool all_installed() const {
@@ -111,11 +109,9 @@ TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
   QObject::connect(&rig.startup, &CatalogStartup::ready, &rig.startup,
                    [&] { ++ready; });
   bool ever_refreshing = false;
-  QObject::connect(&rig.refresher, &mov::app::CatalogRefresher::changed,
-                   &rig.refresher, [&] {
-                     ever_refreshing =
-                         ever_refreshing or rig.refresher.refreshing();
-                   });
+  QObject::connect(
+      &rig.refresher, &mov::app::CatalogRefresher::changed, &rig.refresher,
+      [&] { ever_refreshing = ever_refreshing or rig.refresher.refreshing(); });
   CHECK(not rig.startup.load_report<Coops>().has_value());
 
   rig.startup.start();
@@ -207,8 +203,8 @@ TEST_CASE("a key that comes after the gate is applied from then on",
     }
     return out;
   };
-  REQUIRE(mov::test::drive_until([&] { return not usgs_requests().empty(); },
-                                 30s));
+  REQUIRE(
+      mov::test::drive_until([&] { return not usgs_requests().empty(); }, 30s));
   const std::size_t before = usgs_requests().size();
   REQUIRE(before > 0);
   for (const HttpRequest* r : usgs_requests()) {
@@ -328,8 +324,7 @@ TEST_CASE(
   REQUIRE(mov::test::drive_until(
       [&] { return rig.state->catalog_startup().is_ready(); }, 30s));
   // The three refreshes hang in flight.
-  REQUIRE(
-      mov::test::drive_until([&] { return rig.fake.log->live >= 3; }, 30s));
+  REQUIRE(mov::test::drive_until([&] { return rig.fake.log->live >= 3; }, 30s));
   CHECK(rig.state->catalogRefresher()->state<Usgs>().running.has_value());
   // The view-models go first, as in the application; then the Network shuts
   // the jobs down.

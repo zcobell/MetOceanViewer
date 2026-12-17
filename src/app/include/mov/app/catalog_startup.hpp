@@ -90,14 +90,11 @@ class CatalogStartup : public QObject {
   [[nodiscard]] bool is_ready() const noexcept { return ready_; }
   /// P's load, or nullopt while it runs (or before start()).
   template <io::CatalogProvider P>
-  [[nodiscard]] const std::optional<CatalogLoad>& load_report()
-      const noexcept {
+  [[nodiscard]] const std::optional<CatalogLoad>& load_report() const noexcept {
     return loads_[view::network_of<P>];
   }
   /// The key step has ended.
-  [[nodiscard]] bool key_step_ended() const noexcept {
-    return key_step_ended_;
-  }
+  [[nodiscard]] bool key_step_ended() const noexcept { return key_step_ended_; }
 
  Q_SIGNALS:
   /// Phase 3 is done: the background refreshes have started.

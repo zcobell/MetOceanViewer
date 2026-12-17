@@ -56,11 +56,11 @@ class TimedApplication final : public QGuiApplication {
     const qint64 took = clock.nsecsElapsed();
     if (took > longest_.nanoseconds) {
       const char* key = QMetaEnum::fromType<QEvent::Type>().valueToKey(type);
-      longest_ = Longest{.nanoseconds = took,
-                         .receiver = QByteArray{name},
-                         .event = key != nullptr
-                                      ? QByteArray{key}
-                                      : QByteArray::number(static_cast<int>(type))};
+      longest_ = Longest{
+          .nanoseconds = took,
+          .receiver = QByteArray{name},
+          .event = key != nullptr ? QByteArray{key}
+                                  : QByteArray::number(static_cast<int>(type))};
     }
     return handled;
   }

@@ -644,8 +644,8 @@ TEST_CASE("the body bytes a fetch receives reach its progress, every 64 KiB",
   Head<Result<CoopsValue>> head = provider.fetch(ten_days());
   const ProgressView view = head.progress();
   const ProgressWatch watch = view.watch(context, seen.recorder());
-  REQUIRE(mov::test::drive_until(
-      [&] { return not fake.log->requests.empty(); }, 30s));
+  REQUIRE(mov::test::drive_until([&] { return not fake.log->requests.empty(); },
+                                 30s));
   const QString first =
       fake.log->requests.front().url.toString(QUrl::FullyEncoded);
 
@@ -663,21 +663,20 @@ TEST_CASE("the body bytes a fetch receives reach its progress, every 64 KiB",
       30s));
   // The units' next change carries the bytes along.
   REQUIRE(fake.transport->complete(
-      first, FakeResponse{.what = FakeAnswer{
-                              .body = coops_body(fake.log->requests.front())}}));
+      first,
+      FakeResponse{
+          .what = FakeAnswer{.body = coops_body(fake.log->requests.front())}}));
   REQUIRE(mov::test::drive_until(
       [&] {
         return seen.changes.size() >= 3 and
-               seen.changes.back() == Progress{.done = 1,
-                                               .total = 3,
-                                               .received_bytes = 80'000};
+               seen.changes.back() ==
+                   Progress{.done = 1, .total = 3, .received_bytes = 80'000};
       },
       30s));
-  CHECK(seen.changes ==
-        std::vector<Progress>{
-            {.done = 0, .total = 3},
-            {.done = 0, .total = 3, .received_bytes = 80'000},
-            {.done = 1, .total = 3, .received_bytes = 80'000}});
+  CHECK(seen.changes == std::vector<Progress>{
+                            {.done = 0, .total = 3},
+                            {.done = 0, .total = 3, .received_bytes = 80'000},
+                            {.done = 1, .total = 3, .received_bytes = 80'000}});
   CHECK(not seen.off_thread);
   // A completed exchange reports nothing more.
   CHECK(not fake.transport->receive(first, 1'000'000));

@@ -130,8 +130,8 @@ FakeTransport::~FakeTransport() {
   log_->events.push_back({.kind = FakeLog::Kind::destroyed, .url = {}});
 }
 
-Exchange FakeTransport::open(HttpRequest request, QObject* receiver,
-                             Done done, Received received) {
+Exchange FakeTransport::open(HttpRequest request, QObject* receiver, Done done,
+                             Received received) {
   const QString url = request.url.toString(QUrl::FullyEncoded);
   const FakeResponse response = script_(request);
   log_->requests.push_back(std::move(request));

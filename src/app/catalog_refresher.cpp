@@ -50,28 +50,28 @@ template <io::CatalogProvider P>
 template <io::CatalogProvider P>
 void log_outcome(const RefreshOutcome& outcome) {
   const char* name = log_name<P>();
-  std::visit(
-      core::Overloaded{
-          [&](const RefreshAccepted& a) {
-            qInfo("%s station list refreshed: %llu stations (was %llu)%s",
-                  name, static_cast<unsigned long long>(a.stations),
-                  static_cast<unsigned long long>(a.previous),
-                  a.write_error ? ", not saved" : "");
-          },
-          [&](const RefreshKept& k) {
-            qWarning("%s station list kept: %s", name,
-                     qUtf8Printable(to_message(k.problem).body));
-          },
-          [&](const RefreshCancelled&) {
-            qInfo("%s station list refresh cancelled", name);
-          },
-          [&](const RefreshStalled&) {
-            qWarning("%s station list refresh stalled", name);
-          },
-          [&](const RefreshLayerFailed&) {
-            qWarning("%s station list refreshed but not shown", name);
-          }},
-      outcome);
+  std::visit(core::Overloaded{
+                 [&](const RefreshAccepted& a) {
+                   qInfo(
+                       "%s station list refreshed: %llu stations (was %llu)%s",
+                       name, static_cast<unsigned long long>(a.stations),
+                       static_cast<unsigned long long>(a.previous),
+                       a.write_error ? ", not saved" : "");
+                 },
+                 [&](const RefreshKept& k) {
+                   qWarning("%s station list kept: %s", name,
+                            qUtf8Printable(to_message(k.problem).body));
+                 },
+                 [&](const RefreshCancelled&) {
+                   qInfo("%s station list refresh cancelled", name);
+                 },
+                 [&](const RefreshStalled&) {
+                   qWarning("%s station list refresh stalled", name);
+                 },
+                 [&](const RefreshLayerFailed&) {
+                   qWarning("%s station list refreshed but not shown", name);
+                 }},
+             outcome);
 }
 
 [[nodiscard]] constexpr bool refused(RefreshStart r) noexcept {
@@ -96,7 +96,8 @@ void CatalogRefresher::make_slot(TimerSource& timers) {
   Slot<P>& s = slot<P>();
   s.stall_timer =
       timers.make_timer([this] { stop(slot<P>(), Stopping::stalled); });
-  s.settle_watcher = std::make_unique<QFutureWatcher<providers::Refreshed<P>>>();
+  s.settle_watcher =
+      std::make_unique<QFutureWatcher<providers::Refreshed<P>>>();
   QObject::connect(s.settle_watcher.get(), &QFutureWatcherBase::finished, this,
                    [this] { on_settle_finished<P>(); });
 }

@@ -21,8 +21,8 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <vector>
 #include <variant>
+#include <vector>
 
 #include "local_http_server.hpp"
 #include "mov/core/provider/coops.hpp"
@@ -586,8 +586,8 @@ class Rebased final : public Transport {
   Rebased(QnamTransport& inner, quint16 port) : inner_{&inner}, port_{port} {}
 
  private:
-  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver,
-                              Done done, Received received) override {
+  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver, Done done,
+                              Received received) override {
     request.url.setScheme(QStringLiteral("http"));
     request.url.setHost(QStringLiteral("127.0.0.1"));
     request.url.setPort(port_);

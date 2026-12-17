@@ -98,9 +98,8 @@ template <io::CatalogProvider P>
 void StationLayers::recount_one() {
   const SharedLayer<P>& l = layer<P>();
   counts_[view::network_of<P>] =
-      l and box_
-          ? std::optional{view::count_in_view(l->payload, *box_, shown_)}
-          : std::nullopt;
+      l and box_ ? std::optional{view::count_in_view(l->payload, *box_, shown_)}
+                 : std::nullopt;
 }
 
 void StationLayers::recount() {

@@ -41,8 +41,9 @@ TEST_CASE("an accepted refresh: success, or a warning when not saved",
   CHECK(not saved->origin.has_value());
 
   const auto unsaved = refresh_toast(
-      "NDBC", mov::app::RefreshAccepted{
-                  .stations = 15, .previous = 2, .write_error = write_failed()});
+      "NDBC",
+      mov::app::RefreshAccepted{
+          .stations = 15, .previous = 2, .write_error = write_failed()});
   REQUIRE(unsaved.has_value());
   CHECK(unsaved->kind == Toast::Kind::warning);
   CHECK(unsaved->message.title == "The NDBC station list was updated");
@@ -53,9 +54,9 @@ TEST_CASE("an accepted refresh: success, or a warning when not saved",
 
 TEST_CASE("a kept refresh: a warning with the reason", "[app][refresh_toast]") {
   const auto kept = refresh_toast(
-      "USGS", mov::app::RefreshKept{
-                  .problem = io::RefreshRefused{
-                      io::TooFewStations{.current = 10, .refreshed = 1}}});
+      "USGS",
+      mov::app::RefreshKept{.problem = io::RefreshRefused{io::TooFewStations{
+                                .current = 10, .refreshed = 1}}});
   REQUIRE(kept.has_value());
   CHECK(kept->kind == Toast::Kind::warning);
   CHECK(kept->message.title == "The USGS station list was not updated");
@@ -71,7 +72,8 @@ TEST_CASE("a stalled refresh: a warning that names the stall's length",
   const auto stalled = refresh_toast("NOAA CO-OPS", mov::app::RefreshStalled{});
   REQUIRE(stalled.has_value());
   CHECK(stalled->kind == Toast::Kind::warning);
-  CHECK(stalled->message.title == "The NOAA CO-OPS station list was not updated");
+  CHECK(stalled->message.title ==
+        "The NOAA CO-OPS station list was not updated");
   // refresh_stall_timeout is two minutes.
   CHECK(stalled->message.body ==
         "Nothing arrived for 2 minutes, so the refresh was stopped. Try "
@@ -79,9 +81,9 @@ TEST_CASE("a stalled refresh: a warning that names the stall's length",
 }
 
 TEST_CASE("a layer that could not be built: an error", "[app][refresh_toast]") {
-  const auto oom = refresh_toast(
-      "USGS",
-      mov::app::RefreshLayerFailed{.thrown = mov::fetch::Thrown::out_of_memory});
+  const auto oom =
+      refresh_toast("USGS", mov::app::RefreshLayerFailed{
+                                .thrown = mov::fetch::Thrown::out_of_memory});
   REQUIRE(oom.has_value());
   CHECK(oom->kind == Toast::Kind::error);
   CHECK(oom->message.title == "The USGS station list was not updated");
@@ -89,7 +91,8 @@ TEST_CASE("a layer that could not be built: an error", "[app][refresh_toast]") {
         "The new list was saved but could not be shown: There was not enough "
         "memory. It is used from the next start.");
   const auto other = refresh_toast(
-      "USGS", mov::app::RefreshLayerFailed{.thrown = mov::fetch::Thrown::other});
+      "USGS",
+      mov::app::RefreshLayerFailed{.thrown = mov::fetch::Thrown::other});
   REQUIRE(other.has_value());
   CHECK(other->message.body.contains("An internal error stopped it."));
 }

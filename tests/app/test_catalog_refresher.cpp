@@ -9,9 +9,9 @@
 // FakeTransport, with a ManualTime for the stall; the event loop turns only
 // in drive_until.
 
+#include <QMetaObject>
 #include <QModelIndex>
 #include <QObject>
-#include <QMetaObject>
 #include <QString>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
@@ -279,8 +279,8 @@ TEST_CASE("a refresh with no progress for two minutes is stopped",
 
   // Body bytes half-way: progress, though no request has finished.
   rig.time.advance(CatalogRefresher::stall_timeout / 2);
-  REQUIRE(rig.fake.transport->receive(QStringLiteral("activestations"),
-                                      100'000));
+  REQUIRE(
+      rig.fake.transport->receive(QStringLiteral("activestations"), 100'000));
   REQUIRE(mov::test::drive_until(
       [&] {
         const auto& run = rig.refresher.state<Ndbc>().running;
@@ -310,16 +310,15 @@ TEST_CASE("a cancel after the build finished: the outcome is installed",
   rig.layers.install<Ndbc>(before);
   std::optional<RefreshStart> in_between;
   bool cancelled = false;
-  QObject::connect(&rig.refresher, &CatalogRefresher::changed, &rig.refresher,
-                   [&] {
-                     if (installing(rig.refresher) and not cancelled) {
-                       // The build is done and accepted; the user cancels.
-                       cancelled = true;
-                       rig.refresher.cancel();
-                       in_between = rig.refresher.refresh<Ndbc>(
-                           RefreshTrigger::requested);
-                     }
-                   });
+  QObject::connect(
+      &rig.refresher, &CatalogRefresher::changed, &rig.refresher, [&] {
+        if (installing(rig.refresher) and not cancelled) {
+          // The build is done and accepted; the user cancels.
+          cancelled = true;
+          rig.refresher.cancel();
+          in_between = rig.refresher.refresh<Ndbc>(RefreshTrigger::requested);
+        }
+      });
   REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
           RefreshStart::started);
   REQUIRE(
@@ -395,8 +394,7 @@ TEST_CASE("the refresher destroyed with a refresh under way",
     REQUIRE(refresher.refresh<Ndbc>(RefreshTrigger::background) ==
             RefreshStart::started);
     REQUIRE(mov::test::drive_until(
-        [&] { return rig.fake.log->count(FakeLog::Kind::started) == 1; },
-        30s));
+        [&] { return rig.fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
   }
   rig.fake.network.reset();
   mov::test::flush_deferred_deletes();
@@ -406,26 +404,25 @@ TEST_CASE("the refresher destroyed with a refresh under way",
   CHECK(not mov::test::drive_until([] { return false; }, 50ms));
 }
 
-TEST_CASE("the refresher destroyed while its layer builds",
-          "[app][refresh]") {
+TEST_CASE("the refresher destroyed while its layer builds", "[app][refresh]") {
   RefreshRig rig{mov::test::app::active_stations};
   const auto before = layer_of<Ndbc>(mov::test::app::two_ndbc_stations());
   rig.layers.install<Ndbc>(before);
   auto refresher = std::make_unique<CatalogRefresher>(rig.store, rig.layers,
                                                       rig.toasts, rig.time);
   bool posted = false;
-  QObject::connect(
-      refresher.get(), &CatalogRefresher::changed, refresher.get(), [&] {
-        if (not posted and installing(*refresher)) {
-          posted = true;
-          // Queued before the layer build starts, so it runs before the
-          // build's continuation is posted: the refresher is gone while its
-          // layer builds.
-          QMetaObject::invokeMethod(
-              &rig.layers, [&refresher] { refresher.reset(); },
-              Qt::QueuedConnection);
-        }
-      });
+  QObject::connect(refresher.get(), &CatalogRefresher::changed, refresher.get(),
+                   [&] {
+                     if (not posted and installing(*refresher)) {
+                       posted = true;
+                       // Queued before the layer build starts, so it runs
+                       // before the build's continuation is posted: the
+                       // refresher is gone while its layer builds.
+                       QMetaObject::invokeMethod(
+                           &rig.layers, [&refresher] { refresher.reset(); },
+                           Qt::QueuedConnection);
+                     }
+                   });
   REQUIRE(refresher->refresh<Ndbc>(RefreshTrigger::requested) ==
           RefreshStart::started);
   REQUIRE(mov::test::drive_until([&] { return refresher == nullptr; }, 30s));

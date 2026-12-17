@@ -40,7 +40,8 @@ io::StationCatalog snapshot(const char* provider) {
 
 view::StationPayload payload_of(const io::StationCatalog& catalog) {
   return std::visit(
-      [](const auto& c) { return view::build_station_payload(c).payload; }, catalog);
+      [](const auto& c) { return view::build_station_payload(c).payload; },
+      catalog);
 }
 
 /// The four catalog layers over the three payloads, the default types

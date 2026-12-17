@@ -4,8 +4,8 @@
 // The Data tab's network rows and their switches
 // (mov/view/network_rows.hpp).
 
-#include <catch2/catch_test_macros.hpp>
 #include <array>
+#include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <optional>
 #include <string_view>
@@ -42,8 +42,7 @@ constexpr view::NetworkRow type(DS s, ST t) {
 constexpr std::array<DS, 3> visit_order() {
   std::array<DS, 3> out{};
   std::size_t i = 0;
-  view::for_each_catalog_provider(
-      [&]<class P>() { out[i++] = P::source; });
+  view::for_each_catalog_provider([&]<class P>() { out[i++] = P::source; });
   return out;
 }
 
@@ -119,8 +118,8 @@ TEST_CASE("a switch turns its type, or its provider's types, on or off",
   constexpr core::TypeSet shown = view::default_shown_types;
   // A type row.
   STATIC_REQUIRE(
-      view::with_row(shown, type(DS::noaa_coops, ST::coops_predictions), true) ==
-      (shown | core::TypeSet{ST::coops_predictions}));
+      view::with_row(shown, type(DS::noaa_coops, ST::coops_predictions),
+                     true) == (shown | core::TypeSet{ST::coops_predictions}));
   STATIC_REQUIRE(
       view::with_row(shown, type(DS::noaa_coops, ST::coops_met), false) ==
       core::TypeSet{ST::coops_water_level, ST::coops_air_gap, ST::usgs_stream,

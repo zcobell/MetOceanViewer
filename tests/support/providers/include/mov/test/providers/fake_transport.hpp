@@ -98,8 +98,8 @@ class FakeTransport final : public Transport {
   [[nodiscard]] std::size_t hanging() const;
 
  private:
-  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver,
-                              Done done, Received received) override;
+  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver, Done done,
+                              Received received) override;
 
   struct Hanging;
   Script script_;

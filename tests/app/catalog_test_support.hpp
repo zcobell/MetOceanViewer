@@ -158,8 +158,7 @@ class HeldKeyStep {
   }
 
  private:
-  std::shared_ptr<QPromise<void>> promise_ =
-      std::make_shared<QPromise<void>>();
+  std::shared_ptr<QPromise<void>> promise_ = std::make_shared<QPromise<void>>();
   std::shared_ptr<mov::app::UsgsKeySink> sink_ =
       std::make_shared<mov::app::UsgsKeySink>();
 };

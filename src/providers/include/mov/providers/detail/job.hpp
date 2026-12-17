@@ -218,12 +218,11 @@ class Job final : public JobBase {
     HttpRequest request = std::move(it->second);
     pending_.erase(it);
     exchanges_.emplace(
-        id.value, NetworkAccess::start(
-                      network(), std::move(request), this,
-                      [this, id](Completion c) {
-                        on_completed(id, std::move(c));
-                      },
-                      [this](std::uint64_t bytes) { on_received(bytes); }));
+        id.value,
+        NetworkAccess::start(
+            network(), std::move(request), this,
+            [this, id](Completion c) { on_completed(id, std::move(c)); },
+            [this](std::uint64_t bytes) { on_received(bytes); }));
   }
 
   void shut_down() noexcept override {

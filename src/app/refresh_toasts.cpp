@@ -28,9 +28,11 @@ namespace {
 /// refresh_stall_timeout in words: "2 minutes".
 [[nodiscard]] QString stall_words() {
   using std::chrono::minutes;
-  static_assert(refresh_stall_timeout % minutes{1} == refresh_stall_timeout.zero(),
-                "the stall is told in whole minutes");
-  const auto n = std::chrono::duration_cast<minutes>(refresh_stall_timeout).count();
+  static_assert(
+      refresh_stall_timeout % minutes{1} == refresh_stall_timeout.zero(),
+      "the stall is told in whole minutes");
+  const auto n =
+      std::chrono::duration_cast<minutes>(refresh_stall_timeout).count();
   return n == 1 ? QStringLiteral("a minute")
                 : QStringLiteral("%1 minutes").arg(n);
 }
@@ -46,12 +48,13 @@ std::optional<Toast> refresh_toast(std::string_view network,
   return std::visit(
       core::Overloaded{
           [&](const RefreshAccepted& a) {
-            Message m{.title = QStringLiteral("The %1 station list was updated")
-                                   .arg(name),
-                      .body = QStringLiteral("It has %1 stations; it had %2.")
-                                  .arg(static_cast<qulonglong>(a.stations))
-                                  .arg(static_cast<qulonglong>(a.previous)),
-                      .details = {}};
+            Message m{
+                .title =
+                    QStringLiteral("The %1 station list was updated").arg(name),
+                .body = QStringLiteral("It has %1 stations; it had %2.")
+                            .arg(static_cast<qulonglong>(a.stations))
+                            .arg(static_cast<qulonglong>(a.previous)),
+                .details = {}};
             if (not a.write_error) {
               return toast(Toast::Kind::success, std::move(m));
             }

@@ -23,10 +23,10 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/test/catalogs.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
-#include "mov/test/catalogs.hpp"
 #include "view_test_support.hpp"
 
 namespace {

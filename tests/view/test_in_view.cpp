@@ -19,9 +19,9 @@
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/test/catalogs.hpp"
 #include "mov/view/in_view.hpp"
 #include "mov/view/station_payload.hpp"
-#include "mov/test/catalogs.hpp"
 #include "mov/view/type_visibility.hpp"
 #include "view_test_support.hpp"
 

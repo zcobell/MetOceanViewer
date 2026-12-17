@@ -145,8 +145,7 @@ TEST_CASE("The main window renders its map with MapLibre") {
   // Main.qml reports the view once the map is ready: the camera has one
   // without a pan.
   CHECK(mov::test::drive_until(
-      [&root] { return root.state().mapCamera()->current().has_value(); },
-      5s));
+      [&root] { return root.state().mapCamera()->current().has_value(); }, 5s));
 
   // Sample from mapReady on. With this static style MapLibre draws the
   // colour on its first frames, but the re-render the Location plugin

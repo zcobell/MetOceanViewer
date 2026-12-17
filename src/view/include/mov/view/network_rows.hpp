@@ -165,8 +165,7 @@ enum class Coverage : std::uint8_t { none, some, all };
                                                const NetworkRow& row,
                                                bool on) noexcept {
   return with_types(
-      shown, row.type ? core::TypeSet{*row.type} : types_of(row.source()),
-      on);
+      shown, row.type ? core::TypeSet{*row.type} : types_of(row.source()), on);
 }
 
 namespace detail {

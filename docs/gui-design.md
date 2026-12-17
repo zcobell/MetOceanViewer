@@ -713,31 +713,38 @@ animates a window continuously and runs a real `CatalogRefresher` refresh of USG
 - gzip: gzip, all at once;
 - paced: gzip at 2 MB/s.
 
-The benchmark reports two measures:
+The benchmark reports, per phase:
 - **frame interval:** the time between `afterAnimating` signals on the GUI thread;
-- **loop stall:** the longest gap of a 2 ms GUI-thread heartbeat.
+- **loop stall:** the longest gap of a 2 ms GUI-thread heartbeat;
+- **longest dispatch:** the longest single event dispatch on the GUI thread, timed in an
+  override of `QCoreApplication::notify` in the test binary (`tests/ui/timed_application.hpp`),
+  with its receiver's class and event type;
+- **render loop:** the thread `frameSwapped` came from.
 
-Host for the numbers below: dev container, Release build (`release` preset with
-`MOV_ENABLE_QT=ON`), Xvfb 24-bit with Mesa llvmpipe (OpenGL, the default render loop), Xeon
-E5-2696 v4, 20 threads, 2026-12-17. They are the ranges over the three runs.
+Host: dev container, Release build (`release` preset with `MOV_ENABLE_QT=ON`), Xvfb 24-bit
+with Mesa llvmpipe (OpenGL), Xeon E5-2696 v4, 20 threads, 2026-12-17. In every run
+`frameSwapped` came from a render thread: Qt chose the threaded render loop. Each cell is the
+range over three runs (each run's line: `tools/bench/catalog_refresh/run.sh`).
 
-| Phase | Frame interval max (ms) | Frames > 33 ms | Loop stall max (ms) |
+| Phase | Frame interval max (ms) | Loop stall max (ms) | Longest dispatch (ms) and what |
 |---|---|---|---|
-| Idle (2.9 s) | 16.8–16.9 | 0 | 2.5–2.6 |
-| Refresh, plain (≈ 0.55 s to install) | 26.3–27.2 | 0 | 13.8–13.9 |
-| Refresh, gzip (≈ 0.61 s) | 16.9–77.5 | 0–1 | 67.9–70.8 |
-| Refresh, paced (≈ 1.3 s) | 18.7–20.6 | 0 | 7.8–9.5 |
-| Install, ±250 ms | ≤ 16.9 | 0 | ≤ 3.0 |
-| For contrast: the USGS layer built on the GUI thread | ≤ 25.1 | 0 | 10.7–12.1 |
+| Idle (2.9 s) | 16.5–17.3 | 2.5–3.3 | 0.2–0.3, `QQuickWindowQmlImpl` Timer |
+| Refresh, plain (≈ 0.65 s to install) | 20.7–34.1 | 13.5–21.8 | 10.8–12.9, `QNetworkReplyHttpImpl` MetaCall |
+| Refresh, gzip (≈ 0.74 s) | 16.7–16.8 | 87.5–89.2 | 34.4–77.6, `QNetworkReplyHttpImpl` MetaCall |
+| Refresh, paced (≈ 1.4 s) | 20.6–24.4 | 9.5–10.5 | 9.2–9.8, `QNetworkReplyHttpImpl` MetaCall |
+| Install, ±250 ms | ≤ 17.3 | ≤ 2.9 | (in the refresh's record) |
+| For contrast: the USGS layer built on the GUI thread | 21.4–28.4 | 13.7–14.8 | 12.2–14.0, the build's timer |
 
-The frame interval p50 is 16 ms and p95 is ≤ 17.1 ms in every phase. The hitch is Qt's
-inflate of a gzip reply on the GUI thread: when the whole reply arrives at once, the loop stalls
-for about 70 ms. Only one gzip run in three showed it as a long frame (77.5 ms), and the frame
-counts of the other two fell four frames short of 60 Hz. At 2 MB/s the inflate is spread out and
-the stall is under 10 ms. The pool stages (parse, merge, settle, layer build) and the install do
-not show on the GUI thread. In Release the layer build itself costs about 11 ms of GUI-thread
-time, so building it on the pool saves that much. These numbers cover neither MapLibre's parse of
-the new source nor a GPU (G7a, GH2).
+The frame interval p95 is ≤ 17.1 ms in every phase. What is measured: in every refresh the
+longest GUI-thread dispatch is `QNetworkReplyHttpImpl`'s queued call, where `QnamTransport`
+reads the reply and Qt inflates a gzip body. With the whole gzip reply at once that one
+dispatch takes 34–78 ms and the loop stalls for about 88 ms; plain, about 12 ms; at 2 MB/s,
+under 10 ms. The install and the pool stages (parse, merge, settle, layer build) show no
+dispatch near those. Under the threaded render loop the frame intervals did not show the gzip
+stall in this round (round 0 saw one 77.5 ms frame in three runs), so the stall and dispatch
+columns are the ones that say how long input and timers wait. Built on the GUI thread, the
+layer would cost one 12–14 ms dispatch. These numbers cover neither MapLibre's parse of the
+new source nor a GPU (G7a, GH2). Moving the inflate off the GUI thread is a follow-up (§10).
 
 ### 4.6 Errors, messages, toasts
 

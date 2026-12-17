@@ -51,8 +51,8 @@ class QnamTransport final : public Transport {
   [[nodiscard]] const QObject& manager() const noexcept;
 
  private:
-  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver,
-                              Done done, Received received) override;
+  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver, Done done,
+                              Received received) override;
 
   fetch::ExchangeLimits limits_;
   std::unique_ptr<QNetworkAccessManager> manager_;
