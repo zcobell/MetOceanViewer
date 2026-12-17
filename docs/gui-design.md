@@ -573,12 +573,16 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   PD §5.3). The stall timer covers what they do not: waiting behind the origin gate and
   cool-downs. No deadline is set in `FetchOptions` (§12).
 - **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
-  through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch` and
-  drops it before it calls `f` and in `cancel()`, so no change is heard after the result or
-  the cancel, whatever order Qt dispatches queued calls in. (With a plain
-  `head.progress().watch()`, the last `{n, n}` is queued before the stage and arrives first,
-  measured; but a change queued before `cancel()` still arrives after it.) Progress is
-  mapped to the state only while it is `Loading` for the current generation.
+  through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch`. The
+  stage drops the watch, hands on the latest progress if it was not heard yet (that one
+  call synchronously, with the stage's rules), then calls `f`; `cancel()` drops the watch
+  too. So the last change is always heard before the result, and none after the result
+  or the cancel, whatever order Qt dispatches queued calls in. A cancel made in that
+  last call stops `f`. With a plain `head.progress().watch()` neither holds. A job
+  finishes in the turn that reports its last change always when the last unit ends a
+  fetch that fails, and when its merge finishes before the continuation is attached.
+  The last `{n, n}` then arrives after the stage (PD §6.4).
+  Progress is mapped to the state only while it is `Loading` for the current generation.
 - **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
   result has the current `StationRef` and query, `Details` shows it again. Otherwise the
   state is `Cancelled`, which has a Retry button.
