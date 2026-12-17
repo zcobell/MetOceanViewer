@@ -89,4 +89,10 @@ class Keychain {
 /// `service`.
 [[nodiscard]] std::shared_ptr<Keychain> make_system_keychain(QString service);
 
+/// A keychain that is never there: every call answers unavailable at once,
+/// so a SecretStore over it keeps every secret in its fallback files. For a
+/// store that must not reach the user's keychain (AppServicesOptions::
+/// in_directory: the render self-test, the tests).
+[[nodiscard]] std::shared_ptr<Keychain> make_no_keychain();
+
 }  // namespace mov::app

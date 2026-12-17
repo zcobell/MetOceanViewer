@@ -20,9 +20,11 @@
 #include <utility>
 
 #include "maplibre_provider.hpp"
+#include "mov/app/app_services.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
 
@@ -117,7 +119,9 @@ bool same_colour(const QColor& a, const QColor& b) {
 TEST_CASE("The main window renders its map with MapLibre") {
   mov::test::require_maplibre_provider();
 
-  mov::ui::CompositionRoot root;
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path())};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -159,7 +163,9 @@ TEST_CASE("The main window renders its map with MapLibre") {
 // an empty map and still passes.
 TEST_CASE("Screenshot of the main window with the default basemap",
           "[screenshot]") {
-  mov::ui::CompositionRoot root;
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path())};
   const mov::test::QmlWarnings warnings{root.engine()};
   QQuickWindow& window = load_main_window(root);
   wait_for_map(window);

@@ -358,13 +358,25 @@ still has (PD §6.4).
 - Progress is the task's state (queued, running, done), which D82 needs; `post()` has no
   progress channel.
 
-**Teardown order** (after `exec()` returns, in `AppServices`' destructor):
-1. **netCDF queue** (`OnDestroy::cancel`): `cancel_all()`, then the join, which waits for the
-   running read to reach its next stop poll. A read blocked inside netCDF-C (a hung network
-   mount) never polls, so the join is unbounded then; accepted for now.
-2. **Settings writer:** stop the debounce timer, `clear()` the queued writes (not the running
-   one), enqueue the final snapshot (D87), then the join, which runs it. Destroying the queue
-   never cancels the final write.
+**Teardown order** (after `exec()` returns; the engine, then `AppState`, then
+`AppServices`, §4.1). `AppServices`' header (`src/app/include/mov/app/app_services.hpp`)
+states the order; this is the same list:
+1. **Both queues' shutdowns start, in the destructor's body,** so neither waits behind the
+   other's join. The netCDF queue cancels every task (`NetcdfQueue::cancel_all()`); the
+   running read stops at its next poll. The settings writer (`SettingsWriter::shut_down()`)
+   stops the debounce timer, `clear()`s the queued writes (not the running one) and enqueues
+   the final snapshot (D87) when the file needs it (§4.10).
+2. **The members, in reverse order of declaration:** the update check and the data providers
+   (handles on the `Network`), the catalog store, then the `Network`, which shuts its jobs
+   down (exchanges aborted, heads cancelled) before its transport goes (PD §6.4).
+3. **The netCDF queue joins** (`OnDestroy::cancel`): it waits for the running read's next
+   stop poll. A read blocked inside netCDF-C (a hung network mount) never polls, so the join
+   is unbounded then; accepted for now.
+4. **The settings queue joins** (`OnDestroy::drain`): it runs the final write, then returns.
+   Nothing cancels that write.
+5. **The keychain thread joins** in `~QCoreApplication` (`qAddPostRoutine`), after
+   `AppServices` is gone: a keychain job in flight finishes first (§4.12). The
+   `SecretStore` member has nothing to stop.
 
 **Blocking and the house rule.** D87's settings read in `main()` is the one blocking I/O while
 the app runs. The queue joins happen in teardown, after the event loop has returned, with no
@@ -414,15 +426,16 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
   prepare_process();` then `run_requested_self_test(mode)` or `run_main_window()`; both end in
   the application's one `exec()`.
 - **Destruction order:** first the engine, then `AppState` (the view-models), then
-  `AppServices`. `AppServices`' members are destroyed in reverse order of declaration, so the
-  declaration order is the teardown order of §3.4. A member that owns a `SerialQueue` gets its
-  teardown steps in an explicit destructor body. The `Network` is declared after the members it
-  uses, so it goes first and shuts its jobs down before its transport (PD §6.4).
-- **Tests with a fake transport behind the real window** (the offline and quit tier of §8)
-  need an injection seam. It will be a `CompositionRoot(AppServicesOptions)` constructor, where
-  the options carry the transport factory, the clock and timer source, and the directories,
-  as `cli::qt::RunnerConfig` does for the CLI. Not built in G0; the first test that needs it
-  adds it.
+  `AppServices`, whose teardown is §3.4's list.
+- **The injection seam** is `CompositionRoot(AppServicesOptions)` (G5): the settings file,
+  the catalog cache directory and the transport factory, as `cli::qt::RunnerConfig` does for
+  the CLI. `AppServicesOptions::for_user()` is the application's (`settings.ini` in
+  `QStandardPaths::AppConfigLocation`, `CatalogStore::default_cache_dir()`,
+  `QnamTransport`). It reads no file: constructing a user-scope `QSettings` only to ask its
+  file name would read the INI files; `in_directory(dir)` puts both
+  files in a scratch directory, for the render self-test and the tests, which must not touch
+  the user's. The clock and timer source are not injected yet: the first test that needs a
+  `ManualTime` behind the real window adds them.
 - **Cancellation on destruction:** a view-model's destructor does not need `cancelChain()`.
   Destroying the context drops its continuations, and the `Network`'s destruction cancels
   the jobs.
@@ -505,8 +518,9 @@ emit `requestEdited`, so no edge returns to `SelectionFetch`. A test asserts tha
 `SelectionFetch` owns the fetch of the current selection and nothing else:
 - `pending_` (a `KeptChain`, §3.4 rule 2);
 - the generation;
-- the stall timer;
-- the progress watcher.
+- the stall timer.
+
+The progress watch is the `KeptChain`'s own (`keep` with a progress callback, below).
 
 Its typed outcome is a variant: `Fetched{shared_ptr<const RawSeries>}`, `Failed{fetch::Failure}`,
 `Stalled`, `Cancelled`, or `NotOffered{QueryProblem}`. Every kept chain is a `KeptChain`:
@@ -515,13 +529,14 @@ the owner cancels it but never reads it.
 ```cpp
 void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // GUI thread
   Head<Result<RawSeries>> head = provider.fetch(request, options);  // Network's thread (GP)
-  watch_progress(head);                          // G5: see below
   const auto stage = ++stage_;
-  KeptChain chain = keep(std::move(head), *this, [this, gen](QFuture<Result<RawSeries>> f) {
-    auto result = take_finished(f);
-    if (gen != generation_) { ++stale_dropped_; Q_EMIT staleDropped(); return; }
-    finish(gen, std::move(result));              // outcome(Fetched or Failed)
-  });
+  KeptChain chain = keep(std::move(head), *this,
+      [this, gen](QFuture<Result<RawSeries>> f) {
+        auto result = take_finished(f);
+        if (gen != generation_) { ++stale_dropped_; Q_EMIT staleDropped(); return; }
+        finish(gen, std::move(result));          // outcome(Fetched or Failed)
+      },
+      [this, gen](fetch::Progress p) { on_progress(gen, p); });  // see Progress below
   if (stage_ == stage) pending_ = std::move(chain);  // a continuation that ran inside
 }                                                     // then() may have started a later stage
 ```
@@ -530,9 +545,8 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   dirty. A zero-delay timer then calls `restart()` once, so a selection that also changes
   the query costs one fetch.
 - **`restart()`** first stops the current fetch:
-  - `pending_.cancel()`;
+  - `pending_.cancel()`, which also drops the chain's watch and its queued calls;
   - stop the stall timer;
-  - reset the watcher with `setFuture(QFuture<void>{})`;
   - increment the generation.
 
   Then it builds the request. A `QueryProblem` gives `NotOffered`, and nothing is fetched.
@@ -546,15 +560,20 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   cancels the nested future only when the outer one was already cancelled
   (`qfuture_impl.h:871-875`).
 - **Stall timeout** (S8). The timer restarts at every progress change and at the USGS stage
-  switch, and fires after 120 s without either. It then cancels as `restart()` does and
+  switch, and fires after 120 s without either. A progress change restarts it only while the
+  state is `Loading` for the current generation, so a late change cannot rearm the timer of
+  a fetch that has ended. It then cancels as `restart()` does and
   emits `Stalled`. The duration comes from `TimerSource` (§4.11), so tests drive it. The
   `Network`'s own limits still apply per exchange (30 s without a byte, the throughput floor,
   PD §5.3). The stall timer covers what they do not: waiting behind the origin gate and
   cool-downs. No deadline is set in `FetchOptions` (§12).
-- **Progress** (D82): `done of total` from the watcher, which G5 attaches to the head
-  through a read-only view that `Head` does not have yet (GP gave it none: a `QFuture` copy
-  would let the owner cancel outside `KeptChain`), mapped to the state only while it is
-  `Loading` for the current generation.
+- **Progress** (D82): `done of total` from the head's read-only `ProgressView` (PD §6.4),
+  through `keep(head, context, f, on_progress)`. The chain owns the `ProgressWatch` and
+  drops it before it calls `f` and in `cancel()`, so no change is heard after the result or
+  the cancel, whatever order Qt dispatches queued calls in. (With a plain
+  `head.progress().watch()`, the last `{n, n}` is queued before the stage and arrives first,
+  measured; but a change queued before `cancel()` still arrives after it.) Progress is
+  mapped to the state only while it is `Loading` for the current generation.
 - **Cancel** (the panel's button) stops the fetch as `restart()` does. If the last `Ready`
   result has the current `StationRef` and query, `Details` shows it again. Otherwise the
   state is `Cancelled`, which has a Retry button.
@@ -628,9 +647,17 @@ Refresh rules:
 GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
 - It takes `shared_ptr<const io::Catalog<P>>`. The GUI thread no longer copies a catalog by
   value.
-- It returns `CatalogRefresh{RefreshStop stop; QFuture<Refreshed<P>> settled}`. Cancel calls
-  `stop.cancel()`, which reaches the build (a Network-thread head) only, never the settle
-  stage that runs on the pool. `RefreshStop` is move-only and has only `cancel()`.
+- It returns `CatalogRefresh{RefreshStop stop; ProgressView progress; QFuture<Refreshed<P>>
+  settled}`. Cancel calls `stop.cancel()`, which reaches the build (a Network-thread head)
+  only, never the settle stage that runs on the pool. `RefreshStop` is move-only and has only
+  `cancel()`. `progress` (G5) is the build head's read-only view (PD §6.4), taken before the
+  settle; the "3 of 9 requests" line watches it on the Network's thread. `then` does not
+  forward a future's progress, so `settled` carries none. The settle reports nothing, so the
+  last `{n, n}` can arrive before `settled` finishes. A change queued before
+  `stop.cancel()` can still arrive after it: the Settings flow drops its watch when it
+  cancels, or ignores progress once it has left its refreshing state (`settled` is not a
+  head, so `keep`'s progress overload does not apply). A stall rule for the refresh and the
+  policy for a refresh requested while one runs are G6's.
 - `Refreshed<P>{expected<Accepted<P>, RefreshProblem> outcome; fetch::Trail trail}`, with
   `Accepted<P>{shared_ptr<const Catalog<P>> catalog; optional<io::Error> write_error}` made
   on the pool. A cancelled refresh has no outcome: `settled` finishes cancelled, and the
@@ -641,22 +668,35 @@ the GUI thread.
 
 ### 4.6 Errors, messages, toasts
 
-Errors stay values up to `app`. `app::to_message` builds `Message{title, body, details}` from
-`fetch::describe` (PD §6.9), `io::Error`, `RefreshProblem` and `QueryProblem`. QML shows
-messages as plain text only.
+Errors stay values up to `app`. `app::to_message` (`mov/app/to_message.hpp`) builds
+`Message{title, body, details}` (`mov/app/message.hpp`) from `fetch::describe` (PD §6.9),
+`io::Error`, a netCDF queue's `ReadError`, `RefreshProblem`, `QueryProblem` and the settings
+file's errors. For a span of rejected settings it returns `optional<Message>`: none when the
+span is empty. QML shows messages as plain text only.
 
-`NotificationListModel` holds toasts, shown bottom center:
+`NotificationListModel` holds toasts, shown bottom center. Its rows are the visible toasts
+(roles `kind`, `title`, `body`, `details`, `actions`); QML calls `dismiss(row)` and
+`act(row, action)`, which check the indices.
 - **Kinds:** info, success, warning, error.
 - **Lifetime:** errors stay until dismissed; the others leave after 6 s (from `TimerSource`).
 - **Limit:** at most three are visible; a fourth waits.
+- **Coalescing:** a toast with the kind, title and body of one still waiting replaces it in
+  place, so a repeated failure queues one toast, not a row of the same one. The newer
+  toast's origin answers its actions. Visible toasts are left alone.
 - **Announcement:** each new toast is announced (`Accessible.announce`).
 
-A toast action is `{label, QPointer<ToastSource> source, ActionId, std::uint64_t token}`.
-`ToastSource` is a small `QObject` interface: `act(ActionId, token)` and `withdraw(token)`.
-- The source checks the token, which is the generation of the request the toast is about,
-  before acting.
-- When the request is superseded, the source withdraws the toast.
+A toast names where it comes from once: `Toast{kind, message, optional<ToastOrigin>}`, with
+`ToastOrigin{QPointer<ToastSource> source, RequestGeneration generation,
+vector<ToastAction{label, ActionId}> actions}`. `RequestGeneration` is a strong type: the
+source counts its requests. `ToastSource` is a small `QObject` interface: `act(ActionId,
+RequestGeneration)`, which the model calls after closing the toast, and
+`withdraw(RequestGeneration)`, which signals `withdrawn(source, generation)` to the model (the
+signal carries the source; the model does not use `sender()`).
+- The source checks the generation before acting.
+- When the request is superseded, the source withdraws its toasts, shown or waiting. A toast
+  with an origin and no actions can be withdrawn too.
 - If the source is gone, the action does nothing and the toast is removed.
+- A toast without an origin (the settings toasts) has no actions and is never withdrawn.
 
 A selection fetch never raises a toast (S9). Its only Retry is the panel's. Toasts cover the
 user-requested catalog refresh, Add data results, an available update, a failed settings
@@ -758,24 +798,50 @@ statuses; its options pane stays empty until Phase 6.
 
 **Three parts:**
 - **`view::parse_user_settings`** takes the file's key/value strings and returns
-  `UserSettings` plus a list of problems. A missing or out-of-range value takes its default
-  and is reported as a problem. `view::serialize_user_settings` is its inverse. Both are
-  tested exhaustively in `view`.
+  `UserSettings` plus the values it rejected. A missing key takes its default and is no
+  problem (every key is missing on a first run). A value that is unreadable or out of range
+  takes its default and is reported: `SettingProblem{key, value, fault}`.
+  `view::serialize_user_settings` is its inverse. Both are tested exhaustively in `view`.
+  Each key has one descriptor, `SettingKey<T, Codec>{name, codec}`, which both directions
+  use: `SettingsReader::read(key, fallback)` to parse, `key.entry(value)` to serialize. The
+  codecs are `Choice`, `Flag` and `IntegerIn`; `IntegerIn::format` clamps to its range, so
+  the file never gets a value its own parse would reject (`mov/view/settings.hpp` says how
+  to add a key).
 - **`SettingsStore`** (app) holds the current `UserSettings`, applies changes on the GUI
   thread and notifies.
 - **`SettingsWriter`** (app) schedules writes on the settings queue.
 
-**Reading.** `main()` reads the file once, synchronously (D87, `IniFormat`, user scope).
-Problems become one toast after startup.
+**Reading.** `main()` reads the file once, synchronously (D87, `IniFormat`, at
+`AppServicesOptions::for_user()`'s path, §4.1), as `AppServices` is made
+(`app::read_settings_file`). The read gives the settings, which seed the store, and a
+`SettingsReport{optional<SettingsReadError> error; vector<SettingProblem> rejected}`, which
+`AppServices` keeps instead of the stale settings. The report becomes one toast after
+startup (`settings_report_toast`, posted by `AppState`): an unreadable file, or the
+rejected values listed in its details. `AppState` gets the report and a `const
+SettingsWriter&` (it only listens to `writeFailed`).
 
 **Writing:**
 - **Debounce:** a change is written after a 500 ms quiet period (`TimerSource`), last write
   wins.
-- **`flush()`** returns `QFuture<expected<void, SettingsWriteError>>`, built from
-  `QSettings::status()` after `sync()`. A failure raises one toast per session.
-- **At quit:** the teardown order of §3.4. The writer stops the debounce, clears queued
-  writes (not the running one) and enqueues the final snapshot. The settings queue's join runs
-  it, and the queue's destructor never cancels it (D87).
+- **`flush()`** writes now and returns `QFuture<expected<void, SettingsWriteError>>`, built
+  from `QSettings::status()` after `sync()`. Its failure is the caller's to show: `flush()`
+  does not emit `writeFailed`.
+- **A failed background write** raises one toast per session: the writer's `writeFailed`
+  fires for the first debounced write that does not land; `AppState` posts the toast. Every
+  failed write is logged on the queue's thread, the final one included.
+- **Each write** sets every key `serialize_user_settings` names and leaves the others, so a
+  newer version's keys survive.
+- **When the file is rewritten.** The invariant: the file is rewritten when the current
+  settings differ from the last snapshot the file is known to hold (`confirmed`), or a
+  write's outcome has not come back. `confirmed` is seeded from the read when its report is
+  clean, else it is unknown. So a file with rejected values, or one QSettings could not
+  parse, is rewritten at quit with the defaults that replaced them, and the next start has
+  nothing to tell: the "Some settings were reset" toast shows once. An untouched clean file
+  is not rewritten.
+- **At quit:** the teardown order of §3.4. `SettingsWriter::shut_down()` stops the debounce,
+  clears queued writes (not the running one) and enqueues the final snapshot when the
+  invariant asks for it. The settings queue's join runs it, and the queue's destructor never
+  cancels it (D87).
 
 **Preferences** are what the user chose. **Remembered state** is what the app noticed: the
 last camera, recents, and dismissed notes. They are separate groups in the file and separate
@@ -789,7 +855,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `map/tileCacheMiB` | 64–8192 | 2048 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user default, seeds a session | G10a |
 | `defaults/displayZone` | IANA id | the system zone | preference | user default, seeds a session | G10a |
-| `updates/enabled` | bool | true (D76) | preference | user | G12 |
+| `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
 | `state/updates` | last check, ETag, outcome | none | remembered | user | G12 |
@@ -843,8 +909,10 @@ The first-run card says the check is on and links to the setting (D76).
 
 ### 4.12 Secrets (W-K)
 
-**`SecretStore`** (app, Qt Core plus QtKeychain) keeps the USGS key and the Mapbox token
-(`SecretName`). `read`, `write` and `remove` return a `QFuture` of an `expected`, and
+**`SecretStore`** (app, Qt Core plus QtKeychain; `AppServices::secrets()`) keeps the USGS
+key and the Mapbox token (`SecretName`). `AppServicesOptions::for_user()` gives it the
+platform's keychain; `in_directory()` gives it none (`make_no_keychain`) and a `secrets/`
+directory, so the render self-test and the tests never reach the user's keychain. `read`, `write` and `remove` return a `QFuture` of an `expected`, and
 return at once: every keychain job and every access to the fallback file runs on the
 keychain thread. Its errors are a `SecretError` variant: `KeychainRefused`,
 `KeychainFailed`, `io::KeyFileError` (the fallback file's read checks) or `io::FileError`
@@ -890,6 +958,9 @@ first job and is joined in `~QCoreApplication` (`qAddPostRoutine`), the one mark
 the `no_blocking_calls` gate (§3.4). A job is a child of an object on that thread; its
 `finished` is connected with the job as context, so macOS's main-thread emission is
 queued back.
+
+**Teardown.** `AppServices` stops nothing for it: an operation in flight is the keychain
+thread's, joined in `~QCoreApplication` after `AppServices` is gone.
 
 **At startup** `load_usgs_key(store, timers, context, 5s)` returns a
 `QFuture<UsgsKeyOutcome>`: found (with the storage), absent, unusable (stored but refused

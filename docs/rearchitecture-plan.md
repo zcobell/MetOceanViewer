@@ -869,6 +869,10 @@ style A). The mockups are not in the repository.
     30 days before the day the catalog was generated; a site with no current series is
     drawn dimmed on the map. The rule lives in `core` beside `station_types`, so the CLI
     can use it.
+93. **Bundled fonts keep their own licenses (decided 2026-12-16, G3b).** Inter (SIL OFL
+    1.1) and the Material Symbols subset (Apache-2.0) are compiled into the GPL-3.0-or-later
+    executable as separate works aggregated with it. `docs/packaging.md` and the notices
+    say so in one sentence; the project's license terms are unchanged.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

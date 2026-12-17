@@ -44,6 +44,37 @@ std::string_view account_name(SecretName name) noexcept {
   return "mapbox-token";
 }
 
+// ---- no keychain ------------------------------------------------------------
+
+namespace {
+
+class NoKeychain final : public Keychain {
+ public:
+  void read(QObject& /*host*/, const QString& /*account*/, Done done) override {
+    done(absent());
+  }
+  void write(QObject& /*host*/, const QString& /*account*/,
+             const Secret& /*secret*/, Done done) override {
+    done(absent());
+  }
+  void remove(QObject& /*host*/, const QString& /*account*/,
+              Done done) override {
+    done(absent());
+  }
+
+ private:
+  static KeychainAnswer absent() {
+    return KeychainAnswer{.status = KeychainStatus::unavailable,
+                          .detail = "no keychain is used"};
+  }
+};
+
+}  // namespace
+
+std::shared_ptr<Keychain> make_no_keychain() {
+  return std::make_shared<NoKeychain>();
+}
+
 // ---- the store ------------------------------------------------------------
 
 struct SecretStore::Shared {
@@ -232,9 +263,10 @@ SecretStoreOptions application_secret_store_options() {
 }
 
 SecretStore::SecretStore(SecretStoreOptions options)
-    : shared_{std::make_shared<const Shared>(
-          Shared{.keychain = std::move(options.keychain),
-                 .fallback_dir = std::move(options.fallback_dir)})} {}
+    : shared_{std::make_shared<const Shared>(Shared{
+          .keychain = options.keychain != nullptr ? std::move(options.keychain)
+                                                  : make_no_keychain(),
+          .fallback_dir = std::move(options.fallback_dir)})} {}
 
 std::filesystem::path SecretStore::fallback_path(SecretName name) const {
   return shared_->file(name);

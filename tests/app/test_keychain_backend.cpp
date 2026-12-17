@@ -70,10 +70,10 @@ bool env_set(const char* name) { return mov::test::env(name) == "1"; }
 
 Secret secret(std::string_view text) { return Secret::make(text).value(); }
 
-std::optional<std::string> revealed(const std::optional<mov::providers::ApiKey>& key) {
-  return key.transform([](const mov::providers::ApiKey& k) {
-    return std::string{k.reveal()};
-  });
+std::optional<std::string> revealed(
+    const std::optional<mov::providers::ApiKey>& key) {
+  return key.transform(
+      [](const mov::providers::ApiKey& k) { return std::string{k.reveal()}; });
 }
 
 // The keychain's own answer to a read, on the keychain thread.
@@ -134,8 +134,7 @@ TEST_CASE("No keychain backend: the secret goes to the owner-only file",
   CHECK(none->storage == SecretStorage::file);
 
   CHECK(finished(store.write(SecretName::usgs_api_key,
-                             secret("k3y-no-backend"))) ==
-        SecretStorage::file);
+                             secret("k3y-no-backend"))) == SecretStorage::file);
   CHECK(mov::test::read_bytes(file) == "k3y-no-backend\n");
   CHECK((fs::status(file).permissions() & fs::perms::mask) ==
         (fs::perms::owner_read | fs::perms::owner_write));
@@ -178,8 +177,8 @@ TEST_CASE("A real keychain keeps the secret, and no file is written",
   CHECK_FALSE(none->secret);
   CHECK(none->storage == SecretStorage::keychain);
 
-  const auto written = finished(
-      store.write(SecretName::usgs_api_key, secret("k3y-keychain-1")));
+  const auto written =
+      finished(store.write(SecretName::usgs_api_key, secret("k3y-keychain-1")));
   REQUIRE(written.has_value());
   CHECK(*written == SecretStorage::keychain);
   CHECK_FALSE(fs::exists(file));

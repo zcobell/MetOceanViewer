@@ -194,8 +194,7 @@ Secret secret(std::string_view text) { return Secret::make(text).value(); }
 // What an optional Secret or ApiKey holds, to compare.
 template <class T>
 std::optional<std::string> revealed(const std::optional<T>& value) {
-  return value.transform(
-      [](const T& v) { return std::string{v.reveal()}; });
+  return value.transform([](const T& v) { return std::string{v.reveal()}; });
 }
 
 template <class T>
@@ -514,8 +513,7 @@ TEST_CASE("No secret reaches a log (PD §8)", "[app][secret_store][logs]") {
       const auto outcome =
           finished(mov::app::load_usgs_key(f->store, time, context, 5s));
       CHECK(mov::app::usgs_key_of(outcome).has_value() == works);
-      const auto removed =
-          finished(f->store.remove(SecretName::usgs_api_key));
+      const auto removed = finished(f->store.remove(SecretName::usgs_api_key));
       CHECK(removed.has_value() == works);
     }
   }

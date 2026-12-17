@@ -69,7 +69,8 @@ struct SecretRead {
 };
 
 struct SecretStoreOptions {
-  /// The keychain: make_system_keychain(...) in the application.
+  /// The keychain: make_system_keychain(...) in the application. None is
+  /// make_no_keychain(): the fallback files only.
   std::shared_ptr<Keychain> keychain;
   /// The fallback files' directory, made on the first write.
   std::filesystem::path fallback_dir;

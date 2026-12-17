@@ -7,7 +7,17 @@
 mov_add_test(
     mov_app_tests
     QT
-    SOURCES main.cpp test_app_services.cpp test_clock.cpp test_geo_point.cpp test_secret_store.cpp test_timer.cpp
+    SOURCES
+        main.cpp
+        test_app_services.cpp
+        test_clock.cpp
+        test_geo_point.cpp
+        test_message.cpp
+        test_netcdf_queue.cpp
+        test_notification_list_model.cpp
+        test_secret_store.cpp
+        test_settings.cpp
+        test_timer.cpp
     LIBRARIES mov::app mov::test_manual_time mov::test_providers Qt6::Core
 )
 mov_enforce_layer(mov_app_tests app)

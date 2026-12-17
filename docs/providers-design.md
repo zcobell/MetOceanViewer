@@ -1479,6 +1479,7 @@ their rules. Where the build differs from revision 2, and why: Appendix B, §6.1
 | `take_finished.hpp` | `take_finished`: how a continuation moves its result out (§6.4) |
 | `catalog.hpp` | `CatalogBuilder`, `CatalogStore`, `Loaded`, `CatalogRefresh`, `RefreshStop`, `Refreshed`, `Accepted`, `RefreshProblem` (§6.7) |
 | `chain.hpp` | `Head`, `keep`, `KeptChain`: how an owner keeps and stops a fetch (§6.4) |
+| `progress.hpp` | `ProgressView`, `ProgressWatch`: a fetch's progress, read-only (§6.4) |
 | `serial_queue.hpp`, `guarded.hpp` | `SerialQueue`, `Posted`, `TaskStop` (one task at a time on a thread of its own; `docs/gui-design.md` §3.4); `run_guarded`: a task's throw becomes a value (over `fetch::guarded` and `Thrown`, `mov/fetch/thrown.hpp`) |
 | `update_check.hpp` | `UpdateCheck`, `classify_update`, `UpdateOutcome` (§6.8) |
 | `transport.hpp`, `qnam_transport.hpp` | the `Transport` seam, `HttpRequest`, `Completion`, `Exchange`; the real transport (§6.2) |
@@ -1635,7 +1636,7 @@ fetch(request, options)                                    [the Network's thread
                 .then(job) -> post event::Merged
     Abort    -> destroy the Exchanges (their destructors abort), withdraw the queued
                 tickets, set the named parses' stop flags
-    Progress -> promise.setProgressRange / setProgressValue
+    Progress -> the head's ProgressView: recorded, and queued to each watch (§6.4)
     Finish   -> insert the cache's copy (a complete success only); add the result
                 unless the promise is cancelled; retire the job; promise.finish()
 ```
@@ -1723,6 +1724,47 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   there.
 - **Destroying the context drops a continuation not yet run.** The CLI's `Session` is
   the context of its own continuations for that reason.
+
+**Progress, read-only** (`progress.hpp`, G5). An owner shows "3 of 5 requests"
+(decision 82) without a second way to stop or read the fetch:
+
+- `Head<T>::progress()` returns a `ProgressView`, a copyable value that is taken before
+  `keep()` consumes the head. It has `latest()` (the last `fetch::Progress` the job
+  reported, `nullopt` before the first) and `watch(context, on_change)`. It has no
+  cancel, no future and no result.
+- `watch()` returns a move-only `ProgressWatch`. The callback first gets the latest
+  progress (a job reports `{0, n}` inside `fetch()`, before anyone can watch), then every
+  later change in order. Each call is queued to `context` and never made from inside the
+  job, so the callback may cancel the fetch through its `KeptChain`, start another fetch,
+  or destroy the watch. Destroying the watch or the context ends the calls, including
+  calls already queued.
+- The caller, `context` and the head share one thread, as for `keep()`; anything else
+  ends the process (`qFatal`). `latest()` and `~ProgressWatch` check the thread the same
+  way. The job, the watch and every call are then on the `Network`'s thread, so the
+  job's `detail::ProgressFeed` needs no lock.
+- A watch on a view with no feed (a head with no job behind it: a cache hit, finished at
+  once) is inactive and reports nothing; `active()` says so.
+- **Order.** The job reports its last change before it finishes, and Qt queues the kept
+  stage behind that call, so the last `{n, n}` arrives before the stage (measured,
+  `test_progress.cpp`). A change queued before `KeptChain::cancel()` still arrives after
+  the cancel. An owner that must hear nothing after the result or the cancel, whatever
+  the dispatch order, uses `keep(head, context, f, on_progress)`: the chain owns the
+  watch and drops it before calling `f` and in `cancel()`. `SelectionFetch` uses it, and
+  maps progress only while `Loading` for the current generation.
+- A job's shutdown (`~Network`) does not close its feed; it only stops publishing, so a
+  watch hears no change after it.
+- Progress is advisory: a delivery that cannot allocate (`std::bad_alloc` while queueing
+  the call) is dropped, not fatal (`ProgressFeed::publish` is `noexcept`).
+- `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
+  settle (§6.7); the settle reports no progress of its own.
+
+The job no longer sets the promise's progress (`QFutureInterface::setProgressValue`).
+Qt drops a value that follows the previous one within 40 ms (its limit of 25 reports per
+second), so the last `3 of 5` before a pause could be lost. A `QFutureWatcher` on a copy
+of the head would also give its holder `cancel()`. `test_progress.cpp` pins every
+property above, including the CLI's use: `head.progress().watch(*this, f)` and then
+`keep(std::move(head), *this, g)`, as `launch_more` will do (G15), and the order of the
+last change and the stage, with and without the progress overload.
 
 **Destruction.** `~Network` moves its jobs out and shuts each down (its exchanges
 aborted, its tasks stopped, its promise cancelled and finished) before the transport
@@ -1907,8 +1949,8 @@ organization and application names, so they share it.
   (`io::parse_station_snapshot`, decision 44); the cache keeps it.
 - **`refresh<P>(shared_ptr<const Catalog<P>> current) -> CatalogRefresh<P>`** builds a
   new catalog and decides on the pool whether it replaces `current` (shared, never
-  copied; null ends the process). `CatalogRefresh{RefreshStop stop;
-  QFuture<Refreshed<P>> settled}`: the owner stops a refresh with `stop.cancel()`,
+  copied; null ends the process). `CatalogRefresh{RefreshStop stop; ProgressView progress;
+  QFuture<Refreshed<P>> settled}`: `progress` is the build's, read-only (§6.4); the owner stops a refresh with `stop.cancel()`,
   which cancels the build's job (a Network-thread head, finished or not checked as for
   `KeptChain`), and then `settled` finishes cancelled; it consumes `settled` with
   `then(context, f)` and never cancels it. `RefreshStop` is move-only and has only
@@ -3146,6 +3188,6 @@ test support to `tests/support/providers/`, and found the root cause of the 6.11
 | `SerialQueue`: `stop()` cancels the running task's promise | No `stop()`. `post()` returns `Posted<T>{result, stop}`; `TaskStop::cancel()` takes a queued task out at once or cancels the running task only if it is that one, under the queue's mutex; `clear()` and `cancel_all()` for the owner. The worker adds a task's value after clearing the running task, so a stop never lands on a future finished with a value | A stop that landed on a finished future would mark it cancelled, and a context continuation not yet run would then be dropped though the value is there. `cancel()` on a task's own future, which the owner may also use, has that window. Per-task stops serve Add data's per-file Cancel. |
 | `SerialQueue` destructor: drains, cancels nothing | `OnDestroy { drain, cancel }` and a thread name, both required. The destructor marks the queue closing first; a later post comes back finished cancelled. The worker runnable is made once and the pool's thread never expires. Adding a value that throws ends the process | The netCDF queue cancels at teardown, the settings writer drains; a debugger tells the threads apart; a task that reposts itself cannot keep the join alive; no allocation in the worker's noexcept frames. |
 | `SerialQueue::post` takes `T(StopToken)` | It also requires the task to be `noexcept`; a task that may throw goes through `run_guarded` | Nothing may escape the queue's thread. |
-| `CatalogStore::refresh` returns the build head and the settled result separately | `CatalogRefresh<P>{RefreshStop stop; QFuture<Refreshed<P>> settled}`; `Refreshed{expected<Accepted<P>, RefreshProblem> outcome; Trail trail}` | `RefreshStop` only cancels: no owner reads or chains on the build, whose value belongs to the settle. An accepted catalog and its write error exist only together. |
+| `CatalogStore::refresh` returns the build head and the settled result separately | `CatalogRefresh<P>{RefreshStop stop; ProgressView progress; QFuture<Refreshed<P>> settled}`; `Refreshed{expected<Accepted<P>, RefreshProblem> outcome; Trail trail}` | `RefreshStop` only cancels: no owner reads or chains on the build, whose value belongs to the settle. An accepted catalog and its write error exist only together. |
 | Test support moves to `tests/support` (G0, given to GP) | `mov::test_providers`, a static library in `tests/support/providers/` with headers under `mov/test/providers/`, built with the Qt layers; `local_http_server` and `live_client` stay in `tests/providers` | The Qt-free `mov::test_support` stays Qt-free; only the providers' tests use the local server. |
 | `[stress]` cases run "by name" | Hidden (`[.][stress]`) in `mov_providers_tests`, and the ctest test `mov_providers_stress` (label `qt`) runs them in every Qt preset. Repeat with `ctest --preset dev-qt -R '^mov_providers_stress$' --repeat until-fail:200` | A separate ctest name is what `--repeat` needs, and the cases cost about a second. |

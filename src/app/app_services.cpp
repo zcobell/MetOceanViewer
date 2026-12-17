@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "mov/app/app_services.hpp"
+
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QString>
+#include <QtCore/QtGlobal>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <utility>
+
+#include "mov/app/keychain.hpp"
+#include "mov/app/secret_store.hpp"
+#include "mov/app/settings_file.hpp"
+#include "mov/providers/catalog.hpp"
+#include "mov/providers/network.hpp"
+#include "mov/providers/qnam_transport.hpp"
+#include "mov/providers/transport.hpp"
+
+namespace mov::app {
+
+namespace {
+
+[[nodiscard]] std::unique_ptr<providers::Transport> make_qnam_transport() {
+  return std::make_unique<providers::QnamTransport>();
+}
+
+[[nodiscard]] std::unique_ptr<providers::Transport> make_transport(
+    const AppServicesOptions& options) {
+  if (not options.transport) {
+    qFatal("AppServices: AppServicesOptions::transport is not set");
+  }
+  return options.transport();
+}
+
+}  // namespace
+
+AppServicesOptions AppServicesOptions::for_user() {
+  // Not QSettings(IniFormat, UserScope, ...).fileName(): that constructor
+  // reads the files it would use.
+  const QString dir =
+      QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+  return AppServicesOptions{
+      .settings_file = QFileInfo{dir}.filesystemFilePath() / "settings.ini",
+      .cache_dir = providers::CatalogStore::default_cache_dir(),
+      .transport = make_qnam_transport,
+      .secrets = application_secret_store_options(),
+  };
+}
+
+AppServicesOptions AppServicesOptions::in_directory(
+    const std::filesystem::path& dir) {
+  return AppServicesOptions{.settings_file = dir / "settings.ini",
+                            .cache_dir = dir / "stations",
+                            .transport = make_qnam_transport,
+                            .secrets = {.keychain = make_no_keychain(),
+                                        .fallback_dir = dir / "secrets"}};
+}
+
+AppServices::AppServices(AppServicesOptions options)
+    : AppServices{options, read_settings_file(options.settings_file)} {}
+
+AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
+    : settings_report_{std::move(read.report)},
+      settings_store_{read.settings},
+      settings_writer_{settings_store_, timer_source_, options.settings_file,
+                       settings_report_.clean() ? std::optional{read.settings}
+                                                : std::nullopt},
+      secrets_{std::move(options.secrets)},
+      network_{providers::NetworkOptions{.clock_start = clock_.now()},
+               make_transport(options)},
+      catalogs_{network_, std::move(options.cache_dir)},
+      coops_{network_},
+      usgs_{network_},
+      ndbc_{network_},
+      update_check_{network_} {}
+
+AppServices::~AppServices() {
+  // Step 1 of the teardown (app_services.hpp): both shutdowns start before
+  // either queue joins.
+  netcdf_.cancel_all();
+  settings_writer_.shut_down();
+}
+
+}  // namespace mov::app
