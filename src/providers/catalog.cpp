@@ -348,11 +348,13 @@ CatalogRefresh<P> CatalogStore::refresh(
   if (not current) {
     qFatal("CatalogStore::refresh: no current catalog");
   }
+  Head<Result<io::Catalog<P>>> head = start_build<P>(
+      *network_, catalog_options(), [&current](io::CatalogHeader header) {
+        return Build<P>::refresh_request(std::move(header), current);
+      });
+  ProgressView progress = head.progress();
   QFuture<Result<io::Catalog<P>>> build =
-      detail::HeadAccess::future(start_build<P>(
-          *network_, catalog_options(), [&current](io::CatalogHeader header) {
-            return Build<P>::refresh_request(std::move(header), current);
-          }));
+      detail::HeadAccess::future(std::move(head));
   // The settle is a pool task after the build, not a stage that a cancel
   // crosses: the owner cancels the build only (RefreshStop; gui-design.md
   // §3.4, rule 2). The build's result goes straight to the pool: nothing of
@@ -376,6 +378,7 @@ CatalogRefresh<P> CatalogStore::refresh(
       });
   return CatalogRefresh<P>{
       .stop = RefreshStop{QFuture<void>{build}, network_->thread()},
+      .progress = std::move(progress),
       .settled = std::move(settled)};
 }
 

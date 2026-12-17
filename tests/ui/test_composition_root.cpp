@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "mov/app/app_services.hpp"
+#include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
 
 // The engine goes first, so no QML object outlives the AppState it refers
@@ -17,7 +19,9 @@ TEST_CASE("The composition root destroys the engine before the state",
           "[ui][composition]") {
   std::vector<std::string> destroyed;
   {
-    mov::ui::CompositionRoot root;
+    const mov::test::ScratchDir dir;
+    mov::ui::CompositionRoot root{
+        mov::app::AppServicesOptions::in_directory(dir.path())};
     QObject::connect(&root.engine(), &QObject::destroyed,
                      [&destroyed] { destroyed.emplace_back("engine"); });
     QObject::connect(&root.state(), &QObject::destroyed,

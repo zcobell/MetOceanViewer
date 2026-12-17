@@ -23,6 +23,7 @@ mov_add_test(
         test_job_tasks.cpp
         test_catalog_store.cpp
         test_chain.cpp
+        test_progress.cpp
         test_serial_queue.cpp
         test_qnam_transport.cpp
         bench_finish.cpp

@@ -9,6 +9,6 @@
 
 mov_add_module(
     view
-    SOURCES pick.cpp project_payload.cpp station_payload.cpp view_scale.cpp
+    SOURCES pick.cpp project_payload.cpp settings.cpp station_payload.cpp view_scale.cpp
     PUBLIC_LINK mov::core mov::io
 )

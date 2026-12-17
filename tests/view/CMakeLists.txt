@@ -2,11 +2,11 @@
 # Copyright (c) 2026 Zach Cobell
 
 # The view's rules (docs/gui-design.md section 8, the view rows): tables and
-# truth tables at compile time (CONSTEXPR_SOURCES, one file per header), pick,
-# and the payload
-# invariant on the catalog fixtures and the station snapshots, its GeoJSON
-# parsed back with nlohmann/json (tests may include it; src may not, outside
-# src/io/json/). bench_view.cpp holds hidden benchmarks.
+# truth tables at compile time (CONSTEXPR_SOURCES, one file per header), the
+# settings, pick, and the payload invariant on the catalog fixtures and the
+# station snapshots, its GeoJSON parsed back with nlohmann/json (tests may
+# include it; src may not, outside src/io/json/). bench_view.cpp holds hidden
+# benchmarks.
 find_package(nlohmann_json CONFIG REQUIRED)
 mov_add_test(
     mov_view_tests
@@ -14,6 +14,7 @@ mov_add_test(
         test_frosting.cpp
         test_pick.cpp
         test_project_payload.cpp
+        test_settings.cpp
         test_station_payload.cpp
         test_station_ref.cpp
         test_view_scale.cpp

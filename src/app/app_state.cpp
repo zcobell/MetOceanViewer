@@ -3,12 +3,24 @@
 
 #include "mov/app/app_state.hpp"
 
+#include <QObject>
+#include <utility>
+
+#include "mov/app/settings_file.hpp"
+#include "mov/app/settings_toasts.hpp"
+#include "mov/app/settings_writer.hpp"
+
 namespace mov::app {
 
-AppState::AppState(AppStateServices services) {
-  // No view-model yet: each one built here takes its references from
-  // `services`.
-  static_cast<void>(services);
+AppState::AppState(AppStateServices services)
+    : notifications_{services.timer_source} {
+  if (auto toast = settings_report_toast(services.settings_report)) {
+    notifications_.post(*std::move(toast));
+  }
+  QObject::connect(&services.settings_writer, &SettingsWriter::writeFailed,
+                   &notifications_, [this](const SettingsWriteError& error) {
+                     notifications_.post(settings_write_toast(error));
+                   });
 }
 
 AppState::~AppState() = default;
