@@ -19,6 +19,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -189,7 +190,14 @@ struct Fixture {
   SecretStore store;
 };
 
-Secret secret(std::string_view text) { return Secret::make(text).value(); }
+// A Secret from text known to make one; throws otherwise.
+mov::app::Secret secret(std::string_view text) {
+  auto made = mov::app::Secret::make(text);
+  if (not made) {
+    throw std::invalid_argument{"not a secret"};
+  }
+  return *std::move(made);
+}
 
 // What an optional Secret or ApiKey holds, to compare.
 template <class T>

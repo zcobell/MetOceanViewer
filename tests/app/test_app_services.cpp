@@ -18,6 +18,8 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -85,6 +87,15 @@ cc::Request ten_days() {
               .datum = cc::Datum::msl}};
 }
 
+// A Secret from text known to make one; throws otherwise.
+mov::app::Secret secret(std::string_view text) {
+  auto made = mov::app::Secret::make(text);
+  if (not made) {
+    throw std::invalid_argument{"not a secret"};
+  }
+  return *std::move(made);
+}
+
 }  // namespace
 
 TEST_CASE("AppServices hands out its services", "[app][services]") {
@@ -149,10 +160,9 @@ TEST_CASE("AppServices' secrets: the stored USGS key reaches its Network",
   };
   AppServices services{std::move(options)};
   // in_directory's store uses no keychain: the key goes to a file in `dir`.
-  const auto secret = mov::app::Secret::make("k3y-in-services");
-  REQUIRE(secret.has_value());
   const auto written = mov::test::drive(
-      services.secrets().write(mov::app::SecretName::usgs_api_key, *secret),
+      services.secrets().write(mov::app::SecretName::usgs_api_key,
+                               secret("k3y-in-services")),
       10s);
   REQUIRE(written.has_value());
   CHECK(*written == mov::app::SecretStorage::file);

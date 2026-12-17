@@ -35,13 +35,14 @@ using mov::test::read_bytes;
 using mov::test::ScratchDir;
 using mov::test::write_bytes;
 
+#if !defined(_WIN32)
+// POSIX modes: Windows has none to check.
 constexpr fs::perms owner_rw = fs::perms::owner_read | fs::perms::owner_write;
 
 [[nodiscard]] fs::perms mode_of(const fs::path& path) {
   return fs::status(path).permissions() & fs::perms::mask;
 }
 
-#if !defined(_WIN32)
 // Sets the process's umask for its lifetime (the tests are single-threaded).
 class ScopedUmask {
  public:

@@ -25,6 +25,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -68,7 +69,14 @@ T finished(QFuture<T> future) {
 
 bool env_set(const char* name) { return mov::test::env(name) == "1"; }
 
-Secret secret(std::string_view text) { return Secret::make(text).value(); }
+// A Secret from text known to make one; throws otherwise.
+mov::app::Secret secret(std::string_view text) {
+  auto made = mov::app::Secret::make(text);
+  if (not made) {
+    throw std::invalid_argument{"not a secret"};
+  }
+  return *std::move(made);
+}
 
 std::optional<std::string> revealed(
     const std::optional<mov::providers::ApiKey>& key) {
