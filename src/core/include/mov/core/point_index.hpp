@@ -405,12 +405,6 @@ constexpr void PointIndex::for_each_within(MercatorPoint center,
   descend(root(), search);
 }
 
-constexpr std::optional<Neighbor> PointIndex::nearest_in_mercator(
-    MercatorPoint center, MercatorDistance radius) const {
-  return nearest_in_mercator(center, radius,
-                             [](std::uint32_t) noexcept { return true; });
-}
-
 template <class Accept>
   requires std::predicate<Accept&, std::uint32_t>
 constexpr std::optional<Neighbor> PointIndex::nearest_in_mercator(
@@ -425,6 +419,14 @@ constexpr std::optional<Neighbor> PointIndex::nearest_in_mercator(
                     .distance = *MercatorDistance::in_world_widths(
                         detail::square_root(b.distance_sq))};
   });
+}
+
+// After the template it calls: clang evaluates a constexpr call only to a
+// template already defined.
+constexpr std::optional<Neighbor> PointIndex::nearest_in_mercator(
+    MercatorPoint center, MercatorDistance radius) const {
+  return nearest_in_mercator(center, radius,
+                             [](std::uint32_t) noexcept { return true; });
 }
 
 }  // namespace mov::core

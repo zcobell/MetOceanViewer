@@ -326,14 +326,14 @@ using coops::ProductChoice;
 /// The datum form is the datum-free check, then, for water level, serves:
 /// for each choice at each datum.
 constexpr bool datum_form_is_choice_then_datum(const CoopsCaps& caps) {
-  const ProductChoice choices[] = {
+  const std::array<ProductChoice, 6> choices{
       ObservedLevel{.series = Observed::six_minute},
       ObservedLevel{.series = Observed::one_minute},
       PredictedLevel{.interval = PredictionInterval::sixty},
       ObservedVsPredicted{.grid = PairedGrid::hourly},
       Meteorological{.product = Met::wind, .interval = MetInterval::hourly},
       coops::AirGap{}};
-  const Datum datums[] = {Datum::stnd, Datum::msl, Datum::mhhw, Datum::mllw};
+  const std::array datums{Datum::stnd, Datum::msl, Datum::mhhw, Datum::mllw};
   for (const ProductChoice& choice : choices) {
     const bool level = not std::holds_alternative<Meteorological>(choice) and
                        not std::holds_alternative<coops::AirGap>(choice);

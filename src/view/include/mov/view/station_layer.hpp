@@ -79,18 +79,21 @@ inline constexpr std::size_t project_layer_rank = catalog_layer_table.size();
 namespace detail {
 
 [[nodiscard]] constexpr bool valid_layer_table() noexcept {
-  const auto& t = catalog_layer_table;
   // Each type in exactly one row.
-  const bool partition = std::ranges::all_of(
-      core::every_station_type, [&t](core::StationType type) {
-        return std::ranges::count_if(t, [type](const CatalogLayerInfo& row) {
-                 return row.types.contains(type);
-               }) == 1;
+  const bool partition =
+      std::ranges::all_of(core::every_station_type, [](core::StationType type) {
+        return std::ranges::count_if(catalog_layer_table,
+                                     [type](const CatalogLayerInfo& row) {
+                                       return row.types.contains(type);
+                                     }) == 1;
       });
-  return core::indexed_by_enumerator(t, &CatalogLayerInfo::layer) and
-         partition and std::ranges::none_of(t, [](const CatalogLayerInfo& row) {
-           return row.marker == MarkerKind::project;
-         });
+  return core::indexed_by_enumerator(catalog_layer_table,
+                                     &CatalogLayerInfo::layer) and
+         partition and
+         std::ranges::none_of(catalog_layer_table,
+                              [](const CatalogLayerInfo& row) {
+                                return row.marker == MarkerKind::project;
+                              });
 }
 static_assert(valid_layer_table());
 
