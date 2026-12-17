@@ -10,6 +10,8 @@
 #include <numbers>
 #include <type_traits>
 
+#include "mov/core/finite.hpp"
+
 // Floating-point helpers that are constexpr on every supported toolchain.
 // std::fabs and std::llround (P0533) are not constant expressions on Clang 20
 // with libstdc++ 14 (tests/core/test_toolchain_probe.cpp), and GCC rejects
@@ -18,18 +20,10 @@
 
 namespace mov::core::detail {
 
-static_assert(std::numeric_limits<double>::is_iec559 and
-                  sizeof(double) == sizeof(std::uint64_t),
-              "the bit-level helpers assume IEEE 754 binary64");
-
-inline constexpr std::uint64_t double_sign_bit = std::uint64_t{1} << 63;
-inline constexpr std::uint64_t double_exponent_mask = 0x7FF0'0000'0000'0000;
-
-/// True for every double except NaN and the infinities (all-ones exponent).
-[[nodiscard]] constexpr bool is_finite(double v) noexcept {
-  return (std::bit_cast<std::uint64_t>(v) & double_exponent_mask) !=
-         double_exponent_mask;
-}
+// is_finite and without_negative_zero are public (mov/core/finite.hpp);
+// the core's own code names them here too.
+using core::is_finite;
+using core::without_negative_zero;
 
 /// True for any NaN (all-ones exponent, nonzero mantissa). Bit-level, so it
 /// is exact in constant expressions on every compiler: MSVC mis-evaluates
@@ -59,12 +53,6 @@ inline constexpr std::uint64_t double_exponent_mask = 0x7FF0'0000'0000'0000;
     return truncated - 1;
   }
   return truncated;
-}
-
-/// v, except that -0.0 becomes +0.0, so values that compare equal have
-/// equal bits.
-[[nodiscard]] constexpr double without_negative_zero(double v) noexcept {
-  return v == 0.0 ? 0.0 : v;
 }
 
 /// The largest integer not above a finite v, like std::floor (which is not

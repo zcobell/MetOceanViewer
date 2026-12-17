@@ -168,6 +168,19 @@ static_assert(not std::is_default_constructible_v<WaterLevel> and
               not std::is_default_constructible_v<Meteorological> and
               not std::is_default_constructible_v<Product>);
 
+/// A CO-OPS product without its datum: what the product menu picks
+/// (product_of, query.hpp, puts it at a datum). Not default-constructible:
+/// there is no default product.
+using ProductChoice = std::variant<ObservedLevel, PredictedLevel,
+                                   ObservedVsPredicted, Meteorological, AirGap>;
+static_assert(not std::is_default_constructible_v<ProductChoice>);
+
+/// The choice a water level kind is.
+[[nodiscard]] constexpr ProductChoice choice_of(
+    const LevelKind& kind) noexcept {
+  return std::visit([](auto k) -> ProductChoice { return k; }, kind);
+}
+
 /// One station, one time range, one product.
 struct Request {
   StationId<provider::Coops> station;

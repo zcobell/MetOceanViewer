@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <optional>
+#include <span>
+#include <variant>
+
+#include "mov/core/mercator.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/view/project_payload.hpp"
+#include "mov/view/station_layer.hpp"
+#include "mov/view/station_payload.hpp"
+#include "mov/view/station_ref.hpp"
+#include "mov/view/view_scale.hpp"
+
+/// Which station the pointer is on (docs/gui-design.md section 5.3, S6).
+///
+/// The map glue (G7a) builds the PickLayers for each pick from the style
+/// layers that are visible at that moment, and does not keep them: they
+/// refer to payloads the glue replaces when a catalog is refreshed or a
+/// project layer is added.
+namespace mov::view {
+
+/// A catalog style layer as pick sees it: the payload its source holds,
+/// the types the user shows, and which layer it is. The layer's row of
+/// catalog_layer_table gives its marker, the types it may draw and its
+/// rank. A station is in the layer when its types meet both `shown` and
+/// the row's types, so `shown` may be the session's whole set. One payload
+/// backs several layers: the CO-OPS source feeds the gauge layer and the
+/// prediction layer.
+struct CatalogPickLayer {
+  const StationPayload& payload;
+  core::TypeSet shown;
+  CatalogLayer layer;
+};
+
+/// A visible project layer: every station of its payload is drawn, as a
+/// project marker, at project_layer_rank.
+struct ProjectPickLayer {
+  const ProjectPayload& payload;
+};
+
+using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
+
+/// The pick tolerance, for a click and for hover alike: a pointer this
+/// near a marker's center selects it when it hits no marker. Callers pass
+/// this. Provisional: G7b tries it against overlapping markers, and GH2 on
+/// real hardware (docs/gui-design.md section 9).
+inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
+
+/// The station under `pointer`, in a view of `scale`, over `layers` in any
+/// order: pick ranks them by rank_of (project layers at project_layer_rank,
+/// in the order given). Distances are on the Mercator plane, the shorter
+/// way round across the antimeridian, as the map draws markers.
+/// 1. A hit is a station whose drawn disc (marker_radius of its layer's
+///    marker at scale.zoom()) holds the pointer, edge included. The first
+///    layer by (rank, position in `layers`) with a hit wins, and in it the
+///    hit by (distance, position in the payload).
+/// 2. With no hit, the station by (distance, rank, position in `layers`,
+///    position in the payload) within `tolerance` of its center wins.
+/// nullopt when neither finds one.
+[[nodiscard]] std::optional<StationRef> pick(std::span<const PickLayer> layers,
+                                             core::MercatorPoint pointer,
+                                             ViewScale scale, Pixels tolerance);
+
+}  // namespace mov::view

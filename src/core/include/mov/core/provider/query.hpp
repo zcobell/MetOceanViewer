@@ -115,12 +115,6 @@ using ProviderRequest =
 /// compare the requests make_request returns, not the queries.
 namespace mov::core::coops {
 
-/// A CO-OPS product without its datum: what the product menu picks. Not
-/// default-constructible: there is no default product.
-using ProductChoice = std::variant<ObservedLevel, PredictedLevel,
-                                   ObservedVsPredicted, Meteorological, AirGap>;
-static_assert(not std::is_default_constructible_v<ProductChoice>);
-
 /// The product a choice is at a datum. The datum is used by water level
 /// only: a met product and air gap have none.
 [[nodiscard]] constexpr Product product_of(const ProductChoice& choice,

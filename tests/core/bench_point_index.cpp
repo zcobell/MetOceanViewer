@@ -138,7 +138,8 @@ void bench_size(std::size_t n) {
   for (const int zoom : {4, 12}) {
     const auto centers = query_centers(points, n + 1, zoom);
     const MercatorDistance tolerance =
-        MercatorDistance::of_pixels(8.0, world_widths_per_pixel(zoom)).value();
+        MercatorDistance::in_world_widths(8.0 * world_widths_per_pixel(zoom))
+            .value();
     // Both sides answer the same question.
     for (const MercatorPoint& c : centers) {
       REQUIRE(index.nearest_in_mercator(c, tolerance) ==

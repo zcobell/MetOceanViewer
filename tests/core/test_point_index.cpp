@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/point_index.hpp"
+#include "mov/core/to_vector.hpp"
 #include "point_index_helpers.hpp"
 
 namespace core = mov::core;
@@ -85,10 +87,34 @@ void check_queries(const PointIndex& index,
                    std::span<const MercatorPoint> points, MercatorPoint center,
                    MercatorDistance radius) {
   CAPTURE(radius.world_widths(), center.x(), center.y());
+  // One scan for the reach; the filtered oracle searches only within it.
+  const std::vector<std::uint32_t> within =
+      mov::test::brute_within(points, center, radius);
   CHECK(index.nearest_in_mercator(center, radius) ==
         mov::test::brute_nearest(points, center, radius));
-  CHECK(mov::test::indexed_within(index, points, center, radius) ==
-        mov::test::brute_within(points, center, radius));
+  // Filtered: a third of the points, and none. The predicate is asked at
+  // most once per point within the radius.
+  const auto every_third = [](std::uint32_t i) { return i % 3U == 1U; };
+  const std::vector<std::uint32_t> kept =
+      core::to_vector(within | std::views::filter(every_third));
+  const std::vector<MercatorPoint> kept_points = core::to_vector(
+      kept | std::views::transform([&](std::uint32_t i) { return points[i]; }));
+  // kept is ascending, so the lowest kept position is the lowest index.
+  const auto kept_nearest =
+      mov::test::brute_nearest(kept_points, center, radius)
+          .transform([&](const core::Neighbor& n) {
+            return core::Neighbor{.index = kept[n.index],
+                                  .distance = n.distance};
+          });
+  std::size_t asked = 0;
+  CHECK(index.nearest_in_mercator(center, radius, [&](std::uint32_t i) {
+    ++asked;
+    return every_third(i);
+  }) == kept_nearest);
+  CHECK(asked <= within.size());
+  CHECK(not index.nearest_in_mercator(center, radius,
+                                      [](std::uint32_t) { return false; }));
+  CHECK(mov::test::indexed_within(index, points, center, radius) == within);
 }
 
 // Every kind of query at many centers and radii, on the index and by scan.
@@ -119,18 +145,31 @@ void check_against_brute_force(std::span<const MercatorPoint> points,
 
 }  // namespace
 
-TEST_CASE("PointIndex matches a brute-force scan on uniform points",
-          "[core][point_index]") {
-  // Sizes around the leaf size and well past it.
+namespace {
+
+// Sizes around the leaf size and well past it. One test case per seed keeps
+// each under the ctest timeout in the coverage build.
+void check_uniform(std::uint64_t seed) {
   const std::size_t n =
       GENERATE(std::size_t{0}, std::size_t{1}, std::size_t{2}, std::size_t{63},
                std::size_t{64}, std::size_t{65}, std::size_t{129},
                std::size_t{1000}, std::size_t{20000});
-  const std::uint64_t seed =
-      GENERATE(std::uint64_t{1}, std::uint64_t{20261215});
   CAPTURE(n, seed);
   const auto points = mov::test::uniform_points(seed, n);
   check_against_brute_force(points, seed * 7);
+}
+
+}  // namespace
+
+TEST_CASE("PointIndex matches a brute-force scan on uniform points (seed 1)",
+          "[core][point_index]") {
+  check_uniform(1);
+}
+
+TEST_CASE(
+    "PointIndex matches a brute-force scan on uniform points (seed 20261215)",
+    "[core][point_index]") {
+  check_uniform(20261215);
 }
 
 TEST_CASE("PointIndex matches a brute-force scan on duplicates at the edges",
