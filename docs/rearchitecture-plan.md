@@ -873,6 +873,15 @@ style A). The mockups are not in the repository.
     1.1) and the Material Symbols subset (Apache-2.0) are compiled into the GPL-3.0-or-later
     executable as separate works aggregated with it. `docs/packaging.md` and the notices
     say so in one sentence; the project's license terms are unchanged.
+94. **The plain-text secret fallback is for a missing keychain only (decided 2026-12-17,
+    W-K).** Decision 35's owner-only file is used only when no keychain backend exists:
+    QtKeychain's `NoBackendAvailable` or `NotImplemented`, or on Linux the failure to reach
+    a Secret Service at all, and never once the keychain has answered in this process. Any
+    other keychain error (QtKeychain's catch-all `OtherError` on macOS and Windows, a D-Bus
+    timeout, a dismissed prompt) saves nothing and reports the failure; the user can retry.
+95. **A USGS key that arrives after the startup bound is applied (decided 2026-12-17, W-K).**
+    Startup waits at most 5 s for the keychain, then goes on without the key. If the keychain
+    answers later in the session, later USGS requests use the key.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
