@@ -11,7 +11,9 @@
 # mov::test::drive_until (tests/support/include/mov/test/qt_drive.hpp),
 # which may use all of them. One line elsewhere may pause: io's Windows
 # atomic rename between its retries, marked `// gate: bounded-retry`; and
-# the chart benchmark's stall monitor, a thread of its own.
+# the chart benchmark's stall monitor, a thread of its own. One line may
+# join a thread: the app's keychain thread at the application's end, marked
+# `// gate: thread-join`.
 #
 # Only src/, tests/ and tools/ are scanned, on purpose: they hold all v5
 # C++. The legacy v4 trees block by design and are frozen (plan §6 decision
@@ -107,6 +109,12 @@ set(sleep_allowed "${driver}|${stall_monitor}")
 # marked line.
 set(sleep_marker "// gate: bounded-retry")
 set(sleep_marker_paths "^src/io/atomic_file\\.cpp$")
+# The keychain thread (docs/gui-design.md §4.12) is joined once, when the
+# QCoreApplication is destroyed: QtKeychain needs a thread with its own
+# event loop, so the join is a QThread's, not a QThreadPool destructor's.
+# Only its marked line.
+set(blocking_wait_marker "// gate: thread-join")
+set(blocking_wait_marker_paths "^src/app/keychain_thread\\.cpp$")
 
 mov_scan_banned(violations ROOT "${MOV_REPO}" DIRS src tests tools EXCLUDE "^tests/cmake/" RULES ${rules})
 

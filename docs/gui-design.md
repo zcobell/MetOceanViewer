@@ -251,8 +251,9 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
 - `mov_add_module(view …)`, Qt-free, under the 90 % gate of `src/core`, `src/io` and
   `src/fetch`.
 - `mov_add_module(app … PUBLIC_LINK mov::providers mov::view Qt6::Core PRIVATE_LINK
-  Qt6::Concurrent qt6keychain)`. App tests construct a `QCoreApplication` and link only Qt
-  Core and Concurrent.
+  Qt6::Concurrent Qt6Keychain::Qt6Keychain)`. App tests construct a `QCoreApplication` and
+  link only Qt Core and Concurrent (and QtKeychain, for the keychain tests of §4.12).
+  QtKeychain links Qt DBus on Linux, which the link rule below allows.
 - **Link rule.** `Layering.cmake` gains a per-layer list of forbidden Qt modules, matched
   like the existing tokens: `MOV_LAYER_app_QT_FORBIDDEN Gui Qml QmlIntegration Quick
   QuickControls2 QuickTemplates2 Location Positioning Widgets Graphs`. Each pattern is
@@ -291,6 +292,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
 | global pool | payload builds, display derivation of fetched series, search (if G11's measurement says so), sprite encoding and writes, catalog reads and settles inside providers |
 | netCDF queue (`SerialQueue`) | `io::detect_file` and every netCDF read; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
 | settings queue (`SerialQueue`) | `QSettings` writes and `sync()` |
+| keychain thread (a `QThread` with its own event loop, one per process) | every QtKeychain job and the plain-text fallback's file I/O (§4.12) |
 | render thread | MapLibre (style changes applied during sync), shaders, watchdog timestamps (§6.5) |
 
 Values cross threads by move. Shared immutable data crosses as `shared_ptr<const T>`: catalogs,
@@ -372,6 +374,10 @@ rule. The `no_blocking_calls` gate (`cmake/CheckBlockingCalls.cmake`) still pass
   `QFutureSynchronizer` and the like at any call site in `src/` and `tests/`;
 - the join is the implicit destructor of the `QThreadPool` member, so no such call site
   exists in `providers`, `app` or `ui`.
+- one call site is allowed: the keychain thread's join (§4.12), a `QThread::wait()` on the
+  line of `src/app/keychain_thread.cpp` marked `// gate: thread-join`. It runs in
+  `~QCoreApplication`, after the event loop has returned, and waits only for a keychain
+  job already started.
 
 Consumers of a queue's future attach `then(context, …)` or `then(QtFuture::Launch::Async, …)`
 and never cancel through a chain: they stop the task with its `TaskStop`.
@@ -834,6 +840,82 @@ bound) and `ReleaseCheck`. No test depends on wall time.
     releases page (PD §6.8).
 
 The first-run card says the check is on and links to the setting (D76).
+
+### 4.12 Secrets (W-K)
+
+**`SecretStore`** (app, Qt Core plus QtKeychain) keeps the USGS key and the Mapbox token
+(`SecretName`). `read`, `write` and `remove` return a `QFuture` of an `expected`, and
+return at once: every keychain job and every access to the fallback file runs on the
+keychain thread. Its errors are a `SecretError` variant: `KeychainRefused`,
+`KeychainFailed`, `io::KeyFileError` (the fallback file's read checks) or `io::FileError`
+(its write). A value is an `app::Secret`: trimmed, not empty, at most 4,095 bytes, shown
+only through `reveal()`.
+
+**Policy (D35).** The service is `io.github.zcobell.metoceanviewer`, the accounts
+`usgs-api-key` and `mapbox-token`; the fallback files have the account's name in
+`AppLocalDataLocation`.
+
+| Keychain answer | read | write | remove |
+|---|---|---|---|
+| ok | the keychain's value | the keychain has it; the plain-text file is removed | the file is removed too |
+| not found | the file's value, if one is left from a time without a keychain | — | the file is removed |
+| unavailable | the file's | the file, created owner-only (`io::write_key_file`, 0600, atomic) | the file is removed |
+| refused | error | error; no file written | the file is removed; the refusal is reported |
+| failed | error | error | the file is removed; the failure is reported |
+
+QtKeychain's `NoBackendAvailable`, `NotImplemented` and `OtherError` count as unavailable:
+with no Secret Service on the session bus, libsecret fails with a GDBus error that
+QtKeychain reports as `OtherError`. `AccessDenied` and `AccessDeniedByUser` are refused;
+`CouldNotDeleteEntry` failed. The file is read with the CLI's checks
+(`io::read_key_file`): a regular file of at most 4 KiB that, on POSIX, only its owner can
+read.
+
+**Does a read block the calling thread?** Read from QtKeychain 0.18.0's sources
+(`keychain_apple.mm`, `keychain_win.cpp`, `keychain_unix.cpp`, `libsecret.cpp`,
+`keychain.cpp`), and for Linux run in the container (the tests below):
+
+| Backend | What a job does | Blocks the caller? |
+|---|---|---|
+| macOS Keychain | `SecItem*` on a GCD queue; the result is queued to the main thread | No. A prompt (the legacy keychain asks when the app's signature changes) waits on the GCD thread. Not run here. |
+| Windows Credential Manager | `CredReadW`/`CredWriteW` on the calling thread, `finished` emitted synchronously | Yes, for an RPC to the credential service. Not run here. |
+| Linux, libsecret (GNOME, KeePassXC, …) | asynchronous; callbacks on the thread's GMainContext | The first job of the process picks the backend; on KDE, or with no libsecret, that is a synchronous D-Bus ping (25 s timeout), and `QDBusConnection::sessionBus()` connects synchronously. |
+| Linux, KWallet | `QDBusPendingCallWatcher` | No, but the wallet's open waits for the user to unlock it, without a timeout. |
+
+So Windows and Linux can block the thread that starts a job. Every job runs on the
+**keychain thread**: a `QThread` with its own event loop, never the GUI thread. There is
+one per process (`mov/app/detail/keychain_thread.hpp`), because QtKeychain's job queue is
+a process-wide singleton created on the thread of the first job: a second thread would
+leave the queue on a finished thread, and every later job would hang. It starts with the
+first job and is joined in `~QCoreApplication` (`qAddPostRoutine`), the one marked join of
+the `no_blocking_calls` gate (§3.4). A job is a child of an object on that thread; its
+`finished` is connected with the job as context, so macOS's main-thread emission is
+queued back.
+
+**At startup** `load_usgs_key(store, timers, context, 5s)` returns a
+`QFuture<UsgsKeyOutcome>`: found (with the storage), absent, unusable (stored but refused
+by `ApiKey::make`), failed or timed out. `CatalogStartup` (§4.5) hands
+`usgs_key_of(outcome)` to `Network::set_usgs_key`. After the timeout the keychain's late
+answer is dropped; the job still runs to its end on the keychain thread. The context's
+destruction cancels the load.
+
+**Tests** (`tests/app/test_secret_store.cpp`, `test_keychain_backend.cpp`):
+- the policy over a fake keychain on the real keychain thread: each answer of the table,
+  each call on the keychain thread, a keychain that never answers (the caller does not
+  block; its late answer settles; destroyed unanswered, the future is cancelled);
+- the fallback file: created 0600 (also under umask 0 and over a 0644 file, in io), a file
+  others can read refused, a directory that cannot be made;
+- the timeout with `ManualTime` (4,999 ms pending, 5,000 ms timed out, the late answer
+  dropped), the context's end;
+- the key reaching `set_usgs_key` and a USGS request;
+- no secret in any Qt message, from any thread, through each path;
+- the real QtKeychain on Linux, twice: with no session bus (unavailable, so the file, for
+  real), and against gnome-keyring's Secret Service on a private bus in a scratch home
+  (`tests/app/with_private_keyring.sh`). Neither reaches the user's keychain; the real case
+  uses the service `io.github.zcobell.metoceanviewer.tests` and also runs on Windows. It
+  skips on macOS, where a test binary's access may prompt.
+
+Not run here: macOS and Windows (built only by CI; xwin's clang-cl builds the Windows
+path), KWallet, and a keychain that prompts.
 
 ---
 
@@ -1678,7 +1760,7 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 | HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
 | Screen readers unverified | Accessibility tree tested; reader passes in Phase 6 |
-| The keychain may block or prompt on the GUI thread | W-K checks each backend; its own thread if needed; a 5 s bound at startup |
+| The keychain may block or prompt on the GUI thread | W-K checked each backend (§4.12): Windows and Linux block the calling thread, so every job runs on the keychain thread; `load_usgs_key` bounds the startup read at 5 s |
 | qmllint and `QML_FOREIGN`: a type the lint cannot see makes every access a warning, and the gate is zero warnings | G0 proves the pattern first |
 | GC adds about 1,000 `datums.json` requests to each CO-OPS refresh | Measured in GC; refresh is background and once per 30 days |
 | D69 forces our own line renderer | Phase 5's chart model and overlays are renderer-agnostic (D67) |

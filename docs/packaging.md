@@ -269,6 +269,14 @@ app-local (`InstallRequiredSystemLibraries`), so the installer does not run
 `vc_redist`. Qt's SQL drivers other than SQLite (MapLibre's tile cache) are
 dropped: their client libraries are not shipped.
 
+QtKeychain is static on every platform (its overlay port forces it), so no
+package ships it. On Linux it `dlopen()`s the system's `libsecret-1.so.0`
+(and reaches KWallet over D-Bus): the app needs no libsecret of its own, and
+without one it keeps the secrets in its owner-only fallback file
+(docs/gui-design.md §4.12). Whether linuxdeploy bundles a libsecret anyway
+(if the link records it as needed) is to be checked on the first AppImage
+built with QtKeychain.
+
 ## Linux
 
 **The glibc floor: 2.35.** The AppImage runs where glibc is 2.35 or newer:
@@ -528,6 +536,7 @@ lists the contents:
 | `metoceanviewer/` | this repository at the tag (`git archive`), without the legacy v4 trees no v5 package contains |
 | `vcpkg/downloads/`, `vcpkg/ports/`, `vcpkg/BASELINE` | the source archives and recipes of the vcpkg ports at the pinned baseline (`vcpkg install --only-downloads`): netCDF-C, HDF5, libaec, PROJ, SQLite, zlib, nlohmann-json, tinyxml2 (and Catch2, used only by tests) |
 | `maplibre-native-qt/` | MapLibre Native Qt at the overlay port's commit, with the submodules the port builds |
+| `qtkeychain/` | the QtKeychain release archive the overlay port builds (statically linked into the app), its SHA-512 checked |
 | `qt/` | the source archives of the Qt modules the packages ship (qtbase, qtdeclarative, qtlocation, qtpositioning, qtsvg), from Qt's online repository, checked against `packaging/sources/qt-sources.sha256` |
 
 | Referenced (URL and checksum, or package and version) | Why not copied |

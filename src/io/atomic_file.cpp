@@ -22,6 +22,7 @@
 
 #if !defined(_WIN32)
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -201,20 +202,47 @@ struct FileCloser {
 };
 using FilePtr = std::unique_ptr<std::FILE, FileCloser>;
 
+// Who may read the new file.
+enum class NewFile : std::uint8_t {
+  /// The process's default mode (0666 less the umask on POSIX); the commit
+  /// then copies the mode of the file replaced.
+  default_mode,
+  /// POSIX 0600 from creation, kept by the commit (write_private_text_atomic).
+  owner_only,
+};
+
 // Opens `temp` for writing, failing if it exists (mode "x": O_EXCL on POSIX,
 // CREATE_NEW on Windows), in one step: there is no moment at which the name
-// is created but not ours.
+// is created but not ours. Windows has no mode bits: an owner_only file
+// inherits its directory's ACL, as any other.
 std::expected<FilePtr, std::error_code> open_exclusive(
-    const std::filesystem::path& temp) {
+    const std::filesystem::path& temp, NewFile mode) {
   errno = 0;
 #if defined(_WIN32)
+  static_cast<void>(mode);
   // _wfopen_s (not the deprecated _wfopen) returns its error directly.
   std::FILE* raw = nullptr;
   if (const errno_t err = ::_wfopen_s(&raw, temp.c_str(), L"wbx"); err != 0) {
     return std::unexpected{std::error_code{err, std::generic_category()}};
   }
 #else
-  std::FILE* const raw = std::fopen(temp.c_str(), "wbx");
+  std::FILE* raw = nullptr;
+  if (mode == NewFile::owner_only) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open(2)
+    const int fd = ::open(temp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC,
+                          S_IRUSR | S_IWUSR);
+    if (fd < 0) {
+      return std::unexpected{errno_code()};
+    }
+    raw = ::fdopen(fd, "wb");
+    if (raw == nullptr) {
+      const std::error_code ec = errno_code();
+      static_cast<void>(::close(fd));
+      return std::unexpected{ec};
+    }
+  } else {
+    raw = std::fopen(temp.c_str(), "wbx");
+  }
 #endif
   if (raw == nullptr) {
     return std::unexpected{errno_code()};
@@ -346,14 +374,14 @@ std::expected<void, FileError> check_target_replaceable(
   return {};
 }
 
-std::expected<void, FileError> commit_temp(const std::filesystem::path& target,
-                                           const std::filesystem::path& temp,
-                                           const FaultInjector& fault) {
-  return copy_permissions(target, temp)
-      .and_then([&] {
-        return run_stage(AtomicStage::fsync_file, FileOp::fsync, target, fault,
-                         [&temp] { return fsync_file_path(temp); });
-      })
+namespace {
+
+// Stages 4 to 6.
+std::expected<void, FileError> fsync_rename_fsync(
+    const std::filesystem::path& target, const std::filesystem::path& temp,
+    const FaultInjector& fault) {
+  return run_stage(AtomicStage::fsync_file, FileOp::fsync, target, fault,
+                   [&temp] { return fsync_file_path(temp); })
       .and_then([&] {
         return run_stage(AtomicStage::rename, FileOp::rename, target, fault,
                          [&] { return replace_file(temp, target); });
@@ -365,10 +393,10 @@ std::expected<void, FileError> commit_temp(const std::filesystem::path& target,
       });
 }
 
-std::expected<void, Error> write_text_atomic(
+std::expected<void, Error> write_atomic(
     const std::filesystem::path& target,
     const std::function<TextBodyResult(std::ostream&)>& body,
-    const FaultInjector& fault, const core::StopToken& stop) {
+    const FaultInjector& fault, const core::StopToken& stop, NewFile mode) {
   if (const auto replaceable = check_target_replaceable(target);
       not replaceable) {
     return std::unexpected{Error{replaceable.error()}};
@@ -378,7 +406,7 @@ std::expected<void, Error> write_text_atomic(
     return std::unexpected{
         Error{file_error(FileOp::create, target, fault.code)}};
   }
-  auto opened = open_exclusive(temp);
+  auto opened = open_exclusive(temp, mode);
   if (not opened) {
     return std::unexpected{
         Error{file_error(FileOp::create, target, opened.error())}};
@@ -395,11 +423,38 @@ std::expected<void, Error> write_text_atomic(
   if (stop.stop_requested()) {
     return std::unexpected{Error{Cancelled{}}};
   }
-  if (auto committed = commit_temp(target, temp, fault); not committed) {
+  auto committed = mode == NewFile::owner_only
+                       ? fsync_rename_fsync(target, temp, fault)
+                       : commit_temp(target, temp, fault);
+  if (not committed) {
     return std::unexpected{Error{committed.error()}};
   }
   guard.release();
   return {};
+}
+
+}  // namespace
+
+std::expected<void, FileError> commit_temp(const std::filesystem::path& target,
+                                           const std::filesystem::path& temp,
+                                           const FaultInjector& fault) {
+  return copy_permissions(target, temp).and_then([&] {
+    return fsync_rename_fsync(target, temp, fault);
+  });
+}
+
+std::expected<void, Error> write_text_atomic(
+    const std::filesystem::path& target,
+    const std::function<TextBodyResult(std::ostream&)>& body,
+    const FaultInjector& fault, const core::StopToken& stop) {
+  return write_atomic(target, body, fault, stop, NewFile::default_mode);
+}
+
+std::expected<void, Error> write_private_text_atomic(
+    const std::filesystem::path& target,
+    const std::function<TextBodyResult(std::ostream&)>& body,
+    const FaultInjector& fault) {
+  return write_atomic(target, body, fault, {}, NewFile::owner_only);
 }
 
 }  // namespace mov::io::detail

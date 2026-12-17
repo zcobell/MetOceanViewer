@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/cli/key_file.hpp"
+#include "mov/io/key_file.hpp"
 
 #include <cerrno>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <ostream>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <variant>
 
 #include "mov/core/ascii.hpp"
+#include "mov/io/detail/atomic_file.hpp"
+#include "mov/io/error.hpp"
 
 #if defined(_WIN32)
 #include <fstream>
@@ -24,7 +28,7 @@
 #include <unistd.h>
 #endif
 
-namespace mov::cli {
+namespace mov::io {
 
 namespace {
 
@@ -154,4 +158,31 @@ std::expected<std::string, KeyFileError> read_key_file(
   return read_checked(path);
 }
 
-}  // namespace mov::cli
+std::expected<void, FileError> write_key_file(const std::filesystem::path& path,
+                                              std::string_view text) {
+  if (text.size() + 1 > max_key_file_bytes) {
+    return std::unexpected{
+        FileError{.op = FileOp::write,
+                  .path = path,
+                  .ec = std::make_error_code(std::errc::file_too_large)}};
+  }
+  auto written = detail::write_private_text_atomic(
+      path, [text](std::ostream& out) -> detail::TextBodyResult {
+        out << text << '\n';
+        return {};
+      });
+  if (written) {
+    return {};
+  }
+  // The body cannot fail and nothing stops the write: every error is a
+  // file's.
+  if (const auto* file = std::get_if<FileError>(&written.error())) {
+    return std::unexpected{*file};
+  }
+  return std::unexpected{
+      FileError{.op = FileOp::write,
+                .path = path,
+                .ec = std::make_error_code(std::errc::io_error)}};
+}
+
+}  // namespace mov::io

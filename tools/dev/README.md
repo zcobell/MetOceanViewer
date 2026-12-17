@@ -355,7 +355,11 @@ Studio developer prompt).
   `CMakePresets.json` follow `CMAKE_VERSION` (the only version CI exercises).
 - `actions/*` versions in the workflow and composite actions (Dependabot).
 - `mov_qt_version` in `cmake/vcpkg-ports/maplibre-native-qt/portfile.cmake`
-  equals `QT_VERSION` (the port and the configure both check it).
+  and `cmake/vcpkg-ports/qtkeychain/portfile.cmake` equals `QT_VERSION` (the
+  ports check it; the MapLibre configure too).
+- The keychain packages (`libsecret-1-dev`; for the private-keyring test
+  `gnome-keyring`, `dbus-daemon`, `dbus-x11`) in the Dockerfile and
+  `.github/actions/setup-qt`, and `libsecret-1-dev` in the AppImage image.
 - The Qt system packages in `.github/actions/setup-qt` mirror the Dockerfile's.
 - The Qt version in prose: CLAUDE.md (the `dev-qt` line) and
   `docs/rearchitecture-plan.md` §3; on a minor bump also

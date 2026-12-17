@@ -159,4 +159,15 @@ class ChunkSink {
     const std::function<TextBodyResult(std::ostream&)>& body,
     const FaultInjector& fault = {}, const core::StopToken& stop = {});
 
+/// write_text_atomic for a file that only its owner may read (a secret,
+/// io::write_key_file). POSIX: the temporary file is created with mode 0600
+/// (open(2) with O_EXCL; the umask can only clear bits), so the text is
+/// never readable by others, not even while it is written, and the commit
+/// keeps 0600 instead of copying the mode of the file replaced. Windows:
+/// the file inherits its directory's ACL, as with write_text_atomic.
+[[nodiscard]] std::expected<void, Error> write_private_text_atomic(
+    const std::filesystem::path& target,
+    const std::function<TextBodyResult(std::ostream&)>& body,
+    const FaultInjector& fault = {});
+
 }  // namespace mov::io::detail

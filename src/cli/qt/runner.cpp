@@ -22,7 +22,6 @@
 #include <vector>
 
 #include "mov/cli/describe.hpp"
-#include "mov/cli/key_file.hpp"
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/outcome.hpp"
 #include "mov/cli/qt/recording_transport.hpp"
@@ -34,6 +33,7 @@
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/thrown.hpp"
+#include "mov/io/key_file.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/api_key.hpp"
@@ -48,15 +48,15 @@ namespace {
 
 using detail::RunContext;
 
-std::string key_file_problem(const KeyFileError& error) {
+std::string key_file_problem(const io::KeyFileError& error) {
   switch (error.code) {
-    case KeyFileErrc::cannot_read:
+    case io::KeyFileErrc::cannot_read:
       return std::format("a file it can read ({})", error.error.message());
-    case KeyFileErrc::not_regular:
+    case io::KeyFileErrc::not_regular:
       return "a regular file";
-    case KeyFileErrc::too_large:
-      return std::format("a file of at most {} bytes", max_key_file_bytes);
-    case KeyFileErrc::readable_by_others:
+    case io::KeyFileErrc::too_large:
+      return std::format("a file of at most {} bytes", io::max_key_file_bytes);
+    case io::KeyFileErrc::readable_by_others:
       break;
   }
   return "a file only its owner can read (chmod 600)";
@@ -75,7 +75,7 @@ std::expected<Key, UsageError> key_of(const NetworkRunOptions& options,
                                       HelpTopic topic) {
   if (options.api_key_file) {
     const auto& file = *options.api_key_file;
-    auto text = read_key_file(file);
+    auto text = io::read_key_file(file);
     if (not text) {
       return std::unexpected{
           UsageError{.code = UsageErrc::bad_value,
