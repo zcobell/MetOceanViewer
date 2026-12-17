@@ -5,9 +5,11 @@
 // docs/providers-design.md §6.4): every change a job reports reaches a
 // watch, queued on its context, in order; nothing arrives once the watch or
 // its context is gone; the view can neither cancel nor read the result.
-// The first case mirrors the CLI's fetch session (launch_more in
-// src/cli/qt/fetch_session.cpp): the progress is watched, then the head is
-// kept, with the same context.
+// An owner keeps a head with keep(head, *this, g, on_progress), as the
+// CLI's launch_more and SelectionFetch do: the last change always comes
+// before g and nothing after it, even when the job finishes in the turn
+// that reports its last change (a scripted head, and a fetch answered 404
+// everywhere, show both orders).
 
 #include <QFuture>
 #include <QObject>
@@ -83,6 +85,35 @@ bool answer(const FakeNetwork& fake, std::size_t index) {
   return fake.transport->complete(
       r.url.toString(QUrl::FullyEncoded),
       FakeResponse{.what = FakeAnswer{.body = coops_body(r)}});
+}
+
+/// Answers the `index`th request with a 404, once it is sent.
+bool answer_404(const FakeNetwork& fake, std::size_t index) {
+  if (not mov::test::drive_until(
+          [&] { return fake.log->requests.size() > index; }, 30s)) {
+    return false;
+  }
+  return fake.transport->complete(
+      fake.log->requests[index].url.toString(QUrl::FullyEncoded),
+      FakeResponse{.what = FakeAnswer{.status = 404, .body = "not here"}});
+}
+
+/// A lenient fetch whose every unit fails (404), answered one at a time:
+/// the last unit ends the fetch (NoData) in the step that reports {3, 3}.
+/// Returns once the third answer is given.
+bool answer_all_404(const FakeNetwork& fake, std::vector<std::string>& order) {
+  for (std::size_t i = 0; i < 2; ++i) {
+    if (not answer_404(fake, i) or
+        not mov::test::drive_until([&] { return order.size() == i + 2; },
+                                   30s)) {
+      return false;
+    }
+  }
+  return answer_404(fake, 2);
+}
+
+FetchOptions lenient() {
+  return FetchOptions{.strictness = mov::fetch::Strictness::lenient};
 }
 
 /// What a watch delivered, and on which thread.
@@ -170,8 +201,8 @@ TEST_CASE("a watch delivers each change of a fetch's progress, in order",
   Seen seen;
   std::optional<bool> ok;
 
-  // As the CLI's launch_more does: the head goes straight into keep(),
-  // with its progress watched first, on the same context.
+  // A plain watch, then the head kept on the same context. (An owner uses
+  // the progress overload of keep(): the cases below.)
   Head<Result<CoopsValue>> head = provider.fetch(ten_days());
   const ProgressView view = head.progress();
   // The fetch reported {0, 3} as it started, inside fetch().
@@ -327,8 +358,10 @@ TEST_CASE("a callback may destroy its own watch", "[providers][progress]") {
   CHECK(no_job_left());
 }
 
-TEST_CASE("a plain watch can hear the last change after the kept stage",
-          "[providers][progress]") {
+TEST_CASE(
+    "a plain watch hears the last change after the kept stage when "
+    "the job finishes in that turn",
+    "[providers][progress]") {
   // A job can finish in the turn that reports its last change: when its
   // merge is done before the continuation is attached, the merged event
   // is handled in the same drain. The stage then runs inside finish(),
@@ -385,6 +418,139 @@ TEST_CASE(
   scripted.finish();
   CHECK(order == std::vector<std::string>{"0", "stage"});
   REQUIRE(not mov::test::drive_until([&] { return order.size() > 2; }, 100ms));
+}
+
+TEST_CASE(
+    "keep with a progress callback: the last change may cancel the "
+    "chain, and the stage stops",
+    "[providers][progress][regression]") {
+  ScriptedHead scripted;
+  QObject context;
+  std::vector<std::string> order;
+  KeptChain chain;
+  chain = keep(
+      scripted.head(), context,
+      [&](const QFuture<int>&) { order.emplace_back("stage"); },
+      [&](Progress p) {
+        order.push_back(std::format("{}", p.done));
+        if (p.done == 2) {
+          chain.cancel();  // inside the stage: the told last change
+        }
+      });
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 1; }, 30s));
+  scripted.report_and_finish();
+  CHECK(order == std::vector<std::string>{"0", "2"});
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 2; }, 100ms));
+}
+
+TEST_CASE(
+    "keep with a progress callback: the last change may destroy the "
+    "context, and the stage stops",
+    "[providers][progress][regression]") {
+  ScriptedHead scripted;
+  auto context = std::make_unique<QObject>();
+  std::vector<std::string> order;
+  const KeptChain chain = keep(
+      scripted.head(), *context,
+      [&](const QFuture<int>&) { order.emplace_back("stage"); },
+      [&](Progress p) {
+        order.push_back(std::format("{}", p.done));
+        if (p.done == 2) {
+          context.reset();
+        }
+      });
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 1; }, 30s));
+  scripted.report_and_finish();
+  CHECK(order == std::vector<std::string>{"0", "2"});
+  CHECK(context == nullptr);
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 2; }, 100ms));
+}
+
+TEST_CASE(
+    "keep with a progress callback on a head that has finished: the "
+    "latest progress, then the stage, inside keep()",
+    "[providers][progress]") {
+  ScriptedHead scripted;
+  scripted.report_and_finish();
+  QObject context;
+  std::vector<std::string> order;
+  const KeptChain chain = keep(
+      scripted.head(), context,
+      [&](const QFuture<int>&) { order.emplace_back("stage"); },
+      recorder_of(order));
+  CHECK(order == std::vector<std::string>{"2", "stage"});
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 2; }, 100ms));
+}
+
+TEST_CASE(
+    "a fetch whose last unit ends it in failure finishes in the turn "
+    "of its last change: a plain watch hears it after the stage",
+    "[providers][progress]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  std::vector<std::string> order;
+  Head<Result<CoopsValue>> head = provider.fetch(ten_days(), lenient());
+  const ProgressWatch watch =
+      head.progress().watch(context, recorder_of(order));
+  const KeptChain chain = keep(
+      std::move(head), context,
+      [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); });
+  REQUIRE(answer_all_404(fake, order));
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 5; }, 30s));
+  CHECK(order == std::vector<std::string>{"0", "1", "2", "stage", "3"});
+}
+
+TEST_CASE(
+    "keep with a progress callback: a fetch whose last unit ends it "
+    "in failure still tells its last change first",
+    "[providers][progress][regression]") {
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  std::vector<std::string> order;
+  std::optional<bool> ok;
+  const KeptChain chain = keep(
+      provider.fetch(ten_days(), lenient()), context,
+      [&](QFuture<Result<CoopsValue>> f) {
+        ok = take_finished(f).has_value();
+        order.emplace_back("stage");
+      },
+      recorder_of(order));
+  REQUIRE(answer_all_404(fake, order));
+  REQUIRE(mov::test::drive_until([&] { return order.size() == 5; }, 30s));
+  CHECK(order == std::vector<std::string>{"0", "1", "2", "3", "stage"});
+  CHECK(ok == false);
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 5; }, 100ms));
+}
+
+TEST_CASE("keep with a progress callback on a cache hit: the stage alone",
+          "[providers][progress]") {
+  auto fake = fake_network([](const HttpRequest& r) {
+    return FakeResponse{.what = FakeAnswer{.body = coops_body(r)}};
+  });
+  CoopsProvider provider{*fake.network};
+  const cc::Request request{
+      .station = station<core::provider::Coops>("8729840"),
+      .range = span(at(2026y / 10 / 1), at(2026y / 10 / 1, 10min)),
+      .product = cc::WaterLevel{
+          .kind = cc::ObservedLevel{.series = cc::Observed::one_minute},
+          .datum = cc::Datum::msl}};
+  REQUIRE(finish(provider.fetch(request)));
+  QObject context;
+  std::vector<std::string> order;
+  const KeptChain chain = keep(
+      provider.fetch(request), context,
+      [&](const QFuture<Result<CoopsValue>>&) { order.emplace_back("stage"); },
+      recorder_of(order));
+  REQUIRE(mov::test::drive_until([&] { return not order.empty(); }, 30s));
+  REQUIRE(not mov::test::drive_until([&] { return order.size() > 1; }, 100ms));
+  CHECK(order == std::vector<std::string>{"stage"});
+  CHECK(fake.log->requests.size() == 1);
 }
 
 TEST_CASE("keep with a progress callback: every change, then the result",
