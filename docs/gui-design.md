@@ -1296,8 +1296,41 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   (20). Motion is `durationShort`, `durationMedium`, `durationLong` and `easing`. Each
   elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in MultiEffect's
   terms.
-- **Values.** No mockup values were at hand. The colors were chosen for the contrast test
-  and pass it with margin; the owner may still tune them.
+- **Values** come from the approved mockup (style A, revision A2): colors, radii, spacing,
+  type scale and elevation, in both themes. The A2 colors that failed the contrast test
+  were changed as little as possible: only their OKLab lightness, in steps of 0.001,
+  until the test passed. Hue and chroma are unchanged.
+
+  | Theme | Token | A2 | Now | Worst pairing | Ratio A2 → now |
+  |---|---|---|---|---|---|
+  | light | `textTertiary` | `#8a93a3` | `#808898` | on `surfaceHover` | 2.61 → 3.01 |
+  | light | `focusRing` (A2: `accent`) | `#1f6feb` | `#1668e3` | on `positron` water | 2.74 → 3.01 |
+  | light | `coops` | `#257de0` | `#0d6dcf` | on `positron` water | 2.44 → 3.02 |
+  | light | `usgs` | `#00b894` | `#007d5d` | on `positron` water | 1.50 → 3.03 |
+  | light | `ndbc` | `#f47230` | `#c24400` | on `positron` water | 1.70 → 3.01 |
+  | dark | `textSecondary` | `#9aa3b2` | `#9ba4b3` | on `surfaceSelected` | 4.49 → 4.55 |
+  | dark | `textTertiary` | `#6f7888` | `#7a8494` | on `surfaceSelected` | 2.57 → 3.02 |
+  | dark | `accent` | `#4c9aff` | `#2676d8` | `textOnAccent` (`#ffffff`) on it | 2.85 → 4.50 |
+
+  - **Light `accent`** stays `#1f6feb`, and the light focus ring gets its own value.
+  - **Dark focus ring** keeps A2's `#4c9aff`, which passes (4.01).
+  - **Dark `accent` alternative.** The owner may prefer to keep A2's `#4c9aff` and use
+    dark text on it instead: `textOnAccent` `#0f172a` gives 6.27.
+- **Not in A2**, so these are this page's own values:
+  - **Mapped from A2:**
+    - `selectionRing` is `focusRing`. A2 tints a provider-colored halo instead.
+    - `markerStroke` is `surfaceSolid`, as A2's markers use it.
+    - `observed` is `coops`, as in A2.
+  - **New values:**
+    - `residual`, `hoverRing` and the motion durations;
+    - the last five `projectPalette` colors (indexes 3 to 7). Indexes 0 and 1 are A2's
+      ADCIRC and D-Flow FM swatches, and index 2 is A2's `tides` color, which has no
+      token of its own here.
+  - **`hwmClasses`** samples A2's five-stop ramp (blue, light blue, gray, salmon, red, per
+    theme) at eight even points in OKLab, because D54 has eight classes where A2 showed
+    five.
+  - **`elevation2`** is twice a card's shadow, as A2's dialogs use. The blur is capped at
+    MultiEffect's 1.0, and A2's menus used 1.6 times.
 - **What the test checks.** Text on the four solid surfaces (`surfaceSolid`,
   `surfaceSunken`, `surfaceHover`, `surfaceSelected`), plus `textOnAccent` on `accent`
   at 4.5:1. The frosted `surface` sits over the blurred map, which no fixed color stands

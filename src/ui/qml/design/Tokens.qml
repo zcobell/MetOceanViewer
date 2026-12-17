@@ -15,8 +15,10 @@ import QtQuick
 // binds it; until then the cards are solid). Each QML engine has its own
 // instance, so a test that sets them leaks nothing into the next one.
 //
-// The contrast test (tests/ui/test_tokens.cpp) computes the WCAG ratios
-// of §6.1 from these values in both themes; change a color, run it.
+// The values are the approved mockup's (style A, revision A2), except
+// where its colors failed the contrast test (tests/ui/test_tokens.cpp,
+// the WCAG ratios of §6.1 in both themes): docs/gui-design.md §6.1 lists
+// each change. Change a color, run that test.
 QtObject {
     id: tokens
 
@@ -29,68 +31,69 @@ QtObject {
 
     // A card's fill: surfaceSolid, or translucent over the blurred map
     // when frosted.
-    readonly property color surface: tokens.frosted ? (tokens.dark ? Qt.rgba(28 / 255, 31 / 255, 37 / 255, 0.72) : Qt.rgba(1, 1, 1, 0.72)) : tokens.surfaceSolid
-    readonly property color surfaceSolid: tokens.dark ? "#1c1f25" : "#ffffff"
-    // Wells inside a card (fields, the window behind the map).
-    readonly property color surfaceSunken: tokens.dark ? "#14161a" : "#f3f5f8"
-    readonly property color surfaceHover: tokens.dark ? "#262a32" : "#eceff3"
-    readonly property color surfaceSelected: tokens.dark ? "#1f3350" : "#e1ebfb"
+    readonly property color surface: tokens.frosted ? Qt.alpha(tokens.surfaceSolid, tokens.dark ? 0.80 : 0.78) : tokens.surfaceSolid
+    readonly property color surfaceSolid: tokens.dark ? "#1b1e24" : "#ffffff"
+    // Fields and segmented tracks; the window behind the map.
+    readonly property color surfaceSunken: tokens.dark ? "#24282f" : "#f2f4f7"
+    readonly property color surfaceHover: tokens.dark ? "#2c313a" : "#e9ecf1"
+    // A segmented control's thumb.
+    readonly property color surfaceSelected: tokens.dark ? "#343a45" : "#ffffff"
     // Behind a modal.
-    readonly property color scrim: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(15 / 255, 18 / 255, 24 / 255, 0.45)
+    readonly property color scrim: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0.06, 0.09, 0.16, 0.32)
 
-    // ---- lines -------------------------------------------------------------
+    // ---- lines (translucent: they darken or lighten what is under them) ---
 
-    readonly property color outline: tokens.dark ? "#353b45" : "#d5dae1"
-    readonly property color outlineStrong: tokens.dark ? "#5d6674" : "#9aa3af"
-    readonly property color divider: tokens.dark ? "#2a2f37" : "#e6e9ee"
+    readonly property color outline: tokens.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0.06, 0.09, 0.16, 0.08)
+    readonly property color outlineStrong: tokens.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0.06, 0.09, 0.16, 0.14)
+    readonly property color divider: tokens.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0.06, 0.09, 0.16, 0.07)
 
     // ---- text --------------------------------------------------------------
 
-    readonly property color textPrimary: tokens.dark ? "#e9ebee" : "#161a20"
-    readonly property color textSecondary: tokens.dark ? "#b3b9c3" : "#4b5361"
+    readonly property color textPrimary: tokens.dark ? "#e8ebf0" : "#0f172a"
+    readonly property color textSecondary: tokens.dark ? "#9ba4b3" : "#5b6475"
     // Non-essential text only: it meets 3:1, not 4.5:1.
-    readonly property color textTertiary: tokens.dark ? "#8a929e" : "#727a87"
-    readonly property color textOnAccent: tokens.dark ? "#0b1424" : "#ffffff"
+    readonly property color textTertiary: tokens.dark ? "#7a8494" : "#808898"
+    readonly property color textOnAccent: "#ffffff"
 
     // ---- accent and state --------------------------------------------------
 
-    readonly property color accent: tokens.dark ? "#6aa9ff" : "#0a5cc9"
-    readonly property color accentSoft: tokens.dark ? "#1f3350" : "#e1ebfb"
-    readonly property color focusRing: tokens.dark ? "#7db6ff" : "#0a5cc9"
-    readonly property color positive: tokens.dark ? "#4cc27c" : "#1b7a3e"
-    readonly property color positiveSoft: tokens.dark ? "#16301f" : "#e3f4e8"
-    readonly property color warning: tokens.dark ? "#f0b04a" : "#9a5800"
-    readonly property color warningSoft: tokens.dark ? "#352914" : "#fdf0dc"
-    readonly property color danger: tokens.dark ? "#ff6e6e" : "#c42b2b"
-    readonly property color dangerSoft: tokens.dark ? "#3a1c1c" : "#fde7e7"
+    readonly property color accent: tokens.dark ? "#2676d8" : "#1f6feb"
+    readonly property color accentSoft: tokens.dark ? Qt.rgba(0.30, 0.60, 1.0, 0.16) : Qt.rgba(0.12, 0.44, 0.92, 0.10)
+    readonly property color focusRing: tokens.dark ? "#4c9aff" : "#1668e3"
+    readonly property color positive: tokens.dark ? "#3fb68b" : "#12805c"
+    readonly property color positiveSoft: tokens.dark ? Qt.rgba(0.25, 0.71, 0.55, 0.14) : "#e5f5ee"
+    readonly property color warning: tokens.dark ? "#e0a33a" : "#b26b00"
+    readonly property color warningSoft: tokens.dark ? Qt.rgba(0.88, 0.64, 0.23, 0.14) : "#fff4e0"
+    readonly property color danger: tokens.dark ? "#f0716b" : "#c4322b"
+    readonly property color dangerSoft: tokens.dark ? Qt.rgba(0.94, 0.44, 0.42, 0.14) : "#fdecea"
 
     // ---- providers (marker fills; 3:1 against the theme's basemap) ---------
 
-    readonly property color coops: tokens.dark ? "#5c9dff" : "#1257c4"
-    readonly property color usgs: tokens.dark ? "#43b97a" : "#1d7a45"
-    readonly property color ndbc: tokens.dark ? "#ff8f4a" : "#b5480f"
+    readonly property color coops: tokens.dark ? "#338ced" : "#0d6dcf"
+    readonly property color usgs: tokens.dark ? "#00a888" : "#007d5d"
+    readonly property color ndbc: tokens.dark ? "#e76624" : "#c24400"
 
     // ---- series (Phase 5) --------------------------------------------------
 
-    readonly property color observed: tokens.dark ? "#6aa9ff" : "#1257c4"
-    readonly property color predicted: tokens.dark ? "#c39bf0" : "#7b3fb8"
+    readonly property color observed: tokens.coops
+    readonly property color predicted: tokens.dark ? "#7d8797" : "#98a1b0"
     readonly property color residual: tokens.dark ? "#ff8f4a" : "#b5480f"
-    readonly property color gridLine: tokens.dark ? "#2a2f37" : "#e6e9ee"
-    readonly property color axisLine: tokens.dark ? "#5d6674" : "#9aa3af"
+    readonly property color gridLine: tokens.dark ? "#30353f" : "#dde1e7"
+    readonly property color axisLine: tokens.dark ? "#3d434e" : "#c9ced6"
 
     // ---- projects (decision 56): view::PaletteSlot indexes this list -------
 
-    readonly property list<color> projectPalette: tokens.dark ? ["#6aa9ff", "#ff8f4a", "#4cc27c", "#c39bf0", "#f06aa8", "#e8c547", "#4fd1d9", "#b0b8c4"] : ["#1257c4", "#c25a12", "#1d7a45", "#7b3fb8", "#b8326e", "#8a6d00", "#0f7f87", "#4b5361"]
+    readonly property list<color> projectPalette: tokens.dark ? ["#e86a9e", "#d28e05", "#9887ef", "#4fd1d9", "#ff8f4a", "#4cc27c", "#b0b8c4", "#6aa9ff"] : ["#d94c8a", "#d99400", "#6a4ce2", "#0f7f87", "#c25a12", "#1d7a45", "#4b5361", "#1257c4"]
 
     // ---- high-water marks (Phase 6): one per class of core::ErrorClasses,
     // lowest first, blue through gray to red (decision 54) -------------------
 
-    readonly property list<color> hwmClasses: ["#2166ac", "#4393c3", "#92c5de", "#b8c4ce", "#d6c0b8", "#f4a582", "#d6604d", "#b2182b"]
+    readonly property list<color> hwmClasses: tokens.dark ? ["#4f8fe8", "#74a9ed", "#8fb6e4", "#8c9db4", "#a99795", "#e3a083", "#ec8968", "#e2654a"] : ["#1f5fbf", "#578ed7", "#85afe1", "#9aabc2", "#bba8a4", "#e6a283", "#e07b59", "#c8452c"]
 
     // ---- map ---------------------------------------------------------------
 
-    readonly property color markerStroke: tokens.dark ? "#0c0c0c" : "#ffffff"
-    readonly property color selectionRing: tokens.accent
+    readonly property color markerStroke: tokens.surfaceSolid
+    readonly property color selectionRing: tokens.focusRing
     readonly property color hoverRing: tokens.dark ? "#b3b9c3" : "#4b5361"
 
     // ---- type (Inter; the application font is Inter at bodySize) ----------
@@ -128,15 +131,16 @@ QtObject {
 
     // Cards.
     readonly property Elevation elevation1: Elevation {
-        blur: 0.4
-        verticalOffset: 1
-        color: tokens.dark ? Qt.rgba(0, 0, 0, 0.5) : Qt.rgba(15 / 255, 18 / 255, 24 / 255, 0.16)
+        blur: 0.9
+        verticalOffset: 6
+        color: tokens.dark ? Qt.rgba(0, 0, 0, 0.55) : Qt.rgba(0.06, 0.09, 0.16, 0.22)
     }
-    // Menus and dialogs.
+    // Menus and dialogs: twice a card's offset; MultiEffect's blur stops
+    // at 1.
     readonly property Elevation elevation2: Elevation {
-        blur: 0.8
-        verticalOffset: 4
-        color: tokens.dark ? Qt.rgba(0, 0, 0, 0.6) : Qt.rgba(15 / 255, 18 / 255, 24 / 255, 0.22)
+        blur: 1.0
+        verticalOffset: 12
+        color: tokens.elevation1.color
     }
 
     // ---- motion (Qt 6.11 has no reduced-motion hint: keep it short) --------
