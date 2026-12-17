@@ -42,7 +42,8 @@ Item {
 }
 )")));
   const QString body = QUtf8StringView{mov::ui::body_font_family}.toString();
-  for (const QString& name : {QStringLiteral("label"), QStringLiteral("text")}) {
+  for (const QString& name :
+       {QStringLiteral("label"), QStringLiteral("text")}) {
     const QQuickItem* const item = harness.find(name);
     INFO(name.toStdString());
     REQUIRE(item != nullptr);
