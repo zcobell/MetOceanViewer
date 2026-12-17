@@ -174,6 +174,7 @@ SELECTION := --station ID[,ID...] | --stations-file F
            | (--bbox W,S,E,N | --near LON,LAT[,KM]) [--type T[,T...]]
 run options: [--catalog FILE] [--partial] [--timeout SECONDS] [--dry-run]
              [--api-key-file FILE] [--max-samples N] [--units metric|english]
+             [--progress[=always|auto|never]]
 ```
 
 **Times.** `--start` and `--end` are ISO 8601 UTC times (`2026-09-01T00:00:00Z`); the end is
@@ -245,6 +246,16 @@ the monthly and yearly archive files; a missing file falls back to the next sour
   columns and wind three; USGS: one a minute, or one a day; NDBC: one row every 10 minutes
   of 14 columns), times the stations. Above `--max-samples` (default 33,554,432, about
   800 MB) the run is a usage error that suggests a shorter range or fewer stations.
+- **Progress** (decisions 43 and 82). `--progress[=WHEN]` writes `fetch: 7 of 12 requests`
+  to standard error each time the count changes: the requests finished (a failed one
+  included) of those known so far, summed over the stations started, so the total grows as
+  stations start (at most four run at once). The last line is written before the run ends; a
+  station that makes no
+  request adds none, and no line follows an interrupt.
+  `WHEN` is `always`, `never`, or `auto`, which a bare `--progress` means: lines only when
+  standard error is a terminal. `always` forces them for a pipe or a log. Without the option
+  there are none. The lines are not diagnostics: `--quiet` and `--diagnostics` do not change
+  them, and standard output is byte-identical with and without the option.
 - `--dry-run` prints the first requests of each station (`ID URL`, one per line) and sends
   nothing. A USGS fetch shows the series lookup only, since its data requests depend on the
   answer; a request that carries the key shows it as `(redacted)`.
@@ -361,8 +372,9 @@ metocean-data: error: data/in.imeds: line 7, column 5: not a number: "2.6x"
 metocean-data: warning: data/in.imeds: rows out of time order were sorted: U1
 ```
 
-With `--diagnostics json`, each line is a JSON object instead:
-`{"severity":"error"|"warning","code","message","subject","count"}`. `code` is a stable token
+With `--diagnostics json`, each diagnostic line is a JSON object instead:
+`{"severity":"error"|"warning","code","message","subject","count"}`. The lines of `fetch
+--progress` (§3; they start with `fetch: `) are not diagnostics and stay plain text. `code` is a stable token
 for scripts: `usage.<error>`, `file.<operation>`, `parse.<error>`, `netcdf.<operation>`,
 `format.<error>`, `warning.<warning>`, `hwm.<error>`, `fetch.<error>` (`fetch.no_data`,
 `fetch.http`, `fetch.deadline_exceeded`, ...), `fetch.<warning>` (`fetch.unit_failed`,

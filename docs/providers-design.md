@@ -2159,8 +2159,8 @@ SELECTION := --station ID… | --stations-file F | --bbox W,S,E,N | --near LON,L
 
 Common: `--catalog FILE`, `--partial`, `--timeout SECONDS`, `--dry-run` (planned URLs,
 no network, key redacted), `--diagnostics text|json`, `--quiet`, `--api-key-file`,
-`--max-samples N`, `--help`, `--version`. `--progress` is deferred to Phase 4
-(decision 43).
+`--max-samples N`, `--help`, `--version`; `fetch` also takes `--progress[=WHEN]`
+(decision 43, docs/cli.md §3).
 
 **CO-OPS product rule table** (Bd SF12; one spelling per observed series):
 

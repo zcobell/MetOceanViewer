@@ -497,6 +497,23 @@ std::expected<std::optional<core::UnitSystem>, UsageError> parse_unit_system(
       });
 }
 
+constexpr std::array<std::string_view, 3> progress_words{"never", "auto",
+                                                         "always"};
+static_assert(static_cast<std::size_t>(ProgressMode::always) + 1 ==
+              progress_words.size());
+// A bare --progress is a word of the option.
+static_assert(std::ranges::contains(progress_words, progress_option.bare));
+
+std::expected<ProgressMode, UsageError> parse_progress(
+    const CommandSpec& command, const Scanned& scanned) {
+  const auto value = scanned.value(progress_option);
+  if (not value) {
+    return ProgressMode::never;
+  }
+  return one_of<ProgressMode>(command, progress_option.name, *value,
+                              progress_words, "always, auto or never");
+}
+
 /// Station netCDF stores the registry's canonical units, which are metric
 /// (docs/station-netcdf.md section 6): English units cannot go there.
 /// `output` is the checked -o, of a dry run too (nullopt: none given).
@@ -957,6 +974,10 @@ std::expected<Action, UsageError> to_fetch(const CommandSpec& command,
   if (not network) {
     return Usage{std::move(network).error()};
   }
+  const auto progress = parse_progress(command, scanned);
+  if (not progress) {
+    return Usage{progress.error()};
+  }
   const auto max_samples = parse_max_samples(command, scanned);
   if (not max_samples) {
     return Usage{max_samples.error()};
@@ -966,7 +987,8 @@ std::expected<Action, UsageError> to_fetch(const CommandSpec& command,
                    .destination = std::move(*destination).destination(),
                    .network = *std::move(network),
                    .max_samples = *max_samples,
-                   .units = *units}};
+                   .units = *units,
+                   .progress = *progress}};
 }
 
 // ---- stations ---------------------------------------------------------------

@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <expected>
@@ -25,6 +27,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <new>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1219,4 +1222,275 @@ TEST_CASE("fetch usgs --api-key-file: the key goes to the transport",
     CHECK(r.log == nullptr);
   }
 #endif
+}
+
+// ---- fetch --progress -------------------------------------------------------
+
+namespace {
+
+/// A script for the one-hour Pensacola water level: a cassette answers each
+/// exchange once, so every run replays a fresh one.
+mov::test::providers::FakeTransport::Script pensacola_script() {
+  return Cassette::load("coops_water_level").script();
+}
+
+/// Two stations that both answer like Pensacola (the second asks the second
+/// cassette, with its own station number put back), or, with `fail_second`,
+/// the second one not found.
+mov::test::providers::FakeTransport::Script two_station_script(
+    bool fail_second = false) {
+  return [first = Cassette::load("coops_water_level").script(),
+          second = Cassette::load("coops_water_level").script(),
+          fail_second](const HttpRequest& r) {
+    const QString url = r.url.toString();
+    if (not url.contains(QStringLiteral("8729841"))) {
+      return first(r);
+    }
+    if (fail_second) {
+      return FakeResponse{.what = FakeAnswer{.status = 404}};
+    }
+    HttpRequest renamed = r;
+    renamed.url = QUrl{QString{url}.replace(QStringLiteral("8729841"),
+                                            QStringLiteral("8729840"))};
+    return second(renamed);
+  };
+}
+
+/// The "fetch: ..." lines of `err`, in order.
+std::vector<std::string> progress_lines(std::string_view err) {
+  std::vector<std::string> lines;
+  for (const auto part : std::views::split(err, '\n')) {
+    const std::string_view line{part.begin(), part.end()};
+    if (line.starts_with("fetch: ")) {
+      lines.emplace_back(line);
+    }
+  }
+  return lines;
+}
+
+/// `err` without its progress lines.
+std::string without_progress(std::string_view err) {
+  std::string rest;
+  for (const auto part : std::views::split(err, '\n')) {
+    const std::string_view line{part.begin(), part.end()};
+    if (not line.empty() and not line.starts_with("fetch: ")) {
+      rest.append(line);
+      rest.push_back('\n');
+    }
+  }
+  return rest;
+}
+
+struct Counts {
+  unsigned done;
+  unsigned total;
+};
+
+/// "fetch: D of T requests" as numbers.
+Counts counts_of(std::string_view line) {
+  constexpr std::string_view head = "fetch: ";
+  constexpr std::string_view mid = " of ";
+  constexpr std::string_view tail = " requests";
+  REQUIRE(line.starts_with(head));
+  REQUIRE(line.ends_with(tail));
+  line.remove_prefix(head.size());
+  line.remove_suffix(tail.size());
+  Counts out{};
+  const auto first =
+      std::from_chars(line.data(), line.data() + line.size(), out.done);
+  REQUIRE(first.ec == std::errc{});
+  std::string_view rest{first.ptr, line.data() + line.size()};
+  REQUIRE(rest.starts_with(mid));
+  rest.remove_prefix(mid.size());
+  const auto second =
+      std::from_chars(rest.data(), rest.data() + rest.size(), out.total);
+  REQUIRE(second.ec == std::errc{});
+  REQUIRE(second.ptr == rest.data() + rest.size());
+  return out;
+}
+
+std::vector<std::string> pensacola_csv(
+    std::initializer_list<std::string> tail) {
+  return with(with(pensacola_hour, {"--catalog", coops_catalog(), "-o", "-",
+                                    "--format", "csv"}),
+              tail);
+}
+
+/// Both stations of `two_pensacolas`, over `start` to `end`, to standard
+/// output.
+std::vector<std::string> two_stations_csv(
+    const std::filesystem::path& catalog,
+    std::initializer_list<std::string> tail,
+    std::string start = "2026-10-01T00:00:00Z",
+    std::string end = "2026-10-01T01:00:00Z") {
+  return with({"fetch", "coops", "--station", "8729840,8729841", "--product",
+               "water_level", "--datum", "MSL", "--start", std::move(start),
+               "--end", std::move(end), "--catalog", catalog.string(), "-o",
+               "-", "--format", "csv"},
+              tail);
+}
+
+}  // namespace
+
+TEST_CASE("fetch --progress=always: lines on standard error, last is n of n",
+          "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  const auto r = QtCli{pensacola_script(), dir.path()}.run(
+      pensacola_csv({"--progress=always"}));
+  INFO(r.err);
+  CHECK(r.code == 0);
+  const auto lines = progress_lines(r.err);
+  REQUIRE(not lines.empty());
+  CHECK(lines.back() == "fetch: 1 of 1 requests");
+  CHECK(std::ranges::adjacent_find(lines) == lines.end());  // each a change
+  CHECK(r.out.find("8729840,Pensacola") != std::string::npos);
+  CHECK(r.out.find("fetch: ") == std::string::npos);
+}
+
+TEST_CASE("fetch --progress: the lines sum the stations",
+          "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  const auto catalog = two_pensacolas(dir.path());
+  const auto r = QtCli{two_station_script(), dir.path()}.run(
+      two_stations_csv(catalog, {"--progress=always"}));
+  INFO(r.err);
+  CHECK(r.code == 0);
+  const auto lines = progress_lines(r.err);
+  REQUIRE(lines.size() >= 2);
+  CHECK(std::ranges::adjacent_find(lines) == lines.end());
+  Counts previous{};
+  bool total_grew = false;
+  for (const auto& line : lines) {
+    const Counts now = counts_of(line);
+    CHECK(now.done >= previous.done);
+    CHECK(now.total >= previous.total);
+    CHECK(now.done <= now.total);
+    total_grew =
+        total_grew or (previous.total != 0 and now.total > previous.total);
+    previous = now;
+  }
+  // Both stations start before either reports: the total goes 1 then 2.
+  CHECK(total_grew);
+  CHECK(lines.back() == "fetch: 2 of 2 requests");
+}
+
+TEST_CASE("fetch --progress --partial: a failed request counts as finished",
+          "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  const auto catalog = two_pensacolas(dir.path());
+  const auto r = QtCli{two_station_script(true), dir.path()}.run(
+      two_stations_csv(catalog, {"--partial", "--progress=always"}));
+  INFO(r.err);
+  CHECK(r.code == 4);
+  const auto lines = progress_lines(r.err);
+  REQUIRE(not lines.empty());
+  // The 404 is a finished request: the count ends at 2 of 2, and the
+  // failure is the exit code and the warning.
+  CHECK(lines.back() == "fetch: 2 of 2 requests");
+  CHECK(r.err.find("warning: station 8729841") != std::string::npos);
+}
+
+TEST_CASE(
+    "fetch --progress: standard output and the other diagnostics are "
+    "unchanged",
+    "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  const auto plain =
+      QtCli{pensacola_script(), dir.path()}.run(pensacola_csv({}));
+  const auto shown = QtCli{pensacola_script(), dir.path()}.run(
+      pensacola_csv({"--progress=always"}));
+  CHECK(plain.code == shown.code);
+  CHECK(not plain.out.empty());
+  CHECK(plain.out == shown.out);
+  CHECK(progress_lines(plain.err).empty());
+  CHECK(not progress_lines(shown.err).empty());
+  CHECK(without_progress(shown.err) == plain.err);
+}
+
+TEST_CASE("fetch --progress: when the lines are written",
+          "[cli][qt][fetch][progress]") {
+  struct Row {
+    std::vector<std::string> option;
+    bool terminal;
+    bool lines;
+  };
+  const auto row = GENERATE(Row{{}, false, false}, Row{{}, true, false},
+                            Row{{"--progress"}, false, false},
+                            Row{{"--progress"}, true, true},
+                            Row{{"--progress=auto"}, false, false},
+                            Row{{"--progress=auto"}, true, true},
+                            Row{{"--progress=never"}, true, false},
+                            Row{{"--progress=always"}, false, true},
+                            Row{{"--progress=always"}, true, true});
+  CAPTURE(row.option, row.terminal);
+  const mov::test::ScratchDir dir;
+  const auto r =
+      QtCli{pensacola_script(), dir.path()}
+          .terminal(row.terminal)
+          .run(row.option.empty() ? pensacola_csv({})
+                                  : pensacola_csv({row.option.front()}));
+  CHECK(r.code == 0);
+  CHECK(progress_lines(r.err).empty() == not row.lines);
+}
+
+TEST_CASE(
+    "fetch --progress=always: --quiet and --diagnostics json do not "
+    "change the lines",
+    "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  const auto reference = QtCli{pensacola_script(), dir.path()}.run(
+      pensacola_csv({"--progress=always"}));
+  const auto quiet = QtCli{pensacola_script(), dir.path()}.run(
+      pensacola_csv({"--progress=always", "--quiet"}));
+  const auto json = QtCli{pensacola_script(), dir.path()}.run(
+      pensacola_csv({"--progress=always", "--diagnostics", "json"}));
+  REQUIRE(not progress_lines(reference.err).empty());
+  CHECK(progress_lines(quiet.err) == progress_lines(reference.err));
+  CHECK(progress_lines(json.err) == progress_lines(reference.err));
+  CHECK(quiet.out == reference.out);
+}
+
+TEST_CASE("fetch --progress: nothing follows an interrupt",
+          "[cli][qt][fetch][progress]") {
+  const mov::test::ScratchDir dir;
+  const auto catalog = two_pensacolas(dir.path());
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+            dir.path()}
+          .interrupt_on_stderr("fetch: ")
+          .settle_exchanges()
+          .run(two_stations_csv(catalog, {"--progress=always"}));
+  INFO(r.err);
+  CHECK(r.code == 130);
+  // The interrupt came from inside the first progress line, with the
+  // second station's {0, 1} still queued: it must not be written.
+  const std::size_t marker = r.err.find(mov::cli::test::interrupt_marker);
+  REQUIRE(marker != std::string::npos);
+  CHECK(not progress_lines(r.err.substr(0, marker)).empty());
+  CHECK(progress_lines(r.err.substr(marker)).empty());
+  CHECK(r.live_after_run == 0);
+}
+
+TEST_CASE("fetch --progress: stations that make no request print nothing",
+          "[cli][qt][fetch][progress]") {
+  // A plan past the unit limit: each job ends inside begin(), with a feed
+  // that never publishes: no line, and each station reached the fetch.
+  const mov::test::ScratchDir dir;
+  const auto catalog = two_pensacolas(dir.path());
+  const mov::providers::NetworkOptions clock{.clock_start =
+                                                 utc("2026-10-16T00:00:00Z")};
+  const auto r =
+      QtCli{[](const HttpRequest&) { return FakeResponse{}; }, dir.path()}
+          .options(clock)
+          .run(two_stations_csv(
+              catalog,
+              {"--interval", "1m", "--max-samples", "1000000000", "--partial",
+               "--progress=always", "--diagnostics", "json"},
+              "1900-01-01T00:00:00Z", "2026-01-01T00:00:00Z"));
+  INFO(r.err);
+  CHECK(r.code == 1);  // --partial, and nothing succeeded
+  CHECK(r.err.find("\"subject\":\"8729840\"") != std::string::npos);
+  CHECK(r.err.find("\"subject\":\"8729841\"") != std::string::npos);
+  CHECK(progress_lines(r.err).empty());
+  CHECK(r.log->requests.empty());
 }

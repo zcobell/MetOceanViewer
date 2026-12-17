@@ -61,6 +61,9 @@ inline constexpr OptionSpec api_key_file_option{.name = "--api-key-file",
                                                 .arity = Arity::value};
 inline constexpr OptionSpec max_samples_option{.name = "--max-samples",
                                                .arity = Arity::value};
+/// `--progress` alone is `--progress=auto`.
+inline constexpr OptionSpec progress_option{
+    .name = "--progress", .arity = Arity::optional_value, .bare = "auto"};
 inline constexpr OptionSpec record_cassette_option{.name = "--record-cassette",
                                                    .arity = Arity::value};
 
@@ -93,6 +96,7 @@ inline constexpr std::array fetch_option_table{station_option,
                                                api_key_file_option,
                                                max_samples_option,
                                                record_cassette_option,
+                                               progress_option,
                                                output_option,
                                                format_option,
                                                units_option};

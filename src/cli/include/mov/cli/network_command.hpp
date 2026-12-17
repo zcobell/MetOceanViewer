@@ -250,6 +250,10 @@ struct DryRun {
 /// each (docs/providers-design.md section 9.2).
 inline constexpr std::uint64_t default_max_samples = std::uint64_t{1} << 25;
 
+/// `fetch --progress[=always|auto|never]`: whether "n of m requests" lines go
+/// to standard error. automatic: only when standard error is a terminal.
+enum class ProgressMode : std::uint8_t { never, automatic, always };
+
 /// `metocean-data fetch coops|usgs|ndbc SELECTION ...`.
 struct FetchCommand {
   FetchTarget target;
@@ -261,6 +265,8 @@ struct FetchCommand {
   /// `--units metric|english` (decision 42): every series converted to the
   /// system's unit of its family; absent, each keeps the provider's unit.
   std::optional<core::UnitSystem> units{};
+  /// `--progress`; absent: never.
+  ProgressMode progress{ProgressMode::never};
   friend bool operator==(const FetchCommand&, const FetchCommand&) = default;
 };
 

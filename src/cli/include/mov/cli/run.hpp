@@ -9,6 +9,7 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <span>
@@ -39,19 +40,36 @@ struct CommandResult {
   bool committed{false};
 };
 
-/// Prints diagnostics in the format and verbosity asked for.
+/// Whether a Reporter writes the progress lines of `fetch --progress`
+/// (start() decides, from the option and the terminal).
+enum class ProgressLines : std::uint8_t { hidden, shown };
+
+/// Prints diagnostics in the format and verbosity asked for, and, when
+/// `ProgressLines::shown`, the progress lines.
 class Reporter {
  public:
   Reporter(DiagnosticsOptions options,
-           std::function<void(std::string_view)> write_stderr)
-      : options_{options}, write_stderr_{std::move(write_stderr)} {}
+           std::function<void(std::string_view)> write_stderr,
+           ProgressLines progress_lines = ProgressLines::hidden)
+      : options_{options},
+        write_stderr_{std::move(write_stderr)},
+        progress_lines_{progress_lines} {}
 
   /// Errors always; warnings unless quiet.
   void report(const Diagnostic& diagnostic) const;
 
+  /// One progress line, newline included, to standard error; nothing when
+  /// hidden. Not a diagnostic: --quiet and --diagnostics do not change it.
+  void progress(std::string_view line) const {
+    if (progress_lines_ == ProgressLines::shown) {
+      write_stderr_(line);
+    }
+  }
+
  private:
   DiagnosticsOptions options_;
   std::function<void(std::string_view)> write_stderr_;
+  ProgressLines progress_lines_;
 };
 
 /// Starts a network command; calls `done` exactly once, with the result.
@@ -79,6 +97,9 @@ struct Services {
   /// loop). Empty in a build without the Qt layers, where those commands
   /// are a usage error (needs_network).
   StartNetwork start_network{};
+  /// Whether standard error is a terminal (`fetch --progress=auto`). Empty:
+  /// no.
+  std::function<bool()> stderr_is_terminal{};
 };
 
 /// One diagnostic as the line `report` writes, newline included:
