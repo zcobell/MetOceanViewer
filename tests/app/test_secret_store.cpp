@@ -189,7 +189,14 @@ struct Fixture {
   SecretStore store;
 };
 
-Secret secret(std::string_view text) { return *Secret::make(text); }
+Secret secret(std::string_view text) { return Secret::make(text).value(); }
+
+// What an optional Secret or ApiKey holds, to compare.
+template <class T>
+std::optional<std::string> revealed(const std::optional<T>& value) {
+  return value.transform(
+      [](const T& v) { return std::string{v.reveal()}; });
+}
 
 template <class T>
 T finished(QFuture<T> future) {
@@ -210,7 +217,7 @@ const QString usgs_account = QStringLiteral("usgs-api-key");
 
 TEST_CASE("Secret: trimmed, not empty, what the file can keep",
           "[app][secret_store]") {
-  CHECK(Secret::make("  k3y \n")->reveal() == "k3y");
+  CHECK(revealed(Secret::make("  k3y \n")) == "k3y");
   CHECK_FALSE(Secret::make(" \t\n"));
   CHECK_FALSE(Secret::make(""));
   CHECK(Secret::make(std::string(Secret::max_bytes, 'k')));
@@ -221,7 +228,7 @@ TEST_CASE("Secret: trimmed, not empty, what the file can keep",
 
 TEST_CASE("A working keychain keeps the secret; no file is written",
           "[app][secret_store]") {
-  Fixture f{FakeKeychain::Mode::working};
+  const Fixture f{FakeKeychain::Mode::working};
   auto none = read_ok(f.store);
   CHECK_FALSE(none.secret);
   CHECK(none.storage == SecretStorage::keychain);
@@ -245,7 +252,7 @@ TEST_CASE("A working keychain keeps the secret; no file is written",
 
 TEST_CASE("Writing to a keychain removes the plain-text copy",
           "[app][secret_store]") {
-  Fixture f{FakeKeychain::Mode::working};
+  const Fixture f{FakeKeychain::Mode::working};
   fs::create_directories(f.file().parent_path());
   REQUIRE(mov::io::write_key_file(f.file(), "old-plain-key"));
   // A key kept in the file while no keychain worked is still found.
@@ -261,7 +268,7 @@ TEST_CASE("Writing to a keychain removes the plain-text copy",
 
 TEST_CASE("Without a keychain the secret goes to an owner-only file (D35)",
           "[app][secret_store]") {
-  Fixture f{FakeKeychain::Mode::unavailable};
+  const Fixture f{FakeKeychain::Mode::unavailable};
   const auto none = read_ok(f.store);
   CHECK_FALSE(none.secret);
   CHECK(none.storage == SecretStorage::file);
@@ -294,7 +301,7 @@ TEST_CASE("Without a keychain the secret goes to an owner-only file (D35)",
 
 TEST_CASE("The fallback file's problems are errors, not secrets",
           "[app][secret_store]") {
-  Fixture f{FakeKeychain::Mode::unavailable};
+  const Fixture f{FakeKeychain::Mode::unavailable};
   fs::create_directories(f.file().parent_path());
   SECTION("white space only is nothing stored") {
     mov::test::write_bytes(f.file(), " \n");
@@ -328,7 +335,7 @@ TEST_CASE("The fallback file's problems are errors, not secrets",
 
 TEST_CASE("A refusing keychain: nothing falls back to the file",
           "[app][secret_store]") {
-  Fixture f{FakeKeychain::Mode::refused};
+  const Fixture f{FakeKeychain::Mode::refused};
   const auto written =
       finished(f.store.write(SecretName::usgs_api_key, secret("k3y")));
   REQUIRE_FALSE(written.has_value());
@@ -349,7 +356,7 @@ TEST_CASE("A refusing keychain: nothing falls back to the file",
 }
 
 TEST_CASE("A keychain that fails a call reports it", "[app][secret_store]") {
-  Fixture f{FakeKeychain::Mode::failed};
+  const Fixture f{FakeKeychain::Mode::failed};
   const SecretError failed{KeychainFailed{.detail = "could not delete"}};
   CHECK(finished(f.store.remove(SecretName::usgs_api_key)).error() == failed);
   CHECK(finished(f.store.read(SecretName::usgs_api_key)).error() == failed);
@@ -360,7 +367,7 @@ TEST_CASE("A keychain that fails a call reports it", "[app][secret_store]") {
 
 TEST_CASE("A keychain that never answers blocks no caller",
           "[app][secret_store]") {
-  Fixture f{FakeKeychain::Mode::hang};
+  const Fixture f{FakeKeychain::Mode::hang};
   auto read = f.store.read(SecretName::usgs_api_key);
   // read() returned at once; the keychain got the call on its thread.
   REQUIRE(
@@ -391,7 +398,7 @@ TEST_CASE("load_usgs_key: the outcomes", "[app][usgs_key]") {
     return finished(mov::app::load_usgs_key(store, time, context, 5s));
   };
 
-  Fixture working{FakeKeychain::Mode::working};
+  const Fixture working{FakeKeychain::Mode::working};
   const auto absent = load(working.store);
   REQUIRE(std::holds_alternative<UsgsKeyAbsent>(absent));
   CHECK(std::get<UsgsKeyAbsent>(absent).storage == SecretStorage::keychain);
@@ -413,7 +420,7 @@ TEST_CASE("load_usgs_key: the outcomes", "[app][usgs_key]") {
         mov::providers::ApiKeyError::not_printable);
   CHECK_FALSE(mov::app::usgs_key_of(unusable));
 
-  Fixture refused{FakeKeychain::Mode::refused};
+  const Fixture refused{FakeKeychain::Mode::refused};
   const auto failed = load(refused.store);
   REQUIRE(std::holds_alternative<UsgsKeyFailed>(failed));
   CHECK(std::holds_alternative<KeychainRefused>(
@@ -426,7 +433,7 @@ TEST_CASE("load_usgs_key: a keychain that does not answer times out",
           "[app][usgs_key][timeout]") {
   mov::test::ManualTime time{start};
   QObject context;
-  Fixture f{FakeKeychain::Mode::hang};
+  const Fixture f{FakeKeychain::Mode::hang};
   auto outcome = mov::app::load_usgs_key(f.store, time, context, 5s);
   REQUIRE(
       mov::test::drive_until([&] { return f.keychain->calls() == 1; }, 10s));
@@ -448,7 +455,7 @@ TEST_CASE("load_usgs_key: a keychain that does not answer times out",
 
 TEST_CASE("load_usgs_key: its context's end cancels it", "[app][usgs_key]") {
   mov::test::ManualTime time{start};
-  Fixture f{FakeKeychain::Mode::hang};
+  const Fixture f{FakeKeychain::Mode::hang};
   QFuture<mov::app::UsgsKeyOutcome> outcome;
   {
     QObject context;
@@ -466,7 +473,7 @@ TEST_CASE("load_usgs_key: its context's end cancels it", "[app][usgs_key]") {
 TEST_CASE("The stored USGS key reaches Network::set_usgs_key",
           "[app][usgs_key]") {
   // The file fallback, as on a Linux desktop without a Secret Service.
-  Fixture f{FakeKeychain::Mode::unavailable};
+  const Fixture f{FakeKeychain::Mode::unavailable};
   REQUIRE(finished(
       f.store.write(SecretName::usgs_api_key, secret("k3y-from-store"))));
   mov::test::ManualTime time{start};
@@ -486,26 +493,30 @@ TEST_CASE("The stored USGS key reaches Network::set_usgs_key",
       usgs.series(mov::test::providers::station<mov::core::provider::Usgs>(
           "USGS-01646500"))));
   REQUIRE(fake.log->requests.size() == 1);
-  const auto& sent = fake.log->requests.front().api_key;
-  REQUIRE(sent.has_value());
-  CHECK(sent->reveal() == "k3y-from-store");
+  CHECK(revealed(fake.log->requests.front().api_key) == "k3y-from-store");
 }
 
 TEST_CASE("No secret reaches a log (PD §8)", "[app][secret_store][logs]") {
   const mov::test::MessageCapture capture;
   {
-    Fixture file{FakeKeychain::Mode::unavailable};
-    Fixture keychain{FakeKeychain::Mode::working};
-    Fixture refused{FakeKeychain::Mode::refused};
+    const Fixture file{FakeKeychain::Mode::unavailable};
+    const Fixture keychain{FakeKeychain::Mode::working};
+    const Fixture refused{FakeKeychain::Mode::refused};
     for (const Fixture* f : {&file, &keychain, &refused}) {
-      static_cast<void>(finished(
-          f->store.write(SecretName::usgs_api_key, secret("k3y-logged"))));
-      static_cast<void>(finished(f->store.read(SecretName::usgs_api_key)));
+      const bool works = f != &refused;
+      const auto written = finished(
+          f->store.write(SecretName::usgs_api_key, secret("k3y-logged")));
+      CHECK(written.has_value() == works);
+      const auto read = finished(f->store.read(SecretName::usgs_api_key));
+      CHECK(read.has_value() == works);
       mov::test::ManualTime time{start};
       QObject context;
-      static_cast<void>(
-          finished(mov::app::load_usgs_key(f->store, time, context, 5s)));
-      static_cast<void>(finished(f->store.remove(SecretName::usgs_api_key)));
+      const auto outcome =
+          finished(mov::app::load_usgs_key(f->store, time, context, 5s));
+      CHECK(mov::app::usgs_key_of(outcome).has_value() == works);
+      const auto removed =
+          finished(f->store.remove(SecretName::usgs_api_key));
+      CHECK(removed.has_value() == works);
     }
   }
   CHECK_FALSE(capture.any_contains("k3y-logged"));

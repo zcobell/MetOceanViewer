@@ -26,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -35,6 +36,7 @@
 #include "mov/app/secret_store.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/providers/api_key.hpp"
 #include "mov/test/env.hpp"
 #include "mov/test/message_capture.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -65,6 +67,14 @@ T finished(QFuture<T> future) {
 }
 
 bool env_set(const char* name) { return mov::test::env(name) == "1"; }
+
+Secret secret(std::string_view text) { return Secret::make(text).value(); }
+
+std::optional<std::string> revealed(const std::optional<mov::providers::ApiKey>& key) {
+  return key.transform([](const mov::providers::ApiKey& k) {
+    return std::string{k.reveal()};
+  });
+}
 
 // The keychain's own answer to a read, on the keychain thread.
 mov::app::KeychainAnswer raw_read(mov::app::Keychain& keychain) {
@@ -124,7 +134,7 @@ TEST_CASE("No keychain backend: the secret goes to the owner-only file",
   CHECK(none->storage == SecretStorage::file);
 
   CHECK(finished(store.write(SecretName::usgs_api_key,
-                             *Secret::make("k3y-no-backend"))) ==
+                             secret("k3y-no-backend"))) ==
         SecretStorage::file);
   CHECK(mov::test::read_bytes(file) == "k3y-no-backend\n");
   CHECK((fs::status(file).permissions() & fs::perms::mask) ==
@@ -137,7 +147,7 @@ TEST_CASE("No keychain backend: the secret goes to the owner-only file",
   REQUIRE(std::holds_alternative<mov::app::UsgsKeyFound>(outcome));
   CHECK(std::get<mov::app::UsgsKeyFound>(outcome).storage ==
         SecretStorage::file);
-  CHECK(mov::app::usgs_key_of(outcome)->reveal() == "k3y-no-backend");
+  CHECK(revealed(mov::app::usgs_key_of(outcome)) == "k3y-no-backend");
 
   REQUIRE(finished(store.remove(SecretName::usgs_api_key)).has_value());
   CHECK_FALSE(fs::exists(file));
@@ -160,7 +170,8 @@ TEST_CASE("A real keychain keeps the secret, and no file is written",
        .fallback_dir = dir / "data"}};
   const auto file = store.fallback_path(SecretName::usgs_api_key);
   // A test entry a failed earlier run left behind.
-  static_cast<void>(finished(store.remove(SecretName::usgs_api_key)));
+  const auto stale = finished(store.remove(SecretName::usgs_api_key));
+  CHECK(stale.has_value());
 
   const auto none = finished(store.read(SecretName::usgs_api_key));
   REQUIRE(none.has_value());
@@ -168,13 +179,13 @@ TEST_CASE("A real keychain keeps the secret, and no file is written",
   CHECK(none->storage == SecretStorage::keychain);
 
   const auto written = finished(
-      store.write(SecretName::usgs_api_key, *Secret::make("k3y-keychain-1")));
+      store.write(SecretName::usgs_api_key, secret("k3y-keychain-1")));
   REQUIRE(written.has_value());
   CHECK(*written == SecretStorage::keychain);
   CHECK_FALSE(fs::exists(file));
   // A second write replaces the first.
   REQUIRE(finished(
-      store.write(SecretName::usgs_api_key, *Secret::make("k3y-keychain-2"))));
+      store.write(SecretName::usgs_api_key, secret("k3y-keychain-2"))));
   const auto read = finished(store.read(SecretName::usgs_api_key));
   REQUIRE(read.has_value());
   CHECK(read->secret == Secret::make("k3y-keychain-2"));
@@ -184,7 +195,7 @@ TEST_CASE("A real keychain keeps the secret, and no file is written",
   QObject context;
   const auto outcome =
       finished(mov::app::load_usgs_key(store, timers, context, 5s));
-  CHECK(mov::app::usgs_key_of(outcome)->reveal() == "k3y-keychain-2");
+  CHECK(revealed(mov::app::usgs_key_of(outcome)) == "k3y-keychain-2");
 
   REQUIRE(finished(store.remove(SecretName::usgs_api_key)).has_value());
   const auto gone = finished(store.read(SecretName::usgs_api_key));
