@@ -27,13 +27,15 @@ namespace mov::app {
 /// handed out stays valid after another replaces it.
 ///
 /// - install() puts a layer built on a worker (build_layer) in place of the
-///   provider's, and emits the provider's *Installed signal: the map glue
-///   (the source), search, favorites and recents rebuild from it.
+///   provider's, and emits installed(source) for C++ (search, favorites
+///   and recents rebuild from it) and the provider's *Installed NOTIFY for
+///   QML (the map's source).
 /// - The shown types start as view::default_shown_types (a session value,
 ///   §4.10) and change through set_shown() or a row's switch.
-/// - The counts are those of the last view set_view() gave (MapCamera's
-///   settled view): recomputed then, for a new layer, and for new shown
-///   types. Each takes O(sqrt(n) + k) on the GUI thread.
+/// - The counts are those of the last box set_count_box() gave
+///   (MapCamera's settled view): all recomputed then and for new shown
+///   types, one provider's for its new layer. Each takes O(sqrt(n) + k) on
+///   the GUI thread.
 ///
 /// Registered for QML by ui as the uncreatable type `StationLayers`. Not
 /// final: QML's registration derives from it.
@@ -56,8 +58,8 @@ class StationLayers : public QObject {
   StationLayers& operator=(StationLayers&&) = delete;
   ~StationLayers() override;
 
-  /// Replaces P's layer with `layer` (not null), recounts, and emits P's
-  /// *Installed signal.
+  /// Replaces P's layer with `layer` (not null), recounts P, and emits
+  /// installed(P::source) and P's *Installed signal.
   template <io::CatalogProvider P>
   void install(SharedLayer<P> layer);
 
@@ -72,18 +74,21 @@ class StationLayers : public QObject {
   /// says whether the station is still there to draw a ring on.
   [[nodiscard]] bool in_catalog(const view::StationRef& ref) const;
 
-  /// The view to count in, the MapCamera's settled box: recounts.
-  void set_view(const core::MercatorBox& box);
+  /// The box to count in, the MapCamera's settled view: recounts.
+  void set_count_box(const core::MercatorBox& box);
 
   [[nodiscard]] core::TypeSet shown() const noexcept { return shown_; }
   /// Shows `shown`: recounts and emits shownChanged(), unless it is shown
   /// already.
   void set_shown(core::TypeSet shown);
 
-  /// The source's counts in the last view; nullopt before a view, or before
-  /// the source's layer, or for a source that is not a catalog provider.
-  [[nodiscard]] std::optional<view::InViewCounts> counts(
-      core::DataSource source) const;
+  /// P's counts in the count box; nullopt before a box or before P's
+  /// layer.
+  template <io::CatalogProvider P>
+  [[nodiscard]] const std::optional<view::InViewCounts>& counts()
+      const noexcept {
+    return counts_[view::network_of<P>];
+  }
 
   [[nodiscard]] StationTypeListModel* rows() noexcept { return &rows_; }
   [[nodiscard]] QString coopsGeoJson() const;
@@ -92,14 +97,19 @@ class StationLayers : public QObject {
   [[nodiscard]] QStringList shownTypes() const;
 
  Q_SIGNALS:
+  /// A provider's layer was installed (C++ consumers).
+  void installed(mov::core::DataSource source);
   void coopsInstalled();
   void usgsInstalled();
   void ndbcInstalled();
   void shownChanged();
 
  private:
-  /// Recounts every installed layer in the view, and updates the rows.
+  /// Recounts every installed layer in the box, and updates the rows.
   void recount();
+  /// Recounts P's layer in the box (no row update).
+  template <io::CatalogProvider P>
+  void recount_one();
 
   std::tuple<SharedLayer<core::provider::Coops>,
              SharedLayer<core::provider::Usgs>,

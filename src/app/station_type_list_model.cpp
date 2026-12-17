@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -36,13 +35,6 @@ constexpr int row_count = static_cast<int>(view::network_rows.size());
 
 }  // namespace
 
-std::size_t network_index(core::DataSource source) noexcept {
-  const auto found = std::ranges::find(view::network_table, source,
-                                       &view::NetworkInfo::source);
-  return static_cast<std::size_t>(
-      std::distance(view::network_table.begin(), found));
-}
-
 StationTypeListModel::StationTypeListModel(core::TypeSet shown,
                                            EditShown on_edit, QObject* parent)
     : QAbstractListModel{parent}, shown_{shown}, on_edit_{std::move(on_edit)} {}
@@ -51,8 +43,7 @@ StationTypeListModel::~StationTypeListModel() = default;
 
 StationTypeListModel::Values StationTypeListModel::values(
     const view::NetworkRow& row) const {
-  const std::optional<view::InViewCounts>& counts =
-      counts_[network_index(row.source)];
+  const std::optional<view::InViewCounts>& counts = counts_[row.network];
   if (row.type) {
     return Values{.shown = shown_.contains(*row.type),
                   .partly_shown = false,
@@ -60,7 +51,7 @@ StationTypeListModel::Values StationTypeListModel::values(
                     return c.of(*row.type);
                   })};
   }
-  const view::Coverage coverage = view::coverage(shown_, row.source);
+  const view::Coverage coverage = view::coverage(shown_, row.source());
   return Values{.shown = coverage == view::Coverage::all,
                 .partly_shown = coverage == view::Coverage::some,
                 .in_view = counts.transform(
@@ -103,7 +94,7 @@ void StationTypeListModel::setShown(int row, bool on) {
   if (row < 0 or row >= row_count) {
     return;
   }
-  on_edit_(view::toggled(
+  on_edit_(view::with_row(
       shown_, view::network_rows[static_cast<std::size_t>(row)], on));
 }
 
@@ -120,7 +111,7 @@ QVariant StationTypeListModel::data(const QModelIndex& index, int role) const {
       view::network_rows[static_cast<std::size_t>(index.row())];
   switch (role) {
     case ProviderRole:
-      return text(core::to_token(row.source));
+      return text(core::to_token(row.source()));
     case TypeRole:
       return row.type ? text(core::to_token(*row.type)) : QString{};
     case LabelRole:

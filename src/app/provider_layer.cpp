@@ -9,6 +9,7 @@
 #include <QtConcurrent/QtConcurrentRun>
 #include <expected>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "mov/core/station.hpp"
@@ -22,12 +23,13 @@ template <io::CatalogProvider P>
 LayerBuild<P> build_layer(
     std::shared_ptr<const io::Catalog<P>> catalog) noexcept {
   auto task = [&catalog]() -> LayerBuild<P> {
-    view::StationPayload payload = view::build_station_payload(*catalog);
-    const QString geojson = QString::fromStdString(payload.geojson());
+    view::BuiltPayload built = view::build_station_payload(*catalog);
+    QString geojson = QString::fromStdString(built.geojson);
+    built.geojson = std::string{};  // freed before the layer is made
     return std::make_shared<const ProviderLayer<P>>(
         ProviderLayer<P>{.catalog = std::move(catalog),
-                         .payload = std::move(payload),
-                         .geojson = geojson});
+                         .payload = std::move(built.payload),
+                         .geojson = std::move(geojson)});
   };
   auto on_throw = [](fetch::Thrown thrown) noexcept -> LayerBuild<P> {
     return std::unexpected{thrown};

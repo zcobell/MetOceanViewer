@@ -12,6 +12,7 @@
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/io/station_catalog.hpp"
 
 /// The Data tab's "Observation networks" (docs/gui-design.md sections 5.2
 /// and 6.6): one row per catalog provider with a switch for all its types,
@@ -31,6 +32,43 @@ inline constexpr std::array network_table{
     NetworkInfo{.source = core::DataSource::usgs, .label = "USGS"},
     NetworkInfo{.source = core::DataSource::ndbc, .label = "NDBC"},
 };
+
+namespace detail {
+
+template <io::CatalogProvider P>
+[[nodiscard]] consteval std::size_t find_network() {
+  const auto* found =
+      std::ranges::find(network_table, P::source, &NetworkInfo::source);
+  return static_cast<std::size_t>(found - network_table.begin());
+}
+
+}  // namespace detail
+
+/// A catalog provider's place in network_table: what per-provider state in
+/// app (a layer, a refresh, a load report) is indexed by.
+template <io::CatalogProvider P>
+inline constexpr std::size_t network_of = detail::find_network<P>();
+
+static_assert(network_of<core::provider::Coops> == 0 and
+                  network_of<core::provider::Usgs> == 1 and
+                  network_of<core::provider::Ndbc> == 2 and
+                  network_table.size() == 3,
+              "every catalog provider is in network_table, in this order");
+
+/// A catalog provider's name as the Data tab, the toasts and the log show
+/// it.
+template <io::CatalogProvider P>
+inline constexpr std::string_view network_label =
+    network_table[network_of<P>].label;
+
+/// Calls `f.template operator()<P>()` for each catalog provider, in
+/// network_table's order.
+template <class F>
+constexpr void for_each_catalog_provider(F&& f) {
+  f.template operator()<core::provider::Coops>();
+  f.template operator()<core::provider::Usgs>();
+  f.template operator()<core::provider::Ndbc>();
+}
 
 /// A station type's name as its Data tab row shows it (the table of
 /// section 5.2).
@@ -55,10 +93,16 @@ inline constexpr std::array network_table{
   return "Fixed stations";
 }
 
-/// One row: a provider's (`type` empty) or one of its types'.
+/// One row: a provider's (`type` empty) or one of its types'. `network` is
+/// the provider's place in network_table (a valid index: the rows come from
+/// network_rows).
 struct NetworkRow {
-  core::DataSource source;
+  std::size_t network;
   std::optional<core::StationType> type;
+
+  [[nodiscard]] constexpr core::DataSource source() const noexcept {
+    return network_table[network].source;
+  }
   friend constexpr bool operator==(const NetworkRow&,
                                    const NetworkRow&) = default;
 };
@@ -69,11 +113,11 @@ inline constexpr auto network_rows = [] {
   std::array<NetworkRow, network_table.size() + core::every_station_type.size()>
       rows{};
   std::size_t i = 0;
-  for (const NetworkInfo& network : network_table) {
-    rows[i++] = NetworkRow{.source = network.source, .type = std::nullopt};
+  for (std::size_t n = 0; n < network_table.size(); ++n) {
+    rows[i++] = NetworkRow{.network = n, .type = std::nullopt};
     for (const core::StationTypeInfo& row : core::station_type_table) {
-      if (row.source == network.source) {
-        rows[i++] = NetworkRow{.source = network.source, .type = row.type};
+      if (row.source == network_table[n].source) {
+        rows[i++] = NetworkRow{.network = n, .type = row.type};
       }
     }
   }
@@ -82,12 +126,7 @@ inline constexpr auto network_rows = [] {
 
 /// The row's label: its type's, or its provider's.
 [[nodiscard]] constexpr std::string_view label(const NetworkRow& row) noexcept {
-  if (row.type) {
-    return label(*row.type);
-  }
-  // Every provider row comes from network_table.
-  return std::ranges::find(network_table, row.source, &NetworkInfo::source)
-      ->label;
+  return row.type ? label(*row.type) : network_table[row.network].label;
 }
 
 /// The provider's types, as a set.
@@ -103,16 +142,7 @@ inline constexpr auto network_rows = [] {
 [[nodiscard]] constexpr core::TypeSet with_types(core::TypeSet shown,
                                                  core::TypeSet types,
                                                  bool on) noexcept {
-  if (on) {
-    return shown | types;
-  }
-  return std::ranges::fold_left(core::every_station_type, core::TypeSet{},
-                                [&](core::TypeSet set, core::StationType t) {
-                                  return shown.contains(t) and
-                                                 not types.contains(t)
-                                             ? set | core::TypeSet{t}
-                                             : set;
-                                });
+  return on ? shown | types : shown - types;
 }
 
 /// How much of a provider the shown types cover: its switch reads on for
@@ -131,25 +161,29 @@ enum class Coverage : std::uint8_t { none, some, all };
 
 /// The shown types after the user flips a row's switch to `on`: a type row
 /// turns its type on or off; a provider row turns all its types on or off.
-[[nodiscard]] constexpr core::TypeSet toggled(core::TypeSet shown,
-                                              const NetworkRow& row,
-                                              bool on) noexcept {
+[[nodiscard]] constexpr core::TypeSet with_row(core::TypeSet shown,
+                                               const NetworkRow& row,
+                                               bool on) noexcept {
   return with_types(
-      shown, row.type ? core::TypeSet{*row.type} : types_of(row.source), on);
+      shown, row.type ? core::TypeSet{*row.type} : types_of(row.source()),
+      on);
 }
 
 namespace detail {
 
 [[nodiscard]] constexpr bool valid_network_rows() noexcept {
   // Each type once, under its own provider's row.
-  std::optional<core::DataSource> current;
+  std::optional<std::size_t> current;
   std::size_t types = 0;
   for (const NetworkRow& row : network_rows) {
+    if (row.network >= network_table.size()) {
+      return false;
+    }
     if (not row.type) {
-      current = row.source;
+      current = row.network;
       continue;
     }
-    if (current != row.source or core::source_of(*row.type) != row.source) {
+    if (current != row.network or core::source_of(*row.type) != row.source()) {
       return false;
     }
     ++types;

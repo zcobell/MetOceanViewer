@@ -3,35 +3,28 @@
 
 #include "mov/app/catalog_refresher.hpp"
 
-#include <QByteArray>
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QObject>
-#include <QString>
 #include <QtCore/QtLogging>
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 
-#include "mov/app/message.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
+#include "mov/app/refresh_outcome.hpp"
+#include "mov/app/refresh_toasts.hpp"
 #include "mov/app/station_layers.hpp"
-#include "mov/app/station_type_list_model.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/to_message.hpp"
-#include "mov/app/toast.hpp"
 #include "mov/core/overloaded.hpp"
-#include "mov/core/station.hpp"
-#include "mov/fetch/error.hpp"
 #include "mov/fetch/steps.hpp"
-#include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/take_finished.hpp"
@@ -45,102 +38,44 @@ using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 
-[[nodiscard]] QString name_of(core::DataSource source) {
-  const std::string_view name =
-      view::label(view::NetworkRow{.source = source, .type = std::nullopt});
-  return QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size()));
-}
-
-[[nodiscard]] QString not_updated(core::DataSource source) {
-  return QStringLiteral("The %1 station list was not updated")
-      .arg(name_of(source));
-}
-
-/// The toast a requested refresh ends in; none for a cancel.
-[[nodiscard]] std::optional<Toast> toast_of(core::DataSource source,
-                                            const RefreshOutcome& outcome) {
-  const auto toast = [](Toast::Kind kind, Message message) {
-    return std::optional<Toast>{Toast{
-        .kind = kind, .message = std::move(message), .origin = std::nullopt}};
-  };
-  return std::visit(
-      core::Overloaded{
-          [&](const RefreshAccepted& a) {
-            Message m{.title = QStringLiteral("The %1 station list was updated")
-                                   .arg(name_of(source)),
-                      .body = QStringLiteral("It has %1 stations; it had %2.")
-                                  .arg(static_cast<qulonglong>(a.stations))
-                                  .arg(static_cast<qulonglong>(a.previous)),
-                      .details = {}};
-            if (not a.write_error) {
-              return toast(Toast::Kind::success, std::move(m));
-            }
-            const Message why = to_message(*a.write_error);
-            m.body += QStringLiteral(
-                " It could not be saved, so the next start uses the old "
-                "list.");
-            m.details = why.body;
-            return toast(Toast::Kind::warning, std::move(m));
-          },
-          [&](const RefreshKept& k) {
-            Message m = to_message(k.problem);
-            m.title = not_updated(source);
-            return toast(Toast::Kind::warning, std::move(m));
-          },
-          [](const RefreshCancelled&) { return std::optional<Toast>{}; },
-          [&](const RefreshStalled&) {
-            return toast(
-                Toast::Kind::warning,
-                Message{.title = not_updated(source),
-                        .body = QStringLiteral(
-                            "No request finished for two minutes, so the "
-                            "refresh was stopped. Try again later."),
-                        .details = {}});
-          },
-          [&](const RefreshLayerFailed& f) {
-            return toast(
-                Toast::Kind::error,
-                Message{
-                    .title = not_updated(source),
-                    .body = QStringLiteral(
-                                "The new list was saved but could not be shown "
-                                "(%1). It is used from the next start.")
-                                .arg(f.thrown == fetch::Thrown::out_of_memory
-                                         ? QStringLiteral("out of memory")
-                                         : QStringLiteral("an internal "
-                                                          "error")),
-                    .details = {}});
-          }},
-      outcome);
+/// P's name for a log line, NUL-terminated (the table's labels are
+/// literals).
+template <io::CatalogProvider P>
+[[nodiscard]] const char* log_name() noexcept {
+  return view::network_label<P>.data();
 }
 
 /// One log line per outcome: the background refreshes are told nowhere
 /// else (Settings › Data sources reads state()).
-void log_outcome(core::DataSource source, const RefreshOutcome& outcome) {
-  const QByteArray name = name_of(source).toUtf8();
+template <io::CatalogProvider P>
+void log_outcome(const RefreshOutcome& outcome) {
+  const char* name = log_name<P>();
   std::visit(
       core::Overloaded{
           [&](const RefreshAccepted& a) {
             qInfo("%s station list refreshed: %llu stations (was %llu)%s",
-                  name.constData(), static_cast<unsigned long long>(a.stations),
+                  name, static_cast<unsigned long long>(a.stations),
                   static_cast<unsigned long long>(a.previous),
                   a.write_error ? ", not saved" : "");
           },
           [&](const RefreshKept& k) {
-            qWarning("%s station list kept: %s", name.constData(),
+            qWarning("%s station list kept: %s", name,
                      qUtf8Printable(to_message(k.problem).body));
           },
           [&](const RefreshCancelled&) {
-            qInfo("%s station list refresh cancelled", name.constData());
+            qInfo("%s station list refresh cancelled", name);
           },
           [&](const RefreshStalled&) {
-            qWarning("%s station list refresh stalled", name.constData());
+            qWarning("%s station list refresh stalled", name);
           },
           [&](const RefreshLayerFailed&) {
-            qWarning("%s station list refreshed but not shown",
-                     name.constData());
+            qWarning("%s station list refreshed but not shown", name);
           }},
       outcome);
+}
+
+[[nodiscard]] constexpr bool refused(RefreshStart r) noexcept {
+  return r == RefreshStart::stopping or r == RefreshStart::no_catalog;
 }
 
 }  // namespace
@@ -149,128 +84,104 @@ CatalogRefresher::CatalogRefresher(providers::CatalogStore& store,
                                    StationLayers& layers,
                                    NotificationListModel& toasts,
                                    TimerSource& timers, QObject* parent)
-    : QObject{parent},
-      store_{&store},
-      layers_{&layers},
-      toasts_{&toasts},
-      slots_{[&] {
-        std::array<Slot, view::network_table.size()> made;
-        for (std::size_t i = 0; i < made.size(); ++i) {
-          Slot& s = made[i];
-          s.source = view::network_table[i].source;
-          s.stall = timers.make_timer(
-              [this, i] { stop(slots_[i], Stopping::stalled); });
-        }
-        return made;
-      }()} {}
+    : QObject{parent}, store_{&store}, layers_{&layers}, toasts_{&toasts} {
+  view::for_each_catalog_provider(
+      [this, &timers]<class P>() { make_slot<P>(timers); });
+}
 
 CatalogRefresher::~CatalogRefresher() = default;
 
-CatalogRefresher::Slot& CatalogRefresher::slot(core::DataSource source) {
-  return slots_[network_index(source)];
-}
-
-const ProviderRefresh& CatalogRefresher::state(core::DataSource source) const {
-  return slots_[network_index(source)].state;
+template <io::CatalogProvider P>
+void CatalogRefresher::make_slot(TimerSource& timers) {
+  Slot<P>& s = slot<P>();
+  s.stall_timer =
+      timers.make_timer([this] { stop(slot<P>(), Stopping::stalled); });
+  s.settle_watcher = std::make_unique<QFutureWatcher<providers::Refreshed<P>>>();
+  QObject::connect(s.settle_watcher.get(), &QFutureWatcherBase::finished, this,
+                   [this] { on_settle_finished<P>(); });
 }
 
 template <io::CatalogProvider P>
-bool CatalogRefresher::refresh(RefreshTrigger trigger) {
-  Slot& s = slot(P::source);
-  if (s.state.running) {
-    if (s.stopping) {
-      return false;
-    }
-    if (trigger == RefreshTrigger::requested and
-        not s.state.running->requested) {
-      s.state.running->requested = true;
+RefreshStart CatalogRefresher::refresh(RefreshTrigger trigger) {
+  const RefreshStart result = start<P>(trigger);
+  if (trigger == RefreshTrigger::requested) {
+    slot<P>().state.last_request = result;
+    if (refused(result)) {
+      qInfo("%s station list: refresh not started (%s)", log_name<P>(),
+            result == RefreshStart::stopping ? "the last one is stopping"
+                                             : "no list is loaded");
       Q_EMIT changed();
     }
-    return true;
+  }
+  return result;
+}
+
+template <io::CatalogProvider P>
+RefreshStart CatalogRefresher::start(RefreshTrigger trigger) {
+  Slot<P>& s = slot<P>();
+  if (s.state.running) {
+    return join(s, trigger);
   }
   const SharedLayer<P>& layer = layers_->layer<P>();
   if (not layer) {
-    return false;
+    return RefreshStart::no_catalog;
   }
   providers::CatalogRefresh<P> refreshing = store_->refresh<P>(layer->catalog);
   const std::uint64_t generation = ++s.generation;
-  s.stop = std::move(refreshing.stop);
+  s.build_stop = std::move(refreshing.stop);
   s.stopping.reset();
-  s.state.running = RefreshRunning{
-      .requested = trigger == RefreshTrigger::requested, .progress = {}};
-  s.watch = refreshing.progress.watch(
+  s.state.running = RefreshRunning{.trigger = trigger, .progress = {}};
+  s.progress_watch = refreshing.progress.watch(
       *this, [this, &s, generation](fetch::Progress progress) {
         on_progress(s, generation, progress);
       });
-  s.stall->start(stall_timeout);
-  auto settle = std::make_unique<QFutureWatcher<providers::Refreshed<P>>>();
-  QObject::connect(
-      settle.get(), &QFutureWatcherBase::finished, this,
-      [this, watcher = settle.get(), generation] {
-        QFuture<providers::Refreshed<P>> settled = watcher->future();
-        if (settled.isCanceled()) {
-          on_canceled(slot(P::source), generation);
-        } else {
-          on_settled<P>(generation, providers::take_finished(settled));
-        }
-      });
-  settle->setFuture(std::move(refreshing.settled));
-  // The previous watcher may be the one whose finished() is being emitted
-  // (a refresh started from a handler of changed()): deleted later.
-  if (s.settle) {
-    s.settle.release()->deleteLater();
-  }
-  s.settle = std::move(settle);
+  s.stall_timer->start(stall_timeout);
+  watch_settle(s, std::move(refreshing.settled));
   Q_EMIT changed();
-  return true;
-}
-
-void CatalogRefresher::refreshNow() {
-  (void)refresh<Coops>(RefreshTrigger::requested);
-  (void)refresh<Usgs>(RefreshTrigger::requested);
-  (void)refresh<Ndbc>(RefreshTrigger::requested);
-}
-
-void CatalogRefresher::cancel() {
-  for (Slot& s : slots_) {
-    if (s.state.running and not s.stopping) {
-      stop(s, Stopping::cancelled);
-    }
-  }
-}
-
-void CatalogRefresher::stop(Slot& s, Stopping why) {
-  if (not s.state.running or s.stopping) {
-    return;
-  }
-  s.stopping = why;
-  s.stall->stop();
-  s.watch = providers::ProgressWatch{};
-  // Stops the build unless it has finished: then the settle's outcome
-  // arrives as usual, else on_canceled.
-  s.stop.cancel();
-  Q_EMIT changed();
-}
-
-void CatalogRefresher::on_progress(Slot& s, std::uint64_t generation,
-                                   fetch::Progress progress) {
-  if (generation != s.generation or not s.state.running or s.stopping) {
-    return;
-  }
-  s.state.running->progress = progress;
-  s.stall->start(stall_timeout);
-  Q_EMIT changed();
+  return RefreshStart::started;
 }
 
 template <io::CatalogProvider P>
-void CatalogRefresher::on_settled(std::uint64_t generation,
-                                  providers::Refreshed<P> refreshed) {
-  Slot& s = slot(P::source);
-  if (generation != s.generation or not s.state.running) {
+RefreshStart CatalogRefresher::join(Slot<P>& s, RefreshTrigger trigger) {
+  if (s.stopping) {
+    return RefreshStart::stopping;
+  }
+  if (trigger == RefreshTrigger::requested and
+      s.state.running->trigger != RefreshTrigger::requested) {
+    s.state.running->trigger = RefreshTrigger::requested;
+    Q_EMIT changed();
+  }
+  return RefreshStart::joined;
+}
+
+template <io::CatalogProvider P>
+void CatalogRefresher::watch_settle(Slot<P>& s,
+                                    QFuture<providers::Refreshed<P>> settled) {
+  // The watcher is idle: the previous settle was delivered before its
+  // refresh could end, and a refresh starts only when none runs.
+  s.settle_watcher->setFuture(std::move(settled));
+}
+
+template <io::CatalogProvider P>
+void CatalogRefresher::on_settle_finished() {
+  Slot<P>& s = slot<P>();
+  QFuture<providers::Refreshed<P>> settled = s.settle_watcher->future();
+  if (not s.state.running) {
     return;
   }
-  s.stall->stop();
-  s.watch = providers::ProgressWatch{};
+  stop_watching(s);
+  if (settled.isCanceled()) {
+    finish(s, s.stopping == Stopping::stalled
+                  ? RefreshOutcome{RefreshStalled{}}
+                  : RefreshOutcome{RefreshCancelled{}});
+    return;
+  }
+  on_settled(s, providers::take_finished(settled));
+}
+
+template <io::CatalogProvider P>
+void CatalogRefresher::on_settled(Slot<P>& s,
+                                  providers::Refreshed<P> refreshed) {
   if (not refreshed.outcome) {
     finish(s, RefreshKept{.problem = std::move(refreshed.outcome.error())});
     return;
@@ -279,48 +190,81 @@ void CatalogRefresher::on_settled(std::uint64_t generation,
   const SharedLayer<P>& current = layers_->layer<P>();
   const std::size_t previous = current ? current->catalog->size() : 0;
   const std::size_t stations = accepted.catalog->size();
-  // The layer is built on the pool; the refresh stays under way until it
-  // is installed, so no other refresh of P starts in between.
+  // Installing: the refresh stays under way until the layer is in, so no
+  // other refresh of P starts in between.
+  s.state.running->phase = RefreshPhase::installing;
+  Q_EMIT changed();
   build_layer_on_pool<P>(std::move(accepted.catalog))
-      .then(this, [this, generation, previous, stations,
+      .then(this, [this, generation = s.generation, previous, stations,
                    write_error = std::move(accepted.write_error)](
                       QFuture<LayerBuild<P>> built) mutable {
-        Slot& slot_now = slot(P::source);
-        if (generation != slot_now.generation) {
+        Slot<P>& now = slot<P>();
+        if (not is_current(now, generation)) {
           return;
         }
         LayerBuild<P> layer = providers::take_finished(built);
         if (not layer) {
-          finish(slot_now, RefreshLayerFailed{.thrown = layer.error()});
+          finish(now, RefreshLayerFailed{.thrown = layer.error()});
           return;
         }
         layers_->install<P>(std::move(*layer));
-        finish(slot_now,
-               RefreshAccepted{.stations = stations,
-                               .previous = previous,
-                               .write_error = std::move(write_error)});
+        finish(now, RefreshAccepted{.stations = stations,
+                                    .previous = previous,
+                                    .write_error = std::move(write_error)});
       });
 }
 
-void CatalogRefresher::on_canceled(Slot& s, std::uint64_t generation) {
-  if (generation != s.generation or not s.state.running) {
+template <io::CatalogProvider P>
+void CatalogRefresher::on_progress(Slot<P>& s, std::uint64_t generation,
+                                   fetch::Progress progress) {
+  if (not is_current(s, generation) or s.stopping) {
     return;
   }
-  s.stall->stop();
-  s.watch = providers::ProgressWatch{};
-  finish(s, s.stopping == Stopping::stalled
-                ? RefreshOutcome{RefreshStalled{}}
-                : RefreshOutcome{RefreshCancelled{}});
+  // Any change restarts the stall: a request done, or body bytes.
+  s.state.running->progress = progress;
+  s.stall_timer->start(stall_timeout);
+  Q_EMIT changed();
 }
 
-void CatalogRefresher::finish(Slot& s, RefreshOutcome outcome) {
-  const bool requested = s.state.running and s.state.running->requested;
+void CatalogRefresher::refreshNow() {
+  view::for_each_catalog_provider(
+      [this]<class P>() { (void)refresh<P>(RefreshTrigger::requested); });
+}
+
+void CatalogRefresher::cancel() {
+  view::for_each_catalog_provider(
+      [this]<class P>() { stop(slot<P>(), Stopping::cancelled); });
+}
+
+template <io::CatalogProvider P>
+void CatalogRefresher::stop(Slot<P>& s, Stopping why) {
+  if (not s.state.running or s.stopping) {
+    return;
+  }
+  s.stopping = why;
+  stop_watching(s);
+  // Stops the build unless it has finished: then the settle's value
+  // arrives as usual, else its cancel.
+  s.build_stop.cancel();
+  Q_EMIT changed();
+}
+
+template <io::CatalogProvider P>
+void CatalogRefresher::stop_watching(Slot<P>& s) {
+  s.stall_timer->stop();
+  s.progress_watch = providers::ProgressWatch{};
+}
+
+template <io::CatalogProvider P>
+void CatalogRefresher::finish(Slot<P>& s, RefreshOutcome outcome) {
+  const bool requested =
+      s.state.running and s.state.running->trigger == RefreshTrigger::requested;
   s.state.running.reset();
   s.stopping.reset();
-  s.stop = providers::RefreshStop{};
-  log_outcome(s.source, outcome);
+  s.build_stop = providers::RefreshStop{};
+  log_outcome<P>(outcome);
   if (requested) {
-    if (auto toast = toast_of(s.source, outcome)) {
+    if (auto toast = refresh_toast(view::network_label<P>, outcome)) {
       toasts_->post(*std::move(toast));
     }
   }
@@ -328,33 +272,53 @@ void CatalogRefresher::finish(Slot& s, RefreshOutcome outcome) {
   Q_EMIT changed();
 }
 
+template <class F>
+void CatalogRefresher::for_each_requested(F f) const {
+  std::apply(
+      [&f](const auto&... s) {
+        const auto visit = [&f](const auto& one) {
+          if (one.state.running and
+              one.state.running->trigger == RefreshTrigger::requested) {
+            f(one.stopping.has_value(), *one.state.running);
+          }
+        };
+        (visit(s), ...);
+      },
+      slots_);
+}
+
 bool CatalogRefresher::refreshing() const noexcept {
-  return std::ranges::any_of(
-      slots_, [](const Slot& s) { return s.state.running.has_value(); });
+  bool any = false;
+  for_each_requested([&any](bool, const RefreshRunning&) { any = true; });
+  return any;
+}
+
+bool CatalogRefresher::stopping() const noexcept {
+  bool any = false;
+  for_each_requested([&any](bool is_stopping, const RefreshRunning&) {
+    any = any or is_stopping;
+  });
+  return any;
 }
 
 int CatalogRefresher::progressDone() const noexcept {
   int done = 0;
-  for (const Slot& s : slots_) {
-    if (s.state.running and s.state.running->progress) {
-      done += static_cast<int>(s.state.running->progress->done);
-    }
-  }
+  for_each_requested([&done](bool, const RefreshRunning& r) {
+    done += r.progress ? static_cast<int>(r.progress->done) : 0;
+  });
   return done;
 }
 
 int CatalogRefresher::progressTotal() const noexcept {
   int total = 0;
-  for (const Slot& s : slots_) {
-    if (s.state.running and s.state.running->progress) {
-      total += static_cast<int>(s.state.running->progress->total);
-    }
-  }
+  for_each_requested([&total](bool, const RefreshRunning& r) {
+    total += r.progress ? static_cast<int>(r.progress->total) : 0;
+  });
   return total;
 }
 
-template bool CatalogRefresher::refresh<Coops>(RefreshTrigger);
-template bool CatalogRefresher::refresh<Usgs>(RefreshTrigger);
-template bool CatalogRefresher::refresh<Ndbc>(RefreshTrigger);
+template RefreshStart CatalogRefresher::refresh<Coops>(RefreshTrigger);
+template RefreshStart CatalogRefresher::refresh<Usgs>(RefreshTrigger);
+template RefreshStart CatalogRefresher::refresh<Ndbc>(RefreshTrigger);
 
 }  // namespace mov::app

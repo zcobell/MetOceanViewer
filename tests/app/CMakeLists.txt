@@ -18,6 +18,7 @@ mov_add_test(
         test_message.cpp
         test_netcdf_queue.cpp
         test_notification_list_model.cpp
+        test_refresh_toasts.cpp
         test_selection.cpp
         test_settings.cpp
         test_station_layers.cpp

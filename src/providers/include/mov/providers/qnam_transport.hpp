@@ -44,9 +44,6 @@ class QnamTransport final : public Transport {
   QnamTransport& operator=(QnamTransport&&) = delete;
   ~QnamTransport() override;
 
-  [[nodiscard]] Exchange start(HttpRequest request, QObject* receiver,
-                               Done done) override;
-
   /// Replies that exist (not yet deleted): 0 once every exchange is over
   /// and the deferred deletions ran (the B23 test).
   [[nodiscard]] std::size_t live_replies() const noexcept;
@@ -54,6 +51,9 @@ class QnamTransport final : public Transport {
   [[nodiscard]] const QObject& manager() const noexcept;
 
  private:
+  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver,
+                              Done done, Received received) override;
+
   fetch::ExchangeLimits limits_;
   std::unique_ptr<QNetworkAccessManager> manager_;
   std::shared_ptr<std::size_t> live_;

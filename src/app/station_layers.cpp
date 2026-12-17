@@ -53,7 +53,9 @@ StationLayers::~StationLayers() = default;
 template <io::CatalogProvider P>
 void StationLayers::install(SharedLayer<P> layer) {
   std::get<SharedLayer<P>>(layers_) = std::move(layer);
-  recount();
+  recount_one<P>();
+  rows_.update(shown_, counts_);
+  Q_EMIT installed(P::source);
   if constexpr (std::same_as<P, Coops>) {
     Q_EMIT coopsInstalled();
   } else if constexpr (std::same_as<P, Usgs>) {
@@ -78,7 +80,7 @@ bool StationLayers::in_catalog(const view::StationRef& ref) const {
       ref);
 }
 
-void StationLayers::set_view(const core::MercatorBox& box) {
+void StationLayers::set_count_box(const core::MercatorBox& box) {
   box_ = box;
   recount();
 }
@@ -92,26 +94,17 @@ void StationLayers::set_shown(core::TypeSet shown) {
   Q_EMIT shownChanged();
 }
 
-std::optional<view::InViewCounts> StationLayers::counts(
-    core::DataSource source) const {
-  const std::size_t i = network_index(source);
-  return i < counts_.size() ? counts_[i] : std::nullopt;
+template <io::CatalogProvider P>
+void StationLayers::recount_one() {
+  const SharedLayer<P>& l = layer<P>();
+  counts_[view::network_of<P>] =
+      l and box_
+          ? std::optional{view::count_in_view(l->payload, *box_, shown_)}
+          : std::nullopt;
 }
 
 void StationLayers::recount() {
-  std::apply(
-      [this](const auto&... layer) {
-        const auto count = [this](const auto& l) {
-          using P = typename std::remove_cvref_t<decltype(*l)>::Provider;
-          std::optional<view::InViewCounts>& slot =
-              counts_[network_index(P::source)];
-          slot = l and box_ ? std::optional{view::count_in_view(l->payload,
-                                                                *box_, shown_)}
-                            : std::nullopt;
-        };
-        (count(layer), ...);
-      },
-      layers_);
+  view::for_each_catalog_provider([this]<class P>() { recount_one<P>(); });
   rows_.update(shown_, counts_);
 }
 

@@ -90,7 +90,7 @@ mov_add_test(
     mov_ui_tests
     GUI
     SOURCES main.cpp test_main_window.cpp bench_catalog_refresh.cpp
-    LIBRARIES mov::ui Qt6::Quick Qt6::Location
+    LIBRARIES mov::ui mov::test_providers Qt6::Quick Qt6::Location
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
 target_compile_definitions(mov_ui_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")

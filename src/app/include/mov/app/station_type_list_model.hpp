@@ -22,14 +22,10 @@
 
 namespace mov::app {
 
-/// Each catalog provider's counts in view, in view::network_table's order;
+/// Each catalog provider's counts in view, indexed by view::network_of<P>;
 /// nullopt while not known (no layer installed, or no view settled yet).
 using NetworkCounts =
     std::array<std::optional<view::InViewCounts>, view::network_table.size()>;
-
-/// The position of a catalog provider in view::network_table (and in
-/// NetworkCounts); the table's size for a source that is not in it.
-[[nodiscard]] std::size_t network_index(core::DataSource source) noexcept;
 
 /// The Data tab's "Observation networks" rows (docs/gui-design.md §6.6):
 /// the rows of view::network_rows, each provider with its switch and its
@@ -58,6 +54,10 @@ class StationTypeListModel : public QAbstractListModel {
     PartlyShownRole,
     /// Stations in view: of the type; for a provider, the stations drawn
     /// (each once). Undefined in QML while the count is not known.
+    /// A type row counts its type's stations even while its switch is off
+    /// (what switching it on would draw). A provider row is not the sum of
+    /// its type rows: a station with two types counts once, and only if a
+    /// shown type draws it.
     InViewRole,
     /// Whether InViewRole is known: the layer is installed and a view has
     /// settled.
@@ -79,7 +79,7 @@ class StationTypeListModel : public QAbstractListModel {
   void update(core::TypeSet shown, const NetworkCounts& counts);
 
   /// The user flipped the switch of `row` to `on`: passes the shown types
-  /// that makes (view::toggled) to the editor. An index that is not a row
+  /// that makes (view::with_row) to the editor. An index that is not a row
   /// is ignored.
   Q_INVOKABLE void setShown(int row, bool on);
 

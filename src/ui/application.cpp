@@ -40,7 +40,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .catalogs = services_.catalogs(),
           .network = services_.network(),
           // Until the keychain (W-K) joins AppServices.
-          .read_usgs_key = app::no_usgs_key,
+          .usgs_key_step = app::no_usgs_key,
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);

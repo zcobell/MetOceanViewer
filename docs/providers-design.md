@@ -1774,6 +1774,14 @@ of it), targets, parts, results. No `QObject` pointer and no job reference cross
   watch hears no change after it.
 - Progress is advisory: a delivery that cannot allocate (`std::bad_alloc` while queueing
   the call) is dropped, not fatal (`ProgressFeed::publish` is `noexcept`).
+- **Bytes** (G6). `fetch::Progress::received_bytes` counts the body bytes received over
+  every exchange of the fetch, decompressed, monotone. The machine leaves it 0; the job
+  fills it in. The transport reports each read through `Transport::start`'s `received`
+  callback (on the receiver's thread, never after `done`), and the job publishes the count
+  once per 64 KiB crossed, keeping the units as they were. A unit change carries the count
+  along. So a watchdog can restart on any change and still tell a 21 MB USGS page on a
+  slow link from a stalled refresh (`app::CatalogRefresher`'s stall). A transport that
+  reports no bytes (`FakeTransport` unless `receive()` is called) leaves it 0.
 - `CatalogRefresh::progress` is the view of the refresh's build head, taken before the
   settle (§6.7); the settle reports no progress of its own.
 
@@ -1973,8 +1981,11 @@ organization and application names, so they share it.
   copied; null ends the process). `CatalogRefresh{RefreshStop stop; ProgressView progress;
   QFuture<Refreshed<P>> settled}`: `progress` is the build's, read-only (§6.4); the owner stops a refresh with `stop.cancel()`,
   which cancels the build's job (a Network-thread head, finished or not checked as for
-  `KeptChain`), and then `settled` finishes cancelled; it consumes `settled` with
-  `then(context, f)` and never cancels it. `RefreshStop` is move-only and has only
+  `KeptChain`), and then `settled` finishes cancelled. It never cancels `settled`; it
+  watches its value or its cancel with a `QFutureWatcher` it owns, as
+  `app::CatalogRefresher` does, never with `then(context, f).onCanceled(context, g)`:
+  Qt 6.11.3 runs `g` on the context while it is being destroyed (`docs/gui-design.md`
+  §3.4). `RefreshStop` is move-only and has only
   `cancel()`, so the build cannot be read or chained on. A cancel after the build
   finished stops nothing: the settle runs on, writes the cache, and its outcome
   arrives (§6.4; `docs/gui-design.md` §4.5).

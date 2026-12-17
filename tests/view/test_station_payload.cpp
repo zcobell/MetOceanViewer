@@ -26,6 +26,7 @@
 #include "mov/test/fixture.hpp"
 #include "mov/view/station_payload.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/test/catalogs.hpp"
 #include "view_test_support.hpp"
 
 namespace {
@@ -47,14 +48,7 @@ view::StationRef ref(std::string_view id) {
   return view::CatalogRef<P>{.id = *made};
 }
 
-/// The catalog file's text around its stations.
-std::string catalog_text(std::string_view provider, std::string_view stations) {
-  return std::string{
-             R"({"format":"metoceanviewer-stations","version":"1.0","provider":")"} +
-         std::string{provider} +
-         R"(","generated":"2026-10-15T12:00:00Z","sources":[],"stations":[)" +
-         std::string{stations} + "]}";
-}
+using mov::test::catalog_text;
 
 /// Whether the payload holds the station `i` the way its catalog entry
 /// describes it: the same position in the GeoJSON and in the index, the
@@ -102,8 +96,9 @@ void check_station(const view::StationPayload& payload, const Json& feature,
 /// type, in catalog order.
 template <class P>
 void check_invariant(const io::Catalog<P>& catalog) {
-  const view::StationPayload payload = view::build_station_payload(catalog);
-  const Json doc = Json::parse(payload.geojson());
+  const view::BuiltPayload built = view::build_station_payload(catalog);
+  const view::StationPayload& payload = built.payload;
+  const Json doc = Json::parse(built.geojson);
   REQUIRE(doc.at("type") == "FeatureCollection");
   const Json& features = doc.at("features");
 
@@ -140,10 +135,11 @@ TEST_CASE("a CO-OPS payload holds the stations that have a type",
 {"id":"8410000","name":"Subordinate","lon":-67,"lat":44.9,"coops":{"predictions":"hilo_only"}},
 {"id":"8400000","name":"Nothing","lon":-68,"lat":44,"coops":{}})"));
   REQUIRE(catalog.size() == 5);
-  const auto payload = view::build_station_payload(catalog);
+  const auto built = view::build_station_payload(catalog);
+  const view::StationPayload& payload = built.payload;
   // In catalog (id) order, without the two stations that have no type.
   CHECK(
-      payload.geojson() ==
+      built.geojson ==
       R"({"type":"FeatureCollection","features":[)"
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-66.982,44.904]},"properties":{"predictions":true}},)"
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-74.044831,40.606224]},"properties":{"air_gap":true}},)"
@@ -166,9 +162,8 @@ TEST_CASE("an NDBC payload: buoys and fixed stations", "[view][payload]") {
       R"({"id":"41001","name":"a","lon":-72.317,"lat":34.724,"ndbc":{"platform_type":"buoy"}},
 {"id":"BURL1","name":"b","lon":-89.428,"lat":28.905,"ndbc":{"platform_type":"fixed"}},
 {"id":"TPLM2","name":"c","lon":-76.436,"lat":38.899,"ndbc":{}})"));
-  const auto payload = view::build_station_payload(catalog);
   CHECK(
-      payload.geojson() ==
+      view::build_station_payload(catalog).geojson ==
       R"({"type":"FeatureCollection","features":[)"
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-72.317,34.724]},"properties":{"buoy":true}},)"
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-89.428,28.905]},"properties":{"fixed":true}},)"
@@ -178,11 +173,11 @@ TEST_CASE("an NDBC payload: buoys and fixed stations", "[view][payload]") {
 
 TEST_CASE("an empty catalog makes an empty payload", "[view][payload]") {
   const auto catalog = catalog_from_text<Ndbc>(catalog_text("ndbc", ""));
-  const auto payload = view::build_station_payload(catalog);
-  CHECK(payload.geojson() == R"({"type":"FeatureCollection","features":[]})");
-  CHECK(payload.size() == 0);
-  CHECK(payload.index().empty());
-  CHECK(payload == view::build_station_payload(catalog));
+  const auto built = view::build_station_payload(catalog);
+  CHECK(built.geojson == R"({"type":"FeatureCollection","features":[]})");
+  CHECK(built.payload.size() == 0);
+  CHECK(built.payload.index().empty());
+  CHECK(built == view::build_station_payload(catalog));
 }
 
 TEST_CASE("a USGS site that is not current is active: false",
@@ -218,8 +213,7 @@ TEST_CASE("a USGS site that is not current is active: false",
                    series("00000000000000000000000000000005", "2026-10-14")) +
           "," + site("USGS-05", -94, "")));
   REQUIRE(catalog.size() == 5);
-  const auto payload = view::build_station_payload(catalog);
-  const Json doc = Json::parse(payload.geojson());
+  const Json doc = Json::parse(view::build_station_payload(catalog).geojson);
   const auto properties = [&doc](std::size_t i) {
     return doc.at("features").at(i).at("properties");
   };

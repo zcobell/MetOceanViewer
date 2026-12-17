@@ -16,12 +16,19 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <utility>
 
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
+#include "mov/app/app_state.hpp"
+#include "mov/app/catalog_startup.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/station.hpp"
+#include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -135,6 +142,11 @@ TEST_CASE("The main window renders its map with MapLibre") {
   REQUIRE_FALSE(again.has_value());
   CHECK(again.error().contains(QStringLiteral("loaded already")));
   wait_for_map(window);
+  // Main.qml reports the view once the map is ready: the camera has one
+  // without a pan.
+  CHECK(mov::test::drive_until(
+      [&root] { return root.state().mapCamera()->current().has_value(); },
+      5s));
 
   // Sample from mapReady on. With this static style MapLibre draws the
   // colour on its first frames, but the re-render the Location plugin
@@ -155,6 +167,57 @@ TEST_CASE("The main window renders its map with MapLibre") {
     UNSCOPED_INFO("frame saved to " << path.toStdString());
   }
   CHECK(rendered);
+}
+
+// No catalog is loaded and no request sent before the window's first frame
+// (docs/gui-design.md §4.5, P14); after it, the three layers come in.
+TEST_CASE("The catalogs start after the main window's first frame",
+          "[startup]") {
+  mov::test::require_maplibre_provider();
+
+  const mov::test::ScratchDir dir;
+  auto options = mov::app::AppServicesOptions::in_directory(dir.path());
+  auto log = std::make_shared<std::shared_ptr<mov::test::providers::FakeLog>>();
+  options.transport = [log] {
+    auto transport = std::make_unique<mov::test::providers::FakeTransport>(
+        [](const mov::test::providers::HttpRequest&) {
+          return mov::test::providers::FakeResponse{
+              .what = mov::fetch::TransportErrc::host_not_found};
+        });
+    *log = transport->log();
+    return transport;
+  };
+  mov::ui::CompositionRoot root{std::move(options)};
+  REQUIRE(*log != nullptr);
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const QString style =
+      QUrl::fromLocalFile(
+          QString::fromStdString(
+              mov::test::fixture("ui/background-style.json").generic_string()))
+          .toString();
+  const auto loaded =
+      root.load_main_window({{QStringLiteral("basemapStyle"), style}});
+  REQUIRE(loaded.has_value());
+  QQuickWindow& window = **loaded;
+  root.start_catalogs_when_shown(window);
+
+  // No frame yet: the event loop has not turned.
+  const mov::app::CatalogStartup& startup = root.state().catalog_startup();
+  mov::app::StationLayers& layers = *root.state().stationLayers();
+  CHECK(not startup.is_ready());
+  CHECK(not startup.load_report<mov::core::provider::Coops>().has_value());
+  CHECK(not startup.load_report<mov::core::provider::Usgs>().has_value());
+  CHECK(not startup.load_report<mov::core::provider::Ndbc>().has_value());
+  CHECK((*log)->requests.empty());
+
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return layers.layer<mov::core::provider::Coops>() and
+               layers.layer<mov::core::provider::Usgs>() and
+               layers.layer<mov::core::provider::Ndbc>();
+      },
+      60s));
+  CHECK(mov::test::drive_until([&] { return startup.is_ready(); }, 30s));
 }
 
 // For a human to look at, not a gate on the basemap: with the default

@@ -7,8 +7,11 @@
 // QnamTransport, which reads the reply on the GUI thread, against
 // tools/bench/catalog_refresh/serve_usgs_catalog.py in another process (a
 // page of every site and series of the snapshot, 21 MB). Reported per
-// phase: the intervals between the GUI thread's frames (afterAnimating) and
-// the longest time the GUI thread's event loop did not turn. Phases: idle;
+// phase: the intervals between the GUI thread's frames (afterAnimating),
+// the longest time the GUI thread's event loop did not turn, and the
+// longest single event dispatch on the GUI thread with its receiver's class
+// and event type (TimedApplication's notify()). Also reported: the render
+// loop that ran, as the thread frameSwapped came from. Phases: idle;
 // the refresh, from its start to its layer's install and 500 ms after; and,
 // for contrast, the USGS layer built on the GUI thread (what G6 does not
 // do). No duration is asserted. The numbers: docs/gui-design.md §4.5. Run:
@@ -28,10 +31,12 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QString>
+#include <QThread>
 #include <QTimer>
 #include <QUrl>
 #include <QtEnvironmentVariables>
 #include <algorithm>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
@@ -58,6 +63,7 @@
 #include "mov/providers/transport.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "timed_application.hpp"
 
 namespace {
 
@@ -69,16 +75,18 @@ using Ms = std::chrono::duration<double, std::milli>;
 class LocalTransport final : public mov::providers::Transport {
  public:
   explicit LocalTransport(QUrl base) : base_{std::move(base)} {}
-  [[nodiscard]] mov::providers::Exchange start(
-      mov::providers::HttpRequest request, QObject* receiver,
-      Done done) override {
+
+ private:
+  [[nodiscard]] mov::providers::Exchange open(
+      mov::providers::HttpRequest request, QObject* receiver, Done done,
+      Received received) override {
     request.url.setScheme(base_.scheme());
     request.url.setHost(base_.host());
     request.url.setPort(base_.port());
-    return inner_.start(std::move(request), receiver, std::move(done));
+    return inner_.start(std::move(request), receiver, std::move(done),
+                        std::move(received));
   }
 
- private:
   QUrl base_;
   mov::providers::QnamTransport inner_;
 };
@@ -96,12 +104,38 @@ class FrameLog {
     QObject::connect(&heartbeat_, &QTimer::timeout, &heartbeat_,
                      [this] { beats_.push_back(clock_.nsecsElapsed()); });
     heartbeat_.start();
+    // Where frames are swapped: the GUI thread (basic loop) or a render
+    // thread (threaded loop).
+    QObject::connect(
+        &window, &QQuickWindow::frameSwapped, &window,
+        [this, gui = QThread::currentThread()] {
+          (QThread::currentThread() == gui ? swaps_on_gui_ : swaps_elsewhere_)
+              .fetch_add(1);
+        },
+        Qt::DirectConnection);
+    mov::test::TimedApplication::start_timing();
+  }
+
+  FrameLog(const FrameLog&) = delete;
+  FrameLog& operator=(const FrameLog&) = delete;
+  FrameLog(FrameLog&&) = delete;
+  FrameLog& operator=(FrameLog&&) = delete;
+  ~FrameLog() { (void)mov::test::TimedApplication::stop_timing(); }
+
+  /// "gui", "render" or "mixed": the threads frameSwapped came from.
+  [[nodiscard]] std::string render_thread() const {
+    const bool gui = swaps_on_gui_.load() > 0;
+    const bool other = swaps_elsewhere_.load() > 0;
+    return gui and other ? "mixed" : gui ? "gui" : other ? "render" : "none";
   }
 
   [[nodiscard]] qint64 now() const { return clock_.nsecsElapsed(); }
 
-  /// The frame intervals and the loop's stalls between `from` and `to`.
+  /// The frame intervals and the loop's stalls between `from` and `to`,
+  /// and the longest dispatch since the last report (or the log's start).
   void report(const std::string& phase, qint64 from, qint64 to) const {
+    const auto longest = mov::test::TimedApplication::stop_timing();
+    mov::test::TimedApplication::start_timing();
     const auto intervals = gaps(frames_, from, to);
     const auto stalls = gaps(beats_, from, to);
     const auto pct = [](const std::vector<double>& v, double p) {
@@ -120,11 +154,16 @@ class FrameLog {
         "{{\"phase\":\"{}\",\"seconds\":{:.2f},\"frames\":{},"
         "\"frame_ms\":{{\"p50\":{:.1f},\"p95\":{:.1f},\"p99\":{:.1f},"
         "\"max\":{:.1f}}},\"frames_over_33ms\":{},\"frames_over_50ms\":{},"
-        "\"loop_stall_max_ms\":{:.1f}}}\n",
+        "\"loop_stall_max_ms\":{:.1f},\"dispatch_max_ms\":{:.1f},"
+        "\"dispatch_max_receiver\":\"{}\",\"dispatch_max_event\":\"{}\","
+        "\"render_thread\":\"{}\"}}\n",
         phase, Ms{std::chrono::nanoseconds{to - from}}.count() / 1000.0,
         intervals.size(), pct(intervals, 0.50), pct(intervals, 0.95),
         pct(intervals, 0.99), intervals.empty() ? 0.0 : intervals.back(),
-        over(33.4), over(50.0), stalls.empty() ? 0.0 : stalls.back());
+        over(33.4), over(50.0), stalls.empty() ? 0.0 : stalls.back(),
+        Ms{std::chrono::nanoseconds{longest.nanoseconds}}.count(),
+        longest.receiver.toStdString(), longest.event.toStdString(),
+        render_thread());
   }
 
  private:
@@ -145,6 +184,8 @@ class FrameLog {
   QTimer heartbeat_;
   std::vector<qint64> frames_;
   std::vector<qint64> beats_;
+  std::atomic<int> swaps_on_gui_{0};
+  std::atomic<int> swaps_elsewhere_{0};
 };
 
 constexpr const char* spinner_qml = R"(
@@ -212,11 +253,11 @@ TEST_CASE("frame hitches during a background USGS catalog refresh",
   QObject::connect(&layers, &mov::app::StationLayers::usgsInstalled, &layers,
                    [&] { installed = log.now(); });
   const qint64 start = log.now();
-  REQUIRE(refresher.refresh<Usgs>(mov::app::RefreshTrigger::background));
+  REQUIRE(refresher.refresh<Usgs>(mov::app::RefreshTrigger::background) ==
+          mov::app::RefreshStart::started);
   REQUIRE(mov::test::drive_until(
-      [&] { return not refresher.state(mov::core::DataSource::usgs).running; },
-      120s));
-  const auto& last = refresher.state(mov::core::DataSource::usgs).last;
+      [&] { return not refresher.state<Usgs>().running; }, 120s));
+  const auto& last = refresher.state<Usgs>().last;
   const auto* accepted = last.has_value()
                              ? std::get_if<mov::app::RefreshAccepted>(&*last)
                              : nullptr;
@@ -229,12 +270,14 @@ TEST_CASE("frame hitches during a background USGS catalog refresh",
       Ms{std::chrono::nanoseconds{installed_at - start}}.count() / 1000.0,
       accepted->stations, accepted->previous);
   log.report("refresh", start, log.now());
+  // Its dispatch record is empty: the refresh's report took it.
   log.report("refresh_install_500ms", installed_at - 250'000'000,
              installed_at + 250'000'000);
 
   // Contrast: the layer built on the GUI thread, mid-animation.
   (void)mov::test::drive_until([] { return false; }, 1s);
   const qint64 sync_start = log.now();
+  mov::test::TimedApplication::start_timing();
   bool built = false;
   QTimer::singleShot(200ms, window, [&] {
     const auto layer =

@@ -3,196 +3,158 @@
 
 #include "mov/app/catalog_startup.hpp"
 
-#include <QByteArray>
 #include <QFuture>
+#include <QFutureWatcher>
 #include <QObject>
 #include <QtCore/QtLogging>
 #include <cstddef>
 #include <expected>
 #include <memory>
 #include <optional>
-#include <string_view>
 #include <utility>
 
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
-#include "mov/app/station_type_list_model.hpp"
 #include "mov/app/to_message.hpp"
-#include "mov/core/station.hpp"
+#include "mov/app/usgs_key.hpp"
+#include "mov/core/time.hpp"
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
-#include "mov/providers/api_key.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/view/network_rows.hpp"
 
 namespace mov::app {
 
 namespace {
 
-using core::provider::Coops;
-using core::provider::Ndbc;
-using core::provider::Usgs;
+/// The catalog providers' count, and the gate's waits: each load and the
+/// key step.
+constexpr std::size_t catalog_provider_count = [] {
+  std::size_t n = 0;
+  view::for_each_catalog_provider([&n]<class>() { ++n; });
+  return n;
+}();
+constexpr std::size_t gate_waits = catalog_provider_count + 1;
 
-/// The pool stage's value: the layer and its report, or why there is none.
+/// What a load left behind, in the log (Settings › Data sources shows it
+/// from load_report()).
 template <io::CatalogProvider P>
-struct LoadedLayer {
-  SharedLayer<P> layer;
-  CatalogLoadReport report;
-};
-template <io::CatalogProvider P>
-using LayerLoad = std::expected<LoadedLayer<P>, fetch::Error>;
-
-/// The loaded catalog's layer, on a worker: the catalog moves into a
-/// shared_ptr (no copy) and its layer is built.
-template <io::CatalogProvider P>
-[[nodiscard]] LayerLoad<P> layer_of(
-    std::expected<providers::Loaded<P>, fetch::Error> loaded) noexcept {
-  auto task = [&loaded]() -> LayerLoad<P> {
-    if (not loaded) {
-      return std::unexpected{std::move(loaded.error())};
-    }
-    CatalogLoadReport report{.origin = loaded->chosen.origin,
-                             .warnings = loaded->warnings.size(),
-                             .cache_error = std::move(loaded->cache_error)};
-    LayerBuild<P> built = build_layer<P>(std::make_shared<const io::Catalog<P>>(
-        std::move(loaded->chosen.catalog)));
-    if (not built) {
-      return std::unexpected{fetch::error_of(built.error())};
-    }
-    return LoadedLayer<P>{.layer = std::move(*built),
-                          .report = std::move(report)};
-  };
-  auto on_throw = [](fetch::Thrown thrown) noexcept -> LayerLoad<P> {
-    return std::unexpected{fetch::error_of(thrown)};
-  };
-  return fetch::guarded(task, on_throw);
+void log_load(const CatalogLoad& load) {
+  const char* name = view::network_label<P>.data();
+  if (not load) {
+    qWarning("%s: no station list: %s", name,
+             fetch::describe(load.error()).c_str());
+    return;
+  }
+  if (load->cache_error) {
+    qWarning(
+        "%s: the cached station list did not read; the one built in is "
+        "used: %s",
+        name, qUtf8Printable(to_message(*load->cache_error).body));
+  }
+  if (load->warnings > 0) {
+    qInfo("%s: the station list read with %llu warnings", name,
+          static_cast<unsigned long long>(load->warnings));
+  }
 }
 
 }  // namespace
-
-QFuture<std::optional<providers::ApiKey>> no_usgs_key() {
-  return QtFuture::makeReadyValueFuture(
-      std::optional<providers::ApiKey>{std::nullopt});
-}
 
 CatalogStartup::CatalogStartup(CatalogStartupServices services,
                                StationLayers& layers,
                                CatalogRefresher& refresher, QObject* parent)
     : QObject{parent},
       catalogs_{&services.catalogs},
-      network_{&services.network},
       clock_{&services.clock},
       layers_{&layers},
       refresher_{&refresher},
-      read_usgs_key_{std::move(services.read_usgs_key)},
-      key_timer_{services.timer_source.make_timer(
-          [this] { key_read(UsgsKeyStartup::timed_out, std::nullopt); })} {}
+      usgs_key_step_{std::move(services.usgs_key_step)},
+      on_usgs_key_{std::move(services.on_usgs_key)} {
+  // finished() comes for a value, a cancel and an exception alike: each
+  // ends the step (a failed read is "no key").
+  QObject::connect(&key_step_, &QFutureWatcherBase::finished, this,
+                   [this] { on_key_step_ended(); });
+}
 
 CatalogStartup::~CatalogStartup() = default;
-
-const std::optional<CatalogLoad>& CatalogStartup::load(
-    core::DataSource source) const {
-  return loads_[network_index(source)];
-}
 
 void CatalogStartup::start() {
   if (started_) {
     return;
   }
   started_ = true;
-  pending_ = 4;  // three layers and the key
-  load_layer<Coops>();
-  load_layer<Usgs>();
-  load_layer<Ndbc>();
-  read_key();
+  // Counted before anything starts: an answer may come at once.
+  gate_pending_ = gate_waits;
+  view::for_each_catalog_provider([this]<class P>() { load_layer<P>(); });
+  start_key_step();
 }
 
 template <io::CatalogProvider P>
 void CatalogStartup::load_layer() {
-  // The load finishes on the pool; the layer is built in a second pool
-  // stage (Launch::Async: never on the thread that attaches it, even when
-  // the load has finished already), and installed on this object's thread.
-  catalogs_->load<P>()
-      .then(QtFuture::Launch::Async,
-            [](QFuture<std::expected<providers::Loaded<P>, fetch::Error>>
-                   loaded) noexcept {
-              return layer_of<P>(providers::take_finished(loaded));
-            })
-      .then(this, [this](QFuture<LayerLoad<P>> built) {
-        LayerLoad<P> load = providers::take_finished(built);
-        const std::string_view token = core::to_token(P::source);
-        const QByteArray name{token.data(),
-                              static_cast<qsizetype>(token.size())};
-        if (load) {
-          const CatalogLoadReport& report = load->report;
-          if (report.cache_error) {
-            qWarning(
-                "%s: the cached station list did not read; the one "
-                "built in is used: %s",
-                name.constData(),
-                qUtf8Printable(to_message(*report.cache_error).body));
-          }
-          if (report.warnings > 0) {
-            qInfo("%s: the station list read with %llu warnings",
-                  name.constData(),
-                  static_cast<unsigned long long>(report.warnings));
-          }
-          layers_->install<P>(std::move(load->layer));
-          loads_[network_index(P::source)] = CatalogLoad{report};
-        } else {
-          qWarning("%s: no station list: %s", name.constData(),
-                   fetch::describe(load.error()).c_str());
-          loads_[network_index(P::source)] =
-              CatalogLoad{std::unexpected{std::move(load.error())}};
+  // The load reads on the pool; the catalog moves into a shared_ptr here
+  // (no copy) and its layer is built on the pool too, as a refresh's is.
+  catalogs_->load<P>().then(
+      this,
+      [this](QFuture<std::expected<providers::Loaded<P>, fetch::Error>> read) {
+        auto load = providers::take_finished(read);
+        if (not load) {
+          loaded<P>(std::unexpected{std::move(load.error())});
+          return;
         }
-        step_done();
+        CatalogLoadReport report{.origin = load->chosen.origin,
+                                 .warnings = load->warnings.size(),
+                                 .cache_error = std::move(load->cache_error)};
+        build_layer_on_pool<P>(std::make_shared<const io::Catalog<P>>(
+                                   std::move(load->chosen.catalog)))
+            .then(this, [this, report = std::move(report)](
+                            QFuture<LayerBuild<P>> built) mutable {
+              LayerBuild<P> layer = providers::take_finished(built);
+              if (not layer) {
+                loaded<P>(std::unexpected{fetch::error_of(layer.error())});
+                return;
+              }
+              layers_->install<P>(*std::move(layer));
+              loaded<P>(std::move(report));
+            });
       });
 }
 
-void CatalogStartup::read_key() {
-  key_timer_->start(key_bound);
-  read_usgs_key_().then(
-      this, [this](QFuture<std::optional<providers::ApiKey>> read) {
-        std::optional<providers::ApiKey> key = providers::take_finished(read);
-        const UsgsKeyStartup outcome =
-            key ? UsgsKeyStartup::found : UsgsKeyStartup::none;
-        key_read(outcome, std::move(key));
-      });
+template <io::CatalogProvider P>
+void CatalogStartup::loaded(CatalogLoad load) {
+  log_load<P>(load);
+  loads_[view::network_of<P>] = std::move(load);
+  gate_step_done();
 }
 
-void CatalogStartup::key_read(UsgsKeyStartup outcome,
-                              std::optional<providers::ApiKey> key) {
-  if (key_outcome_) {
-    return;  // the read answered after the bound, or the bound after it
-  }
-  key_outcome_ = outcome;
-  key_ = std::move(key);
-  key_timer_->stop();
-  if (outcome == UsgsKeyStartup::timed_out) {
-    qWarning("The USGS API key was not read within %lld s; going on without",
-             static_cast<long long>(key_bound.count()));
-  }
-  step_done();
+void CatalogStartup::start_key_step() {
+  key_step_.setFuture(usgs_key_step_(on_usgs_key_));
 }
 
-void CatalogStartup::step_done() {
-  if (--pending_ == 0) {
-    finish();
+void CatalogStartup::on_key_step_ended() {
+  if (key_step_ended_) {
+    return;
+  }
+  key_step_ended_ = true;
+  qInfo("The USGS key step has ended");
+  gate_step_done();
+}
+
+void CatalogStartup::gate_step_done() {
+  if (--gate_pending_ == 0) {
+    go_online();
   }
 }
 
-void CatalogStartup::finish() {
-  network_->set_usgs_key(std::move(key_));
-  key_.reset();
+void CatalogStartup::go_online() {
   const core::Time now = clock_->now();
-  refresh_if_stale<Coops>(now);
-  refresh_if_stale<Usgs>(now);
-  refresh_if_stale<Ndbc>(now);
-  settled_ = true;
-  Q_EMIT settled();
+  view::for_each_catalog_provider(
+      [this, now]<class P>() { refresh_if_stale<P>(now); });
+  ready_ = true;
+  Q_EMIT ready();
 }
 
 template <io::CatalogProvider P>

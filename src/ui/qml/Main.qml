@@ -74,9 +74,20 @@ ApplicationWindow {
             });
         }
 
+        // Once the map is ready, so the first frame has a view (and counts)
+        // without a pan; then on every change.
+        Component.onCompleted: {
+            if (mapView.map.mapReady)
+                mapView.reportView();
+        }
+
         Connections {
             target: mapView.map
 
+            function onMapReadyChanged() {
+                if (mapView.map.mapReady)
+                    mapView.reportView();
+            }
             function onCenterChanged() {
                 mapView.reportView();
             }

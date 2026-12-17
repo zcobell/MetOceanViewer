@@ -61,7 +61,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                             .settings_writer = writer,
                             .catalogs = catalogs,
                             .network = network,
-                            .read_usgs_key = mov::app::no_usgs_key}};
+                            .usgs_key_step = mov::app::no_usgs_key}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(

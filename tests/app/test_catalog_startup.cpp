@@ -2,16 +2,16 @@
 // Copyright (c) 2026 Zach Cobell
 
 // CatalogStartup (docs/gui-design.md §4.5, §8 "Offline and quit"): the
-// layers from the compiled-in snapshots, nothing sent before step 3, the
-// key read and its bound, the background refreshes of stale catalogs
-// (silent, offline), and quitting with refreshes in flight over a transport
-// that never answers.
+// layers from the compiled-in snapshots, nothing sent before the gate
+// opens, the key step's end (a value, a failure or a cancel) as the gate's
+// last wait, a key that comes late still reaching the Network (decision
+// 95), the background refreshes of stale catalogs (silent, offline), and
+// quitting with refreshes in flight over a transport that never answers.
 
-#include <QFuture>
 #include <QModelIndex>
 #include <QObject>
-#include <QPromise>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -24,95 +24,60 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
-#include "mov/app/notification_list_model.hpp"
-#include "mov/app/settings_file.hpp"
-#include "mov/app/settings_store.hpp"
-#include "mov/app/settings_writer.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/usgs_key.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/api_key.hpp"
-#include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
-#include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
-#include "mov/test/scratch_dir.hpp"
-#include "mov/view/settings.hpp"
 
 namespace {
 
 using namespace std::chrono_literals;
 using mov::app::CatalogStartup;
-using mov::app::UsgsKeyStartup;
 using mov::providers::ApiKey;
 using mov::providers::Network;
+using mov::test::app::AppStateRig;
 using mov::test::app::Coops;
+using mov::test::app::HeldKeyStep;
 using mov::test::app::Ndbc;
+using mov::test::app::RefreshRig;
 using mov::test::app::Usgs;
 using mov::test::providers::FakeResponse;
 using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
-using DS = mov::core::DataSource;
 
 /// After every snapshot (generated December 2026) by more than 30 days:
 /// each catalog is stale.
 const mov::core::Time later =
     mov::test::providers::at(std::chrono::year{2027} / 2 / 1);
 
-/// A key read the test answers, or never.
-struct HeldKeyRead {
-  std::shared_ptr<QPromise<std::optional<ApiKey>>> promise =
-      std::make_shared<QPromise<std::optional<ApiKey>>>();
-  HeldKeyRead() { promise->start(); }
-  [[nodiscard]] mov::app::UsgsKeyRead read() const {
-    return [p = promise] { return p->future(); };
-  }
-  void answer(std::optional<ApiKey> key) const {
-    promise->addResult(std::move(key));
-    promise->finish();
-  }
-};
-
-/// The startup's parts over a FakeTransport, as AppState wires them.
-struct StartupRig {
+/// The startup over a RefreshRig, as AppState wires it.
+struct StartupRig : RefreshRig {
   StartupRig(mov::test::providers::FakeTransport::Script script,
-             mov::app::UsgsKeyRead read_key, mov::core::Time now = later)
-      : time{now},
-        fake{mov::test::providers::fake_network(
-            std::move(script),
-            mov::providers::NetworkOptions{.clock_start = now})},
+             mov::app::UsgsKeyStep key_step, mov::core::Time now = later)
+      : RefreshRig{std::move(script), now},
         startup{{.catalogs = store,
-                 .network = *fake.network,
                  .clock = time,
-                 .timer_source = time,
-                 .read_usgs_key = std::move(read_key)},
+                 .usgs_key_step = std::move(key_step),
+                 .on_usgs_key = mov::app::usgs_key_sink(*fake.network)},
                 layers,
                 refresher} {
-    const auto record = [this] {
-      requests_at_install.push_back(fake.log->requests.size());
-    };
-    QObject::connect(&layers, &mov::app::StationLayers::coopsInstalled, &layers,
-                     record);
-    QObject::connect(&layers, &mov::app::StationLayers::usgsInstalled, &layers,
-                     record);
-    QObject::connect(&layers, &mov::app::StationLayers::ndbcInstalled, &layers,
-                     record);
+    QObject::connect(&layers, &mov::app::StationLayers::installed, &layers,
+                     [this] {
+                       requests_at_install.push_back(
+                           fake.log->requests.size());
+                     });
   }
 
   [[nodiscard]] bool all_installed() const {
     return requests_at_install.size() == 3;
   }
 
-  mov::test::ScratchDir dir;
-  mov::test::ManualTime time;
-  mov::test::providers::FakeNetwork fake;
-  mov::providers::CatalogStore store{*fake.network, dir / "stations"};
-  mov::app::NotificationListModel toasts{time};
-  mov::app::StationLayers layers;
-  mov::app::CatalogRefresher refresher{store, layers, toasts, time};
   CatalogStartup startup;
   std::vector<std::size_t> requests_at_install;
 };
@@ -131,33 +96,45 @@ ApiKey key(std::string_view text) {
   return *std::move(k);
 }
 
+/// The loop runs for a while and `ready` stays false.
+bool stays_unready(const CatalogStartup& startup) {
+  return not mov::test::drive_until([&] { return startup.is_ready(); }, 50ms);
+}
+
 }  // namespace
 
 TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
           "[app][startup]") {
-  const HeldKeyRead key_read;
-  StartupRig rig{offline, key_read.read()};
-  int settled = 0;
-  QObject::connect(&rig.startup, &CatalogStartup::settled, &rig.startup,
-                   [&] { ++settled; });
-  CHECK(not rig.startup.load(DS::noaa_coops).has_value());
+  const HeldKeyStep key_step;
+  StartupRig rig{offline, key_step.step()};
+  int ready = 0;
+  QObject::connect(&rig.startup, &CatalogStartup::ready, &rig.startup,
+                   [&] { ++ready; });
+  bool ever_refreshing = false;
+  QObject::connect(&rig.refresher, &mov::app::CatalogRefresher::changed,
+                   &rig.refresher, [&] {
+                     ever_refreshing =
+                         ever_refreshing or rig.refresher.refreshing();
+                   });
+  CHECK(not rig.startup.load_report<Coops>().has_value());
 
   rig.startup.start();
-  rig.startup.start();  // once
   REQUIRE(mov::test::drive_until([&] { return rig.all_installed(); }, 60s));
   // The three layers are in, from the snapshots, and nothing was sent: the
-  // key read holds step 3.
+  // key step holds the gate.
   CHECK(rig.requests_at_install == std::vector<std::size_t>{0, 0, 0});
+  CHECK(stays_unready(rig.startup));
   CHECK(rig.fake.log->requests.empty());
-  CHECK(not rig.startup.is_settled());
-  CHECK(settled == 0);
-  for (const DS s : {DS::noaa_coops, DS::usgs, DS::ndbc}) {
-    CAPTURE(s);
-    const auto& load = rig.startup.load(s);
-    CHECK((load.has_value() and load->has_value() and
+  CHECK(ready == 0);
+  CHECK(not rig.startup.key_step_ended());
+  const auto snapshot_loaded = [](const auto& load) {
+    return load.has_value() and load->has_value() and
            (*load)->origin == mov::io::CatalogOrigin::snapshot and
-           not(*load)->cache_error));
-  }
+           not(*load)->cache_error;
+  };
+  CHECK(snapshot_loaded(rig.startup.load_report<Coops>()));
+  CHECK(snapshot_loaded(rig.startup.load_report<Usgs>()));
+  CHECK(snapshot_loaded(rig.startup.load_report<Ndbc>()));
   REQUIRE(rig.layers.layer<Coops>() != nullptr);
   REQUIRE(rig.layers.layer<Usgs>() != nullptr);
   REQUIRE(rig.layers.layer<Ndbc>() != nullptr);
@@ -165,22 +142,29 @@ TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
   CHECK(not rig.layers.usgsGeoJson().isEmpty());
   const auto usgs_before = rig.layers.layer<Usgs>();
 
-  // Step 3: no key; every catalog is stale, so three background refreshes.
-  key_read.answer(std::nullopt);
-  REQUIRE(
-      mov::test::drive_until([&] { return rig.startup.is_settled(); }, 30s));
-  CHECK(settled == 1);
-  CHECK(rig.startup.usgs_key() == UsgsKeyStartup::none);
-  CHECK(rig.refresher.refreshing());
-  REQUIRE(mov::test::drive_until([&] { return not rig.refresher.refreshing(); },
-                                 60s));
+  // The step ends with no key; every catalog is stale, so three background
+  // refreshes: silent, so the properties stay still.
+  key_step.end();
+  REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 30s));
+  CHECK(ready == 1);
+  CHECK(rig.startup.key_step_ended());
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return not rig.refresher.state<Coops>().running and
+               not rig.refresher.state<Usgs>().running and
+               not rig.refresher.state<Ndbc>().running;
+      },
+      60s));
   CHECK(not rig.fake.log->requests.empty());
-  for (const DS s : {DS::noaa_coops, DS::usgs, DS::ndbc}) {
-    CAPTURE(s);
-    const auto& last = rig.refresher.state(s).last;
-    CHECK((last.has_value() and
-           std::holds_alternative<mov::app::RefreshKept>(*last)));
-  }
+  const auto kept = [](const mov::app::ProviderRefresh& r) {
+    return r.last.has_value() and
+           std::holds_alternative<mov::app::RefreshKept>(*r.last);
+  };
+  CHECK(kept(rig.refresher.state<Coops>()));
+  CHECK(kept(rig.refresher.state<Usgs>()));
+  CHECK(kept(rig.refresher.state<Ndbc>()));
+  // Background: never counted as refreshing.
+  CHECK(not ever_refreshing);
   // Offline changes nothing on the map, and says nothing.
   CHECK(rig.layers.layer<Usgs>() == usgs_before);
   CHECK(rig.toasts.rowCount(QModelIndex{}) == 0);
@@ -189,40 +173,81 @@ TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
       mov::test::drive_until([] { return Network::live_jobs() == 0; }, 30s));
 }
 
-TEST_CASE("the key read is bounded; a late answer is dropped",
-          "[app][startup]") {
-  const HeldKeyRead key_read;
-  StartupRig rig{offline, key_read.read()};
+TEST_CASE("a second start() does nothing", "[app][startup]") {
+  StartupRig rig{offline, mov::app::no_usgs_key,
+                 mov::test::providers::at(std::chrono::year{2026} / 12 / 17)};
+  int ready = 0;
+  QObject::connect(&rig.startup, &CatalogStartup::ready, &rig.startup,
+                   [&] { ++ready; });
   rig.startup.start();
-  REQUIRE(mov::test::drive_until([&] { return rig.all_installed(); }, 60s));
-  rig.time.advance(CatalogStartup::key_bound - 1ms);
-  CHECK(not rig.startup.is_settled());
-  rig.time.advance(1ms);
-  CHECK(rig.startup.is_settled());
-  CHECK(rig.startup.usgs_key() == UsgsKeyStartup::timed_out);
-  // The keychain answers after all: dropped.
-  key_read.answer(key("late-key"));
-  REQUIRE(mov::test::drive_until([&] { return not rig.refresher.refreshing(); },
-                                 60s));
-  CHECK(rig.startup.usgs_key() == UsgsKeyStartup::timed_out);
-  for (const HttpRequest& r : rig.fake.log->requests) {
-    CHECK(not r.api_key.has_value());
-  }
+  rig.startup.start();
+  REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s));
+  rig.startup.start();
+  CHECK(not mov::test::drive_until([&] { return ready > 1; }, 50ms));
+  CHECK(ready == 1);
+  CHECK(rig.requests_at_install.size() == 3);
 }
 
-TEST_CASE("the key found reaches the Network before the refreshes",
+TEST_CASE("a key that comes after the gate is applied from then on",
+          "[app][startup]") {
+  // Decision 95: the step ended (its bound, W-K's) without a key; the
+  // keychain answers later. Requests made before carry no key; requests
+  // made after do.
+  const HeldKeyStep key_step;
+  StartupRig rig{hang, key_step.step()};
+  rig.startup.start();
+  key_step.end();
+  REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s));
+  const auto usgs_requests = [&rig] {
+    std::vector<const HttpRequest*> out;
+    for (const HttpRequest& r : rig.fake.log->requests) {
+      if (r.origin == mov::fetch::Origin::usgs) {
+        out.push_back(&r);
+      }
+    }
+    return out;
+  };
+  REQUIRE(mov::test::drive_until([&] { return not usgs_requests().empty(); },
+                                 30s));
+  const std::size_t before = usgs_requests().size();
+  REQUIRE(before > 0);
+  for (const HttpRequest* r : usgs_requests()) {
+    CHECK(not r->api_key.has_value());
+  }
+
+  const ApiKey late = key("late-key");
+  key_step.give(late);
+  // A new refresh of USGS after the key: cancel the hanging one, then ask.
+  rig.refresher.cancel();
+  REQUIRE(mov::test::drive_until(
+      [&] { return not rig.refresher.state<Usgs>().running; }, 30s));
+  REQUIRE(rig.refresher.refresh<Usgs>(mov::app::RefreshTrigger::requested) ==
+          mov::app::RefreshStart::started);
+  REQUIRE(mov::test::drive_until(
+      [&] { return usgs_requests().size() > before; }, 30s));
+  const auto after = usgs_requests();
+  for (std::size_t i = 0; i < after.size(); ++i) {
+    CAPTURE(i);
+    if (i < before) {
+      CHECK(not after[i]->api_key.has_value());
+    } else {
+      CHECK(after[i]->api_key == late);
+    }
+  }
+  rig.refresher.cancel();
+}
+
+TEST_CASE("a key found before the gate reaches the Network first",
           "[app][startup]") {
   const ApiKey stored = key("stored-key");
-  StartupRig rig{
-      offline, [&stored] {
-        return QtFuture::makeReadyValueFuture(std::optional<ApiKey>{stored});
-      }};
+  StartupRig rig{offline, [&stored](const mov::app::UsgsKeySink& on_key) {
+                   on_key(stored);
+                   return mov::app::no_usgs_key(on_key);
+                 }};
   rig.startup.start();
-  REQUIRE(
-      mov::test::drive_until([&] { return rig.startup.is_settled(); }, 60s));
-  CHECK(rig.startup.usgs_key() == UsgsKeyStartup::found);
-  REQUIRE(mov::test::drive_until([&] { return not rig.refresher.refreshing(); },
-                                 60s));
+  REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s));
+  REQUIRE(mov::test::drive_until(
+      [&] { return not rig.refresher.state<Usgs>().running; }, 60s));
   std::size_t usgs_requests = 0;
   for (const HttpRequest& r : rig.fake.log->requests) {
     if (r.origin == mov::fetch::Origin::usgs) {
@@ -235,15 +260,52 @@ TEST_CASE("the key found reaches the Network before the refreshes",
   CHECK(usgs_requests > 0);
 }
 
+TEST_CASE("a failed or cancelled key read ends the step at once",
+          "[app][startup]") {
+  const bool cancelled = GENERATE(false, true);
+  CAPTURE(cancelled);
+  const HeldKeyStep key_step;
+  StartupRig rig{offline, key_step.step(),
+                 mov::test::providers::at(std::chrono::year{2026} / 12 / 17)};
+  rig.startup.start();
+  REQUIRE(mov::test::drive_until([&] { return rig.all_installed(); }, 60s));
+  CHECK(stays_unready(rig.startup));
+  if (cancelled) {
+    key_step.cancel();
+  } else {
+    key_step.fail();
+  }
+  REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 30s));
+  CHECK(rig.startup.key_step_ended());
+}
+
 TEST_CASE("a fresh catalog is not refreshed", "[app][startup]") {
   // A day after the newest snapshot (CO-OPS, 2026-12-16): none is stale.
   StartupRig rig{offline, mov::app::no_usgs_key,
                  mov::test::providers::at(std::chrono::year{2026} / 12 / 17)};
   rig.startup.start();
-  REQUIRE(
-      mov::test::drive_until([&] { return rig.startup.is_settled(); }, 60s));
-  CHECK(rig.startup.usgs_key() == UsgsKeyStartup::none);
-  CHECK(not rig.refresher.refreshing());
+  REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s));
+  CHECK(not rig.refresher.state<Usgs>().running);
+  CHECK(rig.fake.log->requests.empty());
+}
+
+TEST_CASE("the startup destroyed right after start() leaves nothing behind",
+          "[app][startup]") {
+  RefreshRig rig{offline, later};
+  {
+    CatalogStartup startup{
+        {.catalogs = rig.store,
+         .clock = rig.time,
+         .usgs_key_step = mov::app::no_usgs_key,
+         .on_usgs_key = mov::app::usgs_key_sink(*rig.fake.network)},
+        rig.layers,
+        rig.refresher};
+    startup.start();
+  }
+  // The loads finish on the pool; their continuations were dropped with
+  // the startup (ASan: no use after free), so nothing is installed.
+  CHECK(not mov::test::drive_until(
+      [&] { return rig.layers.layer<Usgs>() != nullptr; }, 500ms));
   CHECK(rig.fake.log->requests.empty());
 }
 
@@ -251,46 +313,31 @@ TEST_CASE(
     "a transport that never answers: the layers appear, and quitting "
     "with the refreshes in flight is clean",
     "[app][startup]") {
-  const HeldKeyRead never;  // the keychain never answers either
-  const mov::test::ScratchDir dir;
-  mov::test::ManualTime time{later};
-  auto fake = mov::test::providers::fake_network(
-      hang, mov::providers::NetworkOptions{.clock_start = later});
-  mov::providers::CatalogStore store{*fake.network, dir / "stations"};
-  const mov::app::SettingsReport report{};
-  mov::app::SettingsStore settings{mov::view::UserSettings{}};
-  const mov::app::SettingsWriter writer{settings, time, dir / "settings.ini",
-                                        mov::view::UserSettings{}};
-  {
-    mov::app::AppState state{{.clock = time,
-                              .timer_source = time,
-                              .settings_report = report,
-                              .settings_writer = writer,
-                              .catalogs = store,
-                              .network = *fake.network,
-                              .read_usgs_key = never.read()}};
-    mov::app::StationLayers& layers = *state.stationLayers();
-    state.catalog_startup().start();
-    REQUIRE(mov::test::drive_until(
-        [&] {
-          return layers.layer<Coops>() and layers.layer<Usgs>() and
-                 layers.layer<Ndbc>();
-        },
-        60s));
-    CHECK(fake.log->requests.empty());
-    time.advance(CatalogStartup::key_bound);
-    REQUIRE(state.catalog_startup().is_settled());
-    CHECK(state.catalog_startup().usgs_key() == UsgsKeyStartup::timed_out);
-    // The three refreshes hang in flight.
-    REQUIRE(mov::test::drive_until([&] { return fake.log->live >= 3; }, 30s));
-    CHECK(state.catalogRefresher()->refreshing());
-  }
-  // The view-models went first, as in the application; then the Network
-  // shuts the jobs down.
-  fake.network.reset();
+  const HeldKeyStep key_step;  // its bound passes: W-K ends the step
+  AppStateRig rig{hang, key_step.step(), later};
+  mov::app::StationLayers& layers = *rig.state->stationLayers();
+  rig.state->catalog_startup().start();
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return layers.layer<Coops>() and layers.layer<Usgs>() and
+               layers.layer<Ndbc>();
+      },
+      60s));
+  CHECK(rig.fake.log->requests.empty());
+  key_step.end();
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.state->catalog_startup().is_ready(); }, 30s));
+  // The three refreshes hang in flight.
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.fake.log->live >= 3; }, 30s));
+  CHECK(rig.state->catalogRefresher()->state<Usgs>().running.has_value());
+  // The view-models go first, as in the application; then the Network shuts
+  // the jobs down.
+  rig.state.reset();
+  rig.fake.network.reset();
   mov::test::flush_deferred_deletes();
   CHECK(Network::live_jobs() == 0);
-  CHECK(fake.log->live == 0);
+  CHECK(rig.fake.log->live == 0);
   // Nothing kept on the gone view-models runs (ASan: no use after free).
-  REQUIRE(mov::test::drive_until([] { return true; }, 10ms));
+  CHECK(not mov::test::drive_until([] { return false; }, 50ms));
 }

@@ -15,20 +15,22 @@
 namespace mov::app {
 
 /// One provider's station layer as the app holds it (docs/gui-design.md
-/// §5.2): the catalog in use, the payload built from it, and the payload's
-/// GeoJSON as the QString the map's SourceParameter takes. Built on a worker
+/// §5.2): the catalog in use, the payload built from it, and its GeoJSON
+/// as the QString the map's SourceParameter takes. Built on a worker
 /// (build_layer) and shared read-only, as shared_ptr<const ProviderLayer>:
-/// what StationLayers installs, and what a refresh compares with.
+/// what StationLayers installs, and whose catalog the next refresh starts
+/// from.
 template <io::CatalogProvider P>
 struct ProviderLayer {
   using Provider = P;
 
   std::shared_ptr<const io::Catalog<P>> catalog;
-  /// view::build_station_payload(*catalog).
+  /// view::build_station_payload(*catalog)'s payload, kept for the
+  /// counts and the pointer.
   view::StationPayload payload;
-  /// payload.geojson() in UTF-16, converted on the worker, so the GUI
-  /// thread only hands it over (the map transcodes it back to UTF-8 when it
-  /// parses the source, §5.2).
+  /// Its GeoJSON in UTF-16, converted on the worker so the GUI thread only
+  /// hands it over (the map transcodes it back to UTF-8 when it parses the
+  /// source, §5.2). The UTF-8 text is not kept.
   QString geojson;
 };
 
@@ -39,8 +41,8 @@ using SharedLayer = std::shared_ptr<const ProviderLayer<P>>;
 template <io::CatalogProvider P>
 using LayerBuild = std::expected<SharedLayer<P>, fetch::Thrown>;
 
-/// The layer of `catalog`, which must not be null. CPU work, about 20 ms for
-/// the USGS catalog: run it on a worker, never on the GUI thread
+/// The layer of `catalog`, which must not be null. CPU work (measured for
+/// the USGS catalog in §4.5): run it on a worker, never on the GUI thread
 /// (§3.4 rule 1).
 template <io::CatalogProvider P>
 [[nodiscard]] LayerBuild<P> build_layer(

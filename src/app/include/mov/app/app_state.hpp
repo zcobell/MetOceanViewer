@@ -15,6 +15,7 @@
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/usgs_key.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 
@@ -32,10 +33,10 @@ struct AppStateServices {
   const SettingsWriter& settings_writer;
   /// The station catalogs: loaded at startup, refreshed.
   providers::CatalogStore& catalogs;
-  /// Given the USGS key at startup (CatalogStartup).
+  /// Given the USGS key whenever one is found (usgs_key_sink).
   providers::Network& network;
-  /// The startup's read of the USGS key.
-  UsgsKeyRead read_usgs_key;
+  /// The startup's key step (usgs_key.hpp).
+  UsgsKeyStep usgs_key_step;
 };
 
 /// What the QML window sees (docs/gui-design.md §4.1): the root window takes

@@ -82,9 +82,6 @@ class FakeTransport final : public Transport {
   FakeTransport& operator=(FakeTransport&&) = delete;
   ~FakeTransport() override;
 
-  [[nodiscard]] Exchange start(HttpRequest request, QObject* receiver,
-                               Done done) override;
-
   [[nodiscard]] std::shared_ptr<FakeLog> log() const { return log_; }
 
   /// Answers the oldest hanging exchange whose URL contains `url_part`
@@ -93,10 +90,17 @@ class FakeTransport final : public Transport {
   /// timer races another.
   [[nodiscard]] bool complete(const QString& url_part,
                               const FakeResponse& response);
+  /// Reports `bytes` of body arriving on the oldest hanging exchange whose
+  /// URL contains `url_part` (queued on its receiver, as a real transport's
+  /// reads are); false when none is hanging.
+  [[nodiscard]] bool receive(const QString& url_part, std::uint64_t bytes);
   /// Hanging exchanges not yet answered or aborted.
   [[nodiscard]] std::size_t hanging() const;
 
  private:
+  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver,
+                              Done done, Received received) override;
+
   struct Hanging;
   Script script_;
   std::shared_ptr<FakeLog> log_;

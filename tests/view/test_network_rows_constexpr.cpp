@@ -5,6 +5,8 @@
 // (mov/view/network_rows.hpp).
 
 #include <catch2/catch_test_macros.hpp>
+#include <array>
+#include <cstddef>
 #include <optional>
 #include <string_view>
 
@@ -20,10 +22,30 @@ namespace view = mov::view;
 using ST = core::StationType;
 using DS = core::DataSource;
 
-constexpr view::NetworkRow provider(DS s) {
-  return {.source = s, .type = std::nullopt};
+/// The provider's place in network_table.
+constexpr std::size_t index_of(DS s) {
+  std::size_t i = 0;
+  while (view::network_table[i].source != s) {
+    ++i;
+  }
+  return i;
 }
-constexpr view::NetworkRow type(DS s, ST t) { return {.source = s, .type = t}; }
+
+constexpr view::NetworkRow provider(DS s) {
+  return {.network = index_of(s), .type = std::nullopt};
+}
+constexpr view::NetworkRow type(DS s, ST t) {
+  return {.network = index_of(s), .type = t};
+}
+
+/// The catalog providers' sources, in for_each_catalog_provider's order.
+constexpr std::array<DS, 3> visit_order() {
+  std::array<DS, 3> out{};
+  std::size_t i = 0;
+  view::for_each_catalog_provider(
+      [&]<class P>() { out[i++] = P::source; });
+  return out;
+}
 
 }  // namespace
 
@@ -42,6 +64,17 @@ TEST_CASE("each provider's row, then its types' rows", "[view][network]") {
   STATIC_REQUIRE(view::network_rows[7] == provider(DS::ndbc));
   STATIC_REQUIRE(view::network_rows[8] == type(DS::ndbc, ST::ndbc_buoy));
   STATIC_REQUIRE(view::network_rows[9] == type(DS::ndbc, ST::ndbc_fixed));
+}
+
+TEST_CASE("the catalog providers' places in network_table", "[view][network]") {
+  STATIC_REQUIRE(view::network_of<core::provider::Coops> == 0);
+  STATIC_REQUIRE(view::network_of<core::provider::Usgs> == 1);
+  STATIC_REQUIRE(view::network_of<core::provider::Ndbc> == 2);
+  STATIC_REQUIRE(visit_order() ==
+                 std::array<DS, 3>{DS::noaa_coops, DS::usgs, DS::ndbc});
+  STATIC_REQUIRE(view::network_label<core::provider::Usgs> == "USGS");
+  STATIC_REQUIRE(provider(DS::usgs).source() == DS::usgs);
+  STATIC_REQUIRE(type(DS::ndbc, ST::ndbc_buoy).source() == DS::ndbc);
 }
 
 TEST_CASE("the rows' labels", "[view][network]") {
@@ -86,22 +119,22 @@ TEST_CASE("a switch turns its type, or its provider's types, on or off",
   constexpr core::TypeSet shown = view::default_shown_types;
   // A type row.
   STATIC_REQUIRE(
-      view::toggled(shown, type(DS::noaa_coops, ST::coops_predictions), true) ==
+      view::with_row(shown, type(DS::noaa_coops, ST::coops_predictions), true) ==
       (shown | core::TypeSet{ST::coops_predictions}));
   STATIC_REQUIRE(
-      view::toggled(shown, type(DS::noaa_coops, ST::coops_met), false) ==
+      view::with_row(shown, type(DS::noaa_coops, ST::coops_met), false) ==
       core::TypeSet{ST::coops_water_level, ST::coops_air_gap, ST::usgs_stream,
                     ST::ndbc_buoy, ST::ndbc_fixed});
   // Off twice is off; on twice is on.
-  STATIC_REQUIRE(view::toggled(shown, type(DS::usgs, ST::usgs_stream), true) ==
+  STATIC_REQUIRE(view::with_row(shown, type(DS::usgs, ST::usgs_stream), true) ==
                  shown);
   STATIC_REQUIRE(
-      view::toggled(core::TypeSet{}, type(DS::usgs, ST::usgs_stream), false)
+      view::with_row(core::TypeSet{}, type(DS::usgs, ST::usgs_stream), false)
           .empty());
   // A provider row: all its types, and nobody else's.
-  STATIC_REQUIRE(view::toggled(shown, provider(DS::noaa_coops), true) ==
+  STATIC_REQUIRE(view::with_row(shown, provider(DS::noaa_coops), true) ==
                  (shown | core::TypeSet{ST::coops_predictions}));
-  STATIC_REQUIRE(view::toggled(shown, provider(DS::noaa_coops), false) ==
+  STATIC_REQUIRE(view::with_row(shown, provider(DS::noaa_coops), false) ==
                  core::TypeSet{ST::usgs_stream, ST::ndbc_buoy, ST::ndbc_fixed});
   STATIC_REQUIRE(view::with_types(shown, view::types_of(DS::ndbc), false) ==
                  core::TypeSet{ST::coops_water_level, ST::coops_met,

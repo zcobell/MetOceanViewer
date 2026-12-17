@@ -25,6 +25,7 @@ mov_add_module(
         netcdf_queue.cpp
         notification_list_model.cpp
         provider_layer.cpp
+        refresh_toasts.cpp
         selection.cpp
         settings_file.cpp
         settings_store.cpp
@@ -34,6 +35,7 @@ mov_add_module(
         station_type_list_model.cpp
         timer.cpp
         to_message.cpp
+        usgs_key.cpp
         view_box.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.

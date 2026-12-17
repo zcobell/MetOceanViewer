@@ -21,6 +21,7 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/in_view.hpp"
 #include "mov/view/station_payload.hpp"
+#include "mov/test/catalogs.hpp"
 #include "mov/view/type_visibility.hpp"
 #include "view_test_support.hpp"
 
@@ -32,51 +33,31 @@ using mov::test::view::catalog_from_text;
 using mov::test::view::Coops;
 using mov::test::view::Ndbc;
 using ST = core::StationType;
+using mov::test::box;
+using mov::test::catalog_text;
+using mov::test::degrees;
 
-std::string catalog_text(std::string_view provider, std::string_view stations) {
-  return std::string{
-             R"({"format":"metoceanviewer-stations","version":"1.0","provider":")"} +
-         std::string{provider} +
-         R"(","generated":"2026-10-15T12:00:00Z","sources":[],"stations":[)" +
-         std::string{stations} + "]}";
+/// A shown set as its type tokens, for a CAPTURE.
+std::string types_of(core::TypeSet shown) {
+  std::string out;
+  for (const ST t : core::every_station_type) {
+    if (shown.contains(t)) {
+      out += std::string{core::to_token(t)} + " ";
+    }
+  }
+  return out;
 }
 
-core::MercatorBox box(double west, double width, double north, double south) {
-  const auto b = core::MercatorBox::make(
-      {.west = west, .width = width, .north = north, .south = south});
-  REQUIRE(b.has_value());
-  return *b;
-}
-
-/// The box of the degrees given: west and east longitude, north and south
-/// latitude (east may be less than west: across the antimeridian).
-core::MercatorBox degrees(double west, double east, double north,
-                          double south) {
-  const auto at = [](double lat, double lon) {
-    const auto l = core::Location::make({.lat = lat, .lon = lon});
-    REQUIRE(l.has_value());
-    return core::to_mercator(*l);
-  };
-  const core::MercatorPoint nw = at(north, west);
-  const core::MercatorPoint se = at(south, east);
-  const double width =
-      se.x() >= nw.x() ? se.x() - nw.x() : se.x() - nw.x() + 1.0;
-  return box(nw.x(), width, nw.y(), se.y());
-}
-
-/// The counts by brute force: every station, the box's contains().
-view::InViewCounts scanned(const view::StationPayload& payload,
-                           const core::MercatorBox& b, core::TypeSet shown,
+/// The counts by brute force, from the catalog alone: every station's
+/// types and the box's contains().
+view::InViewCounts scanned(const core::MercatorBox& b, core::TypeSet shown,
                            const auto& catalog) {
   view::InViewCounts counts;
-  std::size_t i = 0;
   for (const auto& entry : catalog.entries()) {
     const core::TypeSet types = core::station_types(entry.caps);
     if (types.empty()) {
       continue;
     }
-    REQUIRE(payload.stations()[i].types == types);
-    ++i;
     if (not b.contains(core::to_mercator(entry.station.location))) {
       continue;
     }
@@ -95,13 +76,9 @@ view::InViewCounts scanned(const view::StationPayload& payload,
 }  // namespace
 
 TEST_CASE("the stations in view, per type and drawn", "[view][in_view]") {
-  const auto catalog = catalog_from_text<Coops>(catalog_text(
-      "noaa_coops",
-      R"({"id":"8729840","name":"Pensacola","lon":-87.2112,"lat":30.4044,"coops":{"observed":["six_minute"],"met":["wind"]}},
-{"id":"8735180","name":"Dauphin Island","lon":-88.075,"lat":30.25,"coops":{"observed":["six_minute"]}},
-{"id":"8517986","name":"Air gap","lon":-74.044831,"lat":40.606224,"coops":{"air_gap":true}},
-{"id":"8729108","name":"Panama City","lon":-85.6669,"lat":30.1523,"coops":{"predictions":"any_interval"}})"));
-  const auto payload = view::build_station_payload(catalog);
+  const auto catalog = catalog_from_text<Coops>(
+      catalog_text("noaa_coops", mov::test::four_coops_stations));
+  const auto payload = view::build_station_payload(catalog).payload;
   const core::TypeSet shown = view::default_shown_types;
 
   // The northern Gulf coast: three stations, not New York's.
@@ -115,7 +92,7 @@ TEST_CASE("the stations in view, per type and drawn", "[view][in_view]") {
   CHECK(counts.of(ST::usgs_stream) == 0);
   // Pensacola has two types and is drawn once; Panama City is not drawn.
   CHECK(counts.drawn == 2);
-  CHECK(counts == scanned(payload, gulf, shown, catalog));
+  CHECK(counts == scanned(gulf, shown, catalog));
 
   // With the predictions shown, Panama City is drawn too.
   const core::TypeSet all = shown | core::TypeSet{ST::coops_predictions};
@@ -139,7 +116,7 @@ TEST_CASE("a view across the antimeridian counts both sides",
       R"({"id":"51000","name":"west of it","lon":179.5,"lat":0,"ndbc":{"platform_type":"buoy"}},
 {"id":"51001","name":"east of it","lon":-179.5,"lat":0,"ndbc":{"platform_type":"buoy"}},
 {"id":"51002","name":"far","lon":-170,"lat":0,"ndbc":{"platform_type":"fixed"}})"));
-  const auto payload = view::build_station_payload(catalog);
+  const auto payload = view::build_station_payload(catalog).payload;
   const core::MercatorBox across = degrees(179, -179, 1, -1);
   REQUIRE(across.crosses_antimeridian());
   const auto counts =
@@ -163,13 +140,19 @@ TEST_CASE("the counts match a scan of every station on the snapshots",
         (std::string{provider} + ".json.gz"));
     std::visit(
         [&](const auto& catalog) {
-          const auto payload = view::build_station_payload(catalog);
-          for (const core::MercatorBox& b : views) {
+          const auto payload = view::build_station_payload(catalog).payload;
+          for (std::size_t v = 0; v < views.size(); ++v) {
             for (const core::TypeSet shown :
                  {view::default_shown_types, core::TypeSet{},
                   core::TypeSet{ST::coops_predictions, ST::ndbc_fixed}}) {
-              CHECK(view::count_in_view(payload, b, shown) ==
-                    scanned(payload, b, shown, catalog));
+              CAPTURE(v, types_of(shown));
+              const view::InViewCounts counts =
+                  view::count_in_view(payload, views[v], shown);
+              CHECK(counts == scanned(views[v], shown, catalog));
+              if (v == 0 and shown == view::default_shown_types) {
+                // The continental view draws some of every provider.
+                CHECK(counts.drawn > 0);
+              }
             }
           }
         },

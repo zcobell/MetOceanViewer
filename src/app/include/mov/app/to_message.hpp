@@ -9,6 +9,7 @@
 // (docs/providers-design.md §6.9); text from outside (a server's words, a
 // file's name or contents) reaches a Message only through fetch::printable.
 
+#include <QString>
 #include <optional>
 #include <span>
 
@@ -17,6 +18,7 @@
 #include "mov/app/settings_file.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/fetch/error.hpp"
+#include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/view/settings.hpp"
@@ -33,6 +35,8 @@ namespace mov::app {
 [[nodiscard]] Message to_message(const providers::RefreshProblem& problem);
 /// A query that is not sent (the Query tab shows it).
 [[nodiscard]] Message to_message(const core::QueryProblem& problem);
+/// What threw (fetch::Thrown) as a sentence, for a message's body.
+[[nodiscard]] QString thrown_sentence(fetch::Thrown thrown);
 /// The settings file could not be read at startup (defaults are used).
 [[nodiscard]] Message to_message(const SettingsReadError& error);
 /// The settings could not be saved.

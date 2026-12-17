@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 #include <variant>
 
 #include "local_http_server.hpp"
@@ -168,6 +169,44 @@ TEST_CASE("a response carries its status, body and headers",
   CHECK(seen.headers.at("if-none-match") == "W/\"old\"");
   CHECK(not seen.target.contains("k3y"));
   CHECK(transport.live_replies() <= 1);
+}
+
+TEST_CASE("the body's bytes are reported as they arrive, before the completion",
+          "[providers][qnam]") {
+  // Decompressed bytes, as the body is delivered: a drip of a gzip body.
+  const QByteArray text = ordinary_text(200'000);
+  const QByteArray packed = gzip(text);
+  const LocalHttpServer server{[&packed](const ReceivedRequest&) {
+    std::vector<QByteArray> pieces;
+    for (qsizetype at = 0; at < packed.size(); at += 8'192) {
+      pieces.push_back(packed.mid(at, 8'192));
+    }
+    return ServerReply{.headers = {{"Content-Type", "application/json"},
+                                   {"Content-Encoding", "gzip"}},
+                       .chunks = std::move(pieces),
+                       .chunk_delay = std::chrono::milliseconds{5}};
+  }};
+  QnamTransport transport;
+  QObject receiver;
+  std::optional<Completion> got;
+  std::uint64_t received = 0;
+  std::size_t reads = 0;
+  bool after_done = false;
+  const Exchange ex = transport.start(
+      get(server.url("/items")), &receiver,
+      [&got](Completion c) { got = std::move(c); },
+      [&](std::uint64_t bytes) {
+        after_done = after_done or got.has_value();
+        received += bytes;
+        ++reads;
+      });
+  REQUIRE(mov::test::drive_until([&] { return got.has_value(); }, 60s));
+  REQUIRE(got.has_value());
+  CHECK(body(*got) == text);
+  CHECK(reads > 1);
+  CHECK(received <= static_cast<std::uint64_t>(text.size()));
+  CHECK(received > 0);
+  CHECK(not after_done);
 }
 
 TEST_CASE("an HTTP error status is a response for the machine to judge",
@@ -545,15 +584,17 @@ namespace {
 class Rebased final : public Transport {
  public:
   Rebased(QnamTransport& inner, quint16 port) : inner_{&inner}, port_{port} {}
-  [[nodiscard]] Exchange start(HttpRequest request, QObject* receiver,
-                               Done done) override {
+
+ private:
+  [[nodiscard]] Exchange open(HttpRequest request, QObject* receiver,
+                              Done done, Received received) override {
     request.url.setScheme(QStringLiteral("http"));
     request.url.setHost(QStringLiteral("127.0.0.1"));
     request.url.setPort(port_);
-    return inner_->start(std::move(request), receiver, std::move(done));
+    return inner_->start(std::move(request), receiver, std::move(done),
+                         std::move(received));
   }
 
- private:
   QnamTransport* inner_;
   quint16 port_;
 };

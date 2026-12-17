@@ -4,16 +4,20 @@
 // CatalogRefresher (docs/gui-design.md §4.5): a refresh accepted (its layer
 // built on the pool and installed, the selection kept), kept, cancelled and
 // stalled; background ones silent, requested ones ending in a toast; a
-// request joining the refresh under way; progress. Over a FakeTransport,
-// with a ManualTime for the stall; the event loop turns only in
-// drive_until.
+// request joining the refresh under way; a cancel too late to stop the
+// build; progress, bytes included; teardown mid-refresh. Over a
+// FakeTransport, with a ManualTime for the stall; the event loop turns only
+// in drive_until.
 
 #include <QModelIndex>
 #include <QObject>
+#include <QMetaObject>
+#include <QString>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <variant>
 #include <vector>
@@ -28,17 +32,16 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
-#include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
-#include "mov/test/scratch_dir.hpp"
 
 namespace {
 
 using namespace std::chrono_literals;
 using mov::app::CatalogRefresher;
 using mov::app::NotificationListModel;
+using mov::app::RefreshStart;
 using mov::app::RefreshTrigger;
 using mov::test::app::layer_of;
 using mov::test::app::Ndbc;
@@ -48,7 +51,6 @@ using mov::test::providers::FakeLog;
 using mov::test::providers::FakeResponse;
 using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
-using DS = mov::core::DataSource;
 
 FakeResponse hang(const HttpRequest& /*r*/) {
   return FakeResponse{.when = Hang{}};
@@ -66,18 +68,24 @@ FakeResponse one_station(const HttpRequest& /*r*/) {
 }
 
 bool running(const CatalogRefresher& r) {
-  return r.state(DS::ndbc).running.has_value();
+  return r.state<Ndbc>().running.has_value();
 }
 
 /// NDBC's refresh is under way and ends in a toast.
 bool requested(const CatalogRefresher& r) {
-  const auto& run = r.state(DS::ndbc).running;
-  return run.has_value() and run->requested;
+  const auto& run = r.state<Ndbc>().running;
+  return run.has_value() and run->trigger == RefreshTrigger::requested;
+}
+
+/// NDBC's refresh has its layer building.
+bool installing(const CatalogRefresher& r) {
+  const auto& run = r.state<Ndbc>().running;
+  return run.has_value() and run->phase == mov::app::RefreshPhase::installing;
 }
 
 template <class Outcome>
 const Outcome* last_as(const CatalogRefresher& r) {
-  const auto& last = r.state(DS::ndbc).last;
+  const auto& last = r.state<Ndbc>().last;
   return last ? std::get_if<Outcome>(&*last) : nullptr;
 }
 
@@ -111,9 +119,11 @@ TEST_CASE("an accepted refresh replaces the layer and keeps the selection",
                      [&] { ++selection_changes; });
   }
 
-  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background));
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background) ==
+          RefreshStart::started);
   CHECK(running(rig.refresher));
-  CHECK(rig.refresher.refreshing());
+  // Background: silent, so not "refreshing".
+  CHECK(not rig.refresher.refreshing());
   REQUIRE(
       mov::test::drive_until([&] { return not running(rig.refresher); }, 30s));
 
@@ -144,15 +154,22 @@ TEST_CASE("a requested refresh shows its progress and ends in a toast",
   RefreshRig rig{mov::test::app::active_stations};
   rig.layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
   rig.refresher.refreshNow();  // only NDBC has a layer to refresh from
-  CHECK(not rig.refresher.state(DS::noaa_coops).running);
-  CHECK(not rig.refresher.state(DS::usgs).running);
+  CHECK(not rig.refresher.state<mov::test::app::Coops>().running);
+  CHECK(not rig.refresher.state<mov::test::app::Usgs>().running);
+  // The refusals are recorded.
+  CHECK(rig.refresher.state<mov::test::app::Coops>().last_request ==
+        RefreshStart::no_catalog);
+  CHECK(rig.refresher.state<mov::test::app::Usgs>().last_request ==
+        RefreshStart::no_catalog);
+  CHECK(rig.refresher.state<Ndbc>().last_request == RefreshStart::started);
   REQUIRE(running(rig.refresher));
   CHECK(requested(rig.refresher));
+  CHECK(rig.refresher.refreshing());
   // The build's progress, one request: {0, 1} then {1, 1}.
   std::vector<mov::fetch::Progress> seen;
   QObject::connect(&rig.refresher, &CatalogRefresher::changed, &rig.refresher,
                    [&] {
-                     if (const auto& r = rig.refresher.state(DS::ndbc).running;
+                     if (const auto& r = rig.refresher.state<Ndbc>().running;
                          r and r->progress and
                          (seen.empty() or seen.back() != *r->progress)) {
                        seen.push_back(*r->progress);
@@ -187,13 +204,15 @@ TEST_CASE("a refused refresh keeps the layer", "[app][refresh]") {
   rig.layers.install<Ndbc>(before);
 
   SECTION("in the background: silent") {
-    REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background));
+    REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background) ==
+            RefreshStart::started);
     REQUIRE(mov::test::drive_until([&] { return not running(rig.refresher); },
                                    30s));
     CHECK(rig.toasts.rowCount(QModelIndex{}) == 0);
   }
   SECTION("requested: a warning toast") {
-    REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
+    REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+            RefreshStart::started);
     REQUIRE(mov::test::drive_until([&] { return not running(rig.refresher); },
                                    30s));
     REQUIRE(rig.toasts.rowCount(QModelIndex{}) == 1);
@@ -212,14 +231,19 @@ TEST_CASE("a refresh cancelled during its build", "[app][refresh]") {
   RefreshRig rig{hang};
   const auto before = layer_of<Ndbc>(mov::test::app::two_ndbc_stations());
   rig.layers.install<Ndbc>(before);
-  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+          RefreshStart::started);
   REQUIRE(mov::test::drive_until(
       [&] { return rig.fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
+  CHECK(not rig.refresher.stopping());
 
   rig.refresher.cancel();
   // Stopping until the settle says so: a new request is refused meanwhile.
   CHECK(running(rig.refresher));
-  CHECK(not rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
+  CHECK(rig.refresher.stopping());
+  CHECK(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+        RefreshStart::stopping);
+  CHECK(rig.refresher.state<Ndbc>().last_request == RefreshStart::stopping);
   REQUIRE(
       mov::test::drive_until([&] { return not running(rig.refresher); }, 30s));
   CHECK(last_as<mov::app::RefreshCancelled>(rig.refresher) != nullptr);
@@ -230,8 +254,10 @@ TEST_CASE("a refresh cancelled during its build", "[app][refresh]") {
   REQUIRE(mov::test::drive_until(
       [] { return mov::providers::Network::live_jobs() == 0; }, 30s));
 
+  CHECK(not rig.refresher.stopping());
   // A new refresh may start now.
-  CHECK(rig.refresher.refresh<Ndbc>(RefreshTrigger::background));
+  CHECK(rig.refresher.refresh<Ndbc>(RefreshTrigger::background) ==
+        RefreshStart::started);
   CHECK(running(rig.refresher));
 }
 
@@ -239,25 +265,74 @@ TEST_CASE("a refresh with no progress for two minutes is stopped",
           "[app][refresh]") {
   RefreshRig rig{hang};
   rig.layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
-  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+          RefreshStart::started);
   REQUIRE(mov::test::drive_until(
       [&] { return rig.fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
   // The first progress, {0, 1}, restarts the timer.
   REQUIRE(mov::test::drive_until(
       [&] {
-        const auto& run = rig.refresher.state(DS::ndbc).running;
+        const auto& run = rig.refresher.state<Ndbc>().running;
         return run.has_value() and run->progress.has_value();
       },
       30s));
-  rig.time.advance(CatalogRefresher::stall_timeout - 1s);
-  CHECK(not rig.refresher.state(DS::ndbc).last);
-  rig.time.advance(1s);
+
+  // Body bytes half-way: progress, though no request has finished.
+  rig.time.advance(CatalogRefresher::stall_timeout / 2);
+  REQUIRE(rig.fake.transport->receive(QStringLiteral("activestations"),
+                                      100'000));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        const auto& run = rig.refresher.state<Ndbc>().running;
+        return run.has_value() and run->progress.has_value() and
+               run->progress->received_bytes == 100'000;
+      },
+      30s));
+  // Past the window from the start, not from the bytes: still running.
+  rig.time.advance(CatalogRefresher::stall_timeout / 2 + 1s);
+  CHECK(running(rig.refresher));
+  CHECK(not rig.refresher.state<Ndbc>().last);
+  // The window from the bytes: stalled.
+  rig.time.advance(CatalogRefresher::stall_timeout / 2 - 1s);
+  CHECK(rig.refresher.stopping());
   REQUIRE(
       mov::test::drive_until([&] { return not running(rig.refresher); }, 30s));
   CHECK(last_as<mov::app::RefreshStalled>(rig.refresher) != nullptr);
   CHECK(rig.fake.log->count(FakeLog::Kind::aborted) == 1);
   REQUIRE(rig.toasts.rowCount(QModelIndex{}) == 1);
   CHECK(toast_kind(rig.toasts, 0) == mov::app::Toast::Kind::warning);
+}
+
+TEST_CASE("a cancel after the build finished: the outcome is installed",
+          "[app][refresh]") {
+  RefreshRig rig{mov::test::app::active_stations};
+  const auto before = layer_of<Ndbc>(mov::test::app::two_ndbc_stations());
+  rig.layers.install<Ndbc>(before);
+  std::optional<RefreshStart> in_between;
+  bool cancelled = false;
+  QObject::connect(&rig.refresher, &CatalogRefresher::changed, &rig.refresher,
+                   [&] {
+                     if (installing(rig.refresher) and not cancelled) {
+                       // The build is done and accepted; the user cancels.
+                       cancelled = true;
+                       rig.refresher.cancel();
+                       in_between = rig.refresher.refresh<Ndbc>(
+                           RefreshTrigger::requested);
+                     }
+                   });
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+          RefreshStart::started);
+  REQUIRE(
+      mov::test::drive_until([&] { return not running(rig.refresher); }, 30s));
+  CHECK(in_between == RefreshStart::stopping);
+  const auto* accepted = last_as<mov::app::RefreshAccepted>(rig.refresher);
+  REQUIRE(accepted != nullptr);
+  CHECK(accepted->stations == 15);
+  REQUIRE(rig.layers.layer<Ndbc>() != before);
+  CHECK(rig.layers.layer<Ndbc>()->catalog->size() == 15);
+  REQUIRE(rig.toasts.rowCount(QModelIndex{}) == 1);
+  CHECK(toast_kind(rig.toasts, 0) == mov::app::Toast::Kind::success);
+  CHECK(not rig.refresher.stopping());
 }
 
 TEST_CASE("a request while a background refresh runs joins it",
@@ -267,18 +342,24 @@ TEST_CASE("a request while a background refresh runs joins it",
   int changes = 0;
   QObject::connect(&rig.refresher, &CatalogRefresher::changed, &rig.refresher,
                    [&] { ++changes; });
-  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background));
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background) ==
+          RefreshStart::started);
   REQUIRE(mov::test::drive_until(
       [&] { return rig.fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
   CHECK(not requested(rig.refresher));
+  CHECK(not rig.refresher.refreshing());
   const int before = changes;
 
-  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+          RefreshStart::joined);
   CHECK(requested(rig.refresher));
+  CHECK(rig.refresher.refreshing());
   CHECK(changes == before + 1);
   // Joined again, or by a background one: nothing new.
-  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
-  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background));
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+          RefreshStart::joined);
+  REQUIRE(rig.refresher.refresh<Ndbc>(RefreshTrigger::background) ==
+          RefreshStart::joined);
   CHECK(changes == before + 1);
 
   // Still the one exchange; answered, it ends in the requested toast.
@@ -294,7 +375,9 @@ TEST_CASE("a request while a background refresh runs joins it",
 
 TEST_CASE("nothing to refresh before a layer is installed", "[app][refresh]") {
   RefreshRig rig{hang};
-  CHECK(not rig.refresher.refresh<Ndbc>(RefreshTrigger::requested));
+  CHECK(rig.refresher.refresh<Ndbc>(RefreshTrigger::requested) ==
+        RefreshStart::no_catalog);
+  CHECK(rig.refresher.state<Ndbc>().last_request == RefreshStart::no_catalog);
   CHECK(not rig.refresher.refreshing());
   rig.refresher.cancel();  // nothing under way: nothing happens
   CHECK(rig.fake.log->requests.empty());
@@ -305,24 +388,50 @@ TEST_CASE("the refresher destroyed with a refresh under way",
   // Before the Network, as in AppState: the settle, cancelled when the
   // Network goes, reaches nothing of the refresher (it once ran a
   // then(this).onCanceled(this) handler on the object being destroyed).
-  const mov::test::ScratchDir dir;
-  mov::test::ManualTime time{
-      mov::test::providers::at(std::chrono::year{2026} / 11 / 15)};
-  auto fake = mov::test::providers::fake_network(hang);
-  mov::providers::CatalogStore store{*fake.network, dir / "stations"};
-  NotificationListModel toasts{time};
-  mov::app::StationLayers layers;
-  layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
+  RefreshRig rig{hang};
+  rig.layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
   {
-    CatalogRefresher refresher{store, layers, toasts, time};
-    REQUIRE(refresher.refresh<Ndbc>(RefreshTrigger::background));
+    CatalogRefresher refresher{rig.store, rig.layers, rig.toasts, rig.time};
+    REQUIRE(refresher.refresh<Ndbc>(RefreshTrigger::background) ==
+            RefreshStart::started);
     REQUIRE(mov::test::drive_until(
-        [&] { return fake.log->count(FakeLog::Kind::started) == 1; }, 30s));
+        [&] { return rig.fake.log->count(FakeLog::Kind::started) == 1; },
+        30s));
   }
-  fake.network.reset();
+  rig.fake.network.reset();
   mov::test::flush_deferred_deletes();
   CHECK(mov::providers::Network::live_jobs() == 0);
-  CHECK(fake.log->count(FakeLog::Kind::aborted) == 1);
+  CHECK(rig.fake.log->count(FakeLog::Kind::aborted) == 1);
   // Whatever was queued for the refresher finds nothing.
   CHECK(not mov::test::drive_until([] { return false; }, 50ms));
+}
+
+TEST_CASE("the refresher destroyed while its layer builds",
+          "[app][refresh]") {
+  RefreshRig rig{mov::test::app::active_stations};
+  const auto before = layer_of<Ndbc>(mov::test::app::two_ndbc_stations());
+  rig.layers.install<Ndbc>(before);
+  auto refresher = std::make_unique<CatalogRefresher>(rig.store, rig.layers,
+                                                      rig.toasts, rig.time);
+  bool posted = false;
+  QObject::connect(
+      refresher.get(), &CatalogRefresher::changed, refresher.get(), [&] {
+        if (not posted and installing(*refresher)) {
+          posted = true;
+          // Queued before the layer build starts, so it runs before the
+          // build's continuation is posted: the refresher is gone while its
+          // layer builds.
+          QMetaObject::invokeMethod(
+              &rig.layers, [&refresher] { refresher.reset(); },
+              Qt::QueuedConnection);
+        }
+      });
+  REQUIRE(refresher->refresh<Ndbc>(RefreshTrigger::requested) ==
+          RefreshStart::started);
+  REQUIRE(mov::test::drive_until([&] { return refresher == nullptr; }, 30s));
+  // The build finishes on the pool and finds no refresher (ASan: no use
+  // after free): the old layer stays, and no toast is posted.
+  CHECK(not mov::test::drive_until(
+      [&] { return rig.layers.layer<Ndbc>() != before; }, 200ms));
+  CHECK(rig.toasts.rowCount(QModelIndex{}) == 0);
 }

@@ -10,6 +10,7 @@
 #include <QByteArray>
 #include <QObject>
 #include <QUrl>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -104,10 +105,16 @@ class Exchange {
 /// Sends requests. Contract: `done` is called at most once per exchange,
 /// always posted to `receiver`'s thread (queued), never from inside start()
 /// or abort(), never after the Exchange is aborted or destroyed, and not
-/// after `receiver` is destroyed.
+/// after `receiver` is destroyed. `received`, when given, is called on
+/// `receiver`'s thread with the count of body bytes that just arrived
+/// (decompressed, as the body is delivered), any number of times, never
+/// from inside start() or abort(), and never after `done` was called or
+/// the Exchange aborted: activity, for a watchdog that must not mistake a
+/// long download for a stall (docs/providers-design.md §6.4).
 class Transport {
  public:
   using Done = std::function<void(Completion)>;
+  using Received = std::function<void(std::uint64_t bytes)>;
 
   Transport() = default;
   Transport(const Transport&) = delete;
@@ -116,8 +123,16 @@ class Transport {
   Transport& operator=(Transport&&) = delete;
   virtual ~Transport() = default;
 
-  [[nodiscard]] virtual Exchange start(HttpRequest request, QObject* receiver,
-                                       Done done) = 0;
+  [[nodiscard]] Exchange start(HttpRequest request, QObject* receiver,
+                               Done done, Received received = {}) {
+    return open(std::move(request), receiver, std::move(done),
+                std::move(received));
+  }
+
+ private:
+  /// start(), for an implementation.
+  [[nodiscard]] virtual Exchange open(HttpRequest request, QObject* receiver,
+                                      Done done, Received received) = 0;
 };
 
 }  // namespace mov::providers

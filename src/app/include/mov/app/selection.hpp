@@ -14,7 +14,7 @@ namespace mov::app {
 /// view::StationRef, which names the station by its id, never by an index
 /// into a catalog. So a refresh that replaces the catalog leaves the
 /// selection as it was; whether the station is still in the catalog (its
-/// ring) is StationLayers::contains. The pointer, search, favorites and
+/// ring) is StationLayers::in_catalog. The pointer, search, favorites and
 /// recents select in C++ (QML holds no handles, §4.2); QML only clears
 /// (Esc, the panel's close button). Registered for QML by ui as the
 /// uncreatable type `Selection`. GUI thread. Not final: QML's registration
