@@ -578,13 +578,13 @@ class FetchSession final : public Session {
       pending_.emplace(i, providers::KeptChain{});
       auto head = provider_.fetch(
           request_for(stations_[i].station.id, target()), options());
-      // The stage reads the last count itself: a change queued behind the
-      // result is dropped by keep(), and the last one (n of n) may be it.
-      const providers::ProgressView view = head.progress();
+      // keep() delivers the last count to on_progress before the stage, even
+      // synchronously inside this call; on_progress only records and prints,
+      // so it does not re-enter launch_more().
       providers::KeptChain chained = providers::keep(
           std::move(head), *this,
-          [this, i, view](QFuture<Result> f) {
-            on_station(i, providers::take_finished(f), view.latest());
+          [this, i](QFuture<Result> f) {
+            on_station(i, providers::take_finished(f));
           },
           [this, i](fetch::Progress latest) { on_progress(i, latest); });
       if (const auto it = pending_.find(i); it != pending_.end()) {
@@ -600,9 +600,8 @@ class FetchSession final : public Session {
   /// `--progress`: one line when the requests done or known, summed over
   /// the stations started so far, change. A request that failed counts as
   /// finished. A finished station keeps its last count; one that makes no
-  /// request reports none and adds nothing. keep() delivers nothing after a
-  /// station's result or a cancel, so on_station records the last count
-  /// itself (the final n of n may have been queued behind the result).
+  /// request reports none and adds nothing. keep() always delivers the last
+  /// count before the station's result, and nothing after it or a cancel.
   void on_progress(std::size_t station_index, fetch::Progress latest) {
     if (running()) {
       record_progress(station_index, latest);
@@ -622,15 +621,10 @@ class FetchSession final : public Session {
         std::format("fetch: {} of {} requests\n", sum_.done, sum_.total));
   }
 
-  /// `last`: what the fetch reported last, nullopt when it reported none.
-  void on_station(std::size_t station_index, Result r,
-                  std::optional<fetch::Progress> last) {
+  void on_station(std::size_t station_index, Result r) {
     pending_.erase(station_index);
     if (not running()) {
       return;
-    }
-    if (last) {
-      record_progress(station_index, *last);
     }
     const auto& entry = stations_[station_index];
     const std::string_view id = entry.station.id.value();
