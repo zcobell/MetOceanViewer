@@ -66,6 +66,8 @@ cli::Services terminal_services() {
             return std::chrono::floor<std::chrono::seconds>(
                 std::chrono::system_clock::now());
           },
+      .start_network = {},
+      .stderr_is_terminal = cli::terminal::stderr_is_terminal,
   };
 }
 
@@ -137,6 +139,7 @@ int run_on_event_loop(int& argc, char** argv,
 }  // namespace
 
 int main(int argc, char* argv[]) {
+  cli::terminal::keep_standard_descriptors_open();
   std::vector<std::string_view> args;
   try {
     if (argc > 1) {

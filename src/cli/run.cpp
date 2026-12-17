@@ -87,6 +87,27 @@ std::string_view word_of(const Action& action) {
   return std::holds_alternative<FetchCommand>(action) ? "fetch" : "stations";
 }
 
+/// `fetch --progress`: always, or auto on a terminal.
+ProgressLines resolve_progress(const Action& action, const Services& services) {
+  const auto* fetch = std::get_if<FetchCommand>(&action);
+  if (fetch == nullptr) {
+    return ProgressLines::hidden;
+  }
+  const auto shown = [](bool on) {
+    return on ? ProgressLines::shown : ProgressLines::hidden;
+  };
+  switch (fetch->progress) {
+    case ProgressMode::never:
+      return ProgressLines::hidden;
+    case ProgressMode::automatic:
+      return shown(services.stderr_is_terminal and
+                   services.stderr_is_terminal());
+    case ProgressMode::always:
+      return ProgressLines::shown;
+  }
+  std::unreachable();  // the switch is total
+}
+
 /// What a run keeps until its command finishes: the reporter, and the
 /// services the command uses.
 struct RunState {
@@ -171,7 +192,8 @@ void start(std::span<const std::string_view> args, const Services& services,
   }
   auto state = std::make_shared<RunState>(RunState{
       .services = services,
-      .reporter = Reporter{command->diagnostics, services.write_stderr}});
+      .reporter = Reporter{command->diagnostics, services.write_stderr,
+                           resolve_progress(command->action, services)}});
   if (not is_network(command->action)) {
     const Context context{.services = services, .reporter = state->reporter};
     on_exit(finalize(dispatch(*command, context), context));

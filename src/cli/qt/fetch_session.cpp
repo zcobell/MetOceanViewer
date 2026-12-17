@@ -88,6 +88,14 @@ struct Traits<NdbcFetch> {
   using Provider = providers::NdbcProvider;
 };
 
+/// Requests done of requests known, over the stations of a run (`--progress`).
+struct RequestCount {
+  std::uint64_t done{0};
+  std::uint64_t total{0};
+  friend constexpr bool operator==(const RequestCount&,
+                                   const RequestCount&) = default;
+};
+
 /// One station's data, as the output takes it.
 using Payload = std::variant<StationColumns, io::DailyAtStation>;
 
@@ -472,6 +480,7 @@ class FetchSession final : public Session {
       return;
     }
     results_.resize(stations_.size());
+    station_progress_.assign(stations_.size(), fetch::Progress{});
     launch_more();
   }
 
@@ -567,12 +576,17 @@ class FetchSession final : public Session {
       // which may run the stage at once; that erases the entry (or clears
       // them all), and then the chain is not kept.
       pending_.emplace(i, providers::KeptChain{});
+      auto head = provider_.fetch(
+          request_for(stations_[i].station.id, target()), options());
+      // keep() delivers the last count to on_progress before the stage, even
+      // synchronously inside this call; on_progress only records and prints,
+      // so it does not re-enter launch_more().
       providers::KeptChain chained = providers::keep(
-          provider_.fetch(request_for(stations_[i].station.id, target()),
-                          options()),
-          *this, [this, i](QFuture<Result> f) {
+          std::move(head), *this,
+          [this, i](QFuture<Result> f) {
             on_station(i, providers::take_finished(f));
-          });
+          },
+          [this, i](fetch::Progress latest) { on_progress(i, latest); });
       if (const auto it = pending_.find(i); it != pending_.end()) {
         it->second = std::move(chained);
       }
@@ -583,12 +597,36 @@ class FetchSession final : public Session {
     }
   }
 
-  void on_station(std::size_t i, Result r) {
-    pending_.erase(i);
+  /// `--progress`: one line when the requests done or known, summed over
+  /// the stations started so far, change. A request that failed counts as
+  /// finished. A finished station keeps its last count; one that makes no
+  /// request reports none and adds nothing. keep() always delivers the last
+  /// count before the station's result, and nothing after it or a cancel.
+  void on_progress(std::size_t station_index, fetch::Progress latest) {
+    if (running()) {
+      record_progress(station_index, latest);
+    }
+  }
+
+  void record_progress(std::size_t station_index, fetch::Progress latest) {
+    fetch::Progress& previous = station_progress_[station_index];
+    sum_ = RequestCount{.done = sum_.done - previous.done + latest.done,
+                        .total = sum_.total - previous.total + latest.total};
+    previous = latest;
+    if (sum_.total == 0 or sum_ == printed_) {
+      return;
+    }
+    printed_ = sum_;
+    ctx_.reporter->progress(
+        std::format("fetch: {} of {} requests\n", sum_.done, sum_.total));
+  }
+
+  void on_station(std::size_t station_index, Result r) {
+    pending_.erase(station_index);
     if (not running()) {
       return;
     }
-    const auto& entry = stations_[i];
+    const auto& entry = stations_[station_index];
     const std::string_view id = entry.station.id.value();
     if (r) {
       for (const Diagnostic& d : station_warnings(id, r->trail)) {
@@ -598,7 +636,7 @@ class FetchSession final : public Session {
                                    std::move(r->value), target());
       const bool data = has_data(payload);
       const bool partial = not fetch::lost_units(r->trail).empty();
-      results_[i] = StationDone{
+      results_[station_index] = StationDone{
           .outcome = not data  ? StationOutcome::no_data
                      : partial ? StationOutcome::ok_partial
                                : StationOutcome::ok,
@@ -609,11 +647,11 @@ class FetchSession final : public Session {
       }
     } else if (std::holds_alternative<fetch::NoData>(r.error().error)) {
       report(no_data_warning(id));
-      results_[i] = StationDone{.outcome = StationOutcome::no_data};
+      results_[station_index] = StationDone{.outcome = StationOutcome::no_data};
     } else {
       report(station_diagnostic(strict() ? Severity::error : Severity::warning,
                                 id, r.error()));
-      results_[i] = StationDone{.outcome = StationOutcome::failed};
+      results_[station_index] = StationDone{.outcome = StationOutcome::failed};
       if (strict()) {
         cancel_pending();
         finish(CommandResult{.outcome = RunOutcome::failed});
@@ -673,6 +711,11 @@ class FetchSession final : public Session {
   std::map<std::size_t, providers::KeptChain> pending_;
   bool launching_{false};
   std::size_t next_{0};
+  // Each station's last reported progress (sized with results_), their sum,
+  // and the sum last printed.
+  std::vector<fetch::Progress> station_progress_;
+  RequestCount sum_;
+  RequestCount printed_;
 };
 
 }  // namespace
