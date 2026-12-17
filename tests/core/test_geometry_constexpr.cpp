@@ -63,6 +63,11 @@ constexpr bool index_matches_brute_force(std::uint64_t seed) {
           mov::test::brute_nearest(points, center, radius)) {
         return false;
       }
+      const auto odd = [](std::uint32_t i) { return i % 2U == 1U; };
+      if (index.nearest_in_mercator(center, radius, odd) !=
+          mov::test::brute_nearest(points, center, radius, odd)) {
+        return false;
+      }
       if (mov::test::indexed_within(index, points, center, radius) !=
           mov::test::brute_within(points, center, radius)) {
         return false;
@@ -154,32 +159,19 @@ TEST_CASE("MercatorDistance: finite and not negative",
         bit_cast<std::uint64_t>(
             MercatorDistance::in_world_widths(-0.0)->world_widths()) == 0U);
   }
-  SECTION("of_pixels: pixels times world widths per pixel") {
-    // 8 px in a 1024 px view one sixteenth of the world wide: 8 / 16384.
-    STATIC_REQUIRE(MercatorDistance::of_pixels(8.0, 1.0 / 16384.0) ==
-                   world_widths(0x1.0p-11));
-    // A view 1000 px wide showing 0.3 world widths: no power of two.
-    STATIC_REQUIRE(MercatorDistance::of_pixels(8.0, 0.3 / 1000.0) ==
-                   world_widths(8.0 * (0.3 / 1000.0)));
-    STATIC_REQUIRE(MercatorDistance::of_pixels(-1.0, 0.001).error() ==
-                   MercatorDistanceError::negative);
-    STATIC_REQUIRE(MercatorDistance::of_pixels(8.0, infinity).error() ==
-                   MercatorDistanceError::not_finite);
-    STATIC_REQUIRE(MercatorDistance::of_pixels(quiet_nan, 0.001).error() ==
-                   MercatorDistanceError::not_finite);
-    // An overflowing product is not_finite: test_geometry.cpp (GCC rejects
-    // an overflow in a constant expression).
-  }
-  SECTION("a weak order") {
+  SECTION("a strong order") {
     STATIC_REQUIRE(world_widths(0.1) < world_widths(0.2));
     STATIC_REQUIRE(world_widths(0.2) == world_widths(0.2));
     STATIC_REQUIRE((world_widths(0.2) <=> world_widths(0.1)) ==
-                   std::weak_ordering::greater);
+                   std::strong_ordering::greater);
     STATIC_REQUIRE((world_widths(0.2) <=> world_widths(0.2)) ==
-                   std::weak_ordering::equivalent);
+                   std::strong_ordering::equal);
+    // -0.0 is stored as +0.0, so equal distances are substitutable.
+    STATIC_REQUIRE((world_widths(-0.0) <=> world_widths(0.0)) ==
+                   std::strong_ordering::equal);
     STATIC_REQUIRE(
         std::same_as<decltype(world_widths(0.0) <=> world_widths(0.0)),
-                     std::weak_ordering>);
+                     std::strong_ordering>);
   }
 }
 

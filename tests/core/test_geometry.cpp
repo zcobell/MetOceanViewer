@@ -270,12 +270,6 @@ TEST_CASE("distance is a metric on random points",
   }
 }
 
-TEST_CASE("MercatorDistance::of_pixels: an overflowing product",
-          "[core][geometry][mercator]") {
-  CHECK(core::MercatorDistance::of_pixels(1e300, 1e300).error() ==
-        core::MercatorDistanceError::not_finite);
-}
-
 TEST_CASE("square_root: correctly rounded, bit for bit std::sqrt",
           "[core][geometry]") {
   using core::detail::correctly_rounded_square_root;

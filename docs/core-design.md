@@ -504,7 +504,7 @@ from one fact. A `DatumTable` that carries its station is deferred (§9.3).
 | `range_at` / `make_request` | `RangeOutOfBounds`; `make_request`: CO-OPS and USGS `RequestProblem` (`RangeOutOfBounds` or the provider's `NotOffered`), NDBC `RangeOutOfBounds`; `to_query_problem` widens each to `QueryProblem` |
 | `PropertySchema::make` / `format_point_features` | `PropertySchemaError` / `ValueOutsideSchema` |
 | `parse_station_type` | `StationTypeTokenError` |
-| `MercatorPoint::make`, `MercatorDistance::in_world_widths` / `of_pixels`, `MercatorBox::make` / `of_view` | `MercatorError`, `MercatorDistanceError`, `MercatorBoxError` |
+| `MercatorPoint::make`, `MercatorDistance::in_world_widths`, `MercatorBox::make` / `of_view` | `MercatorError`, `MercatorDistanceError`, `MercatorBoxError` |
 | `PointIndex::build` past 2³² − 1 points | throws `std::length_error`: a resource limit, like a vector past its `max_size`, not a domain error and not a precedent for throwing |
 
 Errors carry no text; `core` and `io` have no `describe`. The English sentences of
@@ -705,10 +705,13 @@ coordinates. `MercatorPoint::make(MercatorXy)` checks finiteness and range;
 `to_mercator(Location)` clamps latitude to ±`mercator_latitude_limit` (85.0511…°, where
 the projected world is square) and sends the poles exactly to `y` = 0 and 1; longitude 180
 is `x` = 0. `from_mercator` inverts it within the limit. `MercatorDistance` is a finite,
-non-negative distance in world widths: `in_world_widths(d)`, or `of_pixels(px,
-world_widths_per_pixel)` with the scale taken from the view (its Mercator width over its
-width in pixels), so no zoom level and `2^zoom` round trip rounds it. It is totally
-ordered (`weak_ordering`). `MercatorPoint` and `MercatorDistance` store `-0.0` as `+0.0`.
+non-negative distance in world widths: `in_world_widths(d)`. Screen pixels become one
+through `view::ViewScale::distance_of` alone (`docs/gui-design.md` §5.4), with the scale
+taken from the view, so no zoom level and `2^zoom` round trip rounds it. `MercatorPoint`
+and `MercatorDistance` store `-0.0` as `+0.0`, so `MercatorDistance` is strongly ordered
+(`compare_finite`). `finite.hpp` holds the checks every such type makes: `is_finite`,
+`without_negative_zero` and `compare_finite`, public because `view`'s `Pixels`,
+`StyleZoom` and `ViewScale` make them too.
 `distance_in_mercator` measures the shorter way round in `x`, so points either side of the
 antimeridian are close, as on the map.
 
@@ -738,6 +741,7 @@ bounding rectangle (from the splits) and allocate nothing:
 | `for_each_in(box, f)` | `f(index)` for each point in the box | O(√n + k) for k points |
 | `for_each_within(center, radius, f)` | `f(Neighbor)` for each point at most `radius` away | O(√n + k) |
 | `nearest_in_mercator(center, radius)` | `optional<Neighbor>`: the nearest point at most `radius` away; the lowest index wins a tie | O(log n + t) on average, t the points at exactly the best distance |
+| `nearest_in_mercator(center, radius, accept)` | the same over the points `accept(index)` takes; `accept` is asked only of a point that would win | O(log n + t) when most points are taken; up to `for_each_within`'s when few are |
 
 "At most `radius`" compares squared distances, inclusively. Each subtree's lower bound is
 measured the shorter way round in `x` with the same `wrapped_dx` as the points'
@@ -809,8 +813,10 @@ What the app's Query tab asks and how each catalog station is typed (`docs/gui-d
   Each result converts to `ProviderRequest`, the variant of the three request types.
 - **Defaults** (§4.7), each an order of preference and the first entry the station offers:
   - `coops::default_datum` takes the first datum of MLLW, MHHW, MHW, MTL, MSL, MLW,
-    NAVD88, IGLD85, STND that the station `serves` (STND always, the others when listed;
-    `offered` uses the same predicate). STND is last, so the function is total.
+    NAVD88, IGLD85, STND that the station `serves` (`offered` uses the same predicate).
+    A station with an observed series serves STND and the datums it lists; one without
+    serves its table's datums, or MSL alone with no table. Either way STND or MSL is in
+    the order, so the function is total.
   - `coops::default_product` tries water level first: the 6-minute pair, the hourly pair,
     observed at 6 minutes, hourly and 1 minute. Then the met products at 6 minutes (wind,
     pressure, air and water temperature, then the rest), air gap, and predictions at 6
@@ -1803,7 +1809,7 @@ Conventions:
 | datum_shift | pinned check order; nulls / Dry kept; result datum; input unchanged on error; The Battery +0.77527 m | — |
 | hwm | `is_dry` edges; `checked_elevation` / `model_value` bounds; `classify` at every break, decimal ties in metres and feet (`hwm_ties.csv`, `hwm_ties_ft.csv`: `1.8,2.3`, `11.00,12.50`, `-9.94,-6.44`, `12.49999` / `12.50001`); defaults; invalid breaks (NaN first) | all |
 | hwm_stats | `Moments` identity exact, `of(Dry)` = identity, fold halves ≈ whole; `wet_moments` bit-identical to the explicit left fold and different from the reversed one; golden free and origin (F8, `golden.py`); `fit` alternative matches mode (N1); σ n−1 (D17); threshold rows (N2); legacy closed forms agree (free); every `HwmStatsError`; R² nullopt rules; 1e-12 relative | `Moments` small |
-| provider vocabulary (§2.13) | `split` exact multiples, remainders, a span past the range, the whole time line, 2^64 − 1 windows counted and indexed, the view's range concepts and `std::ranges::to`, the laws on a grid and on 2,000 seeded random ranges; `WindowSpan` make and of; `aligned` floor and ceiling for negative times, refusal only at the ends of the time line (5,000 random ranges); the S8 minute law, also for a CO-OPS month (L1); `DayRange` `make` and its year bounds; `EnumSet` order, repeats, the monoid laws, `DenseEnum` refusing gaps and shuffles; `Required` and the non-default products; CO-OPS datum table round trip and pinned wire tokens, `max_window` and `shape` for every product; USGS code grammars, the statistic constants, `collection_of`, `registry_quantity` rows and `quantity_of` (equal to `parse`), `max_window`; `Sublocation` grammar; `SeriesSet` order, duplicate ids, grouping and epoch order; `resolve` by parameter (epochs, sub-ranges, precedence, sublocation choice) and by id with each `ResolveError`; `map_default`; `offered` truth tables for both providers with their check order (STND always, subordinate stations); NDBC `precedence`; `DailySeries::make` errors and their order; `GaugeStation` has no `datums` | all but the USGS requests, `SeriesSet`, `resolve`, USGS `offered`, `quantity_of`, `DailySeries` |
+| provider vocabulary (§2.13) | `split` exact multiples, remainders, a span past the range, the whole time line, 2^64 − 1 windows counted and indexed, the view's range concepts and `std::ranges::to`, the laws on a grid and on 2,000 seeded random ranges; `WindowSpan` make and of; `aligned` floor and ceiling for negative times, refusal only at the ends of the time line (5,000 random ranges); the S8 minute law, also for a CO-OPS month (L1); `DayRange` `make` and its year bounds; `EnumSet` order, repeats, the monoid laws, `DenseEnum` refusing gaps and shuffles; `Required` and the non-default products; CO-OPS datum table round trip and pinned wire tokens, `max_window` and `shape` for every product; USGS code grammars, the statistic constants, `collection_of`, `registry_quantity` rows and `quantity_of` (equal to `parse`), `max_window`; `Sublocation` grammar; `SeriesSet` order, duplicate ids, grouping and epoch order; `resolve` by parameter (epochs, sub-ranges, precedence, sublocation choice) and by id with each `ResolveError`; `map_default`; `offered` truth tables for both providers with their check order (`serves`: STND with an observed series, MSL without; subordinate stations); NDBC `precedence`; `DailySeries::make` errors and their order; `GaugeStation` has no `datums` | all but the USGS requests, `SeriesSet`, `resolve`, USGS `offered`, `quantity_of`, `DailySeries` |
 
 Mutations tried by hand and caught (series_ops): tie rule `<` to `<=`, `slice` end
 inclusive, datum offset sign flipped, `units_differ` check removed, `first` taking the

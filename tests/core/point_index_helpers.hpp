@@ -74,15 +74,18 @@ class SplitMix {
 
 /// The nearest point within `radius` (compared as squares), lowest index on a
 /// tie: a scan of every point.
+/// The nearest of the points whose position `accept` takes, by scan.
+template <class Accept>
 [[nodiscard]] constexpr std::optional<core::Neighbor> brute_nearest(
     std::span<const core::MercatorPoint> points, core::MercatorPoint center,
-    core::MercatorDistance radius) {
+    core::MercatorDistance radius, Accept accept) {
   const double limit = radius.world_widths() * radius.world_widths();
   std::optional<std::pair<double, std::uint32_t>> best;
   for (std::size_t i = 0; i < points.size(); ++i) {
     const std::pair found{squared_distance(center, points[i]),
                           static_cast<std::uint32_t>(i)};
-    if (found.first <= limit and (not best or found < *best)) {
+    if (found.first <= limit and accept(found.second) and
+        (not best or found < *best)) {
       best = found;
     }
   }
@@ -91,6 +94,13 @@ class SplitMix {
                           .distance = *core::MercatorDistance::in_world_widths(
                               core::detail::square_root(b.first))};
   });
+}
+
+[[nodiscard]] constexpr std::optional<core::Neighbor> brute_nearest(
+    std::span<const core::MercatorPoint> points, core::MercatorPoint center,
+    core::MercatorDistance radius) {
+  return brute_nearest(points, center, radius,
+                       [](std::uint32_t) { return true; });
 }
 
 /// The positions 0 .. points.size() - 1 that satisfy `keep`, ascending.

@@ -9,6 +9,7 @@
 #include <expected>
 
 #include "mov/core/detail/numeric.hpp"
+#include "mov/core/finite.hpp"
 #include "mov/core/geo.hpp"
 
 // Normalized Web Mercator (EPSG:3857 scaled to one world width), the plane
@@ -82,44 +83,23 @@ class MercatorDistance {
   [[nodiscard]] static constexpr std::expected<MercatorDistance,
                                                MercatorDistanceError>
   in_world_widths(double world_widths) noexcept {
-    if (not detail::is_finite(world_widths)) {
+    if (not is_finite(world_widths)) {
       return std::unexpected{MercatorDistanceError::not_finite};
     }
     if (world_widths < 0.0) {
       return std::unexpected{MercatorDistanceError::negative};
     }
-    return MercatorDistance{detail::without_negative_zero(world_widths)};
-  }
-
-  /// A screen distance of `pixels` in a view that shows
-  /// `world_widths_per_pixel` world widths in each pixel (the view's
-  /// Mercator width over its width in pixels). Taken from the view itself,
-  /// not through a zoom level and 2^zoom, so nothing rounds on the way.
-  [[nodiscard]] static constexpr std::expected<MercatorDistance,
-                                               MercatorDistanceError>
-  of_pixels(double pixels, double world_widths_per_pixel) noexcept {
-    if (not detail::is_finite(pixels) or
-        not detail::is_finite(world_widths_per_pixel)) {
-      return std::unexpected{MercatorDistanceError::not_finite};
-    }
-    return in_world_widths(pixels * world_widths_per_pixel);
+    return MercatorDistance{without_negative_zero(world_widths)};
   }
 
   [[nodiscard]] constexpr double world_widths() const noexcept {
     return value_;
   }
 
-  // Never NaN, so the order is total; weak rather than strong only because
-  // a double is compared by value, not by representation.
-  friend constexpr std::weak_ordering operator<=>(
+  // Finite and never -0.0, so equal distances have equal bits.
+  friend constexpr std::strong_ordering operator<=>(
       const MercatorDistance& a, const MercatorDistance& b) noexcept {
-    if (a.value_ < b.value_) {
-      return std::weak_ordering::less;
-    }
-    if (b.value_ < a.value_) {
-      return std::weak_ordering::greater;
-    }
-    return std::weak_ordering::equivalent;
+    return compare_finite(a.value_, b.value_);
   }
   friend constexpr bool operator==(const MercatorDistance&,
                                    const MercatorDistance&) = default;
