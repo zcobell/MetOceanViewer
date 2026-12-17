@@ -28,8 +28,9 @@ ApplicationWindow {
     title: Application.displayName
     color: Tokens.surfaceSunken
 
-    // The Basic controls not yet restyled (decision 80) take their colors
-    // from the palette.
+    // The Basic controls not yet restyled (decision 80; TopBar's
+    // ToolButton, AboutDialog) take their colors from the palette. G9
+    // deletes this block when its shell replaces the last of them.
     palette.window: Tokens.surfaceSolid
     palette.windowText: Tokens.textPrimary
     palette.base: Tokens.surfaceSolid
@@ -84,7 +85,7 @@ ApplicationWindow {
         implicitWidth: attribution.implicitWidth + 2 * Tokens.space1
         implicitHeight: attribution.implicitHeight + 2 * Tokens.space1
         color: Tokens.surfaceSolid
-        opacity: 0.8
+        opacity: Tokens.mapOverlayOpacity
         radius: Tokens.radiusSmall
 
         TextLabel {

@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QMetaObject>
 #include <Qt>
 
 #include "mov/app/appearance.hpp"
@@ -19,10 +20,15 @@ namespace mov::ui {
 
 /// Tells `appearance` the platform's color scheme now and on every
 /// colorSchemeChanged of `hints` (docs/gui-design.md §6.2), until
-/// `appearance` is destroyed. app sees no Qt Gui, so ui does this for it;
-/// the composition root calls it with QGuiApplication::styleHints().
-/// Nothing here writes the scheme back to `hints`.
-void follow_system_color_scheme(const QStyleHints& hints,
-                                app::Appearance& appearance);
+/// `appearance` is destroyed or the returned connection is disconnected.
+/// app sees no Qt Gui, so ui does this for it; the composition root calls
+/// it with QGuiApplication::styleHints().
+///
+/// Nothing here writes the scheme back to `hints` yet. That writer (G8)
+/// belongs in this unit, so that one object both reads and writes the
+/// hints: once the app requests a scheme, colorSchemeChanged reports the
+/// request, which must not reach Appearance::set_system_scheme.
+QMetaObject::Connection follow_system_color_scheme(const QStyleHints& hints,
+                                                   app::Appearance& appearance);
 
 }  // namespace mov::ui

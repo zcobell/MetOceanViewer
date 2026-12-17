@@ -6,8 +6,10 @@
 // platform's scheme, which ui hands in.
 
 #include <QObject>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
-#include <vector>
+#include <catch2/catch_tostring.hpp>
+#include <string>
 
 #include "mov/app/appearance.hpp"
 #include "mov/app/settings_store.hpp"
@@ -29,17 +31,49 @@ UserSettings with_theme(ThemePreference theme) {
 }
 
 /// Counts an Appearance's change signals.
-struct Signals {
-  explicit Signals(const Appearance& appearance) {
+struct SignalCounts {
+  explicit SignalCounts(const Appearance& appearance) {
     QObject::connect(&appearance, &Appearance::themeChanged,
-                     [this] { ++theme; });
-    QObject::connect(&appearance, &Appearance::darkChanged, [this] { ++dark; });
+                     [this] { ++theme_changes; });
+    QObject::connect(&appearance, &Appearance::darkChanged,
+                     [this] { ++dark_changes; });
   }
-  int theme = 0;
-  int dark = 0;
+  int theme_changes = 0;
+  int dark_changes = 0;
 };
 
 }  // namespace
+
+template <>
+struct Catch::StringMaker<ThemePreference> {
+  static std::string convert(ThemePreference preference) {
+    switch (preference) {
+      case ThemePreference::system:
+        return "system";
+      case ThemePreference::light:
+        return "light";
+      case ThemePreference::dark:
+        return "dark";
+    }
+    return "ThemePreference(" + std::to_string(static_cast<int>(preference)) +
+           ")";
+  }
+};
+
+template <>
+struct Catch::StringMaker<SystemScheme> {
+  static std::string convert(SystemScheme scheme) {
+    switch (scheme) {
+      case SystemScheme::unknown:
+        return "unknown";
+      case SystemScheme::light:
+        return "light";
+      case SystemScheme::dark:
+        return "dark";
+    }
+    return "SystemScheme(" + std::to_string(static_cast<int>(scheme)) + ")";
+  }
+};
 
 TEST_CASE("Appearance resolves each preference against each system scheme",
           "[app][appearance]") {
@@ -48,37 +82,43 @@ TEST_CASE("Appearance resolves each preference against each system scheme",
     SystemScheme system;
     bool dark;
   };
-  // The view's rule (view::resolve_dark), reached through Appearance.
-  const std::vector<Case> cases{
-      {.preference = ThemePreference::system,
-       .system = SystemScheme::unknown,
-       .dark = false},
-      {.preference = ThemePreference::system,
-       .system = SystemScheme::light,
-       .dark = false},
-      {.preference = ThemePreference::system,
-       .system = SystemScheme::dark,
-       .dark = true},
-      {.preference = ThemePreference::light,
-       .system = SystemScheme::dark,
-       .dark = false},
-      {.preference = ThemePreference::light,
-       .system = SystemScheme::unknown,
-       .dark = false},
-      {.preference = ThemePreference::dark,
-       .system = SystemScheme::light,
-       .dark = true},
-      {.preference = ThemePreference::dark,
-       .system = SystemScheme::unknown,
-       .dark = true},
+  // Every pair: the view's rule (view::resolve_dark), reached through
+  // Appearance.
+  constexpr std::array cases{
+      Case{.preference = ThemePreference::system,
+           .system = SystemScheme::unknown,
+           .dark = false},
+      Case{.preference = ThemePreference::system,
+           .system = SystemScheme::light,
+           .dark = false},
+      Case{.preference = ThemePreference::system,
+           .system = SystemScheme::dark,
+           .dark = true},
+      Case{.preference = ThemePreference::light,
+           .system = SystemScheme::unknown,
+           .dark = false},
+      Case{.preference = ThemePreference::light,
+           .system = SystemScheme::light,
+           .dark = false},
+      Case{.preference = ThemePreference::light,
+           .system = SystemScheme::dark,
+           .dark = false},
+      Case{.preference = ThemePreference::dark,
+           .system = SystemScheme::unknown,
+           .dark = true},
+      Case{.preference = ThemePreference::dark,
+           .system = SystemScheme::light,
+           .dark = true},
+      Case{.preference = ThemePreference::dark,
+           .system = SystemScheme::dark,
+           .dark = true},
   };
   for (const Case& c : cases) {
     SettingsStore store{with_theme(c.preference)};
     Appearance appearance{store};
     appearance.set_system_scheme(c.system);
-    CAPTURE(static_cast<int>(c.preference), static_cast<int>(c.system));
+    CAPTURE(c.preference, c.system);
     CHECK(appearance.dark() == c.dark);
-    CHECK(appearance.theme() == mov::app::to_theme(c.preference));
   }
 }
 
@@ -102,17 +142,17 @@ TEST_CASE("Under System, Appearance follows the platform's scheme",
           "[app][appearance]") {
   SettingsStore store{UserSettings{}};
   Appearance appearance{store};
-  const Signals seen{appearance};
+  const SignalCounts seen{appearance};
   appearance.set_system_scheme(SystemScheme::dark);
   CHECK(appearance.dark());
-  CHECK(seen.dark == 1);
+  CHECK(seen.dark_changes == 1);
   // The same scheme again: nothing changes.
   appearance.set_system_scheme(SystemScheme::dark);
-  CHECK(seen.dark == 1);
+  CHECK(seen.dark_changes == 1);
   appearance.set_system_scheme(SystemScheme::unknown);
   CHECK_FALSE(appearance.dark());
-  CHECK(seen.dark == 2);
-  CHECK(seen.theme == 0);
+  CHECK(seen.dark_changes == 2);
+  CHECK(seen.theme_changes == 0);
 }
 
 TEST_CASE("The user's preference overrides the platform's scheme",
@@ -120,24 +160,47 @@ TEST_CASE("The user's preference overrides the platform's scheme",
   SettingsStore store{UserSettings{}};
   Appearance appearance{store};
   appearance.set_system_scheme(SystemScheme::dark);
-  const Signals seen{appearance};
+  const SignalCounts seen{appearance};
 
   appearance.setTheme(Theme::Light);
   CHECK(appearance.theme() == Theme::Light);
   CHECK_FALSE(appearance.dark());
-  CHECK(seen.theme == 1);
-  CHECK(seen.dark == 1);
+  CHECK(seen.theme_changes == 1);
+  CHECK(seen.dark_changes == 1);
   // The platform changing its mind changes nothing now.
   appearance.set_system_scheme(SystemScheme::light);
   appearance.set_system_scheme(SystemScheme::dark);
   CHECK_FALSE(appearance.dark());
-  CHECK(seen.dark == 1);
+  CHECK(seen.dark_changes == 1);
 
   // Back to System: the platform's scheme, as last told, decides again.
   appearance.setTheme(Theme::System);
   CHECK(appearance.dark());
-  CHECK(seen.theme == 2);
-  CHECK(seen.dark == 2);
+  CHECK(seen.theme_changes == 2);
+  CHECK(seen.dark_changes == 2);
+}
+
+TEST_CASE("Appearance announces a new theme with dark already resolved",
+          "[app][appearance]") {
+  SettingsStore store{UserSettings{}};
+  Appearance appearance{store};
+  bool dark_when_announced = false;
+  QObject::connect(&appearance, &Appearance::themeChanged,
+                   [&] { dark_when_announced = appearance.dark(); });
+  appearance.setTheme(Theme::Dark);
+  CHECK(dark_when_announced);
+}
+
+TEST_CASE("Appearance ignores a theme that is none of the three",
+          "[app][appearance]") {
+  // As QML may write an int to the enum property.
+  SettingsStore store{with_theme(ThemePreference::dark)};
+  Appearance appearance{store};
+  const SignalCounts seen{appearance};
+  appearance.setTheme(static_cast<Theme>(3));
+  CHECK(appearance.theme() == Theme::Dark);
+  CHECK(store.current() == with_theme(ThemePreference::dark));
+  CHECK(seen.theme_changes == 0);
 }
 
 TEST_CASE("Appearance writes the preference to the settings store",
@@ -151,11 +214,11 @@ TEST_CASE("Appearance writes the preference to the settings store",
   CHECK(store.current() == with_theme(ThemePreference::dark));
   CHECK(stored == 1);
   // The same choice again is no change: nothing to save, nothing to tell.
-  const Signals seen{appearance};
+  const SignalCounts seen{appearance};
   appearance.setTheme(Theme::Dark);
   CHECK(stored == 1);
-  CHECK(seen.theme == 0);
-  CHECK(seen.dark == 0);
+  CHECK(seen.theme_changes == 0);
+  CHECK(seen.dark_changes == 0);
 }
 
 TEST_CASE("Appearance follows a preference changed in the store",
@@ -163,20 +226,20 @@ TEST_CASE("Appearance follows a preference changed in the store",
   // As the Settings dialog may, through the store rather than Appearance.
   SettingsStore store{UserSettings{}};
   const Appearance appearance{store};
-  const Signals seen{appearance};
+  const SignalCounts seen{appearance};
   store.update([](UserSettings& settings) {
     settings.preferences.theme = ThemePreference::dark;
   });
   CHECK(appearance.theme() == Theme::Dark);
   CHECK(appearance.dark());
-  CHECK(seen.theme == 1);
-  CHECK(seen.dark == 1);
+  CHECK(seen.theme_changes == 1);
+  CHECK(seen.dark_changes == 1);
   // Another setting's change leaves the theme alone.
   store.update([](UserSettings& settings) {
     settings.preferences.updates_enabled = false;
   });
-  CHECK(seen.theme == 1);
-  CHECK(seen.dark == 1);
+  CHECK(seen.theme_changes == 1);
+  CHECK(seen.dark_changes == 1);
 }
 
 TEST_CASE("A theme has the same meaning in app and in view",

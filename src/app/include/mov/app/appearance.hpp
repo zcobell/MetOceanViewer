@@ -19,6 +19,8 @@ namespace mov::app {
 /// The platform's scheme comes from ui (QStyleHints is Qt Gui, which app
 /// does not link): ui::follow_system_color_scheme calls set_system_scheme
 /// now and on every change. Until then it is Unknown, which reads as light.
+/// `setTheme` is camelCase because it is the QML property's writer;
+/// `set_system_scheme` is a C++ API for ui, in the house style.
 /// Registered for QML by ui as the uncreatable type `Appearance`
 /// (src/ui/qml_types/app_types.hpp). Not final: QML's registration derives
 /// from it.
@@ -29,6 +31,7 @@ class Appearance : public QObject {
 
  public:
   /// view::ThemePreference, as QML names it (`Appearance.System`, ...).
+  /// Dark stays last: setTheme rejects anything above it.
   enum class Theme : std::uint8_t { System, Light, Dark };
   Q_ENUM(Theme)
 
@@ -43,7 +46,8 @@ class Appearance : public QObject {
 
   [[nodiscard]] Theme theme() const noexcept;
   /// Stores the user's choice in the settings, which save it; themeChanged
-  /// follows when it differs from the current one.
+  /// follows when it differs from the current one. A value that is none of
+  /// the three (an int from QML) is logged and ignored.
   void setTheme(Theme theme);
 
   /// Whether the theme is dark now.
@@ -51,6 +55,11 @@ class Appearance : public QObject {
 
   /// The platform's color scheme, from ui. Never stored: the platform says
   /// it again at the next start.
+  ///
+  /// Precondition: `scheme` is the platform's own answer, never one the
+  /// app requested through QStyleHints::setColorScheme (which
+  /// colorScheme() then reports): a requested scheme fed back here would
+  /// keep a Light or Dark choice in place after the user picks System.
   void set_system_scheme(view::SystemScheme scheme);
 
  Q_SIGNALS:
@@ -58,13 +67,14 @@ class Appearance : public QObject {
   void darkChanged();
 
  private:
-  /// Takes the preference from the store when it changed there, then
-  /// resolves dark again.
-  void refresh();
+  /// Takes the preference from the store and resolves dark again; updates
+  /// both before it emits, so a themeChanged slot already sees the new
+  /// dark.
+  void on_inputs_changed();
 
   SettingsStore* settings_;
   view::ThemePreference preference_;
-  view::SystemScheme system_ = view::SystemScheme::unknown;
+  view::SystemScheme system_scheme_ = view::SystemScheme::unknown;
   bool dark_;
 };
 

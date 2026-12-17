@@ -5,9 +5,9 @@
 #
 # cmake/CheckQmlPlainText.cmake must report each rule's violations in the
 # fixture tree here (src/ui/qml/Panel.qml, Unbalanced.qml, design/Labels.qml),
-# with their lines, and nothing else: not comments, string and template
-# literals, a type that is only named, qualified types outside the design
-# directory, or PlainText set where it counts. It must accept the clean tree
+# with their lines (after multi-line comments and literals too), and nothing
+# else: not comments, string and template literals, a type that is only
+# named, or PlainText set where it counts. It must accept the clean tree
 # and fail on a missing directory and on one without QML.
 
 set(scanner "${MOV_REPO}/cmake/CheckQmlPlainText.cmake")
@@ -30,19 +30,33 @@ if(result EQUAL 0)
     list(APPEND failures "a tree with markup-capable text was accepted")
 endif()
 set(expected
-    "src/ui/qml/Panel.qml:19: [not_house_text] Text {"
-    "src/ui/qml/Panel.qml:23: [not_house_text] Label {"
-    "src/ui/qml/Panel.qml:28: [not_house_text] TextEdit {"
-    "src/ui/qml/Panel.qml:33: [not_house_text] TextArea {"
-    "src/ui/qml/Panel.qml:44: [markup_format] Text.StyledText"
-    "src/ui/qml/Panel.qml:48: [markup_format] Text.MarkdownText"
+    "src/ui/qml/Panel.qml:20: [raw_text_element] Text {"
+    "src/ui/qml/Panel.qml:24: [raw_text_element] Label {"
+    "src/ui/qml/Panel.qml:29: [raw_text_element] TextEdit {"
+    "src/ui/qml/Panel.qml:34: [raw_text_element] TextArea {"
+    "src/ui/qml/Panel.qml:40: [raw_text_element] T.Label {"
+    "src/ui/qml/Panel.qml:44: [raw_text_element] Q.Text {"
+    "src/ui/qml/Panel.qml:48: [text_format_set] textFormat"
+    "src/ui/qml/Panel.qml:48: [markup_format] Text.StyledText"
+    "src/ui/qml/Panel.qml:52: [text_format_set] textFormat"
+    "src/ui/qml/Panel.qml:64: [text_format_set] textFormat"
+    "src/ui/qml/Panel.qml:64: [markup_format] Text.RichText"
+    "src/ui/qml/Panel.qml:68: [markup_format] Text.MarkdownText"
+    "src/ui/qml/Panel.qml:69: [markup_format] Qt.RichText"
+    "src/ui/qml/Panel.qml:70: [markup_format] TextEdit.RichText"
+    "src/ui/qml/Panel.qml:71: [markup_format] Label.StyledText"
     "src/ui/qml/Unbalanced.qml:11: [unbalanced] } closes no block"
     "src/ui/qml/Unbalanced.qml:13: [unbalanced] { is never closed"
-    "src/ui/qml/design/Labels.qml:20: [not_plain_text] T.Label {"
-    "src/ui/qml/design/Labels.qml:24: [not_plain_text] Text {"
-    "src/ui/qml/design/Labels.qml:32: [not_plain_text] Text {"
-    "src/ui/qml/design/Labels.qml:33: [markup_format] Text.AutoText"
-    "src/ui/qml/design/Labels.qml:36: [not_plain_text] TextEdit {"
+    "src/ui/qml/design/Labels.qml:21: [not_plain_text] T.Label {"
+    "src/ui/qml/design/Labels.qml:25: [not_plain_text] Text {"
+    "src/ui/qml/design/Labels.qml:33: [not_plain_text] Text {"
+    "src/ui/qml/design/Labels.qml:34: [markup_format] Text.AutoText"
+    "src/ui/qml/design/Labels.qml:34: [format_not_plain] textFormat"
+    "src/ui/qml/design/Labels.qml:37: [not_plain_text] TextEdit {"
+    "src/ui/qml/design/Labels.qml:42: [not_plain_text] Text {"
+    "src/ui/qml/design/Labels.qml:43: [format_not_plain] textFormat"
+    "src/ui/qml/design/Labels.qml:52: [markup_format] Text.RichText"
+    "src/ui/qml/design/Labels.qml:52: [format_not_plain] textFormat"
 )
 foreach(reported IN LISTS expected)
     string(FIND "${output}" "${reported}" position)

@@ -280,14 +280,20 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
     `textFormat: Text.PlainText`. `Text` defaults to `AutoText`, which renders markup it
     detects.
   - The script matches braces, like the other source gates.
-  - As built (`cmake/CheckQmlPlainText.cmake`): it reads every `.qml` file under `src/ui`,
-    not the test probes in `tests/ui/qml`. It tokenizes rather than matching lines, so
-    comments and string and template literals are skipped, an element is a name followed by
-    `{` (blanks, line breaks and comments between them allowed), and "its block" means the
-    element's own braces, not a nested element's. Inside the design directory a qualified
-    text type (`T.Label {`) must set `PlainText` too. A brace that does not match is
-    reported. Outside the design directory a qualified type is not matched, as specified
-    above, so `T.Label` there is held only by review.
+  - As built (`cmake/CheckQmlPlainText.cmake`), stricter than the above. It reads every
+    `.qml` file under `src/ui`, not the test probes in `tests/ui/qml`, and tokenizes
+    rather than matching lines: comments and string and template literals are skipped, an
+    element is a name followed by `{`, and "its block" means the element's own braces.
+    - Text types are rejected outside the design directory qualified or not (`T.Label`,
+      `Q.Text` under `import QtQuick as Q`).
+    - Outside it, the name `textFormat` itself is rejected.
+    - Markup formats are rejected under any qualifier (`Qt.RichText`, `Label.StyledText`).
+    - Inside it, every `textFormat`, in a `PropertyChanges` too, must be followed by
+      `: Text.PlainText`.
+    - A brace that does not match is reported. A JavaScript regular-expression literal
+      with a brace unbalances the file; write it as `new RegExp(...)`.
+    - Scope: elements written in our QML. A Basic control's own text (Dialog's `title`
+      `Label`, `ToolTip`'s `Text`) is not covered until G4 replaces it (§9, G4a).
 - Existing gates also cover the new code: `no_blocking_calls`, `no_ignore_ssl_errors`,
   clang-tidy, `all_qmllint`, `qml_format`.
 
@@ -465,7 +471,7 @@ marked ★):
 | `SelectionFetch` | `outcome(generation, FetchOutcome)` | `Details` |
 | `Details` | `retry()`, `cancel()` | `SelectionFetch` |
 | any view-model | `post(Toast)` | `NotificationListModel` |
-| `Appearance` | `dark`, `frosted` | `Tokens` inputs (bound once in `Main.qml`) |
+| `Appearance` | `dark`, `frosted` | `Tokens` inputs (bound once in `Main.qml`; `frosted` from G8) |
 | `RenderEnvironment` (ui) | renderer facts, watchdog trips | `Appearance` |
 | `StationLayers`, `ProjectLayerListModel` | payload changes | map glue (ui) |
 
@@ -1262,8 +1268,9 @@ distance.
 color, size, radius, shadow and duration comes from it; controls hard-code none.
 
 A QML singleton cannot take required properties. `Tokens` therefore exposes two plain inputs,
-`dark` and `frosted`, which `Main.qml` binds once from `appState.appearance`. Each harness
-test builds a fresh engine, so a test cannot leak these inputs into the next.
+`dark`, which `Main.qml` binds once from `appState.appearance`, and `frosted`, unbound
+until G8. Each harness test builds a fresh engine, so a test cannot leak these inputs into
+the next.
 
 | Group | Tokens (initial values from the approved mockup, refined by the contrast test) |
 |---|---|
@@ -1278,7 +1285,7 @@ test builds a fresh engine, so a test cannot leak these inputs into the next.
 | Map | `markerStroke`, `selectionRing`, `hoverRing` |
 | Type (Inter) | sizes: overline 10 (upper case, tracked), caption 11, label 12, body 13, title 17, headline 22; weights 400, 500 and 600; numbers use `font.features: {"tnum": 1}` |
 | Spacing | 4, 8, 12, 16, 20, 24; radii 6, 10, 16; control height 34 |
-| Elevation | `elevation1` (cards), `elevation2` (menus, dialogs) |
+| Elevation | `elevationCard`, `elevationMenu` (menus, dialogs) |
 | Motion | 120, 200 and 300 ms with `OutCubic` easing. Qt 6.11 has no reduced-motion hint, so motion is kept short. |
 
 **Contrast test** (G3a), computing WCAG ratios from the loaded tokens in both themes:
@@ -1295,11 +1302,10 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   `radiusMedium` and `radiusLarge`, then `controlHeight`, `focusRingWidth` (2) and `iconSize`
   (20). Motion is `durationShort`, `durationMedium`, `durationLong` and `easing`. Each
   elevation is an `Elevation` object (`blur`, `verticalOffset`, `color`) in MultiEffect's
-  terms.
-- **Values** come from the approved mockup (style A, revision A2): colors, radii, spacing,
-  type scale and elevation, in both themes. The A2 colors that failed the contrast test
-  were changed as little as possible: only their OKLab lightness, in steps of 0.001,
-  until the test passed. Hue and chroma are unchanged.
+  terms. `frostOpacity` is the frosted `surface`'s opacity, and `mapOverlayOpacity` that of
+  the labels laid on the map.
+- **Values** are the approved mockup's (style A, revision A2), in both themes. An A2 color
+  that fails the contrast test has its OKLab lightness adjusted until the test passes:
 
   | Theme | Token | A2 | Now | Worst pairing | Ratio A2 → now |
   |---|---|---|---|---|---|
@@ -1312,25 +1318,10 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   | dark | `textTertiary` | `#6f7888` | `#7a8494` | on `surfaceSelected` | 2.57 → 3.02 |
   | dark | `accent` | `#4c9aff` | `#2676d8` | `textOnAccent` (`#ffffff`) on it | 2.85 → 4.50 |
 
-  - **Light `accent`** stays `#1f6feb`, and the light focus ring gets its own value.
-  - **Dark focus ring** keeps A2's `#4c9aff`, which passes (4.01).
-  - **Dark `accent` alternative.** The owner may prefer to keep A2's `#4c9aff` and use
-    dark text on it instead: `textOnAccent` `#0f172a` gives 6.27.
-- **Not in A2**, so these are this page's own values:
-  - **Mapped from A2:**
-    - `selectionRing` is `focusRing`. A2 tints a provider-colored halo instead.
-    - `markerStroke` is `surfaceSolid`, as A2's markers use it.
-    - `observed` is `coops`, as in A2.
-  - **New values:**
-    - `residual`, `hoverRing` and the motion durations;
-    - the last five `projectPalette` colors (indexes 3 to 7). Indexes 0 and 1 are A2's
-      ADCIRC and D-Flow FM swatches, and index 2 is A2's `tides` color, which has no
-      token of its own here.
-  - **`hwmClasses`** samples A2's five-stop ramp (blue, light blue, gray, salmon, red, per
-    theme) at eight even points in OKLab, because D54 has eight classes where A2 showed
-    five.
-  - **`elevation2`** is twice a card's shadow, as A2's dialogs use. The blur is capped at
-    MultiEffect's 1.0, and A2's menus used 1.6 times.
+  Not in A2: `residual`, `hoverRing`, the durations, `projectPalette` indexes 3 to 7
+  (0 to 2 are A2's ADCIRC, D-Flow FM and tides colors), `hwmClasses` (A2's five-stop ramp
+  sampled at eight points in OKLab) and `elevationMenu` (twice the card's offset, blur
+  capped at 1.0).
 - **What the test checks.** Text on the four solid surfaces (`surfaceSolid`,
   `surfaceSunken`, `surfaceHover`, `surfaceSelected`), plus `textOnAccent` on `accent`
   at 4.5:1. The frosted `surface` sits over the blurred map, which no fixed color stands
@@ -1360,19 +1351,20 @@ dialogs and title bars only. That write is a request, and `System` writes `Unkno
 basemap follows `dark` (D61).
 
 As built (G3a):
-- **`app::Appearance`** holds no copy of the preference that could drift. It reads the
-  preference from `SettingsStore` and follows `SettingsStore::changed`, so a change made
-  through the store (the Settings dialog) reaches it too. `setTheme` writes to the store.
+- **`app::Appearance`** keeps the last value it announced, refreshed on every
+  `SettingsStore::changed`, so a change made through the store (the Settings dialog)
+  reaches it too. `setTheme` writes to the store.
   QML sees `theme` (the enum `Appearance.System`, `.Light`, `.Dark`, which mirrors
   `view::ThemePreference`) and `dark`.
 - **The platform's scheme.** `app` cannot read `QStyleHints` (Qt Gui), so
   `ui::follow_system_color_scheme(hints, appearance)` passes the scheme now and on every
   `colorSchemeChanged`. `CompositionRoot` calls it. The scheme is never stored.
-- **Not built yet.** The write-back to `styleHints.colorScheme` belongs to
-  `RenderEnvironment` (G8). Once the app writes the scheme, `colorScheme` reports the
-  app's own request, not the platform's. G8 must therefore stop passing the scheme to
-  `Appearance` while the preference is Light or Dark, and read it again after writing
-  `Unknown`.
+- **Not built yet.** The write-back to `styleHints.colorScheme` (G8) goes in the same unit
+  (`ui/color_scheme`), so that one object both reads and writes the hints. Once the app
+  writes the scheme, `colorScheme` reports the app's own request, not the platform's, and
+  `Appearance::set_system_scheme` takes only the platform's answer. G8 must therefore stop
+  passing the scheme while the preference is Light or Dark, and read it again after
+  writing `Unknown`.
 
 ### 6.3 Icons
 
@@ -1673,6 +1665,11 @@ reviewers listed.
 
 **G4a / G4b / G4c — house controls.** M (3) / M (2.5) / S (1.5).
 - The groups of §6.4.
+- Text the `qml_plain_text` gate cannot see: G4a replaces the About dialog's title (the
+  Basic `Dialog`'s own `Label`), and G4c the Basic tooltips' `Text`.
+- G4a adds a harness check that walks the loaded item tree and fails on any
+  `QQuickText`/`QQuickTextEdit` (`inherits()`) whose `textFormat` (`property()`) is not
+  PlainText, with an allow-list that shrinks to empty as G4 lands.
 - Tests: one harness test per control (the checklist).
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 
@@ -1729,7 +1726,11 @@ reviewers listed.
 
 **G8 — frosted cards.** M (3.5).
 - `Backdrop`, the card shader, `RenderEnvironment`, the setting.
-- Tests: rule through `Appearance`; watchdog samples; GUI pixel through a card.
+- The write-back to `styleHints.colorScheme` in `ui/color_scheme` (§6.2):
+  `Appearance::set_system_scheme` receives only the platform's answer, never the app's
+  own request. Verify per platform what `colorScheme()` reports after writing `Unknown`.
+- Tests: rule through `Appearance`; watchdog samples; GUI pixel through a card; "Dark,
+  then System, on a light platform resolves light".
 - Measured: the frost costs of §2.2 in the app.
 - Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach (render thread),
   neckbeard-nate.

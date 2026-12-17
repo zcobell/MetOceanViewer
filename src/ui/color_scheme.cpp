@@ -3,6 +3,7 @@
 
 #include "mov/ui/color_scheme.hpp"
 
+#include <QMetaObject>
 #include <QObject>
 #include <QStyleHints>
 #include <Qt>
@@ -24,13 +25,14 @@ view::SystemScheme to_system_scheme(Qt::ColorScheme scheme) noexcept {
   return view::SystemScheme::unknown;
 }
 
-void follow_system_color_scheme(const QStyleHints& hints,
-                                app::Appearance& appearance) {
+QMetaObject::Connection follow_system_color_scheme(
+    const QStyleHints& hints, app::Appearance& appearance) {
   appearance.set_system_scheme(to_system_scheme(hints.colorScheme()));
-  QObject::connect(&hints, &QStyleHints::colorSchemeChanged, &appearance,
-                   [&appearance](Qt::ColorScheme scheme) {
-                     appearance.set_system_scheme(to_system_scheme(scheme));
-                   });
+  return QObject::connect(
+      &hints, &QStyleHints::colorSchemeChanged, &appearance,
+      [&appearance](Qt::ColorScheme scheme) {
+        appearance.set_system_scheme(to_system_scheme(scheme));
+      });
 }
 
 }  // namespace mov::ui

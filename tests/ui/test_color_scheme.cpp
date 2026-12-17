@@ -6,6 +6,7 @@
 // not change its mind, so a change is the signal QStyleHints would emit.
 
 #include <QGuiApplication>
+#include <QMetaObject>
 #include <QStyleHints>
 #include <Qt>
 #include <catch2/catch_test_macros.hpp>
@@ -33,7 +34,9 @@ TEST_CASE("Appearance follows the platform's color scheme while it lives",
   QStyleHints& hints = *QGuiApplication::styleHints();
   mov::app::SettingsStore store{mov::view::UserSettings{}};
   auto appearance = std::make_unique<Appearance>(store);
-  mov::ui::follow_system_color_scheme(hints, *appearance);
+  const QMetaObject::Connection connection =
+      mov::ui::follow_system_color_scheme(hints, *appearance);
+  CHECK(connection);
   // Seeded from the platform now: offscreen, Unknown, which is light.
   CHECK(hints.colorScheme() == Qt::ColorScheme::Unknown);
   CHECK_FALSE(appearance->dark());
@@ -45,5 +48,9 @@ TEST_CASE("Appearance follows the platform's color scheme while it lives",
 
   // The connection goes with the Appearance.
   appearance.reset();
+  CHECK_FALSE(connection);
   Q_EMIT hints.colorSchemeChanged(Qt::ColorScheme::Dark);
+  // The application-wide hints are told the offscreen platform's answer
+  // again, for whatever follows them in this process.
+  Q_EMIT hints.colorSchemeChanged(Qt::ColorScheme::Unknown);
 }

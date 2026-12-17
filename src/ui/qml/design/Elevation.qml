@@ -3,7 +3,7 @@
 
 import QtQuick
 
-// A shadow token (Tokens.elevation1, Tokens.elevation2), in the terms of
+// A shadow token (Tokens.elevationCard, Tokens.elevationMenu), in the terms of
 // MultiEffect's shadow: shadowBlur, shadowVerticalOffset, shadowColor.
 QtObject {
     // 0 to 1, as MultiEffect.shadowBlur.

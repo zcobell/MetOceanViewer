@@ -73,9 +73,9 @@ endif()
 # Label qt: the QML harness (mov/test/quick_harness.hpp) and its self-test,
 # app's types as QML sees them, the composition root, the platform's color
 # scheme, the application font in QML, and the design system (tokens and
-# their contrast, the text controls). On Qt Quick's software renderer (quick_main.cpp), so no GL;
-# no map is loaded. The harness's key path is Qt's platform input API
-# (Qt6::GuiPrivate).
+# their contrast, the text controls). On Qt Quick's software renderer
+# (quick_main.cpp), so no GL; no map is loaded. The harness's key path is
+# Qt's platform input API (Qt6::GuiPrivate).
 mov_add_test(
     mov_ui_quick_tests
     QT

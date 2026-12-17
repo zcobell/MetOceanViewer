@@ -21,12 +21,12 @@
 #include <utility>
 
 #include "mov/core/hwm.hpp"
+#include "mov/test/design.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/view/palette.hpp"
 
 using mov::test::QuickHarness;
-using mov::test::require_loaded;
 
 namespace {
 
@@ -73,7 +73,7 @@ const Basemap dark_matter{
 /// The Tokens singleton of a fresh engine.
 class Tokens {
  public:
-  Tokens() : tokens_{singleton(harness_)} {}
+  Tokens() : tokens_{&singleton(harness_)} {}
 
   void set(const char* input, bool value) {
     REQUIRE(tokens_->setProperty(input, value));
@@ -95,14 +95,9 @@ class Tokens {
   }
 
  private:
-  static QObject* singleton(QuickHarness& harness) {
-    // A component that imports the module, so the engine has it.
-    static_cast<void>(require_loaded(harness.load_source(
-        "import QtQuick\nimport MetOceanViewer.Design\nItem {}\n")));
-    auto* const tokens = harness.engine().singletonInstance<QObject*>(
-        "MetOceanViewer.Design", "Tokens");
-    REQUIRE(tokens != nullptr);
-    return tokens;
+  static QObject& singleton(QuickHarness& harness) {
+    mov::test::load_design_module(harness);
+    return mov::test::design_tokens(harness);
   }
 
   QuickHarness harness_;
@@ -126,20 +121,35 @@ const std::array themes{
 constexpr std::array surfaces{"surfaceSolid", "surfaceSunken", "surfaceHover",
                               "surfaceSelected"};
 
-void check_at_least(const Tokens& tokens, const char* foreground,
-                    const char* background, double minimum) {
-  const double ratio =
-      contrast(tokens.color(foreground), tokens.color(background));
-  INFO(foreground << " on " << background << ": " << ratio << ":1");
-  CHECK(ratio >= minimum);
-}
-
+/// Checks that `foreground` (a token) has at least `minimum` contrast on
+/// `background`, `where` naming it. Both must be opaque: the ratio of a
+/// translucent color depends on what is under it.
 void check_at_least(const Tokens& tokens, const char* foreground,
                     const QColor& background, const std::string& where,
                     double minimum) {
-  const double ratio = contrast(tokens.color(foreground), background);
-  INFO(foreground << " on " << where << ": " << ratio << ":1");
+  const QColor color = tokens.color(foreground);
+  INFO(foreground << " on " << where);
+  REQUIRE(color.alphaF() == 1.0F);
+  REQUIRE(background.alphaF() == 1.0F);
+  const double ratio = contrast(color, background);
+  INFO(ratio << ":1");
   CHECK(ratio >= minimum);
+}
+
+/// check_at_least on another token.
+void check_at_least(const Tokens& tokens, const char* foreground,
+                    const char* background, double minimum) {
+  check_at_least(tokens, foreground, tokens.color(background), background,
+                 minimum);
+}
+
+/// check_at_least on the land and on the water of `map`.
+void check_against_basemap(const Tokens& tokens, const char* foreground,
+                           const Basemap& map, double minimum) {
+  check_at_least(tokens, foreground, map.land, std::string{map.name} + " land",
+                 minimum);
+  check_at_least(tokens, foreground, map.water,
+                 std::string{map.name} + " water", minimum);
 }
 
 }  // namespace
@@ -181,11 +191,7 @@ TEST_CASE("The focus ring stands out from surfaces and the basemap",
     for (const char* const surface : surfaces) {
       check_at_least(tokens, "focusRing", surface, 3.0);
     }
-    const Basemap& map = *theme.basemap;
-    check_at_least(tokens, "focusRing", map.land,
-                   std::string{map.name} + " land", 3.0);
-    check_at_least(tokens, "focusRing", map.water,
-                   std::string{map.name} + " water", 3.0);
+    check_against_basemap(tokens, "focusRing", *theme.basemap, 3.0);
   }
 }
 
@@ -195,13 +201,9 @@ TEST_CASE("Markers and rings stand out from the basemap",
   for (const Theme& theme : themes) {
     INFO("theme " << theme.name);
     tokens.set("dark", theme.dark);
-    const Basemap& map = *theme.basemap;
     for (const char* const marker :
          {"coops", "usgs", "ndbc", "selectionRing", "hoverRing"}) {
-      check_at_least(tokens, marker, map.land, std::string{map.name} + " land",
-                     3.0);
-      check_at_least(tokens, marker, map.water,
-                     std::string{map.name} + " water", 3.0);
+      check_against_basemap(tokens, marker, *theme.basemap, 3.0);
     }
   }
 }
@@ -234,26 +236,39 @@ TEST_CASE("The body size is the application font's", "[ui][tokens]") {
   CHECK(tokens.value("bodySize").toInt() == mov::ui::body_font_pixel_size);
 }
 
-TEST_CASE("Tokens follow their dark and frosted inputs", "[ui][tokens]") {
+TEST_CASE("Tokens follow their dark input", "[ui][tokens]") {
   Tokens tokens;
-  // Light and solid until bound (Main.qml binds dark; G8 frosted).
+  // Light until bound (Main.qml binds dark).
   CHECK_FALSE(tokens.value("dark").toBool());
-  CHECK_FALSE(tokens.value("frosted").toBool());
   const QColor light_solid = tokens.color("surfaceSolid");
-  CHECK(tokens.color("surface") == light_solid);
-
   tokens.set("dark", true);
   const QColor dark_solid = tokens.color("surfaceSolid");
   CHECK(dark_solid != light_solid);
   CHECK(luminance(dark_solid) < luminance(light_solid));
-  CHECK(tokens.color("surface") == dark_solid);
+}
 
-  // Frosted, the card's fill lets the blurred map through.
-  tokens.set("frosted", true);
-  const QColor frosted = tokens.color("surface");
-  CHECK(frosted.alphaF() < 1.0F);
-  CHECK(frosted.rgb() == dark_solid.rgb());
-  CHECK(tokens.color("surfaceSolid") == dark_solid);
+TEST_CASE("Frosted, a card's fill is its solid surface at frostOpacity",
+          "[ui][tokens]") {
+  Tokens tokens;
+  // Solid until bound (G8 binds frosted).
+  CHECK_FALSE(tokens.value("frosted").toBool());
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    tokens.set("frosted", false);
+    const QColor solid = tokens.color("surfaceSolid");
+    CHECK(tokens.color("surface") == solid);
+
+    // The blurred map shows through.
+    tokens.set("frosted", true);
+    const QColor frosted = tokens.color("surface");
+    const double opacity = tokens.value("frostOpacity").toDouble();
+    CHECK(opacity > 0.0);
+    CHECK(opacity < 1.0);
+    CHECK(std::abs(static_cast<double>(frosted.alphaF()) - opacity) < 0.005);
+    CHECK(frosted.rgb() == solid.rgb());
+    CHECK(tokens.color("surfaceSolid") == solid);
+  }
 }
 
 TEST_CASE("Each engine starts with fresh token inputs", "[ui][tokens]") {

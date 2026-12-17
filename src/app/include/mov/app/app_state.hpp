@@ -23,7 +23,7 @@ struct AppStateServices {
   TimerSource& timer_source;
   /// What the startup read of the settings file found, told in a toast.
   const SettingsReport& settings_report;
-  /// The user's settings: Appearance reads and writes the theme there.
+  /// The user's settings, read and written through the store.
   SettingsStore& settings_store;
   /// Listened to only (const): its writeFailed() becomes a toast.
   const SettingsWriter& settings_writer;

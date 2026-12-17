@@ -4,6 +4,7 @@
 #include "mov/app/appearance.hpp"
 
 #include <QObject>
+#include <utility>
 
 #include "mov/app/settings_store.hpp"
 #include "mov/view/color_scheme.hpp"
@@ -15,9 +16,9 @@ Appearance::Appearance(SettingsStore& settings, QObject* parent)
     : QObject{parent},
       settings_{&settings},
       preference_{settings.current().preferences.theme},
-      dark_{view::resolve_dark(preference_, system_)} {
+      dark_{view::resolve_dark(preference_, system_scheme_)} {
   QObject::connect(settings_, &SettingsStore::changed, this,
-                   &Appearance::refresh);
+                   &Appearance::on_inputs_changed);
 }
 
 Appearance::~Appearance() = default;
@@ -27,25 +28,33 @@ Appearance::Theme Appearance::theme() const noexcept {
 }
 
 void Appearance::setTheme(Theme theme) {
+  if (std::to_underlying(theme) > std::to_underlying(Theme::Dark)) {
+    qWarning("appearance: theme %d is not a theme; kept the current one",
+             static_cast<int>(theme));
+    return;
+  }
   settings_->update([theme](view::UserSettings& settings) {
     settings.preferences.theme = to_preference(theme);
   });
 }
 
 void Appearance::set_system_scheme(view::SystemScheme scheme) {
-  system_ = scheme;
-  refresh();
+  system_scheme_ = scheme;
+  on_inputs_changed();
 }
 
-void Appearance::refresh() {
-  const view::ThemePreference stored = settings_->current().preferences.theme;
-  if (stored != preference_) {
-    preference_ = stored;
+void Appearance::on_inputs_changed() {
+  const view::ThemePreference preference =
+      settings_->current().preferences.theme;
+  const bool dark = view::resolve_dark(preference, system_scheme_);
+  const bool theme_changed = preference != preference_;
+  const bool dark_changed = dark != dark_;
+  preference_ = preference;
+  dark_ = dark;
+  if (theme_changed) {
     Q_EMIT themeChanged();
   }
-  if (const bool dark = view::resolve_dark(preference_, system_);
-      dark != dark_) {
-    dark_ = dark;
+  if (dark_changed) {
     Q_EMIT darkChanged();
   }
 }
