@@ -252,7 +252,10 @@ The packages carry the GPL-3.0 `LICENSE` and, under `third-party/`:
 - the license file vcpkg installed for every shipped port (`<port>.txt`),
   that is every installed port except those in `MOV_NON_RUNTIME_PORTS`
   (`cmake/Packaging.cmake`: the test framework and build helpers). The
-  `maplibre-native-qt` one covers MapLibre's vendored code;
+  `maplibre-native-qt` one covers MapLibre's vendored code; `qtkeychain.txt`
+  is QtKeychain's BSD-3-Clause `COPYING`, which its overlay port installs:
+  QtKeychain is linked statically, so this is its only notice (the smoke
+  test checks it is there);
 - `qt/`: the license texts of the Qt modules shipped, at `QT_VERSION`
   (`packaging/licenses/qt/`; Qt's binaries carry none; refresh with
   `python3 tools/fetch_qt_licenses.py` after a Qt bump);

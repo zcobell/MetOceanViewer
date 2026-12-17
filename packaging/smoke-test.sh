@@ -89,12 +89,15 @@ native_path() {
 }
 
 # The notices a package must carry in its license directory <docdir>
-# (docs/packaging.md, Notices): the application's license, and the bundled
-# fonts' notices exactly as packaging/licenses/fonts/ in this checkout has
-# them (cmake/Packaging.cmake installs them).
+# (docs/packaging.md, Notices): the application's license, QtKeychain's
+# (static in the binary; its port's notice), and the bundled fonts' notices
+# exactly as packaging/licenses/fonts/ in this checkout has them
+# (cmake/Packaging.cmake installs them).
 check_notices() {
   local notice
   [[ -s "$1/LICENSE" ]] || fail "no LICENSE in the package's license directory ($1)"
+  [[ -s "$1/third-party/qtkeychain.txt" ]] ||
+    fail "no third-party/qtkeychain.txt in the package's license directory ($1)"
   for notice in README.txt Inter-OFL-1.1.txt MaterialSymbols-Apache-2.0.txt; do
     cmp -s "${font_notices}/${notice}" "$1/third-party/fonts/${notice}" ||
       fail "third-party/fonts/${notice} in the package ($1) is missing or differs from ${font_notices}"
