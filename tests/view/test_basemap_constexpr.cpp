@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The basemap table and resolve_basemap (mov/view/basemap.hpp).
+
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <optional>
+
+#include "mov/view/basemap.hpp"
+
+namespace view = mov::view;
+using view::Basemap;
+
+TEST_CASE("the basemap follows the theme unless the user picked one",
+          "[view][basemap]") {
+  // Decision 61: positron when light, dark when dark.
+  STATIC_REQUIRE(view::resolve_basemap(std::nullopt, false) ==
+                 Basemap::positron);
+  STATIC_REQUIRE(view::resolve_basemap(std::nullopt, true) == Basemap::dark);
+  // The user's pick holds in both themes.
+  STATIC_REQUIRE(view::resolve_basemap(Basemap::liberty, false) ==
+                 Basemap::liberty);
+  STATIC_REQUIRE(view::resolve_basemap(Basemap::liberty, true) ==
+                 Basemap::liberty);
+  STATIC_REQUIRE(view::resolve_basemap(Basemap::dark, false) == Basemap::dark);
+  STATIC_REQUIRE(view::resolve_basemap(Basemap::positron, true) ==
+                 Basemap::positron);
+}
+
+TEST_CASE("each basemap is a map type, in table order", "[view][basemap]") {
+  STATIC_REQUIRE(view::map_type_index(Basemap::positron) == 0);
+  STATIC_REQUIRE(view::map_type_index(Basemap::dark) == 1);
+  STATIC_REQUIRE(view::map_type_index(Basemap::liberty) == 2);
+  STATIC_REQUIRE(std::ranges::all_of(view::every_basemap, [](Basemap b) {
+    return view::basemap_table[view::map_type_index(b)].basemap == b;
+  }));
+}
+
+TEST_CASE("every basemap has a token, an HTTPS style and an attribution",
+          "[view][basemap]") {
+  STATIC_REQUIRE(std::ranges::all_of(
+      view::basemap_table, [](const view::BasemapInfo& row) {
+        return not row.token.empty() and not row.name.empty() and
+               row.style_url.starts_with("https://") and
+               not row.attribution.empty() and
+               std::ranges::count(view::basemap_table, row.token,
+                                  &view::BasemapInfo::token) == 1;
+      }));
+  STATIC_REQUIRE(view::info(Basemap::dark).token == "dark");
+  STATIC_REQUIRE(view::info(Basemap::positron).style_url ==
+                 "https://tiles.openfreemap.org/styles/positron");
+}
+
+TEST_CASE("the tile cache size the map plugin can read", "[view][basemap]") {
+  STATIC_REQUIRE(view::tile_cache_bytes(64) == 64 * 1024 * 1024);
+  STATIC_REQUIRE(view::tile_cache_bytes(2047) == 2047LL * 1024 * 1024);
+  // 2048 MiB and more: the largest size the plugin reads (2^31 - 1 bytes).
+  STATIC_REQUIRE(view::tile_cache_bytes(2048) == 2147483647);
+  STATIC_REQUIRE(view::tile_cache_bytes(8192) == 2147483647);
+  STATIC_REQUIRE(view::tile_cache_bytes(0) == 0);
+  STATIC_REQUIRE(view::tile_cache_bytes(-1) == 0);
+}

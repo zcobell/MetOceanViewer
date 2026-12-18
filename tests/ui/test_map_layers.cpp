@@ -1,0 +1,512 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// GUI tests of the station layers (label gui; docs/gui-design.md §5.2,
+// §5.5): the bundled catalogs' markers drawn by MapLibre in the tokens'
+// provider colors, the type switches, the glyphs, and the basemap that
+// follows the theme. No network: the transport refuses every request, the
+// catalogs are the bundled ones, and each basemap is a local style of one
+// background color (tests/fixtures/ui/basemap-*-style.json).
+//
+// Pixels are counted in a square around a station that has no other
+// station near it: a marker is the provider's color with the background
+// around it, so the checks hold whatever MapLibre's antialiasing does at
+// the edge.
+
+#include <QColor>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QGeoCoordinate>
+#include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaObject>
+#include <QObject>
+#include <QPoint>
+#include <QPointF>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QString>
+#include <QStringList>
+#include <QUrl>
+#include <QVariant>
+#include <QVariantMap>
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "maplibre_provider.hpp"
+#include "mov/app/app_services.hpp"
+#include "mov/app/app_state.hpp"
+#include "mov/app/appearance.hpp"
+#include "mov/app/map_settings.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/test/fixture.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/qml_warnings.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "mov/ui/application.hpp"
+#include "mov/view/basemap.hpp"
+
+using namespace std::chrono_literals;
+
+namespace {
+
+using mov::core::StationType;
+using mov::core::TypeSet;
+
+// tests/fixtures/ui/basemap-*-style.json, in view::every_basemap's order.
+const QColor light_background{0xd9, 0xe8, 0xf5};
+const QColor dark_background{0x20, 0x26, 0x2e};
+const QColor liberty_background{0xf5, 0xe6, 0xc8};
+
+[[nodiscard]] QString fixture_url(const char* name) {
+  return QUrl::fromLocalFile(QString::fromStdString(
+                                 mov::test::fixture(std::string{"ui/"} + name)
+                                     .generic_string()))
+      .toString();
+}
+
+[[nodiscard]] bool near_colour(const QColor& a, const QColor& b,
+                               int tolerance = 3) {
+  return std::abs(a.red() - b.red()) <= tolerance and
+         std::abs(a.green() - b.green()) <= tolerance and
+         std::abs(a.blue() - b.blue()) <= tolerance;
+}
+
+// A station of a layer's GeoJSON: where it is and its type tokens.
+struct Feature {
+  QGeoCoordinate where;
+  QStringList types;
+};
+
+[[nodiscard]] std::vector<Feature> features_of(const QString& geojson) {
+  std::vector<Feature> features;
+  const QJsonArray all =
+      QJsonDocument::fromJson(geojson.toUtf8())["features"].toArray();
+  features.reserve(static_cast<std::size_t>(all.size()));
+  for (const auto& value : all) {
+    const QJsonObject feature = value.toObject();
+    const QJsonArray point = feature["geometry"]["coordinates"].toArray();
+    QStringList types;
+    const QJsonObject properties = feature["properties"].toObject();
+    for (auto it = properties.begin(); it != properties.end(); ++it) {
+      if (it.value() == QJsonValue{true}) {
+        types.append(it.key());
+      }
+    }
+    features.push_back(
+        {.where = QGeoCoordinate{point[1].toDouble(), point[0].toDouble()},
+         .types = std::move(types)});
+  }
+  return features;
+}
+
+// The first station that `wanted` accepts with no other station of
+// `everyone` within `clearance_m`, away from the poles and the
+// antimeridian.
+[[nodiscard]] std::optional<QGeoCoordinate> isolated(
+    const std::vector<Feature>& candidates,
+    const std::function<bool(const Feature&)>& wanted,
+    const std::vector<Feature>& everyone, double clearance_m) {
+  for (const Feature& candidate : candidates) {
+    if (not wanted(candidate) or
+        std::abs(candidate.where.latitude()) > 60 or
+        std::abs(candidate.where.longitude()) > 170) {
+      continue;
+    }
+    const bool alone = std::ranges::none_of(everyone, [&](const Feature& f) {
+      return f.where != candidate.where and
+             f.where.distanceTo(candidate.where) < clearance_m;
+    });
+    if (alone) {
+      return candidate.where;
+    }
+  }
+  return std::nullopt;
+}
+
+[[nodiscard]] std::function<bool(const Feature&)> has(const char* type) {
+  return [token = QString::fromLatin1(type)](const Feature& f) {
+    return f.types.contains(token);
+  };
+}
+
+[[nodiscard]] std::function<bool(const Feature&)> only(const char* type) {
+  return [token = QString::fromLatin1(type)](const Feature& f) {
+    return f.types == QStringList{token};
+  };
+}
+
+// How many pixels of a square of side 2 * half + 1 around `centre` are
+// near `colour`.
+[[nodiscard]] int count_near(const QImage& frame, QPoint centre, int half,
+                             const QColor& colour) {
+  int count = 0;
+  for (int y = centre.y() - half; y <= centre.y() + half; ++y) {
+    for (int x = centre.x() - half; x <= centre.x() + half; ++x) {
+      if (frame.rect().contains(x, y) and
+          near_colour(frame.pixelColor(x, y), colour)) {
+        ++count;
+      }
+    }
+  }
+  return count;
+}
+
+// How many pixels of the square around `centre` are lighter than `base`
+// by at least `by` (the sum of the channels): a white glyph on a marker,
+// which MapLibre draws at a sub-pixel position, so blended with the fill.
+[[nodiscard]] int count_lighter(const QImage& frame, QPoint centre, int half,
+                                const QColor& base, int by) {
+  const int floor = base.red() + base.green() + base.blue() + by;
+  int count = 0;
+  for (int y = centre.y() - half; y <= centre.y() + half; ++y) {
+    for (int x = centre.x() - half; x <= centre.x() + half; ++x) {
+      const QColor pixel = frame.pixelColor(x, y);
+      if (frame.rect().contains(x, y) and
+          pixel.red() + pixel.green() + pixel.blue() >= floor) {
+        ++count;
+      }
+    }
+  }
+  return count;
+}
+
+// The main window over the bundled catalogs, with local basemaps and no
+// network.
+class MapRig {
+ public:
+  // The local basemaps; with `real_basemaps`, OpenFreeMap's (network).
+  explicit MapRig(bool real_basemaps = false)
+      : root_{options()}, warnings_{root_.engine()} {
+    root_.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
+    const QStringList styles{fixture_url("basemap-light-style.json"),
+                             fixture_url("basemap-dark-style.json"),
+                             fixture_url("basemap-liberty-style.json")};
+    REQUIRE(styles.size() ==
+            static_cast<qsizetype>(mov::view::every_basemap.size()));
+    const auto loaded = root_.load_main_window(
+        real_basemaps
+            ? QVariantMap{}
+            : QVariantMap{{QStringLiteral("basemapStyles"), styles}});
+    INFO((loaded ? QString{} : loaded.error()).toStdString());
+    REQUIRE(loaded.has_value());
+    window_ = *loaded;
+    root_.start_catalogs_when_shown(*window_);
+    REQUIRE(mov::test::drive_until([this] { return window_->isExposed(); },
+                                   5s));
+    auto* const map_view =
+        window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
+    REQUIRE(map_view != nullptr);
+    map_ = map_view->property("map").value<QQuickItem*>();
+    REQUIRE(map_ != nullptr);
+    REQUIRE(mov::test::drive_until(
+        [this] { return map_->property("mapReady").toBool(); }, 30s));
+    mov::app::StationLayers& layers = this->layers();
+    REQUIRE(mov::test::drive_until(
+        [&layers] {
+          return layers.layer<mov::core::provider::Coops>() and
+                 layers.layer<mov::core::provider::Usgs>() and
+                 layers.layer<mov::core::provider::Ndbc>();
+        },
+        60s));
+    tokens_ = root_.engine().singletonInstance<QObject*>(
+        "MetOceanViewer.Design", "Tokens");
+    REQUIRE(tokens_ != nullptr);
+  }
+
+  [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
+  [[nodiscard]] mov::app::StationLayers& layers() {
+    return *root_.state().stationLayers();
+  }
+  [[nodiscard]] QQuickWindow& window() { return *window_; }
+  [[nodiscard]] QColor token(const char* name) const {
+    return tokens_->property(name).value<QColor>();
+  }
+
+  // Centres the map on `where` at the map's (Qt Location) zoom level.
+  void look_at(const QGeoCoordinate& where, double zoom_level) {
+    map_->setProperty("zoomLevel", zoom_level);
+    map_->setProperty("center", QVariant::fromValue(where));
+  }
+
+  // Where `where` is in the window, in device pixels.
+  [[nodiscard]] QPoint pixel_of(const QGeoCoordinate& where) {
+    QPointF local;
+    REQUIRE(QMetaObject::invokeMethod(
+        map_, "fromCoordinate", Q_RETURN_ARG(QPointF, local),
+        Q_ARG(QGeoCoordinate, where), Q_ARG(bool, false)));
+    const QPointF scene = map_->mapToScene(local);
+    const double ratio = window_->devicePixelRatio();
+    return QPoint{static_cast<int>(std::lround(scene.x() * ratio)),
+                  static_cast<int>(std::lround(scene.y() * ratio))};
+  }
+
+  // Waits until a frame satisfies `check` (MapLibre draws asynchronously,
+  // and may leave a frame blank, test_main_window.cpp), for at most 30 s.
+  // On failure the last frame is saved for a human.
+  bool wait_for_frame(const std::function<bool(const QImage&)>& check,
+                      const char* failure_name) {
+    QImage last;
+    const bool met = mov::test::drive_until(
+        [&] {
+          last = window_->grabWindow();
+          return check(last);
+        },
+        30s);
+    if (not met) {
+      UNSCOPED_INFO("frame saved to "
+                    << save(last, failure_name).toStdString());
+    }
+    return met;
+  }
+
+  // Waits until the frames have stopped changing for 1.5 s, for at most
+  // `timeout`; whether they did.
+  bool wait_for_settled_frames(std::chrono::milliseconds timeout) {
+    QImage last;
+    QElapsedTimer unchanged;
+    unchanged.start();
+    return mov::test::drive_until(
+        [&] {
+          QImage frame = window_->grabWindow();
+          if (frame != last) {
+            last = std::move(frame);
+            unchanged.restart();
+            return false;
+          }
+          return unchanged.durationElapsed() >= 1500ms;
+        },
+        timeout);
+  }
+
+  // Saves `frame` as MOV_SCREENSHOT_DIR/<name>; its path.
+  static QString save(const QImage& frame, const char* name) {
+    const QDir dir{QStringLiteral(MOV_SCREENSHOT_DIR)};
+    REQUIRE(dir.mkpath(QStringLiteral(".")));
+    const QString path = dir.filePath(QString::fromUtf8(name));
+    REQUIRE(frame.save(path));
+    return path;
+  }
+
+ private:
+  [[nodiscard]] mov::app::AppServicesOptions options() const {
+    auto options = mov::app::AppServicesOptions::in_directory(dir_.path());
+    options.transport = [] {
+      return std::make_unique<mov::test::providers::FakeTransport>(
+          [](const mov::test::providers::HttpRequest&) {
+            return mov::test::providers::FakeResponse{
+                .what = mov::fetch::TransportErrc::host_not_found};
+          });
+    };
+    return options;
+  }
+
+  mov::test::ScratchDir dir_;
+  mov::ui::CompositionRoot root_;
+  mov::test::QmlWarnings warnings_;
+  QQuickWindow* window_ = nullptr;
+  QQuickItem* map_ = nullptr;
+  QObject* tokens_ = nullptr;
+};
+
+// Every type: markers of all four layers.
+const TypeSet every_type{StationType::coops_water_level,
+                         StationType::coops_met,
+                         StationType::coops_air_gap,
+                         StationType::coops_predictions,
+                         StationType::usgs_stream,
+                         StationType::ndbc_buoy,
+                         StationType::ndbc_fixed};
+
+// The map's zoom level (Qt Location's; MapLibre's style zoom is one less)
+// where markers are dots with no glyph, and where the glyph shows.
+constexpr double dot_zoom = 9;      // style zoom 8: radius 5 px
+constexpr double glyph_zoom = 13;   // style zoom 12: radius 11 px
+constexpr int dot_half = 3;         // inside the 4 px fill
+constexpr int glyph_half = 5;       // inside the 13 px glyph and the 9 px fill
+constexpr double clearance_m = 20'000;
+
+}  // namespace
+
+TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
+          "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+
+  const std::vector<Feature> coops =
+      features_of(rig.layers().coopsGeoJson());
+  const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
+  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
+  REQUIRE_FALSE(coops.empty());
+  REQUIRE_FALSE(usgs.empty());
+  REQUIRE_FALSE(ndbc.empty());
+  std::vector<Feature> everyone = coops;
+  everyone.insert(everyone.end(), usgs.begin(), usgs.end());
+  everyone.insert(everyone.end(), ndbc.begin(), ndbc.end());
+
+  // A USGS site that is current: no "active": false, so not faded.
+  const auto current_stream = [](const Feature& f) {
+    return f.types == QStringList{QStringLiteral("stream")};
+  };
+  const auto gauge = isolated(coops, has("water_level"), everyone, clearance_m);
+  const auto prediction =
+      isolated(coops, only("predictions"), everyone, clearance_m);
+  const auto stream = isolated(usgs, current_stream, everyone, clearance_m);
+  const auto buoy = isolated(ndbc, has("buoy"), everyone, clearance_m);
+  REQUIRE(gauge.has_value());
+  REQUIRE(prediction.has_value());
+  REQUIRE(stream.has_value());
+  REQUIRE(buoy.has_value());
+
+  // A filled marker of `colour` at `where`, on `background`.
+  const auto marker_shows = [&rig](const QGeoCoordinate& where,
+                                   const QColor& colour,
+                                   const QColor& background,
+                                   const char* failure_name) {
+    rig.look_at(where, dot_zoom);
+    return rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(where);
+          return near_colour(frame.pixelColor(centre), colour) and
+                 count_near(frame, centre, dot_half, colour) >= 9 and
+                 near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                             background);
+        },
+        failure_name);
+  };
+  const auto nothing_shows = [&rig](const QGeoCoordinate& where,
+                                    const QColor& background,
+                                    const char* failure_name) {
+    rig.look_at(where, dot_zoom);
+    return rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(where);
+          return count_near(frame, centre, dot_half + 2, background) ==
+                 (2 * (dot_half + 2) + 1) * (2 * (dot_half + 2) + 1);
+        },
+        failure_name);
+  };
+
+  SECTION("each provider in its color, on the theme's basemap") {
+    CHECK(marker_shows(*gauge, rig.token("coops"), light_background,
+                       "markers-coops.png"));
+    CHECK(marker_shows(*stream, rig.token("usgs"), light_background,
+                       "markers-usgs.png"));
+    CHECK(marker_shows(*buoy, rig.token("ndbc"), light_background,
+                       "markers-ndbc.png"));
+  }
+
+  SECTION("a prediction station is a ring") {
+    const QColor ring = rig.token("coops");
+    rig.look_at(*prediction, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(*prediction);
+          // Hollow: the basemap in the middle, the ring around it.
+          return near_colour(frame.pixelColor(centre), light_background) and
+                 count_near(frame, centre, dot_half + 1, ring) >= 4;
+        },
+        "markers-prediction.png"));
+  }
+
+  SECTION("a type switched off takes its markers away") {
+    rig.layers().set_shown(every_type - TypeSet{StationType::usgs_stream});
+    CHECK(nothing_shows(*stream, light_background, "switch-usgs-off.png"));
+    // The other layers are untouched.
+    CHECK(marker_shows(*buoy, rig.token("ndbc"), light_background,
+                       "switch-ndbc-stays.png"));
+
+    rig.layers().set_shown(every_type - TypeSet{StationType::coops_predictions});
+    CHECK(marker_shows(*stream, rig.token("usgs"), light_background,
+                       "switch-usgs-on.png"));
+    CHECK(nothing_shows(*prediction, light_background,
+                        "switch-predictions-off.png"));
+  }
+
+  SECTION("from the glyph zoom, the provider's glyph sits on the marker") {
+    const QColor fill = rig.token("ndbc");
+    rig.look_at(*buoy, glyph_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(*buoy);
+          // Inside the fill (radius 9): the glyph's light pixels, and the
+          // fill around them.
+          return count_lighter(frame, centre, glyph_half, fill, 150) >= 12 and
+                 count_near(frame, centre, glyph_half, fill) >= 12;
+        },
+        "glyph-ndbc.png"));
+    // Below it, none: the middle of the dot is the fill only.
+    rig.look_at(*buoy, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(*buoy);
+          return count_near(frame, centre, 1, fill) == 9 and
+                 count_lighter(frame, centre, 1, fill, 150) == 0;
+        },
+        "glyph-ndbc-below.png"));
+  }
+
+  SECTION("the basemap and the markers follow the theme") {
+    rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Dark);
+    CHECK(rig.token("coops") != QColor{});
+    CHECK(marker_shows(*stream, rig.token("usgs"), dark_background,
+                       "theme-dark.png"));
+    CHECK(marker_shows(*gauge, rig.token("coops"), dark_background,
+                       "theme-dark-coops.png"));
+
+    // The user's basemap holds whatever the theme.
+    rig.state().mapSettings()->choose(mov::view::Basemap::liberty);
+    CHECK(marker_shows(*stream, rig.token("usgs"), liberty_background,
+                       "basemap-liberty.png"));
+    rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
+    CHECK(marker_shows(*stream, rig.token("usgs"), liberty_background,
+                       "basemap-liberty-light.png"));
+
+    // Following the theme again.
+    rig.state().mapSettings()->choose(std::nullopt);
+    CHECK(marker_shows(*stream, rig.token("usgs"), light_background,
+                       "basemap-follows.png"));
+  }
+}
+
+// For a human to look at, not a gate: the markers over New York Harbor on
+// OpenFreeMap's basemaps, light and dark, with the bundled catalogs. Saves
+// build/<preset>/tests/ui/screenshots/main-window-{light,dark}.png after
+// the frames settle (up to 20 s each). Offline the basemap is empty and it
+// still passes.
+TEST_CASE("Screenshots of the main window with markers", "[screenshot]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{true};
+  const QGeoCoordinate harbor{40.62, -74.05};
+  rig.look_at(harbor, 10.5);
+  if (not rig.wait_for_settled_frames(20s)) {
+    WARN("The map was still changing after 20 s");
+  }
+  WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                      "main-window-light.png")
+                             .toStdString());
+
+  rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Dark);
+  if (not rig.wait_for_settled_frames(20s)) {
+    WARN("The map was still changing after 20 s");
+  }
+  WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                      "main-window-dark.png")
+                             .toStdString());
+}

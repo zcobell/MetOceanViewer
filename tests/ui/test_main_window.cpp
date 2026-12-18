@@ -37,6 +37,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/view/basemap.hpp"
 
 using namespace std::chrono_literals;
 
@@ -115,6 +116,12 @@ QString save_screenshot(QQuickWindow& window, const char* name) {
   return path;
 }
 
+// The style `style` for every basemap, so the theme does not matter.
+QStringList every_basemap(const QString& style) {
+  return QStringList(
+      static_cast<qsizetype>(mov::view::every_basemap.size()), style);
+}
+
 bool same_colour(const QColor& a, const QColor& b) {
   constexpr int tolerance = 2;
   return std::abs(a.red() - b.red()) <= tolerance and
@@ -139,7 +146,7 @@ TEST_CASE("The main window renders its map with MapLibre") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   QQuickWindow& window =
-      load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
+      load_main_window(root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
   // One main window per root.
   const auto again = root.load_main_window();
   REQUIRE_FALSE(again.has_value());
@@ -198,7 +205,7 @@ TEST_CASE("The catalogs start after the main window's first frame",
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const auto loaded =
-      root.load_main_window({{QStringLiteral("basemapStyle"), style}});
+      root.load_main_window({{QStringLiteral("basemapStyles"), every_basemap(style)}});
   REQUIRE(loaded.has_value());
   QQuickWindow& window = **loaded;
   root.start_catalogs_when_shown(window);
@@ -237,7 +244,7 @@ TEST_CASE("The main window's tokens follow the user's theme") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const QQuickWindow* const window =
-      &load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
+      &load_main_window(root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
   auto* const tokens = root.engine().singletonInstance<QObject*>(
       "MetOceanViewer.Design", "Tokens");
   REQUIRE(tokens != nullptr);
@@ -275,7 +282,7 @@ TEST_CASE("Every text in the main window is plain text") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const QQuickWindow* const window =
-      &load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
+      &load_main_window(root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
   wait_for_map(*window);
   const QStringList offenders =
       mov::test::non_plain_text_items(*window, *window);

@@ -41,6 +41,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .settings_store = services_.settings_store(),
           .settings_writer = services_.settings_writer(),
           .catalogs = services_.catalogs(),
+          .map_cache_dir = services_.map_cache_dir(),
           .network = services_.network(),
           .usgs_key_step = app::stored_usgs_key(
               services_.secrets(), services_.timer_source(), usgs_key_context_,

@@ -1216,10 +1216,19 @@ KWallet, and a keychain that prompts.
     when the map is created, so choosing Mapbox recreates the `MapView`, which sits in a
     `Loader`. `MapCamera` restores the view.
   - Esri is a raster style built locally.
+- **As built (G7a).** `view::basemap_table` (`basemap.hpp`) lists the three, and
+  `view::resolve_basemap` picks one from `map/basemap` and the theme. `app::MapSettings`
+  gives QML the style URLs (`styleUrls`), the basemap's map-type index (`basemap`), its
+  attribution, and the cache parameters below. `Main.qml` sets `activeMapType` from
+  `basemap` once the plugin lists its map types, and again on every change.
 - **Cache** (D86):
   - `maplibre.cache.directory` is `CacheLocation/maplibre`;
-  - `maplibre.cache.size` comes from `map/tileCacheMiB`;
+  - `maplibre.cache.size` comes from `map/tileCacheMiB`. The plugin reads it with
+    `QString::toInt`, so it takes at most 2,147,483,647 bytes: `view::tile_cache_bytes`
+    clamps there, and a setting over 2,047 MiB, the default 2,048 included, gets that
+    much (§11);
   - `maplibre.client.name` and `client.version` are the app's.
+  - All are read once, when the map is made: a new size applies at the next start.
   - Settings › Storage shows the size of the database file, read on the pool. "Clear" marks
     the cache for deletion at the next start, before the map opens it.
 - **Offline**, the basemap shows its background color, and nothing else changes.
@@ -1526,8 +1535,8 @@ every change, so the first frame has a view (and counts) without a pan.
   `CoordinateAnimation` on `center`, and zoom to at least 9.
 - **Clearing.** A tap on empty map keeps the selection. Esc or the panel's close button clears
   it.
-- **Sprites** (`ui::SpriteAtlas`) for provider glyphs, project squares and, in Phase 6, HWM
-  classes:
+- **Sprites** (`src/ui/map/sprite_atlas.hpp`: `render_glyph`, `store_sprite`; the QML element
+  `GlyphSprite`) for provider glyphs, project squares and, in Phase 6, HWM classes:
   - drawn on the GUI thread with `QPainter` into a `QImage` at the screen's device pixel
     ratio;
   - encoded to PNG and written on the pool to `CacheLocation/sprites/` under a
@@ -1538,6 +1547,13 @@ every change, so the first frame has a view (and counts) without a pan.
 
   A change of pixel ratio or theme renders a new set. An existing file of the same name is
   reused.
+
+  As built (G7a): one `GlyphSprite` per provider glyph, its inputs bound to `Tokens`,
+  `Icons` and `Screen.devicePixelRatio`. A change of inputs draws once per event-loop turn;
+  the write's answer comes back through `then(this, ...)` (§3.4), and an answer to an
+  older drawing is dropped. The hash is the first 16 hexadecimal digits of SHA-256 over the
+  image's size, ratio and pixels. Files of old themes and ratios are not deleted; they are
+  a few hundred bytes each.
 
 ### 5.6 Controls and keyboard
 
@@ -2254,9 +2270,14 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 
 ## 11. Questions for the owner
 
-None open. D70 settled the three questions of the first revision of this section: the
-prediction type holds harmonic stations only; air gap is its own CO-OPS type, and NDBC is
-split into buoys and fixed stations; and the CLI lists every type, with a `--type` filter.
+D70 settled the three questions of the first revision of this section: the prediction
+type holds harmonic stations only; air gap is its own CO-OPS type, and NDBC is split into
+buoys and fixed stations; and the CLI lists every type, with a `--type` filter.
+
+Open (from G7a):
+1. **Tile cache size.** The plugin takes at most 2,147,483,647 bytes (§5.1), below the
+   default of 2,048 MiB and the range's top of 8,192 MiB. Keep the range and clamp (as
+   built), or make the range 64–2,047 MiB with a default of 2,047?
 
 ---
 

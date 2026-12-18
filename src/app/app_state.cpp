@@ -19,6 +19,8 @@ AppState::AppState(AppStateServices services)
     : appearance_{services.settings_store},
       notifications_{services.timer_source},
       map_camera_{services.timer_source},
+      map_settings_{services.settings_store, appearance_,
+                    services.map_cache_dir},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{

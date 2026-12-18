@@ -27,6 +27,7 @@
 #include <expected>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -34,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/view/basemap.hpp"
 #include "mov/view/color_scheme.hpp"
 
 namespace mov::view {
@@ -221,8 +223,19 @@ struct Preferences {
   /// `updates/enabled`: check for a new release (on from the first launch,
   /// decision 76).
   bool updates_enabled = true;
+  /// `map/basemap`: the basemap the user picked for both themes, or none:
+  /// the theme's (decision 61, resolve_basemap).
+  std::optional<Basemap> basemap;
+  /// `map/tileCacheMiB`: the most the map's tile cache may hold, in MiB
+  /// (decision 86), tile_cache_mib_min to tile_cache_mib_max. Read when the
+  /// map is made, so a change takes effect at the next start.
+  std::int32_t tile_cache_mib = 2048;
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
+
+/// The range of Preferences::tile_cache_mib.
+inline constexpr std::int32_t tile_cache_mib_min = 64;
+inline constexpr std::int32_t tile_cache_mib_max = 8192;
 
 /// What the app noticed (the last camera, recents, dismissed notes), kept
 /// in a group of the file apart from the preferences.

@@ -61,6 +61,20 @@ set(MOV_MAPLIBRE_QT_DEPENDENCIES
     Qt6::Positioning
 )
 
+# The MapLibre.Location QML module (Style, SourceParameter, LayerParameter,
+# FilterParameter, ImageParameter; docs/gui-design.md §5.2): its directory
+# (qmldir, plugin, qmltypes) and the import path that holds it, for qmllint
+# and qmlcachegen (src/ui/qml). vcpkg builds it release-only.
+get_target_property(_mov_maplibre_qml_plugin QMapLibre::PluginQmlLocation IMPORTED_LOCATION_RELEASE)
+cmake_path(GET _mov_maplibre_qml_plugin PARENT_PATH MOV_MAPLIBRE_QML_MODULE_DIR) # .../qml/MapLibre/Location
+cmake_path(GET MOV_MAPLIBRE_QML_MODULE_DIR PARENT_PATH _mov_maplibre_qml_uri_root)
+cmake_path(GET _mov_maplibre_qml_uri_root PARENT_PATH MOV_MAPLIBRE_QML_IMPORT_DIR) # .../qml
+# The module's files; its directory has nothing else.
+set(MOV_MAPLIBRE_QML_MODULE_FILES
+    "${MOV_MAPLIBRE_QML_MODULE_DIR}/qmldir"
+    "${MOV_MAPLIBRE_QML_MODULE_DIR}/declarative_maplibre_locationplugin.qmltypes"
+)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Link items that stay in DT_NEEDED even though the executable calls none
     # of their symbols (the toolchain default is --as-needed).
@@ -80,6 +94,10 @@ endif()
 #  - Copies the "maplibre" geoservices plugin where Qt looks for plugins:
 #    <dir of executable>/geoservices, or Contents/PlugIns/geoservices in a
 #    macOS bundle.
+#  - Copies the MapLibre.Location QML module to <dir of executable>/MapLibre/
+#    Location (Contents/MacOS/ in a bundle): the executable's directory is
+#    on every QML engine's import path. Its plugin needs the same libraries
+#    as the geoservices plugin.
 #  - Windows: copies MOV_MAPLIBRE_RUNTIME_LIBRARIES next to the executable
 #    (TARGET_RUNTIME_DLLS would miss QuickPrivate, which only the plugin and
 #    QMapLibreLocation need).
@@ -99,11 +117,16 @@ function(mov_stage_maplibre_runtime target)
     else()
         set(plugin_dir "$<TARGET_FILE_DIR:${target}>/geoservices")
     endif()
+    set(qml_module_dir "$<TARGET_FILE_DIR:${target}>/MapLibre/Location")
     add_custom_command(
         TARGET ${target}
         POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${plugin_dir}"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:QMapLibre::PluginGeoServices>" "${plugin_dir}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${qml_module_dir}"
+        COMMAND
+            ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:QMapLibre::PluginQmlLocation>"
+            ${MOV_MAPLIBRE_QML_MODULE_FILES} "${qml_module_dir}"
         VERBATIM
     )
     if(WIN32)

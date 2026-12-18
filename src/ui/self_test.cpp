@@ -50,6 +50,7 @@
 #include "mov/ui/application.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/startup.hpp"
+#include "mov/view/basemap.hpp"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -327,9 +328,12 @@ bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
     return false;
   }
   style.close();
+  // The same style for every basemap, so the theme does not matter.
+  const QStringList styles(
+      static_cast<qsizetype>(mov::view::every_basemap.size()),
+      QUrl::fromLocalFile(style_path).toString());
   const auto loaded =
-      root.load_main_window({{QStringLiteral("basemapStyle"),
-                              QUrl::fromLocalFile(style_path).toString()}});
+      root.load_main_window({{QStringLiteral("basemapStyles"), styles}});
   if (not loaded) {
     out << "FAIL map renders: " << loaded.error().toStdString() << '\n'
         << std::flush;

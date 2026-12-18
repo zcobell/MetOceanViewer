@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtLocation
 import QtPositioning
+import MapLibre.Location
 import MetOceanViewer.Design
 
 // The main window: a full-bleed map with floating controls above it.
@@ -15,12 +16,12 @@ Basic.ApplicationWindow {
     // composition (mov/ui/application.hpp) when it loads the window.
     required property AppState appState
 
-    // MapLibre style URL. The default is OpenFreeMap "liberty": keyless
-    // OpenStreetMap vector tiles, loaded asynchronously; offline
-    // the map stays empty. The attribution label below belongs to this
-    // basemap and must change with it. Settings will offer others; the GUI
-    // test sets a local style.
-    property string basemapStyle: "https://tiles.openfreemap.org/styles/liberty"
+    // Every basemap's MapLibre style, one map type each, in
+    // MapSettings.styleUrls' order (docs/gui-design.md §5.1): OpenFreeMap's
+    // keyless vector tiles, loaded asynchronously; offline the map shows
+    // only the style's background. The GUI tests and the render self-test
+    // set local styles, one per basemap.
+    property list<string> basemapStyles: window.appState.mapSettings.styleUrls
 
     width: 1280
     height: 800
@@ -48,17 +49,51 @@ Basic.ApplicationWindow {
         objectName: "mapView" // found by the GUI smoke test
         anchors.fill: parent
 
+        // Read once, when the map is made (a map's plugin is set once): a
+        // new tile cache size applies at the next start.
         map.plugin: Plugin {
             name: "maplibre"
 
             PluginParameter {
                 name: "maplibre.map.styles"
-                value: window.basemapStyle
+                value: window.basemapStyles.join(",")
+            }
+            PluginParameter {
+                name: "maplibre.cache.directory"
+                value: window.appState.mapSettings.tileCacheDirectory
+            }
+            PluginParameter {
+                name: "maplibre.cache.size"
+                value: window.appState.mapSettings.tileCacheSize
+            }
+            PluginParameter {
+                name: "maplibre.client.name"
+                value: Application.name
+            }
+            PluginParameter {
+                name: "maplibre.client.version"
+                value: Application.version
             }
         }
         // The US Gulf and Atlantic coasts.
         map.center: QtPositioning.coordinate(34.0, -83.5)
         map.zoomLevel: 5.1
+
+        MapLibre.style: StationMapStyle {
+            stationLayers: window.appState.stationLayers
+            mapSettings: window.appState.mapSettings
+            devicePixelRatio: Screen.devicePixelRatio
+        }
+
+        // The basemap MapSettings names, once the plugin has listed its map
+        // types: a switch reloads the style, and the station layers with it
+        // (§5.1).
+        function showBasemap() {
+            const types = mapView.map.supportedMapTypes;
+            const index = window.appState.mapSettings.basemap;
+            if (index < types.length)
+                mapView.map.activeMapType = types[index];
+        }
 
         // What the map shows, for the in-view counts and the pointer
         // (docs/gui-design.md §5.4): its corner coordinates and its size.
@@ -82,13 +117,25 @@ Basic.ApplicationWindow {
         // Once the map is ready, so the first frame has a view (and counts)
         // without a pan; then on every change.
         Component.onCompleted: {
+            mapView.showBasemap();
             if (mapView.map.mapReady)
                 mapView.reportView();
         }
 
         Connections {
+            target: window.appState.mapSettings
+
+            function onBasemapChanged() {
+                mapView.showBasemap();
+            }
+        }
+
+        Connections {
             target: mapView.map
 
+            function onSupportedMapTypesChanged() {
+                mapView.showBasemap();
+            }
             function onMapReadyChanged() {
                 if (mapView.map.mapReady)
                     mapView.reportView();
@@ -117,7 +164,7 @@ Basic.ApplicationWindow {
         onAboutRequested: aboutDialog.open()
     }
 
-    // Required by the data licenses of the default basemap (basemapStyle).
+    // Required by the data licenses of the basemap shown.
     Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -132,7 +179,7 @@ Basic.ApplicationWindow {
             id: attribution
 
             anchors.centerIn: parent
-            text: "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
+            text: window.appState.mapSettings.attribution
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }

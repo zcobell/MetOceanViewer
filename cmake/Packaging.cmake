@@ -319,6 +319,16 @@ function(mov_install_app target)
         IMPORTED_RUNTIME_ARTIFACTS QMapLibre::PluginGeoServices
         LIBRARY DESTINATION "${MOV_INSTALL_PLUGINDIR}/geoservices"
     )
+    # The MapLibre.Location QML module (the station layers' Style), beside
+    # the executable as in the build tree (mov_stage_maplibre_runtime): the
+    # executable's directory is on the QML import path everywhere.
+    if(APPLE)
+        set(qml_module_dir "${MOV_APP_BUNDLE}/Contents/MacOS/MapLibre/Location")
+    else()
+        set(qml_module_dir "${MOV_INSTALL_BINDIR}/MapLibre/Location")
+    endif()
+    install(IMPORTED_RUNTIME_ARTIFACTS QMapLibre::PluginQmlLocation LIBRARY DESTINATION "${qml_module_dir}")
+    install(FILES ${MOV_MAPLIBRE_QML_MODULE_FILES} DESTINATION "${qml_module_dir}")
 
     install(FILES "${MOV_PROJ_DB}" DESTINATION "${MOV_INSTALL_DATADIR}/proj")
 

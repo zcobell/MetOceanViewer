@@ -44,12 +44,16 @@ namespace detail {
                     .radius = *Pixels::make(radius)};
 }
 
-// Provisional: G7a tunes the radii against the rendered markers, and GH2
-// checks them on real hardware (docs/gui-design.md section 9).
+// Tuned in G7a against the rendered markers; GH2 checks them on real
+// hardware (docs/gui-design.md section 9). Up to zoom 8 the markers stay
+// small, the way the whole network reads at a glance. From zoom 9 a gauge
+// is big enough to hold its provider's glyph (the map glue draws it from
+// there), and at 12 it is the approved mockup's 22 px disc.
 inline constexpr std::array gauge_radii{stop(0, 2.5), stop(4, 3.5), stop(8, 5),
-                                        stop(12, 7), stop(16, 9)};
-inline constexpr std::array prediction_radii{stop(0, 2), stop(4, 3), stop(8, 4),
-                                             stop(12, 5.5), stop(16, 7)};
+                                        stop(9, 9),   stop(12, 11), stop(16, 12)};
+inline constexpr std::array prediction_radii{stop(0, 2),   stop(4, 3),
+                                             stop(8, 4),   stop(9, 7),
+                                             stop(12, 8.5), stop(16, 9.5)};
 inline constexpr std::array project_radii{stop(0, 3), stop(4, 4), stop(8, 5.5),
                                           stop(12, 7.5), stop(16, 9.5)};
 

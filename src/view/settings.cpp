@@ -3,10 +3,16 @@
 
 #include "mov/view/settings.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
+#include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+
+#include "mov/view/basemap.hpp"
 
 namespace mov::view {
 
@@ -22,6 +28,34 @@ constexpr SettingKey<ThemePreference, decltype(theme_tokens)> theme_key{
 constexpr SettingKey<bool, Flag> updates_enabled_key{.name = "updates/enabled",
                                                      .codec = {}};
 
+/// `map/basemap`: "followTheme", or a basemap's token (basemap_table).
+struct BasemapChoice {
+  static constexpr std::string_view follow_theme = "followTheme";
+
+  [[nodiscard]] static constexpr std::expected<std::optional<Basemap>,
+                                               ValueFault>
+  parse(std::string_view text) noexcept {
+    if (text == follow_theme) {
+      return std::optional<Basemap>{};
+    }
+    const auto* const row =
+        std::ranges::find(basemap_table, text, &BasemapInfo::token);
+    if (row == basemap_table.end()) {
+      return std::unexpected{ValueFault::unreadable};
+    }
+    return std::optional{row->basemap};
+  }
+  [[nodiscard]] static std::string format(std::optional<Basemap> chosen) {
+    return std::string{chosen ? info(*chosen).token : follow_theme};
+  }
+};
+static_assert(SettingCodec<BasemapChoice, std::optional<Basemap>>);
+constexpr SettingKey<std::optional<Basemap>, BasemapChoice> basemap_key{
+    .name = "map/basemap", .codec = {}};
+constexpr SettingKey<std::int32_t, IntegerIn<std::int32_t>> tile_cache_key{
+    .name = "map/tileCacheMiB",
+    .codec = {.min = tile_cache_mib_min, .max = tile_cache_mib_max}};
+
 }  // namespace
 
 ParsedSettings parse_user_settings(const SettingsEntries& entries) {
@@ -32,7 +66,11 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
                           reader.read(theme_key, defaults.preferences.theme),
                       .updates_enabled =
                           reader.read(updates_enabled_key,
-                                      defaults.preferences.updates_enabled)},
+                                      defaults.preferences.updates_enabled),
+                      .basemap =
+                          reader.read(basemap_key, defaults.preferences.basemap),
+                      .tile_cache_mib = reader.read(
+                          tile_cache_key, defaults.preferences.tile_cache_mib)},
       .remembered = {}};
   return ParsedSettings{.settings = settings,
                         .problems = std::move(reader).problems()};
@@ -42,6 +80,8 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
   return {
       theme_key.entry(settings.preferences.theme),
       updates_enabled_key.entry(settings.preferences.updates_enabled),
+      basemap_key.entry(settings.preferences.basemap),
+      tile_cache_key.entry(settings.preferences.tile_cache_mib),
   };
 }
 

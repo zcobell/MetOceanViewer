@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QColor>
+#include <QObject>
+#include <QString>
+#include <cstdint>
+
+namespace mov::ui {
+
+/// One glyph sprite of the station layers (docs/gui-design.md §5.5), for
+/// QML: its inputs are properties bound to Tokens, Icons and the screen,
+/// and `path` is the PNG file the style's ImageParameter reads.
+///
+///     GlyphSprite {
+///         id: usgsGlyph
+///         name: "usgs"; glyph: Icons.water_drop; fontFamily: Icons.fontFamily
+///         color: Tokens.textOnAccent; pixelSize: 13; dark: Tokens.dark
+///         devicePixelRatio: Screen.devicePixelRatio
+///         directory: appState.mapSettings.spriteDirectory
+///     }
+///     ImageParameter { styleId: "glyph-usgs"; source: usgsGlyph.path }
+///
+/// A change of any input draws the sprite again, once per event-loop turn
+/// whatever the number of changes: on the GUI thread (render_glyph), then
+/// store_sprite on the global pool, whose answer comes back to this object
+/// on the GUI thread (then(this, ...); nothing is attached after it,
+/// docs/gui-design.md §3.4 rule 3). An answer to an older drawing is
+/// dropped, so `path` always shows the latest inputs. The file is
+/// `<name>-<ratio>-<theme>-<hash>.png`; one already there is reused. A
+/// write that fails is logged and leaves `path` as it was.
+///
+/// GUI thread. Registered for QML by ui as `GlyphSprite`
+/// (src/ui/qml_types/map_types.hpp). Not final: QML's registration derives
+/// from it.
+class GlyphSprite : public QObject {
+  Q_OBJECT
+  /// The sprite's name in its file name ("usgs").
+  Q_PROPERTY(QString name READ name WRITE setName NOTIFY inputsChanged FINAL)
+  Q_PROPERTY(QString glyph READ glyph WRITE setGlyph NOTIFY inputsChanged FINAL)
+  Q_PROPERTY(QString fontFamily READ fontFamily WRITE setFontFamily NOTIFY
+                 inputsChanged FINAL)
+  Q_PROPERTY(QColor color READ color WRITE setColor NOTIFY inputsChanged FINAL)
+  /// The side in logical px.
+  Q_PROPERTY(double pixelSize READ pixelSize WRITE setPixelSize NOTIFY
+                 inputsChanged FINAL)
+  Q_PROPERTY(double devicePixelRatio READ devicePixelRatio WRITE
+                 setDevicePixelRatio NOTIFY inputsChanged FINAL)
+  /// The theme, in the file name: the color follows it.
+  Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY inputsChanged FINAL)
+  /// Where the file is written (MapSettings::spriteDirectory).
+  Q_PROPERTY(QString directory READ directory WRITE setDirectory NOTIFY
+                 inputsChanged FINAL)
+  /// The PNG of the latest inputs; empty until the first is written.
+  Q_PROPERTY(QString path READ path NOTIFY pathChanged FINAL)
+
+ public:
+  explicit GlyphSprite(QObject* parent = nullptr);
+  GlyphSprite(const GlyphSprite&) = delete;
+  GlyphSprite& operator=(const GlyphSprite&) = delete;
+  GlyphSprite(GlyphSprite&&) = delete;
+  GlyphSprite& operator=(GlyphSprite&&) = delete;
+  ~GlyphSprite() override;
+
+  [[nodiscard]] QString name() const { return name_; }
+  void setName(const QString& name);
+  [[nodiscard]] QString glyph() const { return glyph_; }
+  void setGlyph(const QString& glyph);
+  [[nodiscard]] QString fontFamily() const { return font_family_; }
+  void setFontFamily(const QString& family);
+  [[nodiscard]] QColor color() const { return color_; }
+  void setColor(const QColor& color);
+  [[nodiscard]] double pixelSize() const noexcept { return pixel_size_; }
+  void setPixelSize(double size);
+  [[nodiscard]] double devicePixelRatio() const noexcept { return ratio_; }
+  void setDevicePixelRatio(double ratio);
+  [[nodiscard]] bool dark() const noexcept { return dark_; }
+  void setDark(bool dark);
+  [[nodiscard]] QString directory() const { return directory_; }
+  void setDirectory(const QString& directory);
+  [[nodiscard]] QString path() const { return path_; }
+
+  /// How many sprites were drawn, and how many written answers arrived and
+  /// were dropped as stale, since construction (for tests).
+  [[nodiscard]] int drawn() const noexcept { return drawn_; }
+  [[nodiscard]] int stale_dropped() const noexcept { return stale_dropped_; }
+
+ Q_SIGNALS:
+  void inputsChanged();
+  void pathChanged();
+
+ private:
+  /// Asks for one draw at the next event-loop turn.
+  void schedule();
+  /// Draws the sprite for the current inputs and stores it on the pool.
+  void draw();
+
+  QString name_;
+  QString glyph_;
+  QString font_family_;
+  QColor color_;
+  double pixel_size_ = 0;
+  double ratio_ = 1;
+  bool dark_ = false;
+  QString directory_;
+  QString path_;
+  bool scheduled_ = false;
+  std::uint64_t generation_ = 0;
+  int drawn_ = 0;
+  int stale_dropped_ = 0;
+};
+
+}  // namespace mov::ui

@@ -53,10 +53,9 @@ constexpr mov::core::Time start{std::chrono::sys_days{
     std::chrono::year{2026} / std::chrono::December / 15}};
 
 UserSettings with_updates(bool enabled) {
-  return UserSettings{
-      .preferences = {.theme = mov::view::ThemePreference::system,
-                      .updates_enabled = enabled},
-      .remembered = {}};
+  UserSettings settings;  // every other value its default
+  settings.preferences.updates_enabled = enabled;
+  return settings;
 }
 
 /// What the file holds for updates/enabled, read the way main() reads it;

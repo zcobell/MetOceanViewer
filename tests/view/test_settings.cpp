@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -175,17 +176,27 @@ TEST_CASE("serialize then parse gives back every value", "[view][settings]") {
 }
 
 TEST_CASE("the user's settings round-trip", "[view][settings]") {
+  const std::array<std::optional<Basemap>, 4> basemaps{
+      std::nullopt, Basemap::positron, Basemap::dark, Basemap::liberty};
   for (const ThemePreference theme :
        {ThemePreference::system, ThemePreference::light,
         ThemePreference::dark}) {
     for (const bool updates : {true, false}) {
-      const UserSettings settings{
-          .preferences = {.theme = theme, .updates_enabled = updates},
-          .remembered = {}};
-      const ParsedSettings back =
-          parse_user_settings(serialize_user_settings(settings));
-      CHECK(back.settings == settings);
-      CHECK(back.problems.empty());
+      for (const std::optional<Basemap> basemap : basemaps) {
+        for (const std::int32_t cache :
+             {tile_cache_mib_min, std::int32_t{2048}, tile_cache_mib_max}) {
+          const UserSettings settings{
+              .preferences = {.theme = theme,
+                              .updates_enabled = updates,
+                              .basemap = basemap,
+                              .tile_cache_mib = cache},
+              .remembered = {}};
+          const ParsedSettings back =
+              parse_user_settings(serialize_user_settings(settings));
+          CHECK(back.settings == settings);
+          CHECK(back.problems.empty());
+        }
+      }
     }
   }
 }
@@ -202,6 +213,8 @@ TEST_CASE("a newer version's key is neither used nor reported",
 TEST_CASE("the user's settings as the file's text", "[view][settings]") {
   CHECK(serialize_user_settings(UserSettings{}) ==
         SettingsEntries{{"appearance/theme", "System"},
+                        {"map/basemap", "followTheme"},
+                        {"map/tileCacheMiB", "2048"},
                         {"updates/enabled", "true"}});
   CHECK(parse_user_settings({{"updates/enabled", "false"}})
             .settings.preferences.updates_enabled == false);
@@ -218,6 +231,9 @@ TEST_CASE("a first run takes every default, with no problem",
   CHECK(first.settings.preferences.updates_enabled);  // decision 76
   // The system's scheme until the user chooses (decision 49).
   CHECK(first.settings.preferences.theme == ThemePreference::system);
+  // The basemap follows the theme (decision 61); a 2 GiB tile cache.
+  CHECK(first.settings.preferences.basemap == std::nullopt);
+  CHECK(first.settings.preferences.tile_cache_mib == 2048);
   CHECK(first.problems.empty());
 }
 
@@ -240,4 +256,41 @@ TEST_CASE("a theme that is not a token takes the system's",
     CHECK(bad.problems == std::vector{rejected("appearance/theme", value,
                                                ValueFault::unreadable)});
   }
+}
+
+TEST_CASE("the basemap is a basemap's token, or followTheme",
+          "[view][settings]") {
+  for (const BasemapInfo& row : basemap_table) {
+    INFO(row.token);
+    const ParsedSettings read =
+        parse_user_settings({{"map/basemap", std::string{row.token}}});
+    CHECK(read.settings.preferences.basemap == row.basemap);
+    CHECK(read.problems.empty());
+  }
+  CHECK(parse_user_settings({{"map/basemap", "followTheme"}})
+            .settings.preferences.basemap == std::nullopt);
+  for (const char* const value : {"Positron", "osm", "", "follow theme"}) {
+    INFO(value);
+    const ParsedSettings bad = parse_user_settings({{"map/basemap", value}});
+    CHECK(bad.settings.preferences.basemap == std::nullopt);
+    CHECK(bad.problems ==
+          std::vector{rejected("map/basemap", value, ValueFault::unreadable)});
+  }
+}
+
+TEST_CASE("the tile cache is 64 to 8192 MiB", "[view][settings]") {
+  CHECK(parse_user_settings({{"map/tileCacheMiB", "64"}})
+            .settings.preferences.tile_cache_mib == 64);
+  CHECK(parse_user_settings({{"map/tileCacheMiB", "8192"}})
+            .settings.preferences.tile_cache_mib == 8192);
+  const ParsedSettings small =
+      parse_user_settings({{"map/tileCacheMiB", "63"}});
+  CHECK(small.settings.preferences.tile_cache_mib == 2048);
+  CHECK(small.problems == std::vector{rejected("map/tileCacheMiB", "63",
+                                               ValueFault::out_of_range)});
+  const ParsedSettings text =
+      parse_user_settings({{"map/tileCacheMiB", "2 GiB"}});
+  CHECK(text.settings.preferences.tile_cache_mib == 2048);
+  CHECK(text.problems == std::vector{rejected("map/tileCacheMiB", "2 GiB",
+                                              ValueFault::unreadable)});
 }
