@@ -286,7 +286,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     for (QObject* layer : targets) {
       REQUIRE(QMetaObject::invokeMethod(
           layer, "setLayoutProperty",
-          Q_ARG(QString, QStringLiteral("visibility")), Q_ARG(QVariant, value)));
+          Q_ARG(QString, QStringLiteral("visibility")),
+          Q_ARG(QVariant, value)));
     }
   };
   set_visibility(circles, QStringLiteral("none"));
@@ -321,8 +322,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
         Ms{std::chrono::nanoseconds{clock.nsecsElapsed()}}.count();
     idle(1500ms);
     std::cout << std::format(
-        "{{\"phase\":\"reinstall_{}\",\"install_call_ms\":{:.1f}}}\n",
-        provider, took);
+        "{{\"phase\":\"reinstall_{}\",\"install_call_ms\":{:.1f}}}\n", provider,
+        took);
     log.report("reinstall_" + provider, from, log.now());
     report_sync(syncs, "reinstall_" + provider, sync_from, syncs.now());
   };

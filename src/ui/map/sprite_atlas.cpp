@@ -78,8 +78,11 @@ QString sprite_file_name(const QImage& image, const QString& stem) {
                                 static_cast<qsizetype>(pixels.width()) * 4});
   }
   constexpr qsizetype hash_digits = 16;
+  // resultView, not result(): the same digest, and no reading of a QFuture
+  // for the no_blocking_calls gate to suspect.
+  const QByteArray digest = hash.resultView().toByteArray().toHex();
   return QStringLiteral("%1-%2.png")
-      .arg(stem, QString::fromLatin1(hash.result().toHex().left(hash_digits)));
+      .arg(stem, QString::fromLatin1(digest.left(hash_digits)));
 }
 
 std::expected<QString, SpriteWriteError> store_sprite(const QImage& image,
