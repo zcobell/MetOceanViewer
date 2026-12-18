@@ -116,13 +116,30 @@ struct SystemZone {
 /// The display time zone: the system's, or a named one.
 using DisplayZone = std::variant<SystemZone, ZoneId>;
 
+/// `a == b`, without std::variant's operator==, which reaches std::get
+/// and so may throw as far as clang-tidy's exception-escape can tell; the
+/// settings holding a zone are compared in SettingsWriter's destructor.
+[[nodiscard]] constexpr bool same_zone(const DisplayZone& a,
+                                       const DisplayZone& b) noexcept {
+  if (a.index() != b.index()) {
+    return false;
+  }
+  if (not std::holds_alternative<ZoneId>(a)) {
+    return true;
+  }
+  return *std::get_if<ZoneId>(&a) == *std::get_if<ZoneId>(&b);
+}
+
 /// The unit system and the display time zone. The default is the user
 /// default's default: metric, in the system's zone (docs/gui-design.md
 /// section 4.10).
 struct DisplayChoice {
   core::UnitSystem units = core::UnitSystem::metric;
   DisplayZone zone = SystemZone{};
-  friend bool operator==(const DisplayChoice&, const DisplayChoice&) = default;
+  friend constexpr bool operator==(const DisplayChoice& a,
+                                   const DisplayChoice& b) noexcept {
+    return a.units == b.units and same_zone(a.zone, b.zone);
+  }
 };
 
 /// The zone menu's rows from the zone ids the platform knows (built once,

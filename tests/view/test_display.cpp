@@ -91,3 +91,23 @@ TEST_CASE("the display choice starts metric in the system's zone",
   CHECK(choice.units == mov::core::UnitSystem::metric);
   CHECK(choice.zone == DisplayZone{SystemZone{}});
 }
+
+TEST_CASE("display choices compare by units and zone", "[view][display]") {
+  const DisplayZone system{SystemZone{}};
+  const DisplayZone utc{zone("UTC")};
+  CHECK(view::same_zone(system, system));
+  CHECK(view::same_zone(utc, DisplayZone{zone("UTC")}));
+  CHECK_FALSE(view::same_zone(system, utc));
+  CHECK_FALSE(view::same_zone(utc, system));
+  CHECK_FALSE(view::same_zone(utc, DisplayZone{zone("UTC-05:00")}));
+
+  using mov::core::UnitSystem;
+  const view::DisplayChoice chicago{.units = UnitSystem::english,
+                                    .zone = zone("America/Chicago")};
+  CHECK(chicago == view::DisplayChoice{.units = UnitSystem::english,
+                                       .zone = zone("America/Chicago")});
+  CHECK_FALSE(chicago == view::DisplayChoice{.units = UnitSystem::metric,
+                                             .zone = zone("America/Chicago")});
+  CHECK_FALSE(chicago == view::DisplayChoice{.units = UnitSystem::english,
+                                             .zone = SystemZone{}});
+}
