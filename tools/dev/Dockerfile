@@ -96,7 +96,21 @@ RUN apt-get update \
         xvfb \
         # MapLibre Native (vcpkg port maplibre-native-qt) links the system zlib.
         zlib1g-dev \
+        # QtKeychain (vcpkg port qtkeychain) builds against libsecret; the
+        # app's keychain test runs a real Secret Service (gnome-keyring) on a
+        # private session bus (dbus-run-session; dbus-x11 satisfies
+        # gnome-keyring's session-bus dependency without systemd). The
+        # container's user has no passwd entry, which dbus-daemon requires:
+        # the test's wrapper gives it one through nss_wrapper.
+        dbus-daemon \
+        dbus-x11 \
+        gnome-keyring \
+        libnss-wrapper \
+        libsecret-1-dev \
     && rm -rf /var/lib/apt/lists/*
+# Those tools are here, so the private-keyring tests fail rather than skip
+# (tests/app/with_private_keyring.sh), as in CI's setup-qt.
+ENV MOV_REQUIRE_PRIVATE_KEYRING=1
 
 # de_DE.UTF-8 makes the locale-independence tests of mov::io non-vacuous: the
 # decimal separator there is a comma, so a parser that honours the C locale

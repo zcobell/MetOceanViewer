@@ -155,7 +155,7 @@ Run:
                             grows as stations start; --quiet does not hide
                             the lines
   --api-key-file FILE       usgs: the API key (else MOV_USGS_API_KEY); the
-                            file must not be readable by others
+                            file must be its owner's alone (chmod 600)
   --max-samples N           refuse a plan estimated above N samples
                             (default 33554432)
   -o, --output OUT|-        the file to write, or - for standard output

@@ -12,8 +12,6 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <functional>
 #include <optional>
 #include <ranges>
@@ -29,7 +27,6 @@
 #include "mov/cli/describe.hpp"
 #include "mov/cli/fetch_plan.hpp"
 #include "mov/cli/fetched.hpp"
-#include "mov/cli/key_file.hpp"
 #include "mov/cli/network_command.hpp"
 #include "mov/cli/selection.hpp"
 #include "mov/cli/series_output.hpp"
@@ -47,7 +44,6 @@
 #include "mov/io/read_limits.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/fixture.hpp"
-#include "mov/test/scratch_dir.hpp"
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -662,41 +658,6 @@ TEST_CASE("format_station_show: what a station offers", "[cli][stations]") {
   CHECK(text->find("datums:   stnd mhhw mhw mtl msl mlw mllw navd88\n") !=
         std::string::npos);
   CHECK(text->find("air_gap") == std::string::npos);
-}
-
-// ---- the key file -----------------------------------------------------------
-
-TEST_CASE("read_key_file: a private regular file, trimmed", "[cli][key_file]") {
-  const mov::test::ScratchDir dir;
-  const auto path = dir.path() / "key";
-  {
-    std::ofstream out{path};
-    out << "  abc123\n";
-  }
-#if !defined(_WIN32)
-  std::filesystem::permissions(path, std::filesystem::perms::owner_read |
-                                         std::filesystem::perms::owner_write);
-#endif
-  CHECK(cli::read_key_file(path) == std::string{"abc123"});
-  CHECK(cli::read_key_file(dir.path() / "none").error().code ==
-        cli::KeyFileErrc::cannot_read);
-  CHECK(cli::read_key_file(dir.path()).error().code ==
-        cli::KeyFileErrc::not_regular);
-  const auto big = dir.path() / "big";
-  {
-    std::ofstream out{big};
-    out << std::string(5000, 'k');
-  }
-#if !defined(_WIN32)
-  std::filesystem::permissions(big, std::filesystem::perms::owner_read);
-#endif
-  CHECK(cli::read_key_file(big).error().code == cli::KeyFileErrc::too_large);
-#if !defined(_WIN32)
-  std::filesystem::permissions(path, std::filesystem::perms::group_read,
-                               std::filesystem::perm_options::add);
-  CHECK(cli::read_key_file(path).error().code ==
-        cli::KeyFileErrc::readable_by_others);
-#endif
 }
 
 // ---- describe and run -------------------------------------------------------

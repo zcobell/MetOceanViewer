@@ -19,8 +19,9 @@ enum class ApiKeyError : std::uint8_t {
 /// The USGS API key (docs/providers-design.md §8): trimmed, 1-128 printable
 /// ASCII bytes, no space. It has no stream operator and no formatter, so it
 /// cannot reach a log by accident; describe() prints "<redacted>". The
-/// Network holds it and attaches it as X-Api-Key to USGS requests only;
-/// reveal() is called in that one place.
+/// Network holds it and attaches it as X-Api-Key to USGS requests only.
+/// reveal() is called in two places: there, and app::SecretStore's write
+/// to the keychain or its owner-only file.
 class ApiKey {
  public:
   static constexpr std::size_t max_bytes = 128;

@@ -17,6 +17,8 @@ writes <dir>/MetOceanViewer-<version>-sources.tar.xz, holding:
     vcpkg/ports/<port>/    their port recipes (portfile, patches) at the baseline
     maplibre-native-qt/    MapLibre Native Qt and the submodules it is built
                            from, at the commit the overlay port pins
+    qtkeychain/            the QtKeychain release archive the overlay port
+                           builds (its SHA-512, from the portfile, verified)
     qt/                    the source archives of the Qt modules the packages
                            ship (packaging/sources/qt-sources.sha256, verified)
     SOURCES.md             what is where, and the sources referenced by URL and
@@ -29,6 +31,7 @@ Needs git, xz, and VCPKG_ROOT pointing at vcpkg checked out at the baseline.
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -185,6 +188,56 @@ def copy_maplibre(stage: Path, work: Path) -> str:
     return ref
 
 
+def vcpkg_download(name: str, sha512: str) -> bytes | None:
+    """Return the archive `name` from vcpkg's downloads if its SHA-512 is `sha512`."""
+    directories = []
+    if os.environ.get("VCPKG_DOWNLOADS"):
+        directories.append(Path(os.environ["VCPKG_DOWNLOADS"]))
+    if os.environ.get("VCPKG_ROOT"):
+        directories.append(Path(os.environ["VCPKG_ROOT"]) / "downloads")
+    for directory in directories:
+        cached = directory / name
+        if cached.is_file():
+            data = cached.read_bytes()
+            if hashlib.sha512(data).hexdigest() == sha512:
+                return data
+    return None
+
+
+def copy_qtkeychain(stage: Path) -> str:
+    """
+    Stage the archive the qtkeychain overlay port downloads.
+
+    cmake/vcpkg-ports/qtkeychain downloads it with vcpkg_from_github, and
+    `vcpkg install --only-downloads` does not fetch it: the port belongs to
+    the "gui" feature. The copy a build left in vcpkg's downloads directory
+    ($VCPKG_DOWNLOADS, else $VCPKG_ROOT/downloads) is used when its SHA-512
+    matches; otherwise the archive is downloaded. Returns the version.
+    """
+    port = REPO / "cmake/vcpkg-ports/qtkeychain"
+    version = json.loads((port / "vcpkg.json").read_text())["version"]
+    sha512 = re.search(
+        r"^\s*SHA512\s+([0-9a-f]{128})\s*$", (port / "portfile.cmake").read_text(), re.M
+    )
+    if not sha512:
+        sys.exit("no SHA512 in the qtkeychain overlay port")
+    name = f"qtkeychain-{version}.tar.gz"
+    data = vcpkg_download(
+        f"frankosterfeld-qtkeychain-{version}.tar.gz", sha512.group(1)
+    )
+    if data is None:
+        url = f"https://github.com/frankosterfeld/qtkeychain/archive/{version}.tar.gz"
+        request = urllib.request.Request(url, headers={"User-Agent": "metoceanviewer"})
+        with urllib.request.urlopen(request, timeout=120) as response:
+            data = response.read()
+        if hashlib.sha512(data).hexdigest() != sha512.group(1):
+            sys.exit(f"SHA-512 mismatch for {url}")
+    target = stage / "qtkeychain"
+    target.mkdir(parents=True)
+    (target / name).write_bytes(data)
+    return version
+
+
 def copy_qt(stage: Path) -> list[str]:
     target = stage / "qt"
     target.mkdir(parents=True)
@@ -205,8 +258,9 @@ def copy_qt(stage: Path) -> list[str]:
     return names
 
 
-def sources_md(version: str, ports: list[str], maplibre_ref: str, qt: list[str],
-               references: list[Path]) -> str:  # fmt: skip
+def sources_md(version: str, ports: list[str], pinned: dict[str, str],
+               qt: list[str], references: list[Path]) -> str:  # fmt: skip
+    """`pinned`: the MapLibre Native Qt commit and the QtKeychain version."""
     pins = versions_env()
     gcc = pins.get("APPIMAGE_GCC_VERSION")
     gcc_url = f"https://ftp.gnu.org/gnu/gcc/gcc-{gcc}/gcc-{gcc}.tar.xz"
@@ -225,10 +279,12 @@ def sources_md(version: str, ports: list[str], maplibre_ref: str, qt: list[str],
         f"  trees ({', '.join(LEGACY)}), which no v5 package contains.",
         f"- `vcpkg/`: the source archives (`downloads/`) and recipes (`ports/`) of the vcpkg ports: {', '.join(ports)}.",
         "  `BASELINE` names the vcpkg commit; the overlay ports are in `metoceanviewer/cmake/vcpkg-ports/`.",
-        f"- `maplibre-native-qt/`: MapLibre Native Qt at {maplibre_ref} with the submodules",
+        f"- `maplibre-native-qt/`: MapLibre Native Qt at {pinned['maplibre']} with the submodules",
         "  its port builds (`metoceanviewer/cmake/vcpkg-ports/maplibre-native-qt/portfile.cmake`),",
         "  without test and render-test data and vendored documents, which the build does not",
         f"  use and which stay upstream at the same commits: {', '.join(MAPLIBRE_LEFT_OUT)}.",
+        f"- `qtkeychain/`: the QtKeychain {pinned['qtkeychain']} release archive its port builds",
+        "  (`metoceanviewer/cmake/vcpkg-ports/qtkeychain/portfile.cmake`).",
         f"- `qt/`: Qt {pins.get('QT_VERSION', '?')} module sources: {', '.join(qt)}.",
         "",
         "## Referenced (URL and SHA-256)",
@@ -266,9 +322,16 @@ def main() -> int:
         copy_repository(stage)
         ports = copy_vcpkg_sources(stage, work)
         ref = copy_maplibre(stage, work)
+        qtkeychain = copy_qtkeychain(stage)
         qt = copy_qt(stage)
         (stage / "SOURCES.md").write_text(
-            sources_md(version, ports, ref, qt, args.reference)
+            sources_md(
+                version,
+                ports,
+                {"maplibre": ref, "qtkeychain": qtkeychain},
+                qt,
+                args.reference,
+            )
         )
         args.output_dir.mkdir(parents=True, exist_ok=True)
         output = args.output_dir.resolve() / f"{name}.tar.xz"

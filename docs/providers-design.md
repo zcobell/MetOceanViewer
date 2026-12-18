@@ -122,7 +122,7 @@ program of §1.5 built against the pinned Qt 6.11.3.
 | `QPromise::isCanceled()` is a poll; after cancellation `addResult` adds nothing. | `qpromise.html` |
 | `QRestAccessManager` adds callbacks and JSON helpers only: not used. | `qrestaccessmanager.html` |
 | `setDecompressedSafetyCheckThreshold` (6.2), `setMaximumRedirectsAllowed`, `UserVerifiedRedirectPolicy` exist on `QNetworkRequest`. | `qnetworkrequest.html` |
-| vcpkg `qtkeychain-qt6` 0.14.3 depends on vcpkg `qtbase` (and `libsecret` on Linux): an overlay port against `$QT_ROOT_DIR` is needed. | `microsoft/vcpkg` `ports/qtkeychain-qt6/vcpkg.json` |
+| vcpkg `qtkeychain-qt6` (0.18.0 at the time of W-K) depends on vcpkg `qtbase` (and `libsecret` on Linux): an overlay port against `$QT_ROOT_DIR` is needed. QtKeychain 0.18.0 (2026-11-10) is BSD-3-Clause. | `microsoft/vcpkg` `ports/qtkeychain-qt6/vcpkg.json`; `frankosterfeld/qtkeychain` release 0.18.0, `COPYING` (checked 2026-12-16) |
 
 ### 1.5 Qt 6.11.3 probe (measured)
 
@@ -202,7 +202,9 @@ without Qt, and io could not name a product).
   driver (`mov::test::drive_until(predicate, timeout)`, which rethrows the predicate's
   exceptions after the loop and refuses to nest, and `drive(QFuture<T>, timeout)`,
   §10.2); the line of io's Windows atomic rename marked `// gate: bounded-retry`
-  (CD §4.4); `std::thread` in io's projection test. The GUI render test uses
+  (CD §4.4); the app's keychain-thread join marked `// gate: thread-join` in
+  `src/app/keychain_thread.cpp` (docs/gui-design.md §4.12); `std::thread` in io's
+  projection test. The GUI render test uses
   `drive_until` instead of `QTest::qWait…`.
 - **`no_ignore_ssl_errors` gate** (`cmake/CheckIgnoreSslErrors.cmake`, with a twin):
   `ignoreSslErrors`, `VerifyNone` and `QueryPeer` anywhere under `src/` and `tests/`, no
@@ -2105,22 +2107,29 @@ Each provider's stations are one catalog (`io::Catalog<P>`, §4.6), in the forma
 ## 8. The USGS API key and settings
 
 - `ApiKey::make(std::string_view) -> expected<ApiKey, ApiKeyError>`: trimmed, 1–128
-  printable ASCII. No `operator<<`, no `std::formatter`; `reveal()` is called in one
-  place (the transport setting the header); `describe` gives `"<redacted>"`.
-- **App (Phase 4, W-K; D5, D35):** QtKeychain (service `io.github.zcobell.metoceanviewer`,
-  account `usgs-api-key`), read asynchronously at startup. Where no keychain backend
-  exists (Linux without a Secret Service), the key is stored in plain text in
-  `AppLocalDataLocation/usgs-api-key` (owner-only permissions on POSIX), as v4 did; the
-  Settings page says which storage is in use. The session-only design of revision 1 is
-  withdrawn. An `api_key_invalid` response is shown inline; the stored key is not
-  deleted automatically.
-- **QtKeychain build:** an overlay port in `cmake/vcpkg-ports/qtkeychain` against
-  `$QT_ROOT_DIR` (§1.4); Linux needs `libsecret` at build time and bundles it in the
-  AppImage.
+  printable ASCII. No `operator<<`, no `std::formatter`; `describe` gives `"<redacted>"`.
+  `reveal()` is called in two places: the transport setting the header, and
+  `app::SecretStore::write_usgs_key` handing the key to the keychain or the owner-only file.
+- **App (Phase 4, W-K; D5, D35):** `app::SecretStore` (docs/gui-design.md §4.12): QtKeychain
+  (service `io.github.zcobell.metoceanviewer`, account `usgs-api-key`; the Mapbox token
+  `mapbox-token`), every job on the app's keychain thread. Only where no keychain backend
+  exists (Linux without a Secret Service; decision 94), the key is stored in plain text in
+  `AppLocalDataLocation/usgs-api-key`, created owner-only (0600) on POSIX
+  (`io::write_key_file`) and read with the CLI's checks (`io::read_key_file`), as v4 did;
+  once the keychain has answered, its errors never fall back to the file. The Settings
+  page says which storage is in use. At startup `app::load_usgs_key` reads it; the startup
+  waits for the key step's end (at the answer or at 5 s), and the key goes to a sink that
+  calls `set_usgs_key` whenever it comes, after the bound too (decision 95).
+  The session-only design of revision 1 is withdrawn. An `api_key_invalid` response is
+  shown inline; the stored key is not deleted automatically.
+- **QtKeychain build:** the overlay port `cmake/vcpkg-ports/qtkeychain` (0.18.0, static,
+  release only) against `$QT_ROOT_DIR` (§1.4). Linux needs `libsecret-1-dev` at build
+  time; QtKeychain `dlopen()`s `libsecret-1.so.0` at run time.
 - **CLI:** `--api-key-file PATH` wins over `MOV_USGS_API_KEY` (N nit). The file is opened
-  once, then `fstat`ed on the open handle: a regular file, at most 4 KiB, and on POSIX not
-  group- or world-readable; otherwise a usage error. Never `--api-key VALUE`. The CLI
-  does not read the app's keychain or key file.
+  once, then `fstat`ed on the open handle: a regular file, at most 4 KiB, and on POSIX
+  neither readable nor writable by group or others; otherwise a usage error
+  (`io::read_key_file`, shared with the app's fallback file). Never `--api-key VALUE`. The
+  CLI does not read the app's keychain or key file.
 - **Settings:** non-secret settings use `QSettings` in `app`; providers take
   `NetworkOptions` values and never read settings. The harmonics path is
   `tides/harmonicsFile` (HE §9.2).
@@ -2497,7 +2506,7 @@ prose-editor.
 | H1–H7 | as HE §10 | as HE | ≈ 26 | as HE §10 |
 | H9 | tides provider (§6.10) | H4, H5, P7 | M (2.5) | bryce-lelbach (lead), ben-deane, neckbeard-nate |
 | H8 | CLI `harmonics …` (after P9a) and `tides predict` (after H9) | H4, H5, P9a, H9 | M (2.5) | uncle-bob-martin, neckbeard-nate |
-| W-K | Phase 4: QtKeychain overlay port, keychain/plain-text storage (D35); a port build spike may run in Phase 3 | P7 | S (1.5) | jason-turner, neckbeard-nate |
+| W-K | Phase 4: QtKeychain overlay port, keychain/plain-text storage (D35), per-backend check whether a read blocks (it does on Windows and Linux: `SecretStore` runs on its own thread), the key to `Network::set_usgs_key` after a 5 s-bounded read (docs/gui-design.md §4.5, §4.12) | P7 | S (2) | jason-turner, neckbeard-nate, bryce-lelbach |
 
 Waves (∥ parallel): 1 H0; 2 P1 ∥ H1 ∥ P8 (curl fixtures); 3 P2 ∥ P3 ∥ P4 ∥ P5a ∥ P5b ∥ P6
 ∥ H2; 4 P7 ∥ P9a ∥ H3 ∥ H5; 5 P9b ∥ H4 ∥ H6 ∥ H7 ∥ P8 (cassettes, live job); 6 H9 ∥ P10;

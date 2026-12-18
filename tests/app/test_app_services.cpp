@@ -18,17 +18,24 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 
 #include "mov/app/app_services.hpp"
 #include "mov/app/netcdf_queue.hpp"
+#include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
+#include "mov/app/usgs_key.hpp"
 #include "mov/core/provider/coops.hpp"
+#include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/providers/api_key.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
@@ -113,6 +120,12 @@ TEST_CASE("the user's options name an INI file, a cache and a transport",
   CHECK(not user.cache_dir.empty());
   REQUIRE(user.transport);
   CHECK(user.transport() != nullptr);
+  // The platform's keychain (made, never asked here), else app-local data.
+  CHECK(user.secrets.keychain != nullptr);
+  CHECK(user.secrets.fallback_dir ==
+        QFileInfo{QStandardPaths::writableLocation(
+                      QStandardPaths::AppLocalDataLocation)}
+            .filesystemFilePath());
 
   const mov::test::ScratchDir dir;
   const AppServicesOptions scratch =
@@ -121,6 +134,55 @@ TEST_CASE("the user's options name an INI file, a cache and a transport",
   CHECK(scratch.cache_dir == dir / "stations");
   REQUIRE(scratch.transport);
   CHECK(scratch.transport() != nullptr);
+  CHECK(scratch.secrets.fallback_dir == dir / "secrets");
+}
+
+TEST_CASE("AppServices' secrets: the stored USGS key reaches its Network",
+          "[app][services][secrets]") {
+  const mov::test::ScratchDir dir;
+  AppServicesOptions options = AppServicesOptions::in_directory(dir.path());
+  std::shared_ptr<FakeLog> log;
+  options.transport = [&log] {
+    auto transport = std::make_unique<FakeTransport>([](const HttpRequest&) {
+      return FakeResponse{.what = mov::test::providers::FakeAnswer{
+                              .status = 404, .body = "{}"}};
+    });
+    log = transport->log();
+    return transport;
+  };
+  AppServices services{std::move(options)};
+  // in_directory's store uses no keychain: the key goes to a file in `dir`.
+  const auto written = mov::test::drive(
+      services.secrets()
+          .write_usgs_key(
+              mov::providers::ApiKey::make("k3y-in-services").value())
+          .result,
+      10s);
+  REQUIRE(written.has_value());
+  REQUIRE(written->has_value());
+  CHECK((*written)->storage == mov::app::SecretStorage::file);
+  CHECK(services.secrets().fallback_dir() == dir / "secrets");
+  CHECK(mov::test::read_bytes(dir / "secrets" / "usgs-api-key") ==
+        "k3y-in-services\n");
+
+  QObject context;
+  mov::providers::Network& network = services.network();
+  const auto ended = mov::test::drive(
+      mov::app::load_usgs_key(services.secrets(), services.timer_source(),
+                              context, 5s,
+                              [&network](mov::providers::ApiKey key) {
+                                network.set_usgs_key(std::move(key));
+                              })
+          .ended,
+      10s);
+  REQUIRE(ended.has_value());
+  CHECK(std::holds_alternative<mov::app::UsgsKeyFound>(*ended));
+  REQUIRE(mov::test::providers::finish(services.usgs().series(
+      mov::test::providers::station<core::provider::Usgs>("USGS-01646500"))));
+  REQUIRE(log != nullptr);
+  REQUIRE(log->requests.size() == 1);
+  CHECK(log->requests.front().api_key ==
+        mov::providers::ApiKey::make("k3y-in-services").value());
 }
 
 TEST_CASE("AppServices reads the settings file it is given",

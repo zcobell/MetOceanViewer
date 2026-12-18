@@ -9,6 +9,7 @@
 
 #include "mov/app/clock.hpp"
 #include "mov/app/netcdf_queue.hpp"
+#include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
@@ -31,14 +32,19 @@ struct AppServicesOptions {
   /// Makes the Network's transport, once (QnamTransport for the user;
   /// tests put a FakeTransport here). Must be set.
   std::function<std::unique_ptr<providers::Transport>()> transport;
+  /// The secrets' keychain and fallback directory (docs/gui-design.md
+  /// §4.12).
+  SecretStoreOptions secrets;
 
   /// The user's: settings.ini in QStandardPaths::AppConfigLocation and
   /// CatalogStore's default cache directory, both named after the
-  /// application (call it once the QCoreApplication has its names), and
-  /// QnamTransport. Reads no file.
+  /// application (call it once the QCoreApplication has its names),
+  /// QnamTransport, and the platform's keychain
+  /// (SecretStoreOptions::for_user). Reads no file.
   [[nodiscard]] static AppServicesOptions for_user();
-  /// Every file in `dir` (settings.ini, stations/), and QnamTransport: the
-  /// render self-test's and the tests', which must not touch the user's.
+  /// Every file in `dir` (settings.ini, stations/, secrets/), no keychain
+  /// (SecretStoreOptions::files_only), and QnamTransport: the render
+  /// self-test's and the tests', which must not touch the user's.
   [[nodiscard]] static AppServicesOptions in_directory(
       const std::filesystem::path& dir);
 };
@@ -64,6 +70,12 @@ struct AppServicesOptions {
 ///    mount) never polls, and the join is then unbounded.
 /// 4. The settings writer's queue runs the final write, then joins; nothing
 ///    cancels that write (decision 87).
+///
+/// The SecretStore has nothing to stop: an operation in flight is the
+/// keychain thread's, which ~QCoreApplication stops after this object is
+/// gone, within its bounds (mov/app/detail/keychain_thread.hpp). Its future
+/// then finishes, with the answer or cancelled, and nothing here waits for
+/// it.
 class AppServices {
  public:
   /// Reads the settings file (blocking: main() only, decision 87).
@@ -88,6 +100,9 @@ class AppServices {
     return settings_writer_;
   }
   [[nodiscard]] NetcdfQueue& netcdf() noexcept { return netcdf_; }
+  /// The USGS key and the Mapbox token. CatalogStartup reads the key
+  /// (load_usgs_key) for network().set_usgs_key (§4.5).
+  [[nodiscard]] const SecretStore& secrets() const noexcept { return secrets_; }
   [[nodiscard]] providers::Network& network() noexcept { return network_; }
   [[nodiscard]] providers::CatalogStore& catalogs() noexcept {
     return catalogs_;
@@ -110,6 +125,7 @@ class AppServices {
   SettingsStore settings_store_;
   SettingsWriter settings_writer_;
   NetcdfQueue netcdf_;
+  SecretStore secrets_;
   providers::Network network_;
   providers::CatalogStore catalogs_;
   providers::CoopsProvider coops_;

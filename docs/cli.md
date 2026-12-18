@@ -224,8 +224,8 @@ v4) is a usage error.
 picks one of its sensors), or `--series ID` one series by its id. `--daily` fetches daily
 values instead; with `--parameter` it needs `--statistic` (`mean`, `min`, `max` or a 5-digit
 code). A key raises USGS's rate limit: `--api-key-file FILE` (a regular file of at most
-4 KiB, on POSIX readable by its owner only: `chmod 600`), else the environment variable
-`MOV_USGS_API_KEY`. There is no option that takes the key itself, and no message prints it.
+4 KiB, on POSIX readable and writable by its owner only: `chmod 600`), else the
+environment variable `MOV_USGS_API_KEY`. There is no option that takes the key itself, and no message prints it.
 
 **NDBC.** The standard meteorological files: every column, or those `--column` names by
 their NDBC header names (`WSPD`, `WDIR`, `GST`, `WVHT`, `DPD`, `APD`, `MWD`, `PRES`, `ATMP`,

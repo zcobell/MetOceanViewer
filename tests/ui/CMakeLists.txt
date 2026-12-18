@@ -62,6 +62,25 @@ set_tests_properties(
     PROPERTIES PASS_REGULAR_EXPRESSION "FAIL PROJ database: no usable proj.db; looked in"
 )
 set_tests_properties(metoceanviewer_self_test_render PROPERTIES LABELS gui RESOURCE_LOCK xvfb)
+# --self-test=keychain against a private Secret Service (Linux; the
+# packaging smoke test runs the same against the AppImage).
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_test(
+        NAME metoceanviewer_self_test_keychain
+        COMMAND
+            sh "${PROJECT_SOURCE_DIR}/tests/app/with_private_keyring.sh" $<TARGET_FILE:metoceanviewer>
+            --self-test=keychain
+    )
+    set_tests_properties(
+        metoceanviewer_self_test_keychain
+        PROPERTIES
+            LABELS qt
+            TIMEOUT 120
+            SKIP_RETURN_CODE 4
+            ENVIRONMENT QT_QPA_PLATFORM=offscreen
+            ENVIRONMENT_MODIFICATION "QTKEYCHAIN_BACKEND=unset:"
+    )
+endif()
 if(WIN32)
     set_property(
         TEST ${self_tests}

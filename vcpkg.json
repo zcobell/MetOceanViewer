@@ -22,9 +22,10 @@
   ],
   "features": {
     "gui": {
-      "description": "The map of the Qt app: MapLibre Native Qt (cmake/vcpkg-ports), built against the Qt in $QT_ROOT_DIR. MOV_ENABLE_QT selects it.",
+      "description": "The Qt app's map (MapLibre Native Qt) and keychain (QtKeychain), overlay ports in cmake/vcpkg-ports built against the Qt in $QT_ROOT_DIR. MOV_ENABLE_QT selects it.",
       "dependencies": [
-        "maplibre-native-qt"
+        "maplibre-native-qt",
+        "qtkeychain"
       ]
     }
   }
