@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -112,8 +113,10 @@ ApiKey key(std::string_view text) {
 
 Secret secret(std::string_view text) {
   auto made = Secret::make(text);
-  REQUIRE(made.has_value());
-  return std::move(made).value();
+  if (not made) {
+    throw std::invalid_argument{"not a secret"};
+  }
+  return *std::move(made);
 }
 
 /// The application's key step (stored_usgs_key) over a SecretStore whose
@@ -129,10 +132,12 @@ struct StoredKey {
     return mov::app::stored_usgs_key(store, timers, context, load);
   }
 
-  /// The read the step started; REQUIREs that it did.
+  /// The read the step started (a test fails if none did).
   [[nodiscard]] const mov::app::UsgsKeyLoad& loaded() const {
-    REQUIRE(load.has_value());
-    return load.value();
+    if (not load) {
+      throw std::logic_error{"the key step did not start"};
+    }
+    return *load;
   }
 
   mov::test::ScratchDir dir;

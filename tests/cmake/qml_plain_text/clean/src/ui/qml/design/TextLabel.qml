@@ -4,6 +4,7 @@
 // Fixture of qml_plain_text's twin: a design control the gate accepts.
 
 import QtQuick
+import QtQuick.Templates as T
 
 Text {
     textFormat: Text.PlainText

@@ -7,7 +7,7 @@
 
 import QtQuick
 import QtQuick as Q
-import QtQuick.Controls.Basic
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Templates as T
 import MetOceanViewer.Design
 

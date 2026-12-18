@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QQuickWindow>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QVariantMap>
 #include <catch2/catch_test_macros.hpp>
@@ -29,6 +30,7 @@
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/plain_text.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -256,6 +258,29 @@ TEST_CASE("The main window's tokens follow the user's theme") {
   CHECK(tokens->property("dark").toBool());
   CHECK(sunken() != light);
   CHECK(window->color() == sunken());
+}
+
+// Decision S10 over the whole window, the map and the closed About dialog
+// included: no text item, ours or a control's own, shows markup.
+TEST_CASE("Every text in the main window is plain text") {
+  mov::test::require_maplibre_provider();
+
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path())};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const QString style =
+      QUrl::fromLocalFile(
+          QString::fromStdString(
+              mov::test::fixture("ui/background-style.json").generic_string()))
+          .toString();
+  const QQuickWindow* const window =
+      &load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
+  wait_for_map(*window);
+  const QStringList offenders =
+      mov::test::non_plain_text_items(*window, *window);
+  INFO(offenders.join(u'\n').toStdString());
+  CHECK(offenders.isEmpty());
 }
 
 // For a human to look at, not a gate on the basemap: with the default

@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+import QtQuick
+import QtQuick.Templates as T
+
+// A tooltip (docs/gui-design.md §6.4): one line of plain text on a solid
+// surface, centered above its parent, shown Tokens.toolTipDelay after it
+// is asked to. A control declares its own, rather than the attached
+// ToolTip.text, which would make a Basic tooltip, and closes it on Escape
+// (a tooltip never has the focus to see the key; IconButton shows how).
+T.ToolTip {
+    id: control
+
+    x: control.parent ? (control.parent.width - control.implicitWidth) / 2 : 0
+    y: -control.implicitHeight - Tokens.space1
+    implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
+    implicitHeight: Math.max(control.implicitBackgroundHeight + control.topInset + control.bottomInset, control.implicitContentHeight + control.topPadding + control.bottomPadding)
+    margins: Tokens.space2
+    horizontalPadding: Tokens.space2
+    verticalPadding: Tokens.space1
+    delay: Tokens.toolTipDelay
+    closePolicy: T.Popup.CloseOnPressOutsideParent | T.Popup.CloseOnReleaseOutsideParent
+
+    contentItem: TextLabel {
+        text: control.text
+        font.pixelSize: Tokens.labelSize
+        // The tooltip carries the name.
+        Accessible.ignored: true
+    }
+
+    background: Rectangle {
+        radius: Tokens.radiusSmall
+        color: Tokens.surfaceSolid
+        border.color: Tokens.outlineStrong
+        border.width: Tokens.outlineWidth
+    }
+}
