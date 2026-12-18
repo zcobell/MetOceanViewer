@@ -57,9 +57,10 @@ std::string key_file_problem(const io::KeyFileError& error) {
     case io::KeyFileErrc::too_large:
       return std::format("a file of at most {} bytes", io::max_key_file_bytes);
     case io::KeyFileErrc::readable_by_others:
+    case io::KeyFileErrc::writable_by_others:
       break;
   }
-  return "a file only its owner can read (chmod 600)";
+  return "a file only its owner can read or write (chmod 600)";
 }
 
 constexpr std::string_view key_shape =

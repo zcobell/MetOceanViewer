@@ -2084,26 +2084,29 @@ Each provider's stations are one catalog (`io::Catalog<P>`, §4.6), in the forma
 ## 8. The USGS API key and settings
 
 - `ApiKey::make(std::string_view) -> expected<ApiKey, ApiKeyError>`: trimmed, 1–128
-  printable ASCII. No `operator<<`, no `std::formatter`; `reveal()` is called in one
-  place (the transport setting the header); `describe` gives `"<redacted>"`.
+  printable ASCII. No `operator<<`, no `std::formatter`; `describe` gives `"<redacted>"`.
+  `reveal()` is called in two places: the transport setting the header, and
+  `app::SecretStore::write_usgs_key` handing the key to the keychain or the owner-only file.
 - **App (Phase 4, W-K; D5, D35):** `app::SecretStore` (docs/gui-design.md §4.12): QtKeychain
   (service `io.github.zcobell.metoceanviewer`, account `usgs-api-key`; the Mapbox token
-  `mapbox-token`), every job on the app's keychain thread. Where no keychain backend works
-  (Linux without a Secret Service), the key is stored in plain text in
+  `mapbox-token`), every job on the app's keychain thread. Only where no keychain backend
+  exists (Linux without a Secret Service; decision 94), the key is stored in plain text in
   `AppLocalDataLocation/usgs-api-key`, created owner-only (0600) on POSIX
   (`io::write_key_file`) and read with the CLI's checks (`io::read_key_file`), as v4 did;
-  the Settings page says which storage is in use. At startup `app::load_usgs_key` reads it,
-  bounded at 5 s, and `CatalogStartup` hands `usgs_key_of(outcome)` to `set_usgs_key`.
+  once the keychain has answered, its errors never fall back to the file. The Settings
+  page says which storage is in use. At startup `app::load_usgs_key` reads it; the startup
+  waits for the key step's end (at the answer or at 5 s), and the key goes to a sink that
+  calls `set_usgs_key` whenever it comes, after the bound too (decision 95).
   The session-only design of revision 1 is withdrawn. An `api_key_invalid` response is
   shown inline; the stored key is not deleted automatically.
 - **QtKeychain build:** the overlay port `cmake/vcpkg-ports/qtkeychain` (0.18.0, static,
   release only) against `$QT_ROOT_DIR` (§1.4). Linux needs `libsecret-1-dev` at build
   time; QtKeychain `dlopen()`s `libsecret-1.so.0` at run time.
 - **CLI:** `--api-key-file PATH` wins over `MOV_USGS_API_KEY` (N nit). The file is opened
-  once, then `fstat`ed on the open handle: a regular file, at most 4 KiB, and on POSIX not
-  group- or world-readable; otherwise a usage error (`io::read_key_file`, shared with the
-  app's fallback file). Never `--api-key VALUE`. The CLI does not read the app's keychain
-  or key file.
+  once, then `fstat`ed on the open handle: a regular file, at most 4 KiB, and on POSIX
+  neither readable nor writable by group or others; otherwise a usage error
+  (`io::read_key_file`, shared with the app's fallback file). Never `--api-key VALUE`. The
+  CLI does not read the app's keychain or key file.
 - **Settings:** non-secret settings use `QSettings` in `app`; providers take
   `NetworkOptions` values and never read settings. The harmonics path is
   `tides/harmonicsFile` (HE §9.2).

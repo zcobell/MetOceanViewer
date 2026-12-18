@@ -234,10 +234,16 @@ std::expected<FilePtr, std::error_code> open_exclusive(
     if (fd < 0) {
       return std::unexpected{errno_code()};
     }
-    raw = ::fdopen(fd, "wb");
+    // Exactly 0600, whatever the umask cleared (a umask of 0277 would leave
+    // 0400). The file is ours from here: a failure removes it.
+    errno = 0;
+    if (::fchmod(fd, S_IRUSR | S_IWUSR) == 0) {
+      raw = ::fdopen(fd, "wb");
+    }
     if (raw == nullptr) {
       const std::error_code ec = errno_code();
       static_cast<void>(::close(fd));
+      static_cast<void>(::unlink(temp.c_str()));
       return std::unexpected{ec};
     }
   } else {

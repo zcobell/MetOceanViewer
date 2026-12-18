@@ -8,7 +8,9 @@
 # SQLite, the bundled fonts, the packaged proj.db, netCDF; no window or GL)
 # and --self-test=render (one map frame drawn with GL; MOV_SMOKE_RENDER=0
 # skips it where there is no GL). It checks that the package carries the
-# license notices (the application's and the bundled fonts'). Then it runs
+# license notices (the application's and the bundled fonts'). The AppImage
+# also runs --self-test=keychain on a private Secret Service and must not
+# need libsecret (QtKeychain dlopen()s it). Then it runs
 # the packaged command-line tool, metocean-data, offline: --version, an
 # unknown command (its exit status must come through), the compiled-in NDBC
 # catalog, and a convert that needs the packaged proj.db.
@@ -76,6 +78,47 @@ self_tests() {
   if [[ "${render}" == 1 ]]; then
     run_self_test --self-test=render "$@"
   fi
+}
+
+# --self-test=keychain of <command...> (a write, read and removal in the
+# platform keychain) on a private Secret Service
+# (tests/app/with_private_keyring.sh). Skipped, with a note, where that
+# script's tools are missing (exit 4: the bare Ubuntu 22.04 run); a failure
+# there instead when MOV_REQUIRE_PRIVATE_KEYRING=1.
+keychain_self_test() {
+  local status=0
+  echo "--- $* --self-test=keychain (private Secret Service)"
+  QT_QPA_PLATFORM=offscreen sh "${checkout}/tests/app/with_private_keyring.sh" "$@" --self-test=keychain \
+    >"${work}/self-test.log" 2>&1 || status=$?
+  cat "${work}/self-test.log"
+  if [[ ${status} -eq 4 ]]; then
+    echo "keychain self-test: skipped (no private Secret Service here)"
+    return
+  fi
+  [[ ${status} -eq 0 ]] || fail "--self-test=keychain failed (exit status ${status})"
+}
+
+# The AppImage's link to libsecret and GLib: QtKeychain dlopen()s libsecret,
+# so the application must not need it (it starts where libsecret is
+# missing); whether the AppDir carries libsecret or GLib is recorded.
+check_keychain_libraries() {
+  (cd "${work}" && "${package}" --appimage-extract 'usr/bin/metoceanviewer' >/dev/null) ||
+    fail "--appimage-extract of usr/bin/metoceanviewer failed"
+  if command -v readelf >/dev/null; then
+    if readelf -d "${work}/squashfs-root/usr/bin/metoceanviewer" | grep -q 'NEEDED.*libsecret'; then
+      fail "metoceanviewer has libsecret as NEEDED: it must be dlopen()ed only"
+    fi
+    echo "libsecret: not NEEDED by metoceanviewer"
+  else
+    echo "libsecret: NEEDED not checked (no readelf)"
+  fi
+  local pattern found
+  for pattern in 'usr/lib/libsecret*' 'usr/lib/libglib*'; do
+    # A pattern that matches nothing is no error here.
+    (cd "${work}" && "${package}" --appimage-extract "${pattern}" >/dev/null) || true
+  done
+  found="$(cd "${work}/squashfs-root" && ls usr/lib/libsecret* usr/lib/libglib* 2>/dev/null | tr '\n' ' ' || true)"
+  echo "AppDir libsecret/GLib: ${found:-none}"
 }
 
 # A path the program understands: Windows programs need a Windows path, and
@@ -184,6 +227,8 @@ case "${package}" in
       fail "no display and no xvfb-run: cannot test the xcb platform"
     fi
     QT_QPA_PLATFORM=offscreen run_self_test --self-test "${package}"
+    keychain_self_test "${package}"
+    check_keychain_libraries
     # Only the license directory (the runtime takes one pattern).
     (cd "${work}" && "${package}" --appimage-extract 'usr/share/doc/metoceanviewer/*' >/dev/null) ||
       fail "--appimage-extract of usr/share/doc/metoceanviewer failed"

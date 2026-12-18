@@ -22,6 +22,17 @@ mov_add_test(
 )
 mov_enforce_layer(mov_app_tests app)
 
+# The keychain thread's stop when the QCoreApplication goes
+# (keychain_teardown.cpp, its own main): a process stops the thread once, so
+# each case is its own run.
+mov_add_test(mov_app_keychain_teardown QT SOURCES keychain_teardown.cpp LIBRARIES mov::app Qt6::Core)
+mov_enforce_layer(mov_app_keychain_teardown app)
+add_test(NAME mov_app_keychain_teardown_blocked COMMAND mov_app_keychain_teardown blocked)
+set_tests_properties(
+    mov_app_keychain_teardown_blocked
+    PROPERTIES LABELS qt TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+)
+
 # SecretStore over the real QtKeychain (test_keychain_backend.cpp), which
 # includes QtKeychain's header for the error mapping. QtKeychain
 # picks its Linux backend once per process, so each environment is its own
@@ -61,6 +72,22 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     )
     set_tests_properties(
         mov_app_keychain_private_keyring
+        PROPERTIES
+            LABELS qt
+            TIMEOUT 120
+            SKIP_RETURN_CODE 4
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+            ENVIRONMENT_MODIFICATION "QTKEYCHAIN_BACKEND=unset:;MOV_TEST_NO_KEYCHAIN=unset:"
+    )
+    # A private bus on which no Secret Service exists or can be activated.
+    add_test(
+        NAME mov_app_keychain_no_secret_service
+        COMMAND
+            sh "${CMAKE_CURRENT_SOURCE_DIR}/with_private_keyring.sh" --no-secret-service
+            "$<TARGET_FILE:mov_app_keychain_tests>" "[no_secret_service]" --warn NoAssertions
+    )
+    set_tests_properties(
+        mov_app_keychain_no_secret_service
         PROPERTIES
             LABELS qt
             TIMEOUT 120

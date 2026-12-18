@@ -112,11 +112,26 @@ set(sleep_marker_paths "^src/io/atomic_file\\.cpp$")
 # The keychain thread (docs/gui-design.md §4.12) is joined once, when the
 # QCoreApplication is destroyed: QtKeychain needs a thread with its own
 # event loop, so the join is a QThread's, not a QThreadPool destructor's.
-# Only its marked line.
+# Only its marked line, and exactly one.
 set(blocking_wait_marker "// gate: thread-join")
 set(blocking_wait_marker_paths "^src/app/keychain_thread\\.cpp$")
 
 mov_scan_banned(violations ROOT "${MOV_REPO}" DIRS src tests tools EXCLUDE "^tests/cmake/" RULES ${rules})
+# The marker exempts one join, not every join a later edit marks: the file
+# must hold exactly one marked line.
+set(join_file "src/app/keychain_thread.cpp")
+set(join_marks 0)
+if(EXISTS "${MOV_REPO}/${join_file}")
+    file(STRINGS "${MOV_REPO}/${join_file}" marked_lines REGEX "${blocking_wait_marker}")
+    list(LENGTH marked_lines join_marks)
+endif()
+if(NOT join_marks EQUAL 1)
+    string(
+        APPEND violations
+        "\n  ${join_file}: [blocking_wait] ${join_marks} lines marked `${blocking_wait_marker}`; exactly one may join"
+    )
+    string(STRIP "${violations}" violations)
+endif()
 
 if(violations)
     message(

@@ -86,6 +86,11 @@ namespace {
   if (mode == SelfTestMode::basic) {
     return EXIT_SUCCESS;
   }
+  if (mode == SelfTestMode::keychain) {
+    QObject context;
+    start_keychain_self_test(context, std::cout);
+    return run_event_loop();
+  }
   // Not the user's settings or catalog cache: a directory of its own.
   const QTemporaryDir scratch;
   if (not scratch.isValid()) {

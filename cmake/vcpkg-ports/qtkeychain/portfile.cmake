@@ -83,6 +83,20 @@ endif()
 
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup(PACKAGE_NAME Qt6Keychain CONFIG_PATH lib/cmake/Qt6Keychain)
+# Linux: libsecret is dlopen()ed, never linked (libsecret.cpp calls it
+# through function pointers), and of GLib the library calls only glib and
+# gobject functions (g_error_free, g_list_free_full, g_object_unref). The
+# exported link interface still names secret-1 and gio-2.0 (pkg-config's
+# libsecret-1 libraries): drop them, so the app never records libsecret as
+# NEEDED and runs where it is missing (packaging/smoke-test.sh checks).
+file(GLOB depends_files "${CURRENT_PACKAGES_DIR}/share/Qt6Keychain/Qt6KeychainLibraryDepends*.cmake")
+foreach(depends_file IN LISTS depends_files)
+    file(READ "${depends_file}" depends)
+    # The file holds them escaped: \$<LINK_ONLY:secret-1>;
+    string(REPLACE "\\\$<LINK_ONLY:secret-1>;" "" depends "${depends}")
+    string(REPLACE "\\\$<LINK_ONLY:gio-2.0>;" "" depends "${depends}")
+    file(WRITE "${depends_file}" "${depends}")
+endforeach()
 # The qmake .pri file is of no use here.
 file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/mkspecs")
 

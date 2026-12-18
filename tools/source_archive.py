@@ -31,6 +31,7 @@ Needs git, xz, and VCPKG_ROOT pointing at vcpkg checked out at the baseline.
 
 import argparse
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -187,32 +188,54 @@ def copy_maplibre(stage: Path, work: Path) -> str:
     return ref
 
 
+def vcpkg_download(name: str, sha512: str) -> bytes | None:
+    """Return the archive `name` from vcpkg's downloads if its SHA-512 is `sha512`."""
+    directories = []
+    if os.environ.get("VCPKG_DOWNLOADS"):
+        directories.append(Path(os.environ["VCPKG_DOWNLOADS"]))
+    if os.environ.get("VCPKG_ROOT"):
+        directories.append(Path(os.environ["VCPKG_ROOT"]) / "downloads")
+    for directory in directories:
+        cached = directory / name
+        if cached.is_file():
+            data = cached.read_bytes()
+            if hashlib.sha512(data).hexdigest() == sha512:
+                return data
+    return None
+
+
 def copy_qtkeychain(stage: Path) -> str:
     """
     Stage the archive the qtkeychain overlay port downloads.
 
     cmake/vcpkg-ports/qtkeychain downloads it with vcpkg_from_github, and
     `vcpkg install --only-downloads` does not fetch it: the port belongs to
-    the "gui" feature. Returns the version.
+    the "gui" feature. The copy a build left in vcpkg's downloads directory
+    ($VCPKG_DOWNLOADS, else $VCPKG_ROOT/downloads) is used when its SHA-512
+    matches; otherwise the archive is downloaded. Returns the version.
     """
     port = REPO / "cmake/vcpkg-ports/qtkeychain"
-    version = re.search(r'"version":\s*"([^"]+)"', (port / "vcpkg.json").read_text())
+    version = json.loads((port / "vcpkg.json").read_text())["version"]
     sha512 = re.search(
         r"^\s*SHA512\s+([0-9a-f]{128})\s*$", (port / "portfile.cmake").read_text(), re.M
     )
-    if not version or not sha512:
-        sys.exit("no version or SHA512 in the qtkeychain overlay port")
-    name = f"qtkeychain-{version.group(1)}.tar.gz"
-    url = f"https://github.com/frankosterfeld/qtkeychain/archive/{version.group(1)}.tar.gz"
-    request = urllib.request.Request(url, headers={"User-Agent": "metoceanviewer"})
-    with urllib.request.urlopen(request) as response:
-        data = response.read()
-    if hashlib.sha512(data).hexdigest() != sha512.group(1):
-        sys.exit(f"SHA-512 mismatch for {url}")
+    if not sha512:
+        sys.exit("no SHA512 in the qtkeychain overlay port")
+    name = f"qtkeychain-{version}.tar.gz"
+    data = vcpkg_download(
+        f"frankosterfeld-qtkeychain-{version}.tar.gz", sha512.group(1)
+    )
+    if data is None:
+        url = f"https://github.com/frankosterfeld/qtkeychain/archive/{version}.tar.gz"
+        request = urllib.request.Request(url, headers={"User-Agent": "metoceanviewer"})
+        with urllib.request.urlopen(request, timeout=120) as response:
+            data = response.read()
+        if hashlib.sha512(data).hexdigest() != sha512.group(1):
+            sys.exit(f"SHA-512 mismatch for {url}")
     target = stage / "qtkeychain"
     target.mkdir(parents=True)
     (target / name).write_bytes(data)
-    return version.group(1)
+    return version
 
 
 def copy_qt(stage: Path) -> list[str]:

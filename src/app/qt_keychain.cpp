@@ -12,48 +12,94 @@
 
 #include <qt6keychain/keychain.h>
 
+#include <QByteArrayView>
 #include <QObject>
 #include <QString>
+#include <QThread>
+#include <QtCore/QtGlobal>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "mov/app/keychain.hpp"
+#include "mov/app/detail/keychain.hpp"
+#include "mov/app/detail/keychain_thread.hpp"
 #include "mov/core/ascii.hpp"
 
-namespace mov::app {
-
-namespace detail {
-
-KeychainStatus keychain_status(QKeychain::Error error) noexcept {
-  switch (error) {
-    case QKeychain::NoError:
-      return KeychainStatus::ok;
-    case QKeychain::EntryNotFound:
-      return KeychainStatus::not_found;
-    case QKeychain::AccessDeniedByUser:
-    case QKeychain::AccessDenied:
-      return KeychainStatus::refused;
-    case QKeychain::CouldNotDeleteEntry:
-      return KeychainStatus::failed;
-    case QKeychain::NoBackendAvailable:
-    case QKeychain::NotImplemented:
-    case QKeychain::OtherError:
-      break;
-  }
-  return KeychainStatus::unavailable;
-}
-
-}  // namespace detail
+namespace mov::app::detail {
 
 namespace {
 
+// Decision 94, pinned.
+using enum KeychainPlatform;
+static_assert(keychain_status(QKeychain::NoError, "", apple) ==
+              KeychainStatus::ok);
+static_assert(keychain_status(QKeychain::EntryNotFound, "", windows) ==
+              KeychainStatus::not_found);
+static_assert(keychain_status(QKeychain::AccessDeniedByUser, "", apple) ==
+              KeychainStatus::refused);
+static_assert(keychain_status(QKeychain::AccessDenied, "", linux_desktop) ==
+              KeychainStatus::refused);
+static_assert(keychain_status(QKeychain::NoBackendAvailable, "", windows) ==
+              KeychainStatus::unavailable);
+static_assert(keychain_status(QKeychain::NotImplemented, "", apple) ==
+              KeychainStatus::unavailable);
+static_assert(keychain_status(QKeychain::CouldNotDeleteEntry, "",
+                              linux_desktop) == KeychainStatus::failed);
+static_assert(keychain_status(QKeychain::OtherError,
+                              "Could not connect: No such file or directory",
+                              linux_desktop) == KeychainStatus::unavailable);
+static_assert(keychain_status(QKeychain::OtherError,
+                              "Could not connect: No such file or directory",
+                              apple) == KeychainStatus::failed);
+static_assert(keychain_status(QKeychain::OtherError,
+                              "GDBus.Error:org.freedesktop.DBus.Error."
+                              "ServiceUnknown: not provided",
+                              windows) == KeychainStatus::failed);
+static_assert(keychain_status(QKeychain::OtherError,
+                              "The name org.freedesktop.secrets was not "
+                              "provided by any .service files",
+                              linux_desktop) == KeychainStatus::unavailable);
+static_assert(keychain_status(QKeychain::OtherError, "Timeout was reached",
+                              linux_desktop) == KeychainStatus::failed);
+
+// QtKeychain's job queue is a singleton on the thread of its first job
+// (keychain_thread.hpp), so every job must start on the keychain thread,
+// parented to its host: anything else is a bug that would hang every later
+// job.
+void require_keychain_thread(const QObject& host) {
+  if (not on_keychain_thread() or host.thread() != QThread::currentThread()) {
+    qFatal("keychain: a QtKeychain job made off the keychain thread");
+  }
+}
+
 KeychainAnswer answer_of(const QKeychain::Job& job) {
-  return KeychainAnswer{.status = detail::keychain_status(job.error()),
-                        .secret = std::nullopt,
-                        .detail = job.errorString().toStdString()};
+  const std::string message = job.errorString().toStdString();
+  return KeychainAnswer{
+      .status = keychain_status(job.error(), message, this_platform),
+      .secret = std::nullopt,
+      .detail = message};
+}
+
+// A read's answer: its text, made a Secret.
+KeychainAnswer read_answer(const QKeychain::Job& finished) {
+  KeychainAnswer answer = answer_of(finished);
+  if (answer.status != KeychainStatus::ok) {
+    return answer;
+  }
+  const auto* read = qobject_cast<const QKeychain::ReadPasswordJob*>(&finished);
+  const std::string text =
+      read != nullptr ? read->textData().toStdString() : std::string{};
+  answer.secret = Secret::make(text);
+  if (answer.secret) {
+    return answer;
+  }
+  // Not one this store wrote: nothing (white space), or too long.
+  return core::ascii::trim(text).empty()
+             ? KeychainAnswer{.status = KeychainStatus::not_found}
+             : KeychainAnswer{.status = KeychainStatus::failed,
+                              .detail = "the keychain entry is too long"};
 }
 
 // Hands the job's answer to `done` once it finishes, then starts it. The job
@@ -74,40 +120,24 @@ class QtKeychain final : public Keychain {
  public:
   explicit QtKeychain(QString service) : service_{std::move(service)} {}
 
+  // The jobs are QObjects owned by `host`, their parent, until they delete
+  // themselves: plan §7's "no new" allows a QObject made with its parent.
   void read(QObject& host, const QString& account, Done done) override {
-    // Owned by `host` (its parent) until it deletes itself.
+    require_keychain_thread(host);
     auto* job = new QKeychain::ReadPasswordJob(service_, &host);
-    start(*job, account, std::move(done), [](const QKeychain::Job& finished) {
-      KeychainAnswer answer = answer_of(finished);
-      if (answer.status != KeychainStatus::ok) {
-        return answer;
-      }
-      const auto* read =
-          qobject_cast<const QKeychain::ReadPasswordJob*>(&finished);
-      const std::string text =
-          read != nullptr ? read->textData().toStdString() : std::string{};
-      answer.secret = Secret::make(text);
-      if (answer.secret) {
-        return answer;
-      }
-      // Not one this store wrote: nothing (white space), or too long.
-      return core::ascii::trim(text).empty()
-                 ? KeychainAnswer{.status = KeychainStatus::not_found}
-                 : KeychainAnswer{.status = KeychainStatus::failed,
-                                  .detail = "the keychain entry is too long"};
-    });
+    start(*job, account, std::move(done), read_answer);
   }
 
   void write(QObject& host, const QString& account, const Secret& secret,
              Done done) override {
+    require_keychain_thread(host);
     auto* job = new QKeychain::WritePasswordJob(service_, &host);
-    const std::string_view text = secret.reveal();
-    job->setTextData(
-        QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size())));
+    job->setTextData(QString::fromUtf8(QByteArrayView{secret.reveal()}));
     start(*job, account, std::move(done), answer_of);
   }
 
   void remove(QObject& host, const QString& account, Done done) override {
+    require_keychain_thread(host);
     auto* job = new QKeychain::DeletePasswordJob(service_, &host);
     start(*job, account, std::move(done), answer_of);
   }
@@ -118,8 +148,8 @@ class QtKeychain final : public Keychain {
 
 }  // namespace
 
-std::shared_ptr<Keychain> make_system_keychain(QString service) {
-  return std::make_shared<QtKeychain>(std::move(service));
+std::unique_ptr<Keychain> make_system_keychain(QString service) {
+  return std::make_unique<QtKeychain>(std::move(service));
 }
 
-}  // namespace mov::app
+}  // namespace mov::app::detail

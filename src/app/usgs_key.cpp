@@ -5,72 +5,40 @@
 
 #include <QFuture>
 #include <QObject>
-#include <QPromise>
 #include <chrono>
-#include <expected>
-#include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
 
 #include "mov/app/secret_store.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/within.hpp"
 #include "mov/providers/api_key.hpp"
 
 namespace mov::app {
 
 namespace {
 
-UsgsKeyOutcome outcome_of(std::expected<SecretRead, SecretError> read) {
+[[nodiscard]] UsgsKeyOutcome outcome_of(SecretStore::UsgsKeyRead read) {
   if (not read) {
+    if (const auto* invalid = std::get_if<StoredSecretInvalid>(&read.error())) {
+      return UsgsKeyUnusable{.storage = invalid->storage};
+    }
     return UsgsKeyFailed{.error = std::move(read).error()};
   }
-  if (not read->secret) {
-    return UsgsKeyAbsent{.storage = read->storage};
-  }
-  auto key = providers::ApiKey::make(read->secret->reveal());
+  std::optional<providers::ApiKey>& key = read->value;
   if (not key) {
-    return UsgsKeyUnusable{.error = key.error(), .storage = read->storage};
+    return UsgsKeyAbsent{.storage = read->storage};
   }
   return UsgsKeyFound{.key = *std::move(key), .storage = read->storage};
 }
 
-// One load, a child of the caller's context: destroying the context
-// destroys it, its timer and its promise (whose future then finishes
-// cancelled), and drops the read's continuation, whose context it is.
-class UsgsKeyLoad final : public QObject {
- public:
-  UsgsKeyLoad(TimerSource& timers, QObject& context)
-      : QObject{&context},
-        timer_{timers.make_timer([this] { settle(UsgsKeyTimedOut{}); })} {
-    promise_.start();
+[[nodiscard]] UsgsKeyOutcome ended_of(Within<UsgsKeyOutcome> within) {
+  if (auto* outcome = std::get_if<UsgsKeyOutcome>(&within)) {
+    return std::move(*outcome);
   }
-  UsgsKeyLoad(const UsgsKeyLoad&) = delete;
-  UsgsKeyLoad& operator=(const UsgsKeyLoad&) = delete;
-  UsgsKeyLoad(UsgsKeyLoad&&) = delete;
-  UsgsKeyLoad& operator=(UsgsKeyLoad&&) = delete;
-  ~UsgsKeyLoad() override = default;
-
-  [[nodiscard]] QFuture<UsgsKeyOutcome> future() { return promise_.future(); }
-  void arm(std::chrono::milliseconds bound) { timer_->start(bound); }
-
-  /// The first answer wins; the load then goes.
-  void settle(UsgsKeyOutcome outcome) {
-    if (settled_) {
-      return;
-    }
-    settled_ = true;
-    timer_->stop();
-    promise_.addResult(std::move(outcome));
-    promise_.finish();
-    deleteLater();
-  }
-
- private:
-  QPromise<UsgsKeyOutcome> promise_;
-  std::unique_ptr<Timer> timer_;
-  bool settled_ = false;
-};
+  return UsgsKeyTimedOut{};
+}
 
 }  // namespace
 
@@ -81,18 +49,28 @@ std::optional<providers::ApiKey> usgs_key_of(const UsgsKeyOutcome& outcome) {
   return std::nullopt;
 }
 
-QFuture<UsgsKeyOutcome> load_usgs_key(const SecretStore& store,
-                                      TimerSource& timers, QObject& context,
-                                      std::chrono::milliseconds bound) {
-  // Owned by `context` (its parent) until it settles.
-  auto* load = new UsgsKeyLoad{timers, context};
-  QFuture<UsgsKeyOutcome> future = load->future();
-  load->arm(bound);
-  store.read(SecretName::usgs_api_key)
-      .then(load, [load](std::expected<SecretRead, SecretError> read) {
-        load->settle(outcome_of(std::move(read)));
-      });
-  return future;
+UsgsKeyLoad load_usgs_key(const SecretStore& store, TimerSource& timers,
+                          QObject& context, std::chrono::milliseconds bound,
+                          UsgsKeySink on_key) {
+  SecretTask<SecretStore::UsgsKeyRead> read = store.read_usgs_key();
+  Bounded<UsgsKeyOutcome> waits =
+      bounded(read.result.then(QtFuture::Launch::Sync, outcome_of), timers,
+              context, bound);
+  // Sync: on the context's thread, where `answer` finishes, before
+  // `within_bound` does (within.hpp), so a key in time reaches the sink
+  // before the step's end.
+  QFuture<UsgsKeyOutcome> answer =
+      waits.answer.then(QtFuture::Launch::Sync,
+                        [on_key = std::move(on_key)](UsgsKeyOutcome outcome) {
+                          if (auto key = usgs_key_of(outcome)) {
+                            on_key(*std::move(key));
+                          }
+                          return outcome;
+                        });
+  return UsgsKeyLoad{
+      .ended = waits.within_bound.then(QtFuture::Launch::Sync, ended_of),
+      .answer = std::move(answer),
+      .control = std::move(read.control)};
 }
 
 }  // namespace mov::app

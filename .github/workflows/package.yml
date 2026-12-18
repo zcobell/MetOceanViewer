@@ -128,7 +128,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth libgl1 libegl1 libgl1-mesa-dri \
-            libfontconfig1 libxkbcommon-x11-0
+            libfontconfig1 libxkbcommon-x11-0 dbus-daemon dbus-x11 gnome-keyring libsecret-1-0
+          # The keychain self-test runs on a private Secret Service here; it
+          # must not skip.
+          export MOV_REQUIRE_PRIVATE_KEYRING=1
           appimage="$(ls build/package-linux/packages/*.AppImage)"
           packaging/smoke-test.sh "${appimage}"
           old="${RUNNER_TEMP}/old-libstdc++"

@@ -14,7 +14,8 @@
 # not report comments, metocean-data's main() exec(), the test driver, the
 # marked pause, the marked join, the marked exec() (a benchmark's too), the
 # chart benchmark's stall monitor or the tests/cmake fixtures, must read
-# lines right (src/providers/lexing.cpp), must accept the clean tree and must
+# lines right (src/providers/lexing.cpp), must accept the clean tree (one
+# marked join), must reject a second marked join (two_joins/) and must
 # fail on a missing root or subdirectory and on a directory without C++
 # files.
 
@@ -113,6 +114,11 @@ endif()
 run_scanner("${CMAKE_CURRENT_LIST_DIR}/clean" result output)
 if(NOT result EQUAL 0)
     list(APPEND failures "the clean tree was rejected:\n${output}")
+endif()
+
+run_scanner("${CMAKE_CURRENT_LIST_DIR}/two_joins" result output)
+if(result EQUAL 0 OR NOT output MATCHES "2 lines marked `// gate: thread-join`; exactly one may join")
+    list(APPEND failures "two marked joins were accepted:\n${output}")
 endif()
 
 run_scanner("${CMAKE_CURRENT_LIST_DIR}/does-not-exist" result output)

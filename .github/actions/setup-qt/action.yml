@@ -7,7 +7,8 @@ description: >
   QT_ROOT_DIR for the Qt presets and the maplibre-native-qt port. On Linux also
   install the system libraries Qt needs to build and to run under Xvfb, the
   zlib MapLibre links, and libsecret for QtKeychain with the Secret Service
-  its test runs (gnome-keyring, dbus-run-session), as in tools/dev/Dockerfile.
+  its test runs (gnome-keyring, dbus-run-session), as in tools/dev/Dockerfile,
+  and set MOV_REQUIRE_PRIVATE_KEYRING=1 so those tests cannot skip.
   Requires load-versions first.
 inputs:
   arch:
@@ -31,6 +32,9 @@ runs:
           libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libxkbcommon-dev \
           libxkbcommon-x11-0 xauth xvfb zlib1g-dev \
           dbus-daemon dbus-x11 gnome-keyring libsecret-1-dev
+        # The private-keyring tests (tests/app/with_private_keyring.sh) fail,
+        # not skip, if their tools are missing.
+        echo "MOV_REQUIRE_PRIVATE_KEYRING=1" >>"${GITHUB_ENV}"
     - uses: jurplel/install-qt-action@a9c63c7c123f3069cff414e7e482d95dfa9d8125 # v4.4.1
       with:
         version: ${{ env.QT_VERSION }}

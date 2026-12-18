@@ -40,11 +40,11 @@ struct AppServicesOptions {
   /// CatalogStore's default cache directory, both named after the
   /// application (call it once the QCoreApplication has its names),
   /// QnamTransport, and the platform's keychain
-  /// (application_secret_store_options). Reads no file.
+  /// (SecretStoreOptions::for_user). Reads no file.
   [[nodiscard]] static AppServicesOptions for_user();
   /// Every file in `dir` (settings.ini, stations/, secrets/), no keychain
-  /// (make_no_keychain), and QnamTransport: the render self-test's and the
-  /// tests', which must not touch the user's.
+  /// (SecretStoreOptions::files_only), and QnamTransport: the render
+  /// self-test's and the tests', which must not touch the user's.
   [[nodiscard]] static AppServicesOptions in_directory(
       const std::filesystem::path& dir);
 };
@@ -72,9 +72,10 @@ struct AppServicesOptions {
 ///    cancels that write (decision 87).
 ///
 /// The SecretStore has nothing to stop: an operation in flight is the
-/// keychain thread's, which ~QCoreApplication joins after this object is
-/// gone (docs/gui-design.md §4.12). Its future then finishes, with the
-/// answer or cancelled, and nothing here waits for it.
+/// keychain thread's, which ~QCoreApplication stops after this object is
+/// gone, within its bounds (mov/app/detail/keychain_thread.hpp). Its future
+/// then finishes, with the answer or cancelled, and nothing here waits for
+/// it.
 class AppServices {
  public:
   /// Reads the settings file (blocking: main() only, decision 87).

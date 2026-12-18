@@ -119,6 +119,16 @@ local one-color style and passes when a map frame shows the color (at most
 session on macOS, and Qt's `opengl32sw.dll` on Windows (`QT_OPENGL=software`;
 the runners have no OpenGL driver).
 
+`--self-test=keychain` runs the checks of `--self-test`, then writes a test
+key to the platform keychain under the service
+`io.github.zcobell.metoceanviewer.tests` (never the application's entries),
+reads it back and removes it. It fails unless the keychain itself answered
+each step within 20 s: the plain-text fallback is a failure, since it means
+QtKeychain found no backend (on Linux, libsecret did not load or no Secret
+Service was reached). It needs a keychain that answers without a prompt, so
+ctest and the smoke test run it on Linux only, on a private Secret Service
+(`tests/app/with_private_keyring.sh`).
+
 On Windows the program has no console of its own (it is a GUI program):
 with its output redirected (as the smoke test does) the output goes there;
 otherwise `--self-test` attaches to the console of the shell that started it.
@@ -126,14 +136,22 @@ otherwise `--self-test` attaches to the console of the shell that started it.
 `start /wait metoceanviewer --self-test` or from PowerShell's
 `Start-Process -Wait -PassThru`.
 
-ctest runs the self-tests from the build tree (`metoceanviewer_self_test`
-and `..._detects_missing_proj_db`, label `qt`; `..._render`, label `gui`), and
+ctest runs the self-tests from the build tree (`metoceanviewer_self_test`,
+`..._detects_missing_proj_db` and, on Linux, `..._keychain`, label `qt`;
+`..._render`, label `gui`), and
 the build stages the plugin and `proj.db` the way the packages do.
 `packaging/smoke-test.sh <package>` installs or unpacks a package the way a
 user would and runs both self-tests:
 
 - the AppImage on the xcb platform (under `xvfb-run` when there is no
-  display; it fails if there is neither) and on the offscreen platform;
+  display; it fails if there is neither) and on the offscreen platform. It
+  also runs `--self-test=keychain` on a private Secret Service (skipped, with
+  a note, where `dbus-run-session` or `gnome-keyring-daemon` is missing, as
+  on the bare Ubuntu 22.04 run; a failure instead with
+  `MOV_REQUIRE_PRIVATE_KEYRING=1`, which the dev image and the Ubuntu 24.04
+  run set), checks that `metoceanviewer` does not have libsecret as `NEEDED`
+  (QtKeychain `dlopen()`s it, so the app starts where it is missing), and
+  records whether the AppDir carries libsecret or GLib;
 - the DMG mounted read-only, after checking its Applications link and the
   bundle's code signature;
 - the zip unpacked, after checking that `opengl32sw.dll` is there;

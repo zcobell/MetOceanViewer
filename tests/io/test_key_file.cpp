@@ -5,9 +5,11 @@
 // the app's plain-text fallback (decision 35).
 
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <system_error>
@@ -84,6 +86,12 @@ TEST_CASE("read_key_file: a private regular file, trimmed", "[io][key_file]") {
   CHECK(read_key_file(path).error().code == KeyFileErrc::readable_by_others);
   fs::permissions(path, owner_rw | fs::perms::others_read);
   CHECK(read_key_file(path).error().code == KeyFileErrc::readable_by_others);
+  // 0622: no one else may read it, but others may replace the key.
+  fs::permissions(path,
+                  owner_rw | fs::perms::group_write | fs::perms::others_write);
+  CHECK(read_key_file(path).error().code == KeyFileErrc::writable_by_others);
+  fs::permissions(path, owner_rw | fs::perms::group_write);
+  CHECK(read_key_file(path).error().code == KeyFileErrc::writable_by_others);
 #endif
 }
 
@@ -111,6 +119,13 @@ TEST_CASE("write_key_file: owner-only, whatever the umask or the old mode",
     REQUIRE(write_key_file(path, "a"));
   }
   CHECK(mode_of(path) == owner_rw);
+  {
+    // A umask that clears the owner's write bit: still exactly 0600.
+    const ScopedUmask strict_umask{0277};
+    REQUIRE(write_key_file(path, "a2"));
+  }
+  CHECK(mode_of(path) == owner_rw);
+  CHECK(read_key_file(path) == std::string{"a2"});
 
   // A file others could read is replaced by an owner-only one (the mode of
   // the old file is not copied, as write_text_atomic would).
@@ -176,6 +191,20 @@ TEST_CASE("write_key_file: the refusals and failures", "[io][key_file]") {
     CHECK(read_key_file(path) == std::string{"old"});
   }
 #endif
+  SECTION("a failed directory fsync after the rename: written, not durable") {
+    const auto path = dir / "key";
+    const auto written = mov::io::detail::write_key_file(
+        path, "new",
+        mov::io::detail::FaultInjector{
+            .fail_at = mov::io::detail::AtomicStage::fsync_dir});
+    REQUIRE(written);
+    CHECK(written->not_durable.transform([](const mov::io::FileError& e) {
+      return e.op;
+    }) == std::optional{FileOp::fsync_dir});
+    CHECK(read_key_file(path) == std::string{"new"});
+    CHECK(mov::test::entry_names(dir.path()) ==
+          std::vector<std::string>{"key"});
+  }
   SECTION("a failed rename leaves the old file and no temporary file") {
     const auto path = dir / "key";
     REQUIRE(write_key_file(path, "old"));
@@ -193,4 +222,25 @@ TEST_CASE("write_key_file: the refusals and failures", "[io][key_file]") {
     CHECK(mov::test::entry_names(dir.path()) ==
           std::vector<std::string>{"key"});
   }
+}
+
+TEST_CASE("write_key_file: sweeps the temporary files a crash left",
+          "[io][key_file]") {
+  const ScratchDir dir;
+  const auto old_temp = dir / ".mov-0123456789abcdef.tmp";
+  const auto young_temp = dir / ".mov-fedcba9876543210.tmp";
+  const auto other = dir / ".mov-not-ours.tmp";
+  for (const auto& p : {old_temp, young_temp, other}) {
+    write_bytes(p, "leftover-secret\n");
+  }
+  const auto long_ago =
+      fs::file_time_type::clock::now() - std::chrono::minutes{2};
+  fs::last_write_time(old_temp, long_ago);
+  fs::last_write_time(other, long_ago);
+  REQUIRE(write_key_file(dir / "key", "k3y"));
+  // The stale one goes; one that may be another process's write in
+  // progress stays, and so does a name that is not an atomic write's.
+  CHECK(mov::test::entry_names(dir.path()) ==
+        std::vector<std::string>{".mov-fedcba9876543210.tmp",
+                                 ".mov-not-ours.tmp", "key"});
 }

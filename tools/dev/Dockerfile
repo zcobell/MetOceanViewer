@@ -108,6 +108,9 @@ RUN apt-get update \
         libnss-wrapper \
         libsecret-1-dev \
     && rm -rf /var/lib/apt/lists/*
+# Those tools are here, so the private-keyring tests fail rather than skip
+# (tests/app/with_private_keyring.sh), as in CI's setup-qt.
+ENV MOV_REQUIRE_PRIVATE_KEYRING=1
 
 # de_DE.UTF-8 makes the locale-independence tests of mov::io non-vacuous: the
 # decimal separator there is a comma, so a parser that honours the C locale

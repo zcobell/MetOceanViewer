@@ -3,10 +3,13 @@
 
 #include "mov/io/key_file.hpp"
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -17,6 +20,10 @@
 #include "mov/core/ascii.hpp"
 #include "mov/io/detail/atomic_file.hpp"
 #include "mov/io/error.hpp"
+
+#if !defined(_WIN32)
+#include "file_handle.hpp"
+#endif
 
 #if defined(_WIN32)
 #include <fstream>
@@ -87,32 +94,14 @@ std::error_code from_errno() noexcept {
   return std::error_code{errno, std::generic_category()};
 }
 
-/// Closes the descriptor on every path.
-class Descriptor {
- public:
-  explicit Descriptor(int fd) noexcept : fd_{fd} {}
-  Descriptor(const Descriptor&) = delete;
-  Descriptor& operator=(const Descriptor&) = delete;
-  Descriptor(Descriptor&&) = delete;
-  Descriptor& operator=(Descriptor&&) = delete;
-  ~Descriptor() {
-    if (fd_ >= 0) {
-      static_cast<void>(::close(fd_));
-    }
-  }
-  [[nodiscard]] int get() const noexcept { return fd_; }
-
- private:
-  int fd_;
-};
-
 // The checks are made on the open descriptor (fstat), so the file read is
 // the file checked. O_NONBLOCK keeps a FIFO from blocking the open.
 std::expected<std::string, KeyFileError> read_checked(
     const std::filesystem::path& path) {
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open(2)
-  const Descriptor fd{::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
-  if (fd.get() < 0) {
+  const detail::FileHandle fd{
+      ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK)};
+  if (not fd.is_open()) {
     return fail(KeyFileErrc::cannot_read, from_errno());
   }
   struct stat info{};
@@ -124,6 +113,9 @@ std::expected<std::string, KeyFileError> read_checked(
   }
   if ((info.st_mode & (S_IRGRP | S_IROTH)) != 0) {
     return fail(KeyFileErrc::readable_by_others);
+  }
+  if ((info.st_mode & (S_IWGRP | S_IWOTH)) != 0) {
+    return fail(KeyFileErrc::writable_by_others);
   }
   if (std::cmp_greater(info.st_size, max_key_file_bytes)) {
     return fail(KeyFileErrc::too_large);
@@ -158,31 +150,84 @@ std::expected<std::string, KeyFileError> read_key_file(
   return read_checked(path);
 }
 
-std::expected<void, FileError> write_key_file(const std::filesystem::path& path,
-                                              std::string_view text) {
+namespace {
+
+// A temporary file of an atomic write (detail::temp_path_for:
+// ".mov-<16 hex digits>.tmp").
+bool is_atomic_temp_name(const std::string& name) {
+  constexpr std::string_view prefix = ".mov-";
+  constexpr std::string_view suffix = ".tmp";
+  constexpr std::size_t digits = 16;
+  return name.size() == prefix.size() + digits + suffix.size() and
+         name.starts_with(prefix) and name.ends_with(suffix) and
+         std::ranges::all_of(
+             std::string_view{name}.substr(prefix.size(), digits), [](char c) {
+               return core::ascii::is_digit(c) or (c >= 'a' and c <= 'f');
+             });
+}
+
+// Removes the temporary files of key-file writes in `dir` that a crash left
+// (each may hold a secret), when older than a minute: a younger one may
+// belong to a write in progress in another process. Best effort.
+void sweep_stale_temps(const std::filesystem::path& dir) {
+  namespace fs = std::filesystem;
+  std::error_code ec;
+  const auto cutoff =
+      fs::file_time_type::clock::now() - std::chrono::minutes{1};
+  for (fs::directory_iterator it{dir, ec}, end; not ec and it != end;
+       it.increment(ec)) {
+    std::error_code entry_ec;
+    if (not is_atomic_temp_name(it->path().filename().string()) or
+        not it->is_regular_file(entry_ec) or
+        it->last_write_time(entry_ec) > cutoff or entry_ec) {
+      continue;
+    }
+    fs::remove(it->path(), entry_ec);
+  }
+}
+
+}  // namespace
+
+std::expected<KeyFileWritten, FileError> write_key_file(
+    const std::filesystem::path& path, std::string_view text) {
+  return detail::write_key_file(path, text, {});
+}
+
+std::expected<KeyFileWritten, FileError> detail::write_key_file(
+    const std::filesystem::path& path, std::string_view text,
+    const FaultInjector& fault) {
   if (text.size() + 1 > max_key_file_bytes) {
     return std::unexpected{
         FileError{.op = FileOp::write,
                   .path = path,
                   .ec = std::make_error_code(std::errc::file_too_large)}};
   }
+  sweep_stale_temps(path.parent_path().empty() ? std::filesystem::path{"."}
+                                               : path.parent_path());
   auto written = detail::write_private_text_atomic(
-      path, [text](std::ostream& out) -> detail::TextBodyResult {
+      path,
+      [text](std::ostream& out) -> detail::TextBodyResult {
         out << text << '\n';
         return {};
-      });
+      },
+      fault);
   if (written) {
-    return {};
+    return KeyFileWritten{};
   }
   // The body cannot fail and nothing stops the write: every error is a
   // file's.
-  if (const auto* file = std::get_if<FileError>(&written.error())) {
-    return std::unexpected{*file};
+  auto* file = std::get_if<FileError>(&written.error());
+  if (file == nullptr) {
+    return std::unexpected{
+        FileError{.op = FileOp::write,
+                  .path = path,
+                  .ec = std::make_error_code(std::errc::io_error)}};
   }
-  return std::unexpected{
-      FileError{.op = FileOp::write,
-                .path = path,
-                .ec = std::make_error_code(std::errc::io_error)}};
+  // After the rename: the file holds the text.
+  if (file->op == FileOp::fsync_dir) {
+    return KeyFileWritten{.not_durable = std::move(*file)};
+  }
+  return std::unexpected{std::move(*file)};
 }
 
 }  // namespace mov::io

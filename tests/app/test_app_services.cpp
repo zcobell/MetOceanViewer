@@ -22,6 +22,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 
 #include "mov/app/app_services.hpp"
 #include "mov/app/netcdf_queue.hpp"
@@ -85,15 +86,6 @@ cc::Request ten_days() {
           .product = cc::WaterLevel{
               .kind = cc::ObservedLevel{.series = cc::Observed::one_minute},
               .datum = cc::Datum::msl}};
-}
-
-// A Secret from text known to make one; throws otherwise.
-mov::app::Secret secret(std::string_view text) {
-  auto made = mov::app::Secret::make(text);
-  if (not made) {
-    throw std::invalid_argument{"not a secret"};
-  }
-  return *std::move(made);
 }
 
 }  // namespace
@@ -161,21 +153,30 @@ TEST_CASE("AppServices' secrets: the stored USGS key reaches its Network",
   AppServices services{std::move(options)};
   // in_directory's store uses no keychain: the key goes to a file in `dir`.
   const auto written = mov::test::drive(
-      services.secrets().write(mov::app::SecretName::usgs_api_key,
-                               secret("k3y-in-services")),
+      services.secrets()
+          .write_usgs_key(
+              mov::providers::ApiKey::make("k3y-in-services").value())
+          .result,
       10s);
   REQUIRE(written.has_value());
-  CHECK(*written == mov::app::SecretStorage::file);
-  CHECK(services.secrets().fallback_path(mov::app::SecretName::usgs_api_key) ==
-        dir / "secrets" / "usgs-api-key");
+  REQUIRE(written->has_value());
+  CHECK((*written)->storage == mov::app::SecretStorage::file);
+  CHECK(services.secrets().fallback_dir() == dir / "secrets");
+  CHECK(mov::test::read_bytes(dir / "secrets" / "usgs-api-key") ==
+        "k3y-in-services\n");
 
   QObject context;
-  const auto outcome = mov::test::drive(
+  mov::providers::Network& network = services.network();
+  const auto ended = mov::test::drive(
       mov::app::load_usgs_key(services.secrets(), services.timer_source(),
-                              context, 5s),
+                              context, 5s,
+                              [&network](mov::providers::ApiKey key) {
+                                network.set_usgs_key(std::move(key));
+                              })
+          .ended,
       10s);
-  REQUIRE(outcome.has_value());
-  services.network().set_usgs_key(mov::app::usgs_key_of(*outcome));
+  REQUIRE(ended.has_value());
+  CHECK(std::holds_alternative<mov::app::UsgsKeyFound>(*ended));
   REQUIRE(mov::test::providers::finish(services.usgs().series(
       mov::test::providers::station<core::provider::Usgs>("USGS-01646500"))));
   REQUIRE(log != nullptr);

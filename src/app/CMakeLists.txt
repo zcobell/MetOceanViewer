@@ -27,7 +27,9 @@ mov_add_module(
         app_state.cpp
         clock.cpp
         keychain_thread.cpp
+        mapbox_token.cpp
         netcdf_queue.cpp
+        no_keychain.cpp
         notification_list_model.cpp
         qt_keychain.cpp
         secret_store.cpp

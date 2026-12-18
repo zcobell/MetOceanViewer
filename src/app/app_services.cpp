@@ -12,7 +12,6 @@
 #include <optional>
 #include <utility>
 
-#include "mov/app/keychain.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/providers/catalog.hpp"
@@ -47,17 +46,17 @@ AppServicesOptions AppServicesOptions::for_user() {
       .settings_file = QFileInfo{dir}.filesystemFilePath() / "settings.ini",
       .cache_dir = providers::CatalogStore::default_cache_dir(),
       .transport = make_qnam_transport,
-      .secrets = application_secret_store_options(),
+      .secrets = SecretStoreOptions::for_user(),
   };
 }
 
 AppServicesOptions AppServicesOptions::in_directory(
     const std::filesystem::path& dir) {
-  return AppServicesOptions{.settings_file = dir / "settings.ini",
-                            .cache_dir = dir / "stations",
-                            .transport = make_qnam_transport,
-                            .secrets = {.keychain = make_no_keychain(),
-                                        .fallback_dir = dir / "secrets"}};
+  return AppServicesOptions{
+      .settings_file = dir / "settings.ini",
+      .cache_dir = dir / "stations",
+      .transport = make_qnam_transport,
+      .secrets = SecretStoreOptions::files_only(dir / "secrets")};
 }
 
 AppServices::AppServices(AppServicesOptions options)
