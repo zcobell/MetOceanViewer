@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QQuickWindow>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QVariantMap>
 #include <catch2/catch_test_macros.hpp>
@@ -214,10 +215,10 @@ TEST_CASE("Every text in the main window is plain text") {
   const QQuickWindow* const window =
       &load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
   wait_for_map(*window);
-  // Each offender on its own line.
-  CHECK(mov::test::non_plain_text_items(*window, *window)
-            .join(u'\n')
-            .toStdString() == std::string{});
+  const QStringList offenders =
+      mov::test::non_plain_text_items(*window, *window);
+  INFO(offenders.join(u'\n').toStdString());
+  CHECK(offenders.isEmpty());
 }
 
 // For a human to look at, not a gate on the basemap: with the default

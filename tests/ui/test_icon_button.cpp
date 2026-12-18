@@ -40,7 +40,7 @@ const QByteArray two_icon_buttons = R"(
 
 /// The tooltip of `button`: its only ToolTip child.
 QObject* tool_tip(const QQuickItem& button) {
-  const QObjectList children = button.children();
+  const QObjectList& children = button.children();
   const auto is_tool_tip = [](const QObject* child) {
     return child->inherits("QQuickToolTip");
   };
