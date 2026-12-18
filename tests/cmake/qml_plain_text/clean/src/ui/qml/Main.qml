@@ -4,6 +4,7 @@
 // Fixture of qml_plain_text's twin: a tree the gate accepts.
 
 import QtQuick
+import QtQuick.Controls.Basic as Basic
 import MetOceanViewer.Design
 
 Item {
@@ -13,5 +14,11 @@ Item {
 
     NumberLabel {
         text: "42"
+    }
+
+    Basic.Pane {
+        ToolTip {
+            text: "a house tooltip"
+        }
     }
 }

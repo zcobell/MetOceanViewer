@@ -143,6 +143,27 @@ void check_at_least(const Tokens& tokens, const char* foreground,
                  minimum);
 }
 
+/// `fill` drawn over the opaque `under`: a translucent fill (accentSoft)
+/// as it shows on the surface under it.
+QColor over(const QColor& fill, const QColor& under) {
+  const double alpha = fill.alphaF();
+  const auto channel = [alpha](double top, double bottom) {
+    return (top * alpha) + (bottom * (1.0 - alpha));
+  };
+  return QColor::fromRgbF(
+      static_cast<float>(channel(fill.redF(), under.redF())),
+      static_cast<float>(channel(fill.greenF(), under.greenF())),
+      static_cast<float>(channel(fill.blueF(), under.blueF())));
+}
+
+/// check_at_least on the fill `fill` laid over `surface`, both tokens.
+void check_on_fill(const Tokens& tokens, const char* foreground,
+                   const char* fill, const char* surface, double minimum) {
+  check_at_least(tokens, foreground,
+                 over(tokens.color(fill), tokens.color(surface)),
+                 std::string{fill} + " over " + surface, minimum);
+}
+
 /// check_at_least on the land and on the water of `map`.
 void check_against_basemap(const Tokens& tokens, const char* foreground,
                            const Basemap& map, double minimum) {
@@ -179,6 +200,46 @@ TEST_CASE("Text meets WCAG contrast on every surface, in both themes",
       check_at_least(tokens, "textTertiary", surface, 3.0);
     }
     check_at_least(tokens, "textOnAccent", "accent", 4.5);
+  }
+}
+
+// The house controls' foregrounds on their own fills (docs/gui-design.md
+// §6.4, item 11), the fills laid over the card surface they sit on. Text
+// needs 4.5:1; an icon or a control's shape 3:1 (WCAG 2.2 SC 1.4.11).
+TEST_CASE("Control labels and marks meet WCAG contrast on their fills",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    // Button: Secondary (its label; a checked IconButton's icon) and
+    // Danger. Primary is textOnAccent on accent, Quiet textPrimary on
+    // surfaceSunken: checked above.
+    check_on_fill(tokens, "textAccent", "accentSoft", "surfaceSolid", 4.5);
+    check_on_fill(tokens, "danger", "dangerSoft", "surfaceSolid", 4.5);
+    check_at_least(tokens, "textAccent", "surfaceSolid", 4.5);
+    // A checked box and an on switch against the card; SearchField's
+    // focused icon on the field.
+    check_at_least(tokens, "accent", "surfaceSolid", 3.0);
+    check_at_least(tokens, "accent", "surfaceSunken", 3.0);
+  }
+}
+
+// Decision 97: the boundary of an unchecked check box, an off switch and
+// an unselected chip (outlineControl) is 3:1 against the card and the
+// sunken surface it may sit on (WCAG 2.2 SC 1.4.11), in high contrast too.
+TEST_CASE("A control's own outline meets 3:1 on the surfaces behind it",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    for (const bool high_contrast : {false, true}) {
+      INFO("high contrast " << high_contrast);
+      tokens.set("highContrast", high_contrast);
+      check_at_least(tokens, "outlineControl", "surfaceSolid", 3.0);
+      check_at_least(tokens, "outlineControl", "surfaceSunken", 3.0);
+    }
   }
 }
 

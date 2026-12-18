@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Zach Cobell
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls.Basic as Basic
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // Placeholder top bar, floating over the map. A Pane, so clicks on it do not
 // reach the map underneath.
-Pane {
+Basic.Pane {
     id: bar
 
     signal aboutRequested
@@ -34,7 +34,8 @@ Pane {
             Layout.fillWidth: true
         }
 
-        ToolButton {
+        Button {
+            variant: Button.Quiet
             text: qsTr("About")
             onClicked: bar.aboutRequested()
         }

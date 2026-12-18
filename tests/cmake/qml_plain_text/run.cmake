@@ -4,7 +4,8 @@
 # cmake -DMOV_REPO=... -P run.cmake
 #
 # cmake/CheckQmlPlainText.cmake must report each rule's violations in the
-# fixture tree here (src/ui/qml/Panel.qml, Unbalanced.qml, design/Labels.qml),
+# fixture tree here (src/ui/qml/Panel.qml, Imports.qml, Unbalanced.qml,
+# design/Labels.qml, design/Imports.qml),
 # with their lines (after multi-line comments and literals too), and nothing
 # else: not comments, string and template literals, a type that is only
 # named, or PlainText set where it counts. It must accept the clean tree
@@ -45,6 +46,11 @@ set(expected
     "src/ui/qml/Panel.qml:69: [markup_format] Qt.RichText"
     "src/ui/qml/Panel.qml:70: [markup_format] TextEdit.RichText"
     "src/ui/qml/Panel.qml:71: [markup_format] Label.StyledText"
+    "src/ui/qml/Imports.qml:9: [unqualified_controls_import] import QtQuick.Controls"
+    "src/ui/qml/Imports.qml:10: [unqualified_controls_import] import QtQuick.Controls.Basic"
+    "src/ui/qml/Imports.qml:21: [attached_tool_tip] ToolTip.text"
+    "src/ui/qml/Imports.qml:22: [attached_tool_tip] Basic.ToolTip.visible"
+    "src/ui/qml/Imports.qml:29: [attached_tool_tip] ToolTip.show"
     "src/ui/qml/Unbalanced.qml:11: [unbalanced] } closes no block"
     "src/ui/qml/Unbalanced.qml:13: [unbalanced] { is never closed"
     "src/ui/qml/design/Labels.qml:21: [not_plain_text] T.Label {"
@@ -57,6 +63,8 @@ set(expected
     "src/ui/qml/design/Labels.qml:43: [format_not_plain] textFormat"
     "src/ui/qml/design/Labels.qml:52: [markup_format] Text.RichText"
     "src/ui/qml/design/Labels.qml:52: [format_not_plain] textFormat"
+    "src/ui/qml/design/Imports.qml:9: [controls_import_in_design] import QtQuick.Controls.Basic"
+    "src/ui/qml/design/Imports.qml:10: [controls_import_in_design] import QtQuick.Controls"
 )
 foreach(reported IN LISTS expected)
     string(FIND "${output}" "${reported}" position)

@@ -164,7 +164,8 @@ tools/dev/run.sh pre-commit run --all-files
   `mov::test::QuickHarness` (`mov/test/quick_harness.hpp`; not Qt Quick Test
   nor QTest's event helpers): a component in a fresh engine, events sent to
   its window, the accessibility tree as text; a QML warning fails the test
-  (`mov/test/qml_warnings.hpp`). Test-only QML goes in the
+  (`mov/test/qml_warnings.hpp`), and so does a text item that is not plain
+  text when the harness is destroyed (`mov/test/plain_text.hpp`). Test-only QML goes in the
   `MetOceanViewerTests` module (`tests/ui/qml/`), linted with the app's QML.
   App tests take their time from `mov::test::ManualTime`
   (`mov::test_manual_time`), both Clock and TimerSource.
@@ -178,13 +179,19 @@ tools/dev/run.sh pre-commit run --all-files
   qualified or not, nor `textFormat`, nor a markup format; inside the design
   directory every text element and every `textFormat` is
   `Text.PlainText` (docs/gui-design.md §3.3). It covers elements written in
-  our QML; a Basic control's own text (Dialog's `title` Label, ToolTip's
-  Text) is not covered until G4 replaces it.
+  our QML; the harness's run-time check covers a control's own text. It also
+  rejects an unqualified `QtQuick.Controls` import outside the design
+  directory (`import QtQuick.Controls.Basic as Basic`; unqualified, Qt's and
+  the house controls shadow each other by import order), any
+  `QtQuick.Controls` import inside it, and the attached `ToolTip`.
 - Design system (`src/ui/qml/design/`, module `MetOceanViewer.Design`):
   colors, sizes and durations come from the `Tokens` singleton (inputs `dark`,
-  bound in `Main.qml` to `appState.appearance`, and `frosted`, unbound until
-  G8); a color change
-  must keep `tests/ui/test_tokens.cpp`'s WCAG contrast cases green.
+  bound in `Main.qml` to `appState.appearance`; `highContrast`, bound there
+  to the platform's contrast preference; `frosted`, unbound until G8); a
+  color change must keep `tests/ui/test_tokens.cpp`'s WCAG contrast cases
+  green. The house controls (docs/gui-design.md §6.4) are built on
+  `QtQuick.Templates`; each has a `tests/ui/test_<control>.cpp` on the
+  shared checklist helpers in `tests/ui/control_checklist.hpp`.
 - `MOV_ENABLE_QT` (the `-qt` presets and `tidy`) finds Qt, selects the vcpkg
   feature `gui` (MapLibre Native Qt, overlay port `cmake/vcpkg-ports/`) and adds
   `src/providers`, `src/app`, `src/ui` (QML module, `metoceanviewer` executable)

@@ -29,13 +29,13 @@ qt_add_qml_module(
 )
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")
-# One link per QML import (QtQuick, QtQuick.Controls, QtLocation,
-# QtPositioning, MetOceanViewer.Design), so qmlcachegen and qmllint see
-# their type information. mov::app: the types app_types.hpp registers, and
+# One link per QML import (QtQuick, QtQuick.Controls, QtQuick.Templates,
+# QtLocation, QtPositioning, MetOceanViewer.Design), so qmlcachegen and
+# qmllint see their type information. mov::app: the types app_types.hpp registers, and
 # the metatypes the registrar reads them from.
 target_link_libraries(
     mov_ui_qml
-    PRIVATE mov::app mov_ui_design Qt6::Quick Qt6::QuickControls2 Qt6::Location Qt6::Positioning
+    PRIVATE mov::app mov_ui_design Qt6::Quick Qt6::QuickControls2 Qt6::QuickTemplates2 Qt6::Location Qt6::Positioning
 )
 mov_enforce_layer(mov_ui_qml ui)
 mov_enforce_layer(mov_ui_qmlplugin ui)

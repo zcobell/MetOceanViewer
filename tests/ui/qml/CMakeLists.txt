@@ -26,4 +26,4 @@ target_include_directories(mov_ui_test_qml PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 # The module's types must exist before this module compiles against them.
 add_dependencies(mov_ui_test_qml mov_ui_qml)
 # mov::app: GeoPoint, and the metatypes the registrar reads it from.
-target_link_libraries(mov_ui_test_qml PUBLIC mov::app PRIVATE Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(mov_ui_test_qml PUBLIC mov::app PRIVATE Qt6::Quick Qt6::QuickControls2 Qt6::QuickTemplates2)

@@ -19,6 +19,7 @@
 #include <QByteArray>
 #include <QCoreApplication>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QMetaEnum>
 #include <QMouseEvent>
 #include <QObject>
@@ -29,17 +30,20 @@
 #include <QQuickWindow>
 #include <QString>
 #include <QStringList>
+#include <QStyleHints>
 #include <QUrl>
 #include <QVariantMap>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <exception>
 #include <expected>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "mov/test/plain_text.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 
@@ -58,19 +62,42 @@ namespace mov::test {
 /// Each harness has its own QQmlEngine, so singletons (the design tokens)
 /// start fresh in every test. A QML warning fails the test case
 /// (QmlWarnings); a test that expects some calls warnings().expect_warnings().
+/// So does a text item that is not plain text when the harness is
+/// destroyed (non_plain_text(); decision S10), wherever it came from: test
+/// QML that needs a Text or a Basic control sets
+/// `textFormat: Text.PlainText` or uses a Templates control, and a test
+/// that expects some calls expect_non_plain_text(). The check sees only the
+/// items that exist then (mov/test/plain_text.hpp, "Does not cover"): a
+/// test of a control with a popup opens the popup first.
 /// Every method that needs the component throws std::logic_error before a
 /// successful load(). Destroying the harness destroys the component, then
 /// the window it made, then the engine.
 class QuickHarness {
  public:
   /// Turns accessibility on first, so controls set their roles and names
-  /// as a screen reader would see them.
-  QuickHarness() { QAccessible::setActive(true); }
+  /// as a screen reader would see them, and hover effects, which desktop
+  /// platforms have and the offscreen one does not, so controls are
+  /// hovered as on a desktop.
+  QuickHarness() {
+    QAccessible::setActive(true);
+    QGuiApplication::styleHints()->setUseHoverEffects(true);
+  }
   QuickHarness(const QuickHarness&) = delete;
   QuickHarness& operator=(const QuickHarness&) = delete;
   QuickHarness(QuickHarness&&) = delete;
   QuickHarness& operator=(QuickHarness&&) = delete;
-  ~QuickHarness() = default;
+  /// Fails the test case on each item non_plain_text() reports, unless a
+  /// failed REQUIRE is unwinding (that failure is the one to see) or the
+  /// test called expect_non_plain_text().
+  ~QuickHarness() {
+    if (root_ == nullptr or expecting_non_plain_text_ or
+        std::uncaught_exceptions() != 0) {
+      return;
+    }
+    for (const QString& item : non_plain_text()) {
+      FAIL_CHECK("Text not plain (decision S10): " << item.toStdString());
+    }
+  }
 
   /// Creates `type` of the QML module `module` with `properties` as its
   /// initial (and required) properties. An Item goes into a window the
@@ -98,15 +125,22 @@ class QuickHarness {
 
   /// Shows the window, asks for it to be the active one and waits (through
   /// drive_until) until it is exposed and active, so key events reach the
-  /// item with active focus and window shortcuts match. Returns false if
-  /// that took longer than `timeout`.
+  /// item with active focus and window shortcuts match. Then the pointer
+  /// leaves the window, so nothing is hovered until a test hovers it (the
+  /// platform's cursor may stand over the window's corner). Returns false
+  /// if that took longer than `timeout`.
   [[nodiscard]] bool show(
       std::chrono::milliseconds timeout = std::chrono::seconds{5}) {
     QQuickWindow& shown = window();
     shown.show();
     shown.requestActivate();
-    return drive_until(
-        [&shown] { return shown.isExposed() and shown.isActive(); }, timeout);
+    if (not drive_until(
+            [&shown] { return shown.isExposed() and shown.isActive(); },
+            timeout)) {
+      return false;
+    }
+    hover(QPointF{-1.0, -1.0});
+    return true;
   }
 
   [[nodiscard]] QQmlEngine& engine() noexcept { return engine_; }
@@ -160,25 +194,53 @@ class QuickHarness {
   /// A press and release of `button` at `position`, in window coordinates.
   void click(QPointF position, Qt::MouseButton button = Qt::LeftButton,
              Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-    QQuickWindow& target = window();
-    const QPointF global = target.mapToGlobal(position);
-    QMouseEvent press(QEvent::MouseButtonPress, position, position, global,
-                      button, button, modifiers);
-    QCoreApplication::sendEvent(&target, &press);
-    QMouseEvent release(QEvent::MouseButtonRelease, position, position, global,
-                        button, Qt::NoButton, modifiers);
-    QCoreApplication::sendEvent(&target, &release);
+    send_mouse(QEvent::MouseButtonPress, position, button, button, modifiers);
+    send_mouse(QEvent::MouseButtonRelease, position, button, Qt::NoButton,
+               modifiers);
   }
 
   /// A left click at the centre of `item`.
-  void click(const QQuickItem& item) {
-    click(item.mapToScene(QPointF{item.width() / 2.0, item.height() / 2.0}));
+  void click(const QQuickItem& item) { click(centre_of(item)); }
+
+  /// The pointer moves to `position`, in window coordinates, no button
+  /// down: what is under it is hovered, what was under it no longer.
+  void hover(QPointF position) {
+    send_mouse(QEvent::MouseMove, position, Qt::NoButton, Qt::NoButton);
   }
+
+  /// The pointer moves to the centre of `item`, no button down.
+  void hover(const QQuickItem& item) { hover(centre_of(item)); }
+
+  /// The left button goes down at the centre of `item` and stays down.
+  void press(const QQuickItem& item) {
+    send_mouse(QEvent::MouseButtonPress, centre_of(item), Qt::LeftButton,
+               Qt::LeftButton);
+  }
+
+  /// The left button comes up at the centre of `item`.
+  void release(const QQuickItem& item) {
+    send_mouse(QEvent::MouseButtonRelease, centre_of(item), Qt::LeftButton,
+               Qt::NoButton);
+  }
+
+  /// The loaded component's text items that are not plain text, one line
+  /// each (mov::test::non_plain_text_items).
+  [[nodiscard]] QStringList non_plain_text() const {
+    require_loaded_component("non_plain_text");
+    return non_plain_text_items(*window_, *root_);
+  }
+
+  /// The test examines non_plain_text() itself: the destructor does not
+  /// check it.
+  void expect_non_plain_text() noexcept { expecting_non_plain_text_ = true; }
 
   /// The accessibility tree of the window as a screen reader sees it, one
   /// line per node, indented two spaces per level:
   ///
-  ///     <Role> "<name>"[ focused][ checked][ disabled][ expanded][ selected]
+  ///     <Role> "<name>"[ focused][ checked][ mixed][ disabled][ expanded]
+  ///         [ selected]
+  ///
+  /// `mixed` is a tristate check box partially checked.
   ///
   /// In the name, a backslash, a double quote and a line break are written
   /// \\, \" and \n.
@@ -229,6 +291,19 @@ class QuickHarness {
     return root_.get();
   }
 
+  [[nodiscard]] static QPointF centre_of(const QQuickItem& item) {
+    return item.mapToScene(QPointF{item.width() / 2.0, item.height() / 2.0});
+  }
+
+  void send_mouse(QEvent::Type type, QPointF position, Qt::MouseButton button,
+                  Qt::MouseButtons buttons,
+                  Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    QQuickWindow& target = window();
+    QMouseEvent event(type, position, position, target.mapToGlobal(position),
+                      button, buttons, modifiers);
+    QCoreApplication::sendEvent(&target, &event);
+  }
+
   [[nodiscard]] static QQuickItem* find_visual(const QQuickItem& item,
                                                const QString& name) {
     for (QQuickItem* const child : item.childItems()) {
@@ -260,9 +335,10 @@ class QuickHarness {
            QStringLiteral(" \"") + escaped(node->text(QAccessible::Name)) +
            u'"';
     const QAccessible::State state = node->state();
-    const std::array<std::pair<bool, const char*>, 5> flags{{
+    const std::array<std::pair<bool, const char*>, 6> flags{{
         {state.focused, " focused"},
         {state.checked, " checked"},
+        {state.checkStateMixed, " mixed"},
         {state.disabled, " disabled"},
         {state.expanded, " expanded"},
         {state.selected, " selected"},
@@ -285,6 +361,7 @@ class QuickHarness {
   std::unique_ptr<QQuickWindow> owned_window_;
   std::unique_ptr<QObject> root_;
   QQuickWindow* window_ = nullptr;  // owned_window_, or the root if a Window
+  bool expecting_non_plain_text_ = false;
 };
 
 /// The loaded component of a load() or load_source() result, or the test

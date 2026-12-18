@@ -35,12 +35,14 @@ Item {
     Label {
         objectName: "label"
         text: "Label"
+        textFormat: Text.PlainText
     }
 
     Text {
         objectName: "text"
         y: 30
         text: "Text"
+        textFormat: Text.PlainText
     }
 
     TextLabel {

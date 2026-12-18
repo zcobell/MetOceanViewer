@@ -3,10 +3,13 @@
 
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Templates as T
 
 // What the harness's self-test drives: a button, a field that counts keys,
 // a window shortcut, controls whose states the accessibility dump shows, a
 // name that needs escaping, a timer, a popup, and the module's singleton.
+// Its controls are Templates (no text items of their own) and its Text is
+// plain, as the harness requires of every text item (decision S10).
 Item {
     id: probe
 
@@ -21,7 +24,7 @@ Item {
     width: 320
     height: 200
 
-    Button {
+    T.Button {
         objectName: "button"
         x: 10
         y: 10
@@ -51,7 +54,7 @@ Item {
         }
     }
 
-    CheckBox {
+    T.CheckBox {
         x: 150
         y: 10
         focusPolicy: Qt.NoFocus
@@ -59,7 +62,7 @@ Item {
         text: "Check me"
     }
 
-    Button {
+    T.Button {
         x: 150
         y: 80
         enabled: false
@@ -70,6 +73,7 @@ Item {
         x: 150
         y: 150
         text: "quoted"
+        textFormat: Text.PlainText
         Accessible.role: Accessible.StaticText
         Accessible.name: "Say \"hi\"\nthen \\ leave"
     }
