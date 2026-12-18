@@ -24,12 +24,12 @@ LayerBuild<P> build_layer(
     std::shared_ptr<const io::Catalog<P>> catalog) noexcept {
   auto task = [&catalog]() -> LayerBuild<P> {
     view::BuiltPayload built = view::build_station_payload(*catalog);
-    QString geojson = QString::fromStdString(built.geojson);
+    const QString geojson = QString::fromStdString(built.geojson);
     built.geojson = std::string{};  // freed before the layer is made
     return std::make_shared<const ProviderLayer<P>>(
         ProviderLayer<P>{.catalog = std::move(catalog),
                          .payload = std::move(built.payload),
-                         .geojson = std::move(geojson)});
+                         .geojson = geojson});
   };
   auto on_throw = [](fetch::Thrown thrown) noexcept -> LayerBuild<P> {
     return std::unexpected{thrown};

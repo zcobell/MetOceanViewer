@@ -37,7 +37,7 @@ namespace detail {
 
 template <io::CatalogProvider P>
 [[nodiscard]] consteval std::size_t find_network() {
-  const auto* found =
+  const auto found =
       std::ranges::find(network_table, P::source, &NetworkInfo::source);
   return static_cast<std::size_t>(found - network_table.begin());
 }

@@ -641,7 +641,7 @@ TEST_CASE("the body bytes a fetch receives reach its progress, every 64 KiB",
   CoopsProvider provider{*fake.network};
   QObject context;
   Seen seen;
-  Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  const Head<Result<CoopsValue>> head = provider.fetch(ten_days());
   const ProgressView view = head.progress();
   const ProgressWatch watch = view.watch(context, seen.recorder());
   REQUIRE(mov::test::drive_until([&] { return not fake.log->requests.empty(); },

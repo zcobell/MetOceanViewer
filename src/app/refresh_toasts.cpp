@@ -29,7 +29,7 @@ namespace {
 [[nodiscard]] QString stall_words() {
   using std::chrono::minutes;
   static_assert(
-      refresh_stall_timeout % minutes{1} == refresh_stall_timeout.zero(),
+      refresh_stall_timeout % minutes{1} == std::chrono::seconds::zero(),
       "the stall is told in whole minutes");
   const auto n =
       std::chrono::duration_cast<minutes>(refresh_stall_timeout).count();

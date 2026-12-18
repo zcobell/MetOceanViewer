@@ -147,9 +147,11 @@ RefreshStart CatalogRefresher::join(Slot<P>& s, RefreshTrigger trigger) {
   if (s.stopping) {
     return RefreshStart::stopping;
   }
-  if (trigger == RefreshTrigger::requested and
-      s.state.running->trigger != RefreshTrigger::requested) {
-    s.state.running->trigger = RefreshTrigger::requested;
+  // Called only while running.
+  std::optional<RefreshRunning>& running = s.state.running;
+  if (trigger == RefreshTrigger::requested and running.has_value() and
+      running->trigger != RefreshTrigger::requested) {
+    running->trigger = RefreshTrigger::requested;
     Q_EMIT changed();
   }
   return RefreshStart::joined;

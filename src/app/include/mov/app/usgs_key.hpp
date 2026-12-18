@@ -26,6 +26,15 @@ using UsgsKeySink = std::function<void(providers::ApiKey key)>;
 /// found goes to `on_key`, on the GUI thread, whenever it is found: before
 /// the step ends, or after (a keychain that answers late). The call itself
 /// must not block: it starts the read and returns.
+///
+/// W-K's loader plugs in as the composition's step, which holds the
+/// UsgsKeyLoad (its `control`) for the session; the startup does not use
+/// its `answer`:
+///
+///     [&](UsgsKeySink on_key) {
+///       load = load_usgs_key(store, timers, context, bound, std::move(on_key));
+///       return load.ended;
+///     }
 using UsgsKeyStep = std::function<QFuture<void>(UsgsKeySink on_key)>;
 
 /// The sink of `network`, which outlives it.

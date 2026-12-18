@@ -201,9 +201,8 @@ TEST_CASE("the body's bytes are reported as they arrive, before the completion",
         ++reads;
       });
   REQUIRE(mov::test::drive_until([&] { return got.has_value(); }, 60s));
-  REQUIRE(got.has_value());
-  CHECK(body(*got) == text);
-  CHECK(reads > 1);
+  CHECK(body(got.value_or(Completion{fetch::TransportErrc::other})) == text);
+  CHECK(reads > 1U);
   CHECK(received <= static_cast<std::uint64_t>(text.size()));
   CHECK(received > 0);
   CHECK(not after_done);
