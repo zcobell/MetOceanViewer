@@ -3,7 +3,8 @@
 
 # mov_app: the application's state and orchestration on Qt Core
 # (docs/gui-design.md §3, §4): AppState and the view-models, AppServices,
-# the clock and timers, settings, the netCDF queue, toasts and messages.
+# the clock and timers, settings, secrets, the netCDF queue, toasts and
+# messages.
 # It links none of the Qt modules of MOV_LAYER_app_QT_FORBIDDEN (Gui, Qml,
 # Quick, ...) and includes by module path only those of
 # MOV_LAYER_app_QT_ALLOWED (Core, Concurrent; the app_qt_includes test),
@@ -13,6 +14,12 @@
 # Built with the Qt layers (MOV_ENABLE_QT).
 
 find_package(Qt6 REQUIRED COMPONENTS Core Concurrent)
+# QtKeychain (vcpkg.json feature "gui", overlay port cmake/vcpkg-ports/
+# qtkeychain): SecretStore's platform keychain (docs/gui-design.md §4.12).
+# Static and private: qt_keychain.cpp alone uses it, and only the detail
+# header detail/qt_keychain.hpp (for app's tests) names it. On Linux it
+# links Qt6::DBus, which app's link rule allows.
+find_package(Qt6Keychain CONFIG REQUIRED)
 mov_add_module(
     app
     SOURCES
@@ -20,14 +27,20 @@ mov_add_module(
         app_state.cpp
         appearance.cpp
         clock.cpp
+        keychain_thread.cpp
+        mapbox_token.cpp
         netcdf_queue.cpp
+        no_keychain.cpp
         notification_list_model.cpp
+        qt_keychain.cpp
+        secret_store.cpp
         settings_file.cpp
         settings_store.cpp
         settings_toasts.cpp
         settings_writer.cpp
         timer.cpp
         to_message.cpp
+        usgs_key.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
         include/mov/app/app_state.hpp
@@ -38,7 +51,7 @@ mov_add_module(
         include/mov/app/settings_writer.hpp
         include/mov/app/toast.hpp
     PUBLIC_LINK mov::providers mov::view Qt6::Core
-    PRIVATE_LINK Qt6::Concurrent
+    PRIVATE_LINK Qt6::Concurrent Qt6Keychain::Qt6Keychain
 )
 # The metatypes of app's Q_OBJECTs and Q_GADGETs, for the QML type registrar
 # of a module that links mov_app (QML_FOREIGN; docs/gui-design.md §3.2).

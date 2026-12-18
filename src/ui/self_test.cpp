@@ -242,6 +242,9 @@ SelfTestMode self_test_mode(const QStringList& arguments) {
   if (arguments.contains(QStringLiteral("--self-test=render"))) {
     return SelfTestMode::render;
   }
+  if (arguments.contains(QStringLiteral("--self-test=keychain"))) {
+    return SelfTestMode::keychain;
+  }
   if (arguments.contains(QStringLiteral("--self-test"))) {
     return SelfTestMode::basic;
   }

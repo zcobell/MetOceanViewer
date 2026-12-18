@@ -12,6 +12,7 @@
 #include <optional>
 #include <utility>
 
+#include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
@@ -45,14 +46,17 @@ AppServicesOptions AppServicesOptions::for_user() {
       .settings_file = QFileInfo{dir}.filesystemFilePath() / "settings.ini",
       .cache_dir = providers::CatalogStore::default_cache_dir(),
       .transport = make_qnam_transport,
+      .secrets = SecretStoreOptions::for_user(),
   };
 }
 
 AppServicesOptions AppServicesOptions::in_directory(
     const std::filesystem::path& dir) {
-  return AppServicesOptions{.settings_file = dir / "settings.ini",
-                            .cache_dir = dir / "stations",
-                            .transport = make_qnam_transport};
+  return AppServicesOptions{
+      .settings_file = dir / "settings.ini",
+      .cache_dir = dir / "stations",
+      .transport = make_qnam_transport,
+      .secrets = SecretStoreOptions::files_only(dir / "secrets")};
 }
 
 AppServices::AppServices(AppServicesOptions options)
@@ -64,6 +68,7 @@ AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
       settings_writer_{settings_store_, timer_source_, options.settings_file,
                        settings_report_.clean() ? std::optional{read.settings}
                                                 : std::nullopt},
+      secrets_{std::move(options.secrets)},
       network_{providers::NetworkOptions{.clock_start = clock_.now()},
                make_transport(options)},
       catalogs_{network_, std::move(options.cache_dir)},

@@ -162,6 +162,11 @@ jobs:
       - name: Test
         id: test
         run: ctest --preset ${{ matrix.preset }}
+        env:
+          # The keychain test's real case (tests/app/test_keychain_backend.cpp)
+          # writes a test entry to the runner's Credential Manager; nowhere
+          # else is a real keychain touched.
+          MOV_TEST_REAL_KEYCHAIN: ${{ runner.os == 'Windows' && '1' || '' }}
 
       # Failed tests as one annotation, readable through the public API.
       - name: Report failed tests

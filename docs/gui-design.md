@@ -251,8 +251,9 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
 - `mov_add_module(view …)`, Qt-free, under the 90 % gate of `src/core`, `src/io` and
   `src/fetch`.
 - `mov_add_module(app … PUBLIC_LINK mov::providers mov::view Qt6::Core PRIVATE_LINK
-  Qt6::Concurrent qt6keychain)`. App tests construct a `QCoreApplication` and link only Qt
-  Core and Concurrent.
+  Qt6::Concurrent Qt6Keychain::Qt6Keychain)`. App tests construct a `QCoreApplication` and
+  link only Qt Core and Concurrent (and QtKeychain, for the keychain tests of §4.12).
+  QtKeychain links Qt DBus on Linux, which the link rule below allows.
 - **Link rule.** `Layering.cmake` gains a per-layer list of forbidden Qt modules, matched
   like the existing tokens: `MOV_LAYER_app_QT_FORBIDDEN Gui Qml QmlIntegration Quick
   QuickControls2 QuickTemplates2 Location Positioning Widgets Graphs`. Each pattern is
@@ -305,6 +306,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
 | global pool | payload builds, display derivation of fetched series, search (if G11's measurement says so), sprite encoding and writes, catalog reads and settles inside providers |
 | netCDF queue (`SerialQueue`) | `io::detect_file` and every netCDF read; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
 | settings queue (`SerialQueue`) | `QSettings` writes and `sync()` |
+| keychain thread (a `QThread` with its own event loop, one per process) | every QtKeychain job and the plain-text fallback's file I/O (§4.12) |
 | render thread | MapLibre (style changes applied during sync), shaders, watchdog timestamps (§6.5) |
 
 Values cross threads by move. Shared immutable data crosses as `shared_ptr<const T>`: catalogs,
@@ -386,6 +388,10 @@ states the order; this is the same list:
    is unbounded then; accepted for now.
 4. **The settings queue joins** (`OnDestroy::drain`): it runs the final write, then returns.
    Nothing cancels that write.
+5. **The keychain thread stops** in `~QCoreApplication` (`qAddPostRoutine`), after
+   `AppServices` is gone: its queue drains for at most 2 s, the join waits at most 2 s more,
+   and what is left is cancelled; a thread inside a blocking keychain call is left running
+   (§4.12). The `SecretStore` member has nothing to stop.
 
 **Blocking and the house rule.** D87's settings read in `main()` is the one blocking I/O while
 the app runs. The queue joins happen in teardown, after the event loop has returned, with no
@@ -395,6 +401,10 @@ rule. The `no_blocking_calls` gate (`cmake/CheckBlockingCalls.cmake`) still pass
   `QFutureSynchronizer` and the like at any call site in `src/` and `tests/`;
 - the join is the implicit destructor of the `QThreadPool` member, so no such call site
   exists in `providers`, `app` or `ui`.
+- one call site is allowed: the keychain thread's join (§4.12), a `QThread::wait()` on the
+  line of `src/app/keychain_thread.cpp` marked `// gate: thread-join` (the gate fails
+  unless exactly one line there is marked). It runs in `~QCoreApplication`, after the
+  event loop has returned, with a deadline: at most 4 s with the queue's drain.
 
 Consumers of a queue's future attach `then(context, …)` or `then(QtFuture::Launch::Async, …)`
 and never cancel through a chain: they stop the task with its `TaskStop`.
@@ -630,13 +640,15 @@ No network request is made before the window is shown (P14):
 2. **`CatalogStartup::start()`, on first exposure:**
    - Runs `CatalogStore::load<P>()` for the three providers. Each result goes to the pool for
      `view::build_station_payload` (§5.2) and is installed on the GUI thread.
-   - Starts the keychain read, bounded by a 5 s timer.
+   - Starts the keychain read (`load_usgs_key`, §4.12), bounded by a 5 s timer, its key
+     going to a sink that calls `Network::set_usgs_key`.
    - Reports what the load left behind. `Loaded::cache_error`, when the cache could not be
      read and the snapshot is used, is logged and shown under Settings › Data sources. The
      load's warnings are logged and counted there. Neither raises a toast.
-3. **`QtFuture::whenAll`** over the three installs and the keychain outcome (key, none or
-   timed out). Then:
-   - `set_usgs_key`;
+3. **`QtFuture::whenAll`** over the three installs and the key step's end
+   (`load_usgs_key`'s `ended`: at the answer or at 5 s). The key reached `set_usgs_key`
+   through the sink already if one was found in time; one found later goes there when it
+   comes (decision 95, §4.12). Then:
    - for each catalog that `io::is_stale` (30 days), one background `refresh<P>`. The
      CO-OPS one carries the datum tables forward (decision 89,
      `docs/providers-design.md` §6.7): about 330 to 370 requests, a little over a minute
@@ -915,6 +927,169 @@ bound) and `ReleaseCheck`. No test depends on wall time.
     releases page (PD §6.8).
 
 The first-run card says the check is on and links to the setting (D76).
+
+### 4.12 Secrets (W-K)
+
+**`SecretStore`** (app, Qt Core plus QtKeychain; `AppServices::secrets()`) keeps the USGS
+key and the Mapbox token. `AppServicesOptions::for_user()` gives it the platform's keychain
+(`SecretStoreOptions::for_user`); `in_directory()` gives it none
+(`SecretStoreOptions::files_only`) and a `secrets/` directory, so the render self-test and
+the tests never reach the user's keychain. The API is typed: `write_usgs_key` takes a
+`providers::ApiKey`, `write_mapbox_token` an `app::MapboxToken` (trimmed printable ASCII,
+at most 1,024 bytes), both validated before they reach the store; `read_usgs_key` and
+`read_mapbox_token` give back the type, in a `StoredSecret<T>` (the value if any, where it
+is kept, and `plain_copy_left`), or `StoredSecretInvalid` when what is stored is not one
+(written by something else; it is not deleted). The untyped text (`detail::Secret`) and the
+keychain interface (`detail::Keychain`) are private to the store. The keychain write is the
+second place that calls `ApiKey::reveal()` (PD §8).
+
+Each operation returns at once a `SecretTask<T>`: its `QFuture` and a `SecretControl`.
+`stage()` says whether it waits behind another keychain job (`queued`, which the Settings
+page shows), runs, or is over. `cancel()` finishes the future cancelled at once; a queued
+operation then never runs, a started one runs on (a started keychain job is never deleted)
+and its answer is dropped, so a write cancelled then may still reach the keychain. Each
+operation has its own error variant: a read's `SecretReadError` (`KeychainRefused`,
+`KeychainFailed`, `io::KeyFileError` from the fallback file's checks,
+`StoredSecretInvalid`), a write's `SecretWriteError` (`KeychainRefused`, `KeychainFailed`,
+`io::FileError`, `NoFallbackDirectory`), a removal's `SecretRemoveError` (`KeychainRefused`,
+`KeychainFailed`, `io::FileError`). `KeychainFailed` means the keychain answered with an
+error. A write that succeeded with something left undone says so in `SecretWritten`:
+`plain_copy_left` (in the keychain, but the old plain-text file could not be removed) or
+`not_durable` (in the file, but the directory's fsync after the rename failed).
+
+**Policy (decisions 35 and 94).** The service is `io.github.zcobell.metoceanviewer`, the
+accounts `usgs-api-key` and `mapbox-token`; the fallback files have the account's name in
+`AppLocalDataLocation`. With no usable directory there (empty or relative), there is no
+fallback: a write that would use it fails with `NoFallbackDirectory`. The plain-text file is
+used only while **no keychain backend exists**, and never once the keychain has answered
+(ok or not found) since the store was made (an atomic flag, shared by the store's copies; the
+application has one store, so in effect since the process started). Any other keychain
+error saves nothing and is reported; the user can retry.
+
+| Keychain answer | read | write | remove |
+|---|---|---|---|
+| ok | the keychain's value; a plain-text file left over is removed (`plain_copy_left` if that fails) | the keychain has it; the plain-text file is removed (`plain_copy_left` if that fails) | the file is removed too |
+| not found | the file's value, if one is left from a time without a keychain | `KeychainFailed` | the file is removed |
+| unavailable, and the keychain never answered | the file's | the file, created owner-only (`io::write_key_file`, 0600, atomic) | the file is removed |
+| unavailable after it answered | `KeychainFailed` | `KeychainFailed`; no file written | the file is removed; `KeychainFailed` |
+| refused | `KeychainRefused` | `KeychainRefused`; no file written | the file is removed; the refusal is reported |
+| failed | `KeychainFailed` | `KeychainFailed`; no file written | the file is removed; the failure is reported |
+
+"Unavailable" (`detail::keychain_status`, constexpr and pinned by `static_assert`s):
+QtKeychain's `NoBackendAvailable` and `NotImplemented`; and, on Linux only, `OtherError`
+whose message says no Secret Service could be reached at all: no session bus (GIO's "Could
+not connect: ..." or "Cannot autolaunch D-Bus ..."), or nothing on the bus owns
+`org.freedesktop.secrets` (D-Bus's `ServiceUnknown` or `NameHasNoOwner`). Every other
+`OtherError`, and every `OtherError` on macOS and Windows, is failed. GIO's two messages are
+translated under a non-English GLib locale; there a missing bus is failed (nothing saved),
+not unavailable. `AccessDenied` and `AccessDeniedByUser` are refused; `CouldNotDeleteEntry`
+failed. The file is read with the CLI's checks (`io::read_key_file`): a regular file of at
+most 4 KiB that, on POSIX, only its owner can read or write. A write also removes the
+`.mov-*.tmp` files more than a minute old that an interrupted write left in the directory.
+
+**Memory.** A secret is not wiped from memory: `std::string` and `QString` copies of it live
+on the heap until they are freed and reused, and a core dump can contain them. Accepted: the
+USGS key and the Mapbox token are rate-limit tokens, not credentials that guard the user's
+data.
+
+**Does a keychain call block the calling thread?** Read from QtKeychain 0.18.0's sources
+(`keychain_apple.mm`, `keychain_win.cpp`, `keychain_unix.cpp`, `libsecret.cpp`,
+`keychain.cpp`), and for Linux run in the container (the tests below):
+
+| Backend | What a job does | Blocks the caller? |
+|---|---|---|
+| macOS Keychain | `SecItem*` on a GCD queue; the result is queued to the main thread | No. A prompt (the legacy keychain asks when the app's signature changes) waits on the GCD thread. Not run here. |
+| Windows Credential Manager | `CredReadW`/`CredWriteW` on the calling thread, `finished` emitted synchronously | Yes, for an RPC to the credential service. |
+| Linux, libsecret (GNOME, KeePassXC, …) | asynchronous; callbacks on the thread's GMainContext | The first job of the process picks the backend: `QDBusConnection::sessionBus()` connects synchronously, and without libsecret (or on KDE) each of kwalletd6 and kwalletd5 gets a synchronous D-Bus ping with a 25 s timeout. Worst case: over 50 s. |
+| Linux, KWallet | `QDBusPendingCallWatcher` | No, but the wallet's open waits for the user to unlock it, without a timeout. |
+
+So Windows and Linux can block the thread that starts a job, and KWallet can hold a job for
+as long as the user does not unlock. Every job, and every access to the fallback file, runs
+on the **keychain thread** (`mov/app/detail/keychain_thread.hpp`): a `QThread` with its own
+event loop, never the GUI thread. Its queue runs one task at a time, in the order posted, so
+a job waiting for an unlock holds every later one (`stage()` says `queued`; callers bound
+their wait, below). There is one per process, because QtKeychain's job queue is a
+process-wide singleton created on the thread of the first job: a second thread would leave
+the queue on a finished thread, and every later job would hang. The QtKeychain backend ends
+the process (`qFatal`) if a job is made anywhere else. A job is a child of an object on that
+thread; its `finished` is connected with the job as context, so macOS's main-thread emission
+is queued back.
+
+**Teardown.** `AppServices` stops nothing for it. The thread starts with the first operation
+and stops in `~QCoreApplication` (`qAddPostRoutine`), after `AppServices` is gone:
+1. no operation is queued from then on (each finishes cancelled at once);
+2. the queued tasks run on, in order, until the queue is empty or 2 s have passed;
+3. the join waits at most 2 s more (`QThread::wait` with a deadline, the one marked join of
+   the `no_blocking_calls` gate, §3.4). A thread still inside a blocking keychain call is
+   left running, never destroyed, with a warning in the log, and told to quit: it ends
+   when the call returns, running nothing more;
+4. every task not finished is abandoned: its future finishes cancelled.
+
+So quitting waits at most 4 s for the keychain. What can be dropped: a write still queued
+after the drain bound, and the answer of a job still running. A write abandoned while its
+job ran may have reached the keychain, or not; nothing tells the user, who sees the key
+missing at the next start. If the `QCoreApplication` is never destroyed, the thread is left
+running at exit, not destroyed.
+
+**Bounded waits.** `bounded(future, timers, context, bound)` (`mov/app/within.hpp`), on the
+calling thread (`context` must live there), gives a `Bounded<T>`: `within_bound` finishes
+with the answer or `TimedOut` when the bound passes first, and `answer` with the answer
+whenever it comes. A cancelled operation cancels both at once; the context's end cancels
+both. Any caller of the store can use it.
+
+**At startup** `load_usgs_key(store, timers, context, 5s, on_key)` is `bounded` over
+`read_usgs_key` and returns a `UsgsKeyLoad`: `ended`, the key step's end, which finishes at
+the answer or at the bound, whichever comes first; `answer`, the read's answer whenever it
+comes; and the read's `control`. Both carry a `UsgsKeyOutcome`, the five-way outcome the
+Settings page shows: found (with the storage), absent, unusable (stored but not a key),
+failed (with the `SecretReadError`), or timed out (`ended` only). A key goes to `on_key`
+whenever it is found, in time (before `ended` finishes) or after the bound (decision 95). So
+G6's `CatalogStartup` (§4.5) does not own the key: its seam takes `on_key` (a sink that calls
+`Network::set_usgs_key`) and waits for `ended` with its other startup work, never longer
+than the bound. A late key reaches the Network for the requests that follow. Cancelling the
+read, or the context's end, cancels both futures at once, and `on_key` is not called after.
+Whichever of W-K and G6 merges second wires it in (the snippet in `usgs_key.hpp`).
+
+**Tests** (`tests/app/test_secret_store.cpp`, `test_keychain_backend.cpp`,
+`keychain_teardown.cpp`):
+- the policy over a fake keychain (`tests/app/fake_keychain.hpp`) on the real keychain
+  thread: each row of the table, each call on the keychain thread, the plain copy removed
+  (and a copy that cannot be removed reported as `plain_copy_left`), no fallback directory,
+  a stored value that is not a key;
+- decision 94: a keychain that answered and then says unavailable writes no file;
+- the queue: a keychain call that blocks its thread (spinning) while `read_usgs_key()`
+  returns, a timer of the calling thread fires and a second operation returns `queued`,
+  then both settle in order; three operations in order, a queued one cancelled (it never
+  reaches the keychain), a running one cancelled (its answer dropped, the next runs);
+- the fallback file: created 0600 (also under umask 0277, over a 0644 file, and when the
+  directory's fsync fails: written, `not_durable`, in io), a file others can read or write
+  refused, a directory that cannot be made, stale temporary files swept;
+- `bounded` with `ManualTime`: in time, late (the answer still delivered), the work
+  cancelled (both at once), the context's end; `load_usgs_key`'s outcomes and its sink (the
+  key there before `ended` in time), the step ending at 5,000 ms (not 4,999) with the late
+  key still reaching `set_usgs_key` and a USGS request through the sink, a cancel and the
+  context's end (nothing reaches the sink after);
+- the stop (`keychain_teardown.cpp`, its own `main`, two runs): a job the keychain never
+  answers and one queued behind it, then the `QCoreApplication` destroyed: both futures
+  cancelled, the queued job never run, a later operation cancelled at once; and a job
+  blocking the thread, which is left running with a warning;
+- no secret in any Qt message, from any thread, through each path;
+- the real QtKeychain on Linux, three times: with no session bus (unavailable, so the
+  file, for real; its message pinned), on a private bus without a Secret Service (nothing
+  to activate: unavailable, the file), and against gnome-keyring's Secret Service on a
+  private bus in a scratch home (`tests/app/with_private_keyring.sh`, which checks that the
+  service's owner is the daemon it started). Neither reaches the user's keychain; the real
+  case uses the service `io.github.zcobell.metoceanviewer.tests`, runs on Windows against
+  the Credential Manager when `MOV_TEST_REAL_KEYCHAIN=1` (CI's Windows job), and skips on
+  macOS, where a test binary's access may prompt. CI's Linux jobs and the dev image set
+  `MOV_REQUIRE_PRIVATE_KEYRING=1`, so the private-bus runs fail instead of skipping when
+  their tools are missing;
+- `metoceanviewer --self-test=keychain` (a write, read and removal under the test service,
+  failing unless the keychain itself answered), in the build tree and from the AppImage
+  (`packaging/smoke-test.sh`), both on a private Secret Service.
+
+Not run here: macOS and Windows (built only by CI; xwin's clang-cl builds the Windows path),
+KWallet, and a keychain that prompts.
 
 ---
 
@@ -1883,7 +2058,7 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 | HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
 | Screen readers unverified | Accessibility tree tested; reader passes in Phase 6 |
-| The keychain may block or prompt on the GUI thread | W-K checks each backend; its own thread if needed; a 5 s bound at startup |
+| The keychain may block or prompt on the GUI thread | W-K checked each backend (§4.12): Windows and Linux block the calling thread, so every job runs on the keychain thread; `load_usgs_key` ends the startup's key step within 5 s and hands a later key to its sink when it comes (D95) |
 | qmllint and `QML_FOREIGN`: a type the lint cannot see makes every access a warning, and the gate is zero warnings | G0 proves the pattern first |
 | GC adds about 1,000 `datums.json` requests to each CO-OPS refresh | Measured in GC; refresh is background and once per 30 days |
 | D69 forces our own line renderer | Phase 5's chart model and overlays are renderer-agnostic (D67) |

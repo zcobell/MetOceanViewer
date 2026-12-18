@@ -25,21 +25,22 @@ if(NOT MOV_MAPLIBRE_QT_VERSION VERSION_EQUAL Qt6_VERSION)
     )
 endif()
 
-# MSVC: the port builds QMapLibre in release only, linked to release Qt. A
-# Debug app links Qt's debug DLLs (Qt6Cored.dll ...) and the debug CRT, so one
-# process would hold two QtCores and two CRTs. Reject it here instead.
+# MSVC: the ports build QMapLibre and QtKeychain (cmake/vcpkg-ports/) in
+# release only, linked to release Qt. A Debug app links Qt's debug DLLs
+# (Qt6Cored.dll ...) and the debug CRT, so one process would hold two QtCores
+# and two CRTs. Reject it here instead.
 if(MSVC)
     if(CMAKE_CONFIGURATION_TYPES)
         message(
             FATAL_ERROR
-            "MOV_ENABLE_QT with MSVC needs a single-configuration generator (Ninja): MapLibre Native Qt is "
-            "release-only, and a Debug configuration would mix debug and release Qt and CRTs."
+            "MOV_ENABLE_QT with MSVC needs a single-configuration generator (Ninja): MapLibre Native Qt and "
+            "QtKeychain are release-only, and a Debug configuration would mix debug and release Qt and CRTs."
         )
     elseif(CMAKE_BUILD_TYPE STREQUAL "Debug")
         message(
             FATAL_ERROR
             "MOV_ENABLE_QT with MSVC needs a release-type CMAKE_BUILD_TYPE (Release, RelWithDebInfo): "
-            "MapLibre Native Qt is release-only, and a Debug app would mix debug and release Qt and CRTs."
+            "MapLibre Native Qt and QtKeychain are release-only, and a Debug app would mix debug and release Qt and CRTs."
         )
     endif()
 endif()

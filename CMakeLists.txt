@@ -5,8 +5,8 @@
 cmake_minimum_required(VERSION 4.4)
 
 # The vcpkg toolchain installs the manifest during the first project() call,
-# so the features must be chosen before it. The Qt layers need the map
-# (vcpkg.json feature "gui": MapLibre Native Qt).
+# so the features must be chosen before it. The Qt layers need the map and
+# the keychain (vcpkg.json feature "gui": MapLibre Native Qt, QtKeychain).
 if(MOV_ENABLE_QT)
     list(APPEND VCPKG_MANIFEST_FEATURES gui)
 endif()
