@@ -421,10 +421,12 @@ TEST_CASE("The catalog refresh's toasts show whole titles in 800 px",
        {mov::app::RefreshOutcome{mov::app::RefreshAccepted{
             .stations = 17204, .previous = 17198, .write_error = {}}},
         mov::app::RefreshOutcome{mov::app::RefreshStalled{}}}) {
-    std::optional<mov::app::Toast> toast =
-        mov::app::refresh_toast("USGS", outcome);
-    REQUIRE(toast.has_value());
-    model.post(*std::move(toast));
+    if (std::optional<mov::app::Toast> toast =
+            mov::app::refresh_toast("USGS", outcome)) {
+      model.post(*std::move(toast));
+    } else {
+      FAIL("no toast for a refresh outcome that shows one");
+    }
   }
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
