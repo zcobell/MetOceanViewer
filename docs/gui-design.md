@@ -801,7 +801,7 @@ dispatch near those. Under the threaded render loop the frame intervals did not 
 stall in this round (round 0 saw one 77.5 ms frame in three runs), so the stall and dispatch
 columns are the ones that say how long input and timers wait. Built on the GUI thread, the
 layer would cost one 12–14 ms dispatch. These numbers cover neither MapLibre's parse of the
-new source nor a GPU; G7a measured the parse (§5.2: 42–88 ms for USGS on llvmpipe), GH2
+new source nor a GPU; G7a measured the parse (§5.2: a 38–101 ms sync for USGS on llvmpipe), GH2
 measures on a GPU. Moving the inflate off the GUI thread is a follow-up (§10).
 
 ### 4.6 Errors, messages, toasts
@@ -1414,44 +1414,62 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
 with the bundled catalogs and local one-color basemaps. Host: dev container, Release build
 (`release` preset with `MOV_ENABLE_QT=ON`), Xvfb 24-bit with Mesa llvmpipe (OpenGL), the
 threaded render loop, a 1280 × 800 window at ratio 1, Xeon E5-2696 v4, 20 threads,
-2026-12-18. Three runs; each cell is the range. "Sync" is the render thread's scene-graph
-synchronization, which the GUI thread waits for and in which the plugin applies style
-changes; "dispatch" is the GUI thread's longest event dispatch, which includes that wait.
+2026-12-18. Two runs; each cell is the range over them. The GUI frame intervals count idle
+gaps too. A third run, with `qt.scenegraph.time.renderloop` logging, is quoted only for the
+slow-pan diagnosis below. "Sync" is the render thread's scene-graph synchronization, which
+the GUI thread waits for and in which the plugin applies style changes. "Swap" is the render
+thread's buffer swap, where llvmpipe finishes its drawing. "Dispatch" is the GUI thread's
+longest event dispatch, the wait for the sync included. "Visible" is the time from a call to
+the swap of the first frame synchronized after it.
 
-| Phase | Frame interval max (ms) | Sync max (ms) | Longest dispatch (ms) |
-|---|---|---|---|
-| Startup install of the three layers (2 s) | 89–105 | 55–60 | 84–99 |
-| USGS reinstalled alone (16,902 features, 2.0 MB) | 53–100 | 42–88 | 44–88 |
-| CO-OPS reinstalled alone | 17–21 | 6–10 | 52–56 |
-| NDBC reinstalled alone | 20–24 | 8–13 | 9–14 |
-| Pan at zoom 11, every layer and glyph (4 s) | 13.1–14.5 (p95 11.9–12.5) | 2.3–2.9 | 3.1–3.3 |
-| The same, glyph layers hidden | 12.3–14.9 (p95 11.6–12.1) | 2.2–3.0 | 2.8–3.6 |
-| The same, every station layer hidden | 56.8–58.9 (p50 41–55) | 1.7–1.8 | 66.7–67.4 |
-| A type switched off and on, five times | 72–96 | 3.4–3.7 | 3.5–3.9 |
-| Theme switch: the style reloads, every source re-parsed | 56–64 | 50–58 | 50–58 |
+| Phase | GUI frame interval (ms) | Sync max (ms) | Swap max (ms) | Longest dispatch (ms) |
+|---|---|---|---|---|
+| Startup install of the three layers (2 s, 68 frames) | max 96–98; 5–6 over 50 ms | 57–60 | 78–81 | 91–93 |
+| USGS reinstalled, map idle (16,902 features, 2.0 MB; 20 runs) | max 48–112 | 38–101 | | 39–102 |
+| USGS reinstalled while panning (20 runs) | max 45–56 | 39–50 | | 39–50 |
+| CO-OPS or NDBC reinstalled (6 runs each) | max 16–21 | 6–10 | | 6–10 |
+| Pan at zoom 11, every layer and glyph (4 s, 375–389 frames) | p50 11.0–11.4, max 13.2–14.2 | 2.5–6.0 | 5–6 | 2.7–6.2 |
+| The same, glyph layers hidden (387–393 frames) | p50 10.9–11.2, max 12.5–13.8 | 2.0–2.7 | 5–7 | 2.1–2.8 |
+| The same, every station layer hidden (85–87 frames) | p50 40–53, max 57–72 | 1.8–1.9 | 55–70 | 51–66 |
+| Control: every source emptied, the layers shown | p50 40–51, max 63–78 | 2.0–2.1 | 61–76 | 57–72 |
+| Control: the station style cleared (basemap only) | p50 40–44, max 58–59 | 1.7–1.9 | 56–57 | 52–53 |
+| Every type switched off | p50 42–53, max 61–67 | 1.7–2.0 | 59–65 | 55–62 |
+| A type switched off and on (toggles 2–5) | max 12–24 | under 3 | | 2–3 |
+| Theme switch: the style reloads, every source re-parsed (one frame) | max 58–60 | 47–50 | 5 | 48–50 |
 
 - **Install.** The install call itself (signals, bindings, the plugin's copy of the text)
-  takes 0.1–0.9 ms; the cost is MapLibre's parse of the source in the next sync. The
-  dispatch column counts from the end of the previous phase: CO-OPS's 52–56 ms is the
-  frame that switched every type back on before it, not its install (sync 6–10 ms).
-- **USGS chunking: not done.** USGS's install frame is 53–100 ms, under the 100 ms rule, and
-  chunking would not shorten a theme switch, which re-adds every source in one sync.
-  On real hardware (GH2) the parse runs on a faster core; if GH2 measures it over 100 ms,
-  chunking is the remedy.
-- **Glyphs** cost nothing measurable while panning: the frame intervals with and without
-  them are the same within the runs' spread.
-- **Filter change.** The GUI thread spends under 4 ms; the slow frame (72–96 ms) is the
-  render thread re-placing the layer's features.
-- **Theme switch.** One 50–58 ms stall, the re-parse of every source.
+  takes 0.1–1.5 ms; the cost is MapLibre's parse of the source in the next sync. That sync
+  begins 5–6 ms after the call, so a new USGS source is visible 46–112 ms after it, and a
+  CO-OPS or NDBC one 16–21 ms after.
+- **USGS chunking: at the threshold, deferred to GH2.** With the map idle, 5 of the 20 USGS
+  reinstalls went over 100 ms (sync up to 101 ms, visible up to 112 ms); while panning, none
+  did (sync 39–50 ms). G7a builds no chunking; the owner decides after GH2 measures on real
+  hardware (§11). Chunking would not shorten a theme switch, which re-adds every source in
+  one sync.
+- **Glyphs.** Two alternating A/B rounds: with the glyphs, p50 11.0–11.4 ms and max
+  13.2–14.2 ms; without, p50 10.9–11.2 ms and max 12.5–13.8 ms. The glyph layers cost about
+  0.2–0.4 ms a frame at p50 on llvmpipe.
+- **Filter change.** A type switched off or on is visible 8–14 ms after the call (sync under
+  3 ms). The first toggle is left out: it follows the slow-pan phase.
+- **Theme switch.** One frame stalls for 48–50 ms, the re-parse of every source.
 - **Transcode.** `QString::toUtf8()` of the USGS GeoJSON (1,996,745 characters, all ASCII)
-  takes 0.23–0.25 ms (median of 7; CO-OPS and NDBC 0.02 ms). The plugin offers no way to
-  hand it UTF-8 (`SourceParameter`'s `data` is a `QString`, or a Qt resource path), and at
-  this cost there is no reason to look for one: the UTF-16 copy stays.
-- **Unexplained:** with every station layer hidden (by visibility, or by switching every
-  type off) panning drops to about 18 frames a second, and the GUI thread's
-  polish-and-sync dispatch takes about 67 ms while the sync itself is under 2 ms. The
-  station code does no per-frame work that differs between these phases, so the cost is in
-  the plugin or MapLibre. To be investigated with G7c's map work and checked in GH2 (§10).
+  takes 0.24–0.27 ms (median of 7, in each of three runs; CO-OPS and NDBC 0.02–0.03 ms). The
+  plugin offers no way to hand it UTF-8 (`SourceParameter`'s `data` is a `QString`, or a Qt
+  resource path), and at this cost there is no reason to look for one: the UTF-16 copy
+  stays.
+- **Slow pan with no station layer drawn.** Panning drops to about 20 frames a second with
+  the layers hidden, with every source empty, with every type off, and with the station
+  style cleared: the basemap alone is slow, so the station code is not the cause. The time
+  goes to the render thread's swap, 36–53 ms against 4 ms with the layers drawn (render-loop
+  log: `swap=36` and `swap=53`); the GUI thread's `blockedForSync` of 32–49 ms is its wait
+  for that swap. Why drawing the station layers makes llvmpipe's swap cheaper is
+  unexplained. GH2 repeats the pan with the basemap alone on a GPU; if it is slow there,
+  G7c takes it to the plugin with this bench's controls (§10).
+- **Unexplained:** the startup install's longest dispatch (91–93 ms) exceeds its longest
+  sync (57–60 ms), and its swap reaches 78–81 ms. And a GUI test that grabs a frame with no
+  station in view can get a blank one, in the window's color, without the basemap; the
+  GUI tests therefore choose views with a station in sight (`witness_for` in
+  `tests/ui/test_map_layers.cpp`).
 
 ### 5.3 Spatial index and picking
 
@@ -2443,17 +2461,17 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 |---|---|
 | Every frame number is from llvmpipe | GH1 and GH2 on real hardware; the frost watchdog; D67's renderer fallback |
 | `MapLibre.Location 4.0` is unreleased API at a pinned commit | Style parameters are used only in `ui`'s map QML; GUI tests exercise each parameter type, so a port bump that breaks one fails CI |
-| Style reloads (theme or basemap switch) re-parse every source | G7a measured one 50–58 ms stall on llvmpipe (§5.2); GH2 on real hardware; theme switches are rare |
+| Style reloads (theme or basemap switch) re-parse every source | G7a measured one 48–50 ms stall on llvmpipe (§5.2); GH2 on real hardware; theme switches are rare |
 | 6.11.3's `cancelChain` hang (QTBUG-151272; root cause found in GP, PD §6.4) | Rule 2 of §3.4, shown sufficient in GP; stress tests in GP and G10b |
-| Glyph symbols over 17,000 USGS circles | G7a: no measurable cost while panning on llvmpipe (§5.2); they start at zoom 9 (D99) |
-| Panning with every station layer hidden runs at about 18 frames a second on llvmpipe (G7a, §5.2), cause unknown | Investigate in G7c; GH2 checks it on real hardware |
+| Glyph symbols over 17,000 USGS circles | G7a: about 0.2–0.4 ms a frame at p50 while panning on llvmpipe (§5.2); they start at zoom 9 (D99) |
+| Panning with no station layer drawn runs at about 20 frames a second on llvmpipe, the basemap alone included (G7a, §5.2): the render thread's swap takes 36–53 ms | GH2 pans the basemap alone on a GPU; if it is slow there, G7c takes it to the plugin with the bench's controls |
 | The map plugin decodes the sprite PNGs on the GUI thread, at each path change and style reload | Three files of a few hundred bytes from the local cache (§3.4); handing it a `QImage` instead is an owner alternative (§11) |
 | HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
 | Screen readers unverified | Accessibility tree tested; reader passes in Phase 6 |
 | The keychain may block or prompt on the GUI thread | W-K checked each backend (§4.12): Windows and Linux block the calling thread, so every job runs on the keychain thread; `load_usgs_key` ends the startup's key step within 5 s and hands a later key to its sink when it comes (D95) |
 | Qt inflates a gzip reply on the GUI thread as `QnamTransport` reads it (G6's bench: the longest dispatch during a gzip USGS refresh, §4.5) | Follow-up, measured first: set `Accept-Encoding: gzip` explicitly so Qt does not inflate, inflate in the pool parse stage with `io::gunzip`, and move the body cap to `gunzip(max_out)`. A/B-measure the hitch with G6's bench before acting |
-| The UTF-16 copy of each layer's GeoJSON (`ProviderLayer::geojson`) is transcoded back to UTF-8 by the map | G7a: 0.25 ms for USGS (§5.2); kept |
+| The UTF-16 copy of each layer's GeoJSON (`ProviderLayer::geojson`) is transcoded back to UTF-8 by the map | G7a: 0.24–0.27 ms for USGS (§5.2); kept |
 | qmllint and `QML_FOREIGN`: a type the lint cannot see makes every access a warning, and the gate is zero warnings | G0 proves the pattern first |
 | GC adds about 1,000 `datums.json` requests to each CO-OPS refresh | Measured in GC; refresh is background and once per 30 days |
 | D69 forces our own line renderer | Phase 5's chart model and overlays are renderer-agnostic (D67) |
@@ -2468,8 +2486,9 @@ and fixed stations; and the CLI lists every type, with a `--type` filter. D98 an
 settled G7a's first two: the tile cache is 64–2,047 MiB, 1,024 by default, and the glyphs
 show from zoom 9. Open, from G7a's reviews:
 
-1. **USGS chunking.** USGS's install frame is at the 100 ms rule on llvmpipe, not clearly
-   under it (§5.2, Measured). G7a defers the call to GH2's measurement on real hardware:
+1. **USGS chunking.** USGS's install is at the 100 ms rule on llvmpipe: 5 of 20 idle
+   reinstalls went over it, none while panning (§5.2, Measured). G7a defers the call to
+   GH2's measurement on real hardware:
    split the USGS source into about 4,000-feature sources installed one per frame if GH2
    measures the install over 100 ms, or drop the rule's remedy. Chunking would not shorten
    a style reload, which re-adds every source in one sync.
