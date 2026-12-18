@@ -13,8 +13,12 @@
 //  - install: the three catalogs' layers installed at startup, each
 //    provider's install dispatch and the syncs around it (the USGS
 //    chunking decision: one install frame over 100 ms splits it);
-//  - pan_all, pan_circles, pan_none: the map panned at zoom 11 (glyphs
-//    shown) with every layer, with the glyph layers hidden, with no layer;
+//  - pan_all, pan_circles, pan_none, pan_types_off: the map panned at zoom
+//    11 (glyphs shown) with every layer, with the glyph layers hidden, with
+//    every station layer hidden by its visibility, and with every type
+//    switched off (filters and visibility, as the user would);
+//  - reinstall_<provider>: one provider's layer taken away and installed
+//    again, alone: the install call on the GUI thread and the syncs after;
 //  - filter: a type switched off and on;
 //  - theme: light to dark, which reloads the basemap and every layer;
 //  - transcode: QString::toUtf8() of each provider's GeoJSON, the copy the
@@ -59,6 +63,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
+#include "mov/app/provider_layer.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
@@ -266,17 +271,64 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
   }
   idle(500ms);
   pan_phase("pan_circles");
-  layers.set_shown(TypeSet{});
+  // Every station layer hidden by its visibility, the filters as they were.
+  const QStringList circle_layers{
+      QStringLiteral("coops-predictions"), QStringLiteral("usgs"),
+      QStringLiteral("ndbc"), QStringLiteral("coops-gauges")};
+  std::vector<QObject*> circles;
+  for (const QString& name : circle_layers) {
+    auto* const layer = window.findChild<QObject*>(name);
+    REQUIRE(layer != nullptr);
+    circles.push_back(layer);
+  }
+  const auto set_visibility = [](const std::vector<QObject*>& targets,
+                                 const QString& value) {
+    for (QObject* layer : targets) {
+      REQUIRE(QMetaObject::invokeMethod(
+          layer, "setLayoutProperty",
+          Q_ARG(QString, QStringLiteral("visibility")), Q_ARG(QVariant, value)));
+    }
+  };
+  set_visibility(circles, QStringLiteral("none"));
   idle(500ms);
   pan_phase("pan_none");
+  set_visibility(circles, QStringLiteral("visible"));
+  set_visibility(glyphs, QStringLiteral("visible"));
+  idle(500ms);
+  // Every type switched off, as a user would: filters and visibility.
+  layers.set_shown(TypeSet{});
+  idle(500ms);
+  pan_phase("pan_types_off");
   layers.set_shown(every_type);
-  for (QObject* layer : glyphs) {
-    REQUIRE(
-        QMetaObject::invokeMethod(layer, "setLayoutProperty",
-                                  Q_ARG(QString, QStringLiteral("visibility")),
-                                  Q_ARG(QVariant, QStringLiteral("visible"))));
-  }
   idle(1s);
+
+  // ---- each provider's install, alone ------------------------------------
+  // The layer taken away (its source emptied), then installed again: the
+  // install's own time on the GUI thread (signals, bindings, the plugin's
+  // copy of the text), then the frames and syncs of the 1.5 s after it,
+  // where MapLibre parses the source.
+  const auto reinstall = [&]<class P>(const std::string& provider) {
+    const mov::app::SharedLayer<P> kept = layers.layer<P>();
+    REQUIRE(kept != nullptr);
+    layers.install<P>(nullptr);
+    idle(1500ms);
+    const qint64 from = log.now();
+    const qint64 sync_from = syncs.now();
+    QElapsedTimer clock;
+    clock.start();
+    layers.install<P>(kept);
+    const double took =
+        Ms{std::chrono::nanoseconds{clock.nsecsElapsed()}}.count();
+    idle(1500ms);
+    std::cout << std::format(
+        "{{\"phase\":\"reinstall_{}\",\"install_call_ms\":{:.1f}}}\n",
+        provider, took);
+    log.report("reinstall_" + provider, from, log.now());
+    report_sync(syncs, "reinstall_" + provider, sync_from, syncs.now());
+  };
+  reinstall.operator()<mov::core::provider::Coops>("coops");
+  reinstall.operator()<mov::core::provider::Usgs>("usgs");
+  reinstall.operator()<mov::core::provider::Ndbc>("ndbc");
 
   // ---- a type switched off and on: filters and visibility ---------------
   {

@@ -788,7 +788,8 @@ dispatch near those. Under the threaded render loop the frame intervals did not 
 stall in this round (round 0 saw one 77.5 ms frame in three runs), so the stall and dispatch
 columns are the ones that say how long input and timers wait. Built on the GUI thread, the
 layer would cost one 12–14 ms dispatch. These numbers cover neither MapLibre's parse of the
-new source nor a GPU (G7a, GH2). Moving the inflate off the GUI thread is a follow-up (§10).
+new source nor a GPU; G7a measured the parse (§5.2: 42–88 ms for USGS on llvmpipe), GH2
+measures on a GPU. Moving the inflate off the GUI thread is a follow-up (§10).
 
 ### 4.6 Errors, messages, toasts
 
@@ -1318,7 +1319,7 @@ pick ranks layers by it (§5.3).
 |---|---|---|
 | 1 | project stations | symbol: hollow rounded square in the layer's palette color |
 | 2 | CO-OPS predictions | circle: `Tokens.coops` outline, no fill |
-| 3 | USGS | circle in `Tokens.usgs`, white stroke, opacity from `active`; glyph symbol from zoom 8 |
+| 3 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 |
 | 4 | NDBC | as USGS, in `Tokens.ndbc` |
 | 5 | CO-OPS gauges | as USGS, in `Tokens.coops` |
 | 6 | hover | one-feature source, ring |
@@ -1356,6 +1357,70 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
 `css(color)` writes `rgba(r, g, b, a)`.
 
 **No clustering** (D64). Circles shrink with zoom through the radius table.
+
+**As built (G7a).**
+- **Glue.** `src/ui/map/` (`mov_ui_map`, part of `ui`): `StationStyle` builds every
+  expression from `view`'s tables (`css()`, `layer_filter`, the circle and glyph layouts and
+  paints) and `GlyphSprite` draws the sprites (§5.5). `StationMapStyle.qml` is the
+  `MapLibre.style` of the `MapView`: the three `SourceParameter`s bound to `StationLayers`'
+  GeoJSON (an empty FeatureCollection until a layer is installed, because the plugin never
+  re-adds a layer whose source was missing), the images, the layers in the order above and
+  their filters. The plugin re-applies all of them, in that order, whenever the basemap's
+  style loads.
+- **Markers** (the approved mockup, A2): a circle whose `circle-radius` plus its stroke is
+  `view`'s radius, so picking (§5.3) sees what is drawn; the stroke is 1 px (1.5 px for the
+  prediction ring) below zoom 9 and 2 px from it. A USGS site that is not current is drawn
+  at 0.45 opacity. The radius table grew above zoom 8 to the mockup's 22 px marker (radius
+  9 at zoom 9, 11 at 12, 12 from 16; predictions 7, 8.5, 9.5); at zoom 8 and below it is
+  unchanged.
+- **Glyphs.** The provider's Material Symbol (`waves`, `water_drop`, `sailing`) in
+  `Tokens.textOnAccent`, a 13 px sprite drawn at 10 px at zoom 9 and full size from zoom 12.
+  They start at zoom 9, not 8: at zoom 8 the marker is 10 px across and a glyph does not
+  fit in it. The glyph layers filter like their circles.
+- **Not built here:** project layers (G13), hover and selection (G7b).
+
+**Measured (G7a).** `tests/ui/bench_map_layers.cpp`, a hidden benchmark: the main window
+with the bundled catalogs and local one-color basemaps. Host: dev container, Release build
+(`release` preset with `MOV_ENABLE_QT=ON`), Xvfb 24-bit with Mesa llvmpipe (OpenGL), the
+threaded render loop, a 1280 × 800 window at ratio 1, Xeon E5-2696 v4, 20 threads,
+2026-12-18. Three runs; each cell is the range. "Sync" is the render thread's scene-graph
+synchronization, which the GUI thread waits for and in which the plugin applies style
+changes; "dispatch" is the GUI thread's longest event dispatch, which includes that wait.
+
+| Phase | Frame interval max (ms) | Sync max (ms) | Longest dispatch (ms) |
+|---|---|---|---|
+| Startup install of the three layers (2 s) | 89–105 | 55–60 | 84–99 |
+| USGS reinstalled alone (16,902 features, 2.0 MB) | 53–100 | 42–88 | 44–88 |
+| CO-OPS reinstalled alone | 17–21 | 6–10 | 52–56 |
+| NDBC reinstalled alone | 20–24 | 8–13 | 9–14 |
+| Pan at zoom 11, every layer and glyph (4 s) | 13.1–14.5 (p95 11.9–12.5) | 2.3–2.9 | 3.1–3.3 |
+| The same, glyph layers hidden | 12.3–14.9 (p95 11.6–12.1) | 2.2–3.0 | 2.8–3.6 |
+| The same, every station layer hidden | 56.8–58.9 (p50 41–55) | 1.7–1.8 | 66.7–67.4 |
+| A type switched off and on, five times | 72–96 | 3.4–3.7 | 3.5–3.9 |
+| Theme switch: the style reloads, every source re-parsed | 56–64 | 50–58 | 50–58 |
+
+- **Install.** The install call itself (signals, bindings, the plugin's copy of the text)
+  takes 0.1–0.9 ms; the cost is MapLibre's parse of the source in the next sync. The
+  dispatch column counts from the end of the previous phase: CO-OPS's 52–56 ms is the
+  frame that switched every type back on before it, not its install (sync 6–10 ms).
+- **USGS chunking: not done.** USGS's install frame is 53–100 ms, under the 100 ms rule, and
+  chunking would not shorten a theme switch, which re-adds every source in one sync.
+  On real hardware (GH2) the parse runs on a faster core; if GH2 measures it over 100 ms,
+  chunking is the remedy.
+- **Glyphs** cost nothing measurable while panning: the frame intervals with and without
+  them are the same within the runs' spread.
+- **Filter change.** The GUI thread spends under 4 ms; the slow frame (72–96 ms) is the
+  render thread re-placing the layer's features.
+- **Theme switch.** One 50–58 ms stall, the re-parse of every source.
+- **Transcode.** `QString::toUtf8()` of the USGS GeoJSON (1,996,745 characters, all ASCII)
+  takes 0.23–0.25 ms (median of 7; CO-OPS and NDBC 0.02 ms). The plugin offers no way to
+  hand it UTF-8 (`SourceParameter`'s `data` is a `QString`, or a Qt resource path), and at
+  this cost there is no reason to look for one: the UTF-16 copy stays.
+- **Unexplained:** with every station layer hidden (by visibility, or by switching every
+  type off) panning drops to about 18 frames a second, and the GUI thread's
+  polish-and-sync dispatch takes about 67 ms while the sync itself is under 2 ms. The
+  station code does no per-frame work that differs between these phases, so the cost is in
+  the plugin or MapLibre. To be investigated with G7c's map work and checked in GH2 (§10).
 
 ### 5.3 Spatial index and picking
 
@@ -2078,7 +2143,7 @@ reviewers listed.
 - Measured: frame hitches during a background USGS refresh.
 - Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin.
 
-**G7a — map layers.** M (3.5).
+**G7a — map layers.** M (3.5). Done; as built and measured: §5.1, §5.2, §5.5.
 - Sources, style layers and filters, `css()`, `SpriteAtlas`, basemaps per theme with the
   override, tile-cache and client parameters.
 - Tests: GUI pixels for markers and type switches; sprite files at DPR 1 and 2 (offscreen,
@@ -2253,15 +2318,16 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 |---|---|
 | Every frame number is from llvmpipe | GH1 and GH2 on real hardware; the frost watchdog; D67's renderer fallback |
 | `MapLibre.Location 4.0` is unreleased API at a pinned commit | Style parameters are used only in `ui`'s map QML; GUI tests exercise each parameter type, so a port bump that breaks one fails CI |
-| Style reloads (theme or basemap switch) re-parse every source | Measured in G7a on llvmpipe and in GH2 on real hardware; theme switches are rare; chunking considered in G7a |
+| Style reloads (theme or basemap switch) re-parse every source | G7a measured one 50–58 ms stall on llvmpipe (§5.2); GH2 on real hardware; theme switches are rare |
 | 6.11.3's `cancelChain` hang (QTBUG-151272; root cause found in GP, PD §6.4) | Rule 2 of §3.4, shown sufficient in GP; stress tests in GP and G10b |
-| Glyph symbols over 17,000 USGS circles are unmeasured | Measured in G7a; minimum zoom raised or the glyph dropped |
+| Glyph symbols over 17,000 USGS circles | G7a: no measurable cost while panning on llvmpipe (§5.2); they start at zoom 9 |
+| Panning with every station layer hidden runs at about 18 frames a second on llvmpipe (G7a, §5.2), cause unknown | Investigate in G7c; GH2 checks it on real hardware |
 | HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
 | Screen readers unverified | Accessibility tree tested; reader passes in Phase 6 |
 | The keychain may block or prompt on the GUI thread | W-K checked each backend (§4.12): Windows and Linux block the calling thread, so every job runs on the keychain thread; `load_usgs_key` ends the startup's key step within 5 s and hands a later key to its sink when it comes (D95) |
 | Qt inflates a gzip reply on the GUI thread as `QnamTransport` reads it (G6's bench: the longest dispatch during a gzip USGS refresh, §4.5) | Follow-up, measured first: set `Accept-Encoding: gzip` explicitly so Qt does not inflate, inflate in the pool parse stage with `io::gunzip`, and move the body cap to `gunzip(max_out)`. A/B-measure the hitch with G6's bench before acting |
-| The UTF-16 copy of each layer's GeoJSON (`ProviderLayer::geojson`) is transcoded back to UTF-8 by the map | G7a measures the transcode on the USGS source; the UTF-8 text is no longer kept beside it (G6) |
+| The UTF-16 copy of each layer's GeoJSON (`ProviderLayer::geojson`) is transcoded back to UTF-8 by the map | G7a: 0.25 ms for USGS (§5.2); kept |
 | qmllint and `QML_FOREIGN`: a type the lint cannot see makes every access a warning, and the gate is zero warnings | G0 proves the pattern first |
 | GC adds about 1,000 `datums.json` requests to each CO-OPS refresh | Measured in GC; refresh is background and once per 30 days |
 | D69 forces our own line renderer | Phase 5's chart model and overlays are renderer-agnostic (D67) |
