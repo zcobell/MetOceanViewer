@@ -26,11 +26,11 @@
 #include <QVariantMap>
 #include <algorithm>
 #include <atomic>
-#include <exception>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstdlib>
+#include <exception>
 #include <limits>
 #include <memory>
 #include <thread>
