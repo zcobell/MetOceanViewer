@@ -118,10 +118,10 @@ TEST_CASE("the user's options name an INI file, a cache and a transport",
             QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)}
             .filesystemFilePath());
   CHECK(user.catalog_cache_dir.is_absolute());
-  CHECK(user.map_cache_dir ==
-        QFileInfo{QStandardPaths::writableLocation(QStandardPaths::CacheLocation)}
-                .filesystemFilePath() /
-            "map");
+  CHECK(user.map_cache_dir == QFileInfo{QStandardPaths::writableLocation(
+                                            QStandardPaths::CacheLocation)}
+                                      .filesystemFilePath() /
+                                  "map");
   REQUIRE(user.transport);
   CHECK(user.transport() != nullptr);
   // The platform's keychain (made, never asked here), else app-local data.

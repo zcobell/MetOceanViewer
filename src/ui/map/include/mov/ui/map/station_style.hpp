@@ -114,8 +114,7 @@ static_assert(std::ranges::all_of(view::every_marker_kind,
               "every marker has a circle inside its stroke");
 static_assert(detail::gauge_holds_glyph(glyph_min_zoom, glyph_min_pixel_size),
               "glyph_min_zoom is a gauge stop whose disc holds the glyph");
-static_assert(detail::gauge_holds_glyph(glyph_full_size_zoom,
-                                        glyph_pixel_size),
+static_assert(detail::gauge_holds_glyph(glyph_full_size_zoom, glyph_pixel_size),
               "glyph_full_size_zoom is a gauge stop whose disc holds the "
               "glyph");
 

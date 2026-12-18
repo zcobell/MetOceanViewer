@@ -70,8 +70,6 @@
 #include <vector>
 
 #include "frame_log.hpp"
-#include "mov/ui/map/station_style.hpp"
-#include "mov/view/station_layer.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
@@ -86,6 +84,8 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/ui/map/station_style.hpp"
+#include "mov/view/station_layer.hpp"
 #include "timed_application.hpp"
 
 namespace {
@@ -298,8 +298,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
   // source), then installed again: the install's own time on the GUI
   // thread (signals, bindings, the plugin's copy of the text), then the
   // 1.5 s after it, where MapLibre parses the source in the first sync.
-  const auto reinstall = [&]<class P>(const std::string& provider,
-                                      bool panning, int runs) {
+  const auto reinstall = [&]<class P>(const std::string& provider, bool panning,
+                                      int runs) {
     for (int run = 1; run <= runs; ++run) {
       const mov::app::SharedLayer<P> kept = layers.layer<P>();
       REQUIRE(kept != nullptr);
@@ -309,8 +309,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
         pan.start();
       }
       idle(1500ms);
-      const std::string phase = std::format(
-          "reinstall_{}_{}_{}", provider, panning ? "pan" : "idle", run);
+      const std::string phase = std::format("reinstall_{}_{}_{}", provider,
+                                            panning ? "pan" : "idle", run);
       const qint64 from = log.mark();
       QElapsedTimer clock;
       clock.start();

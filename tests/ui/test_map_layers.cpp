@@ -403,23 +403,22 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   // Only the background around `where`, in a frame that shows the CO-OPS
   // gauge `witness` near it: a frame drawn before the station layers are
   // laid out, or a blank one, does not pass.
-  const auto nothing_shows = [&rig](const QGeoCoordinate& where,
-                                    const QGeoCoordinate& witness,
-                                    const QColor& background,
-                                    const char* failure_name) {
-    rig.look_at(where, dot_zoom);
-    const QColor gauge_colour = rig.token("coops");
-    return rig.wait_for_frame(
-        [&](const QImage& frame) {
-          const QPoint centre = rig.pixel_of(where);
-          const QPoint seen = rig.pixel_of(witness);
-          return count_near(frame, centre, dot_half + 2, background) ==
-                     (2 * (dot_half + 2) + 1) * (2 * (dot_half + 2) + 1) and
-                 frame.rect().contains(seen) and
-                 near_colour(frame.pixelColor(seen), gauge_colour);
-        },
-        failure_name);
-  };
+  const auto nothing_shows =
+      [&rig](const QGeoCoordinate& where, const QGeoCoordinate& witness,
+             const QColor& background, const char* failure_name) {
+        rig.look_at(where, dot_zoom);
+        const QColor gauge_colour = rig.token("coops");
+        return rig.wait_for_frame(
+            [&](const QImage& frame) {
+              const QPoint centre = rig.pixel_of(where);
+              const QPoint seen = rig.pixel_of(witness);
+              return count_near(frame, centre, dot_half + 2, background) ==
+                         (2 * (dot_half + 2) + 1) * (2 * (dot_half + 2) + 1) and
+                     frame.rect().contains(seen) and
+                     near_colour(frame.pixelColor(seen), gauge_colour);
+            },
+            failure_name);
+      };
 
   // The prediction station and the USGS site a type switch hides: each
   // alone, with a CO-OPS gauge near enough to witness the frame.
@@ -481,11 +480,10 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
       if (not has("water_level")(gauge_feature)) {
         continue;
       }
-      const auto partner =
-          std::ranges::find_if(usgs, [&](const Feature& site) {
-            return current_stream(site) and
-                   site.where.distanceTo(gauge_feature.where) < 500;
-          });
+      const auto partner = std::ranges::find_if(usgs, [&](const Feature& site) {
+        return current_stream(site) and
+               site.where.distanceTo(gauge_feature.where) < 500;
+      });
       if (partner == usgs.end()) {
         continue;
       }
@@ -499,7 +497,8 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
       }
     }
     REQUIRE(pair.has_value());
-    const auto [top, below] = pair.value_or(std::pair<QGeoCoordinate, QGeoCoordinate>{});
+    const auto [top, below] =
+        pair.value_or(std::pair<QGeoCoordinate, QGeoCoordinate>{});
     const QColor coops_colour = rig.token("coops");
     rig.look_at(below, dot_zoom);
     CHECK(rig.wait_for_frame(
@@ -508,8 +507,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
           // top, as pick ranks it.
           return near_colour(frame.pixelColor(rig.pixel_of(below)),
                              coops_colour) and
-                 near_colour(frame.pixelColor(rig.pixel_of(top)),
-                             coops_colour);
+                 near_colour(frame.pixelColor(rig.pixel_of(top)), coops_colour);
         },
         "overlap-coops-over-usgs.png"));
   }

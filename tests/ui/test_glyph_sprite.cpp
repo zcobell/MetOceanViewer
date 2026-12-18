@@ -19,15 +19,15 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QString>
-#include <QThreadPool>
 #include <QTemporaryDir>
+#include <QThreadPool>
 #include <QTimeZone>
 #include <QVariant>
 #include <QVariantMap>
-#include <catch2/catch_test_macros.hpp>
-#include <catch2/generators/catch_generators.hpp>
 #include <algorithm>
 #include <atomic>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstdlib>
 #include <limits>
@@ -281,13 +281,15 @@ TEST_CASE("store_sprite deletes older renderings of its stem", "[sprite]") {
       mov::ui::render_glyph(spec(1.0)), scratch.path(), "usgs-1-dark");
   REQUIRE(other_stem.has_value());
   // A temporary file a killed write left.
-  const QString stray = dir.filePath(QStringLiteral("usgs-1-light-0.png.Ab12Cd"));
+  const QString stray =
+      dir.filePath(QStringLiteral("usgs-1-light-0.png.Ab12Cd"));
   {
     QFile file{stray};
     REQUIRE(file.open(QIODevice::WriteOnly));
   }
   // An unrelated file with a similar name.
-  const QString unrelated = dir.filePath(QStringLiteral("usgs-1-lightning.txt"));
+  const QString unrelated =
+      dir.filePath(QStringLiteral("usgs-1-lightning.txt"));
   {
     QFile file{unrelated};
     REQUIRE(file.open(QIODevice::WriteOnly));
@@ -473,16 +475,16 @@ TEST_CASE("GlyphSprite drops its inputs' drawing when they cannot be drawn",
   // stale, and the path keeps the last sprite written.
   PoolHold hold;
   sprite.setDark(true);
-  REQUIRE(mov::test::drive_until(
-      [&sprite] { return sprite.drawn() == 2; }, 5s));
+  REQUIRE(
+      mov::test::drive_until([&sprite] { return sprite.drawn() == 2; }, 5s));
   sprite.setPixelSize(0);
-  REQUIRE(mov::test::drive_until(
-      [&sprite] { return sprite.pixelSize() == 0; }, 5s));
+  REQUIRE(mov::test::drive_until([&sprite] { return sprite.pixelSize() == 0; },
+                                 5s));
   // The queued draw runs at the next turn.
   CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
   hold.release();
-  REQUIRE(mov::test::drive_until(
-      [&sprite] { return sprite.answered() == 2; }, 5s));
+  REQUIRE(
+      mov::test::drive_until([&sprite] { return sprite.answered() == 2; }, 5s));
   CHECK(sprite.stale_dropped() == 1);
   CHECK(sprite.path() == first);
 }
@@ -494,8 +496,8 @@ TEST_CASE("GlyphSprite can be destroyed with a write in flight", "[sprite]") {
   PoolHold hold;
   auto sprite = std::make_unique<mov::ui::GlyphSprite>();
   set_inputs(*sprite, scratch.path());
-  REQUIRE(mov::test::drive_until(
-      [&sprite] { return sprite->drawn() == 1; }, 5s));
+  REQUIRE(
+      mov::test::drive_until([&sprite] { return sprite->drawn() == 1; }, 5s));
   sprite.reset();
   hold.release();
   // The write runs to its end; its answer finds no object and is dropped
