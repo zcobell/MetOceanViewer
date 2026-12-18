@@ -5,6 +5,7 @@
 
 #include <QFuture>
 #include <QObject>
+#include <QtCore/QtLogging>
 #include <chrono>
 #include <optional>
 #include <utility>
@@ -14,6 +15,7 @@
 #include "mov/app/timer.hpp"
 #include "mov/app/within.hpp"
 #include "mov/providers/api_key.hpp"
+#include "mov/providers/network.hpp"
 
 namespace mov::app {
 
@@ -41,6 +43,13 @@ namespace {
 }
 
 }  // namespace
+
+UsgsKeySink usgs_key_sink(providers::Network& network) {
+  return [&network](providers::ApiKey key) {
+    network.set_usgs_key(std::optional{std::move(key)});
+    qInfo("The USGS API key is set: USGS requests carry it from now on");
+  };
+}
 
 std::optional<providers::ApiKey> usgs_key_of(const UsgsKeyOutcome& outcome) {
   if (const auto* found = std::get_if<UsgsKeyFound>(&outcome)) {
@@ -71,6 +80,20 @@ UsgsKeyLoad load_usgs_key(const SecretStore& store, TimerSource& timers,
       .ended = waits.within_bound.then(QtFuture::Launch::Sync, ended_of),
       .answer = std::move(answer),
       .control = std::move(read.control)};
+}
+
+UsgsKeyStep stored_usgs_key(const SecretStore& store, TimerSource& timers,
+                            QObject& context,
+                            std::optional<UsgsKeyLoad>& load) {
+  return [&store, &timers, &context, &load](UsgsKeySink on_key) {
+    load = load_usgs_key(store, timers, context, startup_usgs_key_bound,
+                         std::move(on_key));
+    return QFuture<void>{load->ended};
+  };
+}
+
+QFuture<void> no_usgs_key(const UsgsKeySink& /*on_key*/) {
+  return QtFuture::makeReadyVoidFuture();
 }
 
 }  // namespace mov::app

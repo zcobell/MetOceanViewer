@@ -22,6 +22,8 @@
 
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/catalog_startup.hpp"
+#include "mov/app/usgs_key.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/color_scheme.hpp"
 #include "mov/ui/fonts.hpp"
@@ -38,6 +40,11 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .settings_report = services_.settings_report(),
           .settings_store = services_.settings_store(),
           .settings_writer = services_.settings_writer(),
+          .catalogs = services_.catalogs(),
+          .network = services_.network(),
+          .usgs_key_step = app::stored_usgs_key(
+              services_.secrets(), services_.timer_source(), usgs_key_context_,
+              usgs_key_load_),
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
@@ -70,6 +77,14 @@ std::expected<QQuickWindow*, QString> CompositionRoot::load_main_window(
         QStringLiteral("the main window's root is not a Window")};
   }
   return window;
+}
+
+void CompositionRoot::start_catalogs_when_shown(QQuickWindow& window) {
+  // frameSwapped comes from the render thread under the threaded render
+  // loop: the state as context queues the call to the GUI thread. Once.
+  QObject::connect(
+      &window, &QQuickWindow::frameSwapped, &state_,
+      [this] { state_.catalog_startup().start(); }, Qt::SingleShotConnection);
 }
 
 namespace {
@@ -111,10 +126,12 @@ namespace {
 
 [[nodiscard]] int run_main_window() {
   CompositionRoot root{app::AppServicesOptions::for_user()};
-  if (const auto window = root.load_main_window(); not window) {
+  const auto window = root.load_main_window();
+  if (not window) {
     std::cerr << "metoceanviewer: " << window.error().toStdString() << '\n';
     return EXIT_FAILURE;
   }
+  root.start_catalogs_when_shown(**window);
   return run_event_loop();
 }
 

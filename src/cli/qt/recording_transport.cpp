@@ -178,8 +178,9 @@ RecordingTransport::RecordingTransport(
 
 RecordingTransport::~RecordingTransport() = default;
 
-providers::Exchange RecordingTransport::start(providers::HttpRequest request,
-                                              QObject* receiver, Done done) {
+providers::Exchange RecordingTransport::open(providers::HttpRequest request,
+                                             QObject* receiver, Done done,
+                                             Received received) {
   const QString url = request.url.toString(QUrl::FullyEncoded);
   if (request.api_key or names_api_key(url.toStdString()) or
       request.url.scheme() != QStringLiteral("https")) {
@@ -216,7 +217,8 @@ providers::Exchange RecordingTransport::start(providers::HttpRequest request,
               .body = a->body});
         }
         done(std::move(completion));
-      });
+      },
+      std::move(received));
 }
 
 std::expected<void, SaveError> save_cassette(const std::filesystem::path& dir,

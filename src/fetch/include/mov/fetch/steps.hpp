@@ -238,9 +238,14 @@ struct Abort {
   friend bool operator==(const Abort&, const Abort&) = default;
 };
 /// Units done of units known; the total grows when a unit adds successors.
+/// `received_bytes` is the body bytes received so far over every exchange
+/// of the fetch, monotone: the machine leaves it 0, and the provider
+/// layer's job fills it in from its transport (docs/providers-design.md
+/// §6.4), so a watchdog can tell a long download from a stall.
 struct Progress {
   std::uint32_t done;
   std::uint32_t total;
+  std::uint64_t received_bytes = 0;
   friend constexpr bool operator==(Progress, Progress) = default;
 };
 /// The fetch's result. Nothing follows it.

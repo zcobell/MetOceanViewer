@@ -30,24 +30,16 @@ struct PayloadStation {
                          const PayloadStation&) = default;
 };
 
-/// What the map and the pointer need of one provider's stations
-/// (docs/gui-design.md section 5.2): the GeoJSON source, the spatial index
+/// What the pointer and the counts need of one provider's stations, kept
+/// as long as the layer (docs/gui-design.md section 5.2): the spatial index
 /// pick searches, and each station's identity and types.
 ///
-/// Invariant: feature i of geojson(), point i of index() and stations()[i]
-/// are the same station, for every i below size(). Only
-/// build_station_payload makes a payload, so no other one exists. Built on
-/// a worker and shared read-only (shared_ptr<const StationPayload>).
+/// Invariant: point i of index() and stations()[i] are the same station,
+/// for every i below size(), and feature i of the GeoJSON built with it
+/// (BuiltPayload). Only build_station_payload makes a payload, so no other
+/// one exists. Built on a worker and shared read-only.
 class StationPayload {
  public:
-  /// A GeoJSON FeatureCollection, one Point feature per station, each with
-  /// a `true` property per type it has (named by the type's token) and, for
-  /// a USGS site that is not current (core::usgs_site_current),
-  /// `"active":false`.
-  [[nodiscard]] const std::string& geojson() const& noexcept {
-    return geojson_;
-  }
-  const std::string& geojson() const&& = delete;
   [[nodiscard]] const core::PointIndex& index() const& noexcept {
     return index_;
   }
@@ -64,27 +56,37 @@ class StationPayload {
  private:
   friend struct detail::PayloadBuilder;
 
-  StationPayload(std::string geojson, core::PointIndex index,
-                 std::vector<PayloadStation> stations)
-      : geojson_{std::move(geojson)},
-        index_{std::move(index)},
-        stations_{std::move(stations)} {
+  StationPayload(core::PointIndex index, std::vector<PayloadStation> stations)
+      : index_{std::move(index)}, stations_{std::move(stations)} {
     assert(index_.size() == stations_.size());
   }
 
-  std::string geojson_;
   core::PointIndex index_;
   std::vector<PayloadStation> stations_;
 };
 
-/// The payload of a catalog: its stations that have a type
+/// A catalog's map source and payload, built together: the GeoJSON is
+/// consumed once (the app converts it for the map and drops it), the
+/// payload is kept with the layer. Feature i of `geojson` is payload's
+/// station i.
+struct BuiltPayload {
+  /// A GeoJSON FeatureCollection, one Point feature per station, each with
+  /// a `true` property per type it has (named by the type's token) and, for
+  /// a USGS site that is not current (core::usgs_site_current),
+  /// `"active":false`.
+  std::string geojson;
+  StationPayload payload;
+  friend bool operator==(const BuiltPayload&, const BuiltPayload&) = default;
+};
+
+/// The source and payload of a catalog: its stations that have a type
 /// (core::station_types), in catalog order (by id). Runs on a worker: for
 /// the 16,902-site USGS catalog it formats about 2 MB of GeoJSON.
-[[nodiscard]] StationPayload build_station_payload(
+[[nodiscard]] BuiltPayload build_station_payload(
     const io::Catalog<core::provider::Coops>& catalog);
-[[nodiscard]] StationPayload build_station_payload(
+[[nodiscard]] BuiltPayload build_station_payload(
     const io::Catalog<core::provider::Usgs>& catalog);
-[[nodiscard]] StationPayload build_station_payload(
+[[nodiscard]] BuiltPayload build_station_payload(
     const io::Catalog<core::provider::Ndbc>& catalog);
 
 }  // namespace mov::view

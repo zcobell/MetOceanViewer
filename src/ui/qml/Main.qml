@@ -59,6 +59,53 @@ Basic.ApplicationWindow {
         // The US Gulf and Atlantic coasts.
         map.center: QtPositioning.coordinate(34.0, -83.5)
         map.zoomLevel: 5.1
+
+        // What the map shows, for the in-view counts and the pointer
+        // (docs/gui-design.md §5.4): its corner coordinates and its size.
+        function reportView() {
+            const nw = mapView.map.toCoordinate(Qt.point(0, 0), false);
+            const se = mapView.map.toCoordinate(Qt.point(mapView.map.width, mapView.map.height), false);
+            window.appState.mapCamera.setView({
+                northWest: {
+                    lat: nw.latitude,
+                    lon: nw.longitude
+                },
+                southEast: {
+                    lat: se.latitude,
+                    lon: se.longitude
+                },
+                widthPx: mapView.map.width,
+                heightPx: mapView.map.height
+            });
+        }
+
+        // Once the map is ready, so the first frame has a view (and counts)
+        // without a pan; then on every change.
+        Component.onCompleted: {
+            if (mapView.map.mapReady)
+                mapView.reportView();
+        }
+
+        Connections {
+            target: mapView.map
+
+            function onMapReadyChanged() {
+                if (mapView.map.mapReady)
+                    mapView.reportView();
+            }
+            function onCenterChanged() {
+                mapView.reportView();
+            }
+            function onZoomLevelChanged() {
+                mapView.reportView();
+            }
+            function onWidthChanged() {
+                mapView.reportView();
+            }
+            function onHeightChanged() {
+                mapView.reportView();
+            }
+        }
     }
 
     TopBar {

@@ -3,9 +3,20 @@
 
 #pragma once
 
-// The startup's read of the USGS API key (docs/gui-design.md §4.5, §4.12,
-// decision 95): from the SecretStore, bounded in time, to a key sink
-// (Network::set_usgs_key).
+// The USGS API key's way into the Network (docs/gui-design.md §4.5 step 2,
+// §4.12; decision 95), in one place:
+//
+//   SecretStore --load_usgs_key--> UsgsKeySink --> Network::set_usgs_key
+//                     |
+//                     +-- ended --> CatalogStartup's gate (UsgsKeyStep)
+//
+// At startup CatalogStartup runs its key step (UsgsKeyStep), which the
+// composition makes with stored_usgs_key: it starts load_usgs_key on the
+// SecretStore, bounded by startup_usgs_key_bound, and hands back the load's
+// `ended`, the gate's last wait. A key the read finds goes to the sink
+// (usgs_key_sink: set_usgs_key, logged) whenever it is found: before the
+// gate, or after it, from a keychain that answers late. The startup never
+// holds the key, and nothing waits longer than the bound for it.
 
 #include <QFuture>
 #include <QObject>
@@ -17,6 +28,7 @@
 #include "mov/app/secret_store.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/providers/api_key.hpp"
+#include "mov/providers/network.hpp"
 
 namespace mov::app {
 
@@ -54,8 +66,12 @@ using UsgsKeyOutcome =
 [[nodiscard]] std::optional<providers::ApiKey> usgs_key_of(
     const UsgsKeyOutcome& outcome);
 
-/// Where a key goes (Network::set_usgs_key).
+/// Where a key goes, on the GUI thread, whenever it is found.
 using UsgsKeySink = std::function<void(providers::ApiKey)>;
+
+/// The sink of `network`, which outlives it: calls Network::set_usgs_key
+/// and logs that a key was set (never the key).
+[[nodiscard]] UsgsKeySink usgs_key_sink(providers::Network& network);
 
 /// The startup's read.
 struct UsgsKeyLoad {
@@ -71,24 +87,39 @@ struct UsgsKeyLoad {
   SecretControl control;
 };
 
-/// Reads the USGS key from `store`, bounded by `bound` (5 s at startup), on
-/// `context`'s thread (the GUI thread), which must be the calling thread
-/// (qFatal otherwise; mov/app/within.hpp). When a key is found, in time or
-/// after the bound (decision 95), `on_key` gets it, once, on that thread;
-/// in time, before `ended` finishes. G6's CatalogStartup takes `on_key`
-/// (set_usgs_key) and waits for `ended`:
-///
-///     auto load = load_usgs_key(store, timers, context, 5s,
-///         [&network](providers::ApiKey key) {
-///           network.set_usgs_key(std::move(key));
-///         });
-///     // whenAll(..., load.ended): the key step is over, with a key or not.
-///
-/// Cancelling `control`, or destroying `context`, finishes both futures
-/// cancelled at once; `on_key` is not called after.
+/// Reads the USGS key from `store`, bounded by `bound`, on `context`'s
+/// thread (the GUI thread), which must be the calling thread (qFatal
+/// otherwise; mov/app/within.hpp). When a key is found, in time or after
+/// the bound (decision 95), `on_key` gets it, once, on that thread; in
+/// time, before `ended` finishes. Cancelling `control`, or destroying
+/// `context`, finishes both futures cancelled at once; `on_key` is not
+/// called after.
 [[nodiscard]] UsgsKeyLoad load_usgs_key(const SecretStore& store,
                                         TimerSource& timers, QObject& context,
                                         std::chrono::milliseconds bound,
                                         UsgsKeySink on_key);
+
+/// How long the startup waits for the key before it goes online.
+inline constexpr std::chrono::milliseconds startup_usgs_key_bound{5'000};
+
+/// CatalogStartup's key step: starts the read, gives it `on_key`, and
+/// returns a future that finishes when the step has ended, within the
+/// step's own bound. A future that finishes cancelled or with an exception
+/// ends the step too, as "no key". The call must not block: it starts the
+/// read and returns.
+using UsgsKeyStep = std::function<QFuture<void>(UsgsKeySink on_key)>;
+
+/// The key step over `store`: load_usgs_key bounded by
+/// startup_usgs_key_bound, its UsgsKeyLoad put in `load` (the composition
+/// holds it for the session: its `answer` and `control` are the Settings
+/// page's), its `ended` returned. `store`, `timers`, `context` and `load`
+/// outlive the step.
+[[nodiscard]] UsgsKeyStep stored_usgs_key(const SecretStore& store,
+                                          TimerSource& timers, QObject& context,
+                                          std::optional<UsgsKeyLoad>& load);
+
+/// The key step with no store (the tests, and a composition without
+/// secrets): no key, and the step ends at once.
+[[nodiscard]] QFuture<void> no_usgs_key(const UsgsKeySink& on_key);
 
 }  // namespace mov::app

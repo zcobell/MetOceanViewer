@@ -11,7 +11,9 @@ find_package(nlohmann_json CONFIG REQUIRED)
 mov_add_test(
     mov_view_tests
     SOURCES
+        test_camera_view.cpp
         test_frosting.cpp
+        test_in_view.cpp
         test_pick.cpp
         test_project_payload.cpp
         test_settings.cpp
@@ -25,6 +27,7 @@ mov_add_test(
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp
         test_marker_constexpr.cpp
+        test_network_rows_constexpr.cpp
         test_palette_constexpr.cpp
         test_range_preset_constexpr.cpp
         test_station_layer_constexpr.cpp
