@@ -72,7 +72,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .network = network,
                             .usgs_key_step = mov::app::no_usgs_key}};
   mov::test::QuickHarness harness;
-  QObject& style = mov::test::require_loaded(harness.load(
+  const QObject& style = mov::test::require_loaded(harness.load(
       QStringLiteral("MetOceanViewer"), QStringLiteral("StationMapStyle"),
       {{QStringLiteral("stationLayers"),
         QVariant::fromValue(static_cast<QObject*>(state.stationLayers()))},

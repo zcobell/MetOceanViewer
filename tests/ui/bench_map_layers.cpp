@@ -215,11 +215,11 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     step = 0;
     pan.start();
     idle(500ms);  // into the phase
-    std::cerr << "MOV-PHASE " << phase << " begin" << std::endl;
+    std::cerr << "MOV-PHASE " << phase << " begin\n";
     const qint64 from = log.mark();
     idle(4s);
     log.report(phase, from, log.now());
-    std::cerr << "MOV-PHASE " << phase << " end" << std::endl;
+    std::cerr << "MOV-PHASE " << phase << " end\n";
     pan.stop();
     idle(300ms);
   };

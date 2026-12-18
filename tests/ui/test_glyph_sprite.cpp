@@ -26,6 +26,7 @@
 #include <QVariantMap>
 #include <algorithm>
 #include <atomic>
+#include <exception>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -78,6 +79,18 @@ const QDateTime long_ago{QDate{2001, 1, 1}, QTime{0, 0}, QTimeZone::UTC};
   return QThreadPool::globalInstance()->activeThreadCount() == 0;
 }
 
+/// For the destructors below: drives the event loop until the global pool
+/// is idle (5 s at most). Should driving throw, a destructor cannot report
+/// it, and the pool's tasks would outlive what the test is tearing down:
+/// stop the run.
+void drain_pool() noexcept {
+  try {
+    (void)mov::test::drive_until(pool_idle, 5s);
+  } catch (...) {
+    std::terminate();
+  }
+}
+
 /// Drives the event loop until the global pool is idle when it goes out of
 /// scope: declared after a scratch directory, it keeps a store_sprite still
 /// running from writing into (or recreating) the directory once it is gone.
@@ -87,15 +100,14 @@ struct PoolDrain {
   PoolDrain& operator=(const PoolDrain&) = delete;
   PoolDrain(PoolDrain&&) = delete;
   PoolDrain& operator=(PoolDrain&&) = delete;
-  ~PoolDrain() { (void)mov::test::drive_until(pool_idle, 5s); }
+  ~PoolDrain() { drain_pool(); }
 };
 
 /// Occupies every thread of the global pool while it lives, so that work
 /// started meanwhile waits in the pool's queue: one task per thread that
 /// spins (yielding) until released, for the few event-loop turns a test
-/// holds it. (QThreadPool::reserveThread does
-/// not hold the pool: it still starts work when only reserved threads are
-/// active.)
+/// holds it. (QThreadPool::reserveThread does not hold the pool: it still
+/// starts work when only reserved threads are active.)
 class PoolHold {
  public:
   PoolHold() {
@@ -118,7 +130,7 @@ class PoolHold {
   PoolHold& operator=(PoolHold&&) = delete;
   ~PoolHold() {
     release();
-    (void)mov::test::drive_until(pool_idle, 5s);
+    drain_pool();
   }
 
   void release() { released_.store(true); }
