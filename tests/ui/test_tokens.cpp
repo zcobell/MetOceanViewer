@@ -40,8 +40,9 @@ double linear(double channel) {
 
 /// The relative luminance of an opaque color.
 double luminance(const QColor& color) {
-  return 0.2126 * linear(color.redF()) + 0.7152 * linear(color.greenF()) +
-         0.0722 * linear(color.blueF());
+  return 0.2126 * linear(static_cast<double>(color.redF())) +
+         0.7152 * linear(static_cast<double>(color.greenF())) +
+         0.0722 * linear(static_cast<double>(color.blueF()));
 }
 
 /// The contrast ratio of two opaque colors, 1 to 21, whichever is lighter.
@@ -146,14 +147,17 @@ void check_at_least(const Tokens& tokens, const char* foreground,
 /// `fill` drawn over the opaque `under`: a translucent fill (accentSoft)
 /// as it shows on the surface under it.
 QColor over(const QColor& fill, const QColor& under) {
-  const double alpha = fill.alphaF();
+  const auto alpha = static_cast<double>(fill.alphaF());
   const auto channel = [alpha](double top, double bottom) {
     return (top * alpha) + (bottom * (1.0 - alpha));
   };
   return QColor::fromRgbF(
-      static_cast<float>(channel(fill.redF(), under.redF())),
-      static_cast<float>(channel(fill.greenF(), under.greenF())),
-      static_cast<float>(channel(fill.blueF(), under.blueF())));
+      static_cast<float>(channel(static_cast<double>(fill.redF()),
+                                 static_cast<double>(under.redF()))),
+      static_cast<float>(channel(static_cast<double>(fill.greenF()),
+                                 static_cast<double>(under.greenF()))),
+      static_cast<float>(channel(static_cast<double>(fill.blueF()),
+                                 static_cast<double>(under.blueF()))));
 }
 
 /// check_at_least on the fill `fill` laid over `surface`, both tokens.
