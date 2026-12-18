@@ -27,8 +27,9 @@ using mov::view::UserSettings;
 using Theme = Appearance::Theme;
 
 UserSettings with_theme(ThemePreference theme) {
-  return UserSettings{.preferences = {.theme = theme, .updates_enabled = true},
-                      .remembered = {}};
+  return UserSettings{
+      .preferences = {.theme = theme, .updates_enabled = true, .display = {}},
+      .remembered = {}};
 }
 
 /// Counts an Appearance's change signals.

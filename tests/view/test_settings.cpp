@@ -12,14 +12,24 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "mov/core/unit_system.hpp"
+#include "mov/view/display.hpp"
 #include "mov/view/settings.hpp"
 
 namespace {
 
 using namespace mov::view;
+using mov::core::UnitSystem;
+
+ZoneId zone(std::string_view id) {
+  auto z = ZoneId::make(id);
+  REQUIRE(z.has_value());
+  return *std::move(z);
+}
 
 enum class Shade : std::uint8_t { system, light, dark };
 
@@ -175,17 +185,26 @@ TEST_CASE("serialize then parse gives back every value", "[view][settings]") {
 }
 
 TEST_CASE("the user's settings round-trip", "[view][settings]") {
+  const std::vector<DisplayZone> zones{SystemZone{}, zone("UTC"),
+                                       zone("America/Chicago"),
+                                       zone("Etc/GMT+5"), zone("UTC-05:00")};
   for (const ThemePreference theme :
        {ThemePreference::system, ThemePreference::light,
         ThemePreference::dark}) {
     for (const bool updates : {true, false}) {
-      const UserSettings settings{
-          .preferences = {.theme = theme, .updates_enabled = updates},
-          .remembered = {}};
-      const ParsedSettings back =
-          parse_user_settings(serialize_user_settings(settings));
-      CHECK(back.settings == settings);
-      CHECK(back.problems.empty());
+      for (const UnitSystem units : {UnitSystem::metric, UnitSystem::english}) {
+        for (const DisplayZone& z : zones) {
+          const UserSettings settings{
+              .preferences = {.theme = theme,
+                              .updates_enabled = updates,
+                              .display = {.units = units, .zone = z}},
+              .remembered = {}};
+          const ParsedSettings back =
+              parse_user_settings(serialize_user_settings(settings));
+          CHECK(back.settings == settings);
+          CHECK(back.problems.empty());
+        }
+      }
     }
   }
 }
@@ -202,7 +221,14 @@ TEST_CASE("a newer version's key is neither used nor reported",
 TEST_CASE("the user's settings as the file's text", "[view][settings]") {
   CHECK(serialize_user_settings(UserSettings{}) ==
         SettingsEntries{{"appearance/theme", "System"},
+                        {"defaults/displayZone", "System"},
+                        {"defaults/units", "metric"},
                         {"updates/enabled", "true"}});
+  CHECK(parse_user_settings({{"defaults/units", "english"}})
+            .settings.preferences.display.units == UnitSystem::english);
+  CHECK(parse_user_settings({{"defaults/displayZone", "America/Chicago"}})
+            .settings.preferences.display.zone ==
+        DisplayZone{zone("America/Chicago")});
   CHECK(parse_user_settings({{"updates/enabled", "false"}})
             .settings.preferences.updates_enabled == false);
   CHECK(parse_user_settings({{"appearance/theme", "Light"}})
@@ -218,6 +244,9 @@ TEST_CASE("a first run takes every default, with no problem",
   CHECK(first.settings.preferences.updates_enabled);  // decision 76
   // The system's scheme until the user chooses (decision 49).
   CHECK(first.settings.preferences.theme == ThemePreference::system);
+  // Metric, in the system's zone (docs/gui-design.md §4.10).
+  CHECK(first.settings.preferences.display.units == UnitSystem::metric);
+  CHECK(first.settings.preferences.display.zone == DisplayZone{SystemZone{}});
   CHECK(first.problems.empty());
 }
 
@@ -238,6 +267,34 @@ TEST_CASE("a theme that is not a token takes the system's",
         parse_user_settings({{"appearance/theme", value}});
     CHECK(bad.settings.preferences.theme == ThemePreference::system);
     CHECK(bad.problems == std::vector{rejected("appearance/theme", value,
+                                               ValueFault::unreadable)});
+  }
+}
+
+TEST_CASE("units that are not a token take metric", "[view][settings]") {
+  for (const char* const value : {"Metric", "imperial", "", "english "}) {
+    INFO(value);
+    const ParsedSettings bad = parse_user_settings({{"defaults/units", value}});
+    CHECK(bad.settings.preferences.display.units == UnitSystem::metric);
+    CHECK(bad.problems == std::vector{rejected("defaults/units", value,
+                                               ValueFault::unreadable)});
+  }
+}
+
+TEST_CASE("a display zone that is not a zone id takes the system's",
+          "[view][settings]") {
+  // "system" is not the token, and not refused as an id either: it reads
+  // as a zone the app then fails to find (it falls back to the system's).
+  CHECK(parse_user_settings({{"defaults/displayZone", "system"}})
+            .settings.preferences.display.zone == DisplayZone{zone("system")});
+  for (const char* const value :
+       {"", "America/Chicago ", "/UTC", "America//Chicago", "Europe/Zürich",
+        "UTC\n"}) {
+    INFO(value);
+    const ParsedSettings bad =
+        parse_user_settings({{"defaults/displayZone", value}});
+    CHECK(bad.settings.preferences.display.zone == DisplayZone{SystemZone{}});
+    CHECK(bad.problems == std::vector{rejected("defaults/displayZone", value,
                                                ValueFault::unreadable)});
   }
 }

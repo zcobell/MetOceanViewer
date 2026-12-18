@@ -856,6 +856,35 @@ offer):
 - **USGS:** 62620, 62619 or 00065 before 00060.
 - **NDBC:** `WSPD`, then `WVHT`, `PRES`, `ATMP`, `WTMP`.
 
+**As built (G10a).** The rules are `view`'s (`mov/view/query_state.hpp`); `app::Query` holds
+one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
+- **State.** `QueryState{range, station, display}`. `station` is a `StationQuery` variant:
+  `NoStation`, `ProjectStation`, `CoopsUnlisted` (no installed CO-OPS catalog lists the
+  station), `CoopsQuery`, `UsgsQuery` or `NdbcQuery`. A `CoopsQuery` holds the station's
+  menus and one chosen row of each, so every product and datum it holds is one the station
+  offers. Its only constructors are `start` (the defaults) and `relisted` (a refreshed
+  catalog). The range and the display choice carry over to the next station. A session
+  starts at the 24 h preset, as v4 started at the last day.
+- **Menus.** The datum menu lists `coops_datum_menu` rows the station serves, high to low.
+  The USGS series menu lists the site's continuous logical series, the map's parameters
+  first, each labelled with USGS's parameter name and, as its detail, the sublocation and
+  web description (D37). The NDBC menu is `ndbc_column_menu`, `default_column_order`
+  first. Nothing is chosen there until the user picks a column, and Details shows
+  `default_column` of the result. QML picks every row by index. The range menu is the three
+  presets, then Custom, and choosing Custom fixes the range the preset covers at that
+  moment.
+- **Signals.** The NDBC column emits `displayChanged`, not `requestEdited`: every column
+  comes in one request. `requestEdited` also fires when an installed CO-OPS catalog changes
+  the selected station's choice, for example a favorite selected before the catalog loaded.
+  `adopt` emits neither signal, only the menus' QML NOTIFYs.
+- **Request.** `view::edited_request(state, now)` gives `NothingToFetch`, `CoopsUnlisted`,
+  `SeriesFirst` (a USGS site whose series are not adopted yet), a `ProviderRequest`, or a
+  `QueryProblem`. Once its series are adopted, a USGS site asks its chosen series directly.
+- **Defaults.** `defaults/units` (`metric`, `english`) and `defaults/displayZone` (`System`
+  or a zone id) seed each new `Query`. A zone id the platform does not know falls back to
+  the system zone. The zone menu lists the system zone, then UTC, then the platform's ids in
+  order.
+
 **`Details`** shows:
 - **Header:** provider and station type, name, id and position, a favorite star, and a close
   button. Download and expand are disabled until Phase 5.

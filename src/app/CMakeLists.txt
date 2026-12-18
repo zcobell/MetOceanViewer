@@ -37,6 +37,7 @@ mov_add_module(
         notification_list_model.cpp
         provider_layer.cpp
         qt_keychain.cpp
+        query.cpp
         refresh_toasts.cpp
         secret_store.cpp
         selection.cpp
@@ -59,6 +60,7 @@ mov_add_module(
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/notification_list_model.hpp
+        include/mov/app/query.hpp
         include/mov/app/selection.hpp
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp

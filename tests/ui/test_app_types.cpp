@@ -8,6 +8,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -83,6 +84,10 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
         state.stationLayers()->rows());
   CHECK(probe.property("mapCamera").value<QObject*>() == state.mapCamera());
   CHECK(probe.property("selection").value<QObject*>() == state.selection());
+  CHECK(probe.property("query").value<QObject*>() == state.query());
+  CHECK(probe.property("rangeNames").toStringList() ==
+        QStringList{QStringLiteral("24 h"), QStringLiteral("3 d"),
+                    QStringLiteral("5 d"), QStringLiteral("Custom")});
   CHECK(probe.property("catalogRefresher").value<QObject*>() ==
         state.catalogRefresher());
   CHECK(not probe.property("selectionActive").toBool());

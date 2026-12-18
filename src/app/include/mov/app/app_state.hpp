@@ -11,6 +11,7 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
@@ -62,6 +63,7 @@ class AppState : public QObject {
       mov::app::StationLayers* stationLayers READ stationLayers CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapCamera* mapCamera READ mapCamera CONSTANT FINAL)
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
+  Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
 
@@ -82,6 +84,7 @@ class AppState : public QObject {
   }
   [[nodiscard]] MapCamera* mapCamera() noexcept { return &map_camera_; }
   [[nodiscard]] Selection* selection() noexcept { return &selection_; }
+  [[nodiscard]] Query* query() noexcept { return &query_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
@@ -97,6 +100,7 @@ class AppState : public QObject {
   StationLayers station_layers_;
   MapCamera map_camera_;
   Selection selection_;
+  Query query_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
 };

@@ -55,7 +55,8 @@ constexpr mov::core::Time start{std::chrono::sys_days{
 UserSettings with_updates(bool enabled) {
   return UserSettings{
       .preferences = {.theme = mov::view::ThemePreference::system,
-                      .updates_enabled = enabled},
+                      .updates_enabled = enabled,
+                      .display = {}},
       .remembered = {}};
 }
 

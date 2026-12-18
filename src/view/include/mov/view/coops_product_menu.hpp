@@ -9,14 +9,17 @@
 #include <string_view>
 #include <vector>
 
+#include "mov/core/datum.hpp"
+#include "mov/core/enum_table.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/to_vector.hpp"
 
-/// The Query tab's CO-OPS product menu (docs/gui-design.md section 4.7):
-/// every row it can show, and the rows a station offers.
+/// The Query tab's CO-OPS menus (docs/gui-design.md section 4.7): every
+/// product row and every datum row they can show, and the rows a station
+/// offers.
 namespace mov::view {
 
 /// One row of the CO-OPS product menu: its label and the product it picks
@@ -122,6 +125,58 @@ static_assert(valid_coops_product_menu());
   return core::to_vector(coops_product_menu |
                          std::views::filter([&caps](const CoopsMenuRow& row) {
                            return offers(caps, row);
+                         }));
+}
+
+/// One row of the CO-OPS datum menu: the datum, its token and its name.
+struct CoopsDatumRow {
+  core::coops::Datum datum;
+  /// The core token: "MLLW", "NAVD88", "STND".
+  std::string_view label;
+  /// What the token stands for: "Mean lower low water".
+  std::string_view detail;
+  friend constexpr bool operator==(const CoopsDatumRow&,
+                                   const CoopsDatumRow&) = default;
+};
+
+namespace detail {
+
+[[nodiscard]] constexpr CoopsDatumRow datum_row(
+    core::coops::Datum datum, std::string_view detail) noexcept {
+  return {.datum = datum,
+          .label = core::to_string(core::coops::to_vertical(datum)),
+          .detail = detail};
+}
+
+}  // namespace detail
+
+/// Every datum row, one per core::coops::Datum in enumerator order: the
+/// tidal datums from high to low, then NAVD88, the station datum and
+/// IGLD85.
+inline constexpr std::array coops_datum_menu{
+    detail::datum_row(core::coops::Datum::mhhw, "Mean higher high water"),
+    detail::datum_row(core::coops::Datum::mhw, "Mean high water"),
+    detail::datum_row(core::coops::Datum::mtl, "Mean tide level"),
+    detail::datum_row(core::coops::Datum::msl, "Mean sea level"),
+    detail::datum_row(core::coops::Datum::mlw, "Mean low water"),
+    detail::datum_row(core::coops::Datum::mllw, "Mean lower low water"),
+    detail::datum_row(core::coops::Datum::navd88,
+                      "North American Vertical Datum of 1988"),
+    detail::datum_row(core::coops::Datum::stnd, "Station datum"),
+    detail::datum_row(core::coops::Datum::igld85,
+                      "International Great Lakes Datum of 1985"),
+};
+static_assert(coops_datum_menu.size() == core::coops::every_datum.size() and
+              core::indexed_by_enumerator(coops_datum_menu,
+                                          &CoopsDatumRow::datum));
+
+/// The datum rows the station serves (core::serves; decision 32), in menu
+/// order. Never empty: a station serves STND or MSL.
+[[nodiscard]] constexpr std::vector<CoopsDatumRow> served_datum_rows(
+    const core::Capabilities<core::provider::Coops>& caps) {
+  return core::to_vector(coops_datum_menu |
+                         std::views::filter([&caps](const CoopsDatumRow& row) {
+                           return core::serves(caps, row.datum);
                          }));
 }
 

@@ -35,6 +35,7 @@
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_type_list_model.hpp"
@@ -99,6 +100,15 @@ struct SelectionForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Selection)
   QML_NAMED_ELEMENT(Selection)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The Query tab: range, product, datum, units and zone menus
+/// (AppState::query).
+struct QueryForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::Query)
+  QML_NAMED_ELEMENT(Query)
   QML_UNCREATABLE("Created by the composition")
 };
 
