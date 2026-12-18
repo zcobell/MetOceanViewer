@@ -330,7 +330,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
 Values cross threads by move. Shared immutable data crosses as `shared_ptr<const T>`: catalogs,
 payloads, raw fetched series. No `QObject` pointer crosses.
 
-Two chain rules, checked in review and pinned by the stress tests of §8:
+Three chain rules, checked in review and pinned by the stress tests of §8:
 
 1. **CPU work is a pool task**: `QtConcurrent::run` or `then(QtFuture::Launch::Async, …)`,
    never a GUI-thread continuation.
@@ -345,6 +345,12 @@ Two chain rules, checked in review and pinned by the stress tests of §8:
    `cancel()` on a head directly. A pool stage is never part of a chain that is cancelled:
    `run_guarded` on the pool and a SerialQueue's `Posted` are not heads, so no chain on them
    can be kept. Work after the stage is a new task, dropped by generation.
+3. **After a `then(context, …)` stage attach only plain `then`**: never `onCanceled`, and
+   never `whenAll`/`whenAny` over such futures. Destroying the context cancels the stage's
+   future, and Qt 6.11.3 then runs those handlers on the half-destroyed context (G6 found
+   it: `CatalogRefresher` destroyed with a refresh in flight). To hear a pool future's
+   value or its cancel, an owner holds a `QFutureWatcher` on it, which dies with the owner's
+   members, as `CatalogRefresher` does for `CatalogRefresh::settled`.
 
 Rule 2 avoids Qt 6.11.3's `cancelChain()` hang: a continuation attached to a head that had
 already finished keeps a link to the head after it is freed, and `cancelChain()` locks a
@@ -444,7 +450,7 @@ AppServices  (owner; seen only by run_application)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, Selection, MapPointer, Query, SelectionFetch,
   Details, StationSearch, FavoriteListModel, RecentListModel, NotificationListModel,
-  ProjectLayerListModel, AddData, ReleaseCheck, CatalogStartup
+  ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher, CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
 
@@ -475,20 +481,28 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 - **`AppState` keeps its plan name** (plan §2.3). It is composition only: each view-model is
   built with references to just the services it uses, never to `AppServices`.
 - **Tests** build any subset with a `FakeTransport`, a manual clock and scratch directories.
-- **Startup owner:** `CatalogStartup::start()` (§4.5). `ui` calls it when the window is first
-  exposed.
+- **Startup owner:** `CatalogStartup::start()` (§4.5). `ui` calls it once the window has
+  swapped its first frame (`frameSwapped`, queued to the GUI thread), so a window that never
+  renders never loads a catalog or sends a request.
+- **`CatalogRefresher`** runs the station-list refreshes all session (§4.5). It is separate
+  from `CatalogStartup`, which runs once and ends at `ready()`: a refresh has state of its own
+  (one per provider, its stall timer, its progress for Settings) and is started by the user
+  long after the startup is done.
 
 Wiring (each row: who calls or signals whom; the graph is acyclic except the one write
 marked ★):
 
 | Source | Signal or call | Consumer |
 |---|---|---|
-| `CatalogStartup` | `install(provider, payload)` | `StationLayers` |
-| `CatalogStartup` | `set_usgs_key` | `Network` |
-| `CatalogStartup` | `start()` after the installs | `ReleaseCheck` |
-| `CatalogStartup` | `catalogInstalled(provider)` | `FavoriteListModel`, `RecentListModel`, `StationSearch` (resolve, rebuild keys) |
+| `CatalogStartup`, `CatalogRefresher` | `install<P>(layer)` | `StationLayers` |
+| key step (`stored_usgs_key`), Settings | `UsgsKeySink(key)`: `set_usgs_key`, logged | `Network` |
+| `CatalogStartup` | `refresh<P>(background)` for each stale catalog | `CatalogRefresher` |
+| `CatalogStartup` | `ready()` | `ReleaseCheck` (`start()`) |
+| `StationLayers` | `installed(source)`; `coopsInstalled`, `usgsInstalled`, `ndbcInstalled` (QML) | `FavoriteListModel`, `RecentListModel`, `StationSearch` (resolve, rebuild keys); map glue (the source) |
+| Settings › Data sources | `refreshNow()`, `cancel()` | `CatalogRefresher` |
+| `CatalogRefresher` | `post(Toast)` (requested refreshes) | `NotificationListModel` |
 | QML map | `setView(ViewBox)` | `MapCamera` |
-| `MapCamera` | `settled(ViewBox)` (throttled, §5.4) | `StationLayers` (in-view counts) |
+| `MapCamera` | `settled()` (debounced, §5.4); `settled_view()` | `StationLayers` (`set_count_box`, in-view counts) |
 | QML map | `tapAt(point)`, `hoverAt(point)`, keys | `MapPointer` |
 | `MapPointer` | `select(ref)` | `Selection` |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
@@ -655,25 +669,37 @@ No network request is made before the window is shown (P14):
 
 1. **`main()`:** graphics API, `QGuiApplication`, metadata, projection data, fonts, settings
    read, composition, QML load. The only I/O is the settings file.
-2. **`CatalogStartup::start()`, on first exposure:**
-   - Runs `CatalogStore::load<P>()` for the three providers. Each result goes to the pool for
-     `view::build_station_payload` (§5.2) and is installed on the GUI thread.
-   - Starts the keychain read (`load_usgs_key`, §4.12), bounded by a 5 s timer, its key
-     going to a sink that calls `Network::set_usgs_key`.
+2. **`CatalogStartup::start()`, after the first frame** (`frameSwapped`; a window that never
+   renders never loads). Phase *load*:
+   - Runs `CatalogStore::load<P>()` for the three providers. Each catalog's layer is built
+     on the pool (`app::build_layer_on_pool`, `view::build_station_payload`, §5.2), as a
+     refresh's is, and installed on the GUI thread as soon as it is ready.
+   - Starts the USGS key step (`app::UsgsKeyStep`). The composition makes it with
+     `app::stored_usgs_key`: `load_usgs_key` (§4.12) on the `SecretStore`, bounded by 5 s
+     (`startup_usgs_key_bound`), its `ended` the step's end. The composition root holds the
+     `UsgsKeyLoad` for the session (its `answer` and `control` are the Settings page's). A
+     key the read finds goes to `app::usgs_key_sink`, which calls `Network::set_usgs_key`
+     and logs it, whenever the key comes: before the gate, or after it, from a keychain that
+     answers late (decision 95). The startup never holds the key. A step that finishes
+     cancelled or with an exception has ended with no key; the startup watches it with a
+     `QFutureWatcher` (§3.4 rule 3). `mov/app/usgs_key.hpp` describes the whole path.
    - Reports what the load left behind. `Loaded::cache_error`, when the cache could not be
      read and the snapshot is used, is logged and shown under Settings › Data sources. The
      load's warnings are logged and counted there. Neither raises a toast.
-3. **`QtFuture::whenAll`** over the three installs and the key step's end
-   (`load_usgs_key`'s `ended`: at the answer or at 5 s). The key reached `set_usgs_key`
-   through the sink already if one was found in time; one found later goes there when it
-   comes (decision 95, §4.12). Then:
+3. **Phase *gate*, then *go online*:** once the three loads and the key step have ended
+   (a count in `CatalogStartup`; nothing is sent before), then. The count, not `whenAll`
+   over the three `then(this, …)` futures: §3.4 rule 3 forbids that, and with the count each
+   install happens as soon as its own layer is ready. The key reached `set_usgs_key` already
+   if one was found in time; one found later goes there when it comes, for the requests
+   that follow.
    - for each catalog that `io::is_stale` (30 days), one background `refresh<P>`. The
      CO-OPS one carries the datum tables forward (decision 89,
      `docs/providers-design.md` §6.7): about 330 to 370 requests, a little over a minute
      at the host's spacing, where `stations build`'s full sweep takes about 1,400 and
      nearly five minutes. A failed `datums.json` keeps the station's table; only a lost
      station list leaves the catalog as it was (`Incomplete`);
-   - then `ReleaseCheck::start()` if enabled and the last check is over 24 h old (§4.11).
+   - `ready()`; then `ReleaseCheck::start()` if enabled and the last check is over 24 h old
+     (§4.11).
 
 Refresh rules:
 - **Background refreshes are silent.** Their outcome (accepted with counts, or kept with the
@@ -696,14 +722,75 @@ GP changes `CatalogStore::refresh` in two ways so that these rules can hold:
   `stop.cancel()` can still arrive after it: the Settings flow drops its watch when it
   cancels, or ignores progress once it has left its refreshing state (`settled` is not a
   head, so `keep`'s progress overload does not apply). A stall rule for the refresh and the
-  policy for a refresh requested while one runs are G6's.
+  policy for a refresh requested while one runs are G6's (below).
 - `Refreshed<P>{expected<Accepted<P>, RefreshProblem> outcome; fetch::Trail trail}`, with
   `Accepted<P>{shared_ptr<const Catalog<P>> catalog; optional<io::Error> write_error}` made
-  on the pool. A cancelled refresh has no outcome: `settled` finishes cancelled, and the
-  Settings flow observes that (`onCanceled`) as well as the value.
+  on the pool. A cancelled refresh has no outcome: `settled` finishes cancelled.
+  `CatalogRefresher` watches the value or the cancel with a `QFutureWatcher` it owns, one per
+  provider, reused with `setFuture` (§3.4 rule 3).
+
+`app::CatalogRefresher` runs the refreshes (G6). One per provider at a time:
+- **Stall.** A refresh whose build reports no progress for 120 s (`refresh_stall_timeout`) is
+  stopped as stalled. Progress is any change: a request done, or 64 KiB more body bytes
+  (`fetch::Progress::received_bytes`, PD §6.4), so a large page on a slow link is not a stall.
+- **A request during a refresh** of the same provider joins it: that refresh now ends in a
+  toast. During a stop it is refused. `refresh<P>()` returns `RefreshStart{started, joined,
+  stopping, no_catalog}`; a requested call's result is kept in `state<P>().last_request` for
+  Settings, and a refusal is logged.
+- **Cancel** stops every refresh under way. One whose build has finished cannot stop: its
+  outcome arrives and is installed (accepted, with its toast if requested); a request in
+  between is refused as `stopping`.
+- **Silent means silent.** `refreshing`, `stopping` and `progressDone`/`progressTotal` count
+  requested refreshes only; a background refresh shows only in `state<P>()` and the log.
+- **The layer** of an accepted catalog is built on the pool (`app::build_layer_on_pool`); the
+  refresh stays under way until it is installed.
+- **Toasts** (requested refreshes only, one per provider): success; a warning when the
+  catalog is kept, stalled, or accepted but not saved; an error when its layer could not be
+  built (the cache already holds it); none after a cancel.
 
 G6 measures frame hitches during a background USGS refresh: `QnamTransport` reads replies on
-the GUI thread.
+the GUI thread. **Method:** `tests/ui/bench_catalog_refresh.cpp` (hidden, `[catalog-refresh]`)
+animates a window continuously and runs a real `CatalogRefresher` refresh of USGS through
+`QnamTransport`. It replaces the snapshot's layer (16,902 sites). The reply comes from
+`tools/bench/catalog_refresh/serve_usgs_catalog.py`, run in another process: one
+`combined-metadata` page rebuilt from the snapshot (27,925 rows, 21.2 MB, 1.54 MB gzipped).
+`tools/bench/catalog_refresh/run.sh <mov_ui_tests> 3` runs it three ways, three times each:
+- plain: identity, all at once;
+- gzip: gzip, all at once;
+- paced: gzip at 2 MB/s.
+
+The benchmark reports, per phase:
+- **frame interval:** the time between `afterAnimating` signals on the GUI thread;
+- **loop stall:** the longest gap of a 2 ms GUI-thread heartbeat;
+- **longest dispatch:** the longest single event dispatch on the GUI thread, timed in an
+  override of `QCoreApplication::notify` in the test binary (`tests/ui/timed_application.hpp`),
+  with its receiver's class and event type;
+- **render loop:** the thread `frameSwapped` came from.
+
+Host: dev container, Release build (`release` preset with `MOV_ENABLE_QT=ON`), Xvfb 24-bit
+with Mesa llvmpipe (OpenGL), Xeon E5-2696 v4, 20 threads, 2026-12-17. In every run
+`frameSwapped` came from a render thread: Qt chose the threaded render loop. Each cell is the
+range over three runs (each run's line: `tools/bench/catalog_refresh/run.sh`).
+
+| Phase | Frame interval max (ms) | Loop stall max (ms) | Longest dispatch (ms) and what |
+|---|---|---|---|
+| Idle (2.9 s) | 16.5–17.3 | 2.5–3.3 | 0.2–0.3, `QQuickWindowQmlImpl` Timer |
+| Refresh, plain (≈ 0.65 s to install) | 20.7–34.1 | 13.5–21.8 | 10.8–12.9, `QNetworkReplyHttpImpl` MetaCall |
+| Refresh, gzip (≈ 0.74 s) | 16.7–16.8 | 87.5–89.2 | 34.4–77.6, `QNetworkReplyHttpImpl` MetaCall |
+| Refresh, paced (≈ 1.4 s) | 20.6–24.4 | 9.5–10.5 | 9.2–9.8, `QNetworkReplyHttpImpl` MetaCall |
+| Install, ±250 ms | ≤ 17.3 | ≤ 2.9 | (in the refresh's record) |
+| For contrast: the USGS layer built on the GUI thread | 21.4–28.4 | 13.7–14.8 | 12.2–14.0, the build's timer |
+
+The frame interval p95 is ≤ 17.1 ms in every phase. What is measured: in every refresh the
+longest GUI-thread dispatch is `QNetworkReplyHttpImpl`'s queued call, where `QnamTransport`
+reads the reply and Qt inflates a gzip body. With the whole gzip reply at once that one
+dispatch takes 34–78 ms and the loop stalls for about 88 ms; plain, about 12 ms; at 2 MB/s,
+under 10 ms. The install and the pool stages (parse, merge, settle, layer build) show no
+dispatch near those. Under the threaded render loop the frame intervals did not show the gzip
+stall in this round (round 0 saw one 77.5 ms frame in three runs), so the stall and dispatch
+columns are the ones that say how long input and timers wait. Built on the GUI thread, the
+layer would cost one 12–14 ms dispatch. These numbers cover neither MapLibre's parse of the
+new source nor a GPU (G7a, GH2). Moving the inflate off the GUI thread is a follow-up (§10).
 
 ### 4.6 Errors, messages, toasts
 
@@ -931,11 +1018,13 @@ app has one "now".
   time never goes back, even when a callback advances it again.
 
 Every view-model that waits takes one: `SelectionFetch` (stall), `NotificationListModel`
-(expiry), `SettingsWriter` (debounce), `MapCamera` (settle), `CatalogStartup` (keychain
-bound) and `ReleaseCheck`. No test depends on wall time.
+(expiry), `SettingsWriter` (debounce), `MapCamera` (settle), `CatalogRefresher` (stall)
+and `ReleaseCheck`. The keychain's bound is the key step's own (`load_usgs_key` on the
+`TimerSource`, §4.5): `CatalogStartup` waits only for the step to end. No test depends on
+wall time.
 
 **`ReleaseCheck`** runs `UpdateCheck::fetch({etag})` at background priority with an explicit
-30 s timeout, after startup step 3 and on "Check now". `classify_update` decides the outcome:
+30 s timeout, after `CatalogStartup::ready()` (startup phase 3) and on "Check now". `classify_update` decides the outcome:
 - **`NotModified`** keeps the stored outcome.
 - **`CheckSkipped`** shows nothing, except after "Check now", where it says the check could
   not run.
@@ -1062,11 +1151,12 @@ comes; and the read's `control`. Both carry a `UsgsKeyOutcome`, the five-way out
 Settings page shows: found (with the storage), absent, unusable (stored but not a key),
 failed (with the `SecretReadError`), or timed out (`ended` only). A key goes to `on_key`
 whenever it is found, in time (before `ended` finishes) or after the bound (decision 95). So
-G6's `CatalogStartup` (§4.5) does not own the key: its seam takes `on_key` (a sink that calls
-`Network::set_usgs_key`) and waits for `ended` with its other startup work, never longer
-than the bound. A late key reaches the Network for the requests that follow. Cancelling the
-read, or the context's end, cancels both futures at once, and `on_key` is not called after.
-Whichever of W-K and G6 merges second wires it in (the snippet in `usgs_key.hpp`).
+`CatalogStartup` (§4.5) does not own the key: its key step (`app::stored_usgs_key`) gives
+`on_key` (`app::usgs_key_sink`, which calls `Network::set_usgs_key`) to the read and waits for
+`ended` with its other startup work, never longer than the bound. A late key reaches the
+Network for the requests that follow. The composition root holds the `UsgsKeyLoad` for the
+session. Cancelling the read, or the context's end, cancels both futures at once, and
+`on_key` is not called after.
 
 **Tests** (`tests/app/test_secret_store.cpp`, `test_keychain_backend.cpp`,
 `keychain_teardown.cpp`):
@@ -1153,14 +1243,16 @@ any of its types is on.
 | CO-OPS | Air gap (`air_gap`) | `air_gap` | on |
 | CO-OPS | Tide predictions (`predictions`) | no observed, met or air gap, and `predictions` is `any_interval` | **off** |
 | USGS | Stream gauges (`stream`) | every site | on |
-| NDBC | Buoys (`buoy`) | `platform_type` `buoy` | on |
+| NDBC | Buoys (`buoy`) | `platform_type` `buoy`, `tao`, `dart` or `usv` (`core::ndbc_buoy_platforms`) | on |
 | NDBC | Fixed stations (`fixed`) | any other `platform_type` | on |
 
 A gauge with predictions stays a gauge, and its predictions are a series in Details (D60). The
 predictions type holds only harmonic stations without a gauge, about 1,020 (D70). Subordinate
 stations serve high and low waters only, which v5.0 refuses at every interval (§2.1), so they
-stay out. HE §9.2's harmonics-file stations join the type with H9. G6 lists the NDBC
-`platform_type` values in the snapshot to confirm the buoy rule.
+stay out. HE §9.2's harmonics-file stations join the type with H9. The NDBC snapshot of
+2026-12-13 (1,317 stations) has these `platform_type` values: `fixed` 710, `buoy` 438,
+`oilrig` 54, `tao` 48, `dart` 36, `other` 29, `usv` 2. So 524 are buoys and 793 fixed
+stations; every value is one of the seven, and none is empty.
 
 **Catalog change (GC).** Today, `merge_station_lists` leaves out prediction stations that are
 in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC changes this:
@@ -1227,10 +1319,10 @@ pick ranks layers by it (§5.3).
 
 **Payload.** `view::build_station_payload(const io::Catalog<P>&)` (one overload per
 provider; the types come from `core::station_types`, once per station) runs on the pool
-and returns `StationPayload` with three members:
-- `geojson` (`std::string`);
-- `index` (`core::PointIndex`);
-- `stations` (`std::vector<PayloadStation>`, each a `StationRef` and its `TypeSet`).
+and returns `BuiltPayload{geojson, payload}`: the part consumed once and the part kept.
+- `geojson` (`std::string`): the map source, converted once and dropped;
+- `payload`, a `StationPayload` kept with the layer: `index` (`core::PointIndex`) and
+  `stations` (`std::vector<PayloadStation>`, each a `StationRef` and its `TypeSet`).
 
 **Invariant:** feature *i* of `geojson`, point *i* of `index` and `stations[i]` are the
 same station. Only this function builds a payload, and its test checks the invariant on
@@ -1246,8 +1338,9 @@ was generated (`core::usgs_site_current`, beside `station_types` so the CLI can 
 A last day is the day of the last value, so "no last day" alone would end every site a day
 after the catalog was fetched.
 
-`StationLayers` converts `geojson` from `std::string` to `QString` on the pool, in the
-same task that builds the payload, and the GUI thread hands that `QString` to the
+`app::build_layer` converts `geojson` from `std::string` to `QString` on the pool, in the
+same task that builds the payload, and drops the UTF-8 text; `ProviderLayer` keeps the
+catalog, the `StationPayload` and the `QString`. The GUI thread hands that `QString` to the
 `SourceParameter`, which transcodes it back to UTF-8 (§2.1). G7a measures both passes.
 
 **Expressions and colors.** Paint and layout expressions are built in the map glue from
@@ -1396,7 +1489,11 @@ view one world wide or wider is the whole world):
 mapCamera.setView({northWest: c(0, 0), southEast: c(width, height), widthPx: width, heightPx: height})
 ```
 
-Here `c(x, y)` is `map.toCoordinate(Qt.point(x, y))` as a `GeoPoint`.
+Here `c(x, y)` is `map.toCoordinate(Qt.point(x, y))` as a `GeoPoint`. `view::camera_view`
+turns the corners into that view: its height from their Mercator y, its width the eastward
+span from the west corner to the east one plus the whole worlds that bring it nearest to
+`height · widthPx / heightPx` (square pixels), so the wrapped corners only fix the view's
+place within a world. A box with no pixels or a north below its south is ignored.
 
 **Style zoom.** C++ derives the style zoom from the view rather than trusting a tile
 convention. MapLibre's zoom counts 512-px tiles, while Qt Location's `zoomLevel` follows its
@@ -1411,8 +1508,12 @@ view rather than through `style_zoom` and back. It is the one conversion from pi
 Mercator distances, and it is total: a product past the largest double is the largest
 distance.
 
-`settled` is emitted 150 ms after the last change (`TimerSource`). The in-view counts per type
-(`for_each_in`) are recomputed only then, and a row emits only if its count changed.
+`settled()` is emitted 150 ms after the last change (`TimerSource`): a debounce, so a pan
+emits once, when it ends. `settled_view()` is then the view; AppState passes its box to
+`StationLayers::set_count_box`. The in-view counts per type (`for_each_in`) are recomputed
+only then, for a new layer (that provider's only) and for new shown types, and a row emits
+only if its count changed. `Main.qml` reports the view once the map is ready as well as on
+every change, so the first frame has a view (and counts) without a pan.
 
 ### 5.5 Selection, hover, labels, sprites
 
@@ -1810,7 +1911,10 @@ The approved mockup, described:
   badge) and one collapsible panel.
   - **Data tab:** "Observation networks", with one row per provider: color dot, name, count
     in view, and an eye switch for all its types. Under each provider sit its type rows
-    (§5.2), indented, each with a count and a switch.
+    (§5.2), indented, each with a count and a switch. A type row counts its type's
+    stations in view even while its switch is off: what switching it on would draw. A
+    provider row counts the stations drawn, each once, so it is not the sum of its type
+    rows.
   - **Then "Projects":** the project layers, the Add data button and a drop hint. With no
     project the section is a large drop zone.
   - **Query tab:** context line, time-range presets, start and end, product, datum, a units
@@ -2012,7 +2116,7 @@ reviewers listed.
 
 **W-K — keychain.** S (2).
 - QtKeychain overlay port against `$QT_ROOT_DIR`; `SecretStore`; plain-text fallback (D35);
-  the key reaches `Network::set_usgs_key`.
+  the key reaches `Network::set_usgs_key` through the startup's key step (§4.5 step 2).
 - Check, per backend, whether a read blocks the calling thread (the macOS keychain may
   prompt). If it does, `SecretStore` runs jobs on its own thread with its own event loop.
 - Tests: fallback file with owner-only permissions; no key in any log (PD §8); the timeout
@@ -2209,6 +2313,8 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
 | Screen readers unverified | Accessibility tree tested; reader passes in Phase 6 |
 | The keychain may block or prompt on the GUI thread | W-K checked each backend (§4.12): Windows and Linux block the calling thread, so every job runs on the keychain thread; `load_usgs_key` ends the startup's key step within 5 s and hands a later key to its sink when it comes (D95) |
+| Qt inflates a gzip reply on the GUI thread as `QnamTransport` reads it (G6's bench: the longest dispatch during a gzip USGS refresh, §4.5) | Follow-up, measured first: set `Accept-Encoding: gzip` explicitly so Qt does not inflate, inflate in the pool parse stage with `io::gunzip`, and move the body cap to `gunzip(max_out)`. A/B-measure the hitch with G6's bench before acting |
+| The UTF-16 copy of each layer's GeoJSON (`ProviderLayer::geojson`) is transcoded back to UTF-8 by the map | G7a measures the transcode on the USGS source; the UTF-8 text is no longer kept beside it (G6) |
 | qmllint and `QML_FOREIGN`: a type the lint cannot see makes every access a warning, and the gate is zero warnings | G0 proves the pattern first |
 | GC adds about 1,000 `datums.json` requests to each CO-OPS refresh | Measured in GC; refresh is background and once per 30 days |
 | D69 forces our own line renderer | Phase 5's chart model and overlays are renderer-agnostic (D67) |
@@ -2229,7 +2335,7 @@ Each is applied when the work package that builds it lands, not with this page.
 
 | Document | Change | WP |
 |---|---|---|
-| `docs/providers-design.md` §12 (W-K row) and §8 | W-K is S (2) with bryce-lelbach added; it checks per backend whether a keychain read blocks or prompts and, if so, runs `SecretStore` on its own thread; the key reaches the `Network` after `CatalogStartup`'s 5 s-bounded read (§4.5) | W-K |
+| `docs/providers-design.md` §12 (W-K row) and §8 | W-K is S (2) with bryce-lelbach added; it checks per backend whether a keychain read blocks or prompts and, if so, runs `SecretStore` on its own thread. Its `load_usgs_key` is the startup's key step (`app::UsgsKeyStep`, §4.5): it owns the 5 s bound, ends the step within it, and hands a key to `app::UsgsKeySink` whenever it is found, late keys included (decision 95) | W-K |
 | `docs/rearchitecture-plan.md` §2.1 | Layout and the dependency line gain `src/view/`; `src/app/` is "view-models (QObject), AppState, settings"; QML registration is `QML_FOREIGN` in `ui`, not `QML_ELEMENT` in `app` | G0 |
 | `docs/rearchitecture-plan.md` §2.4 | "built-in clustering" superseded by D64; "decision pending" on basemaps by D3, D61 and D81; layers per station type (D70) | G7a |
 | `docs/rearchitecture-plan.md` §2.6, D19 | Left panel is the Data/Query rail (D50); sessions are `.movs` (D57) | G9 |
@@ -2262,7 +2368,7 @@ Each is applied when the work package that builds it lands, not with this page.
 | 10 | Settings writer | Quit sequence, `flush()` future, `status()` errors, injectable debounce (§4.10) |
 | 11 | Serial queue | `SerialQueue`: stop tokens, priority, `clear`, destructor stated; consumers' rule; per-file progress and Cancel (§3.4, §4.9) |
 | 12 | Timeout | Stall timeout (S8); sync rows (§12) |
-| 13 | Catalog refresh | Silent background, requested with count and Cancel, keychain bound, `whenAll`, `cache_error` and warnings surfaced, build head held (§4.5) |
+| 13 | Catalog refresh | Silent background, requested with count and Cancel, keychain bound, the gate's count, `cache_error` and warnings surfaced, build head held (§4.5) |
 | 14 | Style reload re-parses | Stated (§2.1, §5.1); measured in G7a; chunking considered |
 | 15 | Two chain rules | §3.4 |
 | 16 | Watchdog | Render-thread timestamps, render cost, idle gaps discarded, driver info in `sceneGraphInitialized`, invalidation, test samples (§6.5) |

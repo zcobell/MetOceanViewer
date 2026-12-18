@@ -31,8 +31,14 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
+#include "mov/app/catalog_refresher.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/map_camera.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/app/station_type_list_model.hpp"
+#include "mov/app/view_box.hpp"
 
 namespace mov::ui::qml {
 
@@ -63,11 +69,62 @@ struct NotificationListModelForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
+/// The catalog station layers: their GeoJSON sources, shown types and the
+/// Data tab's rows (AppState::stationLayers).
+struct StationLayersForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationLayers)
+  QML_NAMED_ELEMENT(StationLayers)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The Data tab's network rows, a list model (StationLayers::rows).
+struct StationTypeListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationTypeListModel)
+  QML_NAMED_ELEMENT(StationTypeListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// What the map shows; the map calls setView (AppState::mapCamera).
+struct MapCameraForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MapCamera)
+  QML_NAMED_ELEMENT(MapCamera)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The selected station (AppState::selection).
+struct SelectionForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::Selection)
+  QML_NAMED_ELEMENT(Selection)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The station-list refreshes (AppState::catalogRefresher).
+struct CatalogRefresherForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::CatalogRefresher)
+  QML_NAMED_ELEMENT(CatalogRefresher)
+  QML_UNCREATABLE("Created by the composition")
+};
+
 /// A position QML hands to the app: `({lat: c.latitude, lon: c.longitude})`.
 struct GeoPointForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::GeoPoint)
   QML_VALUE_TYPE(geoPoint)
+  QML_STRUCTURED_VALUE
+};
+
+/// What the map shows, as the map hands it to MapCamera::setView:
+/// `({northWest: c(0, 0), southEast: c(width, height), widthPx: width,
+/// heightPx: height})`.
+struct ViewBoxForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ViewBox)
+  QML_VALUE_TYPE(viewBox)
   QML_STRUCTURED_VALUE
 };
 

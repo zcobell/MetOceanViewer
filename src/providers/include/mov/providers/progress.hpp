@@ -115,6 +115,11 @@ class ProgressFeed {
     }
   }
 
+  /// The progress published last.
+  [[nodiscard]] std::optional<fetch::Progress> latest() const noexcept {
+    return latest_;
+  }
+
  private:
   friend class mov::providers::ProgressView;
   using Watcher = ProgressWatcher;

@@ -6,12 +6,20 @@
 #include <QObject>
 
 #include "mov/app/appearance.hpp"
+#include "mov/app/catalog_refresher.hpp"
+#include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/map_camera.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/selection.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
+#include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/usgs_key.hpp"
+#include "mov/providers/catalog.hpp"
+#include "mov/providers/network.hpp"
 
 namespace mov::app {
 
@@ -27,6 +35,12 @@ struct AppStateServices {
   SettingsStore& settings_store;
   /// Listened to only (const): its writeFailed() becomes a toast.
   const SettingsWriter& settings_writer;
+  /// The station catalogs: loaded at startup, refreshed.
+  providers::CatalogStore& catalogs;
+  /// Given the USGS key whenever one is found (usgs_key_sink).
+  providers::Network& network;
+  /// The startup's key step (usgs_key.hpp).
+  UsgsKeyStep usgs_key_step;
 };
 
 /// What the QML window sees (docs/gui-design.md §4.1): the root window takes
@@ -44,6 +58,12 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::Appearance* appearance READ appearance CONSTANT FINAL)
   Q_PROPERTY(mov::app::NotificationListModel* notifications READ notifications
                  CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::StationLayers* stationLayers READ stationLayers CONSTANT FINAL)
+  Q_PROPERTY(mov::app::MapCamera* mapCamera READ mapCamera CONSTANT FINAL)
+  Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
+  Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
+                 CONSTANT FINAL)
 
  public:
   explicit AppState(AppStateServices services);
@@ -57,10 +77,28 @@ class AppState : public QObject {
   [[nodiscard]] NotificationListModel* notifications() noexcept {
     return &notifications_;
   }
+  [[nodiscard]] StationLayers* stationLayers() noexcept {
+    return &station_layers_;
+  }
+  [[nodiscard]] MapCamera* mapCamera() noexcept { return &map_camera_; }
+  [[nodiscard]] Selection* selection() noexcept { return &selection_; }
+  [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
+    return &catalog_refresher_;
+  }
+  /// The composition starts it when the window is first exposed (§4.5).
+  [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
+    return catalog_startup_;
+  }
 
  private:
+  // Declared before what refers to them: destroyed after.
   Appearance appearance_;
   NotificationListModel notifications_;
+  StationLayers station_layers_;
+  MapCamera map_camera_;
+  Selection selection_;
+  CatalogRefresher catalog_refresher_;
+  CatalogStartup catalog_startup_;
 };
 
 }  // namespace mov::app

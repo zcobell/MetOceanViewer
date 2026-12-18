@@ -103,8 +103,11 @@ struct Accepted {
 
 /// A refresh's outcome: the accepted catalog, or why the one in use stays;
 /// and the build's warnings either way. A cancelled refresh has no
-/// outcome: its future finishes cancelled (an owner that must hear of it
-/// observes that, onCanceled, beside the value).
+/// outcome: its future finishes cancelled. An owner that must hear of it
+/// watches the future's value or cancel with a QFutureWatcher it owns, as
+/// app::CatalogRefresher does: not with onCanceled(context, …) after a
+/// then(context, …), which Qt runs on the context while it is destroyed
+/// (docs/gui-design.md §3.4).
 template <io::CatalogProvider P>
 struct Refreshed {
   std::expected<Accepted<P>, RefreshProblem> outcome;
@@ -154,10 +157,10 @@ struct CatalogRefresh {
   /// none, so the last {n, n} can come before `settled` finishes.
   ProgressView progress;
   /// The outcome, decided (and written to the cache) on the pool once the
-  /// build is done. Consume it with then(context, f) and take_finished();
-  /// it is a pool future: never cancel it or a chain on it (stop is the
-  /// way). It finishes cancelled, with no value, when stop cancelled the
-  /// build.
+  /// build is done. Watch it with an owner-held QFutureWatcher and take the
+  /// value with take_finished(); it is a pool future: never cancel it or a
+  /// chain on it (stop is the way). It finishes cancelled, with no value,
+  /// when stop cancelled the build.
   QFuture<Refreshed<P>> settled;
 };
 

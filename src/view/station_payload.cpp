@@ -110,7 +110,7 @@ namespace detail {
 
 struct PayloadBuilder {
   template <io::CatalogProvider P>
-  [[nodiscard]] static StationPayload build(const io::Catalog<P>& catalog) {
+  [[nodiscard]] static BuiltPayload build(const io::Catalog<P>& catalog) {
     const auto drawn =
         core::to_vector(catalog.entries() |
                         std::views::transform([](const io::CatalogEntry<P>& e) {
@@ -131,31 +131,32 @@ struct PayloadBuilder {
         features | std::views::transform(&io::PointFeature::location));
     // Only values the schema has columns for are present (feature_of), so
     // formatting cannot fail.
-    return StationPayload{
-        io::format_point_features(schema_of<P>(), features).value(),
-        core::PointIndex::build(locations),
-        core::to_vector(drawn | std::views::transform([](const Drawn<P>& d) {
-                          return PayloadStation{
-                              .ref = StationRef{CatalogRef<P>{
-                                  .id = d.entry.get().station.id}},
-                              .types = d.types};
-                        }))};
+    return BuiltPayload{
+        .geojson = io::format_point_features(schema_of<P>(), features).value(),
+        .payload = StationPayload{
+            core::PointIndex::build(locations),
+            core::to_vector(
+                drawn | std::views::transform([](const Drawn<P>& d) {
+                  return PayloadStation{.ref = StationRef{CatalogRef<P>{
+                                            .id = d.entry.get().station.id}},
+                                        .types = d.types};
+                }))}};
   }
 };
 
 }  // namespace detail
 
-StationPayload build_station_payload(
+BuiltPayload build_station_payload(
     const io::Catalog<core::provider::Coops>& catalog) {
   return detail::PayloadBuilder::build(catalog);
 }
 
-StationPayload build_station_payload(
+BuiltPayload build_station_payload(
     const io::Catalog<core::provider::Usgs>& catalog) {
   return detail::PayloadBuilder::build(catalog);
 }
 
-StationPayload build_station_payload(
+BuiltPayload build_station_payload(
     const io::Catalog<core::provider::Ndbc>& catalog) {
   return detail::PayloadBuilder::build(catalog);
 }

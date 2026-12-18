@@ -327,6 +327,12 @@ TEST_CASE("EnumSet is a monoid under union", "[core][enum_set][constexpr]") {
   // Intersection.
   STATIC_REQUIRE((rb & r) == r);
   STATIC_REQUIRE((rb & g).empty());
+  // Difference: what is left, nothing more; nothing taken from the empty set.
+  STATIC_REQUIRE((rb - r) == ColourSet{Colour::blue});
+  STATIC_REQUIRE((rb - g) == rb);
+  STATIC_REQUIRE((rb - rb).empty());
+  STATIC_REQUIRE((ColourSet{} - rb).empty());
+  STATIC_REQUIRE(((rb - r) | r) == rb);
 }
 
 TEST_CASE("EnumSet takes only dense enumerator lists",

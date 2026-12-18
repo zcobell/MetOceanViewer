@@ -11,17 +11,40 @@ mov_add_test(
         main.cpp
         test_app_services.cpp
         test_appearance.cpp
+        test_catalog_refresher.cpp
+        test_catalog_startup.cpp
         test_clock.cpp
         test_geo_point.cpp
+        test_map_camera.cpp
         test_message.cpp
         test_netcdf_queue.cpp
         test_notification_list_model.cpp
+        test_refresh_toasts.cpp
         test_secret_store.cpp
+        test_selection.cpp
         test_settings.cpp
+        test_station_layers.cpp
         test_timer.cpp
     LIBRARIES mov::app mov::test_manual_time mov::test_providers Qt6::Core
 )
 mov_enforce_layer(mov_app_tests app)
+
+# The startup cases (test_catalog_startup.cpp, hidden from the run above):
+# each loads the compiled-in snapshots, seconds apiece and several times
+# that under the sanitizers and coverage, so they are their own test with
+# their own time limit.
+add_test(NAME mov_app_startup COMMAND mov_app_tests "[startup]" --warn NoAssertions)
+set_tests_properties(
+    mov_app_startup
+    PROPERTIES LABELS qt TIMEOUT 300 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+)
+if(WIN32)
+    set_property(
+        TEST mov_app_startup
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
 
 # The keychain thread's stop when the QCoreApplication goes
 # (keychain_teardown.cpp, its own main): a process stops the thread once, so

@@ -74,6 +74,10 @@ class EnumSet {
   friend constexpr EnumSet operator&(EnumSet a, EnumSet b) noexcept {
     return EnumSet(a.bits_ & b.bits_);
   }
+  /// The members of `a` that are not in `b`.
+  friend constexpr EnumSet operator-(EnumSet a, EnumSet b) noexcept {
+    return EnumSet(a.bits_ & ~b.bits_);
+  }
   friend constexpr bool operator==(EnumSet, EnumSet) = default;
 
  private:

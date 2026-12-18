@@ -3,13 +3,16 @@
 
 #pragma once
 
+#include <QObject>
 #include <QQmlApplicationEngine>
 #include <QString>
 #include <QVariantMap>
 #include <expected>
+#include <optional>
 
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/usgs_key.hpp"
 
 class QQuickWindow;
 
@@ -43,11 +46,22 @@ class CompositionRoot {
   [[nodiscard]] std::expected<QQuickWindow*, QString> load_main_window(
       QVariantMap properties = {});
 
+  /// Starts the station layers' startup (app::CatalogStartup) once
+  /// `window` has shown its first frame, so no request is made before the
+  /// window is shown (docs/gui-design.md §4.5). The application's main
+  /// window only: the self-test and the tests do not fetch.
+  void start_catalogs_when_shown(QQuickWindow& window);
+
   [[nodiscard]] QQmlApplicationEngine& engine() noexcept { return engine_; }
   [[nodiscard]] app::AppState& state() noexcept { return state_; }
 
  private:
   app::AppServices services_;
+  /// The startup's read of the USGS key (app::stored_usgs_key), held for
+  /// the session, and its context. Declared before the state: the read
+  /// outlives the startup that waits on it, and is cancelled after it.
+  QObject usgs_key_context_;
+  std::optional<app::UsgsKeyLoad> usgs_key_load_;
   app::AppState state_;
   QQmlApplicationEngine engine_;
   bool loaded_ = false;
