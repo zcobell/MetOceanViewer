@@ -59,9 +59,24 @@ bool list_open(const QuickHarness& harness) {
   return list(harness)->property("opened").toBool();
 }
 
-/// Waits for the list to finish opening.
+/// The option `index` of the list, or null while the list has not made it.
+QQuickItem* option_at(const QuickHarness& harness, int index) {
+  QQuickItem* const view = part(*list(harness), "contentItem");
+  QQuickItem* option = nullptr;
+  REQUIRE(QMetaObject::invokeMethod(view, "itemAtIndex",
+                                    Q_RETURN_ARG(QQuickItem*, option),
+                                    Q_ARG(int, index)));
+  return option;
+}
+
+/// Waits for the list to open and lay out its three options, which it
+/// makes once it has its size, in the next frame.
 void require_list_open(const QuickHarness& harness) {
-  REQUIRE(drive_until([&harness] { return list_open(harness); }, 5s));
+  REQUIRE(drive_until(
+      [&harness] {
+        return list_open(harness) and option_at(harness, 2) != nullptr;
+      },
+      5s));
 }
 
 int current_index(const QuickHarness& harness) {
@@ -70,13 +85,9 @@ int current_index(const QuickHarness& harness) {
 
 /// The options in the open list, in order.
 QList<QQuickItem*> options(const QuickHarness& harness) {
-  QQuickItem* const view = part(*list(harness), "contentItem");
   QList<QQuickItem*> found;
   for (int i = 0; i < 3; ++i) {
-    QQuickItem* option = nullptr;
-    REQUIRE(QMetaObject::invokeMethod(view, "itemAtIndex",
-                                      Q_RETURN_ARG(QQuickItem*, option),
-                                      Q_ARG(int, i)));
+    QQuickItem* const option = option_at(harness, i);
     REQUIRE(option != nullptr);
     found.push_back(option);
   }
@@ -107,9 +118,10 @@ TEST_CASE("An unnamed PickerField is named by its value, not described twice",
   CHECK(accessible_description(*datum(harness)).isEmpty());
 }
 
-TEST_CASE("Tab reaches a PickerField in reading order, the ring on keyboard "
-          "focus",
-          "[ui][controls]") {
+TEST_CASE(
+    "Tab reaches a PickerField in reading order, the ring on keyboard "
+    "focus",
+    "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, datum_then_button));
   check_tab_order_and_ring(harness, *datum(harness),
@@ -123,10 +135,9 @@ TEST_CASE("Space and Enter open the list; Escape closes it, the field focused",
   tab(harness);
   for (const Qt::Key key : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter}) {
     INFO("key " << key);
-    harness.press_key(key,
-                      key == Qt::Key_Enter ? Qt::KeypadModifier : Qt::NoModifier,
-                      key == Qt::Key_Space ? QStringLiteral(" ")
-                                           : QStringLiteral("\r"));
+    harness.press_key(
+        key, key == Qt::Key_Enter ? Qt::KeypadModifier : Qt::NoModifier,
+        key == Qt::Key_Space ? QStringLiteral(" ") : QStringLiteral("\r"));
     require_list_open(harness);
     harness.press_key(Qt::Key_Escape);
     CHECK(drive_until([&harness] { return not list_open(harness); }, 5s));
@@ -173,7 +184,8 @@ TEST_CASE("A click opens the list; a click on an option chooses it",
   harness.click(*datum(harness));
   require_list_open(harness);
   // Every option is there, not only the current one.
-  CHECK(harness.accessibility_tree().contains(QStringLiteral("ListItem \"MSL\"")));
+  CHECK(harness.accessibility_tree().contains(
+      QStringLiteral("ListItem \"MSL\"")));
   // From the mouse: no ring on the field or the options.
   CHECK_FALSE(focus_ring_shown(*datum(harness)));
   harness.hover(*options(harness)[2]);
@@ -220,8 +232,9 @@ TEST_CASE("PickerField takes its colors from Tokens, list open, in both themes",
     const QQuickItem* const shown = part(*field, "contentItem");
     CHECK(color_of(*text_item(*shown, QStringLiteral("MLLW"))) ==
           token_color(harness, "textPrimary"));
-    CHECK(color_of(*text_item(*shown, QStringLiteral("Mean lower low water"))) ==
-          token_color(harness, "textTertiary"));
+    CHECK(
+        color_of(*text_item(*shown, QStringLiteral("Mean lower low water"))) ==
+        token_color(harness, "textTertiary"));
     CHECK(color_of(*part(*field, "indicator")) ==
           token_color(harness, "textTertiary"));
     CHECK(color_of(*face) == token_color(harness, "surfaceSolid"));
@@ -268,7 +281,6 @@ TEST_CASE("PickerField is a control's height and a large enough target",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, datum_then_button));
-  CHECK(datum(harness)->height() ==
-        token(harness, "controlHeight").toDouble());
+  CHECK(datum(harness)->height() == token(harness, "controlHeight").toDouble());
   check_target_size(*datum(harness));
 }

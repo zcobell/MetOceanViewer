@@ -150,28 +150,28 @@ TEST_CASE("Down and Up highlight the enabled rows, the ring on the reached one",
   CHECK(highlighted(*settings));
 }
 
-TEST_CASE("Enter and Space trigger the highlighted row, which closes the menu "
-          "and returns the focus",
-          "[ui][controls]") {
+TEST_CASE(
+    "Enter and Space trigger the highlighted row, which closes the menu "
+    "and returns the focus",
+    "[ui][controls]") {
   struct Key {
     const char* name;
     Qt::Key key;
     Qt::KeyboardModifiers modifiers;
     const char* text;
   };
-  for (const Key& key :
-       {Key{.name = "Space",
-            .key = Qt::Key_Space,
-            .modifiers = Qt::NoModifier,
-            .text = " "},
-        Key{.name = "Return",
-            .key = Qt::Key_Return,
-            .modifiers = Qt::NoModifier,
-            .text = "\r"},
-        Key{.name = "Enter",
-            .key = Qt::Key_Enter,
-            .modifiers = Qt::KeypadModifier,
-            .text = "\r"}}) {
+  for (const Key& key : {Key{.name = "Space",
+                             .key = Qt::Key_Space,
+                             .modifiers = Qt::NoModifier,
+                             .text = " "},
+                         Key{.name = "Return",
+                             .key = Qt::Key_Return,
+                             .modifiers = Qt::NoModifier,
+                             .text = "\r"},
+                         Key{.name = "Enter",
+                             .key = Qt::Key_Enter,
+                             .modifiers = Qt::KeypadModifier,
+                             .text = "\r"}}) {
     INFO("key " << key.name);
     QuickHarness harness;
     static_cast<void>(load_controls(harness, button_with_menu));

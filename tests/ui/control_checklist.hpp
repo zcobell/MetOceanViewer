@@ -270,9 +270,8 @@ inline void check_target_size(const QQuickItem& control) {
 /// segment, a Rail's tab, a Menu's row): its itemAt().
 inline QQuickItem* container_item(QObject& group, int index) {
   QQuickItem* item = nullptr;
-  REQUIRE(QMetaObject::invokeMethod(&group, "itemAt",
-                                    Q_RETURN_ARG(QQuickItem*, item),
-                                    Q_ARG(int, index)));
+  REQUIRE(QMetaObject::invokeMethod(
+      &group, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, index)));
   INFO("item " << index);
   REQUIRE(item != nullptr);
   return item;
@@ -290,7 +289,8 @@ inline QList<QQuickItem*> container_items(QObject& group) {
 /// What screen readers hear after `item`'s name: its accessible
 /// description (the harness's tree shows names only).
 inline QString accessible_description(QQuickItem& item) {
-  QAccessibleInterface* const node = QAccessible::queryAccessibleInterface(&item);
+  QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(&item);
   REQUIRE(node != nullptr);
   return node->text(QAccessible::Description);
 }
