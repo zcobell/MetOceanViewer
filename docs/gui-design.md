@@ -652,7 +652,10 @@ No network request is made before the window is shown (P14):
      whenever the key comes: before the gate, after it (decision 95), or later from
      Settings. The startup never holds the key. A step whose future finishes cancelled or
      with an exception has ended with no key; the startup watches it with a
-     `QFutureWatcher` (§3.4 rule 3).
+     `QFutureWatcher` (§3.4 rule 3). W-K plugs in as a step that calls
+     `load_usgs_key(store, timers, context, bound, on_key)` and returns its `ended`. The
+     composition holds the `UsgsKeyLoad` (and its `control`) for the session, and the
+     startup does not use its `answer`.
    - Reports what the load left behind. `Loaded::cache_error`, when the cache could not be
      read and the snapshot is used, is logged and shown under Settings › Data sources. The
      load's warnings are logged and counted there. Neither raises a toast.
@@ -1787,7 +1790,8 @@ reviewers listed.
 
 **W-K — keychain.** S (2).
 - QtKeychain overlay port against `$QT_ROOT_DIR`; `SecretStore`; plain-text fallback (D35);
-  the key reaches `Network::set_usgs_key`.
+  the key reaches `Network::set_usgs_key`. Wired into the startup as its `app::UsgsKeyStep`
+  (§4.5 step 2; whichever of W-K and G6 merges second does the wiring).
 - Check, per backend, whether a read blocks the calling thread (the macOS keychain may
   prompt). If it does, `SecretStore` runs jobs on its own thread with its own event loop.
 - Tests: fallback file with owner-only permissions; no key in any log (PD §8); the timeout
