@@ -74,7 +74,8 @@ TEST_CASE("a cancelled refresh: no toast", "[app][refresh_toast]") {
 
 TEST_CASE("a stalled refresh: a warning that names the stall's length",
           "[app][refresh_toast]") {
-  const Toast stalled = required(refresh_toast("NOAA CO-OPS", mov::app::RefreshStalled{}));
+  const Toast stalled =
+      required(refresh_toast("NOAA CO-OPS", mov::app::RefreshStalled{}));
   CHECK(stalled.kind == Toast::Kind::warning);
   CHECK(stalled.message.title ==
         "The NOAA CO-OPS station list was not updated");
@@ -93,8 +94,8 @@ TEST_CASE("a layer that could not be built: an error", "[app][refresh_toast]") {
   CHECK(oom.message.body ==
         "The new list was saved but could not be shown: There was not enough "
         "memory. It is used from the next start.");
-  const Toast other = required(refresh_toast(
-      "USGS",
-      mov::app::RefreshLayerFailed{.thrown = mov::fetch::Thrown::other}));
+  const Toast other =
+      required(refresh_toast("USGS", mov::app::RefreshLayerFailed{
+                                         .thrown = mov::fetch::Thrown::other}));
   CHECK(other.message.body.contains("An internal error stopped it."));
 }

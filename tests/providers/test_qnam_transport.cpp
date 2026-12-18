@@ -204,7 +204,7 @@ TEST_CASE("the body's bytes are reported as they arrive, before the completion",
   CHECK(body(got.value_or(Completion{fetch::TransportErrc::other})) == text);
   CHECK(reads > 1U);
   CHECK(received <= static_cast<std::uint64_t>(text.size()));
-  CHECK(received > 0);
+  CHECK(received > 0U);
   CHECK(not after_done);
 }
 

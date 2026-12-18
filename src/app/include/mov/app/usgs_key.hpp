@@ -32,8 +32,8 @@ using UsgsKeySink = std::function<void(providers::ApiKey key)>;
 /// its `answer`:
 ///
 ///     [&](UsgsKeySink on_key) {
-///       load = load_usgs_key(store, timers, context, bound, std::move(on_key));
-///       return load.ended;
+///       load = load_usgs_key(store, timers, context, bound,
+///       std::move(on_key)); return load.ended;
 ///     }
 using UsgsKeyStep = std::function<QFuture<void>(UsgsKeySink on_key)>;
 

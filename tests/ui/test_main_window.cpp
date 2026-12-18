@@ -22,8 +22,8 @@
 
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
-#include "mov/app/appearance.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/station.hpp"
