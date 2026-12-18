@@ -21,6 +21,8 @@ constexpr SettingKey<ThemePreference, decltype(theme_tokens)> theme_key{
     .name = "appearance/theme", .codec = theme_tokens};
 constexpr SettingKey<bool, Flag> updates_enabled_key{.name = "updates/enabled",
                                                      .codec = {}};
+constexpr SettingKey<bool, Flag> first_run_dismissed_key{
+    .name = "state/firstRunDismissed", .codec = {}};
 
 }  // namespace
 
@@ -33,7 +35,9 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
                       .updates_enabled =
                           reader.read(updates_enabled_key,
                                       defaults.preferences.updates_enabled)},
-      .remembered = {}};
+      .remembered = {.first_run_dismissed =
+                         reader.read(first_run_dismissed_key,
+                                     defaults.remembered.first_run_dismissed)}};
   return ParsedSettings{.settings = settings,
                         .problems = std::move(reader).problems()};
 }
@@ -42,6 +46,7 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
   return {
       theme_key.entry(settings.preferences.theme),
       updates_enabled_key.entry(settings.preferences.updates_enabled),
+      first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
   };
 }
 

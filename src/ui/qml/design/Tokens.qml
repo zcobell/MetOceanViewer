@@ -185,6 +185,27 @@ QtObject {
     // A toast's title and body each wrap or elide past this width.
     readonly property int toastTextMaxWidth: 360
 
+    // ---- shell layout (docs/gui-design.md §6.6) ----------------------------
+
+    // The smallest window. The widest toast (a title and a body at
+    // toastTextMaxWidth, two short actions and Details) is about 1020 px
+    // wide; this width holds it with the shell's margins, so the toast
+    // area never has to squeeze a toast (tests/ui/test_toast_area.cpp).
+    readonly property int windowMinimumWidth: 1080
+    readonly property int windowMinimumHeight: 640
+    // The left panel beside the rail, and the Details panel.
+    readonly property int sidePanelWidth: 320
+    readonly property int detailsPanelWidth: 520
+    // Kept free under the Details panel for the map controls, scale bar
+    // and attribution at the bottom right (§5.6).
+    readonly property int detailsBottomClearance: 240
+    // The station search field at its widest.
+    readonly property int searchFieldMaxWidth: 440
+    // The first-run card.
+    readonly property int welcomeCardWidth: 560
+    // A provider's color dot in the Data tab.
+    readonly property int providerDotSize: 12
+
     // ---- elevation (MultiEffect shadows) -----------------------------------
 
     readonly property Elevation elevationCard: Elevation {

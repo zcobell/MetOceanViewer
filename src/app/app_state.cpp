@@ -26,7 +26,8 @@ AppState::AppState(AppStateServices services)
                            .clock = services.clock,
                            .usgs_key_step = std::move(services.usgs_key_step),
                            .on_usgs_key = usgs_key_sink(services.network)},
-                       station_layers_, catalog_refresher_} {
+                       station_layers_, catalog_refresher_},
+      first_run_{services.settings_store} {
   if (auto toast = settings_report_toast(services.settings_report)) {
     notifications_.post(*std::move(toast));
   }

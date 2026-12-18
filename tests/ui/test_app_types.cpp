@@ -87,6 +87,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
         state.catalogRefresher());
   CHECK(not probe.property("selectionActive").toBool());
   CHECK(not probe.property("refreshing").toBool());
+  CHECK(probe.property("firstRun").value<QObject*>() == state.firstRun());
+  CHECK(probe.property("firstRunShown").toBool());
   CHECK(probe.property("appearance").value<QObject*>() == state.appearance());
 
   SECTION("a viewBox, written in QML as an object, reaches the camera") {

@@ -2054,6 +2054,58 @@ The approved mockup, described:
 
   Ctrl O, Ctrl N, Ctrl S and Ctrl ⇧ S exist, disabled, until Phase 6.
 
+As built (G9; `src/ui/qml/Shell.qml` and its parts, `src/app/first_run.hpp`; tests
+`tests/ui/test_shell.cpp`, `test_toast_area.cpp`, `tests/app/test_first_run.cpp`):
+- **Layout.** `Main.qml` holds the map and, over it, one `Shell`: `TopRow` (brand card with
+  `BrandMenu`, search card, global actions), the rail card, `SidePanel` (its tabs
+  `DataPanel` and `QueryPanel`), `DetailsFrame`, `WelcomeCard`, `ToastArea` and the
+  Settings and About dialogs. The map's own children are unchanged. The window's minimum
+  size is `Tokens.windowMinimumWidth` × `windowMinimumHeight` (1080 × 640); the spec gave
+  none.
+- **Commands.** `ShellActions` holds one `Command` per menu item: a `T.Action` with a
+  `glyph`, its `keys` and `keysText`. The keys are the command's own `Shortcut`, enabled
+  with the command, never `Action.shortcut`, so each sequence is registered once whether
+  the brand menu, the macOS menu bar or both show the command. Hints read
+  `Shortcut.nativeText` ("Ctrl+K"; "⌘K" on macOS). `BrandMenu` and `MacMenuBar` draw the
+  same commands; the macOS menu items show no key equivalents, because the Shortcuts
+  handle the keys (unchecked on a Mac). Disabled until their phase: the session commands
+  and Import legacy session (Phase 6), Export (Phase 5), Add data and its Ctrl ⇧ O (G13),
+  Check for updates (G12). Settings opens a placeholder `SettingsDialog` until G12;
+  `openAt(section)` records the section asked for. Dialogs open through `Qt.callLater`,
+  so a menu row lets its menu close first and the dialog gives the focus back to the menu
+  button.
+- **Theme and Help.** The theme button sets Light or Dark explicitly; System returns with
+  Settings (G12). Help shows the first-run card again (an owner item: §6.6 does not say
+  what Help does).
+- **Rail.** One Tab stop, the current tab. Choosing a tab shows the panel; choosing the
+  current tab again, or the panel's "Hide panel" button, hides it. After Hide the focus
+  goes to the current rail tab, so the keyboard user can show it again. The Data badge is
+  0 until G13 counts projects.
+- **Data tab.** A `Repeater` over `StationLayers.rows`: a provider row has a checkable eye
+  (`IconButton`, "Show NOAA CO-OPS stations"), checked when every type is shown, its
+  description the count and "some types shown" when only some are; a type row has a
+  `Toggle` named by its type, its description the count. The count reads "1,204 in view"
+  in the user's locale, and nothing while the layer or the view is unknown. Projects is
+  the empty-state drop zone and a disabled Add data button until G13.
+- **Query and Details.** `QueryPanel` is a placeholder and `DetailsFrame` a frame with its
+  Close button (which clears the selection); G10c fills both. Details shows while
+  `Selection.active`, its height capped at the shell's height less
+  `Tokens.detailsBottomClearance`, clear of the map controls.
+- **First-run card.** `FirstRun` (app) shows it until `dismiss()`, which stores
+  `state/firstRunDismissed` (§4.10); `updateCheckOn` follows the update setting, and the
+  update note shows only while the check is on (D76). Its "Update settings" button opens
+  Settings at `updates`. Dismiss gives the focus to the map.
+- **Toast area.** A `Column` over a `Repeater`, not a `ListView`: a row that comes or goes
+  never remakes the delegates on screen, so a toast is announced once. Each `Toast`
+  binds its row's roles as `required` properties and dismisses and acts through
+  `NotificationListModel`. When the toast that holds the focus leaves (dismissed, acted
+  on, or expired), the focus returns to the last item outside the area that held it, or,
+  if that item is gone or hidden, to the map (`focusFallback`); the ring shows again only
+  if the toast's control had it. The area sees a leaving toast's focus fall to an
+  enclosing focus scope and sends it on from there. The widest toast (about 1020 px with
+  two short actions, not §6.4's 950) fits the minimum window with the margins, so toasts
+  are never narrowed; longer action labels would need a wider window.
+
 ---
 
 ## 7. Fonts and icons: bundling and licenses

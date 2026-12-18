@@ -279,8 +279,11 @@ A screenshot of a web app (`screenshot.png` at repo root) is the reference for
 
 - **Full-bleed map.** NOAA, USGS, NDBC and XTide become **toggleable layers on
   one map**, each with a distinct icon. This replaces the per-source tabs.
-- **Left floating panel:** time range, product, datum, units and display time zone.
-  It adapts to the provider of the selected station. It is collapsible.
+- **Left floating panel** with two tabs, Data and Query, switched by a rail on the
+  window edge (decision 50). Data holds the station layers, switched per provider and
+  per station type, and the project layers with Add data. Query holds time range,
+  product, datum, units and display time zone, and adapts to the provider of the
+  selected station. The panel is collapsible; the rail stays.
 - **Right "Details" panel:**
   - The selected station's name and id.
   - Headline statistics (peak observed, peak predicted/modeled, etc.).
@@ -295,8 +298,8 @@ A screenshot of a web app (`screenshot.png` at repo root) is the reference for
   - This replaces the "Plot Time Series Stations" and "Plot High Water Marks" tabs.
 - **Theming:** dark and light themes built on Qt Quick Controls (Basic style) with
   centrally defined theme tokens.
-- **Sessions** use a versioned JSON schema, with a one-time importer for legacy `.mvs`
-  files. The legacy format is netCDF4 with `timeseries_*` variables over the
+- **Sessions** use a versioned JSON schema in `.movs` files that embed their data
+  (decision 57), with a one-time importer for legacy `.mvs` files. The legacy format is netCDF4 with `timeseries_*` variables over the
   `ntimeseries` dimension, has no version attribute, and its variables are optional.
   It must tolerate the old fixtures.
 - **Settings** use `QSettings`. Consider QtKeychain for API tokens.
@@ -513,7 +516,8 @@ open. Do not guess; ask before proceeding past the phase that needs them.
 18. **Datum shifts:** any-to-any through an MSL pivot. A missing offset is an error, never zero.
 19. **App identity:** bundle id `io.github.zcobell.metoceanviewer`, display name
     `MetOceanViewer`. Sessions keep the `.mvs` extension; v5 writes JSON and detects
-    JSON vs. legacy netCDF on open.
+    JSON vs. legacy netCDF on open. **Superseded for sessions by decision 57:** v5
+    sessions are `.movs`; `.mvs` is the legacy format, which the importer reads.
 20. **Hardening:** standard-library assertions (`_GLIBCXX_ASSERTIONS`, libc++ hardening,
     MSVC STL hardening) in all dev, sanitizer, coverage and CI builds. Shipped release
     builds do not use them for now.

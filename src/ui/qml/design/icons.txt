@@ -12,6 +12,23 @@ light_mode
 help
 settings
 
+# Brand menu rows
+note_add
+folder_open
+history
+save
+save_as
+upload_file
+file_open
+ios_share
+system_update
+logout
+
+# Side panel: hide it; first-run card
+left_panel_close
+waving_hand
+ads_click
+
 # Rail tabs: Data, Query
 database
 tune

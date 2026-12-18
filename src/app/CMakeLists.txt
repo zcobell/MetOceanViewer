@@ -29,6 +29,7 @@ mov_add_module(
         catalog_refresher.cpp
         catalog_startup.cpp
         clock.cpp
+        first_run.cpp
         keychain_thread.cpp
         map_camera.cpp
         mapbox_token.cpp
@@ -56,6 +57,7 @@ mov_add_module(
         include/mov/app/appearance.hpp
         include/mov/app/catalog_refresher.hpp
         include/mov/app/catalog_startup.hpp
+        include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp
         include/mov/app/notification_list_model.hpp

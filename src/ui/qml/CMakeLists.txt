@@ -21,8 +21,22 @@ qt_add_qml_module(
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/${MOV_QML_MODULE_URI}"
     QML_FILES
         AboutDialog.qml
+        BrandMenu.qml
+        Command.qml
+        CommandRow.qml
+        DataPanel.qml
+        DetailsFrame.qml
+        MacMenuBar.qml
         Main.qml
-        TopBar.qml
+        QueryPanel.qml
+        SectionHeading.qml
+        SettingsDialog.qml
+        Shell.qml
+        ShellActions.qml
+        SidePanel.qml
+        ToastArea.qml
+        TopRow.qml
+        WelcomeCard.qml
     RESOURCES images/app-icon.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
     SOURCES ../qml_types/app_types.hpp

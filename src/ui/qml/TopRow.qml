@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+import QtQuick
+import MetOceanViewer.Design
+
+// The shell's top row (docs/gui-design.md §6.6), three cards over the map:
+// the brand card (the app's icon and name, and the menu button that opens
+// the brand menu), the station search field after it, and the global
+// actions at the right edge: theme, help, settings.
+//
+// The search field only takes text so far: G11 searches. Its key cap shows
+// the search command's keys, which focus it (Shell.qml).
+Item {
+    id: row
+
+    required property ShellActions actions
+    required property Appearance appearance
+    // The search field, which the search command focuses.
+    readonly property alias searchField: search
+
+    // The help button was pressed.
+    signal helpRequested
+
+    implicitHeight: brand.implicitHeight
+
+    Card {
+        id: brand
+
+        padding: Tokens.space2
+        leftPadding: Tokens.space3
+        // Its parts speak for themselves.
+        Accessible.ignored: true
+
+        Row {
+            spacing: Tokens.space3
+
+            Image {
+                anchors.verticalCenter: parent.verticalCenter
+                source: "images/app-icon.svg"
+                sourceSize.width: Tokens.controlHeight - Tokens.space1
+                sourceSize.height: Tokens.controlHeight - Tokens.space1
+                Accessible.ignored: true
+            }
+
+            TextLabel {
+                anchors.verticalCenter: parent.verticalCenter
+                text: Application.displayName
+                font.weight: Tokens.weightSemiBold
+            }
+
+            IconButton {
+                objectName: "menuButton"
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: Icons.menu
+                text: qsTr("Menu")
+                onClicked: brandMenu.open()
+
+                BrandMenu {
+                    id: brandMenu
+
+                    objectName: "brandMenu"
+                    y: parent.height
+                    actions: row.actions
+                }
+            }
+        }
+    }
+
+    Card {
+        id: searchCard
+
+        anchors.left: brand.right
+        anchors.leftMargin: Tokens.space2
+        // As wide as it may be, up to its widest, leaving the actions room.
+        width: Math.min(Tokens.searchFieldMaxWidth + searchCard.leftPadding + searchCard.rightPadding, globalActions.x - Tokens.space2 - searchCard.x)
+        padding: Tokens.space2
+        Accessible.ignored: true
+
+        SearchField {
+            id: search
+
+            objectName: "searchField"
+            width: parent.width
+            placeholderText: qsTr("Search stations by name or ID")
+            shortcutHint: row.actions.search.keysText
+            Accessible.name: row.actions.search.text
+        }
+    }
+
+    Card {
+        id: globalActions
+
+        anchors.right: parent.right
+        padding: Tokens.space2
+        Accessible.ignored: true
+
+        Row {
+            spacing: Tokens.space1
+
+            // Light or dark: the user's choice from now on, over the
+            // system's (Settings brings System back, G12).
+            IconButton {
+                objectName: "themeButton"
+                glyph: row.appearance.dark ? Icons.light_mode : Icons.dark_mode
+                text: row.appearance.dark ? qsTr("Use light theme") : qsTr("Use dark theme")
+                onClicked: row.appearance.theme = row.appearance.dark ? Appearance.Light : Appearance.Dark
+            }
+
+            IconButton {
+                objectName: "helpButton"
+                glyph: Icons.help
+                text: qsTr("Help")
+                onClicked: row.helpRequested()
+            }
+
+            IconButton {
+                objectName: "settingsButton"
+                glyph: Icons.settings
+                text: row.actions.settings.text
+                onClicked: row.actions.settings.trigger()
+            }
+        }
+    }
+}

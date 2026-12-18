@@ -26,6 +26,11 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/first_run.hpp"
+#include "mov/app/notification_list_model.hpp"
+#include "mov/app/refresh_outcome.hpp"
+#include "mov/app/refresh_toasts.hpp"
+#include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
@@ -37,6 +42,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/view/station_ref.hpp"
 
 using namespace std::chrono_literals;
 
@@ -284,21 +290,64 @@ TEST_CASE("Every text in the main window is plain text") {
 }
 
 // For a human to look at, not a gate on the basemap: with the default
-// (OpenFreeMap) style it waits up to 20 s for the frames to settle, then
-// saves build/<preset>/tests/ui/screenshots/main-window.png. Offline it saves
-// an empty map and still passes.
-TEST_CASE("Screenshot of the main window with the default basemap",
+// (OpenFreeMap) style it waits up to 20 s for each shot's frames to settle,
+// then saves build/<preset>/tests/ui/screenshots/:
+// - main-window.png: the light theme on a first run: the shell's top row,
+//   the Data tab with each network's counts in view, the first-run card;
+// - main-window-dark.png: the dark theme once the card is dismissed, a
+//   station selected (the Details frame) and a toast shown.
+// The station lists are the compiled-in snapshots: the providers' transport
+// refuses every request. Offline the basemap stays empty and it still
+// passes.
+TEST_CASE("Screenshots of the main window with the default basemap",
           "[screenshot]") {
   const mov::test::ScratchDir dir;
-  mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+  auto options = mov::app::AppServicesOptions::in_directory(dir.path());
+  options.transport = [] {
+    return std::make_unique<mov::test::providers::FakeTransport>(
+        [](const mov::test::providers::HttpRequest&) {
+          return mov::test::providers::FakeResponse{
+              .what = mov::fetch::TransportErrc::host_not_found};
+        });
+  };
+  mov::ui::CompositionRoot root{std::move(options)};
   const mov::test::QmlWarnings warnings{root.engine()};
   QQuickWindow& window = load_main_window(root);
+  root.start_catalogs_when_shown(window);
   wait_for_map(window);
+  mov::app::AppState& state = root.state();
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  // The three layers, counted in the map's settled view.
+  const mov::app::StationLayers& layers = *state.stationLayers();
+  REQUIRE(mov::test::drive_until(
+      [&layers] {
+        return layers.counts<mov::core::provider::Coops>().has_value() and
+               layers.counts<mov::core::provider::Usgs>().has_value() and
+               layers.counts<mov::core::provider::Ndbc>().has_value();
+      },
+      60s));
   if (not wait_for_settled_frames(window, 20s)) {
     WARN("The map was still changing after 20 s");
   }
-
   WARN("Screenshot: "
        << save_screenshot(window, "main-window.png").toStdString());
+
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
+  state.firstRun()->dismiss();
+  const auto grand_isle =
+      mov::core::StationId<mov::core::provider::Coops>::make("8761724");
+  REQUIRE(grand_isle.has_value());
+  state.selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *grand_isle});
+  if (auto toast = mov::app::refresh_toast(
+          "USGS",
+          mov::app::RefreshOutcome{mov::app::RefreshAccepted{
+              .stations = 17204, .previous = 17198, .write_error = {}}})) {
+    state.notifications()->post(*std::move(toast));
+  }
+  if (not wait_for_settled_frames(window, 20s)) {
+    WARN("The map was still changing after 20 s");
+  }
+  WARN("Screenshot: "
+       << save_screenshot(window, "main-window-dark.png").toStdString());
 }

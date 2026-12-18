@@ -32,6 +32,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
+#include "mov/app/first_run.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -107,6 +108,14 @@ struct CatalogRefresherForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::CatalogRefresher)
   QML_NAMED_ELEMENT(CatalogRefresher)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The first-run card's state (AppState::firstRun).
+struct FirstRunForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::FirstRun)
+  QML_NAMED_ELEMENT(FirstRun)
   QML_UNCREATABLE("Created by the composition")
 };
 

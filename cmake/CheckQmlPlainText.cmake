@@ -54,10 +54,7 @@
 # regular expression literal is not recognized, so a brace or quote inside
 # one (/[{]/) is read as code and unbalances the file; write such a pattern
 # as new RegExp("[{]") instead. The test QML (tests/ui/qml) is not read:
-# its probes test the harness, not the application's text. The one
-# exception, ToastListProbe.qml, stands in for G9's toast area and shows
-# only house Toasts, which this gate reads in src/ui/qml/design; G9
-# deletes it. Registered as
+# its probes test the harness, not the application's text. Registered as
 # the ctest test qml_plain_text; its twin, qml_plain_text_rejects_violations
 # (tests/cmake/qml_plain_text/run.cmake), shows it rejecting each rule.
 

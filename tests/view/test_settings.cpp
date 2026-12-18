@@ -179,15 +179,40 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
        {ThemePreference::system, ThemePreference::light,
         ThemePreference::dark}) {
     for (const bool updates : {true, false}) {
-      const UserSettings settings{
-          .preferences = {.theme = theme, .updates_enabled = updates},
-          .remembered = {}};
-      const ParsedSettings back =
-          parse_user_settings(serialize_user_settings(settings));
-      CHECK(back.settings == settings);
-      CHECK(back.problems.empty());
+      for (const bool dismissed : {true, false}) {
+        const UserSettings settings{
+            .preferences = {.theme = theme, .updates_enabled = updates},
+            .remembered = {.first_run_dismissed = dismissed}};
+        const ParsedSettings back =
+            parse_user_settings(serialize_user_settings(settings));
+        CHECK(back.settings == settings);
+        CHECK(back.problems.empty());
+      }
     }
   }
+}
+
+TEST_CASE("the first-run card's dismissal is remembered under state/",
+          "[view][settings]") {
+  CHECK_FALSE(UserSettings{}.remembered.first_run_dismissed);
+  const UserSettings dismissed{.preferences = {},
+                               .remembered = {.first_run_dismissed = true}};
+  const SettingsEntries entries = serialize_user_settings(dismissed);
+  const auto stored = entries.find("state/firstRunDismissed");
+  REQUIRE(stored != entries.end());
+  CHECK(stored->second == "true");
+  CHECK(parse_user_settings({{"state/firstRunDismissed", "true"}})
+            .settings.remembered.first_run_dismissed);
+}
+
+TEST_CASE("a bad first-run value shows the card again and is reported",
+          "[view][settings]") {
+  const ParsedSettings parsed =
+      parse_user_settings({{"state/firstRunDismissed", "yes"}});
+  CHECK_FALSE(parsed.settings.remembered.first_run_dismissed);
+  CHECK(parsed.problems ==
+        std::vector{rejected("state/firstRunDismissed", "yes",
+                             ValueFault::unreadable)});
 }
 
 TEST_CASE("a newer version's key is neither used nor reported",
@@ -202,6 +227,7 @@ TEST_CASE("a newer version's key is neither used nor reported",
 TEST_CASE("the user's settings as the file's text", "[view][settings]") {
   CHECK(serialize_user_settings(UserSettings{}) ==
         SettingsEntries{{"appearance/theme", "System"},
+                        {"state/firstRunDismissed", "false"},
                         {"updates/enabled", "true"}});
   CHECK(parse_user_settings({{"updates/enabled", "false"}})
             .settings.preferences.updates_enabled == false);

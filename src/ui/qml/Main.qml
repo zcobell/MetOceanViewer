@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtLocation
@@ -24,6 +26,8 @@ Basic.ApplicationWindow {
 
     width: 1280
     height: 800
+    minimumWidth: Tokens.windowMinimumWidth
+    minimumHeight: Tokens.windowMinimumHeight
     visible: true
     title: Application.displayName
     color: Tokens.surfaceSunken
@@ -108,13 +112,23 @@ Basic.ApplicationWindow {
         }
     }
 
-    TopBar {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.margins: Tokens.space2
+    // Everything but the map (docs/gui-design.md §6.6).
+    Shell {
+        id: shell
 
-        onAboutRequested: aboutDialog.open()
+        anchors.fill: parent
+        appState: window.appState
+        focusFallback: mapView
+        onQuitRequested: Qt.quit()
+    }
+
+    // The native menu bar, on macOS only (decision 75).
+    menuBar: Loader {
+        active: Qt.platform.os === "osx"
+
+        sourceComponent: MacMenuBar {
+            actions: shell.actions
+        }
     }
 
     // Required by the data licenses of the default basemap (basemapStyle).
@@ -136,9 +150,5 @@ Basic.ApplicationWindow {
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
-    }
-
-    AboutDialog {
-        id: aboutDialog
     }
 }

@@ -125,6 +125,8 @@ mov_add_test(
         test_segmented_control.cpp
         test_text_field.cpp
         test_toast.cpp
+        test_toast_area.cpp
+        test_shell.cpp
         test_toggle.cpp
         test_tool_tip.cpp
     LIBRARIES mov::ui mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate
