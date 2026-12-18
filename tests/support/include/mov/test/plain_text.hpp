@@ -16,7 +16,11 @@
 //     list) opens or fills it before the check runs.
 //   - Objects only the engine holds, apart from the attached ToolTip's
 //     shared instance, which it looks up by name (the qml_plain_text gate
-//     also rejects the attached ToolTip).
+//     also rejects the attached ToolTip). A popup is found through the
+//     item it is declared in, wherever that item came from (a delegate, an
+//     item made in JavaScript) and wherever the popup shows (the overlay,
+//     a window of its own), so only a popup whose QObject parent is no
+//     item it reaches is missed.
 //   - Anything outside a test: QuickHarness runs it when it is destroyed,
 //     and the main window's GUI test runs it once; the shipped application
 //     does not.
@@ -71,6 +75,36 @@ inline void collect_items(QQuickItem& item, QSet<QQuickItem*>& seen,
   }
 }
 
+/// The items of `popup` (a QQuickPopup), shown or not: its own item, which
+/// holds its background and content, and its QObject descendants.
+inline void collect_popup(const QObject& popup, QSet<QQuickItem*>& seen,
+                          QList<QQuickItem*>& items) {
+  if (auto* const content =
+          popup.property("contentItem").value<QQuickItem*>()) {
+    QQuickItem* const popup_item = content->parentItem();
+    collect_items(popup_item != nullptr ? *popup_item : *content, seen, items);
+  }
+  for (QQuickItem* const item : popup.findChildren<QQuickItem*>()) {
+    collect_items(*item, seen, items);
+  }
+}
+
+/// The popups declared in `items` (their direct QObject children), and in
+/// the items those add, until none is new. A closed popup's item is in no
+/// window's tree, and one declared in a delegate is no QObject descendant
+/// of the loaded component.
+inline void collect_popups_of(QSet<QQuickItem*>& seen,
+                              QList<QQuickItem*>& items) {
+  // `items` grows as popups are collected: indexed, not iterated.
+  for (qsizetype i = 0; i < items.size(); ++i) {
+    for (const QObject* const child : items.at(i)->children()) {
+      if (child->inherits("QQuickPopup")) {
+        collect_popup(*child, seen, items);
+      }
+    }
+  }
+}
+
 /// The items of the attached ToolTip's shared instance, which the engine
 /// of `root` keeps (as the property _q_QQuickToolTip) once anything has
 /// used the attached ToolTip, outside every window and object tree.
@@ -81,18 +115,9 @@ inline void collect_shared_tool_tip(const QObject& root,
   if (engine == nullptr) {
     return;
   }
-  const QObject* const tip =
-      engine->property("_q_QQuickToolTip").value<QObject*>();
-  if (tip == nullptr) {
-    return;
-  }
-  if (auto* const content = tip->property("contentItem").value<QQuickItem*>()) {
-    // The popup's own item, which holds its background and content.
-    QQuickItem* const popup_item = content->parentItem();
-    collect_items(popup_item != nullptr ? *popup_item : *content, seen, items);
-  }
-  for (QQuickItem* const item : tip->findChildren<QQuickItem*>()) {
-    collect_items(*item, seen, items);
+  if (const QObject* const tip =
+          engine->property("_q_QQuickToolTip").value<QObject*>()) {
+    collect_popup(*tip, seen, items);
   }
 }
 
@@ -144,8 +169,9 @@ inline QString origin(const QQuickItem& item) {
 /// The text items (is_text_item: Text, TextEdit, Label, TextArea, the text
 /// inside Basic controls) whose textFormat is not PlainText, among
 /// `window`'s visual tree, `root`'s QObject descendants (a closed popup's
-/// content is not in the visual tree) and the attached ToolTip's shared
-/// instance. One line each, in depth-first order:
+/// content is not in the visual tree), the attached ToolTip's shared
+/// instance, and the popups declared in any of their items. One line
+/// each, in the order found (depth first within each of those):
 ///
 ///     <class> "<text>" <format> in <class of its parent item>[ (named
 ///     "<objectName>", from <QML file>)]
@@ -159,6 +185,7 @@ inline QString origin(const QQuickItem& item) {
     detail::collect_items(*item, seen, items);
   }
   detail::collect_shared_tool_tip(root, seen, items);
+  detail::collect_popups_of(seen, items);
   QStringList found;
   for (QQuickItem* const item : std::as_const(items)) {
     if (not is_text_item(*item)) {

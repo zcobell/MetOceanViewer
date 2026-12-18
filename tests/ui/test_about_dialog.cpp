@@ -1,22 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The About dialog (src/ui/qml/AboutDialog.qml): its title and Close
-// button are house controls, so every text in it is plain (decision S10;
-// the harness checks every text item), and it opens and closes.
+// The About dialog (src/ui/qml/AboutDialog.qml), a DialogFrame: its title
+// and Close button are the frame's, so every text in it is plain
+// (decision S10; the harness checks every text item), and it opens and
+// closes. DialogFrame's test covers the rest.
 
 #include <QObject>
 #include <QQuickItem>
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
-#include <chrono>
 
 #include "control_checklist.hpp"
-#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 
 using namespace mov::test;
-using namespace std::chrono_literals;
 
 namespace {
 
@@ -34,43 +32,36 @@ Item {
 }
 )")));
   REQUIRE(harness.show());
-  QObject* const dialog = harness.find_object(QStringLiteral("about"));
-  REQUIRE(dialog != nullptr);
-  REQUIRE(QMetaObject::invokeMethod(dialog, "open"));
-  REQUIRE(drive_until([dialog] { return dialog->property("opened").toBool(); },
-                      5s));
+  QObject* const dialog = popup_named(harness, "about");
+  open_popup(*dialog);
   return dialog;
 }
 
 }  // namespace
 
-TEST_CASE("The About dialog's title and button are plain house text",
+TEST_CASE("The About dialog is a house dialog named by its plain title",
           "[ui][about]") {
   QuickHarness harness;
   const QObject* const dialog = open_about_dialog(harness);
   const QString title = dialog->property("title").toString();
   CHECK(title.startsWith(QStringLiteral("About ")));
-  // The title is a TextLabel in the header: no Basic Label is made.
-  const QQuickItem* const header = part(*dialog, "header");
-  CHECK(is_text_item(*header));
-  CHECK(header->property("text").toString() == title);
   CHECK(harness.non_plain_text().isEmpty());
-  CHECK(harness.accessibility_tree().contains(
-      QStringLiteral("Button \"Close\"")));
+  const QString tree = harness.accessibility_tree();
+  CHECK(tree.contains(QStringLiteral("Dialog \"") + title + u'"'));
+  CHECK(tree.contains(QStringLiteral("Button \"Close\"")));
+  CHECK(tree.contains(QStringLiteral("StaticText \"Version ")));
 }
 
 TEST_CASE("The About dialog's Close button closes it", "[ui][about]") {
   QuickHarness harness;
   const QObject* const dialog = open_about_dialog(harness);
-  harness.click(*text_item(*dialog, QStringLiteral("Close")));
-  CHECK(drive_until(
-      [dialog] { return not dialog->property("visible").toBool(); }, 5s));
+  harness.click(*item_named(harness, "closeButton"));
+  CHECK(wait_until_closed(*dialog));
 }
 
 TEST_CASE("Escape closes the About dialog", "[ui][about]") {
   QuickHarness harness;
   const QObject* const dialog = open_about_dialog(harness);
   harness.press_key(Qt::Key_Escape);
-  CHECK(drive_until(
-      [dialog] { return not dialog->property("visible").toBool(); }, 5s));
+  CHECK(wait_until_closed(*dialog));
 }

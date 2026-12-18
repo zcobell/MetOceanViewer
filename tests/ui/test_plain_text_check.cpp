@@ -91,6 +91,34 @@ Item {
         "probe.qml)");
 }
 
+// A popup whose QObject parent is outside the loaded component's object
+// tree (here a delegate, which the Repeater makes) is found through the
+// item it belongs to, closed or open.
+TEST_CASE("The plain-text check sees a popup made outside the component",
+          "[ui][harness]") {
+  QuickHarness harness;
+  static_cast<void>(require_loaded(harness.load_source(R"(
+import QtQuick
+import QtQuick.Templates as T
+Item {
+    width: 200
+    height: 100
+    Repeater {
+        model: 1
+        Item {
+            T.Popup {
+                Text { text: "in a delegate" }
+            }
+        }
+    }
+}
+)")));
+  harness.expect_non_plain_text();
+  CHECK(found(harness) ==
+        "QQuickText \"in a delegate\" AutoText in QQuickContentItem (from "
+        "probe.qml)");
+}
+
 // The attached ToolTip's one instance belongs to the engine, outside the
 // window and the loaded component; the qml_plain_text gate rejects its
 // use in our QML, and this check still finds it.

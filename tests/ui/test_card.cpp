@@ -47,10 +47,7 @@ TEST_CASE("Card takes its surface and outline from Tokens, in both themes",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, card));
-  const QQuickItem* const face =
-      item_named(harness, "card")
-          ->findChild<QQuickItem*>(QStringLiteral("face"));
-  REQUIRE(face != nullptr);
+  const QQuickItem* const face = face_of(*item_named(harness, "card"));
   CHECK(face->property("radius").toInt() ==
         token(harness, "radiusLarge").toInt());
   for (const bool dark : {false, true}) {
