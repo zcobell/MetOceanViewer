@@ -95,7 +95,8 @@ struct NetworkAccess {
                                            const fetch::WireRequest& wire,
                                            fetch::Origin origin);
   [[nodiscard]] static Exchange start(Network& n, HttpRequest request,
-                                      QObject* receiver, Transport::Done done);
+                                      QObject* receiver, Transport::Done done,
+                                      Transport::Received received);
   [[nodiscard]] static core::Time now(const Network& n) { return n.now(); }
   [[nodiscard]] static fetch::Jitter jitter(Network& n) {
     return fetch::Jitter::from_bits(n.jitter_());
@@ -216,11 +217,12 @@ class Job final : public JobBase {
     }
     HttpRequest request = std::move(it->second);
     pending_.erase(it);
-    exchanges_.emplace(id.value,
-                       NetworkAccess::start(network(), std::move(request), this,
-                                            [this, id](Completion c) {
-                                              on_completed(id, std::move(c));
-                                            }));
+    exchanges_.emplace(
+        id.value,
+        NetworkAccess::start(
+            network(), std::move(request), this,
+            [this, id](Completion c) { on_completed(id, std::move(c)); },
+            [this](std::uint64_t bytes) { on_received(bytes); }));
   }
 
   void shut_down() noexcept override {
@@ -277,6 +279,21 @@ class Job final : public JobBase {
           NetworkAccess::release(network(), this->id(), *q.completed);
         }
       }
+    }
+  }
+
+  /// Body bytes arrived on one of the exchanges: published once per
+  /// received_bytes_step crossed, so a large body costs a few hundred
+  /// deliveries, not one per read.
+  void on_received(std::uint64_t bytes) {
+    const std::uint64_t before = received_bytes_ / received_bytes_step;
+    received_bytes_ += bytes;
+    if (received_bytes_ / received_bytes_step != before) {
+      const fetch::Progress units =
+          progress_->latest().value_or(fetch::Progress{.done = 0, .total = 0});
+      progress_->publish(fetch::Progress{.done = units.done,
+                                         .total = units.total,
+                                         .received_bytes = received_bytes_});
     }
   }
 
@@ -441,7 +458,9 @@ class Job final : public JobBase {
   // each watcher; the promise's own progress is not used (Qt drops values
   // that follow one another within 40 ms).
   void perform(const fetch::Progress& progress) {
-    progress_->publish(progress);
+    progress_->publish(fetch::Progress{.done = progress.done,
+                                       .total = progress.total,
+                                       .received_bytes = received_bytes_});
   }
 
   template <class V>
@@ -502,6 +521,10 @@ class Job final : public JobBase {
   QPromise<Result> promise_;
   QFutureWatcher<Result> watcher_;
   std::shared_ptr<ProgressFeed> progress_ = std::make_shared<ProgressFeed>();
+  /// The body bytes received over every exchange (Progress::received_bytes).
+  std::uint64_t received_bytes_ = 0;
+  /// How often received bytes are published on their own: every 64 KiB.
+  static constexpr std::uint64_t received_bytes_step = std::uint64_t{1} << 16;
   struct Queued {
     Event event;
     std::optional<fetch::ExchangeId> completed;

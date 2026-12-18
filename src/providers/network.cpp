@@ -106,8 +106,10 @@ HttpRequest NetworkAccess::request(const Network& n,
 }
 
 Exchange NetworkAccess::start(Network& n, HttpRequest request,
-                              QObject* receiver, Transport::Done done) {
-  return n.transport_->start(std::move(request), receiver, std::move(done));
+                              QObject* receiver, Transport::Done done,
+                              Transport::Received received) {
+  return n.transport_->start(std::move(request), receiver, std::move(done),
+                             std::move(received));
 }
 
 }  // namespace detail

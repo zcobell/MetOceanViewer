@@ -68,6 +68,7 @@ struct State {
   fetch::Origin origin;
   QPointer<QObject> receiver;
   Transport::Done done;
+  Transport::Received received;
   fetch::ThroughputCheck check;
   QElapsedTimer clock;
   QByteArray body;
@@ -241,10 +242,17 @@ void on_ready_read(const std::shared_ptr<State>& s) {
   if (s->over) {
     return;
   }
-  s->body += s->reply->readAll();
+  const QByteArray more = s->reply->readAll();
+  s->body += more;
   if (const auto failure = checked(*s)) {
     s->failure = failure;
     s->reply->abort();  // finished follows at once: on_finished posts it
+    return;
+  }
+  // Inside the reply's signal, on the receiver's thread; the completion
+  // is queued after it, so this never follows done.
+  if (s->received and not more.isEmpty()) {
+    s->received(static_cast<std::uint64_t>(more.size()));
   }
 }
 
@@ -273,6 +281,7 @@ class QnamExchange final : public ExchangeControl {
   void abort() noexcept override {
     state_->aborted = true;
     state_->done = nullptr;
+    state_->received = nullptr;
     if (state_->over) {
       return;
     }
@@ -323,14 +332,15 @@ QnamTransport::QnamTransport(fetch::ExchangeLimits limits)
 
 QnamTransport::~QnamTransport() = default;
 
-Exchange QnamTransport::start(HttpRequest request, QObject* receiver,
-                              Done done) {
+Exchange QnamTransport::open(HttpRequest request, QObject* receiver, Done done,
+                             Received received) {
   auto state = std::make_shared<State>(State{
       .reply = nullptr,
       .url = request.url,
       .origin = request.origin,
       .receiver = receiver,
       .done = std::move(done),
+      .received = std::move(received),
       .check = fetch::ThroughputCheck{limits_},
       .clock = {},
       .body = {},

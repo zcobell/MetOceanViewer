@@ -82,7 +82,7 @@ view::StationPayload payload(std::vector<io::CatalogEntry<Ndbc>> entries) {
   auto c = io::NdbcCatalog::make({.generated = {}, .sources = {}},
                                  std::move(entries));
   REQUIRE(c.has_value());
-  return view::build_station_payload(*c);
+  return view::build_station_payload(*c).payload;
 }
 
 /// The station a pick found: a catalog id, or "project <layer>/<station>".
@@ -217,7 +217,7 @@ TEST_CASE("pick: the marker sets the disc", "[view][pick]") {
                                            .validity = {}},
                                .caps = harmonic}});
   REQUIRE(c.has_value());
-  const auto coops = view::build_station_payload(*c);
+  const auto coops = view::build_station_payload(*c).payload;
   const auto files = project(1, {screen.location(-5, 0)});
   const std::array layers{
       PickLayer{CatalogPickLayer{.payload = coops,
@@ -345,7 +345,7 @@ TEST_CASE("pick over one CO-OPS payload drawn as two layers", "[view][pick]") {
       {.generated = {}, .sources = {}},
       {entry("8720001", 2, harmonic), entry("8720002", -3, gauge)});
   REQUIRE(c.has_value());
-  const auto p = view::build_station_payload(*c);
+  const auto p = view::build_station_payload(*c).payload;
   const core::TypeSet shown{ST::coops_water_level, ST::coops_predictions};
   // Listed bottom first: pick stacks them by the table, gauges on top.
   const std::array layers{

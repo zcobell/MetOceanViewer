@@ -31,6 +31,7 @@ struct FakeState {
   QPointer<QObject> receiver;
   Completion completion;
   Transport::Done done;
+  Transport::Received received;
   std::shared_ptr<FakeLog> log;
   bool over = false;
 };
@@ -49,6 +50,7 @@ class FakeExchange final : public ExchangeControl {
     if (not state_->over) {
       state_->over = true;
       state_->done = nullptr;
+      state_->received = nullptr;
       --state_->log->live;
       state_->log->events.push_back(
           {.kind = FakeLog::Kind::aborted, .url = state_->url});
@@ -128,8 +130,8 @@ FakeTransport::~FakeTransport() {
   log_->events.push_back({.kind = FakeLog::Kind::destroyed, .url = {}});
 }
 
-Exchange FakeTransport::start(HttpRequest request, QObject* receiver,
-                              Done done) {
+Exchange FakeTransport::open(HttpRequest request, QObject* receiver, Done done,
+                             Received received) {
   const QString url = request.url.toString(QUrl::FullyEncoded);
   const FakeResponse response = script_(request);
   log_->requests.push_back(std::move(request));
@@ -140,6 +142,7 @@ Exchange FakeTransport::start(HttpRequest request, QObject* receiver,
                 .receiver = receiver,
                 .completion = completion_of(response),
                 .done = std::move(done),
+                .received = std::move(received),
                 .log = log_});
   if (const auto* delay =
           std::get_if<std::chrono::milliseconds>(&response.when)) {
@@ -160,6 +163,28 @@ bool FakeTransport::complete(const QString& url_part,
       const auto* delay =
           std::get_if<std::chrono::milliseconds>(&response.when);
       deliver(state, delay != nullptr ? *delay : std::chrono::milliseconds{0});
+      return true;
+    }
+  }
+  return false;
+}
+
+bool FakeTransport::receive(const QString& url_part, std::uint64_t bytes) {
+  for (const Hanging& h : hanging_) {
+    const auto state = h.state.lock();
+    if (state and not state->over and state->url.contains(url_part)) {
+      QObject* receiver = state->receiver.data();
+      if (receiver != nullptr) {
+        QMetaObject::invokeMethod(
+            receiver,
+            [weak = std::weak_ptr<FakeState>{state}, bytes] {
+              const auto s = weak.lock();
+              if (s and not s->over and s->received) {
+                s->received(bytes);
+              }
+            },
+            Qt::QueuedConnection);
+      }
       return true;
     }
   }

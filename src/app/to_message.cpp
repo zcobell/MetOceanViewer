@@ -51,7 +51,9 @@ namespace {
   return text(std::format("{:%F}", std::chrono::floor<std::chrono::days>(t)));
 }
 
-[[nodiscard]] QString thrown_body(fetch::Thrown thrown) {
+}  // namespace
+
+QString thrown_sentence(fetch::Thrown thrown) {
   switch (thrown) {
     case fetch::Thrown::out_of_memory:
       return QStringLiteral("There was not enough memory.");
@@ -60,6 +62,8 @@ namespace {
   }
   return QStringLiteral("An internal error stopped it.");
 }
+
+namespace {
 
 /// What the app was doing with the settings file.
 enum class FileUse : std::uint8_t { read, write };
@@ -176,7 +180,7 @@ Message to_message(const ReadError& error) {
       core::Overloaded{[](const io::Error& e) { return to_message(e); },
                        [](fetch::Thrown thrown) {
                          return Message{.title = file_not_read(),
-                                        .body = thrown_body(thrown),
+                                        .body = thrown_sentence(thrown),
                                         .details = {}};
                        }},
       error);
@@ -256,7 +260,7 @@ Message to_message(const SettingsWriteError& error) {
               [&](SettingsFileFault fault) {
                 return file_fault_body(fault, error.file, FileUse::write);
               },
-              [](fetch::Thrown thrown) { return thrown_body(thrown); }},
+              [](fetch::Thrown thrown) { return thrown_sentence(thrown); }},
           error.cause),
       .details = {}};
 }

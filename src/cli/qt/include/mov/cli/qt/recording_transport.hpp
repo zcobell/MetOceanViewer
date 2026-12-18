@@ -64,14 +64,14 @@ class RecordingTransport final : public providers::Transport {
   RecordingTransport& operator=(RecordingTransport&&) = delete;
   ~RecordingTransport() override;
 
+ private:
   /// A request with a key, whose URL names one, or that is not https, is
   /// never sent: it completes (queued) with TransportErrc::other, which
   /// the fetch layer does not retry, and marks the recording refused.
-  [[nodiscard]] providers::Exchange start(providers::HttpRequest request,
-                                          QObject* receiver,
-                                          Done done) override;
+  [[nodiscard]] providers::Exchange open(providers::HttpRequest request,
+                                         QObject* receiver, Done done,
+                                         Received received) override;
 
- private:
   std::unique_ptr<providers::Transport> inner_;
   std::shared_ptr<Recording> recording_;
 };

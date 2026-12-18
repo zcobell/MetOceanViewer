@@ -630,3 +630,57 @@ TEST_CASE("a cache hit's head reports nothing", "[providers][progress]") {
   REQUIRE(served);
   CHECK(fake.log->requests.size() == 1);
 }
+
+TEST_CASE("the body bytes a fetch receives reach its progress, every 64 KiB",
+          "[providers][progress]") {
+  // A watchdog restarts on any change (app::CatalogRefresher's stall): a
+  // long download must show activity before its request is done.
+  auto fake = fake_network(
+      [](const HttpRequest&) { return FakeResponse{.when = Hang{}}; },
+      NetworkOptions{.cache_bytes = 0});
+  CoopsProvider provider{*fake.network};
+  QObject context;
+  Seen seen;
+  const Head<Result<CoopsValue>> head = provider.fetch(ten_days());
+  const ProgressView view = head.progress();
+  const ProgressWatch watch = view.watch(context, seen.recorder());
+  REQUIRE(mov::test::drive_until([&] { return not fake.log->requests.empty(); },
+                                 30s));
+  const QString first =
+      fake.log->requests.front().url.toString(QUrl::FullyEncoded);
+
+  // Under a step: nothing new.
+  REQUIRE(fake.transport->receive(first, 40'000));
+  CHECK(not mov::test::drive_until([] { return false; }, 50ms));
+  CHECK(view.latest() == Progress{.done = 0, .total = 3});
+  // Past 65,536 bytes: published, with the units as they were.
+  REQUIRE(fake.transport->receive(first, 40'000));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return view.latest() ==
+               Progress{.done = 0, .total = 3, .received_bytes = 80'000};
+      },
+      30s));
+  // The units' next change carries the bytes along.
+  REQUIRE(fake.transport->complete(
+      first,
+      FakeResponse{
+          .what = FakeAnswer{.body = coops_body(fake.log->requests.front())}}));
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return seen.changes.size() >= 3 and
+               seen.changes.back() ==
+                   Progress{.done = 1, .total = 3, .received_bytes = 80'000};
+      },
+      30s));
+  CHECK(seen.changes == std::vector<Progress>{
+                            {.done = 0, .total = 3},
+                            {.done = 0, .total = 3, .received_bytes = 80'000},
+                            {.done = 1, .total = 3, .received_bytes = 80'000}});
+  CHECK(not seen.off_thread);
+  // A completed exchange reports nothing more.
+  CHECK(not fake.transport->receive(first, 1'000'000));
+  fake.network.reset();
+  mov::test::flush_deferred_deletes();
+  CHECK(Network::live_jobs() == 0);
+}

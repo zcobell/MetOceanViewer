@@ -32,10 +32,10 @@ namespace mov::test {
 
 class FakeKeychainState {
  public:
-  using KeychainAnswer = app::detail::KeychainAnswer;
-  using KeychainStatus = app::detail::KeychainStatus;
-  using Done = app::detail::Keychain::Done;
-  using Secret = app::detail::Secret;
+  using KeychainAnswer = mov::app::detail::KeychainAnswer;
+  using KeychainStatus = mov::app::detail::KeychainStatus;
+  using Done = mov::app::detail::Keychain::Done;
+  using Secret = mov::app::detail::Secret;
 
   /// How every call answers: `working` keeps entries; the others answer
   /// with that status, or (hang) not until answer_held().
@@ -111,7 +111,7 @@ class FakeKeychainState {
     {
       const std::lock_guard lock{mutex_};
       calls_.emplace_back(what);
-      on_keychain_thread_.push_back(app::detail::on_keychain_thread());
+      on_keychain_thread_.push_back(mov::app::detail::on_keychain_thread());
     }
     if (block_next_.exchange(false)) {
       blocking_.store(true);
@@ -166,11 +166,11 @@ class FakeKeychainState {
   std::atomic<bool> returned_from_block_{false};
 };
 
-class FakeKeychain final : public app::detail::Keychain {
+class FakeKeychain final : public mov::app::detail::Keychain {
  public:
-  using KeychainAnswer = app::detail::KeychainAnswer;
-  using KeychainStatus = app::detail::KeychainStatus;
-  using Secret = app::detail::Secret;
+  using KeychainAnswer = mov::app::detail::KeychainAnswer;
+  using KeychainStatus = mov::app::detail::KeychainStatus;
+  using Secret = mov::app::detail::Secret;
   using Entries = std::map<QString, Secret>;
 
   explicit FakeKeychain(std::shared_ptr<FakeKeychainState> state)
