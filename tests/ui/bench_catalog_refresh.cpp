@@ -45,6 +45,7 @@
 #include <variant>
 #include <vector>
 
+#include "frame_log.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -58,7 +59,6 @@
 #include "mov/providers/transport.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "frame_log.hpp"
 #include "timed_application.hpp"
 
 namespace {

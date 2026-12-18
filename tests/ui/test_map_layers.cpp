@@ -123,8 +123,7 @@ struct Feature {
     const std::function<bool(const Feature&)>& wanted,
     const std::vector<Feature>& everyone, double clearance_m) {
   for (const Feature& candidate : candidates) {
-    if (not wanted(candidate) or
-        std::abs(candidate.where.latitude()) > 60 or
+    if (not wanted(candidate) or std::abs(candidate.where.latitude()) > 60 or
         std::abs(candidate.where.longitude()) > 170) {
       continue;
     }
@@ -200,15 +199,14 @@ class MapRig {
     REQUIRE(styles.size() ==
             static_cast<qsizetype>(mov::view::every_basemap.size()));
     const auto loaded = root_.load_main_window(
-        real_basemaps
-            ? QVariantMap{}
-            : QVariantMap{{QStringLiteral("basemapStyles"), styles}});
+        real_basemaps ? QVariantMap{}
+                      : QVariantMap{{QStringLiteral("basemapStyles"), styles}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());
     REQUIRE(loaded.has_value());
     window_ = *loaded;
     root_.start_catalogs_when_shown(*window_);
-    REQUIRE(mov::test::drive_until([this] { return window_->isExposed(); },
-                                   5s));
+    REQUIRE(
+        mov::test::drive_until([this] { return window_->isExposed(); }, 5s));
     auto* const map_view =
         window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
     REQUIRE(map_view != nullptr);
@@ -325,20 +323,18 @@ class MapRig {
 };
 
 // Every type: markers of all four layers.
-const TypeSet every_type{StationType::coops_water_level,
-                         StationType::coops_met,
-                         StationType::coops_air_gap,
-                         StationType::coops_predictions,
-                         StationType::usgs_stream,
-                         StationType::ndbc_buoy,
-                         StationType::ndbc_fixed};
+const TypeSet every_type{
+    StationType::coops_water_level, StationType::coops_met,
+    StationType::coops_air_gap,     StationType::coops_predictions,
+    StationType::usgs_stream,       StationType::ndbc_buoy,
+    StationType::ndbc_fixed};
 
 // The map's zoom level (Qt Location's; MapLibre's style zoom is one less)
 // where markers are dots with no glyph, and where the glyph shows.
-constexpr double dot_zoom = 9;      // style zoom 8: radius 5 px
-constexpr double glyph_zoom = 13;   // style zoom 12: radius 11 px
-constexpr int dot_half = 3;         // inside the 4 px fill
-constexpr int glyph_half = 5;       // inside the 13 px glyph and the 9 px fill
+constexpr double dot_zoom = 9;     // style zoom 8: radius 5 px
+constexpr double glyph_zoom = 13;  // style zoom 12: radius 11 px
+constexpr int dot_half = 3;        // inside the 4 px fill
+constexpr int glyph_half = 5;      // inside the 13 px glyph and the 9 px fill
 constexpr double clearance_m = 20'000;
 
 }  // namespace
@@ -349,8 +345,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   MapRig rig;
   rig.layers().set_shown(every_type);
 
-  const std::vector<Feature> coops =
-      features_of(rig.layers().coopsGeoJson());
+  const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
   const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
   const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
   REQUIRE_FALSE(coops.empty());
@@ -375,21 +370,20 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   REQUIRE(buoy.has_value());
 
   // A filled marker of `colour` at `where`, on `background`.
-  const auto marker_shows = [&rig](const QGeoCoordinate& where,
-                                   const QColor& colour,
-                                   const QColor& background,
-                                   const char* failure_name) {
-    rig.look_at(where, dot_zoom);
-    return rig.wait_for_frame(
-        [&](const QImage& frame) {
-          const QPoint centre = rig.pixel_of(where);
-          return near_colour(frame.pixelColor(centre), colour) and
-                 count_near(frame, centre, dot_half, colour) >= 9 and
-                 near_colour(frame.pixelColor(centre + QPoint{12, 0}),
-                             background);
-        },
-        failure_name);
-  };
+  const auto marker_shows =
+      [&rig](const QGeoCoordinate& where, const QColor& colour,
+             const QColor& background, const char* failure_name) {
+        rig.look_at(where, dot_zoom);
+        return rig.wait_for_frame(
+            [&](const QImage& frame) {
+              const QPoint centre = rig.pixel_of(where);
+              return near_colour(frame.pixelColor(centre), colour) and
+                     count_near(frame, centre, dot_half, colour) >= 9 and
+                     near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                                 background);
+            },
+            failure_name);
+      };
   const auto nothing_shows = [&rig](const QGeoCoordinate& where,
                                     const QColor& background,
                                     const char* failure_name) {
@@ -432,7 +426,8 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     CHECK(marker_shows(*buoy, rig.token("ndbc"), light_background,
                        "switch-ndbc-stays.png"));
 
-    rig.layers().set_shown(every_type - TypeSet{StationType::coops_predictions});
+    rig.layers().set_shown(every_type -
+                           TypeSet{StationType::coops_predictions});
     CHECK(marker_shows(*stream, rig.token("usgs"), light_background,
                        "switch-usgs-on.png"));
     CHECK(nothing_shows(*prediction, light_background,

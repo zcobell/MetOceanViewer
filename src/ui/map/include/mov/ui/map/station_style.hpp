@@ -103,16 +103,16 @@ class StationStyle : public QObject {
   Q_INVOKABLE QString css(const QColor& color) const;
   /// The layer's FilterParameter expression (layer_filter) for the shown
   /// types' tokens (StationLayers::shownTypes).
-  Q_INVOKABLE QVariantList filter(
-      Layer layer, const QStringList& shownTypes) const;
+  Q_INVOKABLE QVariantList filter(Layer layer,
+                                  const QStringList& shownTypes) const;
   /// The circle layer's layout: its visibility.
-  Q_INVOKABLE QJsonObject circleLayout(
-      Layer layer, const QStringList& shownTypes) const;
+  Q_INVOKABLE QJsonObject circleLayout(Layer layer,
+                                       const QStringList& shownTypes) const;
   /// The circle layer's paint: a disc of `fill` with a `stroke` ring, or
   /// for CO-OPS predictions a ring of `fill` and no disc; dimmed where
   /// `active` is false.
-  Q_INVOKABLE QJsonObject circlePaint(
-      Layer layer, const QColor& fill, const QColor& stroke) const;
+  Q_INVOKABLE QJsonObject circlePaint(Layer layer, const QColor& fill,
+                                      const QColor& stroke) const;
   /// The style image id of the layer's glyph ("glyph-usgs"). CO-OPS
   /// predictions draw none: empty.
   Q_INVOKABLE QString glyphImage(Layer layer) const;
@@ -120,9 +120,9 @@ class StationStyle : public QObject {
   /// (the sprite is drawn at the screen's pixel ratio, and MapLibre takes
   /// every image at ratio 1), placed whatever overlaps it, and the
   /// visibility.
-  Q_INVOKABLE QJsonObject glyphLayout(
-      Layer layer, const QStringList& shownTypes,
-      double devicePixelRatio) const;
+  Q_INVOKABLE QJsonObject glyphLayout(Layer layer,
+                                      const QStringList& shownTypes,
+                                      double devicePixelRatio) const;
   /// The glyph layer's paint: dimmed where `active` is false.
   Q_INVOKABLE QJsonObject glyphPaint() const;
 

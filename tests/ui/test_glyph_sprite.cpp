@@ -38,8 +38,7 @@ using namespace std::chrono_literals;
 const QString icon_font = QStringLiteral("Material Symbols Rounded");
 const QString water_drop = QStringLiteral("");
 
-[[nodiscard]] mov::ui::GlyphSpec spec(double ratio,
-                                      QColor color = Qt::white) {
+[[nodiscard]] mov::ui::GlyphSpec spec(double ratio, QColor color = Qt::white) {
   return mov::ui::GlyphSpec{.glyph = water_drop,
                             .font_family = icon_font,
                             .color = color,
@@ -194,8 +193,7 @@ Item {
 )",
       {{QStringLiteral("directory"), scratch.path()}}));
   REQUIRE(harness.show());
-  auto* sprite =
-      qvariant_cast<mov::ui::GlyphSprite*>(root.property("sprite"));
+  auto* sprite = qvariant_cast<mov::ui::GlyphSprite*>(root.property("sprite"));
   REQUIRE(sprite != nullptr);
 
   const double ratio = harness.window().devicePixelRatio();
@@ -245,8 +243,8 @@ TEST_CASE("GlyphSprite draws nothing until its inputs are set", "[sprite]") {
   sprite.setName(QStringLiteral("ndbc"));
   sprite.setGlyph(water_drop);
   // No directory yet.
-  CHECK_FALSE(mov::test::drive_until([&sprite] { return sprite.drawn() > 0; },
-                                     100ms));
+  CHECK_FALSE(
+      mov::test::drive_until([&sprite] { return sprite.drawn() > 0; }, 100ms));
   CHECK(sprite.path().isEmpty());
 }
 
@@ -265,8 +263,8 @@ TEST_CASE("GlyphSprite keeps its path when the write fails", "[sprite]") {
   sprite.setColor(Qt::white);
   sprite.setPixelSize(13);
   sprite.setDirectory(blocked);
-  REQUIRE(mov::test::drive_until([&sprite] { return sprite.drawn() == 1; },
-                                 5s));
+  REQUIRE(
+      mov::test::drive_until([&sprite] { return sprite.drawn() == 1; }, 5s));
   // The answer comes back and is logged; the path stays empty.
   CHECK_FALSE(mov::test::drive_until(
       [&sprite] { return not sprite.path().isEmpty(); }, 300ms));

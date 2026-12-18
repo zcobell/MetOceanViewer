@@ -117,9 +117,11 @@ void GlyphSprite::draw() {
           .arg(name_, QString::number(ratio_),
                dark_ ? QStringLiteral("dark") : QStringLiteral("light"));
   // Values only cross to the pool: the image, the directory, the stem.
-  QtConcurrent::run(QThreadPool::globalInstance(),
-                    [image = std::move(image), directory = directory_,
-                     stem]() noexcept { return store_sprite(image, directory, stem); })
+  QtConcurrent::run(
+      QThreadPool::globalInstance(),
+      [image = std::move(image), directory = directory_, stem]() noexcept {
+        return store_sprite(image, directory, stem);
+      })
       .then(this, [this, generation](
                       std::expected<QString, SpriteWriteError> stored) {
         if (generation != generation_) {

@@ -20,11 +20,7 @@ add_library(
 )
 target_include_directories(mov_ui_map PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(mov_ui_map PUBLIC cxx_std_23)
-target_link_libraries(
-    mov_ui_map
-    PUBLIC mov::view Qt6::Gui
-    PRIVATE Qt6::Concurrent mov::options mov::warnings
-)
+target_link_libraries(mov_ui_map PUBLIC mov::view Qt6::Gui PRIVATE Qt6::Concurrent mov::options mov::warnings)
 mov_enable_static_analysis(mov_ui_map)
 mov_enforce_layer(mov_ui_map ui)
 qt_extract_metatypes(mov_ui_map)

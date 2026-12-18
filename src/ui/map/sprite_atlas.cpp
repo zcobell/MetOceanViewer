@@ -74,9 +74,8 @@ QString sprite_file_name(const QImage& image, const QString& stem) {
       image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
   for (int y = 0; y < pixels.height(); ++y) {
     // The row's pixels, not its padding.
-    hash.addData(QByteArrayView{
-        pixels.constScanLine(y),
-        static_cast<qsizetype>(pixels.width()) * 4});
+    hash.addData(QByteArrayView{pixels.constScanLine(y),
+                                static_cast<qsizetype>(pixels.width()) * 4});
   }
   constexpr qsizetype hash_digits = 16;
   return QStringLiteral("%1-%2.png")

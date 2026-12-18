@@ -85,8 +85,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("networkRows").value<QObject*>() ==
         state.stationLayers()->rows());
   CHECK(probe.property("mapCamera").value<QObject*>() == state.mapCamera());
-  CHECK(probe.property("mapSettings").value<QObject*>() ==
-        state.mapSettings());
+  CHECK(probe.property("mapSettings").value<QObject*>() == state.mapSettings());
   // Positron, the light theme's basemap, is map type 0.
   CHECK(probe.property("basemap").toInt() == 0);
   CHECK(probe.property("selection").value<QObject*>() == state.selection());

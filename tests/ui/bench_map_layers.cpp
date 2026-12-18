@@ -116,8 +116,8 @@ class SyncLog {
     int count = 0;
     for (const Sync& sync : syncs_) {
       if (sync.began >= from and sync.began <= to) {
-        longest = std::max(
-            longest, Ms{std::chrono::nanoseconds{sync.took}}.count());
+        longest =
+            std::max(longest, Ms{std::chrono::nanoseconds{sync.took}}.count());
         ++count;
       }
     }
@@ -148,13 +148,11 @@ void idle(std::chrono::milliseconds duration) {
   (void)mov::test::drive_until([] { return false; }, duration);
 }
 
-const TypeSet every_type{StationType::coops_water_level,
-                         StationType::coops_met,
-                         StationType::coops_air_gap,
-                         StationType::coops_predictions,
-                         StationType::usgs_stream,
-                         StationType::ndbc_buoy,
-                         StationType::ndbc_fixed};
+const TypeSet every_type{
+    StationType::coops_water_level, StationType::coops_met,
+    StationType::coops_air_gap,     StationType::coops_predictions,
+    StationType::usgs_stream,       StationType::ndbc_buoy,
+    StationType::ndbc_fixed};
 
 }  // namespace
 
@@ -261,9 +259,10 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     glyphs.push_back(layer);
   }
   for (QObject* layer : glyphs) {
-    REQUIRE(QMetaObject::invokeMethod(
-        layer, "setLayoutProperty", Q_ARG(QString, QStringLiteral("visibility")),
-        Q_ARG(QVariant, QStringLiteral("none"))));
+    REQUIRE(
+        QMetaObject::invokeMethod(layer, "setLayoutProperty",
+                                  Q_ARG(QString, QStringLiteral("visibility")),
+                                  Q_ARG(QVariant, QStringLiteral("none"))));
   }
   idle(500ms);
   pan_phase("pan_circles");
@@ -272,9 +271,10 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
   pan_phase("pan_none");
   layers.set_shown(every_type);
   for (QObject* layer : glyphs) {
-    REQUIRE(QMetaObject::invokeMethod(
-        layer, "setLayoutProperty", Q_ARG(QString, QStringLiteral("visibility")),
-        Q_ARG(QVariant, QStringLiteral("visible"))));
+    REQUIRE(
+        QMetaObject::invokeMethod(layer, "setLayoutProperty",
+                                  Q_ARG(QString, QStringLiteral("visibility")),
+                                  Q_ARG(QVariant, QStringLiteral("visible"))));
   }
   idle(1s);
 
@@ -311,7 +311,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
       QElapsedTimer clock;
       clock.start();
       const QByteArray utf8 = geojson.toUtf8();
-      took.push_back(Ms{std::chrono::nanoseconds{clock.nsecsElapsed()}}.count());
+      took.push_back(
+          Ms{std::chrono::nanoseconds{clock.nsecsElapsed()}}.count());
       bytes = utf8.size();
     }
     std::ranges::sort(took);

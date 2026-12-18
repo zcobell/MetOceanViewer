@@ -65,10 +65,9 @@ TEST_CASE("a marker's stroke is inside its radius", "[station-style]") {
   // shows.
   CHECK(mov::ui::marker_stroke_width(MarkerKind::gauge, zoom(4.0)) == 1.0);
   CHECK(mov::ui::marker_stroke_width(MarkerKind::gauge, zoom(9.0)) == 2.0);
-  CHECK(mov::ui::marker_stroke_width(MarkerKind::prediction, zoom(0.0)) ==
-        1.5);
-  CHECK(mov::ui::marker_stroke_width(MarkerKind::prediction,
-                                     zoom(16.0)) == 2.0);
+  CHECK(mov::ui::marker_stroke_width(MarkerKind::prediction, zoom(0.0)) == 1.5);
+  CHECK(mov::ui::marker_stroke_width(MarkerKind::prediction, zoom(16.0)) ==
+        2.0);
 
   // circle-radius excludes the stroke, so radius + stroke is view's
   // radius, the one picking uses (mov/view/pick.hpp).
@@ -103,8 +102,8 @@ TEST_CASE("types_of reads type tokens and ignores the rest",
 }
 
 TEST_CASE("a layer's filter matches its shown types", "[station-style]") {
-  using mov::view::CatalogLayer;
   using mov::ui::types_of;
+  using mov::view::CatalogLayer;
   CHECK(compact(mov::ui::layer_filter(CatalogLayer::coops_gauges,
                                       types_of(every_type))) ==
         R"(["any",["==",["get","water_level"],true],["==",["get","met"],true],)"
@@ -155,8 +154,7 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
     const QJsonObject gauge =
         style.circlePaint(StationStyle::Layer::Ndbc, fill, stroke);
     CHECK(gauge["circle-color"].toString() == "rgba(18, 171, 52, 1)");
-    CHECK(gauge["circle-stroke-color"].toString() ==
-          "rgba(255, 255, 255, 1)");
+    CHECK(gauge["circle-stroke-color"].toString() == "rgba(255, 255, 255, 1)");
     CHECK(gauge["circle-radius"].toArray() ==
           mov::ui::circle_radius_expression(mov::view::MarkerKind::gauge));
     // Not current (USGS "active": false): faded.
@@ -169,8 +167,7 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
     CHECK(ring["circle-color"].toString() == "rgba(0, 0, 0, 0)");
     CHECK(ring["circle-stroke-color"].toString() == "rgba(18, 171, 52, 1)");
     CHECK(ring["circle-radius"].toArray() ==
-          mov::ui::circle_radius_expression(
-              mov::view::MarkerKind::prediction));
+          mov::ui::circle_radius_expression(mov::view::MarkerKind::prediction));
   }
 
   SECTION("each gauge layer has its glyph; predictions have none") {

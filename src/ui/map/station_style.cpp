@@ -118,11 +118,10 @@ QJsonArray layer_filter(view::CatalogLayer layer, core::TypeSet shown) {
 }
 
 bool layer_visible(view::CatalogLayer layer, core::TypeSet shown) noexcept {
-  return std::ranges::any_of(core::every_station_type,
-                             [&](core::StationType type) {
-                               return view::info(layer).types.contains(type) and
-                                      shown.contains(type);
-                             });
+  return std::ranges::any_of(
+      core::every_station_type, [&](core::StationType type) {
+        return view::info(layer).types.contains(type) and shown.contains(type);
+      });
 }
 
 view::CatalogLayer to_catalog_layer(StationStyle::Layer layer) noexcept {
@@ -143,9 +142,7 @@ StationStyle::StationStyle(QObject* parent) : QObject{parent} {}
 
 StationStyle::~StationStyle() = default;
 
-QString StationStyle::css(const QColor& color) const {
-  return ui::css(color);
-}
+QString StationStyle::css(const QColor& color) const { return ui::css(color); }
 
 QVariantList StationStyle::filter(Layer layer,
                                   const QStringList& shownTypes) const {
@@ -155,9 +152,9 @@ QVariantList StationStyle::filter(Layer layer,
 
 QJsonObject StationStyle::circleLayout(Layer layer,
                                        const QStringList& shownTypes) const {
-  return QJsonObject{
-      {QStringLiteral("visibility"),
-       visibility(layer_visible(to_catalog_layer(layer), types_of(shownTypes)))}};
+  return QJsonObject{{QStringLiteral("visibility"),
+                      visibility(layer_visible(to_catalog_layer(layer),
+                                               types_of(shownTypes)))}};
 }
 
 QJsonObject StationStyle::circlePaint(Layer layer, const QColor& fill,
@@ -209,7 +206,8 @@ QJsonObject StationStyle::glyphLayout(Layer layer,
       {QStringLiteral("icon-allow-overlap"), true},
       {QStringLiteral("icon-ignore-placement"), true},
       {QStringLiteral("visibility"),
-       visibility(layer_visible(to_catalog_layer(layer), types_of(shownTypes)))},
+       visibility(
+           layer_visible(to_catalog_layer(layer), types_of(shownTypes)))},
   };
 }
 

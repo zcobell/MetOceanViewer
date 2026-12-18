@@ -96,7 +96,8 @@ static_assert(core::indexed_by_enumerator(basemap_table,
 /// QString::toInt (src/location/qt_mapping_engine.cpp at c3485f3a), so a
 /// size of 2 GiB or more is refused there and MapLibre's 50 MiB default
 /// used instead; the cap keeps the user's size as near as the plugin allows.
-[[nodiscard]] constexpr std::int64_t tile_cache_bytes(std::int32_t mib) noexcept {
+[[nodiscard]] constexpr std::int64_t tile_cache_bytes(
+    std::int32_t mib) noexcept {
   constexpr std::int64_t mebibyte = std::int64_t{1} << 20;
   constexpr std::int64_t plugin_max = std::numeric_limits<std::int32_t>::max();
   const std::int64_t bytes = std::int64_t{mib} * mebibyte;

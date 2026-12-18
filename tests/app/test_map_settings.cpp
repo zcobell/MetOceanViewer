@@ -30,8 +30,7 @@ const std::filesystem::path cache_dir = "/scratch/cache";
 /// A MapSettings over its own store and Appearance, and its signal count.
 struct Rig {
   explicit Rig(mov::view::UserSettings initial = {}) : store{initial} {
-    QObject::connect(&map, &MapSettings::basemapChanged,
-                     [this] { ++changes; });
+    QObject::connect(&map, &MapSettings::basemapChanged, [this] { ++changes; });
   }
   SettingsStore store;
   Appearance appearance{store};
@@ -40,9 +39,8 @@ struct Rig {
 };
 
 void set_theme(SettingsStore& store, mov::view::ThemePreference theme) {
-  store.update([theme](mov::view::UserSettings& s) {
-    s.preferences.theme = theme;
-  });
+  store.update(
+      [theme](mov::view::UserSettings& s) { s.preferences.theme = theme; });
 }
 
 }  // namespace
@@ -65,8 +63,9 @@ TEST_CASE("the basemap follows the theme", "[app][map_settings]") {
   CHECK(rig.changes == 3);
 
   // A settings change that leaves the basemap alone emits nothing.
-  rig.store.update(
-      [](mov::view::UserSettings& s) { s.preferences.updates_enabled = false; });
+  rig.store.update([](mov::view::UserSettings& s) {
+    s.preferences.updates_enabled = false;
+  });
   CHECK(rig.changes == 3);
 }
 
@@ -119,7 +118,8 @@ TEST_CASE("the tile cache and the sprites live in the map's cache directory",
   mov::view::UserSettings settings;
   settings.preferences.tile_cache_mib = 512;
   const Rig rig{settings};
-  CHECK(rig.map.tileCacheDirectory() == QStringLiteral("/scratch/cache/maplibre"));
+  CHECK(rig.map.tileCacheDirectory() ==
+        QStringLiteral("/scratch/cache/maplibre"));
   CHECK(rig.map.spriteDirectory() == QStringLiteral("/scratch/cache/sprites"));
   CHECK(rig.map.tileCacheSize() == QStringLiteral("536870912"));
 }

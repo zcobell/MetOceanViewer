@@ -65,8 +65,7 @@ class AppState : public QObject {
   Q_PROPERTY(
       mov::app::StationLayers* stationLayers READ stationLayers CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapCamera* mapCamera READ mapCamera CONSTANT FINAL)
-  Q_PROPERTY(
-      mov::app::MapSettings* mapSettings READ mapSettings CONSTANT FINAL)
+  Q_PROPERTY(mov::app::MapSettings* mapSettings READ mapSettings CONSTANT FINAL)
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)

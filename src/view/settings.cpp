@@ -62,15 +62,13 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
   SettingsReader reader{entries};
   const UserSettings defaults;
   const UserSettings settings{
-      .preferences = {.theme =
-                          reader.read(theme_key, defaults.preferences.theme),
-                      .updates_enabled =
-                          reader.read(updates_enabled_key,
-                                      defaults.preferences.updates_enabled),
-                      .basemap =
-                          reader.read(basemap_key, defaults.preferences.basemap),
-                      .tile_cache_mib = reader.read(
-                          tile_cache_key, defaults.preferences.tile_cache_mib)},
+      .preferences =
+          {.theme = reader.read(theme_key, defaults.preferences.theme),
+           .updates_enabled = reader.read(updates_enabled_key,
+                                          defaults.preferences.updates_enabled),
+           .basemap = reader.read(basemap_key, defaults.preferences.basemap),
+           .tile_cache_mib = reader.read(tile_cache_key,
+                                         defaults.preferences.tile_cache_mib)},
       .remembered = {}};
   return ParsedSettings{.settings = settings,
                         .problems = std::move(reader).problems()};

@@ -49,10 +49,11 @@ namespace detail {
 // small, the way the whole network reads at a glance. From zoom 9 a gauge
 // is big enough to hold its provider's glyph (the map glue draws it from
 // there), and at 12 it is the approved mockup's 22 px disc.
-inline constexpr std::array gauge_radii{stop(0, 2.5), stop(4, 3.5), stop(8, 5),
-                                        stop(9, 9),   stop(12, 11), stop(16, 12)};
-inline constexpr std::array prediction_radii{stop(0, 2),   stop(4, 3),
-                                             stop(8, 4),   stop(9, 7),
+inline constexpr std::array gauge_radii{stop(0, 2.5), stop(4, 3.5),
+                                        stop(8, 5),   stop(9, 9),
+                                        stop(12, 11), stop(16, 12)};
+inline constexpr std::array prediction_radii{stop(0, 2),    stop(4, 3),
+                                             stop(8, 4),    stop(9, 7),
                                              stop(12, 8.5), stop(16, 9.5)};
 inline constexpr std::array project_radii{stop(0, 3), stop(4, 4), stop(8, 5.5),
                                           stop(12, 7.5), stop(16, 9.5)};
