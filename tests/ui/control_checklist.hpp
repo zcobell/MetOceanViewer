@@ -5,7 +5,8 @@
 
 // What every house control's test checks (docs/gui-design.md §6.4, the
 // checklist; §8): the controls under test in a QuickHarness, keys and
-// clicks sent to them, their focus ring, their colors against Tokens.
+// clicks sent to them, their focus ring, their colors against Tokens, the
+// popups they open and what they announce.
 // The lookups return pointers, never null (the test stops first): GCC
 // warns of a dangling reference bound to a result whose arguments include
 // a temporary.

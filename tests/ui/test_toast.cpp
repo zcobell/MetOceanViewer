@@ -18,11 +18,14 @@
 #include <chrono>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "control_checklist.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/refresh_outcome.hpp"
+#include "mov/app/refresh_toasts.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -263,7 +266,7 @@ TEST_CASE("A Toast's Details button shows and hides its details",
   CHECK(drive_until([toast, collapsed] { return toast->height() > collapsed; },
                     std::chrono::seconds{5}));
   CHECK(harness.accessibility_tree().contains(
-      QStringLiteral("Button \"Details\" checked")));
+      QStringLiteral("Button \"Details\" focused checked")));
   harness.click(*button);
   CHECK_FALSE(details->isVisible());
   CHECK(drive_until([toast, collapsed] { return toast->height() == collapsed; },
@@ -376,4 +379,44 @@ TEST_CASE("A NotificationListModel's toasts show as Toasts that act and dismiss"
   harness.click(*harness.find(QStringLiteral("closeButton")));
   CHECK(model.rowCount({}) == 0);
   CHECK(harness.accessibility_tree().toStdString() == "Window \"\"\n");
+}
+
+// What G6's catalog refresh posts (mov/app/refresh_toasts.hpp): a success
+// and a stalled refresh, a long title and a body of two sentences.
+TEST_CASE("The catalog refresh's toasts fit a Toast", "[ui][controls][toast]") {
+  ManualTime time{start};
+  mov::app::NotificationListModel model{time};
+  QuickHarness harness;
+  static_cast<void>(require_loaded(harness.load(
+      QStringLiteral("MetOceanViewerTests"), QStringLiteral("ToastListProbe"),
+      {{QStringLiteral("notifications"),
+        QVariant::fromValue(static_cast<QObject*>(&model))}})));
+  REQUIRE(harness.show());
+  for (const mov::app::RefreshOutcome& outcome :
+       {mov::app::RefreshOutcome{mov::app::RefreshAccepted{
+            .stations = 17204, .previous = 17198, .write_error = {}}},
+        mov::app::RefreshOutcome{mov::app::RefreshStalled{}}}) {
+    std::optional<mov::app::Toast> toast =
+        mov::app::refresh_toast("USGS", outcome);
+    REQUIRE(toast.has_value());
+    model.post(*std::move(toast));
+  }
+  CHECK(harness.accessibility_tree().toStdString() ==
+        "Window \"\"\n"
+        "  AlertMessage \"The USGS station list was updated\"\n"
+        "    Button \"Close\"\n"
+        "  AlertMessage \"The USGS station list was not updated\"\n"
+        "    Button \"Close\"\n");
+  const std::vector<QQuickItem*> toasts = toasts_in(harness);
+  REQUIRE(toasts.size() == 2);
+  const double widest = token(harness, "toastTextMaxWidth").toDouble();
+  for (const QQuickItem* const toast : toasts) {
+    const QQuickItem* const body =
+        text_item(*toast, toast->property("body").toString());
+    CHECK(body->width() <= widest);
+  }
+  CHECK(in_toast(*toasts[0], "kindIcon")->property("text").toString() ==
+        icon_glyph(harness, "check_circle"));
+  CHECK(in_toast(*toasts[1], "kindIcon")->property("text").toString() ==
+        icon_glyph(harness, "warning"));
 }

@@ -1798,9 +1798,12 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   gives the focus back for the same reason, so the opener's ring shows again after a
   keyboard open and not after a click. An opener destroyed meanwhile is skipped.
 - **`DialogFrame`** is a `ModalHost`, so there is one way to make a dialog; the About
-  dialog is one. Its `header` holds an optional icon tile (`glyph`), the title, an
-  optional `subtitle` and a Close `IconButton`; its `footer` the `buttons`, laid out at
-  its right end, and shows only when it holds one. The body is the dialog's children,
+  dialog is one. Its header holds an optional icon tile (`glyph`), the title, an
+  optional `subtitle` and a Close `IconButton`; its footer the `buttons`, laid out at
+  its right end, and shows only when it holds one. Both are laid out in the dialog's
+  content, not in `T.Dialog`'s `header` and `footer`, which Qt adds after the content
+  among the popup's children, so that Tab and screen readers would reach the body
+  first. The body is the dialog's children,
   inside `bodyPadding` (`space6`; 0 for a body that lays out its own edges); a dialog
   without a set size takes its body's implicit size, as a `Card` does. Dividers are
   `divider` at `outlineWidth`. The title label is ignored by screen readers (it is the
