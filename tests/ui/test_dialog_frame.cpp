@@ -120,8 +120,9 @@ TEST_CASE("DialogFrame's Close button and Escape close it",
   }
 }
 
-TEST_CASE("DialogFrame's header shows its title, subtitle and icon as plain text",
-          "[ui][controls][dialog]") {
+TEST_CASE(
+    "DialogFrame's header shows its title, subtitle and icon as plain text",
+    "[ui][controls][dialog]") {
   QuickHarness harness;
   const QObject* const dialog = open_dialog(harness, full_dialog);
   // Markup in a title is shown as typed (decision S10; the harness checks
@@ -188,8 +189,9 @@ TEST_CASE("DialogFrame with no bodyPadding lays its body edge to edge",
         QPointF{0.0, header->height()});
 }
 
-TEST_CASE("DialogFrame's surface is solid and its lines thicken in high contrast",
-          "[ui][controls][dialog]") {
+TEST_CASE(
+    "DialogFrame's surface is solid and its lines thicken in high contrast",
+    "[ui][controls][dialog]") {
   QuickHarness harness;
   const QObject* const dialog = open_dialog(harness, full_dialog);
   auto* const face = part(*dialog, "background")

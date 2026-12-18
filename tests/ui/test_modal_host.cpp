@@ -166,8 +166,9 @@ TEST_CASE("A ModalHost whose opener is gone closes quietly",
   static_cast<void>(load_controls(harness, modal_host));
   const QObject* const host = open_from_keyboard(harness);
   harness.click(*item_named(harness, "drop"));
-  REQUIRE(drive_until([&harness] { return harness.find(QStringLiteral("opener")) == nullptr; },
-                      std::chrono::seconds{5}));
+  REQUIRE(drive_until(
+      [&harness] { return harness.find(QStringLiteral("opener")) == nullptr; },
+      std::chrono::seconds{5}));
   harness.press_key(Qt::Key_Escape);
   CHECK(wait_until_open(*host, false));
 }

@@ -67,8 +67,8 @@ QQuickItem* in_toast(const QQuickItem& toast, const char* name) {
 
 /// The face of `toast`'s raised surface.
 QQuickItem* face_of(const QQuickItem& toast) {
-  auto* const face = part(toast, "background")
-                         ->findChild<QQuickItem*>(QStringLiteral("face"));
+  auto* const face =
+      part(toast, "background")->findChild<QQuickItem*>(QStringLiteral("face"));
   REQUIRE(face != nullptr);
   return face;
 }
@@ -144,7 +144,7 @@ TEST_CASE("A new Toast is announced, an error assertively",
     Toast { kind: Toast.Error; title: "Write failed"; body: "Disk full." }
   }
 )",
-                                      {.width = 800, .height = 400}));
+                                  {.width = 800, .height = 400}));
   using enum QAccessible::AnnouncementPoliteness;
   // QML completes siblings in no promised order: each is looked up.
   const std::vector<Announcements::Heard>& heard = announcements.heard();
@@ -169,14 +169,11 @@ TEST_CASE("Toast shows its kind's icon in its color, in both themes",
     const char* icon;
     const char* color;
   };
-  for (const Case& c : {Case{.kind = "Info", .icon = "info", .color = "textAccent"},
-                        Case{.kind = "Success",
-                             .icon = "check_circle",
-                             .color = "positive"},
-                        Case{.kind = "Warning",
-                             .icon = "warning",
-                             .color = "warning"},
-                        Case{.kind = "Error", .icon = "error", .color = "danger"}}) {
+  for (const Case& c :
+       {Case{.kind = "Info", .icon = "info", .color = "textAccent"},
+        Case{.kind = "Success", .icon = "check_circle", .color = "positive"},
+        Case{.kind = "Warning", .icon = "warning", .color = "warning"},
+        Case{.kind = "Error", .icon = "error", .color = "danger"}}) {
     INFO("kind " << c.kind);
     QuickHarness harness;
     static_cast<void>(load_controls(
@@ -215,8 +212,10 @@ TEST_CASE("Toast takes its surface and text colors from Tokens, in both themes",
   check_outline_thickens(harness, *face);
 }
 
-TEST_CASE("Tab reaches a Toast's buttons in reading order, the ring on keyboard focus",
-          "[ui][controls][toast]") {
+TEST_CASE(
+    "Tab reaches a Toast's buttons in reading order, the ring on keyboard "
+    "focus",
+    "[ui][controls][toast]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, error_toast, {.width = 800}));
   check_tab_order_and_ring(harness, *item_named(harness, "action0"),
@@ -301,8 +300,8 @@ TEST_CASE("A long Toast body wraps at Tokens.toastTextMaxWidth",
 )",
                                   {.width = 900}));
   const QQuickItem* const toast = toast_named(harness);
-  const QQuickItem* const body = text_item(
-      *toast, toast->property("body").toString());
+  const QQuickItem* const body =
+      text_item(*toast, toast->property("body").toString());
   CHECK(body->width() == token(harness, "toastTextMaxWidth").toDouble());
   CHECK(body->property("lineCount").toInt() > 1);
   CHECK(toast->height() >= token(harness, "toastHeight").toDouble());
@@ -326,8 +325,9 @@ Item {
   CHECK(kinds[3].toInt() == static_cast<int>(Kind::error));
 }
 
-TEST_CASE("A NotificationListModel's toasts show as Toasts that act and dismiss",
-          "[ui][controls][toast]") {
+TEST_CASE(
+    "A NotificationListModel's toasts show as Toasts that act and dismiss",
+    "[ui][controls][toast]") {
   ManualTime time{start};
   mov::app::NotificationListModel model{time};
   RecordingSource source;
@@ -348,11 +348,11 @@ TEST_CASE("A NotificationListModel's toasts show as Toasts that act and dismiss"
       .message = {.title = QStringLiteral("Refresh failed"),
                   .body = QStringLiteral("NOAA did not answer."),
                   .details = {}},
-      .origin = mov::app::ToastOrigin{
-          .source = &source,
-          .generation = mov::app::RequestGeneration{7},
-          .actions = {{.label = QStringLiteral("Retry"),
-                       .id = mov::app::ActionId{3}}}}});
+      .origin =
+          mov::app::ToastOrigin{.source = &source,
+                                .generation = mov::app::RequestGeneration{7},
+                                .actions = {{.label = QStringLiteral("Retry"),
+                                             .id = mov::app::ActionId{3}}}}});
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  AlertMessage \"Settings reset\"\n"
