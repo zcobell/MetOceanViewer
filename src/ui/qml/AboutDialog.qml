@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Controls.Basic
+import MetOceanViewer.Design
 
 // Placeholder About box. The version comes from project(VERSION) through
 // QCoreApplication::applicationVersion (mov::ui::set_application_metadata),
@@ -13,7 +14,7 @@ Dialog {
     title: qsTr("About %1").arg(Application.displayName)
     standardButtons: Dialog.Close
 
-    Label {
+    TextLabel {
         text: qsTr("Version %1").arg(Application.version)
     }
 }

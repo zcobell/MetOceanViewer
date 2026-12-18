@@ -10,6 +10,7 @@ mov_add_test(
     SOURCES
         main.cpp
         test_app_services.cpp
+        test_appearance.cpp
         test_clock.cpp
         test_geo_point.cpp
         test_message.cpp

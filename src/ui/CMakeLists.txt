@@ -35,7 +35,7 @@ add_subdirectory(qml)
 # Sql's SQLite driver.
 mov_add_module(
     ui
-    SOURCES application.cpp fonts.cpp startup.cpp self_test.cpp
+    SOURCES application.cpp color_scheme.cpp fonts.cpp startup.cpp self_test.cpp
     PUBLIC_LINK mov::app Qt6::Gui Qt6::Qml
     PRIVATE_LINK
         mov::core

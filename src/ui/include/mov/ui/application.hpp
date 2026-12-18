@@ -24,7 +24,9 @@ class CompositionRoot {
  public:
   /// Reads the settings file `options` names (blocking: main() and the
   /// tests only). The application passes AppServicesOptions::for_user();
-  /// the self-test and the tests a scratch directory's.
+  /// the self-test and the tests a scratch directory's. The state's
+  /// Appearance follows the platform's color scheme from here on
+  /// (follow_system_color_scheme), so a QGuiApplication must exist.
   explicit CompositionRoot(app::AppServicesOptions options);
   CompositionRoot(const CompositionRoot&) = delete;
   CompositionRoot& operator=(const CompositionRoot&) = delete;

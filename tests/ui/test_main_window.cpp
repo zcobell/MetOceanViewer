@@ -21,6 +21,7 @@
 
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
+#include "mov/app/appearance.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -155,6 +156,44 @@ TEST_CASE("The main window renders its map with MapLibre") {
     UNSCOPED_INFO("frame saved to " << path.toStdString());
   }
   CHECK(rendered);
+}
+
+// Main.qml binds the tokens' theme to Appearance (docs/gui-design.md §6.1):
+// the user's choice reaches the window's colors, with no map needed.
+TEST_CASE("The main window's tokens follow the user's theme") {
+  mov::test::require_maplibre_provider();
+
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path())};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const QString style =
+      QUrl::fromLocalFile(
+          QString::fromStdString(
+              mov::test::fixture("ui/background-style.json").generic_string()))
+          .toString();
+  const QQuickWindow* const window =
+      &load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
+  auto* const tokens = root.engine().singletonInstance<QObject*>(
+      "MetOceanViewer.Design", "Tokens");
+  REQUIRE(tokens != nullptr);
+  mov::app::Appearance& appearance = *root.state().appearance();
+  const auto sunken = [tokens] {
+    return tokens->property("surfaceSunken").value<QColor>();
+  };
+
+  // System: whatever the display says (Xvfb: Unknown, so light).
+  CHECK(tokens->property("dark").toBool() == appearance.dark());
+
+  appearance.setTheme(mov::app::Appearance::Theme::Light);
+  CHECK_FALSE(tokens->property("dark").toBool());
+  const QColor light = sunken();
+  CHECK(window->color() == light);
+
+  appearance.setTheme(mov::app::Appearance::Theme::Dark);
+  CHECK(tokens->property("dark").toBool());
+  CHECK(sunken() != light);
+  CHECK(window->color() == sunken());
 }
 
 // For a human to look at, not a gate on the basemap: with the default

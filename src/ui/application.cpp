@@ -23,6 +23,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/ui/app_identity.hpp"
+#include "mov/ui/color_scheme.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/startup.hpp"
@@ -35,10 +36,13 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .clock = services_.clock(),
           .timer_source = services_.timer_source(),
           .settings_report = services_.settings_report(),
+          .settings_store = services_.settings_store(),
           .settings_writer = services_.settings_writer(),
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
+  follow_system_color_scheme(*QGuiApplication::styleHints(),
+                             *state_.appearance());
 }
 
 CompositionRoot::~CompositionRoot() = default;
