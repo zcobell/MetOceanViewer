@@ -22,6 +22,7 @@ mov_add_test(
         test_view_scale.cpp
         bench_view.cpp
     CONSTEXPR_SOURCES
+        test_basemap_constexpr.cpp
         test_color_scheme_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
         test_frosting_constexpr.cpp

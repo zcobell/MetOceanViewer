@@ -11,6 +11,7 @@
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -56,12 +57,14 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
       mov::providers::NetworkOptions{},
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::CatalogStore catalogs{network, dir / "stations"};
+  const std::filesystem::path map_cache_dir = dir / "map";
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
                             .settings_report = report,
                             .settings_store = store,
                             .settings_writer = writer,
                             .catalogs = catalogs,
+                            .map_cache_dir = map_cache_dir,
                             .network = network,
                             .usgs_key_step = mov::app::no_usgs_key}};
   mov::test::PointSink sink;
@@ -82,6 +85,9 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("networkRows").value<QObject*>() ==
         state.stationLayers()->rows());
   CHECK(probe.property("mapCamera").value<QObject*>() == state.mapCamera());
+  CHECK(probe.property("mapSettings").value<QObject*>() == state.mapSettings());
+  // Positron, the light theme's basemap, is map type 0.
+  CHECK(probe.property("basemap").toInt() == 0);
   CHECK(probe.property("selection").value<QObject*>() == state.selection());
   CHECK(probe.property("catalogRefresher").value<QObject*>() ==
         state.catalogRefresher());

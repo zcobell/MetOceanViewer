@@ -34,6 +34,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
+#include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
@@ -91,6 +92,15 @@ struct MapCameraForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::MapCamera)
   QML_NAMED_ELEMENT(MapCamera)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The basemap, the tile cache and the sprites' directory
+/// (AppState::mapSettings).
+struct MapSettingsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MapSettings)
+  QML_NAMED_ELEMENT(MapSettings)
   QML_UNCREATABLE("Created by the composition")
 };
 

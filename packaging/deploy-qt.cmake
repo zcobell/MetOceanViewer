@@ -18,6 +18,13 @@
 # The QML modules the application imports (QtQuick, QtQuick.Controls,
 # QtLocation, ...) and their plugins.
 qt_deploy_qml_imports(TARGET "${MOV_DEPLOY_TARGET}" PLUGINS_FOUND qml_plugins)
+# MapLibre.Location comes from vcpkg's tree, found through the import path
+# mov_install_app() gives qmlimportscanner.
+set(maplibre_qml_plugin ${qml_plugins})
+list(FILTER maplibre_qml_plugin INCLUDE REGEX "declarative_maplibre_locationplugin")
+if(NOT maplibre_qml_plugin)
+    message(FATAL_ERROR "The MapLibre.Location QML module was not deployed: qmlimportscanner did not find it")
+endif()
 
 # The deploy tool must also scan the QMapLibre libraries and the maplibre
 # plugin, which the executable does not link: they need Qt modules it does not

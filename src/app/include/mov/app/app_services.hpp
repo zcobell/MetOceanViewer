@@ -28,7 +28,10 @@ struct AppServicesOptions {
   /// (decision 87), written by the SettingsWriter.
   std::filesystem::path settings_file;
   /// The station catalogs' cache directory (CatalogStore).
-  std::filesystem::path cache_dir;
+  std::filesystem::path catalog_cache_dir;
+  /// The map's cache directory: its tile cache (maplibre/) and its
+  /// station sprites (sprites/), docs/gui-design.md §5.1, §5.5.
+  std::filesystem::path map_cache_dir;
   /// Makes the Network's transport, once (QnamTransport for the user;
   /// tests put a FakeTransport here). Must be set.
   std::function<std::unique_ptr<providers::Transport>()> transport;
@@ -36,13 +39,16 @@ struct AppServicesOptions {
   /// §4.12).
   SecretStoreOptions secrets;
 
-  /// The user's: settings.ini in QStandardPaths::AppConfigLocation and
-  /// CatalogStore's default cache directory, both named after the
-  /// application (call it once the QCoreApplication has its names),
-  /// QnamTransport, and the platform's keychain
-  /// (SecretStoreOptions::for_user). Reads no file.
+  /// The user's: settings.ini in QStandardPaths::AppConfigLocation,
+  /// CatalogStore's default cache directory (stations/ in
+  /// AppLocalDataLocation) and map/ in QStandardPaths::CacheLocation, all
+  /// named after the application (call it once the QCoreApplication has
+  /// its names), QnamTransport, and the platform's keychain
+  /// (SecretStoreOptions::for_user). Reads no file. Fatal when Qt cannot
+  /// name one of those locations: a relative path would put the files in
+  /// the working directory.
   [[nodiscard]] static AppServicesOptions for_user();
-  /// Every file in `dir` (settings.ini, stations/, secrets/), no keychain
+  /// Every file in `dir` (settings.ini, stations/, map/, secrets/), no keychain
   /// (SecretStoreOptions::files_only), and QnamTransport: the render
   /// self-test's and the tests', which must not touch the user's.
   [[nodiscard]] static AppServicesOptions in_directory(
@@ -100,6 +106,10 @@ class AppServices {
     return settings_writer_;
   }
   [[nodiscard]] NetcdfQueue& netcdf() noexcept { return netcdf_; }
+  /// The map's cache directory (AppServicesOptions::map_cache_dir).
+  [[nodiscard]] const std::filesystem::path& map_cache_dir() const noexcept {
+    return map_cache_dir_;
+  }
   /// The USGS key and the Mapbox token. CatalogStartup reads the key
   /// (load_usgs_key) for network().set_usgs_key (§4.5).
   [[nodiscard]] const SecretStore& secrets() const noexcept { return secrets_; }
@@ -125,6 +135,7 @@ class AppServices {
   SettingsStore settings_store_;
   SettingsWriter settings_writer_;
   NetcdfQueue netcdf_;
+  std::filesystem::path map_cache_dir_;
   SecretStore secrets_;
   providers::Network network_;
   providers::CatalogStore catalogs_;

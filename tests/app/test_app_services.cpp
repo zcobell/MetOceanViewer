@@ -117,7 +117,11 @@ TEST_CASE("the user's options name an INI file, a cache and a transport",
         QFileInfo{
             QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)}
             .filesystemFilePath());
-  CHECK(not user.cache_dir.empty());
+  CHECK(user.catalog_cache_dir.is_absolute());
+  CHECK(user.map_cache_dir == QFileInfo{QStandardPaths::writableLocation(
+                                            QStandardPaths::CacheLocation)}
+                                      .filesystemFilePath() /
+                                  "map");
   REQUIRE(user.transport);
   CHECK(user.transport() != nullptr);
   // The platform's keychain (made, never asked here), else app-local data.
@@ -131,7 +135,8 @@ TEST_CASE("the user's options name an INI file, a cache and a transport",
   const AppServicesOptions scratch =
       AppServicesOptions::in_directory(dir.path());
   CHECK(scratch.settings_file == dir / "settings.ini");
-  CHECK(scratch.cache_dir == dir / "stations");
+  CHECK(scratch.catalog_cache_dir == dir / "stations");
+  CHECK(scratch.map_cache_dir == dir / "map");
   REQUIRE(scratch.transport);
   CHECK(scratch.transport() != nullptr);
   CHECK(scratch.secrets.fallback_dir == dir / "secrets");

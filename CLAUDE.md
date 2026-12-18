@@ -106,6 +106,9 @@ MOV_DEV_IMAGE=msvc tools/dev/run.sh cmake --workflow --preset dev-msvc-xwin
 # The app (Qt layers). This host is headless: the GUI test runs it under Xvfb
 # and writes build/dev-qt/tests/ui/screenshots/main-window.png.
 tools/dev/run.sh ctest --preset dev-qt -L 'qt|gui'   # qt: offscreen, no GL; gui: Xvfb + Mesa
+# The main window with markers on OpenFreeMap's basemaps (network, hidden from ctest):
+# screenshots/main-window-{light,dark}.png beside main-window.png.
+tools/dev/run.sh xvfb-run -a build/dev-qt/tests/ui/mov_ui_tests "[map-screenshot]"
 tools/dev/run.sh cmake --build --preset dev-qt --target all_qmllint   # QML type check (CI runs it)
 # On a machine with a display: build natively and run build/<preset>/src/ui/metoceanviewer
 # (macOS: MetOceanViewer.app); see "Running the app" in tools/dev/README.md.

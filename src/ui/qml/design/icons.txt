@@ -38,3 +38,8 @@ error
 # Map controls: basemap picker, zoom out (zoom in is `add`)
 layers
 remove
+
+# Map markers: the providers' glyphs, drawn as sprites (CO-OPS, USGS, NDBC)
+waves
+water_drop
+sailing

@@ -40,21 +40,36 @@ namespace {
 AppServicesOptions AppServicesOptions::for_user() {
   // Not QSettings(IniFormat, UserScope, ...).fileName(): that constructor
   // reads the files it would use.
-  const QString dir =
+  const QString config =
       QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
-  return AppServicesOptions{
-      .settings_file = QFileInfo{dir}.filesystemFilePath() / "settings.ini",
-      .cache_dir = providers::CatalogStore::default_cache_dir(),
+  AppServicesOptions options{
+      .settings_file = QFileInfo{config}.filesystemFilePath() / "settings.ini",
+      .catalog_cache_dir = providers::CatalogStore::default_cache_dir(),
+      .map_cache_dir = QFileInfo{QStandardPaths::writableLocation(
+                                     QStandardPaths::CacheLocation)}
+                           .filesystemFilePath() /
+                       "map",
       .transport = make_qnam_transport,
       .secrets = SecretStoreOptions::for_user(),
   };
+  // An empty location (Qt could not name it) gives a relative path.
+  for (const std::filesystem::path& path :
+       {options.settings_file, options.catalog_cache_dir,
+        options.map_cache_dir}) {
+    if (not path.is_absolute()) {
+      qFatal("AppServices: the platform names no directory for %s",
+             qUtf8Printable(QString::fromStdU16String(path.u16string())));
+    }
+  }
+  return options;
 }
 
 AppServicesOptions AppServicesOptions::in_directory(
     const std::filesystem::path& dir) {
   return AppServicesOptions{
       .settings_file = dir / "settings.ini",
-      .cache_dir = dir / "stations",
+      .catalog_cache_dir = dir / "stations",
+      .map_cache_dir = dir / "map",
       .transport = make_qnam_transport,
       .secrets = SecretStoreOptions::files_only(dir / "secrets")};
 }
@@ -68,10 +83,11 @@ AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
       settings_writer_{settings_store_, timer_source_, options.settings_file,
                        settings_report_.clean() ? std::optional{read.settings}
                                                 : std::nullopt},
+      map_cache_dir_{std::move(options.map_cache_dir)},
       secrets_{std::move(options.secrets)},
       network_{providers::NetworkOptions{.clock_start = clock_.now()},
                make_transport(options)},
-      catalogs_{network_, std::move(options.cache_dir)},
+      catalogs_{network_, std::move(options.catalog_cache_dir)},
       coops_{network_},
       usgs_{network_},
       ndbc_{network_},

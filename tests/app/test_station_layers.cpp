@@ -150,6 +150,21 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   CHECK(rows.roleNames().value(StationTypeListModel::InViewRole) == "inView");
 }
 
+TEST_CASE("installing null takes a layer away", "[app][layers]") {
+  StationLayers layers;
+  layers.set_count_box(gulf());
+  layers.install<Coops>(coops_layer());
+  REQUIRE(layers.counts<Coops>().has_value());
+  int coops_installed = 0;
+  QObject::connect(&layers, &StationLayers::coopsInstalled, &layers,
+                   [&] { ++coops_installed; });
+  layers.install<Coops>(nullptr);
+  CHECK(coops_installed == 1);
+  CHECK(layers.layer<Coops>() == nullptr);
+  CHECK(layers.coopsGeoJson().isEmpty());
+  CHECK(not layers.counts<Coops>().has_value());
+}
+
 TEST_CASE("counts per type in the view", "[app][layers]") {
   StationLayers layers;
   int coops_installed = 0;

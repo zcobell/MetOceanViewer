@@ -14,8 +14,10 @@
 
 /// The map's station layers in draw order (docs/gui-design.md section 5.2):
 /// which marker each draws, which station types it may show, and where it
-/// sits in the stack. The map glue builds the style layers from this table
-/// and pick ranks layers by it, so the layer drawn on top is the one picked
+/// sits in the stack. Pick ranks layers by this table. The map glue takes
+/// each layer's marker kind and types from it, and the map's QML declares
+/// the style layers in its order, bottom to top (a GUI test checks the
+/// declarations against it), so the layer drawn on top is the one picked
 /// first.
 namespace mov::view {
 
