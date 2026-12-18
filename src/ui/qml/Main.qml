@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtLocation
 import QtPositioning
+import MetOceanViewer.Design
 
 // The main window: a full-bleed map with floating controls above it.
 ApplicationWindow {
@@ -25,17 +26,28 @@ ApplicationWindow {
     height: 800
     visible: true
     title: Application.displayName
-    color: Theme.background
+    color: Tokens.surfaceSunken
 
-    palette.window: Theme.surface
-    palette.windowText: Theme.text
-    palette.base: Theme.surface
-    palette.text: Theme.text
-    palette.button: Theme.surface
-    palette.buttonText: Theme.text
-    palette.highlight: Theme.accent
-    palette.mid: Theme.border
-    palette.placeholderText: Theme.textMuted
+    // The Basic controls not yet restyled (decision 80; TopBar's
+    // ToolButton, AboutDialog) take their colors from the palette. G9
+    // deletes this block when its shell replaces the last of them.
+    palette.window: Tokens.surfaceSolid
+    palette.windowText: Tokens.textPrimary
+    palette.base: Tokens.surfaceSolid
+    palette.text: Tokens.textPrimary
+    palette.button: Tokens.surfaceSolid
+    palette.buttonText: Tokens.textPrimary
+    palette.highlight: Tokens.accent
+    palette.highlightedText: Tokens.textOnAccent
+    palette.mid: Tokens.outline
+    palette.placeholderText: Tokens.textTertiary
+
+    // The tokens' theme input, bound once here (docs/gui-design.md §6.1).
+    Binding {
+        target: Tokens
+        property: "dark"
+        value: window.appState.appearance.dark
+    }
 
     MapView {
         id: mapView
@@ -60,24 +72,29 @@ ApplicationWindow {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: Theme.spacing
+        anchors.margins: Tokens.space2
 
         onAboutRequested: aboutDialog.open()
     }
 
     // Required by the data licenses of the default basemap (basemapStyle).
-    Label {
+    Rectangle {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.margins: Theme.spacing / 2
-        padding: Theme.spacing / 2
-        text: "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
-        color: Theme.textMuted
-        font.pixelSize: Theme.smallFontSize
-        background: Rectangle {
-            color: Theme.surface
-            opacity: 0.8
-            radius: Theme.radius / 2
+        anchors.margins: Tokens.space1
+        implicitWidth: attribution.implicitWidth + 2 * Tokens.space1
+        implicitHeight: attribution.implicitHeight + 2 * Tokens.space1
+        color: Tokens.surfaceSolid
+        opacity: Tokens.mapOverlayOpacity
+        radius: Tokens.radiusSmall
+
+        TextLabel {
+            id: attribution
+
+            anchors.centerIn: parent
+            text: "© OpenFreeMap © OpenMapTiles © OpenStreetMap contributors"
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.captionSize
         }
     }
 

@@ -13,6 +13,12 @@
 
 namespace mov::cli::terminal {
 
+/// POSIX: opens /dev/null on each of descriptors 0, 1 and 2 that is closed
+/// (`prog 2>&-`), so that the first file the program opens does not become
+/// "standard error" and receive a progress line or a diagnostic. Call it
+/// first thing in main. Windows: does nothing.
+void keep_standard_descriptors_open() noexcept;
+
 /// Installs the interrupt handling of the process, once, before anything
 /// else runs:
 ///  - POSIX: SIGINT's handler only counts the signal (a lock-free atomic);
@@ -66,6 +72,14 @@ void drain_interrupt_pipe(int fd) noexcept;
 
 /// write_all to standard error (descriptor 2), errors ignored.
 void write_stderr(std::string_view bytes) noexcept;
+
+/// Whether descriptor `fd` is a terminal (isatty): false for a negative
+/// descriptor and for one that is not open.
+[[nodiscard]] bool is_terminal(int fd) noexcept;
+
+/// Whether standard error is a terminal: where `fetch --progress=auto`
+/// decides. Windows asks for a console (GetConsoleMode), so NUL is not one.
+[[nodiscard]] bool stderr_is_terminal() noexcept;
 
 /// The reader of the pipe went away (EPIPE): the end of the output is not
 /// wanted, which is not a failure of the run.

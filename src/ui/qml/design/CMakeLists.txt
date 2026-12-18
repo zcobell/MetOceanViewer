@@ -2,7 +2,9 @@
 # Copyright (c) 2026 Zach Cobell
 
 # QML module "MetOceanViewer.Design", the design system (docs/gui-design.md
-# §6): for now the Icons singleton and the fonts. The fonts are RESOURCES,
+# §6): the Tokens and Icons singletons, the text controls every text of the
+# application is made of (TextLabel, NumberLabel, Icon; the qml_plain_text
+# gate, cmake/CheckQmlPlainText.cmake), and the fonts. The fonts are RESOURCES,
 # compiled into the binary, so every package carries them without an install
 # rule; mov::ui::register_fonts() (src/ui/fonts.cpp) registers them from
 # app_identity::design_fonts_dir. Their sources and licenses:
@@ -11,7 +13,7 @@
 # checks them).
 
 # Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(Icons.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 # MOV_BUNDLED_FONTS: src/ui/CMakeLists.txt, which also gives register_fonts()
 # the list.
@@ -25,9 +27,16 @@ qt_add_qml_module(
     # The directory must end in the module's URI path for qmllint to resolve
     # it.
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/${MOV_DESIGN_QML_MODULE_PATH}"
-    QML_FILES Icons.qml
+    QML_FILES
+        Elevation.qml
+        Icon.qml
+        Icons.qml
+        NumberLabel.qml
+        TextLabel.qml
+        Tokens.qml
     RESOURCES ${font_resources}
 )
-target_link_libraries(mov_ui_design PRIVATE Qt6::Qml)
+# Qt Quick: the controls' import (QtQuick), for qmlcachegen and qmllint.
+target_link_libraries(mov_ui_design PRIVATE Qt6::Qml Qt6::Quick)
 mov_enforce_layer(mov_ui_design ui)
 mov_enforce_layer(mov_ui_designplugin ui)

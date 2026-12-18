@@ -625,3 +625,50 @@ TEST_CASE("fetch --dry-run: its -o is checked as a real run's is",
                 "x.csv"})
           .destination));
 }
+
+TEST_CASE(
+    "fetch --progress: bare is auto, =WHEN names it, never takes the next "
+    "argument",
+    "[cli][fetch][progress]") {
+  const auto ndbc = [](std::initializer_list<std::string_view> tail) {
+    std::vector<std::string_view> args{"fetch",     "ndbc",
+                                       "--station", "41002",
+                                       "--start",   "2026-10-01T00:00:00Z",
+                                       "--end",     "2026-10-02T00:00:00Z"};
+    args.insert(args.end(), tail);
+    return args;
+  };
+  using cli::ProgressMode;
+  CHECK(fetch_of(ndbc({"-o", "x.csv"})).progress == ProgressMode::never);
+  CHECK(fetch_of(ndbc({"--progress", "-o", "x.csv"})).progress ==
+        ProgressMode::automatic);
+  CHECK(fetch_of(ndbc({"-o", "x.csv", "--progress"})).progress ==
+        ProgressMode::automatic);
+  CHECK(fetch_of(ndbc({"-o", "x.csv", "--progress=auto"})).progress ==
+        ProgressMode::automatic);
+  CHECK(fetch_of(ndbc({"-o", "x.csv", "--progress=always"})).progress ==
+        ProgressMode::always);
+  CHECK(fetch_of(ndbc({"-o", "x.csv", "--progress=never"})).progress ==
+        ProgressMode::never);
+  for (const std::string_view word : {"", "Always", "yes", "1"}) {
+    CAPTURE(word);
+    const std::string option = "--progress=" + std::string{word};
+    const auto command = parse(ndbc({"-o", "x.csv", option}));
+    REQUIRE(not command.has_value());
+    CHECK(command.error().code == UsageErrc::bad_value);
+    CHECK(command.error().subject == "--progress");
+  }
+  // A separate word is not its value: it is a stray argument.
+  const auto stray = parse(ndbc({"-o", "x.csv", "--progress", "always"}));
+  REQUIRE(not stray.has_value());
+  CHECK(stray.error().code == UsageErrc::extra_argument);
+  CHECK(stray.error().subject == "always");
+  // --help still wins when it follows the bare option.
+  CHECK(parse(ndbc({"--progress", "--help"})) ==
+        cli::Command{.action = cli::ShowHelp{.topic = cli::HelpTopic::fetch}});
+  // Only fetch has it.
+  const auto stations =
+      parse({"stations", "list", "--provider", "coops", "--progress"});
+  REQUIRE(not stations.has_value());
+  CHECK(stations.error().code == UsageErrc::unknown_option);
+}

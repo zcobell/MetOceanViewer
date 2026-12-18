@@ -28,11 +28,16 @@ namespace mov::cli::args {
 
 using Usage = std::unexpected<UsageError>;
 
-enum class Arity : std::uint8_t { flag, value };
+/// flag: no value. value: `--name V` or `--name=V`. optional_value: `--name`
+/// alone (its value is `OptionSpec::bare`) or `--name=V`; it never takes the
+/// next argument.
+enum class Arity : std::uint8_t { flag, value, optional_value };
 
 struct OptionSpec {
   std::string_view name;
   Arity arity;
+  /// The value of an optional_value option given without one.
+  std::string_view bare{};
 };
 
 // Every command takes these.

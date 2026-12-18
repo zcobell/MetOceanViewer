@@ -13,7 +13,8 @@
 namespace mov::app {
 
 AppState::AppState(AppStateServices services)
-    : notifications_{services.timer_source} {
+    : appearance_{services.settings_store},
+      notifications_{services.timer_source} {
   if (auto toast = settings_report_toast(services.settings_report)) {
     notifications_.post(*std::move(toast));
   }
