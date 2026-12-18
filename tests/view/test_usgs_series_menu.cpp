@@ -7,10 +7,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <vector>
 
 #include "mov/core/provider/usgs.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/test/usgs_sites.hpp"
 #include "mov/view/edit_effect.hpp"
 #include "mov/view/usgs_series_menu.hpp"
@@ -27,11 +29,8 @@ namespace {
 
 std::vector<cu::ByParameter> series_of(
     const std::vector<view::UsgsSeriesRow>& rows) {
-  std::vector<cu::ByParameter> out;
-  for (const auto& row : rows) {
-    out.push_back(row.series);
-  }
-  return out;
+  return mov::core::to_vector(
+      rows | std::views::transform(&view::UsgsSeriesRow::series));
 }
 
 /// A tidal river site: gage height at two sublocations, discharge, water

@@ -29,6 +29,7 @@
 #include "mov/core/windows.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/catalogs.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/usgs_sites.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/edit_effect.hpp"
@@ -269,11 +270,10 @@ TEST_CASE("a new CO-OPS catalog relists the CO-OPS choice",
 TEST_CASE("a USGS site's series are adopted for that site only",
           "[view][query][usgs]") {
   const StationQuery waiting = start(ref<Usgs>("USGS-07374000"), nullptr);
-  const auto adopted = view::adopt_series(waiting, site_id("USGS-07374000"),
-                                          river(), by("00065"));
-  REQUIRE(adopted.has_value());
-  CHECK_FALSE(view::series_pending(*adopted));
-  const view::MenuLabels menu = view::product_menu(*adopted);
+  const StationQuery adopted = mov::test::must(view::adopt_series(
+      waiting, site_id("USGS-07374000"), river(), by("00065")));
+  CHECK_FALSE(view::series_pending(adopted));
+  const view::MenuLabels menu = view::product_menu(adopted);
   // 00065, then 00060 (the map's parameters), then 00010.
   CHECK(menu.labels == std::vector<std::string>{
                            "name of 00065", "name of 00060", "name of 00010"});
@@ -288,10 +288,9 @@ TEST_CASE("a USGS site's series are adopted for that site only",
                                  site_id("USGS-07374000"), river(), by("00065"))
                   .has_value());
   // Adopted again (a later fetch): the new series replace the menu.
-  const auto again = view::adopt_series(*adopted, site_id("USGS-07374000"),
-                                        river(), by("00060"));
-  REQUIRE(again.has_value());
-  CHECK(view::product_menu(*again).chosen == std::size_t{1});
+  const StationQuery again = mov::test::must(view::adopt_series(
+      adopted, site_id("USGS-07374000"), river(), by("00060")));
+  CHECK(view::product_menu(again).chosen == std::size_t{1});
 }
 
 TEST_CASE("the edits and their effects", "[view][query]") {
@@ -365,8 +364,8 @@ TEST_CASE("the edits and their effects", "[view][query]") {
   SECTION("a USGS series is a request edit once the series are known") {
     state.station = start(ref<Usgs>("USGS-07374000"), nullptr);
     CHECK(view::choose_product(state, 0) == EditEffect::no_such_row);
-    state.station = *view::adopt_series(state.station, site_id("USGS-07374000"),
-                                        river(), std::nullopt);
+    state.station = mov::test::must(view::adopt_series(
+        state.station, site_id("USGS-07374000"), river(), std::nullopt));
     CHECK_FALSE(view::product_menu(state.station).chosen.has_value());
     CHECK(view::choose_product(state, 2) == EditEffect::request_edited);
     CHECK(view::product_menu(state.station).chosen == std::size_t{2});
@@ -423,8 +422,8 @@ TEST_CASE("the request the state makes", "[view][query]") {
     CHECK(view::edited_request(state, now) ==
           view::EditedRequest{
               view::SeriesFirst{.station = site_id("USGS-07374000")}});
-    state.station = *view::adopt_series(state.station, site_id("USGS-07374000"),
-                                        river(), by("00065"));
+    state.station = mov::test::must(view::adopt_series(
+        state.station, site_id("USGS-07374000"), river(), by("00065")));
     CHECK(view::edited_request(state, now) ==
           view::EditedRequest{core::ProviderRequest{
               cu::Request{cu::Continuous{.station = site_id("USGS-07374000"),
@@ -433,8 +432,8 @@ TEST_CASE("the request the state makes", "[view][query]") {
   }
   SECTION("USGS with nothing chosen: not offered, never sent") {
     QueryState state{.station = start(ref<Usgs>("USGS-07374000"), nullptr)};
-    state.station = *view::adopt_series(state.station, site_id("USGS-07374000"),
-                                        river(), std::nullopt);
+    state.station = mov::test::must(view::adopt_series(
+        state.station, site_id("USGS-07374000"), river(), std::nullopt));
     CHECK(view::edited_request(state, now) ==
           view::EditedRequest{core::QueryProblem{cu::NotOffered::parameter}});
   }
@@ -447,8 +446,8 @@ TEST_CASE("the request the state makes", "[view][query]") {
             view::EditedRequest{core::QueryProblem{core::RangeOutOfBounds{}}});
     }
     QueryState usgs{.station = start(ref<Usgs>("USGS-07374000"), nullptr)};
-    usgs.station = *view::adopt_series(usgs.station, site_id("USGS-07374000"),
-                                       river(), by("00060"));
+    usgs.station = mov::test::must(view::adopt_series(
+        usgs.station, site_id("USGS-07374000"), river(), by("00060")));
     CHECK(view::edited_request(usgs, later) ==
           view::EditedRequest{core::QueryProblem{core::RangeOutOfBounds{}}});
   }

@@ -18,6 +18,7 @@
 #include "mov/core/provider/query.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/windows.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/coops_product_menu.hpp"
 #include "mov/view/coops_query.hpp"
 #include "mov/view/edit_effect.hpp"
@@ -53,9 +54,7 @@ Caps gauge() {
 }
 
 CoopsQuery started(const Caps& caps) {
-  auto query = CoopsQuery::start(station(), caps);
-  REQUIRE(query.has_value());
-  return *std::move(query);
+  return mov::test::must(CoopsQuery::start(station(), caps));
 }
 
 /// The datum and the product label a station starts at.
@@ -243,27 +242,23 @@ TEST_CASE("a refreshed catalog keeps the choice where it is still offered",
           EditEffect::request_edited);
 
   SECTION("unchanged capabilities: the same choice") {
-    const auto same = q.relisted(gauge());
-    REQUIRE(same.has_value());
-    CHECK(*same == q);
+    CHECK(mov::test::must(q.relisted(gauge())) == q);
   }
   SECTION("the datum is gone: the default datum, the product kept") {
     Caps caps = gauge();
     caps.datums_offered = cc::DatumSet{cc::Datum::mllw};
-    const auto relisted = q.relisted(caps);
-    REQUIRE(relisted.has_value());
-    CHECK(relisted->product().label == "Observed water level, hourly");
-    CHECK(relisted->datum().datum == cc::Datum::mllw);
-    CHECK(relisted->caps() == caps);
-    CHECK(relisted->station() == station());
+    const CoopsQuery relisted = mov::test::must(q.relisted(caps));
+    CHECK(relisted.product().label == "Observed water level, hourly");
+    CHECK(relisted.datum().datum == cc::Datum::mllw);
+    CHECK(relisted.caps() == caps);
+    CHECK(relisted.station() == station());
   }
   SECTION("the product is gone: the default product, the datum kept") {
     Caps caps = gauge();
     caps.observed = cc::ObservedSet{cc::Observed::six_minute};
-    const auto relisted = q.relisted(caps);
-    REQUIRE(relisted.has_value());
-    CHECK(relisted->product().label == "Observed vs predicted, 6 min");
-    CHECK(relisted->datum().datum == cc::Datum::navd88);
+    const CoopsQuery relisted = mov::test::must(q.relisted(caps));
+    CHECK(relisted.product().label == "Observed vs predicted, 6 min");
+    CHECK(relisted.datum().datum == cc::Datum::navd88);
   }
   SECTION("nothing offered any more") {
     CHECK_FALSE(q.relisted(Caps{}).has_value());

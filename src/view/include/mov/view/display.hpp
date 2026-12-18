@@ -13,7 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -53,7 +53,10 @@ enum class ZoneIdError : std::uint8_t {
 /// "Etc/GMT+5"), or as Qt names a fixed offset ("UTC-05:00"). Only its
 /// spelling is checked here; whether the platform knows the zone is the
 /// app's question (QTimeZone), so a well-formed id may name no zone there.
-/// Built only by make, which accepts exactly that (no trimming).
+/// Built only by make, which accepts exactly that (no trimming). Held
+/// inline, so a ZoneId (and the settings that hold one) copies without
+/// allocating or throwing; it orders as its text does (the unused bytes
+/// are zero, below every allowed character).
 class ZoneId {
  public:
   /// The longest id accepted; the tz database's longest is 32 bytes.
@@ -70,18 +73,22 @@ class ZoneId {
     if (not std::ranges::all_of(text, allowed) or not well_slashed(text)) {
       return std::unexpected{ZoneIdError::invalid_character};
     }
-    return ZoneId{std::string{text}};
+    return ZoneId{text};
   }
 
   [[nodiscard]] constexpr std::string_view view() const& noexcept {
-    return id_;
+    return {bytes_.data(), size_};
   }
   std::string_view view() const&& = delete;
 
   friend constexpr auto operator<=>(const ZoneId&, const ZoneId&) = default;
 
  private:
-  explicit constexpr ZoneId(std::string id) : id_{std::move(id)} {}
+  /// `text` passed make's checks.
+  explicit constexpr ZoneId(std::string_view text) noexcept
+      : size_{static_cast<std::uint8_t>(text.size())} {
+    std::ranges::copy(text, bytes_.begin());
+  }
 
   /// An ASCII letter or digit, or one of `/_+-:`.
   [[nodiscard]] static constexpr bool allowed(char c) noexcept {
@@ -96,8 +103,10 @@ class ZoneId {
            not text.contains("//");
   }
 
-  std::string id_;
+  std::array<char, max_bytes> bytes_{};
+  std::uint8_t size_ = 0;
 };
+static_assert(std::is_trivially_copyable_v<ZoneId>);
 
 /// The platform's zone, whatever it is when the series is shown.
 struct SystemZone {

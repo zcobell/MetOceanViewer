@@ -87,7 +87,7 @@ CoopsQuery::CoopsQuery(core::StationId<core::provider::Coops> station,
                        std::vector<CoopsDatumRow> datums, std::size_t product,
                        std::size_t datum) noexcept
     : station_{std::move(station)},
-      caps_{std::move(caps)},
+      caps_{caps},
       products_{std::move(products)},
       datums_{std::move(datums)},
       product_{product},

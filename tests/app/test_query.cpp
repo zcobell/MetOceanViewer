@@ -134,7 +134,7 @@ TEST_CASE("the CO-OPS menus and defaults follow the selected station type",
 TEST_CASE("USGS, NDBC and project stations have their own menus",
           "[app][query]") {
   Rig rig;
-  Query& q = rig.query;
+  const Query& q = rig.query;
   // Nothing selected: no menus.
   CHECK(q.productNames().isEmpty());
   CHECK(q.datumNames().isEmpty());
@@ -161,7 +161,7 @@ TEST_CASE("USGS, NDBC and project stations have their own menus",
 TEST_CASE("a selection changes the menus, not the request", "[app][query]") {
   Rig rig;
   rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
-  Signals s{rig.query};
+  const Signals s{rig.query};
   rig.selection.select(ref<Coops>("8729840"));
   rig.selection.select(ref<Usgs>("USGS-07374000"));
   rig.selection.clear();
@@ -177,7 +177,7 @@ TEST_CASE("the range, product and datum emit requestEdited", "[app][query]") {
   rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
   rig.selection.select(ref<Coops>("8729840"));
   Query& q = rig.query;
-  Signals s{q};
+  const Signals s{q};
 
   SECTION("range rows and the Custom range") {
     CHECK(q.rangeNames() == QStringList{"24 h", "3 d", "5 d", "Custom"});
@@ -235,7 +235,7 @@ TEST_CASE("units, zone and the NDBC column emit displayChanged",
   Rig rig;
   Query& q = rig.query;
   rig.selection.select(ref<Ndbc>("42040"));
-  Signals s{q};
+  const Signals s{q};
 
   CHECK(q.unitNames() == QStringList{"Metric", "English"});
   CHECK(q.unitIndex() == 0);
@@ -272,7 +272,7 @@ TEST_CASE("the zone menu: the system's zone, then the platform's",
           "[app][query]") {
   Rig rig;
   Query& q = rig.query;
-  Signals s{q};
+  const Signals s{q};
   // Before the pool's list: the system zone alone.
   if (not q.zones_built()) {
     CHECK(q.zoneNames().size() == 1);
@@ -294,7 +294,7 @@ TEST_CASE("adopt installs the USGS series and emits neither signal",
   Rig rig;
   Query& q = rig.query;
   rig.selection.select(ref<Usgs>("USGS-07374000"));
-  Signals s{q};
+  const Signals s{q};
   const auto river =
       site({{.id = 'a', .code = "00060"}, {.id = 'b', .code = "00065"}});
 
@@ -316,7 +316,8 @@ TEST_CASE("adopt installs the USGS series and emits neither signal",
   // The user's choice of series is a request edit.
   q.chooseProduct(1);
   CHECK(s.request == 1);
-  CHECK(std::get<mov::view::UsgsQuery>(q.state().station).series->chosen() ==
+  const auto& usgs = std::get<mov::view::UsgsQuery>(q.state().station);
+  CHECK(usgs.series.and_then(&mov::view::UsgsSeriesMenu::chosen) ==
         by("00060"));
 }
 
@@ -335,7 +336,7 @@ TEST_CASE("the user's defaults seed the units and the zone", "[app][query]") {
   SECTION("a zone the platform does not know: the system's") {
     const auto nowhere = mov::view::ZoneId::make("Nowhere/Land");
     REQUIRE(nowhere.has_value());
-    Rig rig{{.units = mov::core::UnitSystem::metric, .zone = *nowhere}};
+    const Rig rig{{.units = mov::core::UnitSystem::metric, .zone = *nowhere}};
     CHECK(rig.query.state().display.zone ==
           mov::view::DisplayZone{mov::view::SystemZone{}});
     CHECK(rig.query.display_zone() == QTimeZone::systemTimeZone());
@@ -346,11 +347,11 @@ TEST_CASE("the user's defaults seed the units and the zone", "[app][query]") {
 TEST_CASE("a CO-OPS catalog installed later lists the selected station",
           "[app][query]") {
   Rig rig;
-  Query& q = rig.query;
+  const Query& q = rig.query;
   rig.selection.select(ref<Coops>("8729840"));
   CHECK(q.productNames().isEmpty());
   CHECK(std::holds_alternative<mov::view::CoopsUnlisted>(q.state().station));
-  Signals s{q};
+  const Signals s{q};
 
   // Another provider's catalog: nothing.
   rig.layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));

@@ -127,7 +127,7 @@ class Query : public QObject {
              core::usgs::SiteSeries site,
              const std::optional<core::usgs::ByParameter>& chosen);
 
-  [[nodiscard]] QStringList rangeNames() const;
+  [[nodiscard]] static QStringList rangeNames();
   [[nodiscard]] int rangeIndex() const;
   [[nodiscard]] qint64 rangeStartMs() const;
   [[nodiscard]] qint64 rangeEndMs() const;
@@ -139,7 +139,7 @@ class Query : public QObject {
   [[nodiscard]] QStringList datumDetails() const;
   [[nodiscard]] int datumIndex() const;
   [[nodiscard]] bool datumApplies() const;
-  [[nodiscard]] QStringList unitNames() const;
+  [[nodiscard]] static QStringList unitNames();
   [[nodiscard]] int unitIndex() const;
   [[nodiscard]] QStringList zoneNames() const;
   [[nodiscard]] int zoneIndex() const;

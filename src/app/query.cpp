@@ -286,7 +286,7 @@ void Query::install_zones(std::vector<view::DisplayZone> zones) {
   Q_EMIT zonesChanged();
 }
 
-QStringList Query::rangeNames() const {
+QStringList Query::rangeNames() {
   QStringList names;
   for (const view::RangePresetInfo& preset : view::range_preset_table) {
     names.push_back(text_of(preset.label));
@@ -326,7 +326,7 @@ QStringList Query::datumDetails() const { return list_of(datums_.details); }
 int Query::datumIndex() const { return index_of(datums_.chosen); }
 bool Query::datumApplies() const { return view::datum_applies(state_.station); }
 
-QStringList Query::unitNames() const {
+QStringList Query::unitNames() {
   QStringList names;
   for (const view::UnitSystemRow& row : view::unit_system_menu) {
     names.push_back(text_of(row.label));
