@@ -18,6 +18,7 @@
 #include <QFuture>
 #include <chrono>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -64,9 +65,7 @@ mov::providers::ApiKey key(std::string_view text) {
   return *std::move(made);
 }
 
-}  // namespace
-
-int main(int argc, char* argv[]) {
+int run(int argc, char** argv) {
   const bool blocked = argc > 1 and std::string_view{argv[1]} == "blocked";
   const mov::test::ScratchDir dir;
   auto keychain = std::make_shared<FakeKeychainState>(
@@ -136,4 +135,20 @@ int main(int argc, char* argv[]) {
     std::println("keychain_teardown: all checks hold");
   }
   return failures == 0 ? 0 : 1;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+  try {
+    return run(argc, argv);
+  } catch (const std::exception& error) {
+    // fputs, not println: nothing in the handler may throw.
+    std::fputs("keychain_teardown: ", stderr);
+    std::fputs(error.what(), stderr);
+    std::fputs("\n", stderr);
+  } catch (...) {
+    std::fputs("keychain_teardown: unknown exception\n", stderr);
+  }
+  return 1;
 }
