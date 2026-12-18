@@ -1316,7 +1316,8 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   terms. `frostOpacity` is the frosted `surface`'s opacity, and `mapOverlayOpacity` that of
   the labels laid on the map.
 - **Values** are the approved mockup's (style A, revision A2), in both themes. An A2 color
-  that fails the contrast test has its OKLab lightness adjusted until the test passes:
+  that fails the contrast test has its OKLab lightness adjusted until the test passes
+  (accepted by the owner, decision 96):
 
   | Theme | Token | A2 | Now | Worst pairing | Ratio A2 → now |
   |---|---|---|---|---|---|
