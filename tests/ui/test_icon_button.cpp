@@ -6,8 +6,10 @@
 // name.
 
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QString>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 
@@ -38,14 +40,12 @@ const QByteArray two_icon_buttons = R"(
 
 /// The tooltip of `button`: its only ToolTip child.
 QObject* tool_tip(const QQuickItem& button) {
-  QObject* found = nullptr;
-  for (QObject* const child : button.children()) {
-    if (child->inherits("QQuickToolTip")) {
-      found = child;
-    }
-  }
-  REQUIRE(found != nullptr);
-  return found;
+  const QObjectList children = button.children();
+  const auto is_tool_tip = [](const QObject* child) {
+    return child->inherits("QQuickToolTip");
+  };
+  REQUIRE(std::ranges::count_if(children, is_tool_tip) == 1);
+  return *std::ranges::find_if(children, is_tool_tip);
 }
 
 bool tool_tip_open(const QQuickItem& button) {
@@ -58,7 +58,6 @@ TEST_CASE("IconButton is a button named by its text, its icon hidden",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_icon_buttons));
-  CHECK(item_named(harness, "first")->inherits("QQuickAbstractButton"));
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  Button \"Settings\"\n"
@@ -98,8 +97,26 @@ TEST_CASE("Space and Enter press an IconButton", "[ui][controls]") {
   QuickHarness harness;
   const QObject* const root = load_controls(harness, two_icon_buttons);
   tab(harness);
-  press_space_and_enter(harness);
-  CHECK(clicks(*root) == 3);
+  REQUIRE(item_named(harness, "first")->hasActiveFocus());
+  press_space_and_enter(harness, *root);
+}
+
+TEST_CASE("An IconButton shows hover and press over its fill",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, two_icon_buttons));
+  check_state_layer(harness, *item_named(harness, "first"));
+}
+
+TEST_CASE("IconButton shows its text as a tooltip on hover", "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, two_icon_buttons));
+  const QQuickItem* const first = item_named(harness, "first");
+  harness.hover(*first);
+  // After Tokens.toolTipDelay.
+  REQUIRE(drive_until([first] { return tool_tip_open(*first); }, 5s));
+  harness.hover(QPointF{-1.0, -1.0});  // outside the window
+  CHECK(drive_until([first] { return not tool_tip_open(*first); }, 5s));
 }
 
 TEST_CASE("IconButton shows its text as a tooltip on keyboard focus",
@@ -129,7 +146,7 @@ TEST_CASE("A checked IconButton takes the accent, in both themes",
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_icon_buttons));
   QQuickItem* const help = item_named(harness, "second");
-  const QQuickItem* const icon = text_item(*help, icon_glyph(harness, "help"));
+  const QQuickItem* const icon = icon_of(harness, *help, "help");
   for (const bool dark : {false, true}) {
     INFO((dark ? "dark" : "light"));
     set_token_input(harness, "dark", dark);
@@ -151,17 +168,14 @@ TEST_CASE("A checked IconButton takes the accent, in both themes",
 TEST_CASE("A disabled IconButton is skipped and ignores clicks",
           "[ui][controls]") {
   QuickHarness harness;
-  const QObject* const root = load_controls(harness, two_icon_buttons);
-  QQuickItem* const first = item_named(harness, "first");
-  first->setEnabled(false);
-  tab(harness);
-  CHECK(item_named(harness, "second")->hasActiveFocus());
-  harness.click(*first);
-  CHECK(clicks(*root) == 0);
-  CHECK(first->opacity() == token(harness, "disabledOpacity").toDouble());
-  CHECK(harness.accessibility_tree().toStdString().starts_with(
-      "Window \"\"\n"
-      "  Button \"Settings\" disabled\n"));
+  static_cast<void>(load_controls(harness, two_icon_buttons));
+  check_disabled_is_skipped(harness, *item_named(harness, "first"),
+                            *item_named(harness, "second"));
+  // The second's tooltip waits for its delay: not open yet.
+  CHECK(harness.accessibility_tree().toStdString() ==
+        "Window \"\"\n"
+        "  Button \"Settings\" disabled\n"
+        "  Button \"Help\" focused\n");
 }
 
 TEST_CASE("IconButton is a square control and a large enough target",

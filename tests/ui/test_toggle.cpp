@@ -37,11 +37,9 @@ bool checked(const QQuickItem& toggle) {
 
 }  // namespace
 
-TEST_CASE("Toggle is a Templates switch, named, its state exposed",
-          "[ui][controls]") {
+TEST_CASE("Toggle is a switch, named, its state exposed", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_toggles));
-  CHECK(item_named(harness, "first")->inherits("QQuickSwitch"));
   // A toggle without text takes its name from Accessible.name.
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
@@ -73,8 +71,10 @@ TEST_CASE("Space, Enter and a click flip a Toggle", "[ui][controls]") {
   CHECK(clicks(*root) == 4);
 }
 
-TEST_CASE("A Toggle's track takes the accent when on, in both themes",
-          "[ui][controls]") {
+TEST_CASE(
+    "A Toggle's track takes the accent when on and is outlined when off, in "
+    "both themes",
+    "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_toggles));
   const QQuickItem* const off =
@@ -86,6 +86,8 @@ TEST_CASE("A Toggle's track takes the accent when on, in both themes",
     set_token_input(harness, "dark", dark);
     CHECK(color_of(*on) == token_color(harness, "accent"));
     CHECK(color_of(*off) == token_color(harness, "surfaceHover"));
+    CHECK(border_of(*off)->property("color") ==
+          token_color(harness, "outlineControl"));
   }
 }
 
@@ -93,28 +95,15 @@ TEST_CASE("A Toggle's outline thickens in high contrast", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_toggles));
   QQuickItem* const first = item_named(harness, "first");
-  const auto outline = [first] {
-    return part(*first, "indicator")
-        ->property("border")
-        .value<QObject*>()
-        ->property("width")
-        .toInt();
-  };
-  CHECK(outline() == 1);
-  CHECK(focus_ring_width(*first) == 2);
-  set_token_input(harness, "highContrast", true);
-  CHECK(outline() == 2);
-  CHECK(focus_ring_width(*first) == 3);
+  check_outline_thickens(harness, *part(*first, "indicator"));
+  CHECK(focus_ring_width(*first) == token(harness, "focusRingWidth").toInt());
 }
 
 TEST_CASE("A disabled Toggle is skipped and does not flip", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_toggles));
   QQuickItem* const first = item_named(harness, "first");
-  first->setEnabled(false);
-  tab(harness);
-  CHECK(item_named(harness, "second")->hasActiveFocus());
-  harness.click(*first);
+  check_disabled_is_skipped(harness, *first, *item_named(harness, "second"));
   CHECK_FALSE(checked(*first));
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"

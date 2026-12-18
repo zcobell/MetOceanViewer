@@ -12,13 +12,19 @@
 
 #include <QByteArray>
 #include <QColor>
+#include <QList>
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QString>
 #include <QVariant>
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <utility>
 
 #include "mov/test/design.hpp"
+#include "mov/test/plain_text.hpp"
 #include "mov/test/quick_harness.hpp"
 
 namespace mov::test {
@@ -60,18 +66,20 @@ inline bool focus_ring_shown(const QQuickItem& control) {
   return ring->isVisible();
 }
 
+/// The `border` group of the Rectangle `outlined`.
+inline QObject* border_of(const QQuickItem& outlined) {
+  auto* const border = outlined.property("border").value<QObject*>();
+  REQUIRE(border != nullptr);
+  return border;
+}
+
 /// The width of `control`'s focus ring as drawn.
 inline int focus_ring_width(const QQuickItem& control) {
   const auto* const ring =
       control.findChild<QQuickItem*>(QStringLiteral("focusRing"));
   REQUIRE(ring != nullptr);
   REQUIRE(ring->childItems().size() == 1);
-  return ring->childItems()
-      .front()
-      ->property("border")
-      .value<QObject*>()
-      ->property("width")
-      .toInt();
+  return border_of(*ring->childItems().front())->property("width").toInt();
 }
 
 /// Presses Tab.
@@ -82,11 +90,35 @@ inline void backtab(QuickHarness& harness) {
   harness.press_key(Qt::Key_Backtab, Qt::ShiftModifier);
 }
 
-/// Presses Space, Return and the keypad's Enter, in that order.
-inline void press_space_and_enter(QuickHarness& harness) {
-  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
-  harness.press_key(Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
-  harness.press_key(Qt::Key_Enter, Qt::KeypadModifier, QStringLiteral("\r"));
+/// Presses Space, Return and the keypad's Enter, in that order, checking
+/// that each one clicks the focused control once (`root`'s counter).
+inline void press_space_and_enter(QuickHarness& harness, const QObject& root) {
+  struct Key {
+    const char* name;
+    Qt::Key key;
+    Qt::KeyboardModifiers modifiers;
+    const char* text;
+  };
+  const std::array keys{
+      Key{.name = "Space",
+          .key = Qt::Key_Space,
+          .modifiers = Qt::NoModifier,
+          .text = " "},
+      Key{.name = "Return",
+          .key = Qt::Key_Return,
+          .modifiers = Qt::NoModifier,
+          .text = "\r"},
+      Key{.name = "Enter",
+          .key = Qt::Key_Enter,
+          .modifiers = Qt::KeypadModifier,
+          .text = "\r"},
+  };
+  for (const Key& key : keys) {
+    INFO("key " << key.name);
+    const int before = clicks(root);
+    harness.press_key(key.key, key.modifiers, QString::fromLatin1(key.text));
+    CHECK(clicks(root) == before + 1);
+  }
 }
 
 /// Checklist items 2 and 4 for two focusable controls, `first` before
@@ -134,6 +166,34 @@ inline QColor token_color(QuickHarness& harness, const char* name) {
   return token(harness, name).value<QColor>();
 }
 
+/// A disabled control, for two focusable controls, `first` before `second`
+/// and nothing focusable before them: disabled, `first` is skipped by Tab,
+/// ignores a click (the root's counter stays 0, it takes no focus) and is
+/// drawn at Tokens.disabledOpacity.
+inline void check_disabled_is_skipped(QuickHarness& harness, QQuickItem& first,
+                                      const QQuickItem& second) {
+  first.setEnabled(false);
+  tab(harness);
+  CHECK(second.hasActiveFocus());
+  harness.click(first);
+  CHECK(clicks(harness.root()) == 0);
+  CHECK_FALSE(first.hasActiveFocus());
+  CHECK(first.opacity() == token(harness, "disabledOpacity").toDouble());
+}
+
+/// Checklist item 12: the outline of the Rectangle `outlined` is
+/// Tokens.outlineWidth wide, and wider in high contrast.
+inline void check_outline_thickens(QuickHarness& harness,
+                                   const QQuickItem& outlined) {
+  const QObject* const border = border_of(outlined);
+  const int normal = border->property("width").toInt();
+  CHECK(normal == token(harness, "outlineWidth").toInt());
+  set_token_input(harness, "highContrast", true);
+  const int high = border->property("width").toInt();
+  CHECK(high == token(harness, "outlineWidth").toInt());
+  CHECK(high > normal);
+}
+
 /// The codepoint of the icon `name` (Icons.<name>).
 inline QString icon_glyph(QuickHarness& harness, const char* name) {
   const auto* const icons =
@@ -159,19 +219,41 @@ inline QQuickItem* part(const QObject& control, const char* name) {
   return item;
 }
 
-/// The first text item among `control`'s QObject descendants that shows
+/// The one text item among `control`'s QObject descendants that shows
 /// `text`.
 inline QQuickItem* text_item(const QObject& control, const QString& text) {
-  QQuickItem* found = nullptr;
-  for (QQuickItem* const item : control.findChildren<QQuickItem*>()) {
-    if (found == nullptr and item->inherits("QQuickText") and
-        item->property("text") == text) {
-      found = item;
-    }
-  }
+  const QList<QQuickItem*> items = control.findChildren<QQuickItem*>();
+  const auto shows_text = [&text](const QQuickItem* item) {
+    return is_text_item(*item) and item->property("text") == text;
+  };
   INFO("a text item showing " << text.toStdString());
-  REQUIRE(found != nullptr);
-  return found;
+  REQUIRE(std::ranges::count_if(items, shows_text) == 1);
+  return *std::ranges::find_if(items, shows_text);
+}
+
+/// The Icon in `control` that shows Icons.<name>.
+inline QQuickItem* icon_of(QuickHarness& harness, const QObject& control,
+                           const char* name) {
+  return text_item(control, icon_glyph(harness, name));
+}
+
+/// The hover and press feedback of a button with a StateLayer: hovered, the
+/// layer
+/// shows at Tokens.hoverOpacity, pressed at Tokens.pressedOpacity, and
+/// not at all once the pointer leaves.
+inline void check_state_layer(QuickHarness& harness, const QQuickItem& button) {
+  const auto* const layer =
+      button.findChild<QQuickItem*>(QStringLiteral("stateLayer"));
+  REQUIRE(layer != nullptr);
+  CHECK(layer->opacity() == 0.0);
+  harness.hover(button);
+  CHECK(layer->opacity() == token(harness, "hoverOpacity").toDouble());
+  harness.press(button);
+  CHECK(layer->opacity() == token(harness, "pressedOpacity").toDouble());
+  harness.release(button);
+  CHECK(layer->opacity() == token(harness, "hoverOpacity").toDouble());
+  harness.hover(QPointF{-1.0, -1.0});  // outside the window
+  CHECK(layer->opacity() == 0.0);
 }
 
 /// Checklist item 11: at least `minimum_target` square.

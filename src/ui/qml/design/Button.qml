@@ -29,29 +29,27 @@ T.Button {
     // An Icons codepoint drawn before the text; none when empty.
     property string glyph: ""
 
-    readonly property color foregroundColor: {
-        switch (control.variant) {
-        case Button.Primary:
-            return Tokens.textOnAccent;
-        case Button.Danger:
-            return Tokens.danger;
-        case Button.Quiet:
-            return Tokens.textPrimary;
-        default:
-            return Tokens.textAccent;
+    QtObject {
+        id: look
+
+        // The variant's text and icon color, and its fill.
+        readonly property var colors: {
+            switch (control.variant) {
+            case Button.Primary:
+                return [Tokens.textOnAccent, Tokens.accent];
+            case Button.Secondary:
+                return [Tokens.textAccent, Tokens.accentSoft];
+            case Button.Danger:
+                return [Tokens.danger, Tokens.dangerSoft];
+            case Button.Quiet:
+                return [Tokens.textPrimary, Tokens.surfaceSunken];
+            default:
+                console.warn(`Button: no variant ${control.variant}; drawn as Secondary`);
+                return [Tokens.textAccent, Tokens.accentSoft];
+            }
         }
-    }
-    readonly property color fillColor: {
-        switch (control.variant) {
-        case Button.Primary:
-            return Tokens.accent;
-        case Button.Danger:
-            return Tokens.dangerSoft;
-        case Button.Quiet:
-            return Tokens.surfaceSunken;
-        default:
-            return Tokens.accentSoft;
-        }
+        readonly property color foreground: look.colors[0]
+        readonly property color fill: look.colors[1]
     }
 
     implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
@@ -78,13 +76,13 @@ T.Button {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: control.glyph !== ""
                 glyph: control.glyph
-                color: control.foregroundColor
+                color: look.foreground
             }
 
             TextLabel {
                 anchors.verticalCenter: parent.verticalCenter
                 text: control.text
-                color: control.foregroundColor
+                color: look.foreground
                 font.weight: Tokens.weightSemiBold
                 // The button carries the name.
                 Accessible.ignored: true
@@ -96,11 +94,11 @@ T.Button {
         implicitWidth: Tokens.controlHeight
         implicitHeight: Tokens.controlHeight
         radius: Tokens.radiusMedium
-        color: control.fillColor
+        color: look.fill
 
         StateLayer {
             button: control
-            color: control.foregroundColor
+            color: look.foreground
             radius: parent.radius
         }
 

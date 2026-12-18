@@ -225,6 +225,24 @@ TEST_CASE("Control labels and marks meet WCAG contrast on their fills",
   }
 }
 
+// Decision 97: the boundary of an unchecked check box, an off switch and
+// an unselected chip (outlineControl) is 3:1 against the card and the
+// sunken surface it may sit on (WCAG 2.2 SC 1.4.11), in high contrast too.
+TEST_CASE("A control's own outline meets 3:1 on the surfaces behind it",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    for (const bool high_contrast : {false, true}) {
+      INFO("high contrast " << high_contrast);
+      tokens.set("highContrast", high_contrast);
+      check_at_least(tokens, "outlineControl", "surfaceSolid", 3.0);
+      check_at_least(tokens, "outlineControl", "surfaceSunken", 3.0);
+    }
+  }
+}
+
 TEST_CASE("The focus ring stands out from surfaces and the basemap",
           "[ui][tokens][contrast]") {
   Tokens tokens;

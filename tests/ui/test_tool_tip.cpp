@@ -46,18 +46,27 @@ bool opened(const QObject& tip) { return tip.property("opened").toBool(); }
 
 }  // namespace
 
-TEST_CASE("ToolTip opens after the delay, as plain text, and is announced",
-          "[ui][controls]") {
+TEST_CASE("ToolTip opens after Tokens.toolTipDelay", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, tool_tip_on_box));
   QObject* const tip = tool_tip(harness);
-  CHECK(tip->inherits("QQuickToolTip"));
   CHECK(tip->property("delay").toInt() ==
         token(harness, "toolTipDelay").toInt());
   REQUIRE(tip->setProperty("visible", true));
   CHECK_FALSE(opened(*tip));
+  CHECK(drive_until([tip] { return opened(*tip); }, 5s));
+}
+
+TEST_CASE("An open ToolTip is announced, its markup as plain text",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, tool_tip_on_box));
+  QObject* const tip = tool_tip(harness);
+  REQUIRE(tip->setProperty("visible", true));
   REQUIRE(drive_until([tip] { return opened(*tip); }, 5s));
-  // The markup shows as typed (the harness checks the text is plain).
+  CHECK(part(*tip, "contentItem")->property("textFormat").toInt() ==
+        Qt::PlainText);
+  CHECK(harness.non_plain_text().isEmpty());
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  ToolTip \"<b>Water level</b>\"\n");

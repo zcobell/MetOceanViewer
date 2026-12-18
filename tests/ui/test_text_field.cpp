@@ -45,12 +45,9 @@ void type(QuickHarness& harness, const QString& characters) {
 
 }  // namespace
 
-TEST_CASE("TextField is a Templates field named by its placeholder",
-          "[ui][controls]") {
+TEST_CASE("TextField is a field named by its placeholder", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_fields));
-  CHECK(item_named(harness, "first")->inherits("QQuickTextField"));
-  CHECK(item_named(harness, "second")->inherits("QQuickTextField"));
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  EditableText \"Station name\"\n"
@@ -91,16 +88,16 @@ TEST_CASE("A TextField takes typed text, its placeholder hidden",
   CHECK_FALSE(placeholder->isVisible());
 }
 
-TEST_CASE("A TextField shows markup as typed", "[ui][controls]") {
+TEST_CASE("A TextField's placeholder shows markup as typed", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, R"(
-  TextField { objectName: "field"; placeholderText: "<b>bold</b>"; text: "<i>x</i>" }
+  TextField { objectName: "field"; placeholderText: "<b>bold</b>" }
 )"));
-  // The placeholder is a TextLabel (the harness checks every text item
-  // is plain); the text is a TextInput, which has no markup.
-  const QQuickItem* const field = item_named(harness, "field");
-  CHECK(text(*field) == QStringLiteral("<i>x</i>"));
-  CHECK(harness.non_plain_text().isEmpty());
+  // What is typed is a TextInput's, which has no markup to render.
+  const QQuickItem* const placeholder =
+      text_item(*item_named(harness, "field"), QStringLiteral("<b>bold</b>"));
+  CHECK(placeholder->isVisible());
+  CHECK(placeholder->property("textFormat").toInt() == Qt::PlainText);
 }
 
 TEST_CASE("A TextField takes its colors from Tokens, in both themes",
@@ -126,32 +123,25 @@ TEST_CASE(
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_fields));
   QQuickItem* const first = item_named(harness, "first");
-  const QObject* const border =
-      part(*first, "background")->property("border").value<QObject*>();
-  REQUIRE(border != nullptr);
+  const QQuickItem* const background = part(*first, "background");
+  const QObject* const border = border_of(*background);
   CHECK(border->property("color").value<QColor>().alpha() == 0);
   harness.click(*first);
   CHECK(border->property("color").value<QColor>() ==
         token_color(harness, "outlineStrong"));
-  CHECK(border->property("width").toInt() == 1);
-  set_token_input(harness, "highContrast", true);
-  CHECK(border->property("width").toInt() == 2);
+  check_outline_thickens(harness, *background);
 }
 
 TEST_CASE("A disabled TextField is skipped and takes no text",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_fields));
-  QQuickItem* const first = item_named(harness, "first");
-  first->setEnabled(false);
-  tab(harness);
-  CHECK(item_named(harness, "second")->hasActiveFocus());
-  harness.click(*first);
-  CHECK_FALSE(first->hasActiveFocus());
-  CHECK(first->opacity() == token(harness, "disabledOpacity").toDouble());
-  CHECK(harness.accessibility_tree().toStdString().starts_with(
-      "Window \"\"\n"
-      "  EditableText \"Station name\" disabled\n"));
+  check_disabled_is_skipped(harness, *item_named(harness, "first"),
+                            *item_named(harness, "second"));
+  CHECK(harness.accessibility_tree().toStdString() ==
+        "Window \"\"\n"
+        "  EditableText \"Station name\" disabled\n"
+        "  EditableText \"Search stations\" focused\n");
 }
 
 TEST_CASE("TextField is a control's height", "[ui][controls]") {
@@ -176,13 +166,26 @@ TEST_CASE("SearchField shows its shortcut until it has focus",
   CHECK_FALSE(key_cap->isVisible());
 }
 
+TEST_CASE("SearchField without a shortcut shows no key cap", "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  SearchField { objectName: "search"; placeholderText: "Search stations" }
+)"));
+  const QQuickItem* const search = item_named(harness, "search");
+  const QQuickItem* const key_cap =
+      search->findChild<QQuickItem*>(QStringLiteral("keyCap"));
+  REQUIRE(key_cap != nullptr);
+  CHECK_FALSE(key_cap->isVisible());
+  CHECK(search->property("rightPadding").toDouble() ==
+        token(harness, "space3").toDouble());
+}
+
 TEST_CASE("SearchField's icon takes the accent while it has focus",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_fields));
   QQuickItem* const search = item_named(harness, "second");
-  const QQuickItem* const icon =
-      text_item(*search, icon_glyph(harness, "search"));
+  const QQuickItem* const icon = icon_of(harness, *search, "search");
   for (const bool dark : {false, true}) {
     INFO((dark ? "dark" : "light"));
     set_token_input(harness, "dark", dark);

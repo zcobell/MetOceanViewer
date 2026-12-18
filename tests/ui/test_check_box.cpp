@@ -38,17 +38,16 @@ int check_state(const QQuickItem& box) {
 
 }  // namespace
 
-TEST_CASE("CheckBox is a Templates check box, named, its state exposed",
+TEST_CASE("CheckBox is a check box, named, its state exposed",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_check_boxes));
-  QQuickItem* const first = item_named(harness, "first");
-  CHECK(first->inherits("QQuickCheckBox"));
-  REQUIRE(first->setProperty("checked", true));
+  REQUIRE(item_named(harness, "first")->setProperty("checked", true));
+  // The second is partially checked.
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  CheckBox \"Observed\" checked\n"
-        "  CheckBox \"All series\"\n");
+        "  CheckBox \"All series\" mixed\n");
 }
 
 TEST_CASE(
@@ -83,19 +82,20 @@ TEST_CASE("A CheckBox shows a check mark, a dash or nothing",
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_check_boxes));
   QQuickItem* const first = item_named(harness, "first");
-  const QQuickItem* const mark =
-      text_item(*first, icon_glyph(harness, "check"));
+  const QQuickItem* const mark = icon_of(harness, *first, "check");
   CHECK_FALSE(mark->isVisible());
   REQUIRE(first->setProperty("checked", true));
   CHECK(mark->isVisible());
   // Partially checked: a dash.
   const QQuickItem* const dash =
-      text_item(*item_named(harness, "second"), icon_glyph(harness, "remove"));
+      icon_of(harness, *item_named(harness, "second"), "remove");
   CHECK(dash->isVisible());
 }
 
-TEST_CASE("A checked CheckBox fills with the accent, in both themes",
-          "[ui][controls]") {
+TEST_CASE(
+    "A checked CheckBox fills with the accent, an unchecked one is "
+    "outlined, in both themes",
+    "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_check_boxes));
   QQuickItem* const first = item_named(harness, "first");
@@ -105,9 +105,11 @@ TEST_CASE("A checked CheckBox fills with the accent, in both themes",
     set_token_input(harness, "dark", dark);
     REQUIRE(first->setProperty("checked", false));
     CHECK(color_of(*box).alpha() == 0);
+    CHECK(border_of(*box)->property("color") ==
+          token_color(harness, "outlineControl"));
     REQUIRE(first->setProperty("checked", true));
     CHECK(color_of(*box) == token_color(harness, "accent"));
-    CHECK(color_of(*text_item(*first, icon_glyph(harness, "check"))) ==
+    CHECK(color_of(*icon_of(harness, *first, "check")) ==
           token_color(harness, "textOnAccent"));
     CHECK(color_of(*text_item(*first, QStringLiteral("Observed"))) ==
           token_color(harness, "textPrimary"));
@@ -119,17 +121,8 @@ TEST_CASE("An unchecked CheckBox's outline thickens in high contrast",
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_check_boxes));
   QQuickItem* const first = item_named(harness, "first");
-  const auto outline = [first] {
-    return part(*first, "indicator")
-        ->property("border")
-        .value<QObject*>()
-        ->property("width")
-        .toInt();
-  };
-  CHECK(outline() == 1);
-  set_token_input(harness, "highContrast", true);
-  CHECK(outline() == 2);
-  CHECK(focus_ring_width(*first) == 3);
+  check_outline_thickens(harness, *part(*first, "indicator"));
+  CHECK(focus_ring_width(*first) == token(harness, "focusRingWidth").toInt());
 }
 
 TEST_CASE("A disabled CheckBox is skipped and does not change",
@@ -137,16 +130,12 @@ TEST_CASE("A disabled CheckBox is skipped and does not change",
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_check_boxes));
   QQuickItem* const first = item_named(harness, "first");
-  first->setEnabled(false);
-  tab(harness);
-  CHECK(item_named(harness, "second")->hasActiveFocus());
-  harness.click(*first);
+  check_disabled_is_skipped(harness, *first, *item_named(harness, "second"));
   CHECK(check_state(*first) == Qt::Unchecked);
-  CHECK(first->opacity() == token(harness, "disabledOpacity").toDouble());
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  CheckBox \"Observed\" disabled\n"
-        "  CheckBox \"All series\" focused\n");
+        "  CheckBox \"All series\" focused mixed\n");
 }
 
 TEST_CASE("CheckBox is a large enough target, with or without text",

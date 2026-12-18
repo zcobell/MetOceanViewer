@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Zach Cobell
 
 import QtQuick
-import QtQuick.Controls.Basic
+import QtQuick.Controls.Basic as Basic
 import QtLocation
 import QtPositioning
 import MetOceanViewer.Design
 
 // The main window: a full-bleed map with floating controls above it.
-ApplicationWindow {
+Basic.ApplicationWindow {
     id: window
 
     // The application's view-models (mov::app::AppState), set by the
@@ -28,26 +28,14 @@ ApplicationWindow {
     title: Application.displayName
     color: Tokens.surfaceSunken
 
-    // The Basic controls not yet restyled (decision 80; TopBar's Pane)
-    // take their colors from the palette. G9 deletes this block when its
-    // shell replaces the last of them.
-    palette.window: Tokens.surfaceSolid
-    palette.windowText: Tokens.textPrimary
-    palette.base: Tokens.surfaceSolid
-    palette.text: Tokens.textPrimary
-    palette.button: Tokens.surfaceSolid
-    palette.buttonText: Tokens.textPrimary
-    palette.highlight: Tokens.accent
-    palette.highlightedText: Tokens.textOnAccent
-    palette.mid: Tokens.outline
-    palette.placeholderText: Tokens.textTertiary
-
     // The tokens' inputs, bound once here (docs/gui-design.md §6.1).
     Binding {
         target: Tokens
         property: "dark"
         value: window.appState.appearance.dark
     }
+    // No test sets the platform's contrast preference (Qt has no setter);
+    // the controls' tests set Tokens.highContrast directly.
     Binding {
         target: Tokens
         property: "highContrast"

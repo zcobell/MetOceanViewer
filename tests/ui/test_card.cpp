@@ -51,13 +51,13 @@ TEST_CASE("Card takes its surface and outline from Tokens, in both themes",
       item_named(harness, "card")
           ->findChild<QQuickItem*>(QStringLiteral("face"));
   REQUIRE(face != nullptr);
+  CHECK(face->property("radius").toInt() ==
+        token(harness, "radiusLarge").toInt());
   for (const bool dark : {false, true}) {
     INFO((dark ? "dark" : "light"));
     set_token_input(harness, "dark", dark);
-    CHECK(color_of(*face) == token_color(harness, "surfaceSolid"));
-    CHECK(face->property("border").value<QObject*>()->property("color") ==
+    CHECK(color_of(*face) == token_color(harness, "surface"));
+    CHECK(border_of(*face)->property("color") ==
           token_color(harness, "outline"));
-    CHECK(face->property("radius").toInt() ==
-          token(harness, "radiusLarge").toInt());
   }
 }

@@ -15,18 +15,18 @@ import QtQuick.Templates as T
 T.Pane {
     id: card
 
-    property int radius: Tokens.radiusLarge
-
     implicitWidth: Math.max(card.implicitBackgroundWidth + card.leftInset + card.rightInset, card.implicitContentWidth + card.leftPadding + card.rightPadding)
     implicitHeight: Math.max(card.implicitBackgroundHeight + card.topInset + card.bottomInset, card.implicitContentHeight + card.topPadding + card.bottomPadding)
     padding: Tokens.space4
 
     background: Item {
         // Casts the shadow only. Apart from the face, so that a renderer
-        // without shader effects still draws the card.
+        // without shader effects still draws the card. Solid: once G8
+        // makes the face translucent, it would show through, so G8 must
+        // cut the face's shape out of it or draw the shadow another way.
         Rectangle {
             anchors.fill: parent
-            radius: card.radius
+            radius: Tokens.radiusLarge
             color: Tokens.surfaceSolid
             layer.enabled: true
             layer.effect: MultiEffect {
@@ -42,7 +42,7 @@ T.Pane {
         Rectangle {
             objectName: "face"
             anchors.fill: parent
-            radius: card.radius
+            radius: Tokens.radiusLarge
             color: Tokens.surface
             border.color: Tokens.outline
             border.width: Tokens.outlineWidth

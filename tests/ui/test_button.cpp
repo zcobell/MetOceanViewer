@@ -33,11 +33,9 @@ const QByteArray two_buttons = R"(
 
 }  // namespace
 
-TEST_CASE("Button is a Templates button named by its text", "[ui][controls]") {
+TEST_CASE("Button is a button named by its text", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, two_buttons));
-  const QQuickItem* const first = item_named(harness, "first");
-  CHECK(first->inherits("QQuickButton"));
   // Its label and icon are no nodes of their own.
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
@@ -58,23 +56,23 @@ TEST_CASE("Space and Enter press a Button", "[ui][controls]") {
   const QObject* const root = load_controls(harness, two_buttons);
   tab(harness);
   REQUIRE(item_named(harness, "first")->hasActiveFocus());
-  press_space_and_enter(harness);
-  CHECK(clicks(*root) == 3);
+  press_space_and_enter(harness, *root);
   harness.click(*item_named(harness, "first"));
   CHECK(clicks(*root) == 4);
+}
+
+TEST_CASE("A Button shows hover and press over its fill", "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, two_buttons));
+  check_state_layer(harness, *item_named(harness, "first"));
 }
 
 TEST_CASE("A disabled Button is skipped, ignores clicks and says so",
           "[ui][controls]") {
   QuickHarness harness;
-  const QObject* const root = load_controls(harness, two_buttons);
-  QQuickItem* const first = item_named(harness, "first");
-  first->setEnabled(false);
-  tab(harness);
-  CHECK(item_named(harness, "second")->hasActiveFocus());
-  harness.click(*first);
-  CHECK(clicks(*root) == 0);
-  CHECK(first->opacity() == token(harness, "disabledOpacity").toDouble());
+  static_cast<void>(load_controls(harness, two_buttons));
+  check_disabled_is_skipped(harness, *item_named(harness, "first"),
+                            *item_named(harness, "second"));
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  Button \"Save\" disabled\n"
@@ -132,10 +130,22 @@ TEST_CASE("Button variants take their colors from Tokens, in both themes",
             token_color(harness, variant.fill));
       CHECK(color_of(*text_item(*button, QStringLiteral("Go"))) ==
             token_color(harness, variant.foreground));
-      CHECK(color_of(*text_item(*button, icon_glyph(harness, "add"))) ==
+      CHECK(color_of(*icon_of(harness, *button, "add")) ==
             token_color(harness, variant.foreground));
     }
   }
+}
+
+TEST_CASE("A Button of no known variant is drawn as Secondary",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(
+      harness, R"(Button { objectName: "button"; text: "Go"; variant: 7 })"));
+  const QQuickItem* const button = item_named(harness, "button");
+  CHECK(color_of(*part(*button, "background")) ==
+        token_color(harness, "accentSoft"));
+  CHECK(color_of(*text_item(*button, QStringLiteral("Go"))) ==
+        token_color(harness, "textAccent"));
 }
 
 TEST_CASE("Button shows its glyph before its text, and none without one",
@@ -146,7 +156,7 @@ TEST_CASE("Button shows its glyph before its text, and none without one",
   Button { objectName: "withIcon"; x: 200; text: "Add"; glyph: Icons.add }
 )"));
   const QQuickItem* const icon =
-      text_item(*item_named(harness, "withIcon"), icon_glyph(harness, "add"));
+      icon_of(harness, *item_named(harness, "withIcon"), "add");
   const QQuickItem* const label =
       text_item(*item_named(harness, "withIcon"), QStringLiteral("Add"));
   CHECK(icon->isVisible());

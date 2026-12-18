@@ -292,12 +292,21 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
       `: Text.PlainText`.
     - A brace that does not match is reported. A JavaScript regular-expression literal
       with a brace unbalances the file; write it as `new RegExp(...)`.
+    - It keeps the house controls in force (G4a). Outside the design directory, an import
+      of `QtQuick.Controls` or a style of it must be qualified (`as Basic`): unqualified,
+      Qt's `Button`, `CheckBox`, `TextField` and `ToolTip` and the house ones share names
+      and the later import wins. The design directory imports `QtQuick.Templates`, never
+      `QtQuick.Controls`. The attached `ToolTip` (`ToolTip.text`) is rejected everywhere:
+      it makes the engine's shared Basic tooltip, which shows `AutoText`.
     - Scope: elements written in our QML. A control's own text (a Basic Dialog's
       `title` `Label`, a Basic Button's label) is not QML we write. The run-time check
       covers it: `mov::test::non_plain_text_items` (`mov/test/plain_text.hpp`) walks a
       loaded scene and reports every `QQuickText` or `QQuickTextEdit` whose `textFormat` is
       not `PlainText`. Every `QuickHarness` runs it when destroyed, and the main window's
-      GUI test runs it over the whole window. It has no allow-list: G4a replaced the last
+      GUI test runs it over the whole window. It is a snapshot of the items created by
+      then: a test of a control with a lazy Loader, delegates or a popup opens or fills
+      it first. Of the objects only the engine holds, it sees only the attached
+      `ToolTip`'s instance, and it runs in tests only. It has no allow-list: G4a replaced the last
       Basic text in the app's QML. The top bar's button is a house `Button`, and the About
       dialog is a `T.Dialog` with a house title and Close button: a Basic `Dialog` makes
       its title `Label` even when `header` is replaced.
@@ -1408,7 +1417,7 @@ controls not restyled.
 | | `TextField`, `SearchField` | `T.TextField` | `EditableText` |
 | | `Chip` | `T.AbstractButton` | `CheckBox` or `Button` |
 | | `ToolTip` | `T.ToolTip` | `ToolTip` |
-| | `Card` (solid) | `Item` | `Pane` |
+| | `Card` (solid) | `T.Pane` | `Pane` |
 | composite (G4b) | `SegmentedControl` | `T.AbstractButton` × n | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `T.AbstractButton` | `PageTabList`, `PageTab` |
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
@@ -1455,13 +1464,23 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   to replace.
 - **Roles Qt gets wrong for us.** Qt gives a `T.Switch` the `CheckBox` role and a
   checkable button the `CheckBox` role; `Toggle` sets `Switch` and `IconButton` `Button`
-  (a checked one is a pressed button).
+  (a checked one is a pressed button). Qt does not report a partially checked
+  `T.CheckBox` as mixed; `CheckBox` sets `Accessible.checkStateMixed`.
+- **Shared internals.** `StateLayer` and `IndicatorLabel` (the text beside a check box's
+  or a switch's indicator) are `QT_QML_INTERNAL_TYPE`. The controls' tests share
+  `tests/ui/control_checklist.hpp`: Tab order and ring, Space and Enter, the disabled
+  state, outlines in high contrast, hover and press. `QuickHarness` sends hover, press
+  and release for the last.
+- **Not tested.** The binding of `Tokens.highContrast` in `Main.qml`: Qt has no setter
+  for the platform's contrast preference, so the tests set the token input directly.
 - **`Card`** is a `T.Pane`, not an `Item`: it keeps clicks from the map under it, sizes
   itself from one child's implicit size plus `padding`, and is a `Pane` to screen readers
-  already. The shadow is a `MultiEffect` on a separate rectangle under the face.
+  already. The shadow is a `MultiEffect` on a separate, solid rectangle under the face;
+  once G8 makes the face translucent, G8 must keep that rectangle from showing through.
 - **Tokens added**: the input `highContrast` (bound in `Main.qml` to
   `Application.styleHints.accessibility.contrastPreference`), which makes `outlineWidth`
-  2 instead of 1 and `focusRingWidth` 3 instead of 2; `textAccent`; `chipHeight`,
+  2 instead of 1 and `focusRingWidth` 3 instead of 2; `textAccent`; `outlineControl`
+  (D97); `chipHeight`,
   `checkBoxSize`, `checkMarkSize`, the switch's `switchTrackWidth`, `switchTrackHeight`,
   `switchKnobSize` and `switchKnob`; `hoverOpacity`, `pressedOpacity`, `disabledOpacity`;
   `shadowBlurMax`; `toolTipDelay`.
@@ -1479,13 +1498,12 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   | Unchecked chip label | `textTertiary` | `textSecondary` | the same |
   | Hover, press, disabled | not in A2 | state layer, `disabledOpacity` | |
   | Tooltip | not in A2 | `surfaceSolid`, `outlineStrong` border, label size | |
+  | Unchecked box, off switch, unselected chip outline | `outlineStrong` (about 1.3:1 on the card) | `outlineControl` (light `#8c8d90`, dark `#6e7177`) | D97: 3:1 against `surfaceSolid` and `surfaceSunken`, its OKLab lightness moved from `outlineStrong` over the card |
 
   The contrast test checks the new pairs (`textAccent` and `danger` on their tints over
-  `surfaceSolid`, `accent` as a control's shape at 3:1).
-- **Not checked by §6.1:** the outline of an unchecked box, an off switch and an off chip
-  (`outlineStrong`) is about 1.3:1 against the card, under WCAG's 3:1 for a control's
-  boundary (SC 1.4.11). The label next to it says what it is; the owner decides whether
-  these outlines darken.
+  `surfaceSolid`, `accent` as a control's shape at 3:1, and `outlineControl` at 3:1 on
+  `surfaceSolid` and `surfaceSunken`, in high contrast too: D97). Dividers, card borders,
+  the field's outline and the tooltip's border keep `outlineStrong` or `outline`.
 
 ### 6.5 Frosted cards
 
@@ -1732,11 +1750,12 @@ reviewers listed.
 
 **G4a / G4b / G4c — house controls.** M (3) / M (2.5) / S (1.5).
 - The groups of §6.4.
-- Text the `qml_plain_text` gate cannot see: G4a replaces the About dialog's title (the
-  Basic `Dialog`'s own `Label`), and G4c the Basic tooltips' `Text`.
-- G4a adds a harness check that walks the loaded item tree and fails on any
-  `QQuickText`/`QQuickTextEdit` (`inherits()`) whose `textFormat` (`property()`) is not
-  PlainText, with an allow-list that shrinks to empty as G4 lands.
+- Text the `qml_plain_text` gate cannot see (done in G4a): the About dialog is a
+  `T.Dialog` with a house title, and the house `ToolTip` shipped in G4a, so G4c has no
+  Basic tooltip to replace.
+- The harness check (done in G4a, §3.3): it walks the loaded item tree and fails on any
+  `QQuickText`/`QQuickTextEdit` whose `textFormat` is not PlainText. It has no
+  allow-list; G4b and G4c add none.
 - Tests: one harness test per control (the checklist).
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 

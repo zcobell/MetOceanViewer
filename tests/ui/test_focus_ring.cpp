@@ -42,13 +42,15 @@ TEST_CASE("FocusRing outlines its parent just outside it", "[ui][controls]") {
   const QQuickItem* const outline = ring->childItems().front();
   const double width = token(harness, "focusRingWidth").toDouble();
   CHECK(outline->x() == -width);
+  CHECK(outline->y() == -width);
   CHECK(outline->width() == box->width() + 2 * width);
+  CHECK(outline->height() == box->height() + 2 * width);
   CHECK(outline->property("radius").toDouble() == 10 + width);
   CHECK(color_of(*outline).alpha() == 0);
   for (const bool dark : {false, true}) {
     INFO((dark ? "dark" : "light"));
     set_token_input(harness, "dark", dark);
-    CHECK(outline->property("border").value<QObject*>()->property("color") ==
+    CHECK(border_of(*outline)->property("color") ==
           token_color(harness, "focusRing"));
   }
 }

@@ -6,9 +6,10 @@ import QtQuick.Templates as T
 
 // A check box (docs/gui-design.md §6.4), its text, if any, at the right of
 // the box. Checked, the box fills with the accent and shows a check mark;
-// partially checked (tristate), a dash. A box without text needs an
-// Accessible.name. Space and Enter cycle it; the focus ring shows around
-// the box on keyboard focus.
+// partially checked (tristate), a dash; unchecked, an empty box outlined
+// in Tokens.outlineControl. A box without text needs an Accessible.name.
+// Space and Enter cycle it; the focus ring shows around the box on
+// keyboard focus.
 T.CheckBox {
     id: control
 
@@ -17,6 +18,9 @@ T.CheckBox {
     padding: Tokens.space1
     spacing: Tokens.space2
     opacity: control.enabled ? 1 : Tokens.disabledOpacity
+
+    // Qt does not report a partially checked box as mixed.
+    Accessible.checkStateMixed: control.checkState === Qt.PartiallyChecked
 
     Keys.onReturnPressed: control.click()
     Keys.onEnterPressed: control.click()
@@ -28,7 +32,7 @@ T.CheckBox {
         y: control.topPadding + (control.availableHeight - height) / 2
         radius: Tokens.radiusSmall
         color: control.checkState === Qt.Unchecked ? "transparent" : Tokens.accent
-        border.color: control.checkState === Qt.Unchecked ? Tokens.outlineStrong : "transparent"
+        border.color: control.checkState === Qt.Unchecked ? Tokens.outlineControl : "transparent"
         border.width: Tokens.outlineWidth
 
         Icon {
@@ -46,12 +50,7 @@ T.CheckBox {
         }
     }
 
-    contentItem: TextLabel {
-        leftPadding: control.mirrored ? 0 : control.indicator.width + (control.text !== "" ? control.spacing : 0)
-        rightPadding: control.mirrored ? control.indicator.width + (control.text !== "" ? control.spacing : 0) : 0
-        text: control.text
-        verticalAlignment: Text.AlignVCenter
-        // The check box carries the name.
-        Accessible.ignored: true
+    contentItem: IndicatorLabel {
+        button: control
     }
 }

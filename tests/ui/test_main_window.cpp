@@ -214,7 +214,10 @@ TEST_CASE("Every text in the main window is plain text") {
   const QQuickWindow* const window =
       &load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
   wait_for_map(*window);
-  CHECK(mov::test::non_plain_text_items(*window, *window).isEmpty());
+  // Each offender on its own line.
+  CHECK(mov::test::non_plain_text_items(*window, *window)
+            .join(u'\n')
+            .toStdString() == std::string{});
 }
 
 // For a human to look at, not a gate on the basemap: with the default

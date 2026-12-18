@@ -20,6 +20,10 @@ T.AbstractButton {
     required property string glyph
     required text
 
+    // Hovered or focused from the keyboard: the tooltip opens, after its
+    // delay. Escape closes it until this turns false and true again.
+    readonly property bool toolTipWanted: control.hovered || control.visualFocus
+
     implicitWidth: Tokens.controlHeight
     implicitHeight: Tokens.controlHeight
     padding: 0
@@ -29,8 +33,7 @@ T.AbstractButton {
     Accessible.role: Accessible.Button
 
     // Set, not bound, so that Escape can close it.
-    onHoveredChanged: toolTip.visible = control.hovered || control.visualFocus
-    onVisualFocusChanged: toolTip.visible = control.hovered || control.visualFocus
+    onToolTipWantedChanged: toolTip.visible = control.toolTipWanted
 
     Keys.onReturnPressed: control.click()
     Keys.onEnterPressed: control.click()
@@ -39,9 +42,15 @@ T.AbstractButton {
         toolTip.close();
     }
 
+    QtObject {
+        id: look
+
+        readonly property color foreground: control.checked ? Tokens.textAccent : Tokens.textSecondary
+    }
+
     contentItem: Icon {
         glyph: control.glyph
-        color: control.checked ? Tokens.textAccent : Tokens.textSecondary
+        color: look.foreground
     }
 
     background: Rectangle {
@@ -50,7 +59,7 @@ T.AbstractButton {
 
         StateLayer {
             button: control
-            color: Tokens.textSecondary
+            color: look.foreground
             radius: parent.radius
         }
 

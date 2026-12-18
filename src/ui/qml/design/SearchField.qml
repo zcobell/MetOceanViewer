@@ -6,8 +6,9 @@ import QtQuick
 // The search field (docs/gui-design.md §4.8, §6.6): a TextField with a
 // search icon, which takes the accent while the field has focus, and the
 // shortcut that focuses the field shown as a key cap while it does not.
-// Escape clears what was typed; on an empty field it is left to the
-// field's parent (to close the results).
+// The key cap is only a hint: the shell owns the Shortcut. Escape clears
+// what was typed; on an empty field it is left to the field's parent (to
+// close the results).
 TextField {
     id: control
 
@@ -15,7 +16,7 @@ TextField {
     // ("Ctrl K", "⌘K"); no key cap when empty.
     property string shortcutHint: ""
 
-    leftPadding: Tokens.space3 + Tokens.iconSize + Tokens.space2
+    leftPadding: searchIcon.x + searchIcon.width + Tokens.space2
     rightPadding: keyCap.visible ? keyCap.width + 2 * Tokens.space2 : Tokens.space3
 
     Keys.onEscapePressed: event => {
@@ -27,6 +28,8 @@ TextField {
     }
 
     Icon {
+        id: searchIcon
+
         x: Tokens.space3
         anchors.verticalCenter: parent.verticalCenter
         glyph: Icons.search

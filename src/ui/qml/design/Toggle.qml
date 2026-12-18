@@ -6,8 +6,8 @@ import QtQuick.Templates as T
 
 // An on/off switch (docs/gui-design.md §6.4), its text, if any, at the
 // right of the track. A switch without text needs an Accessible.name.
-// Space and Enter flip it, as do a click and a drag of the knob; the focus
-// ring shows around the track on keyboard focus.
+// Space, Enter and a click flip it; the focus ring shows around the track
+// on keyboard focus. Off, the track's outline is Tokens.outlineControl.
 T.Switch {
     id: control
 
@@ -30,7 +30,7 @@ T.Switch {
         y: control.topPadding + (control.availableHeight - height) / 2
         radius: height / 2
         color: control.checked ? Tokens.accent : Tokens.surfaceHover
-        border.color: control.checked ? "transparent" : Tokens.outlineStrong
+        border.color: control.checked ? "transparent" : Tokens.outlineControl
         border.width: Tokens.outlineWidth
 
         Rectangle {
@@ -61,12 +61,7 @@ T.Switch {
         }
     }
 
-    contentItem: TextLabel {
-        leftPadding: control.mirrored ? 0 : control.indicator.width + (control.text !== "" ? control.spacing : 0)
-        rightPadding: control.mirrored ? control.indicator.width + (control.text !== "" ? control.spacing : 0) : 0
-        text: control.text
-        verticalAlignment: Text.AlignVCenter
-        // The switch carries the name.
-        Accessible.ignored: true
+    contentItem: IndicatorLabel {
+        button: control
     }
 }

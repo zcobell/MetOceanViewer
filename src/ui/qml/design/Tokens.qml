@@ -64,7 +64,12 @@ QtObject {
     readonly property color outline: tokens.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.alpha(tokens._ink, 0.08)
     readonly property color outlineStrong: tokens.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.alpha(tokens._ink, 0.14)
     readonly property color divider: tokens.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.alpha(tokens._ink, 0.07)
-    // A control's outline (a field, an unchecked box, an off chip).
+    // The boundary of a control that has no fill of its own: an unchecked
+    // check box, an off switch, an unselected chip. Opaque, and 3:1 against
+    // surfaceSolid and surfaceSunken (decision 97): outlineStrong over the
+    // surface, its OKLab lightness moved until it passes.
+    readonly property color outlineControl: tokens.dark ? "#6e7177" : "#8c8d90"
+    // The width of every outline above.
     readonly property int outlineWidth: tokens.highContrast ? 2 : 1
 
     // ---- text --------------------------------------------------------------

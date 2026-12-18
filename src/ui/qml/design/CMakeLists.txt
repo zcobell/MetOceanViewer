@@ -15,9 +15,9 @@
 
 # Before qt_add_qml_module, which writes the qmldir.
 set_source_files_properties(Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-# A piece of the controls, not a control: the module's own files use it,
+# Pieces of the controls, not controls: the module's own files use them,
 # importers cannot.
-set_source_files_properties(StateLayer.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
+set_source_files_properties(IndicatorLabel.qml StateLayer.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 
 # MOV_BUNDLED_FONTS: src/ui/CMakeLists.txt, which also gives register_fonts()
 # the list.
@@ -41,6 +41,7 @@ qt_add_qml_module(
         Icon.qml
         IconButton.qml
         Icons.qml
+        IndicatorLabel.qml
         NumberLabel.qml
         SearchField.qml
         StateLayer.qml

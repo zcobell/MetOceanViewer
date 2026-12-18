@@ -52,7 +52,7 @@ TEST_CASE("The About dialog's title and button are plain house text",
   CHECK(title.startsWith(QStringLiteral("About ")));
   // The title is a TextLabel in the header: no Basic Label is made.
   const QQuickItem* const header = part(*dialog, "header");
-  CHECK(header->inherits("QQuickText"));
+  CHECK(is_text_item(*header));
   CHECK(header->property("text").toString() == title);
   CHECK(harness.non_plain_text().isEmpty());
   CHECK(harness.accessibility_tree().contains(
