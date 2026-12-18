@@ -292,8 +292,15 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
       `: Text.PlainText`.
     - A brace that does not match is reported. A JavaScript regular-expression literal
       with a brace unbalances the file; write it as `new RegExp(...)`.
-    - Scope: elements written in our QML. A Basic control's own text (Dialog's `title`
-      `Label`, `ToolTip`'s `Text`) is not covered until G4 replaces it (§9, G4a).
+    - Scope: elements written in our QML. A control's own text (a Basic Dialog's
+      `title` `Label`, a Basic Button's label) is not QML we write. The run-time check
+      covers it: `mov::test::non_plain_text_items` (`mov/test/plain_text.hpp`) walks a
+      loaded scene and reports every `QQuickText` or `QQuickTextEdit` whose `textFormat` is
+      not `PlainText`. Every `QuickHarness` runs it when destroyed, and the main window's
+      GUI test runs it over the whole window. It has no allow-list: G4a replaced the last
+      Basic text in the app's QML. The top bar's button is a house `Button`, and the About
+      dialog is a `T.Dialog` with a house title and Close button: a Basic `Dialog` makes
+      its title `Label` even when `header` is replaced.
 - Existing gates also cover the new code: `no_blocking_calls`, `no_ignore_ssl_errors`,
   clang-tidy, `all_qmllint`, `qml_format`.
 
@@ -1423,6 +1430,61 @@ Every control passes this checklist, each item tested:
 10. Toasts and fetch results are announced.
 11. Targets are at least 24 × 24 px, and contrast meets §6.1.
 12. Outlines are thicker when `contrastPreference` is `HighContrast`.
+
+As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
+- **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
+  indicator, with `visible` bound to `visualFocus`. `TextField` has no `visualFocus` of
+  its own, so it declares one from `focusReason` (Tab, Backtab, shortcut). The hover and
+  press feedback of `Button`, `IconButton` and `Chip` is `StateLayer`, internal to the
+  module: the foreground color over the fill at `hoverOpacity` or `pressedOpacity`. Labels,
+  icons and placeholders inside a control are `Accessible.ignored`; the control carries the
+  name. A disabled control is drawn at `disabledOpacity`. Return and the keypad's Enter
+  call `click()`, since Qt's buttons take only Space.
+- **API.** `Button { variant: Button.Primary; glyph: Icons.add; text: … }`, its
+  variants an enum, `Secondary` by default. `IconButton` requires `glyph` and `text`; the
+  text is drawn only as its `ToolTip`, shown on hover and on keyboard focus. `Toggle` and
+  `CheckBox` without text need an `Accessible.name`. A `TextField` is named by its
+  placeholder unless it sets `Accessible.name`. `SearchField` adds the search icon, a key
+  cap from `shortcutHint` shown while unfocused, and Escape: it clears the text, or on an
+  empty field passes the key on. A `Chip` is a `CheckBox` to screen readers when
+  checkable. `ToolTip` is declared by its control, never the attached `ToolTip.text`,
+  which would make a Basic tooltip; a tooltip never has the focus, so its control closes
+  it on Escape (`IconButton` sets its tooltip's `visible` on hover and focus changes
+  rather than binding it, so that the close sticks). This leaves G4c no Basic tooltip
+  to replace.
+- **Roles Qt gets wrong for us.** Qt gives a `T.Switch` the `CheckBox` role and a
+  checkable button the `CheckBox` role; `Toggle` sets `Switch` and `IconButton` `Button`
+  (a checked one is a pressed button).
+- **`Card`** is a `T.Pane`, not an `Item`: it keeps clicks from the map under it, sizes
+  itself from one child's implicit size plus `padding`, and is a `Pane` to screen readers
+  already. The shadow is a `MultiEffect` on a separate rectangle under the face.
+- **Tokens added**: the input `highContrast` (bound in `Main.qml` to
+  `Application.styleHints.accessibility.contrastPreference`), which makes `outlineWidth`
+  2 instead of 1 and `focusRingWidth` 3 instead of 2; `textAccent`; `chipHeight`,
+  `checkBoxSize`, `checkMarkSize`, the switch's `switchTrackWidth`, `switchTrackHeight`,
+  `switchKnobSize` and `switchKnob`; `hoverOpacity`, `pressedOpacity`, `disabledOpacity`;
+  `shadowBlurMax`; `toolTipDelay`.
+- **Values** are A2's (`PrimaryButton`, `IconButton`, `Toggle`, `CheckBox_`, `Field`,
+  `SeriesChip`, `Card`, the search field of `TopBar`), apart from these:
+
+  | What | A2 | Now | Why |
+  |---|---|---|---|
+  | Secondary button label, checked icon | `accent` | `textAccent` (light `#1567e3`, dark `#4c9aff`) | `accent` on `accentSoft` is 4.06:1 (light) and 2.89:1 (dark); `textAccent` passes 4.5:1, its OKLab lightness moved from `accent` (light) and A2's dark `accent` |
+  | Button, icon button and field height | 36 | `controlHeight` (34) | one height for every control |
+  | Gaps, paddings of 6, 10 and 14 px | 6, 10, 14 | `space2` (8), `space3` (12) | the 4/8 grid |
+  | Check box corner | 5 | `radiusSmall` (6) | the radius scale |
+  | Button icon | 18 px | `iconSize` (20) | one icon size |
+  | Placeholder text | `textTertiary` | `textSecondary` | a placeholder is text a user needs (4.5:1) |
+  | Unchecked chip label | `textTertiary` | `textSecondary` | the same |
+  | Hover, press, disabled | not in A2 | state layer, `disabledOpacity` | |
+  | Tooltip | not in A2 | `surfaceSolid`, `outlineStrong` border, label size | |
+
+  The contrast test checks the new pairs (`textAccent` and `danger` on their tints over
+  `surfaceSolid`, `accent` as a control's shape at 3:1).
+- **Not checked by §6.1:** the outline of an unchecked box, an off switch and an off chip
+  (`outlineStrong`) is about 1.3:1 against the card, under WCAG's 3:1 for a control's
+  boundary (SC 1.4.11). The label next to it says what it is; the owner decides whether
+  these outlines darken.
 
 ### 6.5 Frosted cards
 

@@ -28,9 +28,9 @@ ApplicationWindow {
     title: Application.displayName
     color: Tokens.surfaceSunken
 
-    // The Basic controls not yet restyled (decision 80; TopBar's
-    // ToolButton, AboutDialog) take their colors from the palette. G9
-    // deletes this block when its shell replaces the last of them.
+    // The Basic controls not yet restyled (decision 80; TopBar's Pane)
+    // take their colors from the palette. G9 deletes this block when its
+    // shell replaces the last of them.
     palette.window: Tokens.surfaceSolid
     palette.windowText: Tokens.textPrimary
     palette.base: Tokens.surfaceSolid
@@ -42,11 +42,16 @@ ApplicationWindow {
     palette.mid: Tokens.outline
     palette.placeholderText: Tokens.textTertiary
 
-    // The tokens' theme input, bound once here (docs/gui-design.md §6.1).
+    // The tokens' inputs, bound once here (docs/gui-design.md §6.1).
     Binding {
         target: Tokens
         property: "dark"
         value: window.appState.appearance.dark
+    }
+    Binding {
+        target: Tokens
+        property: "highContrast"
+        value: Application.styleHints.accessibility.contrastPreference === Qt.HighContrast
     }
 
     MapView {

@@ -4,7 +4,8 @@
 # QML module "MetOceanViewer.Design", the design system (docs/gui-design.md
 # §6): the Tokens and Icons singletons, the text controls every text of the
 # application is made of (TextLabel, NumberLabel, Icon; the qml_plain_text
-# gate, cmake/CheckQmlPlainText.cmake), and the fonts. The fonts are RESOURCES,
+# gate, cmake/CheckQmlPlainText.cmake), the house controls on Qt Quick
+# Templates (§6.4), and the fonts. The fonts are RESOURCES,
 # compiled into the binary, so every package carries them without an install
 # rule; mov::ui::register_fonts() (src/ui/fonts.cpp) registers them from
 # app_identity::design_fonts_dir. Their sources and licenses:
@@ -14,6 +15,9 @@
 
 # Before qt_add_qml_module, which writes the qmldir.
 set_source_files_properties(Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+# A piece of the controls, not a control: the module's own files use it,
+# importers cannot.
+set_source_files_properties(StateLayer.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
 
 # MOV_BUNDLED_FONTS: src/ui/CMakeLists.txt, which also gives register_fonts()
 # the list.
@@ -28,15 +32,27 @@ qt_add_qml_module(
     # it.
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/${MOV_DESIGN_QML_MODULE_PATH}"
     QML_FILES
+        Button.qml
+        Card.qml
+        CheckBox.qml
+        Chip.qml
         Elevation.qml
+        FocusRing.qml
         Icon.qml
+        IconButton.qml
         Icons.qml
         NumberLabel.qml
+        SearchField.qml
+        StateLayer.qml
+        TextField.qml
         TextLabel.qml
+        Toggle.qml
         Tokens.qml
+        ToolTip.qml
     RESOURCES ${font_resources}
 )
-# Qt Quick: the controls' import (QtQuick), for qmlcachegen and qmllint.
-target_link_libraries(mov_ui_design PRIVATE Qt6::Qml Qt6::Quick)
+# One link per import (QtQuick, QtQuick.Templates, QtQuick.Effects), for
+# qmlcachegen and qmllint.
+target_link_libraries(mov_ui_design PRIVATE Qt6::Qml Qt6::Quick Qt6::QuickTemplates2 Qt6::QuickEffects)
 mov_enforce_layer(mov_ui_design ui)
 mov_enforce_layer(mov_ui_designplugin ui)

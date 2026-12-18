@@ -34,12 +34,14 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <exception>
 #include <expected>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
+#include "mov/test/plain_text.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 
@@ -58,6 +60,10 @@ namespace mov::test {
 /// Each harness has its own QQmlEngine, so singletons (the design tokens)
 /// start fresh in every test. A QML warning fails the test case
 /// (QmlWarnings); a test that expects some calls warnings().expect_warnings().
+/// So does a text item that is not plain text when the harness is
+/// destroyed (non_plain_text(); decision S10), wherever it came from: test
+/// QML that needs a Text or a Basic control sets
+/// `textFormat: Text.PlainText` or uses a Templates control.
 /// Every method that needs the component throws std::logic_error before a
 /// successful load(). Destroying the harness destroys the component, then
 /// the window it made, then the engine.
@@ -70,7 +76,16 @@ class QuickHarness {
   QuickHarness& operator=(const QuickHarness&) = delete;
   QuickHarness(QuickHarness&&) = delete;
   QuickHarness& operator=(QuickHarness&&) = delete;
-  ~QuickHarness() = default;
+  /// Fails the test case on each item non_plain_text() reports, unless a
+  /// failed REQUIRE is unwinding: that failure is the one to see.
+  ~QuickHarness() {
+    if (root_ == nullptr or std::uncaught_exceptions() != 0) {
+      return;
+    }
+    for (const QString& item : non_plain_text()) {
+      FAIL_CHECK("Text not plain (decision S10): " << item.toStdString());
+    }
+  }
 
   /// Creates `type` of the QML module `module` with `properties` as its
   /// initial (and required) properties. An Item goes into a window the
@@ -173,6 +188,13 @@ class QuickHarness {
   /// A left click at the centre of `item`.
   void click(const QQuickItem& item) {
     click(item.mapToScene(QPointF{item.width() / 2.0, item.height() / 2.0}));
+  }
+
+  /// The loaded component's text items that are not plain text, one line
+  /// each (mov::test::non_plain_text_items).
+  [[nodiscard]] QStringList non_plain_text() const {
+    require_loaded_component("non_plain_text");
+    return non_plain_text_items(*window_, *root_);
   }
 
   /// The accessibility tree of the window as a screen reader sees it, one

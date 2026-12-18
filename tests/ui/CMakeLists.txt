@@ -70,10 +70,12 @@ if(WIN32)
     )
 endif()
 
-# Label qt: the QML harness (mov/test/quick_harness.hpp) and its self-test,
-# app's types as QML sees them, the composition root, the platform's color
-# scheme, the application font in QML, and the design system (tokens and
-# their contrast, the text controls). On Qt Quick's software renderer
+# Label qt: the QML harness (mov/test/quick_harness.hpp) and its self-test
+# (the plain-text check included), app's types as QML sees them, the
+# composition root, the platform's color scheme, the application font in
+# QML, the design system (tokens and their contrast, the text controls, the
+# house controls of docs/gui-design.md §6.4, one file each) and the About
+# dialog. On Qt Quick's software renderer
 # (quick_main.cpp), so no GL; no map is loaded. The harness's key path is
 # Qt's platform input API (Qt6::GuiPrivate).
 mov_add_test(
@@ -86,8 +88,19 @@ mov_add_test(
         test_color_scheme.cpp
         test_composition_root.cpp
         test_default_font.cpp
+        test_plain_text_check.cpp
         test_text_controls.cpp
         test_tokens.cpp
+        test_about_dialog.cpp
+        test_button.cpp
+        test_card.cpp
+        test_check_box.cpp
+        test_chip.cpp
+        test_focus_ring.cpp
+        test_icon_button.cpp
+        test_text_field.cpp
+        test_toggle.cpp
+        test_tool_tip.cpp
     LIBRARIES mov::ui mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate
 )
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.

@@ -9,11 +9,14 @@ import QtQuick
 // shadow and duration the QML uses, in the light and the dark theme.
 // Controls hard-code none of them.
 //
-// Two inputs, plain properties because a singleton takes no required ones:
-// `dark`, which Main.qml binds once to appState.appearance.dark, and
+// Three inputs, plain properties because a singleton takes no required ones:
+// `dark`, which Main.qml binds once to appState.appearance.dark;
+// `highContrast`, which Main.qml binds to the platform's contrast preference
+// and which thickens outlines and the focus ring (§6.4, item 12); and
 // `frosted`, which turns `surface` translucent for the frosted cards. G8
-// binds `frosted`; until then it stays false and the cards are solid. Each QML engine has its own
-// instance, so a test that sets them leaks nothing into the next one.
+// binds `frosted`; until then it stays false and the cards are solid. Each
+// QML engine has its own instance, so a test that sets them leaks nothing
+// into the next one.
 //
 // The values are the approved mockup's (style A, revision A2), except
 // where its colors failed the contrast test (tests/ui/test_tokens.cpp,
@@ -34,6 +37,7 @@ QtObject {
     // ---- inputs ------------------------------------------------------------
 
     property bool dark: false
+    property bool highContrast: false
     property bool frosted: false
 
     // ---- surfaces ----------------------------------------------------------
@@ -60,6 +64,8 @@ QtObject {
     readonly property color outline: tokens.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.alpha(tokens._ink, 0.08)
     readonly property color outlineStrong: tokens.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.alpha(tokens._ink, 0.14)
     readonly property color divider: tokens.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.alpha(tokens._ink, 0.07)
+    // A control's outline (a field, an unchecked box, an off chip).
+    readonly property int outlineWidth: tokens.highContrast ? 2 : 1
 
     // ---- text --------------------------------------------------------------
 
@@ -68,6 +74,10 @@ QtObject {
     // Non-essential text only: it meets 3:1, not 4.5:1.
     readonly property color textTertiary: tokens.dark ? "#7a8494" : "#808898"
     readonly property color textOnAccent: "#ffffff"
+    // Text and icons in the accent color: a secondary button's label on
+    // accentSoft, a checked icon button's icon. Not `accent`, on which
+    // white text must pass, so it cannot lighten in the dark theme.
+    readonly property color textAccent: tokens.dark ? "#4c9aff" : "#1567e3"
 
     // ---- accent and state --------------------------------------------------
 
@@ -141,8 +151,25 @@ QtObject {
     readonly property int radiusMedium: 10
     readonly property int radiusLarge: 16
     readonly property int controlHeight: 34
-    readonly property int focusRingWidth: 2
+    readonly property int focusRingWidth: tokens.highContrast ? 3 : 2
     readonly property int iconSize: 20
+
+    // ---- controls ----------------------------------------------------------
+
+    readonly property int chipHeight: 28
+    readonly property int checkBoxSize: 18
+    readonly property int checkMarkSize: 14
+    readonly property int switchTrackWidth: 36
+    readonly property int switchTrackHeight: 20
+    readonly property int switchKnobSize: 16
+    // In both themes: the knob sits on `accent` when on.
+    readonly property color switchKnob: "#ffffff"
+    // A button's feedback: its foreground color over its fill, at these
+    // opacities while hovered and while pressed.
+    readonly property real hoverOpacity: 0.08
+    readonly property real pressedOpacity: 0.16
+    // A disabled control, whole. WCAG asks no contrast of it.
+    readonly property real disabledOpacity: 0.4
 
     // ---- elevation (MultiEffect shadows) -----------------------------------
 
@@ -158,6 +185,8 @@ QtObject {
         verticalOffset: 12
         color: tokens.elevationCard.color
     }
+    // MultiEffect.blurMax of every shadow: the blur at `blur` 1, in pixels.
+    readonly property int shadowBlurMax: 48
 
     // ---- motion (Qt 6.11 has no reduced-motion hint: keep it short) --------
 
@@ -165,4 +194,6 @@ QtObject {
     readonly property int durationMedium: 200
     readonly property int durationLong: 300
     readonly property int easing: Easing.OutCubic
+    // Hovering this long shows a tooltip.
+    readonly property int toolTipDelay: 600
 }

@@ -23,6 +23,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/plain_text.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -194,6 +195,26 @@ TEST_CASE("The main window's tokens follow the user's theme") {
   CHECK(tokens->property("dark").toBool());
   CHECK(sunken() != light);
   CHECK(window->color() == sunken());
+}
+
+// Decision S10 over the whole window, the map and the closed About dialog
+// included: no text item, ours or a control's own, shows markup.
+TEST_CASE("Every text in the main window is plain text") {
+  mov::test::require_maplibre_provider();
+
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path())};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const QString style =
+      QUrl::fromLocalFile(
+          QString::fromStdString(
+              mov::test::fixture("ui/background-style.json").generic_string()))
+          .toString();
+  const QQuickWindow* const window =
+      &load_main_window(root, {{QStringLiteral("basemapStyle"), style}});
+  wait_for_map(*window);
+  CHECK(mov::test::non_plain_text_items(*window, *window).isEmpty());
 }
 
 // For a human to look at, not a gate on the basemap: with the default

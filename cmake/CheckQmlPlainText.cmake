@@ -25,8 +25,10 @@
 #                      is (a State's PropertyChanges too), that is not
 #                      followed by `: Text.PlainText`.
 #
-# Scope: elements written in our QML. A Basic control's own text (Dialog's
-# `title` Label, ToolTip's Text) is not covered until G4 replaces it.
+# Scope: elements written in our QML. A control's own text (a Basic
+# Dialog's title Label) is checked at run time instead: every QuickHarness
+# and the main window's GUI test run mov::test::non_plain_text_items
+# (tests/support/include/mov/test/plain_text.hpp).
 #
 # The files are tokenized, not matched line by line: comments and string
 # and template literals are skipped, an element is a type name followed by
