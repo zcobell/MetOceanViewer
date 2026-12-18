@@ -30,6 +30,7 @@
 #include <QObject>
 
 #include "mov/app/app_state.hpp"
+#include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
@@ -47,6 +48,16 @@ struct AppStateForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::AppState)
   QML_NAMED_ELEMENT(AppState)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Light or dark, and the user's theme (AppState::appearance); Main.qml
+/// binds Tokens.dark to it. QML names its themes `Appearance.System`,
+/// `Appearance.Light` and `Appearance.Dark`.
+struct AppearanceForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::Appearance)
+  QML_NAMED_ELEMENT(Appearance)
   QML_UNCREATABLE("Created by the composition")
 };
 

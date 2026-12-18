@@ -34,6 +34,8 @@
 #include <utility>
 #include <vector>
 
+#include "mov/view/color_scheme.hpp"
+
 namespace mov::view {
 
 /// The settings file as text: each key ("group/name") with its value.
@@ -213,6 +215,9 @@ class SettingsReader {
 
 /// What the user chose. Each member's initializer is its key's default.
 struct Preferences {
+  /// `appearance/theme`: light, dark, or the system's scheme (decision 49;
+  /// docs/gui-design.md §6.2).
+  ThemePreference theme = ThemePreference::system;
   /// `updates/enabled`: check for a new release (on from the first launch,
   /// decision 76).
   bool updates_enabled = true;

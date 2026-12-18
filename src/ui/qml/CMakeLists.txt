@@ -8,13 +8,9 @@
 # foreign registrations of app's types (../qml_types/), which are only
 # macros, so mov::warnings is not applied.
 
-# MetOceanViewer.Design: the design system's module (icons, fonts). Nothing
-# here imports it yet; when Main.qml or a control first does, link
-# mov_ui_design to mov_ui_qml below, so qmlcachegen and qmllint see its types.
+# MetOceanViewer.Design: the design system's module (tokens, text controls,
+# icons, fonts), which this module's QML imports.
 add_subdirectory(design)
-
-# Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(mov_ui_qml STATIC)
 qt_add_qml_module(
@@ -26,7 +22,6 @@ qt_add_qml_module(
     QML_FILES
         AboutDialog.qml
         Main.qml
-        Theme.qml
         TopBar.qml
     RESOURCES images/app-icon.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
@@ -34,13 +29,13 @@ qt_add_qml_module(
 )
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")
-# One Qt link per QML import (QtQuick, QtQuick.Controls, QtLocation,
-# QtPositioning), so qmlcachegen and qmllint see their type information.
-# mov::app: the types app_types.hpp registers, and the metatypes the
-# registrar reads them from.
+# One link per QML import (QtQuick, QtQuick.Controls, QtLocation,
+# QtPositioning, MetOceanViewer.Design), so qmlcachegen and qmllint see
+# their type information. mov::app: the types app_types.hpp registers, and
+# the metatypes the registrar reads them from.
 target_link_libraries(
     mov_ui_qml
-    PRIVATE mov::app Qt6::Quick Qt6::QuickControls2 Qt6::Location Qt6::Positioning
+    PRIVATE mov::app mov_ui_design Qt6::Quick Qt6::QuickControls2 Qt6::Location Qt6::Positioning
 )
 mov_enforce_layer(mov_ui_qml ui)
 mov_enforce_layer(mov_ui_qmlplugin ui)

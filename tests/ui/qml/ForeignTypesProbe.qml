@@ -5,10 +5,11 @@ import QtQuick
 import MetOceanViewer
 
 // app's types as QML sees them (src/ui/qml_types/app_types.hpp): the object
-// type AppState as a required property, its view-models, and the structured
-// value types geoPoint (written as a JavaScript object, kept in a property
-// and passed to a C++ method, as the map will hand positions to the app) and
-// viewBox (geoPoints inside, passed to MapCamera.setView as the map does).
+// type AppState as a required property, its view-models (Appearance with its
+// Theme enum among them), and the structured value types geoPoint (written as
+// a JavaScript object, kept in a property and passed to a C++ method, as the
+// map will hand positions to the app) and viewBox (geoPoints inside, passed
+// to MapCamera.setView as the map does).
 Item {
     id: probe
 
@@ -22,6 +23,13 @@ Item {
     readonly property CatalogRefresher catalogRefresher: probe.appState.catalogRefresher
     readonly property bool selectionActive: probe.selection.active
     readonly property bool refreshing: probe.catalogRefresher.refreshing
+    readonly property Appearance appearance: probe.appState.appearance
+    readonly property bool dark: probe.appearance.dark
+    readonly property bool followsSystem: probe.appearance.theme === Appearance.System
+
+    function chooseDark() {
+        probe.appearance.theme = Appearance.Dark;
+    }
 
     property geoPoint home: ({
             lat: 34.0,

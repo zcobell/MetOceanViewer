@@ -8,7 +8,7 @@
 namespace mov::view {
 
 /// The user's theme choice: the `appearance/theme` setting
-/// (docs/gui-design.md section 4.10), whose key G3a adds.
+/// (docs/gui-design.md section 4.10; Preferences::theme).
 enum class ThemePreference : std::uint8_t { system, light, dark };
 
 /// What the platform says its color scheme is (Qt::ColorScheme). Never a

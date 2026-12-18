@@ -5,6 +5,7 @@
 
 #include <QObject>
 
+#include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
@@ -12,6 +13,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_file.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
@@ -29,6 +31,8 @@ struct AppStateServices {
   TimerSource& timer_source;
   /// What the startup read of the settings file found, told in a toast.
   const SettingsReport& settings_report;
+  /// The user's settings, read and written through the store.
+  SettingsStore& settings_store;
   /// Listened to only (const): its writeFailed() becomes a toast.
   const SettingsWriter& settings_writer;
   /// The station catalogs: loaded at startup, refreshed.
@@ -51,6 +55,7 @@ struct AppStateServices {
 /// not.
 class AppState : public QObject {
   Q_OBJECT
+  Q_PROPERTY(mov::app::Appearance* appearance READ appearance CONSTANT FINAL)
   Q_PROPERTY(mov::app::NotificationListModel* notifications READ notifications
                  CONSTANT FINAL)
   Q_PROPERTY(
@@ -68,6 +73,7 @@ class AppState : public QObject {
   AppState& operator=(AppState&&) = delete;
   ~AppState() override;
 
+  [[nodiscard]] Appearance* appearance() noexcept { return &appearance_; }
   [[nodiscard]] NotificationListModel* notifications() noexcept {
     return &notifications_;
   }
@@ -86,6 +92,7 @@ class AppState : public QObject {
 
  private:
   // Declared before what refers to them: destroyed after.
+  Appearance appearance_;
   NotificationListModel notifications_;
   StationLayers station_layers_;
   MapCamera map_camera_;

@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "mov/app/app_state.hpp"
+#include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/settings_file.hpp"
@@ -58,6 +59,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
                             .settings_report = report,
+                            .settings_store = store,
                             .settings_writer = writer,
                             .catalogs = catalogs,
                             .network = network,
@@ -85,6 +87,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
         state.catalogRefresher());
   CHECK(not probe.property("selectionActive").toBool());
   CHECK(not probe.property("refreshing").toBool());
+  CHECK(probe.property("appearance").value<QObject*>() == state.appearance());
 
   SECTION("a viewBox, written in QML as an object, reaches the camera") {
     REQUIRE(QMetaObject::invokeMethod(
@@ -97,6 +100,17 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
     REQUIRE(pensacola.has_value());
     CHECK((view.has_value() and
            view->box.contains(mov::core::to_mercator(*pensacola))));
+  }
+
+  SECTION("Appearance and its Theme enum") {
+    CHECK(probe.property("followsSystem").toBool());
+    CHECK_FALSE(probe.property("dark").toBool());
+    REQUIRE(QMetaObject::invokeMethod(&probe, "chooseDark"));
+    CHECK(state.appearance()->theme() == mov::app::Appearance::Theme::Dark);
+    CHECK(store.current().preferences.theme ==
+          mov::view::ThemePreference::dark);
+    CHECK(probe.property("dark").toBool());
+    CHECK_FALSE(probe.property("followsSystem").toBool());
   }
 
   SECTION("a geoPoint property, written in QML as an object") {

@@ -882,6 +882,11 @@ style A). The mockups are not in the repository.
 95. **A USGS key that arrives after the startup bound is applied (decided 2026-12-17, W-K).**
     Startup waits at most 5 s for the keychain, then goes on without the key. If the keychain
     answers later in the session, later USGS requests use the key.
+96. **The A2 colors move only as far as the contrast test needs (decided 2026-12-17, G3a).**
+    The approved mockup's colors that fail gui-design §6.1's contrast test keep their hue and
+    have their OKLab lightness adjusted until the test passes; the table in §6.1 is accepted
+    as it stands. The dark theme's `accent` is darkened (`#2676d8`) and keeps white text on
+    it, rather than keeping A2's `#4c9aff` with dark text.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

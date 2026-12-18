@@ -175,13 +175,18 @@ TEST_CASE("serialize then parse gives back every value", "[view][settings]") {
 }
 
 TEST_CASE("the user's settings round-trip", "[view][settings]") {
-  for (const bool updates : {true, false}) {
-    const UserSettings settings{.preferences = {.updates_enabled = updates},
-                                .remembered = {}};
-    const ParsedSettings back =
-        parse_user_settings(serialize_user_settings(settings));
-    CHECK(back.settings == settings);
-    CHECK(back.problems.empty());
+  for (const ThemePreference theme :
+       {ThemePreference::system, ThemePreference::light,
+        ThemePreference::dark}) {
+    for (const bool updates : {true, false}) {
+      const UserSettings settings{
+          .preferences = {.theme = theme, .updates_enabled = updates},
+          .remembered = {}};
+      const ParsedSettings back =
+          parse_user_settings(serialize_user_settings(settings));
+      CHECK(back.settings == settings);
+      CHECK(back.problems.empty());
+    }
   }
 }
 
@@ -196,9 +201,14 @@ TEST_CASE("a newer version's key is neither used nor reported",
 
 TEST_CASE("the user's settings as the file's text", "[view][settings]") {
   CHECK(serialize_user_settings(UserSettings{}) ==
-        SettingsEntries{{"updates/enabled", "true"}});
+        SettingsEntries{{"appearance/theme", "System"},
+                        {"updates/enabled", "true"}});
   CHECK(parse_user_settings({{"updates/enabled", "false"}})
             .settings.preferences.updates_enabled == false);
+  CHECK(parse_user_settings({{"appearance/theme", "Light"}})
+            .settings.preferences.theme == ThemePreference::light);
+  CHECK(parse_user_settings({{"appearance/theme", "Dark"}})
+            .settings.preferences.theme == ThemePreference::dark);
 }
 
 TEST_CASE("a first run takes every default, with no problem",
@@ -206,6 +216,8 @@ TEST_CASE("a first run takes every default, with no problem",
   const ParsedSettings first = parse_user_settings({});
   CHECK(first.settings == UserSettings{});
   CHECK(first.settings.preferences.updates_enabled);  // decision 76
+  // The system's scheme until the user chooses (decision 49).
+  CHECK(first.settings.preferences.theme == ThemePreference::system);
   CHECK(first.problems.empty());
 }
 
@@ -215,4 +227,17 @@ TEST_CASE("a rejected value of the user's takes its default",
   CHECK(bad.settings == UserSettings{});
   CHECK(bad.problems ==
         std::vector{rejected("updates/enabled", "no", ValueFault::unreadable)});
+}
+
+TEST_CASE("a theme that is not a token takes the system's",
+          "[view][settings]") {
+  // Tokens are exact: case included.
+  for (const char* const value : {"dark", "DARK", "", "Auto"}) {
+    INFO(value);
+    const ParsedSettings bad =
+        parse_user_settings({{"appearance/theme", value}});
+    CHECK(bad.settings.preferences.theme == ThemePreference::system);
+    CHECK(bad.problems == std::vector{rejected("appearance/theme", value,
+                                               ValueFault::unreadable)});
+  }
 }

@@ -177,6 +177,7 @@ struct AppStateRig {
             .clock = time,
             .timer_source = time,
             .settings_report = report,
+            .settings_store = settings,
             .settings_writer = writer,
             .catalogs = store,
             .network = *fake.network,

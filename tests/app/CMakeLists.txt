@@ -10,6 +10,7 @@ mov_add_test(
     SOURCES
         main.cpp
         test_app_services.cpp
+        test_appearance.cpp
         test_catalog_refresher.cpp
         test_catalog_startup.cpp
         test_clock.cpp
