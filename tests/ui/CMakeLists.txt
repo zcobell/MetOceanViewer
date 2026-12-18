@@ -118,7 +118,11 @@ mov_add_test(
         test_dialog_frame.cpp
         test_focus_ring.cpp
         test_icon_button.cpp
+        test_menu.cpp
         test_modal_host.cpp
+        test_picker_field.cpp
+        test_rail.cpp
+        test_segmented_control.cpp
         test_text_field.cpp
         test_toast.cpp
         test_toggle.cpp
