@@ -896,6 +896,13 @@ style A). The mockups are not in the repository.
     what it can use instead of clamping silently.
 99. **Marker glyphs show from zoom 9 (decided 2026-12-18, G7a).** At zoom 8 and below a
     marker is a plain colored circle; it is too small to hold the glyph.
+100. **The minimum window is 960 × 600 (decided 2026-12-18, G9).** A toast never sets it:
+     a toast is capped at the shell's width less its margins and its body wraps.
+101. **Help is a menu (decided 2026-12-18, G9):** "Show welcome card" (the first-run card
+     again, still dismissed), "Keyboard shortcuts" (a list built from the shell's commands)
+     and "Documentation" (opens the user documentation in the browser).
+102. **The macOS menu bar shows each item's key equivalent (decided 2026-12-18, G9),** as
+     native Mac apps do; each key is still handled in one place.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
