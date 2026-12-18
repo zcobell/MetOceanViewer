@@ -979,7 +979,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `appearance/theme` | `System`, `Light`, `Dark` | `System` | preference | user | G3a |
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
-| `map/tileCacheMiB` | 64–8192 | 2048 | preference | user | G7a (G12 shows it) |
+| `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user default, seeds a session | G10a |
 | `defaults/displayZone` | IANA id | the system zone | preference | user default, seeds a session | G10a |
 | `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
@@ -1227,9 +1227,9 @@ KWallet, and a keychain that prompts.
 - **Cache** (D86):
   - `maplibre.cache.directory` is `CacheLocation/maplibre`;
   - `maplibre.cache.size` comes from `map/tileCacheMiB`. The plugin reads it with
-    `QString::toInt`, so it takes at most 2,147,483,647 bytes: `view::tile_cache_bytes`
-    clamps there, and a setting over 2,047 MiB, the default 2,048 included, gets that
-    much (§11);
+    `QString::toInt`, so it takes at most 2,147,483,647 bytes; the setting's range,
+    64–2,047 MiB with 1,024 by default (D98), stays within that, and the settings parser
+    rejects a value outside it like any other;
   - `maplibre.client.name` and `client.version` are the app's.
   - All are read once, when the map is made: a new size applies at the next start.
   - Settings › Storage shows the size of the database file, read on the pool. "Clear" marks
@@ -1321,7 +1321,7 @@ pick ranks layers by it (§5.3).
 |---|---|---|
 | 1 | project stations | symbol: hollow rounded square in the layer's palette color |
 | 2 | CO-OPS predictions | circle: `Tokens.coops` outline, no fill |
-| 3 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 |
+| 3 | USGS | circle in `Tokens.usgs`, `Tokens.markerStroke` stroke, opacity from `active`; glyph symbol from zoom 9 (D99) |
 | 4 | NDBC | as USGS, in `Tokens.ndbc` |
 | 5 | CO-OPS gauges | as USGS, in `Tokens.coops` |
 | 6 | hover | one-feature source, ring |
@@ -1377,7 +1377,7 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
   unchanged.
 - **Glyphs.** The provider's Material Symbol (`waves`, `water_drop`, `sailing`) in
   `Tokens.textOnAccent`, a 13 px sprite drawn at 10 px at zoom 9 and full size from zoom 12.
-  They start at zoom 9, not 8: at zoom 8 the marker is 10 px across and a glyph does not
+  They start at zoom 9 (D99): at zoom 8 the marker is 10 px across and a glyph does not
   fit in it. The glyph layers filter like their circles.
 - **Not built here:** project layers (G13), hover and selection (G7b).
 
@@ -2406,7 +2406,7 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 | `MapLibre.Location 4.0` is unreleased API at a pinned commit | Style parameters are used only in `ui`'s map QML; GUI tests exercise each parameter type, so a port bump that breaks one fails CI |
 | Style reloads (theme or basemap switch) re-parse every source | G7a measured one 50–58 ms stall on llvmpipe (§5.2); GH2 on real hardware; theme switches are rare |
 | 6.11.3's `cancelChain` hang (QTBUG-151272; root cause found in GP, PD §6.4) | Rule 2 of §3.4, shown sufficient in GP; stress tests in GP and G10b |
-| Glyph symbols over 17,000 USGS circles | G7a: no measurable cost while panning on llvmpipe (§5.2); they start at zoom 9 |
+| Glyph symbols over 17,000 USGS circles | G7a: no measurable cost while panning on llvmpipe (§5.2); they start at zoom 9 (D99) |
 | Panning with every station layer hidden runs at about 18 frames a second on llvmpipe (G7a, §5.2), cause unknown | Investigate in G7c; GH2 checks it on real hardware |
 | HiDPI sprites untested (Xvfb is 1×) | Sprites at the screen's pixel ratio; offscreen tests at scale 2; the real-hardware runs (GH1, GH2) include a HiDPI screen |
 | Real drags (XDND, Wayland, Finder, Explorer) untested | G16 manual checklist per OS |
@@ -2422,14 +2422,11 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 
 ## 11. Questions for the owner
 
-D70 settled the three questions of the first revision of this section: the prediction
-type holds harmonic stations only; air gap is its own CO-OPS type, and NDBC is split into
-buoys and fixed stations; and the CLI lists every type, with a `--type` filter.
-
-Open (from G7a):
-1. **Tile cache size.** The plugin takes at most 2,147,483,647 bytes (§5.1), below the
-   default of 2,048 MiB and the range's top of 8,192 MiB. Keep the range and clamp (as
-   built), or make the range 64–2,047 MiB with a default of 2,047?
+None open. D70 settled the three questions of the first revision of this section: the
+prediction type holds harmonic stations only; air gap is its own CO-OPS type, and NDBC is
+split into buoys and fixed stations; and the CLI lists every type, with a `--type` filter.
+D98 and D99 settled G7a's two: the tile cache is 64–2,047 MiB, 1,024 by default, and the
+glyphs show from zoom 9.
 
 ---
 

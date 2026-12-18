@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "mov/view/basemap.hpp"
+#include "mov/view/settings.hpp"
 
 namespace view = mov::view;
 using view::Basemap;
@@ -52,12 +53,13 @@ TEST_CASE("every basemap has a token, an HTTPS style and an attribution",
                  "https://tiles.openfreemap.org/styles/positron");
 }
 
-TEST_CASE("the tile cache size the map plugin can read", "[view][basemap]") {
+TEST_CASE("the tile cache range fits the map plugin", "[view][basemap]") {
   STATIC_REQUIRE(view::tile_cache_bytes(64) == 64 * 1024 * 1024);
-  STATIC_REQUIRE(view::tile_cache_bytes(2047) == 2047LL * 1024 * 1024);
-  // 2048 MiB and more: the largest size the plugin reads (2^31 - 1 bytes).
-  STATIC_REQUIRE(view::tile_cache_bytes(2048) == 2147483647);
-  STATIC_REQUIRE(view::tile_cache_bytes(8192) == 2147483647);
-  STATIC_REQUIRE(view::tile_cache_bytes(0) == 0);
-  STATIC_REQUIRE(view::tile_cache_bytes(-1) == 0);
+  STATIC_REQUIRE(view::tile_cache_bytes(1024) == 1024LL * 1024 * 1024);
+  // The top of the range (decision 98): the plugin reads at most 2^31 - 1.
+  STATIC_REQUIRE(view::tile_cache_mib_max == 2047);
+  STATIC_REQUIRE(view::tile_cache_bytes(view::tile_cache_mib_max) ==
+                 2'146'435'072);
+  STATIC_REQUIRE(view::tile_cache_bytes(view::tile_cache_mib_max + 1) >
+                 2'147'483'647);
 }

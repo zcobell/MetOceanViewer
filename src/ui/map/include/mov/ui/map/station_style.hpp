@@ -40,7 +40,8 @@ namespace mov::ui {
 /// `circle-stroke-width` at the same stops (marker_stroke_width).
 [[nodiscard]] QJsonArray circle_stroke_width_expression(view::MarkerKind kind);
 
-/// The style zoom from which a gauge draws its provider's glyph, and the
+/// The style zoom from which a gauge draws its provider's glyph (decision
+/// 99: below it the marker is too small to hold one), and the
 /// glyph's size there and from zoom 12 on, in logical px.
 inline constexpr double glyph_min_zoom = 9;
 inline constexpr double glyph_min_pixel_size = 10;

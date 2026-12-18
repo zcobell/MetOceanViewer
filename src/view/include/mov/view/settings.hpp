@@ -26,6 +26,7 @@
 #include <exception>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -227,15 +228,29 @@ struct Preferences {
   /// the theme's (decision 61, resolve_basemap).
   std::optional<Basemap> basemap;
   /// `map/tileCacheMiB`: the most the map's tile cache may hold, in MiB
-  /// (decision 86), tile_cache_mib_min to tile_cache_mib_max. Read when the
-  /// map is made, so a change takes effect at the next start.
-  std::int32_t tile_cache_mib = 2048;
+  /// (decisions 86, 98), tile_cache_mib_min to tile_cache_mib_max. Read when
+  /// the map is made, so a change takes effect at the next start.
+  std::int32_t tile_cache_mib = 1024;
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 
-/// The range of Preferences::tile_cache_mib.
+/// The range of Preferences::tile_cache_mib (decision 98). The top is the
+/// most MapLibre Native Qt can take: it parses `maplibre.cache.size`, in
+/// bytes, with QString::toInt (src/location/qt_mapping_engine.cpp at
+/// c3485f3a), and refuses 2 GiB or more for MapLibre's 50 MiB default.
 inline constexpr std::int32_t tile_cache_mib_min = 64;
-inline constexpr std::int32_t tile_cache_mib_max = 8192;
+inline constexpr std::int32_t tile_cache_mib_max = 2047;
+
+/// `mib` MiB in bytes, the plugin's `maplibre.cache.size`. Within
+/// tile_cache_mib_min to tile_cache_mib_max, the range the settings parser
+/// holds Preferences::tile_cache_mib to, it fits the plugin's int.
+[[nodiscard]] constexpr std::int64_t tile_cache_bytes(
+    std::int32_t mib) noexcept {
+  constexpr std::int64_t mebibyte = std::int64_t{1} << 20;
+  return std::int64_t{mib} * mebibyte;
+}
+static_assert(tile_cache_bytes(tile_cache_mib_max) <=
+              std::numeric_limits<std::int32_t>::max());
 
 /// What the app noticed (the last camera, recents, dismissed notes), kept
 /// in a group of the file apart from the preferences.

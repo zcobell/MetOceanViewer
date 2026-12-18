@@ -124,10 +124,16 @@ TEST_CASE("the tile cache and the sprites live in the map's cache directory",
   CHECK(rig.map.tileCacheSize() == QStringLiteral("536870912"));
 }
 
-TEST_CASE("the default tile cache is the most the plugin reads",
-          "[app][map_settings]") {
-  // 2048 MiB is 2^31 bytes; the plugin reads at most 2^31 - 1
-  // (view::tile_cache_bytes).
+TEST_CASE("the default tile cache is 1024 MiB", "[app][map_settings]") {
+  // Decision 98.
   const Rig rig;
-  CHECK(rig.map.tileCacheSize() == QStringLiteral("2147483647"));
+  CHECK(rig.map.tileCacheSize() == QStringLiteral("1073741824"));
+}
+
+TEST_CASE("the largest tile cache is the most the plugin reads",
+          "[app][map_settings]") {
+  mov::view::UserSettings settings;
+  settings.preferences.tile_cache_mib = mov::view::tile_cache_mib_max;
+  const Rig rig{settings};
+  CHECK(rig.map.tileCacheSize() == QStringLiteral("2146435072"));
 }

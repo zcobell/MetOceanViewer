@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <string_view>
 
@@ -88,20 +87,6 @@ static_assert(core::indexed_by_enumerator(basemap_table,
 [[nodiscard]] constexpr Basemap resolve_basemap(std::optional<Basemap> chosen,
                                                 bool dark) noexcept {
   return chosen.value_or(dark ? Basemap::dark : Basemap::positron);
-}
-
-/// The most the map plugin's tile cache may hold, in bytes, for the
-/// `map/tileCacheMiB` setting: `mib` MiB, at most the largest value the
-/// plugin reads. MapLibre Native Qt parses `maplibre.cache.size` with
-/// QString::toInt (src/location/qt_mapping_engine.cpp at c3485f3a), so a
-/// size of 2 GiB or more is refused there and MapLibre's 50 MiB default
-/// used instead; the cap keeps the user's size as near as the plugin allows.
-[[nodiscard]] constexpr std::int64_t tile_cache_bytes(
-    std::int32_t mib) noexcept {
-  constexpr std::int64_t mebibyte = std::int64_t{1} << 20;
-  constexpr std::int64_t plugin_max = std::numeric_limits<std::int32_t>::max();
-  const std::int64_t bytes = std::int64_t{mib} * mebibyte;
-  return bytes < 0 ? 0 : bytes > plugin_max ? plugin_max : bytes;
 }
 
 }  // namespace mov::view
