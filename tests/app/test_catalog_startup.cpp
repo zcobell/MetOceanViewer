@@ -7,6 +7,11 @@
 // last wait, a key that comes late still reaching the Network (decision
 // 95), the background refreshes of stale catalogs (silent, offline), and
 // quitting with refreshes in flight over a transport that never answers.
+//
+// Hidden ([.]): each case loads the snapshots (seconds; more under the
+// sanitizers and coverage), so they run as their own ctest test,
+// mov_app_startup (tests/app/CMakeLists.txt). Run them with the "[startup]"
+// filter.
 
 #include <QModelIndex>
 #include <QObject>
@@ -102,7 +107,7 @@ bool stays_unready(const CatalogStartup& startup) {
 }  // namespace
 
 TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
-          "[app][startup]") {
+          "[app][startup][.]") {
   const HeldKeyStep key_step;
   StartupRig rig{offline, key_step.step()};
   int ready = 0;
@@ -169,7 +174,7 @@ TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
       mov::test::drive_until([] { return Network::live_jobs() == 0; }, 30s));
 }
 
-TEST_CASE("a second start() does nothing", "[app][startup]") {
+TEST_CASE("a second start() does nothing", "[app][startup][.]") {
   StartupRig rig{offline, mov::app::no_usgs_key,
                  mov::test::providers::at(std::chrono::year{2026} / 12 / 17)};
   int ready = 0;
@@ -185,7 +190,7 @@ TEST_CASE("a second start() does nothing", "[app][startup]") {
 }
 
 TEST_CASE("a key that comes after the gate is applied from then on",
-          "[app][startup]") {
+          "[app][startup][.]") {
   // Decision 95: the step ended (its bound, W-K's) without a key; the
   // keychain answers later. Requests made before carry no key; requests
   // made after do.
@@ -234,7 +239,7 @@ TEST_CASE("a key that comes after the gate is applied from then on",
 }
 
 TEST_CASE("a key found before the gate reaches the Network first",
-          "[app][startup]") {
+          "[app][startup][.]") {
   const ApiKey stored = key("stored-key");
   StartupRig rig{offline, [&stored](const mov::app::UsgsKeySink& on_key) {
                    on_key(stored);
@@ -257,7 +262,7 @@ TEST_CASE("a key found before the gate reaches the Network first",
 }
 
 TEST_CASE("a failed or cancelled key read ends the step at once",
-          "[app][startup]") {
+          "[app][startup][.]") {
   const bool cancelled = GENERATE(false, true);
   CAPTURE(cancelled);
   const HeldKeyStep key_step;
@@ -275,7 +280,7 @@ TEST_CASE("a failed or cancelled key read ends the step at once",
   CHECK(rig.startup.key_step_ended());
 }
 
-TEST_CASE("a fresh catalog is not refreshed", "[app][startup]") {
+TEST_CASE("a fresh catalog is not refreshed", "[app][startup][.]") {
   // A day after the newest snapshot (CO-OPS, 2026-12-16): none is stale.
   StartupRig rig{offline, mov::app::no_usgs_key,
                  mov::test::providers::at(std::chrono::year{2026} / 12 / 17)};
@@ -286,7 +291,7 @@ TEST_CASE("a fresh catalog is not refreshed", "[app][startup]") {
 }
 
 TEST_CASE("the startup destroyed right after start() leaves nothing behind",
-          "[app][startup]") {
+          "[app][startup][.]") {
   RefreshRig rig{offline, later};
   {
     CatalogStartup startup{
@@ -308,7 +313,7 @@ TEST_CASE("the startup destroyed right after start() leaves nothing behind",
 TEST_CASE(
     "a transport that never answers: the layers appear, and quitting "
     "with the refreshes in flight is clean",
-    "[app][startup]") {
+    "[app][startup][.]") {
   const HeldKeyStep key_step;  // its bound passes: W-K ends the step
   AppStateRig rig{hang, key_step.step(), later};
   mov::app::StationLayers& layers = *rig.state->stationLayers();

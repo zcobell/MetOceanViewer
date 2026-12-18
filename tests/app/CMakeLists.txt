@@ -27,3 +27,20 @@ mov_add_test(
     LIBRARIES mov::app mov::test_manual_time mov::test_providers Qt6::Core
 )
 mov_enforce_layer(mov_app_tests app)
+
+# The startup cases (test_catalog_startup.cpp, hidden from the run above):
+# each loads the compiled-in snapshots, seconds apiece and several times
+# that under the sanitizers and coverage, so they are their own test with
+# their own time limit.
+add_test(NAME mov_app_startup COMMAND mov_app_tests "[startup]" --warn NoAssertions)
+set_tests_properties(
+    mov_app_startup
+    PROPERTIES LABELS qt TIMEOUT 300 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+)
+if(WIN32)
+    set_property(
+        TEST mov_app_startup
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
