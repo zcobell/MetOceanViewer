@@ -1,0 +1,181 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+import QtQuick
+import QtQuick.Templates as T
+
+// A dialog (docs/gui-design.md §6.4): a ModalHost with a header (an
+// optional icon, the title, an optional subtitle and a Close button), the
+// body inside `bodyPadding`, and an optional footer of buttons at the
+// right, each part divided from the next by a line.
+//
+//     DialogFrame {
+//         title: qsTr("Settings")
+//         subtitle: qsTr("Changes apply immediately")
+//         glyph: Icons.settings
+//         SettingsPage { ... }            // the body: one item, or a layout
+//         buttons: Button { text: qsTr("Done"); onClicked: ... }
+//     }
+//
+// The body sizes the dialog from its one child's implicit size, as a
+// Card does, unless the dialog's width and height are set. A Dialog to
+// screen readers, named by its title; the subtitle is read as text. The
+// footer shows only when it holds a button.
+//
+// The header and footer are laid out in the dialog's content, not in the
+// Dialog's own header and footer, which Qt places after the content among
+// the dialog's children: Tab and screen readers would reach the body
+// before the header.
+ModalHost {
+    id: frame
+
+    // A line under the title; none when empty.
+    property string subtitle: ""
+    // An Icons codepoint shown in a tile before the title; none when empty.
+    property string glyph: ""
+    // Around the body. 0 for a body that lays out its own edges.
+    property real bodyPadding: Tokens.space6
+    // The body: the dialog's children.
+    default property alias body: bodyPane.contentData
+    // The footer's buttons, laid out left to right at its right end.
+    property alias buttons: buttonRow.data
+
+    // The dialog's one content child: the frame's layout. The body goes
+    // into bodyPane, not here.
+    contentData: Item {
+        anchors.fill: parent
+        implicitWidth: Math.max(header.implicitWidth, bodyPane.implicitWidth, footer.visible ? footer.implicitWidth : 0)
+        implicitHeight: header.implicitHeight + bodyPane.implicitHeight + (footer.visible ? footer.implicitHeight : 0)
+
+        Item {
+            id: header
+
+            objectName: "header"
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            implicitWidth: Tokens.space6 + (tile.visible ? tile.width + Tokens.space3 : 0) + Math.max(titleLabel.implicitWidth, subtitleLabel.implicitWidth) + Tokens.space3 + closeButton.implicitWidth + Tokens.space4
+            implicitHeight: Math.max(tile.height, titles.implicitHeight, closeButton.implicitHeight) + 2 * Tokens.space5
+            height: header.implicitHeight
+
+            Rectangle {
+                id: tile
+
+                objectName: "glyphTile"
+                anchors.left: parent.left
+                anchors.leftMargin: Tokens.space6
+                anchors.verticalCenter: parent.verticalCenter
+                width: Tokens.controlHeight
+                height: Tokens.controlHeight
+                visible: frame.glyph !== ""
+                radius: Tokens.radiusMedium
+                color: Tokens.accentSoft
+
+                Icon {
+                    anchors.centerIn: parent
+                    glyph: frame.glyph
+                    color: Tokens.textAccent
+                }
+            }
+
+            Column {
+                id: titles
+
+                anchors.left: tile.visible ? tile.right : parent.left
+                anchors.leftMargin: tile.visible ? Tokens.space3 : Tokens.space6
+                anchors.right: closeButton.left
+                anchors.rightMargin: Tokens.space3
+                anchors.verticalCenter: parent.verticalCenter
+
+                TextLabel {
+                    id: titleLabel
+
+                    width: titles.width
+                    text: frame.title
+                    font.pixelSize: Tokens.titleSize
+                    font.weight: Tokens.weightSemiBold
+                    // The dialog carries the title as its name.
+                    Accessible.ignored: true
+                }
+
+                TextLabel {
+                    id: subtitleLabel
+
+                    width: titles.width
+                    visible: frame.subtitle !== ""
+                    text: frame.subtitle
+                    color: Tokens.textSecondary
+                    font.pixelSize: Tokens.labelSize
+                }
+            }
+
+            IconButton {
+                id: closeButton
+
+                objectName: "closeButton"
+                anchors.right: parent.right
+                anchors.rightMargin: Tokens.space4
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: Icons.close
+                text: qsTr("Close")
+                onClicked: frame.close()
+            }
+
+            Rectangle {
+                objectName: "headerDivider"
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: Tokens.outlineWidth
+                color: Tokens.divider
+            }
+        }
+
+        T.Pane {
+            id: bodyPane
+
+            objectName: "body"
+            anchors.top: header.bottom
+            anchors.bottom: footer.visible ? footer.top : parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            implicitWidth: bodyPane.implicitContentWidth + bodyPane.leftPadding + bodyPane.rightPadding
+            implicitHeight: bodyPane.implicitContentHeight + bodyPane.topPadding + bodyPane.bottomPadding
+            padding: frame.bodyPadding
+            background: null
+            // A layout piece: its children are the dialog's to screen
+            // readers.
+            Accessible.ignored: true
+        }
+
+        Item {
+            id: footer
+
+            objectName: "footer"
+            anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+            implicitWidth: buttonRow.implicitWidth + 2 * Tokens.space6
+            implicitHeight: buttonRow.implicitHeight + 2 * Tokens.space4
+            height: footer.implicitHeight
+            visible: buttonRow.children.length > 0
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: Tokens.outlineWidth
+                color: Tokens.divider
+            }
+
+            Row {
+                id: buttonRow
+
+                anchors.right: parent.right
+                anchors.rightMargin: Tokens.space6
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Tokens.space2
+            }
+        }
+    }
+}

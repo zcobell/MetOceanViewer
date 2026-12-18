@@ -129,6 +129,33 @@ TEST_CASE("The harness dumps the accessibility tree", "[ui][harness]") {
         "  StaticText \"Say \\\"hi\\\"\\nthen \\\\ leave\"\n");
 }
 
+TEST_CASE("The accessibility tree leaves out what is not visible",
+          "[ui][harness]") {
+  QuickHarness harness;
+  static_cast<void>(require_loaded(harness.load_source(R"(
+import QtQuick
+Item {
+    width: 200
+    height: 100
+    component Label: Text {
+        textFormat: Text.PlainText
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
+    Label { text: "shown" }
+    Label { text: "hidden"; visible: false }
+    Item {
+        visible: false
+        Label { text: "inside hidden" }
+    }
+}
+)")));
+  REQUIRE(harness.show());
+  CHECK(harness.accessibility_tree().toStdString() ==
+        "Window \"\"\n"
+        "  StaticText \"shown\"\n");
+}
+
 TEST_CASE("Each harness has a fresh engine", "[ui][harness]") {
   // The probe counts its loads in a singleton, which lives per engine: a
   // shared engine would count 2 in the second round.

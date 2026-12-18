@@ -10,6 +10,7 @@
 // warns of a dangling reference bound to a result whose arguments include
 // a temporary.
 
+#include <QAccessible>
 #include <QByteArray>
 #include <QColor>
 #include <QList>
@@ -21,10 +22,13 @@
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <utility>
+#include <vector>
 
 #include "mov/test/design.hpp"
 #include "mov/test/plain_text.hpp"
+#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 
 namespace mov::test {
@@ -33,14 +37,22 @@ namespace mov::test {
 /// SC 2.5.8).
 inline constexpr double minimum_target = 24.0;
 
+/// The root Item load_controls makes, in pixels.
+struct RootSize {
+  int width = 400;
+  int height = 200;
+};
+
 /// Loads `body`, QML that uses the design module, as the children of a
-/// 400 × 200 root Item with a `clicks` counter for the controls to bump,
+/// root Item of `size` with a `clicks` counter for the controls to bump,
 /// shows it and returns the root.
-inline QObject* load_controls(QuickHarness& harness, const QByteArray& body) {
+inline QObject* load_controls(QuickHarness& harness, const QByteArray& body,
+                              RootSize size = {}) {
   QObject* const root = &require_loaded(harness.load_source(
-      "import QtQuick\nimport MetOceanViewer.Design\n"
-      "Item {\n  width: 400\n  height: 200\n  property int clicks: 0\n" +
-      body + "\n}\n"));
+      "import QtQuick\nimport MetOceanViewer.Design\nItem {\n  width: " +
+      QByteArray::number(size.width) +
+      "\n  height: " + QByteArray::number(size.height) +
+      "\n  property int clicks: 0\n" + body + "\n}\n"));
   REQUIRE(harness.show());
   return root;
 }
@@ -261,5 +273,84 @@ inline void check_target_size(const QQuickItem& control) {
   CHECK(control.width() >= minimum_target);
   CHECK(control.height() >= minimum_target);
 }
+
+/// The popup (a ModalHost, a DialogFrame, a ToolTip) named `name` among
+/// the root's QObject children.
+inline QObject* popup_named(const QuickHarness& harness, const char* name) {
+  QObject* const popup = harness.find_object(QString::fromLatin1(name));
+  INFO("popup " << name);
+  REQUIRE(popup != nullptr);
+  return popup;
+}
+
+/// Whether `popup` is open, its enter transition done.
+inline bool is_open(const QObject& popup) {
+  return popup.property("opened").toBool();
+}
+
+/// Waits until `popup` has opened (true) or until it has closed, its exit
+/// transition done (false).
+[[nodiscard]] inline bool wait_until_open(const QObject& popup, bool open) {
+  using namespace std::chrono_literals;
+  return drive_until(
+      [&popup, open] {
+        return open ? is_open(popup) : not popup.property("visible").toBool();
+      },
+      5s);
+}
+
+/// Opens `popup` (its open()) and waits until it is open. A popup makes
+/// its content's text when it first opens: open it before the harness's
+/// plain-text check runs.
+inline void open_popup(QObject& popup) {
+  REQUIRE(QMetaObject::invokeMethod(&popup, "open"));
+  REQUIRE(wait_until_open(popup, true));
+}
+
+/// What Accessible.announce told screen readers while it lived (checklist
+/// item 10), caught by QAccessible's update handler, which it replaces
+/// meanwhile. One at a time.
+class Announcements {
+ public:
+  struct Heard {
+    QString message;
+    QAccessible::AnnouncementPoliteness politeness;
+  };
+
+  Announcements() {
+    REQUIRE(current_ == nullptr);
+    current_ = this;
+    previous_ = QAccessible::installUpdateHandler(&Announcements::record);
+  }
+  Announcements(const Announcements&) = delete;
+  Announcements& operator=(const Announcements&) = delete;
+  Announcements(Announcements&&) = delete;
+  Announcements& operator=(Announcements&&) = delete;
+  ~Announcements() {
+    QAccessible::installUpdateHandler(previous_);
+    current_ = nullptr;
+  }
+
+  /// The announcements in the order they were made.
+  [[nodiscard]] const std::vector<Heard>& heard() const noexcept {
+    return heard_;
+  }
+
+ private:
+  static void record(QAccessibleEvent* event) {
+    if (current_ == nullptr or event->type() != QAccessible::Announcement) {
+      return;
+    }
+    if (const auto* const announcement =
+            dynamic_cast<const QAccessibleAnnouncementEvent*>(event)) {
+      current_->heard_.push_back({.message = announcement->message(),
+                                  .politeness = announcement->politeness()});
+    }
+  }
+
+  inline static Announcements* current_ = nullptr;
+  QAccessible::UpdateHandler previous_ = nullptr;
+  std::vector<Heard> heard_;
+};
 
 }  // namespace mov::test

@@ -17,7 +17,7 @@ qt_add_qml_module(
     VERSION 1.0
     # The directory must end in the module's URI for qmllint to resolve it.
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/MetOceanViewerTests"
-    QML_FILES ForeignTypesProbe.qml HarnessProbe.qml ProbeCounter.qml
+    QML_FILES ForeignTypesProbe.qml HarnessProbe.qml ProbeCounter.qml ToastListProbe.qml
     SOURCES point_sink.hpp
     DEPENDENCIES MetOceanViewer
 )

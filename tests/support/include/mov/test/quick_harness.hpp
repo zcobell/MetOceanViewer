@@ -240,7 +240,10 @@ class QuickHarness {
   ///     <Role> "<name>"[ focused][ checked][ mixed][ disabled][ expanded]
   ///         [ selected]
   ///
-  /// `mixed` is a tristate check box partially checked.
+  /// `mixed` is a tristate check box partially checked. A node whose state
+  /// is invisible (an item not visible) is left out with its subtree, as
+  /// the platforms leave it out: macOS's bridge ignores it, and AT-SPI and
+  /// UI Automation report it as not showing.
   ///
   /// In the name, a backslash, a double quote and a line break are written
   /// \\, \" and \n.
@@ -324,7 +327,7 @@ class QuickHarness {
   }
 
   static void append_node(QString& out, QAccessibleInterface* node, int depth) {
-    if (node == nullptr or not node->isValid()) {
+    if (node == nullptr or not node->isValid() or node->state().invisible) {
       return;
     }
     const QMetaEnum roles = QMetaEnum::fromType<QAccessible::Role>();

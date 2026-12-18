@@ -306,11 +306,13 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
       not `PlainText`. Every `QuickHarness` runs it when destroyed, and the main window's
       GUI test runs it over the whole window. It is a snapshot of the items created by
       then: a test of a control with a lazy Loader, delegates or a popup opens or fills
-      it first. Of the objects only the engine holds, it sees only the attached
-      `ToolTip`'s instance, and it runs in tests only. It has no allow-list: G4a replaced the last
-      Basic text in the app's QML. The top bar's button is a house `Button`, and the About
-      dialog is a `T.Dialog` with a house title and Close button: a Basic `Dialog` makes
-      its title `Label` even when `header` is replaced.
+      it first. It also walks the popups declared in every item it reaches (G4c), so a
+      closed popup, one in a delegate and one shown in a window of its own are seen. Of
+      the objects only the engine holds, it sees only the attached `ToolTip`'s instance,
+      and it runs in tests only. It has no allow-list: G4a replaced the last Basic text in
+      the app's QML. The top bar's button is a house `Button`, and the About dialog is a
+      `DialogFrame` (G4c; G4a made it a `T.Dialog` with a house title): a Basic `Dialog`
+      makes its title `Label` even when `header` is replaced.
 - Existing gates also cover the new code: `no_blocking_calls`, `no_ignore_ssl_errors`,
   clang-tidy, `all_qmllint`, `qml_format`.
 
@@ -1597,7 +1599,7 @@ controls not restyled.
 | | `Rail`, `RailTab` | `T.AbstractButton` | `PageTabList`, `PageTab` |
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
 | | `Menu`, `MenuRow` | `T.Menu`, `T.MenuItem` | `PopupMenu`, `MenuItem` |
-| overlay (G4c) | `DialogFrame`, `ModalHost` | `T.Popup` (`Popup.Item`) | `Dialog` |
+| overlay (G4c) | `DialogFrame`, `ModalHost` | `T.Popup` (`Popup.Item`); as built `T.Dialog` | `Dialog` |
 | | `Toast` | `T.Control` | `AlertMessage` |
 
 Every control passes this checklist, each item tested:
@@ -1679,6 +1681,73 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   `surfaceSolid`, `accent` as a control's shape at 3:1, and `outlineControl` at 3:1 on
   `surfaceSolid` and `surfaceSunken`, in high contrast too: D97). Dividers, card borders,
   the field's outline and the tooltip's border keep `outlineStrong` or `outline`.
+
+As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
+`test_dialog_frame.cpp`, `test_toast.cpp`):
+- **`ModalHost`** is a `T.Dialog`, a `T.Popup` subclass, not a bare `T.Popup` as the table
+  says: a `Popup` takes no `Accessible` properties (Qt warns, "must be attached to an object
+  deriving from Item or Action"), and only a `Dialog` gives screen readers a name, its
+  `title`, which every `ModalHost` requires and a bare one does not draw. It has
+  `popupType: Popup.Item`, `modal` and `focus`, and is centered on the overlay inside
+  `space6` margins. Its scrim is `T.Overlay.modal` in `Tokens.scrim`, and its background a
+  solid raised surface (`elevationMenu`). It closes on Escape only: a click on the scrim
+  neither closes it nor reaches what is under it. Tab and Shift Tab cycle through its own
+  controls (Qt makes a popup's item a tab fence). As it opens it remembers the window's
+  active focus item and that item's `focusReason`; once it has closed, by any route, it
+  gives the focus back for the same reason, so the opener's ring shows again after a
+  keyboard open and not after a click. An opener destroyed meanwhile is skipped.
+- **`DialogFrame`** is a `ModalHost`, so there is one way to make a dialog; the About
+  dialog is one. Its `header` holds an optional icon tile (`glyph`), the title, an
+  optional `subtitle` and a Close `IconButton`; its `footer` the `buttons`, laid out at
+  its right end, and shows only when it holds one. The body is the dialog's children,
+  inside `bodyPadding` (`space6`; 0 for a body that lays out its own edges); a dialog
+  without a set size takes its body's implicit size, as a `Card` does. Dividers are
+  `divider` at `outlineWidth`. The title label is ignored by screen readers (it is the
+  dialog's name); the subtitle is read as text, since a `Dialog` cannot take an
+  `Accessible.description` either.
+- **`Toast`** is a `T.Control` (`AlertMessage`, named by `title`, described by `body`):
+  the kind's filled icon, the title, the body, a `Button` per label in `actions`
+  (`Secondary` first, `Quiet` after), a Details `IconButton` when `details` is not empty,
+  which shows them under the toast (checked to screen readers while shown), and a Close
+  `IconButton`. It never removes itself: Close and Escape signal `dismissRequested`, an
+  action `actionRequested(index)`. It announces itself once, when created
+  (`Accessible.announce`), assertively for an error: the toast area need not. Its `kind`
+  enum (`Toast.Info`, `.Success`, `.Warning`, `.Error`) has `app::Toast::Kind`'s order,
+  which a test pins, so the model's `kind` role binds as it is. QML cannot name the
+  app's enum: its keys are lower case, and QML reaches only enum keys that start with a
+  capital, so the comment on `NotificationListModel::KindRole` ("to compare by name")
+  cannot be followed. The toast area (G9) binds a model row as
+  `tests/ui/qml/ToastListProbe.qml` does: `required` on each role's property,
+  `dismissRequested` to `dismiss(index)`, `actionRequested` to `act(index, action)`.
+  Where the focus goes after a toast holding it is dismissed is the area's to decide.
+- **Shared pieces.** `RaisedSurface` (internal) is the face, outline and shadow of `Card`,
+  `Toast` and `ModalHost`. Tokens added: `toastHeight` (48; the pill's ends are half
+  circles of it) and `toastTextMaxWidth` (360; the title elides, the body wraps past
+  it). The contrast test adds the toast icons (`textAccent`, `positive`, `warning`,
+  `danger`) at 3:1 on `surfaceSolid`. Test helpers added to `control_checklist.hpp`:
+  `load_controls` takes a window size, popup helpers (`popup_named`, `open_popup`,
+  `wait_until_open`), and `Announcements`, which catches `Accessible.announce` through
+  QAccessible's update handler. The plain-text check (`mov/test/plain_text.hpp`) now also
+  walks the popups declared in every item it reaches, so a popup in a delegate, or one
+  shown in a window of its own, is checked too. `QuickHarness::accessibility_tree` leaves
+  out invisible nodes and their subtrees, as the platforms do (macOS's bridge ignores
+  them; AT-SPI and UI Automation report them as not showing): Qt lists an item hidden
+  with `visible: false` among its parent's accessible children.
+- **Values** are A2's (`DialogFrame`, `Toast`, the scrim of `Main`), apart from these:
+
+  | What | A2 | Now | Why |
+  |---|---|---|---|
+  | Dialog corner | 20 | `radiusLarge` (16) | the radius scale |
+  | Dialog title | 18 px | `titleSize` (17) | the type scale |
+  | Dialog icon tile, its icon | 36 px; icon in `accent` | `controlHeight` (34); icon in `textAccent` | one height; `accent` on `accentSoft` fails 4.5:1 (G4a) |
+  | Dialog header, footer | header 76 px high, footer 64 | `space5` above and below the header's tallest part (about 77), `space4` around the footer's buttons (66) | the 4/8 grid |
+  | Dialog body | no padding | `bodyPadding`, `space6` by default | A2's bodies padded themselves |
+  | Toast shadow | the card's at 1.3 times | `elevationCard` | no token for 1.3 |
+  | Toast actions | text links, the first in `accent`, the others `textSecondary` | `Button`s: `Secondary`, then `Quiet` | a link is not a button to screen readers or Tab; no text-button variant |
+  | Toast Close | 28 px, 16 px icon | `IconButton` (34, icon 20); right padding `space2` | one height, one icon size |
+  | Toast padding | 16 px each end | 16 left, `space2` right (beside Close) | the 34 px button |
+  | Toast kinds | success, error, progress | info (`info`, `textAccent`), success, warning (`warning`, `warning`), error; no progress | the model's four kinds |
+  | Toast details | not in A2 | Details button and the details under the toast | the model's `details` role |
 
 ### 6.5 Frosted cards
 
@@ -1927,7 +1996,7 @@ reviewers listed.
 - The groups of §6.4.
 - Text the `qml_plain_text` gate cannot see (done in G4a): the About dialog is a
   `T.Dialog` with a house title, and the house `ToolTip` shipped in G4a, so G4c has no
-  Basic tooltip to replace.
+  Basic tooltip to replace. G4c moved the About dialog onto `DialogFrame`.
 - The harness check (done in G4a, §3.3): it walks the loaded item tree and fails on any
   `QQuickText`/`QQuickTextEdit` whose `textFormat` is not PlainText. It has no
   allow-list; G4b and G4c add none.

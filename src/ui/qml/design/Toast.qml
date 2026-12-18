@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+import QtQuick
+import QtQuick.Templates as T
+
+// A toast (docs/gui-design.md §4.6, §6.4): a pill with the kind's icon,
+// the title, the body, a button per action, a Details button when there
+// are details, and a Close button.
+//
+//     Toast {
+//         kind: Toast.Error
+//         title: qsTr("Catalog refresh failed")
+//         body: qsTr("NOAA did not answer.")
+//         actions: [qsTr("Retry")]
+//         onActionRequested: index => ...
+//         onDismissRequested: ...
+//     }
+//
+// It never removes itself: its owner (the toast area, over
+// NotificationListModel) does, on dismissRequested and actionRequested.
+// Escape inside it asks to dismiss it. It announces itself once, when it
+// is created: assertively for an error, politely otherwise. An
+// AlertMessage to screen readers, named by its title and described by its
+// body; its buttons are its children.
+T.Control {
+    id: control
+
+    // The order of mov::app::Toast::Kind (tests/ui/test_toast.cpp pins
+    // it), so that the model's `kind` role binds as it is.
+    enum Kind {
+        Info,
+        Success,
+        Warning,
+        Error
+    }
+
+    property int kind: Toast.Info
+    required property string title
+    property string body: ""
+    // More for whoever asks: shown under the toast by its Details button.
+    property string details: ""
+    // The actions' labels, in order; actionRequested gives the index.
+    property list<string> actions: []
+    // Whether the details show.
+    property bool expanded: false
+
+    signal actionRequested(int index)
+    signal dismissRequested
+
+    QtObject {
+        id: look
+
+        // The kind's icon and its color.
+        readonly property var icon: {
+            switch (control.kind) {
+            case Toast.Info:
+                return [Icons.info, Tokens.textAccent];
+            case Toast.Success:
+                return [Icons.check_circle, Tokens.positive];
+            case Toast.Warning:
+                return [Icons.warning, Tokens.warning];
+            case Toast.Error:
+                return [Icons.error, Tokens.danger];
+            default:
+                console.warn(`Toast: no kind ${control.kind}; drawn as Info`);
+                return [Icons.info, Tokens.textAccent];
+            }
+        }
+        readonly property string glyph: look.icon[0]
+        readonly property color color: look.icon[1]
+        // What a screen reader says when the toast appears.
+        readonly property string announcement: control.body === "" ? control.title : qsTr("%1. %2").arg(control.title).arg(control.body)
+    }
+
+    implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
+    implicitHeight: Math.max(control.implicitBackgroundHeight + control.topInset + control.bottomInset, control.implicitContentHeight + control.topPadding + control.bottomPadding)
+    leftPadding: Tokens.space4
+    rightPadding: Tokens.space2
+    verticalPadding: Tokens.space1
+
+    Accessible.role: Accessible.AlertMessage
+    Accessible.name: control.title
+    Accessible.description: control.body
+
+    Keys.onEscapePressed: control.dismissRequested()
+
+    Component.onCompleted: control.Accessible.announce(look.announcement, control.kind === Toast.Error ? Accessible.AnnouncementPoliteness.Assertive : Accessible.AnnouncementPoliteness.Polite)
+
+    contentItem: Column {
+        spacing: 0
+
+        Row {
+            id: line
+
+            spacing: Tokens.space2
+
+            Icon {
+                id: kindIcon
+
+                objectName: "kindIcon"
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: look.glyph
+                color: look.color
+                filled: true
+            }
+
+            TextLabel {
+                id: titleText
+
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(titleText.implicitWidth, Tokens.toastTextMaxWidth)
+                text: control.title
+                font.weight: Tokens.weightSemiBold
+                // The toast carries the title as its name.
+                Accessible.ignored: true
+            }
+
+            TextLabel {
+                id: bodyText
+
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(bodyText.implicitWidth, Tokens.toastTextMaxWidth)
+                visible: control.body !== ""
+                text: control.body
+                color: Tokens.textSecondary
+                wrapMode: Text.Wrap
+                // And the body as its description.
+                Accessible.ignored: true
+            }
+
+            Repeater {
+                model: control.actions
+
+                Button {
+                    id: actionButton
+
+                    required property string modelData
+                    required property int index
+
+                    objectName: `action${actionButton.index}`
+                    anchors.verticalCenter: parent.verticalCenter
+                    // The first action stands out; the others recede.
+                    variant: actionButton.index === 0 ? Button.Secondary : Button.Quiet
+                    text: actionButton.modelData
+                    onClicked: control.actionRequested(actionButton.index)
+                }
+            }
+
+            IconButton {
+                id: detailsButton
+
+                objectName: "detailsButton"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: control.details !== ""
+                glyph: Icons.expand_more
+                text: qsTr("Details")
+                checkable: true
+                onToggled: control.expanded = detailsButton.checked
+
+                // Not a plain binding, which a click would break: this one
+                // follows `expanded` set from outside too.
+                Binding {
+                    detailsButton.checked: control.expanded
+                }
+            }
+
+            IconButton {
+                objectName: "closeButton"
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: Icons.close
+                text: qsTr("Close")
+                onClicked: control.dismissRequested()
+            }
+        }
+
+        TextLabel {
+            id: detailsText
+
+            objectName: "detailsText"
+            // Under the title, past the icon.
+            leftPadding: kindIcon.width + line.spacing
+            bottomPadding: Tokens.space3
+            width: line.width
+            visible: control.expanded && control.details !== ""
+            text: control.details
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.labelSize
+            wrapMode: Text.Wrap
+        }
+    }
+
+    background: RaisedSurface {
+        implicitHeight: Tokens.toastHeight
+        elevation: Tokens.elevationCard
+        radius: Tokens.toastHeight / 2
+    }
+}
