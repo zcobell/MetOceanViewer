@@ -113,7 +113,7 @@ ApiKey key(std::string_view text) {
 Secret secret(std::string_view text) {
   auto made = Secret::make(text);
   REQUIRE(made.has_value());
-  return *std::move(made);
+  return std::move(made).value();
 }
 
 /// The application's key step (stored_usgs_key) over a SecretStore whose
@@ -127,6 +127,12 @@ struct StoredKey {
 
   [[nodiscard]] mov::app::UsgsKeyStep step() {
     return mov::app::stored_usgs_key(store, timers, context, load);
+  }
+
+  /// The read the step started; REQUIREs that it did.
+  [[nodiscard]] const mov::app::UsgsKeyLoad& loaded() const {
+    REQUIRE(load.has_value());
+    return load.value();
   }
 
   mov::test::ScratchDir dir;
@@ -243,8 +249,7 @@ TEST_CASE(
   CHECK(stays_unready(rig.startup));
   stored.timers.advance(mov::app::startup_usgs_key_bound);
   REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 30s));
-  REQUIRE(stored.load.has_value());
-  const auto ended = mov::test::drive(stored.load->ended, 10s);
+  const auto ended = mov::test::drive(stored.loaded().ended, 10s);
   REQUIRE(ended.has_value());
   CHECK(std::holds_alternative<mov::app::UsgsKeyTimedOut>(*ended));
   const auto usgs_requests = [&rig] {
@@ -267,7 +272,7 @@ TEST_CASE(
   stored.keychain->answer_held(KeychainAnswer{.status = KeychainStatus::ok,
                                               .secret = secret("late-key")});
   REQUIRE(mov::test::drive_until(
-      [&] { return stored.load->answer.isFinished(); }, 30s));
+      [&] { return stored.loaded().answer.isFinished(); }, 30s));
   // A new refresh of USGS after the key: cancel the hanging one, then ask.
   rig.refresher.cancel();
   REQUIRE(mov::test::drive_until(
@@ -295,8 +300,7 @@ TEST_CASE("a key in the keychain reaches the Network before the gate",
   StartupRig rig{offline, stored.step()};
   rig.startup.start();
   REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s));
-  REQUIRE(stored.load.has_value());
-  const auto ended = mov::test::drive(stored.load->ended, 10s);
+  const auto ended = mov::test::drive(stored.loaded().ended, 10s);
   REQUIRE(ended.has_value());
   CHECK(mov::app::usgs_key_of(*ended) == key("stored-key"));
   REQUIRE(mov::test::drive_until(
