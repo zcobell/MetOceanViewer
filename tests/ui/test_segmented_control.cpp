@@ -5,7 +5,8 @@
 // docs/gui-design.md §6.4): the checklist for a composite, one tab stop
 // with arrows inside it, and the ChoiceBar mechanics it shares with Rail:
 // the user's choices are `activated`, and a binding on currentIndex
-// survives them.
+// survives them. Rail's test covers a disabled member and the order of
+// focus and choice, which a segment, made by the control, cannot show.
 
 #include <QList>
 #include <QObject>
@@ -99,45 +100,6 @@ TEST_CASE("In a right-to-left layout, Left moves forward", "[ui][controls]") {
   check_one_tab_stop_with_arrows(harness, *units(harness), segments(harness),
                                  *item_named(harness, "after"), Qt::Key_Left,
                                  Qt::Key_Right);
-}
-
-TEST_CASE("The arrows pass over a disabled segment", "[ui][controls]") {
-  QuickHarness harness;
-  static_cast<void>(load_controls(harness, units_then_button));
-  const QList<QQuickItem*> all = segments(harness);
-  all[1]->setEnabled(false);
-  tab(harness);
-  harness.press_key(Qt::Key_Right);
-  CHECK(all[2]->hasActiveFocus());
-  CHECK(current_index(harness) == 2);
-  harness.press_key(Qt::Key_Left);
-  CHECK(all[0]->hasActiveFocus());
-  CHECK(current_index(harness) == 0);
-  // Drawn dimmed, alone: the group is not.
-  CHECK(all[1]->opacity() == token(harness, "disabledOpacity").toDouble());
-  CHECK(units(harness)->property("opacity").toDouble() == 1.0);
-}
-
-TEST_CASE("An arrow moves the focus before it changes the choice",
-          "[ui][controls]") {
-  QuickHarness harness;
-  static_cast<void>(load_controls(harness, R"(
-  // One letter per change of the index: whether the new current segment
-  // had the focus then (f) or not (n).
-  property string focusAtChange: ""
-  SegmentedControl {
-    objectName: "units"
-    Accessible.name: "Units"
-    model: ["Metric", "English"]
-    onCurrentIndexChanged: parent.focusAtChange += itemAt(currentIndex).activeFocus ? "f" : "n"
-  }
-)"));
-  QObject& root = harness.root();
-  // Forget the changes made while the control was built.
-  REQUIRE(root.setProperty("focusAtChange", QString{}));
-  tab(harness);
-  harness.press_key(Qt::Key_Right);
-  CHECK(root.property("focusAtChange").toString().toStdString() == "f");
 }
 
 TEST_CASE("Space, Enter and a click choose a segment, activated",

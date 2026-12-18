@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QString>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -67,8 +68,9 @@ const QByteArray button_with_menu = R"(
         text: "Light basemap"
       }
       Menu {
+        objectName: "recent"
         title: "Open recent"
-        MenuRow { text: "hindcast.movs" }
+        MenuRow { objectName: "hindcast"; text: "hindcast.movs" }
       }
     }
   }
@@ -107,6 +109,19 @@ QQuickItem* row(const QuickHarness& harness, const char* name) {
 
 bool highlighted(const QQuickItem& item) {
   return item.property("highlighted").toBool();
+}
+
+/// The menu's last row, the submenu's.
+QQuickItem* submenu_row(const QuickHarness& harness) {
+  QObject& popup = *menu(harness);
+  return container_item(popup, popup.property("count").toInt() - 1);
+}
+
+/// The rectangle `popup` covers in the window: its background's.
+QRectF scene_rect(const QObject& popup) {
+  const QQuickItem* const background = part(popup, "background");
+  return background->mapRectToScene(
+      QRectF{0.0, 0.0, background->width(), background->height()});
 }
 
 }  // namespace
@@ -154,31 +169,14 @@ TEST_CASE(
     "Enter and Space trigger the highlighted row, which closes the menu "
     "and returns the focus",
     "[ui][controls]") {
-  struct Key {
-    const char* name;
-    Qt::Key key;
-    Qt::KeyboardModifiers modifiers;
-    const char* text;
-  };
-  for (const Key& key : {Key{.name = "Space",
-                             .key = Qt::Key_Space,
-                             .modifiers = Qt::NoModifier,
-                             .text = " "},
-                         Key{.name = "Return",
-                             .key = Qt::Key_Return,
-                             .modifiers = Qt::NoModifier,
-                             .text = "\r"},
-                         Key{.name = "Enter",
-                             .key = Qt::Key_Enter,
-                             .modifiers = Qt::KeypadModifier,
-                             .text = "\r"}}) {
+  for (const ActivationKey& key : activation_keys) {
     INFO("key " << key.name);
     QuickHarness harness;
     static_cast<void>(load_controls(harness, button_with_menu));
     open_from_keyboard(harness);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
-    harness.press_key(key.key, key.modifiers, QString::fromLatin1(key.text));
+    press(harness, key);
     CHECK(log(harness) == QStringLiteral("export;"));
     CHECK(drive_until([&harness] { return not menu_open(harness); }, 5s));
     CHECK(item_named(harness, "opener")->hasActiveFocus());
@@ -243,14 +241,90 @@ TEST_CASE("A MenuRow shows its icon, text, detail, hint and chevron",
   // A checked row shows the check in the icon's place.
   CHECK(icon_of(harness, *row(harness, "light"), "check")->isVisible());
   // The submenu's row: a chevron, no hint.
-  const QQuickItem* const submenu_row = container_item(*menu(harness), 5);
-  CHECK(submenu_row->property("text").toString() ==
-        QStringLiteral("Open recent"));
-  CHECK(icon_of(harness, *submenu_row, "chevron_right")->isVisible());
+  const QQuickItem* const recent = submenu_row(harness);
+  CHECK(recent->property("text").toString() == QStringLiteral("Open recent"));
+  CHECK(icon_of(harness, *recent, "chevron_right")->isVisible());
 }
 
-TEST_CASE("A Menu is as wide as its widest row and stays in the window",
+TEST_CASE("Screen readers hear a MenuRow's detail and hint as its description",
           "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, button_with_menu));
+  open_from_keyboard(harness);
+  CHECK(accessible_description(*row(harness, "settings")) ==
+        QStringLiteral("Ctrl ,"));
+  CHECK(accessible_description(*row(harness, "export")) ==
+        QStringLiteral("PNG, PDF or CSV"));
+  CHECK(accessible_description(*row(harness, "save")).isEmpty());
+}
+
+TEST_CASE(
+    "Right opens a submenu beside its row, its first row highlighted; Left "
+    "closes it",
+    "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, button_with_menu));
+  open_from_keyboard(harness);
+  // Settings, Export, Light basemap, Open recent.
+  for (int i = 0; i < 4; ++i) {
+    harness.press_key(Qt::Key_Down);
+  }
+  QQuickItem* const recent = submenu_row(harness);
+  REQUIRE(highlighted(*recent));
+  QObject* const submenu = harness.find_object(QStringLiteral("recent"));
+  REQUIRE(submenu != nullptr);
+  harness.press_key(Qt::Key_Right);
+  REQUIRE(drive_until(
+      [submenu] { return submenu->property("opened").toBool(); }, 5s));
+  QQuickItem* const hindcast = row(harness, "hindcast");
+  CHECK(highlighted(*hindcast));
+  CHECK(hindcast->hasActiveFocus());
+  CHECK(focus_ring_shown(*hindcast));
+  // Cascading: the menu stays open, the submenu beside it.
+  CHECK(menu_open(harness));
+  CHECK(scene_rect(*submenu).left() > scene_rect(*menu(harness)).left());
+  harness.press_key(Qt::Key_Left);
+  CHECK(drive_until(
+      [submenu] { return not submenu->property("visible").toBool(); }, 5s));
+  CHECK(menu_open(harness));
+  CHECK(highlighted(*recent));
+  CHECK(recent->hasActiveFocus());
+}
+
+TEST_CASE("A click opens a submenu with no ring on its first row",
+          "[ui][controls]") {
+  QuickHarness harness;
+  // A menu short enough for the window: none of it scrolled away.
+  static_cast<void>(load_controls(harness, R"(
+  Button {
+    objectName: "opener"
+    text: "Session"
+    onClicked: sessionMenu.open()
+    Menu {
+      id: sessionMenu
+      objectName: "menu"
+      y: parent.height
+      MenuRow { text: "Settings" }
+      Menu {
+        objectName: "recent"
+        title: "Open recent"
+        MenuRow { objectName: "hindcast"; text: "hindcast.movs" }
+      }
+    }
+  }
+)"));
+  open_from_keyboard(harness);
+  QObject* const submenu = harness.find_object(QStringLiteral("recent"));
+  REQUIRE(submenu != nullptr);
+  harness.click(*submenu_row(harness));
+  REQUIRE(drive_until(
+      [submenu] { return submenu->property("opened").toBool(); }, 5s));
+  QQuickItem* const hindcast = row(harness, "hindcast");
+  CHECK(highlighted(*hindcast));
+  CHECK_FALSE(focus_ring_shown(*hindcast));
+}
+
+TEST_CASE("A Menu is as wide as its widest row", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, button_with_menu));
   open_from_keyboard(harness);
@@ -258,13 +332,58 @@ TEST_CASE("A Menu is as wide as its widest row and stays in the window",
   const QQuickItem* const exported = row(harness, "export");
   const double padding = token(harness, "space2").toDouble();
   double widest = 0;
-  for (const QQuickItem* const item : container_items(*menu(harness))) {
+  for (const QQuickItem* const item : container_items(*popup)) {
     widest = std::max(widest, item->implicitWidth());
   }
   CHECK(popup->property("width").toDouble() == widest + 2 * padding);
   CHECK(exported->width() == widest);
-  // Drawn as an item of the window, never a native menu or window.
-  CHECK(part(*popup, "contentItem")->window() == &harness.window());
+}
+
+TEST_CASE("A Menu is drawn in the window, never as a native menu",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, button_with_menu));
+  open_from_keyboard(harness);
+  CHECK(part(*menu(harness), "contentItem")->window() == &harness.window());
+}
+
+TEST_CASE("A Menu opens below its button", "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  Button {
+    objectName: "opener"
+    // Clear of the menu's margins.
+    x: 40
+    y: 20
+    text: "Session"
+    onClicked: sessionMenu.open()
+    Menu {
+      id: sessionMenu
+      objectName: "menu"
+      y: parent.height
+      MenuRow { text: "Settings" }
+    }
+  }
+)"));
+  open_from_keyboard(harness);
+  const QQuickItem* const opener = item_named(harness, "opener");
+  const QRectF placed = scene_rect(*menu(harness));
+  CHECK(placed.top() == opener->mapToScene({0.0, opener->height()}).y());
+  CHECK(placed.left() == opener->mapToScene({}).x());
+}
+
+TEST_CASE("A Menu taller than the window keeps Tokens.space2 from its edges",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, button_with_menu));
+  open_from_keyboard(harness);
+  const double margin = token(harness, "space2").toDouble();
+  const QRectF placed = scene_rect(*menu(harness));
+  // The six rows do not fit the 200-pixel window.
+  REQUIRE(menu(harness)->property("implicitHeight").toDouble() >
+          harness.window().height() - 2 * margin);
+  CHECK(placed.top() >= margin);
+  CHECK(placed.bottom() <= harness.window().height() - margin);
 }
 
 TEST_CASE("Menu and MenuRow take their colors from Tokens, in both themes",
@@ -308,12 +427,15 @@ TEST_CASE("The Menu's outline and separators thicken in high contrast",
   open_from_keyboard(harness);
   const QQuickItem* const line =
       part(*row(harness, "separator"), "contentItem");
+  const double normal = line->height();
+  CHECK(normal == token(harness, "outlineWidth").toDouble());
+  const QQuickItem* const face =
+      part(*menu(harness), "background")
+          ->findChild<QQuickItem*>(QStringLiteral("face"));
+  REQUIRE(face != nullptr);
+  check_outline_thickens(harness, *face);
   CHECK(line->height() == token(harness, "outlineWidth").toDouble());
-  check_outline_thickens(harness,
-                         *part(*menu(harness), "background")
-                              ->findChild<QQuickItem*>(QStringLiteral("face")));
-  CHECK(line->height() == token(harness, "outlineWidth").toDouble());
-  CHECK(line->height() > 1.0);
+  CHECK(line->height() > normal);
 }
 
 TEST_CASE("A disabled MenuRow is dimmed and ignores clicks", "[ui][controls]") {

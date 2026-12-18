@@ -20,6 +20,7 @@ set_source_files_properties(Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYP
 set_source_files_properties(
     ChoiceBar.qml
     ChoiceButton.qml
+    FieldBackground.qml
     IndicatorLabel.qml
     PopupSurface.qml
     RowBackground.qml
@@ -47,6 +48,7 @@ qt_add_qml_module(
         ChoiceButton.qml
         Chip.qml
         Elevation.qml
+        FieldBackground.qml
         FocusRing.qml
         Icon.qml
         IconButton.qml

@@ -21,11 +21,13 @@ import QtQuick.Templates as T
 //     }
 //
 // Name it by the label it sits under (Accessible.name); screen readers
-// then hear the value as its description. `activated` is the user's
-// choice. Space and Enter open the list; there Up and Down highlight,
-// Space and Enter choose, Escape closes. Closed, Up and Down choose the
-// previous or next value at once (Qt's ComboBox). The outline shows while
-// it is hovered, focused or open, the focus ring on keyboard focus.
+// then hear the value and the detail as its description. `activated` is
+// the user's choice. Space and Enter open the list; there Up and Down
+// highlight, Space and Enter choose, Escape closes. Closed, Up and Down
+// choose the previous or next value at once (Qt's ComboBox). The outline
+// shows while it is hovered or focused (open, it keeps the focus), the
+// focus ring on keyboard focus. `textRole` names the model's role to show,
+// as in Qt's ComboBox.
 T.ComboBox {
     id: control
 
@@ -33,8 +35,6 @@ T.ComboBox {
     property string glyph: ""
     // Text after the value, lighter, elided first: what the value means.
     property string detail: ""
-    // Tabular digits in the value, for dates and numbers.
-    property bool tabular: false
 
     implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
     implicitHeight: Math.max(control.implicitBackgroundHeight + control.topInset + control.bottomInset, control.implicitContentHeight + control.topPadding + control.bottomPadding, control.implicitIndicatorHeight + control.topPadding + control.bottomPadding)
@@ -44,9 +44,17 @@ T.ComboBox {
     spacing: Tokens.space2
     opacity: control.enabled ? 1 : Tokens.disabledOpacity
 
-    // The label names it; the value is the description. Unnamed, Qt names
-    // it by its value, and the description would repeat it.
-    Accessible.description: control.Accessible.name !== control.displayText ? control.displayText : ""
+    // The label names it; the value and the detail are the description.
+    // Unnamed, Qt names it by its value, and the description leaves the
+    // value out.
+    Accessible.description: {
+        const parts = [];
+        if (control.Accessible.name !== control.displayText)
+            parts.push(control.displayText);
+        if (control.detail !== "")
+            parts.push(control.detail);
+        return parts.join(", ");
+    }
 
     // Enter opens the list, as Space does. Qt's ComboBox takes Enter only
     // while the list is open, to choose, and closes the list on Enter's
@@ -136,9 +144,6 @@ T.ComboBox {
             width: Math.min(value.implicitWidth, parent.width - x)
             text: control.displayText
             font.weight: Tokens.weightMedium
-            font.features: control.tabular ? {
-                "tnum": 1
-            } : {}
             // The field carries the name.
             Accessible.ignored: true
         }
@@ -165,17 +170,10 @@ T.ComboBox {
         color: Tokens.textTertiary
     }
 
-    background: Rectangle {
-        implicitHeight: Tokens.controlHeight
-        radius: Tokens.radiusMedium
-        color: Tokens.surfaceSunken
-        border.color: control.hovered || control.activeFocus || control.popup.visible ? Tokens.outlineStrong : "transparent"
-        border.width: Tokens.outlineWidth
-
-        FocusRing {
-            visible: control.visualFocus
-            radius: parent.radius
-        }
+    // Open, the field has the focus: the list never takes it.
+    background: FieldBackground {
+        outlined: control.hovered || control.activeFocus
+        ringShown: control.visualFocus
     }
 
     popup: T.Popup {

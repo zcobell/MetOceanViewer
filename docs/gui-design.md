@@ -1694,10 +1694,10 @@ controls not restyled.
 | | `Chip` | `T.AbstractButton` | `CheckBox` or `Button` |
 | | `ToolTip` | `T.ToolTip` | `ToolTip` |
 | | `Card` (solid) | `T.Pane` | `Pane` |
-| composite (G4b) | `SegmentedControl` | `T.AbstractButton` × n | `Grouping` of `RadioButton` |
-| | `Rail`, `RailTab` | `T.AbstractButton` | `PageTabList`, `PageTab` |
+| composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
+| | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
-| | `Menu`, `MenuRow` | `T.Menu`, `T.MenuItem` | `PopupMenu`, `MenuItem` |
+| | `Menu`, `MenuRow`, `MenuSeparator` | `T.Menu`, `T.MenuItem`, `T.MenuSeparator` | `PopupMenu`, `MenuItem`, `Separator` |
 | overlay (G4c) | `DialogFrame`, `ModalHost` | `T.Popup` (`Popup.Item`) | `Dialog` |
 | | `Toast` | `T.Control` | `AlertMessage` |
 
@@ -1789,7 +1789,11 @@ As built (G4b; the composite group):
   when none is. The group is one tab stop, its current button; the others take
   `Qt.ClickFocus`. Left and Up go back, Right and Down forward, wrapping round and passing
   over a disabled button; Left and Right swap in a right-to-left layout. An arrow moves the
-  focus (`TabFocusReason`, so the ring shows), then the index. `activated(index)` is the
+  focus (`TabFocusReason`, so the ring shows), then the index. When `currentIndex` is set
+  while the focus is in the group, the focus follows it to the new current button (Qt
+  refuses to drop the tab stop of the focused button, which would leave two). Only a
+  `RailTab` can be disabled alone: a `SegmentedControl`'s model holds labels only, so it
+  is disabled whole. `activated(index)` is the
   user's choice only (a click, Space, Enter, an arrow): a model is written there, not in
   `onCurrentIndexChanged`, which also fires while the bar is built.
 - **API.**
@@ -1803,19 +1807,29 @@ As built (G4b; the composite group):
                 RailTab { glyph: Icons.tune; text: qsTr("Query") } } }
   PickerField { Accessible.name: qsTr("Vertical datum"); glyph: Icons.straighten; model: datums
                 detail: query.datumName; onActivated: index => query.setDatum(index) }
-  Menu { MenuRow { glyph: Icons.settings; text: qsTr("Settings"); shortcutHint: "Ctrl ," }
-         MenuSeparator {}
-         MenuRow { checkable: true; text: qsTr("Light basemap") } }
+  IconButton { glyph: Icons.menu; text: qsTr("Menu"); onClicked: appMenu.open()
+               Menu { id: appMenu; y: parent.height
+                      MenuRow { glyph: Icons.settings; text: qsTr("Settings"); shortcutHint: "Ctrl ," }
+                      MenuSeparator {}
+                      MenuRow { checkable: true; text: qsTr("Light basemap") } } }
   ```
 
   A `SegmentedControl` and a `Rail` need an `Accessible.name`. The segments share the
   track's width equally. The `Rail` draws no surface: the shell puts it in a `Card`. A
   `RailTab` requires `glyph` and `text`; its `badge` count (shown above 0) is not seen by
   screen readers, so its meaning goes in the tab's `Accessible.description`. A
-  `PickerField` is named by the label it sits under, and its value is its description.
-  `MenuRow.shortcutHint` is text only; the shortcut is the caller's. A checked checkable
-  row shows a check in the icon's place, and a nested `Menu` gets a row with a chevron
-  (`delegate`). `MenuSeparator` is the third piece of the menu group.
+  `PickerField` is named by the label it sits under; its value and its `detail` are its
+  description, and `textRole` picks the model's role to show. Its outline shows while it is
+  hovered or focused, as a `TextField`'s, on the same internal `FieldBackground`.
+  A `Menu` sits in the control that opens it, `y: parent.height`, and opens with `open()`.
+  `MenuRow.shortcutHint` is text only; the shortcut is the caller's. A row's `detail` and
+  hint are its description. A checkable row shows a check in the icon's place while
+  checked and no glyph. A nested `Menu` gets a row with a chevron (`delegate`) and
+  cascades: Right opens it beside its row, Left closes it (`cascade: true`, which Qt
+  otherwise sets by platform). Qt focuses the submenu's first row with the same reason
+  after a key as after a click, so the row of a submenu sets the submenu's
+  `openedFromKeyboard` on Right, Space or Enter, and the first row shows the ring only
+  then. `MenuSeparator` is the third piece of the menu group.
 - **Popups.** `Menu` and the `PickerField`'s list set `popupType: Popup.Item`, since the
   style may otherwise choose a native menu or window, and both draw on `PopupSurface`
   (internal): solid, outlined, `radiusLarge`, the `elevationMenu` shadow. Their rows draw
@@ -1840,9 +1854,14 @@ As built (G4b; the composite group):
 - **Tests.** `tests/ui/test_segmented_control.cpp`, `test_rail.cpp`, `test_picker_field.cpp`
   and `test_menu.cpp`. `control_checklist.hpp` gains `check_one_tab_stop_with_arrows` (one
   tab stop, the arrows round the group and back, the tab stop following the choice),
-  `container_items` and `accessible_description`. The segmented control's test covers the
-  `ChoiceBar` mechanics the rail shares: focus before the index, `activated`, and a binding
-  on `currentIndex`. Each test of a popup opens it, so the harness checks its rows' text.
+  `container_items`, `accessible_description` and `activation_keys` (Space, Return, the
+  keypad's Enter: one table for every control); `check_disabled_is_skipped` takes the
+  point to click, for a group with gaps between its members. The segmented control's test
+  covers `activated` and a binding on `currentIndex`; the rail's covers a disabled member
+  and focus before the index, seen from the tab. Each test of a popup opens it, so the
+  harness checks its rows' text. A later harness check could fail on any unnamed
+  interactive node; today a required name is enforced by `required` (`RailTab.text`) or by
+  each test's exact tree.
 - **Tokens added**: `railTabWidth`, `railTabHeight`, `badgeSize`, `badgeRing`.
 - **Values** are A2's (`Segmented`, `Rail`, `Field`, `MenuRow`, `AppMenu`), apart from
   these:
@@ -1858,7 +1877,7 @@ As built (G4b; the composite group):
   | Current rail tab's icon and label | `accent` | `textAccent` | as G4a: `accent` on `accentSoft` fails 4.5:1 |
   | Badge digits | 9, bold | `captionSize`, `weightSemiBold` | the type scale |
   | Field height | 36 | `controlHeight` (34) | as G4a |
-  | Field outline | on hover | on hover, focus and while open | as `TextField` |
+  | Field outline | on hover | on hover and focus | as `TextField` |
   | Menu padding; row padding and gap | 6; 10 | `space2` (8) | the 4/8 grid |
   | Menu row corner | 8 | `radiusSmall` (6) | the radius scale |
   | Menu row with detail | 48 in one menu, 34 in another | 46 (`verticalPadding` `space2`) | one rule from the content |

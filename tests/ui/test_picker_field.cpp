@@ -6,8 +6,11 @@
 // keyboard and the mouse, and its colors in both themes. A test that opens
 // the list has the harness check its options' text too.
 
+#include <QColor>
 #include <QList>
+#include <QMetaObject>
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
@@ -69,12 +72,17 @@ QQuickItem* option_at(const QuickHarness& harness, int index) {
   return option;
 }
 
-/// Waits for the list to open and lay out its three options, which it
-/// makes once it has its size, in the next frame.
+int option_count(const QuickHarness& harness) {
+  return datum(harness)->property("count").toInt();
+}
+
+/// Waits for the list to open and lay out its options, which it makes
+/// once it has its size, in the next frame.
 void require_list_open(const QuickHarness& harness) {
   REQUIRE(drive_until(
       [&harness] {
-        return list_open(harness) and option_at(harness, 2) != nullptr;
+        return list_open(harness) and
+               option_at(harness, option_count(harness) - 1) != nullptr;
       },
       5s));
 }
@@ -86,7 +94,7 @@ int current_index(const QuickHarness& harness) {
 /// The options in the open list, in order.
 QList<QQuickItem*> options(const QuickHarness& harness) {
   QList<QQuickItem*> found;
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < option_count(harness); ++i) {
     QQuickItem* const option = option_at(harness, i);
     REQUIRE(option != nullptr);
     found.push_back(option);
@@ -96,15 +104,18 @@ QList<QQuickItem*> options(const QuickHarness& harness) {
 
 }  // namespace
 
-TEST_CASE("PickerField is a combo box named by its label, its value described",
-          "[ui][controls]") {
+TEST_CASE(
+    "PickerField is a combo box named by its label, its value and detail "
+    "described",
+    "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, datum_then_button));
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  ComboBox \"Vertical datum\"\n"
         "  Button \"Apply\"\n");
-  CHECK(accessible_description(*datum(harness)) == QStringLiteral("MLLW"));
+  CHECK(accessible_description(*datum(harness)) ==
+        QStringLiteral("MLLW, Mean lower low water"));
 }
 
 TEST_CASE("An unnamed PickerField is named by its value, not described twice",
@@ -116,6 +127,41 @@ TEST_CASE("An unnamed PickerField is named by its value, not described twice",
         "Window \"\"\n"
         "  ComboBox \"MLLW\"\n");
   CHECK(accessible_description(*datum(harness)).isEmpty());
+  REQUIRE(datum(harness)->setProperty("detail",
+                                      QStringLiteral("Mean lower low water")));
+  CHECK(accessible_description(*datum(harness)) ==
+        QStringLiteral("Mean lower low water"));
+}
+
+TEST_CASE("A PickerField shows its model's textRole, in the field and the list",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  PickerField {
+    objectName: "datum"
+    width: 240
+    Accessible.name: "Vertical datum"
+    textRole: "name"
+    model: ListModel {
+      ListElement { name: "Mean lower low water"; code: "MLLW" }
+      ListElement { name: "Mean sea level"; code: "MSL" }
+    }
+  }
+)"));
+  QQuickItem* const field = datum(harness);
+  CHECK(text_item(*part(*field, "contentItem"),
+                  QStringLiteral("Mean lower low water"))
+            ->isVisible());
+  CHECK(accessible_description(*field) ==
+        QStringLiteral("Mean lower low water"));
+  harness.click(*field);
+  require_list_open(harness);
+  const QList<QQuickItem*> all = options(harness);
+  REQUIRE(all.size() == 2);
+  CHECK(all[0]->property("text") == QStringLiteral("Mean lower low water"));
+  CHECK(all[1]->property("text") == QStringLiteral("Mean sea level"));
+  CHECK(harness.accessibility_tree().contains(
+      QStringLiteral("ListItem \"Mean sea level\"")));
 }
 
 TEST_CASE(
@@ -133,11 +179,9 @@ TEST_CASE("Space and Enter open the list; Escape closes it, the field focused",
   QuickHarness harness;
   static_cast<void>(load_controls(harness, datum_then_button));
   tab(harness);
-  for (const Qt::Key key : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter}) {
-    INFO("key " << key);
-    harness.press_key(
-        key, key == Qt::Key_Enter ? Qt::KeypadModifier : Qt::NoModifier,
-        key == Qt::Key_Space ? QStringLiteral(" ") : QStringLiteral("\r"));
+  for (const ActivationKey& key : activation_keys) {
+    INFO("key " << key.name);
+    press(harness, key);
     require_list_open(harness);
     harness.press_key(Qt::Key_Escape);
     CHECK(drive_until([&harness] { return not list_open(harness); }, 5s));
@@ -174,7 +218,7 @@ TEST_CASE("In the open list, Down highlights and Enter chooses, activated",
                   QStringLiteral("<b>NAVD88</b>"))
             ->isVisible());
   CHECK(accessible_description(*datum(harness)) ==
-        QStringLiteral("<b>NAVD88</b>"));
+        QStringLiteral("<b>NAVD88</b>, Mean lower low water"));
 }
 
 TEST_CASE("A click opens the list; a click on an option chooses it",
@@ -247,17 +291,19 @@ TEST_CASE("PickerField takes its colors from Tokens, list open, in both themes",
     CHECK(color_of(*text_item(*all[1], QStringLiteral("<b>NAVD88</b>"))) ==
           token_color(harness, "textPrimary"));
   }
-  // Open, the field is outlined.
-  CHECK(border_of(*part(*field, "background"))->property("color") ==
-        token_color(harness, "outlineStrong"));
 }
 
-TEST_CASE("A PickerField is outlined while hovered", "[ui][controls]") {
+TEST_CASE("A PickerField is outlined while hovered or focused",
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, datum_then_button));
   const QObject* const border = border_of(*part(*datum(harness), "background"));
   CHECK(border->property("color").value<QColor>().alpha() == 0);
   harness.hover(*datum(harness));
+  CHECK(border->property("color") == token_color(harness, "outlineStrong"));
+  harness.hover(QPointF{-1.0, -1.0});  // outside the window
+  CHECK(border->property("color").value<QColor>().alpha() == 0);
+  tab(harness);
   CHECK(border->property("color") == token_color(harness, "outlineStrong"));
 }
 
@@ -274,7 +320,7 @@ TEST_CASE("A disabled PickerField is skipped and ignores clicks",
   static_cast<void>(load_controls(harness, datum_then_button));
   check_disabled_is_skipped(harness, *datum(harness),
                             *item_named(harness, "after"));
-  CHECK_FALSE(list_open(harness));
+  CHECK_FALSE(list(harness)->property("visible").toBool());
 }
 
 TEST_CASE("PickerField is a control's height and a large enough target",

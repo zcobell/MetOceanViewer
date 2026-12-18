@@ -33,7 +33,7 @@ T.TabBar {
     // first.
     function move(step: int) {
         for (let offset = 1; offset < control.count; ++offset) {
-            const index = (control.currentIndex + step * offset + offset * control.count) % control.count;
+            const index = (control.currentIndex + step * offset + control.count) % control.count;
             const button = control.itemAt(index);
             if (button && button.enabled) {
                 // Keyboard focus, so the ring shows.

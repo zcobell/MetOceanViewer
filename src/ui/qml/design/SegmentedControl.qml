@@ -18,7 +18,9 @@ import QtQuick
 //
 // One option is always chosen: the first unless currentIndex says
 // otherwise. The group is one tab stop; the arrow keys choose the previous
-// or next option (ChoiceBar). The segments share the width equally.
+// or next option (ChoiceBar). The segments share the width equally. Every
+// option is enabled (the model holds labels only); disable the whole
+// control, or use a Rail, whose tabs can be disabled one by one.
 ChoiceBar {
     id: control
 

@@ -3,9 +3,10 @@
 
 // The house Rail and RailTab (src/ui/qml/design/Rail.qml, RailTab.qml;
 // docs/gui-design.md §6.4): the checklist for a composite, the tabs
-// stacked down the rail, the current one in the accent, and the badge.
-// SegmentedControl's test covers the ChoiceBar mechanics they share
-// (activated, a binding on currentIndex, focus before the index).
+// stacked down the rail, the current one in the accent, and the badge,
+// with the ChoiceBar mechanics a RailTab can show and a segment cannot: a
+// disabled member, the focus seen from the member. SegmentedControl's
+// test covers the rest they share (activated, a binding on currentIndex).
 
 #include <QList>
 #include <QObject>
@@ -20,7 +21,7 @@ using namespace mov::test;
 
 namespace {
 
-// Two tabs, the first current, counting the user's choices on the root,
+// Three tabs, the first current, counting the user's choices on the root,
 // then a button.
 const QByteArray rail_then_button = R"(
   Rail {
@@ -29,6 +30,7 @@ const QByteArray rail_then_button = R"(
     onActivated: parent.clicks += 1
     RailTab { glyph: Icons.database; text: "Data"; badge: 3 }
     RailTab { glyph: Icons.tune; text: "Query" }
+    RailTab { glyph: Icons.layers; text: "Layers" }
   }
   Button {
     objectName: "after"
@@ -43,7 +45,7 @@ QObject* rail(const QuickHarness& harness) {
 
 QList<QQuickItem*> tabs(const QuickHarness& harness) {
   QList<QQuickItem*> found = container_items(*rail(harness));
-  REQUIRE(found.size() == 2);
+  REQUIRE(found.size() == 3);
   return found;
 }
 
@@ -65,6 +67,7 @@ TEST_CASE("Rail is a named page tab list, the current tab selected",
         "  PageTabList \"Panels\"\n"
         "    PageTab \"Data\" checked selected\n"
         "    PageTab \"Query\"\n"
+        "    PageTab \"Layers\"\n"
         "  Button \"Apply\"\n");
 }
 
@@ -91,7 +94,52 @@ TEST_CASE("Space, Enter and a click choose a RailTab", "[ui][controls]") {
         "  PageTabList \"Panels\" focused\n"
         "    PageTab \"Data\"\n"
         "    PageTab \"Query\" focused checked selected\n"
+        "    PageTab \"Layers\"\n"
         "  Button \"Apply\"\n");
+}
+
+TEST_CASE("The arrows pass over a disabled RailTab, dimmed alone",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, rail_then_button));
+  const QList<QQuickItem*> all = tabs(harness);
+  all[1]->setEnabled(false);
+  tab(harness);
+  harness.press_key(Qt::Key_Down);
+  CHECK(all[2]->hasActiveFocus());
+  CHECK(rail(harness)->property("currentIndex").toInt() == 2);
+  harness.press_key(Qt::Key_Up);
+  CHECK(all[0]->hasActiveFocus());
+  CHECK(rail(harness)->property("currentIndex").toInt() == 0);
+  CHECK(all[1]->opacity() == token(harness, "disabledOpacity").toDouble());
+  CHECK(rail(harness)->property("opacity").toDouble() == 1.0);
+}
+
+TEST_CASE("An arrow gives a tab the keyboard focus before it makes it current",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  Rail {
+    objectName: "rail"
+    Accessible.name: "Panels"
+    RailTab { glyph: Icons.database; text: "Data" }
+    RailTab {
+      objectName: "query"
+      // What focus the tab had when it became current: none, focus from
+      // the keyboard (the arrow's), or other focus (the bar's, which
+      // follows a current index set first).
+      property string log: ""
+      glyph: Icons.tune
+      text: "Query"
+      onCheckedChanged: if (checked) log += !activeFocus ? "none;" : visualFocus ? "keyboard;" : "other;"
+    }
+  }
+)"));
+  tab(harness);
+  harness.press_key(Qt::Key_Down);
+  const QQuickItem* const query = item_named(harness, "query");
+  CHECK(query->hasActiveFocus());
+  CHECK(query->property("log").toString().toStdString() == "keyboard;");
 }
 
 TEST_CASE("A RailTab needs a glyph and a text", "[ui][controls]") {
@@ -169,7 +217,8 @@ TEST_CASE("A disabled Rail is skipped and ignores clicks", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, rail_then_button));
   check_disabled_is_skipped(harness, *item_named(harness, "rail"),
-                            *item_named(harness, "after"));
+                            *item_named(harness, "after"), tabs(harness)[1]);
+  CHECK(rail(harness)->property("currentIndex").toInt() == 0);
 }
 
 TEST_CASE("Rail stacks its tabs, each a rail tab's size", "[ui][controls]") {
@@ -182,10 +231,13 @@ TEST_CASE("Rail stacks its tabs, each a rail tab's size", "[ui][controls]") {
     check_target_size(*railTab);
   }
   const double gap = token(harness, "space1").toDouble();
-  CHECK(all[0]->mapToScene({}).x() == all[1]->mapToScene({}).x());
-  CHECK(all[1]->mapToScene({}).y() ==
-        all[0]->mapToScene({}).y() + all[0]->height() + gap);
+  for (qsizetype i = 1; i < all.size(); ++i) {
+    INFO("tab " << i);
+    CHECK(all[i]->mapToScene({}).x() == all[0]->mapToScene({}).x());
+    CHECK(all[i]->mapToScene({}).y() ==
+          all[i - 1]->mapToScene({}).y() + all[i - 1]->height() + gap);
+  }
   const QQuickItem* const group = item_named(harness, "rail");
   CHECK(group->width() == all[0]->width());
-  CHECK(group->height() == 2 * all[0]->height() + gap);
+  CHECK(group->height() == 3 * all[0]->height() + 2 * gap);
 }

@@ -10,11 +10,11 @@ import QtQuick.Templates as T
 //
 // Only the current button is a tab stop; the others take focus from a
 // click, and from the bar's arrow keys. A button keeps its tab stop while
-// it has the focus (Qt refuses to drop it then), so when currentIndex is
-// set from outside, the old button leaves the tab order once the focus
-// leaves it. Space, Enter and a click make it
-// current and emit the bar's `activated`. Disabled alone it is drawn at
-// Tokens.disabledOpacity; a disabled bar dims itself whole.
+// it has the focus (Qt refuses to drop it then); the bar moves the focus
+// to the new current button when currentIndex is set from outside. Space,
+// Enter and a click make it current and emit the bar's `activated`.
+// Disabled alone it is drawn at Tokens.disabledOpacity; a disabled bar
+// dims itself whole.
 T.TabButton {
     id: control
 
