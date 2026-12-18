@@ -8,7 +8,9 @@
 # SQLite, the bundled fonts, the packaged proj.db, netCDF; no window or GL)
 # and --self-test=render (one map frame drawn with GL; MOV_SMOKE_RENDER=0
 # skips it where there is no GL). It checks that the package carries the
-# license notices (the application's and the bundled fonts'). Then it runs
+# license notices (the application's and the bundled fonts'). The AppImage
+# also runs --self-test=keychain on a private Secret Service and must not
+# need libsecret (QtKeychain dlopen()s it). Then it runs
 # the packaged command-line tool, metocean-data, offline: --version, an
 # unknown command (its exit status must come through), the compiled-in NDBC
 # catalog, and a convert that needs the packaged proj.db.
@@ -78,6 +80,51 @@ self_tests() {
   fi
 }
 
+# --self-test=keychain of <command...> (a write, read and removal in the
+# platform keychain) on a private Secret Service
+# (tests/app/with_private_keyring.sh). Skipped, with a note, where that
+# script's tools are missing (exit 4: the bare Ubuntu 22.04 run); a failure
+# there instead when MOV_REQUIRE_PRIVATE_KEYRING=1.
+keychain_self_test() {
+  local status=0
+  echo "--- $* --self-test=keychain (private Secret Service)"
+  QT_QPA_PLATFORM=offscreen sh "${checkout}/tests/app/with_private_keyring.sh" "$@" --self-test=keychain \
+    >"${work}/self-test.log" 2>&1 || status=$?
+  cat "${work}/self-test.log"
+  if [[ ${status} -eq 4 ]]; then
+    echo "keychain self-test: skipped (no private Secret Service here)"
+    return
+  fi
+  [[ ${status} -eq 0 ]] || fail "--self-test=keychain failed (exit status ${status})"
+}
+
+# The AppImage's link to libsecret and GLib: QtKeychain dlopen()s the host's
+# libsecret, so the application must not need it (it starts where libsecret
+# is missing), and the AppDir must carry neither libsecret nor GLib (an older
+# bundled GLib breaks the host's libsecret; packaging/linux/appimage.cmake).
+check_keychain_libraries() {
+  (cd "${work}" && "${package}" --appimage-extract 'usr/bin/metoceanviewer' >/dev/null) ||
+    fail "--appimage-extract of usr/bin/metoceanviewer failed"
+  if command -v readelf >/dev/null; then
+    if readelf -d "${work}/squashfs-root/usr/bin/metoceanviewer" | grep -q 'NEEDED.*libsecret'; then
+      fail "metoceanviewer has libsecret as NEEDED: it must be dlopen()ed only"
+    fi
+    echo "libsecret: not NEEDED by metoceanviewer"
+  else
+    echo "libsecret: NEEDED not checked (no readelf)"
+  fi
+  local pattern found
+  local libraries=('usr/lib/libsecret*' 'usr/lib/libglib*' 'usr/lib/libgobject*' 'usr/lib/libgio*')
+  for pattern in "${libraries[@]}"; do
+    # A pattern that matches nothing is no error here.
+    (cd "${work}" && "${package}" --appimage-extract "${pattern}" >/dev/null) || true
+  done
+  # shellcheck disable=SC2048  # unquoted on purpose: the patterns are globs
+  found="$(cd "${work}/squashfs-root" && ls ${libraries[*]} 2>/dev/null | tr '\n' ' ' || true)"
+  [[ -z ${found} ]] || fail "the AppDir carries ${found}: libsecret and GLib must come from the host"
+  echo "AppDir libsecret/GLib: none"
+}
+
 # A path the program understands: Windows programs need a Windows path, and
 # the installer case turns off Git Bash's own conversion (MSYS_NO_PATHCONV).
 native_path() {
@@ -89,12 +136,15 @@ native_path() {
 }
 
 # The notices a package must carry in its license directory <docdir>
-# (docs/packaging.md, Notices): the application's license, and the bundled
-# fonts' notices exactly as packaging/licenses/fonts/ in this checkout has
-# them (cmake/Packaging.cmake installs them).
+# (docs/packaging.md, Notices): the application's license, QtKeychain's
+# (static in the binary; its port's notice), and the bundled fonts' notices
+# exactly as packaging/licenses/fonts/ in this checkout has them
+# (cmake/Packaging.cmake installs them).
 check_notices() {
   local notice
   [[ -s "$1/LICENSE" ]] || fail "no LICENSE in the package's license directory ($1)"
+  [[ -s "$1/third-party/qtkeychain.txt" ]] ||
+    fail "no third-party/qtkeychain.txt in the package's license directory ($1)"
   for notice in README.txt Inter-OFL-1.1.txt MaterialSymbols-Apache-2.0.txt; do
     cmp -s "${font_notices}/${notice}" "$1/third-party/fonts/${notice}" ||
       fail "third-party/fonts/${notice} in the package ($1) is missing or differs from ${font_notices}"
@@ -181,6 +231,8 @@ case "${package}" in
       fail "no display and no xvfb-run: cannot test the xcb platform"
     fi
     QT_QPA_PLATFORM=offscreen run_self_test --self-test "${package}"
+    keychain_self_test "${package}"
+    check_keychain_libraries
     # Only the license directory (the runtime takes one pattern).
     (cd "${work}" && "${package}" --appimage-extract 'usr/share/doc/metoceanviewer/*' >/dev/null) ||
       fail "--appimage-extract of usr/share/doc/metoceanviewer failed"

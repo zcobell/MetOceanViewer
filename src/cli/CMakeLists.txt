@@ -22,7 +22,6 @@ mov_add_module(
         fetched.cpp
         help.cpp
         hwm_stats_command.cpp
-        key_file.cpp
         network_args.cpp
         run.cpp
         selection.cpp

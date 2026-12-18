@@ -15,6 +15,7 @@
 
 #include <QModelIndex>
 #include <QObject>
+#include <QString>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -26,9 +27,12 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
+#include "fake_keychain.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/detail/keychain.hpp"
+#include "mov/app/secret_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/core/station.hpp"
@@ -36,14 +40,19 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
 
 namespace {
 
 using namespace std::chrono_literals;
 using mov::app::CatalogStartup;
+using mov::app::detail::KeychainAnswer;
+using mov::app::detail::KeychainStatus;
+using mov::app::detail::Secret;
 using mov::providers::ApiKey;
 using mov::providers::Network;
 using mov::test::app::AppStateRig;
@@ -54,6 +63,8 @@ using mov::test::app::RefreshRig;
 using mov::test::app::Usgs;
 using mov::test::providers::FakeResponse;
 using mov::test::providers::Hang;
+using Mode = mov::test::FakeKeychainState::Mode;
+using mov::test::FakeKeychainState;
 using mov::test::providers::HttpRequest;
 
 /// After every snapshot (generated December 2026) by more than 30 days:
@@ -98,6 +109,33 @@ ApiKey key(std::string_view text) {
   REQUIRE(k.has_value());
   return *std::move(k);
 }
+
+Secret secret(std::string_view text) {
+  auto made = Secret::make(text);
+  REQUIRE(made.has_value());
+  return *std::move(made);
+}
+
+/// The application's key step (stored_usgs_key) over a SecretStore whose
+/// keychain is a fake, with its own timers for the bound. Declared before
+/// the StartupRig, as the composition root holds the read before the state.
+struct StoredKey {
+  explicit StoredKey(Mode mode)
+      : keychain{std::make_shared<FakeKeychainState>(mode)},
+        store{{.keychain = std::make_unique<mov::test::FakeKeychain>(keychain),
+               .fallback_dir = dir / "secrets"}} {}
+
+  [[nodiscard]] mov::app::UsgsKeyStep step() {
+    return mov::app::stored_usgs_key(store, timers, context, load);
+  }
+
+  mov::test::ScratchDir dir;
+  mov::test::ManualTime timers{later};
+  std::shared_ptr<FakeKeychainState> keychain;
+  mov::app::SecretStore store;
+  QObject context;
+  std::optional<mov::app::UsgsKeyLoad> load;
+};
 
 /// The loop runs for a while and `ready` stays false.
 bool stays_unready(const CatalogStartup& startup) {
@@ -189,16 +227,26 @@ TEST_CASE("a second start() does nothing", "[app][startup][.]") {
   CHECK(rig.requests_at_install.size() == 3);
 }
 
-TEST_CASE("a key that comes after the gate is applied from then on",
-          "[app][startup][.]") {
-  // Decision 95: the step ended (its bound, W-K's) without a key; the
-  // keychain answers later. Requests made before carry no key; requests
-  // made after do.
-  const HeldKeyStep key_step;
-  StartupRig rig{hang, key_step.step()};
+TEST_CASE(
+    "a keychain that answers after the bound: its key is applied from then on",
+    "[app][startup][.]") {
+  // Decision 95: the read outlives its 5 s bound and the gate opens without
+  // a key; the keychain answers later. Requests made before carry no key;
+  // requests made after do. The step is the application's
+  // (stored_usgs_key over a SecretStore, usgs_key_sink).
+  StoredKey stored{Mode::hang};
+  StartupRig rig{hang, stored.step()};
   rig.startup.start();
-  key_step.end();
-  REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s));
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.all_installed() and stored.keychain->held() == 1; },
+      60s));
+  CHECK(stays_unready(rig.startup));
+  stored.timers.advance(mov::app::startup_usgs_key_bound);
+  REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 30s));
+  REQUIRE(stored.load.has_value());
+  const auto ended = mov::test::drive(stored.load->ended, 10s);
+  REQUIRE(ended.has_value());
+  CHECK(std::holds_alternative<mov::app::UsgsKeyTimedOut>(*ended));
   const auto usgs_requests = [&rig] {
     std::vector<const HttpRequest*> out;
     for (const HttpRequest& r : rig.fake.log->requests) {
@@ -216,8 +264,10 @@ TEST_CASE("a key that comes after the gate is applied from then on",
     CHECK(not r->api_key.has_value());
   }
 
-  const ApiKey late = key("late-key");
-  key_step.give(late);
+  stored.keychain->answer_held(KeychainAnswer{.status = KeychainStatus::ok,
+                                              .secret = secret("late-key")});
+  REQUIRE(mov::test::drive_until(
+      [&] { return stored.load->answer.isFinished(); }, 30s));
   // A new refresh of USGS after the key: cancel the hanging one, then ask.
   rig.refresher.cancel();
   REQUIRE(mov::test::drive_until(
@@ -232,28 +282,30 @@ TEST_CASE("a key that comes after the gate is applied from then on",
     if (i < before) {
       CHECK(not after[i]->api_key.has_value());
     } else {
-      CHECK(after[i]->api_key == late);
+      CHECK(after[i]->api_key == key("late-key"));
     }
   }
   rig.refresher.cancel();
 }
 
-TEST_CASE("a key found before the gate reaches the Network first",
+TEST_CASE("a key in the keychain reaches the Network before the gate",
           "[app][startup][.]") {
-  const ApiKey stored = key("stored-key");
-  StartupRig rig{offline, [&stored](const mov::app::UsgsKeySink& on_key) {
-                   on_key(stored);
-                   return mov::app::no_usgs_key(on_key);
-                 }};
+  StoredKey stored{Mode::working};
+  stored.keychain->put(QStringLiteral("usgs-api-key"), secret("stored-key"));
+  StartupRig rig{offline, stored.step()};
   rig.startup.start();
   REQUIRE(mov::test::drive_until([&] { return rig.startup.is_ready(); }, 60s));
+  REQUIRE(stored.load.has_value());
+  const auto ended = mov::test::drive(stored.load->ended, 10s);
+  REQUIRE(ended.has_value());
+  CHECK(mov::app::usgs_key_of(*ended) == key("stored-key"));
   REQUIRE(mov::test::drive_until(
       [&] { return not rig.refresher.state<Usgs>().running; }, 60s));
   std::size_t usgs_requests = 0;
   for (const HttpRequest& r : rig.fake.log->requests) {
     if (r.origin == mov::fetch::Origin::usgs) {
       ++usgs_requests;
-      CHECK(r.api_key == stored);
+      CHECK(r.api_key == key("stored-key"));
     } else {
       CHECK(not r.api_key.has_value());
     }
@@ -314,7 +366,7 @@ TEST_CASE(
     "a transport that never answers: the layers appear, and quitting "
     "with the refreshes in flight is clean",
     "[app][startup][.]") {
-  const HeldKeyStep key_step;  // its bound passes: W-K ends the step
+  const HeldKeyStep key_step;  // ends when the test says
   AppStateRig rig{hang, key_step.step(), later};
   mov::app::StationLayers& layers = *rig.state->stationLayers();
   rig.state->catalog_startup().start();

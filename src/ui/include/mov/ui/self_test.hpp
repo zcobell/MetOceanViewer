@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <QObject>
 #include <QStringList>
 #include <cstdint>
 #include <expected>
@@ -17,9 +18,10 @@ class CompositionRoot;
 struct FontRegistration;
 
 enum class SelfTestMode : std::uint8_t {
-  none,    // no self-test: start the application
-  basic,   // --self-test: no window, no GL, no network
-  render,  // --self-test=render: basic, then one map frame drawn with GL
+  none,      // no self-test: start the application
+  basic,     // --self-test: no window, no GL, no network
+  render,    // --self-test=render: basic, then one map frame drawn with GL
+  keychain,  // --self-test=keychain: basic, then the platform keychain
 };
 
 /// The self-test the command line asks for.
@@ -62,5 +64,17 @@ void attach_parent_console();
 /// did not load (reported already).
 [[nodiscard]] bool start_render_self_test(CompositionRoot& root,
                                           std::ostream& out);
+
+/// --self-test=keychain: from the event loop, writes a test key to the
+/// platform keychain under the service
+/// "io.github.zcobell.metoceanviewer.tests" (never the application's
+/// entries), reads it back and removes it, through SecretStore. Reports
+/// each step to `out` and ends the event loop with exit code 0 when all
+/// three answered within 20 s from the keychain itself, 1 otherwise (the
+/// plain-text fallback is a failure: QtKeychain found no backend, e.g.
+/// libsecret did not load). `context` owns the steps. Needs a keychain that
+/// answers without a prompt (packaging/smoke-test.sh runs it on a private
+/// Secret Service, tests/app/with_private_keyring.sh).
+void start_keychain_self_test(QObject& context, std::ostream& out);
 
 }  // namespace mov::ui

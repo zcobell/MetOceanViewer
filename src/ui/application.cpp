@@ -23,6 +23,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/usgs_key.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/color_scheme.hpp"
 #include "mov/ui/fonts.hpp"
@@ -41,8 +42,9 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .settings_writer = services_.settings_writer(),
           .catalogs = services_.catalogs(),
           .network = services_.network(),
-          // Until the keychain (W-K) joins AppServices.
-          .usgs_key_step = app::no_usgs_key,
+          .usgs_key_step = app::stored_usgs_key(
+              services_.secrets(), services_.timer_source(), usgs_key_context_,
+              usgs_key_load_),
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
@@ -102,6 +104,11 @@ namespace {
   }
   if (mode == SelfTestMode::basic) {
     return EXIT_SUCCESS;
+  }
+  if (mode == SelfTestMode::keychain) {
+    QObject context;
+    start_keychain_self_test(context, std::cout);
+    return run_event_loop();
   }
   // Not the user's settings or catalog cache: a directory of its own.
   const QTemporaryDir scratch;

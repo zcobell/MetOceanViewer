@@ -144,6 +144,8 @@ RUN apt-get update \
         xvfb \
         # MapLibre Native (vcpkg port maplibre-native-qt) links the system zlib.
         zlib1g-dev \
+        # QtKeychain (vcpkg port qtkeychain) builds against libsecret.
+        libsecret-1-dev \
     && rm -rf /var/lib/apt/lists/*
 
 RUN locale-gen de_DE.UTF-8 \

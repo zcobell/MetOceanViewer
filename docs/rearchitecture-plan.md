@@ -887,6 +887,10 @@ style A). The mockups are not in the repository.
     have their OKLab lightness adjusted until the test passes; the table in §6.1 is accepted
     as it stands. The dark theme's `accent` is darkened (`#2676d8`) and keeps white text on
     it, rather than keeping A2's `#4c9aff` with dark text.
+97. **A control's own boundary meets 3:1 (decided 2026-12-17, G4a).** The outline of an
+    unchecked check box, an off switch and an unselected chip is darkened until it reaches
+    3:1 against the surface behind it (WCAG SC 1.4.11), and the contrast test checks it.
+    Dividers and card borders keep A2's lighter outline.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

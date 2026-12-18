@@ -128,14 +128,14 @@ struct RefreshRig {
 };
 
 /// A key step the test drives (mov/app/usgs_key.hpp): it ends when the
-/// test says, or never; the test hands a key to its sink whenever.
+/// test says, or never. (A key through the sink: the application's step
+/// over a fake keychain, test_catalog_startup.cpp's StoredKey.)
 class HeldKeyStep {
  public:
   HeldKeyStep() { promise_->start(); }
 
   [[nodiscard]] mov::app::UsgsKeyStep step() const {
-    return [promise = promise_, sink = sink_](mov::app::UsgsKeySink on_key) {
-      *sink = std::move(on_key);
+    return [promise = promise_](const mov::app::UsgsKeySink& /*on_key*/) {
       return promise->future();
     };
   }
@@ -151,16 +151,9 @@ class HeldKeyStep {
     promise_->future().cancel();
     promise_->finish();
   }
-  /// The keychain finds `key`: through the sink the startup gave the step.
-  void give(mov::providers::ApiKey key) const {
-    REQUIRE(*sink_ != nullptr);
-    (*sink_)(std::move(key));
-  }
 
  private:
   std::shared_ptr<QPromise<void>> promise_ = std::make_shared<QPromise<void>>();
-  std::shared_ptr<mov::app::UsgsKeySink> sink_ =
-      std::make_shared<mov::app::UsgsKeySink>();
 };
 
 /// An AppState over a RefreshRig's services (its own toasts, layers and

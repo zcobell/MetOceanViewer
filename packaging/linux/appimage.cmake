@@ -15,7 +15,8 @@
 #   3. deploy: linuxdeploy with the Qt plugin bundles Qt, the QML imports and
 #      the system libraries outside its exclude list (no AppImage yet, so the
 #      next steps see the complete AppDir);
-#   4. check the complete AppDir: the glibc floor (plan §6.24), no
+#   4. remove the GLib the Qt plugin bundles (the host's is used), then
+#      check the complete AppDir: the glibc floor (plan §6.24), no
 #      GLIBC_PRIVATE, no absolute RUNPATH, libgcc_s's floor, and a license
 #      for every Ubuntu library linuxdeploy bundled;
 #   5. bundle libstdc++ (after checking that it has the symbol versions the
@@ -166,12 +167,29 @@ set(ENV{QML_SOURCES_PATHS} "${CPACK_MOV_QML_SOURCES}")
 # links; offscreen runs the self-test headless.
 set(ENV{EXTRA_QT_MODULES} "svg")
 set(ENV{EXTRA_PLATFORM_PLUGINS} "libqoffscreen.so")
+# GLib comes from the host, never the AppDir. QtKeychain dlopen()s the host's
+# libsecret, which needs the host's libgio, which needs a GLib at least as new
+# as itself: an older bundled GLib (22.04's) loaded first makes that dlopen()
+# fail (undefined symbols), so the keychain fails on every newer system.
+# GLib keeps its ABI, so the host's (any system at the glibc floor has 2.72
+# or newer) serves Qt and QtKeychain as well.
+set(host_glib
+    libglib-2.0.so*
+    libgobject-2.0.so*
+    libgio-2.0.so*
+    libgmodule-2.0.so*
+    libgthread-2.0.so*
+)
+set(exclude_args "")
+foreach(pattern IN LISTS host_glib)
+    list(APPEND exclude_args "--exclude-library=${pattern}")
+endforeach()
 set(desktop_file "${appdir}/usr/share/applications/${CPACK_MOV_APP_ID}.desktop")
 set(icon_file "${appdir}/usr/share/icons/hicolor/256x256/apps/${CPACK_MOV_APP_ID}.png")
 execute_process(
     COMMAND
         "${linuxdeploy}" --appdir "${appdir}" --executable "${executable}" ${tool_args} --desktop-file "${desktop_file}"
-        --icon-file "${icon_file}" --deploy-deps-only "${appdir}/usr/plugins/geoservices" --plugin qt
+        --icon-file "${icon_file}" --deploy-deps-only "${appdir}/usr/plugins/geoservices" ${exclude_args} --plugin qt
     WORKING_DIRECTORY "${CPACK_TOPLEVEL_DIRECTORY}"
     COMMAND_ERROR_IS_FATAL ANY
 )
@@ -213,6 +231,54 @@ function(mov_highest_version family files out_var where_var)
     set(${where_var} "${where}" PARENT_SCOPE)
 endfunction()
 
+# Removes the bundled library <file> and its Ubuntu package's copyright
+# notice (no other bundled library comes from those packages).
+function(mov_unbundle file)
+    get_filename_component(name "${file}" NAME)
+    execute_process(
+        COMMAND dpkg-query --search "*/${name}"
+        OUTPUT_VARIABLE owners
+        RESULT_VARIABLE status
+        OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+    if(status EQUAL 0 AND owners MATCHES "^([^:,]+)")
+        file(REMOVE_RECURSE "${appdir}/usr/share/doc/${CMAKE_MATCH_1}")
+    endif()
+    message(STATUS "Not bundling ${name}: the host's is used")
+    file(REMOVE "${file}")
+endfunction()
+
+# GLib comes from the host (step 3). linuxdeploy skips it, but the Qt plugin
+# deploys its plugins' libraries itself and bundles it anyway: remove it, then
+# the libraries only it needed (22.04's GLib needs libpcre, GObject libffi)
+# unless another bundled file names them.
+foreach(pattern IN LISTS host_glib)
+    file(GLOB found LIST_DIRECTORIES false "${appdir}/usr/lib/${pattern}")
+    foreach(file IN LISTS found)
+        mov_unbundle("${file}")
+    endforeach()
+endforeach()
+mov_elf_files("${appdir}/usr" binaries)
+foreach(name IN ITEMS libpcre.so.3 libffi.so.8)
+    set(library "${appdir}/usr/lib/${name}")
+    if(NOT EXISTS "${library}")
+        continue()
+    endif()
+    string(REPLACE "." "\\." name_regex "${name}")
+    set(named FALSE)
+    foreach(file IN LISTS binaries)
+        if(NOT file STREQUAL library AND EXISTS "${file}")
+            file(STRINGS "${file}" hits REGEX "^${name_regex}$" LIMIT_COUNT 1)
+            if(hits)
+                set(named TRUE)
+                break()
+            endif()
+        endif()
+    endforeach()
+    if(NOT named)
+        mov_unbundle("${library}")
+    endif()
+endforeach()
 mov_elf_files("${appdir}/usr" binaries)
 
 # glibc: nothing may need a newer one than the oldest supported system's, nor
@@ -372,13 +438,21 @@ configure_file(
 
 # --- 6. The AppImage -------------------------------------------------------------
 
+# linuxdeploy deploys the AppDir's dependencies again here: the exclusions
+# keep it from bundling GLib anew (step 4 removed it).
 execute_process(
-    COMMAND "${linuxdeploy}" --appdir "${appdir}" --output appimage
+    COMMAND "${linuxdeploy}" --appdir "${appdir}" ${exclude_args} --output appimage
     WORKING_DIRECTORY "${CPACK_TOPLEVEL_DIRECTORY}"
     COMMAND_ERROR_IS_FATAL ANY
 )
 if(NOT EXISTS "${output}")
     message(FATAL_ERROR "linuxdeploy did not write ${output}")
 endif()
+foreach(pattern IN LISTS host_glib)
+    file(GLOB bundled_glib LIST_DIRECTORIES false "${appdir}/usr/lib/${pattern}")
+    if(bundled_glib)
+        message(FATAL_ERROR "The AppImage bundles ${bundled_glib}: GLib must come from the host")
+    endif()
+endforeach()
 
 set(CPACK_EXTERNAL_BUILT_PACKAGES "${output}" "${ubuntu_sources}")
