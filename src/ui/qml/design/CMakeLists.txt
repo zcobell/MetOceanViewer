@@ -20,9 +20,10 @@ set_source_files_properties(Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYP
 set_source_files_properties(
     ChoiceBar.qml
     ChoiceButton.qml
+    Divider.qml
     FieldBackground.qml
     IndicatorLabel.qml
-    PopupSurface.qml
+    RaisedSurface.qml
     RowBackground.qml
     StateLayer.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE
@@ -47,6 +48,8 @@ qt_add_qml_module(
         ChoiceBar.qml
         ChoiceButton.qml
         Chip.qml
+        DialogFrame.qml
+        Divider.qml
         Elevation.qml
         FieldBackground.qml
         FocusRing.qml
@@ -57,17 +60,19 @@ qt_add_qml_module(
         Menu.qml
         MenuRow.qml
         MenuSeparator.qml
+        ModalHost.qml
         NumberLabel.qml
         PickerField.qml
-        PopupSurface.qml
         Rail.qml
         RailTab.qml
+        RaisedSurface.qml
         RowBackground.qml
         SearchField.qml
         SegmentedControl.qml
         StateLayer.qml
         TextField.qml
         TextLabel.qml
+        Toast.qml
         Toggle.qml
         Tokens.qml
         ToolTip.qml

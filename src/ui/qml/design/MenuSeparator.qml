@@ -14,8 +14,5 @@ T.MenuSeparator {
     horizontalPadding: Tokens.space2
     verticalPadding: Tokens.space1
 
-    contentItem: Rectangle {
-        implicitHeight: Tokens.outlineWidth
-        color: Tokens.divider
-    }
+    contentItem: Divider {}
 }

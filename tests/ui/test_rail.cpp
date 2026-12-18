@@ -143,22 +143,8 @@ TEST_CASE("An arrow gives a tab the keyboard focus before it makes it current",
 }
 
 TEST_CASE("A RailTab needs a glyph and a text", "[ui][controls]") {
-  SECTION("no text") {
-    QuickHarness harness;
-    const auto loaded = harness.load_source(
-        "import QtQuick\nimport MetOceanViewer.Design\n"
-        "Rail { RailTab { glyph: Icons.tune } }\n");
-    REQUIRE_FALSE(loaded.has_value());
-    CHECK(loaded.error().contains(QStringLiteral("text")));
-  }
-  SECTION("no glyph") {
-    QuickHarness harness;
-    const auto loaded = harness.load_source(
-        "import QtQuick\nimport MetOceanViewer.Design\n"
-        "Rail { RailTab { text: \"Query\" } }\n");
-    REQUIRE_FALSE(loaded.has_value());
-    CHECK(loaded.error().contains(QStringLiteral("glyph")));
-  }
+  check_requires(R"(RailTab { glyph: Icons.tune })", "text");
+  check_requires(R"(RailTab { text: "Query" })", "glyph");
 }
 
 TEST_CASE("A RailTab shows hover and press in its icon's color",

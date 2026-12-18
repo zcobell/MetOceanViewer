@@ -5,7 +5,8 @@
 
 // What every house control's test checks (docs/gui-design.md §6.4, the
 // checklist; §8): the controls under test in a QuickHarness, keys and
-// clicks sent to them, their focus ring, their colors against Tokens.
+// clicks sent to them, their focus ring, their colors against Tokens, the
+// popups they open and what they announce.
 // The lookups return pointers, never null (the test stops first): GCC
 // warns of a dangling reference bound to a result whose arguments include
 // a temporary.
@@ -16,6 +17,7 @@
 #include <QColor>
 #include <QList>
 #include <QMetaObject>
+#include <QMetaProperty>
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
@@ -24,11 +26,14 @@
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cstddef>
 #include <utility>
+#include <vector>
 
 #include "mov/test/design.hpp"
 #include "mov/test/plain_text.hpp"
+#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 
 namespace mov::test {
@@ -37,14 +42,26 @@ namespace mov::test {
 /// SC 2.5.8).
 inline constexpr double minimum_target = 24.0;
 
+/// The root Item load_controls makes, in pixels.
+struct RootSize {
+  int width = 400;
+  int height = 200;
+};
+
+/// The imports of every QML source the checklist loads.
+inline constexpr const char* design_imports =
+    "import QtQuick\nimport MetOceanViewer.Design\n";
+
 /// Loads `body`, QML that uses the design module, as the children of a
-/// 400 × 200 root Item with a `clicks` counter for the controls to bump,
+/// root Item of `size` with a `clicks` counter for the controls to bump,
 /// shows it and returns the root.
-inline QObject* load_controls(QuickHarness& harness, const QByteArray& body) {
-  QObject* const root = &require_loaded(harness.load_source(
-      "import QtQuick\nimport MetOceanViewer.Design\n"
-      "Item {\n  width: 400\n  height: 200\n  property int clicks: 0\n" +
-      body + "\n}\n"));
+inline QObject* load_controls(QuickHarness& harness, const QByteArray& body,
+                              RootSize size = {}) {
+  QObject* const root = &require_loaded(
+      harness.load_source(QByteArray{design_imports} +
+                          "Item {\n  width: " + QByteArray::number(size.width) +
+                          "\n  height: " + QByteArray::number(size.height) +
+                          "\n  property int clicks: 0\n" + body + "\n}\n"));
   REQUIRE(harness.show());
   return root;
 }
@@ -60,6 +77,18 @@ inline QQuickItem* item_named(const QuickHarness& harness, const char* name) {
   INFO("item " << name);
   REQUIRE(item != nullptr);
   return item;
+}
+
+/// Checklist item 3: `element` (QML of the design module, such as
+/// `ModalHost {}`) does not load without its required `property`, which
+/// names it to screen readers.
+inline void check_requires(const QByteArray& element, const char* property) {
+  QuickHarness harness;
+  const auto loaded = harness.load_source(QByteArray{design_imports} +
+                                          "Item { " + element + " }\n");
+  INFO("required " << property);
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(loaded.error().contains(QString::fromLatin1(property)));
 }
 
 /// Whether `control`'s FocusRing shows.
@@ -367,5 +396,119 @@ inline void check_one_tab_stop_with_arrows(QuickHarness& harness,
   backtab(harness);
   expect_on(last);
 }
+
+/// The popup (a ModalHost, a DialogFrame, a ToolTip) named `name` among
+/// the root's QObject children.
+inline QObject* popup_named(const QuickHarness& harness, const char* name) {
+  QObject* const popup = harness.find_object(QString::fromLatin1(name));
+  INFO("popup " << name);
+  REQUIRE(popup != nullptr);
+  return popup;
+}
+
+/// Whether `popup` is open, its enter transition done.
+inline bool is_open(const QObject& popup) {
+  return popup.property("opened").toBool();
+}
+
+/// Waits until `popup` has opened, its enter transition done.
+[[nodiscard]] inline bool wait_until_opened(const QObject& popup) {
+  using namespace std::chrono_literals;
+  return drive_until([&popup] { return is_open(popup); }, 5s);
+}
+
+/// Waits until `popup` has closed, its exit transition done.
+[[nodiscard]] inline bool wait_until_closed(const QObject& popup) {
+  using namespace std::chrono_literals;
+  return drive_until(
+      [&popup] { return not popup.property("visible").toBool(); }, 5s);
+}
+
+/// Opens `popup` (its open()) and waits until it is open.
+inline void open_popup(QObject& popup) {
+  REQUIRE(QMetaObject::invokeMethod(&popup, "open"));
+  REQUIRE(wait_until_opened(popup));
+}
+
+/// Opens `popup` from the keyboard: Tab until `opener` has the focus (at
+/// most ten times), then Space, which opens it; waits until it is open.
+inline void open_from_keyboard(QuickHarness& harness, const QQuickItem& opener,
+                               const QObject& popup) {
+  for (int tabs = 0; tabs < 10 and not opener.hasActiveFocus(); ++tabs) {
+    tab(harness);
+  }
+  REQUIRE(opener.hasActiveFocus());
+  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  REQUIRE(wait_until_opened(popup));
+}
+
+/// `popup` (open) is drawn inside the harness's window, never in a window
+/// of its own: `popupType` is Popup.Item, and its content is in the
+/// window, so the map's window draws it under the same scrim on every
+/// platform.
+inline void check_drawn_in_window(const QuickHarness& harness,
+                                  const QObject& popup) {
+  const QMetaObject& meta = *popup.metaObject();
+  const QMetaProperty type = meta.property(meta.indexOfProperty("popupType"));
+  REQUIRE(type.isValid());
+  CHECK(QByteArray{type.enumerator().valueToKey(
+            type.read(&popup).toULongLong())} == "Item");
+  CHECK(part(popup, "contentItem")->window() == &harness.window());
+}
+
+/// The face of the raised surface (RaisedSurface) that is `control`'s
+/// background: what carries its color, radius and outline.
+inline QQuickItem* face_of(const QObject& control) {
+  auto* const face = part(control, "background")
+                         ->findChild<QQuickItem*>(QStringLiteral("face"));
+  REQUIRE(face != nullptr);
+  return face;
+}
+
+/// What Accessible.announce told screen readers while it lived (checklist
+/// item 10), caught by QAccessible's update handler, which it replaces
+/// meanwhile. One at a time.
+class Announcements {
+ public:
+  struct Heard {
+    QString message;
+    QAccessible::AnnouncementPoliteness politeness;
+  };
+
+  Announcements() {
+    REQUIRE(current_ == nullptr);
+    current_ = this;
+    previous_ = QAccessible::installUpdateHandler(&Announcements::record);
+  }
+  Announcements(const Announcements&) = delete;
+  Announcements& operator=(const Announcements&) = delete;
+  Announcements(Announcements&&) = delete;
+  Announcements& operator=(Announcements&&) = delete;
+  ~Announcements() {
+    QAccessible::installUpdateHandler(previous_);
+    current_ = nullptr;
+  }
+
+  /// The announcements in the order they were made.
+  [[nodiscard]] const std::vector<Heard>& heard() const noexcept {
+    return heard_;
+  }
+
+ private:
+  static void record(QAccessibleEvent* event) {
+    if (current_ == nullptr or event->type() != QAccessible::Announcement) {
+      return;
+    }
+    if (const auto* const announcement =
+            dynamic_cast<const QAccessibleAnnouncementEvent*>(event)) {
+      current_->heard_.push_back({.message = announcement->message(),
+                                  .politeness = announcement->politeness()});
+    }
+  }
+
+  inline static Announcements* current_ = nullptr;
+  QAccessible::UpdateHandler previous_ = nullptr;
+  std::vector<Heard> heard_;
+};
 
 }  // namespace mov::test

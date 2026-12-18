@@ -58,10 +58,6 @@ QObject* list(const QuickHarness& harness) {
   return popup;
 }
 
-bool list_open(const QuickHarness& harness) {
-  return list(harness)->property("opened").toBool();
-}
-
 /// The option `index` of the list, or null while the list has not made it.
 QQuickItem* option_at(const QuickHarness& harness, int index) {
   QQuickItem* const view = part(*list(harness), "contentItem");
@@ -76,13 +72,13 @@ int option_count(const QuickHarness& harness) {
   return datum(harness)->property("count").toInt();
 }
 
-/// Waits for the list to open and lay out its options, which it makes
-/// once it has its size, in the next frame.
+/// Waits for the list to open, then for its options, which it makes once
+/// it has its size, in the next frame.
 void require_list_open(const QuickHarness& harness) {
+  REQUIRE(wait_until_opened(*list(harness)));
   REQUIRE(drive_until(
       [&harness] {
-        return list_open(harness) and
-               option_at(harness, option_count(harness) - 1) != nullptr;
+        return option_at(harness, option_count(harness) - 1) != nullptr;
       },
       5s));
 }
@@ -184,7 +180,7 @@ TEST_CASE("Space and Enter open the list; Escape closes it, the field focused",
     press(harness, key);
     require_list_open(harness);
     harness.press_key(Qt::Key_Escape);
-    CHECK(drive_until([&harness] { return not list_open(harness); }, 5s));
+    CHECK(wait_until_closed(*list(harness)));
     CHECK(datum(harness)->hasActiveFocus());
     CHECK(current_index(harness) == 0);
   }
@@ -208,7 +204,7 @@ TEST_CASE("In the open list, Down highlights and Enter chooses, activated",
   CHECK_FALSE(focus_ring_shown(*all[0]));
   CHECK(current_index(harness) == 0);
   harness.press_key(Qt::Key_Return, Qt::NoModifier, QStringLiteral("\r"));
-  CHECK(drive_until([&harness] { return not list_open(harness); }, 5s));
+  CHECK(wait_until_closed(*list(harness)));
   CHECK(current_index(harness) == 1);
   CHECK(clicks(*root) == 1);
   CHECK(root->property("lastActivated").toInt() == 1);
@@ -227,6 +223,7 @@ TEST_CASE("A click opens the list; a click on an option chooses it",
   const QObject* const root = load_controls(harness, datum_then_button);
   harness.click(*datum(harness));
   require_list_open(harness);
+  check_drawn_in_window(harness, *list(harness));
   // Every option is there, not only the current one.
   CHECK(harness.accessibility_tree().contains(
       QStringLiteral("ListItem \"MSL\"")));
@@ -236,7 +233,7 @@ TEST_CASE("A click opens the list; a click on an option chooses it",
   CHECK(options(harness)[2]->property("highlighted").toBool());
   CHECK_FALSE(focus_ring_shown(*options(harness)[2]));
   harness.click(*options(harness)[2]);
-  CHECK(drive_until([&harness] { return not list_open(harness); }, 5s));
+  CHECK(wait_until_closed(*list(harness)));
   CHECK(current_index(harness) == 2);
   CHECK(root->property("lastActivated").toInt() == 2);
 }
@@ -251,7 +248,7 @@ TEST_CASE("Closed, Down and Up choose the next and previous value",
   harness.press_key(Qt::Key_Up);
   CHECK(current_index(harness) == 0);
   CHECK(clicks(*root) == 2);
-  CHECK_FALSE(list_open(harness));
+  CHECK_FALSE(is_open(*list(harness)));
 }
 
 TEST_CASE("PickerField takes its colors from Tokens, list open, in both themes",
@@ -262,10 +259,7 @@ TEST_CASE("PickerField takes its colors from Tokens, list open, in both themes",
   harness.click(*field);
   require_list_open(harness);
   const QList<QQuickItem*> all = options(harness);
-  const QQuickItem* const face =
-      part(*list(harness), "background")
-          ->findChild<QQuickItem*>(QStringLiteral("face"));
-  REQUIRE(face != nullptr);
+  const QQuickItem* const face = face_of(*list(harness));
   for (const bool dark : {false, true}) {
     INFO((dark ? "dark" : "light"));
     set_token_input(harness, "dark", dark);
@@ -329,4 +323,42 @@ TEST_CASE("PickerField is a control's height and a large enough target",
   static_cast<void>(load_controls(harness, datum_then_button));
   CHECK(datum(harness)->height() == token(harness, "controlHeight").toDouble());
   check_target_size(*datum(harness));
+}
+
+TEST_CASE(
+    "In a dialog, Escape closes the open list, then the dialog, focus "
+    "returning each time",
+    "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  Button { objectName: "opener"; text: "Settings" }
+  DialogFrame {
+    objectName: "dialog"
+    title: "Settings"
+    PickerField {
+      objectName: "datum"
+      width: 240
+      Accessible.name: "Vertical datum"
+      model: ["MLLW", "NAVD88", "MSL"]
+    }
+  }
+)",
+                                  {.width = 640, .height = 400}));
+  QQuickItem* const opener = item_named(harness, "opener");
+  tab(harness);
+  REQUIRE(opener->hasActiveFocus());
+  QObject* const dialog = popup_named(harness, "dialog");
+  open_popup(*dialog);
+  open_from_keyboard(harness, *datum(harness), *list(harness));
+  require_list_open(harness);
+  // The first Escape is the list's: the dialog stays, the field focused.
+  harness.press_key(Qt::Key_Escape);
+  CHECK(wait_until_closed(*list(harness)));
+  CHECK(is_open(*dialog));
+  CHECK(datum(harness)->hasActiveFocus());
+  // The second is the dialog's: the focus goes back to its opener.
+  harness.press_key(Qt::Key_Escape);
+  CHECK(wait_until_closed(*dialog));
+  CHECK(opener->hasActiveFocus());
+  CHECK(current_index(harness) == 0);
 }

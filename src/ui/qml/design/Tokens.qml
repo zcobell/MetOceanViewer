@@ -180,6 +180,10 @@ QtObject {
     readonly property real pressedOpacity: 0.16
     // A disabled control, whole. WCAG asks no contrast of it.
     readonly property real disabledOpacity: 0.4
+    // A toast's least height; its ends are half circles of it.
+    readonly property int toastHeight: 48
+    // A toast's title and body each wrap or elide past this width.
+    readonly property int toastTextMaxWidth: 360
 
     // ---- elevation (MultiEffect shadows) -----------------------------------
 

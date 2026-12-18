@@ -202,6 +202,9 @@ T.ComboBox {
             cacheBuffer: 0
         }
 
-        background: PopupSurface {}
+        background: RaisedSurface {
+            elevation: Tokens.elevationMenu
+            color: Tokens.surfaceSolid
+        }
     }
 }

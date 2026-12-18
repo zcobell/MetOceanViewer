@@ -115,13 +115,16 @@ mov_add_test(
         test_card.cpp
         test_check_box.cpp
         test_chip.cpp
+        test_dialog_frame.cpp
         test_focus_ring.cpp
         test_icon_button.cpp
         test_menu.cpp
+        test_modal_host.cpp
         test_picker_field.cpp
         test_rail.cpp
         test_segmented_control.cpp
         test_text_field.cpp
+        test_toast.cpp
         test_toggle.cpp
         test_tool_tip.cpp
     LIBRARIES mov::ui mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate

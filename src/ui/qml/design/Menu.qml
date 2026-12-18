@@ -71,5 +71,8 @@ T.Menu {
         currentIndex: control.currentIndex
     }
 
-    background: PopupSurface {}
+    background: RaisedSurface {
+        elevation: Tokens.elevationMenu
+        color: Tokens.surfaceSolid
+    }
 }
