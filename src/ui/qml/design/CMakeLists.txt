@@ -18,9 +18,13 @@ set_source_files_properties(Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYP
 # Pieces of the controls, not controls: the module's own files use them,
 # importers cannot.
 set_source_files_properties(
+    ChoiceBar.qml
+    ChoiceButton.qml
     Divider.qml
+    FieldBackground.qml
     IndicatorLabel.qml
     RaisedSurface.qml
+    RowBackground.qml
     StateLayer.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE
 )
@@ -41,19 +45,30 @@ qt_add_qml_module(
         Button.qml
         Card.qml
         CheckBox.qml
+        ChoiceBar.qml
+        ChoiceButton.qml
         Chip.qml
         DialogFrame.qml
         Divider.qml
         Elevation.qml
+        FieldBackground.qml
         FocusRing.qml
         Icon.qml
         IconButton.qml
         Icons.qml
         IndicatorLabel.qml
+        Menu.qml
+        MenuRow.qml
+        MenuSeparator.qml
         ModalHost.qml
         NumberLabel.qml
+        PickerField.qml
+        Rail.qml
+        RailTab.qml
         RaisedSurface.qml
+        RowBackground.qml
         SearchField.qml
+        SegmentedControl.qml
         StateLayer.qml
         TextField.qml
         TextLabel.qml
