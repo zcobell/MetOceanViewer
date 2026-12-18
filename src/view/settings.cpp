@@ -38,7 +38,7 @@ struct BasemapChoice {
     if (text == follow_theme) {
       return std::optional<Basemap>{};
     }
-    const auto* const row =
+    const auto row =
         std::ranges::find(basemap_table, text, &BasemapInfo::token);
     if (row == basemap_table.end()) {
       return std::unexpected{ValueFault::unreadable};

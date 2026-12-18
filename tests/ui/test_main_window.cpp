@@ -118,6 +118,8 @@ QString save_screenshot(QQuickWindow& window, const char* name) {
 
 // The style `style` for every basemap, so the theme does not matter.
 QStringList every_basemap(const QString& style) {
+  // Parentheses: braces would make a list of these two values.
+  // NOLINTNEXTLINE(modernize-return-braced-init-list)
   return QStringList(static_cast<qsizetype>(mov::view::every_basemap.size()),
                      style);
 }

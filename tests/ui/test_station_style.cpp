@@ -16,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
+#include <utility>
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/ui/map/station_style.hpp"
@@ -76,14 +77,15 @@ TEST_CASE("a marker's stroke is inside its radius", "[station-style]") {
   const QJsonArray stroke =
       mov::ui::circle_stroke_width_expression(MarkerKind::gauge);
   const auto stops = mov::view::radius_stops(MarkerKind::gauge);
-  REQUIRE(radius.size() == 3 + 2 * static_cast<qsizetype>(stops.size()));
+  REQUIRE(std::cmp_equal(radius.size(), 3 + 2 * stops.size()));
   CHECK(radius.at(0).toString() == "interpolate");
   CHECK(compact(radius.at(2).toArray()) == R"(["zoom"])");
-  for (qsizetype i = 0; i < static_cast<qsizetype>(stops.size()); ++i) {
-    const auto& stop = stops[static_cast<std::size_t>(i)];
-    CHECK(radius.at(3 + 2 * i).toDouble() == stop.zoom.value());
-    CHECK(radius.at(4 + 2 * i).toDouble() + stroke.at(4 + 2 * i).toDouble() ==
+  qsizetype at = 3;  // the first stop's zoom; its value follows
+  for (const auto& stop : stops) {
+    CHECK(radius.at(at).toDouble() == stop.zoom.value());
+    CHECK(radius.at(at + 1).toDouble() + stroke.at(at + 1).toDouble() ==
           Catch::Approx(stop.radius.value()));
+    at += 2;
   }
 }
 

@@ -359,15 +359,18 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   const auto current_stream = [](const Feature& f) {
     return f.types == QStringList{QStringLiteral("stream")};
   };
-  const auto gauge = isolated(coops, has("water_level"), everyone, clearance_m);
-  const auto prediction =
-      isolated(coops, only("predictions"), everyone, clearance_m);
-  const auto stream = isolated(usgs, current_stream, everyone, clearance_m);
-  const auto buoy = isolated(ndbc, has("buoy"), everyone, clearance_m);
-  REQUIRE(gauge.has_value());
-  REQUIRE(prediction.has_value());
-  REQUIRE(stream.has_value());
-  REQUIRE(buoy.has_value());
+  const auto alone = [&everyone](
+                         const std::vector<Feature>& candidates,
+                         const std::function<bool(const Feature&)>& wanted) {
+    const std::optional<QGeoCoordinate> found =
+        isolated(candidates, wanted, everyone, clearance_m);
+    REQUIRE(found.has_value());
+    return found.value_or(QGeoCoordinate{});
+  };
+  const QGeoCoordinate gauge = alone(coops, has("water_level"));
+  const QGeoCoordinate prediction = alone(coops, only("predictions"));
+  const QGeoCoordinate stream = alone(usgs, current_stream);
+  const QGeoCoordinate buoy = alone(ndbc, has("buoy"));
 
   // A filled marker of `colour` at `where`, on `background`.
   const auto marker_shows =
@@ -398,20 +401,20 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   };
 
   SECTION("each provider in its color, on the theme's basemap") {
-    CHECK(marker_shows(*gauge, rig.token("coops"), light_background,
+    CHECK(marker_shows(gauge, rig.token("coops"), light_background,
                        "markers-coops.png"));
-    CHECK(marker_shows(*stream, rig.token("usgs"), light_background,
+    CHECK(marker_shows(stream, rig.token("usgs"), light_background,
                        "markers-usgs.png"));
-    CHECK(marker_shows(*buoy, rig.token("ndbc"), light_background,
+    CHECK(marker_shows(buoy, rig.token("ndbc"), light_background,
                        "markers-ndbc.png"));
   }
 
   SECTION("a prediction station is a ring") {
     const QColor ring = rig.token("coops");
-    rig.look_at(*prediction, dot_zoom);
+    rig.look_at(prediction, dot_zoom);
     CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
-          const QPoint centre = rig.pixel_of(*prediction);
+          const QPoint centre = rig.pixel_of(prediction);
           // Hollow: the basemap in the middle, the ring around it.
           return near_colour(frame.pixelColor(centre), light_background) and
                  count_near(frame, centre, dot_half + 1, ring) >= 4;
@@ -421,25 +424,25 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
 
   SECTION("a type switched off takes its markers away") {
     rig.layers().set_shown(every_type - TypeSet{StationType::usgs_stream});
-    CHECK(nothing_shows(*stream, light_background, "switch-usgs-off.png"));
+    CHECK(nothing_shows(stream, light_background, "switch-usgs-off.png"));
     // The other layers are untouched.
-    CHECK(marker_shows(*buoy, rig.token("ndbc"), light_background,
+    CHECK(marker_shows(buoy, rig.token("ndbc"), light_background,
                        "switch-ndbc-stays.png"));
 
     rig.layers().set_shown(every_type -
                            TypeSet{StationType::coops_predictions});
-    CHECK(marker_shows(*stream, rig.token("usgs"), light_background,
+    CHECK(marker_shows(stream, rig.token("usgs"), light_background,
                        "switch-usgs-on.png"));
-    CHECK(nothing_shows(*prediction, light_background,
+    CHECK(nothing_shows(prediction, light_background,
                         "switch-predictions-off.png"));
   }
 
   SECTION("from the glyph zoom, the provider's glyph sits on the marker") {
     const QColor fill = rig.token("ndbc");
-    rig.look_at(*buoy, glyph_zoom);
+    rig.look_at(buoy, glyph_zoom);
     CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
-          const QPoint centre = rig.pixel_of(*buoy);
+          const QPoint centre = rig.pixel_of(buoy);
           // Inside the fill (radius 9): the glyph's light pixels, and the
           // fill around them.
           return count_lighter(frame, centre, glyph_half, fill, 150) >= 12 and
@@ -447,10 +450,10 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
         },
         "glyph-ndbc.png"));
     // Below it, none: the middle of the dot is the fill only.
-    rig.look_at(*buoy, dot_zoom);
+    rig.look_at(buoy, dot_zoom);
     CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
-          const QPoint centre = rig.pixel_of(*buoy);
+          const QPoint centre = rig.pixel_of(buoy);
           return count_near(frame, centre, 1, fill) == 9 and
                  count_lighter(frame, centre, 1, fill, 150) == 0;
         },
@@ -460,22 +463,22 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   SECTION("the basemap and the markers follow the theme") {
     rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Dark);
     CHECK(rig.token("coops") != QColor{});
-    CHECK(marker_shows(*stream, rig.token("usgs"), dark_background,
+    CHECK(marker_shows(stream, rig.token("usgs"), dark_background,
                        "theme-dark.png"));
-    CHECK(marker_shows(*gauge, rig.token("coops"), dark_background,
+    CHECK(marker_shows(gauge, rig.token("coops"), dark_background,
                        "theme-dark-coops.png"));
 
     // The user's basemap holds whatever the theme.
     rig.state().mapSettings()->choose(mov::view::Basemap::liberty);
-    CHECK(marker_shows(*stream, rig.token("usgs"), liberty_background,
+    CHECK(marker_shows(stream, rig.token("usgs"), liberty_background,
                        "basemap-liberty.png"));
     rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
-    CHECK(marker_shows(*stream, rig.token("usgs"), liberty_background,
+    CHECK(marker_shows(stream, rig.token("usgs"), liberty_background,
                        "basemap-liberty-light.png"));
 
     // Following the theme again.
     rig.state().mapSettings()->choose(std::nullopt);
-    CHECK(marker_shows(*stream, rig.token("usgs"), light_background,
+    CHECK(marker_shows(stream, rig.token("usgs"), light_background,
                        "basemap-follows.png"));
   }
 }

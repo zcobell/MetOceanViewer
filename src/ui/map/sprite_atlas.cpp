@@ -97,7 +97,7 @@ std::expected<QString, SpriteWriteError> store_sprite(const QImage& image,
         .path = directory,
         .reason = QStringLiteral("cannot create the directory")}};
   }
-  const QString path = QDir{directory}.filePath(sprite_file_name(image, stem));
+  QString path = QDir{directory}.filePath(sprite_file_name(image, stem));
   if (QFileInfo::exists(path)) {
     return path;  // content-addressed: these pixels
   }

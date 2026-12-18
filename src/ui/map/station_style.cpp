@@ -142,6 +142,9 @@ StationStyle::StationStyle(QObject* parent) : QObject{parent} {}
 
 StationStyle::~StationStyle() = default;
 
+// QML calls Q_INVOKABLEs on an instance, and moc makes no static ones.
+// NOLINTBEGIN(readability-convert-member-functions-to-static)
+
 QString StationStyle::css(const QColor& color) const { return ui::css(color); }
 
 QVariantList StationStyle::filter(Layer layer,
@@ -214,5 +217,7 @@ QJsonObject StationStyle::glyphLayout(Layer layer,
 QJsonObject StationStyle::glyphPaint() const {
   return QJsonObject{{QStringLiteral("icon-opacity"), active_opacity()}};
 }
+
+// NOLINTEND(readability-convert-member-functions-to-static)
 
 }  // namespace mov::ui

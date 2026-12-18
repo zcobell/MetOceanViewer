@@ -62,6 +62,8 @@ void MapSettings::choose(std::optional<view::Basemap> basemap) {
   });
 }
 
+// A property's READ is a member function, though it reads only the table.
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
 QStringList MapSettings::styleUrls() const {
   QStringList urls;
   for (const view::BasemapInfo& row : view::basemap_table) {
