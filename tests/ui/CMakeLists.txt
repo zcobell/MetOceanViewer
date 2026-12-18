@@ -127,6 +127,7 @@ mov_add_test(
         test_toast.cpp
         test_toast_area.cpp
         test_shell.cpp
+        test_shell_commands.cpp
         test_toggle.cpp
         test_tool_tip.cpp
     LIBRARIES mov::ui mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate

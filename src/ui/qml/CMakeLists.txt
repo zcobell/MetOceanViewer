@@ -12,6 +12,9 @@
 # icons, fonts), which this module's QML imports.
 add_subdirectory(design)
 
+# Before qt_add_qml_module, which writes the qmldir.
+set_source_files_properties(ItemTree.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_library(mov_ui_qml STATIC)
 qt_add_qml_module(
     mov_ui_qml
@@ -26,30 +29,45 @@ qt_add_qml_module(
         CommandRow.qml
         DataPanel.qml
         DetailsFrame.qml
+        FirstRunCard.qml
+        FocusReturn.qml
+        HelpMenu.qml
+        ItemTree.qml
         MacMenuBar.qml
         Main.qml
+        NetworkRow.qml
+        ProviderRow.qml
         QueryPanel.qml
         SectionHeading.qml
         SettingsDialog.qml
         Shell.qml
         ShellActions.qml
+        ShortcutsDialog.qml
         SidePanel.qml
         ToastArea.qml
         TopRow.qml
-        WelcomeCard.qml
+        TypeRow.qml
     RESOURCES images/app-icon.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
     SOURCES ../qml_types/app_types.hpp
 )
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")
-# One link per QML import (QtQuick, QtQuick.Controls, QtQuick.Templates,
-# QtLocation, QtPositioning, MetOceanViewer.Design), so qmlcachegen and
+# One link per QML import (QtQuick, QtQml.Models, QtQuick.Controls,
+# QtQuick.Templates, QtLocation, QtPositioning, MetOceanViewer.Design), so qmlcachegen and
 # qmllint see their type information. mov::app: the types app_types.hpp registers, and
 # the metatypes the registrar reads them from.
 target_link_libraries(
     mov_ui_qml
-    PRIVATE mov::app mov_ui_design Qt6::Quick Qt6::QuickControls2 Qt6::QuickTemplates2 Qt6::Location Qt6::Positioning
+    PRIVATE
+        mov::app
+        mov_ui_design
+        Qt6::QmlModels
+        Qt6::Quick
+        Qt6::QuickControls2
+        Qt6::QuickTemplates2
+        Qt6::Location
+        Qt6::Positioning
 )
 mov_enforce_layer(mov_ui_qml ui)
 mov_enforce_layer(mov_ui_qmlplugin ui)

@@ -48,18 +48,22 @@ TEST_CASE("dismissing the first-run card is stored in the settings",
   int store_changes = 0;
   QObject::connect(&store, &SettingsStore::changed,
                    [&store_changes] { ++store_changes; });
-
   first_run.dismiss();
-  CHECK_FALSE(first_run.shown());
-  CHECK(store.current().remembered.first_run_dismissed);
-  CHECK(counts.shown_changes == 1);
-  CHECK(store_changes == 1);
 
-  // Once dismissed, nothing more happens.
-  first_run.dismiss();
-  CHECK(counts.shown_changes == 1);
-  CHECK(store_changes == 1);
-  CHECK(counts.update_check_changes == 0);
+  SECTION("once: hidden, stored, one signal each") {
+    CHECK_FALSE(first_run.shown());
+    CHECK(store.current().remembered.first_run_dismissed);
+    CHECK(counts.shown_changes == 1);
+    CHECK(store_changes == 1);
+    CHECK(counts.update_check_changes == 0);
+  }
+
+  SECTION("again: nothing more happens") {
+    first_run.dismiss();
+    CHECK_FALSE(first_run.shown());
+    CHECK(counts.shown_changes == 1);
+    CHECK(store_changes == 1);
+  }
 }
 
 TEST_CASE("a dismissal read from the settings keeps the card hidden",
@@ -76,18 +80,22 @@ TEST_CASE("the first-run card's update note follows the setting",
   const FirstRun first_run{store};
   const SignalCounts counts{first_run};
 
-  store.update([](UserSettings& settings) {
-    settings.preferences.updates_enabled = false;
-  });
-  CHECK_FALSE(first_run.updateCheckOn());
-  CHECK(first_run.shown());
-  CHECK(counts.update_check_changes == 1);
-  CHECK(counts.shown_changes == 0);
+  SECTION("the check turned off: the note goes, the card stays") {
+    store.update([](UserSettings& settings) {
+      settings.preferences.updates_enabled = false;
+    });
+    CHECK_FALSE(first_run.updateCheckOn());
+    CHECK(first_run.shown());
+    CHECK(counts.update_check_changes == 1);
+    CHECK(counts.shown_changes == 0);
+  }
 
-  // A change elsewhere in the settings says nothing.
-  store.update([](UserSettings& settings) {
-    settings.preferences.theme = mov::view::ThemePreference::dark;
-  });
-  CHECK(counts.update_check_changes == 1);
-  CHECK(counts.shown_changes == 0);
+  SECTION("a change elsewhere in the settings says nothing") {
+    store.update([](UserSettings& settings) {
+      settings.preferences.theme = mov::view::ThemePreference::dark;
+    });
+    CHECK(first_run.updateCheckOn());
+    CHECK(counts.update_check_changes == 0);
+    CHECK(counts.shown_changes == 0);
+  }
 }

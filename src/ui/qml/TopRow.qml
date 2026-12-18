@@ -7,7 +7,7 @@ import MetOceanViewer.Design
 // The shell's top row (docs/gui-design.md §6.6), three cards over the map:
 // the brand card (the app's icon and name, and the menu button that opens
 // the brand menu), the station search field after it, and the global
-// actions at the right edge: theme, help, settings.
+// actions at the right edge: theme, help (a menu, decision 101), settings.
 //
 // The search field only takes text so far: G11 searches. Its key cap shows
 // the search command's keys, which focus it (Shell.qml).
@@ -18,9 +18,6 @@ Item {
     required property Appearance appearance
     // The search field, which the search command focuses.
     readonly property alias searchField: search
-
-    // The help button was pressed.
-    signal helpRequested
 
     implicitHeight: brand.implicitHeight
 
@@ -111,7 +108,17 @@ Item {
                 objectName: "helpButton"
                 glyph: Icons.help
                 text: qsTr("Help")
-                onClicked: row.helpRequested()
+                onClicked: helpMenu.open()
+
+                HelpMenu {
+                    id: helpMenu
+
+                    objectName: "helpMenu"
+                    y: parent.height
+                    // Its right edge under the button's, inside the window.
+                    x: parent.width - helpMenu.width
+                    actions: row.actions
+                }
             }
 
             IconButton {

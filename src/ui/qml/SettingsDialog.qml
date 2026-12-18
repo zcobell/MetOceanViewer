@@ -11,22 +11,25 @@ import MetOceanViewer.Design
 DialogFrame {
     id: dialog
 
-    // The section to show, by name ("updates"); G12 scrolls to it.
+    // The section to show, by name ("updates"), or "" for the first; G12
+    // scrolls to it. Set by openAt, cleared on close.
     property string section: ""
 
-    // Opens the dialog at `section`.
+    // Opens the dialog at `section` ("" for the first). The one way the
+    // shell opens it.
     function openAt(section: string) {
         dialog.section = section;
         dialog.open();
     }
 
+    onClosed: dialog.section = ""
+
     title: qsTr("Settings")
     glyph: Icons.settings
 
+    // A placeholder, one line; G12 replaces the body.
     TextLabel {
-        width: Tokens.welcomeCardWidth
         text: qsTr("Settings arrive in a later build.")
         color: Tokens.textSecondary
-        wrapMode: Text.Wrap
     }
 }

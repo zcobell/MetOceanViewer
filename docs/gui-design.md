@@ -1932,12 +1932,12 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   `.Warning`, `.Error`) has `app::Toast::Kind`'s order, which a test pins, so the
   model's `kind` role binds as an int. QML cannot name the app's enum: its keys are
   lower case, and QML reaches only enum keys that start with a capital. The toast area
-  (G9) binds a model row as `tests/ui/qml/ToastListProbe.qml` does: `required` on each
-  role's property, `dismissRequested` to `dismiss(index)`, `actionRequested` to
-  `act(index, action)`. Where the focus goes after a toast holding it is dismissed is
-  the area's to decide. A toast with a long title, a full body, two actions and Details
-  is about 950 px wide; whether a toast may be narrower than its content in a narrow
-  window is open for G9.
+  (`src/ui/qml/ToastArea.qml`, §6.6) binds a model row with `required` on each role's
+  property, `dismissRequested` to `dismiss(index)` and `actionRequested` to
+  `act(index, action)`, and gives the focus back when a toast holding it leaves. Its
+  owner may cap a toast's width (`maximumWidth`, decision 100): the body gives up width
+  first and wraps, down to `Tokens.toastBodyMinWidth`, then the title elides; the
+  buttons always show.
 - **Shared pieces.** `RaisedSurface` (internal) is the face, outline and shadow of `Card`,
   `Toast` and `ModalHost`. Tokens added: `toastHeight` (48; the pill's ends are half
   circles of it) and `toastTextMaxWidth` (360; the title elides, the body wraps past
@@ -2054,57 +2054,71 @@ The approved mockup, described:
 
   Ctrl O, Ctrl N, Ctrl S and Ctrl ⇧ S exist, disabled, until Phase 6.
 
-As built (G9; `src/ui/qml/Shell.qml` and its parts, `src/app/first_run.hpp`; tests
-`tests/ui/test_shell.cpp`, `test_toast_area.cpp`, `tests/app/test_first_run.cpp`):
+As built (G9; `src/ui/qml/Shell.qml` and its parts, `src/app/include/mov/app/first_run.hpp`;
+tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp`,
+`tests/app/test_first_run.cpp`):
 - **Layout.** `Main.qml` holds the map and, over it, one `Shell`: `TopRow` (brand card with
-  `BrandMenu`, search card, global actions), the rail card, `SidePanel` (its tabs
-  `DataPanel` and `QueryPanel`), `DetailsFrame`, `WelcomeCard`, `ToastArea` and the
-  Settings and About dialogs. The map's own children are unchanged. The window's minimum
-  size is `Tokens.windowMinimumWidth` × `windowMinimumHeight` (1080 × 640); the spec gave
-  none.
-- **Commands.** `ShellActions` holds one `Command` per menu item: a `T.Action` with a
-  `glyph`, its `keys` and `keysText`. The keys are the command's own `Shortcut`, enabled
-  with the command, never `Action.shortcut`, so each sequence is registered once whether
-  the brand menu, the macOS menu bar or both show the command. Hints read
-  `Shortcut.nativeText` ("Ctrl+K"; "⌘K" on macOS). `BrandMenu` and `MacMenuBar` draw the
-  same commands; the macOS menu items show no key equivalents, because the Shortcuts
-  handle the keys (unchecked on a Mac). Disabled until their phase: the session commands
-  and Import legacy session (Phase 6), Export (Phase 5), Add data and its Ctrl ⇧ O (G13),
-  Check for updates (G12). Settings opens a placeholder `SettingsDialog` until G12;
-  `openAt(section)` records the section asked for. Dialogs open through `Qt.callLater`,
-  so a menu row lets its menu close first and the dialog gives the focus back to the menu
-  button.
-- **Theme and Help.** The theme button sets Light or Dark explicitly; System returns with
-  Settings (G12). Help shows the first-run card again (an owner item: §6.6 does not say
-  what Help does).
-- **Rail.** One Tab stop, the current tab. Choosing a tab shows the panel; choosing the
-  current tab again, or the panel's "Hide panel" button, hides it. After Hide the focus
-  goes to the current rail tab, so the keyboard user can show it again. The Data badge is
-  0 until G13 counts projects.
-- **Data tab.** A `Repeater` over `StationLayers.rows`: a provider row has a checkable eye
-  (`IconButton`, "Show NOAA CO-OPS stations"), checked when every type is shown, its
-  description the count and "some types shown" when only some are; a type row has a
-  `Toggle` named by its type, its description the count. The count reads "1,204 in view"
+  `BrandMenu`, search card, global actions with `HelpMenu`), the rail card, `SidePanel`,
+  `DetailsFrame`, `FirstRunCard`, `ToastArea`, and the Settings, About and Keyboard
+  shortcuts dialogs. The map's own children are unchanged. The window's minimum size is
+  `Tokens.windowMinimumWidth` × `windowMinimumHeight`, 960 × 600 (D100).
+- **Commands.** `ShellActions` holds one `Command` per command, and `all`, every one in the
+  brand menu's order (a test checks it is whole): a `T.Action` with a `glyph`, its `keys`
+  and `keysText` (`Shortcut.nativeText`: "Ctrl+K"; "⌘K" on macOS). Each key is handled in
+  one place (D102): without a native menu bar, by the command's own `Shortcut`, never
+  `Action.shortcut`, which an Action also registers through each menu row; on macOS
+  (`keysInMenuBar`, set by `Main.qml`) by the native menu bar's items, which show the key
+  equivalents: the keys become `Action.shortcut` and the `Shortcut` is off (unverified on
+  a Mac, as is Qt moving Settings, About and Quit to the application menu). The keys are
+  window shortcuts, inert while a modal popup holds the focus. `BrandMenu` and
+  `MacMenuBar` hold the same commands; the tests load `MacMenuBar` on every OS and check.
+  Disabled until their phase: the session commands and Import legacy session (Phase 6),
+  Export (Phase 5), Add data and its Ctrl ⇧ O (G13), Check for updates (G12). Settings
+  opens a placeholder `SettingsDialog` until G12, through one function,
+  `Shell.openSettings(section)`; the dialog forgets the section on close. Dialogs open
+  through `Qt.callLater`, so a menu row lets its menu close first and the dialog gives the
+  focus back to the menu button.
+- **Help** (D101) is a menu: Show welcome card (the first-run card again, still
+  dismissed), Keyboard shortcuts (`ShortcutsDialog`, every enabled command with keys, from
+  `ShellActions.all`) and Documentation (`documentationRequested(url)`, which `Main.qml`
+  opens in the browser). The brand menu and the macOS Help menu hold the three too.
+- **Theme.** The theme button sets Light or Dark explicitly; System returns with Settings
+  (G12).
+- **Rail and panel.** `SidePanel` is a frame: title, Hide panel, and a default content slot
+  of pages, which `Shell.qml` declares (`DataPanel`, `QueryPanel`) in the rail's order. One
+  Tab stop on the rail, the current tab. Choosing a tab shows its page and the panel;
+  choosing the current tab again, or Hide panel, hides the panel. The Data badge is 0
+  until G13 counts projects.
+- **Data tab.** A `Repeater` over `StationLayers.rows` with a `DelegateChooser` on
+  `isProvider`: a `ProviderRow` (color dot, name, count, and a checkable eye, "Show NOAA
+  CO-OPS stations", checked when every type is shown, described by the count and "some
+  types shown" when only some are) or a `TypeRow` (name, count, and a `Toggle` named by
+  the type, described by the count), both `NetworkRow`s. The count reads "1,204 in view"
   in the user's locale, and nothing while the layer or the view is unknown. Projects is
   the empty-state drop zone and a disabled Add data button until G13.
-- **Query and Details.** `QueryPanel` is a placeholder and `DetailsFrame` a frame with its
-  Close button (which clears the selection); G10c fills both. Details shows while
-  `Selection.active`, its height capped at the shell's height less
-  `Tokens.detailsBottomClearance`, clear of the map controls.
+- **Query and Details.** `QueryPanel` is a placeholder. `DetailsFrame` is a frame with its
+  title, Close (which clears the selection) and a default content slot, which G10c fills;
+  it shows while `Selection.active`, its height capped at the shell's height less
+  `Tokens.detailsBottomClearance`.
 - **First-run card.** `FirstRun` (app) shows it until `dismiss()`, which stores
-  `state/firstRunDismissed` (§4.10); `updateCheckOn` follows the update setting, and the
-  update note shows only while the check is on (D76). Its "Update settings" button opens
-  Settings at `updates`. Dismiss gives the focus to the map.
+  `state/firstRunDismissed` (§4.10) and does nothing once dismissed; `updateCheckOn`
+  follows the update setting, and the update note shows only while the check is on (D76).
+  Its "Update settings" button opens Settings at `updates`. It sits right of the side
+  panel, narrower in a narrow window, and hides (not dismissed) while Details leaves it no
+  room, returning when Details closes.
 - **Toast area.** A `Column` over a `Repeater`, not a `ListView`: a row that comes or goes
-  never remakes the delegates on screen, so a toast is announced once. Each `Toast`
-  binds its row's roles as `required` properties and dismisses and acts through
-  `NotificationListModel`. When the toast that holds the focus leaves (dismissed, acted
-  on, or expired), the focus returns to the last item outside the area that held it, or,
-  if that item is gone or hidden, to the map (`focusFallback`); the ring shows again only
-  if the toast's control had it. The area sees a leaving toast's focus fall to an
-  enclosing focus scope and sends it on from there. The widest toast (about 1020 px with
-  two short actions, not §6.4's 950) fits the minimum window with the margins, so toasts
-  are never narrowed; longer action labels would need a wider window.
+  never remakes the delegates on screen, so a toast is announced once. Each `Toast` binds
+  its row's roles as `required` properties and dismisses and acts through
+  `NotificationListModel`. The Shell caps each toast clear of the map's controls column
+  (`Tokens.mapControlsWidth`) on both sides and keeps the area above the attribution
+  (`mapBottomInset`, measured by `Main.qml`).
+- **Focus** (one rule, stated in `Shell.qml`; `FocusReturn`). When the toast that holds
+  the focus leaves (dismissed, acted on, expired or withdrawn), the focus goes back to the
+  last item outside the area that had it, or, if that item is destroyed or hidden, to the
+  map (`focusFallback`), with the ring only if the keyboard had brought it there. Details
+  closing with the focus inside (Close, or the selection cleared elsewhere) and the
+  first-run card's Dismiss give it to the map; Hide panel gives it to the current rail
+  tab; a dialog gives it back to its opener.
 
 ---
 
@@ -2345,8 +2359,8 @@ reviewers listed.
 **G9 — shell layout.** M (4).
 - Top row, brand menu, macOS menu bar, rail and panel frames, Data tab, Details frame, toast
   area, shortcuts, first-run card.
-- The toast area replaces `tests/ui/qml/ToastListProbe.qml`: retarget its two tests in
-  `tests/ui/test_toast.cpp` to the area and delete the probe.
+- The toast area replaces `tests/ui/qml/ToastListProbe.qml`; its two tests move to
+  `tests/ui/test_toast_area.cpp`, and the probe is deleted (done).
 - Tests: Tab order across the shell; shortcuts; Data rows bound to `StationLayers`;
   first-run dismissal remembered.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
@@ -2501,6 +2515,11 @@ has slack. Phase 5 starts after the phase-end reviews and the three gates: GH1, 
 None open. D70 settled the three questions of the first revision of this section: the
 prediction type holds harmonic stations only; air gap is its own CO-OPS type, and NDBC is
 split into buoys and fixed stations; and the CLI lists every type, with a `--type` filter.
+G9's questions were settled by D100 (the minimum window, 960 × 600, and toasts capped to
+it), D101 (Help is a menu) and D102 (macOS menu items show their key equivalents).
+
+Replaceable without a decision: the Documentation command opens the project's GitHub
+page (`Shell.documentationUrl`) until the user documentation has a site of its own.
 
 ---
 

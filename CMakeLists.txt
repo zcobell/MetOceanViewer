@@ -63,6 +63,7 @@ if(MOV_ENABLE_QT)
             Network
             Sql
             Qml
+            QmlModels
             Quick
             QuickControls2
             QuickEffects

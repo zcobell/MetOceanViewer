@@ -65,7 +65,7 @@ Card {
         }
     }
 
-    implicitWidth: Tokens.welcomeCardWidth
+    implicitWidth: Tokens.firstRunCardWidth
     padding: Tokens.space5
     Accessible.name: card.heading
 

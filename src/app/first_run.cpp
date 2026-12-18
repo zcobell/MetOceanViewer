@@ -16,13 +16,18 @@ namespace {
   return not settings.remembered.first_run_dismissed;
 }
 
+[[nodiscard]] bool update_check_on(
+    const view::UserSettings& settings) noexcept {
+  return settings.preferences.updates_enabled;
+}
+
 }  // namespace
 
 FirstRun::FirstRun(SettingsStore& settings, QObject* parent)
     : QObject{parent},
       settings_{&settings},
       shown_{card_shown(settings.current())},
-      update_check_on_{settings.current().preferences.updates_enabled} {
+      update_check_on_{update_check_on(settings.current())} {
   QObject::connect(settings_, &SettingsStore::changed, this,
                    &FirstRun::on_settings_changed);
 }
@@ -38,11 +43,11 @@ void FirstRun::dismiss() {
 void FirstRun::on_settings_changed() {
   const view::UserSettings& current = settings_->current();
   const bool shown = card_shown(current);
-  const bool update_check_on = current.preferences.updates_enabled;
+  const bool check_on = update_check_on(current);
   const bool shown_changed = shown != shown_;
-  const bool update_check_changed = update_check_on != update_check_on_;
+  const bool update_check_changed = check_on != update_check_on_;
   shown_ = shown;
-  update_check_on_ = update_check_on;
+  update_check_on_ = check_on;
   if (shown_changed) {
     Q_EMIT shownChanged();
   }

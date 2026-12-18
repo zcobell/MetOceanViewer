@@ -5,8 +5,10 @@ import QtQuick
 import MetOceanViewer.Design
 
 // The brand card's menu (docs/gui-design.md §6.6): the session, data,
-// settings and application commands, in the order of the approved mockup.
-// The macOS menu bar (MacMenuBar.qml) holds the same commands.
+// settings, help and application commands, in the order of the approved
+// mockup, with Help's three (decision 101) before Check for updates. The
+// macOS menu bar (MacMenuBar.qml) holds the same commands; the tests check
+// that the two agree.
 Menu {
     id: menu
 
@@ -40,6 +42,17 @@ Menu {
     MenuSeparator {}
     CommandRow {
         command: menu.actions.settings
+    }
+    MenuSeparator {}
+    // Help's commands (decision 101), as the help button's menu has them.
+    CommandRow {
+        command: menu.actions.showFirstRunCard
+    }
+    CommandRow {
+        command: menu.actions.keyboardShortcuts
+    }
+    CommandRow {
+        command: menu.actions.documentation
     }
     CommandRow {
         command: menu.actions.checkForUpdates

@@ -79,6 +79,30 @@ inline QQuickItem* item_named(const QuickHarness& harness, const char* name) {
   return item;
 }
 
+/// The item named `name` in `item`'s visual tree (childItems, depth
+/// first), which reaches a Repeater's delegates: they are not their
+/// parent's QObject children, so findChild misses them.
+inline QQuickItem* find_visual_child(const QQuickItem& item,
+                                     const QString& name) {
+  for (QQuickItem* const child : item.childItems()) {
+    if (child->objectName() == name) {
+      return child;
+    }
+    if (QQuickItem* const found = find_visual_child(*child, name)) {
+      return found;
+    }
+  }
+  return nullptr;
+}
+
+/// The item named `name` inside `item` (find_visual_child), required.
+inline QQuickItem* item_in(const QQuickItem& item, const char* name) {
+  QQuickItem* const found = find_visual_child(item, QString::fromLatin1(name));
+  INFO("item " << name);
+  REQUIRE(found != nullptr);
+  return found;
+}
+
 /// Checklist item 3: `element` (QML of the design module, such as
 /// `ModalHost {}`) does not load without its required `property`, which
 /// names it to screen readers.

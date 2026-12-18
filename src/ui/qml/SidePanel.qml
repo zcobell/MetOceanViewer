@@ -5,20 +5,21 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The left panel beside the rail (docs/gui-design.md §6.6): the current
-// tab's title, a button that hides the panel, and the tab's content, the
-// Data tab (DataPanel) or the Query tab (QueryPanel). A pane to screen
-// readers, named by its tab. Content taller than the panel scrolls, and
+// The left panel beside the rail (docs/gui-design.md §6.6): a frame with
+// the current tab's title, a button that hides the panel, and the pages,
+// the items declared inside it (a default content slot), one per rail tab
+// in the rail's order; the page at `currentIndex` shows. A pane to screen
+// readers, named by its tab. A page taller than the panel scrolls, and
 // follows the keyboard's focus.
 Card {
     id: panel
 
-    // The rail's current tab: 0 Data, 1 Query.
+    // The rail's current tab: the page that shows.
     required property int currentIndex
     // The current tab's name.
     required property string title
-    required property StationLayers stationLayers
-    required property Command addData
+    // The pages, one per rail tab.
+    default property alias pages: tabs.data
 
     // The hide button was pressed.
     signal hideRequested
@@ -27,8 +28,8 @@ Card {
     padding: Tokens.space4
     Accessible.name: panel.title
 
-    ColumnLayout {
-        anchors.fill: parent
+    // Set, not declared as a child: a child of this file would be a page.
+    contentItem: ColumnLayout {
         spacing: Tokens.space3
 
         RowLayout {
@@ -78,13 +79,6 @@ Card {
 
                 width: scroller.width
                 currentIndex: panel.currentIndex
-
-                DataPanel {
-                    stationLayers: panel.stationLayers
-                    addData: panel.addData
-                }
-
-                QueryPanel {}
             }
 
             Connections {
@@ -92,12 +86,8 @@ Card {
 
                 function onActiveFocusItemChanged() {
                     const focused = panel.Window.activeFocusItem;
-                    for (let it = focused; it; it = it.parent) {
-                        if (it === tabs) {
-                            scroller.reveal(focused);
-                            return;
-                        }
-                    }
+                    if (focused && ItemTree.encloses(tabs, focused))
+                        scroller.reveal(focused);
                 }
             }
         }

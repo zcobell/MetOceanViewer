@@ -29,6 +29,10 @@ left_panel_close
 waving_hand
 ads_click
 
+# Help menu: keyboard shortcuts, documentation
+keyboard
+menu_book
+
 # Rail tabs: Data, Query
 database
 tune

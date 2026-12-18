@@ -8,6 +8,7 @@
 
 #include <QAccessible>
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QString>
 #include <QVariant>
@@ -50,14 +51,6 @@ QObject* load_error_toast(QuickHarness& harness) {
 
 QQuickItem* toast_named(const QuickHarness& harness) {
   return item_named(harness, "toast");
-}
-
-/// The Toast's child named `name`.
-QQuickItem* in_toast(const QQuickItem& toast, const char* name) {
-  auto* const item = toast.findChild<QQuickItem*>(QString::fromLatin1(name));
-  INFO("item " << name);
-  REQUIRE(item != nullptr);
-  return item;
 }
 
 }  // namespace
@@ -127,7 +120,7 @@ TEST_CASE("Toast shows its kind's icon in its color, in both themes",
     static_cast<void>(load_controls(
         harness, QByteArray{"Toast { objectName: \"toast\"; kind: Toast."} +
                      c.kind + "; title: \"Done\" }"));
-    const QQuickItem* const icon = in_toast(*toast_named(harness), "kindIcon");
+    const QQuickItem* const icon = item_in(*toast_named(harness), "kindIcon");
     CHECK(icon->property("text").toString() == icon_glyph(harness, c.icon));
     for (const bool dark : {false, true}) {
       INFO((dark ? "dark" : "light"));
@@ -141,7 +134,7 @@ TEST_CASE("A Toast of no known kind is drawn as Info", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(
       harness, R"(Toast { objectName: "toast"; kind: 9; title: "Done" })"));
-  const QQuickItem* const icon = in_toast(*toast_named(harness), "kindIcon");
+  const QQuickItem* const icon = item_in(*toast_named(harness), "kindIcon");
   CHECK(icon->property("text").toString() == icon_glyph(harness, "info"));
   CHECK(color_of(*icon) == token_color(harness, "textAccent"));
 }
@@ -218,7 +211,7 @@ TEST_CASE("Close and Escape ask to dismiss a Toast", "[ui][controls]") {
   QuickHarness harness;
   const QObject* const root = load_error_toast(harness);
   const QQuickItem* const toast = toast_named(harness);
-  harness.click(*in_toast(*toast, "closeButton"));
+  harness.click(*item_in(*toast, "closeButton"));
   CHECK(root->property("dismissals").toInt() == 1);
   tab(harness);  // on Retry
   harness.press_key(Qt::Key_Escape);
@@ -231,8 +224,8 @@ TEST_CASE("A Toast's Details button shows and hides its details",
   QuickHarness harness;
   static_cast<void>(load_error_toast(harness));
   QQuickItem* const toast = toast_named(harness);
-  QQuickItem* const button = in_toast(*toast, "detailsButton");
-  const QQuickItem* const details = in_toast(*toast, "detailsText");
+  QQuickItem* const button = item_in(*toast, "detailsButton");
+  const QQuickItem* const details = item_in(*toast, "detailsText");
   const double collapsed = toast->height();
   CHECK_FALSE(details->isVisible());
   harness.click(*button);
@@ -258,7 +251,7 @@ TEST_CASE("A Toast without details or actions has only its Close button",
   static_cast<void>(load_controls(
       harness, R"(Toast { objectName: "toast"; title: "Saved" })"));
   const QQuickItem* const toast = toast_named(harness);
-  CHECK_FALSE(in_toast(*toast, "detailsButton")->isVisible());
+  CHECK_FALSE(item_in(*toast, "detailsButton")->isVisible());
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  AlertMessage \"Saved\"\n"
@@ -282,6 +275,41 @@ TEST_CASE("A long Toast body wraps at Tokens.toastTextMaxWidth",
   CHECK(body->width() == token(harness, "toastTextMaxWidth").toDouble());
   CHECK(body->property("lineCount").toInt() > 1);
   CHECK(toast->height() >= token(harness, "toastHeight").toDouble());
+}
+
+TEST_CASE("A capped Toast gives up its body's width, then its title's",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  Toast {
+    objectName: "toast"
+    title: "The station list could not be refreshed from the server"
+    body: "The server answered with a page that is not a station list at all."
+    actions: ["Retry"]
+    maximumWidth: 700
+  }
+)",
+                                  {.width = 900}));
+  QQuickItem* const toast = toast_named(harness);
+  CHECK(toast->width() <= 700.0);
+  const QQuickItem* const body =
+      text_item(*toast, toast->property("body").toString());
+  CHECK(body->property("lineCount").toInt() > 1);
+  // The buttons stay inside it.
+  const QQuickItem* const close = item_in(*toast, "closeButton");
+  CHECK(close->mapToItem(toast, QPointF{close->width(), 0.0}).x() <=
+        toast->width());
+
+  SECTION("narrower still, the title elides") {
+    REQUIRE(toast->setProperty("maximumWidth", 400.0));
+    const QQuickItem* const title =
+        text_item(*toast, toast->property("title").toString());
+    CHECK(drive_until([toast] { return toast->width() <= 400.0; },
+                      std::chrono::seconds{5}));
+    CHECK(title->property("truncated").toBool());
+    CHECK(close->mapToItem(toast, QPointF{close->width(), 0.0}).x() <=
+          toast->width());
+  }
 }
 
 TEST_CASE("Toast's kinds are mov::app::Toast::Kind's, in order",

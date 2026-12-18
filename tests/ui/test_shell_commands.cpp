@@ -1,0 +1,393 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The shell's commands (src/ui/qml/ShellActions.qml, Command.qml;
+// docs/gui-design.md §6.6, decisions 63, 75, 101, 102): their keys, which
+// are enabled, what each enabled one does, each key handled once, the
+// brand menu, the help menu and the macOS menu bar holding them, and the
+// keyboard shortcuts list built from them.
+
+#include <QGuiApplication>
+#include <QMetaObject>
+#include <QObject>
+#include <QQmlListReference>
+#include <QQuickItem>
+#include <QString>
+#include <QStringList>
+#include <QUrl>
+#include <QVariant>
+#include <catch2/catch_test_macros.hpp>
+#include <functional>
+#include <map>
+#include <utility>
+
+#include "control_checklist.hpp"
+#include "mov/app/first_run.hpp"
+#include "mov/test/quick_harness.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "shell_rig.hpp"
+
+using namespace mov::test;
+
+namespace {
+
+/// Triggers `command` as a menu row or a key would.
+void trigger(QObject& command) {
+  REQUIRE(QMetaObject::invokeMethod(&command, "trigger"));
+}
+
+/// The texts the keyboard shortcuts list shows, a command's then its keys.
+QStringList shortcut_list(const QuickHarness& harness) {
+  const QQuickItem* const list = item_named(harness, "shortcutList");
+  QStringList texts;
+  for (const QQuickItem* const row : list->childItems()) {
+    for (const QObject* const text : row->findChildren<QObject*>()) {
+      if (is_text_item(*text)) {
+        texts.push_back(text->property("text").toString());
+      }
+    }
+  }
+  return texts;
+}
+
+}  // namespace
+
+TEST_CASE("Each command has its keys, and only the built ones are enabled",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  const ShellRig rig{dir.path()};
+  struct Case {
+    const char* name;
+    const char* keys;
+    bool enabled;
+  };
+  const std::map<QString, QObject*> commands = commands_of(actions_of(rig));
+  const auto cases = {
+      Case{.name = "newSession", .keys = "Ctrl+N", .enabled = false},
+      Case{.name = "openSession", .keys = "Ctrl+O", .enabled = false},
+      Case{.name = "openRecent", .keys = "", .enabled = false},
+      Case{.name = "saveSession", .keys = "Ctrl+S", .enabled = false},
+      Case{.name = "saveSessionAs", .keys = "Ctrl+Shift+S", .enabled = false},
+      Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = false},
+      Case{.name = "importLegacySession", .keys = "", .enabled = false},
+      Case{.name = "exportData", .keys = "", .enabled = false},
+      Case{.name = "search", .keys = "Ctrl+K", .enabled = true},
+      Case{.name = "settings", .keys = "Ctrl+,", .enabled = true},
+      Case{.name = "showFirstRunCard", .keys = "", .enabled = true},
+      Case{.name = "keyboardShortcuts", .keys = "", .enabled = true},
+      Case{.name = "documentation", .keys = "", .enabled = true},
+      Case{.name = "checkForUpdates", .keys = "", .enabled = false},
+      Case{.name = "about", .keys = "", .enabled = true},
+      Case{.name = "quit", .keys = "Ctrl+Q", .enabled = true},
+  };
+  CHECK(commands.size() == cases.size());
+  for (const Case& c : cases) {
+    INFO("command " << c.name);
+    const QObject* const found = command(rig, c.name);
+    CHECK(found->property("keys").toString() == QString::fromLatin1(c.keys));
+    CHECK(found->property("enabled").toBool() == c.enabled);
+  }
+}
+
+TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  const ShellRig rig{dir.path()};
+  const std::map<QString, QObject*> commands = commands_of(actions_of(rig));
+  QStringList listed;
+  QQmlListReference all{&actions_of(rig), "all"};
+  REQUIRE(all.isValid());
+  for (qsizetype i = 0; i < all.count(); ++i) {
+    listed.push_back(name_of(commands, all.at(i)));
+  }
+  CHECK(listed == QStringList{
+                      QStringLiteral("newSession"),
+                      QStringLiteral("openSession"),
+                      QStringLiteral("openRecent"),
+                      QStringLiteral("saveSession"),
+                      QStringLiteral("saveSessionAs"),
+                      QStringLiteral("addData"),
+                      QStringLiteral("importLegacySession"),
+                      QStringLiteral("exportData"),
+                      QStringLiteral("search"),
+                      QStringLiteral("settings"),
+                      QStringLiteral("showFirstRunCard"),
+                      QStringLiteral("keyboardShortcuts"),
+                      QStringLiteral("documentation"),
+                      QStringLiteral("checkForUpdates"),
+                      QStringLiteral("about"),
+                      QStringLiteral("quit"),
+                  });
+  CHECK(static_cast<std::size_t>(listed.size()) == commands.size());
+}
+
+// An enabled command with no handler would do nothing: each one here has
+// an effect the test sees.
+TEST_CASE("Every enabled command does what it says", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  const auto opens = [&harness](const char* popup) {
+    return [&harness, popup] {
+      CHECK(wait_until_opened(*popup_named(harness, popup)));
+    };
+  };
+  const std::map<QString, std::function<void()>> effects{
+      {QStringLiteral("search"),
+       [&harness] {
+         CHECK(item_named(harness, "searchField")->hasActiveFocus());
+       }},
+      {QStringLiteral("settings"), opens("settingsDialog")},
+      {QStringLiteral("showFirstRunCard"),
+       [&harness] { CHECK(item_named(harness, "firstRunCard")->isVisible()); }},
+      {QStringLiteral("keyboardShortcuts"), opens("shortcutsDialog")},
+      {QStringLiteral("documentation"),
+       [&rig] { CHECK(rig.counter("documentationRequests") == 1); }},
+      {QStringLiteral("about"), opens("aboutDialog")},
+      {QStringLiteral("quit"), [&rig] { CHECK(rig.counter("quits") == 1); }},
+  };
+  QStringList enabled;
+  for (const auto& [name, run] : commands_of(actions_of(rig))) {
+    if (run->property("enabled").toBool()) {
+      enabled.push_back(name);
+    }
+  }
+  QStringList tested;
+  for (const auto& [name, unused] : effects) {
+    tested.push_back(name);
+  }
+  REQUIRE(enabled == tested);
+
+  // The card shows on a first run: dismiss it, so that its command shows
+  // it again.
+  rig.state().firstRun()->dismiss();
+  for (const auto& [name, effect] : effects) {
+    DYNAMIC_SECTION("" << name.toStdString()) {
+      trigger(*command(rig, name.toLatin1().constData()));
+      effect();
+    }
+  }
+}
+
+TEST_CASE("Documentation asks Main.qml to open the documentation's page",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  trigger(*command(rig, "documentation"));
+  CHECK(rig.counter("documentationRequests") == 1);
+  CHECK(rig.shell().property("lastDocumentationUrl").toUrl() ==
+        rig.shell().property("documentationUrl").toUrl());
+}
+
+TEST_CASE("A built command's keys run it", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  QObject* const settings = popup_named(harness, "settingsDialog");
+
+  SECTION("Ctrl K focuses the search field") {
+    harness.press_key(Qt::Key_K, Qt::ControlModifier);
+    const QQuickItem* const search = item_named(harness, "searchField");
+    CHECK(search->hasActiveFocus());
+    CHECK(search->property("focusReason").toInt() == Qt::ShortcutFocusReason);
+  }
+
+  SECTION("Ctrl , opens Settings; Escape closes it and the focus goes back") {
+    harness.press_key(Qt::Key_K, Qt::ControlModifier);
+    harness.press_key(Qt::Key_Comma, Qt::ControlModifier);
+    REQUIRE(wait_until_opened(*settings));
+    harness.press_key(Qt::Key_Escape);
+    REQUIRE(wait_until_closed(*settings));
+    CHECK(item_named(harness, "searchField")->hasActiveFocus());
+  }
+
+  SECTION("Ctrl Q asks to quit") {
+    harness.press_key(Qt::Key_Q, Qt::ControlModifier);
+    CHECK(rig.counter("quits") == 1);
+  }
+
+  SECTION("the keys of commands not built yet do nothing") {
+    tab(harness);
+    const QString before = focused_name(harness);
+    for (const auto& [key, modifiers] :
+         {std::pair{Qt::Key_O, Qt::ControlModifier | Qt::ShiftModifier},
+          std::pair{Qt::Key_N, Qt::KeyboardModifiers{Qt::ControlModifier}},
+          std::pair{Qt::Key_O, Qt::KeyboardModifiers{Qt::ControlModifier}},
+          std::pair{Qt::Key_S, Qt::KeyboardModifiers{Qt::ControlModifier}},
+          std::pair{Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier}}) {
+      harness.press_key(key, modifiers);
+    }
+    CHECK(rig.counter("disabledTriggers") == 0);
+    CHECK(focused_name(harness) == before);
+    CHECK_FALSE(settings->property("visible").toBool());
+    CHECK(rig.counter("quits") == 0);
+  }
+
+  SECTION("the keys are inert while a dialog holds the focus") {
+    harness.press_key(Qt::Key_Comma, Qt::ControlModifier);
+    REQUIRE(wait_until_opened(*settings));
+    harness.press_key(Qt::Key_K, Qt::ControlModifier);
+    harness.press_key(Qt::Key_Q, Qt::ControlModifier);
+    CHECK(rig.counter("searchTriggers") == 0);
+    CHECK(rig.counter("quits") == 0);
+    CHECK(settings->property("visible").toBool());
+  }
+}
+
+// Decision 102: on macOS the native menu bar's items own the keys; without
+// it, the commands' Shortcuts do. Either way a key runs its command once.
+TEST_CASE("Each key runs its command once, with or without the menu bar",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject& actions = actions_of(rig);
+  const QObject* const search = command(rig, "search");
+
+  SECTION("the commands' Shortcuts") {
+    CHECK(search->property("shortcut").toString().isEmpty());
+  }
+
+  SECTION("the menu bar's items, as on macOS") {
+    REQUIRE(actions.setProperty("keysInMenuBar", true));
+    REQUIRE(rig.shell().setProperty("withMenuBar", true));
+    REQUIRE(rig.harness.find(QStringLiteral("macMenuBar")) != nullptr);
+    // The items show the keys: they are the Action's own shortcut.
+    CHECK(search->property("shortcut").toString() == QStringLiteral("Ctrl+K"));
+  }
+
+  rig.harness.press_key(Qt::Key_K, Qt::ControlModifier);
+  CHECK(rig.counter("searchTriggers") == 1);
+  CHECK(item_named(rig.harness, "searchField")->hasActiveFocus());
+}
+
+TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  const QQuickItem* const button = item_named(harness, "menuButton");
+  QObject* const menu = popup_named(harness, "brandMenu");
+  open_from_keyboard(harness, *button, *menu);
+  check_drawn_in_window(harness, *menu);
+  CHECK(harness.accessibility_tree().contains(
+      QStringLiteral("  PopupMenu \"\" focused\n"
+                     "    MenuItem \"New session\" disabled\n"
+                     "    MenuItem \"Open session…\" disabled\n"
+                     "    MenuItem \"Open recent\" disabled\n"
+                     "    MenuItem \"Save session\" disabled\n"
+                     "    MenuItem \"Save session as…\" disabled\n"
+                     "    Separator \"\"\n"
+                     "    MenuItem \"Add data…\" disabled\n"
+                     "    MenuItem \"Import legacy session (.mvs)…\" disabled\n"
+                     "    MenuItem \"Export\" disabled\n"
+                     "    Separator \"\"\n"
+                     "    MenuItem \"Settings\"\n"
+                     "    Separator \"\"\n"
+                     "    MenuItem \"Show welcome card\"\n"
+                     "    MenuItem \"Keyboard shortcuts\"\n"
+                     "    MenuItem \"Documentation\"\n"
+                     "    MenuItem \"Check for updates\" disabled\n"
+                     "    MenuItem \"About ") +
+      QGuiApplication::applicationDisplayName() +
+      QStringLiteral("\"\n"
+                     "    Separator \"\"\n"
+                     "    MenuItem \"Quit\"\n")));
+
+  SECTION("Escape closes it, the focus back on the menu button") {
+    harness.press_key(Qt::Key_Escape);
+    REQUIRE(wait_until_closed(*menu));
+    CHECK(button->hasActiveFocus());
+  }
+
+  SECTION(
+      "Settings opens its dialog, which gives the focus back to the "
+      "menu button") {
+    // Down reaches the first enabled row, Settings.
+    harness.press_key(Qt::Key_Down);
+    harness.press_key(Qt::Key_Return);
+    QObject* const settings = popup_named(harness, "settingsDialog");
+    REQUIRE(wait_until_opened(*settings));
+    CHECK_FALSE(menu->property("visible").toBool());
+    harness.press_key(Qt::Key_Escape);
+    REQUIRE(wait_until_closed(*settings));
+    CHECK(button->hasActiveFocus());
+  }
+
+  SECTION("Quit asks to quit") {
+    // Settings, the three Help rows, About, Quit: Down skips the
+    // disabled rows.
+    for (int row = 0; row < 6; ++row) {
+      harness.press_key(Qt::Key_Down);
+    }
+    harness.press_key(Qt::Key_Return);
+    CHECK(rig.counter("quits") == 1);
+  }
+}
+
+// MacMenuBar is made only on macOS (Main.qml); here it is loaded on every
+// OS, so a command added to one menu and not the other fails somewhere.
+TEST_CASE("The macOS menu bar holds the brand menu's commands", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  const std::map<QString, QObject*> commands = commands_of(actions_of(rig));
+  REQUIRE(rig.shell().setProperty("withMenuBar", true));
+  QQuickItem* const bar = item_named(rig.harness, "macMenuBar");
+  QStringList in_bar;
+  QQmlListReference menus{bar, "menus"};
+  REQUIRE(menus.isValid());
+  for (qsizetype i = 0; i < menus.count(); ++i) {
+    in_bar += menu_commands(*menus.at(i), commands);
+  }
+  QStringList in_brand_menu =
+      menu_commands(*popup_named(rig.harness, "brandMenu"), commands);
+  in_bar.sort();
+  in_brand_menu.sort();
+  CHECK(in_bar == in_brand_menu);
+  // Every command but Search, which is the search field's.
+  CHECK(static_cast<std::size_t>(in_bar.size()) == commands.size() - 1);
+  CHECK_FALSE(in_bar.contains(QStringLiteral("search")));
+}
+
+TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  QObject* const menu = popup_named(harness, "helpMenu");
+  open_from_keyboard(harness, *item_named(harness, "helpButton"), *menu);
+  check_drawn_in_window(harness, *menu);
+  CHECK(menu_commands(*menu, commands_of(actions_of(rig))) ==
+        QStringList{QStringLiteral("showFirstRunCard"),
+                    QStringLiteral("keyboardShortcuts"),
+                    QStringLiteral("documentation")});
+
+  SECTION("Keyboard shortcuts lists every enabled command with keys") {
+    harness.press_key(Qt::Key_Down);
+    harness.press_key(Qt::Key_Down);
+    harness.press_key(Qt::Key_Return);
+    REQUIRE(wait_until_opened(*popup_named(harness, "shortcutsDialog")));
+    const auto keys_of = [&rig](const char* name) {
+      return command(rig, name)->property("keysText").toString();
+    };
+    CHECK(shortcut_list(harness) ==
+          QStringList{QStringLiteral("Search stations"), keys_of("search"),
+                      QStringLiteral("Settings"), keys_of("settings"),
+                      QStringLiteral("Quit"), keys_of("quit")});
+  }
+}
+
+TEST_CASE("Settings opens at the section asked for, and forgets it",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  QObject* const settings = popup_named(harness, "settingsDialog");
+  harness.click(*item_named(harness, "updateSettingsButton"));
+  REQUIRE(wait_until_opened(*settings));
+  CHECK(settings->property("section").toString() == QStringLiteral("updates"));
+  harness.press_key(Qt::Key_Escape);
+  REQUIRE(wait_until_closed(*settings));
+  CHECK(settings->property("section").toString().isEmpty());
+
+  harness.press_key(Qt::Key_Comma, Qt::ControlModifier);
+  REQUIRE(wait_until_opened(*settings));
+  CHECK(settings->property("section").toString().isEmpty());
+}

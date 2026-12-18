@@ -5,9 +5,12 @@
 // §6.6): a NotificationListModel's rows as house Toasts that act and
 // dismiss through the model, each announced once, the focus given back
 // when a toast that holds it leaves, and the widest toast inside the
-// narrowest window.
+// narrowest window. The window is always the narrowest the app allows
+// (Tokens.windowMinimumWidth).
 
+#include <QByteArray>
 #include <QObject>
+#include <QPointF>
 #include <QQuickItem>
 #include <QString>
 #include <QVariant>
@@ -15,6 +18,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <iterator>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -38,47 +42,49 @@ namespace {
 constexpr mov::core::Time start{std::chrono::sys_days{
     std::chrono::year{2026} / std::chrono::December / 15}};
 
-/// The area at the bottom center of a window, as the Shell places it,
-/// with a button before it (the focus's owner before a toast takes it) and
-/// `fallback`, the map's stand-in.
-QByteArray area_in_window(int width, int height) {
-  return QByteArray{R"(
+/// The area at the bottom center of the narrowest window the app allows,
+/// its toasts capped at the window's width less the margins (the Shell
+/// caps them tighter, clear of the map's corner), with a button before it (the
+/// focus's owner before a toast takes it; in a Loader, so a test can destroy
+/// it) and `fallback`, the map's stand-in.
+const QByteArray area_in_window = R"(
 import QtQuick
 import MetOceanViewer
 import MetOceanViewer.Design
 Item {
     id: root
     required property NotificationListModel notifications
-    width: )"} +
-         QByteArray::number(width) +
-         "\n    height: " + QByteArray::number(height) + R"(
+    width: Tokens.windowMinimumWidth
+    height: 400
     Item {
         id: fallback
         objectName: "fallback"
     }
-    Button {
-        objectName: "before"
-        text: "Before"
+    Loader {
+        objectName: "beforeLoader"
+        sourceComponent: Button {
+            objectName: "before"
+            text: "Before"
+        }
     }
     ToastArea {
         objectName: "toastArea"
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: Tokens.space4
         notifications: root.notifications
         focusFallback: fallback
+        maximumToastWidth: root.width - 2 * Tokens.space4
     }
 }
 )";
-}
 
 /// Loads area_in_window over `model`, shows it and returns the root.
 QObject& load_area(QuickHarness& harness,
-                   mov::app::NotificationListModel& model, int width = 800,
-                   int height = 400) {
+                   mov::app::NotificationListModel& model) {
   QObject& root = require_loaded(harness.load_source(
-      area_in_window(width, height),
-      {{QStringLiteral("notifications"),
-        QVariant::fromValue(static_cast<QObject*>(&model))}}));
+      area_in_window, {{QStringLiteral("notifications"),
+                        QVariant::fromValue(static_cast<QObject*>(&model))}}));
   REQUIRE(harness.show());
   return root;
 }
@@ -96,25 +102,11 @@ std::vector<QQuickItem*> toasts_in(const QuickHarness& harness) {
   return toasts;
 }
 
-/// The item named `name` in the Toast's visual tree: its buttons are a
-/// Repeater's delegates, which are not its QObject children.
-QQuickItem* find_in(const QQuickItem& item, const QString& name) {
-  for (QQuickItem* const child : item.childItems()) {
-    if (child->objectName() == name) {
-      return child;
-    }
-    if (QQuickItem* const found = find_in(*child, name)) {
-      return found;
-    }
-  }
-  return nullptr;
-}
-
-QQuickItem* in_toast(const QQuickItem& toast, const char* name) {
-  QQuickItem* const item = find_in(toast, QString::fromLatin1(name));
-  INFO("item " << name);
-  REQUIRE(item != nullptr);
-  return item;
+/// The one Toast the area shows.
+QQuickItem* only_toast(const QuickHarness& harness) {
+  const std::vector<QQuickItem*> toasts = toasts_in(harness);
+  REQUIRE(toasts.size() == 1);
+  return toasts.front();
 }
 
 mov::app::Toast plain_toast(Kind kind, const char* title) {
@@ -139,6 +131,20 @@ class RecordingSource final : public mov::app::ToastSource {
   std::vector<Acted> acted;
 };
 
+/// An error from `source` about request 7, with one action, Retry (3).
+mov::app::Toast retry_toast(RecordingSource& source) {
+  return mov::app::Toast{
+      .kind = Kind::error,
+      .message = {.title = QStringLiteral("Refresh failed"),
+                  .body = QStringLiteral("NOAA did not answer."),
+                  .details = {}},
+      .origin =
+          mov::app::ToastOrigin{.source = &source,
+                                .generation = mov::app::RequestGeneration{7},
+                                .actions = {{.label = QStringLiteral("Retry"),
+                                             .id = mov::app::ActionId{3}}}}};
+}
+
 }  // namespace
 
 TEST_CASE(
@@ -155,53 +161,59 @@ TEST_CASE(
                   .body = QStringLiteral("Two values were not valid."),
                   .details = QStringLiteral("units/system\nmap/zoom")},
       .origin = std::nullopt});
-  model.post(mov::app::Toast{
-      .kind = Kind::error,
-      .message = {.title = QStringLiteral("Refresh failed"),
-                  .body = QStringLiteral("NOAA did not answer."),
-                  .details = {}},
-      .origin =
-          mov::app::ToastOrigin{.source = &source,
-                                .generation = mov::app::RequestGeneration{7},
-                                .actions = {{.label = QStringLiteral("Retry"),
-                                             .id = mov::app::ActionId{3}}}}});
-  CHECK(harness.accessibility_tree().toStdString() ==
-        "Window \"\"\n"
-        "  Button \"Before\"\n"
-        "  AlertMessage \"Settings reset\"\n"
-        "    Button \"Details\"\n"
-        "    Button \"Close\"\n"
-        "  AlertMessage \"Refresh failed\"\n"
-        "    Button \"Retry\"\n"
-        "    Button \"Close\"\n");
-  // The model's kinds reach the Toasts as they are.
+  model.post(retry_toast(source));
   const std::vector<QQuickItem*> toasts = toasts_in(harness);
   REQUIRE(toasts.size() == 2);
-  CHECK(in_toast(*toasts[0], "kindIcon")->property("text").toString() ==
-        icon_glyph(harness, "warning"));
-  CHECK(in_toast(*toasts[1], "kindIcon")->property("text").toString() ==
-        icon_glyph(harness, "error"));
+  // The column stacks them at the next polish; until then they overlap.
+  REQUIRE(drive_until(
+      [&toasts] {
+        return toasts[1]->y() >= toasts[0]->y() + toasts[0]->height();
+      },
+      std::chrono::seconds{5}));
 
-  // Retry acts through the model: the toast goes, the source hears.
-  harness.click(*in_toast(*toasts[1], "action0"));
-  REQUIRE(source.acted.size() == 1);
-  CHECK(source.acted[0].id.value == 3);
-  CHECK(source.acted[0].generation.value == 7);
-  CHECK(model.rowCount({}) == 1);
+  SECTION("as AlertMessages with their buttons and kind icons") {
+    CHECK(harness.accessibility_tree().toStdString() ==
+          "Window \"\"\n"
+          "  Button \"Before\"\n"
+          "  AlertMessage \"Settings reset\"\n"
+          "    Button \"Details\"\n"
+          "    Button \"Close\"\n"
+          "  AlertMessage \"Refresh failed\"\n"
+          "    Button \"Retry\"\n"
+          "    Button \"Close\"\n");
+    // The model's kinds reach the Toasts as they are.
+    CHECK(item_in(*toasts[0], "kindIcon")->property("text").toString() ==
+          icon_glyph(harness, "warning"));
+    CHECK(item_in(*toasts[1], "kindIcon")->property("text").toString() ==
+          icon_glyph(harness, "error"));
+  }
 
-  // Close dismisses the other.
-  harness.click(*in_toast(*toasts[0], "closeButton"));
-  CHECK(model.rowCount({}) == 0);
-  CHECK(harness.accessibility_tree().toStdString() ==
-        "Window \"\"\n"
-        "  Button \"Before\"\n");
+  SECTION("an action acts through the model and removes the toast") {
+    harness.click(*item_in(*toasts[1], "action0"));
+    REQUIRE(source.acted.size() == 1);
+    CHECK(source.acted[0].id.value == 3);
+    CHECK(source.acted[0].generation.value == 7);
+    CHECK(model.rowCount({}) == 1);
+    CHECK(toasts_in(harness) == std::vector{toasts[0]});
+  }
+
+  SECTION("Close dismisses the row") {
+    harness.click(*item_in(*toasts[0], "closeButton"));
+    CHECK(model.rowCount({}) == 1);
+    CHECK(source.acted.empty());
+    REQUIRE(toasts_in(harness).size() == 1);
+    CHECK(toasts_in(harness).front()->property("title").toString() ==
+          QStringLiteral("Refresh failed"));
+  }
 }
 
 // What G6's catalog refresh posts (mov/app/refresh_toasts.hpp): a success
-// and a stalled refresh, a long title and a body of two sentences. Fit:
-// each title shows whole, and each toast fits an 800 px window.
-TEST_CASE("The catalog refresh's toasts show whole titles in 800 px",
-          "[ui][shell][toasts]") {
+// and a stalled refresh, a long title and a body of two sentences. Each
+// title shows whole.
+TEST_CASE(
+    "The catalog refresh's toasts show whole titles in the narrowest "
+    "window",
+    "[ui][shell][toasts]") {
   ManualTime time{start};
   mov::app::NotificationListModel model{time};
   QuickHarness harness;
@@ -227,16 +239,15 @@ TEST_CASE("The catalog refresh's toasts show whole titles in 800 px",
   const std::vector<QQuickItem*> toasts = toasts_in(harness);
   REQUIRE(toasts.size() == 2);
   const double window_width = root.property("width").toDouble();
-  REQUIRE(window_width == 800.0);
   for (const QQuickItem* const toast : toasts) {
     const QString title = toast->property("title").toString();
     INFO("toast " << title.toStdString());
     CHECK_FALSE(text_item(*toast, title)->property("truncated").toBool());
     CHECK(toast->width() <= window_width);
   }
-  CHECK(in_toast(*toasts[0], "kindIcon")->property("text").toString() ==
+  CHECK(item_in(*toasts[0], "kindIcon")->property("text").toString() ==
         icon_glyph(harness, "check_circle"));
-  CHECK(in_toast(*toasts[1], "kindIcon")->property("text").toString() ==
+  CHECK(item_in(*toasts[1], "kindIcon")->property("text").toString() ==
         icon_glyph(harness, "warning"));
 }
 
@@ -254,9 +265,12 @@ TEST_CASE("A new toast is announced; the toasts on screen are not again",
   const QQuickItem* const first = toasts_in(harness).at(0);
   model.post(plain_toast(Kind::error, "Write failed"));
   model.post(plain_toast(Kind::success, "Added 3 files"));
-  // A row leaving keeps the others too.
+  const QQuickItem* const last = toasts_in(harness).at(2);
+  // A row leaving keeps the others, before and after it.
   model.dismiss(1);
   CHECK(toasts_in(harness).at(0) == first);
+  model.dismiss(0);
+  CHECK(toasts_in(harness).at(0) == last);
 
   std::vector<QString> heard;
   std::ranges::transform(announcements.heard(), std::back_inserter(heard),
@@ -266,51 +280,67 @@ TEST_CASE("A new toast is announced; the toasts on screen are not again",
                                       QStringLiteral("Added 3 files")});
 }
 
-TEST_CASE("A dismissed toast gives the focus back to the item that had it",
+// However the toast that holds the focus leaves, the focus goes back to the
+// item that had it before, with the ring when the keyboard took it there.
+TEST_CASE("A toast that leaves with the focus gives it back",
           "[ui][shell][toasts]") {
   ManualTime time{start};
   mov::app::NotificationListModel model{time};
+  RecordingSource source;
   QuickHarness harness;
   static_cast<void>(load_area(harness, model));
   QQuickItem* const before = item_named(harness, "before");
-  model.post(plain_toast(Kind::error, "Write failed"));
-
-  SECTION("from the keyboard, with the focus ring") {
+  // Tab to `name` in the one toast, from the button before the area.
+  const auto tab_into_toast = [&harness, before](const char* name) {
     tab(harness);
     REQUIRE(before->hasActiveFocus());
-    tab(harness);  // the toast's Close button
-    REQUIRE(
-        in_toast(*toasts_in(harness).at(0), "closeButton")->hasActiveFocus());
+    tab(harness);
+    REQUIRE(item_in(*only_toast(harness), name)->hasActiveFocus());
+  };
+
+  SECTION("dismissed from the keyboard, the ring shown") {
+    model.post(plain_toast(Kind::error, "Write failed"));
+    tab_into_toast("closeButton");
     harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
     CHECK(model.rowCount({}) == 0);
     CHECK(before->hasActiveFocus());
     CHECK(before->property("visualFocus").toBool());
   }
 
-  SECTION("by a click, without the ring") {
+  SECTION("dismissed by a click, no ring") {
+    model.post(plain_toast(Kind::error, "Write failed"));
     harness.click(*before);
     REQUIRE(before->hasActiveFocus());
-    harness.click(*in_toast(*toasts_in(harness).at(0), "closeButton"));
+    harness.click(*item_in(*only_toast(harness), "closeButton"));
     CHECK(model.rowCount({}) == 0);
     CHECK(before->hasActiveFocus());
     CHECK_FALSE(before->property("visualFocus").toBool());
   }
-}
 
-TEST_CASE("A toast that expires while focused gives the focus back",
-          "[ui][shell][toasts]") {
-  ManualTime time{start};
-  mov::app::NotificationListModel model{time};
-  QuickHarness harness;
-  static_cast<void>(load_area(harness, model));
-  QQuickItem* const before = item_named(harness, "before");
-  model.post(plain_toast(Kind::info, "Catalog updated"));
-  tab(harness);
-  tab(harness);
-  REQUIRE(in_toast(*toasts_in(harness).at(0), "closeButton")->hasActiveFocus());
-  time.advance(mov::app::NotificationListModel::lifetime);
-  CHECK(model.rowCount({}) == 0);
-  CHECK(before->hasActiveFocus());
+  SECTION("acted on") {
+    model.post(retry_toast(source));
+    tab_into_toast("action0");
+    harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+    CHECK(source.acted.size() == 1);
+    CHECK(model.rowCount({}) == 0);
+    CHECK(before->hasActiveFocus());
+  }
+
+  SECTION("expired") {
+    model.post(plain_toast(Kind::info, "Catalog updated"));
+    tab_into_toast("closeButton");
+    time.advance(mov::app::NotificationListModel::lifetime);
+    CHECK(model.rowCount({}) == 0);
+    CHECK(before->hasActiveFocus());
+  }
+
+  SECTION("withdrawn by its source") {
+    model.post(retry_toast(source));
+    tab_into_toast("action0");
+    source.withdraw(mov::app::RequestGeneration{7});
+    CHECK(model.rowCount({}) == 0);
+    CHECK(before->hasActiveFocus());
+  }
 }
 
 TEST_CASE("With no item to go back to, a toast's focus goes to the fallback",
@@ -323,35 +353,45 @@ TEST_CASE("With no item to go back to, a toast's focus goes to the fallback",
   model.post(plain_toast(Kind::error, "Write failed"));
 
   SECTION("nothing had the focus") {
-    harness.click(*in_toast(*toasts_in(harness).at(0), "closeButton"));
+    harness.click(*item_in(*only_toast(harness), "closeButton"));
   }
 
   SECTION("the item that had it is hidden") {
     QQuickItem* const before = item_named(harness, "before");
     harness.click(*before);
     REQUIRE(before->hasActiveFocus());
+    tab(harness);
+    REQUIRE(item_in(*only_toast(harness), "closeButton")->hasActiveFocus());
     before->setVisible(false);
-    harness.click(*in_toast(*toasts_in(harness).at(0), "closeButton"));
+    harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  }
+
+  SECTION("the item that had it is destroyed") {
+    QQuickItem* const before = item_named(harness, "before");
+    harness.click(*before);
+    REQUIRE(before->hasActiveFocus());
+    tab(harness);
+    REQUIRE(item_in(*only_toast(harness), "closeButton")->hasActiveFocus());
+    REQUIRE(item_named(harness, "beforeLoader")->setProperty("active", false));
+    harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
   }
 
   CHECK(model.rowCount({}) == 0);
   CHECK(fallback->hasActiveFocus());
 }
 
-// docs/gui-design.md §6.4 left open whether a toast may be narrower than
-// its content; the window's minimum width settles it: the widest toast
-// fits the narrowest window, with the shell's margins.
-TEST_CASE("The widest toast fits the narrowest window", "[ui][shell][toasts]") {
+// Decision 100: the window's width never depends on a toast's copy. A
+// toast wider than the cap wraps its body; its buttons stay inside.
+TEST_CASE("The area caps its toasts; a long one wraps its body",
+          "[ui][shell][toasts]") {
   ManualTime time{start};
   mov::app::NotificationListModel model{time};
   RecordingSource source;
-  QuickHarness probe;
-  static_cast<void>(require_loaded(probe.load_source(
-      QByteArray{design_imports} + "Item { width: 10; height: 10 }")));
-  const int minimum = token(probe, "windowMinimumWidth").toInt();
-  const double margin = token(probe, "space4").toDouble();
   QuickHarness harness;
-  const QObject& root = load_area(harness, model, minimum, 400);
+  const QObject& root = load_area(harness, model);
+  const double window_width = root.property("width").toDouble();
+  REQUIRE(window_width == token(harness, "windowMinimumWidth").toDouble());
+  const double cap = window_width - 2 * token(harness, "space4").toDouble();
   model.post(mov::app::Toast{
       .kind = Kind::error,
       .message =
@@ -365,13 +405,18 @@ TEST_CASE("The widest toast fits the narrowest window", "[ui][shell][toasts]") {
       .origin = mov::app::ToastOrigin{
           .source = &source,
           .generation = mov::app::RequestGeneration{1},
-          .actions = {
-              {.label = QStringLiteral("Retry"), .id = mov::app::ActionId{1}},
-              {.label = QStringLiteral("Open log"),
-               .id = mov::app::ActionId{2}}}}});
-  const QQuickItem* const toast = toasts_in(harness).at(0);
-  INFO("toast " << toast->width() << " px in a " << minimum << " px window");
-  CHECK(toast->width() + 2 * margin <= root.property("width").toDouble());
-  // It is the widest kind: about 1020 px.
-  CHECK(toast->width() > 900.0);
+          .actions = {{.label = QStringLiteral("Try again"),
+                       .id = mov::app::ActionId{1}},
+                      {.label = QStringLiteral("Open settings"),
+                       .id = mov::app::ActionId{2}}}}});
+  QQuickItem* const toast = only_toast(harness);
+  INFO("toast " << toast->width() << " px, cap " << cap << " px");
+  CHECK(toast->width() <= cap);
+  const QQuickItem* const body =
+      text_item(*toast, toast->property("body").toString());
+  CHECK(body->property("lineCount").toInt() > 1);
+  const QQuickItem* const close = item_in(*toast, "closeButton");
+  const QPointF close_end =
+      close->mapToItem(toast, QPointF{close->width(), 0.0});
+  CHECK(close_end.x() <= toast->width());
 }
