@@ -72,7 +72,9 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .network = network,
                             .usgs_key_step = mov::app::no_usgs_key}};
   mov::test::QuickHarness harness;
-  const QObject& style = mov::test::require_loaded(harness.load(
+  // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
+  // the object lives in the harness, not in load()'s result.
+  const QObject* const style = &mov::test::require_loaded(harness.load(
       QStringLiteral("MetOceanViewer"), QStringLiteral("StationMapStyle"),
       {{QStringLiteral("stationLayers"),
         QVariant::fromValue(static_cast<QObject*>(state.stationLayers()))},
@@ -81,7 +83,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
        {QStringLiteral("devicePixelRatio"), 1.0}}));
 
   std::vector<Layer> declared;
-  for (QObject* child : style.children()) {
+  for (QObject* child : style->children()) {
     if (child->inherits("QMapLibre::LayerParameter")) {
       declared.push_back(
           {.id = child->property("styleId").toString().toStdString(),
