@@ -103,7 +103,9 @@ line per check and exits non-zero if one fails:
 - Qt Location loads the `maplibre` geoservices plugin (its path is printed)
   and its mapping engine: the plugin, the QMapLibre libraries and the Qt
   modules they need are deployed;
-- the main window's QML compiles: every QML import is deployed;
+- the main window's QML compiles: every QML import is deployed, including
+  MapLibre.Location, the one outside Qt (the station layers' `Style`); with
+  `--self-test=render` the window is also shown, so its plugin loads;
 - the window icon renders: Qt's SVG image plugin is deployed;
 - Qt's TLS backend works (the basemap is HTTPS) and Qt Sql has its SQLite
   driver (MapLibre's tile cache);
@@ -183,7 +185,7 @@ also verifies the tool's own signature, and after the Windows uninstall that
 | Command-line tool | `bin/metocean-data` | `bin/metocean-data.exe` | `MacOS/metocean-data` |
 | Qt, QMapLibre | `lib/` | `bin/` | `Frameworks/` |
 | Qt plugins, `geoservices/` (maplibre) | `plugins/` | `plugins/` | `PlugIns/` |
-| QML modules | `qml/` | `qml/` | `Resources/qml/` |
+| QML modules (MapLibre.Location too) | `qml/` | `qml/` | `Resources/qml/` (plugin binaries in `PlugIns/`) |
 | `proj.db` | `share/metoceanviewer/proj/` | `share/metoceanviewer/proj/` | `Resources/proj/` |
 | Licenses | `share/doc/metoceanviewer/` | `share/doc/metoceanviewer/` | `Resources/licenses/` |
 
@@ -460,7 +462,13 @@ its `x86_64` file. GitHub shows the digest on the release page, or run
   `Contents/Frameworks` and the plugin in `Contents/PlugIns/geoservices`,
   then runs macdeployqt over the bundle with those as extra binaries, so the
   Qt they need (Qt Sql, Qt Location's private API) is deployed too. The map
-  renders with Metal.
+  renders with Metal. The MapLibre.Location QML module (the station layers)
+  is deployed with Qt's QML modules by `qt_deploy_qml_imports`, which finds
+  it through the import path `mov_install_app` gives qmlimportscanner:
+  `qmldir` in `Contents/Resources/qml/MapLibre/Location/`, the plugin dylib
+  under `Contents/PlugIns/` with a symbolic link beside the `qmldir`, and the
+  dylib among the modules macdeployqt rewrites. `deploy-qt.cmake` fails if
+  it was not deployed.
 - **DMG.** CPack DragNDrop with an `/Applications` link, the background
   `dmg-background.png` (made from its SVG) and the icon positions of
   `dmg-setup.applescript`, which runs through Finder.
@@ -671,7 +679,7 @@ Values repeated across files; change them together.
 |---|---|
 | Application id `io.github.zcobell.metoceanviewer` | `cmake/Packaging.cmake` (`MOV_APP_ID`: Info.plist, manifest, `app_identity.hpp`, Inno `AppId`), the file names `packaging/linux/<id>.desktop` and `<id>.xml`, the `Icon=` line of the `.desktop` file and the `<icon>` of the MIME file |
 | Session file type `.mvs` | Info.plist (`UTExportedTypeDeclarations`, `<id>.session`), `packaging/windows/installer.iss` (ProgID `MetOceanViewer.Session`), `packaging/smoke-test.sh` (the ProgID it checks), `packaging/linux/<id>.xml` (`application/x-metoceanviewer-session`) and the `.desktop` `MimeType=` |
-| Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
+| Install layout | `cmake/Packaging.cmake` (`MOV_INSTALL_*`, `MOV_APP_PROJ_DATA_DIR`); repeated in the layout table above, `installer.iss` (`{app}\bin`, `plugins`, `qml`), `appimage.cmake` (`usr/plugins/geoservices`, `usr/qml/MapLibre/Location`, `usr/share/...`) and `smoke-test.sh` (`bin/metoceanviewer.exe`, `MetOceanViewer.app`) |
 | Command-line tool name `metocean-data` | the target (`src/cli/CMakeLists.txt`), `TOOLS` in `src/ui/CMakeLists.txt`, the AppRun hook (`apprun-hooks/mov-runtime.sh.in`), `smoke-test.sh`, the symbol artifacts and signing root in `package.yml`, `docs/cli.md` |
 | DMG window geometry | `packaging/macos/dmg-setup.applescript` (window bounds, icon positions) and `dmg-background.svg` (660 x 400, arrow between the icons) |
 | Bare Ubuntu 22.04 package list | `package.yml` (smoke test) and the list under [Linux](#linux) |
@@ -743,6 +751,12 @@ release archive and checks it and the files taken from it against
   (above), including `metocean-data` in the bundle (macdeployqt with
   `-executable`, its signature, its `qt.conf` lookup) and in the Windows
   tree (windeployqt with a second binary, the installer and uninstaller).
+  The MapLibre.Location QML module (G7a) is in that set: the first
+  package-macos run must check `codesign --verify --deep --strict` on the
+  bundle and `otool -L` and `otool -l` (load commands, `LC_RPATH`) on its
+  plugin dylib, and the first Windows run that the installed tree has
+  `qml/MapLibre/Location/` with the plugin DLL. Only the AppImage has been
+  built with it.
 - Fonts on macOS and Windows: Inter's Medium and SemiBold files name
   themselves `Inter Medium` and `Inter SemiBold` (name ID 1) with `Inter` as
   the typographic family (name ID 16). On Linux (fontconfig) `Inter` at

@@ -26,7 +26,9 @@
 #include <exception>
 #include <expected>
 #include <functional>
+#include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -34,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/view/basemap.hpp"
 #include "mov/view/color_scheme.hpp"
 
 namespace mov::view {
@@ -213,6 +216,57 @@ class SettingsReader {
 
 // ---- the user's settings ----------------------------------------------------
 
+/// The most the map's tile cache may hold, in MiB (decisions 86, 98): min
+/// to max. The top is the most MapLibre Native Qt can take: it parses
+/// `maplibre.cache.size`, in bytes, with QString::toInt
+/// (src/location/qt_mapping_engine.cpp at c3485f3a), and refuses 2 GiB or
+/// more for MapLibre's 50 MiB default. No other value can be made, so
+/// bytes() always fits the plugin.
+class TileCacheMiB {
+ public:
+  static constexpr std::int32_t min = 64;
+  static constexpr std::int32_t max = 2047;
+
+  /// `mib` MiB, or ValueFault::out_of_range outside min to max.
+  [[nodiscard]] static constexpr std::expected<TileCacheMiB, ValueFault> make(
+      std::int64_t mib) noexcept {
+    if (mib < min or mib > max) {
+      return std::unexpected{ValueFault::out_of_range};
+    }
+    return TileCacheMiB{static_cast<std::int32_t>(mib)};
+  }
+
+  [[nodiscard]] constexpr std::int32_t mib() const noexcept { return mib_; }
+  /// In bytes: the plugin's `maplibre.cache.size`, at most 2^31 - 1.
+  [[nodiscard]] constexpr std::int64_t bytes() const noexcept {
+    constexpr std::int64_t mebibyte = std::int64_t{1} << 20;
+    return std::int64_t{mib_} * mebibyte;
+  }
+
+  friend constexpr bool operator==(TileCacheMiB, TileCacheMiB) = default;
+
+ private:
+  explicit constexpr TileCacheMiB(std::int32_t mib) noexcept : mib_{mib} {}
+
+  std::int32_t mib_;
+};
+static_assert(TileCacheMiB::make(TileCacheMiB::max)->bytes() <=
+              std::numeric_limits<std::int32_t>::max());
+
+/// `map/tileCacheMiB`'s codec: a decimal integer TileCacheMiB::make takes.
+struct TileCacheSize {
+  [[nodiscard]] static std::expected<TileCacheMiB, ValueFault> parse(
+      std::string_view text) noexcept {
+    return IntegerIn<std::int64_t>{.min = TileCacheMiB::min,
+                                   .max = TileCacheMiB::max}
+        .parse(text)
+        .and_then(TileCacheMiB::make);
+  }
+  [[nodiscard]] static std::string format(TileCacheMiB size) {
+    return std::to_string(size.mib());
+  }
+};
+
 /// What the user chose. Each member's initializer is its key's default.
 struct Preferences {
   /// `appearance/theme`: light, dark, or the system's scheme (decision 49;
@@ -221,6 +275,13 @@ struct Preferences {
   /// `updates/enabled`: check for a new release (on from the first launch,
   /// decision 76).
   bool updates_enabled = true;
+  /// `map/basemap`: the basemap the user picked for both themes, or none:
+  /// the theme's (decision 61, resolve_basemap).
+  std::optional<Basemap> basemap;
+  /// `map/tileCacheMiB`: the most the map's tile cache may hold (1 GiB by
+  /// default, decision 98). Read when the map is made, so a change takes
+  /// effect at the next start.
+  TileCacheMiB tile_cache = *TileCacheMiB::make(1024);
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 

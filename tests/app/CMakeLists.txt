@@ -17,6 +17,7 @@ mov_add_test(
         test_first_run.cpp
         test_geo_point.cpp
         test_map_camera.cpp
+        test_map_settings.cpp
         test_message.cpp
         test_netcdf_queue.cpp
         test_notification_list_model.cpp

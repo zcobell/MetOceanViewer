@@ -88,6 +88,8 @@ else()
     get_property(CPACK_MOV_TOOL_EXECUTABLES GLOBAL PROPERTY MOV_INSTALLED_TOOLS)
     set(CPACK_MOV_TOOLS_DIR "${PROJECT_BINARY_DIR}/_packaging-tools")
     set(CPACK_MOV_QML_SOURCES "${PROJECT_SOURCE_DIR}/src/ui/qml")
+    # The import path holding MapLibre.Location (cmake/MapLibre.cmake).
+    set(CPACK_MOV_MAPLIBRE_QML_IMPORT_DIR "${MOV_MAPLIBRE_QML_IMPORT_DIR}")
 
     # From tools/versions.env: linuxdeploy, its Qt plugin and the AppImage
     # runtime (release tag and SHA-256), and the floors of the oldest

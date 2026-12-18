@@ -40,7 +40,7 @@ class CompositionRoot {
   /// Loads the main window (app_identity::qml_module, main_window_type)
   /// with its required property app_identity::main_window_state_property
   /// set to the AppState, and any other initial `properties` (the GUI tests
-  /// and the render self-test set basemapStyle). Once per root: a second
+  /// and the render self-test set basemapStyles). Once per root: a second
   /// call fails. Returns the window, or why it did not load (the QML
   /// errors themselves are logged).
   [[nodiscard]] std::expected<QQuickWindow*, QString> load_main_window(

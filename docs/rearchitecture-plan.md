@@ -246,16 +246,19 @@ legacy dialects; the writer emits only the new one.
 
 - Qt 6's Qt Location dropped the `mapboxgl` plugin. MapLibre Native Qt provides the
   Qt 6 replacement with the same GPU vector rendering that made v4's Mapbox GL path fast.
-- Stations are **GeoJSON sources plus symbol/circle layers styled from data**:
+- Stations are **GeoJSON sources plus symbol/circle layers styled from data**
+  (`docs/gui-design.md` §5.2):
   - Provider icon.
   - Active/inactive state.
   - HWM error category.
-  - Built-in clustering.
+  - One style layer per station type's visual kind, filtered by the shown types (decision
+    70). No clustering (decision 64): markers shrink with zoom.
 - Feed sources from C++. Do not create per-marker QML items.
 - The design target is all ~40k stations loaded at once at interactive frame rates.
   This removes viewport filtering, the 250-marker cap and the debounce timers.
-- Basemaps:
-  - **Default to a free, keyless vector style (decision pending, see §6).**
+- Basemaps (decisions 3, 61, 81; `docs/gui-design.md` §5.1):
+  - OpenFreeMap's keyless vector styles: `positron` in light mode, `dark` in dark mode,
+    `liberty` as a choice.
   - Support Mapbox styles via a user token.
   - Support Esri basemaps as raster sources.
 
@@ -900,6 +903,13 @@ style A). The mockups are not in the repository.
     what it can use instead of clamping silently.
 99. **Marker glyphs show from zoom 9 (decided 2026-12-18, G7a).** At zoom 8 and below a
     marker is a plain colored circle; it is too small to hold the glyph.
+100. **The minimum window is 960 × 600 (decided 2026-12-18, G9).** A toast never sets it:
+     a toast is capped at the shell's width less its margins and its body wraps.
+101. **Help is a menu (decided 2026-12-18, G9):** "Show welcome card" (the first-run card
+     again, still dismissed), "Keyboard shortcuts" (a list built from the shell's commands)
+     and "Documentation" (opens the user documentation in the browser).
+102. **The macOS menu bar shows each item's key equivalent (decided 2026-12-18, G9),** as
+     native Mac apps do; each key is still handled in one place.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

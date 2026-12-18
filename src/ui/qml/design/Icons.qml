@@ -38,6 +38,7 @@ QtObject {
     readonly property string note_add: "\ue89c"
     readonly property string refresh: "\ue5d5"
     readonly property string remove: "\ue15b"
+    readonly property string sailing: "\ue502"
     readonly property string save: "\ue161"
     readonly property string save_as: "\ueb60"
     readonly property string search: "\uef7a"
@@ -49,5 +50,7 @@ QtObject {
     readonly property string visibility: "\ue8f4"
     readonly property string visibility_off: "\ue8f5"
     readonly property string warning: "\uf083"
+    readonly property string water_drop: "\ue798"
+    readonly property string waves: "\ue176"
     readonly property string waving_hand: "\ue766"
 }

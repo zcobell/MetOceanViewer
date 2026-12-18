@@ -21,6 +21,7 @@ string(REPLACE "." "/" MOV_DESIGN_QML_MODULE_PATH "${MOV_DESIGN_QML_MODULE_URI}"
 set(MOV_BUNDLED_FONTS Inter-Regular.ttf Inter-Medium.ttf Inter-SemiBold.ttf MaterialSymbolsRounded.ttf)
 list(TRANSFORM MOV_BUNDLED_FONTS REPLACE "^(.+)$" "std::string_view{\"\\1\"}" OUTPUT_VARIABLE bundled_fonts_cxx)
 list(JOIN bundled_fonts_cxx ",\n    " MOV_BUNDLED_FONTS_CXX)
+add_subdirectory(map)
 add_subdirectory(qml)
 
 # mov_ui_qmlplugin, not just mov_ui_qml: the module is a static QML plugin, and

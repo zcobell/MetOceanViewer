@@ -32,6 +32,7 @@ mov_add_module(
         first_run.cpp
         keychain_thread.cpp
         map_camera.cpp
+        map_settings.cpp
         mapbox_token.cpp
         netcdf_queue.cpp
         no_keychain.cpp
@@ -60,6 +61,7 @@ mov_add_module(
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp
+        include/mov/app/map_settings.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/selection.hpp
         include/mov/app/settings_store.hpp
