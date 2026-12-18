@@ -484,7 +484,7 @@ TEST_CASE("adopt installs the USGS series and emits neither signal",
 TEST_CASE("a CO-OPS catalog installed later lists the selected station",
           "[app][query]") {
   Rig rig;
-  Query& q = rig.query;
+  const Query& q = rig.query;
   rig.selection.select(ref<Coops>("8729840"));
   CHECK(q.productNames().isEmpty());
   CHECK(q.state().request.station ==
