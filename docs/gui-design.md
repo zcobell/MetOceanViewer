@@ -1680,6 +1680,90 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   `surfaceSolid` and `surfaceSunken`, in high contrast too: D97). Dividers, card borders,
   the field's outline and the tooltip's border keep `outlineStrong` or `outline`.
 
+As built (G4b; the composite group):
+- **Choice groups.** `SegmentedControl` and `Rail` derive from `ChoiceBar`, and a segment
+  and `RailTab` from `ChoiceButton`, both internal. `ChoiceBar` is a `T.TabBar` for its
+  mechanics only: Qt keeps `currentIndex` and the checked button in step in C++, so a
+  binding on `currentIndex` survives the user's choice, and the first button is current
+  when none is. The group is one tab stop, its current button; the others take
+  `Qt.ClickFocus`. Left and Up go back, Right and Down forward, wrapping round and passing
+  over a disabled button; Left and Right swap in a right-to-left layout. An arrow moves the
+  focus (`TabFocusReason`, so the ring shows), then the index. `activated(index)` is the
+  user's choice only (a click, Space, Enter, an arrow): a model is written there, not in
+  `onCurrentIndexChanged`, which also fires while the bar is built.
+- **API.**
+
+  ```qml
+  SegmentedControl { Accessible.name: qsTr("Units"); model: [qsTr("Metric"), qsTr("English")]
+                     currentIndex: query.units; onActivated: index => query.setUnits(index) }
+  Card { padding: Tokens.space2
+         Rail { Accessible.name: qsTr("Panels")
+                RailTab { glyph: Icons.database; text: qsTr("Data"); badge: projects.count }
+                RailTab { glyph: Icons.tune; text: qsTr("Query") } } }
+  PickerField { Accessible.name: qsTr("Vertical datum"); glyph: Icons.straighten; model: datums
+                detail: query.datumName; onActivated: index => query.setDatum(index) }
+  Menu { MenuRow { glyph: Icons.settings; text: qsTr("Settings"); shortcutHint: "Ctrl ," }
+         MenuSeparator {}
+         MenuRow { checkable: true; text: qsTr("Light basemap") } }
+  ```
+
+  A `SegmentedControl` and a `Rail` need an `Accessible.name`. The segments share the
+  track's width equally. The `Rail` draws no surface: the shell puts it in a `Card`. A
+  `RailTab` requires `glyph` and `text`; its `badge` count (shown above 0) is not seen by
+  screen readers, so its meaning goes in the tab's `Accessible.description`. A
+  `PickerField` is named by the label it sits under, and its value is its description.
+  `MenuRow.shortcutHint` is text only; the shortcut is the caller's. A checked checkable
+  row shows a check in the icon's place, and a nested `Menu` gets a row with a chevron
+  (`delegate`). `MenuSeparator` is the third piece of the menu group.
+- **Popups.** `Menu` and the `PickerField`'s list set `popupType: Popup.Item`, since the
+  style may otherwise choose a native menu or window, and both draw on `PopupSurface`
+  (internal): solid, outlined, `radiusLarge`, the `elevationMenu` shadow. Their rows draw
+  on `RowBackground` (internal): `surfaceHover` while highlighted, and the focus ring on the
+  row the arrow keys reached, since `surfaceHover` alone is about 1.2:1 against the
+  surface. A `Menu` is as wide as its widest row. The `PickerField`'s list sets
+  `cacheBuffer: 0`: it makes its options before the popup has a size, and a `ListView`
+  leaves an option made ahead culled (no hover, no click, absent from the accessibility
+  tree) until it scrolls.
+- **Keyboard, Qt's where it fits.** A `Menu` takes the focus when it opens, with no row
+  highlighted; Down reaches the first enabled row, Space and Enter trigger, Escape closes,
+  and Qt returns the focus to where it was. A closed `PickerField` changes its value on Up
+  and Down (Qt's `ComboBox`); Space opens it, and Enter does too, on the key's release,
+  because Qt's `ComboBox` closes an open list on Enter's release.
+- **Roles.** Qt makes a `T.TabBar` a `PageTabList` and its buttons `PageTab`s: right for the
+  `Rail` (each `RailTab` also sets `selected` while current), so `SegmentedControl` sets
+  `Grouping` and its segments `RadioButton`.
+- **What Qt 6.11 cannot expose.** The attached `Accessible` has no `expanded` state, so an
+  open `PickerField` or menu is not announced as expanded; the list's or the menu's own
+  nodes appear while it is open. Qt Quick gives a combo box no accessible value (only
+  editable text has one), hence the description.
+- **Tests.** `tests/ui/test_segmented_control.cpp`, `test_rail.cpp`, `test_picker_field.cpp`
+  and `test_menu.cpp`. `control_checklist.hpp` gains `check_one_tab_stop_with_arrows` (one
+  tab stop, the arrows round the group and back, the tab stop following the choice),
+  `container_items` and `accessible_description`. The segmented control's test covers the
+  `ChoiceBar` mechanics the rail shares: focus before the index, `activated`, and a binding
+  on `currentIndex`. Each test of a popup opens it, so the harness checks its rows' text.
+- **Tokens added**: `railTabWidth`, `railTabHeight`, `badgeSize`, `badgeRing`.
+- **Values** are A2's (`Segmented`, `Rail`, `Field`, `MenuRow`, `AppMenu`), apart from
+  these:
+
+  | What | A2 | Now | Why |
+  |---|---|---|---|
+  | Segmented track inset | 3 | `space1` (4) | the 4/8 grid |
+  | Segment corner | 7 | `radiusSmall` (6) | the radius scale |
+  | Chosen segment's outline | `outline` (about 1.1:1 against the track) | `outlineControl` | D97: a control's own boundary meets 3:1, here against `surfaceSunken` |
+  | Rail tab | 52 × 56, 2 px inset, 2 apart | 48 × 52, `space1` apart | the 4/8 grid |
+  | Rail and menu icons, field icon and chevron | 22, 18, 16 | `iconSize` (20) | one icon size |
+  | Rail label | 10 | `captionSize` (11) | 10 is the overline's size, which is upper case |
+  | Current rail tab's icon and label | `accent` | `textAccent` | as G4a: `accent` on `accentSoft` fails 4.5:1 |
+  | Badge digits | 9, bold | `captionSize`, `weightSemiBold` | the type scale |
+  | Field height | 36 | `controlHeight` (34) | as G4a |
+  | Field outline | on hover | on hover, focus and while open | as `TextField` |
+  | Menu padding; row padding and gap | 6; 10 | `space2` (8) | the 4/8 grid |
+  | Menu row corner | 8 | `radiusSmall` (6) | the radius scale |
+  | Menu row with detail | 48 in one menu, 34 in another | 46 (`verticalPadding` `space2`) | one rule from the content |
+  | Segment and rail tab hover, press; keyboard ring on rows | not in A2 | state layer; focus ring | |
+  | Picker's list | not in A2 | the menu's surface and rows; a `textAccent` check on the current value | |
+
 ### 6.5 Frosted cards
 
 The costs behind this design are in §2.2.

@@ -10,9 +10,12 @@
 // warns of a dangling reference bound to a result whose arguments include
 // a temporary.
 
+#include <QAccessible>
+#include <QAccessibleInterface>
 #include <QByteArray>
 #include <QColor>
 #include <QList>
+#include <QMetaObject>
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
@@ -21,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <cstddef>
 #include <utility>
 
 #include "mov/test/design.hpp"
@@ -260,6 +264,92 @@ inline void check_state_layer(QuickHarness& harness, const QQuickItem& button) {
 inline void check_target_size(const QQuickItem& control) {
   CHECK(control.width() >= minimum_target);
   CHECK(control.height() >= minimum_target);
+}
+
+/// The `index`th item of the Container `group` (a SegmentedControl's
+/// segment, a Rail's tab, a Menu's row): its itemAt().
+inline QQuickItem* container_item(QObject& group, int index) {
+  QQuickItem* item = nullptr;
+  REQUIRE(QMetaObject::invokeMethod(&group, "itemAt",
+                                    Q_RETURN_ARG(QQuickItem*, item),
+                                    Q_ARG(int, index)));
+  INFO("item " << index);
+  REQUIRE(item != nullptr);
+  return item;
+}
+
+/// The members of the Container `group`, in order.
+inline QList<QQuickItem*> container_items(QObject& group) {
+  QList<QQuickItem*> items;
+  for (int i = 0; i < group.property("count").toInt(); ++i) {
+    items.push_back(container_item(group, i));
+  }
+  return items;
+}
+
+/// What screen readers hear after `item`'s name: its accessible
+/// description (the harness's tree shows names only).
+inline QString accessible_description(QQuickItem& item) {
+  QAccessibleInterface* const node = QAccessible::queryAccessibleInterface(&item);
+  REQUIRE(node != nullptr);
+  return node->text(QAccessible::Description);
+}
+
+/// Checklist items 2 and 3 for a composite of exclusive choices (a
+/// SegmentedControl, a Rail): `group`, whose `members` are in reading
+/// order, the first current and all enabled, and `after`, the next
+/// focusable control, with nothing focusable before the group. The group
+/// is one tab stop, its current member. `next` moves the focus, with its
+/// ring, and the group's currentIndex to the next member, wrapping round
+/// to the first; `previous` moves back, wrapping round to the last. The
+/// tab stop follows the choice.
+inline void check_one_tab_stop_with_arrows(QuickHarness& harness,
+                                           const QObject& group,
+                                           const QList<QQuickItem*>& members,
+                                           const QQuickItem& after,
+                                           Qt::Key next, Qt::Key previous) {
+  REQUIRE(members.size() >= 2);
+  const auto count = static_cast<std::size_t>(members.size());
+  const auto current = [&group] {
+    return group.property("currentIndex").toInt();
+  };
+  const auto expect_on = [&](std::size_t index) {
+    INFO("member " << index);
+    const QQuickItem& member = *members.at(static_cast<qsizetype>(index));
+    CHECK(member.hasActiveFocus());
+    CHECK(focus_ring_shown(member));
+    CHECK(member.property("checked").toBool());
+    CHECK(current() == static_cast<int>(index));
+    for (std::size_t other = 0; other < count; ++other) {
+      if (other != index) {
+        INFO("other member " << other);
+        const QQuickItem& unchosen = *members.at(static_cast<qsizetype>(other));
+        CHECK_FALSE(focus_ring_shown(unchosen));
+        CHECK_FALSE(unchosen.property("checked").toBool());
+      }
+    }
+  };
+  // One tab stop: Tab leaves the group from its current member.
+  tab(harness);
+  expect_on(0);
+  tab(harness);
+  CHECK(after.hasActiveFocus());
+  backtab(harness);
+  expect_on(0);
+  // Forward through every member and round to the first.
+  for (std::size_t step = 1; step <= count; ++step) {
+    harness.press_key(next);
+    expect_on(step % count);
+  }
+  // Back, round to the last.
+  harness.press_key(previous);
+  const std::size_t last = count - 1;
+  expect_on(last);
+  // The tab stop is the current member now.
+  tab(harness);
+  CHECK(after.hasActiveFocus());
+  backtab(harness);
+  expect_on(last);
 }
 
 }  // namespace mov::test
