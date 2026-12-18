@@ -894,6 +894,11 @@ style A). The mockups are not in the repository.
     unchecked check box, an off switch and an unselected chip is darkened until it reaches
     3:1 against the surface behind it (WCAG SC 1.4.11), and the contrast test checks it.
     Dividers and card borders keep A2's lighter outline.
+98. **The tile cache is 64 to 2047 MiB, 1024 MiB by default (decided 2026-12-18, G7a).**
+    The MapLibre Qt plugin reads `cache.size` as a 32-bit int, so the setting offers only
+    what it can use instead of clamping silently.
+99. **Marker glyphs show from zoom 9 (decided 2026-12-18, G7a).** At zoom 8 and below a
+    marker is a plain colored circle; it is too small to hold the glyph.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
