@@ -11,6 +11,8 @@
 #include <QPointF>
 #include <QQuickItem>
 #include <QString>
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 
 #include "control_checklist.hpp"
@@ -30,7 +32,11 @@ const QByteArray full_dialog = R"(
     title: "<b>Settings</b>"
     subtitle: "Changes apply immediately"
     glyph: Icons.settings
-    TextLabel { objectName: "content"; text: "Body" }
+    Column {
+      objectName: "content"
+      TextLabel { text: "Body" }
+      Button { objectName: "apply"; text: "Apply" }
+    }
     buttons: [
       Button { objectName: "cancel"; text: "Cancel"; onClicked: dialog.close() },
       Button { objectName: "save"; variant: Button.Primary; text: "Save" }
@@ -58,7 +64,7 @@ QObject* open_dialog(QuickHarness& harness, const QByteArray& body) {
 }  // namespace
 
 TEST_CASE("DialogFrame is a Dialog named by its title, its parts in order",
-          "[ui][controls][dialog]") {
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(open_dialog(harness, full_dialog));
   CHECK(harness.accessibility_tree().toStdString() ==
@@ -67,29 +73,28 @@ TEST_CASE("DialogFrame is a Dialog named by its title, its parts in order",
         "    StaticText \"Changes apply immediately\"\n"
         "    Button \"Close\"\n"
         "    StaticText \"Body\"\n"
+        "    Button \"Apply\"\n"
         "    Button \"Cancel\"\n"
         "    Button \"Save\"\n");
 }
 
-TEST_CASE("DialogFrame needs a title", "[ui][controls][dialog]") {
-  QuickHarness harness;
-  const auto loaded = harness.load_source(
-      "import QtQuick\nimport MetOceanViewer.Design\n"
-      "Item { DialogFrame {} }\n");
-  REQUIRE_FALSE(loaded.has_value());
-  CHECK(loaded.error().contains(QStringLiteral("title")));
+TEST_CASE("DialogFrame needs a title", "[ui][controls]") {
+  check_requires("DialogFrame {}", "title");
 }
 
 TEST_CASE("Tab goes through the header, the body and the footer, and wraps",
-          "[ui][controls][dialog]") {
+          "[ui][controls]") {
   QuickHarness harness;
   const QObject* const dialog = open_dialog(harness, full_dialog);
   CHECK(dialog->property("activeFocus").toBool());
   const QQuickItem* const close = item_named(harness, "closeButton");
+  const QQuickItem* const apply = item_named(harness, "apply");
   const QQuickItem* const cancel = item_named(harness, "cancel");
   const QQuickItem* const save = item_named(harness, "save");
   tab(harness);
   CHECK(close->hasActiveFocus());
+  tab(harness);
+  CHECK(apply->hasActiveFocus());
   tab(harness);
   CHECK(cancel->hasActiveFocus());
   tab(harness);
@@ -98,31 +103,30 @@ TEST_CASE("Tab goes through the header, the body and the footer, and wraps",
   CHECK(close->hasActiveFocus());
 }
 
-TEST_CASE("DialogFrame's Close button and Escape close it",
-          "[ui][controls][dialog]") {
+TEST_CASE("DialogFrame's Close button and Escape close it", "[ui][controls]") {
   SECTION("Close") {
     QuickHarness harness;
     const QObject* const dialog = open_dialog(harness, full_dialog);
     harness.click(*item_named(harness, "closeButton"));
-    CHECK(wait_until_open(*dialog, false));
+    CHECK(wait_until_closed(*dialog));
   }
   SECTION("Escape") {
     QuickHarness harness;
     const QObject* const dialog = open_dialog(harness, full_dialog);
     harness.press_key(Qt::Key_Escape);
-    CHECK(wait_until_open(*dialog, false));
+    CHECK(wait_until_closed(*dialog));
   }
   SECTION("a footer button") {
     QuickHarness harness;
     const QObject* const dialog = open_dialog(harness, full_dialog);
     harness.click(*item_named(harness, "cancel"));
-    CHECK(wait_until_open(*dialog, false));
+    CHECK(wait_until_closed(*dialog));
   }
 }
 
 TEST_CASE(
     "DialogFrame's header shows its title, subtitle and icon as plain text",
-    "[ui][controls][dialog]") {
+    "[ui][controls]") {
   QuickHarness harness;
   const QObject* const dialog = open_dialog(harness, full_dialog);
   // Markup in a title is shown as typed (decision S10; the harness checks
@@ -147,16 +151,16 @@ TEST_CASE(
 }
 
 TEST_CASE("DialogFrame draws no subtitle, icon or footer it was not given",
-          "[ui][controls][dialog]") {
+          "[ui][controls]") {
   QuickHarness harness;
   const QObject* const dialog = open_dialog(harness, bare_dialog);
   CHECK_FALSE(item_named(harness, "glyphTile")->isVisible());
   CHECK_FALSE(item_named(harness, "footer")->isVisible());
   // The body reaches the bottom of the dialog.
   const QQuickItem* const body = item_named(harness, "body");
-  const QQuickItem* const face = part(*dialog, "background");
-  CHECK(body->mapToItem(face, QPointF{0.0, body->height()}).y() ==
-        face->height());
+  const QQuickItem* const surface = part(*dialog, "background");
+  CHECK(body->mapToItem(surface, QPointF{0.0, body->height()}).y() ==
+        surface->height());
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  Dialog \"About\" focused\n"
@@ -165,22 +169,38 @@ TEST_CASE("DialogFrame draws no subtitle, icon or footer it was not given",
 }
 
 TEST_CASE("DialogFrame sizes itself from its body, inside bodyPadding",
-          "[ui][controls][dialog]") {
+          "[ui][controls]") {
   QuickHarness harness;
   const QObject* const dialog = open_dialog(harness, full_dialog);
-  const QQuickItem* const face = part(*dialog, "background");
+  const QQuickItem* const surface = part(*dialog, "background");
   const QQuickItem* const header = item_named(harness, "header");
   const QQuickItem* const footer = item_named(harness, "footer");
   const QQuickItem* const content = item_named(harness, "content");
   const double padding = token(harness, "space6").toDouble();
-  CHECK(content->mapToItem(face, QPointF{}) ==
+  CHECK(content->mapToItem(surface, QPointF{}) ==
         QPointF{padding, header->height() + padding});
-  CHECK(face->height() ==
+  CHECK(surface->height() ==
         header->height() + content->height() + 2 * padding + footer->height());
+  // As wide as its widest part, so the header's lines show whole.
+  CHECK(surface->width() ==
+        std::max({header->implicitWidth(), content->width() + 2 * padding,
+                  footer->implicitWidth()}));
+  for (const char* const line :
+       {"<b>Settings</b>", "Changes apply immediately"}) {
+    INFO("header line " << line);
+    CHECK_FALSE(text_item(*dialog, QString::fromLatin1(line))
+                    ->property("truncated")
+                    .toBool());
+  }
+  // The Close button keeps its margin to the right edge.
+  const QQuickItem* const close = item_named(harness, "closeButton");
+  CHECK(close->mapToItem(header, QPointF{close->width(), 0.0}).x() +
+            token(harness, "space4").toDouble() ==
+        header->width());
 }
 
 TEST_CASE("DialogFrame with no bodyPadding lays its body edge to edge",
-          "[ui][controls][dialog]") {
+          "[ui][controls]") {
   QuickHarness harness;
   const QObject* const dialog = open_dialog(harness, bare_dialog);
   const QQuickItem* const header = item_named(harness, "header");
@@ -191,20 +211,26 @@ TEST_CASE("DialogFrame with no bodyPadding lays its body edge to edge",
 
 TEST_CASE(
     "DialogFrame's surface is solid and its lines thicken in high contrast",
-    "[ui][controls][dialog]") {
+    "[ui][controls]") {
   QuickHarness harness;
   const QObject* const dialog = open_dialog(harness, full_dialog);
-  auto* const face = part(*dialog, "background")
-                         ->findChild<QQuickItem*>(QStringLiteral("face"));
-  REQUIRE(face != nullptr);
+  const QQuickItem* const face = face_of(*dialog);
+  const std::array dividers{item_named(harness, "headerDivider"),
+                            item_named(harness, "footerDivider")};
   for (const bool dark : {false, true}) {
     INFO((dark ? "dark" : "light"));
     set_token_input(harness, "dark", dark);
     CHECK(color_of(*face) == token_color(harness, "surfaceSolid"));
+    for (const QQuickItem* const divider : dividers) {
+      CHECK(color_of(*divider) == token_color(harness, "divider"));
+    }
   }
-  const QQuickItem* const divider = item_named(harness, "headerDivider");
-  CHECK(color_of(*divider) == token_color(harness, "divider"));
-  const double thin = divider->height();
+  const double thin = token(harness, "outlineWidth").toDouble();
+  for (const QQuickItem* const divider : dividers) {
+    CHECK(divider->height() == thin);
+  }
   check_outline_thickens(harness, *face);
-  CHECK(divider->height() > thin);
+  for (const QQuickItem* const divider : dividers) {
+    CHECK(divider->height() > thin);
+  }
 }

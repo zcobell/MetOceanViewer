@@ -83,6 +83,8 @@ struct Toast {
   Q_GADGET
 
  public:
+  /// The house Toast's Kind (src/ui/qml/design/Toast.qml) mirrors this
+  /// order; tests/ui/test_toast.cpp pins it.
   enum class Kind : std::uint8_t { info, success, warning, error };
   Q_ENUM(Kind)
 

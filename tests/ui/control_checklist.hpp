@@ -15,6 +15,8 @@
 #include <QByteArray>
 #include <QColor>
 #include <QList>
+#include <QMetaObject>
+#include <QMetaProperty>
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
@@ -44,16 +46,20 @@ struct RootSize {
   int height = 200;
 };
 
+/// The imports of every QML source the checklist loads.
+inline constexpr const char* design_imports =
+    "import QtQuick\nimport MetOceanViewer.Design\n";
+
 /// Loads `body`, QML that uses the design module, as the children of a
 /// root Item of `size` with a `clicks` counter for the controls to bump,
 /// shows it and returns the root.
 inline QObject* load_controls(QuickHarness& harness, const QByteArray& body,
                               RootSize size = {}) {
-  QObject* const root = &require_loaded(harness.load_source(
-      "import QtQuick\nimport MetOceanViewer.Design\nItem {\n  width: " +
-      QByteArray::number(size.width) +
-      "\n  height: " + QByteArray::number(size.height) +
-      "\n  property int clicks: 0\n" + body + "\n}\n"));
+  QObject* const root = &require_loaded(
+      harness.load_source(QByteArray{design_imports} +
+                          "Item {\n  width: " + QByteArray::number(size.width) +
+                          "\n  height: " + QByteArray::number(size.height) +
+                          "\n  property int clicks: 0\n" + body + "\n}\n"));
   REQUIRE(harness.show());
   return root;
 }
@@ -69,6 +75,18 @@ inline QQuickItem* item_named(const QuickHarness& harness, const char* name) {
   INFO("item " << name);
   REQUIRE(item != nullptr);
   return item;
+}
+
+/// Checklist item 3: `element` (QML of the design module, such as
+/// `ModalHost {}`) does not load without its required `property`, which
+/// names it to screen readers.
+inline void check_requires(const QByteArray& element, const char* property) {
+  QuickHarness harness;
+  const auto loaded = harness.load_source(QByteArray{design_imports} +
+                                          "Item { " + element + " }\n");
+  INFO("required " << property);
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(loaded.error().contains(QString::fromLatin1(property)));
 }
 
 /// Whether `control`'s FocusRing shows.
@@ -289,23 +307,58 @@ inline bool is_open(const QObject& popup) {
   return popup.property("opened").toBool();
 }
 
-/// Waits until `popup` has opened (true) or until it has closed, its exit
-/// transition done (false).
-[[nodiscard]] inline bool wait_until_open(const QObject& popup, bool open) {
+/// Waits until `popup` has opened, its enter transition done.
+[[nodiscard]] inline bool wait_until_opened(const QObject& popup) {
   using namespace std::chrono_literals;
-  return drive_until(
-      [&popup, open] {
-        return open ? is_open(popup) : not popup.property("visible").toBool();
-      },
-      5s);
+  return drive_until([&popup] { return is_open(popup); }, 5s);
 }
 
-/// Opens `popup` (its open()) and waits until it is open. A popup makes
-/// its content's text when it first opens: open it before the harness's
-/// plain-text check runs.
+/// Waits until `popup` has closed, its exit transition done.
+[[nodiscard]] inline bool wait_until_closed(const QObject& popup) {
+  using namespace std::chrono_literals;
+  return drive_until(
+      [&popup] { return not popup.property("visible").toBool(); }, 5s);
+}
+
+/// Opens `popup` (its open()) and waits until it is open.
 inline void open_popup(QObject& popup) {
   REQUIRE(QMetaObject::invokeMethod(&popup, "open"));
-  REQUIRE(wait_until_open(popup, true));
+  REQUIRE(wait_until_opened(popup));
+}
+
+/// Opens `popup` from the keyboard: Tab until `opener` has the focus (at
+/// most ten times), then Space, which opens it; waits until it is open.
+inline void open_from_keyboard(QuickHarness& harness, const QQuickItem& opener,
+                               const QObject& popup) {
+  for (int tabs = 0; tabs < 10 and not opener.hasActiveFocus(); ++tabs) {
+    tab(harness);
+  }
+  REQUIRE(opener.hasActiveFocus());
+  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  REQUIRE(wait_until_opened(popup));
+}
+
+/// `popup` (open) is drawn inside the harness's window, never in a window
+/// of its own: `popupType` is Popup.Item, and its content is in the
+/// window, so the map's window draws it under the same scrim on every
+/// platform.
+inline void check_drawn_in_window(const QuickHarness& harness,
+                                  const QObject& popup) {
+  const QMetaObject& meta = *popup.metaObject();
+  const QMetaProperty type = meta.property(meta.indexOfProperty("popupType"));
+  REQUIRE(type.isValid());
+  CHECK(QByteArray{type.enumerator().valueToKey(
+            type.read(&popup).toULongLong())} == "Item");
+  CHECK(part(popup, "contentItem")->window() == &harness.window());
+}
+
+/// The face of the raised surface (RaisedSurface) that is `control`'s
+/// background: what carries its color, radius and outline.
+inline QQuickItem* face_of(const QObject& control) {
+  auto* const face = part(control, "background")
+                         ->findChild<QQuickItem*>(QStringLiteral("face"));
+  REQUIRE(face != nullptr);
+  return face;
 }
 
 /// What Accessible.announce told screen readers while it lived (checklist

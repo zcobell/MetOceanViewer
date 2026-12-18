@@ -246,7 +246,8 @@ class QuickHarness {
   /// UI Automation report it as not showing.
   ///
   /// In the name, a backslash, a double quote and a line break are written
-  /// \\, \" and \n.
+  /// \\, \" and \n. Empty before show(): the window has no accessible
+  /// tree until it is shown.
   [[nodiscard]] QString accessibility_tree() const {
     QString out;
     append_node(out, QAccessible::queryAccessibleInterface(&window()), 0);

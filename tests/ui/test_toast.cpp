@@ -13,10 +13,8 @@
 #include <QStringList>
 #include <QVariant>
 #include <algorithm>
-#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
-#include <cstdint>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -53,6 +51,11 @@ const QByteArray error_toast = R"(
   }
 )";
 
+/// Loads error_toast in a window wide enough for it; returns the root.
+QObject* load_error_toast(QuickHarness& harness) {
+  return load_controls(harness, error_toast, {.width = 800});
+}
+
 QQuickItem* toast_named(const QuickHarness& harness) {
   return item_named(harness, "toast");
 }
@@ -63,14 +66,6 @@ QQuickItem* in_toast(const QQuickItem& toast, const char* name) {
   INFO("item " << name);
   REQUIRE(item != nullptr);
   return item;
-}
-
-/// The face of `toast`'s raised surface.
-QQuickItem* face_of(const QQuickItem& toast) {
-  auto* const face =
-      part(toast, "background")->findChild<QQuickItem*>(QStringLiteral("face"));
-  REQUIRE(face != nullptr);
-  return face;
 }
 
 /// The Toasts ToastListProbe shows, top to bottom: the delegates its
@@ -95,19 +90,23 @@ constexpr mov::core::Time start{std::chrono::sys_days{
 /// Records the actions it is asked to take.
 class RecordingSource final : public mov::app::ToastSource {
  public:
+  struct Acted {
+    mov::app::ActionId id;
+    mov::app::RequestGeneration generation;
+  };
   void act(mov::app::ActionId id,
            mov::app::RequestGeneration generation) override {
-    acted.push_back({id.value, generation.value});
+    acted.push_back({.id = id, .generation = generation});
   }
-  std::vector<std::array<std::uint64_t, 2>> acted;
+  std::vector<Acted> acted;
 };
 
 }  // namespace
 
 TEST_CASE("Toast is an AlertMessage named by its title, its buttons inside",
-          "[ui][controls][toast]") {
+          "[ui][controls]") {
   QuickHarness harness;
-  static_cast<void>(load_controls(harness, error_toast));
+  static_cast<void>(load_error_toast(harness));
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  AlertMessage \"<b>USGS 07374525 failed</b>\"\n"
@@ -123,17 +122,11 @@ TEST_CASE("Toast is an AlertMessage named by its title, its buttons inside",
         QStringLiteral("Request timed out."));
 }
 
-TEST_CASE("Toast needs a title", "[ui][controls][toast]") {
-  QuickHarness harness;
-  const auto loaded = harness.load_source(
-      "import QtQuick\nimport MetOceanViewer.Design\n"
-      "Item { Toast {} }\n");
-  REQUIRE_FALSE(loaded.has_value());
-  CHECK(loaded.error().contains(QStringLiteral("title")));
+TEST_CASE("Toast needs a title", "[ui][controls]") {
+  check_requires("Toast {}", "title");
 }
 
-TEST_CASE("A new Toast is announced, an error assertively",
-          "[ui][controls][toast]") {
+TEST_CASE("A new Toast is announced, an error assertively", "[ui][controls]") {
   const Announcements announcements;
   QuickHarness harness;
   static_cast<void>(load_controls(harness, R"(
@@ -163,7 +156,7 @@ TEST_CASE("A new Toast is announced, an error assertively",
 }
 
 TEST_CASE("Toast shows its kind's icon in its color, in both themes",
-          "[ui][controls][toast]") {
+          "[ui][controls]") {
   struct Case {
     const char* kind;
     const char* icon;
@@ -189,44 +182,74 @@ TEST_CASE("Toast shows its kind's icon in its color, in both themes",
   }
 }
 
-TEST_CASE("Toast takes its surface and text colors from Tokens, in both themes",
-          "[ui][controls][toast]") {
+TEST_CASE("A Toast of no known kind is drawn as Info", "[ui][controls]") {
   QuickHarness harness;
-  static_cast<void>(load_controls(harness, error_toast, {.width = 800}));
+  static_cast<void>(load_controls(
+      harness, R"(Toast { objectName: "toast"; kind: 9; title: "Done" })"));
+  const QQuickItem* const icon = in_toast(*toast_named(harness), "kindIcon");
+  CHECK(icon->property("text").toString() == icon_glyph(harness, "info"));
+  CHECK(color_of(*icon) == token_color(harness, "textAccent"));
+}
+
+TEST_CASE("A Toast is a pill Tokens.toastHeight high", "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_error_toast(harness));
   const QQuickItem* const toast = toast_named(harness);
-  const QQuickItem* const face = face_of(*toast);
-  const QQuickItem* const title =
-      text_item(*toast, QStringLiteral("<b>USGS 07374525 failed</b>"));
-  const QQuickItem* const body =
-      text_item(*toast, QStringLiteral("Request timed out."));
-  CHECK(toast->height() == token(harness, "toastHeight").toDouble());
-  CHECK(face->property("radius").toDouble() ==
-        token(harness, "toastHeight").toDouble() / 2);
+  const double height = token(harness, "toastHeight").toDouble();
+  CHECK(toast->height() == height);
+  CHECK(face_of(*toast)->property("radius").toDouble() == height / 2);
+}
+
+TEST_CASE("Toast takes its surface from Tokens, in both themes",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_error_toast(harness));
+  const QQuickItem* const face = face_of(*toast_named(harness));
   for (const bool dark : {false, true}) {
     INFO((dark ? "dark" : "light"));
     set_token_input(harness, "dark", dark);
     CHECK(color_of(*face) == token_color(harness, "surface"));
+    CHECK(border_of(*face)->property("color") ==
+          token_color(harness, "outline"));
+  }
+}
+
+TEST_CASE("Toast's title and body take their text colors, in both themes",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_error_toast(harness));
+  const QQuickItem* const toast = toast_named(harness);
+  const QQuickItem* const title =
+      text_item(*toast, QStringLiteral("<b>USGS 07374525 failed</b>"));
+  const QQuickItem* const body =
+      text_item(*toast, QStringLiteral("Request timed out."));
+  for (const bool dark : {false, true}) {
+    INFO((dark ? "dark" : "light"));
+    set_token_input(harness, "dark", dark);
     CHECK(color_of(*title) == token_color(harness, "textPrimary"));
     CHECK(color_of(*body) == token_color(harness, "textSecondary"));
   }
-  check_outline_thickens(harness, *face);
+}
+
+TEST_CASE("Toast's outline thickens in high contrast", "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_error_toast(harness));
+  check_outline_thickens(harness, *face_of(*toast_named(harness)));
 }
 
 TEST_CASE(
     "Tab reaches a Toast's buttons in reading order, the ring on keyboard "
     "focus",
-    "[ui][controls][toast]") {
+    "[ui][controls]") {
   QuickHarness harness;
-  static_cast<void>(load_controls(harness, error_toast, {.width = 800}));
+  static_cast<void>(load_error_toast(harness));
   check_tab_order_and_ring(harness, *item_named(harness, "action0"),
                            *item_named(harness, "action1"));
 }
 
-TEST_CASE("A Toast's action buttons ask for their action",
-          "[ui][controls][toast]") {
+TEST_CASE("A Toast's action buttons ask for their action", "[ui][controls]") {
   QuickHarness harness;
-  const QObject* const root =
-      load_controls(harness, error_toast, {.width = 800});
+  const QObject* const root = load_error_toast(harness);
   tab(harness);
   press_space_and_enter(harness, *root);
   CHECK(root->property("last").toInt() == 0);
@@ -236,10 +259,9 @@ TEST_CASE("A Toast's action buttons ask for their action",
   CHECK(root->property("dismissals").toInt() == 0);
 }
 
-TEST_CASE("Close and Escape ask to dismiss a Toast", "[ui][controls][toast]") {
+TEST_CASE("Close and Escape ask to dismiss a Toast", "[ui][controls]") {
   QuickHarness harness;
-  const QObject* const root =
-      load_controls(harness, error_toast, {.width = 800});
+  const QObject* const root = load_error_toast(harness);
   const QQuickItem* const toast = toast_named(harness);
   harness.click(*in_toast(*toast, "closeButton"));
   CHECK(root->property("dismissals").toInt() == 1);
@@ -250,9 +272,9 @@ TEST_CASE("Close and Escape ask to dismiss a Toast", "[ui][controls][toast]") {
 }
 
 TEST_CASE("A Toast's Details button shows and hides its details",
-          "[ui][controls][toast]") {
+          "[ui][controls]") {
   QuickHarness harness;
-  static_cast<void>(load_controls(harness, error_toast, {.width = 800}));
+  static_cast<void>(load_error_toast(harness));
   QQuickItem* const toast = toast_named(harness);
   QQuickItem* const button = in_toast(*toast, "detailsButton");
   const QQuickItem* const details = in_toast(*toast, "detailsText");
@@ -276,7 +298,7 @@ TEST_CASE("A Toast's Details button shows and hides its details",
 }
 
 TEST_CASE("A Toast without details or actions has only its Close button",
-          "[ui][controls][toast]") {
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(
       harness, R"(Toast { objectName: "toast"; title: "Saved" })"));
@@ -289,7 +311,7 @@ TEST_CASE("A Toast without details or actions has only its Close button",
 }
 
 TEST_CASE("A long Toast body wraps at Tokens.toastTextMaxWidth",
-          "[ui][controls][toast]") {
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, R"(
   Toast {
@@ -308,7 +330,7 @@ TEST_CASE("A long Toast body wraps at Tokens.toastTextMaxWidth",
 }
 
 TEST_CASE("Toast's kinds are mov::app::Toast::Kind's, in order",
-          "[ui][controls][toast]") {
+          "[ui][controls]") {
   QuickHarness harness;
   const QObject* const probe = &require_loaded(harness.load_source(R"(
 import QtQuick
@@ -327,7 +349,7 @@ Item {
 
 TEST_CASE(
     "A NotificationListModel's toasts show as Toasts that act and dismiss",
-    "[ui][controls][toast]") {
+    "[ui][controls]") {
   ManualTime time{start};
   mov::app::NotificationListModel model{time};
   RecordingSource source;
@@ -372,7 +394,8 @@ TEST_CASE(
   // Retry acts through the model: the toast goes, the source hears.
   harness.click(*item_named(harness, "action0"));
   REQUIRE(source.acted.size() == 1);
-  CHECK(source.acted[0] == std::array<std::uint64_t, 2>{3, 7});
+  CHECK(source.acted[0].id.value == 3);
+  CHECK(source.acted[0].generation.value == 7);
   CHECK(model.rowCount({}) == 1);
 
   // Close dismisses the other.
@@ -382,8 +405,10 @@ TEST_CASE(
 }
 
 // What G6's catalog refresh posts (mov/app/refresh_toasts.hpp): a success
-// and a stalled refresh, a long title and a body of two sentences.
-TEST_CASE("The catalog refresh's toasts fit a Toast", "[ui][controls][toast]") {
+// and a stalled refresh, a long title and a body of two sentences. Fit:
+// each title shows whole, and each toast fits the probe's 800 px.
+TEST_CASE("The catalog refresh's toasts show whole titles in 800 px",
+          "[ui][controls]") {
   ManualTime time{start};
   mov::app::NotificationListModel model{time};
   QuickHarness harness;
@@ -409,11 +434,13 @@ TEST_CASE("The catalog refresh's toasts fit a Toast", "[ui][controls][toast]") {
         "    Button \"Close\"\n");
   const std::vector<QQuickItem*> toasts = toasts_in(harness);
   REQUIRE(toasts.size() == 2);
-  const double widest = token(harness, "toastTextMaxWidth").toDouble();
+  const double window_width = harness.root().property("width").toDouble();
+  REQUIRE(window_width == 800.0);
   for (const QQuickItem* const toast : toasts) {
-    const QQuickItem* const body =
-        text_item(*toast, toast->property("body").toString());
-    CHECK(body->width() <= widest);
+    const QString title = toast->property("title").toString();
+    INFO("toast " << title.toStdString());
+    CHECK_FALSE(text_item(*toast, title)->property("truncated").toBool());
+    CHECK(toast->width() <= window_width);
   }
   CHECK(in_toast(*toasts[0], "kindIcon")->property("text").toString() ==
         icon_glyph(harness, "check_circle"));

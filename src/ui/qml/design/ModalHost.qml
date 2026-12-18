@@ -16,6 +16,11 @@ import QtQuick.Templates as T
 //
 //     ModalHost { title: qsTr("Water level chart"); ChartView { ... } }
 //
+// On open the focus is on the dialog itself; to focus a field instead,
+// call its forceActiveFocus() in onOpened. A bare ModalHost closes by
+// Escape only (closePolicy): its content supplies a pointer way to close
+// it, a button that calls close().
+//
 // A Dialog to screen readers, named by its title, which a ModalHost does
 // not draw. A Templates Dialog, not a bare Popup, because only a Dialog
 // gives screen readers a name (a Popup takes no Accessible properties);

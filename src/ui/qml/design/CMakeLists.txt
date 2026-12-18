@@ -17,7 +17,13 @@
 set_source_files_properties(Icons.qml Tokens.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 # Pieces of the controls, not controls: the module's own files use them,
 # importers cannot.
-set_source_files_properties(IndicatorLabel.qml RaisedSurface.qml StateLayer.qml PROPERTIES QT_QML_INTERNAL_TYPE TRUE)
+set_source_files_properties(
+    Divider.qml
+    IndicatorLabel.qml
+    RaisedSurface.qml
+    StateLayer.qml
+    PROPERTIES QT_QML_INTERNAL_TYPE TRUE
+)
 
 # MOV_BUNDLED_FONTS: src/ui/CMakeLists.txt, which also gives register_fonts()
 # the list.
@@ -37,6 +43,7 @@ qt_add_qml_module(
         CheckBox.qml
         Chip.qml
         DialogFrame.qml
+        Divider.qml
         Elevation.qml
         FocusRing.qml
         Icon.qml

@@ -3,7 +3,8 @@
 
 # QML module "MetOceanViewerTests": the probes of the QML harness's self-test
 # (tests/ui/test_quick_harness.cpp) and of the QML registration of app's
-# types, with PointSink, a C++ type that takes app's value type from QML.
+# types, with PointSink, a C++ type that takes app's value type from QML,
+# and ToastListProbe, the toast area's binding until G9 builds the area.
 # Linted with the application's QML (all_qmllint, .qmllint.ini here), so a
 # registration qmllint cannot see fails the build's lint, not only a test.
 

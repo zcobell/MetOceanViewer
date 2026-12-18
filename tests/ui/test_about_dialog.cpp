@@ -56,12 +56,12 @@ TEST_CASE("The About dialog's Close button closes it", "[ui][about]") {
   QuickHarness harness;
   const QObject* const dialog = open_about_dialog(harness);
   harness.click(*item_named(harness, "closeButton"));
-  CHECK(wait_until_open(*dialog, false));
+  CHECK(wait_until_closed(*dialog));
 }
 
 TEST_CASE("Escape closes the About dialog", "[ui][about]") {
   QuickHarness harness;
   const QObject* const dialog = open_about_dialog(harness);
   harness.press_key(Qt::Key_Escape);
-  CHECK(wait_until_open(*dialog, false));
+  CHECK(wait_until_closed(*dialog));
 }

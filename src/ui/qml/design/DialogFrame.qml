@@ -25,7 +25,8 @@ import QtQuick.Templates as T
 // The header and footer are laid out in the dialog's content, not in the
 // Dialog's own header and footer, which Qt places after the content among
 // the dialog's children: Tab and screen readers would reach the body
-// before the header.
+// before the header. So do not set `header`, `footer` or
+// `standardButtons`: `buttons` is the way to add buttons.
 ModalHost {
     id: frame
 
@@ -50,11 +51,19 @@ ModalHost {
         Item {
             id: header
 
+            // Before the tile (or the title), between the parts, after the
+            // Close button.
+            readonly property real leading: Tokens.space6
+            readonly property real gap: Tokens.space3
+            readonly property real trailing: Tokens.space4
+
             objectName: "header"
             anchors.top: parent.top
             anchors.left: parent.left
             anchors.right: parent.right
-            implicitWidth: Tokens.space6 + (tile.visible ? tile.width + Tokens.space3 : 0) + Math.max(titleLabel.implicitWidth, subtitleLabel.implicitWidth) + Tokens.space3 + closeButton.implicitWidth + Tokens.space4
+            // Its widest: the margins, the tile, the longer title line and
+            // the Close button, each gap once.
+            implicitWidth: header.leading + (tile.visible ? tile.width + header.gap : 0) + Math.max(titleLabel.implicitWidth, subtitleLabel.implicitWidth) + header.gap + closeButton.implicitWidth + header.trailing
             implicitHeight: Math.max(tile.height, titles.implicitHeight, closeButton.implicitHeight) + 2 * Tokens.space5
             height: header.implicitHeight
 
@@ -63,7 +72,7 @@ ModalHost {
 
                 objectName: "glyphTile"
                 anchors.left: parent.left
-                anchors.leftMargin: Tokens.space6
+                anchors.leftMargin: header.leading
                 anchors.verticalCenter: parent.verticalCenter
                 width: Tokens.controlHeight
                 height: Tokens.controlHeight
@@ -82,9 +91,9 @@ ModalHost {
                 id: titles
 
                 anchors.left: tile.visible ? tile.right : parent.left
-                anchors.leftMargin: tile.visible ? Tokens.space3 : Tokens.space6
+                anchors.leftMargin: tile.visible ? header.gap : header.leading
                 anchors.right: closeButton.left
-                anchors.rightMargin: Tokens.space3
+                anchors.rightMargin: header.gap
                 anchors.verticalCenter: parent.verticalCenter
 
                 TextLabel {
@@ -114,20 +123,18 @@ ModalHost {
 
                 objectName: "closeButton"
                 anchors.right: parent.right
-                anchors.rightMargin: Tokens.space4
+                anchors.rightMargin: header.trailing
                 anchors.verticalCenter: parent.verticalCenter
                 glyph: Icons.close
                 text: qsTr("Close")
                 onClicked: frame.close()
             }
 
-            Rectangle {
+            Divider {
                 objectName: "headerDivider"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.bottom: parent.bottom
-                height: Tokens.outlineWidth
-                color: Tokens.divider
             }
         }
 
@@ -160,12 +167,11 @@ ModalHost {
             height: footer.implicitHeight
             visible: buttonRow.children.length > 0
 
-            Rectangle {
+            Divider {
+                objectName: "footerDivider"
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                height: Tokens.outlineWidth
-                color: Tokens.divider
             }
 
             Row {

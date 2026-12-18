@@ -5,8 +5,6 @@
 // §6.4, §1.3): an in-window Dialog over the scrim that keeps Tab inside,
 // closes on Escape and gives the focus back to its opener.
 
-#include <QMetaEnum>
-#include <QMetaProperty>
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
@@ -57,41 +55,20 @@ const QByteArray modal_host = R"(
   }
 )";
 
-/// The host, opened from the keyboard: Tab to the opener, Space.
-QObject* open_from_keyboard(QuickHarness& harness) {
+/// The host, opened from the keyboard by its opener.
+QObject* open_host_from_keyboard(QuickHarness& harness) {
   QObject* const host = popup_named(harness, "host");
-  tab(harness);
-  REQUIRE(item_named(harness, "opener")->hasActiveFocus());
-  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
-  REQUIRE(wait_until_open(*host, true));
+  open_from_keyboard(harness, *item_named(harness, "opener"), *host);
   return host;
-}
-
-/// The face of the open host's raised surface.
-QQuickItem* face_of(const QObject& host) {
-  auto* const face =
-      part(host, "background")->findChild<QQuickItem*>(QStringLiteral("face"));
-  REQUIRE(face != nullptr);
-  return face;
-}
-
-/// The name of `popup`'s popupType.
-QString popup_type(const QObject& popup) {
-  const QMetaObject& meta = *popup.metaObject();
-  const QMetaProperty property =
-      meta.property(meta.indexOfProperty("popupType"));
-  return QString::fromLatin1(
-      property.enumerator().valueToKey(property.read(&popup).toULongLong()));
 }
 
 }  // namespace
 
 TEST_CASE("ModalHost is an in-window Dialog named by its title",
-          "[ui][controls][modal]") {
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, modal_host));
-  const QObject* const host = open_from_keyboard(harness);
-  CHECK(popup_type(*host) == QStringLiteral("Item"));
+  check_drawn_in_window(harness, *open_host_from_keyboard(harness));
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  Button \"Open\"\n"
@@ -101,20 +78,14 @@ TEST_CASE("ModalHost is an in-window Dialog named by its title",
         "    Button \"Drop\"\n");
 }
 
-TEST_CASE("ModalHost needs a title", "[ui][controls][modal]") {
-  QuickHarness harness;
-  const auto loaded = harness.load_source(
-      "import QtQuick\nimport MetOceanViewer.Design\n"
-      "Item { ModalHost {} }\n");
-  REQUIRE_FALSE(loaded.has_value());
-  CHECK(loaded.error().contains(QStringLiteral("title")));
+TEST_CASE("ModalHost needs a title", "[ui][controls]") {
+  check_requires("ModalHost {}", "title");
 }
 
-TEST_CASE("Tab and Shift Tab stay inside an open ModalHost",
-          "[ui][controls][modal]") {
+TEST_CASE("Tab and Shift Tab stay inside an open ModalHost", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, modal_host));
-  static_cast<void>(open_from_keyboard(harness));
+  static_cast<void>(open_host_from_keyboard(harness));
   const QQuickItem* const done = item_named(harness, "done");
   const QQuickItem* const drop = item_named(harness, "drop");
   tab(harness);
@@ -133,66 +104,67 @@ TEST_CASE("Tab and Shift Tab stay inside an open ModalHost",
 TEST_CASE(
     "Escape closes a ModalHost and gives the focus back to its opener, "
     "ring and all",
-    "[ui][controls][modal]") {
+    "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, modal_host));
-  const QObject* const host = open_from_keyboard(harness);
+  const QObject* const host = open_host_from_keyboard(harness);
   const QQuickItem* const opener = item_named(harness, "opener");
   CHECK_FALSE(opener->hasActiveFocus());
   tab(harness);  // into the host: Escape reaches it from a child too
   harness.press_key(Qt::Key_Escape);
-  REQUIRE(wait_until_open(*host, false));
+  REQUIRE(wait_until_closed(*host));
   CHECK(opener->hasActiveFocus());
   CHECK(focus_ring_shown(*opener));
 }
 
 TEST_CASE("A ModalHost opened by a click gives the focus back with no ring",
-          "[ui][controls][modal]") {
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, modal_host));
   QObject* const host = popup_named(harness, "host");
   const QQuickItem* const opener = item_named(harness, "opener");
   harness.click(*opener);
-  REQUIRE(wait_until_open(*host, true));
+  REQUIRE(wait_until_opened(*host));
   harness.click(*item_named(harness, "done"));
-  REQUIRE(wait_until_open(*host, false));
+  REQUIRE(wait_until_closed(*host));
   CHECK(opener->hasActiveFocus());
   CHECK_FALSE(focus_ring_shown(*opener));
 }
 
-TEST_CASE("A ModalHost whose opener is gone closes quietly",
-          "[ui][controls][modal]") {
+TEST_CASE("A ModalHost whose opener is gone closes quietly", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, modal_host));
-  const QObject* const host = open_from_keyboard(harness);
+  const QObject* const host = open_host_from_keyboard(harness);
   harness.click(*item_named(harness, "drop"));
   REQUIRE(drive_until(
       [&harness] { return harness.find(QStringLiteral("opener")) == nullptr; },
       std::chrono::seconds{5}));
+  // Quietly: focusing a destroyed opener would be a QML warning, which
+  // fails the test (QuickHarness).
   harness.press_key(Qt::Key_Escape);
-  CHECK(wait_until_open(*host, false));
+  CHECK(wait_until_closed(*host));
 }
 
 TEST_CASE("The scrim takes clicks without closing the ModalHost",
-          "[ui][controls][modal]") {
+          "[ui][controls]") {
   QuickHarness harness;
   const QObject* const root = load_controls(harness, modal_host);
-  const QObject* const host = open_from_keyboard(harness);
+  const QObject* const host = open_host_from_keyboard(harness);
   harness.click(*item_named(harness, "beneath"));
   CHECK(clicks(*root) == 0);
   CHECK(is_open(*host));
   // Closed, the button beneath takes clicks again.
   harness.press_key(Qt::Key_Escape);
-  REQUIRE(wait_until_open(*host, false));
+  REQUIRE(wait_until_closed(*host));
   harness.click(*item_named(harness, "beneath"));
   CHECK(clicks(*root) == 1);
 }
 
 TEST_CASE("ModalHost takes its scrim and surface from Tokens, in both themes",
-          "[ui][controls][modal]") {
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, modal_host));
-  const QObject* const host = open_from_keyboard(harness);
+  const QObject* const host = open_host_from_keyboard(harness);
   const QQuickItem* const scrim = item_named(harness, "scrim");
   const QQuickItem* const face = face_of(*host);
   CHECK(face->property("radius").toInt() ==
@@ -207,9 +179,8 @@ TEST_CASE("ModalHost takes its scrim and surface from Tokens, in both themes",
   }
 }
 
-TEST_CASE("ModalHost's outline thickens in high contrast",
-          "[ui][controls][modal]") {
+TEST_CASE("ModalHost's outline thickens in high contrast", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, modal_host));
-  check_outline_thickens(harness, *face_of(*open_from_keyboard(harness)));
+  check_outline_thickens(harness, *face_of(*open_host_from_keyboard(harness)));
 }

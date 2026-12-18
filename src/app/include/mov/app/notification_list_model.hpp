@@ -30,14 +30,15 @@ namespace mov::app {
 /// dismissed; any other toast leaves `lifetime` after it is shown (a
 /// TimerSource timer, so tests drive it). QML acts on a row by its index,
 /// which the model checks against its rows; no handle crosses. Each new
-/// toast is announced by the toast area (Accessible.announce).
+/// toast is announced by the house Toast (Accessible.announce) when its
+/// delegate is created.
 class NotificationListModel final : public QAbstractListModel {
   Q_OBJECT
 
  public:
   enum Role : int {
-    /// A Toast::Kind. The gadget is not registered for QML here: the toast
-    /// area's package registers it (QML_FOREIGN) to compare by name.
+    /// A Toast::Kind, as an int: bound as it is to the house Toast's
+    /// `kind`, whose Kind enum mirrors Toast::Kind's order.
     KindRole = Qt::UserRole + 1,
     TitleRole,
     BodyRole,

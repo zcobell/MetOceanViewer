@@ -22,7 +22,9 @@ import QtQuick.Templates as T
 // It never removes itself: its owner (the toast area, over
 // NotificationListModel) does, on dismissRequested and actionRequested.
 // Escape inside it asks to dismiss it. It announces itself once, when it
-// is created: assertively for an error, politely otherwise. An
+// is created: assertively for an error, politely otherwise. Created means
+// shown, so its owner must not recreate the Toast of a toast already on
+// screen (no model reset, no recycling ListView). An
 // AlertMessage to screen readers, named by its title and described by its
 // body; its buttons are its children.
 T.Control {
@@ -53,24 +55,37 @@ T.Control {
     QtObject {
         id: look
 
-        // The kind's icon and its color.
+        // The kind's icon: its glyph and its color.
         readonly property var icon: {
             switch (control.kind) {
             case Toast.Info:
-                return [Icons.info, Tokens.textAccent];
+                return {
+                    glyph: Icons.info,
+                    color: Tokens.textAccent
+                };
             case Toast.Success:
-                return [Icons.check_circle, Tokens.positive];
+                return {
+                    glyph: Icons.check_circle,
+                    color: Tokens.positive
+                };
             case Toast.Warning:
-                return [Icons.warning, Tokens.warning];
+                return {
+                    glyph: Icons.warning,
+                    color: Tokens.warning
+                };
             case Toast.Error:
-                return [Icons.error, Tokens.danger];
+                return {
+                    glyph: Icons.error,
+                    color: Tokens.danger
+                };
             default:
                 console.warn(`Toast: no kind ${control.kind}; drawn as Info`);
-                return [Icons.info, Tokens.textAccent];
+                return {
+                    glyph: Icons.info,
+                    color: Tokens.textAccent
+                };
             }
         }
-        readonly property string glyph: look.icon[0]
-        readonly property color color: look.icon[1]
         // What a screen reader says when the toast appears.
         readonly property string announcement: control.body === "" ? control.title : qsTr("%1. %2").arg(control.title).arg(control.body)
     }
@@ -102,8 +117,8 @@ T.Control {
 
                 objectName: "kindIcon"
                 anchors.verticalCenter: parent.verticalCenter
-                glyph: look.glyph
-                color: look.color
+                glyph: look.icon.glyph
+                color: look.icon.color
                 filled: true
             }
 
