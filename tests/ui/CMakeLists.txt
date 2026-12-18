@@ -124,6 +124,7 @@ mov_add_test(
         test_toggle.cpp
         test_tool_tip.cpp
         test_station_style.cpp
+        test_station_map_style.cpp
         test_glyph_sprite.cpp
     LIBRARIES mov::ui mov_ui_map mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate
 )
@@ -151,7 +152,7 @@ mov_add_test(
     mov_ui_tests
     GUI
     SOURCES main.cpp test_main_window.cpp test_map_layers.cpp bench_catalog_refresh.cpp bench_map_layers.cpp
-    LIBRARIES mov::ui mov::test_providers Qt6::Quick Qt6::Location
+    LIBRARIES mov::ui mov_ui_map mov::test_providers Qt6::Quick Qt6::Location
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
 # Each map-layer case loads the window and the bundled catalogs again.

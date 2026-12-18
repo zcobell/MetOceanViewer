@@ -54,12 +54,20 @@ TEST_CASE("every basemap has a token, an HTTPS style and an attribution",
 }
 
 TEST_CASE("the tile cache range fits the map plugin", "[view][basemap]") {
-  STATIC_REQUIRE(view::tile_cache_bytes(64) == 64 * 1024 * 1024);
-  STATIC_REQUIRE(view::tile_cache_bytes(1024) == 1024LL * 1024 * 1024);
+  using view::TileCacheMiB;
+  STATIC_REQUIRE(TileCacheMiB::make(64)->bytes() == 64 * 1024 * 1024);
+  STATIC_REQUIRE(TileCacheMiB::make(1024)->bytes() == 1024LL * 1024 * 1024);
   // The top of the range (decision 98): the plugin reads at most 2^31 - 1.
-  STATIC_REQUIRE(view::tile_cache_mib_max == 2047);
-  STATIC_REQUIRE(view::tile_cache_bytes(view::tile_cache_mib_max) ==
+  STATIC_REQUIRE(TileCacheMiB::max == 2047);
+  STATIC_REQUIRE(TileCacheMiB::make(TileCacheMiB::max)->bytes() ==
                  2'146'435'072);
-  STATIC_REQUIRE(view::tile_cache_bytes(view::tile_cache_mib_max + 1) >
-                 2'147'483'647);
+  // Nothing outside the range can be made: 2048 MiB would not fit, and a
+  // negative size would wrap.
+  STATIC_REQUIRE(TileCacheMiB::make(TileCacheMiB::max + 1).error() ==
+                 view::ValueFault::out_of_range);
+  STATIC_REQUIRE(TileCacheMiB::make(TileCacheMiB::min - 1).error() ==
+                 view::ValueFault::out_of_range);
+  STATIC_REQUIRE(not TileCacheMiB::make(-1).has_value());
+  STATIC_REQUIRE(not TileCacheMiB::make(4096).has_value());
+  STATIC_REQUIRE(view::Preferences{}.tile_cache.mib() == 1024);
 }

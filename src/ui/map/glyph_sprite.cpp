@@ -15,7 +15,7 @@
 #include <expected>
 #include <utility>
 
-#include "mov/ui/map/sprite_atlas.hpp"
+#include "mov/ui/map/sprite_file.hpp"
 
 namespace mov::ui {
 
@@ -97,6 +97,9 @@ void GlyphSprite::schedule() {
 
 void GlyphSprite::draw() {
   scheduled_ = false;
+  // First: an answer to an older drawing is stale even when this one draws
+  // nothing.
+  const std::uint64_t generation = ++generation_;
   if (name_.isEmpty() or glyph_.isEmpty() or directory_.isEmpty()) {
     return;  // not all set yet
   }
@@ -111,7 +114,6 @@ void GlyphSprite::draw() {
     return;
   }
   ++drawn_;
-  const std::uint64_t generation = ++generation_;
   const QString stem =
       QStringLiteral("%1-%2-%3")
           .arg(name_, QString::number(ratio_),
@@ -122,8 +124,9 @@ void GlyphSprite::draw() {
       [image = std::move(image), directory = directory_, stem]() noexcept {
         return store_sprite(image, directory, stem);
       })
-      .then(this, [this, generation](
+      .then(this, [this, generation, ratio = ratio_](
                       std::expected<QString, SpriteWriteError> stored) {
+        ++answered_;
         if (generation != generation_) {
           ++stale_dropped_;
           return;
@@ -134,6 +137,8 @@ void GlyphSprite::draw() {
                    qUtf8Printable(stored.error().reason));
           return;
         }
+        // The ratio is in the stem, so a new ratio is a new path.
+        path_ratio_ = ratio;
         if (assign(path_, *stored)) {
           Q_EMIT pathChanged();
         }

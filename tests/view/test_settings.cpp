@@ -183,13 +183,15 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
         ThemePreference::dark}) {
     for (const bool updates : {true, false}) {
       for (const std::optional<Basemap> basemap : basemaps) {
-        for (const std::int32_t cache :
-             {tile_cache_mib_min, std::int32_t{1024}, tile_cache_mib_max}) {
+        for (const std::int32_t mib :
+             {TileCacheMiB::min, std::int32_t{1024}, TileCacheMiB::max}) {
+          const auto cache = TileCacheMiB::make(mib);
+          REQUIRE(cache.has_value());
           const UserSettings settings{
               .preferences = {.theme = theme,
                               .updates_enabled = updates,
                               .basemap = basemap,
-                              .tile_cache_mib = cache},
+                              .tile_cache = *cache},
               .remembered = {}};
           const ParsedSettings back =
               parse_user_settings(serialize_user_settings(settings));
@@ -234,7 +236,7 @@ TEST_CASE("a first run takes every default, with no problem",
   // The basemap follows the theme (decision 61); a 1 GiB tile cache
   // (decision 98).
   CHECK(first.settings.preferences.basemap == std::nullopt);
-  CHECK(first.settings.preferences.tile_cache_mib == 1024);
+  CHECK(first.settings.preferences.tile_cache.mib() == 1024);
   CHECK(first.problems.empty());
 }
 
@@ -282,19 +284,19 @@ TEST_CASE("the basemap is a basemap's token, or followTheme",
 TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {
   // Decision 98: what the map plugin can take, no more.
   CHECK(parse_user_settings({{"map/tileCacheMiB", "64"}})
-            .settings.preferences.tile_cache_mib == 64);
+            .settings.preferences.tile_cache.mib() == 64);
   CHECK(parse_user_settings({{"map/tileCacheMiB", "2047"}})
-            .settings.preferences.tile_cache_mib == 2047);
-  for (const char* value : {"63", "2048", "8192"}) {
+            .settings.preferences.tile_cache.mib() == 2047);
+  for (const char* value : {"63", "2048", "8192", "-1", "4096"}) {
     const ParsedSettings out =
         parse_user_settings({{"map/tileCacheMiB", value}});
-    CHECK(out.settings.preferences.tile_cache_mib == 1024);
+    CHECK(out.settings.preferences.tile_cache.mib() == 1024);
     CHECK(out.problems == std::vector{rejected("map/tileCacheMiB", value,
                                                ValueFault::out_of_range)});
   }
   const ParsedSettings text =
       parse_user_settings({{"map/tileCacheMiB", "2 GiB"}});
-  CHECK(text.settings.preferences.tile_cache_mib == 1024);
+  CHECK(text.settings.preferences.tile_cache.mib() == 1024);
   CHECK(text.problems == std::vector{rejected("map/tileCacheMiB", "2 GiB",
                                               ValueFault::unreadable)});
 }

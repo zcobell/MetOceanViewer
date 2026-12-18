@@ -59,6 +59,15 @@ TEST_CASE("css writes a color as MapLibre reads it", "[station-style]") {
 
 TEST_CASE("a marker's stroke is inside its radius", "[station-style]") {
   using mov::view::MarkerKind;
+  // Every kind keeps a circle inside its stroke at every stop (also a
+  // static_assert in station_style.hpp).
+  for (const MarkerKind kind : mov::view::every_marker_kind) {
+    for (const auto& stop : mov::view::radius_stops(kind)) {
+      CHECK(stop.radius.value() -
+                mov::ui::marker_stroke_width(kind, stop.zoom) >
+            0);
+    }
+  }
   const auto zoom = [](double value) {
     return *mov::view::StyleZoom::make(value);
   };
@@ -130,8 +139,8 @@ TEST_CASE("a layer's filter matches its shown types", "[station-style]") {
 TEST_CASE("StationStyle gives each layer its expressions for QML",
           "[station-style]") {
   const StationStyle style;
-  CHECK(StationStyle::glyphMinZoom() == mov::ui::glyph_min_zoom);
-  CHECK(StationStyle::glyphPixelSize() == mov::ui::glyph_pixel_size);
+  CHECK(StationStyle::glyphMinZoom() == mov::ui::glyph_min_zoom.value());
+  CHECK(StationStyle::glyphPixelSize() == mov::ui::glyph_pixel_size.value());
 
   SECTION("filter is the layer's, as a variant list") {
     const QVariantList filter =
@@ -172,6 +181,26 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
           mov::ui::circle_radius_expression(mov::view::MarkerKind::prediction));
   }
 
+  SECTION("the style ids are style_ids'") {
+    using mov::view::CatalogLayer;
+    CHECK(style.layerId(StationStyle::Layer::CoopsGauges) == "coops-gauges");
+    CHECK(style.glyphLayerId(StationStyle::Layer::CoopsGauges) ==
+          "coops-gauges-glyph");
+    CHECK(style.sourceId(StationStyle::Layer::CoopsPredictions) == "coops");
+    CHECK(style.layerId(StationStyle::Layer::CoopsPredictions) ==
+          "coops-predictions");
+    CHECK(style.glyphLayerId(StationStyle::Layer::CoopsPredictions).isEmpty());
+    CHECK(style.glyphName(StationStyle::Layer::CoopsPredictions).isEmpty());
+    const auto layer = GENERATE(
+        StationStyle::Layer::CoopsGauges, StationStyle::Layer::Ndbc,
+        StationStyle::Layer::Usgs, StationStyle::Layer::CoopsPredictions);
+    const auto ids = mov::ui::style_ids(mov::ui::to_catalog_layer(layer));
+    CHECK(style.layerId(layer).toStdString() == ids.circle);
+    CHECK(style.glyphLayerId(layer).toStdString() == ids.glyph);
+    CHECK(style.sourceId(layer).toStdString() == ids.source);
+    CHECK(style.glyphName(layer).toStdString() == ids.glyph_name);
+  }
+
   SECTION("each gauge layer has its glyph; predictions have none") {
     CHECK(style.glyphImage(StationStyle::Layer::CoopsGauges) == "glyph-coops");
     CHECK(style.glyphImage(StationStyle::Layer::Ndbc) == "glyph-ndbc");
@@ -186,10 +215,11 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
     CHECK(layout["icon-image"].toString() == "glyph-usgs");
     const QJsonArray size = layout["icon-size"].toArray();
     REQUIRE(size.size() == 7);
-    CHECK(size.at(3).toDouble() == mov::ui::glyph_min_zoom);
+    CHECK(size.at(3).toDouble() == mov::ui::glyph_min_zoom.value());
+    CHECK(size.at(5).toDouble() == mov::ui::glyph_full_size_zoom.value());
     CHECK(size.at(4).toDouble() ==
-          Catch::Approx(mov::ui::glyph_min_pixel_size /
-                        mov::ui::glyph_pixel_size / ratio));
+          Catch::Approx(mov::ui::glyph_min_pixel_size.value() /
+                        mov::ui::glyph_pixel_size.value() / ratio));
     CHECK(size.at(6).toDouble() == Catch::Approx(1.0 / ratio));
     CHECK(layout["icon-allow-overlap"].toBool());
     CHECK(layout["icon-ignore-placement"].toBool());

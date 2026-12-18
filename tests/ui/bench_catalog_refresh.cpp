@@ -152,7 +152,7 @@ TEST_CASE("frame hitches during a background USGS catalog refresh",
   std::optional<qint64> installed;
   QObject::connect(&layers, &mov::app::StationLayers::usgsInstalled, &layers,
                    [&] { installed = log.now(); });
-  const qint64 start = log.now();
+  const qint64 start = log.mark();
   REQUIRE(refresher.refresh<Usgs>(mov::app::RefreshTrigger::background) ==
           mov::app::RefreshStart::started);
   REQUIRE(mov::test::drive_until(
@@ -176,7 +176,7 @@ TEST_CASE("frame hitches during a background USGS catalog refresh",
 
   // Contrast: the layer built on the GUI thread, mid-animation.
   (void)mov::test::drive_until([] { return false; }, 1s);
-  const qint64 sync_start = log.now();
+  const qint64 sync_start = log.mark();
   mov::test::TimedApplication::start_timing();
   bool built = false;
   QTimer::singleShot(200ms, window, [&] {

@@ -5,24 +5,35 @@
 // cost the GUI thread and MapLibre (docs/gui-design.md §5.2, G7a). The main
 // window over the bundled catalogs, local one-color basemaps
 // (tests/fixtures/ui/basemap-*-style.json), no network. Reported per phase,
-// as one JSON line each (FrameLog): the GUI thread's frame intervals, its
-// event loop's longest stall and its longest dispatch; and, from the render
-// thread, the longest scene-graph synchronization, during which the GUI
-// thread is blocked and MapLibre applies style changes (the plugin's
-// updateSceneGraph). Phases:
-//  - install: the three catalogs' layers installed at startup, each
-//    provider's install dispatch and the syncs around it (the USGS
-//    chunking decision: one install frame over 100 ms splits it);
-//  - pan_all, pan_circles, pan_none, pan_types_off: the map panned at zoom
-//    11 (glyphs shown) with every layer, with the glyph layers hidden, with
-//    every station layer hidden by its visibility, and with every type
-//    switched off (filters and visibility, as the user would);
-//  - reinstall_<provider>: one provider's layer taken away and installed
-//    again, alone: the install call on the GUI thread and the syncs after;
-//  - filter: a type switched off and on;
+// as one JSON line each (FrameLog, frame_log.hpp): the GUI thread's frame
+// intervals, its event loop's longest stall and its longest dispatch, and
+// each rendered frame's sync (the GUI thread is blocked; MapLibre applies
+// style changes and parses sources in the plugin's updateSceneGraph),
+// render and swap. Phases:
+//  - install: the three catalogs' layers installed at startup; then one
+//    line per provider for the first frame rendered after its install
+//    signal (install_<provider>), the frame that parses its source;
+//  - pan_all, pan_circles (twice each, alternating), pan_none,
+//    pan_empty_sources, pan_types_off: the map panned at zoom 11 (glyphs
+//    shown) with every layer, with the glyph layers hidden, with every
+//    station layer hidden by its visibility, with every source emptied and
+//    the layers visible, and with every type switched off (filters and
+//    visibility, as the user would);
+//  - reinstall_<provider>_<idle|pan>_<n>: one provider's layer taken away
+//    and installed again, alone, ten times for USGS with the map idle and
+//    ten while it pans (continuous frames, so the parse frame's interval is
+//    measured), three idle for the others: the install call on the GUI
+//    thread, then the phase's line and the first frame after the install;
+//  - filter_<n>: a type switched off and on, with the time from the
+//    switch to the swap of the first frame after it (the visible change);
 //  - theme: light to dark, which reloads the basemap and every layer;
+//  - pan_no_station_style: the station Style's parameters cleared
+//    (Style.clearParameters), the basemap alone;
 //  - transcode: QString::toUtf8() of each provider's GeoJSON, the copy the
 //    plugin makes on the GUI thread for each source it adds.
+// Each pan phase is bracketed by "MOV-PHASE <name> begin|end" lines on
+// stderr, to split Qt's own timing logs
+// (QT_LOGGING_RULES="qt.scenegraph.time.renderloop=true") by phase.
 // No duration is asserted. The numbers: docs/gui-design.md §5.2. Run:
 //
 //   xvfb-run -a --server-args="-screen 0 1600x1000x24"
@@ -46,19 +57,21 @@
 #include <QVariantMap>
 #include <QtEnvironmentVariables>
 #include <algorithm>
-#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
 #include <format>
 #include <iostream>
 #include <memory>
-#include <mutex>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "frame_log.hpp"
+#include "mov/ui/map/station_style.hpp"
+#include "mov/view/station_layer.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
@@ -90,62 +103,23 @@ using mov::test::Ms;
       .toString();
 }
 
-/// The render thread's scene-graph synchronizations: when each began and
-/// how long it took. The GUI thread waits for each.
-class SyncLog {
- public:
-  explicit SyncLog(QQuickWindow& window) {
-    clock_.start();
-    QObject::connect(
-        &window, &QQuickWindow::beforeSynchronizing, &window,
-        [this] { began_.store(clock_.nsecsElapsed()); }, Qt::DirectConnection);
-    QObject::connect(
-        &window, &QQuickWindow::afterSynchronizing, &window,
-        [this] {
-          const qint64 end = clock_.nsecsElapsed();
-          const std::scoped_lock lock{mutex_};
-          syncs_.push_back({began_.load(), end - began_.load()});
-        },
-        Qt::DirectConnection);
+/// The first frame rendered after `at`, as one JSON line named `phase`:
+/// when it began after `at`, its sync and render times, and when it was
+/// swapped (the change visible).
+void report_first_frame(FrameLog& log, const std::string& phase, qint64 at) {
+  const std::optional<mov::test::RenderedFrame> frame =
+      log.first_frame_after(at);
+  if (not frame) {
+    std::cout << std::format("{{\"phase\":\"{}\",\"frame\":null}}\n", phase);
+    return;
   }
-
-  /// The clock FrameLog's stamps share: both start when made, so make them
-  /// together; stamps differ by the microseconds between the two.
-  [[nodiscard]] qint64 now() const { return clock_.nsecsElapsed(); }
-
-  /// The longest sync that began in [from, to], in ms, and how many there
-  /// were.
-  [[nodiscard]] std::pair<double, int> longest(qint64 from, qint64 to) {
-    const std::scoped_lock lock{mutex_};
-    double longest = 0;
-    int count = 0;
-    for (const Sync& sync : syncs_) {
-      if (sync.began >= from and sync.began <= to) {
-        longest =
-            std::max(longest, Ms{std::chrono::nanoseconds{sync.took}}.count());
-        ++count;
-      }
-    }
-    return {longest, count};
-  }
-
- private:
-  struct Sync {
-    qint64 began;
-    qint64 took;
-  };
-  QElapsedTimer clock_;
-  std::atomic<qint64> began_{0};
-  std::mutex mutex_;
-  std::vector<Sync> syncs_;
-};
-
-void report_sync(SyncLog& syncs, const std::string& phase, qint64 from,
-                 qint64 to) {
-  const auto [longest, count] = syncs.longest(from, to);
   std::cout << std::format(
-      "{{\"phase\":\"{}\",\"syncs\":{},\"sync_max_ms\":{:.1f}}}\n", phase,
-      count, longest);
+      "{{\"phase\":\"{}\",\"sync_began_after_ms\":{:.1f},\"sync_ms\":{:.1f},"
+      "\"render_ms\":{:.1f},\"visible_after_ms\":{:.1f}}}\n",
+      phase, FrameLog::ms(frame->sync_began - at),
+      FrameLog::ms(frame->sync_ended - frame->sync_began),
+      FrameLog::ms(frame->rendered - frame->sync_ended),
+      FrameLog::ms(frame->swapped - at));
 }
 
 /// Turns the event loop for `duration`, doing nothing else.
@@ -205,31 +179,27 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
   idle(2s);
 
   FrameLog log{window};
-  SyncLog syncs{window};
   mov::app::StationLayers& layers = *state.stationLayers();
   layers.set_shown(every_type);
 
   // ---- install ---------------------------------------------------------
   std::vector<std::pair<std::string, qint64>> installs;
   QObject::connect(&layers, &mov::app::StationLayers::coopsInstalled, &layers,
-                   [&] { installs.emplace_back("coops", syncs.now()); });
+                   [&] { installs.emplace_back("coops", log.now()); });
   QObject::connect(&layers, &mov::app::StationLayers::usgsInstalled, &layers,
-                   [&] { installs.emplace_back("usgs", syncs.now()); });
+                   [&] { installs.emplace_back("usgs", log.now()); });
   QObject::connect(&layers, &mov::app::StationLayers::ndbcInstalled, &layers,
-                   [&] { installs.emplace_back("ndbc", syncs.now()); });
-  const qint64 install_start = log.now();
+                   [&] { installs.emplace_back("ndbc", log.now()); });
+  const qint64 install_start = log.mark();
   root.start_catalogs_when_shown(window);
   REQUIRE(mov::test::drive_until([&] { return installs.size() == 3; }, 60s));
   idle(1500ms);
   log.report("install", install_start, log.now());
-  report_sync(syncs, "install", install_start, syncs.now());
   for (const auto& [provider, at] : installs) {
-    // The install's own dispatch is in "install"'s dispatch_max; the syncs
-    // in the second after it carry MapLibre's parse of the new source.
-    report_sync(syncs, "install_" + provider, at, at + 1'000'000'000);
+    report_first_frame(log, "install_" + provider, at);
   }
 
-  // ---- panning: glyph layers, circles only, nothing ----------------------
+  // ---- panning ---------------------------------------------------------
   // A pan of 0.0005° per 16 ms tick: continuous frames, new tiles.
   QTimer pan;
   pan.setInterval(16);
@@ -245,42 +215,35 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     step = 0;
     pan.start();
     idle(500ms);  // into the phase
-    const qint64 from = log.now();
-    const qint64 sync_from = syncs.now();
+    std::cerr << "MOV-PHASE " << phase << " begin" << std::endl;
+    const qint64 from = log.mark();
     idle(4s);
     log.report(phase, from, log.now());
-    report_sync(syncs, phase, sync_from, syncs.now());
+    std::cerr << "MOV-PHASE " << phase << " end" << std::endl;
     pan.stop();
     idle(300ms);
   };
-  pan_phase("pan_all");
-  const QStringList glyph_layers{QStringLiteral("coops-gauges-glyph"),
-                                 QStringLiteral("usgs-glyph"),
-                                 QStringLiteral("ndbc-glyph")};
-  std::vector<QObject*> glyphs;
-  for (const QString& name : glyph_layers) {
-    auto* const layer = window.findChild<QObject*>(name);
-    REQUIRE(layer != nullptr);
-    glyphs.push_back(layer);
-  }
-  for (QObject* layer : glyphs) {
-    REQUIRE(
-        QMetaObject::invokeMethod(layer, "setLayoutProperty",
-                                  Q_ARG(QString, QStringLiteral("visibility")),
-                                  Q_ARG(QVariant, QStringLiteral("none"))));
-  }
-  idle(500ms);
-  pan_phase("pan_circles");
-  // Every station layer hidden by its visibility, the filters as they were.
-  const QStringList circle_layers{
-      QStringLiteral("coops-predictions"), QStringLiteral("usgs"),
-      QStringLiteral("ndbc"), QStringLiteral("coops-gauges")};
-  std::vector<QObject*> circles;
-  for (const QString& name : circle_layers) {
-    auto* const layer = window.findChild<QObject*>(name);
-    REQUIRE(layer != nullptr);
-    circles.push_back(layer);
-  }
+  const auto find_layers = [&](const std::vector<mov::view::CatalogLayer>& of,
+                               bool glyph) {
+    std::vector<QObject*> found;
+    for (const mov::view::CatalogLayer layer : of) {
+      const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);
+      const std::string_view id = glyph ? ids.glyph : ids.circle;
+      if (id.empty()) {
+        continue;
+      }
+      auto* const object = window.findChild<QObject*>(
+          QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size())));
+      REQUIRE(object != nullptr);
+      found.push_back(object);
+    }
+    return found;
+  };
+  const std::vector<mov::view::CatalogLayer> every_layer{
+      mov::view::every_catalog_layer.begin(),
+      mov::view::every_catalog_layer.end()};
+  const std::vector<QObject*> glyphs = find_layers(every_layer, true);
+  const std::vector<QObject*> circles = find_layers(every_layer, false);
   const auto set_visibility = [](const std::vector<QObject*>& targets,
                                  const QString& value) {
     for (QObject* layer : targets) {
@@ -290,12 +253,39 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
           Q_ARG(QVariant, value)));
     }
   };
+  // With and without the glyph layers, alternating: the order does not
+  // favor either.
+  for (const char* round : {"", "_b"}) {
+    pan_phase(std::string{"pan_all"} + round);
+    set_visibility(glyphs, QStringLiteral("none"));
+    idle(500ms);
+    pan_phase(std::string{"pan_circles"} + round);
+    set_visibility(glyphs, QStringLiteral("visible"));
+    idle(500ms);
+  }
+  // Every station layer hidden by its visibility, the filters as they were.
+  set_visibility(glyphs, QStringLiteral("none"));
   set_visibility(circles, QStringLiteral("none"));
   idle(500ms);
   pan_phase("pan_none");
   set_visibility(circles, QStringLiteral("visible"));
   set_visibility(glyphs, QStringLiteral("visible"));
   idle(500ms);
+  // Control: every source emptied, the layers visible.
+  {
+    const auto kept_coops = layers.layer<mov::core::provider::Coops>();
+    const auto kept_usgs = layers.layer<mov::core::provider::Usgs>();
+    const auto kept_ndbc = layers.layer<mov::core::provider::Ndbc>();
+    layers.install<mov::core::provider::Coops>(nullptr);
+    layers.install<mov::core::provider::Usgs>(nullptr);
+    layers.install<mov::core::provider::Ndbc>(nullptr);
+    idle(1s);
+    pan_phase("pan_empty_sources");
+    layers.install<mov::core::provider::Coops>(kept_coops);
+    layers.install<mov::core::provider::Usgs>(kept_usgs);
+    layers.install<mov::core::provider::Ndbc>(kept_ndbc);
+    idle(1500ms);
+  }
   // Every type switched off, as a user would: filters and visibility.
   layers.set_shown(TypeSet{});
   idle(500ms);
@@ -304,55 +294,77 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
   idle(1s);
 
   // ---- each provider's install, alone ------------------------------------
-  // The layer taken away (its source emptied), then installed again: the
-  // install's own time on the GUI thread (signals, bindings, the plugin's
-  // copy of the text), then the frames and syncs of the 1.5 s after it,
-  // where MapLibre parses the source.
-  const auto reinstall = [&]<class P>(const std::string& provider) {
-    const mov::app::SharedLayer<P> kept = layers.layer<P>();
-    REQUIRE(kept != nullptr);
-    layers.install<P>(nullptr);
-    idle(1500ms);
-    const qint64 from = log.now();
-    const qint64 sync_from = syncs.now();
-    QElapsedTimer clock;
-    clock.start();
-    layers.install<P>(kept);
-    const double took =
-        Ms{std::chrono::nanoseconds{clock.nsecsElapsed()}}.count();
-    idle(1500ms);
-    std::cout << std::format(
-        "{{\"phase\":\"reinstall_{}\",\"install_call_ms\":{:.1f}}}\n", provider,
-        took);
-    log.report("reinstall_" + provider, from, log.now());
-    report_sync(syncs, "reinstall_" + provider, sync_from, syncs.now());
+  // The layer taken away (StationLayers::install with null empties its
+  // source), then installed again: the install's own time on the GUI
+  // thread (signals, bindings, the plugin's copy of the text), then the
+  // 1.5 s after it, where MapLibre parses the source in the first sync.
+  const auto reinstall = [&]<class P>(const std::string& provider,
+                                      bool panning, int runs) {
+    for (int run = 1; run <= runs; ++run) {
+      const mov::app::SharedLayer<P> kept = layers.layer<P>();
+      REQUIRE(kept != nullptr);
+      layers.install<P>(nullptr);
+      if (panning) {
+        step = 0;
+        pan.start();
+      }
+      idle(1500ms);
+      const std::string phase = std::format(
+          "reinstall_{}_{}_{}", provider, panning ? "pan" : "idle", run);
+      const qint64 from = log.mark();
+      QElapsedTimer clock;
+      clock.start();
+      layers.install<P>(kept);
+      const qint64 installed = log.now();
+      const double took =
+          Ms{std::chrono::nanoseconds{clock.nsecsElapsed()}}.count();
+      idle(1500ms);
+      pan.stop();
+      std::cout << std::format(
+          "{{\"phase\":\"{}\",\"install_call_ms\":{:.1f}}}\n", phase, took);
+      log.report(phase, from, log.now());
+      report_first_frame(log, phase + "_first_frame", installed);
+      idle(300ms);
+    }
   };
-  reinstall.operator()<mov::core::provider::Coops>("coops");
-  reinstall.operator()<mov::core::provider::Usgs>("usgs");
-  reinstall.operator()<mov::core::provider::Ndbc>("ndbc");
+  reinstall.operator()<mov::core::provider::Usgs>("usgs", false, 10);
+  reinstall.operator()<mov::core::provider::Usgs>("usgs", true, 10);
+  reinstall.operator()<mov::core::provider::Coops>("coops", false, 3);
+  reinstall.operator()<mov::core::provider::Ndbc>("ndbc", false, 3);
 
   // ---- a type switched off and on: filters and visibility ---------------
-  {
-    const qint64 from = log.now();
-    const qint64 sync_from = syncs.now();
-    for (int i = 0; i < 5; ++i) {
-      layers.set_shown(every_type - TypeSet{StationType::usgs_stream});
-      idle(400ms);
-      layers.set_shown(every_type);
-      idle(400ms);
-    }
-    log.report("filter", from, log.now());
-    report_sync(syncs, "filter", sync_from, syncs.now());
+  for (int i = 1; i <= 5; ++i) {
+    const qint64 from = log.mark();
+    layers.set_shown(every_type - TypeSet{StationType::usgs_stream});
+    const qint64 off = log.now();
+    idle(400ms);
+    layers.set_shown(every_type);
+    const qint64 on = log.now();
+    idle(400ms);
+    log.report(std::format("filter_{}", i), from, log.now());
+    report_first_frame(log, std::format("filter_{}_off", i), off);
+    report_first_frame(log, std::format("filter_{}_on", i), on);
   }
 
   // ---- theme switch: the basemap's style reloads, every layer with it ----
   {
-    const qint64 from = log.now();
-    const qint64 sync_from = syncs.now();
+    const qint64 from = log.mark();
     state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
     idle(3s);
     log.report("theme", from, log.now());
-    report_sync(syncs, "theme", sync_from, syncs.now());
+  }
+
+  // ---- control: the basemap alone, no station style ---------------------
+  {
+    auto* const station_style =
+        window.findChild<QObject*>(QStringLiteral("stationMapStyle"));
+    if (station_style != nullptr and
+        QMetaObject::invokeMethod(station_style, "clearParameters")) {
+      idle(1500ms);
+      pan_phase("pan_no_station_style");
+    } else {
+      std::cout << "{\"phase\":\"pan_no_station_style\",\"skipped\":true}\n";
+    }
   }
 
   // ---- transcode: the GeoJSON as the plugin copies it --------------------

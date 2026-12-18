@@ -63,9 +63,18 @@ set(MOV_MAPLIBRE_QT_DEPENDENCIES
 
 # The MapLibre.Location QML module (Style, SourceParameter, LayerParameter,
 # FilterParameter, ImageParameter; docs/gui-design.md §5.2): its directory
-# (qmldir, plugin, qmltypes) and the import path that holds it, for qmllint
-# and qmlcachegen (src/ui/qml). vcpkg builds it release-only.
+# (qmldir, plugin, qmltypes) and the import path that holds it, for qmllint,
+# qmlcachegen (src/ui/qml) and the packages' QML deployment
+# (mov_install_app). vcpkg builds it release-only.
 get_target_property(_mov_maplibre_qml_plugin QMapLibre::PluginQmlLocation IMPORTED_LOCATION_RELEASE)
+if(NOT _mov_maplibre_qml_plugin)
+    message(
+        FATAL_ERROR
+        "QMapLibre::PluginQmlLocation has no IMPORTED_LOCATION_RELEASE: the "
+        "maplibre-native-qt port no longer installs the MapLibre.Location "
+        "QML module as a release-only build (cmake/MapLibre.cmake)"
+    )
+endif()
 cmake_path(GET _mov_maplibre_qml_plugin PARENT_PATH MOV_MAPLIBRE_QML_MODULE_DIR) # .../qml/MapLibre/Location
 cmake_path(GET MOV_MAPLIBRE_QML_MODULE_DIR PARENT_PATH _mov_maplibre_qml_uri_root)
 cmake_path(GET _mov_maplibre_qml_uri_root PARENT_PATH MOV_MAPLIBRE_QML_IMPORT_DIR) # .../qml
@@ -74,6 +83,11 @@ set(MOV_MAPLIBRE_QML_MODULE_FILES
     "${MOV_MAPLIBRE_QML_MODULE_DIR}/qmldir"
     "${MOV_MAPLIBRE_QML_MODULE_DIR}/declarative_maplibre_locationplugin.qmltypes"
 )
+foreach(_mov_file IN LISTS _mov_maplibre_qml_plugin MOV_MAPLIBRE_QML_MODULE_FILES)
+    if(NOT EXISTS "${_mov_file}")
+        message(FATAL_ERROR "The MapLibre.Location QML module has no ${_mov_file}")
+    endif()
+endforeach()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Link items that stay in DT_NEEDED even though the executable calls none
@@ -97,7 +111,8 @@ endif()
 #  - Copies the MapLibre.Location QML module to <dir of executable>/MapLibre/
 #    Location (Contents/MacOS/ in a bundle): the executable's directory is
 #    on every QML engine's import path. Its plugin needs the same libraries
-#    as the geoservices plugin.
+#    as the geoservices plugin. Only the build tree has it there: packages
+#    deploy it to their QML directory (mov_install_app).
 #  - Windows: copies MOV_MAPLIBRE_RUNTIME_LIBRARIES next to the executable
 #    (TARGET_RUNTIME_DLLS would miss QuickPrivate, which only the plugin and
 #    QMapLibreLocation need).

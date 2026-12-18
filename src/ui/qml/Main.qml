@@ -54,9 +54,11 @@ Basic.ApplicationWindow {
         map.plugin: Plugin {
             name: "maplibre"
 
+            // A JavaScript array, which the plugin reads as a list; a
+            // string it would split on commas, which a URL may hold.
             PluginParameter {
                 name: "maplibre.map.styles"
-                value: window.basemapStyles.join(",")
+                value: Array.from(window.basemapStyles)
             }
             PluginParameter {
                 name: "maplibre.cache.directory"
@@ -80,6 +82,7 @@ Basic.ApplicationWindow {
         map.zoomLevel: 5.1
 
         MapLibre.style: StationMapStyle {
+            objectName: "stationMapStyle" // found by the bench
             stationLayers: window.appState.stationLayers
             mapSettings: window.appState.mapSettings
             devicePixelRatio: Screen.devicePixelRatio
@@ -90,9 +93,12 @@ Basic.ApplicationWindow {
         // (§5.1).
         function showBasemap() {
             const types = mapView.map.supportedMapTypes;
-            const index = window.appState.mapSettings.basemap;
+            const index = window.appState.mapSettings.mapTypeIndex;
             if (index < types.length)
                 mapView.map.activeMapType = types[index];
+            else if (types.length > 0)
+                // The plugin listed fewer styles than MapSettings has.
+                console.warn(`basemap ${index} is not among the map's ${types.length} map types`);
         }
 
         // What the map shows, for the in-view counts and the pointer

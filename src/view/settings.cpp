@@ -52,9 +52,9 @@ struct BasemapChoice {
 static_assert(SettingCodec<BasemapChoice, std::optional<Basemap>>);
 constexpr SettingKey<std::optional<Basemap>, BasemapChoice> basemap_key{
     .name = "map/basemap", .codec = {}};
-constexpr SettingKey<std::int32_t, IntegerIn<std::int32_t>> tile_cache_key{
-    .name = "map/tileCacheMiB",
-    .codec = {.min = tile_cache_mib_min, .max = tile_cache_mib_max}};
+static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
+constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
+    .name = "map/tileCacheMiB", .codec = {}};
 
 }  // namespace
 
@@ -67,8 +67,8 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
            .updates_enabled = reader.read(updates_enabled_key,
                                           defaults.preferences.updates_enabled),
            .basemap = reader.read(basemap_key, defaults.preferences.basemap),
-           .tile_cache_mib = reader.read(tile_cache_key,
-                                         defaults.preferences.tile_cache_mib)},
+           .tile_cache =
+               reader.read(tile_cache_key, defaults.preferences.tile_cache)},
       .remembered = {}};
   return ParsedSettings{.settings = settings,
                         .problems = std::move(reader).problems()};
@@ -79,7 +79,7 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       theme_key.entry(settings.preferences.theme),
       updates_enabled_key.entry(settings.preferences.updates_enabled),
       basemap_key.entry(settings.preferences.basemap),
-      tile_cache_key.entry(settings.preferences.tile_cache_mib),
+      tile_cache_key.entry(settings.preferences.tile_cache),
   };
 }
 

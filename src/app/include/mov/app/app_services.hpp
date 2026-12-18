@@ -28,7 +28,7 @@ struct AppServicesOptions {
   /// (decision 87), written by the SettingsWriter.
   std::filesystem::path settings_file;
   /// The station catalogs' cache directory (CatalogStore).
-  std::filesystem::path cache_dir;
+  std::filesystem::path catalog_cache_dir;
   /// The map's cache directory: its tile cache (maplibre/) and its
   /// station sprites (sprites/), docs/gui-design.md §5.1, §5.5.
   std::filesystem::path map_cache_dir;
@@ -40,11 +40,13 @@ struct AppServicesOptions {
   SecretStoreOptions secrets;
 
   /// The user's: settings.ini in QStandardPaths::AppConfigLocation,
-  /// CatalogStore's default cache directory and the map's
-  /// QStandardPaths::CacheLocation, all named after the application (call
-  /// it once the QCoreApplication has its names),
-  /// QnamTransport, and the platform's keychain
-  /// (SecretStoreOptions::for_user). Reads no file.
+  /// CatalogStore's default cache directory (stations/ in
+  /// AppLocalDataLocation) and map/ in QStandardPaths::CacheLocation, all
+  /// named after the application (call it once the QCoreApplication has
+  /// its names), QnamTransport, and the platform's keychain
+  /// (SecretStoreOptions::for_user). Reads no file. Fatal when Qt cannot
+  /// name one of those locations: a relative path would put the files in
+  /// the working directory.
   [[nodiscard]] static AppServicesOptions for_user();
   /// Every file in `dir` (settings.ini, stations/, map/, secrets/), no keychain
   /// (SecretStoreOptions::files_only), and QnamTransport: the render

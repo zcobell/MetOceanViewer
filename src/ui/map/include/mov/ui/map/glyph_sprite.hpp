@@ -27,10 +27,15 @@ namespace mov::ui {
 /// whatever the number of changes: on the GUI thread (render_glyph), then
 /// store_sprite on the global pool, whose answer comes back to this object
 /// on the GUI thread (then(this, ...); nothing is attached after it,
-/// docs/gui-design.md §3.4 rule 3). An answer to an older drawing is
-/// dropped, so `path` always shows the latest inputs. The file is
-/// `<name>-<ratio>-<theme>-<hash>.png`; one already there is reused. A
-/// write that fails is logged and leaves `path` as it was.
+/// docs/gui-design.md §3.4 rule 3). Every drawing, even one whose inputs
+/// cannot be drawn, makes the answers to older ones stale, and those are
+/// dropped: `path` only ever moves to the sprite of the latest inputs, and
+/// keeps the last sprite written while the latest inputs cannot be drawn or
+/// written (each such failure is logged). The file is
+/// `<name>-<ratio>-<theme>-<hash>.png` (store_sprite: reused when valid,
+/// older ones of the stem deleted). `pathDevicePixelRatio` is the ratio
+/// the sprite at `path` was drawn at, which its layer's icon-size divides
+/// by: it changes with `path`, never ahead of it.
 ///
 /// GUI thread. Registered for QML by ui as `GlyphSprite`
 /// (src/ui/qml_types/map_types.hpp). Not final: QML's registration derives
@@ -55,6 +60,9 @@ class GlyphSprite : public QObject {
                  inputsChanged FINAL)
   /// The PNG of the latest inputs; empty until the first is written.
   Q_PROPERTY(QString path READ path NOTIFY pathChanged FINAL)
+  /// The device pixel ratio of the sprite at `path` (1 until the first).
+  Q_PROPERTY(double pathDevicePixelRatio READ pathDevicePixelRatio NOTIFY
+                 pathChanged FINAL)
 
  public:
   explicit GlyphSprite(QObject* parent = nullptr);
@@ -81,10 +89,15 @@ class GlyphSprite : public QObject {
   [[nodiscard]] QString directory() const { return directory_; }
   void setDirectory(const QString& directory);
   [[nodiscard]] QString path() const { return path_; }
+  [[nodiscard]] double pathDevicePixelRatio() const noexcept {
+    return path_ratio_;
+  }
 
-  /// How many sprites were drawn, and how many written answers arrived and
-  /// were dropped as stale, since construction (for tests).
+  /// Since construction (for tests): how many sprites were drawn, how many
+  /// answers of the pool arrived, and how many of those were dropped as
+  /// stale.
   [[nodiscard]] int drawn() const noexcept { return drawn_; }
+  [[nodiscard]] int answered() const noexcept { return answered_; }
   [[nodiscard]] int stale_dropped() const noexcept { return stale_dropped_; }
 
  Q_SIGNALS:
@@ -106,9 +119,11 @@ class GlyphSprite : public QObject {
   bool dark_ = false;
   QString directory_;
   QString path_;
+  double path_ratio_ = 1;
   bool scheduled_ = false;
   std::uint64_t generation_ = 0;
   int drawn_ = 0;
+  int answered_ = 0;
   int stale_dropped_ = 0;
 };
 

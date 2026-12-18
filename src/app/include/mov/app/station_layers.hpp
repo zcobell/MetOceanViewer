@@ -58,8 +58,10 @@ class StationLayers : public QObject {
   StationLayers& operator=(StationLayers&&) = delete;
   ~StationLayers() override;
 
-  /// Replaces P's layer with `layer` (not null), recounts P, and emits
-  /// installed(P::source) and P's *Installed signal.
+  /// Replaces P's layer with `layer`, recounts P, and emits
+  /// installed(P::source) and P's *Installed signal. Null takes P's layer
+  /// away, as before the first install: no GeoJSON, no counts (the map
+  /// bench uses it to install a layer again).
   template <io::CatalogProvider P>
   void install(SharedLayer<P> layer);
 

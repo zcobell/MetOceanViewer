@@ -14,7 +14,10 @@
 /// How big the map draws a station marker at each zoom (docs/gui-design.md
 /// section 5.3). The map glue generates each style layer's radius
 /// expression from the same table pick reads, so what is drawn and what is
-/// picked cannot disagree.
+/// picked cannot disagree. That holds between the stops too because the
+/// glue writes the circle's radius and its stroke as linear interpolations
+/// over the same stops (their sum is linear, as marker_radius is), and
+/// MapLibre interpolates both linearly.
 namespace mov::view {
 
 /// What a station layer draws (docs/gui-design.md section 5.2, the draw

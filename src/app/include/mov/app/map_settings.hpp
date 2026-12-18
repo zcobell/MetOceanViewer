@@ -20,7 +20,7 @@ class SettingsStore;
 /// §5.5): the basemap, the tile cache's place and size, and where the
 /// station sprites are kept. Main.qml gives the map plugin every basemap's
 /// style (styleUrls, one map type each, in view::basemap_table's order) and
-/// shows the map type `basemap`.
+/// shows the map type `mapTypeIndex`.
 ///
 /// - The basemap is view::resolve_basemap of the user's `map/basemap`
 ///   and Appearance::dark: it follows the theme unless the user picked
@@ -36,14 +36,15 @@ class MapSettings : public QObject {
   Q_OBJECT
   /// Every basemap's MapLibre style, in map-type order.
   Q_PROPERTY(QStringList styleUrls READ styleUrls CONSTANT FINAL)
-  /// The map type to show: an index into styleUrls.
-  Q_PROPERTY(int basemap READ basemap NOTIFY basemapChanged FINAL)
+  /// The map type of the shown basemap: an index into styleUrls and the
+  /// plugin's supportedMapTypes.
+  Q_PROPERTY(int mapTypeIndex READ mapTypeIndex NOTIFY basemapChanged FINAL)
   /// The shown basemap's attribution, plain text.
   Q_PROPERTY(QString attribution READ attribution NOTIFY basemapChanged FINAL)
   /// The plugin's `maplibre.cache.directory`.
   Q_PROPERTY(QString tileCacheDirectory READ tileCacheDirectory CONSTANT FINAL)
   /// The plugin's `maplibre.cache.size`: bytes, as decimal text
-  /// (view::tile_cache_bytes).
+  /// (view::TileCacheMiB::bytes).
   Q_PROPERTY(QString tileCacheSize READ tileCacheSize CONSTANT FINAL)
   /// Where the station sprites are written (§5.5).
   Q_PROPERTY(QString spriteDirectory READ spriteDirectory CONSTANT FINAL)
@@ -68,7 +69,7 @@ class MapSettings : public QObject {
   void choose(std::optional<view::Basemap> basemap);
 
   [[nodiscard]] QStringList styleUrls() const;
-  [[nodiscard]] int basemap() const noexcept;
+  [[nodiscard]] int mapTypeIndex() const noexcept;
   [[nodiscard]] QString attribution() const;
   [[nodiscard]] QString tileCacheDirectory() const { return tile_cache_dir_; }
   [[nodiscard]] QString tileCacheSize() const { return tile_cache_size_; }

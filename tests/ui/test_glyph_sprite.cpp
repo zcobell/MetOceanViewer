@@ -7,6 +7,7 @@
 // a second time with QT_SCALE_FACTOR=2 (mov_ui_quick_tests_dpr2): the
 // files of a ratio-2 screen.
 
+#include <QByteArray>
 #include <QColor>
 #include <QDateTime>
 #include <QDir>
@@ -18,18 +19,25 @@
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QString>
+#include <QThreadPool>
 #include <QTemporaryDir>
 #include <QTimeZone>
 #include <QVariant>
 #include <QVariantMap>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <limits>
+#include <memory>
+#include <thread>
 
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/map/glyph_sprite.hpp"
-#include "mov/ui/map/sprite_atlas.hpp"
+#include "mov/ui/map/sprite_file.hpp"
 
 namespace {
 
@@ -66,6 +74,70 @@ const QString water_drop = QStringLiteral("");
 
 const QDateTime long_ago{QDate{2001, 1, 1}, QTime{0, 0}, QTimeZone::UTC};
 
+[[nodiscard]] bool pool_idle() {
+  return QThreadPool::globalInstance()->activeThreadCount() == 0;
+}
+
+/// Drives the event loop until the global pool is idle when it goes out of
+/// scope: declared after a scratch directory, it keeps a store_sprite still
+/// running from writing into (or recreating) the directory once it is gone.
+struct PoolDrain {
+  PoolDrain() = default;
+  PoolDrain(const PoolDrain&) = delete;
+  PoolDrain& operator=(const PoolDrain&) = delete;
+  PoolDrain(PoolDrain&&) = delete;
+  PoolDrain& operator=(PoolDrain&&) = delete;
+  ~PoolDrain() { (void)mov::test::drive_until(pool_idle, 5s); }
+};
+
+/// Occupies every thread of the global pool while it lives, so that work
+/// started meanwhile waits in the pool's queue: one task per thread that
+/// spins (yielding) until released, for the few event-loop turns a test
+/// holds it. (QThreadPool::reserveThread does
+/// not hold the pool: it still starts work when only reserved threads are
+/// active.)
+class PoolHold {
+ public:
+  PoolHold() {
+    QThreadPool& pool = *QThreadPool::globalInstance();
+    const int threads = pool.maxThreadCount();
+    for (int i = 0; i < threads; ++i) {
+      pool.start([this] {
+        started_.fetch_add(1);
+        while (not released_.load()) {
+          std::this_thread::yield();
+        }
+      });
+    }
+    REQUIRE(mov::test::drive_until(
+        [this, threads] { return started_.load() == threads; }, 5s));
+  }
+  PoolHold(const PoolHold&) = delete;
+  PoolHold& operator=(const PoolHold&) = delete;
+  PoolHold(PoolHold&&) = delete;
+  PoolHold& operator=(PoolHold&&) = delete;
+  ~PoolHold() {
+    release();
+    (void)mov::test::drive_until(pool_idle, 5s);
+  }
+
+  void release() { released_.store(true); }
+
+ private:
+  std::atomic<int> started_{0};
+  std::atomic<bool> released_{false};
+};
+
+/// A GlyphSprite with every input set, writing to `directory`.
+void set_inputs(mov::ui::GlyphSprite& sprite, const QString& directory) {
+  sprite.setName(QStringLiteral("ndbc"));
+  sprite.setGlyph(water_drop);
+  sprite.setFontFamily(icon_font);
+  sprite.setColor(Qt::white);
+  sprite.setPixelSize(13);
+  sprite.setDirectory(directory);
+}
+
 }  // namespace
 
 TEST_CASE("render_glyph draws the glyph at the pixel ratio", "[sprite]") {
@@ -94,6 +166,40 @@ TEST_CASE("render_glyph refuses an empty size or ratio", "[sprite]") {
   CHECK(mov::ui::render_glyph(no_ratio).isNull());
 }
 
+TEST_CASE("render_glyph refuses a size that is not finite or too large",
+          "[sprite]") {
+  const double size = GENERATE(std::numeric_limits<double>::infinity(),
+                               std::numeric_limits<double>::quiet_NaN(),
+                               mov::ui::max_sprite_side + 1.0, 1e300);
+  mov::ui::GlyphSpec huge = spec(1.0);
+  huge.pixel_size = size;
+  CHECK(mov::ui::render_glyph(huge).isNull());
+  mov::ui::GlyphSpec infinite_ratio = spec(1.0);
+  infinite_ratio.device_pixel_ratio = size;
+  CHECK(mov::ui::render_glyph(infinite_ratio).isNull());
+}
+
+TEST_CASE("render_glyph centres the glyph in the image's logical square",
+          "[sprite]") {
+  // 13 × 1.25 = 16.25 px, drawn on 17: the centre is 8.5 device px, not
+  // 13 / 2 logical px (8.125).
+  const QImage image = mov::ui::render_glyph(spec(1.25));
+  REQUIRE(image.width() == 17);
+  int left = image.width();
+  int right = -1;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      if (image.pixelColor(x, y).alpha() > 0) {
+        left = std::min(left, x);
+        right = std::max(right, x);
+      }
+    }
+  }
+  REQUIRE(right >= left);
+  // The ink's margins differ by at most one pixel.
+  CHECK(std::abs(left - (image.width() - 1 - right)) <= 1);
+}
+
 TEST_CASE("a sprite's file name is its stem and a hash of its pixels",
           "[sprite]") {
   const QImage white = mov::ui::render_glyph(spec(1.0));
@@ -108,6 +214,9 @@ TEST_CASE("a sprite's file name is its stem and a hash of its pixels",
             "usgs-1-light") != name);
   CHECK(mov::ui::sprite_file_name(mov::ui::render_glyph(spec(2.0)),
                                   "usgs-1-light") != name);
+  // The same pixels in another format: the same name.
+  CHECK(mov::ui::sprite_file_name(white.convertToFormat(QImage::Format_ARGB32),
+                                  "usgs-1-light") == name);
 }
 
 TEST_CASE("store_sprite writes a sprite once and reuses it", "[sprite]") {
@@ -139,6 +248,62 @@ TEST_CASE("store_sprite writes a sprite once and reuses it", "[sprite]") {
   CHECK(QFileInfo{*again}.lastModified(QTimeZone::UTC) == long_ago);
 }
 
+TEST_CASE("store_sprite writes a damaged file again", "[sprite]") {
+  const QTemporaryDir scratch;
+  REQUIRE(scratch.isValid());
+  const QImage image = mov::ui::render_glyph(spec(1.0));
+  const QString path = QDir{scratch.path()}.filePath(
+      mov::ui::sprite_file_name(image, "usgs-1-light"));
+  const QByteArray garbage = GENERATE(QByteArray{"not a PNG"}, QByteArray{});
+  {
+    QFile file{path};
+    REQUIRE(file.open(QIODevice::WriteOnly));
+    REQUIRE(file.write(garbage) == garbage.size());
+  }
+  const auto stored =
+      mov::ui::store_sprite(image, scratch.path(), "usgs-1-light");
+  REQUIRE(stored.has_value());
+  CHECK(*stored == path);
+  const QImage read{path};
+  REQUIRE_FALSE(read.isNull());
+  CHECK(read.size() == image.size());
+}
+
+TEST_CASE("store_sprite deletes older renderings of its stem", "[sprite]") {
+  const QTemporaryDir scratch;
+  REQUIRE(scratch.isValid());
+  const QDir dir{scratch.path()};
+  const auto old = mov::ui::store_sprite(
+      mov::ui::render_glyph(spec(1.0, QColor{0x12, 0xab, 0x34})),
+      scratch.path(), "usgs-1-light");
+  REQUIRE(old.has_value());
+  const auto other_stem = mov::ui::store_sprite(
+      mov::ui::render_glyph(spec(1.0)), scratch.path(), "usgs-1-dark");
+  REQUIRE(other_stem.has_value());
+  // A temporary file a killed write left.
+  const QString stray = dir.filePath(QStringLiteral("usgs-1-light-0.png.Ab12Cd"));
+  {
+    QFile file{stray};
+    REQUIRE(file.open(QIODevice::WriteOnly));
+  }
+  // An unrelated file with a similar name.
+  const QString unrelated = dir.filePath(QStringLiteral("usgs-1-lightning.txt"));
+  {
+    QFile file{unrelated};
+    REQUIRE(file.open(QIODevice::WriteOnly));
+  }
+
+  const auto current = mov::ui::store_sprite(mov::ui::render_glyph(spec(1.0)),
+                                             scratch.path(), "usgs-1-light");
+  REQUIRE(current.has_value());
+  CHECK(*current != *old);
+  CHECK(QFile::exists(*current));
+  CHECK_FALSE(QFile::exists(*old));
+  CHECK_FALSE(QFile::exists(stray));
+  CHECK(QFile::exists(*other_stem));
+  CHECK(QFile::exists(unrelated));
+}
+
 TEST_CASE("store_sprite reports what it cannot write", "[sprite]") {
   const QTemporaryDir scratch;
   REQUIRE(scratch.isValid());
@@ -163,6 +328,7 @@ TEST_CASE("GlyphSprite writes the sprite of the screen's ratio and theme",
           "[sprite]") {
   const QTemporaryDir scratch;
   REQUIRE(scratch.isValid());
+  const PoolDrain drain;
   mov::test::QuickHarness harness;
   QObject& root = mov::test::require_loaded(harness.load_source(
       R"(
@@ -209,6 +375,7 @@ Item {
   const QString stem = QStringLiteral("usgs-%1-light-").arg(ratio);
   CHECK(QFileInfo{light}.fileName().startsWith(stem));
   CHECK(QImage{light}.width() == static_cast<int>(13 * ratio));
+  CHECK(sprite->pathDevicePixelRatio() == ratio);
 
   SECTION("a theme switch draws once, whatever the number of inputs") {
     const int drawn = sprite->drawn();
@@ -251,21 +418,88 @@ TEST_CASE("GlyphSprite draws nothing until its inputs are set", "[sprite]") {
 TEST_CASE("GlyphSprite keeps its path when the write fails", "[sprite]") {
   const QTemporaryDir scratch;
   REQUIRE(scratch.isValid());
+  const PoolDrain drain;
   const QString blocked = scratch.filePath(QStringLiteral("blocked"));
   {
     QFile file{blocked};
     REQUIRE(file.open(QIODevice::WriteOnly));
   }
   mov::ui::GlyphSprite sprite;
-  sprite.setName(QStringLiteral("ndbc"));
-  sprite.setGlyph(water_drop);
-  sprite.setFontFamily(icon_font);
-  sprite.setColor(Qt::white);
-  sprite.setPixelSize(13);
-  sprite.setDirectory(blocked);
+  set_inputs(sprite, blocked);
   REQUIRE(
       mov::test::drive_until([&sprite] { return sprite.drawn() == 1; }, 5s));
   // The answer comes back and is logged; the path stays empty.
   CHECK_FALSE(mov::test::drive_until(
       [&sprite] { return not sprite.path().isEmpty(); }, 300ms));
+}
+
+TEST_CASE("GlyphSprite drops the answers to older drawings", "[sprite]") {
+  const QTemporaryDir scratch;
+  REQUIRE(scratch.isValid());
+  const PoolDrain drain;
+  mov::ui::GlyphSprite sprite;
+  set_inputs(sprite, scratch.path());
+  REQUIRE(mov::test::drive_until(
+      [&sprite] { return not sprite.path().isEmpty(); }, 5s));
+  const int drawn = sprite.drawn();
+
+  // Three theme changes in three turns, while the pool answers none.
+  PoolHold hold;
+  for (int i = 1; i <= 3; ++i) {
+    sprite.setDark(not sprite.dark());
+    REQUIRE(mov::test::drive_until(
+        [&sprite, drawn, i] { return sprite.drawn() == drawn + i; }, 5s));
+  }
+  hold.release();
+  REQUIRE(mov::test::drive_until(
+      [&sprite] { return sprite.answered() == sprite.drawn(); }, 5s));
+  CHECK(sprite.stale_dropped() == 2);
+  CHECK(QFileInfo{sprite.path()}.fileName().startsWith(
+      QStringLiteral("ndbc-1-dark-")));
+}
+
+TEST_CASE("GlyphSprite drops its inputs' drawing when they cannot be drawn",
+          "[sprite]") {
+  const QTemporaryDir scratch;
+  REQUIRE(scratch.isValid());
+  const PoolDrain drain;
+  mov::ui::GlyphSprite sprite;
+  set_inputs(sprite, scratch.path());
+  REQUIRE(mov::test::drive_until(
+      [&sprite] { return not sprite.path().isEmpty(); }, 5s));
+  const QString first = sprite.path();
+
+  // A drawing in flight, then inputs that cannot be drawn: the answer is
+  // stale, and the path keeps the last sprite written.
+  PoolHold hold;
+  sprite.setDark(true);
+  REQUIRE(mov::test::drive_until(
+      [&sprite] { return sprite.drawn() == 2; }, 5s));
+  sprite.setPixelSize(0);
+  REQUIRE(mov::test::drive_until(
+      [&sprite] { return sprite.pixelSize() == 0; }, 5s));
+  // The queued draw runs at the next turn.
+  CHECK_FALSE(mov::test::drive_until([] { return false; }, 50ms));
+  hold.release();
+  REQUIRE(mov::test::drive_until(
+      [&sprite] { return sprite.answered() == 2; }, 5s));
+  CHECK(sprite.stale_dropped() == 1);
+  CHECK(sprite.path() == first);
+}
+
+TEST_CASE("GlyphSprite can be destroyed with a write in flight", "[sprite]") {
+  const QTemporaryDir scratch;
+  REQUIRE(scratch.isValid());
+  const PoolDrain drain;
+  PoolHold hold;
+  auto sprite = std::make_unique<mov::ui::GlyphSprite>();
+  set_inputs(*sprite, scratch.path());
+  REQUIRE(mov::test::drive_until(
+      [&sprite] { return sprite->drawn() == 1; }, 5s));
+  sprite.reset();
+  hold.release();
+  // The write runs to its end; its answer finds no object and is dropped
+  // (asan-qt checks that nothing reads the destroyed sprite).
+  REQUIRE(mov::test::drive_until(pool_idle, 5s));
+  CHECK(QDir{scratch.path()}.entryList(QDir::Files).size() == 1);
 }

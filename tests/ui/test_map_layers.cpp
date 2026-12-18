@@ -87,10 +87,12 @@ const QColor liberty_background{0xf5, 0xe6, 0xc8};
          std::abs(a.blue() - b.blue()) <= tolerance;
 }
 
-// A station of a layer's GeoJSON: where it is and its type tokens.
+// A station of a layer's GeoJSON: where it is, its type tokens, and
+// whether it is current (no "active": false, which fades it).
 struct Feature {
   QGeoCoordinate where;
   QStringList types;
+  bool active = true;
 };
 
 [[nodiscard]] std::vector<Feature> features_of(const QString& geojson) {
@@ -110,7 +112,8 @@ struct Feature {
     }
     features.push_back(
         {.where = QGeoCoordinate{point[1].toDouble(), point[0].toDouble()},
-         .types = std::move(types)});
+         .types = std::move(types),
+         .active = properties["active"] != QJsonValue{false}});
   }
   return features;
 }
@@ -175,9 +178,11 @@ struct Feature {
   int count = 0;
   for (int y = centre.y() - half; y <= centre.y() + half; ++y) {
     for (int x = centre.x() - half; x <= centre.x() + half; ++x) {
+      if (not frame.rect().contains(x, y)) {
+        continue;
+      }
       const QColor pixel = frame.pixelColor(x, y);
-      if (frame.rect().contains(x, y) and
-          pixel.red() + pixel.green() + pixel.blue() >= floor) {
+      if (pixel.red() + pixel.green() + pixel.blue() >= floor) {
         ++count;
       }
     }
@@ -357,7 +362,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
 
   // A USGS site that is current: no "active": false, so not faded.
   const auto current_stream = [](const Feature& f) {
-    return f.types == QStringList{QStringLiteral("stream")};
+    return f.active and f.types == QStringList{QStringLiteral("stream")};
   };
   const auto alone = [&everyone](
                          const std::vector<Feature>& candidates,
@@ -368,8 +373,6 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     return found.value_or(QGeoCoordinate{});
   };
   const QGeoCoordinate gauge = alone(coops, has("water_level"));
-  const QGeoCoordinate prediction = alone(coops, only("predictions"));
-  const QGeoCoordinate stream = alone(usgs, current_stream);
   const QGeoCoordinate buoy = alone(ndbc, has("buoy"));
 
   // A filled marker of `colour` at `where`, on `background`.
@@ -387,18 +390,52 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
             },
             failure_name);
       };
+  // A CO-OPS gauge 25 to 80 km from `where`: in the same view at the dot
+  // zoom, apart from its marker.
+  const auto witness_for = [&coops](const QGeoCoordinate& where) {
+    const auto found = std::ranges::find_if(coops, [&](const Feature& f) {
+      const double d = f.where.distanceTo(where);
+      return has("water_level")(f) and d > 25'000 and d < 80'000;
+    });
+    return found == coops.end() ? std::optional<QGeoCoordinate>{}
+                                : std::optional{found->where};
+  };
+  // Only the background around `where`, in a frame that shows the CO-OPS
+  // gauge `witness` near it: a frame drawn before the station layers are
+  // laid out, or a blank one, does not pass.
   const auto nothing_shows = [&rig](const QGeoCoordinate& where,
+                                    const QGeoCoordinate& witness,
                                     const QColor& background,
                                     const char* failure_name) {
     rig.look_at(where, dot_zoom);
+    const QColor gauge_colour = rig.token("coops");
     return rig.wait_for_frame(
         [&](const QImage& frame) {
           const QPoint centre = rig.pixel_of(where);
+          const QPoint seen = rig.pixel_of(witness);
           return count_near(frame, centre, dot_half + 2, background) ==
-                 (2 * (dot_half + 2) + 1) * (2 * (dot_half + 2) + 1);
+                     (2 * (dot_half + 2) + 1) * (2 * (dot_half + 2) + 1) and
+                 frame.rect().contains(seen) and
+                 near_colour(frame.pixelColor(seen), gauge_colour);
         },
         failure_name);
   };
+
+  // The prediction station and the USGS site a type switch hides: each
+  // alone, with a CO-OPS gauge near enough to witness the frame.
+  const auto with_witness =
+      [&witness_for](const std::function<bool(const Feature&)>& wanted) {
+        return [&witness_for, wanted](const Feature& f) {
+          return wanted(f) and witness_for(f.where).has_value();
+        };
+      };
+  const QGeoCoordinate prediction =
+      alone(coops, with_witness(only("predictions")));
+  const QGeoCoordinate stream = alone(usgs, with_witness(current_stream));
+  const QGeoCoordinate prediction_witness =
+      witness_for(prediction).value_or(QGeoCoordinate{});
+  const QGeoCoordinate stream_witness =
+      witness_for(stream).value_or(QGeoCoordinate{});
 
   SECTION("each provider in its color, on the theme's basemap") {
     CHECK(marker_shows(gauge, rig.token("coops"), light_background,
@@ -407,6 +444,74 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
                        "markers-usgs.png"));
     CHECK(marker_shows(buoy, rig.token("ndbc"), light_background,
                        "markers-ndbc.png"));
+  }
+
+  SECTION("a marker is as big as pick takes it to be") {
+    // Style zoom 12: radius 11 (view::marker_radius), stroke included.
+    rig.look_at(buoy, glyph_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(buoy);
+          const auto background_at = [&](QPoint offset) {
+            return frame.rect().contains(centre + offset) and
+                   near_colour(frame.pixelColor(centre + offset),
+                               light_background);
+          };
+          const auto marker_at = [&](QPoint offset) {
+            return frame.rect().contains(centre + offset) and
+                   not near_colour(frame.pixelColor(centre + offset),
+                                   light_background, 20);
+          };
+          // 22 px across: drawn 9 px out from the centre, the basemap from
+          // 13 (the pixels between are the antialiased edge, and the
+          // centre may be half a pixel off).
+          return marker_at({9, 0}) and marker_at({-9, 0}) and
+                 marker_at({0, 9}) and marker_at({0, -9}) and
+                 background_at({13, 0}) and background_at({-13, 0}) and
+                 background_at({0, 13}) and background_at({0, -13});
+        },
+        "marker-size.png"));
+  }
+
+  SECTION("a CO-OPS gauge is drawn over a USGS site") {
+    // A gauge with a current USGS site within 500 m (4 px discs at the dot
+    // zoom, about a pixel apart), and nothing else within 5 km.
+    std::optional<std::pair<QGeoCoordinate, QGeoCoordinate>> pair;
+    for (const Feature& gauge_feature : coops) {
+      if (not has("water_level")(gauge_feature)) {
+        continue;
+      }
+      const auto partner =
+          std::ranges::find_if(usgs, [&](const Feature& site) {
+            return current_stream(site) and
+                   site.where.distanceTo(gauge_feature.where) < 500;
+          });
+      if (partner == usgs.end()) {
+        continue;
+      }
+      const bool apart = std::ranges::none_of(everyone, [&](const Feature& f) {
+        return f.where != gauge_feature.where and f.where != partner->where and
+               f.where.distanceTo(gauge_feature.where) < 5'000;
+      });
+      if (apart) {
+        pair = std::pair{gauge_feature.where, partner->where};
+        break;
+      }
+    }
+    REQUIRE(pair.has_value());
+    const auto [top, below] = pair.value_or(std::pair<QGeoCoordinate, QGeoCoordinate>{});
+    const QColor coops_colour = rig.token("coops");
+    rig.look_at(below, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          // At the USGS site's centre, the CO-OPS fill: its layer is on
+          // top, as pick ranks it.
+          return near_colour(frame.pixelColor(rig.pixel_of(below)),
+                             coops_colour) and
+                 near_colour(frame.pixelColor(rig.pixel_of(top)),
+                             coops_colour);
+        },
+        "overlap-coops-over-usgs.png"));
   }
 
   SECTION("a prediction station is a ring") {
@@ -424,7 +529,8 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
 
   SECTION("a type switched off takes its markers away") {
     rig.layers().set_shown(every_type - TypeSet{StationType::usgs_stream});
-    CHECK(nothing_shows(stream, light_background, "switch-usgs-off.png"));
+    CHECK(nothing_shows(stream, stream_witness, light_background,
+                        "switch-usgs-off.png"));
     // The other layers are untouched.
     CHECK(marker_shows(buoy, rig.token("ndbc"), light_background,
                        "switch-ndbc-stays.png"));
@@ -433,7 +539,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
                            TypeSet{StationType::coops_predictions});
     CHECK(marker_shows(stream, rig.token("usgs"), light_background,
                        "switch-usgs-on.png"));
-    CHECK(nothing_shows(prediction, light_background,
+    CHECK(nothing_shows(prediction, prediction_witness, light_background,
                         "switch-predictions-off.png"));
   }
 
@@ -484,11 +590,15 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
 }
 
 // For a human to look at, not a gate: the markers over New York Harbor on
-// OpenFreeMap's basemaps, light and dark, with the bundled catalogs. Saves
+// OpenFreeMap's basemaps (network), light and dark, with the bundled
+// catalogs. Hidden, so ctest never reaches the network; run it by name:
+//   build/<preset>/tests/ui/mov_ui_tests "[map-screenshot]"
+// (under xvfb-run on a headless host). Saves
 // build/<preset>/tests/ui/screenshots/main-window-{light,dark}.png after
 // the frames settle (up to 20 s each). Offline the basemap is empty and it
 // still passes.
-TEST_CASE("Screenshots of the main window with markers", "[screenshot]") {
+TEST_CASE("Screenshots of the main window with markers",
+          "[.][screenshot][map-screenshot]") {
   mov::test::require_maplibre_provider();
   MapRig rig{true};
   const QGeoCoordinate harbor{40.62, -74.05};

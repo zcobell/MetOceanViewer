@@ -29,7 +29,9 @@ namespace {
 }
 
 /// `["interpolate", ["linear"], ["zoom"], z0, value(stop0), ...]` over the
-/// radius table's stops.
+/// radius table's stops. The radius and the stroke both go through here:
+/// both linear between the same stops, so the drawn marker (their sum) is
+/// view::marker_radius between stops too, and pick agrees with the drawing.
 template <class F>
 [[nodiscard]] QJsonArray at_radius_stops(view::MarkerKind kind, F value) {
   QJsonArray expression{QStringLiteral("interpolate"),
@@ -65,21 +67,6 @@ QString css(const QColor& color) {
       .arg(rgb.green())
       .arg(rgb.blue())
       .arg(QString::number(rgb.alphaF(), 'g', 3));
-}
-
-double marker_stroke_width(view::MarkerKind kind,
-                           view::StyleZoom zoom) noexcept {
-  const bool small = zoom.value() < glyph_min_zoom;
-  switch (kind) {
-    case view::MarkerKind::gauge:
-      return small ? 1.0 : 2.0;
-    case view::MarkerKind::prediction:
-      // A ring and nothing else: never thinner than 1.5 px.
-      return small ? 1.5 : 2.0;
-    case view::MarkerKind::project:
-      break;
-  }
-  return 2.0;
 }
 
 QJsonArray circle_radius_expression(view::MarkerKind kind) {
@@ -175,18 +162,25 @@ QJsonObject StationStyle::circlePaint(Layer layer, const QColor& fill,
   };
 }
 
+QString StationStyle::layerId(Layer layer) const {
+  return to_qstring(style_ids(to_catalog_layer(layer)).circle);
+}
+
+QString StationStyle::glyphLayerId(Layer layer) const {
+  return to_qstring(style_ids(to_catalog_layer(layer)).glyph);
+}
+
+QString StationStyle::sourceId(Layer layer) const {
+  return to_qstring(style_ids(to_catalog_layer(layer)).source);
+}
+
+QString StationStyle::glyphName(Layer layer) const {
+  return to_qstring(style_ids(to_catalog_layer(layer)).glyph_name);
+}
+
 QString StationStyle::glyphImage(Layer layer) const {
-  switch (layer) {
-    case Layer::CoopsGauges:
-      return QStringLiteral("glyph-coops");
-    case Layer::Ndbc:
-      return QStringLiteral("glyph-ndbc");
-    case Layer::Usgs:
-      return QStringLiteral("glyph-usgs");
-    case Layer::CoopsPredictions:
-      break;
-  }
-  return {};
+  const QString name = glyphName(layer);
+  return name.isEmpty() ? QString{} : QStringLiteral("glyph-") + name;
 }
 
 QJsonObject StationStyle::glyphLayout(Layer layer,
@@ -197,15 +191,15 @@ QJsonObject StationStyle::glyphLayout(Layer layer,
   // shrunk to glyph_min_pixel_size where the glyph first shows.
   const double ratio = devicePixelRatio > 0 ? devicePixelRatio : 1.0;
   const double full = 1.0 / ratio;
-  const double smallest = glyph_min_pixel_size / glyph_pixel_size / ratio;
-  constexpr double full_size_zoom = 12;
+  const double smallest =
+      glyph_min_pixel_size.value() / glyph_pixel_size.value() / ratio;
   return QJsonObject{
       {QStringLiteral("icon-image"), glyphImage(layer)},
       {QStringLiteral("icon-size"),
        QJsonArray{QStringLiteral("interpolate"),
                   QJsonArray{QStringLiteral("linear")},
-                  QJsonArray{QStringLiteral("zoom")}, glyph_min_zoom, smallest,
-                  full_size_zoom, full}},
+                  QJsonArray{QStringLiteral("zoom")}, glyph_min_zoom.value(),
+                  smallest, glyph_full_size_zoom.value(), full}},
       {QStringLiteral("icon-allow-overlap"), true},
       {QStringLiteral("icon-ignore-placement"), true},
       {QStringLiteral("visibility"),

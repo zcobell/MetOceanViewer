@@ -1,23 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-#include "mov/ui/map/sprite_atlas.hpp"
+#include "mov/ui/map/sprite_file.hpp"
 
 #include <QByteArray>
 #include <QByteArrayView>
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetricsF>
 #include <QIODevice>
 #include <QImage>
+#include <QImageReader>
+#include <QImageWriter>
 #include <QPainter>
 #include <QPointF>
 #include <QRectF>
 #include <QSaveFile>
+#include <QSize>
 #include <QString>
+#include <QStringList>
 #include <algorithm>
 #include <cmath>
 #include <expected>
@@ -25,11 +30,16 @@
 namespace mov::ui {
 
 QImage render_glyph(const GlyphSpec& spec) {
-  if (not(spec.pixel_size > 0) or not(spec.device_pixel_ratio > 0)) {
+  const auto positive = [](double x) { return std::isfinite(x) and x > 0; };
+  if (not positive(spec.pixel_size) or not positive(spec.device_pixel_ratio)) {
     return {};
   }
-  const int side =
-      static_cast<int>(std::ceil(spec.pixel_size * spec.device_pixel_ratio));
+  const double device_side =
+      std::ceil(spec.pixel_size * spec.device_pixel_ratio);
+  if (not(device_side <= max_sprite_side)) {  // and not inf
+    return {};
+  }
+  const int side = static_cast<int>(device_side);
   QImage image{side, side, QImage::Format_ARGB32_Premultiplied};
   if (image.isNull()) {
     return {};
@@ -49,7 +59,10 @@ QImage render_glyph(const GlyphSpec& spec) {
   // font does not fill evenly.
   const QFontMetricsF metrics{font};
   const QRectF ink = metrics.tightBoundingRect(spec.glyph);
-  const QPointF centre{spec.pixel_size / 2, spec.pixel_size / 2};
+  // The centre of the image in logical px: side / ratio, which ceil() may
+  // make a little more than pixel_size.
+  const double logical_side = side / spec.device_pixel_ratio;
+  const QPointF centre{logical_side / 2, logical_side / 2};
   const QPointF origin = centre - ink.center();
 
   QPainter painter{&image};
@@ -62,16 +75,15 @@ QImage render_glyph(const GlyphSpec& spec) {
 }
 
 QString sprite_file_name(const QImage& image, const QString& stem) {
+  const QImage pixels =
+      image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
   QCryptographicHash hash{QCryptographicHash::Sha256};
   {
     QByteArray header;
     QDataStream out{&header, QIODevice::WriteOnly};
-    out << image.width() << image.height() << image.devicePixelRatio()
-        << static_cast<qint32>(image.format());
+    out << pixels.width() << pixels.height() << pixels.devicePixelRatio();
     hash.addData(header);
   }
-  const QImage pixels =
-      image.convertToFormat(QImage::Format_ARGB32_Premultiplied);
   for (int y = 0; y < pixels.height(); ++y) {
     // The row's pixels, not its padding.
     hash.addData(QByteArrayView{pixels.constScanLine(y),
@@ -85,6 +97,32 @@ QString sprite_file_name(const QImage& image, const QString& stem) {
       .arg(stem, QString::fromLatin1(digest.left(hash_digits)));
 }
 
+namespace {
+
+/// Whether `path` decodes to an image of `size` device px.
+[[nodiscard]] bool holds_image_of(const QString& path, QSize size) {
+  QImageReader reader{path};
+  const QImage existing = reader.read();
+  return not existing.isNull() and existing.size() == size;
+}
+
+/// Deletes the other files of `stem` in `directory`: older renderings
+/// (`<stem>-<hash>.png`) and QSaveFile temporaries (`<stem>-<hash>.png.*`).
+/// Best effort: a file that cannot be deleted stays.
+void remove_others(const QString& directory, const QString& stem,
+                   const QString& keep) {
+  const QDir dir{directory};
+  const QStringList others =
+      dir.entryList({stem + QStringLiteral("-*.png*")}, QDir::Files);
+  for (const QString& name : others) {
+    if (name != keep) {
+      QFile::remove(dir.filePath(name));
+    }
+  }
+}
+
+}  // namespace
+
 std::expected<QString, SpriteWriteError> store_sprite(const QImage& image,
                                                       const QString& directory,
                                                       const QString& stem) {
@@ -97,16 +135,23 @@ std::expected<QString, SpriteWriteError> store_sprite(const QImage& image,
         .path = directory,
         .reason = QStringLiteral("cannot create the directory")}};
   }
-  QString path = QDir{directory}.filePath(sprite_file_name(image, stem));
-  if (QFileInfo::exists(path)) {
-    return path;  // content-addressed: these pixels
+  const QString name = sprite_file_name(image, stem);
+  QString path = QDir{directory}.filePath(name);
+  // Content-addressed: a file of this name holds these pixels, unless it
+  // is damaged.
+  if (not(QFileInfo::exists(path) and holds_image_of(path, image.size()))) {
+    QSaveFile file{path};
+    QImageWriter writer{&file, "PNG"};
+    const bool written = file.open(QIODevice::WriteOnly) and
+                         writer.write(image) and file.commit();
+    if (not written and not holds_image_of(path, image.size())) {
+      const QString reason = writer.error() != QImageWriter::UnknownError
+                                 ? writer.errorString()
+                                 : file.errorString();
+      return std::unexpected{SpriteWriteError{.path = path, .reason = reason}};
+    }
   }
-  QSaveFile file{path};
-  if (not file.open(QIODevice::WriteOnly) or not image.save(&file, "PNG") or
-      not file.commit()) {
-    return std::unexpected{
-        SpriteWriteError{.path = path, .reason = file.errorString()}};
-  }
+  remove_others(directory, stem, name);
   return path;
 }
 

@@ -48,11 +48,11 @@ void set_theme(SettingsStore& store, mov::view::ThemePreference theme) {
 TEST_CASE("the basemap follows the theme", "[app][map_settings]") {
   Rig rig;
   CHECK(rig.map.shown() == Basemap::positron);
-  CHECK(rig.map.basemap() == 0);
+  CHECK(rig.map.mapTypeIndex() == 0);
 
   set_theme(rig.store, mov::view::ThemePreference::dark);
   CHECK(rig.map.shown() == Basemap::dark);
-  CHECK(rig.map.basemap() == 1);
+  CHECK(rig.map.mapTypeIndex() == 1);
   CHECK(rig.changes == 1);
 
   // The platform's scheme reaches it through Appearance.
@@ -74,7 +74,7 @@ TEST_CASE("the user's basemap holds in both themes", "[app][map_settings]") {
   rig.map.choose(Basemap::liberty);
   CHECK(rig.store.current().preferences.basemap == Basemap::liberty);
   CHECK(rig.map.shown() == Basemap::liberty);
-  CHECK(rig.map.basemap() == 2);
+  CHECK(rig.map.mapTypeIndex() == 2);
   CHECK(rig.changes == 1);
 
   set_theme(rig.store, mov::view::ThemePreference::dark);
@@ -116,7 +116,7 @@ TEST_CASE("every basemap is one of the plugin's styles, in table order",
 TEST_CASE("the tile cache and the sprites live in the map's cache directory",
           "[app][map_settings]") {
   mov::view::UserSettings settings;
-  settings.preferences.tile_cache_mib = 512;
+  settings.preferences.tile_cache = *mov::view::TileCacheMiB::make(512);
   const Rig rig{settings};
   CHECK(rig.map.tileCacheDirectory() ==
         QStringLiteral("/scratch/cache/maplibre"));
@@ -133,7 +133,8 @@ TEST_CASE("the default tile cache is 1024 MiB", "[app][map_settings]") {
 TEST_CASE("the largest tile cache is the most the plugin reads",
           "[app][map_settings]") {
   mov::view::UserSettings settings;
-  settings.preferences.tile_cache_mib = mov::view::tile_cache_mib_max;
+  settings.preferences.tile_cache =
+      *mov::view::TileCacheMiB::make(mov::view::TileCacheMiB::max);
   const Rig rig{settings};
   CHECK(rig.map.tileCacheSize() == QStringLiteral("2146435072"));
 }

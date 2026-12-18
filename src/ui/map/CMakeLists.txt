@@ -4,7 +4,7 @@
 # mov_ui_map: the map glue of the station layers (docs/gui-design.md §5.2,
 # §5.5), part of the ui layer: the style expressions and css() from view's
 # tables and the tokens' colors (StationStyle), and the sprites
-# (GlyphSprite, sprite_atlas.hpp). Its headers carry no QML macros:
+# (GlyphSprite, sprite_file.hpp). Its headers carry no QML macros:
 # ../qml_types/map_types.hpp registers the two types in the MetOceanViewer
 # module (QML_FOREIGN), from the metatypes extracted here, as app's are.
 find_package(Qt6 REQUIRED COMPONENTS Gui Concurrent)
@@ -12,7 +12,7 @@ add_library(
     mov_ui_map
     STATIC
     glyph_sprite.cpp
-    sprite_atlas.cpp
+    sprite_file.cpp
     station_style.cpp
     # AUTOMOC finds a header only beside its source file or listed here.
     include/mov/ui/map/glyph_sprite.hpp

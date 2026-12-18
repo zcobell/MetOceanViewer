@@ -319,16 +319,18 @@ function(mov_install_app target)
         IMPORTED_RUNTIME_ARTIFACTS QMapLibre::PluginGeoServices
         LIBRARY DESTINATION "${MOV_INSTALL_PLUGINDIR}/geoservices"
     )
-    # The MapLibre.Location QML module (the station layers' Style), beside
-    # the executable as in the build tree (mov_stage_maplibre_runtime): the
-    # executable's directory is on the QML import path everywhere.
-    if(APPLE)
-        set(qml_module_dir "${MOV_APP_BUNDLE}/Contents/MacOS/MapLibre/Location")
-    else()
-        set(qml_module_dir "${MOV_INSTALL_BINDIR}/MapLibre/Location")
-    endif()
-    install(IMPORTED_RUNTIME_ARTIFACTS QMapLibre::PluginQmlLocation LIBRARY DESTINATION "${qml_module_dir}")
-    install(FILES ${MOV_MAPLIBRE_QML_MODULE_FILES} DESTINATION "${qml_module_dir}")
+    # The MapLibre.Location QML module (the station layers' Style) is
+    # deployed like Qt's own QML modules, to the layout's QML directory
+    # (qml/, Contents/Resources/qml/ with the plugin binary under PlugIns/):
+    # Qt's deploy step (deploy-qt.cmake) and linuxdeploy's Qt plugin
+    # (appimage.cmake, QML_MODULES_PATHS) take it from vcpkg's tree once
+    # qmlimportscanner finds it, which takes its import path here. Both
+    # check that it arrived.
+    set_property(
+        TARGET ${target}
+        APPEND
+        PROPERTY QT_QML_IMPORT_SCANNER_EXTRA_ARGS -importPath "${MOV_MAPLIBRE_QML_IMPORT_DIR}"
+    )
 
     install(FILES "${MOV_PROJ_DB}" DESTINATION "${MOV_INSTALL_DATADIR}/proj")
 

@@ -216,6 +216,57 @@ class SettingsReader {
 
 // ---- the user's settings ----------------------------------------------------
 
+/// The most the map's tile cache may hold, in MiB (decisions 86, 98): min
+/// to max. The top is the most MapLibre Native Qt can take: it parses
+/// `maplibre.cache.size`, in bytes, with QString::toInt
+/// (src/location/qt_mapping_engine.cpp at c3485f3a), and refuses 2 GiB or
+/// more for MapLibre's 50 MiB default. No other value can be made, so
+/// bytes() always fits the plugin.
+class TileCacheMiB {
+ public:
+  static constexpr std::int32_t min = 64;
+  static constexpr std::int32_t max = 2047;
+
+  /// `mib` MiB, or ValueFault::out_of_range outside min to max.
+  [[nodiscard]] static constexpr std::expected<TileCacheMiB, ValueFault> make(
+      std::int64_t mib) noexcept {
+    if (mib < min or mib > max) {
+      return std::unexpected{ValueFault::out_of_range};
+    }
+    return TileCacheMiB{static_cast<std::int32_t>(mib)};
+  }
+
+  [[nodiscard]] constexpr std::int32_t mib() const noexcept { return mib_; }
+  /// In bytes: the plugin's `maplibre.cache.size`, at most 2^31 - 1.
+  [[nodiscard]] constexpr std::int64_t bytes() const noexcept {
+    constexpr std::int64_t mebibyte = std::int64_t{1} << 20;
+    return std::int64_t{mib_} * mebibyte;
+  }
+
+  friend constexpr bool operator==(TileCacheMiB, TileCacheMiB) = default;
+
+ private:
+  explicit constexpr TileCacheMiB(std::int32_t mib) noexcept : mib_{mib} {}
+
+  std::int32_t mib_;
+};
+static_assert(TileCacheMiB::make(TileCacheMiB::max)->bytes() <=
+              std::numeric_limits<std::int32_t>::max());
+
+/// `map/tileCacheMiB`'s codec: a decimal integer TileCacheMiB::make takes.
+struct TileCacheSize {
+  [[nodiscard]] static std::expected<TileCacheMiB, ValueFault> parse(
+      std::string_view text) noexcept {
+    return IntegerIn<std::int64_t>{.min = TileCacheMiB::min,
+                                   .max = TileCacheMiB::max}
+        .parse(text)
+        .and_then(TileCacheMiB::make);
+  }
+  [[nodiscard]] static std::string format(TileCacheMiB size) {
+    return std::to_string(size.mib());
+  }
+};
+
 /// What the user chose. Each member's initializer is its key's default.
 struct Preferences {
   /// `appearance/theme`: light, dark, or the system's scheme (decision 49;
@@ -227,30 +278,12 @@ struct Preferences {
   /// `map/basemap`: the basemap the user picked for both themes, or none:
   /// the theme's (decision 61, resolve_basemap).
   std::optional<Basemap> basemap;
-  /// `map/tileCacheMiB`: the most the map's tile cache may hold, in MiB
-  /// (decisions 86, 98), tile_cache_mib_min to tile_cache_mib_max. Read when
-  /// the map is made, so a change takes effect at the next start.
-  std::int32_t tile_cache_mib = 1024;
+  /// `map/tileCacheMiB`: the most the map's tile cache may hold (1 GiB by
+  /// default, decision 98). Read when the map is made, so a change takes
+  /// effect at the next start.
+  TileCacheMiB tile_cache = *TileCacheMiB::make(1024);
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
-
-/// The range of Preferences::tile_cache_mib (decision 98). The top is the
-/// most MapLibre Native Qt can take: it parses `maplibre.cache.size`, in
-/// bytes, with QString::toInt (src/location/qt_mapping_engine.cpp at
-/// c3485f3a), and refuses 2 GiB or more for MapLibre's 50 MiB default.
-inline constexpr std::int32_t tile_cache_mib_min = 64;
-inline constexpr std::int32_t tile_cache_mib_max = 2047;
-
-/// `mib` MiB in bytes, the plugin's `maplibre.cache.size`. Within
-/// tile_cache_mib_min to tile_cache_mib_max, the range the settings parser
-/// holds Preferences::tile_cache_mib to, it fits the plugin's int.
-[[nodiscard]] constexpr std::int64_t tile_cache_bytes(
-    std::int32_t mib) noexcept {
-  constexpr std::int64_t mebibyte = std::int64_t{1} << 20;
-  return std::int64_t{mib} * mebibyte;
-}
-static_assert(tile_cache_bytes(tile_cache_mib_max) <=
-              std::numeric_limits<std::int32_t>::max());
 
 /// What the app noticed (the last camera, recents, dismissed notes), kept
 /// in a group of the file apart from the preferences.

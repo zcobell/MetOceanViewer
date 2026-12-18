@@ -10,19 +10,28 @@ import MetOceanViewer.Design
 // layer per visual kind, filtered by the shown types; and, from
 // StationStyle.glyphMinZoom, the provider's glyph over each gauge, a
 // sprite drawn by GlyphSprite (§5.5). Colors come from Tokens through
-// StationStyle.css, so a theme switch is a paint change.
+// StationStyle.css, so a theme switch is a paint change. Every style id
+// comes from StationStyle (style_ids); who owns which part of a marker's
+// look is written in station_style.hpp.
 //
 // Set as the MapView's `MapLibre.style`. The plugin applies parameters in
 // the order they are declared and again, in that order, every time the
 // basemap's style loads: sources, then images, then layers bottom to top
-// (each sits above the basemap's labels), then the layers' filters.
+// (each sits above the basemap's labels), then the layers' filters. The
+// circle layers are view's catalog layer table bottom to top, so the one
+// drawn on top is the one pick tries first (test_station_map_style.cpp
+// checks the order). G13's project layers go below coops-predictions
+// (project_layer_rank); G7b's hover and selection rings above
+// coops-gauges-glyph.
+//
+// The layers' objectNames are for the bench (bench_map_layers.cpp).
 Style {
     id: root
 
     required property StationLayers stationLayers
     required property MapSettings mapSettings
     // The screen's, for the sprites: each is drawn at it, and shown at
-    // 1 / ratio (StationStyle.glyphLayout).
+    // 1 / the ratio it was drawn at (StationStyle.glyphLayout).
     required property real devicePixelRatio
 
     // A source before its catalog's layer is installed: a layer must find
@@ -41,57 +50,58 @@ Style {
 
     // ---- sprites --------------------------------------------------------
 
-    GlyphSprite {
+    // A provider's glyph sprite: the layer's name, the theme's colour on
+    // its marker, the screen's ratio.
+    component ProviderGlyph: GlyphSprite {
+        required property int layer // StationStyle.Layer
+        readonly property StationStyle ids: StationStyle {}
+
+        name: ids.glyphName(layer)
+        fontFamily: Icons.fontFamily
+        color: Tokens.textOnAccent
+        pixelSize: ids.glyphPixelSize
+        dark: Tokens.dark
+    }
+
+    ProviderGlyph {
         id: coopsGlyph
 
-        name: "coops"
+        layer: StationStyle.CoopsGauges
         glyph: Icons.waves
-        fontFamily: Icons.fontFamily
-        color: Tokens.textOnAccent
-        pixelSize: expressions.glyphPixelSize
         devicePixelRatio: root.devicePixelRatio
-        dark: Tokens.dark
         directory: root.mapSettings.spriteDirectory
     }
-    GlyphSprite {
+    ProviderGlyph {
         id: usgsGlyph
 
-        name: "usgs"
+        layer: StationStyle.Usgs
         glyph: Icons.water_drop
-        fontFamily: Icons.fontFamily
-        color: Tokens.textOnAccent
-        pixelSize: expressions.glyphPixelSize
         devicePixelRatio: root.devicePixelRatio
-        dark: Tokens.dark
         directory: root.mapSettings.spriteDirectory
     }
-    GlyphSprite {
+    ProviderGlyph {
         id: ndbcGlyph
 
-        name: "ndbc"
+        layer: StationStyle.Ndbc
         glyph: Icons.sailing
-        fontFamily: Icons.fontFamily
-        color: Tokens.textOnAccent
-        pixelSize: expressions.glyphPixelSize
         devicePixelRatio: root.devicePixelRatio
-        dark: Tokens.dark
         directory: root.mapSettings.spriteDirectory
     }
 
     // ---- sources --------------------------------------------------------
 
     SourceParameter {
-        styleId: "coops"
+        styleId: expressions.sourceId(StationStyle.CoopsGauges)
         type: "geojson"
         property string data: root.features(root.stationLayers.coopsGeoJson)
     }
     SourceParameter {
-        styleId: "usgs"
+        styleId: expressions.sourceId(StationStyle.Usgs)
         type: "geojson"
         property string data: root.features(root.stationLayers.usgsGeoJson)
     }
     SourceParameter {
-        styleId: "ndbc"
+        styleId: expressions.sourceId(StationStyle.Ndbc)
         type: "geojson"
         property string data: root.features(root.stationLayers.ndbcGeoJson)
     }
@@ -114,93 +124,93 @@ Style {
     // ---- layers, bottom to top -------------------------------------------
 
     LayerParameter {
-        objectName: "coops-predictions"
-        styleId: "coops-predictions"
+        objectName: expressions.layerId(StationStyle.CoopsPredictions)
+        styleId: expressions.layerId(StationStyle.CoopsPredictions)
         type: "circle"
-        property string source: "coops"
+        property string source: expressions.sourceId(StationStyle.CoopsPredictions)
         layout: expressions.circleLayout(StationStyle.CoopsPredictions, root.shown)
         paint: expressions.circlePaint(StationStyle.CoopsPredictions, Tokens.coops, Tokens.markerStroke)
     }
     LayerParameter {
-        objectName: "usgs"
-        styleId: "usgs"
+        objectName: expressions.layerId(StationStyle.Usgs)
+        styleId: expressions.layerId(StationStyle.Usgs)
         type: "circle"
-        property string source: "usgs"
+        property string source: expressions.sourceId(StationStyle.Usgs)
         layout: expressions.circleLayout(StationStyle.Usgs, root.shown)
         paint: expressions.circlePaint(StationStyle.Usgs, Tokens.usgs, Tokens.markerStroke)
     }
     LayerParameter {
-        objectName: "usgs-glyph"
-        styleId: "usgs-glyph"
+        objectName: expressions.glyphLayerId(StationStyle.Usgs)
+        styleId: expressions.glyphLayerId(StationStyle.Usgs)
         type: "symbol"
-        property string source: "usgs"
+        property string source: expressions.sourceId(StationStyle.Usgs)
         property real minzoom: expressions.glyphMinZoom
-        layout: expressions.glyphLayout(StationStyle.Usgs, root.shown, root.devicePixelRatio)
+        layout: expressions.glyphLayout(StationStyle.Usgs, root.shown, usgsGlyph.pathDevicePixelRatio)
         paint: expressions.glyphPaint()
     }
     LayerParameter {
-        objectName: "ndbc"
-        styleId: "ndbc"
+        objectName: expressions.layerId(StationStyle.Ndbc)
+        styleId: expressions.layerId(StationStyle.Ndbc)
         type: "circle"
-        property string source: "ndbc"
+        property string source: expressions.sourceId(StationStyle.Ndbc)
         layout: expressions.circleLayout(StationStyle.Ndbc, root.shown)
         paint: expressions.circlePaint(StationStyle.Ndbc, Tokens.ndbc, Tokens.markerStroke)
     }
     LayerParameter {
-        objectName: "ndbc-glyph"
-        styleId: "ndbc-glyph"
+        objectName: expressions.glyphLayerId(StationStyle.Ndbc)
+        styleId: expressions.glyphLayerId(StationStyle.Ndbc)
         type: "symbol"
-        property string source: "ndbc"
+        property string source: expressions.sourceId(StationStyle.Ndbc)
         property real minzoom: expressions.glyphMinZoom
-        layout: expressions.glyphLayout(StationStyle.Ndbc, root.shown, root.devicePixelRatio)
+        layout: expressions.glyphLayout(StationStyle.Ndbc, root.shown, ndbcGlyph.pathDevicePixelRatio)
         paint: expressions.glyphPaint()
     }
     LayerParameter {
-        objectName: "coops-gauges"
-        styleId: "coops-gauges"
+        objectName: expressions.layerId(StationStyle.CoopsGauges)
+        styleId: expressions.layerId(StationStyle.CoopsGauges)
         type: "circle"
-        property string source: "coops"
+        property string source: expressions.sourceId(StationStyle.CoopsGauges)
         layout: expressions.circleLayout(StationStyle.CoopsGauges, root.shown)
         paint: expressions.circlePaint(StationStyle.CoopsGauges, Tokens.coops, Tokens.markerStroke)
     }
     LayerParameter {
-        objectName: "coops-gauges-glyph"
-        styleId: "coops-gauges-glyph"
+        objectName: expressions.glyphLayerId(StationStyle.CoopsGauges)
+        styleId: expressions.glyphLayerId(StationStyle.CoopsGauges)
         type: "symbol"
-        property string source: "coops"
+        property string source: expressions.sourceId(StationStyle.CoopsGauges)
         property real minzoom: expressions.glyphMinZoom
-        layout: expressions.glyphLayout(StationStyle.CoopsGauges, root.shown, root.devicePixelRatio)
+        layout: expressions.glyphLayout(StationStyle.CoopsGauges, root.shown, coopsGlyph.pathDevicePixelRatio)
         paint: expressions.glyphPaint()
     }
 
     // ---- filters: the shown types (StationLayers.shownTypes) ---------------
 
     FilterParameter {
-        styleId: "coops-predictions"
+        styleId: expressions.layerId(StationStyle.CoopsPredictions)
         expression: expressions.filter(StationStyle.CoopsPredictions, root.shown)
     }
     FilterParameter {
-        styleId: "usgs"
+        styleId: expressions.layerId(StationStyle.Usgs)
         expression: expressions.filter(StationStyle.Usgs, root.shown)
     }
     FilterParameter {
-        styleId: "usgs-glyph"
+        styleId: expressions.glyphLayerId(StationStyle.Usgs)
         expression: expressions.filter(StationStyle.Usgs, root.shown)
     }
     FilterParameter {
-        styleId: "ndbc"
+        styleId: expressions.layerId(StationStyle.Ndbc)
         expression: expressions.filter(StationStyle.Ndbc, root.shown)
     }
     FilterParameter {
-        styleId: "ndbc-glyph"
+        styleId: expressions.glyphLayerId(StationStyle.Ndbc)
         expression: expressions.filter(StationStyle.Ndbc, root.shown)
     }
     FilterParameter {
-        styleId: "coops-gauges"
+        styleId: expressions.layerId(StationStyle.CoopsGauges)
         expression: expressions.filter(StationStyle.CoopsGauges, root.shown)
     }
     FilterParameter {
-        styleId: "coops-gauges-glyph"
+        styleId: expressions.glyphLayerId(StationStyle.CoopsGauges)
         expression: expressions.filter(StationStyle.CoopsGauges, root.shown)
     }
 }

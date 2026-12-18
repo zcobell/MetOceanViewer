@@ -45,8 +45,8 @@ MapSettings::MapSettings(SettingsStore& settings, const Appearance& appearance,
       appearance_{&appearance},
       shown_{resolve(settings, appearance)},
       tile_cache_dir_{qt_path(cache_dir / "maplibre")},
-      tile_cache_size_{QString::number(view::tile_cache_bytes(
-          settings.current().preferences.tile_cache_mib))},
+      tile_cache_size_{QString::number(
+          settings.current().preferences.tile_cache.bytes())},
       sprite_dir_{qt_path(cache_dir / "sprites")} {
   QObject::connect(settings_, &SettingsStore::changed, this,
                    &MapSettings::on_inputs_changed);
@@ -72,7 +72,7 @@ QStringList MapSettings::styleUrls() const {
   return urls;
 }
 
-int MapSettings::basemap() const noexcept {
+int MapSettings::mapTypeIndex() const noexcept {
   return static_cast<int>(view::map_type_index(shown_));
 }
 
