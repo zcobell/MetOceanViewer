@@ -151,7 +151,8 @@ user would and runs both self-tests:
   `MOV_REQUIRE_PRIVATE_KEYRING=1`, which the dev image and the Ubuntu 24.04
   run set), checks that `metoceanviewer` does not have libsecret as `NEEDED`
   (QtKeychain `dlopen()`s it, so the app starts where it is missing), and
-  records whether the AppDir carries libsecret or GLib;
+  fails if the AppDir carries libsecret or GLib ([Runtime
+  libraries](#runtime-libraries));
 - the DMG mounted read-only, after checking its Applications link and the
   bundle's code signature;
 - the zip unpacked, after checking that `opengl32sw.dll` is there;
@@ -304,9 +305,16 @@ QtKeychain is static on every platform (its overlay port forces it), so no
 package ships it. On Linux it `dlopen()`s the system's `libsecret-1.so.0`
 (and reaches KWallet over D-Bus): the app needs no libsecret of its own, and
 without one it keeps the secrets in its owner-only fallback file
-(docs/gui-design.md §4.12). Whether linuxdeploy bundles a libsecret anyway
-(if the link records it as needed) is to be checked on the first AppImage
-built with QtKeychain.
+(docs/gui-design.md §4.12). The AppImage carries neither libsecret nor GLib
+(GLib, GObject, GIO, GModule, GThread): `packaging/linux/appimage.cmake`
+excludes them from both linuxdeploy runs, removes the GLib that the Qt plugin
+bundles regardless (and libpcre and libffi, which only GLib needed), and
+fails if one is in the finished AppDir. The host's
+libsecret needs the host's libgio, which needs a GLib at least as new as
+itself; the first AppImage built with QtKeychain bundled Ubuntu 22.04's GLib
+2.72, so on Ubuntu 24.04 the `dlopen()` failed on undefined symbols and every
+keychain call failed. GLib keeps its ABI, so the host's (2.72 or newer on
+any system at the glibc floor) serves Qt and QtKeychain alike.
 
 ## Linux
 
@@ -419,12 +427,13 @@ that staging directory is the AppDir. The script then:
 
 **What the system provides.** linuxdeploy leaves the graphics driver stack
 (libGL, libEGL, libGLdispatch), X11/xcb, fontconfig, freetype, D-Bus and a few
-others to the system, as its exclude list says. MapLibre and the application
+others to the system, as its exclude list says; the packaging script adds GLib
+([Runtime libraries](#runtime-libraries)). MapLibre and the application
 therefore link `libGL.so.1`, which every system with OpenGL has, rather than
 GLVND's `libOpenGL.so.0` (`OpenGL_GL_PREFERENCE=LEGACY` in the port and the
 top-level `CMakeLists.txt`). The bare Ubuntu 22.04 smoke test found that
 dependency. It installs only `xvfb xauth libgl1 libegl1 libgl1-mesa-dri
-libfontconfig1 libxkbcommon-x11-0 libdbus-1-3 libssl3`.
+libfontconfig1 libxkbcommon-x11-0 libdbus-1-3 libssl3 libglib2.0-0`.
 
 The desktop entry, the icons and the `.mvs` MIME type
 (`application/x-metoceanviewer-session`) are installed under `usr/share`, all

@@ -98,9 +98,10 @@ keychain_self_test() {
   [[ ${status} -eq 0 ]] || fail "--self-test=keychain failed (exit status ${status})"
 }
 
-# The AppImage's link to libsecret and GLib: QtKeychain dlopen()s libsecret,
-# so the application must not need it (it starts where libsecret is
-# missing); whether the AppDir carries libsecret or GLib is recorded.
+# The AppImage's link to libsecret and GLib: QtKeychain dlopen()s the host's
+# libsecret, so the application must not need it (it starts where libsecret
+# is missing), and the AppDir must carry neither libsecret nor GLib (an older
+# bundled GLib breaks the host's libsecret; packaging/linux/appimage.cmake).
 check_keychain_libraries() {
   (cd "${work}" && "${package}" --appimage-extract 'usr/bin/metoceanviewer' >/dev/null) ||
     fail "--appimage-extract of usr/bin/metoceanviewer failed"
@@ -113,12 +114,15 @@ check_keychain_libraries() {
     echo "libsecret: NEEDED not checked (no readelf)"
   fi
   local pattern found
-  for pattern in 'usr/lib/libsecret*' 'usr/lib/libglib*'; do
+  local libraries=('usr/lib/libsecret*' 'usr/lib/libglib*' 'usr/lib/libgobject*' 'usr/lib/libgio*')
+  for pattern in "${libraries[@]}"; do
     # A pattern that matches nothing is no error here.
     (cd "${work}" && "${package}" --appimage-extract "${pattern}" >/dev/null) || true
   done
-  found="$(cd "${work}/squashfs-root" && ls usr/lib/libsecret* usr/lib/libglib* 2>/dev/null | tr '\n' ' ' || true)"
-  echo "AppDir libsecret/GLib: ${found:-none}"
+  # shellcheck disable=SC2048  # unquoted on purpose: the patterns are globs
+  found="$(cd "${work}/squashfs-root" && ls ${libraries[*]} 2>/dev/null | tr '\n' ' ' || true)"
+  [[ -z ${found} ]] || fail "the AppDir carries ${found}: libsecret and GLib must come from the host"
+  echo "AppDir libsecret/GLib: none"
 }
 
 # A path the program understands: Windows programs need a Windows path, and
