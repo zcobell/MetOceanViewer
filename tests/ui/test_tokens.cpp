@@ -222,6 +222,11 @@ TEST_CASE("Control labels and marks meet WCAG contrast on their fills",
     // focused icon on the field.
     check_at_least(tokens, "accent", "surfaceSolid", 3.0);
     check_at_least(tokens, "accent", "surfaceSunken", 3.0);
+    // A toast's kind icon on its surface (solid until G8 frosts it).
+    for (const char* const icon :
+         {"textAccent", "positive", "warning", "danger"}) {
+      check_at_least(tokens, icon, "surfaceSolid", 3.0);
+    }
   }
 }
 
