@@ -3,16 +3,14 @@
 
 #include "mov/app/query.hpp"
 
-#include <QByteArray>
 #include <QFuture>
-#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QThreadPool>
 #include <QTimeZone>
 #include <QtCore/QtLogging>
 #include <QtCore/QtTypes>
+#include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -25,15 +23,16 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/zone_source.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
-#include "mov/fetch/thrown.hpp"
+#include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
-#include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/edit_effect.hpp"
+#include "mov/view/menu_rows.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
 
@@ -45,52 +44,39 @@ namespace {
   return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
 }
 
-[[nodiscard]] QStringList list_of(const std::vector<std::string>& strings) {
+[[nodiscard]] QStringList labels_of(const view::Menu& menu) {
   QStringList out;
-  out.reserve(static_cast<qsizetype>(strings.size()));
-  for (const std::string& s : strings) {
-    out.push_back(text_of(s));
+  out.reserve(static_cast<qsizetype>(menu.rows.size()));
+  for (const view::MenuRow& row : menu.rows) {
+    out.push_back(text_of(row.label));
+  }
+  return out;
+}
+
+[[nodiscard]] QStringList details_of(const view::Menu& menu) {
+  QStringList out;
+  out.reserve(static_cast<qsizetype>(menu.rows.size()));
+  for (const view::MenuRow& row : menu.rows) {
+    out.push_back(text_of(row.detail));
   }
   return out;
 }
 
 /// A chosen row as QML's index: -1 for none.
-[[nodiscard]] int index_of(const std::optional<std::size_t>& row) {
+[[nodiscard]] int qml_index_of(const std::optional<std::size_t>& row) {
   return row ? static_cast<int>(*row) : -1;
 }
 
 /// A QML index as a row; nullopt for a negative one.
-[[nodiscard]] std::optional<std::size_t> row_of(int index) {
+[[nodiscard]] std::optional<std::size_t> row_from_qml_index(int index) {
   if (index < 0) {
     return std::nullopt;
   }
   return static_cast<std::size_t>(index);
 }
 
-/// The platform's zone of `zone`; nullopt for an id it does not know.
-[[nodiscard]] std::optional<QTimeZone> time_zone_of(
-    const view::DisplayZone& zone) {
-  const auto* id = std::get_if<view::ZoneId>(&zone);
-  if (id == nullptr) {
-    return QTimeZone::systemTimeZone();
-  }
-  QTimeZone named{
-      QByteArray{id->view().data(), static_cast<qsizetype>(id->view().size())}};
-  if (not named.isValid()) {
-    return std::nullopt;
-  }
-  return named;
-}
-
-/// The zone menu from the platform's ids: CPU and file work, on a worker.
-[[nodiscard]] std::vector<view::DisplayZone> build_zone_menu() {
-  const QList<QByteArray> ids = QTimeZone::availableTimeZoneIds();
-  std::vector<std::string> available;
-  available.reserve(static_cast<std::size_t>(ids.size()));
-  for (const QByteArray& id : ids) {
-    available.push_back(id.toStdString());
-  }
-  return view::zone_menu(available);
+void warn_no_such_row(const char* what) {
+  qWarning("query: no such %s row; nothing changed", what);
 }
 
 /// `menu` (the system zone first) with `zone` in it: inserted after the
@@ -104,176 +90,65 @@ namespace {
   return menu;
 }
 
+[[nodiscard]] Query::RangeOutcome outcome_of(view::CustomRangeError error) {
+  switch (error) {
+    case view::CustomRangeError::out_of_bounds:
+      return Query::RangeOutcome::out_of_bounds;
+    case view::CustomRangeError::empty_or_inverted:
+      return Query::RangeOutcome::empty_or_inverted;
+  }
+  std::unreachable();  // the switch is total
+}
+
+[[nodiscard]] qint64 ms_of(core::Time t) {
+  return static_cast<qint64>(
+      std::chrono::duration_cast<std::chrono::milliseconds>(
+          t.time_since_epoch())
+          .count());
+}
+
 }  // namespace
 
 Query::Query(const Selection& selection, const StationLayers& layers,
-             const Clock& clock, const view::DisplayChoice& defaults,
-             QObject* parent)
+             const Clock& clock, const ZoneSource& zones,
+             const view::DisplayChoice& defaults, QObject* parent)
     : QObject{parent},
       selection_{&selection},
       layers_{&layers},
       clock_{&clock},
-      state_{.display = defaults},
-      system_zone_id_{QTimeZone::systemTimeZoneId()} {
-  if (auto zone = time_zone_of(state_.display.zone)) {
-    zone_ = *std::move(zone);
-  } else {
-    qWarning(
-        "query: the default display zone %s is not a zone here; using "
-        "the system's",
-        view::zone_label(state_.display.zone, {}).c_str());
-    state_.display.zone = view::SystemZone{};
-    zone_ = QTimeZone::systemTimeZone();
-  }
-  zones_ = with_zone({view::SystemZone{}}, state_.display.zone);
-  start_station();
-
+      zones_{&zones},
+      state_{.request = {}, .display = resolve_default_zone(defaults, zones)},
+      zone_menu_{with_zone({view::SystemZone{}}, state_.display.zone)} {
+  on_selection_changed();
   QObject::connect(selection_, &Selection::changed, this,
                    &Query::on_selection_changed);
   QObject::connect(layers_, &StationLayers::installed, this,
                    &Query::on_catalog_installed);
-  // A pool task, never cancelled: if the Query goes first, the context's
-  // destruction drops the continuation (§3.4 rules 1-3).
-  providers::run_guarded(
-      *QThreadPool::globalInstance(), [] { return build_zone_menu(); },
-      // No allocation here: the task may have run out of memory. An empty
-      // list is the system zone alone (install_zones).
-      [](fetch::Thrown /*thrown*/) noexcept {
-        return std::vector<view::DisplayZone>{};
-      })
-      .then(this, [this](QFuture<std::vector<view::DisplayZone>> built) {
-        install_zones(providers::take_finished(built));
-      });
+  request_zone_menu();
 }
 
 Query::~Query() = default;
 
-void Query::start_station() {
-  const io::CoopsCatalog* coops = nullptr;
-  if (const auto& layer = layers_->layer<core::provider::Coops>()) {
-    coops = layer->catalog.get();
+view::DisplayChoice Query::resolve_default_zone(view::DisplayChoice defaults,
+                                                const ZoneSource& zones) {
+  const auto* id = std::get_if<view::ZoneId>(&defaults.zone);
+  if (id != nullptr and not zones.time_zone(*id)) {
+    qWarning(
+        "query: the default display zone %s is not a zone here; using "
+        "the system's",
+        std::string{id->view()}.c_str());
+    defaults.zone = view::SystemZone{};
   }
-  state_.station = view::start_query(selection_->current(), coops);
-  products_ = view::product_menu(state_.station);
-  datums_ = view::datum_menu(state_.station);
+  return defaults;
 }
 
-void Query::on_selection_changed() {
-  start_station();
-  Q_EMIT menusChanged();
-  Q_EMIT choiceChanged();
-}
-
-void Query::on_catalog_installed(core::DataSource source) {
-  if (source != core::DataSource::noaa_coops) {
-    return;
-  }
-  const auto& layer = layers_->layer<core::provider::Coops>();
-  view::StationQuery relisted = view::relist(state_.station, *layer->catalog);
-  if (relisted == state_.station) {
-    return;
-  }
-  state_.station = std::move(relisted);
-  products_ = view::product_menu(state_.station);
-  datums_ = view::datum_menu(state_.station);
-  Q_EMIT menusChanged();
-  Q_EMIT choiceChanged();
-  Q_EMIT requestEdited();
-}
-
-void Query::adopt(const core::StationId<core::provider::Usgs>& station,
-                  core::usgs::SiteSeries site,
-                  const std::optional<core::usgs::ByParameter>& chosen) {
-  auto adopted =
-      view::adopt_series(state_.station, station, std::move(site), chosen);
-  if (not adopted) {
-    return;  // the series of a site no longer selected
-  }
-  state_.station = *std::move(adopted);
-  products_ = view::product_menu(state_.station);
-  Q_EMIT menusChanged();
-  Q_EMIT choiceChanged();
-}
-
-void Query::apply(view::EditEffect effect, void (Query::*notify)(),
-                  const char* what) {
-  switch (effect) {
-    case view::EditEffect::request_edited:
-      products_ = view::product_menu(state_.station);
-      datums_ = view::datum_menu(state_.station);
-      Q_EMIT(this->*notify)();
-      Q_EMIT requestEdited();
-      return;
-    case view::EditEffect::display_changed:
-      products_ = view::product_menu(state_.station);
-      Q_EMIT(this->*notify)();
-      Q_EMIT displayChanged();
-      return;
-    case view::EditEffect::no_such_row:
-      qWarning("query: no such %s row; nothing changed", what);
-      return;
-    case view::EditEffect::unchanged:
-      break;
-  }
-}
-
-void Query::chooseRange(int row) {
-  const auto r = row_of(row);
-  apply(r ? view::choose_range_row(state_, *r, clock_->now())
-          : view::EditEffect::no_such_row,
-        &Query::rangeChanged, "range");
-}
-
-bool Query::setCustomRange(qint64 startMs, qint64 endMs) {
-  const auto range = view::custom_range(startMs, endMs);
-  if (not range) {
-    qWarning("query: %lld to %lld is not a range; nothing changed",
-             static_cast<long long>(startMs), static_cast<long long>(endMs));
-    return false;
-  }
-  apply(view::set_range(state_, *range), &Query::rangeChanged, "range");
-  return true;
-}
-
-void Query::chooseProduct(int row) {
-  const auto r = row_of(row);
-  apply(r ? view::choose_product(state_, *r) : view::EditEffect::no_such_row,
-        &Query::choiceChanged, "product");
-}
-
-void Query::chooseDatum(int row) {
-  const auto r = row_of(row);
-  apply(r ? view::choose_datum(state_, *r) : view::EditEffect::no_such_row,
-        &Query::choiceChanged, "datum");
-}
-
-void Query::chooseUnits(int row) {
-  const auto r = row_of(row);
-  apply(r and *r < view::unit_system_menu.size()
-            ? view::set_units(state_, view::unit_system_menu[*r].system)
-            : view::EditEffect::no_such_row,
-        &Query::unitsChanged, "units");
-}
-
-void Query::chooseZone(int row) {
-  const auto r = row_of(row);
-  if (not r or *r >= zones_.size()) {
-    apply(view::EditEffect::no_such_row, &Query::zonesChanged, "zone");
-    return;
-  }
-  const view::DisplayZone& zone = zones_[*r];
-  auto time_zone = time_zone_of(zone);
-  if (not time_zone) {
-    // Listed by the platform yet not a zone: the change is refused.
-    qWarning("query: %s is not a zone here; nothing changed",
-             view::zone_label(zone, {}).c_str());
-    return;
-  }
-  const view::EditEffect effect = view::set_zone(state_, zone);
-  if (effect == view::EditEffect::display_changed) {
-    zone_ = *std::move(time_zone);
-  }
-  apply(effect, &Query::zonesChanged, "zone");
+void Query::request_zone_menu() {
+  // Never cancelled: if the Query goes first, the context's destruction
+  // drops the continuation (§3.4 rules 1-3).
+  zones_->zone_menu().then(
+      this, [this](QFuture<std::vector<view::DisplayZone>> menu) {
+        install_zones(providers::take_finished(menu));
+      });
 }
 
 void Query::install_zones(std::vector<view::DisplayZone> zones) {
@@ -281,50 +156,193 @@ void Query::install_zones(std::vector<view::DisplayZone> zones) {
     qWarning("query: the zone list was not built; the system's zone only");
     zones.emplace_back(view::SystemZone{});
   }
-  zones_ = with_zone(std::move(zones), state_.display.zone);
-  zones_built_ = true;
+  zone_menu_ = with_zone(std::move(zones), state_.display.zone);
   Q_EMIT zonesChanged();
+}
+
+void Query::set_station(view::StationChoice station) {
+  state_.request.station = std::move(station);
+  Q_EMIT menusChanged();
+  Q_EMIT choiceChanged();
+}
+
+void Query::on_selection_changed() {
+  const io::CoopsCatalog* coops = nullptr;
+  if (const auto& layer = layers_->layer<core::provider::Coops>()) {
+    coops = layer->catalog.get();
+  }
+  set_station(view::start_choice(selection_->current(), coops));
+}
+
+void Query::on_catalog_installed(core::DataSource source) {
+  if (source != core::DataSource::noaa_coops) {
+    return;
+  }
+  const auto& layer = layers_->layer<core::provider::Coops>();
+  if (not layer or not layer->catalog) {
+    return;  // installed() follows an install; nothing to relist without it
+  }
+  view::StationChoice relisted =
+      view::relist(state_.request.station, *layer->catalog);
+  if (relisted == state_.request.station) {
+    return;
+  }
+  set_station(std::move(relisted));
+  Q_EMIT requestEdited();
+}
+
+void Query::adopt(const core::StationId<core::provider::Usgs>& station,
+                  core::usgs::SiteSeries site) {
+  if (auto adopted = view::adopt_series(state_.request.station, station,
+                                        std::move(site))) {
+    set_station(*std::move(adopted));
+  }
+}
+
+void Query::announce(view::EditEffect effect, void (Query::*notify)(),
+                     const char* what) {
+  switch (effect) {
+    case view::EditEffect::request_edited:
+      Q_EMIT(this->*notify)();
+      Q_EMIT requestEdited();
+      return;
+    case view::EditEffect::display_changed:
+      Q_EMIT(this->*notify)();
+      Q_EMIT displayChanged();
+      return;
+    case view::EditEffect::choice_changed:
+      Q_EMIT(this->*notify)();
+      return;
+    case view::EditEffect::no_such_row:
+      warn_no_such_row(what);
+      return;
+    case view::EditEffect::range_does_not_fit:
+      qWarning("query: the range does not fit at this time; nothing changed");
+      return;
+    case view::EditEffect::unchanged:
+      return;
+  }
+}
+
+void Query::chooseRange(int row) {
+  const auto r = row_from_qml_index(row);
+  announce(r ? view::choose_range_row(state_.request, *r, clock_->now())
+             : view::EditEffect::no_such_row,
+           &Query::rangeChanged, "range");
+}
+
+Query::RangeOutcome Query::setCustomRange(qint64 startMs, qint64 endMs) {
+  const auto range = view::custom_range(startMs, endMs);
+  if (not range) {
+    return outcome_of(range.error());
+  }
+  announce(view::set_range(state_.request, *range), &Query::rangeChanged,
+           "range");
+  return RangeOutcome::accepted;
+}
+
+void Query::chooseProduct(int row) {
+  const auto r = row_from_qml_index(row);
+  announce(r ? view::choose_product(state_.request, *r)
+             : view::EditEffect::no_such_row,
+           &Query::choiceChanged, "product");
+}
+
+void Query::chooseDatum(int row) {
+  const auto r = row_from_qml_index(row);
+  announce(r ? view::choose_datum(state_.request, *r)
+             : view::EditEffect::no_such_row,
+           &Query::choiceChanged, "datum");
+}
+
+void Query::chooseUnits(int row) {
+  const auto r = row_from_qml_index(row);
+  announce(r ? view::choose_units(state_.display, *r)
+             : view::EditEffect::no_such_row,
+           &Query::unitsChanged, "units");
+}
+
+void Query::chooseZone(int row) {
+  const auto r = row_from_qml_index(row);
+  if (not r or *r >= zone_menu_.size()) {
+    warn_no_such_row("zone");
+    return;
+  }
+  const view::DisplayZone& zone = zone_menu_[*r];
+  if (const auto* id = std::get_if<view::ZoneId>(&zone);
+      id != nullptr and not zones_->time_zone(*id)) {
+    // Listed by the platform yet not a zone: the change is refused.
+    qWarning("query: %s is not a zone here; nothing changed",
+             std::string{id->view()}.c_str());
+    return;
+  }
+  announce(view::set_zone(state_.display, zone), &Query::zonesChanged, "zone");
+}
+
+QTimeZone Query::display_zone() const {
+  if (const auto* id = std::get_if<view::ZoneId>(&state_.display.zone)) {
+    if (auto zone = zones_->time_zone(*id)) {
+      return *std::move(zone);
+    }
+  }
+  return QTimeZone{QTimeZone::LocalTime};
+}
+
+std::optional<core::TimeRange> Query::covered() const {
+  const auto range = core::range_at(state_.request.range, clock_->now());
+  return range ? std::optional{*range} : std::nullopt;
 }
 
 QStringList Query::rangeNames() {
   QStringList names;
-  for (const view::RangePresetInfo& preset : view::range_preset_table) {
-    names.push_back(text_of(preset.label));
+  for (const std::string_view label : view::range_menu_labels) {
+    names.push_back(text_of(label));
   }
-  names.push_back(text_of(view::custom_range_label));
   return names;
 }
 
 int Query::rangeIndex() const {
-  return static_cast<int>(view::range_row(state_.range));
+  return static_cast<int>(view::range_row(state_.request.range));
 }
 
+bool Query::rangeFits() const { return covered().has_value(); }
+
 qint64 Query::rangeStartMs() const {
-  return core::range_at(state_.range, clock_->now())
-      .transform([](const core::TimeRange& r) {
-        return static_cast<qint64>(r.begin().time_since_epoch().count());
-      })
+  return covered()
+      .transform([](const core::TimeRange& r) { return ms_of(r.begin()); })
       .value_or(0);
 }
 
 qint64 Query::rangeEndMs() const {
-  return core::range_at(state_.range, clock_->now())
-      .transform([](const core::TimeRange& r) {
-        return static_cast<qint64>(r.end().time_since_epoch().count());
-      })
+  return covered()
+      .transform([](const core::TimeRange& r) { return ms_of(r.end()); })
       .value_or(0);
 }
 
-QStringList Query::productNames() const { return list_of(products_.labels); }
-QStringList Query::productDetails() const { return list_of(products_.details); }
-int Query::productIndex() const { return index_of(products_.chosen); }
-bool Query::seriesPending() const {
-  return view::series_pending(state_.station);
+QStringList Query::productNames() const {
+  return labels_of(view::product_menu(state_.request.station));
 }
-QStringList Query::datumNames() const { return list_of(datums_.labels); }
-QStringList Query::datumDetails() const { return list_of(datums_.details); }
-int Query::datumIndex() const { return index_of(datums_.chosen); }
-bool Query::datumApplies() const { return view::datum_applies(state_.station); }
+QStringList Query::productDetails() const {
+  return details_of(view::product_menu(state_.request.station));
+}
+int Query::productIndex() const {
+  return qml_index_of(view::product_menu(state_.request.station).chosen);
+}
+bool Query::seriesPending() const {
+  return view::series_pending(state_.request.station);
+}
+QStringList Query::datumNames() const {
+  return labels_of(view::datum_menu(state_.request.station));
+}
+QStringList Query::datumDetails() const {
+  return details_of(view::datum_menu(state_.request.station));
+}
+int Query::datumIndex() const {
+  return qml_index_of(view::datum_menu(state_.request.station).chosen);
+}
+bool Query::datumApplies() const {
+  return view::datum_applies(state_.request.station);
+}
 
 QStringList Query::unitNames() {
   QStringList names;
@@ -335,21 +353,21 @@ QStringList Query::unitNames() {
 }
 
 int Query::unitIndex() const {
-  return static_cast<int>(std::to_underlying(state_.display.units));
+  return static_cast<int>(view::unit_row(state_.display.units));
 }
 
 QStringList Query::zoneNames() const {
-  const std::string system_id = system_zone_id_.toStdString();
+  const std::string system_id = zones_->system_zone_id();
   QStringList names;
-  names.reserve(static_cast<qsizetype>(zones_.size()));
-  for (const view::DisplayZone& zone : zones_) {
+  names.reserve(static_cast<qsizetype>(zone_menu_.size()));
+  for (const view::DisplayZone& zone : zone_menu_) {
     names.push_back(QString::fromStdString(view::zone_label(zone, system_id)));
   }
   return names;
 }
 
 int Query::zoneIndex() const {
-  return index_of(view::zone_row(zones_, state_.display.zone));
+  return qml_index_of(view::zone_row(zone_menu_, state_.display.zone));
 }
 
 }  // namespace mov::app

@@ -24,16 +24,16 @@ namespace mov::view {
 
 /// One row of the CO-OPS product menu: its label and the product it picks
 /// (without a datum: the datum has its own menu).
-struct CoopsMenuRow {
+struct CoopsProductRow {
   std::string_view label;
   core::coops::ProductChoice choice;
-  friend constexpr bool operator==(const CoopsMenuRow&,
-                                   const CoopsMenuRow&) = default;
+  friend constexpr bool operator==(const CoopsProductRow&,
+                                   const CoopsProductRow&) = default;
 };
 
 namespace detail {
 
-[[nodiscard]] constexpr CoopsMenuRow met_row(
+[[nodiscard]] constexpr CoopsProductRow met_row(
     std::string_view label, core::coops::Met product) noexcept {
   return {.label = label,
           .choice = core::coops::Meteorological{
@@ -48,7 +48,7 @@ namespace detail {
 /// core::coops::default_product_order's order, then air gap. Every choice
 /// of default_product_order has a row, so a station's default product is
 /// always one the menu shows.
-inline constexpr auto coops_product_menu = std::to_array<CoopsMenuRow>({
+inline constexpr auto coops_product_menu = std::to_array<CoopsProductRow>({
     {.label = "Observed vs predicted, 6 min",
      .choice =
          core::coops::ObservedVsPredicted{
@@ -93,15 +93,16 @@ namespace detail {
   const auto once = [](const auto& value, auto projection) {
     return std::ranges::count(coops_product_menu, value, projection) == 1;
   };
-  return std::ranges::all_of(coops_product_menu,
-                             [&](const CoopsMenuRow& row) {
-                               return not row.label.empty() and
-                                      once(row.label, &CoopsMenuRow::label) and
-                                      once(row.choice, &CoopsMenuRow::choice);
-                             }) and
+  return std::ranges::all_of(
+             coops_product_menu,
+             [&](const CoopsProductRow& row) {
+               return not row.label.empty() and
+                      once(row.label, &CoopsProductRow::label) and
+                      once(row.choice, &CoopsProductRow::choice);
+             }) and
          std::ranges::all_of(core::coops::default_product_order,
                              [&](const core::coops::ProductChoice& choice) {
-                               return once(choice, &CoopsMenuRow::choice);
+                               return once(choice, &CoopsProductRow::choice);
                              });
 }
 static_assert(valid_coops_product_menu());
@@ -113,19 +114,19 @@ static_assert(valid_coops_product_menu());
 /// serves, so the row is offered at each of them.
 [[nodiscard]] constexpr bool offers(
     const core::Capabilities<core::provider::Coops>& caps,
-    const CoopsMenuRow& row) noexcept {
+    const CoopsProductRow& row) noexcept {
   return core::offered(caps, row.choice).has_value();
 }
 
 /// The rows of coops_product_menu the station offers, in menu order. Empty
 /// exactly for a station without a station type (core::station_types),
 /// which is never on the map.
-[[nodiscard]] constexpr std::vector<CoopsMenuRow> offered_rows(
+[[nodiscard]] constexpr std::vector<CoopsProductRow> offered_rows(
     const core::Capabilities<core::provider::Coops>& caps) {
-  return core::to_vector(coops_product_menu |
-                         std::views::filter([&caps](const CoopsMenuRow& row) {
-                           return offers(caps, row);
-                         }));
+  return core::to_vector(
+      coops_product_menu |
+      std::views::filter(
+          [&caps](const CoopsProductRow& row) { return offers(caps, row); }));
 }
 
 /// One row of the CO-OPS datum menu: the datum, its token and its name.

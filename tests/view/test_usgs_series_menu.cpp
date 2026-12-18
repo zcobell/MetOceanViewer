@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/test/usgs_sites.hpp"
@@ -84,33 +85,37 @@ TEST_CASE("a site without continuous series has an empty menu",
             .empty());
 }
 
-TEST_CASE("an adopted menu has the fetch's series chosen",
-          "[view][query][usgs]") {
+TEST_CASE("an adopted menu keeps the given series", "[view][query][usgs]") {
   UsgsSeriesMenu menu =
       UsgsSeriesMenu::adopt(river(), by("00065", "Tailwater"));
   CHECK(menu.site() == river());
   CHECK(menu.rows().size() == 6);
-  CHECK(menu.index() == std::size_t{2});
-  CHECK(menu.chosen() == by("00065", "Tailwater"));
+  CHECK(menu.chosen_row() == std::size_t{2});
+  CHECK(menu.chosen_series() == by("00065", "Tailwater"));
 
   CHECK(menu.choose(3) == EditEffect::request_edited);
-  CHECK(menu.chosen() == by("00060"));
+  CHECK(menu.chosen_series() == by("00060"));
   CHECK(menu.choose(3) == EditEffect::unchanged);
   CHECK(menu.choose(6) == EditEffect::no_such_row);
-  CHECK(menu.index() == std::size_t{3});
+  CHECK(menu.chosen_row() == std::size_t{3});
 }
 
-TEST_CASE("an adopted menu without a chosen series chooses nothing",
+TEST_CASE("an adopted menu chooses the default series otherwise",
           "[view][query][usgs]") {
-  // The fetch found nothing to ask, or named a series the site lacks.
-  for (const auto& chosen :
+  // Nothing to keep, or a series the site lacks: core's default series.
+  for (const auto& keep :
        {std::optional<cu::ByParameter>{}, std::optional{by("99999")}}) {
-    UsgsSeriesMenu menu = UsgsSeriesMenu::adopt(river(), chosen);
-    CHECK_FALSE(menu.index().has_value());
-    CHECK_FALSE(menu.chosen().has_value());
-    CHECK(menu.choose(0) == EditEffect::request_edited);
-    CHECK(menu.chosen() == by("62620"));
+    const UsgsSeriesMenu menu = UsgsSeriesMenu::adopt(river(), keep);
+    CHECK(menu.chosen_series() == cu::default_series(river()));
+    CHECK(menu.chosen_series() == by("62620"));
   }
+  // None of the map's parameters: nothing chosen until the user chooses.
+  UsgsSeriesMenu none =
+      UsgsSeriesMenu::adopt(site({{.id = 'd', .code = "00010"}}), std::nullopt);
+  CHECK_FALSE(none.chosen_row().has_value());
+  CHECK_FALSE(none.chosen_series().has_value());
+  CHECK(none.choose(0) == EditEffect::request_edited);
+  CHECK(none.chosen_series() == by("00010"));
   // An empty menu has nothing to choose.
   UsgsSeriesMenu empty = UsgsSeriesMenu::adopt(site({}), std::nullopt);
   CHECK(empty.rows().empty());

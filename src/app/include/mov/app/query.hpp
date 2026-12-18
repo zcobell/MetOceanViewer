@@ -3,7 +3,6 @@
 
 #pragma once
 
-#include <QByteArray>
 #include <QObject>
 #include <QStringList>
 #include <QTimeZone>
@@ -14,8 +13,10 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/zone_source.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/edit_effect.hpp"
@@ -26,19 +27,22 @@ namespace mov::app {
 /// The Query tab (docs/gui-design.md §4.7): what is asked of the selected
 /// station and how the answer is shown, as one view::QueryState. The
 /// rules are view's (mov/view/query_state.hpp); this object holds the
-/// state, takes QML's edits by row, and says what changed.
+/// state, takes QML's edits by row, and says what changed. The menus are
+/// computed from the state when read.
 ///
 /// - The selection's change starts the station's choice at its defaults
-///   (view::start_query); the range and the display choice carry over.
+///   (view::start_choice); the range and the display choice carry over.
 ///   Nothing is emitted for it but the menus' NOTIFYs: SelectionFetch
 ///   hears Selection::changed itself.
 /// - requestEdited(): the user edited the range, product, datum or USGS
-///   series, or a new CO-OPS catalog changed what the selected station
-///   offers. SelectionFetch compares requests to decide whether to fetch.
+///   series, or a newly installed CO-OPS catalog changed the selected
+///   station's choice. SelectionFetch then compares requests
+///   (view::edited_request) to decide whether to fetch.
 /// - displayChanged(): the units, the display zone or the NDBC column
 ///   changed. Details shows what it holds again; nothing is fetched.
-/// - adopt() installs a USGS site's series menu and emits neither of the
-///   two (only the menus' NOTIFYs), so no edge leads back to SelectionFetch
+/// - A datum chosen while the product takes none emits only choiceChanged.
+/// - adopt() installs a USGS site's series menu and emits neither signal
+///   (only the menus' NOTIFYs), so no edge leads back to SelectionFetch
 ///   (§4.1 ★).
 ///
 /// QML picks rows by index, validated here; an index that is no row is
@@ -46,24 +50,26 @@ namespace mov::app {
 /// chosen (QML's currentIndex convention). The units and the zone start at
 /// the user's defaults (`defaults/units`, `defaults/displayZone`; decision
 /// 73) and stay with the session; the defaults are edited in Settings.
-/// The zone menu is built once on the global pool from the platform's
-/// zone ids; until it arrives it holds the system zone and the current
-/// one. Registered for QML by ui as the uncreatable type `Query`. GUI
-/// thread. Not final: QML's registration derives from it.
+/// The zone menu comes from the ZoneSource once; until it arrives it holds
+/// the system zone and the current one. Registered for QML by ui as the
+/// uncreatable type `Query`. GUI thread. Not final: QML's registration
+/// derives from it.
 class Query : public QObject {
   Q_OBJECT
   /// The range menu: the presets, then Custom.
   Q_PROPERTY(QStringList rangeNames READ rangeNames CONSTANT FINAL)
   Q_PROPERTY(int rangeIndex READ rangeIndex NOTIFY rangeChanged FINAL)
+  /// Whether the range covers instants at the clock's now (always, at a
+  /// real clock); rangeStartMs and rangeEndMs are 0 when it does not.
+  Q_PROPERTY(bool rangeFits READ rangeFits NOTIFY rangeChanged FINAL)
   /// The instants the range covers when read, in milliseconds since the
-  /// epoch: a preset's moves with the clock, and the property is not
-  /// re-notified for that. 0 for a range that does not fit (never at a
-  /// real clock).
+  /// epoch: a preset's move with the clock, and the property is not
+  /// re-notified for that.
   Q_PROPERTY(qint64 rangeStartMs READ rangeStartMs NOTIFY rangeChanged FINAL)
   Q_PROPERTY(qint64 rangeEndMs READ rangeEndMs NOTIFY rangeChanged FINAL)
   /// The product menu: CO-OPS products, USGS series, NDBC columns; empty
   /// with nothing selected, for a project station, for a CO-OPS station
-  /// no catalog lists, and for a USGS site until its series are known.
+  /// without menus, and for a USGS site until its series are known.
   Q_PROPERTY(
       QStringList productNames READ productNames NOTIFY menusChanged FINAL)
   Q_PROPERTY(
@@ -84,12 +90,20 @@ class Query : public QObject {
   Q_PROPERTY(int zoneIndex READ zoneIndex NOTIFY zonesChanged FINAL)
 
  public:
-  /// `selection`, `layers` and `clock` must outlive the object.
-  /// `defaults` seeds the units and the zone: a zone the platform does not
-  /// know is logged and replaced by the system's.
+  /// What setCustomRange did.
+  enum class RangeOutcome : quint8 {
+    accepted,           ///< the range is the Custom range
+    out_of_bounds,      ///< a bound is beyond the times a range can hold
+    empty_or_inverted,  ///< the start is not before the end
+  };
+  Q_ENUM(RangeOutcome)
+
+  /// `selection`, `layers`, `clock` and `zones` must outlive the object.
+  /// `defaults` seeds the units and the zone: a zone `zones` does not know
+  /// is logged and replaced by the system's.
   Query(const Selection& selection, const StationLayers& layers,
-        const Clock& clock, const view::DisplayChoice& defaults,
-        QObject* parent = nullptr);
+        const Clock& clock, const ZoneSource& zones,
+        const view::DisplayChoice& defaults, QObject* parent = nullptr);
   Query(const Query&) = delete;
   Query& operator=(const Query&) = delete;
   Query(Query&&) = delete;
@@ -99,36 +113,35 @@ class Query : public QObject {
   /// Chooses a row of rangeNames; Custom fixes the range the current one
   /// covers now.
   Q_INVOKABLE void chooseRange(int row);
-  /// Sets the Custom range; false (and nothing changes) when the start is
-  /// not before the end or a bound is out of range.
-  Q_INVOKABLE bool setCustomRange(qint64 startMs, qint64 endMs);
+  /// Sets the Custom range; nothing changes unless accepted.
+  Q_INVOKABLE mov::app::Query::RangeOutcome setCustomRange(qint64 startMs,
+                                                           qint64 endMs);
   Q_INVOKABLE void chooseProduct(int row);
   Q_INVOKABLE void chooseDatum(int row);
   Q_INVOKABLE void chooseUnits(int row);
   Q_INVOKABLE void chooseZone(int row);
 
-  /// The state, for SelectionFetch (view::edited_request) and Details.
+  /// The state: SelectionFetch makes view::edited_request(state().request,
+  /// now); Details reads the display choice and the NDBC column.
   [[nodiscard]] const view::QueryState& state() const noexcept {
     return state_;
   }
   [[nodiscard]] core::UnitSystem unit_system() const noexcept {
     return state_.display.units;
   }
-  /// The display zone, for display only (§4.2).
-  [[nodiscard]] const QTimeZone& display_zone() const noexcept { return zone_; }
-  /// Whether the zone menu built on the pool has arrived.
-  [[nodiscard]] bool zones_built() const noexcept { return zones_built_; }
+  /// The display zone, for display only (§4.2): the system zone is
+  /// QTimeZone::LocalTime, so it follows the system during the session.
+  [[nodiscard]] QTimeZone display_zone() const;
 
-  /// Installs USGS site `station`'s series (from the selection's fetch,
-  /// seriesKnown) and the series the fetch chose (nullopt: nothing to ask).
-  /// Ignored unless `station` is the selected site. Emits neither
-  /// requestEdited nor displayChanged.
+  /// Installs USGS site `station`'s series (the selection's fetch has
+  /// them: SeriesFirst). Ignored unless `station` is the selected site.
+  /// Emits neither requestEdited nor displayChanged.
   void adopt(const core::StationId<core::provider::Usgs>& station,
-             core::usgs::SiteSeries site,
-             const std::optional<core::usgs::ByParameter>& chosen);
+             core::usgs::SiteSeries site);
 
   [[nodiscard]] static QStringList rangeNames();
   [[nodiscard]] int rangeIndex() const;
+  [[nodiscard]] bool rangeFits() const;
   [[nodiscard]] qint64 rangeStartMs() const;
   [[nodiscard]] qint64 rangeEndMs() const;
   [[nodiscard]] QStringList productNames() const;
@@ -157,26 +170,35 @@ class Query : public QObject {
   void zonesChanged();
 
  private:
-  /// The selected station's choice at its defaults, and its menus.
-  void start_station();
+  /// `defaults` with a zone `zones` does not know replaced by the
+  /// system's.
+  [[nodiscard]] static view::DisplayChoice resolve_default_zone(
+      view::DisplayChoice defaults, const ZoneSource& zones);
+  /// Asks the ZoneSource for the zone menu; install_zones takes it.
+  void request_zone_menu();
+  void install_zones(std::vector<view::DisplayZone> zones);
+
+  /// Replaces the station's choice (not a user edit) and notifies the
+  /// menus.
+  void set_station(view::StationChoice station);
   void on_selection_changed();
   void on_catalog_installed(core::DataSource source);
-  /// Emits what `effect` says; `notify` is the property's NOTIFY.
-  void apply(view::EditEffect effect, void (Query::*notify)(),
-             const char* what);
-  /// The zone menu's arrival from the pool.
-  void install_zones(std::vector<view::DisplayZone> zones);
+
+  /// Emits what `effect` says; `notify` is the edited property's NOTIFY.
+  void announce(view::EditEffect effect, void (Query::*notify)(),
+                const char* what);
+
+  /// The range's instants at the clock's now.
+  [[nodiscard]] std::optional<core::TimeRange> covered() const;
 
   const Selection* selection_;
   const StationLayers* layers_;
   const Clock* clock_;
+  const ZoneSource* zones_;
   view::QueryState state_;
-  view::MenuLabels products_;
-  view::MenuLabels datums_;
-  QTimeZone zone_;
-  QByteArray system_zone_id_;
-  std::vector<view::DisplayZone> zones_;
-  bool zones_built_ = false;
+  /// The zone menu's rows: the system zone (and the current zone) until
+  /// the ZoneSource's menu arrives.
+  std::vector<view::DisplayZone> zone_menu_;
 };
 
 }  // namespace mov::app

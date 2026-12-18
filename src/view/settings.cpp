@@ -36,11 +36,9 @@ constexpr SettingKey<core::UnitSystem, decltype(unit_tokens)> units_key{
 /// The display zone: `System`, or a zone id (ZoneId's spelling). Whether
 /// the platform knows a well-formed id is the app's question.
 struct ZoneCodec {
-  static constexpr std::string_view system_token = "System";
-
   [[nodiscard]] static std::expected<DisplayZone, ValueFault> parse(
       std::string_view text) {
-    if (text == system_token) {
+    if (text == system_zone_token) {
       return SystemZone{};
     }
     return ZoneId::make(text)
@@ -50,7 +48,7 @@ struct ZoneCodec {
   [[nodiscard]] static std::string format(const DisplayZone& zone) {
     return std::visit(
         core::Overloaded{
-            [](SystemZone) { return std::string{system_token}; },
+            [](SystemZone) { return std::string{system_zone_token}; },
             [](const ZoneId& id) { return std::string{id.view()}; }},
         zone);
   }

@@ -51,6 +51,7 @@ mov_add_module(
         to_message.cpp
         usgs_key.cpp
         view_box.cpp
+        zone_source.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
         include/mov/app/app_state.hpp

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The CO-OPS product menu against core::offered
-// (mov/view/coops_product_menu.hpp).
+// (mov/view/coops_menus.hpp).
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -15,7 +15,7 @@
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/provider/station_type.hpp"
-#include "mov/view/coops_product_menu.hpp"
+#include "mov/view/coops_menus.hpp"
 
 namespace core = mov::core;
 namespace cc = mov::core::coops;
@@ -57,7 +57,7 @@ constexpr Caps subordinate() {
 /// The labels of the rows the station offers.
 constexpr std::vector<std::string_view> labels(const Caps& caps) {
   std::vector<std::string_view> out;
-  for (const view::CoopsMenuRow& row : view::offered_rows(caps)) {
+  for (const view::CoopsProductRow& row : view::offered_rows(caps)) {
     out.push_back(row.label);
   }
   return out;
@@ -73,7 +73,7 @@ constexpr bool labels_are(const Caps& caps,
 constexpr bool menu_agrees_with_offered(const Caps& caps) {
   const auto rows = view::offered_rows(caps);
   const bool exact = std::ranges::all_of(
-      view::coops_product_menu, [&](const view::CoopsMenuRow& row) {
+      view::coops_product_menu, [&](const view::CoopsProductRow& row) {
         const bool listed = std::ranges::contains(rows, row);
         return std::ranges::all_of(cc::every_datum, [&](cc::Datum d) {
           return not core::serves(caps, d) or
@@ -84,7 +84,7 @@ constexpr bool menu_agrees_with_offered(const Caps& caps) {
   const auto choice = cc::default_product(caps);
   const bool has_default =
       not choice or
-      std::ranges::contains(rows, *choice, &view::CoopsMenuRow::choice);
+      std::ranges::contains(rows, *choice, &view::CoopsProductRow::choice);
   return exact and has_default and
          rows.empty() == core::station_types(caps).empty();
 }

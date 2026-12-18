@@ -40,17 +40,19 @@ struct UsgsSeriesRow {
     const core::usgs::SiteSeries& site);
 
 /// A USGS site's series once they are known: the site's series, their
-/// menu, and the chosen row, if any. Nothing is chosen when the fetch
-/// found nothing to ask (core::usgs::default_series gave nullopt: the site
-/// has none of the map's parameters now), until the user chooses a row.
-/// Invariant: a chosen row is one of the menu's.
+/// menu, and the chosen row, if any. Nothing is chosen when there is
+/// nothing to ask (core::usgs::default_series gives no row: the site has
+/// none of the map's parameters now), until the user chooses a row.
+/// Invariant: a chosen row is one of the menu's. A moved-from menu is
+/// valid but unspecified: only assign to it or destroy it.
 class UsgsSeriesMenu {
  public:
-  /// The menu of `site`, with the row of `chosen` chosen (the series the
-  /// fetch chose); nothing chosen when `chosen` is nullopt or not a row.
+  /// The menu of `site` with `keep` chosen where the menu has it (the
+  /// user's series, when the site's series are fetched again), else
+  /// core::usgs::default_series's (the series the fetch asks first).
   [[nodiscard]] static UsgsSeriesMenu adopt(
       core::usgs::SiteSeries site,
-      const std::optional<core::usgs::ByParameter>& chosen);
+      const std::optional<core::usgs::ByParameter>& keep);
 
   [[nodiscard]] const core::usgs::SiteSeries& site() const& noexcept {
     return site_;
@@ -60,11 +62,11 @@ class UsgsSeriesMenu {
     return rows_;
   }
   std::span<const UsgsSeriesRow> rows() const&& = delete;
-  [[nodiscard]] std::optional<std::size_t> index() const noexcept {
+  [[nodiscard]] std::optional<std::size_t> chosen_row() const noexcept {
     return chosen_;
   }
   /// The chosen row's series.
-  [[nodiscard]] std::optional<core::usgs::ByParameter> chosen() const;
+  [[nodiscard]] std::optional<core::usgs::ByParameter> chosen_series() const;
 
   /// Chooses row `row`: request_edited, unchanged, or no_such_row.
   EditEffect choose(std::size_t row) noexcept;

@@ -43,6 +43,11 @@ TEST_CASE("a zone id is a tz database or Qt offset name", "[view][display]") {
     CHECK(z->view() == id);
   }
   CHECK(ZoneId::make("") == std::unexpected{ZoneIdError::empty});
+  // The settings' spelling of the system zone is no zone id; another case
+  // of it is one.
+  CHECK(ZoneId::make(view::system_zone_token) ==
+        std::unexpected{ZoneIdError::reserved});
+  CHECK(ZoneId::make("system").has_value());
   CHECK(ZoneId::make(std::string(ZoneId::max_bytes, 'A')).has_value());
   CHECK(ZoneId::make(std::string(ZoneId::max_bytes + 1, 'A')) ==
         std::unexpected{ZoneIdError::too_long});
@@ -93,14 +98,6 @@ TEST_CASE("the display choice starts metric in the system's zone",
 }
 
 TEST_CASE("display choices compare by units and zone", "[view][display]") {
-  const DisplayZone system{SystemZone{}};
-  const DisplayZone utc{zone("UTC")};
-  CHECK(view::same_zone(system, system));
-  CHECK(view::same_zone(utc, DisplayZone{zone("UTC")}));
-  CHECK_FALSE(view::same_zone(system, utc));
-  CHECK_FALSE(view::same_zone(utc, system));
-  CHECK_FALSE(view::same_zone(utc, DisplayZone{zone("UTC-05:00")}));
-
   using mov::core::UnitSystem;
   const view::DisplayChoice chicago{.units = UnitSystem::english,
                                     .zone = zone("America/Chicago")};

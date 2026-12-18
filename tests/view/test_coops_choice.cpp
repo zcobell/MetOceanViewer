@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Query tab's CO-OPS choice (mov/view/coops_query.hpp): the defaults
+// The Query tab's CO-OPS choice (mov/view/coops_choice.hpp): the defaults
 // per station type (docs/gui-design.md section 4.7), the datum menu, edits
 // by row, and a refreshed catalog's capabilities.
 
@@ -19,15 +19,15 @@
 #include "mov/core/station.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/test/must.hpp"
-#include "mov/view/coops_product_menu.hpp"
-#include "mov/view/coops_query.hpp"
+#include "mov/view/coops_choice.hpp"
+#include "mov/view/coops_menus.hpp"
 #include "mov/view/edit_effect.hpp"
 
 namespace core = mov::core;
 namespace cc = mov::core::coops;
 namespace view = mov::view;
 
-using view::CoopsQuery;
+using view::CoopsChoice;
 using view::EditEffect;
 
 namespace {
@@ -53,21 +53,21 @@ Caps gauge() {
   return c;
 }
 
-CoopsQuery started(const Caps& caps) {
-  return mov::test::must(CoopsQuery::start(station(), caps));
+CoopsChoice started(const Caps& caps) {
+  return mov::test::must(CoopsChoice::start(station(), caps));
 }
 
 /// The datum and the product label a station starts at.
 cc::Datum started_datum(const Caps& caps) {
-  const CoopsQuery q = started(caps);
+  const CoopsChoice q = started(caps);
   return q.datum().datum;
 }
 std::string_view started_product(const Caps& caps) {
-  const CoopsQuery q = started(caps);
+  const CoopsChoice q = started(caps);
   return q.product().label;  // static text
 }
 
-std::vector<std::string_view> datum_labels(const CoopsQuery& query) {
+std::vector<std::string_view> datum_labels(const CoopsChoice& query) {
   std::vector<std::string_view> out;
   for (const view::CoopsDatumRow& row : query.datum_rows()) {
     out.push_back(row.label);
@@ -76,7 +76,7 @@ std::vector<std::string_view> datum_labels(const CoopsQuery& query) {
 }
 
 /// The row of the product menu whose label is `label`.
-std::size_t product_row(const CoopsQuery& query, std::string_view label) {
+std::size_t product_row(const CoopsChoice& query, std::string_view label) {
   const auto rows = query.product_rows();
   for (std::size_t i = 0; i < rows.size(); ++i) {
     if (rows[i].label == label) {
@@ -87,7 +87,7 @@ std::size_t product_row(const CoopsQuery& query, std::string_view label) {
   return rows.size();
 }
 
-std::size_t datum_row(const CoopsQuery& query, cc::Datum datum) {
+std::size_t datum_row(const CoopsChoice& query, cc::Datum datum) {
   const auto rows = query.datum_rows();
   for (std::size_t i = 0; i < rows.size(); ++i) {
     if (rows[i].datum == datum) {
@@ -102,7 +102,7 @@ std::size_t datum_row(const CoopsQuery& query, cc::Datum datum) {
 
 TEST_CASE("a gauge starts at observed against predicted, at MLLW",
           "[view][query][coops]") {
-  const CoopsQuery q = started(gauge());
+  const CoopsChoice q = started(gauge());
   CHECK(q.station() == station());
   CHECK(q.caps() == gauge());
   CHECK(q.product().label == "Observed vs predicted, 6 min");
@@ -124,7 +124,7 @@ TEST_CASE("a gauge without MLLW starts at the next datum of the order",
   // No datums.json at all: the station datum it always serves.
   caps.datums = std::nullopt;
   caps.datums_offered = cc::DatumSet{};
-  const CoopsQuery q = started(caps);
+  const CoopsChoice q = started(caps);
   CHECK(q.datum().datum == cc::Datum::stnd);
   CHECK(datum_labels(q) == std::vector<std::string_view>{"STND"});
 }
@@ -145,7 +145,7 @@ TEST_CASE("a met station starts at its first met product",
                         cc::Met::salinity};
   // Even with harmonic predictions: its sensor first (section 4.7).
   caps.predictions = cc::Predictions::any_interval;
-  const CoopsQuery q = started(caps);
+  const CoopsChoice q = started(caps);
   CHECK(q.product().label == "Air pressure");
   CHECK_FALSE(q.datum_applies());
   // Without an observed series it serves MSL alone (no table).
@@ -156,7 +156,7 @@ TEST_CASE("an air-gap station starts at air gap", "[view][query][coops]") {
   Caps caps{};
   caps.air_gap = true;
   caps.predictions = cc::Predictions::any_interval;
-  const CoopsQuery q = started(caps);
+  const CoopsChoice q = started(caps);
   CHECK(q.product().label == "Air gap");
   CHECK_FALSE(q.datum_applies());
 }
@@ -166,7 +166,7 @@ TEST_CASE("a prediction-only station starts at its predictions",
   Caps caps{};
   caps.predictions = cc::Predictions::any_interval;
   // No table: MSL only.
-  CoopsQuery q = started(caps);
+  CoopsChoice q = started(caps);
   CHECK(q.product().label == "Predicted water level, 6 min");
   CHECK(q.datum().datum == cc::Datum::msl);
   CHECK(datum_labels(q) == std::vector<std::string_view>{"MSL"});
@@ -182,14 +182,14 @@ TEST_CASE("a prediction-only station starts at its predictions",
 
 TEST_CASE("a station that offers nothing has no choice",
           "[view][query][coops]") {
-  CHECK_FALSE(CoopsQuery::start(station(), Caps{}).has_value());
+  CHECK_FALSE(CoopsChoice::start(station(), Caps{}).has_value());
   Caps subordinate{};
   subordinate.predictions = cc::Predictions::hilo_only;
-  CHECK_FALSE(CoopsQuery::start(station(), subordinate).has_value());
+  CHECK_FALSE(CoopsChoice::start(station(), subordinate).has_value());
 }
 
 TEST_CASE("the CO-OPS choice is edited by row", "[view][query][coops]") {
-  CoopsQuery q = started(gauge());
+  CoopsChoice q = started(gauge());
   const std::size_t hourly_predictions =
       product_row(q, "Predicted water level, hourly");
   CHECK(q.choose_product(hourly_predictions) == EditEffect::request_edited);
@@ -208,7 +208,7 @@ TEST_CASE("the CO-OPS choice is edited by row", "[view][query][coops]") {
 
   const core::QueryRange range =
       core::Latest{.span = core::WindowSpan::of<3, std::chrono::days>()};
-  CHECK(q.query(range) ==
+  CHECK(q.core_query(range) ==
         cc::Query{
             .range = range,
             .product =
@@ -220,22 +220,25 @@ TEST_CASE("a met product keeps the datum for when water level comes back",
           "[view][query][coops]") {
   Caps caps = gauge();
   caps.met = cc::MetSet{cc::Met::wind};
-  CoopsQuery q = started(caps);
+  CoopsChoice q = started(caps);
   REQUIRE(q.choose_datum(datum_row(q, cc::Datum::mhhw)) ==
           EditEffect::request_edited);
   REQUIRE(q.choose_product(product_row(q, "Wind")) ==
           EditEffect::request_edited);
   CHECK_FALSE(q.datum_applies());
   CHECK(q.datum().datum == cc::Datum::mhhw);
+  // A datum chosen meanwhile is the choice's, not the request's.
+  CHECK(q.choose_datum(datum_row(q, cc::Datum::navd88)) ==
+        EditEffect::choice_changed);
   REQUIRE(q.choose_product(product_row(q, "Observed water level, 6 min")) ==
           EditEffect::request_edited);
   CHECK(q.datum_applies());
-  CHECK(q.datum().datum == cc::Datum::mhhw);
+  CHECK(q.datum().datum == cc::Datum::navd88);
 }
 
 TEST_CASE("a refreshed catalog keeps the choice where it is still offered",
           "[view][query][coops]") {
-  CoopsQuery q = started(gauge());
+  CoopsChoice q = started(gauge());
   REQUIRE(q.choose_product(product_row(q, "Observed water level, hourly")) ==
           EditEffect::request_edited);
   REQUIRE(q.choose_datum(datum_row(q, cc::Datum::navd88)) ==
@@ -247,7 +250,7 @@ TEST_CASE("a refreshed catalog keeps the choice where it is still offered",
   SECTION("the datum is gone: the default datum, the product kept") {
     Caps caps = gauge();
     caps.datums_offered = cc::DatumSet{cc::Datum::mllw};
-    const CoopsQuery relisted = mov::test::must(q.relisted(caps));
+    const CoopsChoice relisted = mov::test::must(q.relisted(caps));
     CHECK(relisted.product().label == "Observed water level, hourly");
     CHECK(relisted.datum().datum == cc::Datum::mllw);
     CHECK(relisted.caps() == caps);
@@ -256,7 +259,7 @@ TEST_CASE("a refreshed catalog keeps the choice where it is still offered",
   SECTION("the product is gone: the default product, the datum kept") {
     Caps caps = gauge();
     caps.observed = cc::ObservedSet{cc::Observed::six_minute};
-    const CoopsQuery relisted = mov::test::must(q.relisted(caps));
+    const CoopsChoice relisted = mov::test::must(q.relisted(caps));
     CHECK(relisted.product().label == "Observed vs predicted, 6 min");
     CHECK(relisted.datum().datum == cc::Datum::navd88);
   }

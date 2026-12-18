@@ -27,6 +27,7 @@
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
+#include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -57,8 +58,10 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
       mov::providers::NetworkOptions{},
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::CatalogStore catalogs{network, dir / "stations"};
+  const mov::test::FakeZones zones{{"UTC"}};
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
+                            .zones = zones,
                             .settings_report = report,
                             .settings_store = store,
                             .settings_writer = writer,

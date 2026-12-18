@@ -14,6 +14,7 @@
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/app/zone_source.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
@@ -87,6 +88,7 @@ class AppServices {
   ~AppServices();
 
   [[nodiscard]] Clock& clock() noexcept { return clock_; }
+  [[nodiscard]] const ZoneSource& zones() const noexcept { return zones_; }
   [[nodiscard]] TimerSource& timer_source() noexcept { return timer_source_; }
   /// What the startup read of the settings file found wrong (AppState
   /// tells it once, settings_report_toast).
@@ -120,6 +122,7 @@ class AppServices {
   AppServices(AppServicesOptions& options, SettingsRead read);
 
   SteadyWallClock clock_;
+  PlatformZones zones_;
   QtTimerSource timer_source_;
   SettingsReport settings_report_;
   SettingsStore settings_store_;

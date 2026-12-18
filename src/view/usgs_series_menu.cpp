@@ -16,6 +16,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/edit_effect.hpp"
+#include "mov/view/menu_rows.hpp"
 
 namespace mov::view {
 
@@ -45,8 +46,8 @@ namespace usgs = core::usgs;
   return detail;
 }
 
-[[nodiscard]] UsgsSeriesRow row_of(const usgs::SiteSeries& site,
-                                   const usgs::SeriesKey& key) {
+[[nodiscard]] UsgsSeriesRow series_row(const usgs::SiteSeries& site,
+                                       const usgs::SeriesKey& key) {
   // A key has at least one Primary epoch (SeriesSet::keys); the latest
   // names the series as USGS names it now.
   const usgs::SeriesInfo& latest = site.series().epochs(key).back();
@@ -68,7 +69,7 @@ std::vector<UsgsSeriesRow> usgs_series_rows(const usgs::SiteSeries& site) {
       keys, {}, [](const usgs::SeriesKey& k) { return rank_of(k.parameter); });
   return core::to_vector(
       keys | std::views::transform([&site](const usgs::SeriesKey& k) {
-        return row_of(site, k);
+        return series_row(site, k);
       }));
 }
 
@@ -78,34 +79,23 @@ UsgsSeriesMenu::UsgsSeriesMenu(usgs::SiteSeries site,
     : site_{std::move(site)}, rows_{std::move(rows)}, chosen_{chosen} {}
 
 UsgsSeriesMenu UsgsSeriesMenu::adopt(
-    usgs::SiteSeries site, const std::optional<usgs::ByParameter>& chosen) {
+    usgs::SiteSeries site, const std::optional<usgs::ByParameter>& keep) {
   std::vector<UsgsSeriesRow> rows = usgs_series_rows(site);
-  const auto row = chosen.and_then(
-      [&rows](const usgs::ByParameter& series) -> std::optional<std::size_t> {
-        const auto found =
-            std::ranges::find(rows, series, &UsgsSeriesRow::series);
-        if (found == rows.end()) {
-          return std::nullopt;
-        }
-        return static_cast<std::size_t>(found - rows.begin());
-      });
-  return UsgsSeriesMenu{std::move(site), std::move(rows), row};
+  const auto row = [&rows](const usgs::ByParameter& series) {
+    return row_of(rows, series, &UsgsSeriesRow::series);
+  };
+  const std::optional<std::size_t> chosen = keep.and_then(row).or_else(
+      [&] { return usgs::default_series(site).and_then(row); });
+  return UsgsSeriesMenu{std::move(site), std::move(rows), chosen};
 }
 
-std::optional<usgs::ByParameter> UsgsSeriesMenu::chosen() const {
+std::optional<usgs::ByParameter> UsgsSeriesMenu::chosen_series() const {
   return chosen_.transform(
       [this](std::size_t row) { return rows_[row].series; });
 }
 
 EditEffect UsgsSeriesMenu::choose(std::size_t row) noexcept {
-  if (row >= rows_.size()) {
-    return EditEffect::no_such_row;
-  }
-  if (chosen_ == row) {
-    return EditEffect::unchanged;
-  }
-  chosen_ = row;
-  return EditEffect::request_edited;
+  return choose_row(chosen_, row, rows_.size(), EditEffect::request_edited);
 }
 
 }  // namespace mov::view

@@ -19,6 +19,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/app/zone_source.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 
@@ -30,6 +31,8 @@ namespace mov::app {
 struct AppStateServices {
   Clock& clock;
   TimerSource& timer_source;
+  /// The platform's time zones, for the Query tab.
+  const ZoneSource& zones;
   /// What the startup read of the settings file found, told in a toast.
   const SettingsReport& settings_report;
   /// The user's settings, read and written through the store.

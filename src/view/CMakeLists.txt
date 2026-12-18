@@ -11,7 +11,7 @@ mov_add_module(
     view
     SOURCES
         camera_view.cpp
-        coops_query.cpp
+        coops_choice.cpp
         display.cpp
         in_view.cpp
         pick.cpp

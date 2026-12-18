@@ -36,6 +36,7 @@
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/test/catalogs.hpp"
+#include "mov/test/fake_zones.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -169,6 +170,7 @@ struct AppStateRig {
         state{std::make_unique<mov::app::AppState>(mov::app::AppStateServices{
             .clock = time,
             .timer_source = time,
+            .zones = zones,
             .settings_report = report,
             .settings_store = settings,
             .settings_writer = writer,
@@ -178,6 +180,8 @@ struct AppStateRig {
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;
+  /// Never released: the zone menu stays the system zone alone.
+  const mov::test::FakeZones zones{{"UTC"}};
   mov::test::providers::FakeNetwork fake;
   mov::providers::CatalogStore store{*fake.network, dir / "stations"};
   const mov::app::SettingsReport report{};

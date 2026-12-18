@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "mov/core/overloaded.hpp"
+#include "mov/view/menu_rows.hpp"
 
 namespace mov::view {
 
@@ -46,11 +47,7 @@ std::vector<DisplayZone> zone_menu(std::span<const std::string> available) {
 
 std::optional<std::size_t> zone_row(std::span<const DisplayZone> menu,
                                     const DisplayZone& zone) {
-  const auto found = std::ranges::find(menu, zone);
-  if (found == menu.end()) {
-    return std::nullopt;
-  }
-  return static_cast<std::size_t>(found - menu.begin());
+  return row_of(menu, zone);
 }
 
 std::string zone_label(const DisplayZone& zone, std::string_view system_id) {

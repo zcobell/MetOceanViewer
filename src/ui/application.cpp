@@ -37,6 +37,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
       state_{app::AppStateServices{
           .clock = services_.clock(),
           .timer_source = services_.timer_source(),
+          .zones = services_.zones(),
           .settings_report = services_.settings_report(),
           .settings_store = services_.settings_store(),
           .settings_writer = services_.settings_writer(),

@@ -20,7 +20,7 @@
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/windows.hpp"
-#include "mov/view/coops_product_menu.hpp"
+#include "mov/view/coops_menus.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/range_preset.hpp"
@@ -102,7 +102,9 @@ TEST_CASE("the NDBC columns start with core's default order",
   constexpr auto& order = core::ndbc::default_column_order;
   STATIC_REQUIRE(std::ranges::equal(
       order, view::ndbc_column_menu | std::views::take(order.size()), {}, {},
-      &view::NdbcColumnRow::column));
+      &view::NdbcColumnRow::quantity));
+  STATIC_REQUIRE(view::quantity_of(view::NdbcColumn::water_level) ==
+                 mov::core::Quantity::water_level);
   STATIC_REQUIRE(view::ndbc_column_menu[0].label == "Wind speed");
   STATIC_REQUIRE(view::ndbc_column_menu.size() == 13);
 }

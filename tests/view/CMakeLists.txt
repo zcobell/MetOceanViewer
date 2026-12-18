@@ -12,7 +12,7 @@ mov_add_test(
     mov_view_tests
     SOURCES
         test_camera_view.cpp
-        test_coops_query.cpp
+        test_coops_choice.cpp
         test_display.cpp
         test_frosting.cpp
         test_in_view.cpp

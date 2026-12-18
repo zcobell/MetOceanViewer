@@ -507,9 +507,10 @@ marked ★):
 | `MapPointer` | `select(ref)` | `Selection` |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `RecentListModel` |
-| `Query` | `requestEdited` (user edits only) | `SelectionFetch` |
-| `Query` | `displayChanged` (units, zone) | `Details` (re-derive) |
-| `SelectionFetch` | `seriesKnown(generation, SeriesSet)` ★ | `Query::adopt` (USGS menus; emits nothing) |
+| `StationLayers` | `installed(noaa_coops)` | `Query` (relists the selected CO-OPS station) |
+| `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
+| `Query` | `displayChanged` (units, zone, NDBC column) | `Details` (re-derive) |
+| `SelectionFetch` | calls `Query::adopt(id, SiteSeries)` ★ | `Query` (USGS menus; emits neither signal) |
 | `SelectionFetch` | `outcome(generation, FetchOutcome)` | `Details` |
 | `Details` | `retry()`, `cancel()` | `SelectionFetch` |
 | any view-model | `post(Toast)` | `NotificationListModel` |
@@ -517,8 +518,9 @@ marked ★):
 | `RenderEnvironment` (ui) | renderer facts, watchdog trips | `Appearance` |
 | `StationLayers`, `ProjectLayerListModel` | payload changes | map glue (ui) |
 
-★ `Query::adopt` installs the USGS series menu and the parameter the fetch chose. It does not
-emit `requestEdited`, so no edge returns to `SelectionFetch`. A test asserts that.
+★ `Query::adopt` installs the USGS series menu and chooses its series (`core::usgs::default_series`,
+or the user's series on a second adoption). It does not emit `requestEdited`, so no edge returns
+to `SelectionFetch`. A test asserts that.
 
 **A click, end to end:**
 1. The map's `TapHandler` calls `mapPointer.tapAt(point)`.
@@ -553,12 +555,15 @@ emit `requestEdited`, so no edge returns to `SelectionFetch`. A test asserts tha
   display.
 - **Requests.** `core::make_request(…, query, now)` has one overload per provider (core
   design §2.16): CO-OPS takes the station's capabilities, USGS a `core::usgs::SiteSeries`
-  (the site's metadata series, built explicitly from `seriesKnown`'s set, so the catalog's
+  (the site's metadata series, built explicitly from the series fetch's set, so the catalog's
   D33 subset does not compile there), NDBC nothing more. Each returns its request or a
   narrow error, which `core::to_query_problem` widens to a `QueryProblem`
   (`RangeOutOfBounds`, `core::coops::NotOffered`, `core::usgs::NotOffered`). A
   `QueryProblem` is shown in the Query tab and never sent. A query is state, not a
   request: whether to fetch again is decided by comparing the requests, not the queries.
+  A Latest range resolves at `now` floored to the minute, so requests compare equal only
+  when made at the same `now`: `SelectionFetch` keeps the `now` of the request it sent and
+  makes `view::edited_request(query.state().request, sent_now)` again to compare.
 
 ### 4.3 The selection fetch
 
@@ -597,12 +602,16 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   - increment the generation.
 
   Then it builds the request. A `QueryProblem` gives `NotOffered`, and nothing is fetched.
-- **USGS is two explicit stages.** The first is `usgs.series(id).then(this, f)`, stored in
-  `pending_`. `f` drops the result if the generation changed. Otherwise it emits
-  `seriesKnown`, then calls `core::usgs::choose_series(site, wanted)`: the query's parameter
-  if the site has it, else `core`'s default order, each at the sublocation
-  `usgs::map_default` picks. `nullopt` gives `NotOffered`; a series goes through
-  `make_request` to `start_data(gen, …)`, which replaces `pending_`.
+- **USGS is two explicit stages.** `view::edited_request` gives `SeriesFirst{id}` for a site
+  whose series are not adopted yet. The first stage is `usgs.series(id).then(this, f)`,
+  stored in `pending_`. `f` drops the result if the generation changed. Otherwise it calls
+  `query.adopt(id, site)` (the id and the `SiteSeries` travel as one value from the fetch),
+  which chooses the series: the user's on a second adoption (Retry, refresh) when the site
+  still has it, else `core::usgs::default_series` (`core`'s default order, at the
+  sublocation `usgs::map_default` picks). `f` then makes
+  `view::edited_request(query.state().request, now)` again: a `QueryProblem` (no series to
+  ask: `usgs::NotOffered::parameter`) gives `NotOffered`; a `ProviderRequest` goes to
+  `start_data(gen, …)`, which replaces `pending_`.
   So one `pending_.cancel()` stops whichever stage is running. `unwrap()` is not used: it
   cancels the nested future only when the outer one was already cancelled
   (`qfuture_impl.h:871-875`).
@@ -650,7 +659,9 @@ QtConcurrent::run(derive, raw /* shared_ptr<const> */, units, zone)
 
 - The derivation's future is never stored in `pending_` and never cancelled. A superseded one
   finishes on the pool and is dropped.
-- `Query::displayChanged` (units, zone) re-runs the derivation on the raw data already held.
+- `Query::displayChanged` (units, zone, NDBC column) re-runs the derivation on the raw data
+  already held. The zone is `Query::display_zone()`; the NDBC series shown is
+  `view::shown_column(choice, has)`.
   Nothing is fetched again.
 - Statistics are converted as scalars where the conversion is affine, so they are not
   recomputed.
@@ -836,13 +847,14 @@ display zone. It offers:
   minute) and Custom (start and end in the display zone).
 - **Product menu** from the station's capabilities:
   - CO-OPS: `view` menu rows filtered by `core::offered`;
-  - USGS: the site's `SeriesSet`, adopted from `seriesKnown`;
+  - USGS: the site's `SeriesSet`, adopted (`Query::adopt`) from the series fetch;
   - NDBC: the standard-met columns.
 - **Vertical datum** (CO-OPS only): the station's offered datums (D32).
 - **Units:** Metric or English.
 - **Display time zone:** a list built once on the pool from `QTimeZone::availableTimeZoneIds()`.
 
-Range, product and datum emit `requestEdited`. Units and zone emit `displayChanged`.
+Range, product and datum emit `requestEdited`; a datum chosen while the product takes none
+emits only the choice's NOTIFY. Units, zone and the NDBC column emit `displayChanged`.
 
 **Defaults for a newly selected station** (`core` default orders; `coops::default_query`
 and `usgs::default_query` build the whole query, `nullopt` for a station with nothing to
@@ -858,32 +870,48 @@ offer):
 
 **As built (G10a).** The rules are `view`'s (`mov/view/query_state.hpp`); `app::Query` holds
 one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
-- **State.** `QueryState{range, station, display}`. `station` is a `StationQuery` variant:
-  `NoStation`, `ProjectStation`, `CoopsUnlisted` (no installed CO-OPS catalog lists the
-  station), `CoopsQuery`, `UsgsQuery` or `NdbcQuery`. A `CoopsQuery` holds the station's
-  menus and one chosen row of each, so every product and datum it holds is one the station
-  offers. Its only constructors are `start` (the defaults) and `relisted` (a refreshed
-  catalog). The range and the display choice carry over to the next station. A session
-  starts at the 24 h preset, as v4 started at the last day.
-- **Menus.** The datum menu lists `coops_datum_menu` rows the station serves, high to low.
-  The USGS series menu lists the site's continuous logical series, the map's parameters
-  first, each labelled with USGS's parameter name and, as its detail, the sublocation and
-  web description (D37). The NDBC menu is `ndbc_column_menu`, `default_column_order`
-  first. Nothing is chosen there until the user picks a column, and Details shows
-  `default_column` of the result. QML picks every row by index. The range menu is the three
-  presets, then Custom, and choosing Custom fixes the range the preset covers at that
-  moment.
+- **State.** `QueryState{request, display}`: a `RequestState{range, station}` and a
+  `DisplayChoice{units, zone}`. `view::edited_request` takes only the `RequestState`, so no
+  display edit can change a request. `station` is a `StationChoice` variant: `NoStation`,
+  `ProjectStation`, `CoopsUnlisted{station, reason}` (`no_catalog`, `not_in_catalog` or
+  `offers_nothing`, for the Query tab's words), `CoopsChoice`, `UsgsChoice` or
+  `NdbcChoice`. A `CoopsChoice` holds the station's menus and one chosen row of each, so
+  every product and datum it holds is one the station offers. Its only constructors are
+  `start` (the defaults) and `relisted` (a refreshed catalog). `NdbcChoice::column` is a row
+  of `ndbc_column_menu` (`view::NdbcColumn`): a display choice kept in the station's choice
+  because it starts anew with each station. The range and the display choice carry over to
+  the next station. A session starts at the 24 h preset, as v4 started at the last day.
+- **Menus.** Computed from the state when read (`view::product_menu`, `datum_menu`: rows
+  of a label and a detail, and the chosen row). The datum menu lists the `coops_datum_menu`
+  rows the station serves: the tidal datums high to low, then NAVD88, STND and IGLD85. The
+  USGS series menu lists the site's continuous logical series, the map's parameters first,
+  each labelled with USGS's parameter name and, as its detail, the sublocation and web
+  description (D37). The NDBC menu is `ndbc_column_menu`, `default_column_order` first.
+  Nothing is chosen there until the user picks a column; Details shows
+  `view::shown_column(choice, has)`: the user's column, else `default_column` of the result.
+  QML picks every row by index. The range menu is the three presets, then Custom, and
+  choosing Custom fixes the range the preset covers at that moment. `rangeFits` is false
+  (and `rangeStartMs`, `rangeEndMs` are 0) only at a clock no range fits.
+  `setCustomRange` returns a `Query::RangeOutcome` (`accepted`, `out_of_bounds`,
+  `empty_or_inverted`) for the date fields to word.
 - **Signals.** The NDBC column emits `displayChanged`, not `requestEdited`: every column
-  comes in one request. `requestEdited` also fires when an installed CO-OPS catalog changes
-  the selected station's choice, for example a favorite selected before the catalog loaded.
-  `adopt` emits neither signal, only the menus' QML NOTIFYs.
-- **Request.** `view::edited_request(state, now)` gives `NothingToFetch`, `CoopsUnlisted`,
+  comes in one request. A CO-OPS datum chosen while the product takes none
+  (`view::EditEffect::choice_changed`) emits only `choiceChanged`. `requestEdited` also
+  fires when an installed CO-OPS catalog changes the selected station's choice, for
+  example a favorite selected before the catalog loaded. `adopt` emits neither signal,
+  only the menus' QML NOTIFYs.
+- **Request.** `view::edited_request(request, now)` gives `NothingToFetch`, `CoopsUnlisted`,
   `SeriesFirst` (a USGS site whose series are not adopted yet), a `ProviderRequest`, or a
-  `QueryProblem`. Once its series are adopted, a USGS site asks its chosen series directly.
-- **Defaults.** `defaults/units` (`metric`, `english`) and `defaults/displayZone` (`System`
-  or a zone id) seed each new `Query`. A zone id the platform does not know falls back to
-  the system zone. The zone menu lists the system zone, then UTC, then the platform's ids in
-  order.
+  `QueryProblem`. Once its series are adopted, a USGS site asks its chosen series
+  directly. Requests compare equal only at the same `now` (§4.2).
+- **Zones.** `Query` takes an `app::ZoneSource` (in `AppStateServices`, as the clock is;
+  `PlatformZones` in the application): the zone menu, built once off the GUI thread, which
+  lists the system zone, then UTC, then the platform's ids in order; the `QTimeZone` of an
+  id; and the system zone's id for its label. The system zone is `QTimeZone::LocalTime`, so
+  it follows the system during a session.
+- **Defaults.** `defaults/units` (`metric`, `english`) and `defaults/displayZone` (`System`,
+  or a zone id: an IANA id or a Qt offset id such as `UTC-05:00`) seed each new `Query`. A
+  zone id the platform does not know falls back to the system zone.
 
 **`Details`** shows:
 - **Header:** provider and station type, name, id and position, a favorite star, and a close
@@ -1009,7 +1037,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
 | `map/tileCacheMiB` | 64–8192 | 2048 | preference | user | G7a (G12 shows it) |
 | `defaults/units` | metric, english | metric | preference | user default, seeds a session | G10a |
-| `defaults/displayZone` | IANA id | the system zone | preference | user default, seeds a session | G10a |
+| `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user default, seeds a session | G10a |
 | `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |

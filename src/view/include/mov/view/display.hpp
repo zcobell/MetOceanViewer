@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -41,9 +42,19 @@ inline constexpr std::array unit_system_menu{
 static_assert(core::indexed_by_enumerator(unit_system_menu,
                                           &UnitSystemRow::system));
 
+/// The row of `units` in unit_system_menu.
+[[nodiscard]] constexpr std::size_t unit_row(core::UnitSystem units) noexcept {
+  return static_cast<std::size_t>(std::to_underlying(units));
+}
+
+/// The settings' spelling of the system zone (`defaults/displayZone`): no
+/// ZoneId, so the setting reads back as it was written.
+inline constexpr std::string_view system_zone_token = "System";
+
 enum class ZoneIdError : std::uint8_t {
   empty,
   too_long,
+  reserved,  ///< system_zone_token
   /// A character outside ASCII letters, digits and `/_+-:`, or a `/` at
   /// either end or next to another.
   invalid_character,
@@ -53,10 +64,10 @@ enum class ZoneIdError : std::uint8_t {
 /// "Etc/GMT+5"), or as Qt names a fixed offset ("UTC-05:00"). Only its
 /// spelling is checked here; whether the platform knows the zone is the
 /// app's question (QTimeZone), so a well-formed id may name no zone there.
-/// Built only by make, which accepts exactly that (no trimming). Held
-/// inline, so a ZoneId (and the settings that hold one) copies without
-/// allocating or throwing; it orders as its text does (the unused bytes
-/// are zero, below every allowed character).
+/// Built only by make, which accepts exactly that (no trimming) except
+/// system_zone_token. A bounded value: its at most max_bytes bytes are held
+/// inline, so it copies without allocating. It orders as its text does
+/// (the unused bytes are zero, below every allowed character).
 class ZoneId {
  public:
   /// The longest id accepted; the tz database's longest is 32 bytes.
@@ -72,6 +83,9 @@ class ZoneId {
     }
     if (not std::ranges::all_of(text, allowed) or not well_slashed(text)) {
       return std::unexpected{ZoneIdError::invalid_character};
+    }
+    if (text == system_zone_token) {
+      return std::unexpected{ZoneIdError::reserved};
     }
     return ZoneId{text};
   }
@@ -116,30 +130,13 @@ struct SystemZone {
 /// The display time zone: the system's, or a named one.
 using DisplayZone = std::variant<SystemZone, ZoneId>;
 
-/// `a == b`, without std::variant's operator==, which reaches std::get
-/// and so may throw as far as clang-tidy's exception-escape can tell; the
-/// settings holding a zone are compared in SettingsWriter's destructor.
-[[nodiscard]] constexpr bool same_zone(const DisplayZone& a,
-                                       const DisplayZone& b) noexcept {
-  if (a.index() != b.index()) {
-    return false;
-  }
-  if (not std::holds_alternative<ZoneId>(a)) {
-    return true;
-  }
-  return *std::get_if<ZoneId>(&a) == *std::get_if<ZoneId>(&b);
-}
-
 /// The unit system and the display time zone. The default is the user
 /// default's default: metric, in the system's zone (docs/gui-design.md
 /// section 4.10).
 struct DisplayChoice {
   core::UnitSystem units = core::UnitSystem::metric;
   DisplayZone zone = SystemZone{};
-  friend constexpr bool operator==(const DisplayChoice& a,
-                                   const DisplayChoice& b) noexcept {
-    return a.units == b.units and same_zone(a.zone, b.zone);
-  }
+  friend bool operator==(const DisplayChoice&, const DisplayChoice&) = default;
 };
 
 /// The zone menu's rows from the zone ids the platform knows (built once,
