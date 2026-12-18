@@ -11,6 +11,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -185,24 +186,38 @@ TEST_CASE("serialize then parse gives back every value", "[view][settings]") {
 }
 
 TEST_CASE("the user's settings round-trip", "[view][settings]") {
-  const std::vector<DisplayZone> zones{SystemZone{}, zone("UTC"),
-                                       zone("America/Chicago"),
-                                       zone("Etc/GMT+5"), zone("UTC-05:00")};
+  // Each zone kind once, and both unit systems.
+  const std::array<DisplayChoice, 5> displays{
+      DisplayChoice{.units = UnitSystem::metric, .zone = SystemZone{}},
+      DisplayChoice{.units = UnitSystem::english, .zone = zone("UTC")},
+      DisplayChoice{.units = UnitSystem::metric,
+                    .zone = zone("America/Chicago")},
+      DisplayChoice{.units = UnitSystem::english, .zone = zone("Etc/GMT+5")},
+      DisplayChoice{.units = UnitSystem::metric, .zone = zone("UTC-05:00")}};
+  const std::array<std::optional<Basemap>, 4> basemaps{
+      std::nullopt, Basemap::positron, Basemap::dark, Basemap::liberty};
   for (const ThemePreference theme :
        {ThemePreference::system, ThemePreference::light,
         ThemePreference::dark}) {
     for (const bool updates : {true, false}) {
-      for (const UnitSystem units : {UnitSystem::metric, UnitSystem::english}) {
-        for (const DisplayZone& z : zones) {
-          const UserSettings settings{
-              .preferences = {.theme = theme,
-                              .updates_enabled = updates,
-                              .display = {.units = units, .zone = z}},
-              .remembered = {}};
-          const ParsedSettings back =
-              parse_user_settings(serialize_user_settings(settings));
-          CHECK(back.settings == settings);
-          CHECK(back.problems.empty());
+      for (const std::optional<Basemap> basemap : basemaps) {
+        for (const std::int32_t mib :
+             {TileCacheMiB::min, std::int32_t{1024}, TileCacheMiB::max}) {
+          for (const DisplayChoice& display : displays) {
+            const auto cache = TileCacheMiB::make(mib);
+            REQUIRE(cache.has_value());
+            const UserSettings settings{
+                .preferences = {.theme = theme,
+                                .updates_enabled = updates,
+                                .display = display,
+                                .basemap = basemap,
+                                .tile_cache = *cache},
+                .remembered = {}};
+            const ParsedSettings back =
+                parse_user_settings(serialize_user_settings(settings));
+            CHECK(back.settings == settings);
+            CHECK(back.problems.empty());
+          }
         }
       }
     }
@@ -223,6 +238,8 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
         SettingsEntries{{"appearance/theme", "System"},
                         {"defaults/displayZone", "System"},
                         {"defaults/units", "metric"},
+                        {"map/basemap", "followTheme"},
+                        {"map/tileCacheMiB", "1024"},
                         {"updates/enabled", "true"}});
   CHECK(parse_user_settings({{"defaults/units", "english"}})
             .settings.preferences.display.units == UnitSystem::english);
@@ -247,6 +264,10 @@ TEST_CASE("a first run takes every default, with no problem",
   // Metric, in the system's zone (docs/gui-design.md §4.10).
   CHECK(first.settings.preferences.display.units == UnitSystem::metric);
   CHECK(first.settings.preferences.display.zone == DisplayZone{SystemZone{}});
+  // The basemap follows the theme (decision 61); a 1 GiB tile cache
+  // (decision 98).
+  CHECK(first.settings.preferences.basemap == std::nullopt);
+  CHECK(first.settings.preferences.tile_cache.mib() == 1024);
   CHECK(first.problems.empty());
 }
 
@@ -297,4 +318,44 @@ TEST_CASE("a display zone that is not a zone id takes the system's",
     CHECK(bad.problems == std::vector{rejected("defaults/displayZone", value,
                                                ValueFault::unreadable)});
   }
+}
+
+TEST_CASE("the basemap is a basemap's token, or followTheme",
+          "[view][settings]") {
+  for (const BasemapInfo& row : basemap_table) {
+    INFO(row.token);
+    const ParsedSettings read =
+        parse_user_settings({{"map/basemap", std::string{row.token}}});
+    CHECK(read.settings.preferences.basemap == row.basemap);
+    CHECK(read.problems.empty());
+  }
+  CHECK(parse_user_settings({{"map/basemap", "followTheme"}})
+            .settings.preferences.basemap == std::nullopt);
+  for (const char* const value : {"Positron", "osm", "", "follow theme"}) {
+    INFO(value);
+    const ParsedSettings bad = parse_user_settings({{"map/basemap", value}});
+    CHECK(bad.settings.preferences.basemap == std::nullopt);
+    CHECK(bad.problems ==
+          std::vector{rejected("map/basemap", value, ValueFault::unreadable)});
+  }
+}
+
+TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {
+  // Decision 98: what the map plugin can take, no more.
+  CHECK(parse_user_settings({{"map/tileCacheMiB", "64"}})
+            .settings.preferences.tile_cache.mib() == 64);
+  CHECK(parse_user_settings({{"map/tileCacheMiB", "2047"}})
+            .settings.preferences.tile_cache.mib() == 2047);
+  for (const char* value : {"63", "2048", "8192", "-1", "4096"}) {
+    const ParsedSettings out =
+        parse_user_settings({{"map/tileCacheMiB", value}});
+    CHECK(out.settings.preferences.tile_cache.mib() == 1024);
+    CHECK(out.problems == std::vector{rejected("map/tileCacheMiB", value,
+                                               ValueFault::out_of_range)});
+  }
+  const ParsedSettings text =
+      parse_user_settings({{"map/tileCacheMiB", "2 GiB"}});
+  CHECK(text.settings.preferences.tile_cache.mib() == 1024);
+  CHECK(text.problems == std::vector{rejected("map/tileCacheMiB", "2 GiB",
+                                              ValueFault::unreadable)});
 }

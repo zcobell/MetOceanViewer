@@ -19,13 +19,18 @@ qt_add_qml_module(
     VERSION 1.0
     # The directory must end in the module's URI for qmllint to resolve it.
     OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/qml/${MOV_QML_MODULE_URI}"
+    # MapLibre.Location (StationMapStyle.qml), which no target links: its
+    # types come from the installed module (cmake/MapLibre.cmake).
+    IMPORT_PATH "${MOV_MAPLIBRE_QML_IMPORT_DIR}"
     QML_FILES
         AboutDialog.qml
         Main.qml
+        StationMapStyle.qml
         TopBar.qml
     RESOURCES images/app-icon.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
-    SOURCES ../qml_types/app_types.hpp
+    # The QML names of the map glue's types (mov_ui_map), likewise.
+    SOURCES ../qml_types/app_types.hpp ../qml_types/map_types.hpp
 )
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")
@@ -35,7 +40,15 @@ target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qm
 # the metatypes the registrar reads them from.
 target_link_libraries(
     mov_ui_qml
-    PRIVATE mov::app mov_ui_design Qt6::Quick Qt6::QuickControls2 Qt6::QuickTemplates2 Qt6::Location Qt6::Positioning
+    PRIVATE
+        mov::app
+        mov_ui_map
+        mov_ui_design
+        Qt6::Quick
+        Qt6::QuickControls2
+        Qt6::QuickTemplates2
+        Qt6::Location
+        Qt6::Positioning
 )
 mov_enforce_layer(mov_ui_qml ui)
 mov_enforce_layer(mov_ui_qmlplugin ui)

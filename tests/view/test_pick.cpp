@@ -235,7 +235,7 @@ TEST_CASE("pick: the marker sets the disc", "[view][pick]") {
 }
 
 TEST_CASE("pick: the disc grows with the zoom", "[view][pick]") {
-  // 8.5 px from the center: inside the 9 px disc at zoom 16, outside both
+  // 8.5 px from the center: inside the 12 px disc at zoom 16, outside both
   // the 5 px disc and the 8 px tolerance at zoom 8.
   for (const double z : {8.0, 16.0}) {
     const auto scale = scale_at(z);

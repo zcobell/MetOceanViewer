@@ -14,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -175,6 +176,7 @@ struct AppStateRig {
             .settings_store = settings,
             .settings_writer = writer,
             .catalogs = store,
+            .map_cache_dir = map_cache_dir,
             .network = *fake.network,
             .usgs_key_step = std::move(key_step)})} {}
 
@@ -184,6 +186,7 @@ struct AppStateRig {
   const mov::test::FakeZones zones{{"UTC"}};
   mov::test::providers::FakeNetwork fake;
   mov::providers::CatalogStore store{*fake.network, dir / "stations"};
+  const std::filesystem::path map_cache_dir = dir / "map";
   const mov::app::SettingsReport report{};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   const mov::app::SettingsWriter writer{settings, time, dir / "settings.ini",

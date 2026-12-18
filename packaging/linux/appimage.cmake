@@ -161,8 +161,11 @@ set(ENV{QMAKE} "${qt_view}/qmake")
 # Where linuxdeploy resolves the Qt libraries (the executable's RUNPATH only
 # covers usr/lib).
 set(ENV{LD_LIBRARY_PATH} "${CPACK_MOV_QT_LIBDIR}")
-# The QML the application compiles in, for qmlimportscanner.
+# The QML the application compiles in, for qmlimportscanner, and the import
+# path of the one module outside Qt it imports (MapLibre.Location), which the
+# plugin then deploys to usr/qml/ like Qt's.
 set(ENV{QML_SOURCES_PATHS} "${CPACK_MOV_QML_SOURCES}")
+set(ENV{QML_MODULES_PATHS} "${CPACK_MOV_MAPLIBRE_QML_IMPORT_DIR}")
 # QIcon reads the SVG window icon through Qt Svg's plugins, which nothing
 # links; offscreen runs the self-test headless.
 set(ENV{EXTRA_QT_MODULES} "svg")
@@ -195,6 +198,14 @@ execute_process(
 )
 
 # --- 4. Checks on the deployed AppDir ---------------------------------------------
+
+# MapLibre.Location (the station layers' Style): the Qt plugin found the
+# import and deployed the module with its plugin.
+foreach(file IN ITEMS qmldir libdeclarative_maplibre_locationplugin.so)
+    if(NOT EXISTS "${appdir}/usr/qml/MapLibre/Location/${file}")
+        message(FATAL_ERROR "linuxdeploy did not deploy usr/qml/MapLibre/Location/${file}")
+    endif()
+endforeach()
 
 # The ELF files (not symbolic links) under <dir>.
 function(mov_elf_files dir out_var)

@@ -127,20 +127,40 @@ mov_add_test(
         test_toast.cpp
         test_toggle.cpp
         test_tool_tip.cpp
-    LIBRARIES mov::ui mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate
+        test_station_style.cpp
+        test_station_map_style.cpp
+        test_glyph_sprite.cpp
+    LIBRARIES mov::ui mov_ui_map mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate
 )
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
+# The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
+# cases again, with Qt scaling the offscreen screen by 2.
+add_test(NAME mov_ui_quick_tests_dpr2 COMMAND mov_ui_quick_tests "[sprite]")
+set_tests_properties(
+    mov_ui_quick_tests_dpr2
+    PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_SCALE_FACTOR=2"
+)
+if(WIN32)
+    set_property(
+        TEST mov_ui_quick_tests_dpr2
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
 
 # Label gui: rendering, and the screenshot for humans.
-# bench_catalog_refresh.cpp is a hidden benchmark ("[.][benchmark]"), run by name.
+# bench_catalog_refresh.cpp and bench_map_layers.cpp are hidden benchmarks
+# ("[.][benchmark]"), run by name.
 mov_add_test(
     mov_ui_tests
     GUI
-    SOURCES main.cpp test_main_window.cpp bench_catalog_refresh.cpp
-    LIBRARIES mov::ui mov::test_providers Qt6::Quick Qt6::Location
+    SOURCES main.cpp test_main_window.cpp test_map_layers.cpp bench_catalog_refresh.cpp bench_map_layers.cpp
+    LIBRARIES mov::ui mov_ui_map mov::test_providers Qt6::Quick Qt6::Location
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
+# Each map-layer case loads the window and the bundled catalogs again.
+set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT 600)
 target_compile_definitions(mov_ui_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 
 # QML formatting (qmlformat), and the check rejecting what it exists to reject.

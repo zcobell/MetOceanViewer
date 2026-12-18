@@ -58,14 +58,19 @@ TEST_CASE("is_radius_table refuses a table that is not", "[view][marker]") {
 }
 
 TEST_CASE("marker_radius interpolates the table linearly", "[view][marker]") {
-  // The gauge table: 2.5 px at zoom 0, 3.5 at 4, 5 at 8, 7 at 12, 9 at 16.
+  // The gauge table: 2.5 px at zoom 0, 3.5 at 4, 5 at 8, 9 at 9, 11 at 12,
+  // 12 at 16.
   STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(0)) == px(2.5));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(6)) == px(4.25));
   STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(8)) == px(5));
-  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(10)) == px(6));
-  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(16)) == px(9));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(8.5)) == px(7));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(14)) == px(11.5));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(16)) == px(12));
   // Held outside the stops.
   STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(-2)) == px(2.5));
-  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(22)) == px(9));
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(22)) == px(12));
+  // The approved mockup's 22 px marker, stroke included, at zoom 12.
+  STATIC_REQUIRE(view::marker_radius(MarkerKind::gauge, z(12)) == px(11));
   // Each kind has its own table.
   STATIC_REQUIRE(view::marker_radius(MarkerKind::prediction, z(8)) == px(4));
   STATIC_REQUIRE(view::marker_radius(MarkerKind::project, z(8)) == px(5.5));

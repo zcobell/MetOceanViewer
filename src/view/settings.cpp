@@ -3,8 +3,11 @@
 
 #include "mov/view/settings.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,6 +16,8 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/view/display.hpp"
+
+#include "mov/view/basemap.hpp"
 
 namespace mov::view {
 
@@ -56,6 +61,34 @@ struct ZoneCodec {
 constexpr SettingKey<DisplayZone, ZoneCodec> display_zone_key{
     .name = "defaults/displayZone", .codec = {}};
 
+/// `map/basemap`: "followTheme", or a basemap's token (basemap_table).
+struct BasemapChoice {
+  static constexpr std::string_view follow_theme = "followTheme";
+
+  [[nodiscard]] static constexpr std::expected<std::optional<Basemap>,
+                                               ValueFault>
+  parse(std::string_view text) noexcept {
+    if (text == follow_theme) {
+      return std::optional<Basemap>{};
+    }
+    const auto row =
+        std::ranges::find(basemap_table, text, &BasemapInfo::token);
+    if (row == basemap_table.end()) {
+      return std::unexpected{ValueFault::unreadable};
+    }
+    return std::optional{row->basemap};
+  }
+  [[nodiscard]] static std::string format(std::optional<Basemap> chosen) {
+    return std::string{chosen ? info(*chosen).token : follow_theme};
+  }
+};
+static_assert(SettingCodec<BasemapChoice, std::optional<Basemap>>);
+constexpr SettingKey<std::optional<Basemap>, BasemapChoice> basemap_key{
+    .name = "map/basemap", .codec = {}};
+static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
+constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
+    .name = "map/tileCacheMiB", .codec = {}};
+
 }  // namespace
 
 ParsedSettings parse_user_settings(const SettingsEntries& entries) {
@@ -69,7 +102,10 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
            .display = {.units = reader.read(units_key,
                                             defaults.preferences.display.units),
                        .zone = reader.read(display_zone_key,
-                                           defaults.preferences.display.zone)}},
+                                           defaults.preferences.display.zone)},
+           .basemap = reader.read(basemap_key, defaults.preferences.basemap),
+           .tile_cache =
+               reader.read(tile_cache_key, defaults.preferences.tile_cache)},
       .remembered = {}};
   return ParsedSettings{.settings = settings,
                         .problems = std::move(reader).problems()};
@@ -81,6 +117,8 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       updates_enabled_key.entry(settings.preferences.updates_enabled),
       units_key.entry(settings.preferences.display.units),
       display_zone_key.entry(settings.preferences.display.zone),
+      basemap_key.entry(settings.preferences.basemap),
+      tile_cache_key.entry(settings.preferences.tile_cache),
   };
 }
 

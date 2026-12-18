@@ -4,12 +4,14 @@
 #pragma once
 
 #include <QObject>
+#include <filesystem>
 
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/map_camera.hpp"
+#include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
@@ -41,6 +43,8 @@ struct AppStateServices {
   const SettingsWriter& settings_writer;
   /// The station catalogs: loaded at startup, refreshed.
   providers::CatalogStore& catalogs;
+  /// The map's tile cache and sprites (MapSettings).
+  const std::filesystem::path& map_cache_dir;
   /// Given the USGS key whenever one is found (usgs_key_sink).
   providers::Network& network;
   /// The startup's key step (usgs_key.hpp).
@@ -65,6 +69,7 @@ class AppState : public QObject {
   Q_PROPERTY(
       mov::app::StationLayers* stationLayers READ stationLayers CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapCamera* mapCamera READ mapCamera CONSTANT FINAL)
+  Q_PROPERTY(mov::app::MapSettings* mapSettings READ mapSettings CONSTANT FINAL)
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
@@ -86,6 +91,7 @@ class AppState : public QObject {
     return &station_layers_;
   }
   [[nodiscard]] MapCamera* mapCamera() noexcept { return &map_camera_; }
+  [[nodiscard]] MapSettings* mapSettings() noexcept { return &map_settings_; }
   [[nodiscard]] Selection* selection() noexcept { return &selection_; }
   [[nodiscard]] Query* query() noexcept { return &query_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
@@ -102,6 +108,7 @@ class AppState : public QObject {
   NotificationListModel notifications_;
   StationLayers station_layers_;
   MapCamera map_camera_;
+  MapSettings map_settings_;
   Selection selection_;
   Query query_;
   CatalogRefresher catalog_refresher_;
