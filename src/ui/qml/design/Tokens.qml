@@ -169,6 +169,11 @@ QtObject {
     readonly property int switchKnobSize: 16
     // In both themes: the knob sits on `accent` when on.
     readonly property color switchKnob: "#ffffff"
+    readonly property int railTabWidth: 48
+    readonly property int railTabHeight: 52
+    // A count on a rail tab's icon, and the ring of the surface around it.
+    readonly property int badgeSize: 16
+    readonly property int badgeRing: 2
     // A button's feedback: its foreground color over its fill, at these
     // opacities while hovered and while pressed.
     readonly property real hoverOpacity: 0.08

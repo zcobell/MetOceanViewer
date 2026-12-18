@@ -8,7 +8,8 @@ import QtQuick.Effects
 
 // A raised surface (internal to the design module): a rounded face with an
 // outline, casting the shadow of an elevation token. The background of
-// Card, Toast and ModalHost; it fills the control's background.
+// Card, Toast, ModalHost, Menu and PickerField's list; it fills the
+// control's background.
 Item {
     id: surface
 

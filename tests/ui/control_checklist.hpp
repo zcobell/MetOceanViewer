@@ -12,6 +12,7 @@
 // a temporary.
 
 #include <QAccessible>
+#include <QAccessibleInterface>
 #include <QByteArray>
 #include <QColor>
 #include <QList>
@@ -26,6 +27,7 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
 #include <utility>
 #include <vector>
 
@@ -121,33 +123,44 @@ inline void backtab(QuickHarness& harness) {
   harness.press_key(Qt::Key_Backtab, Qt::ShiftModifier);
 }
 
-/// Presses Space, Return and the keypad's Enter, in that order, checking
-/// that each one clicks the focused control once (`root`'s counter).
+/// A key that activates the focused control, with the modifiers and text
+/// a keyboard sends with it.
+struct ActivationKey {
+  const char* name;
+  Qt::Key key;
+  Qt::KeyboardModifiers modifiers;
+  const char* text;
+};
+
+/// Space, Return and the keypad's Enter: the keys that click a button,
+/// open a picker's list and choose in it, and trigger a menu row.
+inline constexpr std::array activation_keys{
+    ActivationKey{.name = "Space",
+                  .key = Qt::Key_Space,
+                  .modifiers = Qt::NoModifier,
+                  .text = " "},
+    ActivationKey{.name = "Return",
+                  .key = Qt::Key_Return,
+                  .modifiers = Qt::NoModifier,
+                  .text = "\r"},
+    ActivationKey{.name = "Enter",
+                  .key = Qt::Key_Enter,
+                  .modifiers = Qt::KeypadModifier,
+                  .text = "\r"},
+};
+
+/// Presses `key`.
+inline void press(QuickHarness& harness, const ActivationKey& key) {
+  harness.press_key(key.key, key.modifiers, QString::fromLatin1(key.text));
+}
+
+/// Presses each of the activation_keys in turn, checking that each one
+/// clicks the focused control once (`root`'s counter).
 inline void press_space_and_enter(QuickHarness& harness, const QObject& root) {
-  struct Key {
-    const char* name;
-    Qt::Key key;
-    Qt::KeyboardModifiers modifiers;
-    const char* text;
-  };
-  const std::array keys{
-      Key{.name = "Space",
-          .key = Qt::Key_Space,
-          .modifiers = Qt::NoModifier,
-          .text = " "},
-      Key{.name = "Return",
-          .key = Qt::Key_Return,
-          .modifiers = Qt::NoModifier,
-          .text = "\r"},
-      Key{.name = "Enter",
-          .key = Qt::Key_Enter,
-          .modifiers = Qt::KeypadModifier,
-          .text = "\r"},
-  };
-  for (const Key& key : keys) {
+  for (const ActivationKey& key : activation_keys) {
     INFO("key " << key.name);
     const int before = clicks(root);
-    harness.press_key(key.key, key.modifiers, QString::fromLatin1(key.text));
+    press(harness, key);
     CHECK(clicks(root) == before + 1);
   }
 }
@@ -200,13 +213,17 @@ inline QColor token_color(QuickHarness& harness, const char* name) {
 /// A disabled control, for two focusable controls, `first` before `second`
 /// and nothing focusable before them: disabled, `first` is skipped by Tab,
 /// ignores a click (the root's counter stays 0, it takes no focus) and is
-/// drawn at Tokens.disabledOpacity.
+/// drawn at Tokens.disabledOpacity. The click lands on the centre of
+/// `target`, `first` itself unless given: a point where a click would
+/// reach `first` were it enabled (for a group, one of its members, not a
+/// gap between them).
 inline void check_disabled_is_skipped(QuickHarness& harness, QQuickItem& first,
-                                      const QQuickItem& second) {
+                                      const QQuickItem& second,
+                                      const QQuickItem* target = nullptr) {
   first.setEnabled(false);
   tab(harness);
   CHECK(second.hasActiveFocus());
-  harness.click(first);
+  harness.click(target != nullptr ? *target : first);
   CHECK(clicks(harness.root()) == 0);
   CHECK_FALSE(first.hasActiveFocus());
   CHECK(first.opacity() == token(harness, "disabledOpacity").toDouble());
@@ -291,6 +308,93 @@ inline void check_state_layer(QuickHarness& harness, const QQuickItem& button) {
 inline void check_target_size(const QQuickItem& control) {
   CHECK(control.width() >= minimum_target);
   CHECK(control.height() >= minimum_target);
+}
+
+/// The `index`th item of the Container `group` (a SegmentedControl's
+/// segment, a Rail's tab, a Menu's row): its itemAt().
+inline QQuickItem* container_item(QObject& group, int index) {
+  QQuickItem* item = nullptr;
+  REQUIRE(QMetaObject::invokeMethod(
+      &group, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, index)));
+  INFO("item " << index);
+  REQUIRE(item != nullptr);
+  return item;
+}
+
+/// The members of the Container `group`, in order.
+inline QList<QQuickItem*> container_items(QObject& group) {
+  QList<QQuickItem*> items;
+  for (int i = 0; i < group.property("count").toInt(); ++i) {
+    items.push_back(container_item(group, i));
+  }
+  return items;
+}
+
+/// What screen readers hear after `item`'s name: its accessible
+/// description (the harness's tree shows names only).
+inline QString accessible_description(QQuickItem& item) {
+  QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(&item);
+  REQUIRE(node != nullptr);
+  return node->text(QAccessible::Description);
+}
+
+/// Checklist items 2 and 3 for a composite of exclusive choices (a
+/// SegmentedControl, a Rail): `group`, whose `members` (three at least, so
+/// that `next` and `previous` lead to different members) are in reading
+/// order, the first current and all enabled, and `after`, the next
+/// focusable control, with nothing focusable before the group. The group
+/// is one tab stop, its current member. `next` moves the focus, with its
+/// ring, and the group's currentIndex to the next member, wrapping round
+/// to the first; `previous` moves back, wrapping round to the last. The
+/// tab stop follows the choice.
+inline void check_one_tab_stop_with_arrows(QuickHarness& harness,
+                                           const QObject& group,
+                                           const QList<QQuickItem*>& members,
+                                           const QQuickItem& after,
+                                           Qt::Key next, Qt::Key previous) {
+  REQUIRE(members.size() >= 3);
+  const auto count = static_cast<std::size_t>(members.size());
+  const auto current = [&group] {
+    return group.property("currentIndex").toInt();
+  };
+  const auto expect_on = [&](std::size_t index) {
+    INFO("member " << index);
+    const QQuickItem& member = *members.at(static_cast<qsizetype>(index));
+    CHECK(member.hasActiveFocus());
+    CHECK(focus_ring_shown(member));
+    CHECK(member.property("checked").toBool());
+    CHECK(current() == static_cast<int>(index));
+    for (std::size_t other = 0; other < count; ++other) {
+      if (other != index) {
+        INFO("other member " << other);
+        const QQuickItem& unchosen = *members.at(static_cast<qsizetype>(other));
+        CHECK_FALSE(focus_ring_shown(unchosen));
+        CHECK_FALSE(unchosen.property("checked").toBool());
+      }
+    }
+  };
+  // One tab stop: Tab leaves the group from its current member.
+  tab(harness);
+  expect_on(0);
+  tab(harness);
+  CHECK(after.hasActiveFocus());
+  backtab(harness);
+  expect_on(0);
+  // Forward through every member and round to the first.
+  for (std::size_t step = 1; step <= count; ++step) {
+    harness.press_key(next);
+    expect_on(step % count);
+  }
+  // Back, round to the last.
+  harness.press_key(previous);
+  const std::size_t last = count - 1;
+  expect_on(last);
+  // The tab stop is the current member now.
+  tab(harness);
+  CHECK(after.hasActiveFocus());
+  backtab(harness);
+  expect_on(last);
 }
 
 /// The popup (a ModalHost, a DialogFrame, a ToolTip) named `name` among

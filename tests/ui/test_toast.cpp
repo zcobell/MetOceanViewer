@@ -114,11 +114,7 @@ TEST_CASE("Toast is an AlertMessage named by its title, its buttons inside",
         "    Button \"Open log\"\n"
         "    Button \"Details\"\n"
         "    Button \"Close\"\n");
-  QQuickItem* const toast = toast_named(harness);
-  QAccessibleInterface* const node =
-      QAccessible::queryAccessibleInterface(toast);
-  REQUIRE(node != nullptr);
-  CHECK(node->text(QAccessible::Description) ==
+  CHECK(accessible_description(*toast_named(harness)) ==
         QStringLiteral("Request timed out."));
 }
 

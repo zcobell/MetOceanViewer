@@ -46,16 +46,8 @@ T.TextField {
         Accessible.ignored: true
     }
 
-    background: Rectangle {
-        implicitHeight: Tokens.controlHeight
-        radius: Tokens.radiusMedium
-        color: Tokens.surfaceSunken
-        border.color: control.activeFocus || control.hovered ? Tokens.outlineStrong : "transparent"
-        border.width: Tokens.outlineWidth
-
-        FocusRing {
-            visible: control.visualFocus
-            radius: parent.radius
-        }
+    background: FieldBackground {
+        outlined: control.activeFocus || control.hovered
+        ringShown: control.visualFocus
     }
 }
