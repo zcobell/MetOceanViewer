@@ -44,10 +44,13 @@ struct Expected {
 };
 
 void check_bar(Length span, UnitSystem units, Expected expected) {
-  const auto bar = scale_bar(span, px(100), units);
-  REQUIRE(bar.has_value());
-  CHECK(bar->value == expected.value);
-  CHECK(bar->unit == expected.unit);
+  const auto made = scale_bar(span, px(100), units);
+  REQUIRE(made.has_value());
+  // REQUIREd above; the fallback is never taken.
+  const mov::view::ScaleBar bar = made.value_or(mov::view::ScaleBar{
+      .value = 0, .unit = ScaleUnit::meter, .length = px(0)});
+  CHECK(bar.value == expected.value);
+  CHECK(bar.unit == expected.unit);
   // The bar is the distance's share of the 100 px measured.
   const LengthUnit unit = [&] {
     switch (expected.unit) {
@@ -64,38 +67,50 @@ void check_bar(Length span, UnitSystem units, Expected expected) {
   }();
   const double share =
       Length::in(static_cast<double>(expected.value), unit) / span;
-  CHECK(bar->length.value() == Catch::Approx(100.0 * share));
-  CHECK(bar->length.value() <= 100.0);
+  CHECK(bar.length.value() == Catch::Approx(100.0 * share));
+  CHECK(bar.length.value() <= 100.0);
   // A round value is never less than a fifth of the room (5 -> 10 is the
   // largest gap between round values, 1 -> 2 halves it).
-  CHECK(bar->length.value() > 100.0 / 2.5 - 1e-9);
+  CHECK(bar.length.value() > 100.0 / 2.5 - 1e-9);
 }
 
 }  // namespace
 
 TEST_CASE("the scale bar at several zooms, metric", "[view][scale_bar]") {
   // The world at the equator: 7,827 km across 100 px.
-  check_bar(span_at(0, 0), UnitSystem::metric, {5000, ScaleUnit::kilometer});
+  check_bar(span_at(0, 0), UnitSystem::metric,
+            {.value = 5000, .unit = ScaleUnit::kilometer});
   // The app's first view, the Gulf and Atlantic coasts: 378 km.
-  check_bar(span_at(4.1, 34), UnitSystem::metric, {200, ScaleUnit::kilometer});
+  check_bar(span_at(4.1, 34), UnitSystem::metric,
+            {.value = 200, .unit = ScaleUnit::kilometer});
   // A bay at style zoom 8 (the markers' dots), Pensacola's latitude: 26 km.
-  check_bar(span_at(8, 30), UnitSystem::metric, {20, ScaleUnit::kilometer});
+  check_bar(span_at(8, 30), UnitSystem::metric,
+            {.value = 20, .unit = ScaleUnit::kilometer});
   // A harbor: 1.65 km.
-  check_bar(span_at(12, 30), UnitSystem::metric, {1, ScaleUnit::kilometer});
+  check_bar(span_at(12, 30), UnitSystem::metric,
+            {.value = 1, .unit = ScaleUnit::kilometer});
   // A pier, below 1 km: meters, 103 m.
-  check_bar(span_at(16, 30), UnitSystem::metric, {100, ScaleUnit::meter});
+  check_bar(span_at(16, 30), UnitSystem::metric,
+            {.value = 100, .unit = ScaleUnit::meter});
   // Near the map's deepest zoom: 7.96 m.
-  check_bar(span_at(19.7, 30), UnitSystem::metric, {5, ScaleUnit::meter});
+  check_bar(span_at(19.7, 30), UnitSystem::metric,
+            {.value = 5, .unit = ScaleUnit::meter});
 }
 
 TEST_CASE("the scale bar at several zooms, English", "[view][scale_bar]") {
-  check_bar(span_at(0, 0), UnitSystem::english, {2000, ScaleUnit::mile});
-  check_bar(span_at(4.1, 34), UnitSystem::english, {200, ScaleUnit::mile});
-  check_bar(span_at(8, 30), UnitSystem::english, {10, ScaleUnit::mile});
-  check_bar(span_at(12, 30), UnitSystem::english, {1, ScaleUnit::mile});
+  check_bar(span_at(0, 0), UnitSystem::english,
+            {.value = 2000, .unit = ScaleUnit::mile});
+  check_bar(span_at(4.1, 34), UnitSystem::english,
+            {.value = 200, .unit = ScaleUnit::mile});
+  check_bar(span_at(8, 30), UnitSystem::english,
+            {.value = 10, .unit = ScaleUnit::mile});
+  check_bar(span_at(12, 30), UnitSystem::english,
+            {.value = 1, .unit = ScaleUnit::mile});
   // Below 1 mi: feet, 339 ft and 26 ft.
-  check_bar(span_at(16, 30), UnitSystem::english, {200, ScaleUnit::foot});
-  check_bar(span_at(19.7, 30), UnitSystem::english, {20, ScaleUnit::foot});
+  check_bar(span_at(16, 30), UnitSystem::english,
+            {.value = 200, .unit = ScaleUnit::foot});
+  check_bar(span_at(19.7, 30), UnitSystem::english,
+            {.value = 20, .unit = ScaleUnit::foot});
 }
 
 TEST_CASE("the scale bar's round values", "[view][scale_bar]") {
@@ -103,25 +118,33 @@ TEST_CASE("the scale bar's round values", "[view][scale_bar]") {
     return Length::in(count, LengthUnit::kilometer);
   };
   // 1, 2 and 5 times a power of 10, the largest that fits.
-  check_bar(km(1), UnitSystem::metric, {1, ScaleUnit::kilometer});
-  check_bar(km(1.99), UnitSystem::metric, {1, ScaleUnit::kilometer});
-  check_bar(km(2), UnitSystem::metric, {2, ScaleUnit::kilometer});
-  check_bar(km(4.99), UnitSystem::metric, {2, ScaleUnit::kilometer});
-  check_bar(km(5), UnitSystem::metric, {5, ScaleUnit::kilometer});
-  check_bar(km(9.99), UnitSystem::metric, {5, ScaleUnit::kilometer});
-  check_bar(km(10), UnitSystem::metric, {10, ScaleUnit::kilometer});
-  check_bar(km(10'000), UnitSystem::metric, {10'000, ScaleUnit::kilometer});
+  check_bar(km(1), UnitSystem::metric,
+            {.value = 1, .unit = ScaleUnit::kilometer});
+  check_bar(km(1.99), UnitSystem::metric,
+            {.value = 1, .unit = ScaleUnit::kilometer});
+  check_bar(km(2), UnitSystem::metric,
+            {.value = 2, .unit = ScaleUnit::kilometer});
+  check_bar(km(4.99), UnitSystem::metric,
+            {.value = 2, .unit = ScaleUnit::kilometer});
+  check_bar(km(5), UnitSystem::metric,
+            {.value = 5, .unit = ScaleUnit::kilometer});
+  check_bar(km(9.99), UnitSystem::metric,
+            {.value = 5, .unit = ScaleUnit::kilometer});
+  check_bar(km(10), UnitSystem::metric,
+            {.value = 10, .unit = ScaleUnit::kilometer});
+  check_bar(km(10'000), UnitSystem::metric,
+            {.value = 10'000, .unit = ScaleUnit::kilometer});
   // Just short of 1 km: meters.
-  check_bar(km(0.999), UnitSystem::metric, {500, ScaleUnit::meter});
+  check_bar(km(0.999), UnitSystem::metric,
+            {.value = 500, .unit = ScaleUnit::meter});
   check_bar(Length::in(5279, LengthUnit::foot), UnitSystem::english,
-            {5000, ScaleUnit::foot});
+            {.value = 5000, .unit = ScaleUnit::foot});
   check_bar(Length::in(1, LengthUnit::statute_mile), UnitSystem::english,
-            {1, ScaleUnit::mile});
+            {.value = 1, .unit = ScaleUnit::mile});
 
   // The bar fills the room when the span is round.
   const auto exact = scale_bar(km(50), px(143), UnitSystem::metric);
-  REQUIRE(exact.has_value());
-  CHECK(exact->length.value() == Catch::Approx(143.0));
+  CHECK((exact.has_value() and exact->length.value() == Catch::Approx(143.0)));
 }
 
 TEST_CASE("the scale bar's labels", "[view][scale_bar]") {
@@ -153,13 +176,13 @@ TEST_CASE("no scale bar for a span that is not a distance",
     // Longer than the Earth's circumference.
     CHECK(none(Length::in(50'000, LengthUnit::kilometer), units));
     // No room for a bar.
-    CHECK_FALSE(scale_bar(Length::in(5, LengthUnit::kilometer), px(0), units)
-                    .has_value());
+    CHECK(not scale_bar(Length::in(5, LengthUnit::kilometer), px(0), units)
+                  .has_value());
   }
   // Shorter than the small unit: no bar.
   CHECK(none(Length::in(0.9, LengthUnit::meter), UnitSystem::metric));
   CHECK(none(Length::in(0.9, LengthUnit::foot), UnitSystem::english));
   // 0.9 m is more than 1 ft.
   check_bar(Length::in(0.9, LengthUnit::meter), UnitSystem::english,
-            {2, ScaleUnit::foot});
+            {.value = 2, .unit = ScaleUnit::foot});
 }
