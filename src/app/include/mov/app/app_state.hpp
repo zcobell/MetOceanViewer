@@ -10,6 +10,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
@@ -80,6 +81,7 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::MapPointer* mapPointer READ mapPointer CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapMarks* mapMarks READ mapMarks CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
+  Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
@@ -105,11 +107,12 @@ class AppState : public QObject {
   [[nodiscard]] MapPointer* mapPointer() noexcept { return &map_pointer_; }
   [[nodiscard]] MapMarks* mapMarks() noexcept { return &map_marks_; }
   [[nodiscard]] Query* query() noexcept { return &query_; }
+  [[nodiscard]] Details* details() noexcept { return &details_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
   [[nodiscard]] FirstRun* firstRun() noexcept { return &first_run_; }
-  /// The selected station's fetch (§4.3); Details (G10c) shows it.
+  /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
     return selection_fetch_;
   }
@@ -130,6 +133,7 @@ class AppState : public QObject {
   MapMarks map_marks_;
   Query query_;
   SelectionFetch selection_fetch_;
+  Details details_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;

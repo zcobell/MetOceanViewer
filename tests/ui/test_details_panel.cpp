@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The Details panel in the harness (src/ui/qml/DetailsFrame.qml,
+// DetailsPanel.qml; docs/gui-design.md §4.7, §8): the frame and the panel
+// as the Shell holds them, over a real Details whose fetch is answered by
+// a FakeTransport. The station's header, the loading part with Cancel, the
+// data with the tiles, the series chips and the chart slot, and the
+// messages with Retry.
+
+#include <QAccessible>
+#include <QAccessibleInterface>
+#include <QByteArray>
+#include <QObject>
+#include <QQuickItem>
+#include <QString>
+#include <QVariant>
+#include <QVariantMap>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <memory>
+#include <utility>
+#include <variant>
+
+#include "control_checklist.hpp"
+#include "mov/app/details.hpp"
+#include "mov/app/provider_layer.hpp"
+#include "mov/app/query.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/selection_fetch.hpp"
+#include "mov/app/series_list_model.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/providers/data_providers.hpp"
+#include "mov/providers/network.hpp"
+#include "mov/test/catalogs.hpp"
+#include "mov/test/fake_zones.hpp"
+#include "mov/test/manual_time.hpp"
+#include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
+#include "mov/test/providers/station_answers.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/quick_harness.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
+
+namespace {
+
+using mov::app::Details;
+using mov::core::provider::Coops;
+using mov::test::QuickHarness;
+using mov::test::require_loaded;
+using mov::test::providers::FakeResponse;
+using mov::test::providers::FakeTransport;
+using mov::test::providers::Hang;
+using mov::test::providers::HttpRequest;
+using namespace std::chrono_literals;
+
+const mov::core::Time now =
+    mov::test::providers::at(std::chrono::year{2026} / 10 / 1, 3h);
+
+/// Pensacola, Dauphin Island, Panama City and an air gap station.
+std::shared_ptr<const mov::io::CoopsCatalog> coops_catalog() {
+  auto read = mov::io::parse_station_catalog(
+      mov::test::catalog_text("noaa_coops", mov::test::four_coops_stations),
+      mov::core::Time{std::chrono::sys_days{std::chrono::year{2030} / 1 / 1}},
+      {});
+  REQUIRE(read.has_value());
+  auto* catalog = std::get_if<mov::io::CoopsCatalog>(&read->value);
+  REQUIRE(catalog != nullptr);
+  return std::make_shared<const mov::io::CoopsCatalog>(std::move(*catalog));
+}
+
+/// Pensacola selected over a FakeTransport that answers with `script`.
+struct Rig {
+  explicit Rig(FakeTransport::Script script)
+      : time{now},
+        fake{mov::test::providers::fake_network(
+            std::move(script),
+            mov::providers::NetworkOptions{.clock_start = now})} {
+    auto layer = mov::app::build_layer<Coops>(coops_catalog());
+    REQUIRE(layer.has_value());
+    layers.install<Coops>(*std::move(layer));
+  }
+
+  void select_pensacola() {
+    selection.select(mov::view::CatalogRef<Coops>{
+        .id = mov::test::providers::station<Coops>("8729840")});
+    time.advance(0ms);
+  }
+
+  mov::test::ManualTime time;
+  mov::test::FakeZones zones{{"UTC"}, "UTC"};
+  mov::test::providers::FakeNetwork fake;
+  mov::providers::CoopsProvider coops{*fake.network};
+  mov::providers::UsgsProvider usgs{*fake.network};
+  mov::providers::NdbcProvider ndbc{*fake.network};
+  mov::app::Selection selection;
+  mov::app::StationLayers layers;
+  mov::app::Query query{selection, layers, time, zones,
+                        mov::view::DisplayChoice{}};
+  mov::app::SelectionFetch fetch{
+      selection, query,
+      mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
+      time, time};
+  Details details{selection, query, fetch, layers, time, time};
+};
+
+/// The frame and the panel, as the Shell places them.
+const QByteArray frame_and_panel = R"(
+import QtQuick
+import QtQuick.Layouts
+import MetOceanViewer
+DetailsFrame {
+    id: frame
+    required property Query query
+    width: 520
+    height: 900
+    DetailsPanel {
+        objectName: "detailsPanel"
+        Layout.fillWidth: true
+        details: frame.details
+        query: frame.query
+    }
+}
+)";
+
+/// The harness showing `rig`'s Details.
+void load(QuickHarness& harness, Rig& rig) {
+  static_cast<void>(require_loaded(harness.load_source(
+      frame_and_panel,
+      {{QStringLiteral("selection"),
+        QVariant::fromValue(static_cast<QObject*>(&rig.selection))},
+       {QStringLiteral("details"),
+        QVariant::fromValue(static_cast<QObject*>(&rig.details))},
+       {QStringLiteral("query"),
+        QVariant::fromValue(static_cast<QObject*>(&rig.query))}})));
+  REQUIRE(harness.show());
+}
+
+[[nodiscard]] QString text_of(const QuickHarness& harness, const char* name) {
+  return mov::test::item_named(harness, name)->property("text").toString();
+}
+
+[[nodiscard]] bool shown(const QuickHarness& harness, const char* name) {
+  return mov::test::item_named(harness, name)->isVisible();
+}
+
+}  // namespace
+
+TEST_CASE("Details shows a station's data", "[ui][details]") {
+  Rig rig{mov::test::providers::answer};
+  QuickHarness harness;
+  load(harness, rig);
+  rig.select_pensacola();
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
+
+  // The header.
+  CHECK(text_of(harness, "detailsStationName") == QStringLiteral("Pensacola"));
+  CHECK(text_of(harness, "detailsProvider") ==
+        QStringLiteral("NOAA CO-OPS · Water level"));
+
+  CHECK_FALSE(shown(harness, "detailsLoading"));
+  CHECK_FALSE(shown(harness, "detailsMessage"));
+  REQUIRE(shown(harness, "detailsStats"));
+  // An observed water level: its highest, lowest and mean.
+  const QQuickItem* const stats =
+      mov::test::item_named(harness, "detailsStats");
+  int tiles = 0;
+  for (QQuickItem* const child : stats->childItems()) {
+    QAccessibleInterface* const node =
+        QAccessible::queryAccessibleInterface(child);
+    if (node != nullptr and
+        node->text(QAccessible::Name).startsWith(QStringLiteral("Highest"))) {
+      CHECK(node->text(QAccessible::Name)
+                .startsWith(QStringLiteral("Highest, 0.30 m, Sep 30, ")));
+    }
+    tiles += child->property("number").isValid() ? 1 : 0;
+  }
+  CHECK(tiles == 3);
+  CHECK(text_of(harness, "detailsSeriesTitle") ==
+        QStringLiteral("Water level"));
+  CHECK(text_of(harness, "detailsSummary") ==
+        QStringLiteral("3 values · 6-min interval"));
+
+  // The chart slot holds the placeholder, given the series.
+  QQuickItem* const slot = mov::test::item_named(harness, "detailsChartSlot");
+  auto* const chart = slot->property("item").value<QQuickItem*>();
+  REQUIRE(chart != nullptr);
+  CHECK(chart->property("series").value<QObject*>() == rig.details.series());
+
+  // The series chip hides its series.
+  QQuickItem* chip = nullptr;
+  for (QQuickItem* const child :
+       mov::test::item_named(harness, "detailsSeriesTitle")
+           ->parentItem()
+           ->parentItem()
+           ->childItems()) {
+    if (child->property("checkable").toBool()) {
+      chip = child;
+    }
+  }
+  REQUIRE(chip != nullptr);
+  CHECK(chip->property("text").toString() == QStringLiteral("Observed"));
+  harness.click(*chip);
+  const mov::app::SeriesListModel& series = *rig.details.series();
+  CHECK_FALSE(
+      series.data(series.index(0), mov::app::SeriesListModel::VisibleRole)
+          .toBool());
+}
+
+TEST_CASE("Details while loading: progress and Cancel, then Retry",
+          "[ui][details]") {
+  Rig rig{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; }};
+  QuickHarness harness;
+  load(harness, rig);
+  rig.select_pensacola();
+  REQUIRE(rig.details.kind() == Details::Kind::Loading);
+  CHECK(shown(harness, "detailsLoading"));
+  CHECK_FALSE(shown(harness, "detailsStats"));
+  CHECK(text_of(harness, "detailsProgressText") == QStringLiteral("Starting"));
+
+  harness.click(*mov::test::item_named(harness, "detailsCancelButton"));
+  CHECK(rig.details.kind() == Details::Kind::Cancelled);
+  CHECK(shown(harness, "detailsMessage"));
+  CHECK(text_of(harness, "detailsMessageTitle") ==
+        QStringLiteral("Fetch cancelled"));
+  REQUIRE(shown(harness, "detailsRetryButton"));
+
+  harness.click(*mov::test::item_named(harness, "detailsRetryButton"));
+  CHECK(rig.details.kind() == Details::Kind::Loading);
+  CHECK(shown(harness, "detailsLoading"));
+}
+
+TEST_CASE("Details' messages: a station without a list offers no Retry",
+          "[ui][details]") {
+  Rig rig{mov::test::providers::answer};
+  rig.layers.install<Coops>(nullptr);
+  QuickHarness harness;
+  load(harness, rig);
+  rig.select_pensacola();
+  REQUIRE(rig.details.kind() == Details::Kind::Unlisted);
+  CHECK(text_of(harness, "detailsMessageTitle") ==
+        QStringLiteral("Station list loading"));
+  CHECK_FALSE(shown(harness, "detailsRetryButton"));
+  // No catalog: the id names the station.
+  CHECK(text_of(harness, "detailsStationName") == QStringLiteral("8729840"));
+  CHECK(text_of(harness, "detailsProvider") == QStringLiteral("NOAA CO-OPS"));
+}

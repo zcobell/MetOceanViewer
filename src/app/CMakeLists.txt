@@ -29,6 +29,8 @@ mov_add_module(
         catalog_refresher.cpp
         catalog_startup.cpp
         clock.cpp
+        details.cpp
+        displayed.cpp
         first_run.cpp
         keychain_thread.cpp
         map_camera.cpp
@@ -46,6 +48,7 @@ mov_add_module(
         secret_store.cpp
         selection.cpp
         selection_fetch.cpp
+        series_list_model.cpp
         settings_file.cpp
         settings_store.cpp
         settings_toasts.cpp
@@ -63,6 +66,7 @@ mov_add_module(
         include/mov/app/appearance.hpp
         include/mov/app/catalog_refresher.hpp
         include/mov/app/catalog_startup.hpp
+        include/mov/app/details.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp
@@ -73,6 +77,7 @@ mov_add_module(
         include/mov/app/query.hpp
         include/mov/app/selection.hpp
         include/mov/app/selection_fetch.hpp
+        include/mov/app/series_list_model.hpp
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
         include/mov/app/station_layers.hpp

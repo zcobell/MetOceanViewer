@@ -17,6 +17,7 @@ mov_add_module(
         pick.cpp
         project_payload.cpp
         query_state.cpp
+        series_display.cpp
         settings.cpp
         station_payload.cpp
         usgs_series_menu.cpp

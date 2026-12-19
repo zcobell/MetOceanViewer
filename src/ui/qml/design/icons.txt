@@ -42,8 +42,10 @@ visibility
 visibility_off
 add
 
-# Details panel: favorite, close, Retry
+# Details panel: favorite, download, expand, close, Retry
 star
+download
+open_in_full
 close
 refresh
 

@@ -31,6 +31,10 @@ Item {
     readonly property bool selectedMarkShown: probe.selectedMark.shown
     readonly property Query query: probe.appState.query
     readonly property list<string> rangeNames: probe.query.rangeNames
+    readonly property Details details: probe.appState.details
+    readonly property bool detailsEmpty: probe.details.kind === Details.Empty
+    readonly property SeriesListModel series: probe.details.series
+    readonly property StatListModel stats: probe.details.stats
     readonly property bool refreshing: probe.catalogRefresher.refreshing
     readonly property FirstRun firstRun: probe.appState.firstRun
     readonly property bool firstRunShown: probe.firstRun.shown

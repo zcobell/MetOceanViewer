@@ -50,6 +50,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -60,6 +61,7 @@
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -201,8 +203,11 @@ struct Feature {
 class MapRig {
  public:
   // The local basemaps; with `real_basemaps`, OpenFreeMap's (network).
-  explicit MapRig(bool real_basemaps = false)
-      : root_{options()}, warnings_{root_.engine()} {
+  // The data providers' requests get `answer`'s answers: by default the
+  // transport refuses them.
+  explicit MapRig(bool real_basemaps = false,
+                  mov::test::providers::FakeTransport::Script answer = refuse)
+      : root_{options(std::move(answer))}, warnings_{root_.engine()} {
     root_.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
     const QStringList styles{fixture_url("basemap-light-style.json"),
                              fixture_url("basemap-dark-style.json"),
@@ -339,14 +344,17 @@ class MapRig {
   }
 
  private:
-  [[nodiscard]] mov::app::AppServicesOptions options() const {
+  static mov::test::providers::FakeResponse refuse(
+      const mov::test::providers::HttpRequest& /*request*/) {
+    return mov::test::providers::FakeResponse{
+        .what = mov::fetch::TransportErrc::host_not_found};
+  }
+
+  [[nodiscard]] mov::app::AppServicesOptions options(
+      mov::test::providers::FakeTransport::Script answer) const {
     auto options = mov::app::AppServicesOptions::in_directory(dir_.path());
-    options.transport = [] {
-      return std::make_unique<mov::test::providers::FakeTransport>(
-          [](const mov::test::providers::HttpRequest&) {
-            return mov::test::providers::FakeResponse{
-                .what = mov::fetch::TransportErrc::host_not_found};
-          });
+    options.transport = [answer = std::move(answer)] {
+      return std::make_unique<mov::test::providers::FakeTransport>(answer);
     };
     return options;
   }
@@ -716,9 +724,57 @@ TEST_CASE("A click on a marker selects its station and rings it",
       5s));
 }
 
+// A click on a CO-OPS gauge, with the data providers answered by a
+// FakeTransport (docs/gui-design.md §4.1, "A click, end to end"): the
+// selection's fetch runs and the Details panel shows the station's data.
+TEST_CASE("A click on a marker fills the Details panel", "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{false, mov::test::providers::answer};
+  rig.layers().set_shown(every_type);
+  const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
+  std::vector<Feature> everyone = coops;
+  for (const QString& other :
+       {rig.layers().usgsGeoJson(), rig.layers().ndbcGeoJson()}) {
+    const std::vector<Feature> features = features_of(other);
+    everyone.insert(everyone.end(), features.begin(), features.end());
+  }
+  const std::optional<QGeoCoordinate> found =
+      isolated(coops, has("water_level"), everyone, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate gauge = found.value_or(QGeoCoordinate{});
+  rig.look_at(gauge, dot_zoom);
+  const QColor fill = rig.token("coops");
+  REQUIRE(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return count_near(frame, rig.pixel_of(gauge), dot_half, fill) >= 9;
+      },
+      "details-before.png"));
+
+  rig.click_at(rig.scene_of(gauge));
+  REQUIRE(rig.state().selection()->active());
+  mov::app::Details& details = *rig.state().details();
+  REQUIRE(mov::test::drive_until(
+      [&] { return details.kind() == mov::app::Details::Kind::Ready; }, 30s));
+  CHECK(details.series()->rowCount({}) > 0);
+  CHECK(details.stats()->rowCount({}) > 0);
+  CHECK(details.stationName() == rig.state().mapMarks()->selected().name);
+
+  auto* const stats =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("detailsStats"));
+  REQUIRE(stats != nullptr);
+  CHECK(stats->isVisible());
+  auto* const loading =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("detailsLoading"));
+  REQUIRE(loading != nullptr);
+  CHECK_FALSE(loading->isVisible());
+  // For review: the station's data in the Details panel.
+  static_cast<void>(MapRig::save(rig.window().grabWindow(), "details.png"));
+}
+
 // For a human to look at, not a gate: the markers over New York Harbor on
 // OpenFreeMap's basemaps (network), light and dark, with the bundled
-// catalogs. Hidden, so ctest never reaches the network; run it by name:
+// catalogs and The Battery selected, its data (a FakeTransport's) in
+// Details. Hidden, so ctest never reaches the network; run it by name:
 //   build/<preset>/tests/ui/mov_ui_tests "[map-screenshot]"
 // (under xvfb-run on a headless host). Saves
 // build/<preset>/tests/ui/screenshots/main-window-{light,dark}.png after
@@ -727,9 +783,20 @@ TEST_CASE("A click on a marker selects its station and rings it",
 TEST_CASE("Screenshots of the main window with markers",
           "[.][screenshot][map-screenshot]") {
   mov::test::require_maplibre_provider();
-  MapRig rig{true};
+  MapRig rig{true, mov::test::providers::answer};
   const QGeoCoordinate harbor{40.62, -74.05};
   rig.look_at(harbor, 10.5);
+  // The Battery selected, its data (the FakeTransport's) in Details.
+  const auto battery =
+      mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+  REQUIRE(battery.has_value());
+  rig.state().selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+  CHECK(mov::test::drive_until(
+      [&] {
+        return rig.state().details()->kind() == mov::app::Details::Kind::Ready;
+      },
+      30s));
   if (not rig.wait_for_settled_frames(20s)) {
     WARN("The map was still changing after 20 s");
   }

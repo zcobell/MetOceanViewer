@@ -199,6 +199,12 @@ QtObject {
     // Kept free under the Details panel for the map controls, scale bar
     // and attribution at the bottom right (§5.6).
     readonly property int detailsBottomClearance: 240
+    // The Details panel: the provider's badge, a stat tile's least height,
+    // the loading bar and the chart (its placeholder until Phase 5).
+    readonly property int detailsBadgeSize: 40
+    readonly property int statTileHeight: 76
+    readonly property int progressBarHeight: 6
+    readonly property int chartHeight: 160
     // The map controls' column at the right edge (G7c; the A2 mockup's
     // 44 px): the toasts stay clear of it.
     readonly property int mapControlsWidth: 44

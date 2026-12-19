@@ -1,0 +1,310 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtQuick.Layouts
+import MetOceanViewer.Design
+
+// The Details panel's content (docs/gui-design.md §4.4, §4.7), in the
+// DetailsFrame under the station's header. One part shows per
+// Details.kind:
+// - Loading: what is fetched, its progress and Cancel, over the tiles'
+//   places;
+// - Ready: the stat tiles, the chart's title and the series (each a chip
+//   that shows or hides it), the chart slot and the footer (count,
+//   interval, fetch age);
+// - any other kind: its message, with Retry after a failure, a stall or a
+//   cancel.
+// The parts are shown and hidden in one column, not stacked, so the panel
+// is as tall as the part it shows.
+//
+// The chart slot is a Loader whose item takes `series`, `displayZone` and
+// `unitSystem` as required properties (§1.3): a placeholder until Phase 5's
+// chart.
+ColumnLayout {
+    id: panel
+
+    required property Details details
+    required property Query query
+
+    // A series role's color (SeriesListModel's `color` role,
+    // StatListModel's `swatch`).
+    function seriesColor(role: string): color {
+        switch (role) {
+        case "predicted":
+            return Tokens.predicted;
+        case "residual":
+            return Tokens.residual;
+        default:
+            return Tokens.observed;
+        }
+    }
+
+    readonly property bool loading: panel.details.kind === Details.Loading
+    readonly property bool ready: panel.details.kind === Details.Ready
+
+    spacing: Tokens.space4
+
+    // ---- Loading -----------------------------------------------------------
+
+    Rectangle {
+        objectName: "detailsLoading"
+        visible: panel.loading
+        Layout.fillWidth: true
+        implicitHeight: loadingColumn.implicitHeight + 2 * Tokens.space4
+        radius: Tokens.radiusMedium
+        color: Tokens.surfaceSunken
+
+        ColumnLayout {
+            id: loadingColumn
+
+            anchors.fill: parent
+            anchors.margins: Tokens.space4
+            spacing: Tokens.space2
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Tokens.space2
+
+                TextLabel {
+                    Layout.fillWidth: true
+                    text: panel.details.loadingTitle
+                    font.weight: Tokens.weightSemiBold
+                }
+
+                Button {
+                    objectName: "detailsCancelButton"
+                    variant: Button.Quiet
+                    text: qsTr("Cancel")
+                    onClicked: panel.details.cancel()
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: Tokens.progressBarHeight
+                radius: height / 2
+                color: Tokens.surfaceHover
+                Accessible.role: Accessible.ProgressBar
+                Accessible.name: panel.details.progressText
+
+                Rectangle {
+                    width: parent.width * panel.details.progressFraction
+                    height: parent.height
+                    radius: parent.radius
+                    color: Tokens.accent
+                }
+            }
+
+            NumberLabel {
+                objectName: "detailsProgressText"
+                Layout.fillWidth: true
+                text: panel.details.progressText
+                color: Tokens.textSecondary
+                font.pixelSize: Tokens.captionSize
+            }
+        }
+    }
+
+    // The tiles' places while loading.
+    RowLayout {
+        visible: panel.loading
+        Layout.fillWidth: true
+        spacing: Tokens.space2
+
+        Repeater {
+            model: 3
+
+            delegate: Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                implicitHeight: Tokens.statTileHeight
+                radius: Tokens.radiusMedium
+                color: Tokens.surfaceSunken
+            }
+        }
+    }
+
+    // ---- A message: every kind but Loading and Ready -----------------------
+
+    ColumnLayout {
+        objectName: "detailsMessage"
+        visible: !panel.loading && !panel.ready
+        Layout.fillWidth: true
+        spacing: Tokens.space2
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Tokens.space2
+
+            Icon {
+                glyph: panel.details.kind === Details.Failed || panel.details.kind === Details.Stalled ? Icons.warning : Icons.info
+                color: panel.details.kind === Details.Failed ? Tokens.danger : Tokens.textSecondary
+            }
+
+            TextLabel {
+                objectName: "detailsMessageTitle"
+                Layout.fillWidth: true
+                text: panel.details.messageTitle
+                font.weight: Tokens.weightSemiBold
+                wrapMode: Text.Wrap
+            }
+        }
+
+        TextLabel {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: panel.details.messageBody
+            color: Tokens.textSecondary
+            wrapMode: Text.Wrap
+        }
+
+        TextLabel {
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: panel.details.messageDetails
+            color: Tokens.textTertiary
+            font.pixelSize: Tokens.captionSize
+            wrapMode: Text.Wrap
+        }
+
+        Button {
+            objectName: "detailsRetryButton"
+            visible: panel.details.canRetry
+            glyph: Icons.refresh
+            text: qsTr("Retry")
+            onClicked: panel.details.retry()
+        }
+    }
+
+    // ---- Ready -------------------------------------------------------------
+
+    RowLayout {
+        objectName: "detailsStats"
+        visible: panel.ready
+        Layout.fillWidth: true
+        spacing: Tokens.space2
+
+        Repeater {
+            model: panel.details.stats
+
+            delegate: StatTile {
+                id: tile
+
+                required property string label
+                required property string value
+                required property string when
+                required property string swatch
+
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                title: tile.label
+                number: tile.value
+                time: tile.when
+                swatchColor: panel.seriesColor(tile.swatch)
+            }
+        }
+    }
+
+    RowLayout {
+        visible: panel.ready
+        Layout.fillWidth: true
+        spacing: Tokens.space2
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+
+            TextLabel {
+                objectName: "detailsSeriesTitle"
+                Layout.fillWidth: true
+                text: panel.details.seriesTitle
+                font.weight: Tokens.weightSemiBold
+            }
+
+            TextLabel {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: panel.details.unitLine
+                color: Tokens.textTertiary
+                font.pixelSize: Tokens.captionSize
+            }
+        }
+
+        Repeater {
+            model: panel.details.series
+
+            delegate: Chip {
+                id: chip
+
+                required property int index
+                required property string label
+                required property string swatch
+                required property bool shown
+
+                text: chip.label
+                checkable: true
+                checked: chip.shown
+                leftPadding: Tokens.space3 + Tokens.space4
+                onToggled: panel.details.series.setVisible(chip.index, chip.checked)
+
+                Rectangle {
+                    x: Tokens.space3
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Tokens.space3
+                    height: 3
+                    radius: 1
+                    color: panel.seriesColor(chip.swatch)
+                }
+            }
+        }
+    }
+
+    Loader {
+        objectName: "detailsChartSlot"
+        visible: panel.ready
+        active: panel.ready
+        Layout.fillWidth: true
+        sourceComponent: ChartPlaceholder {
+            series: panel.details.series
+            displayZone: panel.query.zoneNames[panel.query.zoneIndex] ?? ""
+            unitSystem: panel.query.unitIndex
+        }
+    }
+
+    Rectangle {
+        visible: panel.ready
+        Layout.fillWidth: true
+        implicitHeight: Tokens.outlineWidth
+        color: Tokens.divider
+    }
+
+    RowLayout {
+        visible: panel.ready
+        Layout.fillWidth: true
+        spacing: Tokens.space2
+
+        Icon {
+            glyph: Icons.check_circle
+            filled: true
+            size: Tokens.iconSize - 4
+            color: Tokens.positive
+        }
+
+        NumberLabel {
+            objectName: "detailsSummary"
+            Layout.fillWidth: true
+            text: panel.details.summary
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.captionSize
+        }
+
+        TextLabel {
+            text: panel.details.fetchAge
+            color: Tokens.textTertiary
+            font.pixelSize: Tokens.captionSize
+        }
+    }
+}

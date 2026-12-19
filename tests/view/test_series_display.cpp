@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// What the Details panel shows of fetched series (mov/view/series_display.hpp;
+// docs/gui-design.md §4.4, §4.7): the series in the display units, the
+// residual of a pair, the tiles, the count and the interval, and the labels.
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
+#include "mov/view/series_display.hpp"
+
+namespace core = mov::core;
+namespace view = mov::view;
+using namespace std::chrono_literals;
+using Catch::Approx;
+using view::SeriesRole;
+using view::TileKind;
+
+namespace {
+
+const core::Time t0{std::chrono::sys_days{std::chrono::year{2026} / 10 / 1}};
+
+/// A series of `values` every six minutes from t0; nullopt is Missing.
+core::TimeSeries series(
+    core::Quantity quantity, const std::vector<std::optional<double>>& values,
+    std::optional<core::Unit> unit = core::LengthUnit::meter,
+    std::string label = {}) {
+  core::TimeAxis times;
+  std::vector<core::Sample> samples;
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    times.push_back(t0 + 6min * static_cast<int>(i));
+    samples.push_back(values[i] ? *core::Sample::of(*values[i])
+                                : core::Sample{core::Missing{}});
+  }
+  auto made =
+      core::TimeSeries::make(std::move(times), std::move(samples),
+                             core::SeriesMeta::make({.quantity = quantity,
+                                                     .label = std::move(label),
+                                                     .unit = std::move(unit)}));
+  REQUIRE(made.has_value());
+  return *std::move(made);
+}
+
+core::TimeSeries at_mllw(core::TimeSeries s) {
+  auto shifted = std::move(s).assume_datum(core::VerticalDatum::mllw);
+  REQUIRE(shifted.has_value());
+  return *std::move(shifted);
+}
+
+}  // namespace
+
+TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
+          "[view][series_display]") {
+  const auto observed = at_mllw(
+      series(core::Quantity::water_level, {0.5, 1.25, std::nullopt, 0.75}));
+  const auto predicted = at_mllw(
+      series(core::Quantity::water_level_prediction, {0.5, 1.0, 1.0, 1.5}));
+  const view::DisplayedSeries shown = view::display_series(
+      {{.series = observed, .role = SeriesRole::observed},
+       {.series = predicted, .role = SeriesRole::predicted}},
+      core::UnitSystem::metric);
+
+  REQUIRE(shown.series.size() == 3);
+  CHECK(shown.series[0].series == observed);
+  CHECK(shown.series[1].series == predicted);
+  CHECK(shown.series[2].role == SeriesRole::residual);
+  CHECK_FALSE(shown.series[2].visible);
+  CHECK(shown.series[0].visible);
+  CHECK(view::series_label(shown.series[2]) == "Residual");
+  CHECK(shown.values == 3);
+  CHECK(shown.interval == core::Time::duration{6min});
+
+  REQUIRE(shown.tiles.size() == 3);
+  CHECK(shown.tiles[0].kind == TileKind::peak_observed);
+  CHECK(shown.tiles[0].value == 1.25);
+  CHECK(shown.tiles[0].at == t0 + 6min);
+  CHECK(shown.tiles[0].swatch == SeriesRole::observed);
+  CHECK(shown.tiles[1].kind == TileKind::peak_predicted);
+  CHECK(shown.tiles[1].value == 1.5);
+  // Residuals 0, 0.25, Missing, -0.75: the largest is the negative one.
+  CHECK(shown.tiles[2].kind == TileKind::largest_residual);
+  CHECK(shown.tiles[2].value == Approx(-0.75));
+  CHECK(shown.tiles[2].at == t0 + 18min);
+  CHECK(shown.tiles[2].unit == core::Unit{core::LengthUnit::meter});
+  CHECK(view::unit_line(shown.series[0].series.meta()) == "m above MLLW");
+  CHECK(view::quantity_title(shown.series[0].series.meta()) == "Water level");
+}
+
+TEST_CASE("English units convert the series and their tiles",
+          "[view][series_display]") {
+  const auto observed =
+      at_mllw(series(core::Quantity::water_level, {0.3048, 0.6096}));
+  const view::DisplayedSeries shown =
+      view::display_series({{.series = observed, .role = SeriesRole::observed}},
+                           core::UnitSystem::english);
+  REQUIRE(shown.series.size() == 1);
+  CHECK(shown.series[0].series.meta().unit() ==
+        core::Unit{core::LengthUnit::foot});
+  CHECK(view::unit_line(shown.series[0].series.meta()) == "ft above MLLW");
+  REQUIRE(shown.tiles.size() == 3);
+  CHECK(shown.tiles[0].kind == TileKind::highest);
+  CHECK(shown.tiles[0].value == Approx(2.0));
+  CHECK(shown.tiles[1].kind == TileKind::lowest);
+  CHECK(shown.tiles[1].value == Approx(1.0));
+  CHECK(shown.tiles[2].kind == TileKind::mean);
+  CHECK(shown.tiles[2].value == Approx(1.5));
+  CHECK_FALSE(shown.tiles[2].at.has_value());
+}
+
+TEST_CASE("a series that does not convert is shown in its own unit",
+          "[view][series_display]") {
+  // A water level in degrees Celsius: IncompatibleUnits.
+  const auto odd = series(core::Quantity::water_level, {1.0, 2.0},
+                          core::TemperatureUnit::celsius);
+  const view::DisplayedSeries shown = view::display_series(
+      {{.series = odd, .role = SeriesRole::other}}, core::UnitSystem::english);
+  REQUIRE(shown.series.size() == 1);
+  CHECK(shown.series[0].series == odd);
+  CHECK(view::unit_line(odd.meta()) == "°C");
+}
+
+TEST_CASE("a pair whose residual is not defined has no residual tile",
+          "[view][series_display]") {
+  // No datum on the observations: datum_unknown.
+  const auto observed = series(core::Quantity::water_level, {1.0});
+  const auto predicted =
+      at_mllw(series(core::Quantity::water_level_prediction, {std::nullopt}));
+  const view::DisplayedSeries shown = view::display_series(
+      {{.series = observed, .role = SeriesRole::observed},
+       {.series = predicted, .role = SeriesRole::predicted}},
+      core::UnitSystem::metric);
+  CHECK(shown.series.size() == 2);
+  // The predictions have no value: no tile.
+  REQUIRE(shown.tiles.size() == 1);
+  CHECK(shown.tiles[0].kind == TileKind::peak_observed);
+  CHECK_FALSE(shown.interval.has_value());
+}
+
+TEST_CASE("nothing to show", "[view][series_display]") {
+  const view::DisplayedSeries none =
+      view::display_series({}, core::UnitSystem::metric);
+  CHECK(none == view::DisplayedSeries{});
+  const view::DisplayedSeries empty = view::display_series(
+      {{.series = series(core::Quantity::wind_speed, {std::nullopt},
+                         core::SpeedUnit::meter_per_second),
+        .role = SeriesRole::other}},
+      core::UnitSystem::metric);
+  CHECK(empty.values == 0);
+  CHECK(empty.tiles.empty());
+}
+
+TEST_CASE("labels and titles", "[view][series_display]") {
+  const auto speed = series(core::Quantity::wind_speed, {1.0},
+                            core::SpeedUnit::meter_per_second, "Wind speed");
+  const view::ShownSeries labelled{
+      .series = speed, .role = SeriesRole::other, .visible = true};
+  CHECK(view::series_label(labelled) == "Wind speed");
+  CHECK(view::series_label(
+            {.series = speed, .role = SeriesRole::observed, .visible = true}) ==
+        "Observed");
+  CHECK(view::series_label({.series = speed,
+                            .role = SeriesRole::predicted,
+                            .visible = true}) == "Predicted");
+  const view::ShownSeries unlabelled{
+      .series = series(core::Quantity::air_pressure, {1.0}, std::nullopt),
+      .role = SeriesRole::other,
+      .visible = true};
+  CHECK(view::series_label(unlabelled) ==
+        core::info(core::Quantity::air_pressure).long_name);
+  CHECK(view::unit_line(unlabelled.series.meta()).empty());
+
+  const core::SeriesMeta generic = core::SeriesMeta::make({.label = "Gauge"});
+  CHECK(view::quantity_title(generic) == "Gauge");
+  CHECK(view::quantity_title(core::SeriesMeta{}) == "Values");
+
+  CHECK(view::to_token(SeriesRole::observed) == "observed");
+  CHECK(view::to_token(SeriesRole::predicted) == "predicted");
+  CHECK(view::to_token(SeriesRole::residual) == "residual");
+  CHECK(view::to_token(SeriesRole::other) == "other");
+  CHECK(view::label(TileKind::peak_observed) == "Peak observed");
+  CHECK(view::label(TileKind::peak_predicted) == "Peak predicted");
+  CHECK(view::label(TileKind::largest_residual) == "Largest residual");
+  CHECK(view::label(TileKind::highest) == "Highest");
+  CHECK(view::label(TileKind::lowest) == "Lowest");
+  CHECK(view::label(TileKind::mean) == "Mean");
+}
+
+TEST_CASE("the footer's interval", "[view][series_display]") {
+  CHECK(view::interval_label(6min) == "6-min");
+  CHECK(view::interval_label(1h) == "1-h");
+  CHECK(view::interval_label(std::chrono::days{1}) == "1-day");
+  CHECK(view::interval_label(30s) == "30-s");
+  CHECK(view::interval_label(1500ms) == "1.5-s");
+  CHECK(view::interval_label(0ms) == "0-s");
+}

@@ -967,6 +967,36 @@ one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
 
 Project stations select the same way. Their Details come from memory, with no fetch.
 
+**As built (G10c).** `mov/app/details.hpp`, `displayed.hpp`, `series_list_model.hpp`;
+`mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile`,
+`ChartPlaceholder`.
+- **State.** `DetailsState` is `Empty`, `Loading{FetchStep, optional<Progress>}`, `Ready{shown,
+  raw, station, query, fetched}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
+  `NotOffered`, `Failed` (the `fetch::Failure`, worded at the projection), `Stalled`,
+  `Cancelled`. `Ready` keeps the raw series to display again and the time it arrived (the
+  footer's "Updated 2 min ago", re-worded every 30 s from the `TimerSource`). A selection
+  change makes the state `Loading` at once, so the previous station's data never shows under
+  the new header.
+- **Display.** `view::display_series` (Qt-free) converts each series to the unit system
+  (one that does not convert stays in its own unit), adds the residual of an observed and
+  predicted pair (hidden at first), and makes the tiles: peak observed, peak predicted and
+  largest residual for a pair, else the first series' highest, lowest and mean; plus the
+  count and the median step. `app::derive_display` picks the series from the `RawSeries`
+  (CO-OPS shapes, the USGS instantaneous series, the NDBC shown column) and words the tiles in
+  the display zone; it runs on the pool through `run_guarded`, and a display that finishes in
+  a choice no longer current is made again.
+- **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
+  `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
+  `progressTotal`, the message's title, body and details, `canRetry`, the header fields,
+  `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
+  (`SeriesListModel`: label, quantity, unit, datum, `swatch`, `shown`; `setVisible(row)`)
+  and `stats` (`StatListModel`).
+- **QML.** The frame's header is the station's (the star, Download and Expand disabled
+  until G11 and Phase 5); its content scrolls under it when the Shell's cap is shorter. The
+  panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
+  as the part shown. The chart slot is a `Loader` of `ChartPlaceholder`, which takes
+  `series`, `displayZone` and `unitSystem` (§1.3).
+
 ### 4.8 Search, favorites, recents
 
 **Search** (Ctrl K):
