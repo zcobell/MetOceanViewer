@@ -303,10 +303,19 @@ inline QQuickItem* text_item(const QObject& control, const QString& text) {
   return *std::ranges::find_if(items, shows_text);
 }
 
-/// The Icon in `control` that shows Icons.<name>.
+/// The Icon in `control` that shows Icons.<name>, outline or filled: its
+/// `glyph` is the icon's codepoint (a filled Icon's text is the filled
+/// glyph's, Icons.filledGlyphs).
 inline QQuickItem* icon_of(QuickHarness& harness, const QObject& control,
                            const char* name) {
-  return text_item(control, icon_glyph(harness, name));
+  const QString glyph = icon_glyph(harness, name);
+  const QList<QQuickItem*> items = control.findChildren<QQuickItem*>();
+  const auto shows_icon = [&glyph](const QQuickItem* item) {
+    return is_text_item(*item) and item->property("glyph") == glyph;
+  };
+  INFO("an Icon showing Icons." << name);
+  REQUIRE(std::ranges::count_if(items, shows_icon) == 1);
+  return *std::ranges::find_if(items, shows_icon);
 }
 
 /// The hover and press feedback of a button with a StateLayer: hovered, the

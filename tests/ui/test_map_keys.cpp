@@ -16,15 +16,18 @@
 #include <QMetaObject>
 #include <QMouseEvent>
 #include <QObject>
+#include <QPoint>
 #include <QPointF>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QRegularExpression>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
+#include <QWheelEvent>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -40,14 +43,18 @@
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/side_panel_state.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/station.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/station_ref.hpp"
 
 using namespace std::chrono_literals;
 
@@ -143,6 +150,36 @@ class KeysRig {
       event.setTimestamp(++timestamp_);
       QCoreApplication::sendEvent(window_, &event);
     }
+  }
+
+  /// A left-button drag from `from` to `to` of the window, in steps, as a
+  /// hand makes it: far past the drag threshold.
+  void drag(QPointF from, QPointF to) {
+    const auto send = [this](QEvent::Type type, QPointF at,
+                             Qt::MouseButton button, Qt::MouseButtons buttons) {
+      QMouseEvent event(type, at, at, window_->mapToGlobal(at), button, buttons,
+                        Qt::NoModifier);
+      event.setTimestamp(timestamp_ += 16);
+      QCoreApplication::sendEvent(window_, &event);
+    };
+    send(QEvent::MouseMove, from, Qt::NoButton, {});
+    send(QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton);
+    constexpr int steps = 10;
+    for (int i = 1; i <= steps; ++i) {
+      send(QEvent::MouseMove, from + (to - from) * i / steps, Qt::NoButton,
+           Qt::LeftButton);
+      static_cast<void>(mov::test::drive_until([] { return false; }, 1ms));
+    }
+    send(QEvent::MouseButtonRelease, to, Qt::LeftButton, {});
+  }
+  /// A wheel turn of three notches up at `where` of the window.
+  void wheel_at(QPointF where) {
+    constexpr int notch = 120;
+    QWheelEvent event(where, window_->mapToGlobal(where), QPoint{},
+                      QPoint{0, 3 * notch}, Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    event.setTimestamp(timestamp_ += 16);
+    QCoreApplication::sendEvent(window_, &event);
   }
 
   /// Waits until the map is at `where` and `zoom_level` (the Reset's
@@ -293,8 +330,8 @@ TEST_CASE("A click on the search field or a panel keeps the focus off the map",
   rig.press(Qt::Key_Right);
   CHECK(rig.center().distanceTo(before) < 1.0);
 
-  // A press on the side panel's card, in its padding.
-  const QQuickItem& panel = rig.item("sidePanel");
+  // A press on the drawer's card, in its padding.
+  const QQuickItem& panel = rig.item("drawer");
   rig.click_at(panel.mapToScene({4, panel.height() - 4}));
   CHECK(not rig.map_view().hasActiveFocus());
   CHECK(focus_within(rig.window(), search));
@@ -359,4 +396,80 @@ TEST_CASE("The map opens where it last settled", "[map-keys]") {
   CHECK(next.center().distanceTo(pensacola) < 1.0);
   CHECK(next.zoom() == Catch::Approx(9.0));
   CHECK(next.state().mapCamera()->startZoomLevel() == 9.0);
+}
+
+namespace {
+
+/// `item`'s rectangle in the window.
+[[nodiscard]] QRectF scene_rect(const QQuickItem& item) {
+  return item.mapRectToScene(QRectF{0, 0, item.width(), item.height()});
+}
+
+}  // namespace
+
+// The owner's macOS report: a drag on the Settings dialog panned the map
+// under it. Every surface laid over the map takes the press, the drag and
+// the wheel in its empty parts; a drag or a wheel there leaves the camera.
+TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
+          "[map-keys][overlay]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.state().mapCamera()->current().has_value(); }, 5s));
+  const auto unmoved = [&rig](QRectF over) {
+    const QGeoCoordinate centre = rig.center();
+    const double zoom = rig.zoom();
+    // In the surface's padding: none of its controls.
+    const QPointF from{over.left() + 4, over.bottom() - 4};
+    rig.drag(from, from + QPointF{over.width() / 2, -over.height() / 2});
+    static_cast<void>(mov::test::drive_until([] { return false; }, 50ms));
+    INFO("moved " << rig.center().distanceTo(centre) << " m");
+    CHECK(rig.center().distanceTo(centre) < 1.0);
+    rig.wheel_at(from);
+    static_cast<void>(mov::test::drive_until([] { return false; }, 50ms));
+    CHECK(std::abs(rig.zoom() - zoom) < 1e-6);
+  };
+
+  SECTION("the drawer") {
+    rig.state().sidePanel()->setOpen(true);
+    QQuickItem& drawer = rig.item("drawer");
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.item("sidePanel").isVisible(); }, 5s));
+    unmoved(scene_rect(drawer));
+  }
+  SECTION("Details") {
+    const auto battery =
+        mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+    REQUIRE(battery.has_value());
+    rig.state().selection()->select(
+        mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+    QQuickItem& frame = rig.item("detailsFrame");
+    REQUIRE(mov::test::drive_until([&] { return frame.isVisible(); }, 5s));
+    // Let the selection's flight end before measuring.
+    static_cast<void>(mov::test::drive_until([] { return false; }, 1500ms));
+    unmoved(scene_rect(frame));
+  }
+  SECTION("the search panel") {
+    QQuickItem& field = rig.item("searchField");
+    rig.click_at(
+        field.mapToScene(QPointF{field.width() / 2, field.height() / 2}));
+    QQuickItem& panel = rig.item("searchPanel");
+    REQUIRE(mov::test::drive_until([&] { return panel.isVisible(); }, 5s));
+    unmoved(scene_rect(panel));
+  }
+  SECTION("the Settings dialog") {
+    auto* const dialog =
+        rig.window().findChild<QObject*>(QStringLiteral("settingsDialog"));
+    REQUIRE(dialog != nullptr);
+    REQUIRE(
+        QMetaObject::invokeMethod(dialog, "openAt", Q_ARG(QString, QString{})));
+    REQUIRE(mov::test::drive_until(
+        [&] { return dialog->property("opened").toBool(); }, 5s));
+    const QRectF rect{dialog->property("x").toDouble(),
+                      dialog->property("y").toDouble(),
+                      dialog->property("width").toDouble(),
+                      dialog->property("height").toDouble()};
+    unmoved(rect);
+  }
 }

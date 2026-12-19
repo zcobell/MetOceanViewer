@@ -7,11 +7,14 @@
 #include <QColor>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFileInfo>
 #include <QImage>
 #include <QMetaObject>
 #include <QObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QString>
 #include <QStringList>
 #include <QUrl>
@@ -30,12 +33,15 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/settings_page.hpp"
+#include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/core/station.hpp"
@@ -48,6 +54,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/ui/maplibre_tile_cache.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -304,11 +311,111 @@ TEST_CASE("Every text in the main window is plain text") {
   CHECK(offenders.isEmpty());
 }
 
+namespace {
+
+/// The rows of the tile cache's `table` (MapLibre's offline schema), read
+/// beside the map's own connection; -1 when the database cannot be read.
+int cached_rows(const QString& database, const QString& table) {
+  int rows = -1;
+  {
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
+                                                QStringLiteral("tile-cache"));
+    db.setDatabaseName(database);
+    if (db.open()) {
+      // The constructor runs the statement.
+      QSqlQuery query{QStringLiteral("SELECT COUNT(*) FROM ") + table, db};
+      if (query.isActive() and query.next()) {
+        rows = query.value(0).toInt();
+      }
+    }
+  }
+  QSqlDatabase::removeDatabase(QStringLiteral("tile-cache"));
+  return rows;
+}
+
+/// Stores a tile and a resource in the cache, as the map does when it
+/// downloads one (no offline region holds them: ambient).
+bool cache_a_tile(const QString& database) {
+  bool stored = false;
+  {
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"),
+                                                QStringLiteral("tile-cache"));
+    db.setDatabaseName(database);
+    db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=5000"));
+    if (db.open()) {
+      // Each constructor runs its statement.
+      const QSqlQuery tile{
+          QStringLiteral(
+              "INSERT INTO tiles (url_template, pixel_ratio, z, x, y, "
+              "accessed) VALUES ('https://tiles.test/{z}/{x}/{y}.pbf', 1, "
+              "5, 8, 12, 0)"),
+          db};
+      const QSqlQuery resource{
+          QStringLiteral("INSERT INTO resources (url, kind, accessed) VALUES "
+                         "('https://tiles.test/style.json', 1, 0)"),
+          db};
+      stored = tile.isActive() and resource.isActive();
+    }
+  }
+  QSqlDatabase::removeDatabase(QStringLiteral("tile-cache"));
+  return stored;
+}
+
+}  // namespace
+
+// Decision 103: Settings › Map's Clear empties the running map's cache, the
+// database the plugin opens from MapSettings' directory (maplibre.db), at
+// once. The first Clear also makes the database MapLibre would make, so the
+// rows go into MapLibre's own schema.
+TEST_CASE("Settings' Clear empties the running map's tile cache",
+          "[ui][tile_cache]") {
+  mov::test::require_maplibre_provider();
+
+  const mov::test::ScratchDir dir;
+  mov::ui::CompositionRoot root{
+      mov::app::AppServicesOptions::in_directory(dir.path())};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  const QString style =
+      QUrl::fromLocalFile(
+          QString::fromStdString(
+              mov::test::fixture("ui/background-style.json").generic_string()))
+          .toString();
+  const QQuickWindow* const window = &load_main_window(
+      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+  wait_for_map(*window);
+
+  mov::app::SettingsPage& page = *root.state().settingsPage();
+  using Clear = mov::app::SettingsPage::TileCacheClear;
+  const auto clear = [&page] {
+    page.clearTileCache();
+    CHECK(page.tileCacheClear() == Clear::Clearing);
+    return mov::test::drive_until(
+        [&page] { return page.tileCacheClear() != Clear::Clearing; }, 30s);
+  };
+  const QString database = mov::ui::maplibre_cache_database(
+      root.state().mapSettings()->tileCacheDirectory());
+  REQUIRE(clear());
+  REQUIRE(page.tileCacheClear() == Clear::Cleared);
+  REQUIRE(QFileInfo::exists(database));
+
+  REQUIRE(cache_a_tile(database));
+  REQUIRE(cached_rows(database, QStringLiteral("tiles")) == 1);
+  REQUIRE(cached_rows(database, QStringLiteral("resources")) >= 1);
+  REQUIRE(clear());
+  CHECK(page.tileCacheClear() == Clear::Cleared);
+  CHECK(cached_rows(database, QStringLiteral("tiles")) == 0);
+  CHECK(cached_rows(database, QStringLiteral("resources")) == 0);
+}
+
 // Saves build/<preset>/tests/ui/screenshots/ for a human to look at:
-// - main-window.png: the light theme on a first run: the shell's top row,
-//   the Data tab with each network's counts in view, the first-run card;
-// - main-window-dark.png: the dark theme once the card is dismissed, a
-//   station selected (the Details frame) and a toast shown.
+// - main-window.png, drawer-closed.png: the light theme on a first run:
+//   the shell's top row, the drawer closed (decision 104), the first-run
+//   card;
+// - drawer-open.png: the drawer open on the Data tab, each network's
+//   counts in view, the tab joined to the panel;
+// - main-window-dark.png, details-error.png: the dark theme once the card
+//   is dismissed, a station selected whose fetch fails (Details' plain
+//   message, its account collapsed) and a toast shown.
 // It gates what the shots need: the window loads without a QML warning, the
 // compiled-in station lists load into every layer (the providers'
 // transport refuses every request) and the toast is posted. It does not
@@ -346,6 +453,15 @@ TEST_CASE("Screenshots of the main window with the default basemap",
   }
   WARN("Screenshot: "
        << save_screenshot(window, "main-window.png").toStdString());
+  WARN("Screenshot: "
+       << save_screenshot(window, "drawer-closed.png").toStdString());
+  state.sidePanel()->setOpen(true);
+  if (not wait_for_settled_frames(window, 20s)) {
+    WARN("The map was still changing after 20 s");
+  }
+  WARN("Screenshot: "
+       << save_screenshot(window, "drawer-open.png").toStdString());
+  state.sidePanel()->setOpen(false);
 
   state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
   state.firstRun()->dismiss();
@@ -362,11 +478,21 @@ TEST_CASE("Screenshots of the main window with the default basemap",
   } else {
     FAIL("no toast for an accepted refresh");
   }
+  // The transport refuses every request: the fetch fails.
+  REQUIRE(mov::test::drive_until(
+      [&state] {
+        return state.details()->kind() == mov::app::Details::Kind::Failed;
+      },
+      30s));
+  CHECK(state.details()->messageTitle() ==
+        QStringLiteral("Couldn't reach NOAA CO-OPS."));
   if (not wait_for_settled_frames(window, 20s)) {
     WARN("The map was still changing after 20 s");
   }
   WARN("Screenshot: "
        << save_screenshot(window, "main-window-dark.png").toStdString());
+  WARN("Screenshot: "
+       << save_screenshot(window, "details-error.png").toStdString());
 }
 
 namespace {

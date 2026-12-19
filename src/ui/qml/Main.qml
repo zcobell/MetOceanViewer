@@ -147,6 +147,20 @@ Basic.ApplicationWindow {
             devicePixelRatio: Screen.devicePixelRatio
         }
 
+        // The map pans only from a press it got itself. A surface over the
+        // map (a card, a dialog) takes a press on its empty part, but Qt
+        // still offers that press to the handlers under it, and MapView's
+        // DragHandlers, allowed by default to take a drag over from an item,
+        // panned the map under a dragged dialog. Here they take over from no
+        // item; on the bare map no item holds the press, so they still pan.
+        // (MapView names no handler: they are found among the map's data.)
+        function yieldDragsToItems() {
+            for (const handler of mapView.map.data) {
+                if (handler instanceof DragHandler)
+                    handler.grabPermissions = PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything;
+            }
+        }
+
         // A press on the map focuses it. Only watching (a passive grab):
         // the press still pans or taps.
         PointHandler {
@@ -306,6 +320,7 @@ Basic.ApplicationWindow {
         // Once the map is ready, so the first frame has a view (and counts)
         // without a pan; then on every change.
         Component.onCompleted: {
+            mapView.yieldDragsToItems();
             mapView.showBasemap();
             if (mapView.map.mapReady)
                 mapView.reportView();

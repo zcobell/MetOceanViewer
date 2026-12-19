@@ -22,6 +22,7 @@
 #include <utility>
 #include <variant>
 
+#include "fake_tile_cache_clearer.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -200,6 +201,7 @@ struct AppStateRig {
             .settings_writer = writer,
             .catalogs = store,
             .map_cache_dir = map_cache_dir,
+            .tile_cache_clearer = clearer,
             .network = *fake.network,
             .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
             .usgs_key_step = std::move(key_step),
@@ -208,6 +210,7 @@ struct AppStateRig {
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;
+  mov::test::FakeTileCacheClearer clearer;
   /// Never released: the zone menu stays the system zone alone.
   const mov::test::FakeZones zones{{"UTC"}};
   mov::test::providers::FakeNetwork fake;

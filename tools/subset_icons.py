@@ -16,8 +16,13 @@ Inputs (docs/gui-design.md §6.3, §7):
 Outputs (committed; rerun after editing an input):
 
     src/ui/qml/design/fonts/MaterialSymbolsRounded.ttf  the subset, with the
-        FILL, GRAD, opsz and wght axes and the filled glyphs FILL 1 selects
-    src/ui/qml/design/Icons.qml          the Icons singleton: name -> codepoint
+        FILL, GRAD, opsz and wght axes and the filled glyphs FILL 1 selects;
+        each filled glyph also has a codepoint of its own, FILLED_OFFSET past
+        its icon's, so a filled icon does not depend on the text shaper
+        applying GSUB FeatureVariations (Qt applies the axis to the outlines
+        but not the substitution)
+    src/ui/qml/design/Icons.qml          the Icons singleton: name -> codepoint,
+        and `filledGlyphs`: codepoint -> its filled glyph's codepoint
     packaging/licenses/fonts/MaterialSymbols-Apache-2.0.txt
         the notice: what was changed and from which commit (Apache-2.0 §4(b)),
         then upstream's LICENSE
@@ -92,6 +97,12 @@ AXES = ("FILL", "GRAD", "opsz", "wght")
 # FILL 1 swaps in the filled glyphs through rclt's FeatureVariations; rlig
 # (ligatures from icon names) is dropped, as the QML addresses codepoints.
 LAYOUT_FEATURES = ["rclt"]
+# A filled glyph's codepoint: its icon's plus this, in Supplementary Private
+# Use Area-A (U+F0000 to U+FFFFD), which no icon of the font uses.
+FILLED_OFFSET = 0xF0000
+# The FeatureVariations condition that selects the filled glyphs: FILL at
+# its top (upstream's range starts at 0.99).
+FILLED_MIN = 0.98
 # The largest upstream file, Inter's release archive, is about 34 MB; anything
 # far larger is not what was pinned.
 MAX_DOWNLOAD = 64 * 1024 * 1024
@@ -498,10 +509,73 @@ def family_name(font: TTFont) -> str:
     return family
 
 
+def filled_substitutions(font: TTFont) -> dict[str, str]:
+    """
+    Return glyph -> filled glyph, from the FILL feature variations.
+
+    They are the single substitutions of the FeatureVariations records whose
+    only condition is FILL at its top.
+    """
+    gsub = font["GSUB"].table
+    axes = [axis.axisTag for axis in font["fvar"].axes]
+    variations = getattr(gsub, "FeatureVariations", None)
+    if variations is None:
+        message = "the subset has no GSUB FeatureVariations for FILL"
+        raise Failure(message)
+    lookups: list[int] = []
+    for record in variations.FeatureVariationRecord:
+        conditions = record.ConditionSet.ConditionTable
+        if (
+            len(conditions) == 1
+            and axes[conditions[0].AxisIndex] == "FILL"
+            and (conditions[0].FilterRangeMinValue >= FILLED_MIN)
+        ):
+            for substitution in record.FeatureTableSubstitution.SubstitutionRecord:
+                lookups.extend(substitution.Feature.LookupListIndex)
+    mapping: dict[str, str] = {}
+    for index in lookups:
+        lookup = gsub.LookupList.Lookup[index]
+        for table in lookup.SubTable:
+            single = table.ExtSubTable if lookup.LookupType == 7 else table
+            if not hasattr(single, "mapping"):
+                message = f"GSUB lookup {index} for FILL is not a single substitution"
+                raise Failure(message)
+            mapping.update(single.mapping)
+    return mapping
+
+
+def add_filled_codepoints(font: TTFont, names: dict[str, int]) -> dict[int, int]:
+    """
+    Give each icon's filled glyph a codepoint of its own.
+
+    It is FILLED_OFFSET past the icon's, in a format 12 cmap beside the BMP
+    one. Returns icon -> filled codepoint, for the icons that have a filled
+    glyph.
+    """
+    from fontTools.ttLib.tables._c_m_a_p import CmapSubtable  # noqa: PLC0415
+
+    cmap = font.getBestCmap()
+    to_filled = filled_substitutions(font)
+    filled = {
+        cp: cp + FILLED_OFFSET for cp in sorted(names.values()) if cmap[cp] in to_filled
+    }
+    full = dict(cmap)
+    full.update({filled[cp]: to_filled[cmap[cp]] for cp in filled})
+    table = CmapSubtable.newSubtable(12)
+    table.platformID, table.platEncID, table.language = 3, 10, 0
+    table.cmap = full
+    font["cmap"].tables = [t for t in font["cmap"].tables if t.format != 12] + [table]
+    return filled
+
+
 def make_subset(
     font_data: bytes, names: dict[str, int], upstream: Upstream
-) -> tuple[bytes, str]:
-    """Return the subset font's bytes and its family name."""
+) -> tuple[bytes, str, dict[int, int]]:
+    """
+    Return the subset font's bytes and family name, and the filled codepoints.
+
+    The filled codepoints are add_filled_codepoints' map.
+    """
     # pyftsubset's own steps, with its defaults but for the layout features.
     options = subset.Options()
     options.layout_features = LAYOUT_FEATURES
@@ -517,6 +591,7 @@ def make_subset(
     if missing:
         message = f"the upstream font lacks the glyphs of {', '.join(missing)}"
         raise Failure(message)
+    filled = add_filled_codepoints(font, names)
     # Apache-2.0 §4(b): the modified file says it was modified.
     font["name"].setName(
         f"Subset of {family_name(font)} from google/material-design-icons "
@@ -528,7 +603,7 @@ def make_subset(
     )
     out = io.BytesIO()
     subset.save_font(font, out, options)
-    return out.getvalue(), family_name(font)
+    return out.getvalue(), family_name(font), filled
 
 
 def qml_string(codepoint: int) -> str:
@@ -543,11 +618,15 @@ def qml_string(codepoint: int) -> str:
     )
 
 
-def icons_qml(names: dict[str, int], family: str) -> bytes:
+def icons_qml(names: dict[str, int], family: str, filled: dict[int, int]) -> bytes:
     # No comment line may start with "qmllint": qmllint reads it as a directive.
     properties = "\n".join(
         f"    readonly property string {name}: {qml_string(cp)}"
         for name, cp in names.items()
+    )
+    filled_rows = ",\n".join(
+        f"            {qml_string(cp)}: {qml_string(filled[cp])}"
+        for cp in sorted(filled)
     )
     return f"""\
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -563,6 +642,11 @@ import QtQml
 
 QtObject {{
     readonly property string fontFamily: {json.dumps(family)}
+    // Each icon's filled glyph (FILL 1), at a codepoint of its own: Icon
+    // shows it when filled, so no shaping step is needed to fill an icon.
+    readonly property var filledGlyphs: ({{
+{filled_rows}
+        }})
 
 {properties}
 }}
@@ -581,7 +665,8 @@ from https://github.com/google/material-design-icons at commit
 {upstream.commit}.
 The modification: tools/subset_icons.py, in MetOceanViewer's source, subsets
 the font to the icons the application uses, keeping its FILL, GRAD, opsz and
-wght axes, and adds a description to its name table.
+wght axes, gives each filled glyph a codepoint of its own, and adds a
+description to its name table.
 
 {copyright_line}
 Licensed under the Apache License, Version 2.0, reproduced below from the
@@ -613,10 +698,10 @@ def outputs(root: Path, cache: Path) -> dict[Path, bytes]:
         message = f"{upstream.codepoints}: {error}"
         raise Failure(message) from error
     names = read_names(root, codepoints)
-    subset_data, family = make_subset(font_data, names, upstream)
+    subset_data, family, filled = make_subset(font_data, names, upstream)
     return {
         FONTS / upstream.subset: subset_data,
-        ICONS_QML: icons_qml(names, family),
+        ICONS_QML: icons_qml(names, family, filled),
         ICON_NOTICE: icon_notice(upstream, font_data, license_data),
     }
 

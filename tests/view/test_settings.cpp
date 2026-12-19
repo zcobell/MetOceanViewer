@@ -291,7 +291,7 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"state/favorites", ""},
                         {"state/firstRunDismissed", "false"},
                         {"state/recents", ""},
-                        {"state/tileCacheClearPending", "false"},
+                        {"state/sidePanelOpen", "false"},
                         {"state/updates/checked", ""},
                         {"state/updates/etag", ""},
                         {"state/updates/latest", ""},
@@ -670,19 +670,34 @@ TEST_CASE("a bad update record value is reported and dropped",
   CHECK_FALSE(orphan.latest);
 }
 
-TEST_CASE("the tile cache's Clear is remembered until the next start",
+TEST_CASE("the side panel's open state is remembered, closed at first",
           "[view][settings]") {
-  CHECK_FALSE(UserSettings{}.remembered.tile_cache_clear_pending);
-  UserSettings marked;
-  marked.remembered.tile_cache_clear_pending = true;
-  const SettingsEntries entries = serialize_user_settings(marked);
-  CHECK(entries.at("state/tileCacheClearPending") == "true");
-  CHECK(parse_user_settings(entries).settings == marked);
+  CHECK_FALSE(UserSettings{}.remembered.side_panel_open);
+  UserSettings open;
+  open.remembered.side_panel_open = true;
+  const SettingsEntries entries = serialize_user_settings(open);
+  CHECK(entries.at("state/sidePanelOpen") == "true");
+  CHECK(parse_user_settings(entries).settings == open);
   const ParsedSettings bad =
-      parse_user_settings({{"state/tileCacheClearPending", "1"}});
-  CHECK_FALSE(bad.settings.remembered.tile_cache_clear_pending);
-  CHECK(bad.problems == std::vector{rejected("state/tileCacheClearPending", "1",
+      parse_user_settings({{"state/sidePanelOpen", "1"}});
+  CHECK_FALSE(bad.settings.remembered.side_panel_open);
+  CHECK(bad.problems == std::vector{rejected("state/sidePanelOpen", "1",
                                              ValueFault::unreadable)});
+}
+
+TEST_CASE("G12's Clear mark is a retired key: ignored, never written",
+          "[view][settings][migration]") {
+  CHECK(std::ranges::contains(retired_setting_keys,
+                              std::string_view{"state/tileCacheClearPending"}));
+  for (const std::string_view value : {"true", "false", "1"}) {
+    const ParsedSettings parsed = parse_user_settings(
+        {{"state/tileCacheClearPending", std::string{value}}});
+    CHECK(parsed.settings == UserSettings{});
+    CHECK(parsed.problems.empty());
+  }
+  for (const std::string_view key : retired_setting_keys) {
+    CHECK_FALSE(serialize_user_settings({}).contains(std::string{key}));
+  }
 }
 
 TEST_CASE("the tile cache picker lists the presets and the size in use",

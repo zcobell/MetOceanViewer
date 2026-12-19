@@ -3,14 +3,16 @@
 
 // The Settings dialog's own values (mov/app/settings_page.hpp;
 // docs/gui-design.md §4.10, §5.1): each menu's rows and choice, written to
-// the settings; and the tile cache's Clear, which takes effect at the next
-// start (clear_marked_tile_cache, run as AppServices reads the file).
+// the settings; and the tile cache's Clear, which empties the map's cache at
+// once through a TileCacheClearer (decision 103; ui's is tested in
+// tests/ui/test_tile_cache_clearer.cpp).
 
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -18,6 +20,7 @@
 #include <optional>
 #include <string>
 
+#include "fake_tile_cache_clearer.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/map_settings.hpp"
@@ -46,7 +49,8 @@ struct Rig {
   mov::app::SettingsStore settings;
   mov::app::Appearance appearance{settings};
   mov::app::MapSettings map{settings, appearance, dir / "map"};
-  SettingsPage page{settings, map, zones};
+  mov::test::FakeTileCacheClearer clearer;
+  SettingsPage page{settings, map, zones, clearer};
 
   [[nodiscard]] const view::Preferences& preferences() const {
     return settings.current().preferences;
@@ -152,50 +156,46 @@ TEST_CASE("the tile cache's size is one of the presets, or the size in use",
   CHECK(by_hand.page.tileCacheIndex() == 1);
 }
 
-TEST_CASE("the tile cache's Clear waits for the next start",
+TEST_CASE("the tile cache's Clear empties the map's cache at once",
           "[app][settings_page]") {
   Rig rig;
-  const std::filesystem::path db = fill_tile_cache(rig.dir / "map");
-  CHECK_FALSE(rig.page.tileCacheClearPending());
+  int changed = 0;
+  QObject::connect(&rig.page, &SettingsPage::tileCacheClearChanged,
+                   [&changed] { ++changed; });
+  CHECK(rig.page.tileCacheClear() == SettingsPage::TileCacheClear::Idle);
   rig.page.clearTileCache();
-  CHECK(rig.page.tileCacheClearPending());
-  CHECK(rig.settings.current().remembered.tile_cache_clear_pending);
-  // Not now: the map has the cache open.
-  CHECK(std::filesystem::exists(db));
+  CHECK(rig.page.tileCacheClear() == SettingsPage::TileCacheClear::Clearing);
+  // The map's own cache: the plugin's directory and size.
+  REQUIRE(rig.clearer.asked.size() == 1);
+  CHECK(rig.clearer.asked[0].directory == rig.map.tileCacheDirectory());
+  CHECK(QString::number(rig.clearer.asked[0].bytes) == rig.map.tileCacheSize());
+  // A second Clear while one runs asks nothing more.
+  rig.page.clearTileCache();
+  CHECK(rig.clearer.asked.size() == 1);
+  SECTION("done") {
+    REQUIRE(rig.clearer.finish());
+    CHECK(rig.page.tileCacheClear() == SettingsPage::TileCacheClear::Cleared);
+    // Cleared again: asked again.
+    rig.page.clearTileCache();
+    CHECK(rig.clearer.asked.size() == 2);
+    CHECK(changed == 3);
+  }
+  SECTION("failed") {
+    REQUIRE(rig.clearer.finish(std::unexpected{mov::app::TileCacheClearFailure{
+        .reason = QStringLiteral("database is locked")}}));
+    CHECK(rig.page.tileCacheClear() == SettingsPage::TileCacheClear::Failed);
+    CHECK(changed == 2);
+  }
+  // Nothing is left for the next start.
+  CHECK(rig.settings.current() == view::UserSettings{});
 }
 
-TEST_CASE("a start clears a marked tile cache and the mark",
-          "[app][settings_page]") {
-  const mov::test::ScratchDir dir;
-  const std::filesystem::path db = fill_tile_cache(dir / "map");
-  view::UserSettings marked;
-  SECTION("not marked: kept") {
-    const auto out = mov::app::clear_marked_tile_cache(marked, dir / "map");
-    CHECK(out == marked);
-    CHECK(std::filesystem::exists(db));
-  }
-  SECTION("marked: removed, and the mark with it") {
-    marked.remembered.tile_cache_clear_pending = true;
-    const auto out = mov::app::clear_marked_tile_cache(marked, dir / "map");
-    CHECK_FALSE(out.remembered.tile_cache_clear_pending);
-    CHECK_FALSE(std::filesystem::exists(mov::app::tile_cache_dir(dir / "map")));
-    // Only the tile cache: the map's directory stays.
-    CHECK(std::filesystem::exists(dir / "map"));
-  }
-  SECTION("marked, nothing there: the mark goes") {
-    marked.remembered.tile_cache_clear_pending = true;
-    const auto out =
-        mov::app::clear_marked_tile_cache(marked, dir / "elsewhere");
-    CHECK_FALSE(out.remembered.tile_cache_clear_pending);
-  }
-}
-
-TEST_CASE("AppServices clears a marked tile cache as it starts",
-          "[app][settings_page]") {
+TEST_CASE("a start ignores G12's leftover Clear mark",
+          "[app][settings_page][migration]") {
   const mov::test::ScratchDir dir;
   const std::filesystem::path db = fill_tile_cache(dir / "map");
   std::ofstream{dir / "settings.ini"}
-      << "[state]\ntileCacheClearPending=true\n";
+      << "[state]\ntileCacheClearPending=true\nfirstRunDismissed=true\n";
   auto options = mov::app::AppServicesOptions::in_directory(dir.path());
   options.transport = [] {
     return std::make_unique<mov::test::providers::FakeTransport>(
@@ -208,16 +208,22 @@ TEST_CASE("AppServices clears a marked tile cache as it starts",
     std::ifstream file{dir / "settings.ini"};
     return std::string{std::istreambuf_iterator<char>{file}, {}};
   };
-  mov::app::AppServices services{std::move(options)};
-  CHECK_FALSE(std::filesystem::exists(db));
-  CHECK_FALSE(
-      services.settings_store().current().remembered.tile_cache_clear_pending);
-  // The mark leaves the file at once, not at quit: a crash now does not
-  // clear the cache again at the next start.
-  CHECK(mov::test::drive_until(
-      [&file_text] {
-        return file_text().find("tileCacheClearPending=false") !=
-               std::string::npos;
-      },
-      10s));
+  {
+    mov::app::AppServices services{std::move(options)};
+    CHECK(services.settings_report().clean());
+    CHECK(services.settings_store().current().remembered.first_run_dismissed);
+    // The cache stays: the mark is no longer a request.
+    CHECK(std::filesystem::exists(db));
+    // The next write takes the key out of the file.
+    services.settings_store().update([](view::UserSettings& settings) {
+      settings.remembered.side_panel_open = true;
+    });
+    CHECK(mov::test::drive_until(
+        [&file_text] {
+          return file_text().find("sidePanelOpen=true") != std::string::npos;
+        },
+        10s));
+  }
+  CHECK(file_text().find("tileCacheClearPending") == std::string::npos);
+  CHECK(std::filesystem::exists(db));
 }

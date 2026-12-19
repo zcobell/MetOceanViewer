@@ -352,7 +352,8 @@ TEST_CASE("each outcome's state and its words", "[app][details]") {
     Rig rig{answer, false};
     rig.select(pensacola());
     CHECK(rig.details.kind() == Details::Kind::Unlisted);
-    CHECK(rig.details.messageTitle() == QStringLiteral("Station list loading"));
+    CHECK(rig.details.messageTitle() ==
+          QStringLiteral("The NOAA CO-OPS station list is still loading."));
     CHECK_FALSE(rig.details.canRetry());
     // No catalog: the id names the station.
     CHECK(rig.details.stationName() == QStringLiteral("8729840"));
@@ -377,7 +378,10 @@ TEST_CASE("each outcome's state and its words", "[app][details]") {
     REQUIRE(rig.settle());
     CHECK(rig.details.kind() == Details::Kind::Failed);
     CHECK(rig.details.canRetry());
-    CHECK_FALSE(rig.details.messageTitle().isEmpty());
+    // Plain words first; the account behind the disclosure.
+    CHECK(rig.details.messageTitle() ==
+          QStringLiteral("NOAA CO-OPS couldn't provide this data."));
+    CHECK_FALSE(rig.details.messageDetails().isEmpty());
     CHECK(rig.details.series()->rowCount({}) == 0);
     refuse = false;
     rig.details.retry();
@@ -394,7 +398,8 @@ TEST_CASE("each outcome's state and its words", "[app][details]") {
     CHECK(rig.details.progressText() == QStringLiteral("Starting"));
     rig.time.advance(mov::app::SelectionFetch::stall_timeout);
     CHECK(rig.details.kind() == Details::Kind::Stalled);
-    CHECK(rig.details.messageTitle() == QStringLiteral("The fetch stalled"));
+    CHECK(rig.details.messageTitle() ==
+          QStringLiteral("NDBC stopped sending data."));
     CHECK(rig.details.canRetry());
   }
   SECTION("Cancel without data shown before: Cancelled") {
@@ -402,7 +407,7 @@ TEST_CASE("each outcome's state and its words", "[app][details]") {
     rig.select(buoy());
     rig.details.cancel();
     CHECK(rig.details.kind() == Details::Kind::Cancelled);
-    CHECK(rig.details.messageTitle() == QStringLiteral("Fetch cancelled"));
+    CHECK(rig.details.messageTitle() == QStringLiteral("Download stopped."));
     CHECK(rig.details.canRetry());
   }
 }

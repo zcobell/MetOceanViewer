@@ -133,6 +133,17 @@ mov_git(tile-spec-deps -C vendor/maplibre-native/vendor/maplibre-tile-spec
 # building the tests.
 vcpkg_replace_string("${SOURCE_PATH}/CMakeLists.txt" "add_subdirectory(test)" "")
 
+# QMapLibre::movClearAmbientCache (mov_ambient_cache.hpp, beside this file):
+# Settings › Map's Clear empties the running map's tile cache (decision 103)
+# through MapLibre's DatabaseFileSource, which QMapLibre does not export.
+file(
+    COPY "${CMAKE_CURRENT_LIST_DIR}/mov_ambient_cache.cpp" "${CMAKE_CURRENT_LIST_DIR}/mov_ambient_cache.hpp"
+    DESTINATION "${SOURCE_PATH}/src/core"
+)
+vcpkg_replace_string("${SOURCE_PATH}/src/core/CMakeLists.txt" "        map.cpp map_p.hpp\n"
+                     "        map.cpp map_p.hpp\n        mov_ambient_cache.cpp mov_ambient_cache.hpp\n"
+)
+
 if(VCPKG_TARGET_IS_OSX)
     # Qt Quick renders through Metal on macOS; OpenGL is deprecated there.
     set(renderer -DMLN_WITH_METAL=ON)
@@ -180,6 +191,7 @@ mov_qt_version_of("${used_qt6_dir}" used_qt_version)
 
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup(PACKAGE_NAME QMapLibre CONFIG_PATH lib/cmake/QMapLibre)
+file(INSTALL "${SOURCE_PATH}/src/core/mov_ambient_cache.hpp" DESTINATION "${CURRENT_PACKAGES_DIR}/include/QMapLibre")
 
 file(
     WRITE "${CURRENT_PACKAGES_DIR}/share/QMapLibre/mov-qt-version.cmake"

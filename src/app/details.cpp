@@ -19,9 +19,9 @@
 #include <utility>
 #include <variant>
 
+#include "mov/app/details_words.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/message.hpp"
-#include "mov/app/to_message.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
@@ -47,28 +47,6 @@ namespace {
       .arg(at.lat() < 0 ? QLatin1Char('S') : QLatin1Char('N'))
       .arg(std::abs(at.lon()), 0, 'f', 3)
       .arg(at.lon() < 0 ? QLatin1Char('W') : QLatin1Char('E'));
-}
-
-/// Why a CO-OPS station has no menus, for the panel.
-[[nodiscard]] Message unlisted_message(view::UnlistedReason reason) {
-  switch (reason) {
-    case view::UnlistedReason::no_catalog:
-      return {.title = QStringLiteral("Station list loading"),
-              .body = QStringLiteral("This station's data can be fetched once "
-                                     "the NOAA CO-OPS station list is loaded."),
-              .details = {}};
-    case view::UnlistedReason::not_in_catalog:
-      return {.title = QStringLiteral("Not in the station list"),
-              .body = QStringLiteral("The NOAA CO-OPS station list does not "
-                                     "include this station."),
-              .details = {}};
-    case view::UnlistedReason::offers_nothing:
-      break;
-  }
-  return {
-      .title = QStringLiteral("No data offered"),
-      .body = QStringLiteral("NOAA CO-OPS offers no data for this station."),
-      .details = {}};
 }
 
 }  // namespace
@@ -319,6 +297,7 @@ QString Details::progressText() const {
 }
 
 std::optional<Message> Details::message() const {
+  const QString provider = providerName();
   return std::visit(
       core::Overloaded{
           [](const Empty&) -> std::optional<Message> {
@@ -328,25 +307,20 @@ std::optional<Message> Details::message() const {
                 .details = {}};
           },
           [](const Unlisted& u) -> std::optional<Message> {
-            return unlisted_message(u.station.reason);
+            return unlisted_words(u.station.reason);
           },
-          [](const NotOffered& n) -> std::optional<Message> {
-            return to_message(n.problem);
+          [&provider](const NotOffered& n) -> std::optional<Message> {
+            return not_offered_words(n.problem, provider);
           },
-          [](const Failed& f) -> std::optional<Message> {
-            return to_message(f.failure);
+          [&provider](const Failed& f) -> std::optional<Message> {
+            return failure_words(f.failure, provider);
           },
-          [](const Stalled&) -> std::optional<Message> {
-            return Message{
-                .title = QStringLiteral("The fetch stalled"),
-                .body = QStringLiteral(
-                    "No data arrived for two minutes, so the fetch was "
-                    "stopped."),
-                .details = {}};
+          [&provider](const Stalled&) -> std::optional<Message> {
+            return stalled_words(provider);
           },
           [](const Cancelled&) -> std::optional<Message> {
-            return Message{.title = QStringLiteral("Fetch cancelled"),
-                           .body = QStringLiteral("The data were not fetched."),
+            return Message{.title = QStringLiteral("Download stopped."),
+                           .body = QStringLiteral("Retry to fetch the data."),
                            .details = {}};
           },
           [](const auto&) -> std::optional<Message> { return std::nullopt; }},

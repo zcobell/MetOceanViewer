@@ -18,6 +18,7 @@ mov_add_test(
         test_catalog_startup.cpp
         test_clock.cpp
         test_details.cpp
+        test_details_words.cpp
         test_first_run.cpp
         test_geo_point.cpp
         test_map_camera.cpp
@@ -36,6 +37,7 @@ mov_add_test(
         test_selection_fetch.cpp
         test_settings.cpp
         test_settings_page.cpp
+        test_side_panel_state.cpp
         test_station_layers.cpp
         test_station_search.cpp
         test_timer.cpp

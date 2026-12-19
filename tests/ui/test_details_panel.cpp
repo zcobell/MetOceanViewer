@@ -227,7 +227,7 @@ TEST_CASE("Details while loading: progress and Cancel, then Retry",
   CHECK(rig.details.kind() == Details::Kind::Cancelled);
   CHECK(shown(harness, "detailsMessage"));
   CHECK(text_of(harness, "detailsMessageTitle") ==
-        QStringLiteral("Fetch cancelled"));
+        QStringLiteral("Download stopped."));
   REQUIRE(shown(harness, "detailsRetryButton"));
 
   harness.click(*mov::test::item_named(harness, "detailsRetryButton"));
@@ -244,7 +244,7 @@ TEST_CASE("Details' messages: a station without a list offers no Retry",
   rig.select_pensacola();
   REQUIRE(rig.details.kind() == Details::Kind::Unlisted);
   CHECK(text_of(harness, "detailsMessageTitle") ==
-        QStringLiteral("Station list loading"));
+        QStringLiteral("The NOAA CO-OPS station list is still loading."));
   CHECK_FALSE(shown(harness, "detailsRetryButton"));
   // No catalog: the id names the station.
   CHECK(text_of(harness, "detailsStationName") == QStringLiteral("8729840"));

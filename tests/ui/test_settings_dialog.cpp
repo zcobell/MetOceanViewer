@@ -24,6 +24,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/release_check.hpp"
+#include "mov/app/settings_page.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -112,12 +113,19 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
     click_laid_out(rig.harness, *item_named(rig.harness, "updatesToggle"));
     CHECK_FALSE(check->enabled());
   }
-  SECTION("the tile cache's Clear: marked for the next start") {
+  SECTION("the tile cache's Clear: at once, and says when it is done") {
+    using Clear = mov::app::SettingsPage::TileCacheClear;
+    const mov::app::SettingsPage& page = *rig.state().settingsPage();
     open_at(*dialog, "map");
     QQuickItem* const clear = item_named(rig.harness, "clearTileCacheButton");
     click_laid_out(rig.harness, *clear);
-    CHECK(rig.state().settingsPage()->tileCacheClearPending());
+    CHECK(page.tileCacheClear() == Clear::Clearing);
     CHECK_FALSE(clear->isEnabled());
+    REQUIRE(mov::test::drive_until(
+        [&page] { return page.tileCacheClear() == Clear::Cleared; }, 30s));
+    CHECK(clear->isEnabled());
+    CHECK(rig.harness.accessibility_tree().contains(
+        QStringLiteral("The tile cache was cleared.")));
   }
   SECTION("the theme") {
     open_at(*dialog, "appearance");

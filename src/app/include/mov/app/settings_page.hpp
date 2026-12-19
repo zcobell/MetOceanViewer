@@ -5,10 +5,12 @@
 
 #include <QObject>
 #include <QStringList>
+#include <cstdint>
 #include <vector>
 
 #include "mov/app/map_settings.hpp"
 #include "mov/app/settings_store.hpp"
+#include "mov/app/tile_cache_clearer.hpp"
 #include "mov/app/zone_source.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/settings.hpp"
@@ -24,10 +26,10 @@ namespace mov::app {
 ///
 /// - The basemap is MapSettings::choose (row 0 follows the theme; then
 ///   view::basemap_table's rows).
-/// - The tile cache's size and Clear take effect at the next start
-///   (decisions 86, 98): the map reads its size when it is made, and the
-///   start clears a marked cache before the map opens it
-///   (clear_marked_tile_cache).
+/// - The tile cache's size takes effect at the next start (decisions 86,
+///   98): the map reads it when it is made. Clear empties the running
+///   map's cache at once (decision 103) through a TileCacheClearer, and
+///   tileCacheClear tells how that went.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type
 /// `SettingsPage`. Not final: QML's registration derives from it.
@@ -49,14 +51,20 @@ class SettingsPage : public QObject {
   Q_PROPERTY(
       QStringList tileCacheNames READ tileCacheNames NOTIFY changed FINAL)
   Q_PROPERTY(int tileCacheIndex READ tileCacheIndex NOTIFY changed FINAL)
-  /// Clear was chosen: the next start clears the tile cache.
-  Q_PROPERTY(bool tileCacheClearPending READ tileCacheClearPending NOTIFY
-                 changed FINAL)
+  /// Where the last Clear is (TileCacheClear).
+  Q_PROPERTY(TileCacheClear tileCacheClear READ tileCacheClear NOTIFY
+                 tileCacheClearChanged FINAL)
 
  public:
+  /// The tile cache's Clear: none asked yet (`Idle`), running, or its
+  /// outcome. A Clear while one runs is ignored.
+  enum class TileCacheClear : std::uint8_t { Idle, Clearing, Cleared, Failed };
+  Q_ENUM(TileCacheClear)
+
   /// Each reference outlives this object.
   SettingsPage(SettingsStore& settings, MapSettings& map,
-               const ZoneSource& zones, QObject* parent = nullptr);
+               const ZoneSource& zones, TileCacheClearer& clearer,
+               QObject* parent = nullptr);
   SettingsPage(const SettingsPage&) = delete;
   SettingsPage& operator=(const SettingsPage&) = delete;
   SettingsPage(SettingsPage&&) = delete;
@@ -71,28 +79,35 @@ class SettingsPage : public QObject {
   [[nodiscard]] int basemapIndex() const;
   [[nodiscard]] QStringList tileCacheNames() const;
   [[nodiscard]] int tileCacheIndex() const;
-  [[nodiscard]] bool tileCacheClearPending() const;
+  [[nodiscard]] TileCacheClear tileCacheClear() const noexcept {
+    return clear_;
+  }
 
   /// A row out of range is logged and changes nothing.
   Q_INVOKABLE void chooseUnits(int row);
   Q_INVOKABLE void chooseZone(int row);
   Q_INVOKABLE void chooseBasemap(int row);
   Q_INVOKABLE void chooseTileCache(int row);
-  /// Marks the tile cache to be cleared at the next start.
+  /// Empties the map's tile cache now; tileCacheClear follows it. A
+  /// failure is logged with its reason.
   Q_INVOKABLE void clearTileCache();
 
  Q_SIGNALS:
   void changed();
   void zonesChanged();
+  void tileCacheClearChanged();
 
  private:
   [[nodiscard]] const view::Preferences& preferences() const;
   void install_zones(std::vector<view::DisplayZone> zones);
   void on_settings_changed();
+  void set_clear(TileCacheClear state);
 
   SettingsStore* settings_;
   MapSettings* map_;
   const ZoneSource* zones_;
+  TileCacheClearer* clearer_;
+  TileCacheClear clear_ = TileCacheClear::Idle;
   /// The system zone first; the stored default always in it.
   std::vector<view::DisplayZone> zone_menu_;
 };

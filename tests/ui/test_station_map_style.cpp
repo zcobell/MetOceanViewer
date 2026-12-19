@@ -36,6 +36,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/map/station_style.hpp"
+#include "mov/ui/maplibre_tile_cache.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_layer.hpp"
 
@@ -74,6 +75,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   const std::filesystem::path map_cache_dir = dir / "map";
+  mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::AppState state{
       {.clock = time,
        .timer_source = time,
@@ -83,6 +85,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
        .settings_writer = writer,
        .catalogs = catalogs,
        .map_cache_dir = map_cache_dir,
+       .tile_cache_clearer = clearer,
        .network = network,
        .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
        .usgs_key_step = mov::app::no_usgs_key,

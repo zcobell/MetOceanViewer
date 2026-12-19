@@ -5,13 +5,21 @@
 // docs/gui-design.md §6.4): the checklist; its text is its tooltip and its
 // name.
 
+#include <QColor>
+#include <QImage>
 #include <QObject>
+#include <QPoint>
 #include <QPointF>
 #include <QQuickItem>
+#include <QQuickWindow>
+#include <QRect>
+#include <QRectF>
+#include <QSize>
 #include <QString>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstdlib>
 
 #include "control_checklist.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -219,4 +227,99 @@ TEST_CASE("IconButton is a square control and a large enough target",
   CHECK(first->width() == token(harness, "controlHeight").toDouble());
   CHECK(first->height() == first->width());
   check_target_size(*first);
+}
+
+namespace {
+
+/// Whether `pixel` is (nearly) `background`.
+bool is_background(QColor pixel, QColor background) {
+  constexpr int tolerance = 24;
+  return std::abs(pixel.red() - background.red()) < tolerance and
+         std::abs(pixel.green() - background.green()) < tolerance and
+         std::abs(pixel.blue() - background.blue()) < tolerance;
+}
+
+/// The background pixels in a disc of radius `radius` at the centre of
+/// what `icon` draws (the bounding box of its non-background pixels).
+int background_at_centre(const QImage& frame, const QQuickItem& icon,
+                         QColor background, int radius) {
+  const qreal ratio = frame.devicePixelRatio();
+  const QRect area =
+      icon.mapRectToScene(QRectF{0, 0, icon.width(), icon.height()})
+          .toAlignedRect();
+  const QRect pixels{QPoint{static_cast<int>(area.left() * ratio),
+                            static_cast<int>(area.top() * ratio)},
+                     QSize{static_cast<int>(area.width() * ratio),
+                           static_cast<int>(area.height() * ratio)}};
+  QRect drawn;
+  for (int y = pixels.top(); y <= pixels.bottom(); ++y) {
+    for (int x = pixels.left(); x <= pixels.right(); ++x) {
+      if (not is_background(frame.pixelColor(x, y), background)) {
+        drawn |= QRect{x, y, 1, 1};
+      }
+    }
+  }
+  REQUIRE_FALSE(drawn.isEmpty());
+  const QPoint centre = drawn.center();
+  int count = 0;
+  for (int dy = -radius; dy <= radius; ++dy) {
+    for (int dx = -radius; dx <= radius; ++dx) {
+      if (dx * dx + dy * dy <= radius * radius and
+          is_background(frame.pixelColor(centre + QPoint{dx, dy}),
+                        background)) {
+        ++count;
+      }
+    }
+  }
+  return count;
+}
+
+}  // namespace
+
+// G11's filled star showed the outline at FILL 1: Qt applies the axis to
+// the outlines but not the font's GSUB substitution of the solid glyph.
+// Icon now shows the filled glyph's own codepoint (Icons.filledGlyphs).
+TEST_CASE("A filled icon is solid, an outline icon hollow",
+          "[ui][controls][regression]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  Rectangle {
+    anchors.fill: parent
+    color: Tokens.surfaceSolid
+  }
+  Icon {
+    objectName: "filledStar"
+    x: 40
+    y: 40
+    size: 48
+    glyph: Icons.star
+    filled: true
+    color: Tokens.warning
+  }
+  Icon {
+    objectName: "outlineStar"
+    x: 200
+    y: 40
+    size: 48
+    glyph: Icons.star
+    color: Tokens.warning
+  }
+)"));
+  const QQuickItem* const filled = item_named(harness, "filledStar");
+  const QQuickItem* const outline = item_named(harness, "outlineStar");
+  CHECK(filled->property("text").toString() !=
+        outline->property("text").toString());
+  const QColor background = token_color(harness, "surfaceSolid");
+  QImage frame;
+  REQUIRE(drive_until(
+      [&] {
+        frame = harness.window().grabWindow();
+        // Drawn: the background in the corner.
+        return not frame.isNull() and
+               is_background(frame.pixelColor(QPoint{2, 2}), background);
+      },
+      5s));
+  constexpr int radius = 3;
+  CHECK(background_at_centre(frame, *filled, background, radius) == 0);
+  CHECK(background_at_centre(frame, *outline, background, radius) > 0);
 }

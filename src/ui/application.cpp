@@ -43,6 +43,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .settings_writer = services_.settings_writer(),
           .catalogs = services_.catalogs(),
           .map_cache_dir = services_.map_cache_dir(),
+          .tile_cache_clearer = tile_cache_clearer_,
           .network = services_.network(),
           .providers = {.coops = services_.coops(),
                         .usgs = services_.usgs(),

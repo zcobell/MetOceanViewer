@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "mov/view/settings.hpp"
@@ -69,6 +70,10 @@ SettingsRead read_settings_file(const std::filesystem::path& file) {
 std::expected<void, SettingsWriteError> write_settings_file(
     const std::filesystem::path& file, const view::SettingsEntries& entries) {
   QSettings settings{to_qstring(file), QSettings::IniFormat};
+  for (const std::string_view key : view::retired_setting_keys) {
+    settings.remove(
+        QString::fromUtf8(key.data(), static_cast<qsizetype>(key.size())));
+  }
   for (const auto& [key, value] : entries) {
     settings.setValue(QString::fromStdString(key),
                       QString::fromStdString(value));

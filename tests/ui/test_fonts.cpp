@@ -17,6 +17,8 @@
 #include <QString>
 #include <QStringList>
 #include <QUtf8StringView>
+#include <QVariant>
+#include <QVariantMap>
 #include <catch2/catch_test_macros.hpp>
 #include <expected>
 #include <string>
@@ -128,6 +130,17 @@ TEST_CASE("Every icon of the Icons singleton is a glyph of the icon font") {
        ++index) {
     const QMetaProperty property = type->property(index);
     if (std::string_view{property.name()} == "fontFamily") {
+      continue;
+    }
+    if (std::string_view{property.name()} == "filledGlyphs") {
+      // Each filled glyph has its own codepoint in the font (G13a).
+      const QVariantMap filled = property.read(icons).toMap();
+      CHECK_FALSE(filled.isEmpty());
+      for (const QVariant& glyph : filled) {
+        const auto codepoints = glyph.toString().toUcs4();
+        REQUIRE(codepoints.size() == 1);
+        CHECK(metrics.inFontUcs4(codepoints.front()));
+      }
       continue;
     }
     const auto codepoints = property.read(icons).toString().toUcs4();

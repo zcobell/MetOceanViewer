@@ -182,9 +182,9 @@ TEST_CASE(
           "    Button \"Retry\"\n"
           "    Button \"Close\"\n");
     // The model's kinds reach the Toasts as they are.
-    CHECK(item_in(*toasts[0], "kindIcon")->property("text").toString() ==
+    CHECK(item_in(*toasts[0], "kindIcon")->property("glyph").toString() ==
           icon_glyph(harness, "warning"));
-    CHECK(item_in(*toasts[1], "kindIcon")->property("text").toString() ==
+    CHECK(item_in(*toasts[1], "kindIcon")->property("glyph").toString() ==
           icon_glyph(harness, "error"));
   }
 
@@ -245,9 +245,9 @@ TEST_CASE(
     CHECK_FALSE(text_item(*toast, title)->property("truncated").toBool());
     CHECK(toast->width() <= window_width);
   }
-  CHECK(item_in(*toasts[0], "kindIcon")->property("text").toString() ==
+  CHECK(item_in(*toasts[0], "kindIcon")->property("glyph").toString() ==
         icon_glyph(harness, "check_circle"));
-  CHECK(item_in(*toasts[1], "kindIcon")->property("text").toString() ==
+  CHECK(item_in(*toasts[1], "kindIcon")->property("glyph").toString() ==
         icon_glyph(harness, "warning"));
 }
 

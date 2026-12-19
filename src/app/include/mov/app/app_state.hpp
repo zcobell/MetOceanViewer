@@ -28,8 +28,10 @@
 #include "mov/app/settings_page.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
+#include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/tile_cache_clearer.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/app/usgs_key_setting.hpp"
@@ -58,6 +60,8 @@ struct AppStateServices {
   providers::CatalogStore& catalogs;
   /// The map's tile cache and sprites (MapSettings).
   const std::filesystem::path& map_cache_dir;
+  /// Settings › Map's Clear (decision 103): ui's, over MapLibre.
+  TileCacheClearer& tile_cache_clearer;
   /// Given the USGS key whenever one is found (usgs_key_sink).
   providers::Network& network;
   /// The data providers the selection's fetch asks.
@@ -106,6 +110,7 @@ class AppState : public QObject {
   Q_PROPERTY(
       mov::app::SettingsPage* settingsPage READ settingsPage CONSTANT FINAL)
   Q_PROPERTY(mov::app::UsgsKeySetting* usgsKey READ usgsKey CONSTANT FINAL)
+  Q_PROPERTY(mov::app::SidePanelState* sidePanel READ sidePanel CONSTANT FINAL)
 
  public:
   explicit AppState(AppStateServices services);
@@ -143,6 +148,7 @@ class AppState : public QObject {
   [[nodiscard]] ReleaseCheck* releaseCheck() noexcept {
     return &release_check_;
   }
+  [[nodiscard]] SidePanelState* sidePanel() noexcept { return &side_panel_; }
   [[nodiscard]] SettingsPage* settingsPage() noexcept {
     return &settings_page_;
   }
@@ -178,6 +184,7 @@ class AppState : public QObject {
   StationSearch station_search_;
   ReleaseCheck release_check_;
   SettingsPage settings_page_;
+  SidePanelState side_panel_;
   UsgsKeySetting usgs_key_;
 };
 

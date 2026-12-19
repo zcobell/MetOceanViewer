@@ -224,12 +224,10 @@ class MapRig {
     REQUIRE(
         mov::test::drive_until([this] { return window_->isExposed(); }, 5s));
     // The probes look at the map's centre: clear it of the first-run card
-    // and the side panel, which the shell lays over the map.
+    // and the side panel (closed at first), which the shell lays over the
+    // map.
     root_.state().firstRun()->dismiss();
-    auto* const shell =
-        window_->findChild<QQuickItem*>(QStringLiteral("shell"));
-    REQUIRE(shell != nullptr);
-    REQUIRE(shell->setProperty("panelOpen", false));
+    REQUIRE_FALSE(root_.state().sidePanel()->open());
     auto* const map_view =
         window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
     REQUIRE(map_view != nullptr);
