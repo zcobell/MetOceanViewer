@@ -6,6 +6,8 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QObject>
+#include <QString>
+#include <QStringList>
 #include <QtCore/QtLogging>
 #include <cstddef>
 #include <cstdint>
@@ -318,6 +320,64 @@ int CatalogRefresher::progressTotal() const noexcept {
     total += r.progress ? static_cast<int>(r.progress->total) : 0;
   });
   return total;
+}
+
+QStringList CatalogRefresher::statusLines() const {
+  QStringList lines;
+  view::for_each_catalog_provider([this, &lines]<class P>() {
+    constexpr std::string_view label = view::network_label<P>;
+    lines.push_back(QStringLiteral("%1: %2").arg(
+        QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())),
+        refresh_status(this->state<P>())));
+  });
+  return lines;
+}
+
+QString refresh_status(const ProviderRefresh& state) {
+  if (state.running) {
+    if (state.running->phase == RefreshPhase::installing) {
+      return QStringLiteral("Updating the map.");
+    }
+    return state.running->trigger == RefreshTrigger::requested
+               ? QStringLiteral("Refreshing.")
+               : QStringLiteral("Refreshing in the background.");
+  }
+  if (state.last_request == RefreshStart::stopping) {
+    return QStringLiteral("A refresh was stopping; try again.");
+  }
+  if (state.last_request == RefreshStart::no_catalog) {
+    return QStringLiteral("No station list is loaded yet to refresh.");
+  }
+  if (not state.last) {
+    return QStringLiteral("Not refreshed this session.");
+  }
+  return std::visit(
+      core::Overloaded{
+          [](const RefreshAccepted& a) {
+            QString line = QStringLiteral("Updated this session: %1 stations.")
+                               .arg(static_cast<qulonglong>(a.stations));
+            if (a.write_error) {
+              line += QStringLiteral(
+                  " Not saved: the next start uses the "
+                  "old list.");
+            }
+            return line;
+          },
+          [](const RefreshKept& k) {
+            return QStringLiteral("Not updated. ") + to_message(k.problem).body;
+          },
+          [](const RefreshCancelled&) {
+            return QStringLiteral("The last refresh was cancelled.");
+          },
+          [](const RefreshStalled&) {
+            return QStringLiteral(
+                "Not updated: nothing arrived, so the refresh was stopped.");
+          },
+          [](const RefreshLayerFailed&) {
+            return QStringLiteral(
+                "Updated, but shown only from the next start.");
+          }},
+      *state.last);
 }
 
 template RefreshStart CatalogRefresher::refresh<Coops>(RefreshTrigger);

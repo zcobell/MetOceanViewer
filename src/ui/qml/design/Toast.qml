@@ -175,7 +175,10 @@ T.Control {
                         required property int index
 
                         objectName: `action${actionButton.index}`
-                        anchors.verticalCenter: parent.verticalCenter
+                        // Not anchored to the parent: a delegate the
+                        // Repeater removes (the toast acted on) loses its
+                        // parent before it goes.
+                        y: (buttons.height - actionButton.height) / 2
                         // The first action stands out; the others recede.
                         variant: actionButton.index === 0 ? Button.Secondary : Button.Quiet
                         text: actionButton.modelData

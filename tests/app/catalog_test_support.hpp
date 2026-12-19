@@ -26,6 +26,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
+#include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
@@ -37,6 +38,7 @@
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/data_providers.hpp"
+#include "mov/providers/update_check.hpp"
 #include "mov/test/catalogs.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/fixture.hpp"
@@ -200,7 +202,9 @@ struct AppStateRig {
             .map_cache_dir = map_cache_dir,
             .network = *fake.network,
             .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
-            .usgs_key_step = std::move(key_step)})} {}
+            .usgs_key_step = std::move(key_step),
+            .update_check = update_check,
+            .secrets = secrets})} {}
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;
@@ -211,6 +215,9 @@ struct AppStateRig {
   mov::providers::CoopsProvider coops{*fake.network};
   mov::providers::UsgsProvider usgs{*fake.network};
   mov::providers::NdbcProvider ndbc{*fake.network};
+  mov::providers::UpdateCheck update_check{*fake.network};
+  const mov::app::SecretStore secrets{
+      mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   const std::filesystem::path map_cache_dir = dir / "map";
   const mov::app::SettingsReport report{};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};

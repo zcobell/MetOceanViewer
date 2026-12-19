@@ -15,6 +15,14 @@ TEST_CASE("version() and version_number() agree", "[core][version]") {
                                             number.minor_version,
                                             number.patch_version));
   CHECK(mov::core::parse_version(mov::core::version()) == number);
+  CHECK(mov::core::to_string(number) == mov::core::version());
+}
+
+TEST_CASE("to_string writes what parse_version reads", "[core][version]") {
+  const mov::core::VersionNumber number{
+      .major_version = 12, .minor_version = 0, .patch_version = 345};
+  CHECK(mov::core::to_string(number) == "12.0.345");
+  CHECK(mov::core::parse_version(mov::core::to_string(number)) == number);
 }
 
 TEST_CASE("parse_version reads the committed seed corpus",

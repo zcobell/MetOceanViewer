@@ -22,5 +22,5 @@ mov_add_module(
         station_payload.cpp
         usgs_series_menu.cpp
         view_scale.cpp
-    PUBLIC_LINK mov::core mov::io
+    PUBLIC_LINK mov::core mov::io mov::fetch
 )

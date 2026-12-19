@@ -5,16 +5,23 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/core/overloaded.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/version.hpp"
+#include "mov/fetch/spec/wire.hpp"
+#include "mov/io/wire/github.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/display.hpp"
 
@@ -90,7 +97,120 @@ static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
 constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
     .name = "map/tileCacheMiB", .codec = {}};
 
+constexpr SettingKey<bool, Flag> tile_cache_clear_key{
+    .name = "state/tileCacheClearPending", .codec = {}};
+
+// The update check's record (state/updates/*): each key empty for none.
+
+/// A time in UTC as RFC 3339 with milliseconds, "2026-12-19T09:12:00.000Z".
+struct Rfc3339 {
+  [[nodiscard]] static std::expected<core::Time, ValueFault> parse(
+      std::string_view text) noexcept {
+    return core::parse_rfc3339(text).transform_error(
+        [](const core::DateTimeError&) { return ValueFault::unreadable; });
+  }
+  [[nodiscard]] static std::string format(core::Time time) {
+    return std::format("{:%FT%T}Z", time);
+  }
+};
+/// An HTTP entity tag as the server sent it (fetch::EntityTag::make).
+struct EntityTagText {
+  [[nodiscard]] static std::expected<fetch::EntityTag, ValueFault> parse(
+      std::string_view text) {
+    auto tag = fetch::EntityTag::make(text);
+    if (not tag) {
+      return std::unexpected{ValueFault::unreadable};
+    }
+    return *std::move(tag);
+  }
+  [[nodiscard]] static std::string format(const fetch::EntityTag& tag) {
+    return std::string{tag.view()};
+  }
+};
+/// "major.minor.patch" (core::parse_version).
+struct VersionText {
+  [[nodiscard]] static constexpr std::expected<core::VersionNumber, ValueFault>
+  parse(std::string_view text) noexcept {
+    const auto version = core::parse_version(text);
+    if (not version) {
+      return std::unexpected{ValueFault::unreadable};
+    }
+    return *version;
+  }
+  [[nodiscard]] static std::string format(core::VersionNumber version) {
+    return core::to_string(version);
+  }
+};
+/// A release page of the project: what the app may open.
+struct ReleasePage {
+  [[nodiscard]] static std::expected<std::string, ValueFault> parse(
+      std::string_view text) {
+    if (not text.starts_with(io::wire::github::release_page_prefix)) {
+      return std::unexpected{ValueFault::unreadable};
+    }
+    return std::string{text};
+  }
+  [[nodiscard]] static std::string format(const std::string& url) {
+    return url;
+  }
+};
+static_assert(SettingCodec<Rfc3339, core::Time>);
+static_assert(SettingCodec<EntityTagText, fetch::EntityTag>);
+static_assert(SettingCodec<VersionText, core::VersionNumber>);
+static_assert(SettingCodec<ReleasePage, std::string>);
+
+constexpr SettingKey<std::optional<core::Time>, OrEmpty<core::Time, Rfc3339>>
+    update_checked_key{.name = "state/updates/checked", .codec = {}};
+constexpr SettingKey<std::optional<fetch::EntityTag>,
+                     OrEmpty<fetch::EntityTag, EntityTagText>>
+    update_etag_key{.name = "state/updates/etag", .codec = {}};
+constexpr SettingKey<std::optional<core::VersionNumber>,
+                     OrEmpty<core::VersionNumber, VersionText>>
+    update_latest_key{.name = "state/updates/latest", .codec = {}};
+constexpr SettingKey<std::optional<std::string>,
+                     OrEmpty<std::string, ReleasePage>>
+    update_url_key{.name = "state/updates/url", .codec = {}};
+
+/// The record the four keys hold: none without a time; a release only with
+/// both its version and its page; an ETag only with the release it
+/// validated (sent without one, a 304 would confirm a release nobody knows).
+[[nodiscard]] std::optional<UpdateRecord> read_update_record(
+    SettingsReader& reader) {
+  const auto checked =
+      reader.read(update_checked_key, std::optional<core::Time>{});
+  auto etag = reader.read(update_etag_key, std::optional<fetch::EntityTag>{});
+  const auto latest =
+      reader.read(update_latest_key, std::optional<core::VersionNumber>{});
+  auto url = reader.read(update_url_key, std::optional<std::string>{});
+  if (not checked) {
+    return std::nullopt;
+  }
+  std::optional<KnownRelease> release;
+  if (latest and url) {
+    release = KnownRelease{.version = *latest, .url = *std::move(url)};
+  }
+  if (not release) {
+    etag.reset();
+  }
+  return UpdateRecord{
+      .checked = *checked, .etag = std::move(etag), .latest = release};
+}
+
 }  // namespace
+
+std::vector<TileCacheMiB> tile_cache_menu(TileCacheMiB current) {
+  std::vector<TileCacheMiB> menu;
+  menu.reserve(tile_cache_presets_mib.size() + 1);
+  for (const std::int32_t mib : tile_cache_presets_mib) {
+    menu.push_back(*TileCacheMiB::make(mib));
+  }
+  const auto at =
+      std::ranges::lower_bound(menu, current.mib(), {}, &TileCacheMiB::mib);
+  if (at == menu.end() or *at != current) {
+    menu.insert(at, current);
+  }
+  return menu;
+}
 
 ParsedSettings parse_user_settings(const SettingsEntries& entries) {
   SettingsReader reader{entries};
@@ -107,14 +227,22 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
            .basemap = reader.read(basemap_key, defaults.preferences.basemap),
            .tile_cache =
                reader.read(tile_cache_key, defaults.preferences.tile_cache)},
-      .remembered = {.first_run_dismissed =
-                         reader.read(first_run_dismissed_key,
-                                     defaults.remembered.first_run_dismissed)}};
+      .remembered = {
+          .first_run_dismissed = reader.read(
+              first_run_dismissed_key, defaults.remembered.first_run_dismissed),
+          .last_update_check = read_update_record(reader),
+          .tile_cache_clear_pending =
+              reader.read(tile_cache_clear_key,
+                          defaults.remembered.tile_cache_clear_pending)}};
   return ParsedSettings{.settings = settings,
                         .problems = std::move(reader).problems()};
 }
 
 SettingsEntries serialize_user_settings(const UserSettings& settings) {
+  const std::optional<UpdateRecord>& record =
+      settings.remembered.last_update_check;
+  const std::optional<KnownRelease> latest =
+      record.and_then(&UpdateRecord::latest);
   return {
       theme_key.entry(settings.preferences.theme),
       updates_enabled_key.entry(settings.preferences.updates_enabled),
@@ -123,6 +251,14 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       basemap_key.entry(settings.preferences.basemap),
       tile_cache_key.entry(settings.preferences.tile_cache),
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
+      tile_cache_clear_key.entry(settings.remembered.tile_cache_clear_pending),
+      update_checked_key.entry(
+          record.transform([](const UpdateRecord& r) { return r.checked; })),
+      update_etag_key.entry(record.and_then(&UpdateRecord::etag)),
+      update_latest_key.entry(
+          latest.transform([](const KnownRelease& r) { return r.version; })),
+      update_url_key.entry(
+          latest.transform([](const KnownRelease& r) { return r.url; })),
   };
 }
 

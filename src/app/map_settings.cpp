@@ -7,9 +7,11 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QtCore/QtLogging>
 #include <filesystem>
 #include <optional>
 #include <string_view>
+#include <system_error>
 
 #include "mov/app/appearance.hpp"
 #include "mov/app/settings_store.hpp"
@@ -37,6 +39,30 @@ namespace {
 
 }  // namespace
 
+std::filesystem::path tile_cache_dir(const std::filesystem::path& cache_dir) {
+  return cache_dir / "maplibre";
+}
+
+view::UserSettings clear_marked_tile_cache(
+    view::UserSettings settings, const std::filesystem::path& cache_dir) {
+  if (not settings.remembered.tile_cache_clear_pending) {
+    return settings;
+  }
+  const std::filesystem::path dir = tile_cache_dir(cache_dir);
+  std::error_code error;
+  std::filesystem::remove_all(dir, error);
+  if (error) {
+    qWarning(
+        "map: the tile cache %s was not cleared (%s); trying again at "
+        "the next start",
+        qUtf8Printable(qt_path(dir)), error.message().c_str());
+    return settings;
+  }
+  qInfo("map: the tile cache was cleared, as Settings asked");
+  settings.remembered.tile_cache_clear_pending = false;
+  return settings;
+}
+
 MapSettings::MapSettings(SettingsStore& settings, const Appearance& appearance,
                          const std::filesystem::path& cache_dir,
                          QObject* parent)
@@ -44,7 +70,7 @@ MapSettings::MapSettings(SettingsStore& settings, const Appearance& appearance,
       settings_{&settings},
       appearance_{&appearance},
       shown_{resolve(settings, appearance)},
-      tile_cache_dir_{qt_path(cache_dir / "maplibre")},
+      tile_cache_dir_{qt_path(tile_cache_dir(cache_dir))},
       tile_cache_size_{
           QString::number(settings.current().preferences.tile_cache.bytes())},
       sprite_dir_{qt_path(cache_dir / "sprites")} {

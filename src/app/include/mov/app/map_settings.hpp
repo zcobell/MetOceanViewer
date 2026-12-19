@@ -10,8 +10,24 @@
 #include <optional>
 
 #include "mov/view/basemap.hpp"
+#include "mov/view/settings.hpp"
 
 namespace mov::app {
+
+/// The map's tile cache in the map's cache directory `cache_dir`: the
+/// plugin's `maplibre.cache.directory`.
+[[nodiscard]] std::filesystem::path tile_cache_dir(
+    const std::filesystem::path& cache_dir);
+
+/// The startup's step for Settings' Clear (docs/gui-design.md §5.1), run as
+/// the settings are read, before the map exists: when `settings` mark the
+/// tile cache for clearing, removes tile_cache_dir(cache_dir) and returns
+/// the settings without the mark, which the settings writer then saves. A
+/// removal that fails is logged and keeps the mark, so the next start
+/// tries again. A tile cache of a few files, removed before the window
+/// exists, like decision 87's read.
+[[nodiscard]] view::UserSettings clear_marked_tile_cache(
+    view::UserSettings settings, const std::filesystem::path& cache_dir);
 
 class Appearance;
 class SettingsStore;

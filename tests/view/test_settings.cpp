@@ -7,8 +7,10 @@
 // sample keys below stand for the ones each work package adds; when a real
 // key arrives, its rows join the last cases.
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <chrono>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -17,7 +19,11 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/version.hpp"
+#include "mov/fetch/spec/wire.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/settings.hpp"
 
@@ -266,6 +272,11 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"map/basemap", "followTheme"},
                         {"map/tileCacheMiB", "1024"},
                         {"state/firstRunDismissed", "false"},
+                        {"state/tileCacheClearPending", "false"},
+                        {"state/updates/checked", ""},
+                        {"state/updates/etag", ""},
+                        {"state/updates/latest", ""},
+                        {"state/updates/url", ""},
                         {"updates/enabled", "true"}});
   CHECK(parse_user_settings({{"defaults/units", "english"}})
             .settings.preferences.display.units == UnitSystem::english);
@@ -384,4 +395,128 @@ TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {
   CHECK(text.settings.preferences.tile_cache.mib() == 1024);
   CHECK(text.problems == std::vector{rejected("map/tileCacheMiB", "2 GiB",
                                               ValueFault::unreadable)});
+}
+
+namespace {
+
+mov::fetch::EntityTag etag(std::string_view text) {
+  return mov::test::must(mov::fetch::EntityTag::make(text));
+}
+
+constexpr std::string_view release_url =
+    "https://github.com/zcobell/MetOceanViewer/releases/tag/v5.1.0";
+
+UserSettings with_record(std::optional<UpdateRecord> record) {
+  UserSettings settings;
+  settings.remembered.last_update_check = std::move(record);
+  return settings;
+}
+
+}  // namespace
+
+TEST_CASE("the update check's record round-trips under state/updates/",
+          "[view][settings]") {
+  using std::chrono::milliseconds;
+  const mov::core::Time checked{milliseconds{1'797'000'000'123}};
+  const KnownRelease release{
+      .version = {.major_version = 5, .minor_version = 1, .patch_version = 0},
+      .url = std::string{release_url}};
+  const std::array<std::optional<UpdateRecord>, 4> records{
+      std::nullopt,
+      UpdateRecord{
+          .checked = checked, .etag = etag("W/\"abc\""), .latest = release},
+      UpdateRecord{.checked = checked, .etag = std::nullopt, .latest = release},
+      // A time alone. An ETag without its release does not round-trip: it
+      // is dropped (the bad-record case).
+      UpdateRecord{
+          .checked = checked, .etag = std::nullopt, .latest = std::nullopt}};
+  for (const auto& record : records) {
+    const UserSettings settings = with_record(record);
+    const ParsedSettings back =
+        parse_user_settings(serialize_user_settings(settings));
+    CHECK(back.settings == settings);
+    CHECK(back.problems.empty());
+  }
+  const SettingsEntries entries =
+      serialize_user_settings(with_record(records[1]));
+  CHECK(entries.at("state/updates/checked") == "2026-12-11T14:40:00.123Z");
+  CHECK(entries.at("state/updates/etag") == "W/\"abc\"");
+  CHECK(entries.at("state/updates/latest") == "5.1.0");
+  CHECK(entries.at("state/updates/url") == release_url);
+}
+
+TEST_CASE("a bad update record value is reported and dropped",
+          "[view][settings]") {
+  // Not the project's release page: never opened.
+  const ParsedSettings elsewhere = parse_user_settings(
+      {{"state/updates/checked", "2026-12-10T04:00:00Z"},
+       {"state/updates/latest", "5.1.0"},
+       {"state/updates/url", "https://example.com/releases/v5.1.0"}});
+  CHECK_FALSE(
+      mov::test::must(elsewhere.settings.remembered.last_update_check).latest);
+  CHECK(elsewhere.problems ==
+        std::vector{rejected("state/updates/url",
+                             "https://example.com/releases/v5.1.0",
+                             ValueFault::unreadable)});
+  // No time: no record at all, the next start checks again.
+  const ParsedSettings no_time = parse_user_settings(
+      {{"state/updates/checked", "yesterday"}, {"state/updates/latest", "5"}});
+  CHECK_FALSE(no_time.settings.remembered.last_update_check);
+  CHECK(no_time.problems ==
+        std::vector{
+            rejected("state/updates/checked", "yesterday",
+                     ValueFault::unreadable),
+            rejected("state/updates/latest", "5", ValueFault::unreadable)});
+  const ParsedSettings bad_tag =
+      parse_user_settings({{"state/updates/checked", "2026-12-10T04:00:00Z"},
+                           {"state/updates/etag", "has space"}});
+  CHECK_FALSE(
+      mov::test::must(bad_tag.settings.remembered.last_update_check).etag);
+  CHECK(bad_tag.problems ==
+        std::vector{rejected("state/updates/etag", "has space",
+                             ValueFault::unreadable)});
+  // An ETag whose release did not read is dropped with it: sent alone, a
+  // 304 would confirm a release the record does not hold.
+  const ParsedSettings orphan_tag = parse_user_settings(
+      {{"state/updates/checked", "2026-12-10T04:00:00Z"},
+       {"state/updates/etag", "W/\"abc\""},
+       {"state/updates/latest", "5.1.0"},
+       {"state/updates/url", "https://example.com/releases/v5.1.0"}});
+  const auto orphan =
+      mov::test::must(orphan_tag.settings.remembered.last_update_check);
+  CHECK_FALSE(orphan.etag);
+  CHECK_FALSE(orphan.latest);
+}
+
+TEST_CASE("the tile cache's Clear is remembered until the next start",
+          "[view][settings]") {
+  CHECK_FALSE(UserSettings{}.remembered.tile_cache_clear_pending);
+  UserSettings marked;
+  marked.remembered.tile_cache_clear_pending = true;
+  const SettingsEntries entries = serialize_user_settings(marked);
+  CHECK(entries.at("state/tileCacheClearPending") == "true");
+  CHECK(parse_user_settings(entries).settings == marked);
+  const ParsedSettings bad =
+      parse_user_settings({{"state/tileCacheClearPending", "1"}});
+  CHECK_FALSE(bad.settings.remembered.tile_cache_clear_pending);
+  CHECK(bad.problems == std::vector{rejected("state/tileCacheClearPending", "1",
+                                             ValueFault::unreadable)});
+}
+
+TEST_CASE("the tile cache picker lists the presets and the size in use",
+          "[view][settings]") {
+  const auto mibs = [](const std::vector<TileCacheMiB>& menu) {
+    std::vector<std::int32_t> out(menu.size());
+    std::ranges::transform(menu, out.begin(), &TileCacheMiB::mib);
+    return out;
+  };
+  const std::vector<std::int32_t> presets{tile_cache_presets_mib.begin(),
+                                          tile_cache_presets_mib.end()};
+  CHECK(mibs(tile_cache_menu(*TileCacheMiB::make(1024))) == presets);
+  CHECK(mibs(tile_cache_menu(*TileCacheMiB::make(64))) == presets);
+  CHECK(mibs(tile_cache_menu(*TileCacheMiB::make(2047))) == presets);
+  CHECK(mibs(tile_cache_menu(*TileCacheMiB::make(100))) ==
+        std::vector<std::int32_t>{64, 100, 256, 512, 1024, 1536, 2047});
+  CHECK(mibs(tile_cache_menu(*TileCacheMiB::make(2000))) ==
+        std::vector<std::int32_t>{64, 256, 512, 1024, 1536, 2000, 2047});
 }

@@ -12,6 +12,7 @@
 #include "mov/app/settings_toasts.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/core/version.hpp"
 
 namespace mov::app {
 
@@ -37,7 +38,15 @@ AppState::AppState(AppStateServices services)
                            .usgs_key_step = std::move(services.usgs_key_step),
                            .on_usgs_key = usgs_key_sink(services.network)},
                        station_layers_, catalog_refresher_},
-      first_run_{services.settings_store} {
+      first_run_{services.settings_store},
+      release_check_{ReleaseCheckServices{.check = services.update_check,
+                                          .settings = services.settings_store,
+                                          .toasts = notifications_,
+                                          .clock = services.clock,
+                                          .timers = services.timer_source,
+                                          .running = core::version_number()}},
+      settings_page_{services.settings_store, map_settings_, services.zones},
+      usgs_key_{services.secrets, services.network, services.timer_source} {
   if (auto toast = settings_report_toast(services.settings_report)) {
     notifications_.post(*std::move(toast));
   }

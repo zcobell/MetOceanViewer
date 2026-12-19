@@ -105,7 +105,7 @@ class WriterFixture {
   /// `confirmed` defaults to a first run's: the file holds the defaults
   /// as far as the writer knows.
   SettingsWriter& start_writer(
-      std::optional<UserSettings> confirmed = UserSettings{}) {
+      const std::optional<UserSettings>& confirmed = UserSettings{}) {
     return writer.emplace(store, time, file, confirmed);
   }
   void quit() { writer.reset(); }

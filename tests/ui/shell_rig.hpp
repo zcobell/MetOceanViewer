@@ -23,12 +23,15 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <memory>
 #include <utility>
 
 #include "control_checklist.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/application.hpp"
 
@@ -48,8 +51,8 @@ import MetOceanViewer.Design
 Shell {
     id: shell
     property int quits: 0
-    property int documentationRequests: 0
-    property url lastDocumentationUrl
+    property int linkRequests: 0
+    property url lastLink
     property int disabledTriggers: 0
     property int searchTriggers: 0
     property bool withMenuBar: false
@@ -59,9 +62,9 @@ Shell {
     mapBottomInset: 28
     focusFallback: fallback
     onQuitRequested: shell.quits += 1
-    onDocumentationRequested: url => {
-        shell.documentationRequests += 1;
-        shell.lastDocumentationUrl = url;
+    onLinkRequested: link => {
+        shell.linkRequests += 1;
+        shell.lastLink = link;
     }
     Component.onCompleted: {
         for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs", "addData"])
@@ -90,12 +93,36 @@ enum class ShellWindow : std::uint8_t {
   narrowest,
 };
 
+/// What the rig's network answers: every request, by default with a 404
+/// (the update check, the one request the shell can start, is skipped).
+using ShellAnswers =
+    std::function<providers::FakeResponse(const providers::HttpRequest&)>;
+
+[[nodiscard]] inline ShellAnswers not_found() {
+  return [](const providers::HttpRequest&) {
+    return providers::FakeResponse{
+        .what = providers::FakeAnswer{.status = 404, .body = ""}};
+  };
+}
+
+/// `dir`'s options over a FakeTransport answering with `answers`: the
+/// tests never reach the real network.
+[[nodiscard]] inline app::AppServicesOptions shell_options(
+    const std::filesystem::path& dir, ShellAnswers answers) {
+  app::AppServicesOptions options = app::AppServicesOptions::in_directory(dir);
+  options.transport = [answers = std::move(answers)] {
+    return std::make_unique<providers::FakeTransport>(answers);
+  };
+  return options;
+}
+
 /// The composition's objects in `dir` and the Shell over its AppState, in
 /// `size`. The harness goes first, and the shell with it.
 struct ShellRig {
   explicit ShellRig(const std::filesystem::path& dir,
-                    ShellWindow size = ShellWindow::usual)
-      : root{app::AppServicesOptions::in_directory(dir)} {
+                    ShellWindow size = ShellWindow::usual,
+                    ShellAnswers answers = not_found())
+      : root{shell_options(dir, std::move(answers))} {
     static_cast<void>(require_loaded(harness.load_source(
         shell_in_window,
         {{QStringLiteral("appState"),

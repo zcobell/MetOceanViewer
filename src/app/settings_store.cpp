@@ -8,8 +8,8 @@
 
 namespace mov::app {
 
-SettingsStore::SettingsStore(const view::UserSettings& initial, QObject* parent)
-    : QObject{parent}, current_{initial} {}
+SettingsStore::SettingsStore(view::UserSettings initial, QObject* parent)
+    : QObject{parent}, current_{std::move(initial)} {}
 
 SettingsStore::~SettingsStore() = default;
 

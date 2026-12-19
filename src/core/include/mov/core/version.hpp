@@ -7,6 +7,7 @@
 #include <compare>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "mov/core/ascii.hpp"
@@ -29,6 +30,9 @@ struct VersionNumber {
 
 /// The MetOceanViewer version as numbers.
 [[nodiscard]] VersionNumber version_number() noexcept;
+
+/// `version` as "major.minor.patch": what parse_version reads back.
+[[nodiscard]] std::string to_string(VersionNumber version);
 
 namespace detail {
 
