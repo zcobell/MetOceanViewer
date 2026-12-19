@@ -29,10 +29,10 @@
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/test/fake_zones.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
-#include "mov/test/must.hpp"
 
 namespace {
 

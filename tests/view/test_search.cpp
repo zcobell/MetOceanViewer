@@ -43,7 +43,8 @@ view::StationRef ndbc(std::string_view id) {
 /// An NDBC entry: folded as app folds (lower case).
 /// The ref is the NDBC station `ref_id`, or `id` upper-cased.
 view::SearchEntry entry(std::string id, std::string name, core::Location where,
-                        std::string alias = {}, const std::string& ref_id = {}) {
+                        std::string alias = {},
+                        const std::string& ref_id = {}) {
   std::string upper = ref_id.empty() ? id : ref_id;
   for (char& c : upper) {
     c = core::ascii::to_upper(c);

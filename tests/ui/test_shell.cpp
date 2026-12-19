@@ -41,12 +41,12 @@
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/catalogs.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/network_rows.hpp"
 #include "mov/view/station_ref.hpp"
-#include "mov/test/must.hpp"
 #include "shell_rig.hpp"
 
 using namespace mov::test;

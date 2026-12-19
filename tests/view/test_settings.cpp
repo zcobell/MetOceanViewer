@@ -28,7 +28,6 @@
 #include "mov/view/display.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
-#include "mov/test/must.hpp"
 
 namespace {
 

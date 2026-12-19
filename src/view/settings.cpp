@@ -271,8 +271,7 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
               first_run_dismissed_key, defaults.remembered.first_run_dismissed),
           .favorites =
               reader.read_each(favorites_key, defaults.remembered.favorites),
-          .recents =
-              reader.read_each(recents_key, defaults.remembered.recents),
+          .recents = reader.read_each(recents_key, defaults.remembered.recents),
           .last_update_check = read_update_record(reader),
           .tile_cache_clear_pending =
               reader.read(tile_cache_clear_key,

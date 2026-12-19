@@ -12,10 +12,10 @@
 #include <vector>
 
 #include "mov/core/station.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/station_ref.hpp"
-#include "mov/test/must.hpp"
 
 namespace {
 
@@ -48,7 +48,8 @@ TEST_CASE("a saved station reads each catalog provider's token",
 
 TEST_CASE("a saved station's id is brought to its canonical form",
           "[view][saved_station]") {
-  const auto usgs = mov::test::must(view::parse_saved_station("usgs:usgs-01646500"));
+  const auto usgs =
+      mov::test::must(view::parse_saved_station("usgs:usgs-01646500"));
   CHECK(view::format_saved_station(usgs) == "usgs:USGS-01646500");
   const auto ndbc = mov::test::must(view::parse_saved_station("ndbc: burl1 "));
   CHECK(view::format_saved_station(ndbc) == "ndbc:BURL1");
