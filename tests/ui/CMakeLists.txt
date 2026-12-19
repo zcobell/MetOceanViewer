@@ -129,6 +129,7 @@ mov_add_test(
         test_toast_area.cpp
         test_shell.cpp
         test_shell_commands.cpp
+        test_settings_dialog.cpp
         test_toggle.cpp
         test_tool_tip.cpp
         test_station_style.cpp

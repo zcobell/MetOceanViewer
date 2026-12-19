@@ -27,12 +27,15 @@ mov_add_test(
         test_notification_list_model.cpp
         test_query.cpp
         test_refresh_toasts.cpp
+        test_release_check.cpp
         test_secret_store.cpp
         test_selection.cpp
         test_selection_fetch.cpp
         test_settings.cpp
+        test_settings_page.cpp
         test_station_layers.cpp
         test_timer.cpp
+        test_usgs_key_setting.cpp
     LIBRARIES mov::app mov::test_manual_time mov::test_providers Qt6::Core
 )
 mov_enforce_layer(mov_app_tests app)

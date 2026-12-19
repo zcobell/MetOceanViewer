@@ -19,17 +19,22 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/release_check.hpp"
+#include "mov/app/secret_store.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/settings_file.hpp"
+#include "mov/app/settings_page.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/zone_source.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/providers/update_check.hpp"
 
 namespace mov::app {
 
@@ -57,6 +62,10 @@ struct AppStateServices {
   FetchProviders providers;
   /// The startup's key step (usgs_key.hpp).
   UsgsKeyStep usgs_key_step;
+  /// GitHub's latest release (ReleaseCheck).
+  providers::UpdateCheck& update_check;
+  /// The USGS key under Settings › Data sources (UsgsKeySetting).
+  const SecretStore& secrets;
 };
 
 /// What the QML window sees (docs/gui-design.md §4.1): the root window takes
@@ -87,6 +96,11 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::ReleaseCheck* releaseCheck READ releaseCheck CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::SettingsPage* settingsPage READ settingsPage CONSTANT FINAL)
+  Q_PROPERTY(mov::app::UsgsKeySetting* usgsKey READ usgsKey CONSTANT FINAL)
 
  public:
   explicit AppState(AppStateServices services);
@@ -115,6 +129,15 @@ class AppState : public QObject {
     return &catalog_refresher_;
   }
   [[nodiscard]] FirstRun* firstRun() noexcept { return &first_run_; }
+  /// The update check; the composition starts it after the catalogs'
+  /// startup is ready (§4.5 step 3).
+  [[nodiscard]] ReleaseCheck* releaseCheck() noexcept {
+    return &release_check_;
+  }
+  [[nodiscard]] SettingsPage* settingsPage() noexcept {
+    return &settings_page_;
+  }
+  [[nodiscard]] UsgsKeySetting* usgsKey() noexcept { return &usgs_key_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
     return selection_fetch_;
@@ -141,6 +164,9 @@ class AppState : public QObject {
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;
+  ReleaseCheck release_check_;
+  SettingsPage settings_page_;
+  UsgsKeySetting usgs_key_;
 };
 
 }  // namespace mov::app

@@ -67,6 +67,8 @@ class UpdateCheck {
   /// One background exchange, not retried. `request.etag` goes out as
   /// If-None-Match; a 304 comes back as HttpError{304}, and
   /// classify_update turns it and every other failure into an outcome.
+  /// The exchange has no timeout of its own: the caller bounds it and
+  /// cancels the Head (app::ReleaseCheck: release_check_timeout).
   [[nodiscard]] Head<Result<Value>> fetch(Request request = {});
 
  private:

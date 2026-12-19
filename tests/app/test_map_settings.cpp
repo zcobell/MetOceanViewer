@@ -29,7 +29,7 @@ const std::filesystem::path cache_dir = "/scratch/cache";
 
 /// A MapSettings over its own store and Appearance, and its signal count.
 struct Rig {
-  explicit Rig(mov::view::UserSettings initial = {}) : store{initial} {
+  explicit Rig(const mov::view::UserSettings& initial = {}) : store{initial} {
     QObject::connect(&map, &MapSettings::basemapChanged, [this] { ++changes; });
   }
   SettingsStore store;

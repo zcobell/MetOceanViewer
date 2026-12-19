@@ -121,10 +121,10 @@ void MapMarks::update() {
   const QByteArray name = selected_.name.toUtf8();
   QString description = to_qstring(view::map_description(
       layers_.drawn_in_view(),
-      selected_.shown ? std::optional{std::string_view{name.constData(),
-                                                       static_cast<std::size_t>(
-                                                           name.size())}}
-                      : std::nullopt));
+      selected_.shown
+          ? std::optional{std::string_view{
+                name.constData(), static_cast<std::size_t>(name.size())}}
+          : std::nullopt));
   if (description != map_description_) {
     map_description_ = std::move(description);
     Q_EMIT mapDescriptionChanged();

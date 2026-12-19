@@ -23,7 +23,8 @@ import MetOceanViewer.Design
 //   it again. It stays clear of the side panel and of Details: while
 //   Details leaves it no room, it hides (it is not dismissed) until Details
 //   closes.
-// - The About, Settings and Keyboard shortcuts dialogs, and the commands
+// - The About, Settings, release notes and Keyboard shortcuts dialogs, and
+//   the commands
 //   with their keys (ShellActions): what each command does is here.
 //
 // Focus, when what holds it goes away (one rule, four cases): a dismissed
@@ -57,12 +58,29 @@ Item {
 
     // The Quit command: Main.qml quits.
     signal quitRequested
-    // The Documentation command: Main.qml opens `url` in the browser.
-    signal documentationRequested(url url)
+    // A page of the project to open in the browser (Documentation, Settings,
+    // the update toast), only ever from openLink: Main.qml opens it.
+    signal linkRequested(url link)
 
+    // The project's page: every link the shell opens is under it.
+    readonly property url projectUrl: "https://github.com/zcobell/MetOceanViewer"
     // The user documentation (decision 101). For now the project's page;
     // replaceable once the documentation has a site.
-    readonly property url documentationUrl: "https://github.com/zcobell/MetOceanViewer"
+    readonly property url documentationUrl: shell.projectUrl
+
+    // The one way out to the browser: `link` goes to linkRequested if it
+    // is the project's page or under it (https by the prefix); any other
+    // is dropped and logged. Returns whether it went.
+    function openLink(link: url): bool {
+        const text = link.toString();
+        const project = shell.projectUrl.toString();
+        if (text.startsWith("https://") && (text === project || text.startsWith(project + "/"))) {
+            shell.linkRequested(link);
+            return true;
+        }
+        console.info(`Not opened: ${text} is not a page of the project`);
+        return false;
+    }
 
     // Opens Settings at `section` ("" for the first), once the event that
     // asked is handled (see the commands below).
@@ -106,7 +124,7 @@ Item {
         target: shell.actions.documentation
 
         function onTriggered() {
-            shell.documentationRequested(shell.documentationUrl);
+            shell.openLink(shell.documentationUrl);
         }
     }
     Connections {
@@ -114,6 +132,25 @@ Item {
 
         function onTriggered() {
             shell.quitRequested();
+        }
+    }
+    Connections {
+        target: shell.actions.checkForUpdates
+
+        function onTriggered() {
+            shell.appState.releaseCheck.checkNow();
+        }
+    }
+    // The update toast's actions (ReleaseCheck): the notes in a dialog,
+    // once the toast's own event is handled; the page in the browser.
+    Connections {
+        target: shell.appState.releaseCheck
+
+        function onReleaseNotesRequested(title: string, notes: string, link: url) {
+            Qt.callLater(() => releaseNotesDialog.showNotes(title, notes, link));
+        }
+        function onDownloadRequested(link: url) {
+            shell.openLink(link);
         }
     }
     Connections {
@@ -274,6 +311,16 @@ Item {
         id: settingsDialog
 
         objectName: "settingsDialog"
+        appState: shell.appState
+        projectUrl: shell.projectUrl
+        onLinkRequested: link => shell.openLink(link)
+    }
+
+    ReleaseNotesDialog {
+        id: releaseNotesDialog
+
+        objectName: "releaseNotesDialog"
+        onLinkRequested: link => shell.openLink(link)
     }
 
     ShortcutsDialog {
