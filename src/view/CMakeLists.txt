@@ -15,6 +15,7 @@ mov_add_module(
         coops_choice.cpp
         display.cpp
         in_view.cpp
+        map_description.cpp
         pick.cpp
         project_payload.cpp
         query_state.cpp

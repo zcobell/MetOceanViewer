@@ -1869,20 +1869,32 @@ every change, so the first frame has a view (and counts) without a pan.
     right-aligned on the attribution's backdrop, with the distance above it.
   - **Keys** are handled on the `MapView`. Tab gives it the focus (`focusPolicy:
     Qt.TabFocus`), and so does a press on it, through a passive `PointHandler` (an Item's
-    click focus never comes: the map's handlers take the press). The arrows call `Map.pan` by a quarter of the view, +, = and −
-    zoom by one level within the map's range, and Home flies home. A key with Ctrl, Alt
-    or Meta passes on to the shortcuts. Reset and fly-to share one animation
-    (`flyTo`, `durationLong`).
-  - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report
-    and stores it in `state/camera` when the view settles. The map opens at
+    click focus never comes: the map's handlers take the press; a press on a control over
+    the map leaves the focus there). The arrows call `Map.pan` by a quarter of the view,
+    +, = and − zoom by one level within the map's range, and Home flies home. A key with
+    Ctrl, Alt or Meta passes on to the shortcuts. Reset and fly-to share one animation
+    (`flyTo`, `durationLong`). Focus from the keyboard (Tab, a toast handing it back;
+    not a press) shows a `FocusRing` just inside the map's edge (an Item has no
+    `focusReason`: `pressFocused` marks a press's focus). The Keyboard shortcuts dialog lists
+    the map's keys under "On the map" (`ShortcutsDialog.mapKeys`, kept in step with
+    `mapKey` by hand: they are not commands).
+  - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report;
+    a new position restarts the settle, as a new view does, and the position is stored
+    in `state/camera` when the view settles, and by the camera's destructor for a move
+    just before quit. The map opens at
     `startCenter`/`startZoomLevel`, the stored position, and Reset goes to
     `homeCenter`/`homeZoomLevel` (`view::home_camera`). `view::CameraPosition` rounds to
     1e-6° and 1e-4 zoom, so the map's reading of the place it was given is the same
     value and an untouched file is not rewritten. The file holds `lat,lon,zoom level`,
     each value as its shortest decimal.
-  - **Accessibility.** The description is "N stations in view. Selected: name" and leaves
-    out a part that is unknown. `StationLayers.drawnInView` is the sum of the providers'
-    `drawn` counts, undefined until one is known.
+  - **Accessibility.** The map's description is `MapMarks.mapDescription`, from
+    `view::map_description`: "1 station in view", "N stations in view", then ". Selected:
+    name"; a part that is unknown is left out. The count is
+    `StationLayers::drawn_in_view`, the sum of the providers' `drawn` counts, nullopt
+    until one is known. The plural is spelled out in C++: `qsTr`'s `%n` plural needs a
+    loaded translation, and the app ships none.
+  - **Toasts** are capped clear of the controls and the scale bar on both sides
+    (`Tokens.mapScaleWidth`, the bar's 144 px room padded by `space1`).
 
 ---
 
@@ -2900,6 +2912,16 @@ Follow-ups from G10c's review, no decision needed:
     and `StationLayers`, yet six getters recompute it (a catalog find and a type scan) on
     each `headerChanged`. Cache one `Header` when the signal fires, or extract a
     `StationHeader`.
+
+Follow-ups from G7c's review, no decision needed:
+
+11. **Map behavior in `Main.qml`.** The keys, the flight, the view reports and the scale
+    measure (`mapKey`, `panBy`, `zoomBy`, `flyTo`, `resetView`, `reportView`,
+    `measureScale`) are inline functions of a 400-line `Main.qml`, testable only through
+    the whole window on MapLibre. Extract `StationMap.qml`, owning the `MapView`, its keys,
+    the flight and the reports.
+12. **The scale's measuring contract spans two files.** `ScaleBar.qml` publishes its room
+    and row; `Main.qml` measures there. Item 11's `StationMap.qml` would hold both ends.
 
 ---
 

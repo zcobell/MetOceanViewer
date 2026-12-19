@@ -205,3 +205,40 @@ TEST_CASE("the camera's position is remembered when the view settles",
     CHECK(changes == 1);
   }
 }
+
+TEST_CASE("a new position alone restarts the settle", "[app][camera]") {
+  mov::test::ManualTime time{start};
+  SettingsStore settings{UserSettings{}};
+  MapCamera camera{time, settings};
+  int settled = 0;
+  QObject::connect(&camera, &MapCamera::settled, &camera, [&] { ++settled; });
+
+  // No setView: the position is remembered all the same.
+  camera.setPosition({.lat = 29.0, .lon = -88.0}, 5.3);
+  time.advance(MapCamera::settle_delay - 1ms);
+  camera.setPosition({.lat = 29.5, .lon = -88.0}, 5.3);
+  time.advance(MapCamera::settle_delay - 1ms);
+  CHECK(settled == 0);
+  // The same position again: no restart.
+  camera.setPosition({.lat = 29.5, .lon = -88.0}, 5.3);
+  time.advance(1ms);
+  CHECK(settled == 1);
+  const auto expected = CameraPosition::make({.lat = 29.5, .lon = -88.0}, 5.3);
+  REQUIRE(expected);
+  CHECK(settings.current().remembered.camera == *expected);
+}
+
+TEST_CASE("a position not yet settled is remembered when the camera goes",
+          "[app][camera]") {
+  mov::test::ManualTime time{start};
+  SettingsStore settings{UserSettings{}};
+  {
+    MapCamera camera{time, settings};
+    camera.setPosition({.lat = 29.0, .lon = -88.0}, 5.3);
+    time.advance(MapCamera::settle_delay - 1ms);
+    CHECK(settings.current().remembered.camera == mov::view::home_camera());
+  }
+  const auto expected = CameraPosition::make({.lat = 29.0, .lon = -88.0}, 5.3);
+  REQUIRE(expected);
+  CHECK(settings.current().remembered.camera == *expected);
+}

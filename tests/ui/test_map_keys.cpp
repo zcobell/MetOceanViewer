@@ -4,7 +4,8 @@
 // The map's keys, Reset, the scale bar and the remembered camera on the
 // real map (label gui; docs/gui-design.md §4.10, §5.6): the arrows pan a
 // quarter of the view, + and - zoom, a key with Ctrl is left alone, Home
-// and the Reset button fly home, a click gives the map the focus, the
+// and the Reset button fly home, a click gives the map the focus (not one
+// on the search field or a panel), the keyboard focus shows a ring, the
 // scale bar follows the zoom and the units, and the map opens where it
 // last settled. No network: local basemaps, no catalogs.
 
@@ -169,6 +170,22 @@ const QGeoCoordinate home{34.0, -83.5};
 constexpr double home_zoom = 5.1;
 const QGeoCoordinate pensacola{30.4044, -87.2112};
 
+/// The middle of `item`, in the window's pixels.
+QPointF centre_of(const QQuickItem& item) {
+  return item.mapToScene({item.width() / 2, item.height() / 2});
+}
+
+/// Whether the window's focus is `item` or inside it.
+bool focus_within(const QQuickWindow& window, const QQuickItem& item) {
+  for (const QQuickItem* at = window.activeFocusItem(); at != nullptr;
+       at = at->parentItem()) {
+    if (at == &item) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// The ground meters per pixel the scale bar shows: its distance over its
 /// length.
 double bar_meters_per_pixel(const mov::app::MapScale& scale) {
@@ -192,6 +209,8 @@ TEST_CASE("The map's keys pan, zoom and reset it", "[map-keys]") {
   CHECK(rig.zoom() == Catch::Approx(home_zoom));
   rig.map_view().forceActiveFocus(Qt::TabFocusReason);
   REQUIRE(rig.map_view().hasActiveFocus());
+  // Keyboard focus shows the ring.
+  CHECK(rig.item("mapFocusRing").isVisible());
 
   // The arrows: the view moves a quarter of its width or height.
   const QPointF middle = rig.middle();
@@ -235,9 +254,6 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   mov::test::require_maplibre_provider();
   const mov::test::ScratchDir dir;
   KeysRig rig{dir.path()};
-  const auto centre_of = [](const QQuickItem& item) {
-    return item.mapToScene({item.width() / 2, item.height() / 2});
-  };
   rig.click_at(centre_of(rig.item("zoomInButton")));
   CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
   rig.click_at(centre_of(rig.item("zoomOutButton")));
@@ -252,6 +268,8 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   REQUIRE_FALSE(rig.map_view().hasActiveFocus());
   rig.click_at(rig.map_view().mapToScene(rig.middle()));
   CHECK(rig.map_view().hasActiveFocus());
+  // No ring for a click's focus, as on a control.
+  CHECK(not rig.item("mapFocusRing").isVisible());
   rig.press(Qt::Key_Equal);
   CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
 
@@ -259,6 +277,27 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   const QQuickItem& controls = rig.item("mapControls");
   const double top = controls.mapToScene({0, 0}).y();
   CHECK(top >= rig.window().height() - 240.0);  // Tokens.detailsBottomClearance
+}
+
+TEST_CASE("A click on the search field or a panel keeps the focus off the map",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const QQuickItem& search = rig.item("searchField");
+  rig.click_at(centre_of(search));
+  CHECK(focus_within(rig.window(), search));
+  CHECK(not rig.map_view().hasActiveFocus());
+  // An arrow moves the caret, not the map.
+  const QGeoCoordinate before = rig.center();
+  rig.press(Qt::Key_Right);
+  CHECK(rig.center().distanceTo(before) < 1.0);
+
+  // A press on the side panel's card, in its padding.
+  const QQuickItem& panel = rig.item("sidePanel");
+  rig.click_at(panel.mapToScene({4, panel.height() - 4}));
+  CHECK(not rig.map_view().hasActiveFocus());
+  CHECK(focus_within(rig.window(), search));
 }
 
 TEST_CASE("The scale bar follows the zoom and the units", "[map-keys]") {

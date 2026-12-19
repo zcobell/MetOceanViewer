@@ -28,7 +28,8 @@ class SettingsStore;
 /// It also remembers where the map looks (§4.10 `state/camera`, §5.6): the
 /// map opens at `startCenter` and `startZoomLevel`, the position the
 /// settings held when the camera was made, and the position QML last gave
-/// is stored in the settings each time the view settles. Reset returns to
+/// is stored in the settings each time the view settles, and once more by
+/// the destructor (a move just before quit). Reset returns to
 /// `homeCenter` and `homeZoomLevel` (view::home_camera).
 ///
 /// Registered for QML by ui as the uncreatable type `MapCamera`. GUI
@@ -47,7 +48,8 @@ class MapCamera : public QObject {
   static constexpr std::chrono::milliseconds settle_delay{150};
 
   /// `timers` makes the settle timer; it may go before the camera.
-  /// `settings` holds the remembered position; it must outlive the camera.
+  /// `settings` holds the remembered position; it must outlive the camera,
+  /// whose destructor stores the last position there.
   MapCamera(TimerSource& timers, SettingsStore& settings,
             QObject* parent = nullptr);
   MapCamera(const MapCamera&) = delete;
@@ -62,8 +64,10 @@ class MapCamera : public QObject {
   Q_INVOKABLE void setView(const mov::app::ViewBox& box);
 
   /// The map's center and zoom level (Map.center, Map.zoomLevel), stored
-  /// in the settings at the next settled(). A position that is not one
-  /// (view::CameraPosition::make refuses it) is ignored.
+  /// in the settings at the next settled(). Another position than the last
+  /// (re)starts the settle timer, as setView does; the same one, or one
+  /// that is not a position (view::CameraPosition::make refuses it), is
+  /// ignored.
   Q_INVOKABLE void setPosition(const mov::app::GeoPoint& center,
                                double zoomLevel);
 
@@ -93,6 +97,8 @@ class MapCamera : public QObject {
 
  private:
   void settle();
+  /// Stores position_, if any, in the settings.
+  void remember();
 
   SettingsStore* settings_;
   view::CameraPosition start_;

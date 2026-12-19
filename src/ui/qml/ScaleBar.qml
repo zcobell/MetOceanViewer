@@ -15,13 +15,13 @@ Rectangle {
 
     required property MapScale mapScale
     // The longest the bar can be: what Main.qml measures.
-    readonly property int room: 144
+    readonly property int room: Tokens.mapScaleWidth - 2 * Tokens.space1
     readonly property int barHeight: 4
     // Where the bar's room starts and its row, in this item's pixels.
     readonly property real roomX: Tokens.space1
     readonly property real barY: barRow.y + barRow.height / 2
 
-    implicitWidth: scaleBar.room + 2 * Tokens.space1
+    implicitWidth: Tokens.mapScaleWidth
     implicitHeight: distance.implicitHeight + Tokens.space1 + scaleBar.barHeight + 2 * Tokens.space1
     visible: scaleBar.mapScale.shown
     color: Tokens.surfaceSolid

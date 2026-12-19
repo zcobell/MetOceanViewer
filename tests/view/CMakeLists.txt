@@ -17,6 +17,7 @@ mov_add_test(
         test_display.cpp
         test_frosting.cpp
         test_in_view.cpp
+        test_map_description.cpp
         test_pick.cpp
         test_project_payload.cpp
         test_query_state.cpp

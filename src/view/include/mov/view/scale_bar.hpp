@@ -36,7 +36,9 @@ struct ScaleBar {
 /// distanceTo between them). The distance is the largest 1, 2 or 5 x 10^n
 /// km (mi in English units) not longer than `span`, or, when `span` is
 /// shorter than 1 km (1 mi), the same in m (ft). nullopt when `span` is
-/// not positive and finite, or is shorter than 1 m (1 ft), or `room` is 0.
+/// not positive and finite, is shorter than 1 m (1 ft) or longer than
+/// 41,000 km (more than the Earth's circumference: no map spans it), or
+/// `room` is 0.
 [[nodiscard]] std::optional<ScaleBar> scale_bar(core::Length span, Pixels room,
                                                 core::UnitSystem units);
 

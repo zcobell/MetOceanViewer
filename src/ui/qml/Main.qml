@@ -57,18 +57,22 @@ Basic.ApplicationWindow {
         // the map's handlers take the press), and its keys pan, zoom and
         // reset it (docs/gui-design.md §5.6).
         focusPolicy: Qt.TabFocus
+        // Whether a press gave the map its focus: then no focus ring, as a
+        // control's visualFocus has it. (An Item has no focusReason.)
+        property bool pressFocused: false
+        onActiveFocusChanged: {
+            if (!mapView.activeFocus)
+                mapView.pressFocused = false;
+        }
 
         Accessible.role: Accessible.Graphic
         Accessible.name: qsTr("Map")
-        Accessible.description: {
-            const drawn = window.appState.stationLayers.drawnInView;
-            const selected = window.appState.mapMarks.selected;
-            return [drawn === undefined ? "" : qsTr("%n station(s) in view", "", drawn), selected.shown ? qsTr("Selected: %1").arg(selected.name) : ""].filter(part => part !== "").join(". ");
-        }
+        Accessible.description: window.appState.mapMarks.mapDescription
 
         // The arrows pan by a quarter of the view, + and - zoom, and Home
         // resets the view. A key with Ctrl, Alt or Meta is a shortcut's,
-        // left to it.
+        // left to it. The Keyboard shortcuts dialog lists these keys
+        // (ShortcutsDialog.mapKeys): keep it in step.
         Keys.onPressed: event => {
             const plain = (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) === 0;
             event.accepted = plain && mapView.mapKey(event.key);
@@ -150,9 +154,22 @@ Basic.ApplicationWindow {
 
             acceptedButtons: Qt.AllButtons
             onActiveChanged: {
-                if (focusOnPress.active)
+                if (focusOnPress.active) {
+                    mapView.pressFocused = true;
                     mapView.forceActiveFocus(Qt.MouseFocusReason);
+                }
             }
+        }
+
+        // The keyboard focus ring (§6.4): not for a press's focus; inside
+        // the map's edge, as the map fills the window.
+        Item {
+            objectName: "mapFocusRing"
+            anchors.fill: parent
+            anchors.margins: Tokens.focusRingWidth
+            visible: mapView.activeFocus && !mapView.pressFocused
+
+            FocusRing {}
         }
 
         // Taps and hovers on the stations (§5.5), over the whole map.

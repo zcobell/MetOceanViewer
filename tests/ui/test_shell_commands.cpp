@@ -36,11 +36,15 @@ void trigger(QObject& command) {
   REQUIRE(QMetaObject::invokeMethod(&command, "trigger"));
 }
 
-/// The texts the keyboard shortcuts list shows, a command's then its keys.
+/// The texts the keyboard shortcuts list shows: a row's, what its keys do
+/// then the keys, and a heading's.
 QStringList shortcut_list(const QuickHarness& harness) {
   const QQuickItem* const list = item_named(harness, "shortcutList");
   QStringList texts;
   for (const QQuickItem* const row : list->childItems()) {
+    if (is_text_item(*row)) {
+      texts.push_back(row->property("text").toString());
+    }
     for (const QObject* const text : row->findChildren<QObject*>()) {
       if (is_text_item(*text)) {
         texts.push_back(text->property("text").toString());
@@ -359,7 +363,8 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
                     QStringLiteral("keyboardShortcuts"),
                     QStringLiteral("documentation")});
 
-  SECTION("Keyboard shortcuts lists every enabled command with keys") {
+  SECTION("Keyboard shortcuts lists every enabled command with keys, then "
+          "the map's keys") {
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
@@ -370,7 +375,12 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
     CHECK(shortcut_list(harness) ==
           QStringList{QStringLiteral("Search stations"), keys_of("search"),
                       QStringLiteral("Settings"), keys_of("settings"),
-                      QStringLiteral("Quit"), keys_of("quit")});
+                      QStringLiteral("Quit"), keys_of("quit"),
+                    QStringLiteral("On the map"),
+                    QStringLiteral("Pan the map"), QStringLiteral("Arrow keys"),
+                    QStringLiteral("Zoom in"), QStringLiteral("+"),
+                    QStringLiteral("Zoom out"), QStringLiteral("-"),
+                    QStringLiteral("Reset the view"), QStringLiteral("Home")});
   }
 }
 

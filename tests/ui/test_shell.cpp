@@ -517,7 +517,8 @@ TEST_CASE("The first-run card waits while Details has its place",
 
 // Decision 100: in the narrowest window the shell's cards stay inside it,
 // and the widest toast stays clear of the map's corner (its controls'
-// column and the attribution under it) with its Close button showing.
+// column, the scale bar and the attribution under them) with its Close
+// button showing.
 TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
@@ -564,8 +565,11 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
       [&] { return window_rect(**toasts).bottom() <= bottom_limit; },
       std::chrono::seconds{5}));
   const QRectF toast = window_rect(**toasts);
+  // Clear of the controls and the scale bar beside them.
   const double corner = token(harness, "space4").toDouble() +
-                        token(harness, "mapControlsWidth").toDouble();
+                        token(harness, "mapControlsWidth").toDouble() +
+                        token(harness, "space3").toDouble() +
+                        token(harness, "mapScaleWidth").toDouble();
   INFO("toast " << toast.left() << " to " << toast.right());
   CHECK(toast.right() <= width - corner);
   CHECK(toast.bottom() <= bottom_limit);

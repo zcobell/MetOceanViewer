@@ -119,11 +119,6 @@ std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {
   return sum;
 }
 
-QVariant StationLayers::drawnInView() const {
-  const auto drawn = drawn_in_view();
-  return drawn ? QVariant{static_cast<int>(*drawn)} : QVariant{};
-}
-
 QString StationLayers::coopsGeoJson() const {
   return geojson_of(layer<Coops>());
 }

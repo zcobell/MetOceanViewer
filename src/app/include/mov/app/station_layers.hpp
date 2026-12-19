@@ -6,7 +6,6 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QVariant>
 #include <cstdint>
 #include <optional>
 #include <tuple>
@@ -51,10 +50,6 @@ class StationLayers : public QObject {
   Q_PROPERTY(QString ndbcGeoJson READ ndbcGeoJson NOTIFY ndbcInstalled FINAL)
   /// The tokens of the shown types, for the style layers' filters.
   Q_PROPERTY(QStringList shownTypes READ shownTypes NOTIFY shownChanged FINAL)
-  /// The stations the map draws in the count box, every provider's
-  /// (InViewCounts::drawn summed), for the map's description to screen
-  /// readers (§5.6); undefined in QML while no provider's count is known.
-  Q_PROPERTY(QVariant drawnInView READ drawnInView NOTIFY countsChanged FINAL)
 
  public:
   explicit StationLayers(QObject* parent = nullptr);
@@ -103,9 +98,11 @@ class StationLayers : public QObject {
   [[nodiscard]] QString usgsGeoJson() const;
   [[nodiscard]] QString ndbcGeoJson() const;
   [[nodiscard]] QStringList shownTypes() const;
-  /// The sum of the known counts' `drawn`, or nullopt while none is known.
+  /// The stations the map draws in the count box, every provider's
+  /// (InViewCounts::drawn summed), for the map's description to screen
+  /// readers (MapMarks::mapDescription, §5.6); nullopt while no provider's
+  /// count is known.
   [[nodiscard]] std::optional<std::uint32_t> drawn_in_view() const noexcept;
-  [[nodiscard]] QVariant drawnInView() const;
 
  Q_SIGNALS:
   /// A provider's layer was installed (C++ consumers).
