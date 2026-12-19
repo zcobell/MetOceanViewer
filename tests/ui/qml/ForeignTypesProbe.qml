@@ -24,6 +24,11 @@ Item {
     readonly property Selection selection: probe.appState.selection
     readonly property CatalogRefresher catalogRefresher: probe.appState.catalogRefresher
     readonly property bool selectionActive: probe.selection.active
+    readonly property MapPointer mapPointer: probe.appState.mapPointer
+    readonly property bool overStation: probe.mapPointer.overStation
+    readonly property MapMarks mapMarks: probe.appState.mapMarks
+    readonly property stationMark selectedMark: probe.mapMarks.selected
+    readonly property bool selectedMarkShown: probe.selectedMark.shown
     readonly property Query query: probe.appState.query
     readonly property list<string> rangeNames: probe.query.rangeNames
     readonly property bool refreshing: probe.catalogRefresher.refreshing

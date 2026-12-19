@@ -35,6 +35,8 @@
 #include "mov/app/first_run.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
+#include "mov/app/map_marks.hpp"
+#include "mov/app/map_pointer.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -112,6 +114,31 @@ struct SelectionForeign {
   QML_FOREIGN(mov::app::Selection)
   QML_NAMED_ELEMENT(Selection)
   QML_UNCREATABLE("Created by the composition")
+};
+
+/// The pointer over the map: taps select, hovers mark (AppState::mapPointer).
+struct MapPointerForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MapPointer)
+  QML_NAMED_ELEMENT(MapPointer)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The selected and hovered stations' rings and labels, and the fly-to
+/// (AppState::mapMarks).
+struct MapMarksForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MapMarks)
+  QML_NAMED_ELEMENT(MapMarks)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// A marked station as the map reads it (MapMarks::selected, hovered).
+struct StationMarkForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationMark)
+  QML_VALUE_TYPE(stationMark)
+  QML_STRUCTURED_VALUE
 };
 
 /// The Query tab: range, product, datum, units and zone menus

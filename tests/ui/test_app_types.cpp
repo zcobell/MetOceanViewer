@@ -100,6 +100,10 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("catalogRefresher").value<QObject*>() ==
         state.catalogRefresher());
   CHECK(not probe.property("selectionActive").toBool());
+  CHECK(probe.property("mapPointer").value<QObject*>() == state.mapPointer());
+  CHECK(not probe.property("overStation").toBool());
+  CHECK(probe.property("mapMarks").value<QObject*>() == state.mapMarks());
+  CHECK(not probe.property("selectedMarkShown").toBool());
   CHECK(not probe.property("refreshing").toBool());
   CHECK(probe.property("firstRun").value<QObject*>() == state.firstRun());
   CHECK(probe.property("firstRunShown").toBool());

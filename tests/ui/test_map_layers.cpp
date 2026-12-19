@@ -14,6 +14,7 @@
 // the edge.
 
 #include <QColor>
+#include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QGeoCoordinate>
@@ -22,6 +23,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
+#include <QMouseEvent>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
@@ -48,7 +50,10 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
+#include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/provider_layer.hpp"
+#include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
@@ -60,6 +65,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/station_ref.hpp"
 
 using namespace std::chrono_literals;
 
@@ -156,12 +162,12 @@ struct Feature {
 // How many pixels of a square of side 2 * half + 1 around `centre` are
 // near `colour`.
 [[nodiscard]] int count_near(const QImage& frame, QPoint centre, int half,
-                             const QColor& colour) {
+                             const QColor& colour, int tolerance = 3) {
   int count = 0;
   for (int y = centre.y() - half; y <= centre.y() + half; ++y) {
     for (int x = centre.x() - half; x <= centre.x() + half; ++x) {
       if (frame.rect().contains(x, y) and
-          near_colour(frame.pixelColor(x, y), colour)) {
+          near_colour(frame.pixelColor(x, y), colour, tolerance)) {
         ++count;
       }
     }
@@ -254,17 +260,36 @@ class MapRig {
     map_->setProperty("center", QVariant::fromValue(where));
   }
 
-  // Where `where` is in the window, in device pixels.
-  [[nodiscard]] QPoint pixel_of(const QGeoCoordinate& where) {
+  // Where `where` is in the window, in logical pixels.
+  [[nodiscard]] QPointF scene_of(const QGeoCoordinate& where) {
     QPointF local;
     REQUIRE(QMetaObject::invokeMethod(
         map_, "fromCoordinate", Q_RETURN_ARG(QPointF, local),
         Q_ARG(QGeoCoordinate, where), Q_ARG(bool, false)));
-    const QPointF scene = map_->mapToScene(local);
+    return map_->mapToScene(local);
+  }
+
+  // Where `where` is in the window, in device pixels.
+  [[nodiscard]] QPoint pixel_of(const QGeoCoordinate& where) {
+    const QPointF scene = scene_of(where);
     const double ratio = window_->devicePixelRatio();
     return QPoint{static_cast<int>(std::lround(scene.x() * ratio)),
                   static_cast<int>(std::lround(scene.y() * ratio))};
   }
+
+  // A left click at `where` of the window (logical pixels), sent as the
+  // platform would send it, without QTest (which turns the event loop).
+  void click_at(QPointF where) {
+    for (const auto& [type, buttons] :
+         {std::pair{QEvent::MouseButtonPress, Qt::MouseButtons{Qt::LeftButton}},
+          std::pair{QEvent::MouseButtonRelease, Qt::MouseButtons{}}}) {
+      QMouseEvent event(type, where, where, window_->mapToGlobal(where),
+                        Qt::LeftButton, buttons, Qt::NoModifier);
+      QCoreApplication::sendEvent(window_, &event);
+    }
+  }
+
+  [[nodiscard]] QQuickItem& map() { return *map_; }
 
   // Waits until a frame satisfies `check` (MapLibre draws asynchronously,
   // and may leave a frame blank, test_main_window.cpp), for at most 30 s.
@@ -595,6 +620,100 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     CHECK(marker_shows(stream, rig.token("usgs"), light_background,
                        "basemap-follows.png"));
   }
+}
+
+// A click on a marker, end to end (docs/gui-design.md §4.1, §5.5): the
+// station is selected, the Details frame shows, the selection ring is
+// drawn round the marker and the label names the station; a selection
+// made away from the map flies to its station.
+TEST_CASE("A click on a marker selects its station and rings it",
+          "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
+  std::vector<Feature> everyone = features_of(rig.layers().coopsGeoJson());
+  everyone.insert(everyone.end(), ndbc.begin(), ndbc.end());
+  const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
+  everyone.insert(everyone.end(), usgs.begin(), usgs.end());
+  const std::optional<QGeoCoordinate> found =
+      isolated(ndbc, has("buoy"), everyone, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate buoy = found.value_or(QGeoCoordinate{});
+  const QColor fill = rig.token("ndbc");
+  const QColor ring = rig.token("selectionRing");
+
+  rig.look_at(buoy, dot_zoom);
+  REQUIRE(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        const QPoint centre = rig.pixel_of(buoy);
+        return count_near(frame, centre, dot_half, fill) >= 9 and
+               count_near(frame, centre, 12, ring) == 0;
+      },
+      "select-before.png"));
+
+  rig.click_at(rig.scene_of(buoy));
+  mov::app::Selection& selection = *rig.state().selection();
+  REQUIRE(selection.active());
+  const std::optional<mov::view::StationRef>& current = selection.current();
+  const auto* const selected =
+      current ? std::get_if<mov::view::CatalogRef<mov::core::provider::Ndbc>>(
+                    &*current)
+              : nullptr;
+  REQUIRE(selected != nullptr);
+  const auto* const entry =
+      rig.layers().layer<mov::core::provider::Ndbc>()->catalog->find(
+          selected->id);
+  REQUIRE(entry != nullptr);
+  CHECK(QGeoCoordinate{entry->station.location.lat(),
+                       entry->station.location.lon()}
+            .distanceTo(buoy) < 1.0);
+
+  auto* const details =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("detailsFrame"));
+  REQUIRE(details != nullptr);
+  CHECK(details->isVisible());
+  auto* const label =
+      rig.window().findChild<QQuickItem*>(QStringLiteral("selectionLabel"));
+  REQUIRE(label != nullptr);
+  CHECK(label->isVisible());
+  CHECK(rig.state().mapMarks()->selected().name ==
+        QString::fromUtf8(
+            entry->station.name.view().data(),
+            static_cast<qsizetype>(entry->station.name.view().size())));
+
+  // Style zoom 8: the marker's radius is 5 px; the ring starts 2 px out
+  // and is 3 px wide, so its pixels lie 7 to 10 px from the centre, with
+  // the marker's fill inside it.
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        const QPoint centre = rig.pixel_of(buoy);
+        return count_near(frame, centre, dot_half, fill) >= 9 and
+               count_near(frame, centre, 11, ring, 12) >= 30 and
+               count_near(frame, centre, 4, ring, 12) == 0;
+      },
+      "select-ring.png"));
+  // For review: the selected station, its ring, label and Details.
+  static_cast<void>(MapRig::save(rig.window().grabWindow(), "selection.png"));
+  // The label sits to the right of the ring.
+  const QPointF label_left = label->mapToScene(QPointF{0, label->height() / 2});
+  CHECK(label_left.x() > rig.scene_of(buoy).x() + 10);
+  CHECK(std::abs(label_left.y() - rig.scene_of(buoy).y()) < 2);
+
+  // Elsewhere, then the same station selected from a list: the map flies
+  // back to it, in to the glyph zoom.
+  rig.look_at(QGeoCoordinate{buoy.latitude() + 3, buoy.longitude() + 3},
+              dot_zoom);
+  selection.select(mov::view::StationRef{*selected},
+                   mov::app::Selection::Reveal::fly_to);
+  CHECK(mov::test::drive_until(
+      [&] {
+        const auto centre =
+            rig.map().property("center").value<QGeoCoordinate>();
+        return centre.distanceTo(buoy) < 10.0 and
+               rig.map().property("zoomLevel").toDouble() >= 10.0;
+      },
+      5s));
 }
 
 // For a human to look at, not a gate: the markers over New York Harbor on
