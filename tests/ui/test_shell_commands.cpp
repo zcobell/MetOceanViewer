@@ -95,7 +95,7 @@ TEST_CASE("ShellActions.all holds every command, in the brand menu's order",
   const ShellRig rig{dir.path()};
   const std::map<QString, QObject*> commands = commands_of(actions_of(rig));
   QStringList listed;
-  QQmlListReference all{&actions_of(rig), "all"};
+  const QQmlListReference all{&actions_of(rig), "all"};
   REQUIRE(all.isValid());
   for (qsizetype i = 0; i < all.count(); ++i) {
     listed.push_back(name_of(commands, all.at(i)));
@@ -172,7 +172,7 @@ TEST_CASE("Every enabled command does what it says", "[ui][shell]") {
 TEST_CASE("Documentation asks Main.qml to open the documentation's page",
           "[ui][shell]") {
   const ScratchDir dir;
-  ShellRig rig{dir.path()};
+  const ShellRig rig{dir.path()};
   trigger(*command(rig, "documentation"));
   CHECK(rig.counter("documentationRequests") == 1);
   CHECK(rig.shell().property("lastDocumentationUrl").toUrl() ==
@@ -327,12 +327,12 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
 // OS, so a command added to one menu and not the other fails somewhere.
 TEST_CASE("The macOS menu bar holds the brand menu's commands", "[ui][shell]") {
   const ScratchDir dir;
-  ShellRig rig{dir.path()};
+  const ShellRig rig{dir.path()};
   const std::map<QString, QObject*> commands = commands_of(actions_of(rig));
   REQUIRE(rig.shell().setProperty("withMenuBar", true));
   QQuickItem* const bar = item_named(rig.harness, "macMenuBar");
   QStringList in_bar;
-  QQmlListReference menus{bar, "menus"};
+  const QQmlListReference menus{bar, "menus"};
   REQUIRE(menus.isValid());
   for (qsizetype i = 0; i < menus.count(); ++i) {
     in_bar += menu_commands(*menus.at(i), commands);
