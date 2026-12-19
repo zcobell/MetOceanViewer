@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <QtCore/QtTypes>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <variant>
+#include <vector>
+
+#include "mov/app/clock.hpp"
+#include "mov/app/displayed.hpp"
+#include "mov/app/message.hpp"
+#include "mov/app/query.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/selection_fetch.hpp"
+#include "mov/app/series_list_model.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/app/timer.hpp"
+#include "mov/core/time.hpp"
+#include "mov/fetch/steps.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
+
+namespace mov::app {
+
+// ---- What the Details panel shows (docs/gui-design.md §4.7) ----
+// With SelectionFetch's outcomes Unlisted, NotOffered, Failed, Stalled and
+// Cancelled, which it shows as they are.
+
+/// Nothing to fetch: no selection, or a project station.
+struct Empty {
+  friend constexpr bool operator==(Empty, Empty) = default;
+};
+
+/// A fetch under way: its step and, once heard, the step's progress.
+struct Loading {
+  FetchStep step;
+  std::optional<fetch::Progress> progress;
+  friend constexpr bool operator==(const Loading&, const Loading&) = default;
+};
+
+/// A fetch's series, displayed: what was fetched (`raw`, kept to display
+/// again in other units), for which station and request, when, and the
+/// display inputs `shown` is in.
+struct Ready {
+  std::shared_ptr<const Displayed> shown;
+  std::shared_ptr<const RawSeries> raw;
+  view::StationRef station;
+  /// The request state at the outcome. Compare fetches with
+  /// view::edited_request, which ignores the NDBC column.
+  view::RequestState request;
+  DisplayInputs inputs;
+  /// When the series arrived.
+  core::Time fetched;
+};
+
+using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
+                                  Failed, Stalled, Cancelled>;
+
+/// The Details panel (docs/gui-design.md §4.7): the selected
+/// station's header, its fetch's state and, once fetched, its series
+/// (series()), stat tiles (stats()) and footer. The chart is Phase 5's.
+///
+/// - SelectionFetch's started and progressed make the state Loading (the
+///   progress of the fetch whose started came last); its outcome ends it.
+/// - A Fetched outcome is displayed off the GUI thread: derive_display
+///   on the global pool, from the shared raw series, with Query's display
+///   inputs (DisplayInputs: units, zone, NDBC column) read when it starts.
+///   The result is installed as Ready unless something changed the state
+///   or the selection meanwhile (a generation, §3.4); the pool task is
+///   never cancelled, a superseded one is dropped. The state stays Loading
+///   until then.
+/// - Query::displayChanged displays the Ready series again in the new
+///   units, zone or column, from the raw series held: nothing is fetched.
+///   A display that finishes in a choice no longer current is made again.
+/// - Cancelled shows the last Ready again, with its rows' visibility, when
+///   it is of the selected station and the current request (the same
+///   view::edited_request); otherwise the state is Cancelled.
+/// - A selection change makes the state Loading at once, so a Ready of
+///   the previous station is never shown under the new one's header.
+/// - retry() and cancel() are SelectionFetch's.
+///
+/// Registered for QML by ui as the uncreatable type `Details`. GUI thread.
+/// Not final: QML's registration derives from it.
+class Details : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(mov::app::Details::Kind kind READ kind NOTIFY stateChanged FINAL)
+  // Loading.
+  Q_PROPERTY(QString loadingTitle READ loadingTitle NOTIFY headerChanged FINAL)
+  /// Whether the step's progress is known (a bar, not a spinner).
+  Q_PROPERTY(bool progressKnown READ progressKnown NOTIFY stateChanged FINAL)
+  /// The fetch's fraction done, over its steps: 0 to 1.
+  Q_PROPERTY(
+      double progressFraction READ progressFraction NOTIFY stateChanged FINAL)
+  /// "Step 1 of 2 · 3 of 5 requests".
+  Q_PROPERTY(QString progressText READ progressText NOTIFY stateChanged FINAL)
+  // Unlisted, NotOffered, Failed, Stalled, Cancelled and Empty.
+  Q_PROPERTY(QString messageTitle READ messageTitle NOTIFY stateChanged FINAL)
+  Q_PROPERTY(QString messageBody READ messageBody NOTIFY stateChanged FINAL)
+  Q_PROPERTY(
+      QString messageDetails READ messageDetails NOTIFY stateChanged FINAL)
+  /// Failed, Stalled and Cancelled offer Retry.
+  Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
+  // The header: the selected station.
+  /// "NOAA CO-OPS", "USGS", "NDBC"; empty for a project station.
+  Q_PROPERTY(QString providerName READ providerName NOTIFY headerChanged FINAL)
+  /// "noaa_coops", "usgs", "ndbc": Tokens' provider color names it.
+  Q_PROPERTY(
+      QString providerToken READ providerToken NOTIFY headerChanged FINAL)
+  /// The station's first type's label ("Water level"); empty when the
+  /// catalog does not list it.
+  Q_PROPERTY(QString stationType READ stationType NOTIFY headerChanged FINAL)
+  /// Its name, else its id.
+  Q_PROPERTY(QString stationName READ stationName NOTIFY headerChanged FINAL)
+  Q_PROPERTY(QString stationId READ stationId NOTIFY headerChanged FINAL)
+  /// "30.404° N, 87.211° W"; empty when the catalog does not list it.
+  Q_PROPERTY(QString position READ position NOTIFY headerChanged FINAL)
+  // Ready.
+  /// The chart's title and unit line: "Water level", "m above MLLW".
+  Q_PROPERTY(QString seriesTitle READ seriesTitle NOTIFY stateChanged FINAL)
+  Q_PROPERTY(QString unitLine READ unitLine NOTIFY stateChanged FINAL)
+  /// The footer's count and interval.
+  Q_PROPERTY(QString summary READ summary NOTIFY stateChanged FINAL)
+  /// "Updated 2 min ago", refreshed every age_refresh.
+  Q_PROPERTY(QString fetchAge READ fetchAge NOTIFY fetchAgeChanged FINAL)
+  Q_PROPERTY(mov::app::SeriesListModel* series READ series CONSTANT FINAL)
+  Q_PROPERTY(mov::app::StatListModel* stats READ stats CONSTANT FINAL)
+
+ public:
+  /// The state's alternative, for QML's StackLayout.
+  enum class Kind : quint8 {
+    Empty,
+    Unlisted,
+    NotOffered,
+    Loading,
+    Ready,
+    Failed,
+    Stalled,
+    Cancelled,
+  };
+  Q_ENUM(Kind)
+
+  /// How often fetchAge is worded again while Ready.
+  static constexpr std::chrono::seconds age_refresh{30};
+
+  /// Every argument must outlive the object.
+  Details(const Selection& selection, const Query& query, SelectionFetch& fetch,
+          const StationLayers& layers, const Clock& clock, TimerSource& timers);
+  Details(const Details&) = delete;
+  Details& operator=(const Details&) = delete;
+  Details(Details&&) = delete;
+  Details& operator=(Details&&) = delete;
+  ~Details() override;
+
+  [[nodiscard]] const DetailsState& state() const noexcept { return state_; }
+
+  /// Fetches the selected station again (SelectionFetch::retry).
+  Q_INVOKABLE void retry();
+  /// Stops the fetch under way (SelectionFetch::cancel).
+  Q_INVOKABLE void cancel();
+
+  [[nodiscard]] Kind kind() const;
+  [[nodiscard]] QString loadingTitle() const;
+  [[nodiscard]] bool progressKnown() const;
+  [[nodiscard]] double progressFraction() const;
+  [[nodiscard]] QString progressText() const;
+  [[nodiscard]] QString messageTitle() const;
+  [[nodiscard]] QString messageBody() const;
+  [[nodiscard]] QString messageDetails() const;
+  [[nodiscard]] bool canRetry() const;
+  [[nodiscard]] QString providerName() const;
+  [[nodiscard]] QString providerToken() const;
+  [[nodiscard]] QString stationType() const;
+  [[nodiscard]] QString stationName() const;
+  [[nodiscard]] QString stationId() const;
+  [[nodiscard]] QString position() const;
+  [[nodiscard]] QString seriesTitle() const;
+  [[nodiscard]] QString unitLine() const;
+  [[nodiscard]] QString summary() const;
+  [[nodiscard]] QString fetchAge() const;
+  [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
+  [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }
+
+ Q_SIGNALS:
+  /// state() changed (and with it the models).
+  void stateChanged();
+  /// The selected station, or its catalog entry, changed.
+  void headerChanged();
+  void fetchAgeChanged();
+
+ private:
+  /// What the header shows of the selected station.
+  struct Header {
+    QString provider_name;
+    QString provider_token;
+    QString type;
+    QString name;
+    QString id;
+    QString position;
+  };
+  [[nodiscard]] Header header() const;
+
+  void on_started(FetchGeneration generation);
+  void on_progressed(FetchGeneration generation, FetchStep step,
+                     fetch::Progress progress);
+  void on_outcome(FetchGeneration generation, const FetchOutcome& outcome);
+  void on_selection_changed();
+  void on_display_changed();
+  /// Shows the last Ready again, or Cancelled.
+  void on_cancelled();
+
+  /// Displays `raw` on the pool in Query's current display inputs and
+  /// installs it as Ready.
+  void display(const std::shared_ptr<const RawSeries>& raw,
+               view::StationRef station, view::RequestState request,
+               core::Time fetched);
+  /// Any state but a display's: drops a display under way.
+  void set_state(DetailsState state);
+  void install(Ready ready);
+  /// The message of a state that has one.
+  [[nodiscard]] std::optional<Message> message() const;
+  [[nodiscard]] const Ready* ready() const noexcept {
+    return std::get_if<Ready>(&state_);
+  }
+
+  const Selection* selection_;
+  const Query* query_;
+  SelectionFetch* fetch_;
+  const StationLayers* layers_;
+  const Clock* clock_;
+  DetailsState state_;
+  /// The last Ready installed, for Cancel to show again, and its rows'
+  /// visibility when it was last shown.
+  std::optional<Ready> last_ready_;
+  std::vector<bool> last_visible_;
+  /// The fetch whose started came last, until its outcome.
+  std::optional<FetchGeneration> fetching_;
+  /// Counts displays and state changes: a display installs only if
+  /// nothing came after it.
+  std::uint64_t display_generation_ = 0;
+  SeriesListModel series_;
+  StatListModel stats_;
+  std::unique_ptr<Timer> age_timer_;
+};
+
+}  // namespace mov::app

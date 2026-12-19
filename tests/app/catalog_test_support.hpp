@@ -106,6 +106,26 @@ two_ndbc_stations() {
 {"id":"ZZZZ1","name":"b","lon":-80,"lat":30,"ndbc":{"platform_type":"fixed"}})"));
 }
 
+/// The selection-fetch tests' clock: NDBC's realtime2 file and the USGS
+/// series cover the day before it.
+[[nodiscard]] inline core::Time test_now() {
+  return mov::test::providers::at(std::chrono::year{2026} / 10 / 1,
+                                  std::chrono::hours{3});
+}
+
+/// Pensacola (a gauge with predictions: observed against predicted) and
+/// Panama City (prediction-only).
+[[nodiscard]] inline std::shared_ptr<const io::CoopsCatalog> coops_stations() {
+  return catalog_of<Coops>(catalog_text("noaa_coops", R"(
+{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
+ "coops": {"observed": ["six_minute", "hourly"],
+           "predictions": "any_interval",
+           "datums_offered": ["MHHW", "MSL", "MLLW", "NAVD88"],
+           "datums": {"MHHW": 0.195, "MLLW": -0.188, "NAVD88": -0.09}}},
+{"id": "8729108", "name": "Panama City", "lon": -85.6669, "lat": 30.1523,
+ "coops": {"predictions": "any_interval"}})"));
+}
+
 /// 2026-11-15: after every test catalog, within 30 days of none.
 [[nodiscard]] inline core::Time mid_november() {
   return mov::test::providers::at(std::chrono::year{2026} / 11 / 15);

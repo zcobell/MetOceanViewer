@@ -391,7 +391,7 @@ TEST_CASE("The Details frame shows while a station is selected",
   select_a_station(rig);
   REQUIRE(frame->isVisible());
   // Its content slot holds what the Shell put in it.
-  CHECK(item_named(harness, "detailsPlaceholder")->isVisible());
+  CHECK(item_named(harness, "detailsPanel")->isVisible());
   // Its height leaves the map controls free (§5.6).
   CHECK(frame->y() + frame->height() <=
         rig.shell().property("height").toDouble() -

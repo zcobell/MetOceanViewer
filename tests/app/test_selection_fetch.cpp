@@ -46,6 +46,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
+#include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/layer_id.hpp"
@@ -66,151 +67,33 @@ using mov::app::Stalled;
 using mov::app::Unlisted;
 using mov::providers::Network;
 using mov::providers::NetworkOptions;
-using mov::test::app::catalog_of;
-using mov::test::app::catalog_text;
 using mov::test::app::Coops;
+using mov::test::app::coops_stations;
 using mov::test::app::layer_of;
 using mov::test::app::Ndbc;
 using mov::test::app::ref;
+using mov::test::app::test_now;
 using mov::test::app::Usgs;
-using mov::test::providers::at;
+using mov::test::providers::answer;
+using mov::test::providers::bytes_of;
 using mov::test::providers::FakeAnswer;
 using mov::test::providers::FakeLog;
 using mov::test::providers::FakeResponse;
 using mov::test::providers::FakeTransport;
 using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
+using mov::test::providers::is_coops;
+using mov::test::providers::json;
+using mov::test::providers::usgs_answer;
 namespace core = mov::core;
 namespace fetch = mov::fetch;
 namespace view = mov::view;
 using namespace std::chrono_literals;
 
-/// The tests' clock: NDBC's realtime2 file and the USGS series cover the
-/// day before it.
-core::Time test_now() { return at(std::chrono::year{2026} / 10 / 1, 3h); }
-
-/// Pensacola (a gauge with predictions: observed against predicted) and
-/// Panama City (prediction-only).
-std::shared_ptr<const mov::io::CoopsCatalog> coops_stations() {
-  return catalog_of<Coops>(catalog_text("noaa_coops", R"(
-{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
- "coops": {"observed": ["six_minute", "hourly"],
-           "predictions": "any_interval",
-           "datums_offered": ["MHHW", "MSL", "MLLW", "NAVD88"],
-           "datums": {"MHHW": 0.195, "MLLW": -0.188, "NAVD88": -0.09}}},
-{"id": "8729108", "name": "Panama City", "lon": -85.6669, "lat": 30.1523,
- "coops": {"predictions": "any_interval"}})"));
-}
-
 const auto pensacola = [] { return ref<Coops>("8729840"); };
 const auto panama_city = [] { return ref<Coops>("8729108"); };
 const auto buoy = [] { return ref<Ndbc>("41002"); };
 const auto river = [] { return ref<Usgs>("USGS-01646500"); };
-
-QByteArray bytes_of(const std::string& fixture) {
-  return QByteArray::fromStdString(
-      mov::test::read_bytes(mov::test::fixture(fixture)));
-}
-
-FakeResponse json(QByteArray body, int status = 200) {
-  return FakeResponse{
-      .what = FakeAnswer{.status = status, .body = std::move(body)}};
-}
-
-/// CO-OPS: three six-minute values from the request's first hour, as
-/// observations or as predictions.
-FakeResponse coops_answer(const HttpRequest& r) {
-  const QUrlQuery query{r.url};
-  const QString begin =
-      query.queryItemValue(QStringLiteral("begin_date"), QUrl::FullyDecoded);
-  const std::string hour = (begin.left(4) + "-" + begin.mid(4, 2) + "-" +
-                            begin.mid(6, 2) + begin.mid(8, 3))
-                               .toStdString();
-  const bool predictions = query.queryItemValue(QStringLiteral("product")) ==
-                           QStringLiteral("predictions");
-  std::string body = predictions ? R"({"predictions":[)"
-                                 : R"({"metadata":{"id":"8729840"},"data":[)";
-  for (int i = 0; i < 3; ++i) {
-    const std::string t = std::format("{}:{:02}", hour, 6 * i);
-    body += std::format(R"({}{{"t":"{}","v":"0.{}"{}}})", i == 0 ? "" : ",", t,
-                        i + 1,
-                        predictions ? "" : R"(,"s":"0","f":"0,0,0,0","q":"v")");
-  }
-  return json(QByteArray::fromStdString(body + "]}"));
-}
-
-/// USGS: the site's recorded series, the gage height's metadata, three
-/// values. `continuous` false: a site with only a daily series.
-FakeResponse usgs_answer(const HttpRequest& r, bool continuous = true) {
-  const QString url = r.url.toString();
-  if (url.contains(QStringLiteral("data_type="))) {
-    if (continuous) {
-      return json(bytes_of("providers/cassettes/usgs_site_series/body1.json"));
-    }
-    return json(R"({"type":"FeatureCollection","features":[
-{"type":"Feature","id":"2cf409b0d9694c01828f5d4ff14586a5","geometry":null,
- "properties":{"id":"2cf409b0d9694c01828f5d4ff14586a5","parameter_code":"00060",
-  "parameter_name":"Discharge","statistic_id":"00003","primary":"Primary",
-  "unit_of_measure":"ft^3/s","begin":"1930-03-01T05:00:00+00:00",
-  "end":"2026-10-14T04:00:00+00:00","sublocation_identifier":null,
-  "web_description":null}}],"numberReturned":1,"links":[]})");
-  }
-  if (url.contains(QStringLiteral("combined-metadata"))) {
-    return json(R"({"type":"FeatureCollection","features":[
-{"type":"Feature","id":"8a83eb3a3cbc4087b0c201cf07c0c76d","geometry":null,
- "properties":{"id":"8a83eb3a3cbc4087b0c201cf07c0c76d","parameter_code":"00065",
-  "parameter_name":"Gage height","statistic_id":"00011","primary":"Primary",
-  "unit_of_measure":"ft","begin":"2007-10-01T05:00:00+00:00",
-  "end":"2026-10-15T09:50:00+00:00","sublocation_identifier":null,
-  "web_description":null}}],"numberReturned":1,"links":[]})");
-  }
-  QByteArray body = R"({"type":"FeatureCollection","features":[)";
-  for (int i = 0; i < 3; ++i) {
-    body +=
-        std::format(
-            R"({}{{"type":"Feature","id":"v{}","geometry":null,"properties":{{"time":"2026-09-30T12:{:02}:00+00:00","value":"3.{}","approval_status":"Provisional","qualifier":null}}}})",
-            i == 0 ? "" : ",", i, 15 * i, i)
-            .c_str();
-  }
-  return json(body + R"(],"numberReturned":3,"links":[]})");
-}
-
-/// NDBC: the recorded September file and realtime2; any other file is
-/// absent.
-FakeResponse ndbc_answer(const HttpRequest& r) {
-  const QString url = r.url.toString();
-  const auto text = [](const std::string& fixture) {
-    return FakeResponse{.what = FakeAnswer{.body = bytes_of(fixture),
-                                           .content_type = "text/plain"}};
-  };
-  if (url.endsWith(QStringLiteral("realtime2/41002.txt"))) {
-    return text("providers/cassettes/ndbc_latest_month/body3.txt");
-  }
-  if (url.endsWith(QStringLiteral("stdmet/Sep/41002.txt"))) {
-    return text("providers/cassettes/ndbc_latest_month/body2.txt");
-  }
-  return FakeResponse{.what = FakeAnswer{.status = 404,
-                                         .body = "Not Found",
-                                         .content_type = "text/html"}};
-}
-
-bool is_coops(const HttpRequest& r) {
-  return r.url.host() == QStringLiteral("api.tidesandcurrents.noaa.gov");
-}
-bool is_usgs(const HttpRequest& r) {
-  return r.url.host() == QStringLiteral("api.waterdata.usgs.gov");
-}
-
-/// Every provider answered at once.
-FakeResponse answer(const HttpRequest& r) {
-  if (is_coops(r)) {
-    return coops_answer(r);
-  }
-  if (is_usgs(r)) {
-    return usgs_answer(r);
-  }
-  return ndbc_answer(r);
-}
 
 /// Whether `raw` is the series of `selected`: the same provider and
 /// station id.

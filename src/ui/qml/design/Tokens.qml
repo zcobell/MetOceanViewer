@@ -109,6 +109,10 @@ QtObject {
     // Not ndbc: a residual series and a provider's markers are recolored
     // for different reasons.
     readonly property color residual: tokens.dark ? "#ff8f4a" : "#b5480f"
+    // view::SeriesColor indexes this list (SeriesListModel's and
+    // StatListModel's `swatch`): observed, predicted, residual, then the
+    // other series' colors, which view::series_color takes in turn.
+    readonly property list<color> seriesColors: tokens.dark ? [tokens.observed, tokens.predicted, tokens.residual, "#9887ef", "#4fd1d9", "#d28e05", "#4cc27c"] : [tokens.observed, tokens.predicted, tokens.residual, "#6a4ce2", "#0f7f87", "#d99400", "#1d7a45"]
     readonly property color gridLine: tokens.dark ? "#30353f" : "#dde1e7"
     readonly property color axisLine: tokens.dark ? "#3d434e" : "#c9ced6"
 
@@ -199,6 +203,12 @@ QtObject {
     // Kept free under the Details panel for the map controls, scale bar
     // and attribution at the bottom right (§5.6).
     readonly property int detailsBottomClearance: 240
+    // The Details panel: the provider's badge, a stat tile's least height,
+    // the loading bar and the chart (its placeholder until Phase 5).
+    readonly property int detailsBadgeSize: 40
+    readonly property int statTileHeight: 76
+    readonly property int progressBarHeight: 6
+    readonly property int chartHeight: 160
     // The map controls' column at the right edge (G7c; the A2 mockup's
     // 44 px): the toasts stay clear of it.
     readonly property int mapControlsWidth: 44
@@ -234,4 +244,9 @@ QtObject {
     readonly property int easing: Easing.OutCubic
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
+
+    // A series' color: view::SeriesColor's index into seriesColors.
+    function seriesColor(index: int): color {
+        return tokens.seriesColors[index] ?? tokens.observed;
+    }
 }

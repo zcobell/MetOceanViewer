@@ -28,10 +28,12 @@ qt_add_qml_module(
     QML_FILES
         AboutDialog.qml
         BrandMenu.qml
+        ChartPlaceholder.qml
         Command.qml
         CommandRow.qml
         DataPanel.qml
         DetailsFrame.qml
+        DetailsPanel.qml
         FirstRunCard.qml
         FocusReturn.qml
         HelpMenu.qml
@@ -49,6 +51,7 @@ qt_add_qml_module(
         ShellActions.qml
         ShortcutsDialog.qml
         SidePanel.qml
+        StatTile.qml
         StationMapStyle.qml
         ToastArea.qml
         TopRow.qml

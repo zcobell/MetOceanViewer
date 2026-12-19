@@ -14,8 +14,9 @@ import MetOceanViewer.Design
 //   (SidePanel) with one page per tab, declared here in the rail's order.
 //   Choosing the current tab again, or the panel's hide button, hides the
 //   panel; choosing a tab shows it.
-// - Right: the Details frame, while a station is selected (DetailsFrame).
-//   G10c fills its content slot; the frame keeps Close and the height cap.
+// - Right: the Details frame, while a station is selected (DetailsFrame),
+//   with the DetailsPanel in its content slot; the frame has the station's
+//   header and Close, the Shell caps its height.
 // - Bottom center: the toasts (ToastArea), each capped clear of the map's
 //   bottom-right corner (decision 100), and above them the first-run card
 //   (FirstRunCard) until it is dismissed; Help's "Show welcome card" shows
@@ -212,15 +213,14 @@ Item {
         height: Math.min(details.implicitHeight, shell.height - details.y - Tokens.detailsBottomClearance)
         visible: shell.appState.selection.active
         selection: shell.appState.selection
+        details: shell.appState.details
         focusFallback: shell.focusFallback
 
-        // G10c's content.
-        TextLabel {
-            objectName: "detailsPlaceholder"
+        DetailsPanel {
+            objectName: "detailsPanel"
             Layout.fillWidth: true
-            text: qsTr("The station's data, statistics and series show here.")
-            color: Tokens.textSecondary
-            wrapMode: Text.Wrap
+            details: shell.appState.details
+            query: shell.appState.query
         }
     }
 

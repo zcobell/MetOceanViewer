@@ -9,6 +9,7 @@
 #include <QColor>
 #include <QList>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QVariant>
 #include <algorithm>
@@ -25,6 +26,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/view/palette.hpp"
+#include "mov/view/series_display.hpp"
 
 using mov::test::QuickHarness;
 
@@ -288,6 +290,23 @@ TEST_CASE("The project palette has a color for each palette slot",
     CHECK(std::cmp_equal(palette.size(), mov::view::PaletteSlot::count));
     CHECK(std::ranges::all_of(palette,
                               [](const QColor& c) { return c.isValid(); }));
+  }
+}
+
+TEST_CASE("The series colors: one for each view::SeriesColor", "[ui][tokens]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QList<QColor> series = tokens.colors("seriesColors");
+    REQUIRE(std::cmp_equal(series.size(), mov::view::series_color_count));
+    CHECK(series[0] == tokens.color("observed"));
+    CHECK(series[1] == tokens.color("predicted"));
+    CHECK(series[2] == tokens.color("residual"));
+    // The other series' colors differ from each other.
+    CHECK(QSet<QRgb>{series[3].rgb(), series[4].rgb(), series[5].rgb(),
+                     series[6].rgb()}
+              .size() == 4);
   }
 }
 

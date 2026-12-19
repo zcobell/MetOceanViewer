@@ -6,11 +6,13 @@ import QtQuick.Layouts
 import MetOceanViewer.Design
 
 // The Details panel's frame (docs/gui-design.md §4.7, §6.6), on the right
-// while a station is selected: its title, the Close button, which clears
-// the selection, and its content, the items declared inside it (a default
-// content slot). G10c fills the slot: the station's header, the fetch
-// state, the statistics, the series and the chart; the frame keeps the
-// Close button and its height cap (the Shell's).
+// while a station is selected. Its header is the selected station's
+// (Details): the provider's badge, the provider and station type, the
+// name, the id and position; then the favorite star (G11), Download and
+// Expand (Phase 5), disabled until then, and Close, which clears the
+// selection. Its content is the items declared inside it (a default
+// content slot): the Shell puts the DetailsPanel there. The content scrolls
+// under the header when the frame is shorter than it.
 //
 // When it hides with the focus inside (Close, or the selection cleared
 // elsewhere), the focus goes to `focusFallback`, the map (FocusReturn).
@@ -18,10 +20,25 @@ Card {
     id: frame
 
     required property Selection selection
+    required property Details details
     // Where the focus goes when the frame hides with it.
     property Item focusFallback: null
-    // The content, under the title.
+    // The content, under the header.
     default property alias content: slot.data
+
+    // The color of a provider's markers, by its token.
+    function providerColor(provider: string): color {
+        switch (provider) {
+        case "noaa_coops":
+            return Tokens.coops;
+        case "usgs":
+            return Tokens.usgs;
+        case "ndbc":
+            return Tokens.ndbc;
+        default:
+            return Tokens.textTertiary;
+        }
+    }
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
@@ -36,27 +53,100 @@ Card {
             Layout.fillWidth: true
             spacing: Tokens.space3
 
-            TextLabel {
-                Layout.fillWidth: true
-                text: qsTr("Details")
-                font.pixelSize: Tokens.titleSize
-                font.weight: Tokens.weightSemiBold
-                Accessible.role: Accessible.Heading
+            Rectangle {
+                Layout.alignment: Qt.AlignTop
+                implicitWidth: Tokens.detailsBadgeSize
+                implicitHeight: Tokens.detailsBadgeSize
+                radius: Tokens.radiusMedium
+                color: Qt.alpha(frame.providerColor(frame.details.providerToken), Tokens.dark ? 0.22 : 0.12)
+
+                Icon {
+                    anchors.centerIn: parent
+                    glyph: frame.details.providerToken === "usgs" ? Icons.water_drop : frame.details.providerToken === "ndbc" ? Icons.sailing : Icons.waves
+                    filled: true
+                    color: frame.providerColor(frame.details.providerToken)
+                }
             }
 
-            IconButton {
-                objectName: "detailsCloseButton"
-                glyph: Icons.close
-                text: qsTr("Close details")
-                onClicked: frame.selection.clear()
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 2
+
+                SectionHeading {
+                    objectName: "detailsProvider"
+                    Layout.fillWidth: true
+                    text: frame.details.stationType === "" ? frame.details.providerName : qsTr("%1 · %2").arg(frame.details.providerName).arg(frame.details.stationType)
+                    Accessible.role: Accessible.StaticText
+                }
+
+                TextLabel {
+                    objectName: "detailsStationName"
+                    Layout.fillWidth: true
+                    text: frame.details.stationName
+                    font.pixelSize: Tokens.titleSize
+                    font.weight: Tokens.weightSemiBold
+                    Accessible.role: Accessible.Heading
+                }
+
+                NumberLabel {
+                    Layout.fillWidth: true
+                    text: frame.details.position === "" ? frame.details.stationId : qsTr("%1  ·  %2").arg(frame.details.stationId).arg(frame.details.position)
+                    color: Tokens.textSecondary
+                    font.pixelSize: Tokens.labelSize
+                }
+            }
+
+            RowLayout {
+                Layout.alignment: Qt.AlignTop
+                spacing: 0
+
+                IconButton {
+                    glyph: Icons.star
+                    text: qsTr("Add to favorites")
+                    enabled: false
+                }
+
+                IconButton {
+                    glyph: Icons.download
+                    text: qsTr("Download data")
+                    enabled: false
+                }
+
+                IconButton {
+                    glyph: Icons.open_in_full
+                    text: qsTr("Expand chart")
+                    enabled: false
+                }
+
+                IconButton {
+                    objectName: "detailsCloseButton"
+                    glyph: Icons.close
+                    text: qsTr("Close details")
+                    onClicked: frame.selection.clear()
+                }
             }
         }
 
-        ColumnLayout {
-            id: slot
+        // The content scrolls when the Shell's cap leaves it less height
+        // than it asks.
+        Flickable {
+            id: scroller
 
             Layout.fillWidth: true
-            spacing: Tokens.space4
+            Layout.fillHeight: true
+            implicitHeight: slot.implicitHeight
+            contentWidth: width
+            contentHeight: slot.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: scroller.contentHeight > scroller.height
+
+            ColumnLayout {
+                id: slot
+
+                width: scroller.width
+                spacing: Tokens.space4
+            }
         }
     }
 

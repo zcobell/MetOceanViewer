@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "mov/core/meta.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
+
+/// What the Details panel shows of a fetched station's series
+/// (docs/gui-design.md §4.4, §4.7): the series in the display units, the
+/// stat tiles and the footer's count and interval. A pure function of the
+/// series and the unit system, run on a worker (§3.4 rule 1); app formats
+/// the result for display.
+namespace mov::view {
+
+/// A series' part in the panel: its color in the chart (Tokens' series
+/// colors) and its label.
+enum class SeriesRole : std::uint8_t {
+  observed,
+  predicted,
+  /// Observed minus predicted, derived here.
+  residual,
+  /// Any other series (a met product, a USGS series, an NDBC column).
+  other,
+};
+
+/// A shown series' color: an index into Tokens.seriesColors, which holds
+/// series_color_count colors. The observed, predicted and residual series
+/// have theirs (0, 1, 2); the other series take the rest in their order,
+/// starting over after the last, so that three wind series differ.
+struct SeriesColor {
+  std::uint8_t index;
+  friend constexpr bool operator==(SeriesColor, SeriesColor) = default;
+};
+
+/// The number of Tokens.seriesColors (tests/ui/test_tokens.cpp pins it).
+inline constexpr std::uint8_t series_color_count = 7;
+
+/// The color of a series of `role`; `other_index` counts the other series
+/// before it.
+[[nodiscard]] constexpr SeriesColor series_color(
+    SeriesRole role, std::size_t other_index) noexcept {
+  constexpr std::uint8_t own = 3;  // observed, predicted, residual
+  switch (role) {
+    case SeriesRole::observed:
+      return {0};
+    case SeriesRole::predicted:
+      return {1};
+    case SeriesRole::residual:
+      return {2};
+    case SeriesRole::other:
+      break;
+  }
+  return {static_cast<std::uint8_t>(
+      own + (other_index % (series_color_count - own)))};
+}
+
+/// A fetched series and its part, as the provider's result gives it.
+struct SeriesInput {
+  core::TimeSeries series;
+  SeriesRole role;
+};
+
+/// A series as the panel shows it.
+struct ShownSeries {
+  /// In the display units when its unit converts (core::convert), else as
+  /// fetched: its metadata always names the unit its values are in.
+  core::TimeSeries series;
+  SeriesRole role;
+  SeriesColor color;
+  /// Drawn at first: every series but the residual.
+  bool visible;
+  friend bool operator==(const ShownSeries&, const ShownSeries&) = default;
+};
+
+/// What a stat tile shows.
+enum class TileKind : std::uint8_t {
+  peak_observed,
+  peak_predicted,
+  /// The residual of largest magnitude, with its sign.
+  largest_residual,
+  highest,
+  lowest,
+  mean,
+};
+
+/// The tile's label: "Peak observed", ..., "Mean".
+[[nodiscard]] constexpr std::string_view label(TileKind kind) noexcept {
+  switch (kind) {
+    case TileKind::peak_observed:
+      return "Peak observed";
+    case TileKind::peak_predicted:
+      return "Peak predicted";
+    case TileKind::largest_residual:
+      return "Largest residual";
+    case TileKind::highest:
+      return "Highest";
+    case TileKind::lowest:
+      return "Lowest";
+    case TileKind::mean:
+      break;
+  }
+  return "Mean";
+}
+
+/// One stat tile: a value of a shown series, in its unit.
+struct StatTile {
+  TileKind kind;
+  /// The color of the series it is of, for its swatch.
+  SeriesColor swatch;
+  double value;
+  std::optional<core::Unit> unit;
+  /// When the value was measured; none for the mean.
+  std::optional<core::Time> at;
+  friend bool operator==(const StatTile&, const StatTile&) = default;
+};
+
+/// The panel's series, tiles and footer facts.
+struct DisplayedSeries {
+  /// The inputs in their order, then the residual of an observed and
+  /// predicted pair when it is defined (core::residual).
+  std::vector<ShownSeries> series;
+  /// For an observed and predicted pair: peak observed, peak predicted
+  /// and largest residual. Otherwise the first series' highest, lowest and
+  /// mean. A series without a value gives no tile.
+  std::vector<StatTile> tiles;
+  /// The values of the first series (Missing and Dry samples excluded).
+  std::size_t values = 0;
+  /// The first series' median time step; none with fewer than two times.
+  std::optional<core::Time::duration> interval;
+  friend bool operator==(const DisplayedSeries&,
+                         const DisplayedSeries&) = default;
+};
+
+/// The series shown in `units` with their tiles. Total: a series whose
+/// unit does not convert is shown in its own unit.
+[[nodiscard]] DisplayedSeries display_series(std::vector<SeriesInput> inputs,
+                                             core::UnitSystem units);
+
+/// The series' label: "Observed", "Predicted" or "Residual" by its role;
+/// for any other its metadata's label, else its quantity's long name.
+[[nodiscard]] std::string series_label(const ShownSeries& shown);
+
+/// The chart's title for a series: its registry quantity's long name
+/// ("Water level"), else its label, else "Values".
+[[nodiscard]] std::string quantity_title(const core::SeriesMeta& meta);
+
+/// The chart's unit line: "m above MLLW", "kn", or empty without a unit.
+[[nodiscard]] std::string unit_line(const core::SeriesMeta& meta);
+
+/// A time step as the footer words it: "6-min", "1-h", "30-s", "1-day";
+/// a step of no whole unit in seconds ("1500-ms" is "1.5-s").
+[[nodiscard]] std::string interval_label(core::Time::duration step);
+
+}  // namespace mov::view

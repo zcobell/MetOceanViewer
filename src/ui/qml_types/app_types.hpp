@@ -32,6 +32,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
+#include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
@@ -41,6 +42,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/series_list_model.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_type_list_model.hpp"
 #include "mov/app/view_box.hpp"
@@ -147,6 +149,31 @@ struct QueryForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::Query)
   QML_NAMED_ELEMENT(Query)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The Details panel: the selected station's fetch, series and tiles
+/// (AppState::details). QML names its kinds `Details.Ready` and so on.
+struct DetailsForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::Details)
+  QML_NAMED_ELEMENT(Details)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The selected station's series, a list model (Details::series).
+struct SeriesListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::SeriesListModel)
+  QML_NAMED_ELEMENT(SeriesListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The Details panel's stat tiles, a list model (Details::stats).
+struct StatListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StatListModel)
+  QML_NAMED_ELEMENT(StatListModel)
   QML_UNCREATABLE("Created by the composition")
 };
 
