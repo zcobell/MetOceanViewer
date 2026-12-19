@@ -65,19 +65,18 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   mov::providers::NdbcProvider ndbc{network};
   const mov::test::FakeZones zones{{"UTC"}};
   const std::filesystem::path map_cache_dir = dir / "map";
-  mov::app::AppState state{{.clock = time,
-                            .timer_source = time,
-                            .zones = zones,
-                            .settings_report = report,
-                            .settings_store = store,
-                            .settings_writer = writer,
-                            .catalogs = catalogs,
-                            .map_cache_dir = map_cache_dir,
-                            .network = network,
-                            .providers = {.coops = coops,
-                                          .usgs = usgs,
-                                          .ndbc = ndbc},
-                            .usgs_key_step = mov::app::no_usgs_key}};
+  mov::app::AppState state{
+      {.clock = time,
+       .timer_source = time,
+       .zones = zones,
+       .settings_report = report,
+       .settings_store = store,
+       .settings_writer = writer,
+       .catalogs = catalogs,
+       .map_cache_dir = map_cache_dir,
+       .network = network,
+       .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
+       .usgs_key_step = mov::app::no_usgs_key}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(

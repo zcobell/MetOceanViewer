@@ -68,19 +68,18 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   mov::providers::UsgsProvider usgs{network};
   mov::providers::NdbcProvider ndbc{network};
   const std::filesystem::path map_cache_dir = dir / "map";
-  mov::app::AppState state{{.clock = time,
-                            .timer_source = time,
-                            .zones = zones,
-                            .settings_report = report,
-                            .settings_store = store,
-                            .settings_writer = writer,
-                            .catalogs = catalogs,
-                            .map_cache_dir = map_cache_dir,
-                            .network = network,
-                            .providers = {.coops = coops,
-                                          .usgs = usgs,
-                                          .ndbc = ndbc},
-                            .usgs_key_step = mov::app::no_usgs_key}};
+  mov::app::AppState state{
+      {.clock = time,
+       .timer_source = time,
+       .zones = zones,
+       .settings_report = report,
+       .settings_store = store,
+       .settings_writer = writer,
+       .catalogs = catalogs,
+       .map_cache_dir = map_cache_dir,
+       .network = network,
+       .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
+       .usgs_key_step = mov::app::no_usgs_key}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
   // the object lives in the harness, not in load()'s result.
