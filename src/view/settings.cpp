@@ -11,12 +11,14 @@
 #include <expected>
 #include <format>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "mov/core/ascii.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
@@ -27,6 +29,7 @@
 #include "mov/view/basemap.hpp"
 #include "mov/view/camera_position.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/saved_station.hpp"
 
 namespace mov::view {
 
@@ -99,6 +102,11 @@ constexpr SettingKey<std::optional<Basemap>, BasemapChoice> basemap_key{
 static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
 constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
     .name = "map/tileCacheMiB", .codec = {}};
+
+constexpr SettingKey<std::vector<SavedStation>, SavedStationList> favorites_key{
+    .name = "state/favorites", .codec = {.cap = favorites_cap}};
+constexpr SettingKey<std::vector<SavedStation>, SavedStationList> recents_key{
+    .name = "state/recents", .codec = {.cap = recents_cap}};
 
 /// `state/camera`: "lat,lon,zoom level", each the shortest decimal that
 /// reads back as the value (CameraPosition's are rounded, so short).
@@ -248,6 +256,36 @@ std::vector<TileCacheMiB> tile_cache_menu(TileCacheMiB current) {
   return menu;
 }
 
+LenientRead<std::vector<SavedStation>> SavedStationList::read(
+    std::string_view text) const {
+  LenientRead<std::vector<SavedStation>> read;
+  for (const auto part : std::views::split(text, ',')) {
+    const std::string_view entry = core::ascii::trim(std::string_view{part});
+    if (entry.empty()) {
+      continue;
+    }
+    std::optional<SavedStation> station = parse_saved_station(entry);
+    if (not station) {
+      read.dropped.emplace_back(entry);
+    } else if (read.value.size() < cap and
+               std::ranges::find(read.value, *station) == read.value.end()) {
+      read.value.push_back(*std::move(station));
+    }
+  }
+  return read;
+}
+
+std::string SavedStationList::format(
+    const std::vector<SavedStation>& stations) const {
+  std::string text;
+  for (const SavedStation& station :
+       stations | std::views::take(static_cast<std::ptrdiff_t>(cap))) {
+    text += text.empty() ? "" : ",";
+    text += format_saved_station(station);
+  }
+  return text;
+}
+
 ParsedSettings parse_user_settings(const SettingsEntries& entries) {
   SettingsReader reader{entries};
   const UserSettings defaults;
@@ -266,6 +304,9 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
       .remembered = {
           .first_run_dismissed = reader.read(
               first_run_dismissed_key, defaults.remembered.first_run_dismissed),
+          .favorites =
+              reader.read_each(favorites_key, defaults.remembered.favorites),
+          .recents = reader.read_each(recents_key, defaults.remembered.recents),
           .camera = reader.read(camera_key, defaults.remembered.camera),
           .last_update_check = read_update_record(reader),
           .tile_cache_clear_pending =
@@ -288,6 +329,8 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       basemap_key.entry(settings.preferences.basemap),
       tile_cache_key.entry(settings.preferences.tile_cache),
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
+      favorites_key.entry(settings.remembered.favorites),
+      recents_key.entry(settings.remembered.recents),
       camera_key.entry(settings.remembered.camera),
       tile_cache_clear_key.entry(settings.remembered.tile_cache_clear_pending),
       update_checked_key.entry(

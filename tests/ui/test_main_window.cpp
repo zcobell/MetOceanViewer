@@ -8,7 +8,9 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QImage>
+#include <QMetaObject>
 #include <QObject>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QString>
 #include <QStringList>
@@ -16,6 +18,7 @@
 #include <QVariantMap>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstddef>
 #include <cstdlib>
 #include <memory>
 #include <optional>
@@ -31,8 +34,10 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
+#include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/station_search.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/test/fixture.hpp"
@@ -362,4 +367,132 @@ TEST_CASE("Screenshots of the main window with the default basemap",
   }
   WARN("Screenshot: "
        << save_screenshot(window, "main-window-dark.png").toStdString());
+}
+
+namespace {
+
+using mov::core::provider::Coops;
+
+[[nodiscard]] mov::view::StationRef coops(const char* id) {
+  const auto made = mov::core::StationId<Coops>::make(id);
+  REQUIRE(made.has_value());
+  return mov::view::CatalogRef<Coops>{.id = *made};
+}
+
+[[nodiscard]] QObject* named(const QQuickWindow& window, const char* name) {
+  auto* const found = window.findChild<QObject*>(QString::fromUtf8(name));
+  INFO("no object named " << name);
+  REQUIRE(found != nullptr);
+  return found;
+}
+
+// Saves a shot once the frames have settled (at most 10 s: the map does
+// not move between these shots, and offline it stays empty).
+void shoot(QQuickWindow& window, const char* name) {
+  if (not wait_for_settled_frames(window, 10s)) {
+    WARN("The map was still changing after 10 s");
+  }
+  WARN("Screenshot: " << save_screenshot(window, name).toStdString());
+}
+
+}  // namespace
+
+// Saves, beside main-window.png, the station search and the favorite stars
+// (docs/gui-design.md §4.8), light unless named dark:
+// - search-empty.png: the empty field focused: favorites, then recents;
+// - search-typed.png, search-typed-dark.png: "grand" typed: the favorites
+//   that match, then the other matches, outline and filled stars;
+// - search-starred.png: after a click on the keys' row's star: the station
+//   moved into Favorites, filled, the highlight still on it;
+// - details-star-off.png, details-star-on.png: the Details header's star.
+// The default basemap, as for main-window.png; the providers' transport
+// refuses every request, so the station lists are the compiled-in ones.
+TEST_CASE("Screenshots of the station search and the favorite stars",
+          "[screenshot]") {
+  const mov::test::ScratchDir dir;
+  auto options = mov::app::AppServicesOptions::in_directory(dir.path());
+  options.transport = [] {
+    return std::make_unique<mov::test::providers::FakeTransport>(
+        [](const mov::test::providers::HttpRequest&) {
+          return mov::test::providers::FakeResponse{
+              .what = mov::fetch::TransportErrc::host_not_found};
+        });
+  };
+  mov::ui::CompositionRoot root{std::move(options)};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  QQuickWindow& window = load_main_window(root);
+  root.start_catalogs_when_shown(window);
+  wait_for_map(window);
+  mov::app::AppState& state = root.state();
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  state.firstRun()->dismiss();
+  const mov::app::StationLayers& layers = *state.stationLayers();
+  REQUIRE(mov::test::drive_until(
+      [&layers] {
+        return layers.layer<Coops>() and
+               layers.layer<mov::core::provider::Usgs>() and
+               layers.layer<mov::core::provider::Ndbc>();
+      },
+      60s));
+
+  // Favorites: Grand Isle, Pensacola and The Battery; recents: Dauphin
+  // Island, then Pensacola.
+  for (const char* id : {"8761724", "8729840", "8518750"}) {
+    state.favorites()->toggle(coops(id));
+  }
+  state.selection()->select(coops("8729840"));
+  state.selection()->select(coops("8735180"));
+  state.selection()->clear();
+
+  auto* const field = qobject_cast<QQuickItem*>(named(window, "searchField"));
+  auto* const panel = qobject_cast<QQuickItem*>(named(window, "searchPanel"));
+  QObject* const list = named(window, "searchList");
+  REQUIRE(field != nullptr);
+  REQUIRE(panel != nullptr);
+  window.requestActivate();
+  field->forceActiveFocus();
+  REQUIRE(mov::test::drive_until([&] { return panel->isVisible(); }, 5s));
+  shoot(window, "search-empty.png");
+
+  REQUIRE(field->setProperty("text", QStringLiteral("grand")));
+  const mov::app::StationListModel& rows = *state.stationSearch()->rows();
+  REQUIRE(rows.count(mov::app::StationListModel::Section::Favorites) >= 1);
+  REQUIRE(rows.count(mov::app::StationListModel::Section::Results) >= 1);
+  // The keys on the first other match.
+  const auto first_result = static_cast<int>(
+      rows.count(mov::app::StationListModel::Section::Favorites));
+  REQUIRE(list->setProperty("currentIndex", first_result));
+  shoot(window, "search-typed.png");
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
+  shoot(window, "search-typed-dark.png");
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+
+  // A click on the keys' row's star.
+  QQuickItem* row = nullptr;
+  REQUIRE(QMetaObject::invokeMethod(list, "itemAtIndex",
+                                    Q_RETURN_ARG(QQuickItem*, row),
+                                    Q_ARG(int, first_result)));
+  REQUIRE(row != nullptr);
+  const QString starred = row->property("stationId").toString();
+  auto* const star = row->findChild<QQuickItem*>(QStringLiteral("rowStar"));
+  REQUIRE(star != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(star, "click"));
+  REQUIRE(field->hasActiveFocus());
+  const int current = list->property("currentIndex").toInt();
+  const mov::app::StationRow& now =
+      rows.rows().at(static_cast<std::size_t>(current));
+  CHECK(now.id == starred);
+  CHECK(now.section == mov::app::StationListModel::Section::Favorites);
+  shoot(window, "search-starred.png");
+
+  // The Details header: a station that is not a favorite, then is.
+  field->setProperty("text", QString{});
+  qobject_cast<QQuickItem*>(named(window, "mapView"))->forceActiveFocus();
+  REQUIRE(mov::test::drive_until([&] { return not panel->isVisible(); }, 5s));
+  state.selection()->select(coops("8735180"));
+  REQUIRE_FALSE(state.favorites()->selectedIsFavorite());
+  shoot(window, "details-star-off.png");
+  state.favorites()->toggleSelected();
+  REQUIRE(state.favorites()->selectedIsFavorite());
+  shoot(window, "details-star-on.png");
 }

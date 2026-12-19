@@ -8,9 +8,9 @@ import MetOceanViewer.Design
 // The Details panel's frame (docs/gui-design.md §4.7, §6.6), on the right
 // while a station is selected. Its header is the selected station's
 // (Details): the provider's badge, the provider and station type, the
-// name, the id and position; then the favorite star (G11), Download and
-// Expand (Phase 5), disabled until then, and Close, which clears the
-// selection. Its content is the items declared inside it (a default
+// name, the id and position; then the favorite star (a check box: whether
+// the station is a favorite, Favorites), Download and Expand (Phase 5),
+// disabled until then, and Close, which clears the selection. Its content is the items declared inside it (a default
 // content slot): the Shell puts the DetailsPanel there. The content scrolls
 // under the header when the frame is shorter than it.
 //
@@ -21,6 +21,8 @@ Card {
 
     required property Selection selection
     required property Details details
+    // The star's favorites; without them the star is disabled.
+    property Favorites favorites: null
     // Where the focus goes when the frame hides with it.
     property Item focusFallback: null
     // The content, under the header.
@@ -101,9 +103,23 @@ Card {
                 spacing: 0
 
                 IconButton {
+                    id: star
+
+                    objectName: "favoriteButton"
                     glyph: Icons.star
-                    text: qsTr("Add to favorites")
-                    enabled: false
+                    checkable: true
+                    // Outline, or filled when the station is a favorite.
+                    fillsWhenChecked: true
+                    filledColor: Tokens.warning
+                    text: qsTr("Favorite")
+                    enabled: frame.favorites?.selectedCanBeFavorite ?? false
+                    checked: frame.favorites?.selectedIsFavorite ?? false
+                    onToggled: {
+                        frame.favorites?.toggleSelected();
+                        // The click broke the binding; the favorites say
+                        // (a full list adds nothing).
+                        star.checked = Qt.binding(() => frame.favorites?.selectedIsFavorite ?? false);
+                    }
                 }
 
                 IconButton {

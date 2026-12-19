@@ -5,6 +5,7 @@
 
 #include <QThread>
 #include <QtCore/QtGlobal>
+#include <utility>
 
 namespace mov::app {
 

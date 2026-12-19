@@ -12,9 +12,11 @@
 #include <string>
 #include <utility>
 
+#include "mov/app/search_fold.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/search.hpp"
 #include "mov/view/station_payload.hpp"
 
 namespace mov::app {
@@ -26,10 +28,12 @@ LayerBuild<P> build_layer(
     view::BuiltPayload built = view::build_station_payload(*catalog);
     const QString geojson = QString::fromStdString(built.geojson);
     built.geojson = std::string{};  // freed before the layer is made
+    view::SearchIndex search = search_index_of(*catalog);
     return std::make_shared<const ProviderLayer<P>>(
         ProviderLayer<P>{.catalog = std::move(catalog),
                          .payload = std::move(built.payload),
-                         .geojson = geojson});
+                         .geojson = geojson,
+                         .search = std::move(search)});
   };
   auto on_throw = [](fetch::Thrown thrown) noexcept -> LayerBuild<P> {
     return std::unexpected{thrown};

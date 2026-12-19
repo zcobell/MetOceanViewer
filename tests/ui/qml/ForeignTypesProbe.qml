@@ -39,6 +39,10 @@ Item {
     readonly property bool refreshing: probe.catalogRefresher.refreshing
     readonly property FirstRun firstRun: probe.appState.firstRun
     readonly property bool firstRunShown: probe.firstRun.shown
+    readonly property Favorites favorites: probe.appState.favorites
+    readonly property bool selectedIsFavorite: probe.favorites.selectedIsFavorite
+    readonly property StationSearch stationSearch: probe.appState.stationSearch
+    readonly property StationListModel stationRows: probe.stationSearch.rows
     readonly property Appearance appearance: probe.appState.appearance
     readonly property bool dark: probe.appearance.dark
     readonly property bool followsSystem: probe.appearance.theme === Appearance.System

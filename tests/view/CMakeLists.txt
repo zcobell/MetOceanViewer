@@ -21,6 +21,8 @@ mov_add_test(
         test_pick.cpp
         test_project_payload.cpp
         test_query_state.cpp
+        test_saved_station.cpp
+        test_search.cpp
         test_scale_bar.cpp
         test_series_display.cpp
         test_settings.cpp

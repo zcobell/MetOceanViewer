@@ -165,6 +165,39 @@ TEST_CASE("A checked IconButton takes the accent, in both themes",
         "  Button \"Help\" focused checked\n");
 }
 
+TEST_CASE("An IconButton that fills when checked: outline, then filled",
+          "[ui][controls]") {
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  IconButton {
+    objectName: "star"
+    checkable: true
+    fillsWhenChecked: true
+    filledColor: Tokens.warning
+    glyph: Icons.star
+    text: "Favorite"
+  }
+)"));
+  QQuickItem* const star = item_named(harness, "star");
+  const QQuickItem* const icon = icon_of(harness, *star, "star");
+  for (const bool dark : {false, true}) {
+    INFO((dark ? "dark" : "light"));
+    set_token_input(harness, "dark", dark);
+    REQUIRE(star->setProperty("checked", false));
+    CHECK_FALSE(icon->property("filled").toBool());
+    CHECK(color_of(*icon) == token_color(harness, "textSecondary"));
+    harness.click(*star);
+    CHECK(star->property("checked").toBool());
+    CHECK(icon->property("filled").toBool());
+    CHECK(color_of(*icon) == token_color(harness, "warning"));
+    // The filled icon says it: no tint behind it.
+    CHECK(color_of(*part(*star, "background")).alpha() == 0);
+  }
+  CHECK(harness.accessibility_tree().toStdString() ==
+        "Window \"\"\n"
+        "  Button \"Favorite\" focused checked\n");
+}
+
 TEST_CASE("A disabled IconButton is skipped and ignores clicks",
           "[ui][controls]") {
   QuickHarness harness;

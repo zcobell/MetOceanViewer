@@ -20,6 +20,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/release_check.hpp"
+#include "mov/app/saved_stations.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
@@ -28,6 +29,7 @@
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/station_search.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/app/usgs_key_setting.hpp"
@@ -96,6 +98,9 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
+  Q_PROPERTY(mov::app::Favorites* favorites READ favorites CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::StationSearch* stationSearch READ stationSearch CONSTANT FINAL)
   Q_PROPERTY(
       mov::app::ReleaseCheck* releaseCheck READ releaseCheck CONSTANT FINAL)
   Q_PROPERTY(
@@ -129,6 +134,10 @@ class AppState : public QObject {
     return &catalog_refresher_;
   }
   [[nodiscard]] FirstRun* firstRun() noexcept { return &first_run_; }
+  [[nodiscard]] Favorites* favorites() noexcept { return &favorites_; }
+  [[nodiscard]] StationSearch* stationSearch() noexcept {
+    return &station_search_;
+  }
   /// The update check; the composition starts it after the catalogs'
   /// startup is ready (§4.5 step 3).
   [[nodiscard]] ReleaseCheck* releaseCheck() noexcept {
@@ -164,6 +173,9 @@ class AppState : public QObject {
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;
+  Favorites favorites_;
+  Recents recents_;
+  StationSearch station_search_;
   ReleaseCheck release_check_;
   SettingsPage settings_page_;
   UsgsKeySetting usgs_key_;

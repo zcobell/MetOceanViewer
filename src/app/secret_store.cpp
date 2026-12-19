@@ -360,15 +360,15 @@ class Operation final : public detail::KeychainTask,
     } catch (...) {
       // Nothing of it runs: cancelled, and the queue goes on.
       qWarning("keychain: an operation failed to start; cancelled");
-      cancel();
       stage_.store(SecretTaskStage::done);
+      cancel();
       next();
     }
   }
 
   void abandon() noexcept override {
-    cancel();
     stage_.store(SecretTaskStage::done);
+    cancel();
   }
 
   void cancel() noexcept override {
@@ -381,18 +381,24 @@ class Operation final : public detail::KeychainTask,
 
  private:
   // On the keychain thread: the policy's result, unless cancelled first.
+  // The stage is done before this finishes the future, so whoever sees the
+  // future finished sees the job done.
   void answered(KeychainAnswer answer) noexcept {
     try {
       R result = handle_(std::move(answer));
       if (not settled_.exchange(true)) {
         promise_.addResult(std::move(result));
+        stage_.store(SecretTaskStage::done);
         promise_.finish();
+        return;
       }
     } catch (...) {
       qWarning("keychain: handling an answer failed; cancelled");
+      stage_.store(SecretTaskStage::done);
       cancel();
+      return;
     }
-    stage_.store(SecretTaskStage::done);
+    stage_.store(SecretTaskStage::done);  // cancelled first: dropped
   }
 
   StartJob start_job_;

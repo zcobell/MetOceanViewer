@@ -38,10 +38,10 @@ class Selection : public QObject {
     /// It does not: the station was picked on the map, so it is in view.
     in_place,
     /// It flies to the station (docs/gui-design.md §5.5): a selection made
-    /// away from the map (search, favorites, recents). Only to a station of
-    /// an installed catalog: one not yet installed (a recent during the
-    /// startup) or a project station is selected, not flown to (G11 decides
-    /// whether a reveal waits for the install).
+    /// away from the map (search, favorites, recents). A catalog station
+    /// whose layer is not installed yet (a recent chosen during the
+    /// startup) is flown to when its provider's layer installs with it
+    /// (MapMarks); a project station is selected, not flown to (G13).
     fly_to,
   };
 

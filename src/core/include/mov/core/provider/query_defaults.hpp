@@ -149,14 +149,18 @@ inline constexpr std::array default_column_order{
     Quantity::air_temperature, Quantity::water_temperature};
 
 /// The first quantity of default_column_order that `has` (whether a result
-/// holds data in the column); nullopt when it has none of them.
+/// holds data in the column); nullopt when it has none of them. A loop over
+/// values rather than find_if and a dereference: with a predicate that
+/// holds for none, GCC 14 at -O2 inlines the end iterator's dereference on
+/// the path the check excludes and reports it (-Warray-bounds).
 template <std::predicate<Quantity> Has>
 [[nodiscard]] constexpr std::optional<Quantity> default_column(Has has) {
-  const auto found = std::ranges::find_if(default_column_order, has);
-  if (found == default_column_order.end()) {
-    return std::nullopt;
+  for (const Quantity quantity : default_column_order) {
+    if (has(quantity)) {
+      return quantity;
+    }
   }
-  return *found;
+  return std::nullopt;
 }
 
 }  // namespace mov::core::ndbc

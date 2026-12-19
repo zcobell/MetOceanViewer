@@ -47,6 +47,8 @@ mov_add_module(
         query.cpp
         refresh_toasts.cpp
         release_check.cpp
+        saved_stations.cpp
+        search_fold.cpp
         secret_store.cpp
         selection.cpp
         selection_fetch.cpp
@@ -57,6 +59,7 @@ mov_add_module(
         settings_toasts.cpp
         settings_writer.cpp
         station_layers.cpp
+        station_search.cpp
         station_type_list_model.cpp
         timer.cpp
         to_message.cpp
@@ -81,6 +84,7 @@ mov_add_module(
         include/mov/app/notification_list_model.hpp
         include/mov/app/query.hpp
         include/mov/app/release_check.hpp
+        include/mov/app/saved_stations.hpp
         include/mov/app/selection.hpp
         include/mov/app/selection_fetch.hpp
         include/mov/app/series_list_model.hpp
@@ -88,6 +92,7 @@ mov_add_module(
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
         include/mov/app/station_layers.hpp
+        include/mov/app/station_search.hpp
         include/mov/app/station_type_list_model.hpp
         include/mov/app/toast.hpp
         include/mov/app/usgs_key_setting.hpp

@@ -43,10 +43,12 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/release_check.hpp"
+#include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/station_search.hpp"
 #include "mov/app/station_type_list_model.hpp"
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/view_box.hpp"
@@ -202,6 +204,30 @@ struct FirstRunForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::FirstRun)
   QML_NAMED_ELEMENT(FirstRun)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The favorites: the Details header's star (AppState::favorites).
+struct FavoritesForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::Favorites)
+  QML_NAMED_ELEMENT(Favorites)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Station search, favorites and recents (AppState::stationSearch).
+struct StationSearchForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationSearch)
+  QML_NAMED_ELEMENT(StationSearch)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// StationSearch's rows.
+struct StationListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::StationListModel)
+  QML_NAMED_ELEMENT(StationListModel)
   QML_UNCREATABLE("Created by the composition")
 };
 

@@ -14,11 +14,20 @@ import QtQuick.Templates as T
 // Checkable: checked, the icon takes the accent on a tint of it, and it is
 // still a button to screen readers, a pressed one. Space and Enter press
 // it; the focus ring shows on keyboard focus.
+//
+// A checkable one whose icon says the state (a favorite's star) sets
+// `fillsWhenChecked`: checked, the icon is drawn filled in `filledColor`
+// with no tint; unchecked, its outline in the normal icon color.
+//
+//     IconButton { glyph: Icons.star; checkable: true; fillsWhenChecked: true
+//                  filledColor: Tokens.warning; text: qsTr("Favorite") }
 T.AbstractButton {
     id: control
 
     required property string glyph
     required text
+    property bool fillsWhenChecked: false
+    property color filledColor: Tokens.textAccent
 
     // Hovered or focused from the keyboard: the tooltip opens, after its
     // delay. Escape closes it until this turns false and true again.
@@ -45,17 +54,19 @@ T.AbstractButton {
     QtObject {
         id: look
 
-        readonly property color foreground: control.checked ? Tokens.textAccent : Tokens.textSecondary
+        readonly property bool filled: control.fillsWhenChecked && control.checked
+        readonly property color foreground: look.filled ? control.filledColor : control.checked ? Tokens.textAccent : Tokens.textSecondary
     }
 
     contentItem: Icon {
         glyph: control.glyph
+        filled: look.filled
         color: look.foreground
     }
 
     background: Rectangle {
         radius: Tokens.radiusMedium
-        color: control.checked ? Tokens.accentSoft : "transparent"
+        color: control.checked && !control.fillsWhenChecked ? Tokens.accentSoft : "transparent"
 
         StateLayer {
             button: control

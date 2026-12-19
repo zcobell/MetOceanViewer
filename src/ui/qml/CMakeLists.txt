@@ -48,6 +48,7 @@ qt_add_qml_module(
         QueryPanel.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml
+        SearchPanel.qml
         SectionHeading.qml
         SettingsDialog.qml
         Shell.qml

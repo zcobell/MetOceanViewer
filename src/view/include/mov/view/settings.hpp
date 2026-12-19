@@ -43,6 +43,7 @@
 #include "mov/view/camera_position.hpp"
 #include "mov/view/color_scheme.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/saved_station.hpp"
 
 namespace mov::view {
 
@@ -170,6 +171,22 @@ struct IntegerIn {
   }
 };
 
+/// What a lenient codec read: the values it could read, and the parts of
+/// the text it dropped (each as the file has it).
+template <class T>
+struct LenientRead {
+  T value;
+  std::vector<std::string> dropped;
+};
+
+/// A codec whose values are lists, which drops what it cannot read and keeps
+/// the rest (SettingsReader::read_each), rather than reject the whole value.
+template <class C, class T>
+concept LenientCodec =
+    SettingCodec<C, T> and requires(const C& codec, std::string_view text) {
+      { codec.read(text) } -> std::same_as<LenientRead<T>>;
+    };
+
 /// An optional value of `Codec`'s kind, stored as an empty text when there
 /// is none, so the key is always written: a value that goes away does not
 /// leave the old one in the file.
@@ -213,7 +230,10 @@ class SettingsReader {
 
   /// The value stored under `key`, or `fallback` (the key's default) when
   /// there is none, or when it is not one of the key's values: a problem.
+  /// A lenient codec's key is read with read_each, which reports what it
+  /// drops; read() would lose the report.
   template <class T, class Codec>
+    requires(not LenientCodec<Codec, T>)
   [[nodiscard]] T read(const SettingKey<T, Codec>& key, T fallback) {
     const auto it = entries_->find(key.name);
     if (it == entries_->end()) {
@@ -227,6 +247,28 @@ class SettingsReader {
       return fallback;
     }
     return *std::move(parsed);
+  }
+
+  /// The values stored under `key`, or `fallback` when there is none. The
+  /// parts the codec dropped make one problem, which names them all.
+  template <class T, LenientCodec<T> Codec>
+  [[nodiscard]] T read_each(const SettingKey<T, Codec>& key, T fallback) {
+    const auto it = entries_->find(key.name);
+    if (it == entries_->end()) {
+      return fallback;
+    }
+    LenientRead<T> read = key.codec.read(it->second);
+    if (not read.dropped.empty()) {
+      std::string dropped;
+      for (const std::string& part : read.dropped) {
+        dropped += dropped.empty() ? "" : ",";
+        dropped += part;
+      }
+      problems_.push_back(SettingProblem{.key = std::string{key.name},
+                                         .value = std::move(dropped),
+                                         .fault = ValueFault::unreadable});
+    }
+    return std::move(read.value);
   }
 
   /// The problems, in the order the keys were read.
@@ -292,6 +334,25 @@ struct TileCacheSize {
   }
 };
 
+/// `state/favorites` and `state/recents`' codec (docs/gui-design.md §4.8):
+/// saved stations separated by commas (an id has none), at most `cap`, each
+/// once. Reading drops an entry that names no station (parse_saved_station)
+/// and keeps the rest, in order; past `cap`, and a repeat, are left out
+/// with no problem.
+struct SavedStationList {
+  std::size_t cap;
+
+  [[nodiscard]] LenientRead<std::vector<SavedStation>> read(
+      std::string_view text) const;
+  /// read(text)'s stations: never fails.
+  [[nodiscard]] std::expected<std::vector<SavedStation>, ValueFault> parse(
+      std::string_view text) const {
+    return read(text).value;
+  }
+  /// The first `cap` stations.
+  [[nodiscard]] std::string format(
+      const std::vector<SavedStation>& stations) const;
+};
 /// The tile cache sizes Settings offers, in MiB, smallest first: each one
 /// TileCacheMiB takes.
 inline constexpr std::array<std::int32_t, 6> tile_cache_presets_mib{
@@ -359,6 +420,13 @@ struct Remembered {
   /// `state/firstRunDismissed`: the user closed the first-run card
   /// (docs/gui-design.md §6.6), which then never shows again.
   bool first_run_dismissed = false;
+  /// `state/favorites`: the user's favorite stations, in the order they
+  /// were added, at most favorites_cap (§4.8). Kept as the user left them,
+  /// whether or not a catalog has them.
+  std::vector<SavedStation> favorites = {};
+  /// `state/recents`: the stations selected last, most recent first, at
+  /// most recents_cap.
+  std::vector<SavedStation> recents = {};
   /// `state/camera`: where the map looked when it last settled
   /// (docs/gui-design.md §5.6), as "lat,lon,zoom level"; the map opens
   /// there. The home view at first.

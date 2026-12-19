@@ -31,6 +31,26 @@ namespace {
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
+/// The provider of a catalog station; nullopt for a project station.
+/// The provider whose first layer `ref`'s reveal waits for: its catalog
+/// provider while that provider has no layer installed; none for a
+/// project station, or when the layer is there (and lacks the station).
+[[nodiscard]] std::optional<core::DataSource> uninstalled_source_of(
+    const StationLayers& layers, const view::StationRef& ref) {
+  return std::visit(
+      core::Overloaded{
+          [&layers]<io::CatalogProvider P>(
+              const view::CatalogRef<P>&) -> std::optional<core::DataSource> {
+            if (layers.layer<P>()) {
+              return std::nullopt;
+            }
+            return P::source;
+          },
+          [](const view::ProjectStationRef&)
+              -> std::optional<core::DataSource> { return std::nullopt; }},
+      ref);
+}
+
 }  // namespace
 
 QString StationMark::no_features() {
@@ -78,20 +98,28 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
       selection_{selection},
       pointer_{pointer},
       layers_{layers} {
-  QObject::connect(&selection_, &Selection::changed, this, &MapMarks::update);
+  QObject::connect(&selection_, &Selection::changed, this, [this] {
+    reveal_waits_for_.reset();  // another station: its reveal, if any, follows
+    update();
+  });
   QObject::connect(&pointer_, &MapPointer::hoveredChanged, this,
                    &MapMarks::update);
   QObject::connect(&layers_, &StationLayers::installed, this,
-                   &MapMarks::update);
+                   &MapMarks::on_installed);
   QObject::connect(&layers_, &StationLayers::countsChanged, this,
                    &MapMarks::update);
   // Selection::select emits changed() before revealRequested(), and both
   // connections are direct, so update() has already made selected_ the
-  // revealed station's mark. A station in no installed catalog has no mark,
-  // and is not flown to (Selection::Reveal::fly_to).
+  // revealed station's mark (and ended an earlier wait). A catalog station
+  // with no mark waits only while its provider has no layer yet (the
+  // startup): a layer that lacks it has nothing to fly to, and a later
+  // refresh must not move the map from where the user took it. A project
+  // station is not flown to (G13).
   QObject::connect(&selection_, &Selection::revealRequested, this, [this] {
     if (selected_.shown) {
       Q_EMIT flyRequested(selected_.at);
+    } else if (const auto& ref = selection_.current()) {
+      reveal_waits_for_ = uninstalled_source_of(layers_, *ref);
     }
   });
   update();
@@ -102,6 +130,17 @@ MapMarks::~MapMarks() = default;
 StationMark MapMarks::mark_of(
     const std::optional<view::StationRef>& ref) const {
   return ref ? app::mark_of(layers_, *ref) : StationMark{};
+}
+
+void MapMarks::on_installed(core::DataSource source) {
+  update();
+  if (reveal_waits_for_ != source) {
+    return;
+  }
+  reveal_waits_for_.reset();
+  if (selected_.shown) {
+    Q_EMIT flyRequested(selected_.at);
+  }
 }
 
 void MapMarks::update() {

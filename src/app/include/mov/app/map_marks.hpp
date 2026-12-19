@@ -9,6 +9,7 @@
 
 #include "mov/app/geo_point.hpp"
 #include "mov/core/geo.hpp"
+#include "mov/core/station.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -59,12 +60,15 @@ struct StationMark {
 /// The hovered mark is not shown while the hovered station is the selected
 /// one, so a station has at most one label. When the selection asks to be
 /// revealed (Selection::revealRequested), flyRequested() carries the
-/// station's position to the map. It also gives the map its accessible
-/// description, the stations drawn in view and the selected one's name
-/// (view::map_description), which follows the counts too. Registered for
-/// QML by ui as the
-/// uncreatable type `MapMarks`. GUI thread. Not final: QML's registration
-/// derives from it.
+/// station's position to the map. A catalog station whose provider has no
+/// layer yet (the startup: a favorite or recent chosen before its catalog
+/// loaded, docs/gui-design.md §5.5) waits: that provider's first install
+/// flies to it if it has the station, and ends the wait either way; another
+/// selection ends it too. A station an installed layer lacks does not wait. It
+/// also gives the map its accessible description, the stations drawn in view
+/// and the selected one's name (view::map_description), which follows the
+/// counts too. Registered for QML by ui as the uncreatable type `MapMarks`. GUI
+/// thread. Not final: QML's registration derives from it.
 class MapMarks : public QObject {
   Q_OBJECT
   Q_PROPERTY(
@@ -101,6 +105,8 @@ class MapMarks : public QObject {
 
  private:
   void update();
+  /// P's layer was installed: a reveal waiting for P flies, or ends.
+  void on_installed(core::DataSource source);
   [[nodiscard]] StationMark mark_of(
       const std::optional<view::StationRef>& ref) const;
 
@@ -109,6 +115,8 @@ class MapMarks : public QObject {
   const StationLayers& layers_;
   StationMark selected_;
   StationMark hovered_;
+  /// The provider whose install a reveal of the selection waits for.
+  std::optional<core::DataSource> reveal_waits_for_;
   QString map_description_;
 };
 
