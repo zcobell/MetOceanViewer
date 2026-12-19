@@ -1,35 +1,444 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Settings dialog: a placeholder until G12 builds its sections
-// (docs/gui-design.md §9: appearance, units and time, map, data sources,
-// updates, about). The shell opens it from the brand menu, the settings
-// button, its keys and the first-run card's update note.
+// The Settings dialog (docs/gui-design.md §4.10, §9 G12): a rail of
+// sections at the left, the chosen section's page at the right. Changes
+// apply at once and are kept (SettingsStore); the tile cache's size and
+// Clear take effect at the next start. The shell opens it from the brand
+// menu, the settings button, its keys and the first-run card's update
+// note, at a section by name (openAt).
 DialogFrame {
     id: dialog
 
-    // The section to show, by name ("updates"), or "" for the first; G12
-    // scrolls to it. Set by openAt, cleared on close.
+    required property AppState appState
+    // The section shown, by name (one of `sections`); "" for the first.
+    // Set by openAt, cleared on close.
     property string section: ""
+    // The sections' names, in the rail's order.
+    readonly property list<string> sections: ["appearance", "units", "map", "dataSources", "updates", "about"]
 
-    // Opens the dialog at `section` ("" for the first). The one way the
-    // shell opens it.
+    // A release's page or the project's page: the shell opens it.
+    signal linkRequested(url link)
+
+    // Opens the dialog at `section` ("" or an unknown name: the first).
+    // The one way the shell opens it.
     function openAt(section: string) {
         dialog.section = section;
+        rail.currentIndex = Math.max(0, dialog.sections.indexOf(section));
         dialog.open();
     }
 
     onClosed: dialog.section = ""
 
     title: qsTr("Settings")
+    subtitle: qsTr("Changes apply at once and are kept between sessions")
     glyph: Icons.settings
+    bodyPadding: 0
 
-    // A placeholder, one line; G12 replaces the body.
-    TextLabel {
-        text: qsTr("Settings arrive in a later build.")
-        color: Tokens.textSecondary
+    // A label over its control, with an optional hint under the label.
+    component Setting: ColumnLayout {
+        id: setting
+
+        required property string label
+        property string hint: ""
+        default property alias control: holder.data
+
+        Layout.fillWidth: true
+        spacing: Tokens.space1
+
+        TextLabel {
+            Layout.fillWidth: true
+            text: setting.label
+            font.weight: Tokens.weightMedium
+            // The control below takes this as its name.
+            Accessible.ignored: true
+        }
+        TextLabel {
+            Layout.fillWidth: true
+            visible: setting.hint !== ""
+            text: setting.hint
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.labelSize
+            wrapMode: Text.Wrap
+        }
+        RowLayout {
+            id: holder
+
+            Layout.fillWidth: true
+            Layout.topMargin: Tokens.space1
+            spacing: Tokens.space2
+        }
+    }
+
+    // One section's page: its heading and its settings, scrolled when the
+    // window is short.
+    component Page: Flickable {
+        id: page
+
+        required property string heading
+        default property alias content: column.data
+
+        clip: true
+        contentWidth: page.width
+        contentHeight: column.implicitHeight + 2 * Tokens.space6
+        boundsBehavior: Flickable.StopAtBounds
+
+        ColumnLayout {
+            id: column
+
+            x: Tokens.space6
+            y: Tokens.space6
+            width: page.width - 2 * Tokens.space6
+            spacing: Tokens.space5
+
+            SectionHeading {
+                text: page.heading
+            }
+        }
+    }
+
+    // A fixed size, so switching sections never resizes the dialog; a
+    // page scrolls when the window is shorter.
+    RowLayout {
+        implicitWidth: 720
+        implicitHeight: 460
+        width: parent ? parent.width : implicitWidth
+        height: parent ? parent.height : implicitHeight
+        spacing: 0
+
+        Rail {
+            id: rail
+
+            objectName: "settingsRail"
+            Layout.alignment: Qt.AlignTop
+            Layout.margins: Tokens.space3
+            Accessible.name: qsTr("Settings sections")
+            onActivated: index => dialog.section = dialog.sections[index]
+
+            RailTab {
+                implicitWidth: 92
+                glyph: Icons.dark_mode
+                text: qsTr("Appearance")
+            }
+            RailTab {
+                implicitWidth: 92
+                glyph: Icons.tune
+                text: qsTr("Units & time")
+            }
+            RailTab {
+                implicitWidth: 92
+                glyph: Icons.layers
+                text: qsTr("Map")
+            }
+            RailTab {
+                implicitWidth: 92
+                glyph: Icons.database
+                text: qsTr("Data sources")
+            }
+            RailTab {
+                implicitWidth: 92
+                glyph: Icons.system_update
+                text: qsTr("Updates")
+            }
+            RailTab {
+                implicitWidth: 92
+                glyph: Icons.info
+                text: qsTr("About")
+            }
+        }
+
+        Rectangle {
+            Layout.fillHeight: true
+            implicitWidth: Tokens.outlineWidth
+            color: Tokens.divider
+        }
+
+        StackLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            currentIndex: rail.currentIndex
+
+            // ---- Appearance ------------------------------------------------
+            Page {
+                objectName: "appearancePage"
+                heading: qsTr("Appearance")
+
+                Setting {
+                    label: qsTr("Theme")
+                    hint: qsTr("System follows the light or dark setting of your computer.")
+
+                    SegmentedControl {
+                        objectName: "themeControl"
+                        Accessible.name: qsTr("Theme")
+                        model: [qsTr("System"), qsTr("Light"), qsTr("Dark")]
+                        currentIndex: dialog.appState.appearance.theme
+                        onActivated: index => dialog.appState.appearance.theme = index
+                    }
+                }
+            }
+
+            // ---- Units and time --------------------------------------------
+            Page {
+                objectName: "unitsPage"
+                heading: qsTr("Units and time")
+
+                Setting {
+                    label: qsTr("Default units")
+                    hint: qsTr("New queries start in these units.")
+
+                    SegmentedControl {
+                        objectName: "unitsControl"
+                        Accessible.name: qsTr("Default units")
+                        model: dialog.appState.settingsPage.unitNames
+                        currentIndex: dialog.appState.settingsPage.unitIndex
+                        onActivated: index => dialog.appState.settingsPage.chooseUnits(index)
+                    }
+                }
+                Setting {
+                    label: qsTr("Default time zone")
+                    hint: qsTr("Data are kept in UTC; this changes only how times are shown.")
+
+                    PickerField {
+                        objectName: "zonePicker"
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Default time zone")
+                        model: dialog.appState.settingsPage.zoneNames
+                        currentIndex: dialog.appState.settingsPage.zoneIndex
+                        onActivated: index => dialog.appState.settingsPage.chooseZone(index)
+                    }
+                }
+            }
+
+            // ---- Map -------------------------------------------------------
+            Page {
+                objectName: "mapPage"
+                heading: qsTr("Map")
+
+                Setting {
+                    label: qsTr("Basemap")
+
+                    PickerField {
+                        objectName: "basemapPicker"
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Basemap")
+                        model: dialog.appState.settingsPage.basemapNames
+                        currentIndex: dialog.appState.settingsPage.basemapIndex
+                        onActivated: index => dialog.appState.settingsPage.chooseBasemap(index)
+                    }
+                }
+                Setting {
+                    label: qsTr("Tile cache size")
+                    hint: qsTr("The most disk space the map's tiles may use. A new size takes effect at the next start.")
+
+                    PickerField {
+                        objectName: "tileCachePicker"
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Tile cache size")
+                        model: dialog.appState.settingsPage.tileCacheNames
+                        currentIndex: dialog.appState.settingsPage.tileCacheIndex
+                        onActivated: index => dialog.appState.settingsPage.chooseTileCache(index)
+                    }
+                }
+                Setting {
+                    label: qsTr("Clear the tile cache")
+                    hint: dialog.appState.settingsPage.tileCacheClearPending ? qsTr("The tile cache will be cleared at the next start.") : qsTr("Removes the stored map tiles at the next start; they download again as needed.")
+
+                    Button {
+                        objectName: "clearTileCacheButton"
+                        variant: Button.Danger
+                        text: qsTr("Clear at next start")
+                        enabled: !dialog.appState.settingsPage.tileCacheClearPending
+                        onClicked: dialog.appState.settingsPage.clearTileCache()
+                    }
+                }
+            }
+
+            // ---- Data sources ----------------------------------------------
+            Page {
+                id: dataPage
+
+                readonly property UsgsKeySetting usgsKey: dialog.appState.usgsKey
+                readonly property CatalogRefresher refresher: dialog.appState.catalogRefresher
+
+                objectName: "dataSourcesPage"
+                heading: qsTr("Data sources")
+                // The key is read the first time the page shows.
+                onVisibleChanged: {
+                    if (dataPage.visible)
+                        dataPage.usgsKey.load();
+                }
+
+                Setting {
+                    label: qsTr("USGS Water Data API key")
+                    hint: qsTr("Optional: a key raises the number of USGS requests allowed. It is kept in the system keychain, never in session files.")
+
+                    TextField {
+                        id: keyField
+
+                        objectName: "usgsKeyField"
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("USGS Water Data API key")
+                        placeholderText: qsTr("Paste a new key")
+                        echoMode: TextInput.Password
+                        enabled: !dataPage.usgsKey.busy
+                        onAccepted: saveKey.clicked()
+                    }
+                    Button {
+                        id: saveKey
+
+                        objectName: "saveUsgsKeyButton"
+                        text: qsTr("Save")
+                        enabled: !dataPage.usgsKey.busy && keyField.text.length > 0
+                        onClicked: {
+                            if (dataPage.usgsKey.save(keyField.text))
+                                keyField.clear();
+                        }
+                    }
+                    Button {
+                        objectName: "removeUsgsKeyButton"
+                        variant: Button.Quiet
+                        text: qsTr("Remove")
+                        enabled: !dataPage.usgsKey.busy && dataPage.usgsKey.state !== UsgsKeySetting.Absent
+                        onClicked: dataPage.usgsKey.remove()
+                    }
+                }
+                TextLabel {
+                    objectName: "usgsKeyMessage"
+                    Layout.fillWidth: true
+                    text: dataPage.usgsKey.busy ? qsTr("Working…") : dataPage.usgsKey.message
+                    color: Tokens.textSecondary
+                    wrapMode: Text.Wrap
+                }
+
+                Setting {
+                    label: qsTr("Station lists")
+                    hint: qsTr("Refreshed in the background when over 30 days old.")
+
+                    Button {
+                        objectName: "refreshNowButton"
+                        glyph: Icons.refresh
+                        text: qsTr("Refresh now")
+                        visible: !dataPage.refresher.refreshing
+                        onClicked: dataPage.refresher.refreshNow()
+                    }
+                    NumberLabel {
+                        objectName: "refreshProgress"
+                        visible: dataPage.refresher.refreshing
+                        text: dataPage.refresher.progressTotal > 0 ? qsTr("Refreshing… %1 of %2 requests").arg(dataPage.refresher.progressDone).arg(dataPage.refresher.progressTotal) : qsTr("Refreshing…")
+                    }
+                    Button {
+                        objectName: "cancelRefreshButton"
+                        variant: Button.Quiet
+                        text: qsTr("Cancel")
+                        visible: dataPage.refresher.refreshing
+                        enabled: !dataPage.refresher.stopping
+                        onClicked: dataPage.refresher.cancel()
+                    }
+                }
+                Repeater {
+                    model: dataPage.refresher.statusLines
+
+                    TextLabel {
+                        id: statusLine
+
+                        required property string modelData
+
+                        Layout.fillWidth: true
+                        text: statusLine.modelData
+                        color: Tokens.textSecondary
+                        wrapMode: Text.Wrap
+                    }
+                }
+            }
+
+            // ---- Updates ---------------------------------------------------
+            Page {
+                id: updatesPage
+
+                readonly property ReleaseCheck check: dialog.appState.releaseCheck
+
+                objectName: "updatesPage"
+                heading: qsTr("Updates")
+
+                Setting {
+                    label: qsTr("Check for updates")
+                    hint: qsTr("Asks GitHub for the latest release in the background after startup, at most once a day.")
+
+                    Toggle {
+                        id: updatesToggle
+
+                        objectName: "updatesToggle"
+                        Accessible.name: qsTr("Check for updates")
+                        checked: updatesPage.check.enabled
+                        onToggled: updatesPage.check.enabled = updatesToggle.checked
+                    }
+                }
+                Setting {
+                    label: qsTr("Version %1").arg(updatesPage.check.runningVersion)
+                    hint: {
+                        switch (updatesPage.check.status) {
+                        case ReleaseCheck.UpdateAvailable:
+                            return qsTr("Version %1 is available.").arg(updatesPage.check.latestVersion);
+                        case ReleaseCheck.Current:
+                            return qsTr("Up to date; checked %1.").arg(updatesPage.check.lastChecked.toLocaleString(Qt.locale(), Locale.ShortFormat));
+                        default:
+                            return qsTr("Not checked yet.");
+                        }
+                    }
+
+                    Button {
+                        objectName: "checkNowButton"
+                        glyph: Icons.refresh
+                        text: updatesPage.check.checking ? qsTr("Checking…") : qsTr("Check now")
+                        enabled: !updatesPage.check.checking
+                        onClicked: updatesPage.check.checkNow()
+                    }
+                    Button {
+                        objectName: "downloadUpdateButton"
+                        variant: Button.Primary
+                        glyph: Icons.download
+                        text: qsTr("Download")
+                        visible: updatesPage.check.status === ReleaseCheck.UpdateAvailable
+                        onClicked: dialog.linkRequested(updatesPage.check.releaseUrl)
+                    }
+                }
+            }
+
+            // ---- About -----------------------------------------------------
+            Page {
+                objectName: "aboutPage"
+                heading: qsTr("About")
+
+                TextLabel {
+                    Layout.fillWidth: true
+                    text: qsTr("%1 %2").arg(Application.displayName).arg(Application.version)
+                    font.pixelSize: Tokens.titleSize
+                    font.weight: Tokens.weightSemiBold
+                }
+                TextLabel {
+                    Layout.fillWidth: true
+                    text: qsTr("Views water levels, tides, river flows and buoy data from NOAA CO-OPS, USGS and NDBC, and model output beside them.")
+                    wrapMode: Text.Wrap
+                }
+                TextLabel {
+                    Layout.fillWidth: true
+                    text: qsTr("Copyright © Zach Cobell. Free software under the GNU General Public License, version 3 or later. Bundled fonts keep their own licenses (SIL Open Font License, Apache License 2.0).")
+                    color: Tokens.textSecondary
+                    wrapMode: Text.Wrap
+                }
+                Button {
+                    objectName: "projectPageButton"
+                    variant: Button.Quiet
+                    text: qsTr("Project page")
+                    onClicked: dialog.linkRequested("https://github.com/zcobell/MetOceanViewer")
+                }
+            }
+        }
     }
 }

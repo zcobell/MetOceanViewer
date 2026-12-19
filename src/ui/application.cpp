@@ -50,6 +50,8 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .usgs_key_step = app::stored_usgs_key(
               services_.secrets(), services_.timer_source(), usgs_key_context_,
               usgs_key_load_),
+          .update_check = services_.update_check(),
+          .secrets = services_.secrets(),
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);
@@ -90,6 +92,11 @@ void CompositionRoot::start_catalogs_when_shown(QQuickWindow& window) {
   QObject::connect(
       &window, &QQuickWindow::frameSwapped, &state_,
       [this] { state_.catalog_startup().start(); }, Qt::SingleShotConnection);
+  // The update check follows the catalogs' startup (§4.5 step 3, §4.11).
+  QObject::connect(
+      &state_.catalog_startup(), &app::CatalogStartup::ready,
+      state_.releaseCheck(), [this] { state_.releaseCheck()->start(); },
+      Qt::SingleShotConnection);
 }
 
 namespace {

@@ -76,7 +76,7 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
       Case{.name = "showFirstRunCard", .keys = "", .enabled = true},
       Case{.name = "keyboardShortcuts", .keys = "", .enabled = true},
       Case{.name = "documentation", .keys = "", .enabled = true},
-      Case{.name = "checkForUpdates", .keys = "", .enabled = false},
+      Case{.name = "checkForUpdates", .keys = "", .enabled = true},
       Case{.name = "about", .keys = "", .enabled = true},
       Case{.name = "quit", .keys = "Ctrl+Q", .enabled = true},
   };
@@ -144,6 +144,8 @@ TEST_CASE("Every enabled command does what it says", "[ui][shell]") {
       {QStringLiteral("documentation"),
        [&rig] { CHECK(rig.counter("documentationRequests") == 1); }},
       {QStringLiteral("about"), opens("aboutDialog")},
+      {QStringLiteral("checkForUpdates"),
+       [&rig] { CHECK(rig.state().releaseCheck()->checking()); }},
       {QStringLiteral("quit"), [&rig] { CHECK(rig.counter("quits") == 1); }},
   };
   QStringList enabled;
@@ -285,7 +287,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
                      "    MenuItem \"Show welcome card\"\n"
                      "    MenuItem \"Keyboard shortcuts\"\n"
                      "    MenuItem \"Documentation\"\n"
-                     "    MenuItem \"Check for updates\" disabled\n"
+                     "    MenuItem \"Check for updates\"\n"
                      "    MenuItem \"About ") +
       QGuiApplication::applicationDisplayName() +
       QStringLiteral("\"\n"
@@ -313,9 +315,9 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   }
 
   SECTION("Quit asks to quit") {
-    // Settings, the three Help rows, About, Quit: Down skips the
-    // disabled rows.
-    for (int row = 0; row < 6; ++row) {
+    // Settings, the three Help rows, Check for updates, About, Quit: Down
+    // skips the disabled rows.
+    for (int row = 0; row < 7; ++row) {
       harness.press_key(Qt::Key_Down);
     }
     harness.press_key(Qt::Key_Return);

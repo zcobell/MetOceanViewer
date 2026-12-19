@@ -1122,7 +1122,8 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
-| `state/updates` | last check, ETag, outcome | none | remembered | user | G12 |
+| `state/updates/checked`, `…/etag`, `…/latest`, `…/url` | the last answer's time (RFC 3339), ETag, release version and page; each empty for none | none | remembered | user | G12 |
+| `state/tileCacheClearPending` | bool: Settings' Clear, done at the next start | false | remembered | user | G12 |
 | `state/firstRunDismissed` | bool | false | remembered | user | G9 |
 | USGS key, Mapbox token | secrets | none | — | keychain, else app-local data (D35) | W-K |
 
@@ -1140,6 +1141,18 @@ The pairing-tolerance and HWM-break keys come with Phase 6, the first code that 
 
 Values that stay with the user: theme, translucency, basemap, favorites, recents, update and
 cache settings, secrets, and the harmonics file (with H9).
+
+**The dialog (G12).** `SettingsDialog.qml` has a rail of sections and one page per section:
+Appearance, Units and time, Map, Data sources, Updates and About. `openAt(name)` shows a
+section. Each page reads one view-model:
+- the theme: `Appearance`;
+- the default units and zone, the basemap, the tile cache's size and Clear: `app::SettingsPage`,
+  one menu each;
+- the USGS key: `app::UsgsKeySetting`. Its own read runs the first time the page shows. Save
+  hands the key to the `Network` once the key is stored. The key is never shown, and a
+  keychain job's `queued` stage is not shown yet.
+- the station lists: `CatalogRefresher` (`statusLines`, `refreshNow`, `cancel`, the count);
+- updates: `ReleaseCheck`.
 
 ### 4.11 Clock and timers; the release check
 
@@ -1172,6 +1185,23 @@ wall time.
     releases page (PD §6.8).
 
 The first-run card says the check is on and links to the setting (D76).
+
+**As built (G12).** `app::ReleaseCheck` (`mov/app/release_check.hpp`):
+- **Timeout.** The 30 s is a `TimerSource` timer that cancels the kept chain; it counts as a
+  skipped check. The `UpdateCheck` request itself has no timeout.
+- **Startup.** The composition calls `start()` on `CatalogStartup::ready`. It checks when
+  `updates/enabled` is on and the stored answer is at least 24 h old, or missing, or in the
+  future.
+- **What is stored.** The answer is `view::UpdateRecord` (time, ETag, and the latest release's
+  version and page), whether that release is newer or not, so a later upgrade reads as up to
+  date. A 304 moves only the time; a skipped check stores nothing.
+- **Toasts.**
+  - A background check tells only a newer release in a 200 answer. A 304 at startup is
+    silent: the release was told when it came.
+  - "Check now" (Settings, and the Check for updates command) always tells: up to date, the
+    stored release again (Download only, unless this session has its notes), or that the
+    check could not run.
+  - Each check withdraws the previous check's toasts.
 
 ### 4.12 Secrets (W-K)
 
@@ -1374,8 +1404,10 @@ KWallet, and a keychain that prompts.
     like any other;
   - `maplibre.client.name` and `client.version` are the app's.
   - All are read once, when the map is made: a new size applies at the next start.
-  - Settings › Storage shows the size of the database file, read on the pool. "Clear" marks
-    the cache for deletion at the next start, before the map opens it. It need not cover
+  - Settings › Map's "Clear" marks the cache for deletion at the next start, before the map
+    opens it. As built (G12): `state/tileCacheClearPending`; `app::clear_marked_tile_cache`
+    removes `maplibre/` as `AppServices` reads the settings, before the window exists, and
+    keeps the mark if the removal fails. The size on disk is not shown yet. It need not cover
     `sprites/`: a damaged sprite is written again and older renderings are deleted
     (§5.5).
 - **Offline**, the basemap shows its background color, and nothing else changes.
@@ -2687,7 +2719,7 @@ reviewers listed.
   order and cap.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach.
 
-**G12 — settings dialog and release check.** M (3.5).
+**G12 — settings dialog and release check.** M (3.5). Done; as built: §4.10, §4.11, §5.1.
 - Sections:
   - Appearance;
   - Units and time;

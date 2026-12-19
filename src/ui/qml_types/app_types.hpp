@@ -41,10 +41,13 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/release_check.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/settings_page.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_type_list_model.hpp"
+#include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/view_box.hpp"
 
 namespace mov::ui::qml {
@@ -190,6 +193,31 @@ struct FirstRunForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::FirstRun)
   QML_NAMED_ELEMENT(FirstRun)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The update check (AppState::releaseCheck): Settings › Updates, the
+/// Check for updates command and the update toast's actions.
+struct ReleaseCheckForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ReleaseCheck)
+  QML_NAMED_ELEMENT(ReleaseCheck)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The Settings dialog's own values (AppState::settingsPage).
+struct SettingsPageForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::SettingsPage)
+  QML_NAMED_ELEMENT(SettingsPage)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The USGS key under Settings › Data sources (AppState::usgsKey).
+struct UsgsKeySettingForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::UsgsKeySetting)
+  QML_NAMED_ELEMENT(UsgsKeySetting)
   QML_UNCREATABLE("Created by the composition")
 };
 

@@ -239,6 +239,7 @@ Basic.ApplicationWindow {
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
         onDocumentationRequested: url => Qt.openUrlExternally(url)
+        onLinkRequested: link => Qt.openUrlExternally(link)
     }
 
     // The native menu bar, on macOS only (decision 75).

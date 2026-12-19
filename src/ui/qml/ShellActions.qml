@@ -111,12 +111,11 @@ QtObject {
         glyph: Icons.menu_book
         keysInMenuBar: actions.keysInMenuBar
     }
-    // G12 (ReleaseCheck).
+    // ReleaseCheck.checkNow (the Shell).
     readonly property Command checkForUpdates: Command {
         text: qsTr("Check for updates")
         glyph: Icons.system_update
         keysInMenuBar: actions.keysInMenuBar
-        enabled: false
     }
     readonly property Command about: Command {
         text: qsTr("About %1").arg(Application.displayName)

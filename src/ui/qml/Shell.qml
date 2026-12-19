@@ -23,7 +23,8 @@ import MetOceanViewer.Design
 //   it again. It stays clear of the side panel and of Details: while
 //   Details leaves it no room, it hides (it is not dismissed) until Details
 //   closes.
-// - The About, Settings and Keyboard shortcuts dialogs, and the commands
+// - The About, Settings, release notes and Keyboard shortcuts dialogs, and
+//   the commands
 //   with their keys (ShellActions): what each command does is here.
 //
 // Focus, when what holds it goes away (one rule, four cases): a dismissed
@@ -59,6 +60,9 @@ Item {
     signal quitRequested
     // The Documentation command: Main.qml opens `url` in the browser.
     signal documentationRequested(url url)
+    // A release's page or the project's page (Settings, the update toast):
+    // Main.qml opens it in the browser.
+    signal linkRequested(url link)
 
     // The user documentation (decision 101). For now the project's page;
     // replaceable once the documentation has a site.
@@ -114,6 +118,25 @@ Item {
 
         function onTriggered() {
             shell.quitRequested();
+        }
+    }
+    Connections {
+        target: shell.actions.checkForUpdates
+
+        function onTriggered() {
+            shell.appState.releaseCheck.checkNow();
+        }
+    }
+    // The update toast's actions (ReleaseCheck): the notes in a dialog,
+    // once the toast's own event is handled; the page in the browser.
+    Connections {
+        target: shell.appState.releaseCheck
+
+        function onReleaseNotesRequested(title: string, notes: string, link: url) {
+            Qt.callLater(() => releaseNotesDialog.showNotes(title, notes, link));
+        }
+        function onDownloadRequested(link: url) {
+            shell.linkRequested(link);
         }
     }
     Connections {
@@ -274,6 +297,15 @@ Item {
         id: settingsDialog
 
         objectName: "settingsDialog"
+        appState: shell.appState
+        onLinkRequested: link => shell.linkRequested(link)
+    }
+
+    ReleaseNotesDialog {
+        id: releaseNotesDialog
+
+        objectName: "releaseNotesDialog"
+        onLinkRequested: link => shell.linkRequested(link)
     }
 
     ShortcutsDialog {

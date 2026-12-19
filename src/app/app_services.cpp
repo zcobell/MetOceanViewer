@@ -12,6 +12,7 @@
 #include <optional>
 #include <utility>
 
+#include "mov/app/map_settings.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/providers/catalog.hpp"
@@ -79,7 +80,8 @@ AppServices::AppServices(AppServicesOptions options)
 
 AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
     : settings_report_{std::move(read.report)},
-      settings_store_{read.settings},
+      settings_store_{
+          clear_marked_tile_cache(read.settings, options.map_cache_dir)},
       settings_writer_{settings_store_, timer_source_, options.settings_file,
                        settings_report_.clean() ? std::optional{read.settings}
                                                 : std::nullopt},

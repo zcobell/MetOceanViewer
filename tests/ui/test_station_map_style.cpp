@@ -22,6 +22,7 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
@@ -29,6 +30,7 @@
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
+#include "mov/providers/update_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -68,6 +70,9 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   mov::providers::CoopsProvider coops{network};
   mov::providers::UsgsProvider usgs{network};
   mov::providers::NdbcProvider ndbc{network};
+  mov::providers::UpdateCheck update_check{network};
+  const mov::app::SecretStore secrets{
+      mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::app::AppState state{
       {.clock = time,
@@ -80,7 +85,9 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
        .map_cache_dir = map_cache_dir,
        .network = network,
        .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
-       .usgs_key_step = mov::app::no_usgs_key}};
+       .usgs_key_step = mov::app::no_usgs_key,
+       .update_check = update_check,
+       .secrets = secrets}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
   // the object lives in the harness, not in load()'s result.

@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The Settings dialog and the release notes (src/ui/qml/SettingsDialog.qml,
+// ReleaseNotesDialog.qml; docs/gui-design.md §4.10, §4.11) on the Shell
+// over the composition's AppState, its network a FakeTransport: the
+// section openAt shows, settings that reach the store, the tile cache's
+// Clear, the update switch, and release notes with markup shown as plain
+// text (B23), from the update toast's Details.
+
+#include <QByteArray>
+#include <QMetaObject>
+#include <QObject>
+#include <QPointF>
+#include <QQuickItem>
+#include <QString>
+#include <QUrl>
+#include <QVariant>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <string>
+
+#include "control_checklist.hpp"
+#include "mov/app/app_state.hpp"
+#include "mov/app/notification_list_model.hpp"
+#include "mov/app/release_check.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/quick_harness.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "shell_rig.hpp"
+
+using namespace mov::test;
+using namespace std::chrono_literals;
+
+namespace {
+
+/// Release notes with markup that rich text would render: a bold tag, a
+/// link, an entity and an image.
+constexpr const char* markup_notes =
+    R"(<b>Bold</b> <a href=\"https://example.com\">link</a> &amp; <img src=\"x.png\">)";
+/// The same text as it reaches the label, JSON escapes undone.
+const QString markup_text = QStringLiteral(
+    R"(<b>Bold</b> <a href="https://example.com">link</a> &amp; <img src="x.png">)");
+
+/// GitHub's answer naming 99.0.0, newer than any running version.
+ShellAnswers newer_release() {
+  return [](const providers::HttpRequest&) {
+    const std::string body =
+        std::string{
+            R"({"tag_name":"v99.0.0","html_url":)"
+            R"("https://github.com/zcobell/MetOceanViewer/releases/tag/v99.0.0",)"
+            R"("body":")"} +
+        markup_notes + R"("})";
+    return providers::FakeResponse{
+        .what = providers::FakeAnswer{.status = 200,
+                                      .body = QByteArray::fromStdString(body)}};
+  };
+}
+
+/// Clicks `item` once its layout has settled: a page's layouts place their
+/// items at the frame after the dialog opens.
+void click_laid_out(QuickHarness& harness, QQuickItem& item) {
+  QPointF last{-1, -1};
+  int unchanged = 0;
+  static_cast<void>(drive_until(
+      [&] {
+        const QPointF at =
+            item.mapToScene(QPointF{item.width() / 2, item.height() / 2});
+        unchanged = at == last and item.width() > 0 ? unchanged + 1 : 0;
+        last = at;
+        return unchanged >= 3;
+      },
+      2s));
+  harness.click(item);
+}
+
+void open_at(QObject& dialog, const char* section) {
+  REQUIRE(QMetaObject::invokeMethod(
+      &dialog, "openAt", Q_ARG(QString, QString::fromLatin1(section))));
+  REQUIRE(wait_until_opened(dialog));
+}
+
+}  // namespace
+
+TEST_CASE("Settings opens at the section asked for", "[ui][settings]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject* const dialog = popup_named(rig.harness, "settingsDialog");
+  open_at(*dialog, "updates");
+  CHECK(item_named(rig.harness, "settingsRail")->property("currentIndex") == 4);
+  CHECK(item_named(rig.harness, "updatesPage")->isVisible());
+  CHECK_FALSE(item_named(rig.harness, "appearancePage")->isVisible());
+  const QString tree = rig.harness.accessibility_tree();
+  CHECK(tree.contains(QStringLiteral("Dialog \"Settings\"")));
+  CHECK(tree.contains(QStringLiteral("\"Check for updates\"")));
+  CHECK(rig.harness.non_plain_text().isEmpty());
+  REQUIRE(QMetaObject::invokeMethod(dialog, "close"));
+  REQUIRE(wait_until_closed(*dialog));
+  open_at(*dialog, "");
+  CHECK(item_named(rig.harness, "settingsRail")->property("currentIndex") == 0);
+}
+
+TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QObject* const dialog = popup_named(rig.harness, "settingsDialog");
+  const mov::app::ReleaseCheck* const check = rig.state().releaseCheck();
+
+  SECTION("the update switch") {
+    open_at(*dialog, "updates");
+    CHECK(check->enabled());  // decision 76: on from the first launch
+    click_laid_out(rig.harness, *item_named(rig.harness, "updatesToggle"));
+    CHECK_FALSE(check->enabled());
+  }
+  SECTION("the tile cache's Clear: marked for the next start") {
+    open_at(*dialog, "map");
+    QQuickItem* const clear = item_named(rig.harness, "clearTileCacheButton");
+    click_laid_out(rig.harness, *clear);
+    CHECK(rig.state().settingsPage()->tileCacheClearPending());
+    CHECK_FALSE(clear->isEnabled());
+  }
+  SECTION("the theme") {
+    open_at(*dialog, "appearance");
+    QQuickItem* const theme = item_named(rig.harness, "themeControl");
+    REQUIRE(QMetaObject::invokeMethod(theme, "activated", Q_ARG(int, 2)));
+    CHECK(rig.state().appearance()->theme() ==
+          mov::app::Appearance::Theme::Dark);
+  }
+}
+
+TEST_CASE("Release notes with markup are shown as plain text",
+          "[ui][settings][regression][B23]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::usual, newer_release()};
+  mov::app::ReleaseCheck& check = *rig.state().releaseCheck();
+  check.checkNow();
+  REQUIRE(drive_until([&check] { return not check.checking(); }, 30s));
+  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  REQUIRE(toasts.rowCount({}) == 1);
+  toasts.act(0, 0);  // Details
+  QObject* const notes = popup_named(rig.harness, "releaseNotesDialog");
+  REQUIRE(wait_until_opened(*notes));
+  CHECK(notes->property("title").toString() ==
+        QStringLiteral("Version 99.0.0"));
+  const QQuickItem* const label = item_named(rig.harness, "releaseNotes");
+  CHECK(label->property("text").toString() == markup_text);
+  // Shown as written: every text item plain, the markup read out as text.
+  CHECK(rig.harness.non_plain_text().isEmpty());
+  CHECK(rig.harness.accessibility_tree().contains(
+      QStringLiteral("StaticText \"<b>Bold</b> <a href=")));
+
+  click_laid_out(rig.harness, *item_named(rig.harness, "downloadButton"));
+  CHECK(rig.counter("linkRequests") == 1);
+  CHECK(rig.shell().property("lastLink").toUrl() ==
+        QUrl{QStringLiteral(
+            "https://github.com/zcobell/MetOceanViewer/releases/tag/v99.0.0")});
+}
