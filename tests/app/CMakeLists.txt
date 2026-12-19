@@ -31,6 +31,7 @@ mov_add_test(
         test_selection_fetch.cpp
         test_settings.cpp
         test_station_layers.cpp
+        test_station_search.cpp
         test_timer.cpp
     LIBRARIES mov::app mov::test_manual_time mov::test_providers Qt6::Core
 )

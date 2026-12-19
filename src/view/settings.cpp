@@ -94,8 +94,8 @@ static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
 constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
     .name = "map/tileCacheMiB", .codec = {}};
 
-constexpr SettingKey<std::vector<SavedStation>, SavedStationList>
-    favorites_key{.name = "state/favorites", .codec = {.cap = favorites_cap}};
+constexpr SettingKey<std::vector<SavedStation>, SavedStationList> favorites_key{
+    .name = "state/favorites", .codec = {.cap = favorites_cap}};
 constexpr SettingKey<std::vector<SavedStation>, SavedStationList> recents_key{
     .name = "state/recents", .codec = {.cap = recents_cap}};
 

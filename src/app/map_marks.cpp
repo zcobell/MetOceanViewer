@@ -28,6 +28,18 @@ namespace {
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
+/// The provider of a catalog station; nullopt for a project station.
+[[nodiscard]] std::optional<core::DataSource> catalog_source_of(
+    const view::StationRef& ref) {
+  return std::visit(
+      core::Overloaded{
+          []<io::CatalogProvider P>(const view::CatalogRef<P>&)
+              -> std::optional<core::DataSource> { return P::source; },
+          [](const view::ProjectStationRef&)
+              -> std::optional<core::DataSource> { return std::nullopt; }},
+      ref);
+}
+
 }  // namespace
 
 QString StationMark::no_features() {
@@ -75,18 +87,24 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
       selection_{selection},
       pointer_{pointer},
       layers_{layers} {
-  QObject::connect(&selection_, &Selection::changed, this, &MapMarks::update);
+  QObject::connect(&selection_, &Selection::changed, this, [this] {
+    reveal_waits_for_.reset();  // another station: its reveal, if any, follows
+    update();
+  });
   QObject::connect(&pointer_, &MapPointer::hoveredChanged, this,
                    &MapMarks::update);
   QObject::connect(&layers_, &StationLayers::installed, this,
-                   &MapMarks::update);
+                   &MapMarks::on_installed);
   // Selection::select emits changed() before revealRequested(), and both
   // connections are direct, so update() has already made selected_ the
-  // revealed station's mark. A station in no installed catalog has no mark,
-  // and is not flown to (Selection::Reveal::fly_to).
+  // revealed station's mark (and ended an earlier wait). A catalog station
+  // with no mark waits for its provider's next install; a project station
+  // is not flown to (G13).
   QObject::connect(&selection_, &Selection::revealRequested, this, [this] {
     if (selected_.shown) {
       Q_EMIT flyRequested(selected_.at);
+    } else if (const auto& ref = selection_.current()) {
+      reveal_waits_for_ = catalog_source_of(*ref);
     }
   });
   update();
@@ -97,6 +115,17 @@ MapMarks::~MapMarks() = default;
 StationMark MapMarks::mark_of(
     const std::optional<view::StationRef>& ref) const {
   return ref ? app::mark_of(layers_, *ref) : StationMark{};
+}
+
+void MapMarks::on_installed(core::DataSource source) {
+  update();
+  if (reveal_waits_for_ != source) {
+    return;
+  }
+  reveal_waits_for_.reset();
+  if (selected_.shown) {
+    Q_EMIT flyRequested(selected_.at);
+  }
 }
 
 void MapMarks::update() {

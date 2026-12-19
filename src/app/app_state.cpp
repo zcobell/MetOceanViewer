@@ -37,7 +37,15 @@ AppState::AppState(AppStateServices services)
                            .usgs_key_step = std::move(services.usgs_key_step),
                            .on_usgs_key = usgs_key_sink(services.network)},
                        station_layers_, catalog_refresher_},
-      first_run_{services.settings_store} {
+      first_run_{services.settings_store},
+      favorites_{services.settings_store, selection_, notifications_},
+      recents_{services.settings_store, selection_},
+      station_search_{StationSearchServices{.layers = station_layers_,
+                                            .selection = selection_,
+                                            .camera = map_camera_,
+                                            .query = query_,
+                                            .settings = services.settings_store,
+                                            .favorites = favorites_}} {
   if (auto toast = settings_report_toast(services.settings_report)) {
     notifications_.post(*std::move(toast));
   }

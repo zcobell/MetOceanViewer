@@ -10,16 +10,17 @@
 
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/search.hpp"
 #include "mov/view/station_payload.hpp"
 
 namespace mov::app {
 
 /// One provider's station layer as the app holds it (docs/gui-design.md
-/// §5.2): the catalog in use, the payload built from it, and its GeoJSON
-/// as the QString the map's SourceParameter takes. Built on a worker
-/// (build_layer) and shared read-only, as shared_ptr<const ProviderLayer>:
-/// what StationLayers installs, and whose catalog the next refresh starts
-/// from.
+/// §5.2): the catalog in use, the payload built from it, its GeoJSON
+/// as the QString the map's SourceParameter takes, and its search index. Built
+/// on a worker (build_layer) and shared read-only, as shared_ptr<const
+/// ProviderLayer>: what StationLayers installs, and whose catalog the next
+/// refresh starts from.
 template <io::CatalogProvider P>
 struct ProviderLayer {
   using Provider = P;
@@ -32,6 +33,9 @@ struct ProviderLayer {
   /// hands it over (the map transcodes it back to UTF-8 when it parses the
   /// source, §5.2). The UTF-8 text is not kept.
   QString geojson;
+  /// The catalog's stations as search compares them (search_index_of,
+  /// §4.8).
+  view::SearchIndex search;
 };
 
 template <io::CatalogProvider P>

@@ -45,6 +45,7 @@ qt_add_qml_module(
         NetworkRow.qml
         ProviderRow.qml
         QueryPanel.qml
+        SearchPanel.qml
         SectionHeading.qml
         SettingsDialog.qml
         Shell.qml

@@ -91,7 +91,10 @@ TEST_CASE("a later word start counts after an earlier substring",
 
 TEST_CASE("a non-ASCII byte does not start a word", "[view][search]") {
   // "é" is two bytes; the "e" after it is inside the word.
-  const auto e = entry("abcd1", "caf\xc3\xa9" "e", at(30.0, -88.0));
+  const auto e = entry("abcd1",
+                       "b\xc3\xa9"
+                       "e",
+                       at(30.0, -88.0));
   CHECK(view::match("e", e) == MatchRank::name_substring);
 }
 
@@ -107,12 +110,12 @@ TEST_CASE("results go by rank, then nearest the center, then by station",
           "[view][search]") {
   const auto center = at(30.0, -88.0);
   const view::SearchIndex near_index{std::vector{
-      entry("bbbb1", "far grand", at(40.0, -70.0)),      // word, far
-      entry("aaaa1", "near grand", at(30.1, -88.0)),     // word, near
-      entry("grandx", "nowhere", at(10.0, 10.0)),        // id prefix
-      entry("cccc1", "the grandest", at(30.0, -88.0)),   // word "grandest"
-      entry("dddd1", "subgrand", at(30.0, -88.0)),       // substring
-      entry("eeee1", "unrelated", at(30.0, -88.0)),      // none
+      entry("bbbb1", "far grand", at(40.0, -70.0)),     // word, far
+      entry("aaaa1", "near grand", at(30.1, -88.0)),    // word, near
+      entry("grandx", "nowhere", at(10.0, 10.0)),       // id prefix
+      entry("cccc1", "the grandest", at(30.0, -88.0)),  // word "grandest"
+      entry("dddd1", "subgrand", at(30.0, -88.0)),      // substring
+      entry("eeee1", "unrelated", at(30.0, -88.0)),     // none
   }};
   const view::SearchIndex exact_index{
       std::vector{entry("grand", "exactly", at(-30.0, 100.0))}};
@@ -158,10 +161,11 @@ TEST_CASE("a result line says where the station lies from the center",
           "[view][search]") {
   const auto center = at(29.5, -90.0);
   // About 38 km due south.
-  CHECK(view::from_center(center, at(29.157, -90.0), core::UnitSystem::metric) ==
-        "38 km S of map center");
   CHECK(view::from_center(center, at(29.157, -90.0),
-                          core::UnitSystem::english) == "24 mi S of map center");
+                          core::UnitSystem::metric) == "38 km S of map center");
+  CHECK(
+      view::from_center(center, at(29.157, -90.0), core::UnitSystem::english) ==
+      "24 mi S of map center");
   CHECK(view::from_center(center, at(30.0, -89.5), core::UnitSystem::metric) ==
         "74 km NE of map center");
   CHECK(view::from_center(center, at(29.5, -91.0), core::UnitSystem::metric) ==
@@ -175,9 +179,8 @@ TEST_CASE("a result line says where the station lies from the center",
 TEST_CASE("an index keeps its entries in order", "[view][search]") {
   const view::SearchIndex empty;
   CHECK(empty.entries().empty());
-  const view::SearchIndex index{
-      std::vector{entry("aaaa1", "a", at(0.0, 0.0)),
-                  entry("bbbb1", "b", at(0.0, 90.0))}};
+  const view::SearchIndex index{std::vector{
+      entry("aaaa1", "a", at(0.0, 0.0)), entry("bbbb1", "b", at(0.0, 90.0))}};
   REQUIRE(index.entries().size() == 2);
   CHECK(index.entries()[1].id == "bbbb1");
   REQUIRE(index.unit_vectors().size() == 2);
@@ -186,9 +189,8 @@ TEST_CASE("an index keeps its entries in order", "[view][search]") {
 
 TEST_CASE("the map's center is wrapped into one world", "[view][search]") {
   const auto center = [](double x, double y) {
-    return view::center_of(
-        core::MercatorView{.center_x = x, .center_y = y, .width = 1.0,
-                           .height = 1.0});
+    return view::center_of(core::MercatorView{
+        .center_x = x, .center_y = y, .width = 1.0, .height = 1.0});
   };
   CHECK(center(0.5, 0.5).lat() == 0.0);
   CHECK(center(0.5, 0.5).lon() == 0.0);

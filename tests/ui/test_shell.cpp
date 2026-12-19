@@ -11,6 +11,7 @@
 #include <QByteArray>
 #include <QGuiApplication>
 #include <QList>
+#include <QMetaObject>
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
@@ -176,8 +177,11 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
   SECTION("the Details frame comes after the panel") {
     select_a_station(rig);
     const QStringList names = tab_through(rig.harness, count + 1);
-    CHECK(names.at(order.indexOf(QStringLiteral("Fixed stations")) + 1) ==
-          QStringLiteral("Close details"));
+    // Its header: the favorite star, then Close (Download and Expand are
+    // disabled until Phase 5).
+    const auto details_at = order.indexOf(QStringLiteral("Fixed stations")) + 1;
+    CHECK(names.at(details_at) == QStringLiteral("Favorite"));
+    CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
   }
 
   SECTION("the toasts come last") {
@@ -588,4 +592,89 @@ TEST_CASE("The theme button switches between light and dark", "[ui][shell]") {
   harness.click(*button);
   CHECK_FALSE(appearance.dark());
   CHECK(appearance.theme() == mov::app::Appearance::Theme::Light);
+}
+
+TEST_CASE("Search: type, move, choose, favorite and close from the keys",
+          "[ui][shell][search]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  rig.state().stationLayers()->install<Coops>(four_coops_layer());
+  QQuickItem* const field = item_named(harness, "searchField");
+  QQuickItem* const panel = item_named(harness, "searchPanel");
+  QQuickItem* const list = item_named(harness, "searchList");
+  CHECK_FALSE(panel->isVisible());
+
+  harness.press_key(Qt::Key_K, Qt::ControlModifier);
+  REQUIRE(field->hasActiveFocus());
+  CHECK(panel->isVisible());
+  field->setProperty("text", QStringLiteral("872"));
+  // Pensacola (8729840) and Panama City (8729108), by id with no map.
+  CHECK(list->property("count").toInt() == 2);
+  CHECK(list->property("currentIndex").toInt() == 0);
+  harness.press_key(Qt::Key_Down);
+  CHECK(list->property("currentIndex").toInt() == 1);
+  harness.press_key(Qt::Key_Down);  // stays on the last row
+  CHECK(list->property("currentIndex").toInt() == 1);
+  harness.press_key(Qt::Key_Up);
+  CHECK(list->property("currentIndex").toInt() == 0);
+
+  SECTION("Ctrl Enter toggles the favorite and stays") {
+    harness.press_key(Qt::Key_Return, Qt::ControlModifier);
+    CHECK(rig.state().favorites()->contains(mov::view::CatalogRef<Coops>{
+        .id = *mov::core::StationId<Coops>::make("8729108")}));
+    CHECK(field->hasActiveFocus());
+    // The results, then the favorite.
+    CHECK(list->property("count").toInt() == 3);
+    CHECK(list->property("currentIndex").toInt() == 0);
+  }
+
+  SECTION("Enter selects, clears the field and gives the map the focus") {
+    harness.press_key(Qt::Key_Down);
+    harness.press_key(Qt::Key_Return);
+    const auto& selected = rig.state().selection()->current();
+    REQUIRE(selected.has_value());
+    CHECK(*selected ==
+          mov::view::StationRef{mov::view::CatalogRef<Coops>{
+              .id = *mov::core::StationId<Coops>::make("8729840")}});
+    CHECK(field->property("text").toString().isEmpty());
+    CHECK(item_named(harness, "fallback")->hasActiveFocus());
+    CHECK_FALSE(panel->isVisible());
+    // The station is now a recent: the empty field lists it.
+    harness.press_key(Qt::Key_K, Qt::ControlModifier);
+    CHECK(list->property("count").toInt() == 1);
+  }
+
+  SECTION("Esc clears the text, then closes") {
+    harness.press_key(Qt::Key_Escape);
+    CHECK(field->property("text").toString().isEmpty());
+    CHECK(field->hasActiveFocus());
+    harness.press_key(Qt::Key_Escape);
+    CHECK(item_named(harness, "fallback")->hasActiveFocus());
+    CHECK_FALSE(panel->isVisible());
+    CHECK_FALSE(rig.state().selection()->active());
+  }
+
+  SECTION("a click chooses a row") {
+    harness.press_key(Qt::Key_Down);  // the highlight does not matter
+    QQuickItem* first = nullptr;
+    REQUIRE(QMetaObject::invokeMethod(
+        list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, first), Q_ARG(int, 0)));
+    REQUIRE(first != nullptr);
+    CHECK(first->property("stationId").toString() == QStringLiteral("8729108"));
+    // The panel is laid out (the list under its heading) at the next
+    // polish, which the event loop runs.
+    REQUIRE(drive_until(
+        [&] {
+          return list->mapToScene({0, 0}).y() >
+                 panel->mapToScene({0, 0}).y() + 20.0;
+        },
+        std::chrono::seconds{5}));
+    // Under the field, over the cards below it.
+    CHECK(panel->mapToScene({0, 0}).y() >=
+          field->mapToScene({0, field->height()}).y());
+    harness.click(*first);
+    REQUIRE(rig.state().selection()->active());
+    CHECK(item_named(harness, "fallback")->hasActiveFocus());
+  }
 }

@@ -460,7 +460,7 @@ AppServices  (owner; seen only by run_application)
   CatalogStore, UpdateCheck
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, Selection, MapPointer, MapMarks, Query, SelectionFetch,
-  Details, StationSearch, FavoriteListModel, RecentListModel, NotificationListModel,
+  Details, StationSearch, Favorites, Recents, NotificationListModel,
   ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher, CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
@@ -509,7 +509,7 @@ marked ★):
 | key step (`stored_usgs_key`), Settings | `UsgsKeySink(key)`: `set_usgs_key`, logged | `Network` |
 | `CatalogStartup` | `refresh<P>(background)` for each stale catalog | `CatalogRefresher` |
 | `CatalogStartup` | `ready()` | `ReleaseCheck` (`start()`) |
-| `StationLayers` | `installed(source)`; `coopsInstalled`, `usgsInstalled`, `ndbcInstalled` (QML) | `FavoriteListModel`, `RecentListModel`, `StationSearch` (resolve, rebuild keys); map glue (the source) |
+| `StationLayers` | `installed(source)`; `coopsInstalled`, `usgsInstalled`, `ndbcInstalled` (QML) | `StationSearch` (rows made again: results, favorites and recents resolved); map glue (the source) |
 | Settings › Data sources | `refreshNow()`, `cancel()` | `CatalogRefresher` |
 | `CatalogRefresher` | `post(Toast)` (requested refreshes) | `NotificationListModel` |
 | QML map | `setView(ViewBox)` | `MapCamera` |
@@ -518,7 +518,7 @@ marked ★):
 | `MapPointer` | `select(ref)` | `Selection` |
 | `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`) | marks recomputed | `MapMarks` → ring sources, labels, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
-| `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `RecentListModel` |
+| `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
 | `StationLayers` | `installed(noaa_coops)` | `Query` (relists the selected CO-OPS station) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
 | `Query` | `displayChanged` (units, zone, NDBC column) | `Details` (re-derive) |
@@ -543,7 +543,7 @@ to `SelectionFetch`. A test asserts that.
 3. `Selection::changed` reaches four consumers:
    - `MapMarks` makes the station's ring source and label (§5.5);
    - `Query` rebuilds its menus from the station's capabilities and picks the defaults;
-   - `RecentListModel` records the station;
+   - `Recents` records the station;
    - `SelectionFetch` coalesces the change with any query change made in the same turn and
      starts one fetch.
 4. The fetch's GUI stage (§4.3) emits `outcome(Fetched{raw})`.
@@ -1028,6 +1028,37 @@ are capped at 500.
   no station in it stays in the list, shown dimmed as "not in the current station list".
 - **Writes** always store the list as the user left it. A list pruned by resolution is never
   written back.
+
+**As built (G11).**
+- **Measured:** `view::search` over 40,000 keys (the three station snapshots repeated, ASCII
+  folded) takes 2.2 ms for a one-letter query, the worst case, 1.0 ms for "grand" and 0.8 ms
+  for a query that matches nothing (Release, GCC 14, Xeon E5-2696 v4 at 2.2 GHz, the dev
+  container; `bench_view.cpp`). Under 4 ms, so search is synchronous: no generation, no
+  pending query.
+- **Where the parts live.** `view::search` ranks folded UTF-8 bytes (`mov/view/search.hpp`);
+  a word starts the name or follows an ASCII byte that is neither a letter nor a digit. Ties
+  go by the dot product of precomputed unit vectors with the center's, so a query does no
+  trigonometry; `view::from_center` writes the place of each shown result. `app::fold_for_search`
+  folds (Qt), and each `ProviderLayer` carries its `view::SearchIndex`, built on the pool with
+  the payload (`search_index_of`). A USGS station also matches by its number without the
+  agency (`01646500` for `USGS-01646500`), as an id.
+- **Objects.** `StationSearch` holds the text, the provider filter and one `StationListModel`:
+  the results, then the favorites, then the recents, each row with its section, so one
+  `ListView` with sections serves the keys. `Favorites` (the Details star, `toggle`) and
+  `Recents` (records each catalog selection) write `UserSettings` through the store; the
+  first revision's `FavoriteListModel` and `RecentListModel` are not built. Resolution happens when
+  the rows are made, on each install, so the stored lists are never touched by it. The rows
+  keep the map center of when they were made.
+- **Lists in the file.** `state/favorites` and `state/recents` are one comma-separated value
+  each (`view::SavedStationList`; no id holds a comma). Reading drops a bad entry and reports
+  one `SettingProblem` per key naming all of them (`SettingsReader::read_each`); a repeat and
+  entries past the cap are left out silently.
+- **At the cap** a favorite is not added, and an info toast says why.
+- **QML.** `SearchPanel.qml`, a sibling in the Shell placed under the field (`TopRow.searchBox`)
+  and over the cards below, shows while the field has the focus or its provider menu is
+  open. The field keeps the focus and its keys drive the list (`TopRow.searchPanel`). Enter
+  and a click choose, clear the field and give the map the focus. The Details header's star
+  is a check box bound to `Favorites`.
 
 ### 4.9 Add data
 
@@ -1803,9 +1834,12 @@ every change, so the first frame has a view (and counts) without a pan.
     animates `center` and `zoomLevel` together over `Tokens.durationLong` (300 ms,
     `InOutQuad`). "Zoom 9" is read as the style zoom where the glyphs start (D99):
     `StationStyle.glyphMinZoomLevel`, Qt Location's `zoomLevel` 10 (`zoom_level_of`).
-    Only a station of an installed catalog is flown to; a recent selected during the
-    startup or a project station is selected in place. Whether a reveal waits for the
-    install is G11's call. Search, favorites and recents (G11) are its first callers.
+    A station of an installed catalog is flown to at once. A catalog station that is not
+    in its provider's layer yet (a recent chosen during the startup) waits: the next
+    install of that provider's layer flies to it if the layer has it, and ends the wait
+    either way; another selection ends it too (G11, `MapMarks::on_installed`). A project
+    station is selected in place. Search, favorites and recents (G11) are its first
+    callers.
 - **Clearing.** A tap on empty map keeps the selection. Esc or the panel's close button clears
   it.
 - **Sprites** (`src/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
@@ -2869,6 +2903,21 @@ Follow-ups from G10c's review, no decision needed:
     and `StationLayers`, yet six getters recompute it (a catalog find and a type scan) on
     each `headerChanged`. Cache one `Header` when the signal fires, or extract a
     `StationHeader`.
+
+From G11, for the owner (each built the smallest way; replaceable):
+
+11. **A fly-to that waits.** G11 made a reveal of a catalog station not yet installed wait
+    for its provider's next install (§5.5) rather than drop it, so a recent chosen during
+    the startup flies once its catalog arrives. Keeping G7b's behavior (select in place,
+    never fly) is a one-line revert in `MapMarks`.
+12. **Dropped favorites in the settings toast.** A favorite or recent that does not parse is
+    dropped and reported through the settings toast, "Some settings were reset", with the
+    dropped entries named. The title fits the other keys better than a list that lost some
+    entries; a wording of its own is open.
+13. **Favorites and recents are not filtered by the query.** The panel lists all of them
+    under the results, as the mockup does; matching them against the text, or capping how
+    many show, is open. The provider chip limits only the results. A provider color switch
+    is now written a third time (`SearchPanel.qml`), with item 9.
 
 ---
 

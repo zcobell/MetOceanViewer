@@ -8,8 +8,9 @@ import MetOceanViewer.Design
 // The shell over the map (docs/gui-design.md §6.6): everything in the main
 // window but the map, laid out as the approved mockup has it.
 //
-// - Top row: the brand card with its menu, the station search, and the
-//   theme, help (a menu, decision 101) and settings buttons (TopRow).
+// - Top row: the brand card with its menu, the station search with its
+//   panel of results, favorites and recents, and the theme, help (a menu,
+//   decision 101) and settings buttons (TopRow).
 // - Left: the rail with the Data and Query tabs, and beside it the panel
 //   (SidePanel) with one page per tab, declared here in the rail's order.
 //   Choosing the current tab again, or the panel's hide button, hides the
@@ -132,6 +133,9 @@ Item {
         width: shell.width - 2 * Tokens.space4
         actions: shell.actions
         appearance: shell.appState.appearance
+        stationSearch: shell.appState.stationSearch
+        searchPanel: searchPanel
+        onSearchClosed: shell.focusFallback?.forceActiveFocus(Qt.OtherFocusReason)
     }
 
     Card {
@@ -214,6 +218,7 @@ Item {
         visible: shell.appState.selection.active
         selection: shell.appState.selection
         details: shell.appState.details
+        favorites: shell.appState.favorites
         focusFallback: shell.focusFallback
 
         DetailsPanel {
@@ -221,6 +226,26 @@ Item {
             Layout.fillWidth: true
             details: shell.appState.details
             query: shell.appState.query
+        }
+    }
+
+    // Under the search field while it has the focus (or the provider menu
+    // is open), over the cards below it.
+    SearchPanel {
+        id: searchPanel
+
+        objectName: "searchPanel"
+        x: topRow.x + topRow.searchBox.x
+        y: topRow.y + topRow.searchBox.y + topRow.searchBox.height + Tokens.space1
+        width: topRow.searchBox.width
+        maximumListHeight: shell.height - searchPanel.y - 3 * Tokens.controlHeight - Tokens.space4
+        visible: topRow.searchField.activeFocus || searchPanel.providerMenu.opened
+        search: shell.appState.stationSearch
+        // A row was chosen: the field starts empty next time, and the map
+        // has the focus (and flies to the station).
+        onChosen: {
+            topRow.searchField.clear();
+            shell.focusFallback?.forceActiveFocus(Qt.OtherFocusReason);
         }
     }
 

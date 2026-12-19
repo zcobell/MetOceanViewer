@@ -80,12 +80,12 @@ std::vector<view::SearchEntry> search_entries(std::size_t count) {
     std::visit(
         [&](const auto& catalog) {
           for (const auto& e : catalog.entries()) {
-            one_round.push_back(view::SearchEntry{
-                .ref = view::CatalogRef{e.station.id},
-                .id = lower(e.station.id.value()),
-                .id_alias = {},
-                .name = lower(e.station.name.view()),
-                .location = e.station.location});
+            one_round.push_back(
+                view::SearchEntry{.ref = view::CatalogRef{e.station.id},
+                                  .id = lower(e.station.id.value()),
+                                  .id_alias = {},
+                                  .name = lower(e.station.name.view()),
+                                  .location = e.station.location});
           }
         },
         snapshot(provider));
@@ -94,9 +94,9 @@ std::vector<view::SearchEntry> search_entries(std::size_t count) {
   entries.reserve(count);
   while (entries.size() < count) {
     const std::size_t take = std::min(count - entries.size(), one_round.size());
-    entries.insert(entries.end(), one_round.begin(),
-                   std::next(one_round.begin(),
-                             static_cast<std::ptrdiff_t>(take)));
+    entries.insert(
+        entries.end(), one_round.begin(),
+        std::next(one_round.begin(), static_cast<std::ptrdiff_t>(take)));
   }
   return entries;
 }

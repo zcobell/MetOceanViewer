@@ -415,9 +415,9 @@ std::vector<SavedStation> coops_stations(std::size_t n) {
 
 TEST_CASE("favorites and recents round-trip in their order",
           "[view][settings][favorites]") {
-  const std::vector<SavedStation> favorites{
-      saved("usgs:USGS-01646500"), saved("noaa_coops:8761724"),
-      saved("ndbc:42001")};
+  const std::vector<SavedStation> favorites{saved("usgs:USGS-01646500"),
+                                            saved("noaa_coops:8761724"),
+                                            saved("ndbc:42001")};
   const std::vector<SavedStation> recents{saved("ndbc:BURL1"),
                                           saved("noaa_coops:8735180")};
   UserSettings settings;
@@ -436,9 +436,10 @@ TEST_CASE("a favorite that does not parse is dropped with one problem",
           "[view][settings][favorites]") {
   // Two bad entries among good ones: the good ones stay, in order, and one
   // problem names both bad ones.
-  const ParsedSettings parsed = parse_user_settings(
-      {{"state/favorites",
-        "noaa_coops:8761724,harmonics:x,ndbc:42001, ,coops:123,usgs:01646500"}});
+  const ParsedSettings parsed =
+      parse_user_settings({{"state/favorites",
+                            "noaa_coops:8761724,harmonics:x,ndbc:42001, "
+                            ",coops:123,usgs:01646500"}});
   CHECK(parsed.settings.remembered.favorites ==
         std::vector{saved("noaa_coops:8761724"), saved("ndbc:42001")});
   CHECK(parsed.problems ==

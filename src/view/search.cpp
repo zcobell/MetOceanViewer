@@ -82,11 +82,11 @@ struct Candidate {
 
 /// The eight-point rose's name for `degrees` clockwise from north.
 [[nodiscard]] std::string_view rose(double degrees) noexcept {
-  static constexpr std::array<std::string_view, 8> points{
-      "N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+  static constexpr std::array<std::string_view, 8> points{"N", "NE", "E", "SE",
+                                                          "S", "SW", "W", "NW"};
   constexpr double sector = 45.0;
-  const auto i = static_cast<std::size_t>(
-      std::floor((degrees + (sector / 2.0)) / sector));
+  const auto i =
+      static_cast<std::size_t>(std::floor((degrees + (sector / 2.0)) / sector));
   return points[i % points.size()];
 }
 
@@ -134,16 +134,15 @@ std::vector<SearchHit> search(std::string_view query,
     const std::span<const UnitVector> units = index->unit_vectors();
     for (std::size_t i = 0; i < entries.size(); ++i) {
       if (const auto rank = match(query, entries[i])) {
-        found.push_back(Candidate{
-            .rank = *rank,
-            .far = from ? -dot(*from, units[i]) : 0.0,
-            .entry = &entries[i]});
+        found.push_back(Candidate{.rank = *rank,
+                                  .far = from ? -dot(*from, units[i]) : 0.0,
+                                  .entry = &entries[i]});
       }
     }
   }
   const auto shown =
-      std::next(found.begin(), static_cast<std::ptrdiff_t>(
-                                   std::min(limit, found.size())));
+      std::next(found.begin(),
+                static_cast<std::ptrdiff_t>(std::min(limit, found.size())));
   std::partial_sort(found.begin(), shown, found.end(), better);
   std::vector<SearchHit> hits;
   hits.reserve(static_cast<std::size_t>(shown - found.begin()));

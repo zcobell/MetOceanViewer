@@ -68,8 +68,8 @@ TEST_CASE("text that names no catalog station is no saved station",
 }
 
 TEST_CASE("a project station is never saved", "[view][saved_station]") {
-  const view::StationRef project = view::ProjectStationRef{
-      .layer = view::LayerId{1}, .station = 0};
+  const view::StationRef project =
+      view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0};
   CHECK_FALSE(view::saved_station_of(project).has_value());
 }
 
@@ -78,8 +78,7 @@ namespace {
 std::vector<view::SavedStation> coops(int first, int count) {
   std::vector<view::SavedStation> out;
   for (int i = first; i < first + count; ++i) {
-    auto station =
-        view::parse_saved_station("noaa_coops:" + std::to_string(i));
+    auto station = view::parse_saved_station("noaa_coops:" + std::to_string(i));
     REQUIRE(station.has_value());
     out.push_back(*std::move(station));
   }
@@ -92,8 +91,7 @@ TEST_CASE("a favorite is added at the end and removed where it stands",
           "[view][saved_station][favorites]") {
   std::vector<view::SavedStation> favorites = coops(1'000'000, 3);
   const auto extra = coops(2'000'000, 1).front();
-  CHECK(view::toggle_favorite(favorites, extra) ==
-        view::FavoriteToggle::added);
+  CHECK(view::toggle_favorite(favorites, extra) == view::FavoriteToggle::added);
   CHECK(favorites.back() == extra);
   CHECK(view::toggle_favorite(favorites, favorites[1]) ==
         view::FavoriteToggle::removed);
@@ -111,8 +109,7 @@ TEST_CASE("favorites stop at 500, and a favorite can still be removed",
   const auto first = favorites.front();
   CHECK(view::toggle_favorite(favorites, first) ==
         view::FavoriteToggle::removed);
-  CHECK(view::toggle_favorite(favorites, extra) ==
-        view::FavoriteToggle::added);
+  CHECK(view::toggle_favorite(favorites, extra) == view::FavoriteToggle::added);
   CHECK(favorites.size() == view::favorites_cap);
 }
 

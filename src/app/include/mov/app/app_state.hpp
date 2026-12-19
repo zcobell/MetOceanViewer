@@ -18,12 +18,14 @@
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
+#include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/station_search.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/app/zone_source.hpp"
@@ -85,6 +87,9 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
+  Q_PROPERTY(mov::app::Favorites* favorites READ favorites CONSTANT FINAL)
+  Q_PROPERTY(
+      mov::app::StationSearch* stationSearch READ stationSearch CONSTANT FINAL)
 
  public:
   explicit AppState(AppStateServices services);
@@ -112,6 +117,10 @@ class AppState : public QObject {
     return &catalog_refresher_;
   }
   [[nodiscard]] FirstRun* firstRun() noexcept { return &first_run_; }
+  [[nodiscard]] Favorites* favorites() noexcept { return &favorites_; }
+  [[nodiscard]] StationSearch* stationSearch() noexcept {
+    return &station_search_;
+  }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
     return selection_fetch_;
@@ -137,6 +146,9 @@ class AppState : public QObject {
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;
+  Favorites favorites_;
+  Recents recents_;
+  StationSearch station_search_;
 };
 
 }  // namespace mov::app

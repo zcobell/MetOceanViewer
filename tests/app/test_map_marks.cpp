@@ -149,3 +149,51 @@ TEST_CASE("a selection made away from the map flies to the station",
   rig.selection.select(ref<Ndbc>("42040"), mov::app::Selection::Reveal::fly_to);
   CHECK(flights.size() == 1);
 }
+
+TEST_CASE("a fly-to waits for the install of its provider's layer",
+          "[app][marks]") {
+  PointerRig rig;
+  std::vector<mov::app::GeoPoint> flights;
+  QObject::connect(
+      &rig.marks, &mov::app::MapMarks::flyRequested, &rig.marks,
+      [&](const mov::app::GeoPoint& to) { flights.push_back(to); });
+  const auto with_42040 = [] {
+    return layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text(
+        "ndbc",
+        R"({"id":"42040","name":"Mobile South","lon":-88.237,"lat":29.207,"ndbc":{"platform_type":"buoy"}})")));
+  };
+
+  SECTION("the layer that has it flies there") {
+    rig.selection.select(ref<Ndbc>("42040"),
+                         mov::app::Selection::Reveal::fly_to);
+    CHECK(flights.empty());
+    // Another provider's install does not end the wait.
+    rig.layers.install<Coops>(rig.layers.layer<Coops>());
+    CHECK(flights.empty());
+    rig.layers.install<Ndbc>(with_42040());
+    REQUIRE(flights.size() == 1);
+    CHECK(flights[0] == rig.marks.selected().at);
+    // Once: a later install of the same layer does not fly again.
+    rig.layers.install<Ndbc>(rig.layers.layer<Ndbc>());
+    CHECK(flights.size() == 1);
+  }
+  SECTION("a layer without it ends the wait") {
+    rig.selection.select(ref<Ndbc>("42040"),
+                         mov::app::Selection::Reveal::fly_to);
+    rig.layers.install<Ndbc>(rig.layers.layer<Ndbc>());
+    rig.layers.install<Ndbc>(with_42040());
+    CHECK(flights.empty());
+  }
+  SECTION("another selection ends the wait") {
+    rig.selection.select(ref<Ndbc>("42040"),
+                         mov::app::Selection::Reveal::fly_to);
+    rig.selection.select(ref<Coops>("8729840"));
+    rig.layers.install<Ndbc>(with_42040());
+    CHECK(flights.empty());
+  }
+  SECTION("a selection in place does not wait") {
+    rig.selection.select(ref<Ndbc>("42040"));
+    rig.layers.install<Ndbc>(with_42040());
+    CHECK(flights.empty());
+  }
+}

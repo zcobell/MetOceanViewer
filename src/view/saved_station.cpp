@@ -86,15 +86,14 @@ void record_recent(std::vector<SavedStation>& recents,
   std::erase(recents, station);
   recents.insert(recents.begin(), station);
   if (recents.size() > recents_cap) {
-    recents.erase(std::next(recents.begin(),
-                            static_cast<std::ptrdiff_t>(recents_cap)),
-                  recents.end());
+    recents.erase(
+        std::next(recents.begin(), static_cast<std::ptrdiff_t>(recents_cap)),
+        recents.end());
   }
 }
 
 StationRef to_station_ref(const SavedStation& station) {
-  return std::visit([](const auto& ref) -> StationRef { return ref; },
-                    station);
+  return std::visit([](const auto& ref) -> StationRef { return ref; }, station);
 }
 
 std::optional<SavedStation> saved_station_of(const StationRef& ref) {

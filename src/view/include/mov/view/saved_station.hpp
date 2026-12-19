@@ -21,10 +21,9 @@ namespace mov::view {
 /// station belongs to a session. Stored as `<provider token>:<id>`
 /// ("noaa_coops:8761724"), and kept whether or not an installed catalog
 /// has it.
-using SavedStation =
-    std::variant<CatalogRef<core::provider::Coops>,
-                 CatalogRef<core::provider::Usgs>,
-                 CatalogRef<core::provider::Ndbc>>;
+using SavedStation = std::variant<CatalogRef<core::provider::Coops>,
+                                  CatalogRef<core::provider::Usgs>,
+                                  CatalogRef<core::provider::Ndbc>>;
 
 /// The most favorites the settings keep.
 inline constexpr std::size_t favorites_cap = 500;
