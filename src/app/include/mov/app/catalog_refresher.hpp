@@ -5,6 +5,8 @@
 
 #include <QFutureWatcher>
 #include <QObject>
+#include <QString>
+#include <QStringList>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -59,6 +61,11 @@ struct ProviderRefresh {
   std::optional<RefreshStart> last_request;
 };
 
+/// One provider's refresh as Settings › Data sources tells it, one plain
+/// sentence: under way, how the last one this session ended, a refused
+/// request, or "Not refreshed this session".
+[[nodiscard]] QString refresh_status(const ProviderRefresh& state);
+
 /// Refreshes the station catalogs (docs/gui-design.md §4.5): one refresh
 /// per provider at a time, from the catalog StationLayers has installed;
 /// an accepted catalog is built into a layer on the pool and installed.
@@ -102,6 +109,9 @@ class CatalogRefresher : public QObject {
   /// "Refreshing… 3 of 9 requests".
   Q_PROPERTY(int progressDone READ progressDone NOTIFY changed FINAL)
   Q_PROPERTY(int progressTotal READ progressTotal NOTIFY changed FINAL)
+  /// Each provider's refresh_status, prefixed with its network's label,
+  /// in view::network_table's order: what Settings › Data sources lists.
+  Q_PROPERTY(QStringList statusLines READ statusLines NOTIFY changed FINAL)
 
  public:
   /// How long a refresh may go without progress.
@@ -138,6 +148,7 @@ class CatalogRefresher : public QObject {
   [[nodiscard]] bool stopping() const noexcept;
   [[nodiscard]] int progressDone() const noexcept;
   [[nodiscard]] int progressTotal() const noexcept;
+  [[nodiscard]] QStringList statusLines() const;
 
  Q_SIGNALS:
   /// A refresh started, progressed, was joined, stopped or ended, or a

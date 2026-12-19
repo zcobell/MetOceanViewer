@@ -9,6 +9,7 @@
 #include <optional>
 #include <utility>
 
+#include "mov/app/catalog_refresher.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/toast.hpp"
@@ -98,4 +99,61 @@ TEST_CASE("a layer that could not be built: an error", "[app][refresh_toast]") {
       required(refresh_toast("USGS", mov::app::RefreshLayerFailed{
                                          .thrown = mov::fetch::Thrown::other}));
   CHECK(other.message.body.contains("An internal error stopped it."));
+}
+
+TEST_CASE("Settings tells each provider's refresh in one sentence",
+          "[app][refresh_toast]") {
+  using mov::app::ProviderRefresh;
+  using mov::app::refresh_status;
+  using mov::app::RefreshRunning;
+  using mov::app::RefreshTrigger;
+  CHECK(refresh_status(ProviderRefresh{}) == "Not refreshed this session.");
+  CHECK(refresh_status(ProviderRefresh{
+            .running = RefreshRunning{.trigger = RefreshTrigger::background,
+                                      .progress = std::nullopt},
+            .last = std::nullopt,
+            .last_request = std::nullopt}) == "Refreshing in the background.");
+  CHECK(refresh_status(ProviderRefresh{
+            .running = RefreshRunning{.trigger = RefreshTrigger::requested,
+                                      .progress = std::nullopt},
+            .last = std::nullopt,
+            .last_request = std::nullopt}) == "Refreshing.");
+  CHECK(refresh_status(ProviderRefresh{
+            .running =
+                RefreshRunning{.trigger = RefreshTrigger::requested,
+                               .progress = std::nullopt,
+                               .phase = mov::app::RefreshPhase::installing},
+            .last = std::nullopt,
+            .last_request = std::nullopt}) == "Updating the map.");
+  const auto ended = [](mov::app::RefreshOutcome outcome) {
+    return refresh_status(ProviderRefresh{.running = std::nullopt,
+                                          .last = std::move(outcome),
+                                          .last_request = std::nullopt});
+  };
+  CHECK(ended(mov::app::RefreshAccepted{
+            .stations = 15, .previous = 2, .write_error = std::nullopt}) ==
+        "Updated this session: 15 stations.");
+  CHECK(ended(mov::app::RefreshAccepted{
+                  .stations = 15, .previous = 2, .write_error = write_failed()})
+            .endsWith("Not saved: the next start uses the old list."));
+  CHECK(ended(mov::app::RefreshKept{.problem =
+                                        io::RefreshRefused{io::TooFewStations{
+                                            .current = 10, .refreshed = 1}}})
+            .startsWith("Not updated. "));
+  CHECK(ended(mov::app::RefreshCancelled{}) ==
+        "The last refresh was cancelled.");
+  CHECK(ended(mov::app::RefreshStalled{}).startsWith("Not updated"));
+  CHECK(ended(mov::app::RefreshLayerFailed{.thrown =
+                                               mov::fetch::Thrown::other}) ==
+        "Updated, but shown only from the next start.");
+  CHECK(refresh_status(ProviderRefresh{
+            .running = std::nullopt,
+            .last = mov::app::RefreshCancelled{},
+            .last_request = mov::app::RefreshStart::stopping}) ==
+        "A refresh was stopping; try again.");
+  CHECK(refresh_status(ProviderRefresh{
+            .running = std::nullopt,
+            .last = std::nullopt,
+            .last_request = mov::app::RefreshStart::no_catalog}) ==
+        "No station list is loaded yet to refresh.");
 }

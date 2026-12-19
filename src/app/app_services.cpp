@@ -12,6 +12,7 @@
 #include <optional>
 #include <utility>
 
+#include "mov/app/map_settings.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/providers/catalog.hpp"
@@ -79,7 +80,8 @@ AppServices::AppServices(AppServicesOptions options)
 
 AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
     : settings_report_{std::move(read.report)},
-      settings_store_{read.settings},
+      settings_store_{
+          clear_marked_tile_cache(read.settings, options.map_cache_dir)},
       settings_writer_{settings_store_, timer_source_, options.settings_file,
                        settings_report_.clean() ? std::optional{read.settings}
                                                 : std::nullopt},
@@ -91,7 +93,14 @@ AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
       coops_{network_},
       usgs_{network_},
       ndbc_{network_},
-      update_check_{network_} {}
+      update_check_{network_} {
+  // Clear's mark, taken off as the cache went: saved now, off the GUI
+  // thread, so a crash before the next write does not clear it again. A
+  // write that fails is logged on the settings queue; the quit retries it.
+  if (settings_store_.current() != read.settings) {
+    static_cast<void>(settings_writer_.flush());
+  }
+}
 
 AppServices::~AppServices() {
   // Step 1 of the teardown (app_services.hpp): both shutdowns start before

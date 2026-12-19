@@ -36,6 +36,9 @@
 #include <utility>
 #include <vector>
 
+#include "mov/core/time.hpp"
+#include "mov/core/version.hpp"
+#include "mov/fetch/spec/wire.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/color_scheme.hpp"
 #include "mov/view/display.hpp"
@@ -183,6 +186,26 @@ concept LenientCodec =
       { codec.read(text) } -> std::same_as<LenientRead<T>>;
     };
 
+/// An optional value of `Codec`'s kind, stored as an empty text when there
+/// is none, so the key is always written: a value that goes away does not
+/// leave the old one in the file.
+template <class T, SettingCodec<T> Codec>
+struct OrEmpty {
+  Codec codec;
+
+  [[nodiscard]] std::expected<std::optional<T>, ValueFault> parse(
+      std::string_view text) const {
+    if (text.empty()) {
+      return std::optional<T>{};
+    }
+    return codec.parse(text).transform(
+        [](T value) { return std::optional<T>{std::move(value)}; });
+  }
+  [[nodiscard]] std::string format(const std::optional<T>& value) const {
+    return value ? codec.format(*value) : std::string{};
+  }
+};
+
 /// A key of the file: its name ("group/name") and the codec of its values.
 /// One per key, used by both the reader and the writer, so the two cannot
 /// disagree on either.
@@ -326,6 +349,18 @@ struct SavedStationList {
   [[nodiscard]] std::string format(
       const std::vector<SavedStation>& stations) const;
 };
+/// The tile cache sizes Settings offers, in MiB, smallest first: each one
+/// TileCacheMiB takes.
+inline constexpr std::array<std::int32_t, 6> tile_cache_presets_mib{
+    64, 256, 512, 1024, 1536, TileCacheMiB::max};
+static_assert(std::ranges::is_sorted(tile_cache_presets_mib));
+static_assert(tile_cache_presets_mib.front() >= TileCacheMiB::min and
+              tile_cache_presets_mib.back() <= TileCacheMiB::max);
+
+/// The sizes a picker lists: the presets, smallest first, with `current`
+/// in its place among them when it is none of them (a size written in the
+/// file by hand), so the picker always shows the size in use.
+[[nodiscard]] std::vector<TileCacheMiB> tile_cache_menu(TileCacheMiB current);
 
 /// What the user chose. Each member's initializer is its key's default.
 struct Preferences {
@@ -350,6 +385,31 @@ struct Preferences {
   friend bool operator==(const Preferences&, const Preferences&) = default;
 };
 
+/// The latest release the update check heard of (docs/gui-design.md
+/// §4.11): newer than the running version or not.
+struct KnownRelease {
+  /// `state/updates/latest`: "major.minor.patch".
+  core::VersionNumber version;
+  /// `state/updates/url`: its page, which starts with
+  /// io::wire::github::release_page_prefix (the only page the app opens).
+  std::string url;
+  friend bool operator==(const KnownRelease&, const KnownRelease&) = default;
+};
+
+/// The update check's last answer (`state/updates/*`): when it came, the
+/// ETag it carried (the next check's If-None-Match) and the release it
+/// named. A check that got no answer (CheckSkipped) changes none of it; a
+/// 304 (NotModified) only the time.
+struct UpdateRecord {
+  /// `state/updates/checked`, RFC 3339 in UTC.
+  core::Time checked;
+  /// `state/updates/etag`; empty in the file when the answer had none.
+  std::optional<fetch::EntityTag> etag;
+  /// None when the record has no release (a file that lost it).
+  std::optional<KnownRelease> latest;
+  friend bool operator==(const UpdateRecord&, const UpdateRecord&) = default;
+};
+
 /// What the app noticed (the last camera, recents, dismissed notes), kept
 /// in a group of the file apart from the preferences.
 struct Remembered {
@@ -363,6 +423,14 @@ struct Remembered {
   /// `state/recents`: the stations selected last, most recent first, at
   /// most recents_cap.
   std::vector<SavedStation> recents;
+  /// The update check's last answer; none before the first. Its keys are
+  /// always written (empty for none), so a value that goes away does not
+  /// stay in the file.
+  std::optional<UpdateRecord> last_update_check = std::nullopt;
+  /// `state/tileCacheClearPending`: Settings' Clear marks the map's tile
+  /// cache for deletion at the next start, before the map opens it
+  /// (docs/gui-design.md §5.1); that start clears it and the mark.
+  bool tile_cache_clear_pending = false;
   friend bool operator==(const Remembered&, const Remembered&) = default;
 };
 
