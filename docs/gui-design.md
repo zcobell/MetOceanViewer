@@ -1852,6 +1852,37 @@ every change, so the first frame has a view (and counts) without a pan.
 - **Accessibility.** The map's role is `Graphic`, its name "Map", and its description gives
   the counts in view and the selection. Every map action also has a keyboard path through
   search and the panels.
+- **As built (G7c).**
+  - **Controls.** `MapControls.qml`, in `Main.qml` over the shell: three cards, the picker,
+    Reset view (`recenter`), and Zoom in and out on one card. The column is
+    `Tokens.mapControlsWidth` (`controlHeight` + 2 × `space1` = 42 px) wide, and sits
+    `space2` above the attribution. The picker is a `Menu` that opens to the button's left:
+    "Follow the theme", then `MapSettings.basemapNames`, checking `chosenIndex` (−1 follows
+    the theme) and choosing through `chooseIndex`. A zoom button is disabled at the map's
+    zoom limit.
+  - **Scale bar.** `view::scale_bar` (`scale_bar.hpp`) takes the ground distance across the
+    bar's room (144 px) and the units. Below 1 km (1 mi) it reads in m (ft), not in
+    fractions of a km, and it shows no bar below 1 m (1 ft). `app::MapScale` keeps the
+    last measure and follows `Query`'s units. `Main.qml` measures on every view change
+    and when the bar moves: `toCoordinate` at both ends of the room, on the bar's row,
+    then `distanceTo`, or NaN when an end is off the map. `ScaleBar.qml` draws the bar
+    right-aligned on the attribution's backdrop, with the distance above it.
+  - **Keys** are handled on the `MapView`. Tab gives it the focus (`focusPolicy:
+    Qt.TabFocus`), and so does a press on it, through a passive `PointHandler` (an Item's
+    click focus never comes: the map's handlers take the press). The arrows call `Map.pan` by a quarter of the view, +, = and −
+    zoom by one level within the map's range, and Home flies home. A key with Ctrl, Alt
+    or Meta passes on to the shortcuts. Reset and fly-to share one animation
+    (`flyTo`, `durationLong`).
+  - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report
+    and stores it in `state/camera` when the view settles. The map opens at
+    `startCenter`/`startZoomLevel`, the stored position, and Reset goes to
+    `homeCenter`/`homeZoomLevel` (`view::home_camera`). `view::CameraPosition` rounds to
+    1e-6° and 1e-4 zoom, so the map's reading of the place it was given is the same
+    value and an untouched file is not rewritten. The file holds `lat,lon,zoom level`,
+    each value as its shortest decimal.
+  - **Accessibility.** The description is "N stations in view. Selected: name" and leaves
+    out a part that is unknown. `StationLayers.drawnInView` is the sum of the providers'
+    `drawn` counts, undefined until one is known.
 
 ---
 
@@ -2630,7 +2661,7 @@ reviewers listed.
   click.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 
-**G7c — controls, scale bar, keyboard.** S (2).
+**G7c — controls, scale bar, keyboard.** S (2). Done; as built: §5.6.
 - §5.6, and the camera remembered in `state/camera` (§4.10).
 - Tests: scale-bar values at several zooms and both unit systems; map keys; reset; camera
   remembered.

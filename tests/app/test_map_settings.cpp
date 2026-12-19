@@ -88,11 +88,47 @@ TEST_CASE("the user's basemap holds in both themes", "[app][map_settings]") {
   CHECK(rig.changes == 2);
 }
 
+TEST_CASE("the picker's rows choose a basemap or the theme's",
+          "[app][map_settings]") {
+  Rig rig;
+  int choices = 0;
+  QObject::connect(&rig.map, &MapSettings::choiceChanged, [&] { ++choices; });
+  CHECK(MapSettings::basemapNames() == QStringList{QStringLiteral("Positron"),
+                                                   QStringLiteral("Dark"),
+                                                   QStringLiteral("Liberty")});
+  CHECK(rig.map.chosenIndex() == -1);
+
+  rig.map.chooseIndex(2);
+  CHECK(rig.store.current().preferences.basemap == Basemap::liberty);
+  CHECK(rig.map.chosenIndex() == 2);
+  CHECK(rig.map.shown() == Basemap::liberty);
+  CHECK(choices == 1);
+
+  // Rows that are none change nothing.
+  rig.map.chooseIndex(3);
+  rig.map.chooseIndex(-2);
+  CHECK(rig.map.chosenIndex() == 2);
+  CHECK(choices == 1);
+
+  // Dark picked in the light theme, then the theme's again.
+  rig.map.chooseIndex(1);
+  CHECK(rig.map.shown() == Basemap::dark);
+  rig.map.chooseIndex(-1);
+  CHECK(rig.store.current().preferences.basemap == std::nullopt);
+  CHECK(rig.map.chosenIndex() == -1);
+  CHECK(rig.map.shown() == Basemap::positron);
+  CHECK(choices == 3);
+  // A theme change is no choice.
+  set_theme(rig.store, mov::view::ThemePreference::dark);
+  CHECK(choices == 3);
+}
+
 TEST_CASE("a stored basemap is shown from the start", "[app][map_settings]") {
   mov::view::UserSettings settings;
   settings.preferences.basemap = Basemap::dark;
   const Rig rig{settings};
   CHECK(rig.map.shown() == Basemap::dark);
+  CHECK(rig.map.chosenIndex() == 1);
   CHECK(rig.changes == 0);
 }
 

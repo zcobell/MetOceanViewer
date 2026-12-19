@@ -135,6 +135,7 @@ mov_add_test(
         test_station_map_style.cpp
         test_glyph_sprite.cpp
         test_map_pointer_area.cpp
+        test_map_controls.cpp
     LIBRARIES
         mov::ui
         mov_ui_map
@@ -168,7 +169,13 @@ endif()
 mov_add_test(
     mov_ui_tests
     GUI
-    SOURCES main.cpp test_main_window.cpp test_map_layers.cpp bench_catalog_refresh.cpp bench_map_layers.cpp
+    SOURCES
+        main.cpp
+        test_main_window.cpp
+        test_map_layers.cpp
+        test_map_keys.cpp
+        bench_catalog_refresh.cpp
+        bench_map_layers.cpp
     LIBRARIES mov::ui mov_ui_map mov::test_providers Qt6::Quick Qt6::Location
 )
 mov_stage_maplibre_runtime(mov_ui_tests)

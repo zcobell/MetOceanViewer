@@ -3,7 +3,9 @@
 
 // MapCamera (docs/gui-design.md §5.4): the view it derives from the map's
 // corners, the boxes it ignores, and settled() 150 ms after the last change,
-// on a ManualTime.
+// on a ManualTime; the position it remembers in the settings (§4.10
+// `state/camera`) when the view settles, where the map opens, and the home
+// view of Reset (§5.6).
 
 #include <QObject>
 #include <catch2/catch_test_macros.hpp>
@@ -14,18 +16,24 @@
 
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/view_box.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/time.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/view/camera_position.hpp"
+#include "mov/view/settings.hpp"
 
 namespace {
 
 using namespace std::chrono_literals;
 using mov::app::GeoPoint;
 using mov::app::MapCamera;
+using mov::app::SettingsStore;
 using mov::app::ViewBox;
+using mov::view::CameraPosition;
+using mov::view::UserSettings;
 
 constexpr mov::core::Time start{std::chrono::sys_days{
     std::chrono::year{2026} / std::chrono::December / 15}};
@@ -49,7 +57,8 @@ bool contains(const MapCamera& camera, double lat, double lon) {
 
 TEST_CASE("the camera keeps the view the map reports", "[app][camera]") {
   mov::test::ManualTime time{start};
-  MapCamera camera{time};
+  SettingsStore settings{UserSettings{}};
+  MapCamera camera{time, settings};
   int settled = 0;
   QObject::connect(&camera, &MapCamera::settled, &camera, [&] { ++settled; });
   CHECK(not camera.current());
@@ -78,7 +87,8 @@ TEST_CASE("the camera keeps the view the map reports", "[app][camera]") {
 TEST_CASE("each change restarts the settle; the same view does not",
           "[app][camera]") {
   mov::test::ManualTime time{start};
-  MapCamera camera{time};
+  SettingsStore settings{UserSettings{}};
+  MapCamera camera{time, settings};
   int settled = 0;
   QObject::connect(&camera, &MapCamera::settled, &camera, [&] { ++settled; });
   ViewBox box = gulf();
@@ -101,7 +111,8 @@ TEST_CASE("each change restarts the settle; the same view does not",
 
 TEST_CASE("a box that makes no view is ignored", "[app][camera]") {
   mov::test::ManualTime time{start};
-  MapCamera camera{time};
+  SettingsStore settings{UserSettings{}};
+  MapCamera camera{time, settings};
   camera.setView(gulf());
   const auto before = camera.current();
   REQUIRE(before);
@@ -126,4 +137,71 @@ TEST_CASE("a box that makes no view is ignored", "[app][camera]") {
   CHECK(camera.current() == before);
   time.advance(MapCamera::settle_delay);
   CHECK(camera.settled_view() == before);
+}
+
+TEST_CASE("the map opens where the settings say, and resets home",
+          "[app][camera]") {
+  mov::test::ManualTime time{start};
+  const auto pensacola =
+      CameraPosition::make({.lat = 30.4044, .lon = -87.2112}, 9.25);
+  REQUIRE(pensacola);
+  SettingsStore settings{
+      UserSettings{.preferences = {}, .remembered = {.camera = *pensacola}}};
+  const MapCamera camera{time, settings};
+  CHECK(camera.startCenter() == GeoPoint{.lat = 30.4044, .lon = -87.2112});
+  CHECK(camera.startZoomLevel() == 9.25);
+  CHECK(camera.homeCenter() == GeoPoint{.lat = 34.0, .lon = -83.5});
+  CHECK(camera.homeZoomLevel() == 5.1);
+
+  // On a first run, both are the home view.
+  SettingsStore first{UserSettings{}};
+  const MapCamera fresh{time, first};
+  CHECK(fresh.startCenter() == fresh.homeCenter());
+  CHECK(fresh.startZoomLevel() == fresh.homeZoomLevel());
+}
+
+TEST_CASE("the camera's position is remembered when the view settles",
+          "[app][camera]") {
+  mov::test::ManualTime time{start};
+  SettingsStore settings{UserSettings{}};
+  MapCamera camera{time, settings};
+  int changes = 0;
+  QObject::connect(&settings, &SettingsStore::changed, &settings,
+                   [&] { ++changes; });
+  const auto stored = [&settings] {
+    return settings.current().remembered.camera;
+  };
+
+  camera.setPosition({.lat = 29.0, .lon = -88.0}, 5.3);
+  camera.setView(gulf());
+  // Not while the map moves.
+  time.advance(MapCamera::settle_delay - 1ms);
+  CHECK(stored() == mov::view::home_camera());
+  CHECK(changes == 0);
+  time.advance(1ms);
+  const auto expected = CameraPosition::make({.lat = 29.0, .lon = -88.0}, 5.3);
+  REQUIRE(expected);
+  CHECK(stored() == *expected);
+  CHECK(changes == 1);
+
+  SECTION("a position that is none is ignored; the last one stays") {
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    camera.setPosition({.lat = nan, .lon = -88.0}, 5.3);
+    camera.setPosition({.lat = 29.0, .lon = -88.0}, -2.0);
+    ViewBox panned = gulf();
+    panned.north_west.lon = -97;
+    camera.setView(panned);
+    time.advance(MapCamera::settle_delay);
+    CHECK(stored() == *expected);
+    CHECK(changes == 1);  // the same settings: no change
+  }
+
+  SECTION("the map's reading of the same place changes nothing") {
+    camera.setPosition({.lat = 28.99999999, .lon = -88.00000001}, 5.30000001);
+    ViewBox panned = gulf();
+    panned.north_west.lon = -97.000001;
+    camera.setView(panned);
+    time.advance(MapCamera::settle_delay);
+    CHECK(changes == 1);
+  }
 }

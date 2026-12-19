@@ -38,6 +38,7 @@ QtObject {
     readonly property string menu_book: "\uea19"
     readonly property string note_add: "\ue89c"
     readonly property string open_in_full: "\uf1ce"
+    readonly property string recenter: "\uf4c0"
     readonly property string refresh: "\ue5d5"
     readonly property string remove: "\ue15b"
     readonly property string sailing: "\ue502"

@@ -48,6 +48,13 @@ class MapSettings : public QObject {
   Q_PROPERTY(QString tileCacheSize READ tileCacheSize CONSTANT FINAL)
   /// Where the station sprites are written (§5.5).
   Q_PROPERTY(QString spriteDirectory READ spriteDirectory CONSTANT FINAL)
+  /// Every basemap's name, in map-type order: the map's basemap picker
+  /// (§5.6) lists them after "Follow the theme".
+  Q_PROPERTY(QStringList basemapNames READ basemapNames CONSTANT FINAL)
+  /// The basemap the user picked (`map/basemap`): its row of basemapNames,
+  /// or -1 while the basemap follows the theme (QML's currentIndex
+  /// convention for "none").
+  Q_PROPERTY(int chosenIndex READ chosenIndex NOTIFY choiceChanged FINAL)
 
  public:
   /// `cache_dir` holds the tile cache (maplibre/) and the sprites
@@ -67,6 +74,9 @@ class MapSettings : public QObject {
   /// Stores the user's basemap (`map/basemap`), or none to follow the
   /// theme; basemapChanged() follows if the shown basemap changes.
   void choose(std::optional<view::Basemap> basemap);
+  /// choose() for QML: row `index` of basemapNames, or the theme's for -1.
+  /// Any other index is ignored.
+  Q_INVOKABLE void chooseIndex(int index);
 
   [[nodiscard]] QStringList styleUrls() const;
   [[nodiscard]] int mapTypeIndex() const noexcept;
@@ -74,9 +84,13 @@ class MapSettings : public QObject {
   [[nodiscard]] QString tileCacheDirectory() const { return tile_cache_dir_; }
   [[nodiscard]] QString tileCacheSize() const { return tile_cache_size_; }
   [[nodiscard]] QString spriteDirectory() const { return sprite_dir_; }
+  [[nodiscard]] static QStringList basemapNames();
+  [[nodiscard]] int chosenIndex() const noexcept;
 
  Q_SIGNALS:
   void basemapChanged();
+  /// The user's pick changed (chosenIndex).
+  void choiceChanged();
 
  private:
   /// Resolves the basemap again from the store and the theme.
@@ -85,6 +99,7 @@ class MapSettings : public QObject {
   SettingsStore* settings_;
   const Appearance* appearance_;
   view::Basemap shown_;
+  std::optional<view::Basemap> chosen_;
   QString tile_cache_dir_;
   QString tile_cache_size_;
   QString sprite_dir_;

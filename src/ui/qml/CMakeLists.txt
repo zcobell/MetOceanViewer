@@ -40,11 +40,13 @@ qt_add_qml_module(
         ItemTree.qml
         MacMenuBar.qml
         Main.qml
+        MapControls.qml
         MapPointerArea.qml
         MapStationLabel.qml
         NetworkRow.qml
         ProviderRow.qml
         QueryPanel.qml
+        ScaleBar.qml
         SectionHeading.qml
         SettingsDialog.qml
         Shell.qml

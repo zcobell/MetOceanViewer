@@ -15,6 +15,7 @@
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
+#include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -81,6 +82,7 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::MapPointer* mapPointer READ mapPointer CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapMarks* mapMarks READ mapMarks CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
+  Q_PROPERTY(mov::app::MapScale* mapScale READ mapScale CONSTANT FINAL)
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
@@ -107,6 +109,7 @@ class AppState : public QObject {
   [[nodiscard]] MapPointer* mapPointer() noexcept { return &map_pointer_; }
   [[nodiscard]] MapMarks* mapMarks() noexcept { return &map_marks_; }
   [[nodiscard]] Query* query() noexcept { return &query_; }
+  [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
@@ -132,6 +135,7 @@ class AppState : public QObject {
   MapPointer map_pointer_;
   MapMarks map_marks_;
   Query query_;
+  MapScale map_scale_;
   SelectionFetch selection_fetch_;
   Details details_;
   CatalogRefresher catalog_refresher_;

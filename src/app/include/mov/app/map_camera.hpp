@@ -8,28 +8,48 @@
 #include <memory>
 #include <optional>
 
+#include "mov/app/geo_point.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/view_box.hpp"
+#include "mov/view/camera_position.hpp"
 #include "mov/view/camera_view.hpp"
 
 namespace mov::app {
 
-/// What the map shows (docs/gui-design.md §5.4). QML calls setView on every
-/// change of the map's center, zoom or size; the camera keeps the view it
-/// derives (view::camera_view) for the pointer's picks, and emits settled()
-/// once the view has stood still for settle_delay, for the work that is not
-/// worth redoing on every frame of a pan (the in-view counts).
+class SettingsStore;
+
+/// What the map shows (docs/gui-design.md §5.4). QML calls setPosition and
+/// setView on every change of the map's center, zoom or size; the camera
+/// keeps the view it derives (view::camera_view) for the pointer's picks,
+/// and emits settled() once the view has stood still for settle_delay, for
+/// the work that is not worth redoing on every frame of a pan (the in-view
+/// counts).
+///
+/// It also remembers where the map looks (§4.10 `state/camera`, §5.6): the
+/// map opens at `startCenter` and `startZoomLevel`, the position the
+/// settings held when the camera was made, and the position QML last gave
+/// is stored in the settings each time the view settles. Reset returns to
+/// `homeCenter` and `homeZoomLevel` (view::home_camera).
+///
 /// Registered for QML by ui as the uncreatable type `MapCamera`. GUI
 /// thread. Not final: QML's registration derives from it.
 class MapCamera : public QObject {
   Q_OBJECT
+  /// Where the map opens: the remembered center and zoom level.
+  Q_PROPERTY(mov::app::GeoPoint startCenter READ startCenter CONSTANT FINAL)
+  Q_PROPERTY(double startZoomLevel READ startZoomLevel CONSTANT FINAL)
+  /// Where Reset (the button, Home) takes the map.
+  Q_PROPERTY(mov::app::GeoPoint homeCenter READ homeCenter CONSTANT FINAL)
+  Q_PROPERTY(double homeZoomLevel READ homeZoomLevel CONSTANT FINAL)
 
  public:
   /// How long the view stands still before settled().
   static constexpr std::chrono::milliseconds settle_delay{150};
 
   /// `timers` makes the settle timer; it may go before the camera.
-  explicit MapCamera(TimerSource& timers, QObject* parent = nullptr);
+  /// `settings` holds the remembered position; it must outlive the camera.
+  MapCamera(TimerSource& timers, SettingsStore& settings,
+            QObject* parent = nullptr);
   MapCamera(const MapCamera&) = delete;
   MapCamera& operator=(const MapCamera&) = delete;
   MapCamera(MapCamera&&) = delete;
@@ -40,6 +60,21 @@ class MapCamera : public QObject {
   /// empty window) is ignored, and the last view stays. The same view again
   /// changes nothing; another one (re)starts the settle timer.
   Q_INVOKABLE void setView(const mov::app::ViewBox& box);
+
+  /// The map's center and zoom level (Map.center, Map.zoomLevel), stored
+  /// in the settings at the next settled(). A position that is not one
+  /// (view::CameraPosition::make refuses it) is ignored.
+  Q_INVOKABLE void setPosition(const mov::app::GeoPoint& center,
+                               double zoomLevel);
+
+  [[nodiscard]] GeoPoint startCenter() const noexcept;
+  [[nodiscard]] double startZoomLevel() const noexcept {
+    return start_.zoom_level();
+  }
+  [[nodiscard]] GeoPoint homeCenter() const noexcept;
+  [[nodiscard]] double homeZoomLevel() const noexcept {
+    return home_.zoom_level();
+  }
 
   /// The latest view, or nullopt before the first.
   [[nodiscard]] const std::optional<view::CameraView>& current()
@@ -59,6 +94,11 @@ class MapCamera : public QObject {
  private:
   void settle();
 
+  SettingsStore* settings_;
+  view::CameraPosition start_;
+  view::CameraPosition home_;
+  /// The last position setPosition took, stored at the next settle.
+  std::optional<view::CameraPosition> position_;
   std::optional<view::CameraView> current_;
   std::optional<view::CameraView> settled_;
   std::unique_ptr<Timer> settle_timer_;

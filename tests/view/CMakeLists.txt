@@ -11,6 +11,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 mov_add_test(
     mov_view_tests
     SOURCES
+        test_camera_position.cpp
         test_camera_view.cpp
         test_coops_choice.cpp
         test_display.cpp
@@ -19,6 +20,7 @@ mov_add_test(
         test_pick.cpp
         test_project_payload.cpp
         test_query_state.cpp
+        test_scale_bar.cpp
         test_series_display.cpp
         test_settings.cpp
         test_station_payload.cpp

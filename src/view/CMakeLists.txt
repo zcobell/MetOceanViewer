@@ -10,6 +10,7 @@
 mov_add_module(
     view
     SOURCES
+        camera_position.cpp
         camera_view.cpp
         coops_choice.cpp
         display.cpp
@@ -17,6 +18,7 @@ mov_add_module(
         pick.cpp
         project_payload.cpp
         query_state.cpp
+        scale_bar.cpp
         series_display.cpp
         settings.cpp
         station_payload.cpp

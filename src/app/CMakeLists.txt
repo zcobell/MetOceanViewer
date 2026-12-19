@@ -36,6 +36,7 @@ mov_add_module(
         map_camera.cpp
         map_marks.cpp
         map_pointer.cpp
+        map_scale.cpp
         map_settings.cpp
         mapbox_token.cpp
         netcdf_queue.cpp
@@ -72,6 +73,7 @@ mov_add_module(
         include/mov/app/map_camera.hpp
         include/mov/app/map_marks.hpp
         include/mov/app/map_pointer.hpp
+        include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/query.hpp

@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <cstddef>
 #include <filesystem>
 #include <optional>
 #include <string_view>
@@ -44,6 +45,7 @@ MapSettings::MapSettings(SettingsStore& settings, const Appearance& appearance,
       settings_{&settings},
       appearance_{&appearance},
       shown_{resolve(settings, appearance)},
+      chosen_{settings.current().preferences.basemap},
       tile_cache_dir_{qt_path(cache_dir / "maplibre")},
       tile_cache_size_{
           QString::number(settings.current().preferences.tile_cache.bytes())},
@@ -60,6 +62,27 @@ void MapSettings::choose(std::optional<view::Basemap> basemap) {
   settings_->update([basemap](view::UserSettings& settings) {
     settings.preferences.basemap = basemap;
   });
+}
+
+void MapSettings::chooseIndex(int index) {
+  if (index == -1) {
+    choose(std::nullopt);
+  } else if (index >= 0 and
+             static_cast<std::size_t>(index) < view::basemap_table.size()) {
+    choose(view::basemap_table[static_cast<std::size_t>(index)].basemap);
+  }
+}
+
+QStringList MapSettings::basemapNames() {
+  QStringList names;
+  for (const view::BasemapInfo& row : view::basemap_table) {
+    names.push_back(to_qstring(row.name));
+  }
+  return names;
+}
+
+int MapSettings::chosenIndex() const noexcept {
+  return chosen_ ? static_cast<int>(view::map_type_index(*chosen_)) : -1;
 }
 
 // A property's READ is a member function, though it reads only the table.
@@ -81,6 +104,12 @@ QString MapSettings::attribution() const {
 }
 
 void MapSettings::on_inputs_changed() {
+  const std::optional<view::Basemap> chosen =
+      settings_->current().preferences.basemap;
+  if (chosen != chosen_) {
+    chosen_ = chosen;
+    Q_EMIT choiceChanged();
+  }
   const view::Basemap shown = resolve(*settings_, *appearance_);
   if (shown == shown_) {
     return;

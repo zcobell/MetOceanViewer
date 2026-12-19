@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "mov/view/basemap.hpp"
+#include "mov/view/camera_position.hpp"
 #include "mov/view/color_scheme.hpp"
 #include "mov/view/display.hpp"
 
@@ -297,6 +298,10 @@ struct Remembered {
   /// `state/firstRunDismissed`: the user closed the first-run card
   /// (docs/gui-design.md §6.6), which then never shows again.
   bool first_run_dismissed = false;
+  /// `state/camera`: where the map looked when it last settled
+  /// (docs/gui-design.md §5.6), as "lat,lon,zoom level"; the map opens
+  /// there. The home view at first.
+  CameraPosition camera = home_camera();
   friend bool operator==(const Remembered&, const Remembered&) = default;
 };
 

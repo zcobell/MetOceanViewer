@@ -52,6 +52,55 @@ Basic.ApplicationWindow {
 
         objectName: "mapView" // found by the GUI smoke test
         anchors.fill: parent
+        // The map takes the focus from Tab and from a press on it (the
+        // PointHandler below; a plain Item's click focus never comes, as
+        // the map's handlers take the press), and its keys pan, zoom and
+        // reset it (docs/gui-design.md §5.6).
+        focusPolicy: Qt.TabFocus
+
+        Accessible.role: Accessible.Graphic
+        Accessible.name: qsTr("Map")
+        Accessible.description: {
+            const drawn = window.appState.stationLayers.drawnInView;
+            const selected = window.appState.mapMarks.selected;
+            return [drawn === undefined ? "" : qsTr("%n station(s) in view", "", drawn), selected.shown ? qsTr("Selected: %1").arg(selected.name) : ""].filter(part => part !== "").join(". ");
+        }
+
+        // The arrows pan by a quarter of the view, + and - zoom, and Home
+        // resets the view. A key with Ctrl, Alt or Meta is a shortcut's,
+        // left to it.
+        Keys.onPressed: event => {
+            const plain = (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) === 0;
+            event.accepted = plain && mapView.mapKey(event.key);
+        }
+
+        // Does what map key `key` asks; whether it is one.
+        function mapKey(key: int): bool {
+            const map = mapView.map;
+            const quarterX = Math.round(map.width / 4);
+            const quarterY = Math.round(map.height / 4);
+            switch (key) {
+            case Qt.Key_Left:
+                return mapView.panBy(-quarterX, 0);
+            case Qt.Key_Right:
+                return mapView.panBy(quarterX, 0);
+            case Qt.Key_Up:
+                return mapView.panBy(0, -quarterY);
+            case Qt.Key_Down:
+                return mapView.panBy(0, quarterY);
+            case Qt.Key_Plus:
+            case Qt.Key_Equal:
+                mapView.zoomBy(1);
+                return true;
+            case Qt.Key_Minus:
+                mapView.zoomBy(-1);
+                return true;
+            case Qt.Key_Home:
+                mapView.resetView();
+                return true;
+            }
+            return false;
+        }
 
         // Read once, when the map is made (a map's plugin is set once): a
         // new tile cache size applies at the next start.
@@ -81,9 +130,10 @@ Basic.ApplicationWindow {
                 value: Application.version
             }
         }
-        // The US Gulf and Atlantic coasts.
-        map.center: QtPositioning.coordinate(34.0, -83.5)
-        map.zoomLevel: 5.1
+        // Where the map was when it last settled (state/camera), at first
+        // the home view: the US Gulf and Atlantic coasts.
+        map.center: QtPositioning.coordinate(window.appState.mapCamera.startCenter.lat, window.appState.mapCamera.startCenter.lon)
+        map.zoomLevel: window.appState.mapCamera.startZoomLevel
 
         MapLibre.style: StationMapStyle {
             objectName: "stationMapStyle" // found by the bench
@@ -91,6 +141,18 @@ Basic.ApplicationWindow {
             mapSettings: window.appState.mapSettings
             mapMarks: window.appState.mapMarks
             devicePixelRatio: Screen.devicePixelRatio
+        }
+
+        // A press on the map focuses it. Only watching (a passive grab):
+        // the press still pans or taps.
+        PointHandler {
+            id: focusOnPress
+
+            acceptedButtons: Qt.AllButtons
+            onActiveChanged: {
+                if (focusOnPress.active)
+                    mapView.forceActiveFocus(Qt.MouseFocusReason);
+            }
         }
 
         // Taps and hovers on the stations (§5.5), over the whole map.
@@ -144,13 +206,37 @@ Basic.ApplicationWindow {
             target: window.appState.mapMarks
 
             function onFlyRequested(to: geoPoint) {
-                flight.stop();
-                flightCenter.from = mapView.map.center;
-                flightCenter.to = QtPositioning.coordinate(to.lat, to.lon);
-                flightZoom.from = mapView.map.zoomLevel;
-                flightZoom.to = Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel);
-                flight.start();
+                mapView.flyTo(to, Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel));
             }
+        }
+
+        // Flies to `to` at `zoomLevel`, from wherever the map is.
+        function flyTo(to: geoPoint, zoomLevel: real) {
+            flight.stop();
+            flightCenter.from = mapView.map.center;
+            flightCenter.to = QtPositioning.coordinate(to.lat, to.lon);
+            flightZoom.from = mapView.map.zoomLevel;
+            flightZoom.to = zoomLevel;
+            flight.start();
+        }
+
+        // Reset view (the button, Home): back to the home view.
+        function resetView() {
+            mapView.flyTo(window.appState.mapCamera.homeCenter, window.appState.mapCamera.homeZoomLevel);
+        }
+
+        // Moves the view `dx`, `dy` pixels east and south; true.
+        function panBy(dx: int, dy: int): bool {
+            flight.stop();
+            mapView.map.pan(dx, dy);
+            return true;
+        }
+
+        // One zoom level in (1) or out (-1), within the map's range.
+        function zoomBy(levels: int) {
+            flight.stop();
+            const map = mapView.map;
+            map.zoomLevel = Math.min(Math.max(map.zoomLevel + levels, map.minimumZoomLevel), map.maximumZoomLevel);
         }
 
         // The basemap MapSettings names, once the plugin has listed its map
@@ -169,6 +255,12 @@ Basic.ApplicationWindow {
         // What the map shows, for the in-view counts and the pointer
         // (docs/gui-design.md §5.4): its corner coordinates and its size.
         function reportView() {
+            const center = mapView.map.center;
+            window.appState.mapCamera.setPosition({
+                lat: center.latitude,
+                lon: center.longitude
+            }, mapView.map.zoomLevel);
+            mapView.measureScale();
             const nw = mapView.map.toCoordinate(Qt.point(0, 0), false);
             const se = mapView.map.toCoordinate(Qt.point(mapView.map.width, mapView.map.height), false);
             window.appState.mapCamera.setView({
@@ -183,6 +275,15 @@ Basic.ApplicationWindow {
                 widthPx: mapView.map.width,
                 heightPx: mapView.map.height
             });
+        }
+
+        // The ground distance across the scale bar's room, where it sits
+        // (§5.6); NaN when an end is off the map.
+        function measureScale() {
+            const start = scaleBar.mapToItem(mapView.map, scaleBar.roomX, scaleBar.barY);
+            const from = mapView.map.toCoordinate(start, false);
+            const to = mapView.map.toCoordinate(Qt.point(start.x + scaleBar.room, start.y), false);
+            window.appState.mapScale.measure(from.isValid && to.isValid ? from.distanceTo(to) : NaN, scaleBar.room);
         }
 
         // Once the map is ready, so the first frame has a view (and counts)
@@ -248,6 +349,37 @@ Basic.ApplicationWindow {
         sourceComponent: MacMenuBar {
             actions: shell.actions
         }
+    }
+
+    // The map's controls and scale bar at the bottom right (§5.6), over the
+    // shell, above the attribution.
+    MapControls {
+        id: mapControls
+
+        objectName: "mapControls"
+        anchors.right: parent.right
+        anchors.rightMargin: Tokens.space4
+        anchors.bottom: attributionBox.top
+        anchors.bottomMargin: Tokens.space2
+        mapSettings: window.appState.mapSettings
+        canZoomIn: mapView.map.zoomLevel < mapView.map.maximumZoomLevel
+        canZoomOut: mapView.map.zoomLevel > mapView.map.minimumZoomLevel
+        onResetRequested: mapView.resetView()
+        onZoomInRequested: mapView.zoomBy(1)
+        onZoomOutRequested: mapView.zoomBy(-1)
+    }
+
+    ScaleBar {
+        id: scaleBar
+
+        objectName: "scaleBar"
+        anchors.right: mapControls.left
+        anchors.rightMargin: Tokens.space3
+        anchors.bottom: mapControls.bottom
+        mapScale: window.appState.mapScale
+        // Measured again when the bar moves (a resized window).
+        onXChanged: mapView.measureScale()
+        onYChanged: mapView.measureScale()
     }
 
     // Required by the data licenses of the basemap shown.
