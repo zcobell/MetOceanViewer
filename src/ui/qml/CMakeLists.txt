@@ -12,6 +12,9 @@
 # icons, fonts), which this module's QML imports.
 add_subdirectory(design)
 
+# Before qt_add_qml_module, which writes the qmldir.
+set_source_files_properties(ItemTree.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
 qt_add_library(mov_ui_qml STATIC)
 qt_add_qml_module(
     mov_ui_qml
@@ -24,9 +27,30 @@ qt_add_qml_module(
     IMPORT_PATH "${MOV_MAPLIBRE_QML_IMPORT_DIR}"
     QML_FILES
         AboutDialog.qml
+        BrandMenu.qml
+        Command.qml
+        CommandRow.qml
+        DataPanel.qml
+        DetailsFrame.qml
+        FirstRunCard.qml
+        FocusReturn.qml
+        HelpMenu.qml
+        ItemTree.qml
+        MacMenuBar.qml
         Main.qml
+        NetworkRow.qml
+        ProviderRow.qml
+        QueryPanel.qml
+        SectionHeading.qml
+        SettingsDialog.qml
+        Shell.qml
+        ShellActions.qml
+        ShortcutsDialog.qml
+        SidePanel.qml
         StationMapStyle.qml
-        TopBar.qml
+        ToastArea.qml
+        TopRow.qml
+        TypeRow.qml
     RESOURCES images/app-icon.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
     # The QML names of the map glue's types (mov_ui_map), likewise.
@@ -34,8 +58,8 @@ qt_add_qml_module(
 )
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")
-# One link per QML import (QtQuick, QtQuick.Controls, QtQuick.Templates,
-# QtLocation, QtPositioning, MetOceanViewer.Design), so qmlcachegen and
+# One link per QML import (QtQuick, QtQml.Models, QtQuick.Controls,
+# QtQuick.Templates, QtLocation, QtPositioning, MetOceanViewer.Design), so qmlcachegen and
 # qmllint see their type information. mov::app: the types app_types.hpp registers, and
 # the metatypes the registrar reads them from.
 target_link_libraries(
@@ -44,6 +68,7 @@ target_link_libraries(
         mov::app
         mov_ui_map
         mov_ui_design
+        Qt6::QmlModels
         Qt6::Quick
         Qt6::QuickControls2
         Qt6::QuickTemplates2

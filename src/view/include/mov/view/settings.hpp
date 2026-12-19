@@ -294,6 +294,9 @@ struct Preferences {
 /// What the app noticed (the last camera, recents, dismissed notes), kept
 /// in a group of the file apart from the preferences.
 struct Remembered {
+  /// `state/firstRunDismissed`: the user closed the first-run card
+  /// (docs/gui-design.md §6.6), which then never shows again.
+  bool first_run_dismissed = false;
   friend bool operator==(const Remembered&, const Remembered&) = default;
 };
 

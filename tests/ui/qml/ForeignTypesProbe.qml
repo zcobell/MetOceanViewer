@@ -27,6 +27,8 @@ Item {
     readonly property Query query: probe.appState.query
     readonly property list<string> rangeNames: probe.query.rangeNames
     readonly property bool refreshing: probe.catalogRefresher.refreshing
+    readonly property FirstRun firstRun: probe.appState.firstRun
+    readonly property bool firstRunShown: probe.firstRun.shown
     readonly property Appearance appearance: probe.appState.appearance
     readonly property bool dark: probe.appearance.dark
     readonly property bool followsSystem: probe.appearance.theme === Appearance.System

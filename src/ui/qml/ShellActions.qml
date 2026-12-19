@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+import QtQuick
+import MetOceanViewer.Design
+
+// The shell's commands (docs/gui-design.md §6.6, decision 63): what the
+// brand menu, the macOS menu bar (decision 75) and the keyboard trigger.
+// Each is a Command: its text, icon, keys and whether it is enabled. What
+// a command does is the Shell's (Shell.qml), which listens to its
+// `triggered`. A command whose feature is not built yet is disabled here,
+// with the work package or phase that enables it; its keys exist and do
+// nothing until then.
+//
+// Ctrl is Command on macOS. Escape is no command: each popup and dialog
+// closes itself on it, the topmost first.
+QtObject {
+    id: actions
+
+    // The native menu bar handles the commands' keys (macOS; Command.qml).
+    property bool keysInMenuBar: false
+
+    // Every command, in the brand menu's order: what the keyboard
+    // shortcuts list shows (tests/ui/test_shell.cpp checks it is whole).
+    readonly property list<Command> all: [actions.newSession, actions.openSession, actions.openRecent, actions.saveSession, actions.saveSessionAs, actions.addData, actions.importLegacySession, actions.exportData, actions.search, actions.settings, actions.showFirstRunCard, actions.keyboardShortcuts, actions.documentation, actions.checkForUpdates, actions.about, actions.quit]
+
+    // Sessions: phase 6 (decisions 57, 78).
+    readonly property Command newSession: Command {
+        text: qsTr("New session")
+        glyph: Icons.note_add
+        keysInMenuBar: actions.keysInMenuBar
+        keys: "Ctrl+N"
+        enabled: false
+    }
+    readonly property Command openSession: Command {
+        text: qsTr("Open session…")
+        glyph: Icons.folder_open
+        keysInMenuBar: actions.keysInMenuBar
+        keys: "Ctrl+O"
+        enabled: false
+    }
+    readonly property Command openRecent: Command {
+        text: qsTr("Open recent")
+        glyph: Icons.history
+        keysInMenuBar: actions.keysInMenuBar
+        enabled: false
+    }
+    readonly property Command saveSession: Command {
+        text: qsTr("Save session")
+        glyph: Icons.save
+        keysInMenuBar: actions.keysInMenuBar
+        keys: "Ctrl+S"
+        enabled: false
+    }
+    readonly property Command saveSessionAs: Command {
+        text: qsTr("Save session as…")
+        glyph: Icons.save_as
+        keysInMenuBar: actions.keysInMenuBar
+        keys: "Ctrl+Shift+S"
+        enabled: false
+    }
+
+    // G13.
+    readonly property Command addData: Command {
+        text: qsTr("Add data…")
+        glyph: Icons.upload_file
+        keysInMenuBar: actions.keysInMenuBar
+        keys: "Ctrl+Shift+O"
+        enabled: false
+    }
+    // Phase 6.
+    readonly property Command importLegacySession: Command {
+        text: qsTr("Import legacy session (.mvs)…")
+        glyph: Icons.file_open
+        keysInMenuBar: actions.keysInMenuBar
+        enabled: false
+    }
+    // Phase 5.
+    readonly property Command exportData: Command {
+        text: qsTr("Export")
+        glyph: Icons.ios_share
+        keysInMenuBar: actions.keysInMenuBar
+        enabled: false
+    }
+
+    readonly property Command search: Command {
+        text: qsTr("Search stations")
+        glyph: Icons.search
+        keysInMenuBar: actions.keysInMenuBar
+        keys: "Ctrl+K"
+    }
+    readonly property Command settings: Command {
+        text: qsTr("Settings")
+        glyph: Icons.settings
+        keysInMenuBar: actions.keysInMenuBar
+        keys: "Ctrl+,"
+    }
+    // Help (decision 101).
+    readonly property Command showFirstRunCard: Command {
+        text: qsTr("Show welcome card")
+        glyph: Icons.waving_hand
+        keysInMenuBar: actions.keysInMenuBar
+    }
+    readonly property Command keyboardShortcuts: Command {
+        text: qsTr("Keyboard shortcuts")
+        glyph: Icons.keyboard
+        keysInMenuBar: actions.keysInMenuBar
+    }
+    readonly property Command documentation: Command {
+        text: qsTr("Documentation")
+        glyph: Icons.menu_book
+        keysInMenuBar: actions.keysInMenuBar
+    }
+    // G12 (ReleaseCheck).
+    readonly property Command checkForUpdates: Command {
+        text: qsTr("Check for updates")
+        glyph: Icons.system_update
+        keysInMenuBar: actions.keysInMenuBar
+        enabled: false
+    }
+    readonly property Command about: Command {
+        text: qsTr("About %1").arg(Application.displayName)
+        glyph: Icons.info
+        keysInMenuBar: actions.keysInMenuBar
+    }
+    readonly property Command quit: Command {
+        text: qsTr("Quit")
+        glyph: Icons.logout
+        keysInMenuBar: actions.keysInMenuBar
+        keys: "Ctrl+Q"
+    }
+}

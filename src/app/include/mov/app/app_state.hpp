@@ -10,6 +10,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/first_run.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -74,6 +75,7 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
+  Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
 
  public:
   explicit AppState(AppStateServices services);
@@ -97,6 +99,7 @@ class AppState : public QObject {
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
+  [[nodiscard]] FirstRun* firstRun() noexcept { return &first_run_; }
   /// The composition starts it when the window is first exposed (§4.5).
   [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
     return catalog_startup_;
@@ -113,6 +116,7 @@ class AppState : public QObject {
   Query query_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
+  FirstRun first_run_;
 };
 
 }  // namespace mov::app

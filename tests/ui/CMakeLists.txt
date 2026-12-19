@@ -125,6 +125,9 @@ mov_add_test(
         test_segmented_control.cpp
         test_text_field.cpp
         test_toast.cpp
+        test_toast_area.cpp
+        test_shell.cpp
+        test_shell_commands.cpp
         test_toggle.cpp
         test_tool_tip.cpp
         test_station_style.cpp

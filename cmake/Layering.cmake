@@ -58,6 +58,7 @@ set(MOV_LAYER_app_QT_FORBIDDEN
     Gui
     Qml
     QmlIntegration
+    QmlModels
     Quick
     QuickControls2
     QuickTemplates2

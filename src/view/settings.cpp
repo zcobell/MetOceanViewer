@@ -15,9 +15,8 @@
 
 #include "mov/core/overloaded.hpp"
 #include "mov/core/unit_system.hpp"
-#include "mov/view/display.hpp"
-
 #include "mov/view/basemap.hpp"
+#include "mov/view/display.hpp"
 
 namespace mov::view {
 
@@ -60,6 +59,8 @@ struct ZoneCodec {
 };
 constexpr SettingKey<DisplayZone, ZoneCodec> display_zone_key{
     .name = "defaults/displayZone", .codec = {}};
+constexpr SettingKey<bool, Flag> first_run_dismissed_key{
+    .name = "state/firstRunDismissed", .codec = {}};
 
 /// `map/basemap`: "followTheme", or a basemap's token (basemap_table).
 struct BasemapChoice {
@@ -106,7 +107,9 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
            .basemap = reader.read(basemap_key, defaults.preferences.basemap),
            .tile_cache =
                reader.read(tile_cache_key, defaults.preferences.tile_cache)},
-      .remembered = {}};
+      .remembered = {.first_run_dismissed =
+                         reader.read(first_run_dismissed_key,
+                                     defaults.remembered.first_run_dismissed)}};
   return ParsedSettings{.settings = settings,
                         .problems = std::move(reader).problems()};
 }
@@ -119,6 +122,7 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       display_zone_key.entry(settings.preferences.display.zone),
       basemap_key.entry(settings.preferences.basemap),
       tile_cache_key.entry(settings.preferences.tile_cache),
+      first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
   };
 }
 

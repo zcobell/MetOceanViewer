@@ -19,6 +19,11 @@ import QtQuick.Templates as T
 //         onDismissRequested: ...
 //     }
 //
+// Its owner may cap its width (`maximumWidth`; the toast area caps it at
+// the window's width less the margins, decision 100): the body gives up
+// width first and wraps, down to Tokens.toastBodyMinWidth, then the title
+// elides; the buttons always show.
+//
 // It never removes itself: its owner (the toast area, over
 // NotificationListModel) does, on dismissRequested and actionRequested.
 // Escape inside it asks to dismiss it. It announces itself once, when it
@@ -48,6 +53,8 @@ T.Control {
     property list<string> actions: []
     // Whether the details show.
     property bool expanded: false
+    // The widest the toast may be; unbounded unless its owner caps it.
+    property real maximumWidth: Number.POSITIVE_INFINITY
 
     signal actionRequested(int index)
     signal dismissRequested
@@ -86,6 +93,9 @@ T.Control {
                 };
             }
         }
+        // The room the title and the body share: the cap less the padding,
+        // the icon, the buttons and the gaps between the line's items.
+        readonly property real textRoom: control.maximumWidth - control.leftPadding - control.rightPadding - kindIcon.width - buttons.width - line.spacing * (bodyText.visible ? 3 : 2)
         // What a screen reader says when the toast appears.
         readonly property string announcement: control.body === "" ? control.title : qsTr("%1. %2").arg(control.title).arg(control.body)
     }
@@ -126,7 +136,8 @@ T.Control {
                 id: titleText
 
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(titleText.implicitWidth, Tokens.toastTextMaxWidth)
+                // The body keeps its narrowest width before the title elides.
+                width: Math.max(0, Math.min(titleText.implicitWidth, Tokens.toastTextMaxWidth, look.textRoom - (bodyText.visible ? Math.min(bodyText.implicitWidth, Tokens.toastBodyMinWidth) : 0)))
                 text: control.title
                 font.weight: Tokens.weightSemiBold
                 // The toast carries the title as its name.
@@ -137,7 +148,7 @@ T.Control {
                 id: bodyText
 
                 anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(bodyText.implicitWidth, Tokens.toastTextMaxWidth)
+                width: Math.max(0, Math.min(bodyText.implicitWidth, Tokens.toastTextMaxWidth, look.textRoom - titleText.width))
                 visible: control.body !== ""
                 text: control.body
                 color: Tokens.textSecondary
@@ -146,48 +157,57 @@ T.Control {
                 Accessible.ignored: true
             }
 
-            Repeater {
-                model: control.actions
+            // The buttons, in one group, so the text's room is known
+            // without measuring the text.
+            Row {
+                id: buttons
 
-                Button {
-                    id: actionButton
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: line.spacing
 
-                    required property string modelData
-                    required property int index
+                Repeater {
+                    model: control.actions
 
-                    objectName: `action${actionButton.index}`
+                    Button {
+                        id: actionButton
+
+                        required property string modelData
+                        required property int index
+
+                        objectName: `action${actionButton.index}`
+                        anchors.verticalCenter: parent.verticalCenter
+                        // The first action stands out; the others recede.
+                        variant: actionButton.index === 0 ? Button.Secondary : Button.Quiet
+                        text: actionButton.modelData
+                        onClicked: control.actionRequested(actionButton.index)
+                    }
+                }
+
+                IconButton {
+                    id: detailsButton
+
+                    objectName: "detailsButton"
                     anchors.verticalCenter: parent.verticalCenter
-                    // The first action stands out; the others recede.
-                    variant: actionButton.index === 0 ? Button.Secondary : Button.Quiet
-                    text: actionButton.modelData
-                    onClicked: control.actionRequested(actionButton.index)
+                    visible: control.details !== ""
+                    glyph: Icons.expand_more
+                    text: qsTr("Details")
+                    checkable: true
+                    onToggled: control.expanded = detailsButton.checked
+
+                    // Not a plain binding, which a click would break: this one
+                    // follows `expanded` set from outside too.
+                    Binding {
+                        detailsButton.checked: control.expanded
+                    }
                 }
-            }
 
-            IconButton {
-                id: detailsButton
-
-                objectName: "detailsButton"
-                anchors.verticalCenter: parent.verticalCenter
-                visible: control.details !== ""
-                glyph: Icons.expand_more
-                text: qsTr("Details")
-                checkable: true
-                onToggled: control.expanded = detailsButton.checked
-
-                // Not a plain binding, which a click would break: this one
-                // follows `expanded` set from outside too.
-                Binding {
-                    detailsButton.checked: control.expanded
+                IconButton {
+                    objectName: "closeButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: Icons.close
+                    text: qsTr("Close")
+                    onClicked: control.dismissRequested()
                 }
-            }
-
-            IconButton {
-                objectName: "closeButton"
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: Icons.close
-                text: qsTr("Close")
-                onClicked: control.dismissRequested()
             }
         }
 

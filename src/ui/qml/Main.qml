@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic as Basic
 import QtLocation
@@ -25,6 +27,8 @@ Basic.ApplicationWindow {
 
     width: 1280
     height: 800
+    minimumWidth: Tokens.windowMinimumWidth
+    minimumHeight: Tokens.windowMinimumHeight
     visible: true
     title: Application.displayName
     color: Tokens.surfaceSunken
@@ -161,17 +165,34 @@ Basic.ApplicationWindow {
         }
     }
 
-    TopBar {
-        anchors.top: parent.top
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.margins: Tokens.space2
+    // Everything but the map (docs/gui-design.md §6.6).
+    Shell {
+        id: shell
 
-        onAboutRequested: aboutDialog.open()
+        objectName: "shell" // found by the map-layer tests
+        anchors.fill: parent
+        appState: window.appState
+        focusFallback: mapView
+        mapBottomInset: attributionBox.height + 2 * Tokens.space1
+        // The native menu bar handles the keys there (decision 102).
+        actions.keysInMenuBar: Qt.platform.os === "osx"
+        onQuitRequested: Qt.quit()
+        onDocumentationRequested: url => Qt.openUrlExternally(url)
+    }
+
+    // The native menu bar, on macOS only (decision 75).
+    menuBar: Loader {
+        active: Qt.platform.os === "osx"
+
+        sourceComponent: MacMenuBar {
+            actions: shell.actions
+        }
     }
 
     // Required by the data licenses of the basemap shown.
     Rectangle {
+        id: attributionBox
+
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Tokens.space1
@@ -189,9 +210,5 @@ Basic.ApplicationWindow {
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
-    }
-
-    AboutDialog {
-        id: aboutDialog
     }
 }
