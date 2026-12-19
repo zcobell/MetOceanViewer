@@ -26,6 +26,7 @@
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/providers/catalog.hpp"
+#include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/test/fake_zones.hpp"
@@ -59,6 +60,9 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
       mov::providers::NetworkOptions{},
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::CatalogStore catalogs{network, dir / "stations"};
+  mov::providers::CoopsProvider coops{network};
+  mov::providers::UsgsProvider usgs{network};
+  mov::providers::NdbcProvider ndbc{network};
   const mov::test::FakeZones zones{{"UTC"}};
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::app::AppState state{{.clock = time,
@@ -70,6 +74,9 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                             .catalogs = catalogs,
                             .map_cache_dir = map_cache_dir,
                             .network = network,
+                            .providers = {.coops = coops,
+                                          .usgs = usgs,
+                                          .ndbc = ndbc},
                             .usgs_key_step = mov::app::no_usgs_key}};
   mov::test::PointSink sink;
   QuickHarness harness;

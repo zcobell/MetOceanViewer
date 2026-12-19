@@ -5,7 +5,7 @@
 
 #include <QFuture>
 #include <QObject>
-#include <QtLogging>
+#include <QtCore/QtLogging>
 #include <chrono>
 #include <cstdint>
 #include <expected>
