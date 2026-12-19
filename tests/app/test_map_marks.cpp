@@ -52,8 +52,8 @@ TEST_CASE("the selected station's mark: its name, place and ring source",
           "[app][marks]") {
   PointerRig rig;
   int changes = 0;
-  QObject::connect(&rig.marks, &mov::app::MapMarks::selectedChanged,
-                   &rig.marks, [&] { ++changes; });
+  QObject::connect(&rig.marks, &mov::app::MapMarks::selectedChanged, &rig.marks,
+                   [&] { ++changes; });
   CHECK(not rig.marks.selected().shown);
   CHECK(points_of(rig.marks.selected()).empty());
 
@@ -86,8 +86,8 @@ TEST_CASE("a station with no name is labelled by its id", "[app][marks]") {
 TEST_CASE("a mark follows the catalogs", "[app][marks]") {
   PointerRig rig;
   int changes = 0;
-  QObject::connect(&rig.marks, &mov::app::MapMarks::selectedChanged,
-                   &rig.marks, [&] { ++changes; });
+  QObject::connect(&rig.marks, &mov::app::MapMarks::selectedChanged, &rig.marks,
+                   [&] { ++changes; });
   // Not in the catalog in use: selected, with no ring or label.
   rig.selection.select(ref<Ndbc>("42040"));
   CHECK(rig.selection.active());
@@ -110,8 +110,8 @@ TEST_CASE("the hovered station's mark, unless it is the selected one",
   PointerRig rig;
   rig.show();
   int changes = 0;
-  QObject::connect(&rig.marks, &mov::app::MapMarks::hoveredChanged,
-                   &rig.marks, [&] { ++changes; });
+  QObject::connect(&rig.marks, &mov::app::MapMarks::hoveredChanged, &rig.marks,
+                   [&] { ++changes; });
 
   rig.pointer.hoverAt(PointerRig::pixel_of(buoy) + QPointF{3, 0});
   CHECK(changes == 1);
@@ -135,8 +135,9 @@ TEST_CASE("a selection made away from the map flies to the station",
           "[app][marks]") {
   PointerRig rig;
   std::vector<mov::app::GeoPoint> flights;
-  QObject::connect(&rig.marks, &mov::app::MapMarks::flyRequested, &rig.marks,
-                   [&](const mov::app::GeoPoint& to) { flights.push_back(to); });
+  QObject::connect(
+      &rig.marks, &mov::app::MapMarks::flyRequested, &rig.marks,
+      [&](const mov::app::GeoPoint& to) { flights.push_back(to); });
 
   rig.selection.select(ref<Coops>("8729840"));  // in place
   CHECK(flights.empty());

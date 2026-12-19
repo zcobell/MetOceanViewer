@@ -43,11 +43,11 @@ StationMark StationMark::of(core::Location location, QString name) {
           R"("properties":{}}]})")
           .arg(QString::number(location.lon(), 'g', 17),
                QString::number(location.lat(), 'g', 17));
-  return StationMark{.shown = true,
-                     .at = GeoPoint{.lat = location.lat(),
-                                    .lon = location.lon()},
-                     .name = std::move(name),
-                     .geojson = geojson};
+  return StationMark{
+      .shown = true,
+      .at = GeoPoint{.lat = location.lat(), .lon = location.lon()},
+      .name = std::move(name),
+      .geojson = geojson};
 }
 
 StationMark mark_of(const StationLayers& layers, const view::StationRef& ref) {

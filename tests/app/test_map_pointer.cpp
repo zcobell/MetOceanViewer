@@ -64,8 +64,9 @@ TEST_CASE("a tap picks only among the shown types", "[app][pointer]") {
   PointerRig rig;
   rig.show();
   // Pensacola's types hidden: its marker is not drawn, so the buoy is hit.
-  rig.layers.set_shown(rig.layers.shown() -
-                       mov::core::TypeSet{ST::coops_water_level, ST::coops_met});
+  rig.layers.set_shown(
+      rig.layers.shown() -
+      mov::core::TypeSet{ST::coops_water_level, ST::coops_met});
   rig.pointer.tapAt(beside(buoy, 0));
   CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
   rig.pointer.tapAt(beside(pensacola, -4));

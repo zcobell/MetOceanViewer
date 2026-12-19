@@ -38,9 +38,8 @@ inline const MapView gulf_view{
 /// AppState wires them; the view is gulf_view once show() is called.
 struct PointerRig {
   PointerRig() {
-    layers.install<Coops>(
-        layer_of<Coops>(catalog_of<Coops>(catalog_text("noaa_coops",
-                                                       four_coops_stations))));
+    layers.install<Coops>(layer_of<Coops>(
+        catalog_of<Coops>(catalog_text("noaa_coops", four_coops_stations))));
     layers.install<Ndbc>(layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text(
         "ndbc",
         R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.20296,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})"))));

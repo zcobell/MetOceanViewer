@@ -64,8 +64,8 @@ struct StationMark {
 /// derives from it.
 class MapMarks : public QObject {
   Q_OBJECT
-  Q_PROPERTY(mov::app::StationMark selected READ selected NOTIFY
-                 selectedChanged FINAL)
+  Q_PROPERTY(
+      mov::app::StationMark selected READ selected NOTIFY selectedChanged FINAL)
   Q_PROPERTY(
       mov::app::StationMark hovered READ hovered NOTIFY hoveredChanged FINAL)
 
@@ -82,9 +82,7 @@ class MapMarks : public QObject {
   [[nodiscard]] const StationMark& selected() const noexcept {
     return selected_;
   }
-  [[nodiscard]] const StationMark& hovered() const noexcept {
-    return hovered_;
-  }
+  [[nodiscard]] const StationMark& hovered() const noexcept { return hovered_; }
 
  Q_SIGNALS:
   void selectedChanged();

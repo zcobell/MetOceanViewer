@@ -174,12 +174,12 @@ QJsonObject StationStyle::circlePaint(Layer layer, const QColor& fill,
   };
 }
 
-QJsonObject StationStyle::ringPaint(RingLayer ring,
-                                     const QColor& color) const {
+QJsonObject StationStyle::ringPaint(RingLayer ring, const QColor& color) const {
   return QJsonObject{
       {QStringLiteral("circle-radius"), ring_radius_expression()},
       {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
-      {QStringLiteral("circle-stroke-width"), ring_width(to_ring(ring)).value()},
+      {QStringLiteral("circle-stroke-width"),
+       ring_width(to_ring(ring)).value()},
       {QStringLiteral("circle-stroke-color"), ui::css(color)},
   };
 }

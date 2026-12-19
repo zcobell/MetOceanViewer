@@ -269,7 +269,8 @@ TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
           stop.radius);
     at += 2;
   }
-  CHECK(mov::ui::ring_width(Ring::selection) > mov::ui::ring_width(Ring::hover));
+  CHECK(mov::ui::ring_width(Ring::selection) >
+        mov::ui::ring_width(Ring::hover));
 
   const StationStyle style;
   CHECK(mov::ui::to_ring(StationStyle::RingLayer::HoverRing) == Ring::hover);
@@ -287,6 +288,6 @@ TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
   CHECK(paint["circle-color"] == "rgba(0, 0, 0, 0)");
   CHECK(paint["circle-stroke-width"] == 3.0);
   CHECK(paint["circle-stroke-color"] == "rgba(31, 111, 235, 1)");
-  CHECK(style.ringPaint(StationStyle::RingLayer::HoverRing, Qt::black)
-            ["circle-stroke-width"] == 2.0);
+  CHECK(style.ringPaint(StationStyle::RingLayer::HoverRing,
+                        Qt::black)["circle-stroke-width"] == 2.0);
 }

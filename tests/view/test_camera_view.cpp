@@ -150,8 +150,7 @@ TEST_CASE("the pointer across the antimeridian and past the poles",
   const double scale = 1.0 / (512.0 * 16.0);  // style zoom 4
   // Centred on the antimeridian: west of the centre is x near 1, east of it
   // x near 0.
-  const auto across =
-      view::camera_view(corners_of(0.0, 0.4, 800, 600, scale));
+  const auto across = view::camera_view(corners_of(0.0, 0.4, 800, 600, scale));
   REQUIRE(across.has_value());
   const auto west = view::mercator_at(*across, {.x = 300, .y = 300});
   const auto east = view::mercator_at(*across, {.x = 500, .y = 300});

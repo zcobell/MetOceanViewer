@@ -110,7 +110,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   }
   // Then the rings, the selection's on top (docs/gui-design.md §5.2,
   // layers 6 and 7).
-  for (const mov::ui::Ring ring : {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
+  for (const mov::ui::Ring ring :
+       {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
     expected.push_back(
         {.id = std::string{mov::ui::style_ids(ring).layer}, .type = "circle"});
   }

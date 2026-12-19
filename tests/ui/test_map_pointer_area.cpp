@@ -61,8 +61,7 @@ mov::app::SharedLayer<P> layer_of(std::string_view text) {
 
 template <mov::io::CatalogProvider P>
 mov::view::StationRef ref(std::string_view id) {
-  return mov::view::CatalogRef<P>{
-      .id = mov::test::providers::station<P>(id)};
+  return mov::view::CatalogRef<P>{.id = mov::test::providers::station<P>(id)};
 }
 
 // Pensacola's CO-OPS gauge and an NDBC buoy 3 px east of it at style zoom
@@ -80,8 +79,8 @@ struct AreaRig {
   explicit AreaRig(const std::filesystem::path& dir)
       : root{mov::app::AppServicesOptions::in_directory(dir)} {
     mov::app::AppState& state = root.state();
-    state.stationLayers()->install<Coops>(layer_of<Coops>(mov::test::catalog_text(
-        "noaa_coops", mov::test::four_coops_stations)));
+    state.stationLayers()->install<Coops>(layer_of<Coops>(
+        mov::test::catalog_text("noaa_coops", mov::test::four_coops_stations)));
     state.stationLayers()->install<Ndbc>(layer_of<Ndbc>(mov::test::catalog_text(
         "ndbc",
         R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.20296,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})")));
@@ -96,12 +95,15 @@ struct AreaRig {
   }
 
   [[nodiscard]] mov::app::AppState& state() { return root.state(); }
-  [[nodiscard]] const auto& selected() { return state().selection()->current(); }
+  [[nodiscard]] const auto& selected() {
+    return state().selection()->current();
+  }
   [[nodiscard]] const auto& hovered() {
     return state().mapPointer()->hovered();
   }
   [[nodiscard]] int cursor() {
-    const QObject* const hover = harness.find_object(QStringLiteral("mapHover"));
+    const QObject* const hover =
+        harness.find_object(QStringLiteral("mapHover"));
     REQUIRE(hover != nullptr);
     return hover->property("cursorShape").toInt();
   }

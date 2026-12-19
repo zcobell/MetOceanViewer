@@ -22,8 +22,8 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QMouseEvent>
 #include <QMetaObject>
+#include <QMouseEvent>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
@@ -676,9 +676,9 @@ TEST_CASE("A click on a marker selects its station and rings it",
   REQUIRE(label != nullptr);
   CHECK(label->isVisible());
   CHECK(rig.state().mapMarks()->selected().name ==
-        QString::fromUtf8(entry->station.name.view().data(),
-                          static_cast<qsizetype>(
-                              entry->station.name.view().size())));
+        QString::fromUtf8(
+            entry->station.name.view().data(),
+            static_cast<qsizetype>(entry->station.name.view().size())));
 
   // Style zoom 8: the marker's radius is 5 px; the ring starts 2 px out
   // and is 3 px wide, so its pixels lie 7 to 10 px from the centre, with
@@ -694,8 +694,7 @@ TEST_CASE("A click on a marker selects its station and rings it",
   // For review: the selected station, its ring, label and Details.
   static_cast<void>(MapRig::save(rig.window().grabWindow(), "selection.png"));
   // The label sits to the right of the ring.
-  const QPointF label_left =
-      label->mapToScene(QPointF{0, label->height() / 2});
+  const QPointF label_left = label->mapToScene(QPointF{0, label->height() / 2});
   CHECK(label_left.x() > rig.scene_of(buoy).x() + 10);
   CHECK(std::abs(label_left.y() - rig.scene_of(buoy).y()) < 2);
 

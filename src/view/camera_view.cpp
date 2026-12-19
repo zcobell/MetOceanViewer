@@ -53,8 +53,8 @@ std::optional<core::MercatorPoint> mercator_at(const CameraView& view,
       view.view.center_y - (view.view.height / 2.0) + (point.y * per_pixel);
   // x - floor(x) may round to 1.0 (x just below an integer): x = 0 again.
   const double reduced = x - std::floor(x);
-  const auto p = core::MercatorPoint::make(
-      {.x = reduced >= 1.0 ? 0.0 : reduced, .y = y});
+  const auto p =
+      core::MercatorPoint::make({.x = reduced >= 1.0 ? 0.0 : reduced, .y = y});
   if (not p) {
     return std::nullopt;  // not finite, or beyond a pole
   }
