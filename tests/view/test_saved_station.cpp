@@ -15,6 +15,7 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -38,22 +39,19 @@ TEST_CASE("a saved station reads each catalog provider's token",
                   ref<core::provider::Usgs>("USGS-01646500")},
         std::pair{"ndbc:42001", ref<core::provider::Ndbc>("42001")}}) {
     INFO(text);
-    const auto station = view::parse_saved_station(text);
-    REQUIRE(station.has_value());
-    CHECK(view::to_station_ref(*station) == expected);
-    CHECK(view::format_saved_station(*station) == text);
+    const auto station = mov::test::must(view::parse_saved_station(text));
+    CHECK(view::to_station_ref(station) == expected);
+    CHECK(view::format_saved_station(station) == text);
     CHECK(view::saved_station_of(expected) == station);
   }
 }
 
 TEST_CASE("a saved station's id is brought to its canonical form",
           "[view][saved_station]") {
-  const auto usgs = view::parse_saved_station("usgs:usgs-01646500");
-  REQUIRE(usgs.has_value());
-  CHECK(view::format_saved_station(*usgs) == "usgs:USGS-01646500");
-  const auto ndbc = view::parse_saved_station("ndbc: burl1 ");
-  REQUIRE(ndbc.has_value());
-  CHECK(view::format_saved_station(*ndbc) == "ndbc:BURL1");
+  const auto usgs = mov::test::must(view::parse_saved_station("usgs:usgs-01646500"));
+  CHECK(view::format_saved_station(usgs) == "usgs:USGS-01646500");
+  const auto ndbc = mov::test::must(view::parse_saved_station("ndbc: burl1 "));
+  CHECK(view::format_saved_station(ndbc) == "ndbc:BURL1");
 }
 
 TEST_CASE("text that names no catalog station is no saved station",
@@ -77,10 +75,10 @@ namespace {
 
 std::vector<view::SavedStation> coops(int first, int count) {
   std::vector<view::SavedStation> out;
+  out.reserve(static_cast<std::size_t>(count));
   for (int i = first; i < first + count; ++i) {
-    auto station = view::parse_saved_station("noaa_coops:" + std::to_string(i));
-    REQUIRE(station.has_value());
-    out.push_back(*std::move(station));
+    out.push_back(mov::test::must(
+        view::parse_saved_station("noaa_coops:" + std::to_string(i))));
   }
   return out;
 }

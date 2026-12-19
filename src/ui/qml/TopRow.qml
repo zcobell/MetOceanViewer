@@ -116,7 +116,6 @@ Item {
         }
     }
 
-
     Card {
         id: globalActions
 

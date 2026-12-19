@@ -43,7 +43,7 @@ view::StationRef ndbc(std::string_view id) {
 /// An NDBC entry: folded as app folds (lower case).
 /// The ref is the NDBC station `ref_id`, or `id` upper-cased.
 view::SearchEntry entry(std::string id, std::string name, core::Location where,
-                        std::string alias = {}, std::string ref_id = {}) {
+                        std::string alias = {}, const std::string& ref_id = {}) {
   std::string upper = ref_id.empty() ? id : ref_id;
   for (char& c : upper) {
     c = core::ascii::to_upper(c);
@@ -57,6 +57,7 @@ view::SearchEntry entry(std::string id, std::string name, core::Location where,
 
 std::vector<std::string> ids_of(const std::vector<view::SearchHit>& hits) {
   std::vector<std::string> ids;
+  ids.reserve(hits.size());
   for (const view::SearchHit& hit : hits) {
     ids.push_back(hit.entry->id);
   }
@@ -139,6 +140,7 @@ TEST_CASE("results go by rank, then nearest the center, then by station",
 
 TEST_CASE("search keeps the best 50", "[view][search]") {
   std::vector<view::SearchEntry> entries;
+  entries.reserve(120);
   const auto center = at(0.0, 0.0);
   // 120 word matches, the nearer the higher the number.
   for (int i = 0; i < 120; ++i) {

@@ -170,15 +170,16 @@ QHash<int, QByteArray> StationListModel::roleNames() const {
 // ---- StationSearch ----
 
 StationSearch::StationSearch(StationSearchServices services, QObject* parent)
-    : QObject{parent}, services_{services} {
+    : QObject{parent},
+      services_{services},
+      favorites_{services.settings.current().remembered.favorites},
+      recents_{services.settings.current().remembered.recents} {
   QObject::connect(&services_.layers, &StationLayers::installed, this,
                    &StationSearch::rebuild);
   QObject::connect(&services_.query, &Query::unitsChanged, this,
                    &StationSearch::rebuild);
   QObject::connect(&services_.settings, &SettingsStore::changed, this,
                    &StationSearch::on_settings_changed);
-  favorites_ = services_.settings.current().remembered.favorites;
-  recents_ = services_.settings.current().remembered.recents;
   rebuild();
 }
 

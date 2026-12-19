@@ -22,6 +22,7 @@
 #include "mov/view/display.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -397,14 +398,13 @@ TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {
 namespace {
 
 SavedStation saved(std::string_view text) {
-  auto station = parse_saved_station(text);
-  REQUIRE(station.has_value());
-  return *std::move(station);
+  return mov::test::must(parse_saved_station(text));
 }
 
 /// `n` distinct CO-OPS stations, 1000000 upwards.
 std::vector<SavedStation> coops_stations(std::size_t n) {
   std::vector<SavedStation> out;
+  out.reserve(n);
   for (std::size_t i = 0; i < n; ++i) {
     out.push_back(saved("noaa_coops:" + std::to_string(1'000'000 + i)));
   }

@@ -46,6 +46,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/network_rows.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/test/must.hpp"
 #include "shell_rig.hpp"
 
 using namespace mov::test;
@@ -632,9 +633,7 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
   SECTION("Enter selects, clears the field and gives the map the focus") {
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
-    const auto& selected = rig.state().selection()->current();
-    REQUIRE(selected.has_value());
-    CHECK(*selected ==
+    CHECK(mov::test::must(rig.state().selection()->current()) ==
           mov::view::StationRef{mov::view::CatalogRef<Coops>{
               .id = *mov::core::StationId<Coops>::make("8729840")}});
     CHECK(field->property("text").toString().isEmpty());

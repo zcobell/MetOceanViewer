@@ -32,6 +32,7 @@
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -48,9 +49,7 @@ using mov::test::app::ref;
 namespace view = mov::view;
 
 view::SavedStation saved(std::string_view text) {
-  auto station = view::parse_saved_station(text);
-  REQUIRE(station.has_value());
-  return *std::move(station);
+  return mov::test::must(view::parse_saved_station(text));
 }
 
 view::UserSettings with_lists(std::vector<view::SavedStation> favorites,
@@ -261,6 +260,7 @@ TEST_CASE("a favorite is toggled from a row or from the selection",
 
 TEST_CASE("favorites stop at 500, with a toast", "[app][search][favorites]") {
   std::vector<view::SavedStation> full;
+  full.reserve(view::favorites_cap);
   for (std::size_t i = 0; i < view::favorites_cap; ++i) {
     full.push_back(saved("noaa_coops:" + std::to_string(1'000'000 + i)));
   }
