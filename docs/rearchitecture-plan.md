@@ -914,6 +914,11 @@ style A). The mockups are not in the repository.
      follow-up),** not at the next start: it is more intuitive. It goes through MapLibre's own
      `DatabaseFileSource::clearAmbientCache()` on the running map's cache database (the Qt
      Location plugin exposes no clear), reports when done, and replaces the startup step.
+104. **The side panel is a drawer attached to its rail tab (decided 2026-12-19, G9
+     follow-up).** It grows out of the rail as one surface with the active tab joined to it;
+     a click on the active tab, the close button or Esc closes it, another tab swaps its
+     content; it does not open on hover. Open or closed is remembered (`state/`), and after
+     the first run it starts closed, so the map gets the space by default.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
