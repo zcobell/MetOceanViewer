@@ -25,6 +25,7 @@ mov_add_test(
         test_refresh_toasts.cpp
         test_secret_store.cpp
         test_selection.cpp
+        test_selection_fetch.cpp
         test_settings.cpp
         test_station_layers.cpp
         test_timer.cpp
@@ -44,6 +45,22 @@ set_tests_properties(
 if(WIN32)
     set_property(
         TEST mov_app_startup
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
+
+# The hidden [stress] cases of the selection's fetch (test_selection_fetch.cpp;
+# docs/gui-design.md §8), as their own test, so they can be repeated alone:
+#   ctest --preset dev-qt -R '^mov_app_selection_fetch_stress$' --repeat until-fail:200
+add_test(NAME mov_app_selection_fetch_stress COMMAND mov_app_tests "[stress]" --warn NoAssertions)
+set_tests_properties(
+    mov_app_selection_fetch_stress
+    PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+)
+if(WIN32)
+    set_property(
+        TEST mov_app_selection_fetch_stress
         APPEND
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )

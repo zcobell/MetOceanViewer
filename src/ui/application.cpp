@@ -44,6 +44,9 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .catalogs = services_.catalogs(),
           .map_cache_dir = services_.map_cache_dir(),
           .network = services_.network(),
+          .providers = {.coops = services_.coops(),
+                        .usgs = services_.usgs(),
+                        .ndbc = services_.ndbc()},
           .usgs_key_step = app::stored_usgs_key(
               services_.secrets(), services_.timer_source(), usgs_key_context_,
               usgs_key_load_),

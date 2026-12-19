@@ -43,6 +43,7 @@ mov_add_module(
         refresh_toasts.cpp
         secret_store.cpp
         selection.cpp
+        selection_fetch.cpp
         settings_file.cpp
         settings_store.cpp
         settings_toasts.cpp
@@ -67,6 +68,7 @@ mov_add_module(
         include/mov/app/notification_list_model.hpp
         include/mov/app/query.hpp
         include/mov/app/selection.hpp
+        include/mov/app/selection_fetch.hpp
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
         include/mov/app/station_layers.hpp

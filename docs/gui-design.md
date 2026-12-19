@@ -652,6 +652,27 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
 - **Stale results are observable.** `stale_dropped()` counts them and `staleDropped` signals
   each one, so tests assert the drop rather than the absence of a change.
 
+**As built (G10b).** `mov/app/selection_fetch.hpp`; `AppState::selection_fetch()` (C++ only,
+not registered for QML).
+- **Outcome.** `FetchOutcome` is `Idle` (nothing selected, or a project station), `Unlisted{
+  view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`, `Failed{fetch::Failure}`,
+  `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
+  `fetch::Fetched<CoopsValue | UsgsValue | NdbcValue>`, the trail included) as a non-null
+  `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the pool.
+- **Signals**, each carrying the `FetchGeneration` current when emitted: `started` (loading,
+  progress unknown), `progressed(fetch::Progress)`, then one `outcome`. A fetch stopped by
+  a later change emits no outcome; the restart's signals follow. `cancel()` (nothing unless
+  loading) and `retry()` are Details' calls; `loading()` and `generation()` read the state.
+- **Stops at once.** `Selection::changed` stops the fetch in its own turn, not at the
+  restart: a result for the previous station must not land in between. `requestEdited`
+  stops it only when `edited_request` at the sent request's `now` differs from the request
+  sent. Either schedules the one restart (a zero-delay timer from the `TimerSource`).
+- **USGS.** The series stage's value is the id and the `SiteSeries` together; the data
+  request after `adopt` uses the clock's `now` then, and becomes the request sent.
+- **Stale drops** cannot happen while `KeptChain::cancel` holds its contract: a cancelled
+  chain never runs its stage. The tests and the `[stress]` cases
+  (`mov_app_selection_fetch_stress`) assert the count stays 0.
+
 ### 4.4 Display derivation
 
 `Details` derives what the panel shows from `Fetched{raw}`: series in display units, labels,

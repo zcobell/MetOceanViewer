@@ -36,6 +36,7 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/api_key.hpp"
 #include "mov/providers/catalog.hpp"
+#include "mov/providers/data_providers.hpp"
 #include "mov/test/catalogs.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/fixture.hpp"
@@ -178,6 +179,7 @@ struct AppStateRig {
             .catalogs = store,
             .map_cache_dir = map_cache_dir,
             .network = *fake.network,
+            .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
             .usgs_key_step = std::move(key_step)})} {}
 
   mov::test::ScratchDir dir;
@@ -186,6 +188,9 @@ struct AppStateRig {
   const mov::test::FakeZones zones{{"UTC"}};
   mov::test::providers::FakeNetwork fake;
   mov::providers::CatalogStore store{*fake.network, dir / "stations"};
+  mov::providers::CoopsProvider coops{*fake.network};
+  mov::providers::UsgsProvider usgs{*fake.network};
+  mov::providers::NdbcProvider ndbc{*fake.network};
   const std::filesystem::path map_cache_dir = dir / "map";
   const mov::app::SettingsReport report{};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};

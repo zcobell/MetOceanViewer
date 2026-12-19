@@ -16,6 +16,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/selection_fetch.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
@@ -48,6 +49,8 @@ struct AppStateServices {
   const std::filesystem::path& map_cache_dir;
   /// Given the USGS key whenever one is found (usgs_key_sink).
   providers::Network& network;
+  /// The data providers the selection's fetch asks.
+  FetchProviders providers;
   /// The startup's key step (usgs_key.hpp).
   UsgsKeyStep usgs_key_step;
 };
@@ -100,6 +103,10 @@ class AppState : public QObject {
     return &catalog_refresher_;
   }
   [[nodiscard]] FirstRun* firstRun() noexcept { return &first_run_; }
+  /// The selected station's fetch (§4.3); Details (G10c) shows it.
+  [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
+    return selection_fetch_;
+  }
   /// The composition starts it when the window is first exposed (§4.5).
   [[nodiscard]] CatalogStartup& catalog_startup() noexcept {
     return catalog_startup_;
@@ -114,6 +121,7 @@ class AppState : public QObject {
   MapSettings map_settings_;
   Selection selection_;
   Query query_;
+  SelectionFetch selection_fetch_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;
