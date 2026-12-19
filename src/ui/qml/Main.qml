@@ -169,6 +169,7 @@ Basic.ApplicationWindow {
     Shell {
         id: shell
 
+        objectName: "shell" // found by the map-layer tests
         anchors.fill: parent
         appState: window.appState
         focusFallback: mapView

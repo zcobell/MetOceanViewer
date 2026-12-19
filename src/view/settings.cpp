@@ -15,9 +15,8 @@
 
 #include "mov/core/overloaded.hpp"
 #include "mov/core/unit_system.hpp"
-#include "mov/view/display.hpp"
-
 #include "mov/view/basemap.hpp"
+#include "mov/view/display.hpp"
 
 namespace mov::view {
 

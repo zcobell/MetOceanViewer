@@ -165,49 +165,49 @@ T.Control {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: line.spacing
 
-            Repeater {
-                model: control.actions
+                Repeater {
+                    model: control.actions
 
-                Button {
-                    id: actionButton
+                    Button {
+                        id: actionButton
 
-                    required property string modelData
-                    required property int index
+                        required property string modelData
+                        required property int index
 
-                    objectName: `action${actionButton.index}`
+                        objectName: `action${actionButton.index}`
+                        anchors.verticalCenter: parent.verticalCenter
+                        // The first action stands out; the others recede.
+                        variant: actionButton.index === 0 ? Button.Secondary : Button.Quiet
+                        text: actionButton.modelData
+                        onClicked: control.actionRequested(actionButton.index)
+                    }
+                }
+
+                IconButton {
+                    id: detailsButton
+
+                    objectName: "detailsButton"
                     anchors.verticalCenter: parent.verticalCenter
-                    // The first action stands out; the others recede.
-                    variant: actionButton.index === 0 ? Button.Secondary : Button.Quiet
-                    text: actionButton.modelData
-                    onClicked: control.actionRequested(actionButton.index)
+                    visible: control.details !== ""
+                    glyph: Icons.expand_more
+                    text: qsTr("Details")
+                    checkable: true
+                    onToggled: control.expanded = detailsButton.checked
+
+                    // Not a plain binding, which a click would break: this one
+                    // follows `expanded` set from outside too.
+                    Binding {
+                        detailsButton.checked: control.expanded
+                    }
                 }
-            }
 
-            IconButton {
-                id: detailsButton
-
-                objectName: "detailsButton"
-                anchors.verticalCenter: parent.verticalCenter
-                visible: control.details !== ""
-                glyph: Icons.expand_more
-                text: qsTr("Details")
-                checkable: true
-                onToggled: control.expanded = detailsButton.checked
-
-                // Not a plain binding, which a click would break: this one
-                // follows `expanded` set from outside too.
-                Binding {
-                    detailsButton.checked: control.expanded
+                IconButton {
+                    objectName: "closeButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    glyph: Icons.close
+                    text: qsTr("Close")
+                    onClicked: control.dismissRequested()
                 }
-            }
-
-            IconButton {
-                objectName: "closeButton"
-                anchors.verticalCenter: parent.verticalCenter
-                glyph: Icons.close
-                text: qsTr("Close")
-                onClicked: control.dismissRequested()
-            }
             }
         }
 
