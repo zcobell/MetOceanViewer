@@ -40,6 +40,7 @@
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/camera_position.hpp"
 #include "mov/view/color_scheme.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/saved_station.hpp"
@@ -419,10 +420,14 @@ struct Remembered {
   /// `state/favorites`: the user's favorite stations, in the order they
   /// were added, at most favorites_cap (§4.8). Kept as the user left them,
   /// whether or not a catalog has them.
-  std::vector<SavedStation> favorites;
+  std::vector<SavedStation> favorites = {};
   /// `state/recents`: the stations selected last, most recent first, at
   /// most recents_cap.
-  std::vector<SavedStation> recents;
+  std::vector<SavedStation> recents = {};
+  /// `state/camera`: where the map looked when it last settled
+  /// (docs/gui-design.md §5.6), as "lat,lon,zoom level"; the map opens
+  /// there. The home view at first.
+  CameraPosition camera = home_camera();
   /// The update check's last answer; none before the first. Its keys are
   /// always written (empty for none), so a value that goes away does not
   /// stay in the file.

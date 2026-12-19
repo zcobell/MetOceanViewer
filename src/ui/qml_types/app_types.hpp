@@ -38,6 +38,7 @@
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
+#include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -103,6 +104,14 @@ struct MapCameraForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::MapCamera)
   QML_NAMED_ELEMENT(MapCamera)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The map's scale bar; the map calls measure (AppState::mapScale).
+struct MapScaleForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MapScale)
+  QML_NAMED_ELEMENT(MapScale)
   QML_UNCREATABLE("Created by the composition")
 };
 

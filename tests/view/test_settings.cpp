@@ -25,6 +25,7 @@
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
 #include "mov/test/must.hpp"
+#include "mov/view/camera_position.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
@@ -33,6 +34,12 @@ namespace {
 
 using namespace mov::view;
 using mov::core::UnitSystem;
+
+CameraPosition camera(double lat, double lon, double zoom) {
+  auto made = CameraPosition::make({.lat = lat, .lon = lon}, zoom);
+  REQUIRE(made.has_value());
+  return *made;
+}
 
 ZoneId zone(std::string_view id) {
   auto z = ZoneId::make(id);
@@ -223,7 +230,10 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
                                   .tile_cache = *cache},
                   .remembered = {.first_run_dismissed = dismissed,
                                  .favorites = {},
-                                 .recents = {}}};
+                                 .recents = {},
+                                 .camera = dismissed
+                                               ? camera(30.4044, -87.2112, 9.25)
+                                               : home_camera()}};
               const ParsedSettings back =
                   parse_user_settings(serialize_user_settings(settings));
               CHECK(back.settings == settings);
@@ -277,6 +287,7 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"defaults/units", "metric"},
                         {"map/basemap", "followTheme"},
                         {"map/tileCacheMiB", "1024"},
+                        {"state/camera", "34,-83.5,5.1"},
                         {"state/favorites", ""},
                         {"state/firstRunDismissed", "false"},
                         {"state/recents", ""},
@@ -403,6 +414,58 @@ TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {
   CHECK(text.settings.preferences.tile_cache.mib() == 1024);
   CHECK(text.problems == std::vector{rejected("map/tileCacheMiB", "2 GiB",
                                               ValueFault::unreadable)});
+}
+
+TEST_CASE("the camera is remembered as lat,lon,zoom level",
+          "[view][settings]") {
+  // The home view at first (docs/gui-design.md §4.10).
+  CHECK(UserSettings{}.remembered.camera == home_camera());
+  // Every position round-trips through its shortest text.
+  for (const CameraPosition& where :
+       {camera(30.4044, -87.2112, 9.25), camera(-90, 180, 0),
+        camera(90, -179.999999, CameraPosition::max_zoom_level),
+        camera(0.000001, 0.000001, 0.0001),
+        camera(12.3456789, 98.7654321, 3.33333)}) {
+    const UserSettings settings{.preferences = {},
+                                .remembered = {.camera = where}};
+    const ParsedSettings back =
+        parse_user_settings(serialize_user_settings(settings));
+    CHECK(back.settings.remembered.camera == where);
+    CHECK(back.problems.empty());
+  }
+  CHECK(serialize_user_settings(
+            {.preferences = {},
+             .remembered = {.camera = camera(30.4044, -87.2112, 9.25)}})
+            .at("state/camera") == "30.4044,-87.2112,9.25");
+  // Read with the map's precision.
+  CHECK(parse_user_settings({{"state/camera", "29.5,-90.25,11"}})
+            .settings.remembered.camera == camera(29.5, -90.25, 11));
+  CHECK(parse_user_settings({{"state/camera", "1e1,+20,3.0"}})
+            .settings.remembered.camera == camera(10, 20, 3));
+}
+
+TEST_CASE("a camera that is not lat,lon,zoom level takes the home view",
+          "[view][settings]") {
+  for (const char* const value :
+       {"", "34,-83.5", "34,-83.5,5.1,2", "34;-83.5;5.1", "34, -83.5, 5.1",
+        "34,-83.5,", ",-83.5,5.1", "nan,0,5", "34,inf,5", "north,west,5",
+        "34,-83.5,5.1x"}) {
+    INFO(value);
+    const ParsedSettings bad = parse_user_settings({{"state/camera", value}});
+    CHECK(bad.settings.remembered.camera == home_camera());
+    CHECK(bad.problems ==
+          std::vector{rejected("state/camera", value, ValueFault::unreadable)});
+  }
+  for (const char* const value :
+       {"91,0,5", "0,-181,5", "0,361,5", "0,0,-1", "0,0,24.5", "1e400,0,5"}) {
+    INFO(value);
+    const ParsedSettings bad = parse_user_settings({{"state/camera", value}});
+    CHECK(bad.settings.remembered.camera == home_camera());
+    const auto fault = std::string_view{value} == "1e400,0,5"
+                           ? ValueFault::unreadable
+                           : ValueFault::out_of_range;
+    CHECK(bad.problems == std::vector{rejected("state/camera", value, fault)});
+  }
 }
 
 namespace {

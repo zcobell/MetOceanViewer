@@ -1929,6 +1929,49 @@ every change, so the first frame has a view (and counts) without a pan.
 - **Accessibility.** The map's role is `Graphic`, its name "Map", and its description gives
   the counts in view and the selection. Every map action also has a keyboard path through
   search and the panels.
+- **As built (G7c).**
+  - **Controls.** `MapControls.qml`, in `Main.qml` over the shell: three cards, the picker,
+    Reset view (`recenter`), and Zoom in and out on one card. The column is
+    `Tokens.mapControlsWidth` (`controlHeight` + 2 × `space1` = 42 px) wide, and sits
+    `space2` above the attribution. The picker is a `Menu` that opens to the button's left:
+    "Follow the theme", then `MapSettings.basemapNames`, checking `chosenIndex` (−1 follows
+    the theme) and choosing through `chooseIndex`. A zoom button is disabled at the map's
+    zoom limit.
+  - **Scale bar.** `view::scale_bar` (`scale_bar.hpp`) takes the ground distance across the
+    bar's room (144 px) and the units. Below 1 km (1 mi) it reads in m (ft), not in
+    fractions of a km, and it shows no bar below 1 m (1 ft). `app::MapScale` keeps the
+    last measure and follows `Query`'s units. `Main.qml` measures on every view change
+    and when the bar moves: `toCoordinate` at both ends of the room, on the bar's row,
+    then `distanceTo`, or NaN when an end is off the map. `ScaleBar.qml` draws the bar
+    right-aligned on the attribution's backdrop, with the distance above it.
+  - **Keys** are handled on the `MapView`. Tab gives it the focus (`focusPolicy:
+    Qt.TabFocus`), and so does a press on it, through a passive `PointHandler` (an Item's
+    click focus never comes: the map's handlers take the press; a press on a control over
+    the map leaves the focus there). The arrows call `Map.pan` by a quarter of the view,
+    +, = and − zoom by one level within the map's range, and Home flies home. A key with
+    Ctrl, Alt or Meta passes on to the shortcuts. Reset and fly-to share one animation
+    (`flyTo`, `durationLong`). Focus from the keyboard (Tab, a toast handing it back;
+    not a press) shows a `FocusRing` just inside the map's edge (an Item has no
+    `focusReason`: `pressFocused` marks a press's focus). The Keyboard shortcuts dialog lists
+    the map's keys under "On the map" (`ShortcutsDialog.mapKeys`, kept in step with
+    `mapKey` by hand: they are not commands).
+  - **Camera.** `MapCamera` takes `setPosition(center, zoomLevel)` with each view report;
+    a new position restarts the settle, as a new view does, and the position is stored
+    in `state/camera` when the view settles, and by the camera's destructor for a move
+    just before quit. The map opens at
+    `startCenter`/`startZoomLevel`, the stored position, and Reset goes to
+    `homeCenter`/`homeZoomLevel` (`view::home_camera`). `view::CameraPosition` rounds to
+    1e-6° and 1e-4 zoom, so the map's reading of the place it was given is the same
+    value and an untouched file is not rewritten. The file holds `lat,lon,zoom level`,
+    each value as its shortest decimal.
+  - **Accessibility.** The map's description is `MapMarks.mapDescription`, from
+    `view::map_description`: "1 station in view", "N stations in view", then ". Selected:
+    name"; a part that is unknown is left out. The count is
+    `StationLayers::drawn_in_view`, the sum of the providers' `drawn` counts, nullopt
+    until one is known. The plural is spelled out in C++: `qsTr`'s `%n` plural needs a
+    loaded translation, and the app ships none.
+  - **Toasts** are capped clear of the controls and the scale bar on both sides
+    (`Tokens.mapScaleWidth`, the bar's 144 px room padded by `space1`).
 
 ---
 
@@ -2707,7 +2750,7 @@ reviewers listed.
   click.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 
-**G7c — controls, scale bar, keyboard.** S (2).
+**G7c — controls, scale bar, keyboard.** S (2). Done; as built: §5.6.
 - §5.6, and the camera remembered in `state/camera` (§4.10).
 - Tests: scale-bar values at several zooms and both unit systems; map keys; reset; camera
   remembered.
@@ -2958,17 +3001,27 @@ Follow-ups from G12's review, no decision needed:
     `fetch::EntityTag` in `UpdateRecord`. Allowed by the layering; a narrower header for the
     tag would keep the rest of the wire types out of view's users.
 
+Follow-ups from G7c's review, no decision needed:
+
+13. **Map behavior in `Main.qml`.** The keys, the flight, the view reports and the scale
+    measure (`mapKey`, `panBy`, `zoomBy`, `flyTo`, `resetView`, `reportView`,
+    `measureScale`) are inline functions of a 400-line `Main.qml`, testable only through
+    the whole window on MapLibre. Extract `StationMap.qml`, owning the `MapView`, its keys,
+    the flight and the reports.
+14. **The scale's measuring contract spans two files.** `ScaleBar.qml` publishes its room
+    and row; `Main.qml` measures there. Item 13's `StationMap.qml` would hold both ends.
+
 From G11, for the owner (each built the smallest way; replaceable):
 
-13. **A fly-to that waits.** G11 made a reveal of a catalog station not yet installed wait
+15. **A fly-to that waits.** G11 made a reveal of a catalog station not yet installed wait
     for its provider's next install (§5.5) rather than drop it, so a recent chosen during
     the startup flies once its catalog arrives. Keeping G7b's behavior (select in place,
     never fly) is a one-line revert in `MapMarks`.
-14. **Dropped favorites in the settings toast.** A favorite or recent that does not parse is
+16. **Dropped favorites in the settings toast.** A favorite or recent that does not parse is
     dropped and reported through the settings toast, "Some settings were reset", with the
     dropped entries named. The title fits the other keys better than a list that lost some
     entries; a wording of its own is open.
-15. **Favorites and recents are not filtered by the query.** The panel lists all of them
+17. **Favorites and recents are not filtered by the query.** The panel lists all of them
     under the results, as the mockup does; matching them against the text, or capping how
     many show, is open. The provider chip limits only the results. A provider color switch
     is now written a third time (`SearchPanel.qml`), with item 9.

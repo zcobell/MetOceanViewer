@@ -7,10 +7,13 @@
 
 name: CI
 
+# Paused by the owner (2026-12-19) to save GitHub Actions minutes while v5 is not ready:
+# runs only when started by hand (Actions › CI › Run workflow). To restore, put back:
+#   pull_request:
+#   push:
+#     branches: [master, v5]
 on:
-  pull_request:
-  push:
-    branches: [master, v5]
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}

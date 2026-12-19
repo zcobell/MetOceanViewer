@@ -910,6 +910,10 @@ style A). The mockups are not in the repository.
      and "Documentation" (opens the user documentation in the browser).
 102. **The macOS menu bar shows each item's key equivalent (decided 2026-12-18, G9),** as
      native Mac apps do; each key is still handled in one place.
+103. **Settings › Map's Clear empties the tile cache at once (decided 2026-12-19, G12
+     follow-up),** not at the next start: it is more intuitive. It goes through MapLibre's own
+     `DatabaseFileSource::clearAmbientCache()` on the running map's cache database (the Qt
+     Location plugin exposes no clear), reports when done, and replaces the startup step.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

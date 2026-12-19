@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <cstdint>
 #include <optional>
 #include <tuple>
 
@@ -97,6 +98,11 @@ class StationLayers : public QObject {
   [[nodiscard]] QString usgsGeoJson() const;
   [[nodiscard]] QString ndbcGeoJson() const;
   [[nodiscard]] QStringList shownTypes() const;
+  /// The stations the map draws in the count box, every provider's
+  /// (InViewCounts::drawn summed), for the map's description to screen
+  /// readers (MapMarks::mapDescription, §5.6); nullopt while no provider's
+  /// count is known.
+  [[nodiscard]] std::optional<std::uint32_t> drawn_in_view() const noexcept;
 
  Q_SIGNALS:
   /// A provider's layer was installed (C++ consumers).
@@ -105,6 +111,8 @@ class StationLayers : public QObject {
   void usgsInstalled();
   void ndbcInstalled();
   void shownChanged();
+  /// The counts may have changed (a recount).
+  void countsChanged();
 
  private:
   /// Recounts every installed layer in the box, and updates the rows.

@@ -64,15 +64,19 @@ struct StationMark {
 /// layer yet, or whose layer lacks it, waits: the next install of that
 /// provider's layer flies to it if it has the station, and ends the wait
 /// either way; another selection ends it too (a favorite or recent chosen
-/// during the startup, docs/gui-design.md §5.5). Registered for QML by ui as
-/// the uncreatable type `MapMarks`. GUI thread. Not final: QML's registration
-/// derives from it.
+/// during the startup, docs/gui-design.md §5.5). It also gives the map its
+/// accessible description, the stations drawn in view and the selected one's
+/// name (view::map_description), which follows the counts too. Registered
+/// for QML by ui as the uncreatable type `MapMarks`. GUI thread. Not final:
+/// QML's registration derives from it.
 class MapMarks : public QObject {
   Q_OBJECT
   Q_PROPERTY(
       mov::app::StationMark selected READ selected NOTIFY selectedChanged FINAL)
   Q_PROPERTY(
       mov::app::StationMark hovered READ hovered NOTIFY hoveredChanged FINAL)
+  Q_PROPERTY(QString mapDescription READ mapDescription NOTIFY
+                 mapDescriptionChanged FINAL)
 
  public:
   /// The three must outlive the marks.
@@ -88,10 +92,14 @@ class MapMarks : public QObject {
     return selected_;
   }
   [[nodiscard]] const StationMark& hovered() const noexcept { return hovered_; }
+  [[nodiscard]] const QString& mapDescription() const noexcept {
+    return map_description_;
+  }
 
  Q_SIGNALS:
   void selectedChanged();
   void hoveredChanged();
+  void mapDescriptionChanged();
   /// The map flies to `to`, the selected station (§5.5).
   void flyRequested(mov::app::GeoPoint to);
 
@@ -109,6 +117,7 @@ class MapMarks : public QObject {
   StationMark hovered_;
   /// The provider whose install a reveal of the selection waits for.
   std::optional<core::DataSource> reveal_waits_for_;
+  QString map_description_;
 };
 
 }  // namespace mov::app

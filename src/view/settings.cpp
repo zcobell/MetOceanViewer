@@ -24,8 +24,10 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
+#include "mov/io/detail/text.hpp"
 #include "mov/io/wire/github.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/camera_position.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/saved_station.hpp"
 
@@ -106,6 +108,39 @@ constexpr SettingKey<std::vector<SavedStation>, SavedStationList> favorites_key{
 constexpr SettingKey<std::vector<SavedStation>, SavedStationList> recents_key{
     .name = "state/recents", .codec = {.cap = recents_cap}};
 
+/// `state/camera`: "lat,lon,zoom level", each the shortest decimal that
+/// reads back as the value (CameraPosition's are rounded, so short).
+struct CameraCodec {
+  [[nodiscard]] static std::expected<CameraPosition, ValueFault> parse(
+      std::string_view text) {
+    std::array<double, 3> numbers{};
+    for (std::size_t i = 0; i < numbers.size(); ++i) {
+      const std::size_t comma = text.find(',');
+      const bool last = i + 1 == numbers.size();
+      if (last != (comma == std::string_view::npos)) {
+        return std::unexpected{ValueFault::unreadable};
+      }
+      const auto number = io::detail::parse_double(text.substr(0, comma));
+      if (not number) {
+        return std::unexpected{ValueFault::unreadable};
+      }
+      numbers[i] = *number;
+      text.remove_prefix(last ? text.size() : comma + 1);
+    }
+    // parse_double gives only finite numbers: any error is a range's.
+    return CameraPosition::make({.lat = numbers[0], .lon = numbers[1]},
+                                numbers[2])
+        .transform_error(
+            [](CameraPositionError) { return ValueFault::out_of_range; });
+  }
+  [[nodiscard]] static std::string format(const CameraPosition& camera) {
+    return std::format("{},{},{}", camera.center().lat(), camera.center().lon(),
+                       camera.zoom_level());
+  }
+};
+static_assert(SettingCodec<CameraCodec, CameraPosition>);
+constexpr SettingKey<CameraPosition, CameraCodec> camera_key{
+    .name = "state/camera", .codec = {}};
 constexpr SettingKey<bool, Flag> tile_cache_clear_key{
     .name = "state/tileCacheClearPending", .codec = {}};
 
@@ -272,6 +307,7 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
           .favorites =
               reader.read_each(favorites_key, defaults.remembered.favorites),
           .recents = reader.read_each(recents_key, defaults.remembered.recents),
+          .camera = reader.read(camera_key, defaults.remembered.camera),
           .last_update_check = read_update_record(reader),
           .tile_cache_clear_pending =
               reader.read(tile_cache_clear_key,
@@ -295,6 +331,7 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
       favorites_key.entry(settings.remembered.favorites),
       recents_key.entry(settings.remembered.recents),
+      camera_key.entry(settings.remembered.camera),
       tile_cache_clear_key.entry(settings.remembered.tile_cache_clear_pending),
       update_checked_key.entry(
           record.transform([](const UpdateRecord& r) { return r.checked; })),
