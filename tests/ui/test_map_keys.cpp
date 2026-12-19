@@ -433,7 +433,7 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
 
   SECTION("the drawer") {
     rig.state().sidePanel()->setOpen(true);
-    QQuickItem& drawer = rig.item("drawer");
+    const QQuickItem& drawer = rig.item("drawer");
     REQUIRE(mov::test::drive_until(
         [&] { return rig.item("sidePanel").isVisible(); }, 5s));
     unmoved(scene_rect(drawer));
@@ -451,10 +451,10 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     unmoved(scene_rect(frame));
   }
   SECTION("the search panel") {
-    QQuickItem& field = rig.item("searchField");
+    const QQuickItem& field = rig.item("searchField");
     rig.click_at(
         field.mapToScene(QPointF{field.width() / 2, field.height() / 2}));
-    QQuickItem& panel = rig.item("searchPanel");
+    const QQuickItem& panel = rig.item("searchPanel");
     REQUIRE(mov::test::drive_until([&] { return panel.isVisible(); }, 5s));
     unmoved(scene_rect(panel));
   }

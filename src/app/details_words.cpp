@@ -77,14 +77,18 @@ struct Words {
 }
 
 [[nodiscard]] Words error_words(const fetch::Error& error, const QString& p) {
-  const Words fault{
-      .said =
-          QStringLiteral("Something went wrong downloading from %1.").arg(p),
-      .next = QStringLiteral("Try again. If it keeps happening, please "
-                             "report it.")};
-  const Words unreadable{
-      .said = QStringLiteral("%1 sent data the app couldn't read.").arg(p),
-      .next = QStringLiteral("Try again later.")};
+  const auto fault = [&p] {
+    return Words{
+        .said =
+            QStringLiteral("Something went wrong downloading from %1.").arg(p),
+        .next = QStringLiteral("Try again. If it keeps happening, please "
+                               "report it.")};
+  };
+  const auto unreadable = [&p] {
+    return Words{
+        .said = QStringLiteral("%1 sent data the app couldn't read.").arg(p),
+        .next = QStringLiteral("Try again later.")};
+  };
   return std::visit(
       core::Overloaded{
           [&](const fetch::TransportError& e) {
@@ -128,13 +132,13 @@ struct Words {
             return Words{.said = QStringLiteral("The download was stopped."),
                          .next = {}};
           },
-          [&](const io::FileError&) { return unreadable; },
-          [&](const io::ParseError&) { return unreadable; },
-          [&](const io::NcError&) { return unreadable; },
-          [&](const io::FormatError&) { return unreadable; },
-          [&](const fetch::UnitMismatch&) { return unreadable; },
-          [&](const fetch::MetaMismatch&) { return unreadable; },
-          [&](const auto&) { return fault; }},
+          [&](const io::FileError&) { return unreadable(); },
+          [&](const io::ParseError&) { return unreadable(); },
+          [&](const io::NcError&) { return unreadable(); },
+          [&](const io::FormatError&) { return unreadable(); },
+          [&](const fetch::UnitMismatch&) { return unreadable(); },
+          [&](const fetch::MetaMismatch&) { return unreadable(); },
+          [&](const auto&) { return fault(); }},
       error);
 }
 

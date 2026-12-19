@@ -259,7 +259,7 @@ int background_at_centre(const QImage& frame, const QQuickItem& icon,
       }
     }
   }
-  REQUIRE_FALSE(drawn.isEmpty());
+  REQUIRE(not drawn.isEmpty());
   const QPoint centre = drawn.center();
   int count = 0;
   for (int dy = -radius; dy <= radius; ++dy) {
