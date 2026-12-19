@@ -25,6 +25,8 @@ AppState::AppState(AppStateServices services)
       map_marks_{selection_, map_pointer_, station_layers_},
       query_{selection_, station_layers_, services.clock, services.zones,
              services.settings_store.current().preferences.display},
+      selection_fetch_{selection_, query_, services.providers, services.clock,
+                       services.timer_source},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{

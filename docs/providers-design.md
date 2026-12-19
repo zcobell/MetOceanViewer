@@ -1325,8 +1325,9 @@ clocks start when the transport starts the exchange, not when it was queued.
 
 **Fetch deadline.** `Options::deadline` is an absolute time. Past it the machine aborts
 everything and finishes `DeadlineExceeded`. It arms its own timer for it, since a hung
-exchange sends no event. The app sets none (the user cancels); the CLI's `--timeout`
-sets it, per station (§9.2).
+exchange sends no event. The app sets none: the user cancels, and the selection's fetch
+stops after 120 s without progress (`app::SelectionFetch`, gui-design §4.3). The CLI's
+`--timeout` sets it, per station (§9.2).
 
 ### 5.4 Parts and merging
 
@@ -1908,9 +1909,12 @@ for the owner to file or drop (not filed):
    > 4a293f8c09. A fix might hold a reference to the parent for as long as the link
    > exists, and make the link atomic.
 
-**Not built (Phase 4).** A view model tags each selection with a generation number and
-drops a result whose generation is not current; one that is destroyed cancels its
-pending chains.
+**In the app (Phase 4).** `app::SelectionFetch` (gui-design §4.3) holds the selection's
+fetch as one `KeptChain` and tags each restart with a generation; a stage of an older
+generation drops its result and counts it. The catalog refresh is §4.5's. Both follow the
+chain rules of gui-design §3.4: a kept chain is a head and one GUI-thread stage, only
+`KeptChain::cancel()` cancels it, and after a `then(context, …)` stage only a plain
+`then` follows.
 
 ### 6.5 Result cache
 

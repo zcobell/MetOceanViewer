@@ -655,6 +655,36 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
 - **Stale results are observable.** `stale_dropped()` counts them and `staleDropped` signals
   each one, so tests assert the drop rather than the absence of a change.
 
+**As built (G10b).** `mov/app/selection_fetch.hpp`; `AppState::selection_fetch()` (C++ only,
+not registered for QML).
+- **Outcome.** `FetchOutcome` is `Idle` (nothing selected, or a project station), `Unlisted{
+  view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`, `Failed{fetch::Failure}`,
+  `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
+  `fetch::Fetched<CoopsValue | UsgsValue | NdbcValue>`, the trail included) as a non-null
+  `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the pool.
+- **Signals.** `started(gen)` (loading, progress unknown), `progressed(gen, FetchStep,
+  fetch::Progress)`, then one `outcome(gen, FetchOutcome)`. All three carry the generation
+  of the fetch they belong to, so Details can pair an outcome with its `started`. Each stop
+  moves `generation()` on, so after `Cancelled` or `Stalled` it is past the outcome's.
+  `Idle`, `Unlisted` and `NotOffered` have no `started`, and neither has a `Cancelled` for
+  a restart that was due but had not begun. A fetch stopped by a later change emits no
+  outcome; the next restart's signals follow.
+- **Progress is per step.** `FetchStep{number, count}`: a USGS site whose series are not
+  adopted yet takes two steps (the series 1 of 2, the data 2 of 2), any other fetch one.
+  Within a step `done` and `total` never decrease; the next step starts from its own start.
+- **Calls.** `cancel()` stops the fetch in flight, or the restart due this turn, and ends it
+  `Cancelled`; it does nothing when neither is there. `retry()` restarts now. `loading()`
+  and `generation()` read the state.
+- **Stops at once.** `Selection::changed` stops the fetch in its own turn, not at the
+  restart: a result for the previous station must not land in between. `requestEdited`
+  stops it only when `edited_request` at the sent request's `now` differs from the request
+  sent. Either schedules the one restart (a zero-delay timer from the `TimerSource`).
+- **USGS.** The series stage's value is the id and the `SiteSeries` together; the data
+  request after `adopt` uses the clock's `now` then, and becomes the request sent.
+- **Stale drops** cannot happen while `KeptChain::cancel` holds its contract: a cancelled
+  chain never runs its stage. The tests and the `[stress]` cases
+  (`mov_app_selection_fetch_stress`) assert the count stays 0.
+
 ### 4.4 Display derivation
 
 `Details` derives what the panel shows from `Fetched{raw}`: series in display units, labels,
@@ -2397,7 +2427,7 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
 | Tier | What | Label |
 |---|---|---|
 | `core`, `io`, `view` | `PointIndex` against brute force on seeded random sets: duplicates, poles, the antimeridian, empty, one point. `distance` and bearing tables. Mercator round trip. GeoJSON goldens, parsed back with nlohmann. Payload invariant on every catalog fixture. `station_types` tables. `pick` with overlaps, ties and disabled types. Radius table monotone. Presets. Menu rows against `offered` (`STATIC_REQUIRE`). `make_request` and every `QueryProblem`. `resolve_dark`, `frosting_enabled` and `watchdog_trips` truth tables. `parse_user_settings` and `serialize_user_settings` round trip, and each bad value. | every preset; 90 % gate |
-| `app` view-models | Built over `AppServices` parts, with a `FakeTransport` replaying cassettes and a `mov::test::ManualTime`, under `QCoreApplication`. Selection fetch per provider. Reselection cancels: the job's exchange aborts and `Network::live_jobs() == 0` after `drive`. A stale result is dropped (counter). Stall, Cancel (restore and `Cancelled`), Retry. Units or zone change without a refetch. USGS series then data, cancelled in either stage. `adopt` emits nothing. Startup and refresh. Favorites resolution. Search ranking. Settings writer: debounce, flush, failure, quit. Toasts: expiry, cap, sticky errors, actions after the source is gone, withdrawal. Add data statuses and the silent rule. | `qt`, every CI OS |
+| `app` view-models | Built over `AppServices` parts, with a `FakeTransport` replaying cassettes and a `mov::test::ManualTime`, under `QCoreApplication`. Selection fetch per provider. Reselection cancels: the job's exchange aborts and `Network::live_jobs() == 0` after `drive`. The stale-drop counter stays 0 (asserted: a cancelled chain never runs its stage, §4.3). Stall, Cancel (restore and `Cancelled`), Retry. Units or zone change without a refetch. USGS series then data, cancelled in either stage. `adopt` emits nothing. Startup and refresh. Favorites resolution. Search ranking. Settings writer: debounce, flush, failure, quit. Toasts: expiry, cap, sticky errors, actions after the source is gone, withdrawal. Add data statuses and the silent rule. | `qt`, every CI OS |
 | QML | `mov::test::QuickHarness` (D72) loads a component in a fresh offscreen engine. It sends key and mouse events with `QCoreApplication::sendEvent` (§2.1: `QTest` helpers call `processEvents`), dumps the `QAccessibleInterface` tree, and waits only through `drive_until`. One test per control (the checklist of §6.4). Panels with real view-models: Query reflects capabilities, Data type rows and counts, search keyboard flow, `ModalHost` focus return. | `qt` |
 | Drops | Drags injected with `QWindowSystemInterface::handleDrag`/`handleDrop` (`Qt6::GuiPrivate`, tests only): files on the map, mixed URLs, text refused, a folder refused, a drop with the dialog open, a drop on the scrim. | `qt` |
 | Contrast | WCAG ratios of §6.1 from the loaded `Tokens`, in both themes | `qt` |
