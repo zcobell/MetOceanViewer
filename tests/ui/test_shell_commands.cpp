@@ -142,7 +142,7 @@ TEST_CASE("Every enabled command does what it says", "[ui][shell]") {
        [&harness] { CHECK(item_named(harness, "firstRunCard")->isVisible()); }},
       {QStringLiteral("keyboardShortcuts"), opens("shortcutsDialog")},
       {QStringLiteral("documentation"),
-       [&rig] { CHECK(rig.counter("documentationRequests") == 1); }},
+       [&rig] { CHECK(rig.counter("linkRequests") == 1); }},
       {QStringLiteral("about"), opens("aboutDialog")},
       {QStringLiteral("checkForUpdates"),
        [&rig] { CHECK(rig.state().releaseCheck()->checking()); }},
@@ -176,9 +176,29 @@ TEST_CASE("Documentation asks Main.qml to open the documentation's page",
   const ScratchDir dir;
   const ShellRig rig{dir.path()};
   trigger(*command(rig, "documentation"));
-  CHECK(rig.counter("documentationRequests") == 1);
-  CHECK(rig.shell().property("lastDocumentationUrl").toUrl() ==
+  CHECK(rig.counter("linkRequests") == 1);
+  CHECK(rig.shell().property("lastLink").toUrl() ==
         rig.shell().property("documentationUrl").toUrl());
+}
+
+TEST_CASE("The shell opens only the project's pages", "[ui][shell]") {
+  const ScratchDir dir;
+  const ShellRig rig{dir.path()};
+  const auto open = [&rig](const char* link) {
+    bool went = false;
+    REQUIRE(QMetaObject::invokeMethod(
+        &rig.shell(), "openLink", Q_RETURN_ARG(bool, went),
+        Q_ARG(QUrl, QUrl{QString::fromUtf8(link)})));
+    return went;
+  };
+  CHECK(open("https://github.com/zcobell/MetOceanViewer"));
+  CHECK(open("https://github.com/zcobell/MetOceanViewer/releases/tag/v5.1.0"));
+  CHECK(rig.counter("linkRequests") == 2);
+  CHECK_FALSE(open("http://github.com/zcobell/MetOceanViewer"));
+  CHECK_FALSE(open("https://github.com/zcobell/MetOceanViewerX"));
+  CHECK_FALSE(open("https://example.com/"));
+  CHECK_FALSE(open("file:///etc/passwd"));
+  CHECK(rig.counter("linkRequests") == 2);
 }
 
 TEST_CASE("A built command's keys run it", "[ui][shell]") {

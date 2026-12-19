@@ -154,6 +154,9 @@ class ReleaseCheck : public ToastSource {
   void announce(core::VersionNumber version, const QString& url,
                 const std::optional<QString>& notes);
   void tell(Toast::Kind kind, Message message);
+  void tell_up_to_date();
+  /// The warning a check the user asked for ends with when it got no answer.
+  void tell_not_checked(QString why);
   [[nodiscard]] const std::optional<view::UpdateRecord>& record() const;
 
   providers::UpdateCheck* check_;

@@ -71,9 +71,8 @@ SettingsPage::SettingsPage(SettingsStore& settings, MapSettings& map,
       map_{&map},
       zones_{&zones},
       zone_menu_{with_zone({view::SystemZone{}}, preferences().display.zone)} {
-  connect(settings_, &SettingsStore::changed, this, &SettingsPage::changed);
   connect(settings_, &SettingsStore::changed, this,
-          &SettingsPage::zonesChanged);
+          &SettingsPage::on_settings_changed);
   zones_->zone_menu().then(
       this, [this](QFuture<std::vector<view::DisplayZone>> menu) {
         install_zones(providers::take_finished(menu));
@@ -93,6 +92,16 @@ void SettingsPage::install_zones(std::vector<view::DisplayZone> zones) {
   }
   zone_menu_ = with_zone(std::move(zones), preferences().display.zone);
   Q_EMIT zonesChanged();
+  Q_EMIT changed();  // the stored zone's row moved
+}
+
+void SettingsPage::on_settings_changed() {
+  const view::DisplayZone& zone = preferences().display.zone;
+  if (not view::zone_row(zone_menu_, zone)) {
+    zone_menu_ = with_zone(std::move(zone_menu_), zone);
+    Q_EMIT zonesChanged();
+  }
+  Q_EMIT changed();
 }
 
 QStringList SettingsPage::unitNames() {

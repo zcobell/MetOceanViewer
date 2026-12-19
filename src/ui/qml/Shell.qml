@@ -58,15 +58,29 @@ Item {
 
     // The Quit command: Main.qml quits.
     signal quitRequested
-    // The Documentation command: Main.qml opens `url` in the browser.
-    signal documentationRequested(url url)
-    // A release's page or the project's page (Settings, the update toast):
-    // Main.qml opens it in the browser.
+    // A page of the project to open in the browser (Documentation, Settings,
+    // the update toast), only ever from openLink: Main.qml opens it.
     signal linkRequested(url link)
 
+    // The project's page: every link the shell opens is under it.
+    readonly property url projectUrl: "https://github.com/zcobell/MetOceanViewer"
     // The user documentation (decision 101). For now the project's page;
     // replaceable once the documentation has a site.
-    readonly property url documentationUrl: "https://github.com/zcobell/MetOceanViewer"
+    readonly property url documentationUrl: shell.projectUrl
+
+    // The one way out to the browser: `link` goes to linkRequested if it
+    // is the project's page or under it (https by the prefix); any other
+    // is dropped and logged. Returns whether it went.
+    function openLink(link: url): bool {
+        const text = link.toString();
+        const project = shell.projectUrl.toString();
+        if (text.startsWith("https://") && (text === project || text.startsWith(project + "/"))) {
+            shell.linkRequested(link);
+            return true;
+        }
+        console.info(`Not opened: ${text} is not a page of the project`);
+        return false;
+    }
 
     // Opens Settings at `section` ("" for the first), once the event that
     // asked is handled (see the commands below).
@@ -110,7 +124,7 @@ Item {
         target: shell.actions.documentation
 
         function onTriggered() {
-            shell.documentationRequested(shell.documentationUrl);
+            shell.openLink(shell.documentationUrl);
         }
     }
     Connections {
@@ -136,7 +150,7 @@ Item {
             Qt.callLater(() => releaseNotesDialog.showNotes(title, notes, link));
         }
         function onDownloadRequested(link: url) {
-            shell.linkRequested(link);
+            shell.openLink(link);
         }
     }
     Connections {
@@ -298,14 +312,15 @@ Item {
 
         objectName: "settingsDialog"
         appState: shell.appState
-        onLinkRequested: link => shell.linkRequested(link)
+        projectUrl: shell.projectUrl
+        onLinkRequested: link => shell.openLink(link)
     }
 
     ReleaseNotesDialog {
         id: releaseNotesDialog
 
         objectName: "releaseNotesDialog"
-        onLinkRequested: link => shell.linkRequested(link)
+        onLinkRequested: link => shell.openLink(link)
     }
 
     ShortcutsDialog {

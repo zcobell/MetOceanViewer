@@ -3,8 +3,11 @@
 
 #pragma once
 
-// The USGS API key's way into the Network (docs/gui-design.md §4.5 step 2,
-// §4.12; decision 95), in one place:
+// The USGS API key's way into the Network at startup (docs/gui-design.md
+// §4.5 step 2, §4.12; decision 95). The other way is the Settings page's
+// Save and Remove (UsgsKeySetting, usgs_key_setting.hpp), which make their
+// own bounded read with load_usgs_key and set the Network's key after a
+// write:
 //
 //   SecretStore --load_usgs_key--> UsgsKeySink --> Network::set_usgs_key
 //                     |
@@ -42,7 +45,8 @@ struct UsgsKeyAbsent {
   SecretStorage storage;
 };
 /// A stored text that is not a key (StoredSecretInvalid). It is not
-/// deleted: the Settings page shows the problem and the user replaces it.
+/// deleted: the Settings page's own read finds it too, and the user
+/// replaces it there.
 struct UsgsKeyUnusable {
   SecretStorage storage;
 };
@@ -57,7 +61,7 @@ struct UsgsKeyFailed {
 struct UsgsKeyTimedOut {};
 
 /// What the read gave, the "key, none or timed out" of §4.5 with the
-/// reasons the Settings page shows.
+/// reasons; UsgsKeySetting shows those of its own read.
 using UsgsKeyOutcome =
     std::variant<UsgsKeyFound, UsgsKeyAbsent, UsgsKeyUnusable, UsgsKeyFailed,
                  UsgsKeyTimedOut>;
@@ -79,8 +83,7 @@ struct UsgsKeyLoad {
   /// UsgsKeyTimedOut) or at the bound (UsgsKeyTimedOut), whichever comes
   /// first. The startup waits for this and nothing longer.
   QFuture<UsgsKeyOutcome> ended;
-  /// The read's answer, whenever it comes (never UsgsKeyTimedOut): what
-  /// the Settings page shows after a timeout.
+  /// The read's answer, whenever it comes (never UsgsKeyTimedOut).
   QFuture<UsgsKeyOutcome> answer;
   /// The read's control: its stage ("waiting behind another keychain job")
   /// and its cancellation.
@@ -111,8 +114,8 @@ using UsgsKeyStep = std::function<QFuture<void>(UsgsKeySink on_key)>;
 
 /// The key step over `store`: load_usgs_key bounded by
 /// startup_usgs_key_bound, its UsgsKeyLoad put in `load` (the composition
-/// holds it for the session: its `answer` and `control` are the Settings
-/// page's), its `ended` returned. `store`, `timers`, `context` and `load`
+/// holds it for the session, so a late answer still reaches the sink), its
+/// `ended` returned. `store`, `timers`, `context` and `load`
 /// outlive the step.
 [[nodiscard]] UsgsKeyStep stored_usgs_key(const SecretStore& store,
                                           TimerSource& timers, QObject& context,

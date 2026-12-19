@@ -238,6 +238,39 @@ TEST_CASE("NotModified keeps the stored outcome", "[app][release_check]") {
         QStringList{QStringLiteral("Download")});
 }
 
+TEST_CASE("an ETag goes out only with the release it validated",
+          "[app][release_check]") {
+  // A record from elsewhere: an ETag, no release. A 304 would confirm
+  // nothing, so the check asks afresh and stores what GitHub names.
+  view::UpdateRecord orphan = stored(48h, true);
+  orphan.latest.reset();
+  Rig rig{[](const HttpRequest&) { return release("v5.1.0"); },
+          with_record(orphan)};
+  rig.check.start();
+  REQUIRE(rig.settle());
+  REQUIRE(rig.fake.log->requests.size() == 1);
+  CHECK_FALSE(rig.fake.log->requests[0].if_none_match);
+  CHECK(rig.check.status() == ReleaseCheck::Status::UpdateAvailable);
+  CHECK(mov::test::must(rig.record()).etag == tag("W/\"new\""));
+}
+
+TEST_CASE("a 304 that confirms no release: Check now says it could not check",
+          "[app][release_check]") {
+  Rig rig{[](const HttpRequest&) { return status(304); }};
+  rig.check.start();
+  REQUIRE(rig.settle());
+  CHECK(rig.toasts() == 0);
+  CHECK_FALSE(rig.record());
+
+  rig.check.checkNow();
+  REQUIRE(rig.settle());
+  REQUIRE(rig.toasts() == 1);
+  CHECK(rig.toast(NotificationListModel::TitleRole).toString() ==
+        QStringLiteral("Could not check for updates"));
+  CHECK_FALSE(rig.record());
+  CHECK(rig.check.status() == ReleaseCheck::Status::NotChecked);
+}
+
 TEST_CASE("CheckSkipped is silent unless the user asked",
           "[app][release_check]") {
   const view::UpdateRecord before = stored(48h, false);

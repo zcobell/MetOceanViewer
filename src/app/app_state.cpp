@@ -46,7 +46,7 @@ AppState::AppState(AppStateServices services)
                                           .timers = services.timer_source,
                                           .running = core::version_number()}},
       settings_page_{services.settings_store, map_settings_, services.zones},
-      usgs_key_{services.secrets, services.network} {
+      usgs_key_{services.secrets, services.network, services.timer_source} {
   if (auto toast = settings_report_toast(services.settings_report)) {
     notifications_.post(*std::move(toast));
   }

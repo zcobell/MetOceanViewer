@@ -238,7 +238,7 @@ Basic.ApplicationWindow {
         // The native menu bar handles the keys there (decision 102).
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
-        onDocumentationRequested: url => Qt.openUrlExternally(url)
+        // Shell.openLink checked it: a page of the project.
         onLinkRequested: link => Qt.openUrlExternally(link)
     }
 

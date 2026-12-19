@@ -138,8 +138,7 @@ struct VersionText {
     return *version;
   }
   [[nodiscard]] static std::string format(core::VersionNumber version) {
-    return std::format("{}.{}.{}", version.major_version, version.minor_version,
-                       version.patch_version);
+    return core::to_string(version);
   }
 };
 /// A release page of the project: what the app may open.
@@ -173,7 +172,8 @@ constexpr SettingKey<std::optional<std::string>,
     update_url_key{.name = "state/updates/url", .codec = {}};
 
 /// The record the four keys hold: none without a time; a release only with
-/// both its version and its page.
+/// both its version and its page; an ETag only with the release it
+/// validated (sent without one, a 304 would confirm a release nobody knows).
 [[nodiscard]] std::optional<UpdateRecord> read_update_record(
     SettingsReader& reader) {
   const auto checked =
@@ -188,6 +188,9 @@ constexpr SettingKey<std::optional<std::string>,
   std::optional<KnownRelease> release;
   if (latest and url) {
     release = KnownRelease{.version = *latest, .url = *std::move(url)};
+  }
+  if (not release) {
+    etag.reset();
   }
   return UpdateRecord{
       .checked = *checked, .etag = std::move(etag), .latest = release};

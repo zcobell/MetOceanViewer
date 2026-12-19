@@ -24,6 +24,10 @@ DialogFrame {
     readonly property list<string> sections: ["appearance", "units", "map", "dataSources", "updates", "about"]
 
     // A release's page or the project's page: the shell opens it.
+    // The project's page (Shell.projectUrl).
+    required property url projectUrl
+
+    // A page to open in the browser; Shell.openLink checks it.
     signal linkRequested(url link)
 
     // Opens the dialog at `section` ("" or an unknown name: the first).
@@ -311,7 +315,9 @@ DialogFrame {
                 TextLabel {
                     objectName: "usgsKeyMessage"
                     Layout.fillWidth: true
-                    text: dataPage.usgsKey.busy ? qsTr("Working…") : dataPage.usgsKey.message
+                    // A pending read leaves the field and Save usable: Save
+                    // supersedes it.
+                    text: dataPage.usgsKey.busy ? qsTr("Working…") : dataPage.usgsKey.reading ? qsTr("Reading…") : dataPage.usgsKey.message
                     color: Tokens.textSecondary
                     wrapMode: Text.Wrap
                 }
@@ -417,7 +423,7 @@ DialogFrame {
 
                 TextLabel {
                     Layout.fillWidth: true
-                    text: qsTr("%1 %2").arg(Application.displayName).arg(Application.version)
+                    text: qsTr("%1 %2").arg(Application.displayName).arg(dialog.appState.releaseCheck.runningVersion)
                     font.pixelSize: Tokens.titleSize
                     font.weight: Tokens.weightSemiBold
                 }
@@ -436,7 +442,7 @@ DialogFrame {
                     objectName: "projectPageButton"
                     variant: Button.Quiet
                     text: qsTr("Project page")
-                    onClicked: dialog.linkRequested("https://github.com/zcobell/MetOceanViewer")
+                    onClicked: dialog.linkRequested(dialog.projectUrl)
                 }
             }
         }

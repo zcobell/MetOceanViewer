@@ -51,8 +51,6 @@ import MetOceanViewer.Design
 Shell {
     id: shell
     property int quits: 0
-    property int documentationRequests: 0
-    property url lastDocumentationUrl
     property int linkRequests: 0
     property url lastLink
     property int disabledTriggers: 0
@@ -64,10 +62,6 @@ Shell {
     mapBottomInset: 28
     focusFallback: fallback
     onQuitRequested: shell.quits += 1
-    onDocumentationRequested: url => {
-        shell.documentationRequests += 1;
-        shell.lastDocumentationUrl = url;
-    }
     onLinkRequested: link => {
         shell.linkRequests += 1;
         shell.lastLink = link;

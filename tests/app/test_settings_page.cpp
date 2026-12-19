@@ -6,6 +6,7 @@
 // the settings; and the tile cache's Clear, which takes effect at the next
 // start (clear_marked_tile_cache, run as AppServices reads the file).
 
+#include <QObject>
 #include <QString>
 #include <QStringList>
 #include <catch2/catch_test_macros.hpp>
@@ -94,6 +95,30 @@ TEST_CASE("the default display zone is chosen from the platform's zones",
   CHECK(rig.page.zoneIndex() == chicago);
 }
 
+TEST_CASE("the zone menu is rebuilt only when it lacks the stored zone",
+          "[app][settings_page]") {
+  Rig rig;
+  rig.zones.release();
+  REQUIRE(mov::test::drive_until(
+      [&rig] { return rig.page.zoneNames().size() > 1; }, 10s));
+  int rebuilt = 0;
+  QObject::connect(&rig.page, &SettingsPage::zonesChanged,
+                   [&rebuilt] { ++rebuilt; });
+  // Another setting: the menu stays.
+  rig.settings.update(
+      [](view::UserSettings& s) { s.preferences.updates_enabled = false; });
+  CHECK(rebuilt == 0);
+  // A zone the platform does not list (written elsewhere): added.
+  const view::DisplayZone elsewhere{*view::ZoneId::make("Asia/Tokyo")};
+  rig.settings.update([&elsewhere](view::UserSettings& s) {
+    s.preferences.display.zone = elsewhere;
+  });
+  CHECK(rebuilt == 1);
+  CHECK(rig.page.zoneNames().contains(QStringLiteral("Asia/Tokyo")));
+  CHECK(rig.page.zoneNames().at(rig.page.zoneIndex()) ==
+        QStringLiteral("Asia/Tokyo"));
+}
+
 TEST_CASE("the basemap follows the theme or is one of the table's",
           "[app][settings_page]") {
   Rig rig;
@@ -179,15 +204,20 @@ TEST_CASE("AppServices clears a marked tile cache as it starts",
               .when = mov::test::providers::Hang{}};
         });
   };
-  {
-    mov::app::AppServices services{std::move(options)};
-    CHECK_FALSE(std::filesystem::exists(db));
-    CHECK_FALSE(services.settings_store()
-                    .current()
-                    .remembered.tile_cache_clear_pending);
-  }
-  // Saved at quit: the next start has nothing to clear.
-  std::ifstream file{dir / "settings.ini"};
-  const std::string text{std::istreambuf_iterator<char>{file}, {}};
-  CHECK(text.find("tileCacheClearPending=false") != std::string::npos);
+  const auto file_text = [&dir] {
+    std::ifstream file{dir / "settings.ini"};
+    return std::string{std::istreambuf_iterator<char>{file}, {}};
+  };
+  mov::app::AppServices services{std::move(options)};
+  CHECK_FALSE(std::filesystem::exists(db));
+  CHECK_FALSE(
+      services.settings_store().current().remembered.tile_cache_clear_pending);
+  // The mark leaves the file at once, not at quit: a crash now does not
+  // clear the cache again at the next start.
+  CHECK(mov::test::drive_until(
+      [&file_text] {
+        return file_text().find("tileCacheClearPending=false") !=
+               std::string::npos;
+      },
+      10s));
 }

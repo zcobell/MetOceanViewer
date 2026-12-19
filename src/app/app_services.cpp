@@ -93,7 +93,14 @@ AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
       coops_{network_},
       usgs_{network_},
       ndbc_{network_},
-      update_check_{network_} {}
+      update_check_{network_} {
+  // Clear's mark, taken off as the cache went: saved now, off the GUI
+  // thread, so a crash before the next write does not clear it again. A
+  // write that fails is logged on the settings queue; the quit retries it.
+  if (settings_store_.current() != read.settings) {
+    static_cast<void>(settings_writer_.flush());
+  }
+}
 
 AppServices::~AppServices() {
   // Step 1 of the teardown (app_services.hpp): both shutdowns start before

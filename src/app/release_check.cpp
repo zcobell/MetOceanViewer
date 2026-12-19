@@ -9,7 +9,6 @@
 #include <QUrl>
 #include <chrono>
 #include <cstdint>
-#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -26,8 +25,7 @@ namespace mov::app {
 namespace {
 
 [[nodiscard]] QString version_text(core::VersionNumber v) {
-  return QString::fromStdString(std::format("{}.{}.{}", v.major_version,
-                                            v.minor_version, v.patch_version));
+  return QString::fromStdString(core::to_string(v));
 }
 
 /// The release a fetched answer names.
@@ -138,8 +136,10 @@ void ReleaseCheck::run(bool requested) {
   withdraw(RequestGeneration{generation_});
   const std::uint64_t generation = ++generation_;
   running_ = Running{.requested = requested};
+  // The ETag only with the release it validated: a 304 confirms what the
+  // record holds, so without a release it would confirm nothing.
   std::optional<fetch::EntityTag> etag;
-  if (const auto& last = record()) {
+  if (const auto& last = record(); last and last->latest) {
     etag = last->etag;
   }
   // Before keep(): an answer already at hand settles inside it.
@@ -170,12 +170,8 @@ void ReleaseCheck::on_timeout() {
   }
   chain_.cancel();
   if (end_run()) {
-    tell(Toast::Kind::warning,
-         Message{
-             .title = QStringLiteral("Could not check for updates"),
-             .body = QStringLiteral("GitHub did not answer within %1 seconds.")
-                         .arg(release_check_timeout.count()),
-             .details = {}});
+    tell_not_checked(QStringLiteral("GitHub did not answer within %1 seconds.")
+                         .arg(release_check_timeout.count()));
   }
   Q_EMIT changed();
 }
@@ -200,18 +196,19 @@ void ReleaseCheck::settle(
                    .etag = n.etag,
                    .latest = known(result->value.info)});
             if (requested) {
-              tell(Toast::Kind::success,
-                   Message{.title = QStringLiteral("You are up to date"),
-                           .body = QStringLiteral(
-                                       "Version %1 is the latest release.")
-                                       .arg(runningVersion()),
-                           .details = {}});
+              tell_up_to_date();
             }
           },
           [&](const providers::NotModified&) {
             auto kept = record();
-            if (not kept) {
-              return;  // a 304 to no ETag: nothing to keep
+            if (not kept or not kept->latest) {
+              // A 304 to no ETag confirms nothing: no answer, told as
+              // a check that failed when the user asked.
+              if (requested) {
+                tell_not_checked(QStringLiteral(
+                    "GitHub's answer named no release. Try again later."));
+              }
+              return;
             }
             kept->checked = now;
             store(*kept);
@@ -226,21 +223,12 @@ void ReleaseCheck::settle(
                        notes_known ? std::optional{announced_->notes}
                                    : std::nullopt);
             } else {
-              tell(Toast::Kind::success,
-                   Message{.title = QStringLiteral("You are up to date"),
-                           .body = QStringLiteral(
-                                       "Version %1 is the latest release.")
-                                       .arg(runningVersion()),
-                           .details = {}});
+              tell_up_to_date();
             }
           },
           [&](const providers::CheckSkipped& s) {
             if (requested) {
-              tell(Toast::Kind::warning,
-                   Message{
-                       .title = QStringLiteral("Could not check for updates"),
-                       .body = to_message(s.why).body,
-                       .details = {}});
+              tell_not_checked(to_message(s.why).body);
             }
           }},
       providers::classify_update(result, running_version_));
@@ -286,6 +274,21 @@ void ReleaseCheck::tell(Toast::Kind kind, Message message) {
             .origin = ToastOrigin{.source = this,
                                   .generation = RequestGeneration{generation_},
                                   .actions = {}}});
+}
+
+void ReleaseCheck::tell_up_to_date() {
+  tell(Toast::Kind::success,
+       Message{.title = QStringLiteral("You are up to date"),
+               .body = QStringLiteral("Version %1 is the latest release.")
+                           .arg(runningVersion()),
+               .details = {}});
+}
+
+void ReleaseCheck::tell_not_checked(QString why) {
+  tell(Toast::Kind::warning,
+       Message{.title = QStringLiteral("Could not check for updates"),
+               .body = std::move(why),
+               .details = {}});
 }
 
 const std::optional<view::UpdateRecord>& ReleaseCheck::record() const {

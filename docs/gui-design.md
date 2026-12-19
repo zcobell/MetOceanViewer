@@ -1148,11 +1148,18 @@ section. Each page reads one view-model:
 - the theme: `Appearance`;
 - the default units and zone, the basemap, the tile cache's size and Clear: `app::SettingsPage`,
   one menu each;
-- the USGS key: `app::UsgsKeySetting`. Its own read runs the first time the page shows. Save
-  hands the key to the `Network` once the key is stored. The key is never shown, and a
-  keychain job's `queued` stage is not shown yet.
+- the USGS key: `app::UsgsKeySetting`. Its own read, `load_usgs_key` as the startup's (one
+  outcome mapping), runs the first time the page shows. Save hands the key to the `Network`
+  once the key is stored. Each wait is bounded (10 s): past it the page is usable again, and
+  the late answer still shows. Save and Remove supersede a pending read; the latest
+  operation wins, because `SecretStore` runs its operations in order. The key is never
+  shown, and a keychain job's `queued` stage is not shown yet.
 - the station lists: `CatalogRefresher` (`statusLines`, `refreshNow`, `cancel`, the count);
 - updates: `ReleaseCheck`.
+
+Every link (Documentation, the project's page, a release's page) goes through
+`Shell.openLink`, which lets through only `https://` pages under `Shell.projectUrl`;
+`Main.qml` opens them.
 
 ### 4.11 Clock and timers; the release check
 
@@ -1188,19 +1195,22 @@ The first-run card says the check is on and links to the setting (D76).
 
 **As built (G12).** `app::ReleaseCheck` (`mov/app/release_check.hpp`):
 - **Timeout.** The 30 s is a `TimerSource` timer that cancels the kept chain; it counts as a
-  skipped check. The `UpdateCheck` request itself has no timeout.
+  skipped check. The `UpdateCheck` request itself has no timeout: its caller bounds it
+  (`UpdateCheck::fetch`'s comment says so).
 - **Startup.** The composition calls `start()` on `CatalogStartup::ready`. It checks when
   `updates/enabled` is on and the stored answer is at least 24 h old, or missing, or in the
   future.
 - **What is stored.** The answer is `view::UpdateRecord` (time, ETag, and the latest release's
   version and page), whether that release is newer or not, so a later upgrade reads as up to
-  date. A 304 moves only the time; a skipped check stores nothing.
+  date. A 304 moves only the time; a skipped check stores nothing. The ETag goes out as
+  If-None-Match only beside the release it validated, and a record read without its release
+  drops its ETag: a 304 then could confirm nothing.
 - **Toasts.**
   - A background check tells only a newer release in a 200 answer. A 304 at startup is
     silent: the release was told when it came.
   - "Check now" (Settings, and the Check for updates command) always tells: up to date, the
     stored release again (Download only, unless this session has its notes), or that the
-    check could not run.
+    check could not run (a 304 that confirms no release included).
   - Each check withdraws the previous check's toasts.
 
 ### 4.12 Secrets (W-K)
@@ -1407,7 +1417,8 @@ KWallet, and a keychain that prompts.
   - Settings › Map's "Clear" marks the cache for deletion at the next start, before the map
     opens it. As built (G12): `state/tileCacheClearPending`; `app::clear_marked_tile_cache`
     removes `maplibre/` as `AppServices` reads the settings, before the window exists, and
-    keeps the mark if the removal fails. The size on disk is not shown yet. It need not cover
+    keeps the mark if the removal fails. Once removed, `AppServices` writes the settings at
+    once (off the GUI thread), so a crash does not clear the cache again. The size on disk is not shown yet. It need not cover
     `sprites/`: a damaged sprite is written again and older renderings are deleted
     (§5.5).
 - **Offline**, the basemap shows its background color, and nothing else changes.
@@ -2850,7 +2861,7 @@ settled G7a's first two: the tile cache is 64–2,047 MiB, 1,024 by default, and
 show from zoom 9. G9's questions were settled by D100 (the minimum window, 960 × 600, and
 toasts capped to it), D101 (Help is a menu) and D102 (macOS menu items show their key
 equivalents). Replaceable without a decision: the Documentation command opens the
-project's GitHub page (`Shell.documentationUrl`) until the user documentation has a site
+project's GitHub page (`Shell.documentationUrl`, `Shell.projectUrl`) until the user documentation has a site
 of its own. Open, from G7a's reviews:
 
 1. **USGS chunking.** USGS's install is at the 100 ms rule on llvmpipe: 5 of 20 idle
@@ -2902,7 +2913,16 @@ Follow-ups from G10c's review, no decision needed:
     each `headerChanged`. Cache one `Header` when the signal fires, or extract a
     `StationHeader`.
 
----
+Follow-ups from G12's review, no decision needed:
+
+11. **Who writes each setting, and when it applies.** §4.10's key table has no column for
+    the setting's writer (the view-model that changes it) nor for when a change applies (at
+    once, or at the next start, as the tile cache's size and Clear do). Add "Written by" and
+    "Applied" columns and point to them from `SettingsDialog.qml`.
+12. **`view` sees `fetch` for one type.** `view/settings.hpp` includes
+    `mov/fetch/spec/wire.hpp`, and view links `mov::fetch` publicly, only for
+    `fetch::EntityTag` in `UpdateRecord`. Allowed by the layering; a narrower header for the
+    tag would keep the rest of the wire types out of view's users.
 
 ## 12. Sync items for other documents
 

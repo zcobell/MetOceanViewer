@@ -36,9 +36,13 @@ class SettingsPage : public QObject {
   Q_PROPERTY(QStringList unitNames READ unitNames CONSTANT FINAL)
   Q_PROPERTY(int unitIndex READ unitIndex NOTIFY changed FINAL)
   /// The platform's zones, the system's first; the system's alone until
-  /// the platform's list is built (off the GUI thread).
+  /// the platform's list is built (off the GUI thread). Rebuilt only then,
+  /// or when the stored zone is not in it: several hundred rows, never at
+  /// every settings write.
   Q_PROPERTY(QStringList zoneNames READ zoneNames NOTIFY zonesChanged FINAL)
-  Q_PROPERTY(int zoneIndex READ zoneIndex NOTIFY zonesChanged FINAL)
+  /// The stored zone's row; notified at every settings write and with the
+  /// menu.
+  Q_PROPERTY(int zoneIndex READ zoneIndex NOTIFY changed FINAL)
   Q_PROPERTY(QStringList basemapNames READ basemapNames CONSTANT FINAL)
   Q_PROPERTY(int basemapIndex READ basemapIndex NOTIFY changed FINAL)
   /// "1 GiB", ... (view::tile_cache_menu).
@@ -84,6 +88,7 @@ class SettingsPage : public QObject {
  private:
   [[nodiscard]] const view::Preferences& preferences() const;
   void install_zones(std::vector<view::DisplayZone> zones);
+  void on_settings_changed();
 
   SettingsStore* settings_;
   MapSettings* map_;

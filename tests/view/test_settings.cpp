@@ -426,8 +426,10 @@ TEST_CASE("the update check's record round-trips under state/updates/",
       UpdateRecord{
           .checked = checked, .etag = etag("W/\"abc\""), .latest = release},
       UpdateRecord{.checked = checked, .etag = std::nullopt, .latest = release},
+      // A time alone. An ETag without its release does not round-trip: it
+      // is dropped (the bad-record case).
       UpdateRecord{
-          .checked = checked, .etag = etag("\"x\""), .latest = std::nullopt}};
+          .checked = checked, .etag = std::nullopt, .latest = std::nullopt}};
   for (const auto& record : records) {
     const UserSettings settings = with_record(record);
     const ParsedSettings back =
@@ -473,6 +475,17 @@ TEST_CASE("a bad update record value is reported and dropped",
   CHECK(bad_tag.problems ==
         std::vector{rejected("state/updates/etag", "has space",
                              ValueFault::unreadable)});
+  // An ETag whose release did not read is dropped with it: sent alone, a
+  // 304 would confirm a release the record does not hold.
+  const ParsedSettings orphan_tag = parse_user_settings(
+      {{"state/updates/checked", "2026-12-10T04:00:00Z"},
+       {"state/updates/etag", "W/\"abc\""},
+       {"state/updates/latest", "5.1.0"},
+       {"state/updates/url", "https://example.com/releases/v5.1.0"}});
+  const auto orphan =
+      mov::test::must(orphan_tag.settings.remembered.last_update_check);
+  CHECK_FALSE(orphan.etag);
+  CHECK_FALSE(orphan.latest);
 }
 
 TEST_CASE("the tile cache's Clear is remembered until the next start",
