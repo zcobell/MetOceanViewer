@@ -230,7 +230,10 @@ class SettingsReader {
 
   /// The value stored under `key`, or `fallback` (the key's default) when
   /// there is none, or when it is not one of the key's values: a problem.
+  /// A lenient codec's key is read with read_each, which reports what it
+  /// drops; read() would lose the report.
   template <class T, class Codec>
+    requires(not LenientCodec<Codec, T>)
   [[nodiscard]] T read(const SettingKey<T, Codec>& key, T fallback) {
     const auto it = entries_->find(key.name);
     if (it == entries_->end()) {

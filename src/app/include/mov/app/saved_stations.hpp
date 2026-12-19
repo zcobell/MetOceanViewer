@@ -64,8 +64,10 @@ class Favorites : public QObject {
 };
 
 /// The stations selected last (docs/gui-design.md §4.8): each catalog
-/// station the selection moves to goes first in `state/recents`, at most
-/// view::recents_cap. A project station is not recorded. GUI thread.
+/// station the selection moves to, or is asked to reveal (a station chosen
+/// from search, favorites or recents, even the one already selected), goes
+/// first in `state/recents`, at most view::recents_cap. A project station
+/// is not recorded. GUI thread.
 class Recents : public QObject {
   Q_OBJECT
 

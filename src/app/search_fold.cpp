@@ -51,21 +51,31 @@ std::string fold_for_search(const QString& text) {
 }
 
 template <io::CatalogProvider P>
+view::SearchEntry search_entry_of(const core::GaugeStation<P>& station) {
+  return view::SearchEntry{
+      .ref = view::CatalogRef<P>{.id = station.id},
+      .id = fold_for_search(from_utf8(station.id.value())),
+      .id_alias = id_alias(station.id),
+      .name = fold_for_search(from_utf8(station.name.view())),
+      .location = station.location};
+}
+
+template <io::CatalogProvider P>
 view::SearchIndex search_index_of(const io::Catalog<P>& catalog) {
   std::vector<view::SearchEntry> entries;
   entries.reserve(catalog.size());
   for (const auto& entry : catalog.entries()) {
-    const core::GaugeStation<P>& station = entry.station;
-    entries.push_back(view::SearchEntry{
-        .ref = view::CatalogRef<P>{.id = station.id},
-        .id = fold_for_search(from_utf8(station.id.value())),
-        .id_alias = id_alias(station.id),
-        .name = fold_for_search(from_utf8(station.name.view())),
-        .location = station.location});
+    entries.push_back(search_entry_of(entry.station));
   }
   return view::SearchIndex{std::move(entries)};
 }
 
+template view::SearchEntry search_entry_of(
+    const core::GaugeStation<core::provider::Coops>&);
+template view::SearchEntry search_entry_of(
+    const core::GaugeStation<core::provider::Usgs>&);
+template view::SearchEntry search_entry_of(
+    const core::GaugeStation<core::provider::Ndbc>&);
 template view::SearchIndex search_index_of(const io::CoopsCatalog&);
 template view::SearchIndex search_index_of(const io::UsgsCatalog&);
 template view::SearchIndex search_index_of(const io::NdbcCatalog&);

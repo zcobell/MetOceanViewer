@@ -36,6 +36,7 @@
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/station_search.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
@@ -149,6 +150,15 @@ class IdleSource final : public mov::app::ToastSource {
   void act(mov::app::ActionId /*id*/,
            mov::app::RequestGeneration /*generation*/) override {}
 };
+
+/// The delegate of row `index` of `list` (a ListView).
+QQuickItem* row_at(QQuickItem& list, int index) {
+  QQuickItem* row = nullptr;
+  REQUIRE(QMetaObject::invokeMethod(
+      &list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index)));
+  REQUIRE(row != nullptr);
+  return row;
+}
 
 /// The geometry of `item` in the window's coordinates.
 QRectF window_rect(const QQuickItem& item) {
@@ -599,6 +609,34 @@ TEST_CASE("The theme button switches between light and dark", "[ui][shell]") {
   CHECK(appearance.theme() == mov::app::Appearance::Theme::Light);
 }
 
+TEST_CASE("The Details star: an outline, filled for a favorite",
+          "[ui][shell][search]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  rig.state().stationLayers()->install<Coops>(four_coops_layer());
+  select_a_station(rig);
+  QQuickItem* const star = item_named(harness, "favoriteButton");
+  REQUIRE(
+      drive_until([&] { return star->isVisible(); }, std::chrono::seconds{5}));
+  const QQuickItem* const icon = icon_of(harness, *star, "star");
+  CHECK_FALSE(icon->property("filled").toBool());
+  CHECK(color_of(*icon) == token_color(harness, "textSecondary"));
+  CHECK(color_of(*part(*star, "background")).alpha() == 0);
+
+  harness.click(*star);
+  CHECK(rig.state().favorites()->selectedIsFavorite());
+  CHECK(icon->property("filled").toBool());
+  CHECK(color_of(*icon) == token_color(harness, "warning"));
+  // The filled glyph says it, not a tint.
+  CHECK(color_of(*part(*star, "background")).alpha() == 0);
+
+  // Removed elsewhere (search's Ctrl Enter): the star follows.
+  rig.state().favorites()->toggleSelected();
+  CHECK_FALSE(star->property("checked").toBool());
+  CHECK_FALSE(icon->property("filled").toBool());
+}
+
 TEST_CASE("Search: type, move, choose, favorite and close from the keys",
           "[ui][shell][search]") {
   const ScratchDir dir;
@@ -629,9 +667,13 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
     CHECK(rig.state().favorites()->contains(mov::view::CatalogRef<Coops>{
         .id = *mov::core::StationId<Coops>::make("8729108")}));
     CHECK(field->hasActiveFocus());
-    // The results, then the favorite.
-    CHECK(list->property("count").toInt() == 3);
+    // The favorite moves first, listed once; the keys' row is still it.
+    CHECK(list->property("count").toInt() == 2);
     CHECK(list->property("currentIndex").toInt() == 0);
+    CHECK(row_at(*list, 0)->property("stationId").toString() ==
+          QStringLiteral("8729108"));
+    CHECK(row_at(*list, 0)->property("section").toInt() ==
+          static_cast<int>(mov::app::StationListModel::Section::Favorites));
   }
 
   SECTION("Enter selects, clears the field and gives the map the focus") {
@@ -656,6 +698,124 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
     CHECK(item_named(harness, "fallback")->hasActiveFocus());
     CHECK_FALSE(panel->isVisible());
     CHECK_FALSE(rig.state().selection()->active());
+  }
+
+  SECTION("a click on a row's star toggles it, the row not chosen") {
+    using Section = mov::app::StationListModel::Section;
+    const auto id_at = [&](int index) {
+      return row_at(*list, index)->property("stationId").toString();
+    };
+    const auto section_at = [&](int index) {
+      return static_cast<Section>(
+          row_at(*list, index)->property("section").toInt());
+    };
+    const auto star_at = [&](int index) {
+      auto* const star =
+          row_at(*list, index)
+              ->findChild<QQuickItem*>(QStringLiteral("rowStar"));
+      REQUIRE(star != nullptr);
+      return star;
+    };
+    const auto filled = [&](int index) {
+      return icon_of(harness, *star_at(index), "star")
+          ->property("filled")
+          .toBool();
+    };
+    REQUIRE(id_at(0) == QStringLiteral("8729108"));  // Panama City, current
+    REQUIRE(id_at(1) == QStringLiteral("8729840"));  // Pensacola
+    const mov::view::StationRef pensacola{mov::view::CatalogRef<Coops>{
+        .id = *mov::core::StationId<Coops>::make("8729840")}};
+    // A click on row `index`'s star once the panel is laid out round it
+    // (the list's height follows its rows a frame later).
+    const auto click_star = [&](int index) {
+      REQUIRE(drive_until(
+          [&] {
+            return window_rect(*panel).contains(
+                window_rect(*star_at(index)).center());
+          },
+          std::chrono::seconds{5}));
+      harness.click(*star_at(index));
+    };
+    // Outlines: neither is a favorite.
+    CHECK_FALSE(filled(0));
+    CHECK_FALSE(filled(1));
+    CHECK(color_of(*icon_of(harness, *star_at(1), "star")) ==
+          token_color(harness, "textSecondary"));
+
+    // Pensacola's star: it moves into Favorites, first, filled; the keys'
+    // row stays on Panama City, now second.
+    click_star(1);
+    CHECK(rig.state().favorites()->contains(pensacola));
+    CHECK(list->property("count").toInt() == 2);
+    CHECK(id_at(0) == QStringLiteral("8729840"));
+    CHECK(section_at(0) == Section::Favorites);
+    CHECK(filled(0));
+    CHECK(color_of(*icon_of(harness, *star_at(0), "star")) ==
+          token_color(harness, "warning"));
+    CHECK(star_at(0)->property("checked").toBool());
+    CHECK(harness.accessibility_tree().contains(
+        QStringLiteral("Button \"Favorite Pensacola\" checked")));
+    CHECK(id_at(1) == QStringLiteral("8729108"));
+    CHECK(section_at(1) == Section::Results);
+    CHECK_FALSE(filled(1));
+    CHECK(list->property("currentIndex").toInt() == 1);
+    // Not chosen: nothing selected, the panel open, the field focused.
+    CHECK_FALSE(rig.state().selection()->current().has_value());
+    CHECK(field->hasActiveFocus());
+    CHECK(panel->isVisible());
+    CHECK(field->property("text").toString() == QStringLiteral("872"));
+
+    // The star of the keys' row: Panama City moves into Favorites too, and
+    // the keys follow it there.
+    click_star(1);
+    CHECK(list->property("count").toInt() == 2);
+    CHECK(id_at(list->property("currentIndex").toInt()) ==
+          QStringLiteral("8729108"));
+    CHECK(section_at(list->property("currentIndex").toInt()) ==
+          Section::Favorites);
+
+    // Pensacola's again: removed, back among the results as an outline.
+    const int at = id_at(0) == QStringLiteral("8729840") ? 0 : 1;
+    click_star(at);
+    CHECK_FALSE(rig.state().favorites()->contains(pensacola));
+    CHECK(id_at(0) == QStringLiteral("8729108"));
+    CHECK(section_at(0) == Section::Favorites);
+    CHECK(id_at(1) == QStringLiteral("8729840"));
+    CHECK(section_at(1) == Section::Results);
+    CHECK_FALSE(filled(1));
+    CHECK(list->property("currentIndex").toInt() == 0);
+    CHECK(field->hasActiveFocus());
+  }
+
+  SECTION("a row made again under a still pointer keeps the keys' row") {
+    REQUIRE(drive_until(
+        [&] {
+          return list->mapToScene({0, 0}).y() >
+                 panel->mapToScene({0, 0}).y() + 20.0;
+        },
+        std::chrono::seconds{5}));
+    // The pointer moves onto the second row: it is current. (The first
+    // hover the panel sees is only where the pointer is: it may be a still
+    // pointer the panel appeared under.)
+    const QPointF second = window_rect(*row_at(*list, 1)).center();
+    harness.hover(second - QPointF{4.0, 0.0});
+    CHECK(list->property("currentIndex").toInt() == 0);
+    harness.hover(second);
+    CHECK(list->property("currentIndex").toInt() == 1);
+    // One result, then two again: the second row is made again under the
+    // pointer, which has not moved. The top hit stays current.
+    field->setProperty("text", QStringLiteral("8729840"));
+    CHECK(list->property("count").toInt() == 1);
+    field->setProperty("text", QStringLiteral("872"));
+    CHECK(list->property("count").toInt() == 2);
+    CHECK(list->property("currentIndex").toInt() == 0);
+    CHECK_FALSE(drive_until([] { return false; },
+                            std::chrono::milliseconds{300}));  // frames, hovers
+    CHECK(list->property("currentIndex").toInt() == 0);
+    harness.press_key(Qt::Key_Return);
+    CHECK(mov::test::must(rig.state().selection()->current()) ==
+          mov::view::StationRef{mov::view::CatalogRef<Coops>{
+              .id = *mov::core::StationId<Coops>::make("8729108")}});
   }
 
   SECTION("a click chooses a row") {

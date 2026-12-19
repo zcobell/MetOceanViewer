@@ -96,6 +96,10 @@ Recents::Recents(SettingsStore& settings, const Selection& selection,
                  QObject* parent)
     : QObject{parent}, settings_{settings}, selection_{selection} {
   QObject::connect(&selection_, &Selection::changed, this, &Recents::record);
+  // A station chosen again (search's choice of the station already
+  // selected): no change, but it goes first all the same.
+  QObject::connect(&selection_, &Selection::revealRequested, this,
+                   &Recents::record);
 }
 
 Recents::~Recents() = default;

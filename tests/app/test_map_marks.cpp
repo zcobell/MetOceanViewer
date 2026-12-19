@@ -165,6 +165,9 @@ TEST_CASE("a fly-to waits for the install of its provider's layer",
         "ndbc",
         R"({"id":"42040","name":"Mobile South","lon":-88.237,"lat":29.207,"ndbc":{"platform_type":"buoy"}})")));
   };
+  // The startup: no NDBC layer yet (PNSB1's is kept for later).
+  const mov::app::SharedLayer<Ndbc> without_42040 = rig.layers.layer<Ndbc>();
+  rig.layers.install<Ndbc>(nullptr);
 
   SECTION("the layer that has it flies there") {
     rig.selection.select(ref<Ndbc>("42040"),
@@ -177,13 +180,22 @@ TEST_CASE("a fly-to waits for the install of its provider's layer",
     REQUIRE(flights.size() == 1);
     CHECK(flights[0] == rig.marks.selected().at);
     // Once: a later install of the same layer does not fly again.
-    rig.layers.install<Ndbc>(rig.layers.layer<Ndbc>());
+    rig.layers.install<Ndbc>(with_42040());
     CHECK(flights.size() == 1);
   }
   SECTION("a layer without it ends the wait") {
     rig.selection.select(ref<Ndbc>("42040"),
                          mov::app::Selection::Reveal::fly_to);
-    rig.layers.install<Ndbc>(rig.layers.layer<Ndbc>());
+    rig.layers.install<Ndbc>(without_42040);
+    rig.layers.install<Ndbc>(with_42040());
+    CHECK(flights.empty());
+  }
+  SECTION("a station an installed layer lacks does not wait") {
+    // Long after the startup (a dimmed favorite, or a refresh that dropped
+    // it): the next refresh must not move the map.
+    rig.layers.install<Ndbc>(without_42040);
+    rig.selection.select(ref<Ndbc>("42040"),
+                         mov::app::Selection::Reveal::fly_to);
     rig.layers.install<Ndbc>(with_42040());
     CHECK(flights.empty());
   }

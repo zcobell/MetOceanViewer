@@ -6,6 +6,7 @@
 #include <QString>
 #include <string>
 
+#include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/search.hpp"
 
@@ -16,6 +17,11 @@ namespace mov::app {
 /// case-folded, in UTF-8. So "Île" and "ile" fold alike, as do "Ⅻ" and
 /// "xii".
 [[nodiscard]] std::string fold_for_search(const QString& text);
+
+/// `station`'s search entry, folded.
+template <io::CatalogProvider P>
+[[nodiscard]] view::SearchEntry search_entry_of(
+    const core::GaugeStation<P>& station);
 
 /// The search entries of `catalog`'s stations, folded. CPU work: built on
 /// the pool with the layer (build_layer).

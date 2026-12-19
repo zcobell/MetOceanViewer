@@ -12,6 +12,7 @@
 #include <QPromise>
 #include <QString>
 #include <QTimer>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <expected>
@@ -461,6 +462,27 @@ TEST_CASE("A keychain call that blocks its thread blocks no caller",
   CHECK(f.keychain->calls() == std::vector<std::string>{"read", "write"});
   CHECK(first.control.stage() == SecretTaskStage::done);
   CHECK(second.control.stage() == SecretTaskStage::done);
+}
+
+TEST_CASE("A keychain job is done before its future finishes",
+          "[app][secret_store][queue]") {
+  const Fixture f{Mode::working};
+  f.keychain->block_next();
+  auto read = f.store.read_usgs_key();
+  REQUIRE(mov::test::drive_until([&] { return f.keychain->blocking(); }, 10s));
+  // Runs where the future finishes (the keychain thread), as it finishes:
+  // the stage a caller sees then.
+  std::atomic<SecretTaskStage> seen{SecretTaskStage::queued};
+  using Result = decltype(read.result);
+  const QFuture<void> watched = read.result.then(
+      QtFuture::Launch::Sync,
+      [&seen, control = read.control](const Result& /*finished*/) {
+        seen.store(control.stage());
+      });
+  f.keychain->unblock();
+  CHECK(finished(read.result).has_value());
+  REQUIRE(mov::test::drive_until([&] { return watched.isFinished(); }, 10s));
+  CHECK(seen.load() == SecretTaskStage::done);
 }
 
 TEST_CASE("One keychain job at a time, in order; each can be stopped",

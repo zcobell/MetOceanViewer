@@ -519,6 +519,7 @@ marked ★):
 | `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`) | marks recomputed | `MapMarks` → ring sources, labels, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
+| `Selection` | `revealRequested` (a station chosen from search, favorites or recents) | `MapMarks` (fly-to), `Recents` (first, even when already selected) |
 | `StationLayers` | `installed(noaa_coops)` | `Query` (relists the selected CO-OPS station) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
 | `Query` | `displayChanged` (units, zone, NDBC column) | `Details` (re-derive) |
@@ -550,6 +551,22 @@ to `SelectionFetch`. A test asserts that.
 5. `Details` starts a pool derivation keyed on (raw, units, zone) and installs the result in
    a GUI continuation (§4.4).
 6. The panel's bindings update.
+
+**One search, end to end** (§4.8):
+1. Ctrl K (Shell's command) focuses `TopRow`'s search field; `Shell` shows `SearchPanel`
+   under it while the field has the focus. The field keeps the focus throughout: its keys
+   drive the panel (`TopRow.searchPanel`).
+2. Each change of the text sets `StationSearch.text`, which ranks the favorites and the
+   installed layers' indexes (`view::search`) and replaces the rows of its
+   `StationListModel`: the matching favorites, then the other matches; the field then
+   moves the current row to the top hit.
+3. ↑ ↓ move the current row; Enter (or a click) calls `StationSearch::choose(row)`, which
+   calls `selection.select(ref, Reveal::fly_to)`. `Shell` clears the field and gives the
+   map the focus, which hides the panel.
+4. `Selection` emits `changed` (a new station: the click's consumers, step 3 above) and
+   `revealRequested`: `MapMarks` flies to the station, or waits for its provider's first
+   layer (§5.5), and `Recents` puts it first.
+5. The recents list changes in the settings, so `StationSearch` makes its saved rows again.
 
 ### 4.2 Strong types at the boundary
 
@@ -959,8 +976,8 @@ one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
   zone id the platform does not know falls back to the system zone.
 
 **`Details`** shows:
-- **Header:** provider and station type, name, id and position, a favorite star, and a close
-  button. Download and expand are disabled until Phase 5.
+- **Header:** provider and station type, name, id and position, a favorite star (an
+  outline, filled for a favorite; §4.8), and a close button. Download and expand are disabled until Phase 5.
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
 - **Footer:** count, interval and fetch age.
 - **Chart slot:** a placeholder (§1.3).
@@ -997,68 +1014,92 @@ Project stations select the same way. Their Details come from memory, with no fe
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
   (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`;
   `setVisible(row)`) and `stats` (`StatListModel`).
-- **QML.** The frame's header is the station's (the star, Download and Expand disabled
-  until G11 and Phase 5); its content scrolls under it when the Shell's cap is shorter. The
+- **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download
+  and Expand disabled until Phase 5); its content scrolls under it when the Shell's cap is shorter. The
   panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
   as the part shown. The chart slot is a `Loader` of `ChartPlaceholder`, which takes
   `series`, `displayZone` and `unitSystem` (§1.3).
 
 ### 4.8 Search, favorites, recents
 
-**Search** (Ctrl K):
-- **Index.** `StationSearch` keeps an immutable `SearchIndex` per installed layer
-  (`shared_ptr<const>`). For each station it holds the provider, the id, and the name folded
-  with `QString::normalized(NFKD)`, marks removed, then `toCaseFolded`.
-- **Ranking:** exact id, then id prefix, then name word prefix, then name substring. Ties go
-  by distance from the map center (`core::distance`). The result line reads "38 km S of map
-  center", using `core::initial_bearing` on an eight-point rose.
-- **Results:** the top 50 by `std::partial_sort`.
-- **Synchronous or not.** G11 first times the synchronous query at 40,000 keys. If it takes
-  under 4 ms it stays synchronous. Otherwise one query runs on the pool at a time; the latest
-  keystroke waits as "pending" and replaces any earlier pending one.
+**Search** (Ctrl K) runs on the GUI thread: a keystroke is ranked and its rows made
+synchronously (measured below, under 4 ms).
+- **Index.** Each `ProviderLayer` carries an immutable `view::SearchIndex`, built on the pool
+  with the payload (`search_index_of`). For each station it holds the ref, the id, the name
+  and the location's unit vector. Ids and names are folded by `app::fold_for_search` (Qt):
+  `QString::normalized(NFKD)`, marks removed, then `toCaseFolded`, as UTF-8. A USGS station
+  also matches by its number without the agency (`01646500` for `USGS-01646500`), as an id.
+- **Ranking** (`view::search`, Qt-free): exact id, then id prefix, then name word prefix,
+  then name substring. A word starts the name or follows an ASCII byte that is neither a
+  letter nor a digit. Ties go nearest the settled map center first, by the dot product of
+  the stored unit vectors with the center's, so a query does no trigonometry. The top 50 by
+  `std::partial_sort`.
+- **Rows** (the owner's order). `StationSearch` holds the text, the provider filter and one
+  `StationListModel` in three sections, each row with its `Section` (a `Q_ENUM`) and its
+  section's title, so one `ListView` with sections serves the keys:
+  - an empty field: every favorite in the user's order ("Favorites"), then the recents
+    ("Recent");
+  - text: the favorites that match it, all of them, ranked by the rules above
+    ("Favorites"), then the best 50 other matches ("Stations"). A favorite is listed once:
+    the results leave the favorites out (the search asks for 50 plus the matched
+    favorites, so 50 remain). No recents. The provider chip limits both sections.
+  A match's line reads "NOAA CO-OPS · 38 km S of map center" (`view::from_center`,
+  `core::initial_bearing` on an eight-point rose); a row of the empty field has none. A
+  station no installed catalog has reads "Not in the current station list", and does not
+  match text (search knows only installed stations). The rows keep the map center of when
+  they were made. The panel's heading counts the matches, favorites included.
+- **What a keystroke remakes.** Each section is replaced in place (`dataChanged` over the
+  common length, then inserts or removals at its end), so rows keep their delegates. The
+  favorites match through their own `view::SearchIndex`, made with the saved rows; a row's
+  star is looked up in a set of the favorites. The favorite and recent rows and that index
+  are made again only when their inputs change: a layer install, the units, or either list.
+- **Measured** (Release, GCC 14, Xeon E5-2696 v4 at 2.2 GHz, the dev container):
+  `StationSearch::setText` with 40,000 keys, 500 favorites and 10 recents takes 2.6 ms for
+  a one-letter query (which matches nearly every favorite: 500 favorite rows plus 50
+  results), 1.1 ms for "gr", 0.56 ms for "grand river" and 0.58 ms for one that matches
+  nothing, the rows included (`tests/app/bench_station_search.cpp`; QML's delegates not
+  counted);
+  `view::search` alone takes 2.2 ms for a one-letter query, 1.0 ms for "grand" and 0.8 ms
+  for one that matches nothing (`tests/view/bench_view.cpp`). Both under 4 ms: no
+  generation, no pending query.
 - **Keys:** ↑ and ↓ move, Enter selects and flies to the station, Ctrl Enter toggles the
-  favorite, Esc closes. A chip limits the providers.
-- **Below the results:** Favorites, then Recents.
-
-**Favorites and recents** (D62, D84) are lists of `{provider token, id}` strings in the
-settings file (`noaa_coops:8761724`). Recents are most recent first, at most 10; favorites
-are capped at 500.
-- **On read**, an entry whose syntax does not parse is dropped, with one warning.
-- **When a catalog layer installs**, its entries are resolved against it. An entry that names
-  no station in it stays in the list, shown dimmed as "not in the current station list".
-- **Writes** always store the list as the user left it. A list pruned by resolution is never
-  written back.
-
-**As built (G11).**
-- **Measured:** `view::search` over 40,000 keys (the three station snapshots repeated, ASCII
-  folded) takes 2.2 ms for a one-letter query, the worst case, 1.0 ms for "grand" and 0.8 ms
-  for a query that matches nothing (Release, GCC 14, Xeon E5-2696 v4 at 2.2 GHz, the dev
-  container; `bench_view.cpp`). Under 4 ms, so search is synchronous: no generation, no
-  pending query.
-- **Where the parts live.** `view::search` ranks folded UTF-8 bytes (`mov/view/search.hpp`);
-  a word starts the name or follows an ASCII byte that is neither a letter nor a digit. Ties
-  go by the dot product of precomputed unit vectors with the center's, so a query does no
-  trigonometry; `view::from_center` writes the place of each shown result. `app::fold_for_search`
-  folds (Qt), and each `ProviderLayer` carries its `view::SearchIndex`, built on the pool with
-  the payload (`search_index_of`). A USGS station also matches by its number without the
-  agency (`01646500` for `USGS-01646500`), as an id.
-- **Objects.** `StationSearch` holds the text, the provider filter and one `StationListModel`:
-  the results, then the favorites, then the recents, each row with its section, so one
-  `ListView` with sections serves the keys. `Favorites` (the Details star, `toggle`) and
-  `Recents` (records each catalog selection) write `UserSettings` through the store; the
-  first revision's `FavoriteListModel` and `RecentListModel` are not built. Resolution happens when
-  the rows are made, on each install, so the stored lists are never touched by it. The rows
-  keep the map center of when they were made.
-- **Lists in the file.** `state/favorites` and `state/recents` are one comma-separated value
-  each (`view::SavedStationList`; no id holds a comma). Reading drops a bad entry and reports
-  one `SettingProblem` per key naming all of them (`SettingsReader::read_each`); a repeat and
-  entries past the cap are left out silently.
-- **At the cap** a favorite is not added, and an info toast says why.
+  favorite, Esc clears the text, then closes. A chip limits the matches to one provider.
+  Moving the pointer over a row makes it current, except over its star. A row made under
+  a still pointer (the panel shown, a keystroke) does not: the first hover the panel sees
+  only records where the pointer is.
+- **The row's star.** Every station row (result, favorite or recent) has a star button
+  at the right, before the id: an outline when the station is not a favorite, filled in
+  `Tokens.warning` when it is (`IconButton`'s `fillsWhenChecked`). A click toggles the
+  favorite and nothing else: the row is not chosen, the field keeps the focus (the button
+  takes none), so the panel stays open. The station moves in or out of Favorites at once;
+  the keys' row follows its station, not its index (`toggleFavorite(row, current)` returns
+  where the current row's station is afterwards: in its section, else another, else the
+  row at its index). Ctrl Enter does the same for the keys' row. To screen readers it is a
+  button named "Favorite <name>", pressed when the station is a favorite. A recent's row
+  has a history mark at its left; the others the provider's dot.
 - **QML.** `SearchPanel.qml`, a sibling in the Shell placed under the field (`TopRow.searchBox`)
   and over the cards below, shows while the field has the focus or its provider menu is
   open. The field keeps the focus and its keys drive the list (`TopRow.searchPanel`). Enter
-  and a click choose, clear the field and give the map the focus. The Details header's star
-  is a check box bound to `Favorites`.
+  and a click choose, clear the field and give the map the focus.
+
+**Favorites and recents** (D62, D84) are lists of `{provider token, id}` strings in the
+settings file (`noaa_coops:8761724`): `state/favorites` and `state/recents`, one
+comma-separated value each (`view::SavedStationList`; no id holds a comma). Recents are most
+recent first, at most 10; favorites are capped at 500.
+- **Writers.** `Favorites` (the Details header's star and each search row's, both outline
+  or filled as above; search's Ctrl Enter) toggles a station; at the cap nothing is added
+  and an info toast says why. `Recents` puts
+  first each catalog station the selection moves to, and each one chosen from search,
+  favorites or recents even when it is already selected (`Selection::revealRequested`). Both
+  write `UserSettings` through the store.
+- **On read**, an entry whose syntax does not parse is dropped, and one `SettingProblem` per
+  key names all of them (`SettingsReader::read_each`; `read` does not take a lenient key, so
+  the report cannot be lost). A repeat and entries past the cap are left out silently.
+- **Resolution** happens when the rows are made, against the installed layers. An entry that
+  names no station in them stays in the list, shown dimmed as "Not in the current station
+  list".
+- **Writes** always store the list as the user left it. Resolution never touches the stored
+  lists.
 
 ### 4.9 Add data
 
@@ -1877,11 +1918,13 @@ every change, so the first frame has a view (and counts) without a pan.
     animates `center` and `zoomLevel` together over `Tokens.durationLong` (300 ms,
     `InOutQuad`). "Zoom 9" is read as the style zoom where the glyphs start (D99):
     `StationStyle.glyphMinZoomLevel`, Qt Location's `zoomLevel` 10 (`zoom_level_of`).
-    A station of an installed catalog is flown to at once. A catalog station that is not
-    in its provider's layer yet (a recent chosen during the startup) waits: the next
-    install of that provider's layer flies to it if the layer has it, and ends the wait
-    either way; another selection ends it too (G11, `MapMarks::on_installed`). A project
-    station is selected in place. Search, favorites and recents (G11) are its first
+    A station of an installed catalog is flown to at once. A catalog station whose
+    provider has no layer yet (a recent chosen during the startup) waits: that provider's
+    first install flies to it if the layer has it, and ends the wait either way; another
+    selection ends it too (G11, `MapMarks::on_installed`). A station an installed layer
+    lacks (a dimmed favorite) is selected in place and does not wait, so a later refresh
+    never moves the map from where the user took it. A project station is selected in
+    place. Search, favorites and recents (G11) are its first
     callers.
 - **Clearing.** A tap on empty map keeps the selection. Esc or the panel's close button clears
   it.
@@ -2147,7 +2190,10 @@ As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
   call `click()`, since Qt's buttons take only Space.
 - **API.** `Button { variant: Button.Primary; glyph: Icons.add; text: … }`, its
   variants an enum, `Secondary` by default. `IconButton` requires `glyph` and `text`; the
-  text is drawn only as its `ToolTip`, shown on hover and on keyboard focus. `Toggle` and
+  text is drawn only as its `ToolTip`, shown on hover and on keyboard focus. A checkable
+  `IconButton` with `fillsWhenChecked` shows its state in the glyph instead of a tint:
+  checked, the icon filled in `filledColor` (the favorite stars: `Tokens.warning`);
+  unchecked, the outline in the normal icon color. `Toggle` and
   `CheckBox` without text need an `Accessible.name`. A `TextField` is named by its
   placeholder unless it sets `Accessible.name`. `SearchField` adds the search icon, a key
   cap from `shortcutHint` shown while unfocused, and Escape: it clears the text, or on an
@@ -2802,9 +2848,9 @@ reviewers listed.
 
 **G11 — search, favorites, recents.** M (2.5).
 - Synchronous search time measured first (§4.8).
-- Tests: ranking order; generation and the latest-pending rule (if async); favorites cap;
-  syntax-bad entry dropped; unresolved entry kept and never written back pruned; recents
-  order and cap.
+- Tests: ranking order; favorites cap; syntax-bad entry dropped; unresolved entry kept and
+  never written back pruned; recents order and cap. Search is synchronous (§4.8), so there
+  is no generation or pending query to test.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach.
 
 **G12 — settings dialog and release check.** M (3.5). Done; as built: §4.10, §4.11, §5.1.
@@ -3013,18 +3059,30 @@ Follow-ups from G7c's review, no decision needed:
 
 From G11, for the owner (each built the smallest way; replaceable):
 
-15. **A fly-to that waits.** G11 made a reveal of a catalog station not yet installed wait
-    for its provider's next install (§5.5) rather than drop it, so a recent chosen during
-    the startup flies once its catalog arrives. Keeping G7b's behavior (select in place,
-    never fly) is a one-line revert in `MapMarks`.
+15. **A fly-to that waits.** G11 made a reveal of a catalog station whose provider has no
+    layer yet wait for that provider's first install (§5.5) rather than drop it, so a recent
+    chosen during the startup flies once its catalog arrives. A station an installed layer
+    lacks does not wait. Keeping G7b's behavior (select in place, never fly) is a one-line
+    revert in `MapMarks`.
 16. **Dropped favorites in the settings toast.** A favorite or recent that does not parse is
     dropped and reported through the settings toast, "Some settings were reset", with the
     dropped entries named. The title fits the other keys better than a list that lost some
     entries; a wording of its own is open.
-17. **Favorites and recents are not filtered by the query.** The panel lists all of them
-    under the results, as the mockup does; matching them against the text, or capping how
-    many show, is open. The provider chip limits only the results. A provider color switch
-    is now written a third time (`SearchPanel.qml`), with item 9.
+17. **Favorites and recents with text.** Settled by the owner: favorites first, filtered by
+    the text; recents only with an empty field (§4.8). A provider color switch is now
+    written a third time (`SearchPanel.qml`), with item 9.
+
+Follow-ups from G11's review, no decision needed:
+
+18. **The provider filter is an index with an in-band "all".** `StationSearch.providerIndex`
+    0 means every provider and n means `network_table[n - 1]`; `SearchPanel.qml` writes four
+    `MenuRow`s by hand, and `indexes_of` lists the providers by hand too. Generate the menu
+    from `providerNames`, and hold the filter as `optional<network index>`, converted once at
+    the QML edge.
+19. **"Folded by the caller" is not enforced.** `view::search` and `view::SearchEntry` take
+    plain strings that must already be folded (`app::fold_for_search`); an unfolded query
+    matches nothing. A `FoldedText` type made only by the fold would make the contract a
+    type.
 
 ---
 

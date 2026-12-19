@@ -543,6 +543,21 @@ TEST_CASE("a recent that does not parse is dropped with one problem",
                                                 ValueFault::unreadable)});
 }
 
+/// Whether SettingsReader::read takes a key of type `Key`.
+template <class Key, class T>
+concept strictly_readable =
+    requires(SettingsReader& reader, const Key& key, T fallback) {
+      reader.read(key, std::move(fallback));
+    };
+
+TEST_CASE("a lenient key is read only by read_each", "[view][settings]") {
+  // read() would drop the report of the entries the codec left out.
+  STATIC_REQUIRE_FALSE(
+      strictly_readable<SettingKey<std::vector<SavedStation>, SavedStationList>,
+                        std::vector<SavedStation>>);
+  STATIC_REQUIRE(strictly_readable<SettingKey<bool, Flag>, bool>);
+}
+
 TEST_CASE("favorites are capped at 500 and recents at 10",
           "[view][settings][favorites][recents]") {
   STATIC_REQUIRE(favorites_cap == 500);

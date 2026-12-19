@@ -7,12 +7,14 @@ import QtQuick
 import MetOceanViewer.Design
 
 // The station search's list under the search field (docs/gui-design.md
-// §4.8, mockup A2's SearchDropdown): the results of what was typed, with
-// the provider chip that limits them, then the favorites, then the recents,
-// and a line of the keys. The Shell places it under the search field; its
+// §4.8, mockup A2's SearchDropdown): with an empty field the favorites,
+// then the recents; with text the favorites that match it, then the other
+// matches. The provider chip limits the matches; a line of the keys ends
+// it. Each row's star adds or removes a favorite. The Shell places it under the search field; its
 // keys arrive through the field, which keeps the focus (TopRow): ↑ ↓ move,
 // Enter chooses, Ctrl Enter toggles the favorite, Esc closes. A click
-// chooses a row. Rows are named to C++ by index only (§4.2).
+// chooses a row, and moving the pointer over one makes it current. Rows are
+// named to C++ by index only (§4.2).
 Card {
     id: panel
 
@@ -22,8 +24,27 @@ Card {
     readonly property alias list: list
     readonly property alias providerMenu: providerMenu
 
+    // Where the pointer was last seen over a row, in the panel's
+    // coordinates; none before the first hover. A row made under a still
+    // pointer (the panel shown, or each keystroke remaking the rows) gets a
+    // hover too, which must not take the current row from the keys: only
+    // a move from a point seen before does.
+    property point lastPointer
+    property bool pointerSeen: false
+
     // A row was chosen: the field closes the panel.
     signal chosen
+
+    // The pointer is at (x, y) of `item`, over row `index`: the row becomes
+    // current if the pointer moved there from where it was last seen.
+    function pointerAt(item: Item, x: real, y: real, index: int) {
+        const at = item.mapToItem(panel, x, y);
+        const moved = panel.pointerSeen && (at.x !== panel.lastPointer.x || at.y !== panel.lastPointer.y);
+        panel.lastPointer = at;
+        panel.pointerSeen = true;
+        if (moved)
+            list.currentIndex = index;
+    }
 
     function moveToFirst() {
         list.currentIndex = list.count > 0 ? 0 : -1;
@@ -47,9 +68,8 @@ Card {
         const at = list.currentIndex;
         if (at < 0)
             return;
-        panel.search.toggleFavorite(at);
-        // The rows were made again: stay on the same row.
-        list.currentIndex = Math.min(at, list.count - 1);
+        // The station moves in or out of the favorites: the keys follow it.
+        list.currentIndex = panel.search.toggleFavorite(at, at);
     }
 
     // The color of a provider's markers, by its token.
@@ -63,17 +83,6 @@ Card {
             return Tokens.ndbc;
         default:
             return Tokens.textTertiary;
-        }
-    }
-
-    function sectionTitle(section: string): string {
-        switch (section) {
-        case "favorites":
-            return qsTr("Favorites");
-        case "recents":
-            return qsTr("Recent");
-        default:
-            return panel.search.resultCount === 1 ? qsTr("Stations · 1 match") : qsTr("Stations · %1 matches").arg(panel.search.resultCount);
         }
     }
 
@@ -95,7 +104,7 @@ Card {
                 anchors.left: parent.left
                 anchors.leftMargin: Tokens.space2
                 anchors.verticalCenter: parent.verticalCenter
-                text: panel.search.text.trim() === "" ? qsTr("Search") : panel.sectionTitle("results")
+                text: panel.search.text.trim() === "" ? qsTr("Search") : panel.search.resultCount === 1 ? qsTr("1 match") : qsTr("%1 matches").arg(panel.search.resultCount)
             }
 
             Chip {
@@ -150,16 +159,15 @@ Card {
             Accessible.role: Accessible.List
             Accessible.name: qsTr("Stations")
 
-            // The results' own heading is the panel's; favorites and
-            // recents get one each.
-            section.property: "section"
+            // Favorites, Stations (the other matches) and Recent.
+            section.property: "sectionTitle"
             section.delegate: Item {
                 id: sectionItem
 
                 required property string section
 
                 width: list.width
-                height: sectionItem.section === "results" ? 0 : heading.implicitHeight + Tokens.space3
+                height: heading.implicitHeight + Tokens.space3
 
                 SectionHeading {
                     id: heading
@@ -167,8 +175,7 @@ Card {
                     x: Tokens.space2
                     anchors.bottom: parent.bottom
                     anchors.bottomMargin: Tokens.space1
-                    visible: sectionItem.section !== "results"
-                    text: panel.sectionTitle(sectionItem.section)
+                    text: sectionItem.section
                 }
             }
 
@@ -176,7 +183,7 @@ Card {
                 id: row
 
                 required property int index
-                required property string section
+                required property int section
                 required property string name
                 required property string stationId
                 required property string provider
@@ -184,10 +191,10 @@ Card {
                 required property bool resolved
                 required property bool favorite
                 readonly property bool current: ListView.isCurrentItem
-                readonly property bool result: row.section === "results"
+                readonly property bool recent: row.section === StationListModel.Recents
 
                 width: list.width
-                implicitHeight: row.result ? Tokens.controlHeight + Tokens.space3 : Tokens.controlHeight
+                implicitHeight: row.detail !== "" ? Tokens.controlHeight + Tokens.space3 : Tokens.controlHeight
                 radius: Tokens.radiusSmall
                 color: row.current ? Tokens.surfaceHover : "transparent"
                 opacity: row.resolved ? 1 : Tokens.disabledOpacity
@@ -197,9 +204,23 @@ Card {
                 Accessible.selected: row.current
 
                 MouseArea {
+                    id: pointerArea
+
                     anchors.fill: parent
                     hoverEnabled: true
-                    onEntered: list.currentIndex = row.index
+                    // Over the star the row stays as the keys left it.
+                    function overStar(x: real, y: real): bool {
+                        return starButton.contains(pointerArea.mapToItem(starButton, x, y));
+                    }
+
+                    onEntered: {
+                        if (!pointerArea.overStar(pointerArea.mouseX, pointerArea.mouseY))
+                            panel.pointerAt(pointerArea, pointerArea.mouseX, pointerArea.mouseY, row.index);
+                    }
+                    onPositionChanged: mouse => {
+                        if (!pointerArea.overStar(mouse.x, mouse.y))
+                            panel.pointerAt(pointerArea, mouse.x, mouse.y, row.index);
+                    }
                     onClicked: {
                         list.currentIndex = row.index;
                         panel.chooseCurrent();
@@ -211,18 +232,17 @@ Card {
 
                     x: Tokens.space2
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: !row.result
-                    glyph: row.section === "favorites" ? Icons.star : Icons.history
-                    filled: row.section === "favorites"
-                    color: row.section === "favorites" ? Tokens.warning : Tokens.textTertiary
+                    visible: row.recent
+                    glyph: Icons.history
+                    color: Tokens.textTertiary
                 }
 
                 Rectangle {
                     id: dot
 
-                    x: row.result ? Tokens.space2 : badge.x + badge.width + Tokens.space2
+                    x: row.recent ? badge.x + badge.width + Tokens.space2 : Tokens.space2
                     anchors.verticalCenter: parent.verticalCenter
-                    width: row.result ? Tokens.controlHeight - Tokens.space2 : Tokens.space2
+                    width: row.recent ? Tokens.space2 : Tokens.controlHeight - Tokens.space2
                     height: dot.width
                     radius: dot.width / 2
                     color: panel.providerColor(row.provider)
@@ -231,7 +251,7 @@ Card {
                 Column {
                     anchors.left: dot.right
                     anchors.leftMargin: Tokens.space3
-                    anchors.right: favoriteMark.visible ? favoriteMark.left : idLabel.left
+                    anchors.right: starButton.left
                     anchors.rightMargin: Tokens.space3
                     anchors.verticalCenter: parent.verticalCenter
 
@@ -243,7 +263,7 @@ Card {
                     }
                     TextLabel {
                         width: parent.width
-                        visible: row.result || !row.resolved
+                        visible: row.detail !== ""
                         text: row.detail
                         elide: Text.ElideRight
                         color: Tokens.textTertiary
@@ -252,16 +272,33 @@ Card {
                     }
                 }
 
-                Icon {
-                    id: favoriteMark
+                // Adds the station to the favorites or removes it, on any
+                // row: it neither chooses the row nor takes the focus from
+                // the field, so the panel stays open and the keys' row
+                // stays. Ctrl Enter is its key.
+                IconButton {
+                    id: starButton
 
+                    objectName: "rowStar"
                     anchors.right: idLabel.left
-                    anchors.rightMargin: Tokens.space2
+                    anchors.rightMargin: Tokens.space1
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: row.result && row.favorite
+                    focusPolicy: Qt.NoFocus
+                    checkable: true
+                    fillsWhenChecked: true
+                    filledColor: Tokens.warning
                     glyph: Icons.star
-                    filled: true
-                    color: Tokens.warning
+                    text: qsTr("Favorite %1").arg(row.name)
+                    checked: row.favorite
+                    onToggled: {
+                        // The station moves in or out of the favorites: the
+                        // keys' row follows its station.
+                        const current = panel.search.toggleFavorite(row.index, list.currentIndex);
+                        // The click broke the binding; the favorites say
+                        // (a full list adds nothing).
+                        starButton.checked = Qt.binding(() => row.favorite);
+                        list.currentIndex = current;
+                    }
                 }
 
                 NumberLabel {

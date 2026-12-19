@@ -108,13 +108,17 @@ Card {
                     objectName: "favoriteButton"
                     glyph: Icons.star
                     checkable: true
+                    // Outline, or filled when the station is a favorite.
+                    fillsWhenChecked: true
+                    filledColor: Tokens.warning
                     text: qsTr("Favorite")
                     enabled: frame.favorites?.selectedCanBeFavorite ?? false
-                    onToggled: frame.favorites?.toggleSelected()
-
-                    // Not a plain binding, which a click would break.
-                    Binding {
-                        star.checked: frame.favorites?.selectedIsFavorite ?? false
+                    checked: frame.favorites?.selectedIsFavorite ?? false
+                    onToggled: {
+                        frame.favorites?.toggleSelected();
+                        // The click broke the binding; the favorites say
+                        // (a full list adds nothing).
+                        star.checked = Qt.binding(() => frame.favorites?.selectedIsFavorite ?? false);
                     }
                 }
 

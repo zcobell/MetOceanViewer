@@ -61,14 +61,14 @@ struct StationMark {
 /// one, so a station has at most one label. When the selection asks to be
 /// revealed (Selection::revealRequested), flyRequested() carries the
 /// station's position to the map. A catalog station whose provider has no
-/// layer yet, or whose layer lacks it, waits: the next install of that
-/// provider's layer flies to it if it has the station, and ends the wait
-/// either way; another selection ends it too (a favorite or recent chosen
-/// during the startup, docs/gui-design.md §5.5). It also gives the map its
-/// accessible description, the stations drawn in view and the selected one's
-/// name (view::map_description), which follows the counts too. Registered
-/// for QML by ui as the uncreatable type `MapMarks`. GUI thread. Not final:
-/// QML's registration derives from it.
+/// layer yet (the startup: a favorite or recent chosen before its catalog
+/// loaded, docs/gui-design.md §5.5) waits: that provider's first install
+/// flies to it if it has the station, and ends the wait either way; another
+/// selection ends it too. A station an installed layer lacks does not wait. It
+/// also gives the map its accessible description, the stations drawn in view
+/// and the selected one's name (view::map_description), which follows the
+/// counts too. Registered for QML by ui as the uncreatable type `MapMarks`. GUI
+/// thread. Not final: QML's registration derives from it.
 class MapMarks : public QObject {
   Q_OBJECT
   Q_PROPERTY(
