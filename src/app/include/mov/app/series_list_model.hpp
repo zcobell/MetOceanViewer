@@ -19,7 +19,7 @@
 namespace mov::app {
 
 /// The selected station's series as values (docs/gui-design.md §1.3): one
-/// row each, with its label, quantity, unit, datum, color role and
+/// row each, with its label, quantity, unit, datum, color and
 /// visibility. The Details panel lists them; Phase 5's chart and export
 /// read the series themselves through series(). Empty until a fetch's
 /// series are displayed. Registered for QML by ui as the uncreatable type
@@ -38,8 +38,8 @@ class SeriesListModel : public QAbstractListModel {
     UnitRole,
     /// The vertical datum ("MLLW"); empty without one.
     DatumRole,
-    /// view::to_token of the series' role ("observed", ...), which QML maps
-    /// to a Tokens color; QML's role name is `swatch`.
+    /// The series' color, an index into Tokens.seriesColors
+    /// (view::SeriesColor); QML's role name is `swatch`.
     ColorRole,
     /// Whether the chart draws the series (the residual starts hidden);
     /// QML's role name is `shown`.
@@ -53,11 +53,14 @@ class SeriesListModel : public QAbstractListModel {
   SeriesListModel& operator=(SeriesListModel&&) = delete;
   ~SeriesListModel() override;
 
-  /// Shows `shown`'s series (none when null), each at its first
-  /// visibility; with `keep_visibility`, the rows keep the visibility they
-  /// had when the series have the same roles in the same order (the same
-  /// fetch shown in other units).
-  void set(std::shared_ptr<const Displayed> shown, bool keep_visibility);
+  /// Shows `shown`'s series (none when null) with `visible` as their
+  /// visibility when it has one flag per series (Details passes the rows'
+  /// visibility of the same fetch shown before), else each at its first.
+  void set(std::shared_ptr<const Displayed> shown,
+           std::vector<bool> visible = {});
+
+  /// The rows' visibility, in row order.
+  [[nodiscard]] const std::vector<bool>& visibility() const noexcept;
 
   /// The series of the rows, in row order.
   [[nodiscard]] std::span<const view::ShownSeries> series() const noexcept;
@@ -77,7 +80,7 @@ class SeriesListModel : public QAbstractListModel {
   std::vector<bool> visible_;
 };
 
-/// The Details panel's stat tiles (Displayed::tiles): label, value, when
+/// The Details panel's stat tiles (Displayed::tile_texts): label, value, when
 /// and swatch per tile. Registered for QML by ui as the uncreatable type
 /// `StatListModel`. GUI thread. Not final: QML's registration derives from
 /// it.
@@ -89,7 +92,7 @@ class StatListModel : public QAbstractListModel {
     LabelRole = Qt::UserRole + 1,
     ValueRole,
     WhenRole,
-    /// The series role's token, for the swatch's color.
+    /// The series' color, an index into Tokens.seriesColors.
     SwatchRole,
   };
 

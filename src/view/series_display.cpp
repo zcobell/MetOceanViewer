@@ -29,12 +29,14 @@ namespace mov::view {
 
 namespace {
 
-/// `input` shown in `units`: converted when its unit converts.
-ShownSeries shown(SeriesInput input, core::UnitSystem units) {
+/// `input` shown in `units`, converted when its unit converts, in `color`.
+ShownSeries shown(SeriesInput input, core::UnitSystem units,
+                  SeriesColor color) {
   auto converted = core::convert(input.series, units);
   return ShownSeries{
       .series = converted ? *std::move(converted) : std::move(input.series),
       .role = input.role,
+      .color = color,
       .visible = input.role != SeriesRole::residual};
 }
 
@@ -46,7 +48,7 @@ const ShownSeries* find_role(std::span<const ShownSeries> series,
 
 StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
   return StatTile{.kind = kind,
-                  .swatch = of.role,
+                  .swatch = of.color,
                   .value = extreme.value,
                   .unit = of.series.meta().unit(),
                   .at = extreme.time};
@@ -84,7 +86,7 @@ std::vector<StatTile> single_tiles(const ShownSeries& series) {
   return {tile(TileKind::highest, series, stats->max),
           tile(TileKind::lowest, series, stats->min),
           StatTile{.kind = TileKind::mean,
-                   .swatch = series.role,
+                   .swatch = series.color,
                    .value = stats->mean,
                    .unit = series.series.meta().unit(),
                    .at = std::nullopt}};
@@ -109,8 +111,11 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
                                core::UnitSystem units) {
   DisplayedSeries out;
   out.series.reserve(inputs.size() + 1);
+  std::size_t others = 0;
   for (SeriesInput& input : inputs) {
-    out.series.push_back(shown(std::move(input), units));
+    const SeriesColor color = series_color(input.role, others);
+    others += input.role == SeriesRole::other ? 1 : 0;
+    out.series.push_back(shown(std::move(input), units, color));
   }
   if (out.series.empty()) {
     return out;
@@ -133,9 +138,11 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   const std::ptrdiff_t observed_at = observed - out.series.data();
   const std::ptrdiff_t predicted_at = predicted - out.series.data();
   if (residual) {
-    out.series.push_back(ShownSeries{.series = *std::move(residual),
-                                     .role = SeriesRole::residual,
-                                     .visible = false});
+    out.series.push_back(
+        ShownSeries{.series = *std::move(residual),
+                    .role = SeriesRole::residual,
+                    .color = series_color(SeriesRole::residual, 0),
+                    .visible = false});
   }
   out.tiles = pair_tiles(out.series[static_cast<std::size_t>(observed_at)],
                          out.series[static_cast<std::size_t>(predicted_at)],

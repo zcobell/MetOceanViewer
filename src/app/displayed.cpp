@@ -23,6 +23,7 @@
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
 #include "mov/providers/data_providers.hpp"
+#include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
 
@@ -90,14 +91,13 @@ using view::SeriesRole;
 }
 
 [[nodiscard]] std::vector<SeriesInput> inputs_of(
-    const io::Part& part, const view::StationChoice& station) {
+    const io::Part& part, std::optional<view::NdbcColumn> chosen) {
   const auto has = [&part](core::Quantity q) {
     return part.columns().contains(io::ColumnKey{.quantity = q});
   };
-  const auto* choice = std::get_if<view::NdbcChoice>(&station);
+  // view::shown_column, without the station.
   const std::optional<core::Quantity> column =
-      choice != nullptr ? view::shown_column(*choice, has)
-                        : core::ndbc::default_column(has);
+      chosen ? view::quantity_of(*chosen) : core::ndbc::default_column(has);
   if (not column) {
     return {};
   }
@@ -143,40 +143,47 @@ using view::SeriesRole;
 
 }  // namespace
 
-Displayed derive_display(const RawSeries& raw, const view::QueryState& query,
+DisplayInputs display_inputs(const view::QueryState& query) {
+  const auto* ndbc = std::get_if<view::NdbcChoice>(&query.request.station);
+  return DisplayInputs{.choice = query.display,
+                       .column = ndbc != nullptr ? ndbc->column : std::nullopt};
+}
+
+Displayed derive_display(const RawSeries& raw, const DisplayInputs& inputs,
                          const QTimeZone& zone) {
-  std::vector<SeriesInput> inputs = std::visit(
-      core::Overloaded{[](const fetch::Fetched<providers::CoopsValue>& f) {
-                         return inputs_of(f.value.data);
-                       },
-                       [](const fetch::Fetched<providers::UsgsValue>& f) {
-                         return inputs_of(f.value.data);
-                       },
-                       [&query](const fetch::Fetched<providers::NdbcValue>& f) {
-                         return inputs_of(f.value.data, query.request.station);
-                       }},
-      raw);
+  std::vector<SeriesInput> series =
+      std::visit(core::Overloaded{
+                     [](const fetch::Fetched<providers::CoopsValue>& f) {
+                       return inputs_of(f.value.data);
+                     },
+                     [](const fetch::Fetched<providers::UsgsValue>& f) {
+                       return inputs_of(f.value.data);
+                     },
+                     [&inputs](const fetch::Fetched<providers::NdbcValue>& f) {
+                       return inputs_of(f.value.data, inputs.column);
+                     }},
+                 raw);
   Displayed out{
-      .series = view::display_series(std::move(inputs), query.display.units),
-      .tiles = {},
+      .derived = view::display_series(std::move(series), inputs.choice.units),
+      .tile_texts = {},
       .title = {},
       .unit_line = {},
       .summary = {}};
   const QLocale locale;
-  out.tiles.reserve(out.series.tiles.size());
-  for (const view::StatTile& tile : out.series.tiles) {
-    out.tiles.push_back(StatText{
+  out.tile_texts.reserve(out.derived.tiles.size());
+  for (const view::StatTile& tile : out.derived.tiles) {
+    out.tile_texts.push_back(StatText{
         .label = to_qstring(view::label(tile.kind)),
         .value = value_text(locale, tile.value, tile.unit),
         .when = tile.at ? time_text(locale, *tile.at, zone) : QString{},
-        .swatch = to_qstring(view::to_token(tile.swatch))});
+        .swatch = int{tile.swatch.index}});
   }
-  if (not out.series.series.empty()) {
-    const core::SeriesMeta& meta = out.series.series.front().series.meta();
+  if (not out.derived.series.empty()) {
+    const core::SeriesMeta& meta = out.derived.series.front().series.meta();
     out.title = to_qstring(view::quantity_title(meta));
     out.unit_line = to_qstring(view::unit_line(meta));
   }
-  out.summary = summary_text(locale, out.series);
+  out.summary = summary_text(locale, out.derived);
   return out;
 }
 

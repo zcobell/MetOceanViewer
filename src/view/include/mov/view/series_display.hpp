@@ -34,19 +34,35 @@ enum class SeriesRole : std::uint8_t {
   other,
 };
 
-/// The role's token, which QML maps to a Tokens color.
-[[nodiscard]] constexpr std::string_view to_token(SeriesRole role) noexcept {
+/// A shown series' color: an index into Tokens.seriesColors, which holds
+/// series_color_count colors. The observed, predicted and residual series
+/// have theirs (0, 1, 2); the other series take the rest in their order,
+/// starting over after the last, so that three wind series differ.
+struct SeriesColor {
+  std::uint8_t index;
+  friend constexpr bool operator==(SeriesColor, SeriesColor) = default;
+};
+
+/// The number of Tokens.seriesColors (tests/ui/test_tokens.cpp pins it).
+inline constexpr std::uint8_t series_color_count = 7;
+
+/// The color of a series of `role`; `other_index` counts the other series
+/// before it.
+[[nodiscard]] constexpr SeriesColor series_color(
+    SeriesRole role, std::size_t other_index) noexcept {
+  constexpr std::uint8_t own = 3;  // observed, predicted, residual
   switch (role) {
     case SeriesRole::observed:
-      return "observed";
+      return {0};
     case SeriesRole::predicted:
-      return "predicted";
+      return {1};
     case SeriesRole::residual:
-      return "residual";
+      return {2};
     case SeriesRole::other:
       break;
   }
-  return "other";
+  return {static_cast<std::uint8_t>(
+      own + (other_index % (series_color_count - own)))};
 }
 
 /// A fetched series and its part, as the provider's result gives it.
@@ -61,6 +77,7 @@ struct ShownSeries {
   /// fetched: its metadata always names the unit its values are in.
   core::TimeSeries series;
   SeriesRole role;
+  SeriesColor color;
   /// Drawn at first: every series but the residual.
   bool visible;
   friend bool operator==(const ShownSeries&, const ShownSeries&) = default;
@@ -99,8 +116,8 @@ enum class TileKind : std::uint8_t {
 /// One stat tile: a value of a shown series, in its unit.
 struct StatTile {
   TileKind kind;
-  /// The series it is of, for its swatch.
-  SeriesRole swatch;
+  /// The color of the series it is of, for its swatch.
+  SeriesColor swatch;
   double value;
   std::optional<core::Unit> unit;
   /// When the value was measured; none for the mean.

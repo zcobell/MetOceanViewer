@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <memory>
@@ -36,6 +37,7 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/layer_id.hpp"
+#include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -137,7 +139,8 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   const auto* ready = std::get_if<Ready>(&rig.details.state());
   REQUIRE(ready != nullptr);
   CHECK(ready->station == pensacola());
-  CHECK(ready->query == rig.query.state());
+  CHECK(ready->request == rig.query.state().request);
+  CHECK(ready->inputs == mov::app::display_inputs(rig.query.state()));
 
   // The header.
   CHECK(rig.details.providerName() == QStringLiteral("NOAA CO-OPS"));
@@ -158,7 +161,13 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("m"));
   CHECK(rig.series_role(0, Role::DatumRole) == QStringLiteral("MLLW"));
   CHECK(rig.series_role(2, Role::DatumRole).isEmpty());
-  CHECK(rig.series_role(1, Role::ColorRole) == QStringLiteral("predicted"));
+  // Tokens.seriesColors: observed, predicted, residual.
+  CHECK(series.data(series.index(1), Role::ColorRole).toInt() == 1);
+  CHECK(series.data(series.index(2), Role::ColorRole).toInt() == 2);
+  const mov::app::StatListModel& tiles = *rig.details.stats();
+  CHECK(
+      tiles.data(tiles.index(2), mov::app::StatListModel::SwatchRole).toInt() ==
+      2);
   CHECK(series.data(series.index(0), Role::VisibleRole).toBool());
   CHECK_FALSE(series.data(series.index(2), Role::VisibleRole).toBool());
   CHECK(series.series().size() == 3);
@@ -243,8 +252,8 @@ TEST_CASE("units and zone are displayed again without a refetch",
   rig.query.chooseZone(1);  // UTC
   REQUIRE(mov::test::drive_until(
       [&] {
-        return std::get<Ready>(rig.details.state()).query.display ==
-               rig.query.state().display;
+        return std::get<Ready>(rig.details.state()).inputs ==
+               mov::app::display_inputs(rig.query.state());
       },
       10s));
   const QString in_utc = when();
@@ -256,12 +265,12 @@ TEST_CASE("units and zone are displayed again without a refetch",
 TEST_CASE("units changed while the series are displayed: shown in them",
           "[app][details]") {
   Rig rig{answer};
-  // Between the outcome and the display's install: Loading still.
+  // Right after the outcome: the display under way, unless the pool
+  // finished it before its continuation was attached (then it ran at once).
   QObject::connect(
       &rig.fetch, &mov::app::SelectionFetch::outcome,
       [&rig](mov::app::FetchGeneration, const mov::app::FetchOutcome& outcome) {
         if (std::holds_alternative<mov::app::Fetched>(outcome)) {
-          CHECK(rig.details.kind() == Details::Kind::Loading);
           rig.query.chooseUnits(1);
         }
       });
@@ -269,7 +278,62 @@ TEST_CASE("units changed while the series are displayed: shown in them",
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("ft"));
-  CHECK(std::get<Ready>(rig.details.state()).query == rig.query.state());
+  CHECK(std::get<Ready>(rig.details.state()).inputs ==
+        mov::app::display_inputs(rig.query.state()));
+}
+
+TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
+  const auto quantity = [](Rig& rig) {
+    return rig.series_role(0, Role::QuantityRole);
+  };
+  const auto choose_pressure = [](Rig& rig) {
+    rig.query.chooseProduct(static_cast<int>(
+        rig.query.productNames().indexOf(QStringLiteral("Air pressure"))));
+  };
+  SECTION("at Ready") {
+    Rig rig{answer};
+    rig.select(buoy());
+    REQUIRE(rig.settle());
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+    CHECK(quantity(rig) == QStringLiteral("wind_speed"));
+    const std::size_t sent = rig.sent();
+    choose_pressure(rig);
+    REQUIRE(mov::test::drive_until(
+        [&] { return quantity(rig) == QStringLiteral("air_pressure"); }, 10s));
+    CHECK(rig.sent() == sent);
+    CHECK(std::get<Ready>(rig.details.state()).inputs.column ==
+          view::NdbcColumn::air_pressure);
+  }
+  SECTION("while the fetch's series are displayed") {
+    Rig rig{answer};
+    QObject::connect(
+        &rig.fetch, &mov::app::SelectionFetch::outcome,
+        [&rig, &choose_pressure](mov::app::FetchGeneration,
+                                 const mov::app::FetchOutcome& outcome) {
+          if (std::holds_alternative<mov::app::Fetched>(outcome)) {
+            choose_pressure(rig);
+          }
+        });
+    rig.select(buoy());
+    REQUIRE(rig.settle());
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+    CHECK(quantity(rig) == QStringLiteral("air_pressure"));
+  }
+  SECTION("on Cancel: the same fetch, its data in the column") {
+    bool hang = false;
+    Rig rig{[&hang](const HttpRequest& r) {
+      return hang ? FakeResponse{.when = Hang{}} : answer(r);
+    }};
+    rig.select(buoy());
+    REQUIRE(rig.settle());
+    hang = true;
+    rig.details.retry();
+    choose_pressure(rig);
+    rig.details.cancel();
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+    REQUIRE(mov::test::drive_until(
+        [&] { return quantity(rig) == QStringLiteral("air_pressure"); }, 10s));
+  }
 }
 
 TEST_CASE("each outcome's state and its words", "[app][details]") {
@@ -354,13 +418,16 @@ TEST_CASE("Cancel shows the last data again when they are the query's",
   const auto shown = std::get<Ready>(rig.details.state()).shown;
   hang = true;
 
-  SECTION("the same station and query: the data again") {
+  SECTION("the same station and query: the data again, as they were") {
+    rig.details.series()->setVisible(2, true);  // the residual
     rig.details.retry();
     CHECK(rig.details.kind() == Details::Kind::Loading);
     rig.details.cancel();
     REQUIRE(rig.details.kind() == Details::Kind::Ready);
     CHECK(std::get<Ready>(rig.details.state()).shown == shown);
-    CHECK(rig.details.series()->rowCount({}) == 3);
+    const mov::app::SeriesListModel& series = *rig.details.series();
+    CHECK(series.rowCount({}) == 3);
+    CHECK(series.data(series.index(2), Role::VisibleRole).toBool());
   }
   SECTION("in other units since: the data again, displayed anew") {
     rig.details.retry();
@@ -398,6 +465,50 @@ TEST_CASE("a new selection never shows the previous station's data",
   rig.time.advance(0ms);
   REQUIRE(rig.settle());
   CHECK(std::get<Ready>(rig.details.state()).station == buoy());
+}
+
+TEST_CASE("a selection change while the series are displayed drops them",
+          "[app][details]") {
+  // To another station, or to none.
+  const bool clear = GENERATE(false, true);
+  CAPTURE(clear);
+  Rig rig{answer};
+  bool reselect = true;
+  // Between the outcome and the display's install, before the zero-delay
+  // restart: Pensacola's series must not show under the new header.
+  QObject::connect(
+      &rig.fetch, &mov::app::SelectionFetch::outcome,
+      [&](mov::app::FetchGeneration, const mov::app::FetchOutcome& outcome) {
+        if (reselect and std::holds_alternative<mov::app::Fetched>(outcome)) {
+          reselect = false;
+          if (clear) {
+            rig.selection.clear();
+          } else {
+            rig.selection.select(buoy());
+          }
+        }
+      });
+  // Never a Ready of another station than the selected one.
+  bool mismatch = false;
+  QObject::connect(&rig.details, &Details::stateChanged, [&] {
+    const auto* ready = std::get_if<Ready>(&rig.details.state());
+    mismatch = mismatch or
+               (ready != nullptr and rig.selection.current() != ready->station);
+  });
+  rig.select(pensacola());
+  // The pool's display finishes in this time; ManualTime does not move,
+  // so the restart waits.
+  CHECK_FALSE(mov::test::drive_until([&] { return mismatch; }, 1s));
+  CHECK_FALSE(reselect);
+  CHECK(rig.details.kind() == Details::Kind::Loading);
+  CHECK(rig.details.series()->rowCount({}) == 0);
+  rig.time.advance(0ms);
+  REQUIRE(rig.settle());
+  if (clear) {
+    CHECK(rig.details.kind() == Details::Kind::Empty);
+  } else {
+    CHECK(std::get<Ready>(rig.details.state()).station == buoy());
+  }
 }
 
 TEST_CASE("progress over a USGS fetch's two steps", "[app][details]") {
@@ -440,7 +551,7 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::LabelRole) ==
         QStringLiteral("Peak observed"));
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::SwatchRole) ==
-        QStringLiteral("observed"));
+        0);  // observed
   CHECK_FALSE(stats.data(stats.index(0), Qt::DisplayRole).isValid());
   CHECK_FALSE(
       stats.data(stats.index(7), mov::app::StatListModel::LabelRole).isValid());

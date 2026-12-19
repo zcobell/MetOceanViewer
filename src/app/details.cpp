@@ -122,6 +122,7 @@ void Details::on_progressed(FetchGeneration generation, FetchStep step,
 
 void Details::on_outcome(FetchGeneration /*generation*/,
                          const FetchOutcome& outcome) {
+  fetching_.reset();  // its progress is over
   std::visit(core::Overloaded{
                  [this](const Idle&) { set_state(Empty{}); },
                  [this](const Fetched& fetched) {
@@ -130,7 +131,7 @@ void Details::on_outcome(FetchGeneration /*generation*/,
                      set_state(Empty{});
                      return;
                    }
-                   display(fetched.shared(), *station, query_->state(),
+                   display(fetched.shared(), *station, query_->state().request,
                            clock_->now());
                  },
                  [this](const Cancelled&) { on_cancelled(); },
@@ -141,25 +142,25 @@ void Details::on_outcome(FetchGeneration /*generation*/,
 void Details::on_selection_changed() {
   Q_EMIT headerChanged();
   // The next turn's restart starts the new station's fetch, or ends it at
-  // once; until then nothing of the previous station shows.
-  if (not std::holds_alternative<Loading>(state_)) {
-    set_state(Loading{.step = {}, .progress = std::nullopt});
-  }
+  // once; until then nothing of the previous station shows. Always a new
+  // state, even from Loading: it drops a display of the previous
+  // station under way.
+  set_state(Loading{.step = {}, .progress = std::nullopt});
 }
 
 void Details::on_display_changed() {
   if (const Ready* shown = ready()) {
-    display(shown->raw, shown->station,
-            view::QueryState{.request = shown->query.request,
-                             .display = query_->state().display},
-            shown->fetched);
+    display(shown->raw, shown->station, shown->request, shown->fetched);
   }
 }
 
 void Details::on_cancelled() {
-  const bool same = last_ready_ and
-                    selection_->current() == last_ready_->station and
-                    query_->state().request == last_ready_->query.request;
+  // The same fetch: the request view::edited_request makes of each, at
+  // one time (a Latest range resolves at it).
+  const bool same =
+      last_ready_ and selection_->current() == last_ready_->station and
+      view::edited_request(query_->state().request, last_ready_->fetched) ==
+          view::edited_request(last_ready_->request, last_ready_->fetched);
   if (not same) {
     set_state(Cancelled{});
     return;
@@ -167,7 +168,7 @@ void Details::on_cancelled() {
   const Ready again = *last_ready_;
   ++display_generation_;
   install(again);
-  if (again.query.display != query_->state().display) {
+  if (again.inputs != display_inputs(query_->state())) {
     on_display_changed();
   }
 }
@@ -175,31 +176,30 @@ void Details::on_cancelled() {
 // ---- The state ----
 
 void Details::display(const std::shared_ptr<const RawSeries>& raw,
-                      view::StationRef station, view::QueryState query,
+                      view::StationRef station, view::RequestState request,
                       core::Time fetched) {
   const auto key = ++display_generation_;
+  const DisplayInputs inputs = display_inputs(query_->state());
   using Result = std::expected<Displayed, fetch::Thrown>;
   providers::run_guarded(
       *QThreadPool::globalInstance(),
-      [raw, query, zone = query_->display_zone()]() -> Result {
-        return derive_display(*raw, query, zone);
+      [raw, inputs, zone = query_->display_zone()]() -> Result {
+        return derive_display(*raw, inputs, zone);
       },
       [](fetch::Thrown thrown) noexcept -> Result {
         return std::unexpected{thrown};
       })
       .then(this, [this, key, raw, station = std::move(station),
-                   query = std::move(query), fetched](QFuture<Result> f) {
+                   request = std::move(request), inputs,
+                   fetched](QFuture<Result> f) {
         Result shown = providers::take_finished(f);
         if (key != display_generation_) {
           return;  // superseded
         }
         // The units, zone or column changed while it was made (before
         // Ready, so on_display_changed did not start another).
-        if (const view::DisplayChoice& now = query_->state().display;
-            query.display != now) {
-          display(raw, station,
-                  view::QueryState{.request = query.request, .display = now},
-                  fetched);
+        if (inputs != display_inputs(query_->state())) {
+          display(raw, station, request, fetched);
           return;
         }
         if (not shown) {
@@ -211,23 +211,32 @@ void Details::display(const std::shared_ptr<const RawSeries>& raw,
             Ready{.shown = std::make_shared<const Displayed>(*std::move(shown)),
                   .raw = raw,
                   .station = station,
-                  .query = query,
+                  .request = request,
+                  .inputs = inputs,
                   .fetched = fetched});
       });
 }
 
 void Details::set_state(DetailsState state) {
   ++display_generation_;
+  if (ready() != nullptr) {
+    last_visible_ = series_.visibility();
+  }
   state_ = std::move(state);
   age_timer_->stop();
-  series_.set(nullptr, false);
+  series_.set(nullptr);
   stats_.set(nullptr);
   Q_EMIT stateChanged();
 }
 
 void Details::install(Ready ready) {
+  if (this->ready() != nullptr) {
+    last_visible_ = series_.visibility();
+  }
+  // The same fetch keeps its rows' visibility (in other units, or shown
+  // again after a Cancel).
   const bool same_fetch = last_ready_ and last_ready_->raw == ready.raw;
-  series_.set(ready.shown, same_fetch);
+  series_.set(ready.shown, same_fetch ? last_visible_ : std::vector<bool>{});
   stats_.set(ready.shown);
   last_ready_ = ready;
   state_ = std::move(ready);

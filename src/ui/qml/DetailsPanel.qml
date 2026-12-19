@@ -29,19 +29,6 @@ ColumnLayout {
     required property Details details
     required property Query query
 
-    // A series role's color (SeriesListModel's `color` role,
-    // StatListModel's `swatch`).
-    function seriesColor(role: string): color {
-        switch (role) {
-        case "predicted":
-            return Tokens.predicted;
-        case "residual":
-            return Tokens.residual;
-        default:
-            return Tokens.observed;
-        }
-    }
-
     readonly property bool loading: panel.details.kind === Details.Loading
     readonly property bool ready: panel.details.kind === Details.Ready
 
@@ -196,14 +183,14 @@ ColumnLayout {
                 required property string label
                 required property string value
                 required property string when
-                required property string swatch
+                required property int swatch
 
                 Layout.fillWidth: true
                 Layout.preferredWidth: 1
                 title: tile.label
                 number: tile.value
                 time: tile.when
-                swatchColor: panel.seriesColor(tile.swatch)
+                swatchColor: Tokens.seriesColor(tile.swatch)
             }
         }
     }
@@ -241,7 +228,7 @@ ColumnLayout {
 
                 required property int index
                 required property string label
-                required property string swatch
+                required property int swatch
                 required property bool shown
 
                 text: chip.label
@@ -256,7 +243,7 @@ ColumnLayout {
                     width: Tokens.space3
                     height: 3
                     radius: 1
-                    color: panel.seriesColor(chip.swatch)
+                    color: Tokens.seriesColor(chip.swatch)
                 }
             }
         }

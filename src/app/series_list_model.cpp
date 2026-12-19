@@ -32,12 +32,6 @@ namespace {
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-[[nodiscard]] bool same_roles(std::span<const view::ShownSeries> a,
-                              std::span<const view::ShownSeries> b) {
-  return std::ranges::equal(a, b, {}, &view::ShownSeries::role,
-                            &view::ShownSeries::role);
-}
-
 }  // namespace
 
 // ---- SeriesListModel ----
@@ -48,17 +42,14 @@ SeriesListModel::SeriesListModel(QObject* parent)
 SeriesListModel::~SeriesListModel() = default;
 
 void SeriesListModel::set(std::shared_ptr<const Displayed> shown,
-                          bool keep_visibility) {
+                          std::vector<bool> visible) {
   if (not shown and not shown_) {
     return;  // empty, and stays so
   }
-  const std::span<const view::ShownSeries> before = series();
   const std::span<const view::ShownSeries> after =
-      shown ? std::span<const view::ShownSeries>{shown->series.series}
+      shown ? std::span<const view::ShownSeries>{shown->derived.series}
             : std::span<const view::ShownSeries>{};
-  const bool keep = keep_visibility and same_roles(before, after);
-  std::vector<bool> visible = visible_;
-  if (not keep) {
+  if (visible.size() != after.size()) {
     visible.assign(after.size(), false);
     std::ranges::transform(after, visible.begin(), &view::ShownSeries::visible);
   }
@@ -72,7 +63,11 @@ std::span<const view::ShownSeries> SeriesListModel::series() const noexcept {
   if (not shown_) {
     return {};
   }
-  return shown_->series.series;
+  return shown_->derived.series;
+}
+
+const std::vector<bool>& SeriesListModel::visibility() const noexcept {
+  return visible_;
 }
 
 void SeriesListModel::setVisible(int row, bool visible) {
@@ -111,7 +106,7 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
       return meta.datum() ? to_qstring(core::to_string(*meta.datum()))
                           : QString{};
     case ColorRole:
-      return to_qstring(view::to_token(shown.role));
+      return int{shown.color.index};
     case VisibleRole:
       return QVariant{visible_[row]};
     default:
@@ -143,7 +138,7 @@ void StatListModel::set(std::shared_ptr<const Displayed> shown) {
 int StatListModel::rowCount(const QModelIndex& parent) const {
   return parent.isValid() or not shown_
              ? 0
-             : static_cast<int>(shown_->tiles.size());
+             : static_cast<int>(shown_->tile_texts.size());
 }
 
 QVariant StatListModel::data(const QModelIndex& index, int role) const {
@@ -151,7 +146,8 @@ QVariant StatListModel::data(const QModelIndex& index, int role) const {
                                 CheckIndexOption::ParentIsInvalid)) {
     return {};
   }
-  const StatText& tile = shown_->tiles[static_cast<std::size_t>(index.row())];
+  const StatText& tile =
+      shown_->tile_texts[static_cast<std::size_t>(index.row())];
   switch (role) {
     case LabelRole:
       return tile.label;

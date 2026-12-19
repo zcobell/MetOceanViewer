@@ -90,7 +90,8 @@ TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
   CHECK(shown.tiles[0].kind == TileKind::peak_observed);
   CHECK(shown.tiles[0].value == 1.25);
   CHECK(shown.tiles[0].at == t0 + 6min);
-  CHECK(shown.tiles[0].swatch == SeriesRole::observed);
+  CHECK(shown.tiles[0].swatch == view::SeriesColor{0});
+  CHECK(shown.tiles[2].swatch == view::SeriesColor{2});
   CHECK(shown.tiles[1].kind == TileKind::peak_predicted);
   CHECK(shown.tiles[1].value == 1.5);
   // Residuals 0, 0.25, Missing, -0.75: the largest is the negative one.
@@ -165,21 +166,54 @@ TEST_CASE("nothing to show", "[view][series_display]") {
   CHECK(empty.tiles.empty());
 }
 
+TEST_CASE("each series has its color; the others differ",
+          "[view][series_display]") {
+  // CO-OPS wind: speed, gust and direction, three other series.
+  const view::DisplayedSeries wind = view::display_series(
+      {{.series = series(core::Quantity::wind_speed, {1.0},
+                         core::SpeedUnit::meter_per_second),
+        .role = SeriesRole::other},
+       {.series = series(core::Quantity::wind_gust, {2.0},
+                         core::SpeedUnit::meter_per_second),
+        .role = SeriesRole::other},
+       {.series = series(core::Quantity::wind_direction, {3.0}, std::nullopt),
+        .role = SeriesRole::other}},
+      core::UnitSystem::metric);
+  REQUIRE(wind.series.size() == 3);
+  CHECK(wind.series[0].color == view::SeriesColor{3});
+  CHECK(wind.series[1].color == view::SeriesColor{4});
+  CHECK(wind.series[2].color == view::SeriesColor{5});
+  CHECK(wind.tiles.front().swatch == view::SeriesColor{3});
+
+  STATIC_REQUIRE(view::series_color(SeriesRole::observed, 5) ==
+                 view::SeriesColor{0});
+  STATIC_REQUIRE(view::series_color(SeriesRole::predicted, 0) ==
+                 view::SeriesColor{1});
+  // Past the last color, around again.
+  STATIC_REQUIRE(view::series_color(SeriesRole::other, 4) ==
+                 view::SeriesColor{3});
+}
+
 TEST_CASE("labels and titles", "[view][series_display]") {
   const auto speed = series(core::Quantity::wind_speed, {1.0},
                             core::SpeedUnit::meter_per_second, "Wind speed");
-  const view::ShownSeries labelled{
-      .series = speed, .role = SeriesRole::other, .visible = true};
+  const view::ShownSeries labelled{.series = speed,
+                                   .role = SeriesRole::other,
+                                   .color = {3},
+                                   .visible = true};
   CHECK(view::series_label(labelled) == "Wind speed");
-  CHECK(view::series_label(
-            {.series = speed, .role = SeriesRole::observed, .visible = true}) ==
-        "Observed");
+  CHECK(view::series_label({.series = speed,
+                            .role = SeriesRole::observed,
+                            .color = {0},
+                            .visible = true}) == "Observed");
   CHECK(view::series_label({.series = speed,
                             .role = SeriesRole::predicted,
+                            .color = {1},
                             .visible = true}) == "Predicted");
   const view::ShownSeries unlabelled{
       .series = series(core::Quantity::air_pressure, {1.0}, std::nullopt),
       .role = SeriesRole::other,
+      .color = {3},
       .visible = true};
   CHECK(view::series_label(unlabelled) ==
         core::info(core::Quantity::air_pressure).long_name);
@@ -189,10 +223,6 @@ TEST_CASE("labels and titles", "[view][series_display]") {
   CHECK(view::quantity_title(generic) == "Gauge");
   CHECK(view::quantity_title(core::SeriesMeta{}) == "Values");
 
-  CHECK(view::to_token(SeriesRole::observed) == "observed");
-  CHECK(view::to_token(SeriesRole::predicted) == "predicted");
-  CHECK(view::to_token(SeriesRole::residual) == "residual");
-  CHECK(view::to_token(SeriesRole::other) == "other");
   CHECK(view::label(TileKind::peak_observed) == "Peak observed");
   CHECK(view::label(TileKind::peak_predicted) == "Peak predicted");
   CHECK(view::label(TileKind::largest_residual) == "Largest residual");

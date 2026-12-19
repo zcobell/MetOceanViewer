@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <variant>
+#include <vector>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/displayed.hpp"
@@ -28,7 +29,7 @@
 
 namespace mov::app {
 
-// ---- What the Details panel shows (docs/gui-design.md §4.4) ----
+// ---- What the Details panel shows (docs/gui-design.md §4.7) ----
 // With SelectionFetch's outcomes Unlisted, NotOffered, Failed, Stalled and
 // Cancelled, which it shows as they are.
 
@@ -45,13 +46,16 @@ struct Loading {
 };
 
 /// A fetch's series, displayed: what was fetched (`raw`, kept to display
-/// again in other units), for which station and query, and when.
+/// again in other units), for which station and request, when, and the
+/// display inputs `shown` is in.
 struct Ready {
   std::shared_ptr<const Displayed> shown;
   std::shared_ptr<const RawSeries> raw;
   view::StationRef station;
-  /// The request fetched and the display choice `shown` is in.
-  view::QueryState query;
+  /// The request state at the outcome. Compare fetches with
+  /// view::edited_request, which ignores the NDBC column.
+  view::RequestState request;
+  DisplayInputs inputs;
   /// When the series arrived.
   core::Time fetched;
 };
@@ -59,23 +63,25 @@ struct Ready {
 using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
                                   Failed, Stalled, Cancelled>;
 
-/// The Details panel (docs/gui-design.md §4.4, §4.7): the selected
+/// The Details panel (docs/gui-design.md §4.7): the selected
 /// station's header, its fetch's state and, once fetched, its series
 /// (series()), stat tiles (stats()) and footer. The chart is Phase 5's.
 ///
 /// - SelectionFetch's started and progressed make the state Loading (the
 ///   progress of the fetch whose started came last); its outcome ends it.
 /// - A Fetched outcome is displayed off the GUI thread: derive_display
-///   on the global pool, from the shared raw series, with Query's unit
-///   system, NDBC column and display zone. The result is installed as
-///   Ready unless something changed the state meanwhile (a generation,
-///   §4.4); the pool task is never cancelled, a superseded one is dropped.
-///   The state stays Loading until then.
+///   on the global pool, from the shared raw series, with Query's display
+///   inputs (DisplayInputs: units, zone, NDBC column) read when it starts.
+///   The result is installed as Ready unless something changed the state
+///   or the selection meanwhile (a generation, §3.4); the pool task is
+///   never cancelled, a superseded one is dropped. The state stays Loading
+///   until then.
 /// - Query::displayChanged displays the Ready series again in the new
 ///   units, zone or column, from the raw series held: nothing is fetched.
 ///   A display that finishes in a choice no longer current is made again.
-/// - Cancelled shows the last Ready again when it is of the selected
-///   station and the current request; otherwise the state is Cancelled.
+/// - Cancelled shows the last Ready again, with its rows' visibility, when
+///   it is of the selected station and the current request (the same
+///   view::edited_request); otherwise the state is Cancelled.
 /// - A selection change makes the state Loading at once, so a Ready of
 ///   the previous station is never shown under the new one's header.
 /// - retry() and cancel() are SelectionFetch's.
@@ -209,9 +215,10 @@ class Details : public QObject {
   /// Shows the last Ready again, or Cancelled.
   void on_cancelled();
 
-  /// Displays `raw` on the pool and installs it as Ready.
+  /// Displays `raw` on the pool in Query's current display inputs and
+  /// installs it as Ready.
   void display(const std::shared_ptr<const RawSeries>& raw,
-               view::StationRef station, view::QueryState query,
+               view::StationRef station, view::RequestState request,
                core::Time fetched);
   /// Any state but a display's: drops a display under way.
   void set_state(DetailsState state);
@@ -228,9 +235,11 @@ class Details : public QObject {
   const StationLayers* layers_;
   const Clock* clock_;
   DetailsState state_;
-  /// The last Ready installed, for Cancel to show again.
+  /// The last Ready installed, for Cancel to show again, and its rows'
+  /// visibility when it was last shown.
   std::optional<Ready> last_ready_;
-  /// The fetch whose started came last.
+  std::vector<bool> last_visible_;
+  /// The fetch whose started came last, until its outcome.
   std::optional<FetchGeneration> fetching_;
   /// Counts displays and state changes: a display installs only if
   /// nothing came after it.
