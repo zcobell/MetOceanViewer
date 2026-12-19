@@ -7,7 +7,7 @@
 #include <QString>
 #include <QThreadPool>
 #include <QTimeZone>
-#include <QtGlobal>
+#include <QtCore/QtGlobal>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
