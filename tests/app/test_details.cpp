@@ -95,7 +95,7 @@ struct Rig {
     return model.data(model.index(row), role).toString();
   }
   [[nodiscard]] QStringList stat_values() {
-    mov::app::StatListModel& model = *details.stats();
+    const mov::app::StatListModel& model = *details.stats();
     QStringList values;
     for (int row = 0; row < model.rowCount({}); ++row) {
       values.push_back(
@@ -233,7 +233,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
   CHECK(series.data(series.index(2), Role::VisibleRole).toBool());
 
   const auto when = [&rig] {
-    mov::app::StatListModel& stats = *rig.details.stats();
+    const mov::app::StatListModel& stats = *rig.details.stats();
     return stats.data(stats.index(0), mov::app::StatListModel::WhenRole)
         .toString();
   };
@@ -436,7 +436,7 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   CHECK_FALSE(series.data(series.index(0), Qt::DisplayRole).isValid());
   CHECK(series.roleNames().size() == 6);
   CHECK(rig.details.stats()->roleNames().size() == 4);
-  mov::app::StatListModel& stats = *rig.details.stats();
+  const mov::app::StatListModel& stats = *rig.details.stats();
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::LabelRole) ==
         QStringLiteral("Peak observed"));
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::SwatchRole) ==

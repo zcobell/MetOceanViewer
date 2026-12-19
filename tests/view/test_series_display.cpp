@@ -43,8 +43,10 @@ core::TimeSeries series(
   std::vector<core::Sample> samples;
   for (std::size_t i = 0; i < values.size(); ++i) {
     times.push_back(t0 + 6min * static_cast<int>(i));
-    samples.push_back(values[i] ? *core::Sample::of(*values[i])
-                                : core::Sample{core::Missing{}});
+    samples.push_back(
+        values[i]
+            .and_then([](double v) { return core::Sample::of(v); })
+            .value_or(core::Sample{core::Missing{}}));
   }
   auto made =
       core::TimeSeries::make(std::move(times), std::move(samples),

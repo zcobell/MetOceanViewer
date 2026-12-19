@@ -210,8 +210,9 @@ class Details : public QObject {
   void on_cancelled();
 
   /// Displays `raw` on the pool and installs it as Ready.
-  void display(std::shared_ptr<const RawSeries> raw, view::StationRef station,
-               view::QueryState query, core::Time fetched);
+  void display(const std::shared_ptr<const RawSeries>& raw,
+               view::StationRef station, view::QueryState query,
+               core::Time fetched);
   /// Any state but a display's: drops a display under way.
   void set_state(DetailsState state);
   void install(Ready ready);

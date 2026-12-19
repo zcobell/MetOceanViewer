@@ -164,7 +164,7 @@ void Details::on_cancelled() {
     set_state(Cancelled{});
     return;
   }
-  Ready again = *last_ready_;
+  const Ready again = *last_ready_;
   ++display_generation_;
   install(again);
   if (again.query.display != query_->state().display) {
@@ -174,7 +174,7 @@ void Details::on_cancelled() {
 
 // ---- The state ----
 
-void Details::display(std::shared_ptr<const RawSeries> raw,
+void Details::display(const std::shared_ptr<const RawSeries>& raw,
                       view::StationRef station, view::QueryState query,
                       core::Time fetched) {
   const auto key = ++display_generation_;
@@ -258,20 +258,33 @@ QString Details::loadingTitle() const {
              : QStringLiteral("Fetching data from %1").arg(provider);
 }
 
+namespace {
+
+/// The loading step's request counts, when they are known (a total above 0).
+const fetch::Progress* known_progress(const DetailsState& state) {
+  const auto* loading = std::get_if<Loading>(&state);
+  if (loading == nullptr or not loading->progress or
+      loading->progress->total == 0) {
+    return nullptr;
+  }
+  return &*loading->progress;
+}
+
+}  // namespace
+
 bool Details::progressKnown() const {
-  const auto* loading = std::get_if<Loading>(&state_);
-  return loading != nullptr and loading->progress and
-         loading->progress->total > 0;
+  return known_progress(state_) != nullptr;
 }
 
 double Details::progressFraction() const {
-  if (not progressKnown()) {
+  const fetch::Progress* const progress = known_progress(state_);
+  if (progress == nullptr) {
     return 0.0;
   }
   const auto& loading = std::get<Loading>(state_);
   const double count = std::max(1, int{loading.step.count});
-  const double step_done = static_cast<double>(loading.progress->done) /
-                           static_cast<double>(loading.progress->total);
+  const double step_done = static_cast<double>(progress->done) /
+                           static_cast<double>(progress->total);
   return std::clamp((loading.step.number - 1 + step_done) / count, 0.0, 1.0);
 }
 
@@ -286,12 +299,13 @@ QString Details::progressText() const {
                .arg(int{loading->step.number})
                .arg(int{loading->step.count});
   }
-  if (not progressKnown()) {
+  const fetch::Progress* const progress = known_progress(state_);
+  if (progress == nullptr) {
     return text.isEmpty() ? QStringLiteral("Starting") : text;
   }
   const QString requests = QStringLiteral("%1 of %2 requests")
-                               .arg(loading->progress->done)
-                               .arg(loading->progress->total);
+                               .arg(progress->done)
+                               .arg(progress->total);
   return text.isEmpty() ? requests : text + QStringLiteral(" · ") + requests;
 }
 
