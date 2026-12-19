@@ -46,8 +46,8 @@ using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
 
 /// The pick tolerance, for a click and for hover alike: a pointer this
 /// near a marker's center selects it when it hits no marker. Callers pass
-/// this. Provisional: G7b tries it against overlapping markers, and GH2 on
-/// real hardware (docs/gui-design.md section 9).
+/// this (app::MapPointer). Provisional until GH2 tries it on real hardware
+/// (docs/gui-design.md section 9).
 inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 
 /// The station under `pointer`, in a view of `scale`, over `layers` in any

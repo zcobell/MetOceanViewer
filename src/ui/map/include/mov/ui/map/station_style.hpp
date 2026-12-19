@@ -118,6 +118,38 @@ static_assert(detail::gauge_holds_glyph(glyph_full_size_zoom, glyph_pixel_size),
               "glyph_full_size_zoom is a gauge stop whose disc holds the "
               "glyph");
 
+/// The rings round the hovered and the selected station (docs/gui-design.md
+/// §5.5, layers 6 and 7 of §5.2): each a one-feature source and a circle
+/// layer above every station layer.
+enum class Ring : std::uint8_t { hover, selection };
+
+/// How far out from the marker a ring starts. A ring is drawn around a
+/// gauge's marker, the largest of the catalog markers, whatever the
+/// station's kind.
+inline constexpr view::Pixels ring_gap = *view::Pixels::make(2);
+
+/// A ring's stroke: the selection's is the stronger.
+[[nodiscard]] constexpr view::Pixels ring_width(Ring ring) noexcept {
+  return ring == Ring::selection ? *view::Pixels::make(3)
+                                 : *view::Pixels::make(2);
+}
+
+/// `circle-radius` of a ring: view::marker_radius of a gauge plus ring_gap
+/// at each of the gauge's radius stops; the stroke is drawn outside it.
+[[nodiscard]] QJsonArray ring_radius_expression();
+
+/// The style ids of a ring: its circle layer and its GeoJSON source.
+struct RingStyleIds {
+  std::string_view layer;
+  std::string_view source;
+};
+
+[[nodiscard]] constexpr RingStyleIds style_ids(Ring ring) noexcept {
+  return ring == Ring::selection
+             ? RingStyleIds{.layer = "selection-ring", .source = "selection"}
+             : RingStyleIds{.layer = "hover-ring", .source = "hover"};
+}
+
 /// The style ids of a catalog layer's parameters in StationMapStyle.qml.
 struct LayerStyleIds {
   /// The circle layer ("coops-gauges").
@@ -198,6 +230,9 @@ class StationStyle : public QObject {
   /// view::CatalogLayer, as QML names it (`StationStyle.Usgs`).
   enum class Layer : std::uint8_t { CoopsGauges, Ndbc, Usgs, CoopsPredictions };
   Q_ENUM(Layer)
+  /// ui::Ring, as QML names it (`StationStyle.SelectionRing`).
+  enum class RingLayer : std::uint8_t { HoverRing, SelectionRing };
+  Q_ENUM(RingLayer)
 
   explicit StationStyle(QObject* parent = nullptr);
   StationStyle(const StationStyle&) = delete;
@@ -249,9 +284,18 @@ class StationStyle : public QObject {
                                       double devicePixelRatio) const;
   /// The glyph layer's paint: dimmed where `active` is false.
   Q_INVOKABLE QJsonObject glyphPaint() const;
+  /// A ring's paint: no fill, a stroke of `color` (ring_width) at
+  /// ring_radius_expression.
+  Q_INVOKABLE QJsonObject ringPaint(RingLayer ring, const QColor& color) const;
+  /// style_ids(ring): the ring's circle layer and its source.
+  Q_INVOKABLE QString ringLayerId(RingLayer ring) const;
+  Q_INVOKABLE QString ringSourceId(RingLayer ring) const;
 
   // NOLINTEND(readability-convert-member-functions-to-static)
 };
+
+/// The ring of a QML RingLayer.
+[[nodiscard]] Ring to_ring(StationStyle::RingLayer ring) noexcept;
 
 /// The view's layer of a QML Layer.
 [[nodiscard]] view::CatalogLayer to_catalog_layer(

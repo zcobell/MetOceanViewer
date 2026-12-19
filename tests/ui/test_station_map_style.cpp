@@ -4,8 +4,9 @@
 // StationMapStyle.qml's declarations (docs/gui-design.md §5.2): the plugin
 // stacks layers in the order they are declared, so the circle layers must
 // be view's catalog layer table bottom to top, each glyph layer right above
-// its circle layer, with the ids StationStyle gives. Loaded without a map:
-// the Style collects its parameters on its own.
+// its circle layer, then the hover and selection rings, with the ids
+// StationStyle gives. Loaded without a map: the Style collects its
+// parameters on its own.
 
 #include <QMetaObject>
 #include <QObject>
@@ -83,6 +84,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
         QVariant::fromValue(static_cast<QObject*>(state.stationLayers()))},
        {QStringLiteral("mapSettings"),
         QVariant::fromValue(static_cast<QObject*>(state.mapSettings()))},
+       {QStringLiteral("mapMarks"),
+        QVariant::fromValue(static_cast<QObject*>(state.mapMarks()))},
        {QStringLiteral("devicePixelRatio"), 1.0}}));
 
   std::vector<Layer> declared;
@@ -104,6 +107,12 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
     if (not ids.glyph.empty()) {
       expected.push_back({.id = std::string{ids.glyph}, .type = "symbol"});
     }
+  }
+  // Then the rings, the selection's on top (docs/gui-design.md §5.2,
+  // layers 6 and 7).
+  for (const mov::ui::Ring ring : {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
+    expected.push_back(
+        {.id = std::string{mov::ui::style_ids(ring).layer}, .type = "circle"});
   }
   CHECK(declared == expected);
 }

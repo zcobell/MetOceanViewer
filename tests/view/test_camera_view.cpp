@@ -3,12 +3,13 @@
 
 // view::camera_view (docs/gui-design.md section 5.4): the Mercator view, box
 // and scale of what the map reports, across the antimeridian and one world
-// wide, and the corners it refuses.
+// wide, and the corners it refuses; mercator_at, the pointer on the plane.
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
 #include <expected>
+#include <limits>
 
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
@@ -114,4 +115,55 @@ TEST_CASE("corners that make no view", "[view][camera]") {
   reversed.south_east = good.north_west;
   CHECK(view::camera_view(reversed) ==
         std::unexpected{view::CameraViewError::corners_reversed});
+}
+
+TEST_CASE("the pointer on the Mercator plane", "[view][camera]") {
+  const double scale = 1.0 / (512.0 * 256.0);  // style zoom 8
+  const auto v = view::camera_view(corners_of(0.27, 0.41, 800, 600, scale));
+  REQUIRE(v.has_value());
+  const auto at_pixel = [&v](double x, double y) {
+    return view::mercator_at(*v, {.x = x, .y = y});
+  };
+
+  // The centre pixel is the view's centre; a pixel right and down is one
+  // scale further on each axis.
+  const auto centre = at_pixel(400, 300);
+  REQUIRE(centre.has_value());
+  CHECK_THAT(centre->x(), WithinAbs(0.27, 1e-12));
+  CHECK_THAT(centre->y(), WithinAbs(0.41, 1e-12));
+  const auto corner = at_pixel(0, 0);
+  REQUIRE(corner.has_value());
+  CHECK_THAT(corner->x(), WithinAbs(0.27 - (400 * scale), 1e-12));
+  CHECK_THAT(corner->y(), WithinAbs(0.41 - (300 * scale), 1e-12));
+  // Off the map's item (a pointer outside it) is still on the plane.
+  const auto outside = at_pixel(-10, 610);
+  REQUIRE(outside.has_value());
+  CHECK_THAT(outside->x(), WithinAbs(0.27 - (410 * scale), 1e-12));
+  CHECK_THAT(outside->y(), WithinAbs(0.41 + (310 * scale), 1e-12));
+
+  CHECK(not at_pixel(std::nan(""), 0).has_value());
+  CHECK(not at_pixel(0, std::numeric_limits<double>::infinity()).has_value());
+}
+
+TEST_CASE("the pointer across the antimeridian and past the poles",
+          "[view][camera]") {
+  const double scale = 1.0 / (512.0 * 16.0);  // style zoom 4
+  // Centred on the antimeridian: west of the centre is x near 1, east of it
+  // x near 0.
+  const auto across =
+      view::camera_view(corners_of(0.0, 0.4, 800, 600, scale));
+  REQUIRE(across.has_value());
+  const auto west = view::mercator_at(*across, {.x = 300, .y = 300});
+  const auto east = view::mercator_at(*across, {.x = 500, .y = 300});
+  REQUIRE(west.has_value());
+  REQUIRE(east.has_value());
+  CHECK_THAT(west->x(), WithinAbs(1.0 - (100 * scale), 1e-12));
+  CHECK_THAT(east->x(), WithinAbs(100 * scale, 1e-12));
+
+  // A view whose top is near the world's north edge: a pointer above the
+  // map, beyond that edge, is on nothing.
+  const auto north = view::camera_view(corners_of(0.5, 0.04, 800, 600, scale));
+  REQUIRE(north.has_value());
+  CHECK(view::mercator_at(*north, {.x = 400, .y = 0}).has_value());
+  CHECK(not view::mercator_at(*north, {.x = 400, .y = -50}).has_value());
 }

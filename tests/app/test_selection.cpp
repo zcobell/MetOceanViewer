@@ -2,8 +2,9 @@
 // Copyright (c) 2026 Zach Cobell
 
 // Selection (docs/gui-design.md §1.3, §4.5): one StationRef or none,
-// changed() only when it changes, and kept over a catalog swap, whether or
-// not the station is still in the new catalog.
+// changed() only when it changes, revealRequested() for a selection that
+// flies to the station, and kept over a catalog swap, whether or not the
+// station is still in the new catalog.
 
 #include <QObject>
 #include <catch2/catch_test_macros.hpp>
@@ -51,6 +52,32 @@ TEST_CASE("a selection changes when another station is selected",
   CHECK(not selection.active());
   selection.clear();  // nothing to clear
   CHECK(changes == 3);
+}
+
+TEST_CASE("a selection made away from the map asks to reveal the station",
+          "[app][selection]") {
+  Selection selection;
+  int changes = 0;
+  int reveals = 0;
+  QObject::connect(&selection, &Selection::changed, &selection,
+                   [&] { ++changes; });
+  QObject::connect(&selection, &Selection::revealRequested, &selection, [&] {
+    // After changed(): current() is the station to fly to.
+    CHECK(selection.current() == ref<Ndbc>("42040"));
+    ++reveals;
+  });
+
+  selection.select(ref<Ndbc>("42040"));  // picked on the map: in place
+  CHECK(changes == 1);
+  CHECK(reveals == 0);
+  // From a list, the same station again: no change, but the map flies to it.
+  selection.select(ref<Ndbc>("42040"), Selection::Reveal::fly_to);
+  CHECK(changes == 1);
+  CHECK(reveals == 1);
+  selection.clear();
+  selection.select(ref<Ndbc>("42040"), Selection::Reveal::fly_to);
+  CHECK(changes == 3);
+  CHECK(reveals == 2);
 }
 
 TEST_CASE("the selection is kept over a catalog swap", "[app][selection]") {

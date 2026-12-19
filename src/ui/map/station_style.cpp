@@ -75,6 +75,13 @@ QJsonArray circle_radius_expression(view::MarkerKind kind) {
   });
 }
 
+QJsonArray ring_radius_expression() {
+  return at_radius_stops(view::MarkerKind::gauge,
+                         [](const view::RadiusStop& stop) {
+                           return stop.radius.value() + ring_gap.value();
+                         });
+}
+
 QJsonArray circle_stroke_width_expression(view::MarkerKind kind) {
   return at_radius_stops(kind, [kind](const view::RadiusStop& stop) {
     return marker_stroke_width(kind, stop.zoom);
@@ -125,6 +132,11 @@ view::CatalogLayer to_catalog_layer(StationStyle::Layer layer) noexcept {
   return view::CatalogLayer::coops_predictions;
 }
 
+Ring to_ring(StationStyle::RingLayer ring) noexcept {
+  return ring == StationStyle::RingLayer::SelectionRing ? Ring::selection
+                                                        : Ring::hover;
+}
+
 StationStyle::StationStyle(QObject* parent) : QObject{parent} {}
 
 StationStyle::~StationStyle() = default;
@@ -160,6 +172,24 @@ QJsonObject StationStyle::circlePaint(Layer layer, const QColor& fill,
       {QStringLiteral("circle-opacity"), active_opacity()},
       {QStringLiteral("circle-stroke-opacity"), active_opacity()},
   };
+}
+
+QJsonObject StationStyle::ringPaint(RingLayer ring,
+                                     const QColor& color) const {
+  return QJsonObject{
+      {QStringLiteral("circle-radius"), ring_radius_expression()},
+      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
+      {QStringLiteral("circle-stroke-width"), ring_width(to_ring(ring)).value()},
+      {QStringLiteral("circle-stroke-color"), ui::css(color)},
+  };
+}
+
+QString StationStyle::ringLayerId(RingLayer ring) const {
+  return to_qstring(style_ids(to_ring(ring)).layer);
+}
+
+QString StationStyle::ringSourceId(RingLayer ring) const {
+  return to_qstring(style_ids(to_ring(ring)).source);
 }
 
 QString StationStyle::layerId(Layer layer) const {

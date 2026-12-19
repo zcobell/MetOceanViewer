@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
@@ -56,5 +57,23 @@ struct CameraView {
 /// practice; a span of 0 with the aspect of a whole world is one world.
 [[nodiscard]] std::expected<CameraView, CameraViewError> camera_view(
     const ViewCorners& corners) noexcept;
+
+/// A point of the map in logical pixels from its top-left corner, as the
+/// map's pointer handlers report it. Any value: a pointer may be off the
+/// map.
+struct ScreenPoint {
+  double x;
+  double y;
+  friend constexpr bool operator==(const ScreenPoint&,
+                                   const ScreenPoint&) = default;
+};
+
+/// Where `point` of `view` lies on the Mercator plane, for picking
+/// (docs/gui-design.md section 5.3): x wrapped into [0, 1), as the map
+/// repeats the world sideways. Pixels are square, so both axes use
+/// view.scale. nullopt for a point that is not finite or lies beyond the
+/// world's north or south edge (y outside [0, 1]), where nothing is drawn.
+[[nodiscard]] std::optional<core::MercatorPoint> mercator_at(
+    const CameraView& view, ScreenPoint point) noexcept;
 
 }  // namespace mov::view

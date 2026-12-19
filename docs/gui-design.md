@@ -459,7 +459,7 @@ AppServices  (owner; seen only by run_application)
   NetcdfQueue(SerialQueue), Network(QnamTransport), Coops/Usgs/NdbcProvider,
   CatalogStore, UpdateCheck
 AppState     (composition only: owns the view-models, holds no logic)
-  Appearance, StationLayers, MapCamera, Selection, MapPointer, Query, SelectionFetch,
+  Appearance, StationLayers, MapCamera, Selection, MapPointer, MapMarks, Query, SelectionFetch,
   Details, StationSearch, FavoriteListModel, RecentListModel, NotificationListModel,
   ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher, CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -516,6 +516,7 @@ marked ★):
 | `MapCamera` | `settled()` (debounced, §5.4); `settled_view()` | `StationLayers` (`set_count_box`, in-view counts) |
 | QML map | `tapAt(point)`, `hoverAt(point)`, keys | `MapPointer` |
 | `MapPointer` | `select(ref)` | `Selection` |
+| `Selection` (`changed`, `revealRequested`), `MapPointer` (`hoveredChanged`), `StationLayers` (`installed`) | marks recomputed | `MapMarks` → ring sources, labels, `flyRequested` (QML) |
 | `StationSearch`, favorites, recents, project rows | `select(ref)` | `Selection` |
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `RecentListModel` |
 | `StationLayers` | `installed(noaa_coops)` | `Query` (relists the selected CO-OPS station) |
@@ -1465,7 +1466,7 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
   (style zooms; Qt Location's `zoomLevel` is one more).
   They start at zoom 9 (D99): at zoom 8 the marker is 10 px across and a glyph does not
   fit in it. The glyph layers filter like their circles.
-- **Not built here:** project layers (G13), hover and selection (G7b).
+- **Not built here:** project layers (G13); hover and selection came with G7b (§5.5).
 
 **Measured (G7a).** `tests/ui/bench_map_layers.cpp`, a hidden benchmark: the main window
 with the bundled catalogs and local one-color basemaps. Host: dev container, Release build
@@ -1651,7 +1652,8 @@ radius at `scale.zoom()` and `tolerance`. Then:
 
 The marker radius is one table in `view` (radius by style zoom, per marker kind). The map
 glue generates the MapLibre `interpolate` expression from it, so drawing and picking cannot
-disagree. The radii and the tolerance are provisional until G7b and GH2 try them. Tests
+disagree. The radii and the tolerance are provisional until GH2 tries them on real
+hardware; G7b's tests click and hover overlapping markers with them. Tests
 cover overlapping markers, the stacking order, ties and types not shown.
 
 ### 5.4 Camera and zoom
@@ -1704,6 +1706,29 @@ every change, so the first frame has a view (and counts) without a pan.
   server.
 - **Fly-to.** A search, favorite or recent selection flies to the station over 300 ms:
   `CoordinateAnimation` on `center`, and zoom to at least 9.
+- **As built (G7b).**
+  - `app::MapPointer` (`tapAt`, `hoverAt`, `hoverExited`, `hovered()`, `overStation`) places
+    the pointer with `view::mercator_at` (the camera's current view; x wrapped, nothing
+    beyond a pole) and picks among the installed catalog layers and the shown types. A tap
+    selects in place; hovering never selects. `MapPointerArea.qml` lies over the map with a
+    `TapHandler` (left button; a drag pans and is no tap) and a `HoverHandler` (the pointing
+    hand while `overStation`).
+  - `app::MapMarks` gives QML the selected and hovered stations as `stationMark` values
+    (`shown`, `at`, `name`, the ring's one-feature `geojson`), recomputed on a selection, a
+    hover and every catalog install. A station in no installed catalog has no mark. The
+    hovered mark is not shown while it is the selected station, so a station has one label.
+  - **Rings:** `StationStyle::ringPaint` (glue): a gauge's radius plus 2 px at each radius
+    stop, so the ring clears every catalog marker; 2 px for hover in `Tokens.hoverRing`, 3 px
+    for the selection in `Tokens.selectionRing`. Two `SourceParameter`s and the two ring
+    layers sit last in `StationMapStyle.qml`, the selection's on top.
+  - **Labels:** `MapStationLabel.qml`, a `MapQuickItem` (`parent: mapView.map`) holding the
+    mockup's pill (A2): `surfaceSolid`, `outline` border, `labelSize` semibold, its left edge
+    24 px right of the station.
+  - **Fly-to:** `Selection::select(ref, Reveal::fly_to)` emits `revealRequested()`, even for
+    the station already selected; `MapMarks::flyRequested(to)` reaches `Main.qml`, which
+    animates `center` and `zoomLevel` together over 300 ms (`InOutQuad`). "Zoom 9" is read
+    as the style zoom where the glyphs start (`StationStyle.glyphMinZoom`, D99), Qt
+    Location's `zoomLevel` 10. Search, favorites and recents (G11) are its first callers.
 - **Clearing.** A tap on empty map keeps the selection. Esc or the panel's close button clears
   it.
 - **Sprites** (`src/ui/map/sprite_file.hpp`: `render_glyph`, `store_sprite`; the QML element
@@ -2522,7 +2547,7 @@ reviewers listed.
   USGS chunking decision.
 - Reviewers: architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate.
 
-**G7b — picking and selection.** M (2.5).
+**G7b — picking and selection.** M (2.5). Done; as built: §5.5.
 - `MapPointer`, hover and selection sources and rings, label items, fly-to.
 - Tests: tap and hover through the harness against overlapping markers; ring pixel after a
   click.

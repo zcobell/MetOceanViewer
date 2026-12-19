@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// MapPointer (docs/gui-design.md §4.1, §5.3, §5.5): a tap selects the
+// station under the pointer, the top layer's where markers overlap, and
+// keeps the selection on empty map; a hover makes the station hovered.
+// view::pick's own rules are test_pick.cpp's; these follow a position from
+// the map's pixels to a selection.
+
+#include <QObject>
+#include <QPointF>
+#include <catch2/catch_test_macros.hpp>
+
+#include "map_pointer_rig.hpp"
+#include "mov/app/map_pointer.hpp"
+#include "mov/core/provider/station_type.hpp"
+
+namespace {
+
+using mov::test::app::buoy;
+using mov::test::app::Coops;
+using mov::test::app::Ndbc;
+using mov::test::app::pensacola;
+using mov::test::app::PointerRig;
+using mov::test::app::ref;
+using ST = mov::core::StationType;
+
+/// `dx`, `dy` px from `at`.
+QPointF beside(mov::core::Location at, double dx, double dy = 0) {
+  return PointerRig::pixel_of(at) + QPointF{dx, dy};
+}
+
+}  // namespace
+
+TEST_CASE("a tap selects the station under it", "[app][pointer]") {
+  PointerRig rig;
+  rig.show();
+  int changes = 0;
+  QObject::connect(&rig.selection, &mov::app::Selection::changed,
+                   &rig.selection, [&] { ++changes; });
+
+  // On the buoy's far side, outside the gauge's disc: the buoy.
+  rig.pointer.tapAt(beside(buoy, 3));
+  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  // On the buoy's centre, inside both discs: CO-OPS gauges are drawn on
+  // top, and the top layer wins.
+  rig.pointer.tapAt(beside(buoy, 0));
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(changes == 2);
+
+  // Outside every disc but within the 8 px tolerance: the nearest.
+  rig.pointer.tapAt(beside(pensacola, -7));
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(changes == 2);
+
+  // Empty map keeps the selection.
+  rig.pointer.tapAt(beside(pensacola, -12));
+  rig.pointer.tapAt({1, 1});
+  CHECK(rig.selection.current() == ref<Coops>("8729840"));
+  CHECK(changes == 2);
+}
+
+TEST_CASE("a tap picks only among the shown types", "[app][pointer]") {
+  PointerRig rig;
+  rig.show();
+  // Pensacola's types hidden: its marker is not drawn, so the buoy is hit.
+  rig.layers.set_shown(rig.layers.shown() -
+                       mov::core::TypeSet{ST::coops_water_level, ST::coops_met});
+  rig.pointer.tapAt(beside(buoy, 0));
+  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+  rig.pointer.tapAt(beside(pensacola, -4));
+  CHECK(rig.selection.current() == ref<Ndbc>("PNSB1"));
+}
+
+TEST_CASE("before the map reports a view, the pointer picks nothing",
+          "[app][pointer]") {
+  PointerRig rig;
+  rig.pointer.tapAt(PointerRig::pixel_of(pensacola));
+  rig.pointer.hoverAt(PointerRig::pixel_of(pensacola));
+  CHECK(not rig.selection.active());
+  CHECK(not rig.pointer.overStation());
+}
+
+TEST_CASE("a hover makes the station under the pointer hovered",
+          "[app][pointer]") {
+  PointerRig rig;
+  rig.show();
+  int changes = 0;
+  QObject::connect(&rig.pointer, &mov::app::MapPointer::hoveredChanged,
+                   &rig.pointer, [&] { ++changes; });
+
+  rig.pointer.hoverAt(beside(buoy, 3));
+  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  CHECK(rig.pointer.overStation());
+  CHECK(changes == 1);
+  rig.pointer.hoverAt(beside(buoy, 4));  // the same station: no change
+  CHECK(changes == 1);
+  rig.pointer.hoverAt(beside(buoy, 0));  // the overlap: the gauge on top
+  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  CHECK(changes == 2);
+
+  rig.pointer.hoverAt(beside(pensacola, -12));  // empty map
+  CHECK(not rig.pointer.hovered());
+  CHECK(not rig.pointer.overStation());
+  CHECK(changes == 3);
+
+  rig.pointer.hoverAt(beside(pensacola, 0));
+  rig.pointer.hoverExited();
+  CHECK(not rig.pointer.hovered());
+  CHECK(changes == 5);
+  // Hovering selects nothing.
+  CHECK(not rig.selection.active());
+}

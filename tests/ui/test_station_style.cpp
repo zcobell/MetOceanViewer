@@ -251,3 +251,42 @@ TEST_CASE("StationStyle's layers are view's catalog layers",
   CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::CoopsPredictions) ==
         CatalogLayer::coops_predictions);
 }
+
+TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
+  using mov::ui::Ring;
+  using mov::view::MarkerKind;
+  // At every gauge stop the ring starts ring_gap beyond the marker; a
+  // prediction marker is never larger than a gauge's, so it fits too.
+  const QJsonArray radius = mov::ui::ring_radius_expression();
+  const auto stops = mov::view::radius_stops(MarkerKind::gauge);
+  REQUIRE(std::cmp_equal(radius.size(), 3 + 2 * stops.size()));
+  qsizetype at = 3;
+  for (const auto& stop : stops) {
+    CHECK(radius.at(at).toDouble() == stop.zoom.value());
+    CHECK(radius.at(at + 1).toDouble() ==
+          stop.radius.value() + mov::ui::ring_gap.value());
+    CHECK(mov::view::marker_radius(MarkerKind::prediction, stop.zoom) <=
+          stop.radius);
+    at += 2;
+  }
+  CHECK(mov::ui::ring_width(Ring::selection) > mov::ui::ring_width(Ring::hover));
+
+  const StationStyle style;
+  CHECK(mov::ui::to_ring(StationStyle::RingLayer::HoverRing) == Ring::hover);
+  CHECK(mov::ui::to_ring(StationStyle::RingLayer::SelectionRing) ==
+        Ring::selection);
+  CHECK(style.ringLayerId(StationStyle::RingLayer::HoverRing) == "hover-ring");
+  CHECK(style.ringSourceId(StationStyle::RingLayer::HoverRing) == "hover");
+  CHECK(style.ringLayerId(StationStyle::RingLayer::SelectionRing) ==
+        "selection-ring");
+  CHECK(style.ringSourceId(StationStyle::RingLayer::SelectionRing) ==
+        "selection");
+  const QJsonObject paint = style.ringPaint(
+      StationStyle::RingLayer::SelectionRing, QColor{0x1f, 0x6f, 0xeb});
+  CHECK(compact(paint["circle-radius"].toArray()) == compact(radius));
+  CHECK(paint["circle-color"] == "rgba(0, 0, 0, 0)");
+  CHECK(paint["circle-stroke-width"] == 3.0);
+  CHECK(paint["circle-stroke-color"] == "rgba(31, 111, 235, 1)");
+  CHECK(style.ringPaint(StationStyle::RingLayer::HoverRing, Qt::black)
+            ["circle-stroke-width"] == 2.0);
+}

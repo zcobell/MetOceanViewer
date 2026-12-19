@@ -133,7 +133,16 @@ mov_add_test(
         test_station_style.cpp
         test_station_map_style.cpp
         test_glyph_sprite.cpp
-    LIBRARIES mov::ui mov_ui_map mov_ui_test_qml mov_ui_test_qmlplugin mov::test_manual_time Qt6::Quick Qt6::GuiPrivate
+        test_map_pointer_area.cpp
+    LIBRARIES
+        mov::ui
+        mov_ui_map
+        mov_ui_test_qml
+        mov_ui_test_qmlplugin
+        mov::test_manual_time
+        mov::test_providers
+        Qt6::Quick
+        Qt6::GuiPrivate
 )
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)

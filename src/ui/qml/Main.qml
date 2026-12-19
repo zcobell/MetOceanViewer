@@ -89,7 +89,69 @@ Basic.ApplicationWindow {
             objectName: "stationMapStyle" // found by the bench
             stationLayers: window.appState.stationLayers
             mapSettings: window.appState.mapSettings
+            mapMarks: window.appState.mapMarks
             devicePixelRatio: Screen.devicePixelRatio
+        }
+
+        // Taps and hovers on the stations (§5.5), over the whole map.
+        MapPointerArea {
+            anchors.fill: parent
+            mapPointer: window.appState.mapPointer
+        }
+
+        // The names of the hovered and the selected station, the selected
+        // on top.
+        MapStationLabel {
+            objectName: "hoverLabel"
+            parent: mapView.map
+            mark: window.appState.mapMarks.hovered
+        }
+        MapStationLabel {
+            objectName: "selectionLabel"
+            parent: mapView.map
+            z: 1
+            mark: window.appState.mapMarks.selected
+        }
+
+        // A selection made away from the map flies to the station (§5.5):
+        // 300 ms, and in to at least the zoom where the markers show their
+        // glyphs (style zoom 9; Qt Location's zoomLevel is one more).
+        ParallelAnimation {
+            id: flight
+
+            CoordinateAnimation {
+                id: flightCenter
+
+                target: mapView.map
+                property: "center"
+                duration: 300
+                easing.type: Easing.InOutQuad
+            }
+            NumberAnimation {
+                id: flightZoom
+
+                target: mapView.map
+                property: "zoomLevel"
+                duration: 300
+                easing.type: Easing.InOutQuad
+            }
+        }
+
+        StationStyle {
+            id: flightStyle
+        }
+
+        Connections {
+            target: window.appState.mapMarks
+
+            function onFlyRequested(to: geoPoint) {
+                flight.stop();
+                flightCenter.from = mapView.map.center;
+                flightCenter.to = QtPositioning.coordinate(to.lat, to.lon);
+                flightZoom.from = mapView.map.zoomLevel;
+                flightZoom.to = Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoom + 1);
+                flight.start();
+            }
         }
 
         // The basemap MapSettings names, once the plugin has listed its map
