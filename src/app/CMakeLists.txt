@@ -38,6 +38,7 @@ mov_add_module(
         notification_list_model.cpp
         provider_layer.cpp
         qt_keychain.cpp
+        query.cpp
         refresh_toasts.cpp
         secret_store.cpp
         selection.cpp
@@ -51,6 +52,7 @@ mov_add_module(
         to_message.cpp
         usgs_key.cpp
         view_box.cpp
+        zone_source.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
         include/mov/app/app_state.hpp
@@ -61,6 +63,7 @@ mov_add_module(
         include/mov/app/map_camera.hpp
         include/mov/app/map_settings.hpp
         include/mov/app/notification_list_model.hpp
+        include/mov/app/query.hpp
         include/mov/app/selection.hpp
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp

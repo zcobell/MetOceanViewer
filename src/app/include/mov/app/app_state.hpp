@@ -13,6 +13,7 @@
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
@@ -20,6 +21,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/app/zone_source.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 
@@ -31,6 +33,8 @@ namespace mov::app {
 struct AppStateServices {
   Clock& clock;
   TimerSource& timer_source;
+  /// The platform's time zones, for the Query tab.
+  const ZoneSource& zones;
   /// What the startup read of the settings file found, told in a toast.
   const SettingsReport& settings_report;
   /// The user's settings, read and written through the store.
@@ -67,6 +71,7 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::MapCamera* mapCamera READ mapCamera CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapSettings* mapSettings READ mapSettings CONSTANT FINAL)
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
+  Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
 
@@ -88,6 +93,7 @@ class AppState : public QObject {
   [[nodiscard]] MapCamera* mapCamera() noexcept { return &map_camera_; }
   [[nodiscard]] MapSettings* mapSettings() noexcept { return &map_settings_; }
   [[nodiscard]] Selection* selection() noexcept { return &selection_; }
+  [[nodiscard]] Query* query() noexcept { return &query_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
@@ -104,6 +110,7 @@ class AppState : public QObject {
   MapCamera map_camera_;
   MapSettings map_settings_;
   Selection selection_;
+  Query query_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
 };

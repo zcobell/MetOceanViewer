@@ -56,6 +56,10 @@ SettingsWriter::SettingsWriter(SettingsStore& store, TimerSource& timers,
                    &SettingsWriter::on_changed);
 }
 
+// shut_down serializes the settings and posts the last write, which
+// allocates: an allocation failure at shutdown ends the process, which is
+// acceptable there (nothing is left to save it for).
+// NOLINTNEXTLINE(bugprone-exception-escape)
 SettingsWriter::~SettingsWriter() { shut_down(); }
 
 void SettingsWriter::shut_down() {

@@ -20,6 +20,7 @@ mov_add_test(
         test_message.cpp
         test_netcdf_queue.cpp
         test_notification_list_model.cpp
+        test_query.cpp
         test_refresh_toasts.cpp
         test_secret_store.cpp
         test_selection.cpp

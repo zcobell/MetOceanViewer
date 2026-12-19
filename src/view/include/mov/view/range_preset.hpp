@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include "mov/core/enum_table.hpp"
@@ -86,6 +88,33 @@ static_assert(range_preset_table.size() == every_range_preset.size() and
     return std::nullopt;
   }
   return row->preset;
+}
+
+/// The range menu's last row, after the presets: a fixed range
+/// (core::Between) the user sets with a start and an end.
+inline constexpr std::string_view custom_range_label = "Custom";
+inline constexpr std::size_t custom_range_row = range_preset_table.size();
+
+/// The range menu's labels: the presets', then Custom.
+inline constexpr auto range_menu_labels = [] {
+  std::array<std::string_view, range_preset_table.size() + 1> labels{};
+  std::ranges::copy(
+      range_preset_table | std::views::transform(&RangePresetInfo::label),
+      labels.begin());
+  labels[custom_range_row] = custom_range_label;
+  return labels;
+}();
+
+/// The range menu's row of a query range: its preset's row (the preset's
+/// enumerator), else the Custom row (a Between, or a Latest of a span no
+/// preset has).
+[[nodiscard]] constexpr std::size_t range_row(
+    const core::QueryRange& range) noexcept {
+  return preset_of(range)
+      .transform([](RangePreset p) {
+        return static_cast<std::size_t>(std::to_underlying(p));
+      })
+      .value_or(custom_range_row);
 }
 
 }  // namespace mov::view

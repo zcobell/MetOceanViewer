@@ -27,6 +27,7 @@
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
+#include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -51,6 +52,7 @@ struct Layer {
 TEST_CASE("StationMapStyle stacks the layers in view's draw order",
           "[station-style]") {
   mov::test::ManualTime time{start};
+  const mov::test::FakeZones zones{{"UTC"}};
   const mov::test::ScratchDir dir;
   const mov::app::SettingsReport report{};
   mov::app::SettingsStore store{mov::view::UserSettings{}};
@@ -64,6 +66,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
+                            .zones = zones,
                             .settings_report = report,
                             .settings_store = store,
                             .settings_writer = writer,
