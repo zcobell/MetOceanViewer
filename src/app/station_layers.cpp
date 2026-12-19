@@ -55,6 +55,7 @@ void StationLayers::install(SharedLayer<P> layer) {
   std::get<SharedLayer<P>>(layers_) = std::move(layer);
   recount_one<P>();
   rows_.update(shown_, counts_);
+  Q_EMIT countsChanged();
   Q_EMIT installed(P::source);
   if constexpr (std::same_as<P, Coops>) {
     Q_EMIT coopsInstalled();
@@ -105,6 +106,17 @@ void StationLayers::recount_one() {
 void StationLayers::recount() {
   view::for_each_catalog_provider([this]<class P>() { recount_one<P>(); });
   rows_.update(shown_, counts_);
+  Q_EMIT countsChanged();
+}
+
+std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {
+  std::optional<std::uint32_t> sum;
+  for (const std::optional<view::InViewCounts>& counts : counts_) {
+    if (counts) {
+      sum = sum.value_or(0) + counts->drawn;
+    }
+  }
+  return sum;
 }
 
 QString StationLayers::coopsGeoJson() const {

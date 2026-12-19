@@ -187,8 +187,15 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   CHECK(not layers.coopsGeoJson().isEmpty());
   // No view yet: no counts.
   CHECK(not layers.counts<Coops>().has_value());
+  CHECK(not layers.drawn_in_view().has_value());
+  int counts_changed = 0;
+  QObject::connect(&layers, &StationLayers::countsChanged, &layers,
+                   [&] { ++counts_changed; });
 
   layers.set_count_box(gulf());
+  CHECK(counts_changed == 1);
+  // CO-OPS's 2 and NDBC's 2; USGS's is unknown.
+  CHECK(layers.drawn_in_view() == 4U);
   const mov::view::InViewCounts counts = known_counts<Coops>(layers);
   CHECK(counts.of(ST::coops_water_level) == 2);
   CHECK(counts.of(ST::coops_met) == 1);

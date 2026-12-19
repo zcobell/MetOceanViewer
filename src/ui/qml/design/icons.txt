@@ -58,8 +58,9 @@ info
 warning
 error
 
-# Map controls: basemap picker, zoom out (zoom in is `add`)
+# Map controls: basemap picker, reset view, zoom out (zoom in is `add`)
 layers
+recenter
 remove
 
 # Map markers: the providers' glyphs, drawn as sprites (CO-OPS, USGS, NDBC)

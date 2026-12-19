@@ -19,6 +19,7 @@ Item {
     readonly property StationLayers stationLayers: probe.appState.stationLayers
     readonly property StationTypeListModel networkRows: probe.stationLayers.rows
     readonly property MapCamera mapCamera: probe.appState.mapCamera
+    readonly property MapScale mapScale: probe.appState.mapScale
     readonly property MapSettings mapSettings: probe.appState.mapSettings
     readonly property int basemap: probe.mapSettings.mapTypeIndex
     readonly property Selection selection: probe.appState.selection

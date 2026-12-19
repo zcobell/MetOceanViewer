@@ -15,11 +15,13 @@
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/time.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/map_view.hpp"
+#include "mov/view/settings.hpp"
 
 namespace mov::test::app {
 
@@ -54,7 +56,8 @@ struct PointerRig {
 
   ManualTime time{core::Time{std::chrono::sys_days{
       std::chrono::year{2026} / std::chrono::December / 15}}};
-  mov::app::MapCamera camera{time};
+  mov::app::SettingsStore settings{view::UserSettings{}};
+  mov::app::MapCamera camera{time, settings};
   mov::app::StationLayers layers;
   mov::app::Selection selection;
   mov::app::MapPointer pointer{camera, layers, selection};

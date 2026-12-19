@@ -3,8 +3,10 @@
 
 #include "mov/app/map_marks.hpp"
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
+#include <cstddef>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -18,6 +20,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/map_description.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -80,6 +83,8 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::update);
   QObject::connect(&layers_, &StationLayers::installed, this,
                    &MapMarks::update);
+  QObject::connect(&layers_, &StationLayers::countsChanged, this,
+                   &MapMarks::update);
   // Selection::select emits changed() before revealRequested(), and both
   // connections are direct, so update() has already made selected_ the
   // revealed station's mark. A station in no installed catalog has no mark,
@@ -112,6 +117,17 @@ void MapMarks::update() {
   if (hovered != hovered_) {
     hovered_ = std::move(hovered);
     Q_EMIT hoveredChanged();
+  }
+  const QByteArray name = selected_.name.toUtf8();
+  QString description = to_qstring(view::map_description(
+      layers_.drawn_in_view(),
+      selected_.shown
+          ? std::optional{std::string_view{
+                name.constData(), static_cast<std::size_t>(name.size())}}
+          : std::nullopt));
+  if (description != map_description_) {
+    map_description_ = std::move(description);
+    Q_EMIT mapDescriptionChanged();
   }
 }
 

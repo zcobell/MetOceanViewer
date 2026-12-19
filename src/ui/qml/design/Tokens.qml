@@ -209,9 +209,12 @@ QtObject {
     readonly property int statTileHeight: 76
     readonly property int progressBarHeight: 6
     readonly property int chartHeight: 160
-    // The map controls' column at the right edge (G7c; the A2 mockup's
-    // 44 px): the toasts stay clear of it.
-    readonly property int mapControlsWidth: 44
+    // The map controls' column at the right edge (MapControls.qml): an
+    // icon button on a card padded by space1. The toasts stay clear of it.
+    readonly property int mapControlsWidth: tokens.controlHeight + 2 * tokens.space1
+    // The scale bar left of the controls (ScaleBar.qml): a 144 px room for
+    // the bar, padded by space1. The toasts stay clear of it too.
+    readonly property int mapScaleWidth: 144 + 2 * tokens.space1
     // The station search field at its widest.
     readonly property int searchFieldMaxWidth: 440
     // The first-run card.

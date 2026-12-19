@@ -18,7 +18,7 @@ import MetOceanViewer.Design
 //   with the DetailsPanel in its content slot; the frame has the station's
 //   header and Close, the Shell caps its height.
 // - Bottom center: the toasts (ToastArea), each capped clear of the map's
-//   bottom-right corner (decision 100), and above them the first-run card
+//   bottom-right corner, its controls and scale bar (decision 100), and above them the first-run card
 //   (FirstRunCard) until it is dismissed; Help's "Show welcome card" shows
 //   it again. It stays clear of the side panel and of Details: while
 //   Details leaves it no room, it hides (it is not dismissed) until Details
@@ -294,9 +294,9 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: shell.mapBottomInset + Tokens.space2
-        // Centered and clear of the map controls' column at the right edge
-        // on both sides.
-        maximumToastWidth: shell.width - 2 * (Tokens.space4 + Tokens.mapControlsWidth + Tokens.space2)
+        // Centered and clear, on both sides, of the map controls' column
+        // and the scale bar beside it at the bottom right (Main.qml).
+        maximumToastWidth: shell.width - 2 * (Tokens.space4 + Tokens.mapControlsWidth + Tokens.space3 + Tokens.mapScaleWidth + Tokens.space2)
         notifications: shell.appState.notifications
         focusFallback: shell.focusFallback
     }

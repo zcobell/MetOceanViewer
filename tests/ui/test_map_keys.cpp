@@ -1,0 +1,362 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The map's keys, Reset, the scale bar and the remembered camera on the
+// real map (label gui; docs/gui-design.md §4.10, §5.6): the arrows pan a
+// quarter of the view, + and - zoom, a key with Ctrl is left alone, Home
+// and the Reset button fly home, a click gives the map the focus (not one
+// on the search field or a panel), the keyboard focus shows a ring, the
+// scale bar follows the zoom and the units, and the map opens where it
+// last settled. No network: local basemaps, no catalogs.
+
+#include <QCoreApplication>
+#include <QEvent>
+#include <QGeoCoordinate>
+#include <QKeyEvent>
+#include <QMetaObject>
+#include <QMouseEvent>
+#include <QObject>
+#include <QPointF>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QString>
+#include <QStringList>
+#include <QUrl>
+#include <QVariant>
+#include <QVariantMap>
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+
+#include "maplibre_provider.hpp"
+#include "mov/app/app_services.hpp"
+#include "mov/app/app_state.hpp"
+#include "mov/app/map_camera.hpp"
+#include "mov/app/map_scale.hpp"
+#include "mov/app/query.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/mercator.hpp"
+#include "mov/test/fixture.hpp"
+#include "mov/test/qml_warnings.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "mov/ui/application.hpp"
+#include "mov/view/basemap.hpp"
+
+using namespace std::chrono_literals;
+
+namespace {
+
+[[nodiscard]] QString fixture_url(const char* name) {
+  return QUrl::fromLocalFile(QString::fromStdString(
+                                 mov::test::fixture(std::string{"ui/"} + name)
+                                     .generic_string()))
+      .toString();
+}
+
+/// The main window in `dir` (its settings file is dir/settings.ini) on the
+/// local basemaps, its map ready, the first-run card dismissed.
+class KeysRig {
+ public:
+  explicit KeysRig(const std::filesystem::path& dir)
+      : root_{mov::app::AppServicesOptions::in_directory(dir)},
+        warnings_{root_.engine()} {
+    const QStringList styles{fixture_url("basemap-light-style.json"),
+                             fixture_url("basemap-dark-style.json"),
+                             fixture_url("basemap-liberty-style.json")};
+    REQUIRE(styles.size() ==
+            static_cast<qsizetype>(mov::view::every_basemap.size()));
+    const auto loaded = root_.load_main_window(
+        QVariantMap{{QStringLiteral("basemapStyles"), styles}});
+    INFO((loaded ? QString{} : loaded.error()).toStdString());
+    REQUIRE(loaded.has_value());
+    window_ = *loaded;
+    REQUIRE(
+        mov::test::drive_until([this] { return window_->isExposed(); }, 5s));
+    root_.state().firstRun()->dismiss();
+    map_view_ = window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
+    REQUIRE(map_view_ != nullptr);
+    map_ = map_view_->property("map").value<QQuickItem*>();
+    REQUIRE(map_ != nullptr);
+    REQUIRE(mov::test::drive_until(
+        [this] { return map_->property("mapReady").toBool(); }, 30s));
+  }
+
+  [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
+  [[nodiscard]] QQuickWindow& window() { return *window_; }
+  [[nodiscard]] QQuickItem& map_view() { return *map_view_; }
+  [[nodiscard]] QQuickItem& item(const char* name) {
+    auto* const found =
+        window_->findChild<QQuickItem*>(QString::fromLatin1(name));
+    INFO("item " << name);
+    REQUIRE(found != nullptr);
+    return *found;
+  }
+
+  [[nodiscard]] QGeoCoordinate center() const {
+    return map_->property("center").value<QGeoCoordinate>();
+  }
+  [[nodiscard]] double zoom() const {
+    return map_->property("zoomLevel").toDouble();
+  }
+  void look_at(const QGeoCoordinate& where, double zoom_level) {
+    REQUIRE(map_->setProperty("zoomLevel", zoom_level));
+    REQUIRE(map_->setProperty("center", QVariant::fromValue(where)));
+  }
+  /// The coordinate at `point` of the map, in its pixels.
+  [[nodiscard]] QGeoCoordinate coordinate_at(QPointF point) {
+    QGeoCoordinate at;
+    REQUIRE(QMetaObject::invokeMethod(
+        map_, "toCoordinate", Q_RETURN_ARG(QGeoCoordinate, at),
+        Q_ARG(QPointF, point), Q_ARG(bool, false)));
+    return at;
+  }
+  [[nodiscard]] QPointF middle() const {
+    return {map_->width() / 2, map_->height() / 2};
+  }
+
+  /// A press and release of `key`, as the platform sends them.
+  void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+    for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+      QKeyEvent event{type, key, modifiers};
+      QCoreApplication::sendEvent(window_, &event);
+    }
+  }
+  /// A left click at `where` of the window, after a move there: without
+  /// the move, the map's DragHandler may take the press from a button
+  /// over the map (the device's point keeps its last position).
+  void click_at(QPointF where) {
+    for (const auto& [type, buttons] :
+         {std::pair{QEvent::MouseMove, Qt::MouseButtons{}},
+          std::pair{QEvent::MouseButtonPress, Qt::MouseButtons{Qt::LeftButton}},
+          std::pair{QEvent::MouseButtonRelease, Qt::MouseButtons{}}}) {
+      QMouseEvent event(
+          type, where, where, window_->mapToGlobal(where),
+          type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, buttons,
+          Qt::NoModifier);
+      event.setTimestamp(++timestamp_);
+      QCoreApplication::sendEvent(window_, &event);
+    }
+  }
+
+  /// Waits until the map is at `where` and `zoom_level` (the Reset's
+  /// flight takes Tokens.durationLong).
+  [[nodiscard]] bool wait_for_view(const QGeoCoordinate& where,
+                                   double zoom_level) const {
+    return mov::test::drive_until(
+        [&] {
+          return center().distanceTo(where) < 1.0 and
+                 std::abs(zoom() - zoom_level) < 1e-6;
+        },
+        5s);
+  }
+
+ private:
+  mov::ui::CompositionRoot root_;
+  mov::test::QmlWarnings warnings_;
+  QQuickWindow* window_ = nullptr;
+  QQuickItem* map_view_ = nullptr;
+  QQuickItem* map_ = nullptr;
+  quint64 timestamp_ = 1000;
+};
+
+const QGeoCoordinate home{34.0, -83.5};
+constexpr double home_zoom = 5.1;
+const QGeoCoordinate pensacola{30.4044, -87.2112};
+
+/// The middle of `item`, in the window's pixels.
+QPointF centre_of(const QQuickItem& item) {
+  return item.mapToScene({item.width() / 2, item.height() / 2});
+}
+
+/// Whether the window's focus is `item` or inside it.
+bool focus_within(const QQuickWindow& window, const QQuickItem& item) {
+  for (const QQuickItem* at = window.activeFocusItem(); at != nullptr;
+       at = at->parentItem()) {
+    if (at == &item) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// The ground meters per pixel the scale bar shows: its distance over its
+/// length.
+double bar_meters_per_pixel(const mov::app::MapScale& scale) {
+  static const QRegularExpression pattern{QStringLiteral(R"(^(\d+) (km|m)$)")};
+  const auto match = pattern.match(scale.label());
+  INFO(scale.label().toStdString());
+  REQUIRE(match.hasMatch());
+  const double unit = match.captured(2) == QStringLiteral("km") ? 1000.0 : 1.0;
+  REQUIRE(scale.barWidth() > 0.0);
+  return match.captured(1).toDouble() * unit / scale.barWidth();
+}
+
+}  // namespace
+
+TEST_CASE("The map's keys pan, zoom and reset it", "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  // A first run opens on the home view.
+  CHECK(rig.center().distanceTo(home) < 1.0);
+  CHECK(rig.zoom() == Catch::Approx(home_zoom));
+  rig.map_view().forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(rig.map_view().hasActiveFocus());
+  // Keyboard focus shows the ring.
+  CHECK(rig.item("mapFocusRing").isVisible());
+
+  // The arrows: the view moves a quarter of its width or height.
+  const QPointF middle = rig.middle();
+  const QGeoCoordinate east =
+      rig.coordinate_at({middle.x() + rig.map_view().width() / 4, middle.y()});
+  rig.press(Qt::Key_Right);
+  CHECK(rig.center().longitude() ==
+        Catch::Approx(east.longitude()).margin(0.01));
+  CHECK(rig.center().latitude() == Catch::Approx(home.latitude()).margin(0.01));
+  rig.press(Qt::Key_Left);
+  CHECK(rig.center().distanceTo(home) < 500.0);
+  const QGeoCoordinate north =
+      rig.coordinate_at({middle.x(), middle.y() - rig.map_view().height() / 4});
+  rig.press(Qt::Key_Up);
+  CHECK(rig.center().latitude() ==
+        Catch::Approx(north.latitude()).margin(0.01));
+  rig.press(Qt::Key_Down);
+  CHECK(rig.center().distanceTo(home) < 500.0);
+
+  // + (also = unshifted, and the keypad's), and -.
+  rig.press(Qt::Key_Plus, Qt::ShiftModifier);
+  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+  rig.press(Qt::Key_Equal);
+  CHECK(rig.zoom() == Catch::Approx(home_zoom + 2));
+  rig.press(Qt::Key_Minus, Qt::KeypadModifier);
+  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+  // A key with Ctrl is a shortcut's: the map leaves it.
+  rig.press(Qt::Key_Minus, Qt::ControlModifier);
+  rig.press(Qt::Key_Right, Qt::ControlModifier);
+  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+  CHECK(rig.center().distanceTo(home) < 500.0);
+
+  // Home flies back to the home view.
+  rig.look_at(pensacola, 9);
+  rig.press(Qt::Key_Home);
+  CHECK(rig.wait_for_view(home, home_zoom));
+}
+
+TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  rig.click_at(centre_of(rig.item("zoomInButton")));
+  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+  rig.click_at(centre_of(rig.item("zoomOutButton")));
+  rig.click_at(centre_of(rig.item("zoomOutButton")));
+  CHECK(rig.zoom() == Catch::Approx(home_zoom - 1));
+
+  rig.look_at(pensacola, 9);
+  rig.click_at(centre_of(rig.item("resetViewButton")));
+  CHECK(rig.wait_for_view(home, home_zoom));
+
+  // A click on the map gives it the focus (its keys work then).
+  REQUIRE_FALSE(rig.map_view().hasActiveFocus());
+  rig.click_at(rig.map_view().mapToScene(rig.middle()));
+  CHECK(rig.map_view().hasActiveFocus());
+  // No ring for a click's focus, as on a control.
+  CHECK(not rig.item("mapFocusRing").isVisible());
+  rig.press(Qt::Key_Equal);
+  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+
+  // The controls stay below what Details may cover (§5.6).
+  const QQuickItem& controls = rig.item("mapControls");
+  const double top = controls.mapToScene({0, 0}).y();
+  CHECK(top >= rig.window().height() - 240.0);  // Tokens.detailsBottomClearance
+}
+
+TEST_CASE("A click on the search field or a panel keeps the focus off the map",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const QQuickItem& search = rig.item("searchField");
+  rig.click_at(centre_of(search));
+  CHECK(focus_within(rig.window(), search));
+  CHECK(not rig.map_view().hasActiveFocus());
+  // An arrow moves the caret, not the map.
+  const QGeoCoordinate before = rig.center();
+  rig.press(Qt::Key_Right);
+  CHECK(rig.center().distanceTo(before) < 1.0);
+
+  // A press on the side panel's card, in its padding.
+  const QQuickItem& panel = rig.item("sidePanel");
+  rig.click_at(panel.mapToScene({4, panel.height() - 4}));
+  CHECK(not rig.map_view().hasActiveFocus());
+  CHECK(focus_within(rig.window(), search));
+}
+
+TEST_CASE("The scale bar follows the zoom and the units", "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const mov::app::MapScale& scale = *rig.state().mapScale();
+  REQUIRE(mov::test::drive_until([&scale] { return scale.shown(); }, 5s));
+  const int room = rig.item("scaleBar").property("room").toInt();
+  CHECK(scale.barWidth() <= room);
+  CHECK(scale.barWidth() > room / 2.5);
+
+  // Several zooms at Pensacola: one zoom level more halves the meters a
+  // pixel shows; the distance stays round. Within 3 %: the bar's row lies
+  // about a degree south of the center at zoom level 8, and nearer it
+  // deeper in, where a pixel spans a little more ground.
+  rig.look_at(pensacola, 8);
+  const double at_8 = bar_meters_per_pixel(scale);
+  for (const double zoom : {9.0, 12.0, 16.0}) {
+    INFO("zoom level " << zoom);
+    rig.look_at(pensacola, zoom);
+    CHECK(bar_meters_per_pixel(scale) ==
+          Catch::Approx(at_8 / std::exp2(zoom - 8)).epsilon(0.03));
+    CHECK(scale.barWidth() <= room);
+    CHECK(scale.barWidth() > room / 2.5);
+  }
+  // Below 1 km: meters.
+  rig.look_at(pensacola, 16);
+  CHECK(scale.label().endsWith(QStringLiteral(" m")));
+
+  // English units: feet here, miles at zoom 8.
+  rig.state().query()->chooseUnits(1);
+  CHECK(scale.label().endsWith(QStringLiteral(" ft")));
+  rig.look_at(pensacola, 8);
+  CHECK(scale.label().endsWith(QStringLiteral(" mi")));
+}
+
+TEST_CASE("The map opens where it last settled", "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  {
+    KeysRig rig{dir.path()};
+    rig.look_at(pensacola, 9);
+    // Remembered once the view settles there.
+    const mov::core::MercatorPoint there =
+        mov::core::to_mercator(*mov::core::Location::make(
+            {.lat = pensacola.latitude(), .lon = pensacola.longitude()}));
+    CHECK(mov::test::drive_until(
+        [&rig, &there] {
+          const auto& settled = rig.state().mapCamera()->settled_view();
+          return settled.has_value() and
+                 std::abs(settled->view.center_x - there.x()) < 1e-6 and
+                 std::abs(settled->view.center_y - there.y()) < 1e-6;
+        },
+        5s));
+  }
+  // The composition wrote the settings file as it shut down.
+  KeysRig next{dir.path()};
+  CHECK(next.center().distanceTo(pensacola) < 1.0);
+  CHECK(next.zoom() == Catch::Approx(9.0));
+  CHECK(next.state().mapCamera()->startZoomLevel() == 9.0);
+}
