@@ -69,7 +69,8 @@ TEST_CASE("dismissing the first-run card is stored in the settings",
 TEST_CASE("a dismissal read from the settings keeps the card hidden",
           "[app][first_run]") {
   SettingsStore store{UserSettings{
-      .preferences = {}, .remembered = {.first_run_dismissed = true}}};
+      .preferences = {}, .remembered = {
+          .first_run_dismissed = true, .favorites = {}, .recents = {}}}};
   const FirstRun first_run{store};
   CHECK_FALSE(first_run.shown());
 }

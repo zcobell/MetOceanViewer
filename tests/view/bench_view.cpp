@@ -3,24 +3,31 @@
 
 // Hidden benchmarks ([.][benchmark]; docs/gui-design.md section 8): a
 // payload build per station snapshot (the GeoJSON, the index and the
-// tables, on the pool at startup and after each refresh), and a pick over
-// the three provider layers at the snapshots' sizes. Run in a Release build:
+// tables, on the pool at startup and after each refresh), a pick over
+// the three provider layers at the snapshots' sizes, and a search at 40,000
+// keys (section 4.8). Run in a Release build:
 //
 //   build/release/tests/view/mov_view_tests "[benchmark]"
 
+#include <algorithm>
 #include <array>
 #include <catch2/benchmark/catch_benchmark.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <filesystem>
+#include <iterator>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
+#include "mov/core/ascii.hpp"
+#include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/pick.hpp"
+#include "mov/view/search.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/station_payload.hpp"
 #include "mov/view/type_visibility.hpp"
@@ -59,7 +66,57 @@ std::array<view::PickLayer, 4> provider_layers(
           layer(coops, view::CatalogLayer::coops_predictions)};
 }
 
+/// The snapshots' stations as search entries, folded to ASCII lower case
+/// (app folds with Qt; the names are ASCII in all but a few), repeated
+/// until there are `count`.
+std::vector<view::SearchEntry> search_entries(std::size_t count) {
+  const auto lower = [](std::string_view text) {
+    std::string out{text};
+    std::ranges::transform(out, out.begin(), core::ascii::to_lower);
+    return out;
+  };
+  std::vector<view::SearchEntry> one_round;
+  for (const char* provider : {"noaa_coops", "usgs", "ndbc"}) {
+    std::visit(
+        [&](const auto& catalog) {
+          for (const auto& e : catalog.entries()) {
+            one_round.push_back(view::SearchEntry{
+                .ref = view::CatalogRef{e.station.id},
+                .id = lower(e.station.id.value()),
+                .id_alias = {},
+                .name = lower(e.station.name.view()),
+                .location = e.station.location});
+          }
+        },
+        snapshot(provider));
+  }
+  std::vector<view::SearchEntry> entries;
+  entries.reserve(count);
+  while (entries.size() < count) {
+    const std::size_t take = std::min(count - entries.size(), one_round.size());
+    entries.insert(entries.end(), one_round.begin(),
+                   std::next(one_round.begin(),
+                             static_cast<std::ptrdiff_t>(take)));
+  }
+  return entries;
+}
+
 }  // namespace
+
+TEST_CASE("a station search at 40000 keys", "[.][benchmark][view]") {
+  constexpr std::size_t keys = 40'000;
+  const view::SearchIndex index{search_entries(keys)};
+  const std::array<const view::SearchIndex*, 1> indexes{&index};
+  const std::optional<core::Location> center =
+      *core::Location::make({.lat = 30.4, .lon = -88.0});
+  // The worst case first: one letter matches most names.
+  for (const char* query : {"a", "e", "grand", "river", "8761724", "zzqx"}) {
+    BENCHMARK(std::string{"search \""} + query + "\" over " +
+              std::to_string(keys)) {
+      return view::search(query, indexes, center);
+    };
+  }
+}
 
 TEST_CASE("payload builds per station snapshot", "[.][benchmark][view]") {
   for (const char* provider : {"noaa_coops", "usgs", "ndbc"}) {

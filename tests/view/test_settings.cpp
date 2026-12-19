@@ -9,6 +9,7 @@
 
 #include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -19,6 +20,7 @@
 
 #include "mov/core/unit_system.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
 
 namespace {
@@ -213,7 +215,9 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
                                   .display = display,
                                   .basemap = basemap,
                                   .tile_cache = *cache},
-                  .remembered = {.first_run_dismissed = dismissed}};
+                  .remembered = {.first_run_dismissed = dismissed,
+                                 .favorites = {},
+                                 .recents = {}}};
               const ParsedSettings back =
                   parse_user_settings(serialize_user_settings(settings));
               CHECK(back.settings == settings);
@@ -229,8 +233,10 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
 TEST_CASE("the first-run card's dismissal is remembered under state/",
           "[view][settings]") {
   CHECK_FALSE(UserSettings{}.remembered.first_run_dismissed);
-  const UserSettings dismissed{.preferences = {},
-                               .remembered = {.first_run_dismissed = true}};
+  const UserSettings dismissed{
+      .preferences = {},
+      .remembered = {
+          .first_run_dismissed = true, .favorites = {}, .recents = {}}};
   const SettingsEntries entries = serialize_user_settings(dismissed);
   const auto stored = entries.find("state/firstRunDismissed");
   REQUIRE(stored != entries.end());
@@ -265,7 +271,9 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"defaults/units", "metric"},
                         {"map/basemap", "followTheme"},
                         {"map/tileCacheMiB", "1024"},
+                        {"state/favorites", ""},
                         {"state/firstRunDismissed", "false"},
+                        {"state/recents", ""},
                         {"updates/enabled", "true"}});
   CHECK(parse_user_settings({{"defaults/units", "english"}})
             .settings.preferences.display.units == UnitSystem::english);
@@ -384,4 +392,104 @@ TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {
   CHECK(text.settings.preferences.tile_cache.mib() == 1024);
   CHECK(text.problems == std::vector{rejected("map/tileCacheMiB", "2 GiB",
                                               ValueFault::unreadable)});
+}
+
+namespace {
+
+SavedStation saved(std::string_view text) {
+  auto station = parse_saved_station(text);
+  REQUIRE(station.has_value());
+  return *std::move(station);
+}
+
+/// `n` distinct CO-OPS stations, 1000000 upwards.
+std::vector<SavedStation> coops_stations(std::size_t n) {
+  std::vector<SavedStation> out;
+  for (std::size_t i = 0; i < n; ++i) {
+    out.push_back(saved("noaa_coops:" + std::to_string(1'000'000 + i)));
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("favorites and recents round-trip in their order",
+          "[view][settings][favorites]") {
+  const std::vector<SavedStation> favorites{
+      saved("usgs:USGS-01646500"), saved("noaa_coops:8761724"),
+      saved("ndbc:42001")};
+  const std::vector<SavedStation> recents{saved("ndbc:BURL1"),
+                                          saved("noaa_coops:8735180")};
+  UserSettings settings;
+  settings.remembered.favorites = favorites;
+  settings.remembered.recents = recents;
+  const SettingsEntries entries = serialize_user_settings(settings);
+  CHECK(entries.at("state/favorites") ==
+        "usgs:USGS-01646500,noaa_coops:8761724,ndbc:42001");
+  CHECK(entries.at("state/recents") == "ndbc:BURL1,noaa_coops:8735180");
+  const ParsedSettings back = parse_user_settings(entries);
+  CHECK(back.settings == settings);
+  CHECK(back.problems.empty());
+}
+
+TEST_CASE("a favorite that does not parse is dropped with one problem",
+          "[view][settings][favorites]") {
+  // Two bad entries among good ones: the good ones stay, in order, and one
+  // problem names both bad ones.
+  const ParsedSettings parsed = parse_user_settings(
+      {{"state/favorites",
+        "noaa_coops:8761724,harmonics:x,ndbc:42001, ,coops:123,usgs:01646500"}});
+  CHECK(parsed.settings.remembered.favorites ==
+        std::vector{saved("noaa_coops:8761724"), saved("ndbc:42001")});
+  CHECK(parsed.problems ==
+        std::vector{rejected("state/favorites",
+                             "harmonics:x,coops:123,usgs:01646500",
+                             ValueFault::unreadable)});
+}
+
+TEST_CASE("a recent that does not parse is dropped with one problem",
+          "[view][settings][recents]") {
+  const ParsedSettings parsed =
+      parse_user_settings({{"state/recents", "ndbc:42001,8761724"}});
+  CHECK(parsed.settings.remembered.recents == std::vector{saved("ndbc:42001")});
+  CHECK(parsed.problems == std::vector{rejected("state/recents", "8761724",
+                                                ValueFault::unreadable)});
+}
+
+TEST_CASE("favorites are capped at 500 and recents at 10",
+          "[view][settings][favorites][recents]") {
+  STATIC_REQUIRE(favorites_cap == 500);
+  STATIC_REQUIRE(recents_cap == 10);
+  const std::vector<SavedStation> many = coops_stations(favorites_cap + 3);
+  UserSettings settings;
+  settings.remembered.favorites = many;
+  settings.remembered.recents = many;
+  // Written: the first of each, up to the cap.
+  const ParsedSettings back =
+      parse_user_settings(serialize_user_settings(settings));
+  CHECK(back.settings.remembered.favorites ==
+        std::vector(many.begin(), many.begin() + favorites_cap));
+  CHECK(back.settings.remembered.recents ==
+        std::vector(many.begin(), many.begin() + recents_cap));
+  // Read: a longer list keeps its first entries, with no problem.
+  std::string text;
+  for (const SavedStation& station : many) {
+    text += text.empty() ? "" : ",";
+    text += format_saved_station(station);
+  }
+  const ParsedSettings read =
+      parse_user_settings({{"state/favorites", text}, {"state/recents", text}});
+  CHECK(read.settings.remembered.favorites.size() == favorites_cap);
+  CHECK(read.settings.remembered.recents ==
+        std::vector(many.begin(), many.begin() + recents_cap));
+  CHECK(read.problems.empty());
+}
+
+TEST_CASE("a repeated favorite is kept once, where it first stands",
+          "[view][settings][favorites]") {
+  const ParsedSettings parsed = parse_user_settings(
+      {{"state/favorites", "ndbc:42001,noaa_coops:8761724,ndbc:42001"}});
+  CHECK(parsed.settings.remembered.favorites ==
+        std::vector{saved("ndbc:42001"), saved("noaa_coops:8761724")});
+  CHECK(parsed.problems.empty());
 }

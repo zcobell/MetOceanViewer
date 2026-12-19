@@ -17,6 +17,8 @@ mov_add_module(
         pick.cpp
         project_payload.cpp
         query_state.cpp
+        saved_station.cpp
+        search.cpp
         series_display.cpp
         settings.cpp
         station_payload.cpp
