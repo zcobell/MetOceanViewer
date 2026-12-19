@@ -66,7 +66,7 @@ QString css(const QColor& color) {
       .arg(rgb.red())
       .arg(rgb.green())
       .arg(rgb.blue())
-      .arg(QString::number(rgb.alphaF(), 'g', 3));
+      .arg(QString::number(static_cast<double>(rgb.alphaF()), 'g', 3));
 }
 
 QJsonArray circle_radius_expression(view::MarkerKind kind) {

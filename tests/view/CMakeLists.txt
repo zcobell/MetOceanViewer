@@ -12,13 +12,17 @@ mov_add_test(
     mov_view_tests
     SOURCES
         test_camera_view.cpp
+        test_coops_choice.cpp
+        test_display.cpp
         test_frosting.cpp
         test_in_view.cpp
         test_pick.cpp
         test_project_payload.cpp
+        test_query_state.cpp
         test_settings.cpp
         test_station_payload.cpp
         test_station_ref.cpp
+        test_usgs_series_menu.cpp
         test_view_scale.cpp
         bench_view.cpp
     CONSTEXPR_SOURCES
@@ -30,6 +34,7 @@ mov_add_test(
         test_marker_constexpr.cpp
         test_network_rows_constexpr.cpp
         test_palette_constexpr.cpp
+        test_query_menus_constexpr.cpp
         test_range_preset_constexpr.cpp
         test_station_layer_constexpr.cpp
         test_type_visibility_constexpr.cpp

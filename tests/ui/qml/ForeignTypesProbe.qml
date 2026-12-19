@@ -24,6 +24,8 @@ Item {
     readonly property Selection selection: probe.appState.selection
     readonly property CatalogRefresher catalogRefresher: probe.appState.catalogRefresher
     readonly property bool selectionActive: probe.selection.active
+    readonly property Query query: probe.appState.query
+    readonly property list<string> rangeNames: probe.query.rangeNames
     readonly property bool refreshing: probe.catalogRefresher.refreshing
     readonly property FirstRun firstRun: probe.appState.firstRun
     readonly property bool firstRunShown: probe.firstRun.shown

@@ -27,6 +27,7 @@
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
+#include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -51,6 +52,7 @@ struct Layer {
 TEST_CASE("StationMapStyle stacks the layers in view's draw order",
           "[station-style]") {
   mov::test::ManualTime time{start};
+  const mov::test::FakeZones zones{{"UTC"}};
   const mov::test::ScratchDir dir;
   const mov::app::SettingsReport report{};
   mov::app::SettingsStore store{mov::view::UserSettings{}};
@@ -64,6 +66,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
+                            .zones = zones,
                             .settings_report = report,
                             .settings_store = store,
                             .settings_writer = writer,
@@ -72,7 +75,9 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .network = network,
                             .usgs_key_step = mov::app::no_usgs_key}};
   mov::test::QuickHarness harness;
-  const QObject& style = mov::test::require_loaded(harness.load(
+  // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
+  // the object lives in the harness, not in load()'s result.
+  const QObject* const style = &mov::test::require_loaded(harness.load(
       QStringLiteral("MetOceanViewer"), QStringLiteral("StationMapStyle"),
       {{QStringLiteral("stationLayers"),
         QVariant::fromValue(static_cast<QObject*>(state.stationLayers()))},
@@ -81,7 +86,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
        {QStringLiteral("devicePixelRatio"), 1.0}}));
 
   std::vector<Layer> declared;
-  for (QObject* child : style.children()) {
+  for (QObject* child : style->children()) {
     if (child->inherits("QMapLibre::LayerParameter")) {
       declared.push_back(
           {.id = child->property("styleId").toString().toStdString(),

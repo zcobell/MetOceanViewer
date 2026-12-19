@@ -259,6 +259,16 @@ constexpr bool one_to_one_at(Datum d) {
 template <Datum D>
 constexpr bool one_to_one_v = one_to_one_at(D);
 
+/// Whether takes_datum holds exactly for the water-level choices.
+constexpr bool takes_datum_of_every_choice() {
+  return std::ranges::all_of(every_choice(), [](const ProductChoice& c) {
+    const bool level = std::holds_alternative<coops::ObservedLevel>(c) or
+                       std::holds_alternative<coops::PredictedLevel>(c) or
+                       std::holds_alternative<coops::ObservedVsPredicted>(c);
+    return coops::takes_datum(c) == level;
+  });
+}
+
 }  // namespace
 
 TEST_CASE("query types are values", "[core][query][constexpr]") {
@@ -553,6 +563,11 @@ TEST_CASE("a product choice is one product at each datum",
   STATIC_REQUIRE([]<std::size_t... I>(std::index_sequence<I...>) {
     return (one_to_one_v<coops::every_datum[I]> and ...);
   }(std::make_index_sequence<coops::every_datum.size()>{}));
+}
+
+TEST_CASE("water-level choices take a datum, the others none",
+          "[core][query][constexpr]") {
+  STATIC_REQUIRE(takes_datum_of_every_choice());
 }
 
 TEST_CASE("the CO-OPS default query", "[core][query][constexpr]") {

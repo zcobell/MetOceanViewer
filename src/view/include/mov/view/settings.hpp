@@ -38,6 +38,7 @@
 
 #include "mov/view/basemap.hpp"
 #include "mov/view/color_scheme.hpp"
+#include "mov/view/display.hpp"
 
 namespace mov::view {
 
@@ -275,6 +276,11 @@ struct Preferences {
   /// `updates/enabled`: check for a new release (on from the first launch,
   /// decision 76).
   bool updates_enabled = true;
+  /// `defaults/units` (`metric`, `english`) and `defaults/displayZone`
+  /// (`System`, or a time zone id): the user's defaults, which seed each
+  /// session's units and display zone (decision 73; docs/gui-design.md
+  /// §4.7). Metric, in the system's zone.
+  DisplayChoice display{};
   /// `map/basemap`: the basemap the user picked for both themes, or none:
   /// the theme's (decision 61, resolve_basemap).
   std::optional<Basemap> basemap;

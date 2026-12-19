@@ -8,6 +8,7 @@
 #include <QMetaObject>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -27,6 +28,7 @@
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
+#include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -57,9 +59,11 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
       mov::providers::NetworkOptions{},
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::CatalogStore catalogs{network, dir / "stations"};
+  const mov::test::FakeZones zones{{"UTC"}};
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::app::AppState state{{.clock = time,
                             .timer_source = time,
+                            .zones = zones,
                             .settings_report = report,
                             .settings_store = store,
                             .settings_writer = writer,
@@ -89,6 +93,10 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   // Positron, the light theme's basemap, is map type 0.
   CHECK(probe.property("basemap").toInt() == 0);
   CHECK(probe.property("selection").value<QObject*>() == state.selection());
+  CHECK(probe.property("query").value<QObject*>() == state.query());
+  CHECK(probe.property("rangeNames").toStringList() ==
+        QStringList{QStringLiteral("24 h"), QStringLiteral("3 d"),
+                    QStringLiteral("5 d"), QStringLiteral("Custom")});
   CHECK(probe.property("catalogRefresher").value<QObject*>() ==
         state.catalogRefresher());
   CHECK(not probe.property("selectionActive").toBool());

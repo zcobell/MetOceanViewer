@@ -130,6 +130,12 @@ namespace mov::core::coops {
                     choice);
 }
 
+/// Whether `choice` takes a datum: whether product_of makes it water
+/// level. A met product and air gap take none.
+[[nodiscard]] constexpr bool takes_datum(const ProductChoice& choice) noexcept {
+  return std::holds_alternative<WaterLevel>(product_of(choice, Datum::stnd));
+}
+
 /// The Query tab's state for a CO-OPS station. The datum is a value of its
 /// own: it is kept while a met product or air gap is chosen, so choosing
 /// water level again brings it back.

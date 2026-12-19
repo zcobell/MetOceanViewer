@@ -9,6 +9,17 @@
 
 mov_add_module(
     view
-    SOURCES camera_view.cpp in_view.cpp pick.cpp project_payload.cpp settings.cpp station_payload.cpp view_scale.cpp
+    SOURCES
+        camera_view.cpp
+        coops_choice.cpp
+        display.cpp
+        in_view.cpp
+        pick.cpp
+        project_payload.cpp
+        query_state.cpp
+        settings.cpp
+        station_payload.cpp
+        usgs_series_menu.cpp
+        view_scale.cpp
     PUBLIC_LINK mov::core mov::io
 )

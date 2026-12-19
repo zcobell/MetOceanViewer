@@ -21,6 +21,8 @@ AppState::AppState(AppStateServices services)
       map_camera_{services.timer_source},
       map_settings_{services.settings_store, appearance_,
                     services.map_cache_dir},
+      query_{selection_, station_layers_, services.clock, services.zones,
+             services.settings_store.current().preferences.display},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{
