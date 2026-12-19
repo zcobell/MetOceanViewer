@@ -4,10 +4,11 @@
 // MapPointerArea.qml over the composition's MapPointer (docs/gui-design.md
 // §4.1, §5.3, §5.5): clicks and hovers sent to its window reach the
 // selection and the hover, where markers overlap too, and the pointing
-// hand shows over a station. No map: the camera is told the view the map
-// would report (mov/test/map_view.hpp), and the area stands where the map
-// would, so its pixels are the view's.
+// hand shows over a station; a card over a marker keeps them from it. No map:
+// the camera is told the view the map would report (mov/test/map_view.hpp), and
+// the area stands where the map would, so its pixels are the view's.
 
+#include <QByteArray>
 #include <QObject>
 #include <QPointF>
 #include <QString>
@@ -72,11 +73,37 @@ const mov::core::Location buoy = mov::test::location(30.4044, -87.20296);
 const mov::test::MapView view{
     .centre = pensacola, .zoom = 8, .width = 800, .height = 600};
 
-/// MapPointerArea in an 800 × 600 window over the composition's AppState,
-/// with the Gulf's CO-OPS stations and the buoy installed and the camera
-/// on `view`.
+/// MapPointerArea where Main.qml puts it, under the shell: with
+/// `withPanel`, a Card (what the shell's panels are) over Pensacola and the
+/// buoy, as a side panel or Details may lie over markers.
+const QByteArray area_under_panel = R"(
+import QtQuick
+import MetOceanViewer
+import MetOceanViewer.Design
+Item {
+    id: root
+    required property MapPointer mapPointer
+    property bool withPanel: false
+    MapPointerArea {
+        anchors.fill: parent
+        mapPointer: root.mapPointer
+    }
+    Card {
+        objectName: "panel"
+        visible: root.withPanel
+        x: 300
+        y: 200
+        width: 200
+        height: 200
+    }
+}
+)";
+
+/// The area in an 800 × 600 window over the composition's AppState, with
+/// the Gulf's CO-OPS stations and the buoy installed and the camera on
+/// `view`.
 struct AreaRig {
-  explicit AreaRig(const std::filesystem::path& dir)
+  explicit AreaRig(const std::filesystem::path& dir, bool with_panel = false)
       : root{mov::app::AppServicesOptions::in_directory(dir)} {
     mov::app::AppState& state = root.state();
     state.stationLayers()->install<Coops>(layer_of<Coops>(
@@ -85,10 +112,11 @@ struct AreaRig {
         "ndbc",
         R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.20296,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})")));
     state.mapCamera()->setView(view.box());
-    static_cast<void>(mov::test::require_loaded(harness.load(
-        QStringLiteral("MetOceanViewer"), QStringLiteral("MapPointerArea"),
+    static_cast<void>(mov::test::require_loaded(harness.load_source(
+        area_under_panel,
         {{QStringLiteral("mapPointer"),
           QVariant::fromValue(static_cast<QObject*>(state.mapPointer()))},
+         {QStringLiteral("withPanel"), with_panel},
          {QStringLiteral("width"), view.width},
          {QStringLiteral("height"), view.height}})));
     REQUIRE(harness.show());
@@ -162,4 +190,20 @@ TEST_CASE("the pointer over a marker hovers its station with a pointing hand",
   rig.harness.hover(QPointF{-1, -1});
   CHECK(not rig.hovered());
   CHECK(not rig.state().selection()->active());
+}
+
+TEST_CASE("a panel over a marker keeps clicks and hovers from it",
+          "[map-pointer]") {
+  const mov::test::ScratchDir dir;
+  AreaRig rig{dir.path(), true};
+
+  rig.harness.hover(beside(buoy, 3));
+  CHECK(not rig.hovered());
+  rig.harness.click(beside(buoy, 3));
+  CHECK(not rig.state().selection()->active());
+
+  // Beside the panel, the map still answers: Dauphin Island, west of it.
+  const mov::core::Location dauphin = mov::test::location(30.25, -88.075);
+  rig.harness.click(view.pixel_of(dauphin));
+  CHECK(rig.selected() == ref<Coops>("8735180"));
 }

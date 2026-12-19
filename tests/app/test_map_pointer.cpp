@@ -12,8 +12,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "map_pointer_rig.hpp"
+#include "mov/app/map_camera.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/test/map_view.hpp"
 
 namespace {
 
@@ -111,4 +113,36 @@ TEST_CASE("a hover makes the station under the pointer hovered",
   CHECK(changes == 5);
   // Hovering selects nothing.
   CHECK(not rig.selection.active());
+}
+
+TEST_CASE("the hover is picked again when the map changes under the pointer",
+          "[app][pointer]") {
+  PointerRig rig;
+  rig.show();
+  rig.pointer.hoverAt(beside(buoy, 3));
+  REQUIRE(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+
+  // The buoy's type hidden: its marker is gone from under the pointer,
+  // which is now 6 px from Pensacola's gauge, within the tolerance.
+  const mov::core::TypeSet shown = rig.layers.shown();
+  rig.layers.set_shown(shown - mov::core::TypeSet{ST::ndbc_buoy});
+  CHECK(rig.pointer.hovered() == ref<Coops>("8729840"));
+  rig.layers.set_shown(shown);
+  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+
+  // The map pans 40 px under the still pointer: once it settles, nothing
+  // is under it. Before, the hover is the last pick's.
+  mov::test::MapView moved = mov::test::app::gulf_view;
+  moved.centre =
+      mov::test::location(30.4044, -87.2112 + (40 * 360.0 / 131072.0));
+  rig.camera.setView(moved.box());
+  CHECK(rig.pointer.hovered() == ref<Ndbc>("PNSB1"));
+  rig.time.advance(mov::app::MapCamera::settle_delay);
+  CHECK(not rig.pointer.hovered());
+
+  // After the pointer left the map, nothing is picked again.
+  rig.pointer.hoverExited();
+  rig.camera.setView(mov::test::app::gulf_view.box());
+  rig.time.advance(mov::app::MapCamera::settle_delay);
+  CHECK(not rig.pointer.hovered());
 }

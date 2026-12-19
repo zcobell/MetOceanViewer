@@ -113,9 +113,8 @@ Basic.ApplicationWindow {
             mark: window.appState.mapMarks.selected
         }
 
-        // A selection made away from the map flies to the station (§5.5):
-        // 300 ms, and in to at least the zoom where the markers show their
-        // glyphs (style zoom 9; Qt Location's zoomLevel is one more).
+        // A selection made away from the map flies to the station (§5.5),
+        // in to at least the zoom where the markers show their glyphs.
         ParallelAnimation {
             id: flight
 
@@ -124,7 +123,7 @@ Basic.ApplicationWindow {
 
                 target: mapView.map
                 property: "center"
-                duration: 300
+                duration: Tokens.durationLong
                 easing.type: Easing.InOutQuad
             }
             NumberAnimation {
@@ -132,7 +131,7 @@ Basic.ApplicationWindow {
 
                 target: mapView.map
                 property: "zoomLevel"
-                duration: 300
+                duration: Tokens.durationLong
                 easing.type: Easing.InOutQuad
             }
         }
@@ -149,7 +148,7 @@ Basic.ApplicationWindow {
                 flightCenter.from = mapView.map.center;
                 flightCenter.to = QtPositioning.coordinate(to.lat, to.lon);
                 flightZoom.from = mapView.map.zoomLevel;
-                flightZoom.to = Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoom + 1);
+                flightZoom.to = Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel);
                 flight.start();
             }
         }

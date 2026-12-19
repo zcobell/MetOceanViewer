@@ -46,7 +46,7 @@ using PickLayer = std::variant<CatalogPickLayer, ProjectPickLayer>;
 
 /// The pick tolerance, for a click and for hover alike: a pointer this
 /// near a marker's center selects it when it hits no marker. Callers pass
-/// this (app::MapPointer). Provisional until GH2 tries it on real hardware
+/// this. Provisional until GH2 tries it on real hardware
 /// (docs/gui-design.md section 9).
 inline constexpr Pixels pick_tolerance = *Pixels::make(8.0);
 

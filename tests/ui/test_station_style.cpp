@@ -271,6 +271,9 @@ TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
   }
   CHECK(mov::ui::ring_width(Ring::selection) >
         mov::ui::ring_width(Ring::hover));
+  // Qt Location's zoom level is the style zoom plus one.
+  CHECK(StationStyle::glyphMinZoomLevel() ==
+        mov::ui::glyph_min_zoom.value() + 1.0);
 
   const StationStyle style;
   CHECK(mov::ui::to_ring(StationStyle::RingLayer::HoverRing) == Ring::hover);

@@ -50,10 +50,14 @@ template <io::CatalogProvider P>
 
 MapPointer::MapPointer(const MapCamera& camera, const StationLayers& layers,
                        Selection& selection, QObject* parent)
-    : QObject{parent},
-      camera_{camera},
-      layers_{layers},
-      selection_{selection} {}
+    : QObject{parent}, camera_{camera}, layers_{layers}, selection_{selection} {
+  QObject::connect(&camera_, &MapCamera::settled, this,
+                   &MapPointer::repick_hover);
+  QObject::connect(&layers_, &StationLayers::shownChanged, this,
+                   &MapPointer::repick_hover);
+  QObject::connect(&layers_, &StationLayers::installed, this,
+                   &MapPointer::repick_hover);
+}
 
 MapPointer::~MapPointer() = default;
 
@@ -63,9 +67,21 @@ void MapPointer::tapAt(QPointF point) {
   }
 }
 
-void MapPointer::hoverAt(QPointF point) { set_hovered(pick_at(point)); }
+void MapPointer::hoverAt(QPointF point) {
+  hover_point_ = point;
+  set_hovered(pick_at(point));
+}
 
-void MapPointer::hoverExited() { set_hovered(std::nullopt); }
+void MapPointer::hoverExited() {
+  hover_point_.reset();
+  set_hovered(std::nullopt);
+}
+
+void MapPointer::repick_hover() {
+  if (hover_point_) {
+    set_hovered(pick_at(*hover_point_));
+  }
+}
 
 std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
   const std::optional<view::CameraView>& view = camera_.current();

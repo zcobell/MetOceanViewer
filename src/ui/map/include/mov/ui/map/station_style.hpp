@@ -53,6 +53,12 @@ inline constexpr view::StyleZoom glyph_full_size_zoom =
     *view::StyleZoom::make(12);
 inline constexpr view::Pixels glyph_pixel_size = *view::Pixels::make(13);
 
+/// Qt Location's `zoomLevel` at a style zoom: one more, as its tiles are
+/// 256 px and MapLibre's 512. The one place QML zoom levels come from.
+[[nodiscard]] constexpr double zoom_level_of(view::StyleZoom zoom) noexcept {
+  return zoom.value() + 1.0;
+}
+
 /// The circle stroke a marker of `kind` has at a radius-table stop at
 /// `zoom` (px): thin while the markers are small, 2 px once a gauge holds
 /// its glyph. Between stops MapLibre interpolates the stroke linearly, as
@@ -223,6 +229,9 @@ class StationStyle : public QObject {
   /// glyph_min_zoom, the glyph layers' `minzoom` (a style zoom: Qt
   /// Location's zoomLevel is one more).
   Q_PROPERTY(double glyphMinZoom READ glyphMinZoom CONSTANT FINAL)
+  /// glyph_min_zoom as Qt Location's zoomLevel (zoom_level_of): the least
+  /// zoom a fly-to ends at (docs/gui-design.md §5.5).
+  Q_PROPERTY(double glyphMinZoomLevel READ glyphMinZoomLevel CONSTANT FINAL)
   /// glyph_pixel_size: the glyph sprites' size, in logical px.
   Q_PROPERTY(double glyphPixelSize READ glyphPixelSize CONSTANT FINAL)
 
@@ -243,6 +252,9 @@ class StationStyle : public QObject {
 
   [[nodiscard]] static double glyphMinZoom() noexcept {
     return glyph_min_zoom.value();
+  }
+  [[nodiscard]] static double glyphMinZoomLevel() noexcept {
+    return zoom_level_of(glyph_min_zoom);
   }
   [[nodiscard]] static double glyphPixelSize() noexcept {
     return glyph_pixel_size.value();

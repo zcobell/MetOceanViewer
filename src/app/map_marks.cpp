@@ -80,6 +80,10 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::update);
   QObject::connect(&layers_, &StationLayers::installed, this,
                    &MapMarks::update);
+  // Selection::select emits changed() before revealRequested(), and both
+  // connections are direct, so update() has already made selected_ the
+  // revealed station's mark. A station in no installed catalog has no mark,
+  // and is not flown to (Selection::Reveal::fly_to).
   QObject::connect(&selection_, &Selection::revealRequested, this, [this] {
     if (selected_.shown) {
       Q_EMIT flyRequested(selected_.at);
