@@ -93,11 +93,21 @@ struct Cancelled {
 using FetchOutcome = std::variant<Idle, Unlisted, NotOffered, Fetched, Failed,
                                   Stalled, Cancelled>;
 
-/// Which restart a signal belongs to. Every signal of SelectionFetch
-/// carries the generation current when it is emitted.
+/// Which fetch a signal belongs to: started, progressed and outcome of one
+/// fetch carry the same generation. Each stop moves generation() on, so
+/// after a Cancelled or Stalled outcome it is past the outcome's.
 struct FetchGeneration {
   std::uint64_t value = 0;
   friend constexpr auto operator<=>(FetchGeneration, FetchGeneration) = default;
+};
+
+/// Which step of its fetch a progress belongs to: a USGS site whose series
+/// are not adopted yet takes two (the series, then the data, 1 of 2 and 2
+/// of 2); any other fetch one (1 of 1).
+struct FetchStep {
+  std::uint8_t number = 1;  ///< from 1
+  std::uint8_t count = 1;
+  friend constexpr bool operator==(FetchStep, FetchStep) = default;
 };
 
 /// The data providers a selection's fetch asks (AppServices' handles).
@@ -123,6 +133,7 @@ struct FetchProviders {
 /// - The fetch in flight is one KeptChain (§3.4 rule 2): one cancel stops
 ///   whichever stage runs. Its stages are plain continuations on this
 ///   object; nothing crosses a pool stage.
+/// - cancel() stops the fetch in flight or the restart due this turn.
 /// - The stall timer (stall_timeout, from the TimerSource) restarts at
 ///   every progress change and at the USGS stage switch; when it fires the
 ///   fetch stops and ends Stalled. No deadline is set in the fetch's
@@ -152,8 +163,8 @@ class SelectionFetch : public QObject {
   /// Cancels the fetch in flight.
   ~SelectionFetch() override;
 
-  /// Stops the fetch in flight and ends it Cancelled; nothing when none
-  /// is loading.
+  /// Stops the fetch in flight, or the restart due this turn, and ends it
+  /// Cancelled; nothing when neither is there.
   void cancel();
   /// Fetches the current selection and query again, now.
   void retry();
@@ -171,11 +182,15 @@ class SelectionFetch : public QObject {
  Q_SIGNALS:
   /// A request was sent: loading, progress unknown.
   void started(mov::app::FetchGeneration generation);
-  /// The fetch's progress (D82): units done of total.
+  /// The fetch's progress (D82) in step `step`: units done of total, per
+  /// step. Within a step it never decreases; the next step starts again
+  /// from its own start.
   void progressed(mov::app::FetchGeneration generation,
-                  mov::fetch::Progress progress);
-  /// What the restart ended in. Not emitted when a later change stops the
-  /// fetch (its restart's signals follow).
+                  mov::app::FetchStep step, mov::fetch::Progress progress);
+  /// What the fetch ended in, with the generation of its started (Idle,
+  /// Unlisted and NotOffered have none, nor has a Cancelled restart that
+  /// was due but not begun). Not emitted when a later change stops the
+  /// fetch: the next restart's signals follow.
   void outcome(mov::app::FetchGeneration generation,
                const mov::app::FetchOutcome& outcome);
   /// A stage result of an older generation was dropped.
@@ -206,20 +221,24 @@ class SelectionFetch : public QObject {
   };
 
   void start_series(const core::StationId<core::provider::Usgs>& station);
+  /// `step` is the data's step: 2 of 2 after the series, else 1 of 1.
   void on_series(std::expected<FetchedSiteSeries, fetch::Failure> fetched);
-  void start_data(const core::ProviderRequest& request);
+  void start_data(const core::ProviderRequest& request, FetchStep step);
   /// Arms the stall timer and, unless loading already, emits started.
   /// False when a slot of started() stopped the fetch.
   [[nodiscard]] bool begin_stage();
   template <class Value>
   void on_data(providers::Result<Value> result);
-  /// Keeps `head`'s stage, which hands the result to `on_result` while
-  /// its generation is current.
+  /// Keeps `head`'s stage (step `step`), which hands the result to
+  /// `on_result` while its generation is current.
   template <class T, class F>
-  void keep_stage(providers::Head<T> head, F on_result);
-  void on_progress(FetchGeneration generation, fetch::Progress progress);
+  void keep_stage(providers::Head<T> head, FetchStep step, F on_result);
+  void on_progress(FetchGeneration generation, FetchStep step,
+                   fetch::Progress progress);
   void on_stall();
-  void finish(const FetchOutcome& result);
+  /// Stops the fetch (or the restart due) and ends it with `result`.
+  void stop_with(const FetchOutcome& result);
+  void finish(FetchGeneration generation, const FetchOutcome& result);
 
   Query* query_;
   FetchProviders providers_;

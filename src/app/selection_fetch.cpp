@@ -39,11 +39,17 @@ SelectionFetch::SelectionFetch(const Selection& selection, Query& query,
 SelectionFetch::~SelectionFetch() { pending_.cancel(); }
 
 void SelectionFetch::cancel() {
-  if (not loading_) {
+  if (not loading_ and not restart_timer_->active()) {
     return;
   }
+  stop_with(Cancelled{});
+}
+
+void SelectionFetch::stop_with(const FetchOutcome& result) {
+  restart_timer_->stop();
+  const FetchGeneration generation = generation_;
   stop();
-  finish(Cancelled{});
+  finish(generation, result);
 }
 
 void SelectionFetch::retry() { restart(); }
@@ -83,20 +89,24 @@ void SelectionFetch::restart() {
 
 void SelectionFetch::dispatch(view::EditedRequest request, core::Time now) {
   sent_ = Sent{.request = request, .now = now};
+  // Data after the series is the second of two steps.
+  const FetchStep step = loading_ ? FetchStep{.number = 2, .count = 2}
+                                  : FetchStep{.number = 1, .count = 1};
   std::visit(
-      core::Overloaded{[this](const view::NothingToFetch&) { finish(Idle{}); },
-                       [this](const view::CoopsUnlisted& station) {
-                         finish(Unlisted{.station = station});
-                       },
-                       [this](const core::QueryProblem& problem) {
-                         finish(NotOffered{.problem = problem});
-                       },
-                       [this](const view::SeriesFirst& first) {
-                         start_series(first.station);
-                       },
-                       [this](const core::ProviderRequest& provider_request) {
-                         start_data(provider_request);
-                       }},
+      core::Overloaded{
+          [this](const view::NothingToFetch&) { finish(generation_, Idle{}); },
+          [this](const view::CoopsUnlisted& station) {
+            finish(generation_, Unlisted{.station = station});
+          },
+          [this](const core::QueryProblem& problem) {
+            finish(generation_, NotOffered{.problem = problem});
+          },
+          [this](const view::SeriesFirst& first) {
+            start_series(first.station);
+          },
+          [this, step](const core::ProviderRequest& provider_request) {
+            start_data(provider_request, step);
+          }},
       request);
 }
 
@@ -115,21 +125,22 @@ void SelectionFetch::start_series(const UsgsId& station) {
   if (not begin_stage()) {
     return;
   }
-  keep_stage(providers_.usgs.series(station),
-             [this, station](providers::Result<core::usgs::SeriesSet> result) {
-               on_series(std::move(result).transform(
-                   [&station](fetch::Fetched<core::usgs::SeriesSet> fetched) {
-                     return FetchedSiteSeries{.station = station,
-                                              .series = core::usgs::SiteSeries{
-                                                  std::move(fetched.value)}};
-                   }));
-             });
+  keep_stage(
+      providers_.usgs.series(station), FetchStep{.number = 1, .count = 2},
+      [this, station](providers::Result<core::usgs::SeriesSet> result) {
+        on_series(std::move(result).transform(
+            [&station](fetch::Fetched<core::usgs::SeriesSet> fetched) {
+              return FetchedSiteSeries{
+                  .station = station,
+                  .series = core::usgs::SiteSeries{std::move(fetched.value)}};
+            }));
+      });
 }
 
 void SelectionFetch::on_series(
     std::expected<FetchedSiteSeries, fetch::Failure> fetched) {
   if (not fetched) {
-    finish(Failed{.failure = std::move(fetched).error()});
+    finish(generation_, Failed{.failure = std::move(fetched).error()});
     return;
   }
   // Emits neither requestEdited nor displayChanged (§4.1 ★).
@@ -141,19 +152,21 @@ void SelectionFetch::on_series(
     // Unreachable: this stage is the current generation's, so the site is
     // still the one selected and adopt took. Asking again would loop.
     qWarning("SelectionFetch: the USGS series were not adopted");
-    finish(Idle{});
+    finish(generation_, Idle{});
     return;
   }
   dispatch(std::move(request), now);
 }
 
-void SelectionFetch::start_data(const core::ProviderRequest& request) {
+void SelectionFetch::start_data(const core::ProviderRequest& request,
+                                FetchStep step) {
   if (not begin_stage()) {
     return;
   }
-  const auto fetch_from = [this](auto& provider, const auto& provider_request) {
+  const auto fetch_from = [this, step](auto& provider,
+                                       const auto& provider_request) {
     using Value = typename std::remove_reference_t<decltype(provider)>::Value;
-    this->keep_stage(provider.fetch(provider_request),
+    this->keep_stage(provider.fetch(provider_request), step,
                      [this](providers::Result<Value> result) {
                        this->on_data<Value>(std::move(result));
                      });
@@ -171,14 +184,15 @@ void SelectionFetch::start_data(const core::ProviderRequest& request) {
 template <class Value>
 void SelectionFetch::on_data(providers::Result<Value> result) {
   if (not result) {
-    finish(Failed{.failure = std::move(result).error()});
+    finish(generation_, Failed{.failure = std::move(result).error()});
     return;
   }
-  finish(Fetched{RawSeries{*std::move(result)}});
+  finish(generation_, Fetched{RawSeries{*std::move(result)}});
 }
 
 template <class T, class F>
-void SelectionFetch::keep_stage(providers::Head<T> head, F on_result) {
+void SelectionFetch::keep_stage(providers::Head<T> head, FetchStep step,
+                                F on_result) {
   const FetchGeneration generation = generation_;
   const std::uint64_t stage = ++stage_;
   providers::KeptChain chain = providers::keep(
@@ -193,8 +207,8 @@ void SelectionFetch::keep_stage(providers::Head<T> head, F on_result) {
         }
         on_result(std::move(result));
       },
-      [this, generation](fetch::Progress progress) {
-        on_progress(generation, progress);
+      [this, generation, step](fetch::Progress progress) {
+        on_progress(generation, step, progress);
       });
   // A stage that ran inside keep() may have kept the next one already.
   if (stage_ == stage) {
@@ -202,27 +216,27 @@ void SelectionFetch::keep_stage(providers::Head<T> head, F on_result) {
   }
 }
 
-void SelectionFetch::on_progress(FetchGeneration generation,
+void SelectionFetch::on_progress(FetchGeneration generation, FetchStep step,
                                  fetch::Progress progress) {
   if (generation != generation_ or not loading_) {
     return;  // a fetch that has ended: its timer stays stopped
   }
   stall_timer_->start(stall_timeout);
-  Q_EMIT progressed(generation, progress);
+  Q_EMIT progressed(generation, step, progress);
 }
 
 void SelectionFetch::on_stall() {
   if (not loading_) {
     return;
   }
-  stop();
-  finish(Stalled{});
+  stop_with(Stalled{});
 }
 
-void SelectionFetch::finish(const FetchOutcome& result) {
+void SelectionFetch::finish(FetchGeneration generation,
+                            const FetchOutcome& result) {
   loading_ = false;
   stall_timer_->stop();
-  Q_EMIT outcome(generation_, result);
+  Q_EMIT outcome(generation, result);
 }
 
 }  // namespace mov::app

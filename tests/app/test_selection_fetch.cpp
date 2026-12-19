@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <format>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string>
 #include <string_view>
@@ -211,26 +212,75 @@ FakeResponse answer(const HttpRequest& r) {
   return ndbc_answer(r);
 }
 
-/// What a SelectionFetch signalled; each signal must carry the current
-/// generation.
+/// Whether `raw` is the series of `selected`: the same provider and
+/// station id.
+bool is_of(const std::optional<view::StationRef>& selected,
+           const mov::app::RawSeries& raw) {
+  const auto same = [&selected]<class P>(const core::StationId<P>& id) {
+    const auto* ref =
+        selected ? std::get_if<view::CatalogRef<P>>(&*selected) : nullptr;
+    return ref != nullptr and ref->id == id;
+  };
+  return std::visit(
+      [&](const auto& fetched) { return same(fetched.value.station); }, raw);
+}
+
+/// What a SelectionFetch signalled, checked as it lands:
+/// - a fetch's progressed and outcome carry its started's generation (a
+///   Cancelled may carry a restart's that never started; Idle, Unlisted and
+///   NotOffered have no started);
+/// - progress never decreases within a step;
+/// - a Fetched is the selected station's.
 struct Record {
-  explicit Record(const SelectionFetch& fetch) {
+  Record(const SelectionFetch& fetch, const mov::app::Selection& selection) {
     QObject::connect(&fetch, &SelectionFetch::started,
                      [this, &fetch](FetchGeneration g) {
-                       current &= g == fetch.generation();
+                       expect(g == fetch.generation(), "started: not current");
+                       expect(not started_generation or g > *started_generation,
+                              "started: generation not new");
+                       started_generation = g;
                        ++started;
                      });
-    QObject::connect(&fetch, &SelectionFetch::progressed,
-                     [this, &fetch](FetchGeneration g, fetch::Progress p) {
-                       current &= g == fetch.generation();
-                       progress.push_back(p);
-                     });
-    QObject::connect(&fetch, &SelectionFetch::outcome,
-                     [this, &fetch](FetchGeneration g, const FetchOutcome& o) {
-                       current &= g == fetch.generation();
-                       outcomes.push_back(o);
-                       last_generation = g;
-                     });
+    QObject::connect(
+        &fetch, &SelectionFetch::progressed,
+        [this](FetchGeneration g, mov::app::FetchStep step, fetch::Progress p) {
+          expect(started_generation == g, "progressed: not its fetch's");
+          expect(step.number >= 1 and step.number <= step.count,
+                 "progressed: no such step");
+          if (not progress.empty() and progress.back().first == step and
+              progress_generation == g) {
+            expect(p.done >= progress.back().second.done and
+                       p.total >= progress.back().second.total,
+                   "progressed: went back within a step");
+          }
+          progress_generation = g;
+          progress.emplace_back(step, p);
+        });
+    QObject::connect(
+        &fetch, &SelectionFetch::outcome,
+        [this, &selection](FetchGeneration g, const FetchOutcome& o) {
+          const bool ended_a_fetch = std::holds_alternative<Fetched>(o) or
+                                     std::holds_alternative<Failed>(o) or
+                                     std::holds_alternative<Stalled>(o);
+          if (ended_a_fetch) {
+            expect(started_generation == g, "outcome: not its started's");
+          } else if (std::holds_alternative<Cancelled>(o)) {
+            expect(not started_generation or g >= *started_generation,
+                   "Cancelled: an older fetch's");
+          }
+          if (const auto* f = std::get_if<Fetched>(&o)) {
+            expect(is_of(selection.current(), f->raw()),
+                   "Fetched: not the selected station's");
+          }
+          outcomes.push_back(o);
+          last_generation = g;
+        });
+  }
+
+  void expect(bool holds, std::string_view what) {
+    if (not holds) {
+      violations.emplace_back(what);
+    }
   }
 
   template <class T>
@@ -239,10 +289,12 @@ struct Record {
   }
 
   int started = 0;
-  std::vector<fetch::Progress> progress;
+  std::optional<FetchGeneration> started_generation;
+  std::vector<std::pair<mov::app::FetchStep, fetch::Progress>> progress;
+  FetchGeneration progress_generation;
   std::vector<FetchOutcome> outcomes;
   FetchGeneration last_generation;
-  bool current = true;
+  std::vector<std::string> violations;
 };
 
 /// A SelectionFetch over a FakeTransport and a ManualTime, with Pensacola
@@ -292,7 +344,7 @@ struct Rig {
       selection, query,
       mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
       time, time);
-  Record record{*fetch};
+  Record record{*fetch, selection};
 };
 
 /// The fetched value of provider value type V, or null.
@@ -321,7 +373,9 @@ void check_clean(Rig& rig) {
       },
       10s));
   CHECK(rig.fetch->stale_dropped() == 0);
-  CHECK(rig.record.current);
+  for (const std::string& violation : rig.record.violations) {
+    FAIL_CHECK(violation);
+  }
 }
 
 }  // namespace
@@ -341,7 +395,9 @@ TEST_CASE("CO-OPS: a gauge's observed and predicted water level",
   CHECK(std::holds_alternative<core::ObsVsPred>(value->value.data));
   CHECK(rig.sent() == 2);  // the observations and the predictions
   REQUIRE(not rig.record.progress.empty());
-  CHECK(rig.record.progress.back().done == rig.record.progress.back().total);
+  const auto& [step, last] = rig.record.progress.back();
+  CHECK(step == mov::app::FetchStep{.number = 1, .count = 1});
+  CHECK(last.done == last.total);
   check_clean(rig);
 }
 
@@ -381,6 +437,14 @@ TEST_CASE("USGS: the site's series, adopted, then the chosen series' data",
   CHECK(urls[0].contains(QStringLiteral("data_type=")));
   CHECK(urls[1].contains(QStringLiteral("parameter_code=00065")));
   CHECK(urls[2].contains(QStringLiteral("collections/continuous/items")));
+  // Progress per step: the series 1 of 2, then the data 2 of 2.
+  const auto has_step = [&](std::uint8_t number) {
+    return std::ranges::any_of(rig.record.progress, [&](const auto& entry) {
+      return entry.first == mov::app::FetchStep{.number = number, .count = 2};
+    });
+  };
+  CHECK(has_step(1));
+  CHECK(has_step(2));
   check_clean(rig);
 }
 
@@ -526,8 +590,12 @@ TEST_CASE("Cancel stops the fetch; Retry fetches again",
   rig.select(pensacola());
   REQUIRE(mov::test::drive_until(
       [&] { return rig.fake.transport->hanging() > 0; }, 10s));
+  const FetchGeneration fetching = rig.fetch->generation();
   rig.fetch->cancel();
   REQUIRE(rig.record.last<Cancelled>() != nullptr);
+  // The outcome is the cancelled fetch's; the fetch has moved on.
+  CHECK(rig.record.last_generation == fetching);
+  CHECK(rig.fetch->generation() > fetching);
   CHECK(not rig.fetch->loading());
   CHECK(all_aborted(rig));
   rig.fetch->cancel();  // nothing loading: nothing happens
@@ -629,16 +697,121 @@ TEST_CASE("destroying the fetch cancels the fetch in flight",
   CHECK(Network::live_jobs() == 0);
 }
 
+TEST_CASE("Cancel in the turn of a selection cancels the restart due",
+          "[app][selection_fetch]") {
+  Rig rig{answer};
+  rig.selection.select(pensacola());
+  rig.fetch->cancel();  // the restart is due, nothing is loading yet
+  REQUIRE(rig.record.last<Cancelled>() != nullptr);
+  rig.turn();
+  CHECK(rig.record.started == 0);
+  CHECK(rig.sent() == 0);
+  rig.fetch->retry();
+  REQUIRE(rig.settle());
+  CHECK(rig.record.last<Fetched>() != nullptr);
+  check_clean(rig);
+}
+
+TEST_CASE("a started slot that cancels and reselects stops the fetch it began",
+          "[app][selection_fetch]") {
+  Rig rig{answer};
+  bool once = false;
+  QObject::connect(rig.fetch.get(), &SelectionFetch::started, [&] {
+    if (not once) {
+      once = true;
+      rig.fetch->cancel();
+      rig.selection.select(buoy());
+    }
+  });
+  // The buoy's restart, started by the slot, fires in the same turn.
+  rig.select(pensacola());
+  REQUIRE(not rig.record.outcomes.empty());
+  CHECK(std::holds_alternative<Cancelled>(rig.record.outcomes.front()));
+  REQUIRE(rig.settle());
+  CHECK(rig.record.outcomes.size() == 2);
+  CHECK(rig.record.started == 2);
+  CHECK(fetched_value<mov::providers::NdbcValue>(rig.record) != nullptr);
+  // The CO-OPS fetch was never sent: begin_stage saw the generation move.
+  for (const QString& url : rig.fake.log->urls()) {
+    CHECK(not url.contains(QStringLiteral("tidesandcurrents")));
+  }
+  check_clean(rig);
+}
+
+TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
+          "[app][selection_fetch]") {
+  // A cache hit's stage (run from the Network's finish; a provider's head
+  // never finishes before keep(), so no stage runs inside it) whose
+  // outcome slot edits the range and retries: the 3-day request is a job,
+  // and pending_ must hold its chain for the reselection to stop it.
+  bool hang = false;
+  Rig rig{[&hang](const HttpRequest& r) {
+    return hang ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  hang = true;
+  bool once = false;
+  QObject::connect(rig.fetch.get(), &SelectionFetch::outcome, [&] {
+    if (not once) {
+      once = true;
+      rig.query.chooseRange(1);
+      rig.fetch->retry();
+    }
+  });
+  const std::size_t warm = rig.sent();
+  rig.fetch->retry();  // a cache hit
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.fake.transport->hanging() > 0; }, 10s));
+  CHECK(rig.fetch->loading());
+  const std::size_t hung = rig.sent() - warm;
+  rig.selection.select(buoy());
+  CHECK(mov::test::drive_until([&] { return rig.aborted() == hung; }, 10s));
+  hang = false;
+  rig.turn();
+  REQUIRE(rig.settle());
+  CHECK(rig.record.last<Fetched>() != nullptr);
+  check_clean(rig);
+}
+
+TEST_CASE("USGS: series from the cache, data a job, then a reselection",
+          "[app][selection_fetch]") {
+  bool hang = false;
+  Rig rig{[&hang](const HttpRequest& r) {
+    return hang ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  rig.select(river());
+  REQUIRE(rig.settle());
+  rig.select(buoy());
+  REQUIRE(rig.settle());
+  // An hour on: the series key is the site's (a hit), the data's range
+  // moved (a job).
+  rig.time.advance(1h);
+  hang = true;
+  const std::size_t sent = rig.sent();
+  rig.select(river());
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.fake.transport->hanging() > 0; }, 10s));
+  CHECK(not rig.query.seriesPending());  // adopted from the cached series
+  CHECK(rig.sent() == sent + 1);         // the data's metadata only
+  rig.selection.select(buoy());
+  CHECK(mov::test::drive_until([&] { return rig.aborted() == 1; }, 10s));
+  hang = false;
+  rig.turn();
+  REQUIRE(rig.settle());
+  check_clean(rig);
+}
+
 namespace {
 
 /// Reselects, cancels and retries `count` times at random moments (0 to 3
 /// ms apart; a restart's turn is sometimes skipped, so changes coalesce),
 /// then lets the last fetch end.
-void stress(Rig& rig, int count) {
+void stress(Rig& rig, int count, unsigned delay_seed = 0) {
   const std::vector<view::StationRef> stations{pensacola(), panama_city(),
                                                buoy(), river()};
   const auto seed = std::random_device{}();
-  INFO("seed " << seed);
+  INFO("action seed " << seed << ", delay seed " << delay_seed);
   std::mt19937 rng{seed};
   std::uniform_int_distribution<std::size_t> which{0, stations.size() - 1};
   std::uniform_int_distribution<int> delay_ms{0, 3};
@@ -670,14 +843,12 @@ void stress(Rig& rig, int count) {
   });
   timer.start(0);
   REQUIRE(mov::test::drive_until([&] { return remaining == 0; }, 60s));
-  rig.turn();
-  if (not rig.fetch->loading() and
-      rig.record.last_generation != rig.fetch->generation()) {
-    rig.fetch->retry();  // the last action was a cancel
-  }
+  // Whatever the last action left, a retry ends in the selected station's
+  // data (Record checks the station).
+  rig.fetch->retry();
   REQUIRE(rig.settle());
+  CHECK(rig.record.last<Fetched>() != nullptr);
   CHECK(rig.record.last_generation == rig.fetch->generation());
-  CHECK(rig.record.last<Failed>() == nullptr);
   check_clean(rig);
 }
 
@@ -689,7 +860,8 @@ TEST_CASE("the selection's fetch reselected at random points: jobs",
   // request, so a change lands while an exchange is in flight, while a
   // parse or merge runs on the pool, between the USGS stages, and after
   // the job finished.
-  std::mt19937 delays{std::random_device{}()};
+  const auto delay_seed = std::random_device{}();
+  std::mt19937 delays{delay_seed};
   Rig rig{[&](const HttpRequest& r) {
             FakeResponse response = answer(r);
             response.when = std::chrono::milliseconds{
@@ -697,7 +869,7 @@ TEST_CASE("the selection's fetch reselected at random points: jobs",
             return response;
           },
           NetworkOptions{.cache_bytes = 0}};
-  stress(rig, 400);
+  stress(rig, 400, delay_seed);
 }
 
 TEST_CASE("the selection's fetch reselected at random points: cache hits",
