@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "mov/app/details_words.hpp"
+
+#include <QString>
+#include <string>
+#include <variant>
+
+#include "mov/app/message.hpp"
+#include "mov/core/cancelled.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/fetch/describe.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/io/error.hpp"
+#include "mov/view/query_state.hpp"
+
+namespace mov::app {
+
+namespace {
+
+/// What the user reads first and what they can do, without the account.
+struct Words {
+  QString said;
+  QString next;
+};
+
+[[nodiscard]] Words transport_words(fetch::TransportErrc code,
+                                    const QString& p) {
+  using enum fetch::TransportErrc;
+  switch (code) {
+    case host_not_found:
+    case connection_refused:
+      return {.said = QStringLiteral("Couldn't reach %1.").arg(p),
+              .next = QStringLiteral("Check your internet connection.")};
+    case inactivity_timeout:
+    case too_slow:
+      return {.said = QStringLiteral("%1 didn't answer in time.").arg(p),
+              .next = QStringLiteral("Try again in a moment.")};
+    case connection_closed:
+      return {.said = QStringLiteral("The connection to %1 dropped.").arg(p),
+              .next = QStringLiteral("Try again.")};
+    case tls:
+      return {.said = QStringLiteral("Couldn't connect securely to %1.").arg(p),
+              .next = QStringLiteral(
+                  "Check your network and your computer's date and time.")};
+    case redirect_refused:
+    case body_too_large:
+    case other:
+      break;
+  }
+  return {.said = QStringLiteral("Something went wrong talking to %1.").arg(p),
+          .next = QStringLiteral("Try again later.")};
+}
+
+[[nodiscard]] Words http_words(int status, const QString& p) {
+  constexpr int server_errors = 500;
+  constexpr int not_found = 404;
+  if (status >= server_errors) {
+    return {.said = QStringLiteral("%1 is having trouble right now.").arg(p),
+            .next = QStringLiteral("Try again later.")};
+  }
+  if (status == not_found) {
+    return {.said = QStringLiteral("%1 couldn't find this data.").arg(p),
+            .next = {}};
+  }
+  return {.said = QStringLiteral("%1 turned the request down.").arg(p),
+          .next = QStringLiteral("Try again later.")};
+}
+
+[[nodiscard]] Words range_words(const QString& p) {
+  return {
+      .said = QStringLiteral("%1 can't send data for this time range.").arg(p),
+      .next = QStringLiteral("Choose another time range in the Query tab.")};
+}
+
+[[nodiscard]] Words error_words(const fetch::Error& error, const QString& p) {
+  const auto fault = [&p] {
+    return Words{
+        .said =
+            QStringLiteral("Something went wrong downloading from %1.").arg(p),
+        .next = QStringLiteral("Try again. If it keeps happening, please "
+                               "report it.")};
+  };
+  const auto unreadable = [&p] {
+    return Words{
+        .said = QStringLiteral("%1 sent data the app couldn't read.").arg(p),
+        .next = QStringLiteral("Try again later.")};
+  };
+  return std::visit(
+      core::Overloaded{
+          [&](const fetch::TransportError& e) {
+            return transport_words(e.code, p);
+          },
+          [&](const fetch::HttpError& e) { return http_words(e.status, p); },
+          [&](const fetch::RateLimited&) {
+            return Words{
+                .said = QStringLiteral("%1 is busy and asked the app to slow "
+                                       "down.")
+                            .arg(p),
+                .next = QStringLiteral("Try again in a few minutes.")};
+          },
+          [&](const fetch::ServiceError&) {
+            return Words{
+                .said = QStringLiteral("%1 couldn't provide this data.").arg(p),
+                .next = QStringLiteral(
+                    "Try another product or time range in the Query tab.")};
+          },
+          [&](const fetch::NoData&) {
+            return Words{
+                .said = QStringLiteral("%1 has no data for this time range.")
+                            .arg(p),
+                .next = QStringLiteral(
+                    "Choose another time range in the Query tab.")};
+          },
+          [&](const fetch::DeadlineExceeded&) {
+            return Words{
+                .said =
+                    QStringLiteral("%1 took too long to send the data.").arg(p),
+                .next = QStringLiteral("Try a shorter time range.")};
+          },
+          [&](const fetch::Unalignable&) { return range_words(p); },
+          [&](const fetch::UnsupportedRange&) { return range_words(p); },
+          [&](const fetch::OutOfMemory&) {
+            return Words{
+                .said = QStringLiteral("The data are too large to load."),
+                .next = QStringLiteral("Try a shorter time range.")};
+          },
+          [&](const core::Cancelled&) {
+            return Words{.said = QStringLiteral("The download was stopped."),
+                         .next = {}};
+          },
+          [&](const io::FileError&) { return unreadable(); },
+          [&](const io::ParseError&) { return unreadable(); },
+          [&](const io::NcError&) { return unreadable(); },
+          [&](const io::FormatError&) { return unreadable(); },
+          [&](const fetch::UnitMismatch&) { return unreadable(); },
+          [&](const fetch::MetaMismatch&) { return unreadable(); },
+          [&](const auto&) { return fault(); }},
+      error);
+}
+
+[[nodiscard]] QString text(const std::string& s) {
+  return QString::fromStdString(s);
+}
+
+}  // namespace
+
+Message failure_words(const fetch::Failure& failure, const QString& provider) {
+  const Words words = error_words(failure.error, provider);
+  return {.title = words.said,
+          .body = words.next,
+          .details = text(fetch::describe(failure))};
+}
+
+Message stalled_words(const QString& provider) {
+  return {.title = QStringLiteral("%1 stopped sending data.").arg(provider),
+          .body = QStringLiteral("Nothing arrived for two minutes. Try again."),
+          .details = {}};
+}
+
+Message not_offered_words(const core::QueryProblem& problem,
+                          const QString& provider) {
+  return std::visit(
+      core::Overloaded{
+          [](const core::RangeOutOfBounds&) {
+            return Message{
+                .title = QStringLiteral("That time range is too far out."),
+                .body = QStringLiteral(
+                    "Choose a time range closer to today in the Query tab."),
+                .details = {}};
+          },
+          [&provider](core::coops::NotOffered why) {
+            using enum core::coops::NotOffered;
+            const QString said = [why] {
+              switch (why) {
+                case product:
+                  return QStringLiteral(
+                      "This station doesn't measure that product.");
+                case interval:
+                  return QStringLiteral(
+                      "This station doesn't offer that product at that "
+                      "interval.");
+                case predictions:
+                  return QStringLiteral(
+                      "This station has no tide predictions.");
+                case datum:
+                  break;
+              }
+              return QStringLiteral("This station doesn't use that datum.");
+            }();
+            return Message{
+                .title = said,
+                .body = QStringLiteral("Choose another option in the Query "
+                                       "tab; %1 has nothing to send for this "
+                                       "one.")
+                            .arg(provider),
+                .details = {}};
+          },
+          [&provider](core::usgs::NotOffered why) {
+            using enum core::usgs::NotOffered;
+            const QString said = [why] {
+              switch (why) {
+                case parameter:
+                  return QStringLiteral(
+                      "This site doesn't measure that parameter.");
+                case statistic:
+                  return QStringLiteral(
+                      "This site doesn't offer that parameter with that "
+                      "statistic.");
+                case series:
+                  break;
+              }
+              return QStringLiteral("This site has no data series to show.");
+            }();
+            return Message{
+                .title = said,
+                .body = QStringLiteral("Choose another option in the Query "
+                                       "tab; %1 has nothing to send for this "
+                                       "one.")
+                            .arg(provider),
+                .details = {}};
+          }},
+      problem);
+}
+
+Message unlisted_words(view::UnlistedReason reason) {
+  switch (reason) {
+    case view::UnlistedReason::no_catalog:
+      return {.title = QStringLiteral(
+                  "The NOAA CO-OPS station list is still loading."),
+              .body = QStringLiteral(
+                  "This station's data can be fetched once it's in."),
+              .details = {}};
+    case view::UnlistedReason::not_in_catalog:
+      return {.title = QStringLiteral("NOAA CO-OPS doesn't list this station."),
+              .body = QStringLiteral(
+                  "Its data can't be fetched until NOAA CO-OPS lists it."),
+              .details = {}};
+    case view::UnlistedReason::offers_nothing:
+      break;
+  }
+  return {.title = QStringLiteral("NOAA CO-OPS offers no data for this "
+                                  "station."),
+          .body = {},
+          .details = {}};
+}
+
+}  // namespace mov::app

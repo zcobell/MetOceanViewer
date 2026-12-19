@@ -47,6 +47,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
+#include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/app/station_type_list_model.hpp"
@@ -204,6 +205,14 @@ struct FirstRunForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::FirstRun)
   QML_NAMED_ELEMENT(FirstRun)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Whether the rail's drawer is open (AppState::sidePanel).
+struct SidePanelStateForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::SidePanelState)
+  QML_NAMED_ELEMENT(SidePanelState)
   QML_UNCREATABLE("Created by the composition")
 };
 

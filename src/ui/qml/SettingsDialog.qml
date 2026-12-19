@@ -250,14 +250,29 @@ DialogFrame {
                     }
                 }
                 Setting {
+                    id: clearSetting
+
+                    readonly property int clearState: dialog.appState.settingsPage.tileCacheClear
+
                     label: qsTr("Clear the tile cache")
-                    hint: dialog.appState.settingsPage.tileCacheClearPending ? qsTr("The tile cache will be cleared at the next start.") : qsTr("Removes the stored map tiles at the next start; they download again as needed.")
+                    hint: {
+                        switch (clearState) {
+                        case SettingsPage.Clearing:
+                            return qsTr("Clearing the tile cache…");
+                        case SettingsPage.Cleared:
+                            return qsTr("The tile cache was cleared. Map tiles download again as needed.");
+                        case SettingsPage.Failed:
+                            return qsTr("The tile cache could not be cleared. Try again, or restart the app.");
+                        default:
+                            return qsTr("Removes the stored map tiles now; they download again as needed.");
+                        }
+                    }
 
                     Button {
                         objectName: "clearTileCacheButton"
                         variant: Button.Danger
-                        text: qsTr("Clear at next start")
-                        enabled: !dialog.appState.settingsPage.tileCacheClearPending
+                        text: qsTr("Clear now")
+                        enabled: clearSetting.clearState !== SettingsPage.Clearing
                         onClicked: dialog.appState.settingsPage.clearTileCache()
                     }
                 }

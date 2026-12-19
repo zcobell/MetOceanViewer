@@ -3,15 +3,18 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import MetOceanViewer.Design
 
-// The left panel beside the rail (docs/gui-design.md §6.6): a frame with
+// The drawer's panel beside the rail (docs/gui-design.md §6.6, decision
+// 104), drawn on the drawer's card (Shell.qml), so it has no surface of its
+// own: a frame with
 // the current tab's title, a button that hides the panel, and the pages,
 // the items declared inside it (a default content slot), one per rail tab
 // in the rail's order; the page at `currentIndex` shows. A pane to screen
 // readers, named by its tab. A page taller than the panel scrolls, and
 // follows the keyboard's focus.
-Card {
+T.Pane {
     id: panel
 
     // The rail's current tab: the page that shows.
@@ -25,7 +28,9 @@ Card {
     signal hideRequested
 
     implicitWidth: Tokens.sidePanelWidth
-    padding: Tokens.space4
+    implicitHeight: panel.implicitContentHeight + panel.topPadding + panel.bottomPadding
+    padding: Tokens.space2
+    background: null
     Accessible.name: panel.title
 
     // Set, not declared as a child: a child of this file would be a page.

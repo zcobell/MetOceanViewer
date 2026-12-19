@@ -420,6 +420,10 @@ struct Remembered {
   /// `state/firstRunDismissed`: the user closed the first-run card
   /// (docs/gui-design.md §6.6), which then never shows again.
   bool first_run_dismissed = false;
+  /// `state/sidePanelOpen`: the side panel (the rail's drawer) was open
+  /// when the user last left it (decision 104). Closed at first, so the
+  /// map has the space.
+  bool side_panel_open = false;
   /// `state/favorites`: the user's favorite stations, in the order they
   /// were added, at most favorites_cap (§4.8). Kept as the user left them,
   /// whether or not a catalog has them.
@@ -435,10 +439,6 @@ struct Remembered {
   /// always written (empty for none), so a value that goes away does not
   /// stay in the file.
   std::optional<UpdateRecord> last_update_check = std::nullopt;
-  /// `state/tileCacheClearPending`: Settings' Clear marks the map's tile
-  /// cache for deletion at the next start, before the map opens it
-  /// (docs/gui-design.md §5.1); that start clears it and the mark.
-  bool tile_cache_clear_pending = false;
   friend bool operator==(const Remembered&, const Remembered&) = default;
 };
 
@@ -454,6 +454,15 @@ struct ParsedSettings {
   UserSettings settings;
   std::vector<SettingProblem> problems;
 };
+
+/// Keys an earlier version wrote that this one no longer reads: the
+/// settings file removes them as it writes, and parse_user_settings ignores
+/// them, as it does any key it does not know.
+/// - `state/tileCacheClearPending` (G12): Clear's mark for the next start,
+///   before decision 103 made Clear immediate. A leftover mark clears
+///   nothing.
+inline constexpr std::array<std::string_view, 1> retired_setting_keys{
+    "state/tileCacheClearPending"};
 
 /// The settings in `entries`: each key's value, or its default when the key
 /// is missing or its value rejected (a problem). Keys it does not know (a

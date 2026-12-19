@@ -121,7 +121,7 @@ TEST_CASE("Toast shows its kind's icon in its color, in both themes",
         harness, QByteArray{"Toast { objectName: \"toast\"; kind: Toast."} +
                      c.kind + "; title: \"Done\" }"));
     const QQuickItem* const icon = item_in(*toast_named(harness), "kindIcon");
-    CHECK(icon->property("text").toString() == icon_glyph(harness, c.icon));
+    CHECK(icon->property("glyph").toString() == icon_glyph(harness, c.icon));
     for (const bool dark : {false, true}) {
       INFO((dark ? "dark" : "light"));
       set_token_input(harness, "dark", dark);
@@ -135,7 +135,7 @@ TEST_CASE("A Toast of no known kind is drawn as Info", "[ui][controls]") {
   static_cast<void>(load_controls(
       harness, R"(Toast { objectName: "toast"; kind: 9; title: "Done" })"));
   const QQuickItem* const icon = item_in(*toast_named(harness), "kindIcon");
-  CHECK(icon->property("text").toString() == icon_glyph(harness, "info"));
+  CHECK(icon->property("glyph").toString() == icon_glyph(harness, "info"));
   CHECK(color_of(*icon) == token_color(harness, "textAccent"));
 }
 

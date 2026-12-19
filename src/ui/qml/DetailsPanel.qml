@@ -148,9 +148,34 @@ ColumnLayout {
             wrapMode: Text.Wrap
         }
 
+        // The technical account (the window, the host, the reason), for
+        // whoever asks: collapsed under the message, and again for each new
+        // message.
+        Button {
+            id: disclosure
+
+            objectName: "detailsDisclosure"
+            variant: Button.Quiet
+            visible: panel.details.messageDetails !== ""
+            glyph: disclosure.checked ? Icons.expand_more : Icons.chevron_right
+            text: qsTr("Details")
+            checkable: true
+            Accessible.checkable: true
+            Accessible.checked: disclosure.checked
+
+            Connections {
+                target: panel.details
+
+                function onStateChanged() {
+                    disclosure.checked = false;
+                }
+            }
+        }
+
         TextLabel {
+            objectName: "detailsAccount"
             Layout.fillWidth: true
-            visible: text !== ""
+            visible: disclosure.checked && text !== ""
             text: panel.details.messageDetails
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize

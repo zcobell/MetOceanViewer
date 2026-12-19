@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The Details panel's words when it has no data (mov/app/details_words.hpp):
+// a sentence a user would say, naming the provider, with the technical
+// account apart in `details`.
+
+#include <QString>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <string>
+#include <vector>
+
+#include "mov/app/details_words.hpp"
+#include "mov/app/message.hpp"
+#include "mov/core/cancelled.hpp"
+#include "mov/core/provider/query.hpp"
+#include "mov/core/time.hpp"
+#include "mov/fetch/describe.hpp"
+#include "mov/fetch/error.hpp"
+#include "mov/fetch/policy.hpp"
+#include "mov/io/wire/origin.hpp"
+#include "mov/view/query_state.hpp"
+
+namespace {
+
+namespace fetch = mov::fetch;
+using mov::app::failure_words;
+using mov::app::Message;
+
+const QString coops = QStringLiteral("NOAA CO-OPS");
+
+fetch::Failure failure(fetch::Error error) {
+  using namespace std::chrono;
+  const auto begin = mov::core::Time{sys_days{2026y / December / 18}};
+  return fetch::Failure{
+      .error = std::move(error),
+      .unit = fetch::UnitLabel{fetch::Window{
+          .range = *mov::core::TimeRange::make(begin, begin + days{30})}}};
+}
+
+constexpr auto origin = mov::io::wire::Origin::coops_data;
+
+}  // namespace
+
+TEST_CASE("a failure reads as the user would say it, with a next step",
+          "[app][details][words]") {
+  struct Row {
+    fetch::Error error;
+    QString title;
+    QString body;
+  };
+  const std::vector<Row> rows{
+      {.error =
+           fetch::TransportError{.code = fetch::TransportErrc::host_not_found,
+                                 .origin = origin},
+       .title = QStringLiteral("Couldn't reach NOAA CO-OPS."),
+       .body = QStringLiteral("Check your internet connection.")},
+      {.error =
+           fetch::TransportError{
+               .code = fetch::TransportErrc::connection_refused,
+               .origin = origin},
+       .title = QStringLiteral("Couldn't reach NOAA CO-OPS."),
+       .body = QStringLiteral("Check your internet connection.")},
+      {.error =
+           fetch::TransportError{
+               .code = fetch::TransportErrc::inactivity_timeout,
+               .origin = origin},
+       .title = QStringLiteral("NOAA CO-OPS didn't answer in time."),
+       .body = QStringLiteral("Try again in a moment.")},
+      {.error = fetch::TransportError{.code = fetch::TransportErrc::tls,
+                                      .origin = origin},
+       .title = QStringLiteral("Couldn't connect securely to NOAA CO-OPS."),
+       .body = QStringLiteral(
+           "Check your network and your computer's date and time.")},
+      {.error = fetch::TransportError{.code = fetch::TransportErrc::other,
+                                      .origin = origin},
+       .title = QStringLiteral("Something went wrong talking to NOAA CO-OPS."),
+       .body = QStringLiteral("Try again later.")},
+      {.error = fetch::HttpError{.status = 503, .origin = origin},
+       .title = QStringLiteral("NOAA CO-OPS is having trouble right now."),
+       .body = QStringLiteral("Try again later.")},
+      {.error = fetch::HttpError{.status = 404, .origin = origin},
+       .title = QStringLiteral("NOAA CO-OPS couldn't find this data."),
+       .body = QString{}},
+      {.error = fetch::HttpError{.status = 403, .origin = origin},
+       .title = QStringLiteral("NOAA CO-OPS turned the request down."),
+       .body = QStringLiteral("Try again later.")},
+      {.error = fetch::RateLimited{.origin = origin, .retry_after = {}},
+       .title = QStringLiteral(
+           "NOAA CO-OPS is busy and asked the app to slow down."),
+       .body = QStringLiteral("Try again in a few minutes.")},
+      {.error = fetch::NoData{},
+       .title = QStringLiteral("NOAA CO-OPS has no data for this time range."),
+       .body = QStringLiteral("Choose another time range in the Query tab.")},
+      {.error = fetch::DeadlineExceeded{},
+       .title = QStringLiteral("NOAA CO-OPS took too long to send the data."),
+       .body = QStringLiteral("Try a shorter time range.")},
+      {.error = fetch::OutOfMemory{},
+       .title = QStringLiteral("The data are too large to load."),
+       .body = QStringLiteral("Try a shorter time range.")},
+      {.error = mov::core::Cancelled{},
+       .title = QStringLiteral("The download was stopped."),
+       .body = QString{}},
+      {.error = fetch::TaskFailed{},
+       .title =
+           QStringLiteral("Something went wrong downloading from NOAA CO-OPS."),
+       .body = QStringLiteral(
+           "Try again. If it keeps happening, please report it.")},
+  };
+  for (const Row& row : rows) {
+    const fetch::Failure f = failure(row.error);
+    const Message m = failure_words(f, coops);
+    INFO(fetch::describe(f));
+    CHECK(m.title == row.title);
+    CHECK(m.body == row.body);
+    // The account, with the window and the reason, is kept for Details.
+    CHECK(m.details == QString::fromStdString(fetch::describe(f)));
+    CHECK(m.details.contains(QStringLiteral("2026-12-18")));
+  }
+}
+
+TEST_CASE("a stall, a query not offered and an unlisted station",
+          "[app][details][words]") {
+  const Message stalled = mov::app::stalled_words(QStringLiteral("NDBC"));
+  CHECK(stalled.title == QStringLiteral("NDBC stopped sending data."));
+  CHECK(stalled.details.isEmpty());
+
+  const Message product =
+      mov::app::not_offered_words(mov::core::coops::NotOffered::product, coops);
+  CHECK(product.title ==
+        QStringLiteral("This station doesn't measure that product."));
+  CHECK(product.body.contains(coops));
+  const Message site = mov::app::not_offered_words(
+      mov::core::usgs::NotOffered::parameter, QStringLiteral("USGS"));
+  CHECK(site.title ==
+        QStringLiteral("This site doesn't measure that parameter."));
+  CHECK(
+      mov::app::not_offered_words(mov::core::RangeOutOfBounds{}, coops).title ==
+      QStringLiteral("That time range is too far out."));
+
+  using mov::view::UnlistedReason;
+  CHECK(mov::app::unlisted_words(UnlistedReason::no_catalog).title ==
+        QStringLiteral("The NOAA CO-OPS station list is still loading."));
+  CHECK(mov::app::unlisted_words(UnlistedReason::not_in_catalog).title ==
+        QStringLiteral("NOAA CO-OPS doesn't list this station."));
+  CHECK(mov::app::unlisted_words(UnlistedReason::offers_nothing).title ==
+        QStringLiteral("NOAA CO-OPS offers no data for this station."));
+}

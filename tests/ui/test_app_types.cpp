@@ -35,6 +35,7 @@
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
+#include "mov/ui/maplibre_tile_cache.hpp"
 #include "mov/view/settings.hpp"
 #include "point_sink.hpp"
 
@@ -70,6 +71,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   const mov::test::FakeZones zones{{"UTC"}};
   const std::filesystem::path map_cache_dir = dir / "map";
+  mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::AppState state{
       {.clock = time,
        .timer_source = time,
@@ -79,6 +81,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
        .settings_writer = writer,
        .catalogs = catalogs,
        .map_cache_dir = map_cache_dir,
+       .tile_cache_clearer = clearer,
        .network = network,
        .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
        .usgs_key_step = mov::app::no_usgs_key,

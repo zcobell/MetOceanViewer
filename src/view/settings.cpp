@@ -74,6 +74,8 @@ constexpr SettingKey<DisplayZone, ZoneCodec> display_zone_key{
     .name = "defaults/displayZone", .codec = {}};
 constexpr SettingKey<bool, Flag> first_run_dismissed_key{
     .name = "state/firstRunDismissed", .codec = {}};
+constexpr SettingKey<bool, Flag> side_panel_open_key{
+    .name = "state/sidePanelOpen", .codec = {}};
 
 /// `map/basemap`: "followTheme", or a basemap's token (basemap_table).
 struct BasemapChoice {
@@ -141,8 +143,6 @@ struct CameraCodec {
 static_assert(SettingCodec<CameraCodec, CameraPosition>);
 constexpr SettingKey<CameraPosition, CameraCodec> camera_key{
     .name = "state/camera", .codec = {}};
-constexpr SettingKey<bool, Flag> tile_cache_clear_key{
-    .name = "state/tileCacheClearPending", .codec = {}};
 
 // The update check's record (state/updates/*): each key empty for none.
 
@@ -304,14 +304,13 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
       .remembered = {
           .first_run_dismissed = reader.read(
               first_run_dismissed_key, defaults.remembered.first_run_dismissed),
+          .side_panel_open = reader.read(side_panel_open_key,
+                                         defaults.remembered.side_panel_open),
           .favorites =
               reader.read_each(favorites_key, defaults.remembered.favorites),
           .recents = reader.read_each(recents_key, defaults.remembered.recents),
           .camera = reader.read(camera_key, defaults.remembered.camera),
-          .last_update_check = read_update_record(reader),
-          .tile_cache_clear_pending =
-              reader.read(tile_cache_clear_key,
-                          defaults.remembered.tile_cache_clear_pending)}};
+          .last_update_check = read_update_record(reader)}};
   return ParsedSettings{.settings = settings,
                         .problems = std::move(reader).problems()};
 }
@@ -329,10 +328,10 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       basemap_key.entry(settings.preferences.basemap),
       tile_cache_key.entry(settings.preferences.tile_cache),
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
+      side_panel_open_key.entry(settings.remembered.side_panel_open),
       favorites_key.entry(settings.remembered.favorites),
       recents_key.entry(settings.remembered.recents),
       camera_key.entry(settings.remembered.camera),
-      tile_cache_clear_key.entry(settings.remembered.tile_cache_clear_pending),
       update_checked_key.entry(
           record.transform([](const UpdateRecord& r) { return r.checked; })),
       update_etag_key.entry(record.and_then(&UpdateRecord::etag)),

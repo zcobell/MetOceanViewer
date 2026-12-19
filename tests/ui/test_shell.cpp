@@ -35,6 +35,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
 #include "mov/app/toast.hpp"
@@ -165,11 +166,27 @@ QRectF window_rect(const QQuickItem& item) {
   return item.mapRectToScene(QRectF{0.0, 0.0, item.width(), item.height()});
 }
 
+/// Opens the drawer, as a click on its current tab does, and waits until
+/// it is laid out round the panel: the shell's cases that look into the
+/// panel start with it open.
+void open_drawer(mov::test::ShellRig& rig) {
+  rig.state().sidePanel()->setOpen(true);
+  const QQuickItem* const drawer = item_named(rig.harness, "drawer");
+  const QQuickItem* const panel = item_named(rig.harness, "sidePanel");
+  REQUIRE(drive_until(
+      [&] {
+        return panel->isVisible() and
+               window_rect(*drawer).contains(window_rect(*panel));
+      },
+      std::chrono::seconds{5}));
+}
+
 }  // namespace
 
 TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
+  open_drawer(rig);
   const QStringList& order = first_run_order;
   const auto count = static_cast<int>(order.size());
 
@@ -205,7 +222,8 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
 
 TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
   const ScratchDir dir;
-  const ShellRig rig{dir.path()};
+  ShellRig rig{dir.path()};
+  open_drawer(rig);
   // The application's name as the tests run it.
   const std::string app =
       QGuiApplication::applicationDisplayName().toStdString();
@@ -263,43 +281,82 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    Button \"Dismiss\"\n");
 }
 
-TEST_CASE("The rail switches the panel's page, and hides the panel",
-          "[ui][shell]") {
+// Decision 104: the panel is a drawer on the rail's current tab.
+TEST_CASE("The drawer opens on a tab, swaps pages and closes",
+          "[ui][shell][drawer]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
+  const mov::app::SidePanelState& state = *rig.state().sidePanel();
   QObject* const rail = item_named(harness, "rail");
   QQuickItem* const data = container_item(*rail, 0);
   QQuickItem* const query = container_item(*rail, 1);
+  const QQuickItem* const drawer = item_named(harness, "drawer");
   const QQuickItem* const panel = item_named(harness, "sidePanel");
   const QQuickItem* const data_page = item_named(harness, "dataPanel");
   const QQuickItem* const query_page = item_named(harness, "queryPanel");
-  REQUIRE(panel->isVisible());
-  REQUIRE(data_page->isVisible());
-  CHECK(panel->property("title").toString() == QStringLiteral("Data"));
+  // Closed at first: the map has the space.
+  REQUIRE_FALSE(panel->isVisible());
+  const double closed_width = drawer->width();
 
-  SECTION("choosing another tab shows its page") {
+  SECTION("never on hover") {
+    harness.hover(*query);
+    harness.hover(*data);
+    CHECK_FALSE(panel->isVisible());
+  }
+
+  SECTION("a tab opens it, grown out of the rail, the tab joined to it") {
+    harness.click(*data);
+    REQUIRE(panel->isVisible());
+    CHECK(state.open());
+    CHECK(data_page->isVisible());
+    CHECK(panel->property("title").toString() == QStringLiteral("Data"));
+    // One surface: the drawer grows (at its next polish); the panel is
+    // inside it.
+    CHECK(drive_until([&] { return drawer->width() > closed_width; },
+                      std::chrono::seconds{5}));
+    const QRectF surface = window_rect(*drawer);
+    CHECK(surface.contains(window_rect(*panel)));
+    CHECK(surface.contains(window_rect(*data)));
+    // The join runs from under the current tab to the panel, at its height.
+    const QRectF join = window_rect(*item_named(harness, "drawerJoin"));
+    const QRectF tab = window_rect(*data);
+    CHECK(join.top() == tab.top());
+    CHECK(join.bottom() == tab.bottom());
+    CHECK(join.left() < tab.right());
+    CHECK(join.right() >= window_rect(*panel).left());
+  }
+
+  SECTION("another tab swaps the page; the join follows it") {
+    harness.click(*data);
     harness.click(*query);
     CHECK(panel->isVisible());
     CHECK(panel->property("title").toString() == QStringLiteral("Query"));
     CHECK(query_page->isVisible());
     CHECK_FALSE(data_page->isVisible());
+    CHECK(window_rect(*item_named(harness, "drawerJoin")).top() ==
+          window_rect(*query).top());
   }
 
-  SECTION("choosing the current tab hides the panel") {
+  SECTION("the current tab closes it") {
+    harness.click(*data);
     harness.click(*data);
     CHECK_FALSE(panel->isVisible());
+    CHECK_FALSE(state.open());
+    CHECK(drive_until([&] { return drawer->width() == closed_width; },
+                      std::chrono::seconds{5}));
   }
 
-  SECTION("choosing a tab shows a hidden panel") {
+  SECTION("Esc inside it closes it; the focus goes to the current tab") {
     harness.click(*data);
-    REQUIRE_FALSE(panel->isVisible());
-    harness.click(*query);
-    CHECK(panel->isVisible());
-    CHECK(query_page->isVisible());
+    tab_to(harness, *item_named(harness, "hidePanelButton"));
+    harness.press_key(Qt::Key_Escape);
+    CHECK_FALSE(panel->isVisible());
+    CHECK(data->hasActiveFocus());
   }
 
   SECTION("Hide panel gives the focus to the current tab, ring shown") {
+    harness.click(*data);
     tab_to(harness, *item_named(harness, "hidePanelButton"));
     harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
     CHECK_FALSE(panel->isVisible());
@@ -308,10 +365,28 @@ TEST_CASE("The rail switches the panel's page, and hides the panel",
   }
 }
 
+TEST_CASE("The drawer's open state is remembered by the next start",
+          "[ui][shell][drawer]") {
+  const ScratchDir dir;
+  {
+    ShellRig rig{dir.path()};
+    rig.harness.click(*container_item(*item_named(rig.harness, "rail"), 0));
+    REQUIRE(rig.state().sidePanel()->open());
+  }
+  {
+    ShellRig next{dir.path()};
+    CHECK(item_named(next.harness, "sidePanel")->isVisible());
+    next.harness.click(*item_named(next.harness, "hidePanelButton"));
+  }
+  const ShellRig last{dir.path()};
+  CHECK_FALSE(item_named(last.harness, "sidePanel")->isVisible());
+}
+
 TEST_CASE("The Data tab's rows show StationLayers and switch its types",
           "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
+  open_drawer(rig);
   QuickHarness& harness = rig.harness;
   mov::app::StationLayers& layers = *rig.state().stationLayers();
   using mov::core::DataSource;
@@ -442,12 +517,14 @@ TEST_CASE("The Details frame shows while a station is selected",
 TEST_CASE("The first-run card shows on a first run, clear of the side panel",
           "[ui][shell]") {
   const ScratchDir dir;
-  const ShellRig rig{dir.path()};
+  ShellRig rig{dir.path()};
+  open_drawer(rig);
   const QQuickItem* const card = item_named(rig.harness, "firstRunCard");
   REQUIRE(card->isVisible());
   CHECK(item_named(rig.harness, "updateNote")->isVisible());
   const QQuickItem* const panel = item_named(rig.harness, "sidePanel");
-  CHECK(card->x() >= panel->x() + panel->width());
+  REQUIRE(panel->isVisible());
+  CHECK(window_rect(*card).left() >= window_rect(*panel).right());
 }
 
 TEST_CASE("The first-run card's update link opens Settings at updates",
@@ -537,6 +614,7 @@ TEST_CASE("The first-run card waits while Details has its place",
 TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
+  open_drawer(rig);
   QuickHarness& harness = rig.harness;
   const double width = token(harness, "windowMinimumWidth").toDouble();
   const double height = token(harness, "windowMinimumHeight").toDouble();
@@ -544,7 +622,7 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
   const QRectF window{0.0, 0.0, width, height};
   select_a_station(rig);
   for (const char* const name :
-       {"sidePanel", "detailsFrame", "firstRunCard", "searchField"}) {
+       {"drawer", "sidePanel", "detailsFrame", "firstRunCard", "searchField"}) {
     INFO("item " << name);
     CHECK(window.contains(window_rect(*item_named(harness, name))));
   }
@@ -736,6 +814,16 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
           std::chrono::seconds{5}));
       harness.click(*star_at(index));
     };
+    // One column of stars at the rows' right edge, each id left of its
+    // star (G11 put each star left of an id of its own width).
+    const QRectF star0 = window_rect(*star_at(0));
+    const QRectF star1 = window_rect(*star_at(1));
+    CHECK(star0.left() == star1.left());
+    CHECK(star0.right() == star1.right());
+    const auto* const id0 =
+        row_at(*list, 0)->findChild<QQuickItem*>(QStringLiteral("rowId"));
+    REQUIRE(id0 != nullptr);
+    CHECK(window_rect(*id0).right() <= star0.left());
     // Outlines: neither is a favorite.
     CHECK_FALSE(filled(0));
     CHECK_FALSE(filled(1));

@@ -29,14 +29,22 @@ add_subdirectory(qml)
 # registers the module so that loadFromModule() finds it without a
 # Q_IMPORT_QML_PLUGIN in main(); likewise mov_ui_designplugin for
 # MetOceanViewer.Design, whose resources hold the fonts (fonts.cpp).
-# QMapLibre::Core is for QMapLibre::supportedRendererType(); the map itself is
+# QMapLibre::Core is for QMapLibre::supportedRendererType() and the tile cache's
+# Clear (maplibre_tile_cache.cpp); the map itself is
 # the geoservices plugin, loaded at run time (mov_stage_maplibre_runtime). mov::app is the
 # application state the composition owns. mov::io is for the PROJ data
 # directory and the self-test, which also checks Qt Network's TLS and Qt
 # Sql's SQLite driver.
 mov_add_module(
     ui
-    SOURCES application.cpp color_scheme.cpp fonts.cpp keychain_self_test.cpp startup.cpp self_test.cpp
+    SOURCES
+        application.cpp
+        color_scheme.cpp
+        fonts.cpp
+        keychain_self_test.cpp
+        maplibre_tile_cache.cpp
+        startup.cpp
+        self_test.cpp
     PUBLIC_LINK mov::app Qt6::Gui Qt6::Qml
     PRIVATE_LINK
         mov::core

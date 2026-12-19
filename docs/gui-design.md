@@ -731,7 +731,12 @@ QtConcurrent::run(derive, raw /* shared_ptr<const> */, units, zone)
 `Empty`, `NotOffered{QueryProblem}`, `Loading{done, total}`, `Ready{shared_ptr<const Displayed>,
 StationRef, QueryState}`, `Cancelled`, `Stalled`, or `Failed{Message}`. QML sees a projection:
 - `kind`, a `Q_ENUM` that the panel switches on with a `StackLayout`;
-- `progressDone`, `progressTotal`, `messageTitle`, `messageBody`, `canRetry`;
+- `progressDone`, `progressTotal`, `messageTitle`, `messageBody`, `canRetry`; as built
+  (G13a) the messages of Failed, Stalled, NotOffered and Unlisted are plain sentences
+  naming the provider, with a next step where one helps ("Couldn't reach NOAA CO-OPS." /
+  "Check your internet connection."), from `mov/app/details_words.hpp`; the technical
+  account (`fetch::describe`: the window, the host, the reason) is `messageDetails`,
+  which the panel keeps behind a "Details" button, collapsed for each new message;
 - the header fields;
 - `stats` and `series`, two list models.
 
@@ -1195,7 +1200,7 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
 | `state/updates/checked`, `…/etag`, `…/latest`, `…/url` | the last answer's time (RFC 3339), ETag, release version and page; each empty for none | none | remembered | user | G12 |
-| `state/tileCacheClearPending` | bool: Settings' Clear, done at the next start | false | remembered | user | G12 |
+| `state/sidePanelOpen` | bool: the rail's drawer open (D104) | false | remembered | user | G13a |
 | `state/firstRunDismissed` | bool | false | remembered | user | G9 |
 | USGS key, Mapbox token | secrets | none | — | keychain, else app-local data (D35) | W-K |
 
@@ -1486,11 +1491,23 @@ KWallet, and a keychain that prompts.
     like any other;
   - `maplibre.client.name` and `client.version` are the app's.
   - All are read once, when the map is made: a new size applies at the next start.
-  - Settings › Map's "Clear" marks the cache for deletion at the next start, before the map
-    opens it. As built (G12): `state/tileCacheClearPending`; `app::clear_marked_tile_cache`
-    removes `maplibre/` as `AppServices` reads the settings, before the window exists, and
-    keeps the mark if the removal fails. Once removed, `AppServices` writes the settings at
-    once (off the GUI thread), so a crash does not clear the cache again. The size on disk is not shown yet. It need not cover
+  - Settings › Map's "Clear now" empties the running map's cache at once (D103). As built
+    (G13a): `SettingsPage::clearTileCache` asks an `app::TileCacheClearer`, a seam that ui
+    implements (`ui::MapLibreTileCacheClearer`), so no MapLibre header reaches app. It calls
+    `QMapLibre::movClearAmbientCache`, which the overlay port compiles into QMapLibre::Core
+    (`cmake/vcpkg-ports/maplibre-native-qt/mov_ambient_cache.*`; QMapLibre exports none of
+    MapLibre's storage API). That function gets the database file source from
+    `mbgl::FileSourceManager` with the map's cache path (`<directory>/maplibre.db`, as the
+    plugin names it) and size, the same source the map holds, and calls
+    `DatabaseFileSource::clearAmbientCache()`. MapLibre answers on its database thread;
+    the answer is posted to the GUI thread, which also drops the last reference to the
+    source. `SettingsPage.tileCacheClear` (Idle, Clearing, Cleared, Failed) drives the
+    hint under the button; a failure is logged with MapLibre's reason. G12's startup step
+    and its `state/tileCacheClearPending` are gone: the key is in
+    `view::retired_setting_keys`, so the parser ignores a leftover one and the settings
+    file removes it at its next write. Tests: `tests/app/test_settings_page.cpp` (a fake
+    clearer; the leftover key) and `tests/ui/test_main_window.cpp` (rows put into the
+    running map's database are gone after Clear). The size on disk is not shown yet. It need not cover
     `sprites/`: a damaged sprite is written again and older renderings are deleted
     (§5.5).
 - **Offline**, the basemap shows its background color, and nothing else changes.
@@ -2180,6 +2197,17 @@ Every control passes this checklist, each item tested:
 12. Outlines are thicker when `contrastPreference` is `HighContrast`.
 
 As built (G4a; `src/ui/qml/design/`, tests `tests/ui/test_<control>.cpp`):
+- **Surfaces stop the pointer (G13a).** `RaisedSurface`, the background of every surface
+  laid over the map (`Card`, `Toast`, `ModalHost` and so the dialogs, `Menu`,
+  `PickerField`'s list), holds a `MouseArea` behind the controls that takes a press
+  (keeping it) and the wheel. That alone did not stop a drag: the control a surface
+  backs (a Pane, a Popup) takes a press on its empty part without keeping it, Qt still
+  offers the press to the handlers below, and MapView's `DragHandler`s, allowed by
+  default to take a drag over from an item, panned the map under a dragged dialog.
+  `Main.qml` therefore takes `CanTakeOverFromItems` out of their `grabPermissions`:
+  the map pans only from a press no item holds. (A `DragHandler` in the surface,
+  tried first, broke the clicks of the controls on it.) Test:
+  `tests/ui/test_map_keys.cpp`, "A drag or a wheel on an overlay leaves the map's camera".
 - **Shared pieces.** Each control's ring is a `FocusRing` in its background, or around its
   indicator, with `visible` bound to `visualFocus`. `TextField` has no `visualFocus` of
   its own, so it declares one from `focusReason` (Tab, Backtab, shortcut). The hover and
@@ -2521,7 +2549,8 @@ As built (G9; `src/ui/qml/Shell.qml` and its parts, `src/app/include/mov/app/fir
 tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp`,
 `tests/app/test_first_run.cpp`):
 - **Layout.** `Main.qml` holds the map and, over it, one `Shell`: `TopRow` (brand card with
-  `BrandMenu`, search card, global actions with `HelpMenu`), the rail card, `SidePanel`,
+  `BrandMenu`, search card, global actions with `HelpMenu`), the drawer (the rail and
+  `SidePanel` on one card, G13a),
   `DetailsFrame`, `FirstRunCard`, `ToastArea`, and the Settings, About and Keyboard
   shortcuts dialogs. The map's own children are unchanged. The window's minimum size is
   `Tokens.windowMinimumWidth` × `windowMinimumHeight`, 960 × 600 (D100).
@@ -2547,11 +2576,18 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   opens in the browser). The brand menu and the macOS Help menu hold the three too.
 - **Theme.** The theme button sets Light or Dark explicitly; System returns with Settings
   (G12).
-- **Rail and panel.** `SidePanel` is a frame: title, Hide panel, and a default content slot
-  of pages, which `Shell.qml` declares (`DataPanel`, `QueryPanel`) in the rail's order. One
-  Tab stop on the rail, the current tab. Choosing a tab shows its page and the panel;
-  choosing the current tab again, or Hide panel, hides the panel. The Data badge is 0
-  until G13 counts projects.
+- **Rail and panel: a drawer (D104; as built in G13a).** One `Card` (`drawer`) holds the
+  rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel and a
+  default content slot of pages, which `Shell.qml` declares, `DataPanel` and `QueryPanel`,
+  in the rail's order). The card grows out of the rail when the panel opens; a divider
+  between the rail and the panel is broken at the current tab, and a strip in the tab's
+  tint (`drawerJoin`) runs from under the tab to the panel, so the tab and the panel read
+  as one surface. A tab opens the drawer on its page; another tab swaps the page; the
+  current tab, Hide panel or Esc with the focus inside closes it, the focus going to the
+  current tab. It never opens on hover. Open or closed is `app::SidePanelState`
+  (`state/sidePanelOpen`), closed at first. One Tab stop on the rail, the current tab. The
+  Data badge is 0 until G13 counts projects. Tests: `tests/ui/test_shell.cpp` ("The drawer
+  …" cases), `tests/app/test_side_panel_state.cpp`.
 - **Data tab.** A `Repeater` over `StationLayers.rows` with a `DelegateChooser` on
   `isProvider`: a `ProviderRow` (color dot, name, count, and a checkable eye, "Show NOAA
   CO-OPS stations", checked when every type is shown, described by the count and "some
@@ -2597,7 +2633,13 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   which is added to the dev image. A pre-commit hook, `icon-font`, runs `--check`, as the
   `icons` hook does for `tools/make_icons.py`. As built: the subset keeps the `rclt` feature,
   whose feature variations swap in the filled glyphs at `FILL` 1, and drops the `rlig`
-  ligatures; the script downloads the pinned upstream files once into a cache, also verifies
+  ligatures. Qt applies the `FILL` axis to the outlines but not that substitution, so a
+  "filled" star showed its outline (G13a): the script also gives each filled glyph its
+  own codepoint, the icon's plus `FILLED_OFFSET` (U+F0000, Supplementary Private Use
+  Area-A), in a format 12 cmap, and `Icons.filledGlyphs` maps each icon to it; `Icon`
+  shows that codepoint when `filled` (FILL stays 1). `tests/ui/test_icon_button.cpp`
+  checks the pixels: a filled star is solid at its centre, an outline one hollow. The
+  script downloads the pinned upstream files once into a cache, also verifies
   the Inter files against `SOURCES.txt`, and writes the icon font's notice (below).
 - **Resources.** The fonts are `RESOURCES` of the Design module, compiled into the binary, so
   they reach all three packages without install rules. Each file stays under pre-commit's

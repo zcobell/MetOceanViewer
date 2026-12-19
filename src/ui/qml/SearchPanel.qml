@@ -251,7 +251,7 @@ Card {
                 Column {
                     anchors.left: dot.right
                     anchors.leftMargin: Tokens.space3
-                    anchors.right: starButton.left
+                    anchors.right: idLabel.left
                     anchors.rightMargin: Tokens.space3
                     anchors.verticalCenter: parent.verticalCenter
 
@@ -275,12 +275,13 @@ Card {
                 // Adds the station to the favorites or removes it, on any
                 // row: it neither chooses the row nor takes the focus from
                 // the field, so the panel stays open and the keys' row
-                // stays. Ctrl Enter is its key.
+                // stays. Ctrl Enter is its key. In one column at the row's
+                // right edge, whatever the id's width.
                 IconButton {
                     id: starButton
 
                     objectName: "rowStar"
-                    anchors.right: idLabel.left
+                    anchors.right: parent.right
                     anchors.rightMargin: Tokens.space1
                     anchors.verticalCenter: parent.verticalCenter
                     focusPolicy: Qt.NoFocus
@@ -304,8 +305,9 @@ Card {
                 NumberLabel {
                     id: idLabel
 
-                    anchors.right: parent.right
-                    anchors.rightMargin: Tokens.space3
+                    objectName: "rowId"
+                    anchors.right: starButton.left
+                    anchors.rightMargin: Tokens.space1
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.stationId
                     color: Tokens.textSecondary

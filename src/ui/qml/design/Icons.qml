@@ -11,6 +11,36 @@ import QtQml
 
 QtObject {
     readonly property string fontFamily: "Material Symbols Rounded"
+    // Each icon's filled glyph (FILL 1), at a codepoint of its own: Icon
+    // shows it when filled, so no shaping step is needed to fill an icon.
+    readonly property var filledGlyphs: ({
+            "\ue161": "\udbb8\udd61",
+            "\ue2c8": "\udbb8\udec8",
+            "\ue312": "\udbb8\udf12",
+            "\ue502": "\udbb9\udd02",
+            "\ue518": "\udbb9\udd18",
+            "\ue51c": "\udbb9\udd1c",
+            "\ue53b": "\udbb9\udd3b",
+            "\ue766": "\udbb9\udf66",
+            "\ue798": "\udbb9\udf98",
+            "\ue88e": "\udbba\udc8e",
+            "\ue89c": "\udbba\udc9c",
+            "\ue8b8": "\udbba\udcb8",
+            "\ue8f4": "\udbba\udcf4",
+            "\ue8f5": "\udbba\udcf5",
+            "\ue8fd": "\udbba\udcfd",
+            "\ue9fc": "\udbba\uddfc",
+            "\uea19": "\udbba\ude19",
+            "\ueaf3": "\udbba\udef3",
+            "\ueb60": "\udbba\udf60",
+            "\uf083": "\udbbc\udc83",
+            "\uf09a": "\udbbc\udc9a",
+            "\uf0be": "\udbbc\udcbe",
+            "\uf20e": "\udbbc\ude0e",
+            "\uf2cd": "\udbbc\udecd",
+            "\uf717": "\udbbd\udf17",
+            "\uf8b6": "\udbbe\udcb6"
+        })
 
     readonly property string add: "\ue145"
     readonly property string ads_click: "\ue762"

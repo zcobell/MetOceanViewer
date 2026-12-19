@@ -6,7 +6,8 @@ from https://github.com/google/material-design-icons at commit
 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7.
 The modification: tools/subset_icons.py, in MetOceanViewer's source, subsets
 the font to the icons the application uses, keeping its FILL, GRAD, opsz and
-wght axes, and adds a description to its name table.
+wght axes, gives each filled glyph a codepoint of its own, and adds a
+description to its name table.
 
 Copyright 2026 Google LLC.  All Rights Reserved.
 Licensed under the Apache License, Version 2.0, reproduced below from the

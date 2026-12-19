@@ -13,6 +13,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/usgs_key.hpp"
+#include "mov/ui/maplibre_tile_cache.hpp"
 
 class QQuickWindow;
 
@@ -62,6 +63,8 @@ class CompositionRoot {
   /// outlives the startup that waits on it, and is cancelled after it.
   QObject usgs_key_context_;
   std::optional<app::UsgsKeyLoad> usgs_key_load_;
+  /// Settings › Map's Clear, over MapLibre (decision 103).
+  MapLibreTileCacheClearer tile_cache_clearer_;
   app::AppState state_;
   QQmlApplicationEngine engine_;
   bool loaded_ = false;

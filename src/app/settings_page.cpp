@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -65,11 +66,13 @@ namespace {
 }  // namespace
 
 SettingsPage::SettingsPage(SettingsStore& settings, MapSettings& map,
-                           const ZoneSource& zones, QObject* parent)
+                           const ZoneSource& zones, TileCacheClearer& clearer,
+                           QObject* parent)
     : QObject{parent},
       settings_{&settings},
       map_{&map},
       zones_{&zones},
+      clearer_{&clearer},
       zone_menu_{with_zone({view::SystemZone{}}, preferences().display.zone)} {
   connect(settings_, &SettingsStore::changed, this,
           &SettingsPage::on_settings_changed);
@@ -158,10 +161,6 @@ int SettingsPage::tileCacheIndex() const {
   return static_cast<int>(std::distance(menu.begin(), at));
 }
 
-bool SettingsPage::tileCacheClearPending() const {
-  return settings_->current().remembered.tile_cache_clear_pending;
-}
-
 void SettingsPage::chooseUnits(int row) {
   const auto r = checked_row(row, view::unit_system_menu.size(), "units");
   if (not r) {
@@ -204,9 +203,33 @@ void SettingsPage::chooseTileCache(int row) {
 }
 
 void SettingsPage::clearTileCache() {
-  settings_->update([](view::UserSettings& s) {
-    s.remembered.tile_cache_clear_pending = true;
-  });
+  if (clear_ == TileCacheClear::Clearing) {
+    return;
+  }
+  set_clear(TileCacheClear::Clearing);
+  const TileCacheLocation cache{
+      .directory = map_->tileCacheDirectory(),
+      .bytes = static_cast<std::uint64_t>(preferences().tile_cache.bytes())};
+  // The clearer outlives this page (AppStateServices), so `done` never
+  // runs after it; a QPointer would not be needed either way.
+  clearer_->clear(cache,
+                  [this](std::expected<void, TileCacheClearFailure> outcome) {
+                    if (not outcome) {
+                      qWarning("map: the tile cache was not cleared (%s)",
+                               qUtf8Printable(outcome.error().reason));
+                      set_clear(TileCacheClear::Failed);
+                      return;
+                    }
+                    qInfo("map: the tile cache was cleared, as Settings asked");
+                    set_clear(TileCacheClear::Cleared);
+                  });
+}
+
+void SettingsPage::set_clear(TileCacheClear state) {
+  if (state != clear_) {
+    clear_ = state;
+    Q_EMIT tileCacheClearChanged();
+  }
 }
 
 }  // namespace mov::app

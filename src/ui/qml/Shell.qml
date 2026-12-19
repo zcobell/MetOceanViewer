@@ -11,10 +11,13 @@ import MetOceanViewer.Design
 // - Top row: the brand card with its menu, the station search with its
 //   panel of results, favorites and recents, and the theme, help (a menu,
 //   decision 101) and settings buttons (TopRow).
-// - Left: the rail with the Data and Query tabs, and beside it the panel
-//   (SidePanel) with one page per tab, declared here in the rail's order.
-//   Choosing the current tab again, or the panel's hide button, hides the
-//   panel; choosing a tab shows it.
+// - Left: the drawer (decision 104), one card holding the rail with the
+//   Data and Query tabs and, while open, the panel (SidePanel) grown out of
+//   it, with one page per tab, declared here in the rail's order; the
+//   current tab is joined to the panel. Choosing a tab opens the drawer on
+//   it or swaps its page; choosing the current tab again, the panel's hide
+//   button or Esc inside the drawer closes it. Never on hover. Open or
+//   closed is remembered (SidePanelState); closed at first.
 // - Right: the Details frame, while a station is selected (DetailsFrame),
 //   with the DetailsPanel in its content slot; the frame has the station's
 //   header and Close, the Shell caps its height.
@@ -46,8 +49,8 @@ Item {
     property Item focusFallback: null
     // The commands, which the macOS menu bar shows too.
     readonly property ShellActions actions: ShellActions {}
-    // Whether the left panel shows; the rail always does.
-    property bool panelOpen: true
+    // Whether the drawer's panel shows (remembered); the rail always does.
+    readonly property bool panelOpen: shell.appState.sidePanel.open
     // Help asked for the first-run card after it was dismissed.
     property bool firstRunCardRequested: false
     // The height the map keeps at the bottom right for its own items (the
@@ -55,7 +58,7 @@ Item {
     property real mapBottomInset: 0
     // The right edge of the cards at the left: the panel's, or the rail's
     // while the panel is hidden.
-    readonly property real leftCardsRight: sidePanel.visible ? sidePanel.x + sidePanel.width : railCard.x + railCard.width
+    readonly property real leftCardsRight: drawer.x + drawer.width
 
     // The Quit command: Main.qml quits.
     signal quitRequested
@@ -175,72 +178,129 @@ Item {
         onSearchClosed: shell.focusFallback?.forceActiveFocus(Qt.OtherFocusReason)
     }
 
+    // The drawer: the rail and, while open, the panel, as one surface.
     Card {
-        id: railCard
+        id: drawer
 
+        // Closes the panel; the focus, if it was inside, goes to the
+        // current tab.
+        function closePanel() {
+            const focusInside = shell.Window.activeFocusItem !== null && ItemTree.encloses(drawer, shell.Window.activeFocusItem);
+            shell.appState.sidePanel.setOpen(false);
+            if (focusInside)
+                rail.currentItem.forceActiveFocus(Qt.TabFocusReason);
+        }
+
+        objectName: "drawer"
         anchors.left: topRow.left
         anchors.top: topRow.bottom
         anchors.topMargin: Tokens.space2
+        height: shell.panelOpen ? Math.min(drawer.implicitHeight, shell.height - drawer.y - Tokens.space4) : drawer.implicitHeight
         padding: Tokens.space2
-        // The rail speaks for itself.
+        // The rail and the panel speak for themselves.
         Accessible.ignored: true
-
-        Rail {
-            id: rail
-
-            // The tab whose panel shows or showed last: the first, Data, at
-            // the start. Not bound to currentIndex, which has already
-            // changed when `activated` arrives.
-            property int shownTab: 0
-
-            objectName: "rail"
-            Accessible.name: qsTr("Panels")
-            onActivated: index => {
-                shell.panelOpen = !(shell.panelOpen && index === rail.shownTab);
-                rail.shownTab = index;
-            }
-
-            // One tab per page of the side panel, in its order.
-            RailTab {
-                glyph: Icons.database
-                text: qsTr("Data")
-                // G13: the number of project layers, described for screen
-                // readers.
-                badge: 0
-            }
-            RailTab {
-                glyph: Icons.tune
-                text: qsTr("Query")
-            }
-        }
-    }
-
-    SidePanel {
-        id: sidePanel
-
-        objectName: "sidePanel"
-        anchors.left: railCard.right
-        anchors.leftMargin: Tokens.space2
-        anchors.top: railCard.top
-        height: Math.min(sidePanel.implicitHeight, shell.height - sidePanel.y - Tokens.space4)
-        visible: shell.panelOpen
-        currentIndex: rail.currentIndex
-        title: (rail.currentItem as RailTab)?.text ?? ""
-        // The focus was on the hide button: it goes to the current tab.
-        onHideRequested: {
-            shell.panelOpen = false;
-            rail.currentItem.forceActiveFocus(Qt.TabFocusReason);
+        Keys.onEscapePressed: event => {
+            if (shell.panelOpen)
+                drawer.closePanel();
+            else
+                event.accepted = false;
         }
 
-        // One page per rail tab, in the rail's order.
-        DataPanel {
-            objectName: "dataPanel"
-            stationLayers: shell.appState.stationLayers
-            addData: shell.actions.addData
-        }
+        contentItem: RowLayout {
+            spacing: 0
 
-        QueryPanel {
-            objectName: "queryPanel"
+            Rail {
+                id: rail
+
+                // The tab whose panel shows or showed last: the first, Data,
+                // at the start. Not bound to currentIndex, which has already
+                // changed when `activated` arrives.
+                property int shownTab: 0
+
+                objectName: "rail"
+                Layout.alignment: Qt.AlignTop
+                // Over the join, which runs under the current tab.
+                z: 1
+                Accessible.name: qsTr("Panels")
+                onActivated: index => {
+                    shell.appState.sidePanel.setOpen(!(shell.panelOpen && index === rail.shownTab));
+                    rail.shownTab = index;
+                }
+
+                // One tab per page of the side panel, in its order.
+                RailTab {
+                    glyph: Icons.database
+                    text: qsTr("Data")
+                    // G13: the number of project layers, described for screen
+                    // readers.
+                    badge: 0
+                }
+                RailTab {
+                    glyph: Icons.tune
+                    text: qsTr("Query")
+                }
+            }
+
+            // The seam between the rail and the panel: a divider, open at
+            // the current tab, which the join fills in its tint so the tab
+            // and the panel read as one.
+            Item {
+                id: seam
+
+                readonly property Item tab: rail.currentItem
+                readonly property real tabTop: seam.tab ? seam.tab.mapToItem(seam, 0, 0).y : 0
+                readonly property real tabBottom: seam.tabTop + (seam.tab?.height ?? 0)
+
+                visible: shell.panelOpen
+                Layout.fillHeight: true
+                implicitWidth: Tokens.space2
+
+                Rectangle {
+                    objectName: "drawerJoin"
+                    // From under the tab's right half to the panel.
+                    x: -(seam.tab?.width ?? 0) / 2
+                    y: seam.tabTop
+                    width: seam.width - x
+                    height: seam.tabBottom - seam.tabTop
+                    color: Tokens.accentSoft
+                }
+                Rectangle {
+                    x: seam.width / 2
+                    width: 1
+                    height: seam.tabTop
+                    color: Tokens.divider
+                }
+                Rectangle {
+                    x: seam.width / 2
+                    y: seam.tabBottom
+                    width: 1
+                    height: Math.max(0, seam.height - seam.tabBottom)
+                    color: Tokens.divider
+                }
+            }
+
+            SidePanel {
+                id: sidePanel
+
+                objectName: "sidePanel"
+                visible: shell.panelOpen
+                Layout.fillHeight: true
+                Layout.preferredWidth: Tokens.sidePanelWidth
+                currentIndex: rail.currentIndex
+                title: (rail.currentItem as RailTab)?.text ?? ""
+                onHideRequested: drawer.closePanel()
+
+                // One page per rail tab, in the rail's order.
+                DataPanel {
+                    objectName: "dataPanel"
+                    stationLayers: shell.appState.stationLayers
+                    addData: shell.actions.addData
+                }
+
+                QueryPanel {
+                    objectName: "queryPanel"
+                }
+            }
         }
     }
 
