@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "mov/app/map_marks.hpp"
+
+#include <QObject>
+#include <QString>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <variant>
+
+#include "mov/app/map_pointer.hpp"
+#include "mov/app/provider_layer.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/core/station.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/view/station_ref.hpp"
+
+namespace mov::app {
+
+namespace {
+
+[[nodiscard]] QString to_qstring(std::string_view text) {
+  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+}
+
+}  // namespace
+
+QString StationMark::no_features() {
+  return QStringLiteral(R"({"type":"FeatureCollection","features":[]})");
+}
+
+StationMark StationMark::of(core::Location location, QString name) {
+  // QString::number writes C-locale digits; 'g' with 17 digits round-trips.
+  const QString geojson =
+      QStringLiteral(
+          R"({"type":"FeatureCollection","features":[{"type":"Feature",)"
+          R"("geometry":{"type":"Point","coordinates":[%1,%2]},)"
+          R"("properties":{}}]})")
+          .arg(QString::number(location.lon(), 'g', 17),
+               QString::number(location.lat(), 'g', 17));
+  return StationMark{
+      .shown = true,
+      .at = GeoPoint{.lat = location.lat(), .lon = location.lon()},
+      .name = std::move(name),
+      .geojson = geojson};
+}
+
+StationMark mark_of(const StationLayers& layers, const view::StationRef& ref) {
+  return std::visit(
+      core::Overloaded{
+          [&layers]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
+            const SharedLayer<P>& layer = layers.layer<P>();
+            const auto* const entry =
+                layer ? layer->catalog->find(r.id) : nullptr;
+            if (entry == nullptr) {
+              return StationMark{};
+            }
+            const std::string_view name = entry->station.name.view();
+            return StationMark::of(
+                entry->station.location,
+                to_qstring(name.empty() ? r.id.value() : name));
+          },
+          [](const view::ProjectStationRef&) { return StationMark{}; }},
+      ref);
+}
+
+MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
+                   const StationLayers& layers, QObject* parent)
+    : QObject{parent},
+      selection_{selection},
+      pointer_{pointer},
+      layers_{layers} {
+  QObject::connect(&selection_, &Selection::changed, this, &MapMarks::update);
+  QObject::connect(&pointer_, &MapPointer::hoveredChanged, this,
+                   &MapMarks::update);
+  QObject::connect(&layers_, &StationLayers::installed, this,
+                   &MapMarks::update);
+  // Selection::select emits changed() before revealRequested(), and both
+  // connections are direct, so update() has already made selected_ the
+  // revealed station's mark. A station in no installed catalog has no mark,
+  // and is not flown to (Selection::Reveal::fly_to).
+  QObject::connect(&selection_, &Selection::revealRequested, this, [this] {
+    if (selected_.shown) {
+      Q_EMIT flyRequested(selected_.at);
+    }
+  });
+  update();
+}
+
+MapMarks::~MapMarks() = default;
+
+StationMark MapMarks::mark_of(
+    const std::optional<view::StationRef>& ref) const {
+  return ref ? app::mark_of(layers_, *ref) : StationMark{};
+}
+
+void MapMarks::update() {
+  StationMark selected = mark_of(selection_.current());
+  const std::optional<view::StationRef>& hovered_ref = pointer_.hovered();
+  StationMark hovered = hovered_ref == selection_.current()
+                            ? StationMark{}
+                            : mark_of(hovered_ref);
+  if (selected != selected_) {
+    selected_ = std::move(selected);
+    Q_EMIT selectedChanged();
+  }
+  if (hovered != hovered_) {
+    hovered_ = std::move(hovered);
+    Q_EMIT hoveredChanged();
+  }
+}
+
+}  // namespace mov::app

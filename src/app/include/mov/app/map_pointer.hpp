@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <QPointF>
+#include <optional>
+
+#include "mov/view/station_ref.hpp"
+
+namespace mov::app {
+
+class MapCamera;
+class Selection;
+class StationLayers;
+
+/// The pointer over the map (docs/gui-design.md §4.1, §5.3, §5.5). The
+/// map's TapHandler and HoverHandler pass the pointer's position, in the
+/// map item's logical pixels; MapPointer places it on the Mercator plane
+/// with the camera's current view (view::mercator_at) and picks among the
+/// installed catalog layers and the shown types (view::pick, with
+/// view::pick_tolerance). A tap on a station selects it; a tap on empty map
+/// keeps the selection. A hover on a station makes it hovered(). Nothing is
+/// picked before the first view. The handlers take only a passive grab, so
+/// what lies over the map decides what reaches it: the shell's cards take
+/// the pointer, and a click or hover on one never picks the marker below
+/// (test_map_pointer_area.cpp). QML holds no handles: the station is
+/// found here, from the position. Registered for QML by ui as the
+/// uncreatable type `MapPointer`. GUI thread. Not final: QML's registration
+/// derives from it.
+class MapPointer : public QObject {
+  Q_OBJECT
+  /// Whether the pointer is over a station: the map shows the pointing
+  /// hand.
+  Q_PROPERTY(bool overStation READ overStation NOTIFY hoveredChanged FINAL)
+
+ public:
+  /// The three must outlive the pointer.
+  MapPointer(const MapCamera& camera, const StationLayers& layers,
+             Selection& selection, QObject* parent = nullptr);
+  MapPointer(const MapPointer&) = delete;
+  MapPointer& operator=(const MapPointer&) = delete;
+  MapPointer(MapPointer&&) = delete;
+  MapPointer& operator=(MapPointer&&) = delete;
+  ~MapPointer() override;
+
+  /// A tap at `point`: selects the station there, if any (in place: it is
+  /// in view already).
+  Q_INVOKABLE void tapAt(QPointF point);
+  /// The pointer moved to `point` with no button down: the station there,
+  /// if any, is hovered().
+  Q_INVOKABLE void hoverAt(QPointF point);
+  /// The pointer left the map: nothing is hovered.
+  Q_INVOKABLE void hoverExited();
+
+  /// The station under the pointer's last position: picked again when the
+  /// map settles after moving under a still pointer (MapCamera::settled),
+  /// when the shown types change and when a catalog is installed, so it
+  /// never names a station no longer drawn there. Between a camera change
+  /// and its settle it may lag the map.
+  [[nodiscard]] const std::optional<view::StationRef>& hovered()
+      const noexcept {
+    return hovered_;
+  }
+  [[nodiscard]] bool overStation() const noexcept {
+    return hovered_.has_value();
+  }
+
+ Q_SIGNALS:
+  /// hovered() is another station, or none.
+  void hoveredChanged();
+
+ private:
+  [[nodiscard]] std::optional<view::StationRef> pick_at(QPointF point) const;
+  void set_hovered(std::optional<view::StationRef> hovered);
+  /// Picks hovered() again at hover_point_.
+  void repick_hover();
+
+  const MapCamera& camera_;
+  const StationLayers& layers_;
+  Selection& selection_;
+  std::optional<view::StationRef> hovered_;
+  /// The pointer's last position over the map, while it is over the map.
+  std::optional<QPointF> hover_point_;
+};
+
+}  // namespace mov::app

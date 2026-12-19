@@ -21,8 +21,9 @@ import MetOceanViewer.Design
 // circle layers are view's catalog layer table bottom to top, so the one
 // drawn on top is the one pick tries first (test_station_map_style.cpp
 // checks the order). G13's project layers go below coops-predictions
-// (project_layer_rank); G7b's hover and selection rings above
-// coops-gauges-glyph.
+// (project_layer_rank). Above every station layer, the hover ring, then
+// the selection ring (§5.5): each a circle layer over a one-feature source
+// that MapMarks gives.
 //
 // The layers' objectNames are for the bench (bench_map_layers.cpp).
 Style {
@@ -30,6 +31,8 @@ Style {
 
     required property StationLayers stationLayers
     required property MapSettings mapSettings
+    // The hovered and selected stations' ring sources.
+    required property MapMarks mapMarks
     // The screen's, for the sprites: each is drawn at it, and shown at
     // 1 / the ratio it was drawn at (StationStyle.glyphLayout).
     required property real devicePixelRatio
@@ -104,6 +107,17 @@ Style {
         styleId: expressions.sourceId(StationStyle.Ndbc)
         type: "geojson"
         property string data: root.features(root.stationLayers.ndbcGeoJson)
+    }
+
+    SourceParameter {
+        styleId: expressions.ringSourceId(StationStyle.HoverRing)
+        type: "geojson"
+        property string data: root.mapMarks.hovered.geojson
+    }
+    SourceParameter {
+        styleId: expressions.ringSourceId(StationStyle.SelectionRing)
+        type: "geojson"
+        property string data: root.mapMarks.selected.geojson
     }
 
     // ---- images ---------------------------------------------------------
@@ -181,6 +195,21 @@ Style {
         property real minzoom: expressions.glyphMinZoom
         layout: expressions.glyphLayout(StationStyle.CoopsGauges, root.shown, coopsGlyph.pathDevicePixelRatio)
         paint: expressions.glyphPaint()
+    }
+
+    LayerParameter {
+        objectName: expressions.ringLayerId(StationStyle.HoverRing)
+        styleId: expressions.ringLayerId(StationStyle.HoverRing)
+        type: "circle"
+        property string source: expressions.ringSourceId(StationStyle.HoverRing)
+        paint: expressions.ringPaint(StationStyle.HoverRing, Tokens.hoverRing)
+    }
+    LayerParameter {
+        objectName: expressions.ringLayerId(StationStyle.SelectionRing)
+        styleId: expressions.ringLayerId(StationStyle.SelectionRing)
+        type: "circle"
+        property string source: expressions.ringSourceId(StationStyle.SelectionRing)
+        paint: expressions.ringPaint(StationStyle.SelectionRing, Tokens.selectionRing)
     }
 
     // ---- filters: the shown types (StationLayers.shownTypes) ---------------

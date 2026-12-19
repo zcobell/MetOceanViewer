@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+// The pointer's objects over the Gulf coast's CO-OPS stations and an NDBC
+// buoy that overlaps Pensacola's gauge (test_map_pointer.cpp,
+// test_map_marks.cpp; docs/gui-design.md §5.3, §5.5).
+
+#include <QPointF>
+#include <chrono>
+
+#include "catalog_test_support.hpp"
+#include "mov/app/map_camera.hpp"
+#include "mov/app/map_marks.hpp"
+#include "mov/app/map_pointer.hpp"
+#include "mov/app/selection.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/geo.hpp"
+#include "mov/core/time.hpp"
+#include "mov/test/manual_time.hpp"
+#include "mov/test/map_view.hpp"
+
+namespace mov::test::app {
+
+/// Pensacola's CO-OPS gauge (mov/test/catalogs.hpp).
+inline const core::Location pensacola = location(30.4044, -87.2112);
+/// The NDBC buoy "PNSB1", 3 px east of Pensacola at style zoom 8 (a pixel
+/// is 360 / 131072 degrees of longitude), where a gauge's disc is 5 px in
+/// radius: the two discs overlap.
+inline const core::Location buoy = location(30.4044, -87.20296);
+
+/// A view 800 × 600 px centred on Pensacola at style zoom 8.
+inline const MapView gulf_view{
+    .centre = pensacola, .zoom = 8, .width = 800, .height = 600};
+
+/// The camera, layers, selection and pointer, with the map's marks, as
+/// AppState wires them; the view is gulf_view once show() is called.
+struct PointerRig {
+  PointerRig() {
+    layers.install<Coops>(layer_of<Coops>(
+        catalog_of<Coops>(catalog_text("noaa_coops", four_coops_stations))));
+    layers.install<Ndbc>(layer_of<Ndbc>(catalog_of<Ndbc>(catalog_text(
+        "ndbc",
+        R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.20296,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})"))));
+  }
+
+  void show() { camera.setView(gulf_view.box()); }
+
+  /// Where `at` is on the map, in its pixels.
+  [[nodiscard]] static QPointF pixel_of(core::Location at) {
+    return gulf_view.pixel_of(at);
+  }
+
+  ManualTime time{core::Time{std::chrono::sys_days{
+      std::chrono::year{2026} / std::chrono::December / 15}}};
+  mov::app::MapCamera camera{time};
+  mov::app::StationLayers layers;
+  mov::app::Selection selection;
+  mov::app::MapPointer pointer{camera, layers, selection};
+  mov::app::MapMarks marks{selection, pointer, layers};
+};
+
+}  // namespace mov::test::app

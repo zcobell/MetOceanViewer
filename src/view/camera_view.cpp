@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <expected>
+#include <optional>
 
 #include "mov/core/mercator.hpp"
 #include "mov/view/view_scale.hpp"
@@ -41,6 +42,23 @@ std::expected<CameraView, CameraViewError> camera_view(
   // Finite, its width and height not negative: of_view accepts it.
   return CameraView{
       .view = view, .box = *core::MercatorBox::of_view(view), .scale = *scale};
+}
+
+std::optional<core::MercatorPoint> mercator_at(const CameraView& view,
+                                               ScreenPoint point) noexcept {
+  const double per_pixel = view.scale.world_widths_per_pixel();
+  const double x =
+      view.view.center_x - (view.view.width / 2.0) + (point.x * per_pixel);
+  const double y =
+      view.view.center_y - (view.view.height / 2.0) + (point.y * per_pixel);
+  // x - floor(x) may round to 1.0 (x just below an integer): x = 0 again.
+  const double reduced = x - std::floor(x);
+  const auto p =
+      core::MercatorPoint::make({.x = reduced >= 1.0 ? 0.0 : reduced, .y = y});
+  if (not p) {
+    return std::nullopt;  // not finite, or beyond a pole
+  }
+  return *p;
 }
 
 }  // namespace mov::view

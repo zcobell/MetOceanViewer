@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QObject>
+#include <cstdint>
 #include <optional>
 
 #include "mov/view/station_ref.hpp"
@@ -32,8 +33,23 @@ class Selection : public QObject {
   Selection& operator=(Selection&&) = delete;
   ~Selection() override;
 
-  /// Selects `ref`; changed() unless it is selected already.
-  void select(const view::StationRef& ref);
+  /// How a selection moves the map.
+  enum class Reveal : std::uint8_t {
+    /// It does not: the station was picked on the map, so it is in view.
+    in_place,
+    /// It flies to the station (docs/gui-design.md §5.5): a selection made
+    /// away from the map (search, favorites, recents). Only to a station of
+    /// an installed catalog: one not yet installed (a recent during the
+    /// startup) or a project station is selected, not flown to (G11 decides
+    /// whether a reveal waits for the install).
+    fly_to,
+  };
+
+  /// Selects `ref`; changed() unless it is selected already. With
+  /// Reveal::fly_to, then revealRequested(), even when it was selected
+  /// already: the user asked to see it. changed() always comes first, so a
+  /// listener of both sees current() settled when the reveal arrives.
+  void select(const view::StationRef& ref, Reveal reveal = Reveal::in_place);
   /// Clears the selection; changed() unless there was none.
   Q_INVOKABLE void clear();
 
@@ -46,6 +62,8 @@ class Selection : public QObject {
  Q_SIGNALS:
   /// current() is another station, or none.
   void changed();
+  /// select() asked the map to fly to current() (Reveal::fly_to).
+  void revealRequested();
 
  private:
   std::optional<view::StationRef> current_;

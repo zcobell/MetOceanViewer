@@ -11,12 +11,14 @@ namespace mov::app {
 
 Selection::~Selection() = default;
 
-void Selection::select(const view::StationRef& ref) {
-  if (current_ == ref) {
-    return;
+void Selection::select(const view::StationRef& ref, Reveal reveal) {
+  if (current_ != ref) {
+    current_ = ref;
+    Q_EMIT changed();
   }
-  current_ = ref;
-  Q_EMIT changed();
+  if (reveal == Reveal::fly_to) {
+    Q_EMIT revealRequested();
+  }
 }
 
 void Selection::clear() {
