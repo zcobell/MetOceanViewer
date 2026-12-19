@@ -10,6 +10,7 @@
 #include <cmath>
 #include <expected>
 #include <limits>
+#include <optional>
 
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
@@ -28,6 +29,12 @@ core::Location at(double lat, double lon) {
   const auto l = core::Location::make({.lat = lat, .lon = lon});
   REQUIRE(l.has_value());
   return *l;
+}
+
+/// The point `p` holds, which must be one.
+core::MercatorPoint known(const std::optional<core::MercatorPoint>& p) {
+  REQUIRE(p.has_value());
+  return p.value_or(core::to_mercator(at(0, 0)));
 }
 
 /// The corners of a view `width` x `height` px centered on (x, y) of the
@@ -127,19 +134,16 @@ TEST_CASE("the pointer on the Mercator plane", "[view][camera]") {
 
   // The centre pixel is the view's centre; a pixel right and down is one
   // scale further on each axis.
-  const auto centre = at_pixel(400, 300);
-  REQUIRE(centre.has_value());
-  CHECK_THAT(centre->x(), WithinAbs(0.27, 1e-12));
-  CHECK_THAT(centre->y(), WithinAbs(0.41, 1e-12));
-  const auto corner = at_pixel(0, 0);
-  REQUIRE(corner.has_value());
-  CHECK_THAT(corner->x(), WithinAbs(0.27 - (400 * scale), 1e-12));
-  CHECK_THAT(corner->y(), WithinAbs(0.41 - (300 * scale), 1e-12));
+  const core::MercatorPoint centre = known(at_pixel(400, 300));
+  CHECK_THAT(centre.x(), WithinAbs(0.27, 1e-12));
+  CHECK_THAT(centre.y(), WithinAbs(0.41, 1e-12));
+  const core::MercatorPoint corner = known(at_pixel(0, 0));
+  CHECK_THAT(corner.x(), WithinAbs(0.27 - (400 * scale), 1e-12));
+  CHECK_THAT(corner.y(), WithinAbs(0.41 - (300 * scale), 1e-12));
   // Off the map's item (a pointer outside it) is still on the plane.
-  const auto outside = at_pixel(-10, 610);
-  REQUIRE(outside.has_value());
-  CHECK_THAT(outside->x(), WithinAbs(0.27 - (410 * scale), 1e-12));
-  CHECK_THAT(outside->y(), WithinAbs(0.41 + (310 * scale), 1e-12));
+  const core::MercatorPoint outside = known(at_pixel(-10, 610));
+  CHECK_THAT(outside.x(), WithinAbs(0.27 - (410 * scale), 1e-12));
+  CHECK_THAT(outside.y(), WithinAbs(0.41 + (310 * scale), 1e-12));
 
   CHECK(not at_pixel(std::nan(""), 0).has_value());
   CHECK(not at_pixel(0, std::numeric_limits<double>::infinity()).has_value());
@@ -152,12 +156,12 @@ TEST_CASE("the pointer across the antimeridian and past the poles",
   // x near 0.
   const auto across = view::camera_view(corners_of(0.0, 0.4, 800, 600, scale));
   REQUIRE(across.has_value());
-  const auto west = view::mercator_at(*across, {.x = 300, .y = 300});
-  const auto east = view::mercator_at(*across, {.x = 500, .y = 300});
-  REQUIRE(west.has_value());
-  REQUIRE(east.has_value());
-  CHECK_THAT(west->x(), WithinAbs(1.0 - (100 * scale), 1e-12));
-  CHECK_THAT(east->x(), WithinAbs(100 * scale, 1e-12));
+  const core::MercatorPoint west =
+      known(view::mercator_at(*across, {.x = 300, .y = 300}));
+  const core::MercatorPoint east =
+      known(view::mercator_at(*across, {.x = 500, .y = 300}));
+  CHECK_THAT(west.x(), WithinAbs(1.0 - (100 * scale), 1e-12));
+  CHECK_THAT(east.x(), WithinAbs(100 * scale, 1e-12));
 
   // A view whose top is near the world's north edge: a pointer above the
   // map, beyond that edge, is on nothing.

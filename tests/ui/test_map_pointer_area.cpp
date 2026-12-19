@@ -101,7 +101,7 @@ struct AreaRig {
   [[nodiscard]] const auto& hovered() {
     return state().mapPointer()->hovered();
   }
-  [[nodiscard]] int cursor() {
+  [[nodiscard]] int cursor() const {
     const QObject* const hover =
         harness.find_object(QStringLiteral("mapHover"));
     REQUIRE(hover != nullptr);

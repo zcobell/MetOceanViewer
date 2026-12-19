@@ -655,9 +655,11 @@ TEST_CASE("A click on a marker selects its station and rings it",
   rig.click_at(rig.scene_of(buoy));
   mov::app::Selection& selection = *rig.state().selection();
   REQUIRE(selection.active());
+  const std::optional<mov::view::StationRef>& current = selection.current();
   const auto* const selected =
-      std::get_if<mov::view::CatalogRef<mov::core::provider::Ndbc>>(
-          &selection.current().value());
+      current ? std::get_if<mov::view::CatalogRef<mov::core::provider::Ndbc>>(
+                    &*current)
+              : nullptr;
   REQUIRE(selected != nullptr);
   const auto* const entry =
       rig.layers().layer<mov::core::provider::Ndbc>()->catalog->find(
@@ -702,7 +704,7 @@ TEST_CASE("A click on a marker selects its station and rings it",
   // back to it, in to the glyph zoom.
   rig.look_at(QGeoCoordinate{buoy.latitude() + 3, buoy.longitude() + 3},
               dot_zoom);
-  selection.select(selection.current().value(),
+  selection.select(mov::view::StationRef{*selected},
                    mov::app::Selection::Reveal::fly_to);
   CHECK(mov::test::drive_until(
       [&] {
