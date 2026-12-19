@@ -42,7 +42,7 @@ namespace {
 /// `row` of a menu of `size` rows, or nullopt (logged) when it is none.
 [[nodiscard]] std::optional<std::size_t> checked_row(int row, std::size_t size,
                                                      const char* what) {
-  if (row < 0 or static_cast<std::size_t>(row) >= size) {
+  if (row < 0 or std::cmp_greater_equal(row, size)) {
     qWarning("settings: no such %s row (%d); nothing changed", what, row);
     return std::nullopt;
   }

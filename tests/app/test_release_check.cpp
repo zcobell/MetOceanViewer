@@ -29,6 +29,7 @@
 #include "mov/providers/network.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -70,9 +71,7 @@ FakeResponse status(int code) {
 }
 
 mov::fetch::EntityTag tag(std::string_view text) {
-  auto t = mov::fetch::EntityTag::make(text);
-  REQUIRE(t.has_value());
-  return *std::move(t);
+  return mov::test::must(mov::fetch::EntityTag::make(text));
 }
 
 /// A stored answer: 5.1.0 (newer) or 5.0.0, `age` before the rig's now.
@@ -91,7 +90,7 @@ view::UpdateRecord stored(std::chrono::milliseconds age, bool newer) {
 
 struct Rig {
   explicit Rig(FakeTransport::Script script,
-               view::UserSettings initial = view::UserSettings{})
+               const view::UserSettings& initial = view::UserSettings{})
       : time{mov::test::app::mid_november()},
         fake{mov::test::providers::fake_network(
             std::move(script),
@@ -143,9 +142,9 @@ TEST_CASE("the first launch checks: the check is on by default",
   CHECK_FALSE(rig.fake.log->requests[0].if_none_match);
   // Up to date: stored, and nobody is told.
   CHECK(rig.check.status() == ReleaseCheck::Status::Current);
-  REQUIRE(rig.record().has_value());
-  CHECK(rig.record()->checked == rig.time.now());
-  CHECK(rig.record()->etag == tag("W/\"new\""));
+  const view::UpdateRecord record = mov::test::must(rig.record());
+  CHECK(record.checked == rig.time.now());
+  CHECK(record.etag == tag("W/\"new\""));
   CHECK(rig.toasts() == 0);
 }
 
@@ -222,10 +221,10 @@ TEST_CASE("NotModified keeps the stored outcome", "[app][release_check]") {
   REQUIRE(rig.fake.log->requests.size() == 1);
   // The stored ETag went out as If-None-Match.
   CHECK(rig.fake.log->requests[0].if_none_match == tag("W/\"old\""));
-  REQUIRE(rig.record().has_value());
-  CHECK(rig.record()->latest == before.latest);
-  CHECK(rig.record()->etag == before.etag);
-  CHECK(rig.record()->checked == rig.time.now());
+  const view::UpdateRecord after = mov::test::must(rig.record());
+  CHECK(after.latest == before.latest);
+  CHECK(after.etag == before.etag);
+  CHECK(after.checked == rig.time.now());
   CHECK(rig.check.status() == ReleaseCheck::Status::UpdateAvailable);
   // Told before, when it came: the startup's check says nothing again.
   CHECK(rig.toasts() == 0);

@@ -84,7 +84,7 @@ void open_at(QObject& dialog, const char* section) {
 
 TEST_CASE("Settings opens at the section asked for", "[ui][settings]") {
   const ScratchDir dir;
-  ShellRig rig{dir.path()};
+  const ShellRig rig{dir.path()};
   QObject* const dialog = popup_named(rig.harness, "settingsDialog");
   open_at(*dialog, "updates");
   CHECK(item_named(rig.harness, "settingsRail")->property("currentIndex") == 4);

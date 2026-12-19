@@ -152,7 +152,7 @@ class ReleaseCheck : public ToastSource {
   [[nodiscard]] bool end_run();
   void store(const view::UpdateRecord& record);
   void announce(core::VersionNumber version, const QString& url,
-                std::optional<QString> notes);
+                const std::optional<QString>& notes);
   void tell(Toast::Kind kind, Message message);
   [[nodiscard]] const std::optional<view::UpdateRecord>& record() const;
 

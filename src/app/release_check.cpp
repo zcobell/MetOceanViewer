@@ -254,7 +254,7 @@ void ReleaseCheck::store(const view::UpdateRecord& record) {
 }
 
 void ReleaseCheck::announce(core::VersionNumber version, const QString& url,
-                            std::optional<QString> notes) {
+                            const std::optional<QString>& notes) {
   const RequestGeneration generation{generation_};
   std::vector<ToastAction> actions;
   if (notes) {

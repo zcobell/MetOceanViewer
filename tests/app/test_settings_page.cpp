@@ -38,7 +38,7 @@ namespace view = mov::view;
 using namespace std::chrono_literals;
 
 struct Rig {
-  explicit Rig(view::UserSettings initial = {}) : settings{initial} {}
+  explicit Rig(const view::UserSettings& initial = {}) : settings{initial} {}
 
   const mov::test::ScratchDir dir;
   mov::test::FakeZones zones{{"UTC", "America/Chicago"}};
@@ -122,7 +122,7 @@ TEST_CASE("the tile cache's size is one of the presets, or the size in use",
 
   view::UserSettings odd;
   odd.preferences.tile_cache = *view::TileCacheMiB::make(100);
-  Rig by_hand{odd};
+  const Rig by_hand{odd};
   CHECK(by_hand.page.tileCacheNames().at(1) == QStringLiteral("100 MiB"));
   CHECK(by_hand.page.tileCacheIndex() == 1);
 }

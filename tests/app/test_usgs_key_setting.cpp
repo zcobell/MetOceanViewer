@@ -15,6 +15,7 @@
 #include "mov/app/secret_store.hpp"
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -91,7 +92,7 @@ TEST_CASE("a stored text that is not a key is unusable",
   // What another program might leave: a space inside.
   CHECK(rig.setting.save(QStringLiteral("ok")));
   REQUIRE(rig.settle());
-  const auto file = *rig.store.fallback_dir() / "usgs-api-key";
+  const auto file = mov::test::must(rig.store.fallback_dir()) / "usgs-api-key";
   REQUIRE(std::filesystem::exists(file));
   std::ofstream{file} << "not a key\n";
   UsgsKeySetting reread{rig.store, *rig.fake.network};

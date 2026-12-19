@@ -18,8 +18,7 @@ class SettingsStore final : public QObject {
   Q_OBJECT
 
  public:
-  explicit SettingsStore(const view::UserSettings& initial,
-                         QObject* parent = nullptr);
+  explicit SettingsStore(view::UserSettings initial, QObject* parent = nullptr);
   SettingsStore(const SettingsStore&) = delete;
   SettingsStore& operator=(const SettingsStore&) = delete;
   SettingsStore(SettingsStore&&) = delete;

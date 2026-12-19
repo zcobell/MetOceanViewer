@@ -7,6 +7,7 @@
 // sample keys below stand for the ones each work package adds; when a real
 // key arrives, its rows join the last cases.
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -22,6 +23,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/version.hpp"
 #include "mov/fetch/spec/wire.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/settings.hpp"
 
@@ -398,9 +400,7 @@ TEST_CASE("the tile cache is 64 to 2047 MiB", "[view][settings]") {
 namespace {
 
 mov::fetch::EntityTag etag(std::string_view text) {
-  auto tag = mov::fetch::EntityTag::make(text);
-  REQUIRE(tag.has_value());
-  return *std::move(tag);
+  return mov::test::must(mov::fetch::EntityTag::make(text));
 }
 
 constexpr std::string_view release_url =
@@ -450,8 +450,8 @@ TEST_CASE("a bad update record value is reported and dropped",
       {{"state/updates/checked", "2026-12-10T04:00:00Z"},
        {"state/updates/latest", "5.1.0"},
        {"state/updates/url", "https://example.com/releases/v5.1.0"}});
-  REQUIRE(elsewhere.settings.remembered.last_update_check.has_value());
-  CHECK_FALSE(elsewhere.settings.remembered.last_update_check->latest);
+  CHECK_FALSE(
+      mov::test::must(elsewhere.settings.remembered.last_update_check).latest);
   CHECK(elsewhere.problems ==
         std::vector{rejected("state/updates/url",
                              "https://example.com/releases/v5.1.0",
@@ -468,8 +468,8 @@ TEST_CASE("a bad update record value is reported and dropped",
   const ParsedSettings bad_tag =
       parse_user_settings({{"state/updates/checked", "2026-12-10T04:00:00Z"},
                            {"state/updates/etag", "has space"}});
-  REQUIRE(bad_tag.settings.remembered.last_update_check.has_value());
-  CHECK_FALSE(bad_tag.settings.remembered.last_update_check->etag);
+  CHECK_FALSE(
+      mov::test::must(bad_tag.settings.remembered.last_update_check).etag);
   CHECK(bad_tag.problems ==
         std::vector{rejected("state/updates/etag", "has space",
                              ValueFault::unreadable)});
@@ -493,10 +493,8 @@ TEST_CASE("the tile cache's Clear is remembered until the next start",
 TEST_CASE("the tile cache picker lists the presets and the size in use",
           "[view][settings]") {
   const auto mibs = [](const std::vector<TileCacheMiB>& menu) {
-    std::vector<std::int32_t> out;
-    for (const TileCacheMiB size : menu) {
-      out.push_back(size.mib());
-    }
+    std::vector<std::int32_t> out(menu.size());
+    std::ranges::transform(menu, out.begin(), &TileCacheMiB::mib);
     return out;
   };
   const std::vector<std::int32_t> presets{tile_cache_presets_mib.begin(),
