@@ -919,6 +919,22 @@ style A). The mockups are not in the repository.
      a click on the active tab, the close button or Esc closes it, another tab swaps its
      content; it does not open on hover. Open or closed is remembered (`state/`), and after
      the first run it starts closed, so the map gets the space by default.
+105. **More gauge networks will be added later (decided 2026-12-19).** None is scheduled; the
+     candidates and their APIs, licences and caveats are in `docs/research/gauge-networks.md`
+     (NWPS, ECCC, UK EA, PEGELONLINE, Hub'Eau, Kartverket, OPW, NZ Hilltop and others). Design
+     for an open set of providers now: a new network should be a new provider plus table rows,
+     not edits scattered through the code. In review, treat a hard-coded provider list or a
+     per-provider switch outside one table as a finding. Known places as of this date:
+     - the provider-colour and provider-glyph switches in `ProviderRow.qml`,
+       `DetailsFrame.qml` and `SearchPanel.qml` (gui-design §11 items 7, 17);
+     - the search panel's hand-written provider menu and `indexes_of`, and the in-band
+       "0 = all" filter index (§11 item 18);
+     - the per-provider layers in `StationMapStyle.qml` and the layer-to-payload mapping held
+       twice (§11 G7b item 5);
+     - `FetchProviders{coops, usgs, ndbc}` and the `RawSeries` variant (§4.3).
+     Some networks are worldwide and use other datums, units and time zones, keep only weeks of
+     real-time history, need per-user keys, or overlap existing networks (NWPS and USGS);
+     provider-neutral types should not assume otherwise.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
