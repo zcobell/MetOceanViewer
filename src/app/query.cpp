@@ -81,13 +81,24 @@ void warn_no_such_row(const char* what) {
 
 /// `menu` (the system zone first) with `zone` in it: inserted after the
 /// system zone when missing (a zone the platform knows by an id it does
-/// not list).
+/// not list). Built afresh rather than by insert(): GCC 14 at -O2 inlines
+/// the insert into the one-element menu of the constructor and reports a
+/// false -Warray-bounds on the element shift (it cannot see the
+/// reallocation).
 [[nodiscard]] std::vector<view::DisplayZone> with_zone(
     std::vector<view::DisplayZone> menu, const view::DisplayZone& zone) {
-  if (not view::zone_row(menu, zone)) {
-    menu.insert(std::next(menu.begin()), zone);
+  if (view::zone_row(menu, zone)) {
+    return menu;
   }
-  return menu;
+  const auto rest = menu.empty() ? menu.begin() : std::next(menu.begin());
+  std::vector<view::DisplayZone> out;
+  out.reserve(menu.size() + 1);
+  out.insert(out.end(), std::make_move_iterator(menu.begin()),
+             std::make_move_iterator(rest));
+  out.push_back(zone);
+  out.insert(out.end(), std::make_move_iterator(rest),
+             std::make_move_iterator(menu.end()));
+  return out;
 }
 
 [[nodiscard]] Query::RangeOutcome outcome_of(view::CustomRangeError error) {
