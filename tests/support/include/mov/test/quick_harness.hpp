@@ -291,16 +291,9 @@ class QuickHarness {
     if (created == nullptr) {
       return std::unexpected{component.errorString().trimmed()};
     }
-    // Through the meta-object, never qobject_cast<QQuickItem*>: that one
-    // inlines a member call (isQuickItemType) into this TU, and UBSan's vptr
-    // check rejects the call on a root whose class lives in a library that
-    // exports no type info (MapLibre.Location's Style). The meta-object
-    // cast runs in QtCore; what it lets through is an Item, whose vptr the
-    // check accepts.
-    QObject* const as_item = QQuickItem::staticMetaObject.cast(created.get());
     if (auto* const own_window = qobject_cast<QQuickWindow*>(created.get())) {
       window_ = own_window;
-    } else if (auto* const item = qobject_cast<QQuickItem*>(as_item)) {
+    } else if (auto* const item = qobject_cast<QQuickItem*>(created.get())) {
       owned_window_ = std::make_unique<QQuickWindow>();
       owned_window_->resize(static_cast<int>(item->width()),
                             static_cast<int>(item->height()));
