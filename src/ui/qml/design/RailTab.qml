@@ -11,7 +11,9 @@ import QtQuick
 // `badge` above 0 shows that count at the icon's corner; say what it
 // counts in Accessible.description, since screen readers do not see it.
 // Space, Enter and a click make it current; the focus ring shows on
-// keyboard focus.
+// keyboard focus. `joined`: something else draws the current tab's tint,
+// as the drawer's join does while its panel is open, so the tab draws none
+// (two translucent tints would darken where they overlap).
 ChoiceButton {
     id: control
 
@@ -19,6 +21,7 @@ ChoiceButton {
     required text
     // A count shown at the icon's corner; none when 0.
     property int badge: 0
+    property bool joined: false
 
     // The icon's and text's color, and the hover and press feedback's.
     readonly property color foreground: control.checked ? Tokens.textAccent : Tokens.textSecondary
@@ -86,7 +89,8 @@ ChoiceButton {
 
     background: Rectangle {
         radius: Tokens.radiusMedium
-        color: control.checked ? Tokens.accentSoft : "transparent"
+        objectName: "railTabBackground"
+        color: control.checked && !control.joined ? Tokens.accentSoft : "transparent"
 
         StateLayer {
             button: control

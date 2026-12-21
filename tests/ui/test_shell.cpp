@@ -9,6 +9,7 @@
 // narrowest window. The commands: test_shell_commands.cpp.
 
 #include <QByteArray>
+#include <QColor>
 #include <QGuiApplication>
 #include <QList>
 #include <QMetaObject>
@@ -323,8 +324,13 @@ TEST_CASE("The drawer opens on a tab, swaps pages and closes",
     const QRectF tab = window_rect(*data);
     CHECK(join.top() == tab.top());
     CHECK(join.bottom() == tab.bottom());
-    CHECK(join.left() < tab.right());
+    CHECK(join.left() == tab.left());
     CHECK(join.right() >= window_rect(*panel).left());
+    // One tint: the joined tab draws none of its own, which would darken
+    // where the two translucent tints overlap.
+    const auto* const tint = data->findChild<QQuickItem*>(QStringLiteral("railTabBackground"));
+    REQUIRE(tint != nullptr);
+    CHECK(tint->property("color").value<QColor>().alpha() == 0);
   }
 
   SECTION("another tab swaps the page; the join follows it") {
