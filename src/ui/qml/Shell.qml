@@ -261,8 +261,11 @@ Item {
                 Rectangle {
                     objectName: "drawerJoin"
                     // From the tab's left edge to the panel, rounded where
-                    // the tab is.
-                    x: seam.tab ? seam.tab.mapToItem(seam, 0, 0).x : 0
+                    // the tab is. From geometry the layout sets, not
+                    // mapToItem, which is not re-evaluated when the layout
+                    // moves the items (the rail has no padding, so its tabs
+                    // start at its left edge).
+                    x: rail.x - seam.x
                     y: seam.tabTop
                     width: seam.width - x
                     height: seam.tabBottom - seam.tabTop
