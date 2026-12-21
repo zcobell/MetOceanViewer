@@ -328,7 +328,8 @@ TEST_CASE("The drawer opens on a tab, swaps pages and closes",
     CHECK(join.right() >= window_rect(*panel).left());
     // One tint: the joined tab draws none of its own, which would darken
     // where the two translucent tints overlap.
-    const auto* const tint = data->findChild<QQuickItem*>(QStringLiteral("railTabBackground"));
+    const auto* const tint =
+        data->findChild<QQuickItem*>(QStringLiteral("railTabBackground"));
     REQUIRE(tint != nullptr);
     CHECK(tint->property("color").value<QColor>().alpha() == 0);
   }
