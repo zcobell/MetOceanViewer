@@ -247,6 +247,7 @@ Item {
 
                 // One tab per page of the side panel, in its order.
                 RailTab {
+                    joined: shell.panelOpen
                     glyph: Icons.database
                     text: qsTr("Data")
                     // The number of project layers, described for screen
@@ -254,14 +255,16 @@ Item {
                     badge: shell.appState.projectLayers.count
                 }
                 RailTab {
+                    joined: shell.panelOpen
                     glyph: Icons.tune
                     text: qsTr("Query")
                 }
             }
 
             // The seam between the rail and the panel: a divider, open at
-            // the current tab, which the join fills in its tint so the tab
-            // and the panel read as one.
+            // the current tab. The join is the current tab's tint, drawn
+            // here as one shape from the tab's left edge to the panel (the
+            // joined tab draws none), so the tab and the panel read as one.
             Item {
                 id: seam
 
@@ -275,11 +278,18 @@ Item {
 
                 Rectangle {
                     objectName: "drawerJoin"
-                    // From under the tab's right half to the panel.
-                    x: -(seam.tab?.width ?? 0) / 2
+                    // From the tab's left edge to the panel, rounded where
+                    // the tab is. From geometry the layout sets, not
+                    // mapToItem, which is not re-evaluated when the layout
+                    // moves the items (the rail has no padding, so its tabs
+                    // start at its left edge).
+                    x: rail.x - seam.x
                     y: seam.tabTop
                     width: seam.width - x
                     height: seam.tabBottom - seam.tabTop
+                    radius: Tokens.radiusMedium
+                    topRightRadius: 0
+                    bottomRightRadius: 0
                     color: Tokens.accentSoft
                 }
                 Rectangle {

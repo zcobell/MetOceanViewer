@@ -2616,9 +2616,11 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel and a
   default content slot of pages, which `Shell.qml` declares, `DataPanel` and `QueryPanel`,
   in the rail's order). The card grows out of the rail when the panel opens; a divider
-  between the rail and the panel is broken at the current tab, and a strip in the tab's
-  tint (`drawerJoin`) runs from under the tab to the panel, so the tab and the panel read
-  as one surface. A tab opens the drawer on its page; another tab swaps the page; the
+  between the rail and the panel is broken at the current tab, and the tab's tint
+  (`drawerJoin`) is drawn as one shape from the tab's left edge to the panel, rounded on
+  the tab's side, so the tab and the panel read as one surface. The joined tab
+  (`RailTab.joined`) draws no tint of its own: two translucent tints darken where they
+  overlap. A tab opens the drawer on its page; another tab swaps the page; the
   current tab, Hide panel or Esc with the focus inside closes it, the focus going to the
   current tab. It never opens on hover. Open or closed is `app::SidePanelState`
   (`state/sidePanelOpen`), closed at first. One Tab stop on the rail, the current tab. The
