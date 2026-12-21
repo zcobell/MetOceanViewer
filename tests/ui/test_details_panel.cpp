@@ -107,8 +107,9 @@ struct Rig {
       selection, query,
       mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
       time, time};
-  Details details{selection, query, fetch,
-                  {.catalogs = layers, .projects = projects}, time, time};
+  Details details{selection, query,
+                  fetch,     {.catalogs = layers, .projects = projects},
+                  time,      time};
 };
 
 /// The frame and the panel, as the Shell places them.
