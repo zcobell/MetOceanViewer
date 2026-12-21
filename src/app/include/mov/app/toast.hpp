@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QtCore/QtTypes>
 #include <compare>
 #include <cstdint>
 #include <optional>
@@ -85,7 +86,7 @@ struct Toast {
  public:
   /// The house Toast's Kind (src/ui/qml/design/Toast.qml) mirrors this
   /// order; tests/ui/test_toast.cpp pins it.
-  enum class Kind : std::uint8_t { info, success, warning, error };
+  enum class Kind : quint8 { info, success, warning, error };
   Q_ENUM(Kind)
 
   /// An error stays until dismissed; the others leave on their own.

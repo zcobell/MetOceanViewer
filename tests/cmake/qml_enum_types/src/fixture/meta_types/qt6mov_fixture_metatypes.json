@@ -1,0 +1,39 @@
+[
+    {
+        "classes": [
+            {
+                "className": "Fixture",
+                "enums": [
+                    {
+                        "isClass": true,
+                        "isFlag": false,
+                        "lineNumber": 10,
+                        "name": "Fine",
+                        "type": "quint8",
+                        "values": ["a", "b"]
+                    },
+                    {
+                        "isClass": false,
+                        "isFlag": false,
+                        "lineNumber": 11,
+                        "name": "Plain",
+                        "values": ["c"]
+                    },
+                    {
+                        "isClass": true,
+                        "isFlag": false,
+                        "lineNumber": 12,
+                        "name": "Qualified",
+                        "type": "std::uint8_t",
+                        "values": ["d"]
+                    }
+                ],
+                "lineNumber": 8,
+                "object": true,
+                "qualifiedClassName": "mov::fixture::Fixture"
+            }
+        ],
+        "inputFile": "fixture.hpp",
+        "outputRevision": 69
+    }
+]

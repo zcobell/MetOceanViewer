@@ -7,6 +7,7 @@
 #include <QObject>
 #include <QString>
 #include <QUrl>
+#include <QtCore/QtTypes>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -82,7 +83,7 @@ class ReleaseCheck : public ToastSource {
 
  public:
   /// What the stored answer says of the running version.
-  enum class Status : std::uint8_t {
+  enum class Status : quint8 {
     NotChecked,       ///< no answer is stored
     Current,          ///< the latest release is not newer
     UpdateAvailable,  ///< the latest release is newer
