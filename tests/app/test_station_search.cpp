@@ -105,6 +105,7 @@ struct SearchRig {
   mov::app::Recents recents{settings, map.selection};
   StationSearch search{
       mov::app::StationSearchServices{.layers = map.layers,
+                                      .projects = map.projects,
                                       .selection = map.selection,
                                       .camera = map.camera,
                                       .query = query,

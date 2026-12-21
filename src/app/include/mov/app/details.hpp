@@ -16,10 +16,12 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/time.hpp"
@@ -50,7 +52,8 @@ struct Loading {
 /// display inputs `shown` is in.
 struct Ready {
   std::shared_ptr<const Displayed> shown;
-  std::shared_ptr<const RawSeries> raw;
+  /// The fetch's series, or a project station's (from memory).
+  SeriesSource raw;
   view::StationRef station;
   /// The request state at the outcome. Compare fetches with
   /// view::edited_request, which ignores the NDBC column.
@@ -84,6 +87,10 @@ using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
 ///   view::edited_request); otherwise the state is Cancelled.
 /// - A selection change makes the state Loading at once, so a Ready of
 ///   the previous station is never shown under the new one's header.
+/// - A project station is displayed from its layer's table in memory, on
+///   the pool as a fetch is, when SelectionFetch ends its turn with Idle
+///   (it fetches nothing for one). Its footer names the file instead of
+///   the fetch's age.
 /// - retry() and cancel() are SelectionFetch's.
 ///
 /// Registered for QML by ui as the uncreatable type `Details`. GUI thread.
@@ -108,11 +115,15 @@ class Details : public QObject {
   /// Failed, Stalled and Cancelled offer Retry.
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
   // The header: the selected station.
-  /// "NOAA CO-OPS", "USGS", "NDBC"; empty for a project station.
+  /// "NOAA CO-OPS", "USGS", "NDBC", or a project station's layer name.
   Q_PROPERTY(QString providerName READ providerName NOTIFY headerChanged FINAL)
-  /// "noaa_coops", "usgs", "ndbc": Tokens' provider color names it.
+  /// "noaa_coops", "usgs", "ndbc" or "project" (station_facts.hpp): with
+  /// sourceSlot, Tokens.sourceColor names the badge's color.
   Q_PROPERTY(
       QString providerToken READ providerToken NOTIFY headerChanged FINAL)
+  /// A project station's palette slot; 0 for a catalog station.
+  Q_PROPERTY(int sourceSlot READ sourceSlot NOTIFY headerChanged FINAL)
+
   /// The station's first type's label ("Water level"); empty when the
   /// catalog does not list it.
   Q_PROPERTY(QString stationType READ stationType NOTIFY headerChanged FINAL)
@@ -151,7 +162,7 @@ class Details : public QObject {
 
   /// Every argument must outlive the object.
   Details(const Selection& selection, const Query& query, SelectionFetch& fetch,
-          const StationLayers& layers, const Clock& clock, TimerSource& timers);
+          StationSources sources, const Clock& clock, TimerSource& timers);
   Details(const Details&) = delete;
   Details& operator=(const Details&) = delete;
   Details(Details&&) = delete;
@@ -176,6 +187,7 @@ class Details : public QObject {
   [[nodiscard]] bool canRetry() const;
   [[nodiscard]] QString providerName() const;
   [[nodiscard]] QString providerToken() const;
+  [[nodiscard]] int sourceSlot() const;
   [[nodiscard]] QString stationType() const;
   [[nodiscard]] QString stationName() const;
   [[nodiscard]] QString stationId() const;
@@ -195,16 +207,12 @@ class Details : public QObject {
   void fetchAgeChanged();
 
  private:
-  /// What the header shows of the selected station.
-  struct Header {
-    QString provider_name;
-    QString provider_token;
-    QString type;
-    QString name;
-    QString id;
-    QString position;
-  };
-  [[nodiscard]] Header header() const;
+  /// What the header shows of the selected station (facts_of); empty
+  /// without a selection.
+  [[nodiscard]] StationFacts header() const;
+  /// Shows the selected project station `ref` from memory, or Empty when
+  /// its layer is gone.
+  void show_project(const view::ProjectStationRef& ref);
 
   void on_started(FetchGeneration generation);
   void on_progressed(FetchGeneration generation, FetchStep step,
@@ -217,9 +225,8 @@ class Details : public QObject {
 
   /// Displays `raw` on the pool in Query's current display inputs and
   /// installs it as Ready.
-  void display(const std::shared_ptr<const RawSeries>& raw,
-               view::StationRef station, view::RequestState request,
-               core::Time fetched);
+  void display(SeriesSource raw, view::StationRef station,
+               view::RequestState request, core::Time fetched);
   /// Any state but a display's: drops a display under way.
   void set_state(DetailsState state);
   void install(Ready ready);
@@ -233,6 +240,7 @@ class Details : public QObject {
   const Query* query_;
   SelectionFetch* fetch_;
   const StationLayers* layers_;
+  const ProjectLayerListModel* projects_;
   const Clock* clock_;
   DetailsState state_;
   /// The last Ready installed, for Cancel to show again, and its rows'

@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string_view>
+#include <utility>
+
+#include "mov/core/enum_table.hpp"
+#include "mov/io/file_type.hpp"
+
+/// The rules of Add data (docs/gui-design.md section 4.9, decisions 55, 74
+/// and 83): what is done with each kind of file, the states a file goes
+/// through, and when a batch of files is added without the dialog. The
+/// app's AddData runs them; nothing here touches a file.
+namespace mov::view {
+
+/// What Add data does with a file of a kind (decision 74: Phase 4 reads
+/// only the kinds that need no input).
+enum class AddRoute : std::uint8_t {
+  /// Read on the netCDF queue (io::read_station_netcdf), as a project
+  /// layer.
+  read_netcdf,
+  /// Read on the pool (io::read_imeds), as a project layer.
+  read_text,
+  /// A reader exists, but the file needs input that the Add data options
+  /// pane asks for (Phase 6): listed as arriving in a later version.
+  later,
+  /// No reader: listed as one that can't be read.
+  unreadable,
+};
+
+/// A kind of file as Add data lists it.
+struct FileKindInfo {
+  io::FileType type;
+  AddRoute route;
+  /// What the file list calls the kind: "IMEDS".
+  std::string_view label;
+  /// Why it is not added, for `later` and `unreadable`; empty otherwise.
+  std::string_view reason;
+};
+
+/// One row per io::FileType, in the enumeration's order.
+inline constexpr std::array file_kind_table{
+    FileKindInfo{.type = io::FileType::station_netcdf,
+                 .route = AddRoute::read_netcdf,
+                 .label = "Station netCDF",
+                 .reason = {}},
+    FileKindInfo{.type = io::FileType::foreign_cf_netcdf,
+                 .route = AddRoute::read_netcdf,
+                 .label = "CF station netCDF",
+                 .reason = {}},
+    FileKindInfo{.type = io::FileType::legacy_station_netcdf,
+                 .route = AddRoute::read_netcdf,
+                 .label = "Station netCDF (MetOceanViewer 4)",
+                 .reason = {}},
+    FileKindInfo{.type = io::FileType::adcirc_netcdf,
+                 .route = AddRoute::later,
+                 .label = "ADCIRC netCDF",
+                 .reason = "ADCIRC output arrives in a later version: it needs "
+                           "options this version does not ask for yet."},
+    FileKindInfo{.type = io::FileType::dflow_netcdf,
+                 .route = AddRoute::later,
+                 .label = "D-Flow FM history",
+                 .reason =
+                     "D-Flow FM output arrives in a later version: it needs "
+                     "options this version does not ask for yet."},
+    FileKindInfo{.type = io::FileType::imeds,
+                 .route = AddRoute::read_text,
+                 .label = "IMEDS",
+                 .reason = {}},
+    FileKindInfo{.type = io::FileType::adcirc_ascii,
+                 .route = AddRoute::later,
+                 .label = "ADCIRC ASCII",
+                 .reason =
+                     "ADCIRC output arrives in a later version: it needs the "
+                     "run's station file, which this version does not ask "
+                     "for yet."},
+    FileKindInfo{.type = io::FileType::hwm_csv,
+                 .route = AddRoute::later,
+                 .label = "High-water marks",
+                 .reason = "High-water marks arrive in a later version."},
+    FileKindInfo{.type = io::FileType::unrecognized_text,
+                 .route = AddRoute::unreadable,
+                 .label = "Unrecognized file",
+                 .reason = "This isn't a format MetOceanViewer reads."},
+    FileKindInfo{.type = io::FileType::unsupported_netcdf,
+                 .route = AddRoute::unreadable,
+                 .label = "netCDF",
+                 .reason = "This netCDF file holds no station time series "
+                           "MetOceanViewer reads."},
+    FileKindInfo{.type = io::FileType::other_format_netcdf,
+                 .route = AddRoute::unreadable,
+                 .label = "netCDF",
+                 .reason =
+                     "This file is in a MetOceanViewer format this version "
+                     "doesn't read."},
+};
+
+static_assert(core::indexed_by_enumerator(file_kind_table,
+                                          &FileKindInfo::type) and
+              file_kind_table.back().type == io::FileType::other_format_netcdf);
+static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
+  const bool read =
+      k.route == AddRoute::read_netcdf or k.route == AddRoute::read_text;
+  return not k.label.empty() and read == k.reason.empty();
+}));
+
+/// The kind's row.
+[[nodiscard]] constexpr const FileKindInfo& file_kind(
+    io::FileType type) noexcept {
+  return file_kind_table[std::to_underlying(type)];
+}
+
+/// Where a file of Add data's list is (docs/gui-design.md section 4.9).
+/// The first three are pending: queued, then running (detection on the
+/// netCDF queue; the read and the layer's build), then one of the others.
+enum class AddStatus : std::uint8_t {
+  /// Waiting for the netCDF queue, for detection or the read.
+  queued,
+  detecting,
+  /// Being read and made into a layer.
+  reading,
+  /// Added as a project layer.
+  added,
+  /// A kind that arrives in a later version (AddRoute::later).
+  later,
+  /// No reader for it, or the read failed.
+  unreadable,
+  /// A folder: refused (decision 83).
+  folder,
+  /// The user cancelled it before it was added.
+  cancelled,
+};
+
+/// Whether a file in `status` still has work under way.
+[[nodiscard]] constexpr bool pending(AddStatus status) noexcept {
+  return status == AddStatus::queued or status == AddStatus::detecting or
+         status == AddStatus::reading;
+}
+
+/// Where a file ended, or is: its status and how many warnings its read
+/// gave (0 until it is read).
+struct AddOutcome {
+  AddStatus status;
+  std::size_t warnings;
+  friend constexpr bool operator==(const AddOutcome&,
+                                   const AddOutcome&) = default;
+};
+
+/// Whether a file's outcome needs the dialog (decision 55): anything but a
+/// pending file or one added without a warning. A cancel is the user's own
+/// doing and needs no dialog.
+[[nodiscard]] constexpr bool needs_dialog(AddOutcome outcome) noexcept {
+  return not pending(outcome.status) and
+         outcome.status != AddStatus::cancelled and
+         (outcome.status != AddStatus::added or outcome.warnings > 0);
+}
+
+/// Decision 55: a batch of files ends silently, with no dialog (and a
+/// success toast for the files added), when no file is pending and none
+/// needs the dialog: each was added without a warning, or cancelled. False
+/// for an empty batch.
+[[nodiscard]] constexpr bool adds_silently(
+    std::span<const AddOutcome> batch) noexcept {
+  return not batch.empty() and
+         std::ranges::none_of(batch, [](const AddOutcome& outcome) {
+           return pending(outcome.status) or needs_dialog(outcome);
+         });
+}
+
+}  // namespace mov::view

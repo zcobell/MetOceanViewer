@@ -43,6 +43,12 @@ Item {
     readonly property bool selectedIsFavorite: probe.favorites.selectedIsFavorite
     readonly property StationSearch stationSearch: probe.appState.stationSearch
     readonly property StationListModel stationRows: probe.stationSearch.rows
+    readonly property ProjectLayerListModel projectLayers: probe.appState.projectLayers
+    readonly property int projectCount: probe.projectLayers.count
+    readonly property AddData addData: probe.appState.addData
+    readonly property AddFileListModel addFiles: probe.addData.files
+    readonly property bool addDataOpen: probe.addData.dialogOpen
+    readonly property int addedStatus: AddFileListModel.Added
     readonly property Appearance appearance: probe.appState.appearance
     readonly property bool dark: probe.appearance.dark
     readonly property bool followsSystem: probe.appearance.theme === Appearance.System

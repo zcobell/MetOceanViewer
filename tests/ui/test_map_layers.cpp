@@ -13,6 +13,9 @@
 // around it, so the checks hold whatever MapLibre's antialiasing does at
 // the edge.
 
+#include <qpa/qplatformdrag.h>
+#include <qpa/qwindowsysteminterface.h>
+
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
@@ -23,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QObject>
 #include <QPoint>
@@ -35,30 +39,38 @@
 #include <QVariant>
 #include <QVariantMap>
 #include <algorithm>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <expected>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "maplibre_provider.hpp"
+#include "mov/app/add_data.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/netcdf_queue.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/io/error.hpp"
+#include "mov/io/read_limits.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -66,6 +78,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/view/add_data.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -249,6 +262,7 @@ class MapRig {
   }
 
   [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
+  [[nodiscard]] mov::ui::CompositionRoot& root() { return root_; }
   [[nodiscard]] mov::app::StationLayers& layers() {
     return *root_.state().stationLayers();
   }
@@ -767,6 +781,90 @@ TEST_CASE("A click on a marker fills the Details panel", "[map-layers]") {
   CHECK_FALSE(loading->isVisible());
   // For review: the station's data in the Details panel.
   static_cast<void>(MapRig::save(rig.window().grabWindow(), "details.png"));
+}
+
+// Add data in the main window (docs/gui-design.md §4.9): a project's
+// stations on the map in its palette color, below the catalogs'; for
+// review, the drop overlay during a drag, the dialog with files under way
+// and the project's Data row.
+TEST_CASE("A project's stations are drawn in its palette color",
+          "[map-layers][add_data]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  const QUrl imeds = QUrl::fromLocalFile(QString::fromStdU16String(
+      mov::test::fixture("io/imeds/msl_small.imeds").u16string()));
+  QQuickWindow& window = rig.window();
+
+  // The overlay during a drag over the map.
+  QMimeData mime;
+  mime.setUrls({imeds});
+  const QPoint middle{window.width() / 2, window.height() / 2};
+  REQUIRE(QWindowSystemInterface::handleDrag(&window, &mime, middle,
+                                             Qt::CopyAction, Qt::LeftButton,
+                                             Qt::NoModifier)
+              .isAccepted());
+  auto* const overlay =
+      window.findChild<QQuickItem*>(QStringLiteral("dropOverlay"));
+  REQUIRE(overlay != nullptr);
+  REQUIRE(mov::test::drive_until([&] { return overlay->isVisible(); }, 5s));
+  WARN("Screenshot: "
+       << MapRig::save(window.grabWindow(), "add-data-drop.png").toStdString());
+  static_cast<void>(QWindowSystemInterface::handleDrag(
+      &window, nullptr, QPoint{}, Qt::IgnoreAction, Qt::NoButton,
+      Qt::NoModifier));
+
+  // The dialog with files under way: the netCDF queue held by a task that
+  // waits for its release.
+  auto released = std::make_shared<std::atomic<bool>>(false);
+  const auto holding = rig.root().services().netcdf().read(
+      [released](const mov::io::ReadContext& ctx)
+          -> std::expected<bool, mov::io::Error> {
+        while (not *released and not ctx.stop.stop_requested()) {
+          std::this_thread::yield();
+        }
+        return true;
+      });
+  mov::app::AddData& add = *rig.state().addData();
+  add.openDialog();
+  add.addFiles(
+      {imeds,
+       QUrl::fromLocalFile(QString::fromStdU16String(
+           mov::test::fixture("io/imeds/mllw_small.imeds").u16string()))});
+  REQUIRE(mov::test::drive_until([&] { return add.pendingCount() == 2; }, 5s));
+  // Its enter transition done, the bars running.
+  static_cast<void>(mov::test::drive_until([] { return false; }, 500ms));
+  WARN("Screenshot: " << MapRig::save(window.grabWindow(),
+                                      "add-data-progress.png")
+                             .toStdString());
+  *released = true;
+  REQUIRE(mov::test::drive_until([&] { return add.pendingCount() == 0; }, 30s));
+  add.closeDialog();
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  REQUIRE(projects.count() == 2);
+  projects.remove(1);
+
+  // The first station in the first palette color, the catalogs hidden:
+  // it is a CO-OPS gauge's place, whose marker is drawn over it.
+  rig.layers().set_shown(TypeSet{});
+  const QGeoCoordinate station{39.355, -74.4183};
+  rig.look_at(station, dot_zoom);
+  const QColor ring{QStringLiteral("#d94c8a")};  // Tokens.projectPalette[0]
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return count_near(frame, rig.pixel_of(station), 7, ring, 12) >= 8;
+      },
+      "project-layer-failed.png"));
+
+  // For review: Zoom to shows both stations, beside the project's Data row,
+  // with the catalogs but CO-OPS's, whose gauges are at the same places.
+  rig.layers().set_shown(TypeSet{StationType::usgs_stream,
+                                 StationType::ndbc_buoy,
+                                 StationType::ndbc_fixed});
+  rig.state().sidePanel()->setOpen(true);
+  projects.zoomTo(0);
+  static_cast<void>(rig.wait_for_settled_frames(20s));
+  WARN("Screenshot: "
+       << MapRig::save(window.grabWindow(), "project-layer.png").toStdString());
 }
 
 // For a human to look at, not a gate: the markers over New York Harbor on

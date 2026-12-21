@@ -9,7 +9,8 @@
 #include <vector>
 
 #include "mov/app/map_camera.hpp"
-#include "mov/app/provider_layer.hpp"
+#include "mov/app/project_layer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/station.hpp"
@@ -21,41 +22,21 @@
 
 namespace mov::app {
 
-namespace {
-
-template <io::CatalogProvider P>
-[[nodiscard]] const view::StationPayload* payload_of(
-    const StationLayers& layers) {
-  const SharedLayer<P>& layer = layers.layer<P>();
-  return layer ? &layer->payload : nullptr;
-}
-
-/// The payload whose source `layer` draws, or nullptr before its
-/// provider's layer is installed.
-[[nodiscard]] const view::StationPayload* payload_of(
-    const StationLayers& layers, view::CatalogLayer layer) {
-  switch (layer) {
-    case view::CatalogLayer::coops_gauges:
-    case view::CatalogLayer::coops_predictions:
-      return payload_of<core::provider::Coops>(layers);
-    case view::CatalogLayer::ndbc:
-      return payload_of<core::provider::Ndbc>(layers);
-    case view::CatalogLayer::usgs:
-      break;
-  }
-  return payload_of<core::provider::Usgs>(layers);
-}
-
-}  // namespace
-
 MapPointer::MapPointer(const MapCamera& camera, const StationLayers& layers,
+                       const ProjectLayerListModel& projects,
                        Selection& selection, QObject* parent)
-    : QObject{parent}, camera_{camera}, layers_{layers}, selection_{selection} {
+    : QObject{parent},
+      camera_{camera},
+      projects_{projects},
+      layers_{layers},
+      selection_{selection} {
   QObject::connect(&camera_, &MapCamera::settled, this,
                    &MapPointer::repick_hover);
   QObject::connect(&layers_, &StationLayers::shownChanged, this,
                    &MapPointer::repick_hover);
   QObject::connect(&layers_, &StationLayers::installed, this,
+                   &MapPointer::repick_hover);
+  QObject::connect(&projects_, &ProjectLayerListModel::changed, this,
                    &MapPointer::repick_hover);
 }
 
@@ -94,11 +75,17 @@ std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
     return std::nullopt;
   }
   std::vector<view::PickLayer> layers;
-  layers.reserve(view::every_catalog_layer.size());
-  for (const view::CatalogLayer layer : view::every_catalog_layer) {
-    if (const view::StationPayload* payload = payload_of(layers_, layer)) {
+  layers.reserve(view::catalog_layer_table.size() + projects_.layers().size());
+  for (const view::CatalogLayerInfo& row : view::catalog_layer_table) {
+    if (const view::StationPayload* payload = layers_.payload(row.source)) {
       layers.emplace_back(view::CatalogPickLayer{
-          .payload = *payload, .shown = layers_.shown(), .layer = layer});
+          .payload = *payload, .shown = layers_.shown(), .layer = row.layer});
+    }
+  }
+  for (const ProjectLayer& project : projects_.layers()) {
+    if (project.shown) {
+      layers.emplace_back(
+          view::ProjectPickLayer{.payload = project.data->payload});
     }
   }
   return view::pick(layers, *pointer, view->scale, view::pick_tolerance);

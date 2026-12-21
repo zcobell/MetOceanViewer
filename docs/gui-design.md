@@ -1135,6 +1135,35 @@ D55 applies: when every file loads with nothing to ask and no warning, the files
 silently and a success toast says so. Otherwise the dialog opens, showing the file list with
 statuses; its options pane stays empty until Phase 6.
 
+**As built (G13).**
+- `view::file_kind_table` (`mov/view/add_data.hpp`) is the table above: one row per
+  `io::FileType` with its route (`read_netcdf`, `read_text`, `later`, `unreadable`), its
+  label and, for the last two, the reason shown. `view::needs_dialog` and
+  `view::adds_silently` are D55's rule over the files' `AddStatus`.
+- `app::AddData` follows each file through detection (`NetcdfQueue::detect`), its read
+  (`read_station_netcdf` on the queue, `read_imeds` on the pool with an atomic stop) and its
+  build (`build_project_layer` on the pool), with a stage counter so a cancelled stage's
+  result is dropped. A `QFutureWatcher` per stage reports its start (queued → detecting or
+  reading) and its end. Files added while the dialog is closed form a batch: it ends with a
+  toast when none needs the dialog (cancelled files need none), or opens the dialog as soon
+  as one does. Closing the dialog drops the files that ended. `AddFileListModel` holds the
+  rows.
+- `app::ProjectLayerListModel` holds the layers: a `ProjectLayerData` (the table, the
+  payload, the search index and `view::ProjectSummary`) shared read-only, plus the palette
+  slot and the shown flag. It builds the map's one project source on the pool
+  (`view::project_source`) when a layer comes or goes.
+- `app::facts_of` (`mov/app/station_facts.hpp`) is the one place a `StationRef` becomes
+  what the UI shows of it: name, id, source token and label, type, palette slot and
+  position. MapMarks, StationSearch and Details use it; a source added later adds a branch
+  there and a row in `Tokens.sourceColors`.
+- A project station's Details come from memory: `SelectionFetch` ends with Idle (no
+  fetch), and Details displays a `ProjectSeries` (every column of the station) on the pool,
+  as it displays a fetch.
+- Entry points: the Add data command (Ctrl ⇧ O, the menus, the Data tab's button) and
+  the dialog's "Add more…" emit `Shell.addFilesRequested`; Main.qml opens a
+  `QtQuick.Dialogs` `FileDialog`. `AddDataDropArea` is the overlay's drop target and its
+  drag overlay; `AddDataDialog` is the list.
+
 ### 4.10 Settings
 
 **Three parts:**
@@ -1560,8 +1589,11 @@ in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC chan
   has none: it stays a valid catalog file, whose stations' types follow from their
   capabilities.
 
-**Sources and layers** (S7). There is one GeoJSON source per provider (three), plus one per
-project layer. Each feature carries one boolean property per type it has, and `active: false`
+**Sources and layers** (S7). There is one GeoJSON source per provider (three), plus one for
+the project layers (as built in G13: one source of every project layer's stations, each
+feature marked `{"layer_<id>": true}` by `view::project_property`, and one circle layer whose
+filter and stroke colors are keyed by that property; MapLibre Qt's style parameters are
+declared once, so a layer added or removed changes the data, not the parameters). Each feature carries one boolean property per type it has, and `active: false`
 for a USGS site that is not current (D92; the rule is under **Payload** below):
 
 ```json
@@ -1617,8 +1649,8 @@ same station. Only this function builds a payload, and its test checks the invar
 every catalog fixture and on the three snapshots. A station without a type (a CO-OPS
 station that serves nothing v5 offers) is never drawn, so it is left out of the payload
 (D91). A project layer's `ProjectPayload` (`view::build_project_payload(LayerId,
-span<const Location>)`) has the same shape without types: G13 adds the properties its
-markers and labels draw.
+span<const Location>)`) has the same shape without types; its features carry the layer's
+property (G13).
 
 A USGS site is `active: false` when none of its series is current (D92): a series is
 current when it has no last day, or a last day at most 30 days before the day the catalog
@@ -1666,7 +1698,9 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
   (style zooms; Qt Location's `zoomLevel` is one more).
   They start at zoom 9 (D99): at zoom 8 the marker is 10 px across and a glyph does not
   fit in it. The glyph layers filter like their circles.
-- **Not built here:** project layers (G13); hover and selection came with G7b (§5.5).
+- **Project layers (G13):** a ring in the layer's palette color (`Tokens.projectPalette`),
+  no fill, at the `project` radii, below every catalog layer. A hidden layer is filtered
+  out. Hover and selection came with G7b (§5.5).
 
 **Measured (G7a).** `tests/ui/bench_map_layers.cpp`, a hidden benchmark: the main window
 with the bundled catalogs and local one-color basemaps. Host: dev container, Release build
@@ -2526,7 +2560,9 @@ The approved mockup, described:
     provider row counts the stations drawn, each once, so it is not the sum of its type
     rows.
   - **Then "Projects":** the project layers, the Add data button and a drop hint. With no
-    project the section is a large drop zone.
+    project the section is a large drop zone. Each layer's row (`ProjectRow.qml`): a
+    palette ring, the file's name, "N stations · span" (UTC), then the eye, Zoom to and
+    Remove. The Data tab's badge counts the layers.
   - **Query tab:** context line, time-range presets, start and end, product, datum, a units
     segmented control, display time zone, and a footnote saying that units and time zone
     change no data.

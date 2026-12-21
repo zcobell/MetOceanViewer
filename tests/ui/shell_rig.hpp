@@ -38,7 +38,8 @@
 namespace mov::test {
 
 /// The Shell as Main.qml places it, with counters for what it asks of
-/// Main.qml (`quits`, `documentationRequests`), for the triggers of the
+/// Main.qml (`quits`, `documentationRequests`, `addFilesRequests`), for
+/// the triggers of the
 /// commands not built yet (`disabledTriggers`) and of Search
 /// (`searchTriggers`); `fallback` stands in for the map. `withMenuBar`
 /// adds the macOS menu bar, as Main.qml does on macOS. The map keeps
@@ -51,6 +52,7 @@ import MetOceanViewer.Design
 Shell {
     id: shell
     property int quits: 0
+    property int addFilesRequests: 0
     property int linkRequests: 0
     property url lastLink
     property int disabledTriggers: 0
@@ -62,12 +64,13 @@ Shell {
     mapBottomInset: 28
     focusFallback: fallback
     onQuitRequested: shell.quits += 1
+    onAddFilesRequested: shell.addFilesRequests += 1
     onLinkRequested: link => {
         shell.linkRequests += 1;
         shell.lastLink = link;
     }
     Component.onCompleted: {
-        for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs", "addData"])
+        for (const name of ["newSession", "openSession", "saveSession", "saveSessionAs"])
             shell.actions[name].triggered.connect(() => shell.disabledTriggers += 1);
         shell.actions.search.triggered.connect(() => shell.searchTriggers += 1);
     }

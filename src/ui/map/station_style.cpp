@@ -11,6 +11,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <algorithm>
 #include <span>
 #include <string_view>
@@ -240,6 +241,67 @@ QJsonObject StationStyle::glyphLayout(Layer layer,
 
 QJsonObject StationStyle::glyphPaint() const {
   return QJsonObject{{QStringLiteral("icon-opacity"), active_opacity()}};
+}
+
+QString StationStyle::projectLayerId() const {
+  return to_qstring(project_style_ids.layer);
+}
+
+QString StationStyle::projectSourceId() const {
+  return to_qstring(project_style_ids.source);
+}
+
+QVariantList StationStyle::projectFilter(const QVariantList& mapLayers) const {
+  QJsonArray any{QStringLiteral("any")};
+  for (const QVariant& layer : mapLayers) {
+    const QVariantMap row = layer.toMap();
+    if (row.value(QStringLiteral("shown")).toBool()) {
+      any.push_back(
+          QJsonArray{QStringLiteral("has"),
+                     row.value(QStringLiteral("property")).toString()});
+    }
+  }
+  // ["any"] alone keeps nothing, as it should with no layer shown.
+  return any.toVariantList();
+}
+
+QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
+  const bool any_shown =
+      std::ranges::any_of(mapLayers, [](const QVariant& layer) {
+        return layer.toMap().value(QStringLiteral("shown")).toBool();
+      });
+  return QJsonObject{{QStringLiteral("visibility"), visibility(any_shown)}};
+}
+
+QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
+                                       const QVariantList& palette) const {
+  const auto color_of = [&palette](int slot) {
+    return palette.isEmpty()
+               ? QColor{Qt::black}
+               : palette.at(slot % palette.size()).value<QColor>();
+  };
+  QJsonValue stroke = ui::css(color_of(0));
+  if (not mapLayers.isEmpty()) {
+    QJsonArray by_layer{QStringLiteral("case")};
+    for (const QVariant& layer : mapLayers) {
+      const QVariantMap row = layer.toMap();
+      by_layer.push_back(
+          QJsonArray{QStringLiteral("has"),
+                     row.value(QStringLiteral("property")).toString()});
+      by_layer.push_back(
+          ui::css(color_of(row.value(QStringLiteral("slot")).toInt())));
+    }
+    by_layer.push_back(ui::css(color_of(0)));
+    stroke = by_layer;
+  }
+  constexpr view::MarkerKind kind = view::MarkerKind::project;
+  return QJsonObject{
+      {QStringLiteral("circle-radius"), circle_radius_expression(kind)},
+      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
+      {QStringLiteral("circle-stroke-width"),
+       circle_stroke_width_expression(kind)},
+      {QStringLiteral("circle-stroke-color"), stroke},
+  };
 }
 
 // NOLINTEND(readability-convert-member-functions-to-static)

@@ -53,6 +53,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
               usgs_key_load_),
           .update_check = services_.update_check(),
           .secrets = services_.secrets(),
+          .netcdf = services_.netcdf(),
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);

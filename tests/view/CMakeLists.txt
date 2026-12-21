@@ -20,6 +20,7 @@ mov_add_test(
         test_map_description.cpp
         test_pick.cpp
         test_project_payload.cpp
+        test_project_summary.cpp
         test_query_state.cpp
         test_saved_station.cpp
         test_search.cpp
@@ -32,6 +33,7 @@ mov_add_test(
         test_view_scale.cpp
         bench_view.cpp
     CONSTEXPR_SOURCES
+        test_add_data_constexpr.cpp
         test_basemap_constexpr.cpp
         test_color_scheme_constexpr.cpp
         test_coops_product_menu_constexpr.cpp

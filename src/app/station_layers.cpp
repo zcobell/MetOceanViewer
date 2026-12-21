@@ -70,6 +70,19 @@ template void StationLayers::install(SharedLayer<Coops>);
 template void StationLayers::install(SharedLayer<Usgs>);
 template void StationLayers::install(SharedLayer<Ndbc>);
 
+const view::StationPayload* StationLayers::payload(
+    core::DataSource source) const noexcept {
+  const view::StationPayload* found = nullptr;
+  const auto match = [&found, source](const auto& layer) {
+    using Layer = typename std::remove_cvref_t<decltype(layer)>::element_type;
+    if (layer and Layer::Provider::source == source) {
+      found = &layer->payload;
+    }
+  };
+  std::apply([&match](const auto&... layer) { (match(layer), ...); }, layers_);
+  return found;
+}
+
 bool StationLayers::in_catalog(const view::StationRef& ref) const {
   return std::visit(
       core::Overloaded{

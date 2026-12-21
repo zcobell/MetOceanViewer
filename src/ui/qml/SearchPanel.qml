@@ -72,20 +72,6 @@ Card {
         list.currentIndex = panel.search.toggleFavorite(at, at);
     }
 
-    // The color of a provider's markers, by its token.
-    function providerColor(provider: string): color {
-        switch (provider) {
-        case "noaa_coops":
-            return Tokens.coops;
-        case "usgs":
-            return Tokens.usgs;
-        case "ndbc":
-            return Tokens.ndbc;
-        default:
-            return Tokens.textTertiary;
-        }
-    }
-
     padding: Tokens.space2
     // A click inside leaves the focus in the field, which keeps the panel
     // open (a Pane takes the focus on a click by default).
@@ -187,6 +173,7 @@ Card {
                 required property string name
                 required property string stationId
                 required property string provider
+                required property int paletteSlot
                 required property string detail
                 required property bool resolved
                 required property bool favorite
@@ -245,7 +232,7 @@ Card {
                     width: row.recent ? Tokens.space2 : Tokens.controlHeight - Tokens.space2
                     height: dot.width
                     radius: dot.width / 2
-                    color: panel.providerColor(row.provider)
+                    color: Tokens.sourceColor(row.provider, row.paletteSlot)
                 }
 
                 Column {

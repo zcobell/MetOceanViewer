@@ -20,8 +20,10 @@ import MetOceanViewer.Design
 // (each sits above the basemap's labels), then the layers' filters. The
 // circle layers are view's catalog layer table bottom to top, so the one
 // drawn on top is the one pick tries first (test_station_map_style.cpp
-// checks the order). G13's project layers go below coops-predictions
-// (project_layer_rank). Above every station layer, the hover ring, then
+// checks the order). The project layers' one circle layer goes below
+// coops-predictions (project_layer_rank): one source of every layer's
+// stations, each feature marked with its layer's property, so a layer
+// added or removed changes the data, not the style's parameters. Above every station layer, the hover ring, then
 // the selection ring (§5.5): each a circle layer over a one-feature source
 // that MapMarks gives.
 //
@@ -33,6 +35,8 @@ Style {
     required property MapSettings mapSettings
     // The hovered and selected stations' ring sources.
     required property MapMarks mapMarks
+    // The project layers: one source, one circle layer (G13).
+    required property ProjectLayerListModel projectLayers
     // The screen's, for the sprites: each is drawn at it, and shown at
     // 1 / the ratio it was drawn at (StationStyle.glyphLayout).
     required property real devicePixelRatio
@@ -110,6 +114,12 @@ Style {
     }
 
     SourceParameter {
+        styleId: expressions.projectSourceId()
+        type: "geojson"
+        property string data: root.features(root.projectLayers.geoJson)
+    }
+
+    SourceParameter {
         styleId: expressions.ringSourceId(StationStyle.HoverRing)
         type: "geojson"
         property string data: root.mapMarks.hovered.geojson
@@ -137,6 +147,16 @@ Style {
 
     // ---- layers, bottom to top -------------------------------------------
 
+    // The project layers, below every catalog layer (project_layer_rank):
+    // each layer's ring in its palette color, the hidden ones filtered out.
+    LayerParameter {
+        objectName: expressions.projectLayerId()
+        styleId: expressions.projectLayerId()
+        type: "circle"
+        property string source: expressions.projectSourceId()
+        layout: expressions.projectLayout(root.projectLayers.mapLayers)
+        paint: expressions.projectPaint(root.projectLayers.mapLayers, Tokens.projectPalette)
+    }
     LayerParameter {
         objectName: expressions.layerId(StationStyle.CoopsPredictions)
         styleId: expressions.layerId(StationStyle.CoopsPredictions)
@@ -213,6 +233,11 @@ Style {
     }
 
     // ---- filters: the shown types (StationLayers.shownTypes) ---------------
+
+    FilterParameter {
+        styleId: expressions.projectLayerId()
+        expression: expressions.projectFilter(root.projectLayers.mapLayers)
+    }
 
     FilterParameter {
         styleId: expressions.layerId(StationStyle.CoopsPredictions)

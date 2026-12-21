@@ -19,6 +19,15 @@ import MetOceanViewer.Design
 Card {
     id: frame
 
+    // The badge's glyph by the source's token (Tokens.sourceColor is its
+    // color).
+    readonly property var sourceGlyphs: ({
+            noaa_coops: Icons.waves,
+            usgs: Icons.water_drop,
+            ndbc: Icons.sailing,
+            project: Icons.upload_file
+        })
+
     required property Selection selection
     required property Details details
     // The star's favorites; without them the star is disabled.
@@ -27,20 +36,6 @@ Card {
     property Item focusFallback: null
     // The content, under the header.
     default property alias content: slot.data
-
-    // The color of a provider's markers, by its token.
-    function providerColor(provider: string): color {
-        switch (provider) {
-        case "noaa_coops":
-            return Tokens.coops;
-        case "usgs":
-            return Tokens.usgs;
-        case "ndbc":
-            return Tokens.ndbc;
-        default:
-            return Tokens.textTertiary;
-        }
-    }
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
@@ -60,13 +55,13 @@ Card {
                 implicitWidth: Tokens.detailsBadgeSize
                 implicitHeight: Tokens.detailsBadgeSize
                 radius: Tokens.radiusMedium
-                color: Qt.alpha(frame.providerColor(frame.details.providerToken), Tokens.dark ? 0.22 : 0.12)
+                color: Qt.alpha(Tokens.sourceColor(frame.details.providerToken, frame.details.sourceSlot), Tokens.dark ? 0.22 : 0.12)
 
                 Icon {
                     anchors.centerIn: parent
-                    glyph: frame.details.providerToken === "usgs" ? Icons.water_drop : frame.details.providerToken === "ndbc" ? Icons.sailing : Icons.waves
+                    glyph: frame.sourceGlyphs[frame.details.providerToken] ?? Icons.waves
                     filled: true
-                    color: frame.providerColor(frame.details.providerToken)
+                    color: Tokens.sourceColor(frame.details.providerToken, frame.details.sourceSlot)
                 }
             }
 

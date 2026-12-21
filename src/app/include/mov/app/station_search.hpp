@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "mov/app/map_camera.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
@@ -62,6 +63,9 @@ class StationListModel : public QAbstractListModel {
     DetailRole,
     ResolvedRole,
     FavoriteRole,
+    /// A project station's palette slot (0 for a catalog station): with
+    /// the provider token, the badge's color (Tokens.sourceColor).
+    SlotRole,
   };
 
   explicit StationListModel(QObject* parent = nullptr);
@@ -107,14 +111,16 @@ struct StationRow {
   /// does not have it.
   QString name;
   QString id;
-  /// The provider's token ("noaa_coops"): the badge's color.
+  /// The source's token ("noaa_coops", or "project"): the badge's color.
   QString provider;
+  /// A project station's palette slot; 0 for a catalog station.
+  int slot;
   /// The line under the name, empty for none: for a match of the text (a
   /// result, or a favorite while there is text), the provider and where it
   /// lies from the map center; "Not in the current station list" for a
   /// station no installed catalog has.
   QString detail;
-  /// Whether an installed catalog has the station.
+  /// Whether an installed catalog or a project layer has the station.
   bool resolved;
   bool favorite;
   friend bool operator==(const StationRow&, const StationRow&) = default;
@@ -123,6 +129,8 @@ struct StationRow {
 /// What StationSearch reads and changes; each must outlive it.
 struct StationSearchServices {
   const StationLayers& layers;
+  /// The project layers: their stations are searched too.
+  const ProjectLayerListModel& projects;
   Selection& selection;
   /// The settled view's center orders ties and places each result.
   const MapCamera& camera;
@@ -136,12 +144,15 @@ struct StationSearchServices {
 /// Station search with the favorites and recents (docs/gui-design.md
 /// §4.8). With an empty text the rows are every favorite, in the user's
 /// order, then the recents. With text, folded (fold_for_search), they are
-/// the favorites that match it, then the best other matches (results), each
-/// ranked by view::search; the provider filter limits both. On the GUI
+/// the favorites that match it, then the best other matches (results) of
+/// the installed catalogs and the project layers, each ranked by
+/// view::search; the provider filter limits both (a project station shows
+/// only under "All providers"). On the GUI
 /// thread, measured at 40,000 keys with 500 favorites under §4.8's 4 ms
 /// (bench_station_search.cpp). The favorite and recent rows and the
 /// favorites' search entries are made only when their inputs change: a
-/// layer install, the units, or the favorites and recents lists. The rows
+/// layer install or a project layers' change, the units, or the favorites
+/// and recents lists. The rows
 /// keep the map center of when they were made, so they do not move under
 /// the user's keys while the map moves. QML chooses rows by index, which is
 /// checked here (§4.2). Registered for QML by ui as the uncreatable type

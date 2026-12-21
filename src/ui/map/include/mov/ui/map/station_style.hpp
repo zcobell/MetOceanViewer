@@ -32,10 +32,9 @@
 ///   from which zoom and at what size the glyph shows, and every style id
 ///   (layer, source, image, sprite name: style_ids).
 /// - StationMapStyle.qml: the colors (a fill token per provider, the
-///   stroke token, the glyph's color) and the glyph icon per provider.
-///   That provider → color and icon table lives only there for now; when
-///   G7b's selection rings or the Data tab need it too, it moves to the
-///   Design module as one table keyed by provider.
+///   project palette, the stroke token, the glyph's color) and the glyph
+///   icon per provider. The badges elsewhere take a source's color from
+///   Tokens.sourceColor, the one table keyed by source token.
 namespace mov::ui {
 
 /// `rgba(r, g, b, a)`: a color as MapLibre reads CSS. QML writes a
@@ -155,6 +154,10 @@ struct RingStyleIds {
              ? RingStyleIds{.layer = "selection-ring", .source = "selection"}
              : RingStyleIds{.layer = "hover-ring", .source = "hover"};
 }
+
+/// The style ids of the project layers' circle layer and source.
+inline constexpr RingStyleIds project_style_ids{.layer = "project-stations",
+                                                .source = "project"};
 
 /// The style ids of a catalog layer's parameters in StationMapStyle.qml.
 struct LayerStyleIds {
@@ -302,6 +305,25 @@ class StationStyle : public QObject {
   /// style_ids(ring): the ring's circle layer and its source.
   Q_INVOKABLE QString ringLayerId(RingLayer ring) const;
   Q_INVOKABLE QString ringSourceId(RingLayer ring) const;
+
+  // The project layers (G13): one source holds every layer's stations, each
+  // feature marked with its layer's property (view::project_property), and
+  // one circle layer draws them, its filter and colors keyed by that
+  // property. `mapLayers` is ProjectLayerListModel.mapLayers: a list of
+  // {property, slot, shown}.
+
+  /// project_style_ids: the project circle layer and its source.
+  Q_INVOKABLE QString projectLayerId() const;
+  Q_INVOKABLE QString projectSourceId() const;
+  /// `["any", ["has", "layer_7"], ...]` over the shown layers; a filter
+  /// that keeps nothing when none is.
+  Q_INVOKABLE QVariantList projectFilter(const QVariantList& mapLayers) const;
+  /// Visible while a layer is shown.
+  Q_INVOKABLE QJsonObject projectLayout(const QVariantList& mapLayers) const;
+  /// A ring (no fill: a hollow marker, told from a catalog's disc) in the
+  /// layer's palette color, `palette[slot]`, at the project radii.
+  Q_INVOKABLE QJsonObject projectPaint(const QVariantList& mapLayers,
+                                       const QVariantList& palette) const;
 
   // NOLINTEND(readability-convert-member-functions-to-static)
 };

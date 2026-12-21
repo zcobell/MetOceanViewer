@@ -72,6 +72,12 @@ class StationLayers : public QObject {
     return std::get<SharedLayer<P>>(layers_);
   }
 
+  /// The payload of `source`'s installed layer; null before its first
+  /// install, or for a source that is no catalog provider. What a style
+  /// layer draws is its row's source (view::catalog_layer_table).
+  [[nodiscard]] const view::StationPayload* payload(
+      core::DataSource source) const noexcept;
+
   /// Whether `ref` names a station of an installed catalog (a project
   /// station never does). A selection keeps its ref over a refresh; this
   /// says whether the station is still there to draw a ring on.

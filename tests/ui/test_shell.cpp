@@ -140,7 +140,8 @@ const QStringList first_run_order{
     QStringLiteral("Show NDBC stations"),
     QStringLiteral("Buoys"),
     QStringLiteral("Fixed stations"),
-    // Add data is disabled until G13: skipped. The first-run card.
+    QStringLiteral("Add data…"),
+    // The first-run card.
     QStringLiteral("Update settings"),
     QStringLiteral("Dismiss"),
 };
@@ -207,7 +208,7 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
     const QStringList names = tab_through(rig.harness, count + 1);
     // Its header: the favorite star, then Close (Download and Expand are
     // disabled until Phase 5).
-    const auto details_at = order.indexOf(QStringLiteral("Fixed stations")) + 1;
+    const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
     CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
   }
@@ -262,7 +263,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    StaticText \"Bring your own data\"\n"
           "    StaticText \"Station netCDF and IMEDS files. Drop them here or "
           "anywhere on the map.\"\n"
-          "    Button \"Add data…\" disabled\n"
+          "    Button \"Add data…\"\n"
           "  Pane \"Welcome to " +
           app +
           "\"\n"

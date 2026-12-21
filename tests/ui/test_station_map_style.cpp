@@ -22,6 +22,7 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/netcdf_queue.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
@@ -76,6 +77,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
+  mov::app::NetcdfQueue netcdf;
   mov::app::AppState state{
       {.clock = time,
        .timer_source = time,
@@ -90,7 +92,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
        .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
        .usgs_key_step = mov::app::no_usgs_key,
        .update_check = update_check,
-       .secrets = secrets}};
+       .secrets = secrets,
+       .netcdf = netcdf}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
   // the object lives in the harness, not in load()'s result.
@@ -102,6 +105,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
         QVariant::fromValue(static_cast<QObject*>(state.mapSettings()))},
        {QStringLiteral("mapMarks"),
         QVariant::fromValue(static_cast<QObject*>(state.mapMarks()))},
+       {QStringLiteral("projectLayers"),
+        QVariant::fromValue(static_cast<QObject*>(state.projectLayers()))},
        {QStringLiteral("devicePixelRatio"), 1.0}}));
 
   std::vector<Layer> declared;
@@ -113,9 +118,11 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
     }
   }
 
-  // Bottom to top: the catalog table reversed, each circle layer followed
-  // by its glyph layer, if it has one.
-  std::vector<Layer> expected;
+  // Bottom to top: the project layers (below every catalog layer,
+  // view::project_layer_rank), then the catalog table reversed, each circle
+  // layer followed by its glyph layer, if it has one.
+  std::vector<Layer> expected{
+      {.id = std::string{mov::ui::project_style_ids.layer}, .type = "circle"}};
   for (const mov::view::CatalogLayer layer :
        mov::view::every_catalog_layer | std::views::reverse) {
     const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);

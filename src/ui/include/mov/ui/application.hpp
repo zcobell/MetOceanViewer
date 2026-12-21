@@ -55,6 +55,8 @@ class CompositionRoot {
 
   [[nodiscard]] QQmlApplicationEngine& engine() noexcept { return engine_; }
   [[nodiscard]] app::AppState& state() noexcept { return state_; }
+  /// The services the state was given (the tests hold the netCDF queue).
+  [[nodiscard]] app::AppServices& services() noexcept { return services_; }
 
  private:
   app::AppServices services_;

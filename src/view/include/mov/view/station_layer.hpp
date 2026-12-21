@@ -10,6 +10,7 @@
 
 #include "mov/core/enum_table.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
 
 /// The map's station layers in draw order (docs/gui-design.md section 5.2):
@@ -35,6 +36,9 @@ inline constexpr std::array every_catalog_layer{
 /// One row of the layer table.
 struct CatalogLayerInfo {
   CatalogLayer layer;
+  /// The provider whose catalog's source the layer draws: several layers
+  /// may share one (CO-OPS gauges and predictions).
+  core::DataSource source;
   MarkerKind marker;
   /// The types whose stations the layer may draw. It draws a station when
   /// the station's types meet these and the types the user shows.
@@ -45,18 +49,22 @@ struct CatalogLayerInfo {
 /// station type is drawn by exactly one layer.
 inline constexpr std::array catalog_layer_table{
     CatalogLayerInfo{.layer = CatalogLayer::coops_gauges,
+                     .source = core::DataSource::noaa_coops,
                      .marker = MarkerKind::gauge,
                      .types = {core::StationType::coops_water_level,
                                core::StationType::coops_met,
                                core::StationType::coops_air_gap}},
     CatalogLayerInfo{
         .layer = CatalogLayer::ndbc,
+        .source = core::DataSource::ndbc,
         .marker = MarkerKind::gauge,
         .types = {core::StationType::ndbc_buoy, core::StationType::ndbc_fixed}},
     CatalogLayerInfo{.layer = CatalogLayer::usgs,
+                     .source = core::DataSource::usgs,
                      .marker = MarkerKind::gauge,
                      .types = {core::StationType::usgs_stream}},
     CatalogLayerInfo{.layer = CatalogLayer::coops_predictions,
+                     .source = core::DataSource::noaa_coops,
                      .marker = MarkerKind::prediction,
                      .types = {core::StationType::coops_predictions}},
 };

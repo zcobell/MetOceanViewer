@@ -22,15 +22,19 @@ AppState::AppState(AppStateServices services)
       map_camera_{services.timer_source, services.settings_store},
       map_settings_{services.settings_store, appearance_,
                     services.map_cache_dir},
-      map_pointer_{map_camera_, station_layers_, selection_},
-      map_marks_{selection_, map_pointer_, station_layers_},
+      map_pointer_{map_camera_, station_layers_, project_layers_, selection_},
+      map_marks_{selection_, map_pointer_, station_layers_, project_layers_},
       query_{selection_, station_layers_, services.clock, services.zones,
              services.settings_store.current().preferences.display},
       map_scale_{query_},
       selection_fetch_{selection_, query_, services.providers, services.clock,
                        services.timer_source},
-      details_{selection_,      query_,         selection_fetch_,
-               station_layers_, services.clock, services.timer_source},
+      details_{selection_,
+               query_,
+               selection_fetch_,
+               {.catalogs = station_layers_, .projects = project_layers_},
+               services.clock,
+               services.timer_source},
       catalog_refresher_{services.catalogs, station_layers_, notifications_,
                          services.timer_source},
       catalog_startup_{CatalogStartupServices{
@@ -43,6 +47,7 @@ AppState::AppState(AppStateServices services)
       favorites_{services.settings_store, selection_, notifications_},
       recents_{services.settings_store, selection_},
       station_search_{StationSearchServices{.layers = station_layers_,
+                                            .projects = project_layers_,
                                             .selection = selection_,
                                             .camera = map_camera_,
                                             .query = query_,
@@ -57,7 +62,8 @@ AppState::AppState(AppStateServices services)
       settings_page_{services.settings_store, map_settings_, services.zones,
                      services.tile_cache_clearer},
       side_panel_{services.settings_store},
-      usgs_key_{services.secrets, services.network, services.timer_source} {
+      usgs_key_{services.secrets, services.network, services.timer_source},
+      add_data_{services.netcdf, project_layers_, notifications_} {
   if (auto toast = settings_report_toast(services.settings_report)) {
     notifications_.post(*std::move(toast));
   }
@@ -65,6 +71,17 @@ AppState::AppState(AppStateServices services)
                    &notifications_, [this](const SettingsWriteError& error) {
                      notifications_.post(settings_write_toast(error));
                    });
+  // A removed project layer's station is no longer selectable.
+  QObject::connect(
+      &project_layers_, &ProjectLayerListModel::removed, &selection_,
+      [this](view::LayerId layer) {
+        const auto& current = selection_.current();
+        const auto* project =
+            current ? std::get_if<view::ProjectStationRef>(&*current) : nullptr;
+        if (project != nullptr and project->layer == layer) {
+          selection_.clear();
+        }
+      });
   // The in-view counts follow the camera once it settles (§5.4).
   QObject::connect(&map_camera_, &MapCamera::settled, &station_layers_, [this] {
     if (const auto& view = map_camera_.settled_view()) {

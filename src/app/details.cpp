@@ -14,8 +14,6 @@
 #include <expected>
 #include <memory>
 #include <optional>
-#include <span>
-#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -24,21 +22,14 @@
 #include "mov/app/message.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
-#include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/thrown.hpp"
-#include "mov/io/station_catalog.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
-#include "mov/view/network_rows.hpp"
 
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString to_qstring(std::string_view text) {
-  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
-}
 
 /// "30.404° N, 87.211° W".
 [[nodiscard]] QString position_text(const core::Location& at) {
@@ -52,12 +43,13 @@ namespace {
 }  // namespace
 
 Details::Details(const Selection& selection, const Query& query,
-                 SelectionFetch& fetch, const StationLayers& layers,
+                 SelectionFetch& fetch, StationSources sources,
                  const Clock& clock, TimerSource& timers)
     : selection_{&selection},
       query_{&query},
       fetch_{&fetch},
-      layers_{&layers},
+      layers_{&sources.catalogs},
+      projects_{&sources.projects},
       clock_{&clock},
       age_timer_{timers.make_timer([this] {
         Q_EMIT fetchAgeChanged();
@@ -74,6 +66,8 @@ Details::Details(const Selection& selection, const Query& query,
   QObject::connect(selection_, &Selection::changed, this,
                    &Details::on_selection_changed);
   QObject::connect(layers_, &StationLayers::installed, this,
+                   &Details::headerChanged);
+  QObject::connect(projects_, &ProjectLayerListModel::changed, this,
                    &Details::headerChanged);
 }
 
@@ -102,15 +96,25 @@ void Details::on_outcome(FetchGeneration /*generation*/,
                          const FetchOutcome& outcome) {
   fetching_.reset();  // its progress is over
   std::visit(core::Overloaded{
-                 [this](const Idle&) { set_state(Empty{}); },
+                 [this](const Idle&) {
+                   const auto& station = selection_->current();
+                   const auto* project =
+                       station ? std::get_if<view::ProjectStationRef>(&*station)
+                               : nullptr;
+                   if (project != nullptr) {
+                     show_project(*project);
+                   } else {
+                     set_state(Empty{});
+                   }
+                 },
                  [this](const Fetched& fetched) {
                    const auto& station = selection_->current();
                    if (not station) {  // SelectionFetch fetches a selection
                      set_state(Empty{});
                      return;
                    }
-                   display(fetched.shared(), *station, query_->state().request,
-                           clock_->now());
+                   display(SeriesSource{fetched.shared()}, *station,
+                           query_->state().request, clock_->now());
                  },
                  [this](const Cancelled&) { on_cancelled(); },
                  [this](const auto& shown_as_is) { set_state(shown_as_is); }},
@@ -124,6 +128,16 @@ void Details::on_selection_changed() {
   // state, even from Loading: it drops a display of the previous
   // station under way.
   set_state(Loading{.step = {}, .progress = std::nullopt});
+}
+
+void Details::show_project(const view::ProjectStationRef& ref) {
+  const ProjectLayer* const layer = projects_->find(ref.layer);
+  if (layer == nullptr) {
+    set_state(Empty{});
+    return;
+  }
+  display(ProjectSeries{.layer = layer->data, .station = ref.station}, ref,
+          query_->state().request, clock_->now());
 }
 
 void Details::on_display_changed() {
@@ -153,16 +167,15 @@ void Details::on_cancelled() {
 
 // ---- The state ----
 
-void Details::display(const std::shared_ptr<const RawSeries>& raw,
-                      view::StationRef station, view::RequestState request,
-                      core::Time fetched) {
+void Details::display(SeriesSource raw, view::StationRef station,
+                      view::RequestState request, core::Time fetched) {
   const auto key = ++display_generation_;
   const DisplayInputs inputs = display_inputs(query_->state());
   using Result = std::expected<Displayed, fetch::Thrown>;
   providers::run_guarded(
       *QThreadPool::globalInstance(),
       [raw, inputs, zone = query_->display_zone()]() -> Result {
-        return derive_display(*raw, inputs, zone);
+        return derive_display(raw, inputs, zone);
       },
       [](fetch::Thrown thrown) noexcept -> Result {
         return std::unexpected{thrown};
@@ -239,10 +252,13 @@ Details::Kind Details::kind() const {
 }
 
 QString Details::loadingTitle() const {
-  const QString provider = providerName();
-  return provider.isEmpty()
+  const StationFacts facts = header();
+  if (facts.source == project_source_token) {
+    return QStringLiteral("Reading %1").arg(facts.source_label);
+  }
+  return facts.source_label.isEmpty()
              ? QStringLiteral("Fetching data")
-             : QStringLiteral("Fetching data from %1").arg(provider);
+             : QStringLiteral("Fetching data from %1").arg(facts.source_label);
 }
 
 namespace {
@@ -348,50 +364,27 @@ bool Details::canRetry() const {
          std::holds_alternative<Cancelled>(state_);
 }
 
-Details::Header Details::header() const {
+StationFacts Details::header() const {
   const auto& current = selection_->current();
   if (not current) {
     return {};
   }
-  return std::visit(
-      core::Overloaded{
-          [this]<io::CatalogProvider P>(const view::CatalogRef<P>& ref) {
-            Header h{.provider_name = to_qstring(view::network_label<P>),
-                     .provider_token = to_qstring(core::to_token(P::source)),
-                     .type = {},
-                     .name = to_qstring(ref.id.value()),
-                     .id = to_qstring(ref.id.value()),
-                     .position = {}};
-            const SharedLayer<P>& layer = layers_->layer<P>();
-            const auto* entry = layer ? layer->catalog->find(ref.id) : nullptr;
-            if (entry == nullptr) {
-              return h;
-            }
-            if (not entry->station.name.view().empty()) {
-              h.name = to_qstring(entry->station.name.view());
-            }
-            h.position = position_text(entry->station.location);
-            const core::TypeSet types = core::station_types(entry->caps);
-            const std::span<const core::StationType> order =
-                core::station_types_of<P>();
-            const auto first = std::ranges::find_if(
-                order,
-                [types](core::StationType t) { return types.contains(t); });
-            if (first != order.end()) {
-              h.type = to_qstring(view::label(*first));
-            }
-            return h;
-          },
-          [](const view::ProjectStationRef&) { return Header{}; }},
-      *current);
+  return facts_of(*layers_, *projects_, *current);
 }
 
-QString Details::providerName() const { return header().provider_name; }
-QString Details::providerToken() const { return header().provider_token; }
+QString Details::providerName() const { return header().source_label; }
+QString Details::providerToken() const { return header().source; }
+int Details::sourceSlot() const {
+  const std::optional<view::PaletteSlot> slot = header().slot;
+  return slot ? static_cast<int>(slot->index()) : 0;
+}
 QString Details::stationType() const { return header().type; }
 QString Details::stationName() const { return header().name; }
 QString Details::stationId() const { return header().id; }
-QString Details::position() const { return header().position; }
+QString Details::position() const {
+  const std::optional<core::Location> at = header().at;
+  return at ? position_text(*at) : QString{};
+}
 
 QString Details::seriesTitle() const {
   const Ready* shown = ready();
@@ -412,6 +405,9 @@ QString Details::fetchAge() const {
   const Ready* shown = ready();
   if (shown == nullptr) {
     return {};
+  }
+  if (const auto* project = std::get_if<ProjectSeries>(&shown->raw)) {
+    return QStringLiteral("From %1").arg(project->layer->name);
   }
   using namespace std::chrono;
   const auto age = clock_->now() - shown->fetched;

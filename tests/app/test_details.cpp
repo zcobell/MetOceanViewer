@@ -22,6 +22,7 @@
 
 #include "catalog_test_support.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
@@ -115,12 +116,14 @@ struct Rig {
   mov::providers::NdbcProvider ndbc{*fake.network};
   mov::app::Selection selection;
   mov::app::StationLayers layers;
+  mov::app::ProjectLayerListModel projects;
   mov::app::Query query{selection, layers, time, zones, view::DisplayChoice{}};
   mov::app::SelectionFetch fetch{
       selection, query,
       mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
       time, time};
-  Details details{selection, query, fetch, layers, time, time};
+  Details details{selection, query, fetch,
+                  {.catalogs = layers, .projects = projects}, time, time};
 };
 
 using Role = mov::app::SeriesListModel::Role;

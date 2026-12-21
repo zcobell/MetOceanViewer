@@ -252,4 +252,18 @@ QtObject {
     function seriesColor(index: int): color {
         return tokens.seriesColors[index] ?? tokens.observed;
     }
+
+    // The color of a source's markers and badges (decision 105: one table,
+    // keyed by the source's token, StationFacts::source in app): a catalog
+    // provider's color, or a project layer's palette slot.
+    readonly property var sourceColors: ({
+            noaa_coops: tokens.coops,
+            usgs: tokens.usgs,
+            ndbc: tokens.ndbc
+        })
+    function sourceColor(source: string, slot: int): color {
+        if (source === "project")
+            return tokens.projectPalette[slot] ?? tokens.textTertiary;
+        return tokens.sourceColors[source] ?? tokens.textTertiary;
+    }
 }

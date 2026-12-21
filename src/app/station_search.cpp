@@ -24,8 +24,11 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/project_layer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/search_fold.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
@@ -47,49 +50,6 @@ using Section = StationListModel::Section;
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
-/// A station as its installed layer has it, if it does.
-struct LookedUp {
-  QString name;
-  QString id;
-  QString provider;
-  QString provider_label;
-  std::optional<core::Location> at;
-};
-
-[[nodiscard]] LookedUp look_up(const StationLayers& layers,
-                               const view::StationRef& ref) {
-  return std::visit(
-      core::Overloaded{
-          [&layers]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
-            const SharedLayer<P>& layer = layers.layer<P>();
-            const auto* const entry =
-                layer ? layer->catalog->find(r.id) : nullptr;
-            const QString id = to_qstring(r.id.value());
-            LookedUp found{.name = id,
-                           .id = id,
-                           .provider = to_qstring(core::to_token(P::source)),
-                           .provider_label = to_qstring(
-                               view::network_table[view::network_of<P>].label),
-                           .at = std::nullopt};
-            if (entry != nullptr) {
-              const std::string_view name = entry->station.name.view();
-              found.name = name.empty() ? id : to_qstring(name);
-              found.at = entry->station.location;
-            }
-            return found;
-          },
-          // Search, favorites and recents name catalog stations only (a
-          // project layer's search arrives with G13).
-          [](const view::ProjectStationRef&) {
-            return LookedUp{.name = {},
-                            .id = {},
-                            .provider = {},
-                            .provider_label = {},
-                            .at = std::nullopt};
-          }},
-      ref);
-}
-
 [[nodiscard]] QString section_title(StationRow::Section section) {
   switch (section) {
     case StationRow::Section::Favorites:
@@ -108,7 +68,8 @@ struct LookedUp {
 }
 
 /// Whether `provider_index` (0: all; else network_table's
-/// provider_index - 1) lets `ref`'s provider through.
+/// provider_index - 1) lets `ref`'s provider through; a project station
+/// only with all.
 [[nodiscard]] bool shown_by(int provider_index, const view::StationRef& ref) {
   return std::visit(
       core::Overloaded{
@@ -116,7 +77,9 @@ struct LookedUp {
             const auto shown = static_cast<std::size_t>(provider_index);
             return shown == 0 or shown - 1 == view::network_of<P>;
           },
-          [](const view::ProjectStationRef&) { return false; }},
+          [provider_index](const view::ProjectStationRef&) {
+            return provider_index == 0;
+          }},
       ref);
 }
 
@@ -141,9 +104,10 @@ struct LookedUp {
 }
 
 /// The installed layers' indexes that `provider_index` lets through (0:
-/// all; else network_table's provider_index - 1).
+/// all, the project layers' too; else network_table's provider_index - 1).
 [[nodiscard]] std::vector<const view::SearchIndex*> indexes_of(
-    const StationLayers& layers, int provider_index) {
+    const StationLayers& layers, const ProjectLayerListModel& projects,
+    int provider_index) {
   std::vector<const view::SearchIndex*> out;
   const auto add = [&]<io::CatalogProvider P>(const SharedLayer<P>& layer) {
     const auto shown = static_cast<std::size_t>(provider_index);
@@ -154,6 +118,11 @@ struct LookedUp {
   add(layers.layer<core::provider::Coops>());
   add(layers.layer<core::provider::Usgs>());
   add(layers.layer<core::provider::Ndbc>());
+  if (provider_index == 0) {
+    for (const ProjectLayer& project : projects.layers()) {
+      out.push_back(&project.data->search);
+    }
+  }
   return out;
 }
 
@@ -238,6 +207,8 @@ QVariant StationListModel::data(const QModelIndex& index, int role) const {
       return row.resolved;
     case FavoriteRole:
       return row.favorite;
+    case SlotRole:
+      return row.slot;
     default:
       return {};
   }
@@ -247,7 +218,8 @@ QHash<int, QByteArray> StationListModel::roleNames() const {
   return {{SectionRole, "section"},   {SectionTitleRole, "sectionTitle"},
           {NameRole, "name"},         {IdRole, "stationId"},
           {ProviderRole, "provider"}, {DetailRole, "detail"},
-          {ResolvedRole, "resolved"}, {FavoriteRole, "favorite"}};
+          {ResolvedRole, "resolved"}, {FavoriteRole, "favorite"},
+          {SlotRole, "paletteSlot"}};
 }
 
 // ---- StationSearch ----
@@ -258,6 +230,8 @@ StationSearch::StationSearch(StationSearchServices services, QObject* parent)
       favorites_{services.settings.current().remembered.favorites},
       recents_{services.settings.current().remembered.recents} {
   QObject::connect(&services_.layers, &StationLayers::installed, this,
+                   &StationSearch::rebuild_all);
+  QObject::connect(&services_.projects, &ProjectLayerListModel::changed, this,
                    &StationSearch::rebuild_all);
   QObject::connect(&services_.query, &Query::unitsChanged, this,
                    &StationSearch::rebuild_all);
@@ -315,27 +289,29 @@ StationRow StationSearch::row_of(StationRow::Section section,
                                  const view::StationRef& ref, bool matched,
                                  const std::optional<core::Location>& center,
                                  core::UnitSystem units) const {
-  LookedUp found = look_up(services_.layers, ref);
+  StationFacts found = facts_of(services_.layers, services_.projects, ref);
   const bool resolved = found.at.has_value();
   QString detail;
   if (not resolved) {
     detail = QStringLiteral("Not in the current station list");
   } else if (matched) {
-    detail = found.provider_label;
+    detail = found.source_label;
     if (center) {
       detail += QStringLiteral(" · ") +
                 to_qstring(view::from_center(*center, *found.at, units));
     }
   }
   const std::optional<std::string> key = favorite_key(ref);
-  return StationRow{.section = section,
-                    .ref = ref,
-                    .name = std::move(found.name),
-                    .id = std::move(found.id),
-                    .provider = std::move(found.provider),
-                    .detail = std::move(detail),
-                    .resolved = resolved,
-                    .favorite = key and favorite_keys_.contains(*key)};
+  return StationRow{
+      .section = section,
+      .ref = ref,
+      .name = std::move(found.name),
+      .id = std::move(found.id),
+      .provider = std::move(found.source),
+      .slot = found.slot ? static_cast<int>(found.slot->index()) : 0,
+      .detail = std::move(detail),
+      .resolved = resolved,
+      .favorite = key and favorite_keys_.contains(*key)};
 }
 
 void StationSearch::rebuild_rows() {
@@ -369,7 +345,7 @@ void StationSearch::rebuild_rows() {
   // The best other matches: as many more as there are favorites among
   // them, so that leaving those out still fills the limit.
   const std::vector<const view::SearchIndex*> indexes =
-      indexes_of(services_.layers, provider_index_);
+      indexes_of(services_.layers, services_.projects, provider_index_);
   std::vector<StationRow> results;
   results.reserve(view::search_limit);
   for (const view::SearchHit& hit : view::search(
