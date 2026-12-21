@@ -181,12 +181,25 @@ class QuickHarness {
   /// first, so a window Shortcut matches (the self-test proves it), then
   /// the item with active focus receives the key. `text` is what the key
   /// types, if anything.
+  ///
+  /// On macOS, QGuiApplication's key path skips the shortcut map: the Cocoa
+  /// plugin offers each key press to it first (handleShortcutEvent), and
+  /// sends the key only if no shortcut took it. The harness does the same
+  /// there, as Qt's own qt_handleKeyEvent does for QTest.
   void press_key(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier,
                  const QString& text = {}) {
     QQuickWindow& target = window();
     using Delivery = QWindowSystemInterface::SynchronousDelivery;
-    static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
-        &target, QEvent::KeyPress, key, modifiers, text));
+#if defined(Q_OS_MACOS)
+    const bool shortcut = QWindowSystemInterface::handleShortcutEvent(
+        &target, 0, key, modifiers, 0, 0, 0, text);
+#else
+    constexpr bool shortcut = false;
+#endif
+    if (not shortcut) {
+      static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
+          &target, QEvent::KeyPress, key, modifiers, text));
+    }
     static_cast<void>(QWindowSystemInterface::handleKeyEvent<Delivery>(
         &target, QEvent::KeyRelease, key, modifiers, text));
   }
@@ -278,9 +291,16 @@ class QuickHarness {
     if (created == nullptr) {
       return std::unexpected{component.errorString().trimmed()};
     }
+    // Through the meta-object, never qobject_cast<QQuickItem*>: that one
+    // inlines a member call (isQuickItemType) into this TU, and UBSan's vptr
+    // check rejects the call on a root whose class lives in a library that
+    // exports no type info (MapLibre.Location's Style). The meta-object
+    // cast runs in QtCore; what it lets through is an Item, whose vptr the
+    // check accepts.
+    QObject* const as_item = QQuickItem::staticMetaObject.cast(created.get());
     if (auto* const own_window = qobject_cast<QQuickWindow*>(created.get())) {
       window_ = own_window;
-    } else if (auto* const item = qobject_cast<QQuickItem*>(created.get())) {
+    } else if (auto* const item = qobject_cast<QQuickItem*>(as_item)) {
       owned_window_ = std::make_unique<QQuickWindow>();
       owned_window_->resize(static_cast<int>(item->width()),
                             static_cast<int>(item->height()));

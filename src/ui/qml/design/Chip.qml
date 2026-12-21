@@ -18,6 +18,10 @@ T.AbstractButton {
     horizontalPadding: Tokens.space3
     verticalPadding: 0
     opacity: control.enabled ? 1 : Tokens.disabledOpacity
+    // Click focus on every platform: Qt gives buttons Qt.TabFocus on macOS,
+    // where a click would not focus one, and FocusReturn would have
+    // nothing to give back to (the checklist of gui-design §6.4).
+    focusPolicy: Qt.StrongFocus
 
     Accessible.role: control.checkable ? Accessible.CheckBox : Accessible.Button
 

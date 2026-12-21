@@ -18,6 +18,10 @@ T.CheckBox {
     padding: Tokens.space1
     spacing: Tokens.space2
     opacity: control.enabled ? 1 : Tokens.disabledOpacity
+    // Click focus on every platform: Qt gives buttons Qt.TabFocus on macOS,
+    // where a click would not focus one, and FocusReturn would have
+    // nothing to give back to (the checklist of gui-design §6.4).
+    focusPolicy: Qt.StrongFocus
 
     // Qt does not report a partially checked box as mixed.
     Accessible.checkStateMixed: control.checkState === Qt.PartiallyChecked
