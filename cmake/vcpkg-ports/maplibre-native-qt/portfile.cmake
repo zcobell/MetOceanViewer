@@ -191,7 +191,18 @@ mov_qt_version_of("${used_qt6_dir}" used_qt_version)
 
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup(PACKAGE_NAME QMapLibre CONFIG_PATH lib/cmake/QMapLibre)
-file(INSTALL "${SOURCE_PATH}/src/core/mov_ambient_cache.hpp" DESTINATION "${CURRENT_PACKAGES_DIR}/include/QMapLibre")
+# Beside the library's other public headers, which it includes by plain name
+# ("export_core.hpp"): include/QMapLibre, or on macOS the framework's Headers
+# (consumers reach it as <QMapLibre/mov_ambient_cache.hpp> through -iframework).
+if(VCPKG_TARGET_IS_OSX)
+    set(mov_header_dir "${CURRENT_PACKAGES_DIR}/lib/QMapLibre.framework/Versions/A/Headers")
+else()
+    set(mov_header_dir "${CURRENT_PACKAGES_DIR}/include/QMapLibre")
+endif()
+if(NOT EXISTS "${mov_header_dir}/export_core.hpp")
+    message(FATAL_ERROR "QMapLibre's public headers are not in ${mov_header_dir}")
+endif()
+file(INSTALL "${SOURCE_PATH}/src/core/mov_ambient_cache.hpp" DESTINATION "${mov_header_dir}")
 
 file(
     WRITE "${CURRENT_PACKAGES_DIR}/share/QMapLibre/mov-qt-version.cmake"
