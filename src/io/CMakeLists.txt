@@ -18,9 +18,7 @@ find_package(PROJ CONFIG REQUIRED)
 # duplicate libraries". Named as libraries, they are de-duplicated (CMP0156).
 get_target_property(mov_proj_interface PROJ::proj INTERFACE_LINK_LIBRARIES)
 if(mov_proj_interface)
-    string(REGEX REPLACE "<LINK_ONLY:-l([A-Za-z0-9_]+)>" "<LINK_ONLY:\\1>" mov_proj_interface
-                         "${mov_proj_interface}"
-    )
+    string(REGEX REPLACE "<LINK_ONLY:-l([A-Za-z0-9_]+)>" "<LINK_ONLY:\\1>" mov_proj_interface "${mov_proj_interface}")
     set_target_properties(PROJ::proj PROPERTIES INTERFACE_LINK_LIBRARIES "${mov_proj_interface}")
 endif()
 unset(mov_proj_interface)

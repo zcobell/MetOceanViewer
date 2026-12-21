@@ -203,16 +203,19 @@ set_tests_properties(qml_format qml_format_rejects_unformatted PROPERTIES LABELS
 # Enum underlying types qmltyperegistrar can resolve, over the metatypes moc
 # wrote for our modules (cmake/CheckQmlEnumTypes.cmake), and its twin.
 set(check_qml_enum_types "${PROJECT_SOURCE_DIR}/cmake/CheckQmlEnumTypes.cmake")
-add_test(NAME qml_enum_types COMMAND ${CMAKE_COMMAND} "-DMOV_METATYPES_DIR=${PROJECT_BINARY_DIR}/src" -P
-                                     "${check_qml_enum_types}"
+add_test(
+    NAME qml_enum_types
+    COMMAND ${CMAKE_COMMAND} "-DMOV_METATYPES_DIR=${PROJECT_BINARY_DIR}/src" -P "${check_qml_enum_types}"
 )
-add_test(NAME qml_enum_types_rejects_violations
-         COMMAND ${CMAKE_COMMAND} "-DMOV_METATYPES_DIR=${PROJECT_SOURCE_DIR}/tests/cmake/qml_enum_types" -P
-                 "${check_qml_enum_types}"
+add_test(
+    NAME qml_enum_types_rejects_violations
+    COMMAND
+        ${CMAKE_COMMAND} "-DMOV_METATYPES_DIR=${PROJECT_SOURCE_DIR}/tests/cmake/qml_enum_types" -P
+        "${check_qml_enum_types}"
 )
 set_tests_properties(qml_enum_types qml_enum_types_rejects_violations PROPERTIES LABELS qt)
 set_tests_properties(
-    qml_enum_types_rejects_violations PROPERTIES PASS_REGULAR_EXPRESSION
-                                                 "Fixture::Qualified has underlying type std::uint8_t"
+    qml_enum_types_rejects_violations
+    PROPERTIES PASS_REGULAR_EXPRESSION "Fixture::Qualified has underlying type std::uint8_t"
 )
 set_tests_properties(qml_format_rejects_unformatted PROPERTIES PASS_REGULAR_EXPRESSION "Not qmlformat-formatted")

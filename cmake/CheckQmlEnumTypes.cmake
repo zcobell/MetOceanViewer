@@ -51,13 +51,42 @@ foreach(file IN LISTS files)
             endif()
             math(EXPR last_enum "${n_enums} - 1")
             foreach(e RANGE ${last_enum})
-                string(JSON type ERROR_VARIABLE no_type GET "${json}" ${i} classes ${c} enums ${e} type)
+                string(
+                    JSON type
+                    ERROR_VARIABLE no_type
+                    GET "${json}"
+                    ${i}
+                    classes
+                    ${c}
+                    enums
+                    ${e}
+                    type
+                )
                 if(no_type)
                     continue() # no explicit underlying type: int
                 endif()
                 if(type MATCHES "::")
-                    string(JSON name GET "${json}" ${i} classes ${c} enums ${e} name)
-                    string(JSON line ERROR_VARIABLE no_line GET "${json}" ${i} classes ${c} enums ${e} lineNumber)
+                    string(
+                        JSON name
+                        GET "${json}"
+                        ${i}
+                        classes
+                        ${c}
+                        enums
+                        ${e}
+                        name
+                    )
+                    string(
+                        JSON line
+                        ERROR_VARIABLE no_line
+                        GET "${json}"
+                        ${i}
+                        classes
+                        ${c}
+                        enums
+                        ${e}
+                        lineNumber
+                    )
                     list(APPEND violations "${input}:${line}: ${class}::${name} has underlying type ${type}")
                 endif()
             endforeach()
@@ -69,6 +98,6 @@ if(violations)
     list(JOIN violations "\n  " text)
     message(
         FATAL_ERROR
-            "Enums qmltyperegistrar cannot resolve (use quint8 or another unqualified Qt/C integer name):\n  ${text}"
+        "Enums qmltyperegistrar cannot resolve (use quint8 or another unqualified Qt/C integer name):\n  ${text}"
     )
 endif()
