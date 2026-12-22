@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -15,7 +16,7 @@
 #include <utility>
 #include <variant>
 
-#include "mov/cli/series_output.hpp"
+#include "mov/core/datum.hpp"
 #include "mov/core/enum_table.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
@@ -25,6 +26,7 @@
 #include "mov/fetch/describe.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/series_table.hpp"
 #include "mov/io/warning.hpp"
 
 namespace mov::cli {
@@ -450,7 +452,7 @@ Diagnostic describe(const core::HwmStatsError& error,
       error);
 }
 
-Diagnostic describe(const UnitRefused& refused, core::UnitSystem system) {
+Diagnostic describe(const io::UnitRefused& refused, core::UnitSystem system) {
   const std::string_view station = refused.station.view();
   const std::string why = std::visit(
       core::Overloaded{
@@ -479,6 +481,64 @@ Diagnostic describe(const UnitRefused& refused, core::UnitSystem system) {
           "station {}: its {} cannot be written in --units {}: {}", station,
           core::token(refused.quantity), unit_system_word(system), why)),
       .subject = std::string{station}};
+}
+
+Diagnostic describe(const io::AssembleError& error) {
+  // A station's error: `what` follows "station ID: ".
+  const auto at_station = [](std::string code, const core::StationKey& station,
+                             std::string_view what) {
+    return error_of(
+        std::move(code),
+        printable(std::format("station {}: {}", station.view(), what)),
+        std::string{station.view()});
+  };
+  const auto datum = [](const std::optional<core::VerticalDatum>& d) {
+    return d ? std::string{core::to_string(*d)}
+             : std::string{"without a datum"};
+  };
+  const auto unit = [](const std::optional<core::Unit>& u) {
+    return u ? std::format("in {}", core::symbol(*u))
+             : std::string{"without a unit"};
+  };
+  return std::visit(
+      core::Overloaded{
+          [](const core::TableError&) {
+            return error_of("table",
+                            "the stations' series do not make one table (an "
+                            "internal error)");
+          },
+          [&](const io::DuplicateQuantity& e) {
+            return at_station(
+                "duplicate_quantity", e.station,
+                std::format("it has two {} series, and a table holds one "
+                            "series of a quantity at each station",
+                            core::token(e.quantity)));
+          },
+          [&](const io::QuantityConflict& e) {
+            return at_station(
+                "quantity_conflict", e.station,
+                std::format("its {0} is another quantity than the {0} at "
+                            "station {1} (another standard name), and a "
+                            "table holds one quantity of each name",
+                            e.token, e.first_station.view()));
+          },
+          [&](const io::DatumConflict& e) {
+            return at_station(
+                "datum_conflict", e.station,
+                std::format("its {} is {} here and {} at station {}, and a "
+                            "table names one datum for each quantity",
+                            core::token(e.quantity), datum(e.found),
+                            datum(e.expected), e.first_station.view()));
+          },
+          [&](const io::UnitConflict& e) {
+            return at_station(
+                "unit_conflict", e.station,
+                std::format("its {} is {} here and {} at station {}, and the "
+                            "one does not convert to the other",
+                            core::token(e.quantity), unit(e.found),
+                            unit(e.expected), e.first_station.view()));
+          }},
+      error);
 }
 
 std::string_view describe(core::SelectionError error) noexcept {
