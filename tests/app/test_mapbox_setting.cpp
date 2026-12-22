@@ -218,7 +218,7 @@ TEST_CASE("a keychain that fails: the token could not be read",
   mov::test::ManualTime time{mov::test::app::mid_november()};
   mov::test::FakeMapboxCheck check;
   auto keychain = std::make_shared<FakeKeychainState>(Mode::failed);
-  mov::app::SecretStore store{
+  const mov::app::SecretStore store{
       {.keychain = std::make_unique<FakeKeychain>(keychain),
        .fallback_dir = dir / "data"}};
   MapboxSetting setting{store, check, time};
@@ -236,7 +236,7 @@ TEST_CASE("a keychain that answers past the bound frees the page",
   mov::test::ManualTime time{mov::test::app::mid_november()};
   mov::test::FakeMapboxCheck check;
   auto keychain = std::make_shared<FakeKeychainState>(Mode::hang);
-  mov::app::SecretStore store{
+  const mov::app::SecretStore store{
       {.keychain = std::make_unique<FakeKeychain>(keychain),
        .fallback_dir = dir / "data"}};
   MapboxSetting setting{store, check, time};
@@ -263,7 +263,7 @@ TEST_CASE("a check that answers after the setting is gone is dropped",
   const mov::test::ScratchDir dir;
   mov::test::ManualTime time{mov::test::app::mid_november()};
   mov::test::FakeMapboxCheck check;
-  mov::app::SecretStore store{
+  const mov::app::SecretStore store{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   {
     MapboxSetting setting{store, check, time};

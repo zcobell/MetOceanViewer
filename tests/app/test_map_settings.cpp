@@ -180,7 +180,7 @@ TEST_CASE("the picker's rows choose a basemap or the theme's",
 TEST_CASE("a stored basemap is shown from the start", "[app][map_settings]") {
   mov::view::UserSettings settings;
   settings.preferences.basemap = Basemap::dark;
-  Rig rig{settings};
+  const Rig rig{settings};
   CHECK(rig.map.shown() == Basemap::dark);
   CHECK(rig.map.chosenIndex() == 1);
   CHECK(rig.changes == 0);

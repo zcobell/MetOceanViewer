@@ -662,7 +662,7 @@ TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
   CHECK(state.mapSettings()->shown() == mov::view::Basemap::positron);
   CHECK(state.notifications()->rowCount({}) == 1);
 
-  QObject* const dialog =
+  auto* const dialog =
       window.findChild<QObject*>(QStringLiteral("settingsDialog"));
   REQUIRE(dialog != nullptr);
   REQUIRE(QMetaObject::invokeMethod(dialog, "openAt",
