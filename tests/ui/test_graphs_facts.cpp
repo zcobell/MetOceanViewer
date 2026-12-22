@@ -21,9 +21,6 @@
 //       `depends QtQuick3D`. A lines-only use cannot drop the Quick3D
 //       libraries: libQt6Graphs.so.6 itself links them.
 
-#include <QtGraphs/QLineSeries>
-#include <QtGraphs/QXYSeries>
-
 #include <QElapsedTimer>
 #include <QImage>
 #include <QList>
@@ -42,6 +39,8 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <QtGraphs/QLineSeries>
+#include <QtGraphs/QXYSeries>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -141,10 +140,10 @@ TEST_CASE("Qt Graphs' value labels through a NumberLabel delegate",
       CHECK(item.endsWith(u" PlainText"));
     }
   }
-  CHECK(shown_labels == QStringList{QStringLiteral("0.0"), QStringLiteral("2.0"),
-                                    QStringLiteral("4.0"), QStringLiteral("6.0"),
-                                    QStringLiteral("8.0"),
-                                    QStringLiteral("10.0")});
+  CHECK(shown_labels ==
+        QStringList{QStringLiteral("0.0"), QStringLiteral("2.0"),
+                    QStringLiteral("4.0"), QStringLiteral("6.0"),
+                    QStringLiteral("8.0"), QStringLiteral("10.0")});
   for (const QString& item : harness.non_plain_text()) {
     CHECK(item.toStdString() == graphs_own_text.toStdString());
   }
@@ -166,11 +165,11 @@ TEST_CASE("Stacked GraphsViews share their plot area's edges", "[graphs]") {
       mov::test::QuickHarness harness;
       harness.expect_non_plain_text();
       // A pointer, not a reference: GCC 14's -Wdangling-reference.
-      const QObject* const probe = &mov::test::require_loaded(harness.load(
-          QStringLiteral("MetOceanViewerTests"),
-          QStringLiteral("GraphsStackProbe"),
-          {{QStringLiteral("labelsShown"), labels_shown},
-           {QStringLiteral("valueAxisVisible"), axis_visible}}));
+      const QObject* const probe = &mov::test::require_loaded(
+          harness.load(QStringLiteral("MetOceanViewerTests"),
+                       QStringLiteral("GraphsStackProbe"),
+                       {{QStringLiteral("labelsShown"), labels_shown},
+                        {QStringLiteral("valueAxisVisible"), axis_visible}}));
       g::show_exposed(harness);
       g::FrameCounter frames{harness.window()};
       REQUIRE(frames.wait(3));
@@ -181,10 +180,10 @@ TEST_CASE("Stacked GraphsViews share their plot area's edges", "[graphs]") {
       CHECK(upper == lower);
       const double left = margin_left + (axis_visible ? visible_axis : 0.0);
       const double pane_height = probe->property("height").toDouble() / 2.0;
-      CHECK(upper == QRectF{left, margin_top,
-                            probe->property("width").toDouble() - left -
-                                margin_right,
-                            pane_height - margin_top - margin_bottom});
+      CHECK(upper ==
+            QRectF{left, margin_top,
+                   probe->property("width").toDouble() - left - margin_right,
+                   pane_height - margin_top - margin_bottom});
     }
   }
 }
@@ -238,8 +237,8 @@ TEST_CASE("Who owns a line added to a GraphsView", "[graphs]") {
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.wait(2));
   const auto add = [&graphs](QObject* line) {
-    REQUIRE(QMetaObject::invokeMethod(&graphs, "addSeries",
-                                      Q_ARG(QObject*, line)));
+    REQUIRE(
+        QMetaObject::invokeMethod(&graphs, "addSeries", Q_ARG(QObject*, line)));
   };
 
   auto* const component =
@@ -303,8 +302,8 @@ TEST_CASE("A refilled line is drawn in the next frame", "[graphs]") {
   const QList<QQuickItem*> shapes = g::shapes_under(graphs);
   REQUIRE(shapes.size() == 1);
   const QQuickItem& shape = *shapes.front();
-  INFO("renderer: " << enum_key(shape, "RendererType", "rendererType")
-                            .toStdString());
+  INFO("renderer: "
+       << enum_key(shape, "RendererType", "rendererType").toStdString());
   CHECK_FALSE(shape.property("asynchronous").toBool());
   CHECK(enum_key(shape, "Status", "status") == u"Ready");
 

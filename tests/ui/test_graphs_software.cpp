@@ -5,8 +5,6 @@
 // QML tests run it: P8 of docs/chart-design.md's C1. The rendering facts:
 // test_graphs_facts.cpp (label gui).
 
-#include <QtGraphs/QXYSeries>
-
 #include <QColor>
 #include <QImage>
 #include <QList>
@@ -15,6 +13,7 @@
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <QString>
+#include <QtGraphs/QXYSeries>
 #include <catch2/catch_test_macros.hpp>
 #include <string>
 
@@ -24,8 +23,7 @@
 
 namespace g = mov::test::graphs;
 
-TEST_CASE("A GraphsView draws its lines on the software renderer",
-          "[graphs]") {
+TEST_CASE("A GraphsView draws its lines on the software renderer", "[graphs]") {
   // P8. It loads with no QML warning (the harness fails on one), renders
   // frames and draws a line through the Shape's software renderer; its
   // axis line, ticks and grid are shader effects the software renderer

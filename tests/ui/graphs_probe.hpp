@@ -9,8 +9,6 @@
 // Shared by test_graphs_facts.cpp (label gui: Xvfb, Mesa) and
 // test_graphs_software.cpp (label qt: Qt Quick's software renderer).
 
-#include <QtGraphs/QXYSeries>
-
 #include <QColor>
 #include <QImage>
 #include <QList>
@@ -26,6 +24,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantMap>
+#include <QtGraphs/QXYSeries>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
@@ -86,8 +85,7 @@ class FrameCounter {
 
   /// Asks for frames until `frames` more have been swapped; false after
   /// `timeout`.
-  [[nodiscard]] bool wait(int frames,
-                          std::chrono::milliseconds timeout = 10s) {
+  [[nodiscard]] bool wait(int frames, std::chrono::milliseconds timeout = 10s) {
     const int target = count() + frames;
     return drive_until(
         [this, target] {
@@ -108,15 +106,16 @@ class FrameCounter {
 /// QGraphsView: called through the meta-object, never by its header), as
 /// the feeder will. Empty until replace().
 inline QXYSeries& add_line(QQuickItem& graphs, const QObject& probe) {
-  auto* const component = probe.property("lineComponent").value<QQmlComponent*>();
+  auto* const component =
+      probe.property("lineComponent").value<QQmlComponent*>();
   REQUIRE(component != nullptr);
   QObject* const made = component->create(qmlContext(&graphs));
   REQUIRE(made != nullptr);
   // The view does not own what addSeries is given (C1): the probe parents
   // it, so the GraphsView's destruction takes it.
   made->setParent(&graphs);
-  REQUIRE(QMetaObject::invokeMethod(&graphs, "addSeries",
-                                    Q_ARG(QObject*, made)));
+  REQUIRE(
+      QMetaObject::invokeMethod(&graphs, "addSeries", Q_ARG(QObject*, made)));
   auto* const series = qobject_cast<QXYSeries*>(made);
   REQUIRE(series != nullptr);
   return *series;
@@ -127,9 +126,9 @@ inline QList<QPointF> flat_line(double value, qsizetype points = 2) {
   QList<QPointF> line;
   line.reserve(points);
   for (qsizetype i = 0; i < points; ++i) {
-    line.push_back(QPointF{x_max_ms * static_cast<double>(i) /
-                               static_cast<double>(points - 1),
-                           value});
+    line.push_back(QPointF{
+        x_max_ms * static_cast<double>(i) / static_cast<double>(points - 1),
+        value});
   }
   return line;
 }
