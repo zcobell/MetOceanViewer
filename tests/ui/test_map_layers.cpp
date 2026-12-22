@@ -39,10 +39,12 @@
 #include <QVariant>
 #include <QVariantMap>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
 #include <expected>
 #include <functional>
@@ -841,14 +843,29 @@ TEST_CASE("A project's stations are drawn in its palette color",
   add.closeDialog();
   mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
   REQUIRE(projects.count() == 2);
-  projects.remove(1);
+  // The two reads race, so either file may be the first row: keep
+  // msl_small.imeds.
+  using ProjectRole = mov::app::ProjectLayerListModel::Role;
+  const auto name_of = [&](int row) {
+    return projects.data(projects.index(row), ProjectRole::NameRole)
+        .toString();
+  };
+  projects.remove(name_of(0) == QStringLiteral("msl_small.imeds") ? 1 : 0);
+  REQUIRE(name_of(0) == QStringLiteral("msl_small.imeds"));
+  const int slot =
+      projects.data(projects.index(0), ProjectRole::SlotRole).toInt();
 
-  // The first station in the first palette color, the catalogs hidden:
-  // it is a CO-OPS gauge's place, whose marker is drawn over it.
+  // Its first station in its palette color, the catalogs hidden: it is a
+  // CO-OPS gauge's place, whose marker is drawn over it.
   rig.layers().set_shown(TypeSet{});
   const QGeoCoordinate station{39.355, -74.4183};
   rig.look_at(station, dot_zoom);
-  const QColor ring{QStringLiteral("#d94c8a")};  // Tokens.projectPalette[0]
+  // Tokens.projectPalette's first two (light).
+  const std::array<QColor, 2> palette{QColor{QStringLiteral("#d94c8a")},
+                                      QColor{QStringLiteral("#d99400")}};
+  REQUIRE(slot >= 0);
+  REQUIRE(slot < 2);
+  const QColor ring = palette.at(static_cast<std::size_t>(slot));
   CHECK(rig.wait_for_frame(
       [&](const QImage& frame) {
         return count_near(frame, rig.pixel_of(station), 7, ring, 12) >= 8;
