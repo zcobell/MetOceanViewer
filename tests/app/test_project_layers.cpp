@@ -179,10 +179,10 @@ TEST_CASE("a project station's facts come from its layer",
   CHECK(facts.name == QStringLiteral("NOAA_8413320"));
   CHECK(facts.source == QStringLiteral("project"));
   CHECK(facts.source_label == QStringLiteral("msl_small.imeds"));
-  REQUIRE(facts.slot.has_value());
-  CHECK(facts.slot->index() == 0);
+  CHECK(facts.slot == view::PaletteSlot::make(0));
   REQUIRE(facts.at.has_value());
-  CHECK(facts.at->lat() == 44.3917);
+  CHECK(facts.at.transform(&mov::core::Location::lat) ==
+        std::optional{44.3917});
 
   // A catalog station's facts, from the same table.
   const mov::app::StationFacts buoy = mov::app::facts_of(
@@ -213,9 +213,9 @@ TEST_CASE("a tap picks a shown project station", "[app][project_layers]") {
                          .height = 600}
           .box());
   rig.pointer.tapAt({400, 300});
-  REQUIRE(rig.selection.current().has_value());
-  CHECK(*rig.selection.current() ==
-        view::StationRef{view::ProjectStationRef{.layer = id, .station = 0}});
+  CHECK(rig.selection.current() ==
+        std::optional<view::StationRef>{
+            view::ProjectStationRef{.layer = id, .station = 0}});
 
   // Hidden, it is not picked.
   rig.selection.clear();

@@ -225,7 +225,7 @@ class Details : public QObject {
 
   /// Displays `raw` on the pool in Query's current display inputs and
   /// installs it as Ready.
-  void display(SeriesSource raw, view::StationRef station,
+  void display(const SeriesSource& raw, view::StationRef station,
                view::RequestState request, core::Time fetched);
   /// Any state but a display's: drops a display under way.
   void set_state(DetailsState state);

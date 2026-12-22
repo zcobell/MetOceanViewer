@@ -41,14 +41,18 @@ TEST_CASE("a project's summary spans every station", "[view][project]") {
   const view::ProjectSummary summary = view::summarize(table);
   CHECK(summary.stations == 2);
   REQUIRE(summary.span.has_value());
-  CHECK(summary.span->first ==
-        core::Time{std::chrono::sys_days{2015y / 6 / 30} + 12h});
-  CHECK(summary.span->last == core::Time{std::chrono::sys_days{2015y / 7 / 2}});
+  if (const auto& span = summary.span) {
+    CHECK(span->first ==
+          core::Time{std::chrono::sys_days{2015y / 6 / 30} + 12h});
+    CHECK(span->last == core::Time{std::chrono::sys_days{2015y / 7 / 2}});
+  }
   REQUIRE(summary.bounds.has_value());
-  CHECK(summary.bounds->south_west.lat() == 29.0);
-  CHECK(summary.bounds->south_west.lon() == -88.0);
-  CHECK(summary.bounds->north_east.lat() == 30.0);
-  CHECK(summary.bounds->north_east.lon() == -87.0);
+  if (const auto& bounds = summary.bounds) {
+    CHECK(bounds->south_west.lat() == 29.0);
+    CHECK(bounds->south_west.lon() == -88.0);
+    CHECK(bounds->north_east.lat() == 30.0);
+    CHECK(bounds->north_east.lon() == -87.0);
+  }
 }
 
 TEST_CASE("an empty project has no span and no bounds", "[view][project]") {

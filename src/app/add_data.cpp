@@ -145,7 +145,7 @@ void retire(QObject& owner, std::unique_ptr<QObject>& watcher) {
 /// continuation (§3.4 rule 3).
 template <class T, class OnStart, class OnEnd>
 [[nodiscard]] std::unique_ptr<QObject> watch(QObject& context,
-                                             QFuture<T> future,
+                                             const QFuture<T>& future,
                                              OnStart on_start, OnEnd on_end) {
   auto watcher = std::make_unique<QFutureWatcher<T>>();
   QFutureWatcher<T>* const w = watcher.get();
@@ -153,7 +153,7 @@ template <class T, class OnStart, class OnEnd>
                    std::move(on_start));
   QObject::connect(w, &QFutureWatcherBase::finished, &context,
                    [w, on_end = std::move(on_end)] { on_end(w->future()); });
-  w->setFuture(std::move(future));
+  w->setFuture(future);
   return watcher;
 }
 
@@ -216,7 +216,7 @@ std::optional<int> AddFileListModel::row_of(std::uint64_t key) const noexcept {
 }
 
 void AddFileListModel::append(AddFile file) {
-  const int row = rowCount();
+  const int row = static_cast<int>(files_.size());
   beginInsertRows({}, row, row);
   files_.push_back(std::move(file));
   endInsertRows();
@@ -288,7 +288,7 @@ void AddData::addFiles(const QList<QUrl>& urls) {
 }
 
 void AddData::cancel(int row) {
-  if (row < 0 or row >= files_.rowCount()) {
+  if (row < 0 or row >= files_.rowCount({})) {
     return;
   }
   const AddFile& file = files_.files()[static_cast<std::size_t>(row)];
@@ -344,11 +344,11 @@ int AddData::problemCount() const {
 void AddData::detect(std::uint64_t key) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
-  providers::Posted<QueuedRead<io::FileDetection>> posted =
+  const providers::Posted<QueuedRead<io::FileDetection>> posted =
       queue_.detect(to_path(file->path));
   file->queued_stop = posted.stop;
   file->watcher = watch(
-      *this, std::move(posted.result),
+      *this, posted.result,
       [this, key, stage] {
         AddFile* const f = files_.find(key);
         if (f != nullptr and f->stage == stage and
@@ -382,10 +382,10 @@ void AddData::on_detected(std::uint64_t key,
   const view::FileKindInfo& info = view::file_kind(kind);
   switch (info.route) {
     case view::AddRoute::read_netcdf:
-      read_netcdf(key);
+      read_netcdf(key, kind);
       return;
     case view::AddRoute::read_text:
-      read_text(key);
+      read_text(key, kind);
       return;
     case view::AddRoute::later:
       finish(key, AddStatus::later, to_qstring(info.reason));
@@ -396,24 +396,25 @@ void AddData::on_detected(std::uint64_t key,
   finish(key, AddStatus::unreadable, to_qstring(info.reason));
 }
 
-void AddData::read_netcdf(std::uint64_t key) {
+void AddData::read_netcdf(std::uint64_t key, io::FileType kind) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   set_status(*file, AddStatus::queued);
-  auto posted = queue_.read(
-      [path = to_path(file->path)](
+  const auto posted = queue_.read(
+      [path = to_path(file->path), kind](
           const io::ReadContext& ctx) -> std::expected<TableRead, io::Error> {
         return io::read_station_netcdf(path, io::AllStations{}, ctx)
-            .transform([](io::Read<io::StationFile> read) {
+            .transform([kind](io::Read<io::StationFile> read) {
               return TableRead{
                   .table = std::make_shared<const core::StationTable>(
                       std::move(read.value.table)),
-                  .warnings = std::move(read.warnings)};
+                  .warnings = std::move(read.warnings),
+                  .kind = kind};
             });
       });
   file->queued_stop = posted.stop;
   file->watcher = watch(
-      *this, std::move(posted.result),
+      *this, posted.result,
       [this, key, stage] {
         AddFile* const f = files_.find(key);
         if (f != nullptr and f->stage == stage and
@@ -435,15 +436,15 @@ void AddData::read_netcdf(std::uint64_t key) {
       });
 }
 
-void AddData::read_text(std::uint64_t key) {
+void AddData::read_text(std::uint64_t key, io::FileType kind) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   file->pool_stop = std::make_shared<std::atomic<bool>>(false);
   set_status(*file, AddStatus::reading);
   using Result = QueuedRead<TableRead>;
-  QFuture<Result> read = providers::run_guarded(
+  const QFuture<Result> read = providers::run_guarded(
       *QThreadPool::globalInstance(),
-      [path = to_path(file->path), stop = file->pool_stop]() -> Result {
+      [path = to_path(file->path), stop = file->pool_stop, kind]() -> Result {
         const io::ReadContext ctx{.limits = {}, .stop = core::StopToken{[stop] {
                                                   return stop->load();
                                                 }}};
@@ -453,13 +454,14 @@ void AddData::read_text(std::uint64_t key) {
         }
         return TableRead{.table = std::make_shared<const core::StationTable>(
                              std::move(parsed->value.table)),
-                         .warnings = std::move(parsed->warnings)};
+                         .warnings = std::move(parsed->warnings),
+                         .kind = kind};
       },
       [](fetch::Thrown thrown) noexcept -> Result {
         return std::unexpected{ReadError{thrown}};
       });
   file->watcher = watch(
-      *this, std::move(read), [] {},
+      *this, read, [] {},
       [this, key, stage](QFuture<Result> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
@@ -484,17 +486,17 @@ void AddData::on_read(std::uint64_t key, QueuedRead<TableRead> read) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
   const view::LayerId id = projects_.reserve_id();
-  std::size_t warnings = read->warnings.size();
+  const std::size_t warnings = read->warnings.size();
   QString message = warnings_text(read->warnings);
-  QFuture<ProjectLayerBuild> build = QtConcurrent::run(
+  const QFuture<ProjectLayerBuild> build = QtConcurrent::run(
       QThreadPool::globalInstance(),
-      [id, name = file->name, path = file->path, kind = *file->kind,
+      [id, name = file->name, path = file->path, kind = read->kind,
        table = std::move(read->table)]() mutable noexcept {
         return build_project_layer(id, std::move(name), std::move(path), kind,
                                    std::move(table));
       });
   file->watcher = watch(
-      *this, std::move(build), [] {},
+      *this, build, [] {},
       [this, key, stage, id, warnings,
        message = std::move(message)](QFuture<ProjectLayerBuild> future) {
         AddFile* const f = files_.find(key);

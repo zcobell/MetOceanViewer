@@ -103,7 +103,7 @@ class AddFileListModel : public QAbstractListModel {
   AddFileListModel& operator=(AddFileListModel&&) = delete;
   ~AddFileListModel() override;
 
-  [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+  [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
   [[nodiscard]] QVariant data(const QModelIndex& index,
                               int role) const override;
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
@@ -122,7 +122,7 @@ class AddFileListModel : public QAbstractListModel {
   /// Removes the files `remove` accepts.
   template <class Pred>
   void remove_if(Pred remove) {
-    for (int row = rowCount() - 1; row >= 0; --row) {
+    for (int row = static_cast<int>(files_.size()) - 1; row >= 0; --row) {
       if (remove(files_[static_cast<std::size_t>(row)])) {
         beginRemoveRows({}, row, row);
         files_.erase(files_.begin() + row);
@@ -210,13 +210,15 @@ class AddData : public QObject {
   struct TableRead {
     std::shared_ptr<const core::StationTable> table;
     std::vector<io::Warning> warnings;
+    /// What detection found, which named the reader.
+    io::FileType kind;
   };
 
   void detect(std::uint64_t key);
   void on_detected(std::uint64_t key,
                    const QueuedRead<io::FileDetection>& detected);
-  void read_netcdf(std::uint64_t key);
-  void read_text(std::uint64_t key);
+  void read_netcdf(std::uint64_t key, io::FileType kind);
+  void read_text(std::uint64_t key, io::FileType kind);
   void on_read(std::uint64_t key, QueuedRead<TableRead> read);
   /// Ends file `key` with `status`, `message` and `warnings`.
   void finish(std::uint64_t key, view::AddStatus status, QString message,

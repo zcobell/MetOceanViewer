@@ -167,7 +167,7 @@ void Details::on_cancelled() {
 
 // ---- The state ----
 
-void Details::display(SeriesSource raw, view::StationRef station,
+void Details::display(const SeriesSource& raw, view::StationRef station,
                       view::RequestState request, core::Time fetched) {
   const auto key = ++display_generation_;
   const DisplayInputs inputs = display_inputs(query_->state());

@@ -72,7 +72,7 @@ class ProjectLayerListModel : public QAbstractListModel {
   ProjectLayerListModel& operator=(ProjectLayerListModel&&) = delete;
   ~ProjectLayerListModel() override;
 
-  [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
+  [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
   [[nodiscard]] QVariant data(const QModelIndex& index,
                               int role) const override;
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;

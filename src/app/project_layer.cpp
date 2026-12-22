@@ -54,7 +54,7 @@ ProjectLayerBuild build_project_layer(
     // build_project_payload throws past PointIndex::max_size, so every
     // position above fits the ref's 32 bits once it has returned.
     view::ProjectPayload payload = view::build_project_payload(id, locations);
-    view::ProjectSummary summary = view::summarize(stations);
+    const view::ProjectSummary summary = view::summarize(stations);
     return std::make_shared<const ProjectLayerData>(
         ProjectLayerData{.name = std::move(name),
                          .path = std::move(path),

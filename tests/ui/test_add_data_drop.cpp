@@ -128,7 +128,7 @@ TEST_CASE("Of mixed URLs only the local files are added", "[ui][add_data]") {
   REQUIRE(drop_at(rig.harness, *mime, on_the_map));
   REQUIRE(mov::test::drive_until(
       [&] { return rig.state().projectLayers()->count() == 1; }, 30s));
-  CHECK(rig.state().addData()->files()->rowCount() == 0);
+  CHECK(rig.state().addData()->files()->rowCount({}) == 0);
 }
 
 TEST_CASE("A drag with no local file is refused at drag-enter",
@@ -148,7 +148,7 @@ TEST_CASE("A drag with no local file is refused at drag-enter",
   }
   CHECK_FALSE(overlay_shown(harness));
   drag_leave(harness);
-  CHECK(rig.state().addData()->files()->rowCount() == 0);
+  CHECK(rig.state().addData()->files()->rowCount({}) == 0);
 }
 
 TEST_CASE("A dropped folder is refused with a message", "[ui][add_data]") {
@@ -169,7 +169,7 @@ TEST_CASE("A dropped folder is refused with a message", "[ui][add_data]") {
   // Done lets the row go.
   harness.click(*item_named(harness, "doneButton"));
   REQUIRE(mov::test::wait_until_closed(*dialog));
-  CHECK(rig.state().addData()->files()->rowCount() == 0);
+  CHECK(rig.state().addData()->files()->rowCount({}) == 0);
 }
 
 TEST_CASE("A drop with the dialog open joins its list", "[ui][add_data]") {
@@ -189,7 +189,7 @@ TEST_CASE("A drop with the dialog open joins its list", "[ui][add_data]") {
   REQUIRE(mov::test::drive_until(
       [&] { return rig.state().addData()->pendingCount() == 0; }, 30s));
   CHECK(mov::test::is_open(*dialog));
-  CHECK(rig.state().addData()->files()->rowCount() == 2);
+  CHECK(rig.state().addData()->files()->rowCount({}) == 2);
   const QString tree = harness.accessibility_tree();
   INFO(tree.toStdString());
   CHECK(tree.contains(QStringLiteral("IMEDS · Added")));
