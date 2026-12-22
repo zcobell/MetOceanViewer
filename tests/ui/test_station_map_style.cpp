@@ -22,6 +22,7 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
@@ -75,6 +76,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::app::OfflineMapboxTokenCheck mapbox_check;
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
@@ -93,6 +95,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
        .usgs_key_step = mov::app::no_usgs_key,
        .update_check = update_check,
        .secrets = secrets,
+       .mapbox_check = mapbox_check,
        .netcdf = netcdf}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that

@@ -1294,12 +1294,17 @@ section. Each page reads one view-model:
   the late answer still shows. Save and Remove supersede a pending read; the latest
   operation wins, because `SecretStore` runs its operations in order. The key is never
   shown, and a keychain job's `queued` stage is not shown yet.
+- the Mapbox token (Map page): `app::MapboxSetting`, read the first time the page shows or
+  when a Mapbox pick needs it, and checked with Mapbox before it is stored (§5.1). Its
+  waits are bounded (10 s) like the key's; a late answer is dropped. Its `usable()` token
+  is what the map is made with.
 - the station lists: `CatalogRefresher` (`statusLines`, `refreshNow`, `cancel`, the count);
 - updates: `ReleaseCheck`.
 
 Every link (Documentation, the project's page, a release's page) goes through
 `Shell.openLink`, which lets through only `https://` pages under `Shell.projectUrl`;
-`Main.qml` opens them.
+`Main.qml` opens them. The map's attribution links (§5.1) are the basemap table's own
+pages, opened by `Main.qml` directly.
 
 ### 4.11 Clock and timers; the release check
 
@@ -1529,13 +1534,81 @@ KWallet, and a keychain that prompts.
   - Every style the user can pick is listed in `maplibre.map.styles`, so each one is a map
     type, and switching sets `activeMapType` without recreating the map.
   - `map/basemap` either names one basemap for both themes, or follows the theme.
-  - Each basemap's attribution is shown as plain text at the bottom right.
-- **Mapbox and Esri** (D3, D81) are G7d. Their terms are checked when each is implemented,
-  and a basemap whose terms forbid this use is dropped.
-  - Mapbox needs `maplibre.api.provider: "mapbox"` and `maplibre.api.key`. Both are fixed
-    when the map is created, so choosing Mapbox recreates the `MapView`, which sits in a
-    `Loader`. `MapCamera` restores the view.
-  - Esri is a raster style built locally.
+  - Each basemap's attribution is shown at the bottom right, each part a link to its page.
+- **Mapbox** (D3, D81; G7d). Esri is dropped (D111).
+  - **Terms, as checked on 2026-12-21.** Sources: the [Product
+    Terms](https://www.mapbox.com/legal/product-terms) (the PDF dated 2026-10-20), the
+    [Terms of Service](https://www.mapbox.com/legal/tos), [Attribution
+    requirements](https://docs.mapbox.com/help/how-mapbox-works/attribution/), [Mapbox in
+    MapLibre](https://docs.mapbox.com/help/dive-deeper/mapbox-in-maplibre/) and
+    [Pricing](https://www.mapbox.com/pricing). They allow the use, with conditions:
+    - The renderer. Mapbox documents using its APIs from MapLibre. A renderer that is not
+      one of its own bills each tile request (Product Terms 2.8.3). The user's own account
+      pays: 200,000 vector tile requests a month free, then $0.25 per 1,000.
+    - Attribution (1.4.1–1.4.3) must be prominent. It is the Mapbox logo, "© Mapbox"
+      linked to `mapbox.com/about/maps`, "© OpenStreetMap" linked to
+      `openstreetmap.org/about`, and "Improve this map" linked to `mapbox.com/map-feedback`
+      at the lower right. The logo may not be restyled. With a third-party library it may
+      sit in another corner.
+    - Caching (1.9(v), 2.8.1). The device may cache Mapbox content for at most 30 days, on
+      the same device, filled only from the Mapping APIs, with no redistribution. Our
+      ambient cache keeps tiles up to 2,047 MiB with no age limit, so the Mapbox map uses
+      none of it.
+    - The token is the user's (ToS: the end user is responsible for their API keys).
+  - **Provisional calls, owner to confirm (D112).**
+    - P1. Product Terms 1.13 says a Service Offering must not be combined with open-source
+      software in a way that would put it under that license. We read it as satisfied:
+      MetOceanViewer is GPL, but Mapbox's content and services do not become GPL by being
+      fetched with the user's token.
+    - P2. A "Licensed Application" must be "owned or controlled by Customer" (3.31). The
+      user controls their own installation, so for that user it is their Licensed
+      Application.
+    - P3. Station layers over a Mapbox map are allowed. Studio styles are for use on a
+      "Mapbox Map" (2.11), and 3.36 counts any map that includes Mapbox content as one.
+    - P4. The styles are `light-v10` and `dark-v10`, the v10 styles MapLibre Native's
+      Mapbox configuration lists. The v11 styles use features MapLibre may not render.
+      Neither style has been rendered here: no token was available.
+    - P5. The logo SVG comes from mapbox-gl-js v1.13.3 (BSD-3-Clause; the mark is a Mapbox
+      trademark, used as its attribution requires). It is shipped as
+      `src/ui/qml/images/mapbox-logo.svg`, and its license is in
+      `packaging/licenses/mapbox/`.
+    - P6. The tiles are kept in memory only, for the session (`maplibre.cache.memory`).
+      A session longer than 30 days could still hold a tile past the limit.
+    - P7. The token is checked with Mapbox at each start, with one request to the Styles API
+      (`ui::MapboxProbe`), and at each Save.
+    - P8. `ui::MapboxProbe` uses its own `QNetworkAccessManager`, in ui. The map's own
+      requests also bypass `providers::Network`. It could move to providers once the map's
+      traffic has a home there.
+  - **As built.** `view::basemap_table` has one row per basemap, with its service, its light
+    and dark styles, its attribution links and its logo. `view::basemap_service_table` says
+    whether a service needs a token and may use the disk cache (D105: one table each).
+    `Basemap::mapbox` has two styles and follows the theme by itself (D61). A Mapbox pick
+    shows the theme's OpenFreeMap basemap until the token is usable
+    (`view::resolve_basemap`'s `token_ready`).
+    - The token is `app::MapboxSetting` (Settings › Map). It is stored through `SecretStore`
+      (§4.12), never in the settings file. Save asks Mapbox first
+      (`app::MapboxTokenCheck`): a token Mapbox refuses (401, 403) is not stored, while one
+      it could not be asked about is stored and tried. A stored token is read and checked
+      when a Mapbox pick needs it, once per pick, so a keychain that does not answer is not
+      asked again behind the user's back.
+    - `app::MapSettings` gives QML the service, the map type, the attribution links, the
+      logo and the token, and `fallback` when the pick cannot be shown. While the token is
+      missing, refused or unreadable, a warning toast says so in plain words, with "Use
+      OpenFreeMap", which follows the theme again. Settings › Map shows the same choice.
+    - The plugin is set once per map, and a Mapbox map's parameters (`maplibre.api.provider:
+      "mapbox"`, `maplibre.api.key`, `maplibre.cache.memory`) differ from OpenFreeMap's. So
+      the map (`StationMap.qml`: an Item around the `MapView`, since MapLibre's attached
+      style finds its map only on a `MapView` or a `Map`) sits in a `Loader` in `Main.qml`,
+      which makes it again when the service or the token changes. The new map opens at
+      `MapCamera::openingCenter`/`openingZoomLevel`, the old map's last position, and its
+      `StationMapStyle` adds the station layers again.
+    - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
+      them, on the map.
+    - Tests: `tests/view/test_basemap_constexpr.cpp`, `tests/app/test_mapbox_setting.cpp`,
+      `tests/app/test_map_settings.cpp` and `tests/ui/test_mapbox_probe.cpp` (against a
+      local server). `tests/ui/test_map_layers.cpp` switches to Mapbox and back with local
+      styles and a token saved through `SecretStore`: the camera and the markers stay.
+      `tests/ui/test_mapbox_live.cpp` (label live) runs only with `MOV_MAPBOX_TOKEN`.
 - **As built (G7a).** `view::basemap_table` (`basemap.hpp`) lists the three, and
   `view::resolve_basemap` picks one from `map/basemap` and the theme. `app::MapSettings`
   gives QML the style URLs (`styleUrls`), the basemap's map-type index (`mapTypeIndex`),
@@ -2921,10 +2994,11 @@ reviewers listed.
   remembered.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 
-**G7d — Mapbox and Esri.** S (1.5), after their terms are checked (D81).
-- §5.1: the `MapView` recreated for Mapbox, the Esri raster style.
+**G7d — Mapbox.** S (1.5), after its terms are checked (D81); Esri dropped (D111). Done; as
+built: §5.1, with provisional calls P1–P8 for the owner.
+- §5.1: the `MapView` recreated for Mapbox.
 - Tests: switching to and from Mapbox restores the camera and the layers; the token comes
-  from `SecretStore`; Esri style built locally (golden).
+  from `SecretStore`.
 - Reviewers: architecture-clarity-reviewer, neckbeard-nate.
 
 **G8 — frosted cards.** M (3.5).

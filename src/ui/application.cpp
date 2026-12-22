@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <expected>
 #include <iostream>
+#include <memory>
 #include <utility>
 
 #include "mov/app/app_services.hpp"
@@ -27,6 +28,7 @@
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/color_scheme.hpp"
 #include "mov/ui/fonts.hpp"
+#include "mov/ui/mapbox_probe.hpp"
 #include "mov/ui/self_test.hpp"
 #include "mov/ui/startup.hpp"
 
@@ -53,6 +55,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
               usgs_key_load_),
           .update_check = services_.update_check(),
           .secrets = services_.secrets(),
+          .mapbox_check = services_.mapbox_check(),
           .netcdf = services_.netcdf(),
       }} {
   // QML refers to the state; it never owns it.
@@ -139,7 +142,10 @@ namespace {
 }
 
 [[nodiscard]] int run_main_window() {
-  CompositionRoot root{app::AppServicesOptions::for_user()};
+  app::AppServicesOptions options = app::AppServicesOptions::for_user();
+  // The user's token is checked with Mapbox itself (§5.1).
+  options.mapbox_check = [] { return std::make_unique<MapboxProbe>(); };
+  CompositionRoot root{std::move(options)};
   const auto window = root.load_main_window();
   if (not window) {
     std::cerr << "metoceanviewer: " << window.error().toStdString() << '\n';

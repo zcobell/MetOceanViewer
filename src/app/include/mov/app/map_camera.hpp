@@ -71,6 +71,12 @@ class MapCamera : public QObject {
   Q_INVOKABLE void setPosition(const mov::app::GeoPoint& center,
                                double zoomLevel);
 
+  /// Where a map made now opens: the position setPosition last took, else
+  /// the start. A map made again (a switch to or from Mapbox, §5.1) opens
+  /// where the last one was.
+  Q_INVOKABLE mov::app::GeoPoint openingCenter() const noexcept;
+  Q_INVOKABLE double openingZoomLevel() const noexcept;
+
   [[nodiscard]] GeoPoint startCenter() const noexcept;
   [[nodiscard]] double startZoomLevel() const noexcept {
     return start_.zoom_level();

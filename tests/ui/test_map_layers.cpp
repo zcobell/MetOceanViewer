@@ -32,6 +32,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QString>
@@ -64,8 +65,11 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/geo_point.hpp"
+#include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -78,6 +82,7 @@
 #include "mov/fetch/policy.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/test/env.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -100,6 +105,8 @@ using mov::core::TypeSet;
 const QColor light_background{0xd9, 0xe8, 0xf5};
 const QColor dark_background{0x20, 0x26, 0x2e};
 const QColor liberty_background{0xf5, 0xe6, 0xc8};
+// basemap-mapbox-{light,dark}-style.json: Mapbox's two, its service's order.
+const QColor mapbox_light_background{0xd8, 0xf0, 0xdc};
 
 [[nodiscard]] QString fixture_url(const char* name) {
   return QUrl::fromLocalFile(QString::fromStdString(
@@ -233,10 +240,21 @@ class MapRig {
                              fixture_url("basemap-dark-style.json"),
                              fixture_url("basemap-liberty-style.json")};
     REQUIRE(styles.size() ==
-            static_cast<qsizetype>(mov::view::every_basemap.size()));
+            static_cast<qsizetype>(mov::view::service_styles(
+                                       mov::view::BasemapService::openfreemap)
+                                       .count));
+    const QStringList mapbox_styles{
+        fixture_url("basemap-mapbox-light-style.json"),
+        fixture_url("basemap-mapbox-dark-style.json")};
+    REQUIRE(mapbox_styles.size() ==
+            static_cast<qsizetype>(
+                mov::view::service_styles(mov::view::BasemapService::mapbox)
+                    .count));
     const auto loaded = root_.load_main_window(
-        real_basemaps ? QVariantMap{}
-                      : QVariantMap{{QStringLiteral("basemapStyles"), styles}});
+        real_basemaps
+            ? QVariantMap{}
+            : QVariantMap{{QStringLiteral("basemapStyles"), styles},
+                          {QStringLiteral("mapboxStyles"), mapbox_styles}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());
     REQUIRE(loaded.has_value());
     window_ = *loaded;
@@ -248,13 +266,7 @@ class MapRig {
     // map.
     root_.state().firstRun()->dismiss();
     REQUIRE_FALSE(root_.state().sidePanel()->open());
-    auto* const map_view =
-        window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
-    REQUIRE(map_view != nullptr);
-    map_ = map_view->property("map").value<QQuickItem*>();
-    REQUIRE(map_ != nullptr);
-    REQUIRE(mov::test::drive_until(
-        [this] { return map_->property("mapReady").toBool(); }, 30s));
+    REQUIRE(find_map());
     mov::app::StationLayers& layers = this->layers();
     REQUIRE(mov::test::drive_until(
         [&layers] {
@@ -315,6 +327,20 @@ class MapRig {
 
   [[nodiscard]] QQuickItem& map() { return *map_; }
 
+  // Waits for the map the window makes again (a switch to or from Mapbox,
+  // §5.1), then uses it: whether it came, ready, within 30 s.
+  [[nodiscard]] bool wait_for_new_map() {
+    const QPointer<QQuickItem> old = map_view_;
+    return mov::test::drive_until(
+               [this, &old] {
+                 auto* const found =
+                     window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
+                 return old.isNull() and found != nullptr;
+               },
+               30s) and
+           find_map();
+  }
+
   // Waits until a frame satisfies `check` (MapLibre draws asynchronously,
   // and may leave a frame blank, test_main_window.cpp), for at most 30 s.
   // On failure the last frame is saved for a human.
@@ -369,6 +395,18 @@ class MapRig {
         .what = mov::fetch::TransportErrc::host_not_found};
   }
 
+  // Finds the map, and waits until it is ready.
+  [[nodiscard]] bool find_map() {
+    map_view_ = window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
+    if (map_view_ == nullptr) {
+      return false;
+    }
+    map_ = map_view_->property("map").value<QQuickItem*>();
+    return map_ != nullptr and
+           mov::test::drive_until(
+               [this] { return map_->property("mapReady").toBool(); }, 30s);
+  }
+
   [[nodiscard]] mov::app::AppServicesOptions options(
       mov::test::providers::FakeTransport::Script answer) const {
     auto options = mov::app::AppServicesOptions::in_directory(dir_.path());
@@ -382,6 +420,8 @@ class MapRig {
   mov::ui::CompositionRoot root_;
   mov::test::QmlWarnings warnings_;
   QQuickWindow* window_ = nullptr;
+  // The loader's map; null once a switch of service destroys it.
+  QPointer<QQuickItem> map_view_;
   QQuickItem* map_ = nullptr;
   QObject* tokens_ = nullptr;
 };
@@ -646,6 +686,66 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     rig.state().mapSettings()->choose(std::nullopt);
     CHECK(marker_shows(stream, rig.token("usgs"), light_background,
                        "basemap-follows.png"));
+  }
+
+  SECTION("to Mapbox and back, the camera and the markers stay") {
+    // Where the map is before each switch; the new map must open there,
+    // with no look_at between.
+    const auto opens_where = [&rig](const QGeoCoordinate& where,
+                                    double zoom_level) {
+      const auto center = rig.map().property("center").value<QGeoCoordinate>();
+      CHECK(center.distanceTo(where) < 1.0);
+      CHECK(std::abs(rig.map().property("zoomLevel").toDouble() - zoom_level) <
+            1e-9);
+    };
+    rig.look_at(gauge, dot_zoom);
+    REQUIRE(marker_shows(gauge, rig.token("coops"), light_background,
+                         "mapbox-before.png"));
+
+    // The token from the SecretStore (a file here; the offline check
+    // leaves it unverified, so usable), then Mapbox.
+    mov::app::MapboxSetting& mapbox = *rig.state().mapbox();
+    REQUIRE(mapbox.save(QStringLiteral("pk.test-token")));
+    REQUIRE(
+        mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
+    REQUIRE(mapbox.usable().has_value());
+    rig.state().mapSettings()->choose(mov::view::Basemap::mapbox);
+    REQUIRE(rig.wait_for_new_map());
+    opens_where(gauge, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(gauge);
+          return near_colour(frame.pixelColor(centre), rig.token("coops")) and
+                 near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                             mapbox_light_background);
+        },
+        "mapbox-light.png"));
+    auto* const logo =
+        rig.window().findChild<QQuickItem*>(QStringLiteral("attributionLogo"));
+    REQUIRE(logo != nullptr);
+    CHECK(logo->isVisible());
+
+    // Panned on Mapbox, then back to the theme's OpenFreeMap basemap.
+    rig.look_at(buoy, dot_zoom);
+    REQUIRE(mov::test::drive_until(
+        [&rig, &buoy] {
+          const mov::app::GeoPoint at =
+              rig.state().mapCamera()->openingCenter();
+          return QGeoCoordinate{at.lat, at.lon}.distanceTo(buoy) < 1.0;
+        },
+        10s));
+    rig.state().mapSettings()->choose(std::nullopt);
+    REQUIRE(rig.wait_for_new_map());
+    opens_where(buoy, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(buoy);
+          return near_colour(frame.pixelColor(centre), rig.token("ndbc")) and
+                 near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                             light_background);
+        },
+        "mapbox-back.png"));
+    CHECK_FALSE(logo->isVisible());
   }
 }
 
@@ -984,5 +1084,32 @@ TEST_CASE("Screenshots of the main window with markers",
   }
   WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
                                       "main-window-dark.png")
+                             .toStdString());
+}
+
+// Saves map-mapbox-light.png beside main-window-light.png: the same view on
+// Mapbox's light basemap, with its logo and attribution (§5.1). It needs
+// the network and a Mapbox public token in MOV_MAPBOX_TOKEN, else it
+// skips; the token is never printed. Hidden, as the case above.
+TEST_CASE("Screenshot of the main window on Mapbox",
+          "[.][screenshot][map-screenshot]") {
+  mov::test::require_maplibre_provider();
+  const std::optional<std::string> token = mov::test::env("MOV_MAPBOX_TOKEN");
+  if (not token or token->empty()) {
+    SKIP("set MOV_MAPBOX_TOKEN to a Mapbox public token to take it");
+  }
+  MapRig rig{true, mov::test::providers::answer};
+  mov::app::MapboxSetting& mapbox = *rig.state().mapbox();
+  REQUIRE(mapbox.save(QString::fromStdString(*token)));
+  REQUIRE(mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
+  REQUIRE(mapbox.usable().has_value());
+  rig.state().mapSettings()->choose(mov::view::Basemap::mapbox);
+  REQUIRE(rig.wait_for_new_map());
+  rig.look_at(QGeoCoordinate{40.62, -74.05}, 10.5);
+  if (not rig.wait_for_settled_frames(20s)) {
+    WARN("The map was still changing after 20 s");
+  }
+  WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                      "map-mapbox-light.png")
                              .toStdString());
 }

@@ -35,6 +35,8 @@
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
@@ -139,8 +141,11 @@ QString save_screenshot(QQuickWindow& window, const char* name) {
 QStringList every_basemap(const QString& style) {
   // Parentheses: braces would make a list of these two values.
   // NOLINTNEXTLINE(modernize-return-braced-init-list)
-  return QStringList(static_cast<qsizetype>(mov::view::every_basemap.size()),
-                     style);
+  return QStringList(
+      static_cast<qsizetype>(
+          mov::view::service_styles(mov::view::BasemapService::openfreemap)
+              .count),
+      style);
 }
 
 bool same_colour(const QColor& a, const QColor& b) {
@@ -621,4 +626,67 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
   state.favorites()->toggleSelected();
   REQUIRE(state.favorites()->selectedIsFavorite());
   shoot(window, "details-star-on.png");
+}
+
+// Saves settings-mapbox.png beside main-window.png: Settings › Map after a
+// Mapbox pick with no token stored (docs/gui-design.md §5.1): the
+// fallback's "Use OpenFreeMap", the token field and its hint, and the
+// toast. The map shows the theme's OpenFreeMap basemap meanwhile.
+TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
+          "[screenshot]") {
+  const mov::test::ScratchDir dir;
+  auto options = mov::app::AppServicesOptions::in_directory(dir.path());
+  options.transport = [] {
+    return std::make_unique<mov::test::providers::FakeTransport>(
+        [](const mov::test::providers::HttpRequest&) {
+          return mov::test::providers::FakeResponse{
+              .what = mov::fetch::TransportErrc::host_not_found};
+        });
+  };
+  mov::ui::CompositionRoot root{std::move(options)};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  QQuickWindow& window = load_main_window(root);
+  wait_for_map(window);
+  mov::app::AppState& state = root.state();
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  state.firstRun()->dismiss();
+
+  state.mapSettings()->choose(mov::view::Basemap::mapbox);
+  const mov::app::MapboxSetting& mapbox = *state.mapbox();
+  REQUIRE(mov::test::drive_until(
+      [&mapbox] {
+        return mapbox.state() == mov::app::MapboxSetting::State::Absent;
+      },
+      10s));
+  CHECK(state.mapSettings()->fallback());
+  CHECK(state.mapSettings()->shown() == mov::view::Basemap::positron);
+  CHECK(state.notifications()->rowCount({}) == 1);
+
+  QObject* const dialog =
+      window.findChild<QObject*>(QStringLiteral("settingsDialog"));
+  REQUIRE(dialog != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(dialog, "openAt",
+                                    Q_ARG(QString, QStringLiteral("map"))));
+  auto* const fallback =
+      window.findChild<QQuickItem*>(QStringLiteral("mapboxFallback"));
+  REQUIRE(fallback != nullptr);
+  REQUIRE(
+      mov::test::drive_until([fallback] { return fallback->isVisible(); }, 5s));
+  REQUIRE(window.findChild<QQuickItem*>(QStringLiteral("mapboxTokenField")) !=
+          nullptr);
+  // The page scrolled to its end, where the token field is.
+  auto* const page = window.findChild<QQuickItem*>(QStringLiteral("mapPage"));
+  REQUIRE(page != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [page] {
+        return page->property("contentHeight").toReal() > page->height();
+      },
+      5s));
+  REQUIRE(page->setProperty(
+      "contentY", page->property("contentHeight").toReal() - page->height()));
+  if (not wait_for_settled_frames(window, 10s)) {
+    WARN("The window was still changing after 10 s");
+  }
+  WARN("Screenshot: "
+       << save_screenshot(window, "settings-mapbox.png").toStdString());
 }

@@ -209,8 +209,9 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
                     .zone = zone("America/Chicago")},
       DisplayChoice{.units = UnitSystem::english, .zone = zone("Etc/GMT+5")},
       DisplayChoice{.units = UnitSystem::metric, .zone = zone("UTC-05:00")}};
-  const std::array<std::optional<Basemap>, 4> basemaps{
-      std::nullopt, Basemap::positron, Basemap::dark, Basemap::liberty};
+  const std::array<std::optional<Basemap>, 5> basemaps{
+      std::nullopt, Basemap::positron, Basemap::dark, Basemap::liberty,
+      Basemap::mapbox};
   for (const ThemePreference theme :
        {ThemePreference::system, ThemePreference::light,
         ThemePreference::dark}) {

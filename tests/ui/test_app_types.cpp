@@ -20,6 +20,8 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
@@ -70,6 +72,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::app::OfflineMapboxTokenCheck mapbox_check;
   const mov::test::FakeZones zones{{"UTC"}};
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
@@ -89,6 +92,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
        .usgs_key_step = mov::app::no_usgs_key,
        .update_check = update_check,
        .secrets = secrets,
+       .mapbox_check = mapbox_check,
        .netcdf = netcdf}};
   mov::test::PointSink sink;
   QuickHarness harness;
@@ -112,6 +116,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("mapSettings").value<QObject*>() == state.mapSettings());
   // Positron, the light theme's basemap, is map type 0.
   CHECK(probe.property("basemap").toInt() == 0);
+  CHECK(probe.property("mapbox").value<QObject*>() == state.mapbox());
+  CHECK(probe.property("mapboxUnread").toBool());
   CHECK(probe.property("selection").value<QObject*>() == state.selection());
   CHECK(probe.property("query").value<QObject*>() == state.query());
   CHECK(probe.property("rangeNames").toStringList() ==

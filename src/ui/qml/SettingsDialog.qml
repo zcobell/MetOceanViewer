@@ -221,8 +221,17 @@ DialogFrame {
 
             // ---- Map -------------------------------------------------------
             Page {
+                id: mapPage
+
+                readonly property MapboxSetting mapbox: dialog.appState.mapbox
+
                 objectName: "mapPage"
                 heading: qsTr("Map")
+                // The token is read the first time the page shows.
+                onVisibleChanged: {
+                    if (mapPage.visible)
+                        mapPage.mapbox.load();
+                }
 
                 Setting {
                     label: qsTr("Basemap")
@@ -236,9 +245,22 @@ DialogFrame {
                         onActivated: index => dialog.appState.settingsPage.chooseBasemap(index)
                     }
                 }
+                // A Mapbox pick without a usable token (§5.1).
+                Setting {
+                    objectName: "mapboxFallback"
+                    visible: dialog.appState.mapSettings.fallback
+                    label: qsTr("The map shows OpenFreeMap")
+                    hint: qsTr("Mapbox needs a working access token. Until it has one, the map shows the theme's OpenFreeMap basemap.")
+
+                    Button {
+                        objectName: "useOpenFreeMapButton"
+                        text: qsTr("Use OpenFreeMap")
+                        onClicked: dialog.appState.settingsPage.chooseBasemap(0)
+                    }
+                }
                 Setting {
                     label: qsTr("Tile cache size")
-                    hint: qsTr("The most disk space the map's tiles may use. A new size takes effect at the next start.")
+                    hint: qsTr("The most disk space OpenFreeMap's tiles may use. A new size takes effect at the next start.")
 
                     PickerField {
                         objectName: "tileCachePicker"
@@ -275,6 +297,47 @@ DialogFrame {
                         enabled: clearSetting.clearState !== SettingsPage.Clearing
                         onClicked: dialog.appState.settingsPage.clearTileCache()
                     }
+                }
+                Setting {
+                    label: qsTr("Mapbox access token")
+                    hint: qsTr("For the Mapbox basemap: a public token (pk.…) from your own Mapbox account, whose terms and pricing apply. It is checked with Mapbox, then kept in the system keychain, never in settings or session files. Mapbox's tiles are kept in memory only.")
+
+                    TextField {
+                        id: mapboxTokenField
+
+                        objectName: "mapboxTokenField"
+                        Layout.fillWidth: true
+                        Accessible.name: qsTr("Mapbox access token")
+                        placeholderText: qsTr("Paste a new token")
+                        echoMode: TextInput.Password
+                        enabled: !mapPage.mapbox.busy
+                        onAccepted: saveMapboxToken.clicked()
+                    }
+                    Button {
+                        id: saveMapboxToken
+
+                        objectName: "saveMapboxTokenButton"
+                        text: qsTr("Save")
+                        enabled: !mapPage.mapbox.busy && mapboxTokenField.text.length > 0
+                        onClicked: {
+                            if (mapPage.mapbox.save(mapboxTokenField.text))
+                                mapboxTokenField.clear();
+                        }
+                    }
+                    Button {
+                        objectName: "removeMapboxTokenButton"
+                        variant: Button.Quiet
+                        text: qsTr("Remove")
+                        enabled: !mapPage.mapbox.busy && mapPage.mapbox.state !== MapboxSetting.Absent
+                        onClicked: mapPage.mapbox.remove()
+                    }
+                }
+                TextLabel {
+                    objectName: "mapboxTokenMessage"
+                    Layout.fillWidth: true
+                    text: mapPage.mapbox.busy ? qsTr("Checking…") : mapPage.mapbox.message
+                    color: Tokens.textSecondary
+                    wrapMode: Text.Wrap
                 }
             }
 

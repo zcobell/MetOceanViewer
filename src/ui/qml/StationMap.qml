@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtLocation
+import QtPositioning
+import MapLibre.Location
+import MetOceanViewer.Design
+
+// The map and the stations over it (docs/gui-design.md §5.1, §5.5, §5.6),
+// made with the `plugin` of a basemap service (Main.qml): a map's plugin is
+// set once, so a switch of service makes the map again. It opens where the
+// last one was (MapCamera's openingCenter), and its StationMapStyle adds
+// the station layers again.
+//
+// An Item around the MapView, as MapView is one around its Map: MapLibre's
+// attached style finds its map only on an item whose class is MapView's or
+// on the Map, and this file's class is neither.
+Item {
+    id: mapView
+
+    // The application's view-models (mov::app::AppState).
+    required property AppState appState
+    // The window's scale bar, whose room the map measures (§5.6).
+    required property ScaleBar scaleBar
+    // The map's plugin, read once, when the map is made.
+    required property Plugin plugin
+    // The map (QtLocation's Map): MapView's.
+    property alias map: view.map
+
+    objectName: "mapView" // found by the GUI smoke test
+    // The map takes the focus from Tab and from a press on it (the
+    // PointHandler below; a plain Item's click focus never comes, as
+    // the map's handlers take the press), and its keys pan, zoom and
+    // reset it (docs/gui-design.md §5.6).
+    focusPolicy: Qt.TabFocus
+    // A press, or a panel closing after a click, gives the map its focus
+    // quietly (QuietFocus): then no focus ring, as on a control.
+    onActiveFocusChanged: {
+        if (!mapView.activeFocus && QuietFocus.item === mapView)
+            QuietFocus.item = null;
+    }
+
+    Accessible.role: Accessible.Graphic
+    Accessible.name: qsTr("Map")
+    Accessible.description: mapView.appState.mapMarks.mapDescription
+
+    // The arrows pan by a quarter of the view, + and - zoom, and Home
+    // resets the view. A key with Ctrl, Alt or Meta is a shortcut's,
+    // left to it. The Keyboard shortcuts dialog lists these keys
+    // (ShortcutsDialog.mapKeys): keep it in step.
+    Keys.onPressed: event => {
+        const plain = (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) === 0;
+        event.accepted = plain && mapView.mapKey(event.key);
+    }
+
+    // Does what map key `key` asks; whether it is one.
+    function mapKey(key: int): bool {
+        const map = mapView.map;
+        const quarterX = Math.round(map.width / 4);
+        const quarterY = Math.round(map.height / 4);
+        switch (key) {
+        case Qt.Key_Left:
+            return mapView.panBy(-quarterX, 0);
+        case Qt.Key_Right:
+            return mapView.panBy(quarterX, 0);
+        case Qt.Key_Up:
+            return mapView.panBy(0, -quarterY);
+        case Qt.Key_Down:
+            return mapView.panBy(0, quarterY);
+        case Qt.Key_Plus:
+        case Qt.Key_Equal:
+            mapView.zoomBy(1);
+            return true;
+        case Qt.Key_Minus:
+            mapView.zoomBy(-1);
+            return true;
+        case Qt.Key_Home:
+            mapView.resetView();
+            return true;
+        }
+        return false;
+    }
+
+    MapView {
+        id: view
+
+        anchors.fill: parent
+        map.plugin: mapView.plugin
+        // Where the last map was (a switch to or from Mapbox makes the map
+        // again, §5.1), at first where it last settled (state/camera), at
+        // first the home view: the US Gulf and Atlantic coasts. Read once,
+        // when the map is made.
+        map.center: {
+            const at = mapView.appState.mapCamera.openingCenter();
+            return QtPositioning.coordinate(at.lat, at.lon);
+        }
+        map.zoomLevel: mapView.appState.mapCamera.openingZoomLevel()
+
+        MapLibre.style: StationMapStyle {
+            objectName: "stationMapStyle" // found by the bench
+            stationLayers: mapView.appState.stationLayers
+            mapSettings: mapView.appState.mapSettings
+            mapMarks: mapView.appState.mapMarks
+            projectLayers: mapView.appState.projectLayers
+            devicePixelRatio: Screen.devicePixelRatio
+        }
+    }
+
+    // The map pans only from a press it got itself. A surface over the
+    // map (a card, a dialog) takes a press on its empty part, but Qt
+    // still offers that press to the handlers under it, and MapView's
+    // DragHandlers, allowed by default to take a drag over from an item,
+    // panned the map under a dragged dialog. Here they take over from no
+    // item; on the bare map no item holds the press, so they still pan.
+    // (MapView names no handler: they are found among the map's data.)
+    function yieldDragsToItems() {
+        for (const handler of mapView.map.data) {
+            if (handler instanceof DragHandler)
+                handler.grabPermissions = PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything;
+        }
+    }
+
+    // MapView's own wheel zoom jumps a whole zoom level in one frame
+    // per notch: off, for the glide below. (MapView names no handler.)
+    function replaceWheelZoom() {
+        for (const handler of mapView.map.data) {
+            if (handler instanceof WheelHandler)
+                handler.enabled = false;
+        }
+    }
+
+    // The wheel and the zoom buttons and keys glide (MapZoomer).
+    MapZoomer {
+        id: zoomer
+
+        map: mapView.map
+    }
+
+    // A wheel notch zooms one level about the pointer, as MapView's did,
+    // but gliding. Its devices are MapView's: a trackpad's scroll
+    // zooms only where Qt tells it from a mouse's (macOS, Wayland);
+    // elsewhere a trackpad pinches (MapView's PinchHandler).
+    WheelHandler {
+        id: wheelZoom
+
+        objectName: "mapWheelZoom"
+        acceptedDevices: Qt.platform.pluginName === "cocoa" || Qt.platform.pluginName === "wayland" ? PointerDevice.Mouse | PointerDevice.TouchPad : PointerDevice.Mouse
+        onWheel: event => {
+            if (event.modifiers !== Qt.NoModifier)
+                return;
+            flight.stop();
+            zoomer.zoomBy(event.angleDelta.y / 120, mapView.map.mapFromItem(mapView, wheelZoom.point.position));
+        }
+    }
+
+    // A press on the map focuses it. Only watching (a passive grab):
+    // the press still pans or taps.
+    PointHandler {
+        id: focusOnPress
+
+        acceptedButtons: Qt.AllButtons
+        onActiveChanged: {
+            if (focusOnPress.active) {
+                QuietFocus.give(mapView, Qt.MouseFocusReason);
+            }
+        }
+    }
+
+    // The keyboard focus ring (§6.4): not for a press's focus; inside
+    // the map's edge, as the map fills the window.
+    Item {
+        objectName: "mapFocusRing"
+        anchors.fill: parent
+        anchors.margins: Tokens.focusRingWidth
+        visible: mapView.activeFocus && QuietFocus.item !== mapView
+
+        FocusRing {}
+    }
+
+    // Taps and hovers on the stations (§5.5), over the whole map.
+    MapPointerArea {
+        anchors.fill: parent
+        mapPointer: mapView.appState.mapPointer
+    }
+
+    // The names of the hovered and the selected station, the selected
+    // on top.
+    MapStationLabel {
+        objectName: "hoverLabel"
+        parent: mapView.map
+        mark: mapView.appState.mapMarks.hovered
+    }
+    MapStationLabel {
+        objectName: "selectionLabel"
+        parent: mapView.map
+        z: 1
+        mark: mapView.appState.mapMarks.selected
+    }
+
+    // A selection made away from the map flies to the station (§5.5),
+    // in to at least the zoom where the markers show their glyphs.
+    ParallelAnimation {
+        id: flight
+
+        CoordinateAnimation {
+            id: flightCenter
+
+            target: mapView.map
+            property: "center"
+            duration: Tokens.durationLong
+            easing.type: Easing.InOutQuad
+        }
+        NumberAnimation {
+            id: flightZoom
+
+            target: mapView.map
+            property: "zoomLevel"
+            duration: Tokens.durationLong
+            easing.type: Easing.InOutQuad
+        }
+    }
+
+    StationStyle {
+        id: flightStyle
+    }
+
+    Connections {
+        target: mapView.appState.mapMarks
+
+        function onFlyRequested(to: geoPoint) {
+            mapView.flyTo(to, Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel));
+        }
+    }
+
+    Connections {
+        target: mapView.appState.projectLayers
+
+        function onZoomRequested(southWest: geoPoint, northEast: geoPoint) {
+            mapView.flyToBox(southWest, northEast);
+        }
+    }
+
+    // Flies to show the box from `southWest` to `northEast`, clear of
+    // the cards' margin; a box of one station at most at the zoom a
+    // station's glyph shows from, plus 3.
+    function flyToBox(southWest: geoPoint, northEast: geoPoint) {
+        const map = mapView.map;
+        const center = map.center;
+        const zoom = map.zoomLevel;
+        const shape = QtPositioning.rectangle(QtPositioning.coordinate(northEast.lat, southWest.lon), QtPositioning.coordinate(southWest.lat, northEast.lon));
+        // Fitted at once to read the view that shows it, then flown to
+        // from where the map was: no frame is drawn in between.
+        map.fitViewportToGeoShape(shape, Tokens.space6 * 4);
+        const fitted = map.center;
+        const fittedZoom = Math.min(map.zoomLevel, flightStyle.glyphMinZoomLevel + 3);
+        map.center = center;
+        map.zoomLevel = zoom;
+        mapView.flyTo({
+            lat: fitted.latitude,
+            lon: fitted.longitude
+        }, fittedZoom);
+    }
+
+    // Flies to `to` at `zoomLevel`, from wherever the map is.
+    function flyTo(to: geoPoint, zoomLevel: real) {
+        zoomer.stop();
+        flight.stop();
+        flightCenter.from = mapView.map.center;
+        flightCenter.to = QtPositioning.coordinate(to.lat, to.lon);
+        flightZoom.from = mapView.map.zoomLevel;
+        flightZoom.to = zoomLevel;
+        flight.start();
+    }
+
+    // Reset view (the button, Home): back to the home view.
+    function resetView() {
+        mapView.flyTo(mapView.appState.mapCamera.homeCenter, mapView.appState.mapCamera.homeZoomLevel);
+    }
+
+    // Moves the view `dx`, `dy` pixels east and south; true.
+    function panBy(dx: int, dy: int): bool {
+        flight.stop();
+        mapView.map.pan(dx, dy);
+        return true;
+    }
+
+    // One zoom level in (1) or out (-1), within the map's range,
+    // gliding about the middle.
+    function zoomBy(levels: int) {
+        flight.stop();
+        zoomer.zoomBy(levels, Qt.point(mapView.map.width / 2, mapView.map.height / 2));
+    }
+
+    // The basemap MapSettings names, once the plugin has listed its map
+    // types: a switch reloads the style, and the station layers with it
+    // (§5.1).
+    function showBasemap() {
+        const types = mapView.map.supportedMapTypes;
+        const index = mapView.appState.mapSettings.mapTypeIndex;
+        if (index < types.length)
+            mapView.map.activeMapType = types[index];
+        else if (types.length > 0)
+            // The plugin listed fewer styles than MapSettings has.
+            console.warn(`basemap ${index} is not among the map's ${types.length} map types`);
+    }
+
+    // What the map shows, for the in-view counts and the pointer
+    // (docs/gui-design.md §5.4): its corner coordinates and its size.
+    function reportView() {
+        const center = mapView.map.center;
+        mapView.appState.mapCamera.setPosition({
+            lat: center.latitude,
+            lon: center.longitude
+        }, mapView.map.zoomLevel);
+        mapView.measureScale();
+        const nw = mapView.map.toCoordinate(Qt.point(0, 0), false);
+        const se = mapView.map.toCoordinate(Qt.point(mapView.map.width, mapView.map.height), false);
+        mapView.appState.mapCamera.setView({
+            northWest: {
+                lat: nw.latitude,
+                lon: nw.longitude
+            },
+            southEast: {
+                lat: se.latitude,
+                lon: se.longitude
+            },
+            widthPx: mapView.map.width,
+            heightPx: mapView.map.height
+        });
+    }
+
+    // The ground distance across the scale bar's room, where it sits
+    // (§5.6); NaN when an end is off the map.
+    function measureScale() {
+        const start = mapView.scaleBar.mapToItem(mapView.map, mapView.scaleBar.roomX, mapView.scaleBar.barY);
+        const from = mapView.map.toCoordinate(start, false);
+        const to = mapView.map.toCoordinate(Qt.point(start.x + mapView.scaleBar.room, start.y), false);
+        mapView.appState.mapScale.measure(from.isValid && to.isValid ? from.distanceTo(to) : NaN, mapView.scaleBar.room);
+    }
+
+    // Once the map is ready, so the first frame has a view (and counts)
+    // without a pan; then on every change.
+    Component.onCompleted: {
+        mapView.yieldDragsToItems();
+        mapView.replaceWheelZoom();
+        mapView.showBasemap();
+        if (mapView.map.mapReady)
+            mapView.reportView();
+    }
+
+    Connections {
+        target: mapView.appState.mapSettings
+
+        function onBasemapChanged() {
+            mapView.showBasemap();
+        }
+    }
+
+    Connections {
+        target: mapView.map
+
+        function onSupportedMapTypesChanged() {
+            mapView.showBasemap();
+        }
+        function onMapReadyChanged() {
+            if (mapView.map.mapReady)
+                mapView.reportView();
+        }
+        function onCenterChanged() {
+            mapView.reportView();
+        }
+        function onZoomLevelChanged() {
+            mapView.reportView();
+        }
+        function onWidthChanged() {
+            mapView.reportView();
+        }
+        function onHeightChanged() {
+            mapView.reportView();
+        }
+    }
+}

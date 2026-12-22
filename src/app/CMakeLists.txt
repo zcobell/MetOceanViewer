@@ -40,7 +40,9 @@ mov_add_module(
         map_pointer.cpp
         map_scale.cpp
         map_settings.cpp
+        mapbox_setting.cpp
         mapbox_token.cpp
+        mapbox_token_check.cpp
         netcdf_queue.cpp
         no_keychain.cpp
         notification_list_model.cpp
@@ -54,6 +56,7 @@ mov_add_module(
         saved_stations.cpp
         search_fold.cpp
         secret_store.cpp
+        secret_words.cpp
         selection.cpp
         selection_fetch.cpp
         series_list_model.cpp
@@ -88,6 +91,7 @@ mov_add_module(
         include/mov/app/map_pointer.hpp
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
+        include/mov/app/mapbox_setting.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp

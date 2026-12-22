@@ -10,6 +10,7 @@
 #include <variant>
 
 #include "mov/app/secret_store.hpp"
+#include "mov/app/secret_words.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/app/within.hpp"
 #include "mov/core/overloaded.hpp"
@@ -18,17 +19,6 @@
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString where(SecretStorage storage) {
-  switch (storage) {
-    case SecretStorage::keychain:
-      return QStringLiteral("the system keychain");
-    case SecretStorage::file:
-      break;
-  }
-  return QStringLiteral(
-      "a file only you can read (this system has no keychain)");
-}
 
 [[nodiscard]] QString not_a_key(providers::ApiKeyError error) {
   switch (error) {
@@ -43,35 +33,14 @@ namespace {
       "That is not a key: it has a space or a character a key never has.");
 }
 
-/// Why the keychain or the file let an operation down, in a sentence.
+/// Why the keychain or the file let an operation on the key down.
 template <class Error>
 [[nodiscard]] QString why(const Error& error) {
-  return std::visit(
-      core::Overloaded{
-          [](const KeychainRefused&) {
-            return QStringLiteral("The keychain refused: it may be locked.");
-          },
-          [](const KeychainFailed&) {
-            return QStringLiteral("The keychain failed; try again.");
-          },
-          [](const io::KeyFileError&) {
-            return QStringLiteral("The key file could not be read.");
-          },
-          [](const io::FileError&) {
-            return QStringLiteral("The key file could not be written.");
-          },
-          [](const StoredSecretInvalid&) {
-            return QStringLiteral("What is stored is not a key.");
-          },
-          [](const NoFallbackDirectory&) {
-            return QStringLiteral(
-                "There is no keychain and no folder to keep it in.");
-          }},
-      error);
+  return secret_failure(error, u"key");
 }
 
 [[nodiscard]] QString kept_in(SecretStorage storage) {
-  return QStringLiteral("A key is kept in %1.").arg(where(storage));
+  return QStringLiteral("A key is kept in %1.").arg(secret_place(storage));
 }
 
 }  // namespace
@@ -112,7 +81,7 @@ void UsgsKeySetting::settle_read(const UsgsKeyOutcome& outcome) {
                        State::Unusable,
                        QStringLiteral("The key kept in %1 is not a valid key; "
                                       "enter a new one.")
-                           .arg(where(unusable.storage)));
+                           .arg(secret_place(unusable.storage)));
                  },
                  [this](const UsgsKeyFailed& failed) {
                    settle(State::Failed,

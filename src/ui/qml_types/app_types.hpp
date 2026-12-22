@@ -41,6 +41,7 @@
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -124,6 +125,14 @@ struct MapSettingsForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::MapSettings)
   QML_NAMED_ELEMENT(MapSettings)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The Mapbox token under Settings › Map (AppState::mapbox).
+struct MapboxSettingForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::MapboxSetting)
+  QML_NAMED_ELEMENT(MapboxSetting)
   QML_UNCREATABLE("Created by the composition")
 };
 

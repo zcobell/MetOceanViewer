@@ -78,7 +78,9 @@ class KeysRig {
                              fixture_url("basemap-dark-style.json"),
                              fixture_url("basemap-liberty-style.json")};
     REQUIRE(styles.size() ==
-            static_cast<qsizetype>(mov::view::every_basemap.size()));
+            static_cast<qsizetype>(mov::view::service_styles(
+                                       mov::view::BasemapService::openfreemap)
+                                       .count));
     const auto loaded = root_.load_main_window(
         QVariantMap{{QStringLiteral("basemapStyles"), styles}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());

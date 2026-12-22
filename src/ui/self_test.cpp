@@ -348,7 +348,9 @@ bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
   style.close();
   // The same style for every basemap, so the theme does not matter.
   const QStringList styles(
-      static_cast<qsizetype>(mov::view::every_basemap.size()),
+      static_cast<qsizetype>(
+          mov::view::service_styles(mov::view::BasemapService::openfreemap)
+              .count),
       QUrl::fromLocalFile(style_path).toString());
   const auto loaded =
       root.load_main_window({{QStringLiteral("basemapStyles"), styles}});

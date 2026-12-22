@@ -6,9 +6,13 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
+#include <QtCore/QtTypes>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 
+#include "mov/app/toast.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/settings.hpp"
 
@@ -20,33 +24,59 @@ namespace mov::app {
     const std::filesystem::path& cache_dir);
 
 class Appearance;
+class MapboxSetting;
+class NotificationListModel;
 class SettingsStore;
 
 /// What the map is made with and shows over (docs/gui-design.md §5.1,
-/// §5.5): the basemap, the tile cache's place and size, and where the
-/// station sprites are kept. Main.qml gives the map plugin every basemap's
-/// style (styleUrls, one map type each, in view::basemap_table's order) and
-/// shows the map type `mapTypeIndex`.
+/// §5.5): the basemap, its service's plugin parameters, the tile cache's
+/// place and size, and where the station sprites are kept.
 ///
-/// - The basemap is view::resolve_basemap of the user's `map/basemap`
-///   and Appearance::dark: it follows the theme unless the user picked
-///   one (decision 61). basemapChanged() is emitted when that answer
-///   changes, from either input.
+/// - The basemap is view::resolve_basemap of the user's `map/basemap`,
+///   Appearance::dark and whether the Mapbox token is usable
+///   (MapboxSetting::usable): it follows the theme unless the user picked
+///   one (decision 61), and a Mapbox pick without a usable token shows the
+///   theme's OpenFreeMap basemap (fallback). basemapChanged() is emitted
+///   when the answer changes, from any input.
+/// - Each service is one map plugin (view::basemap_service_table). Main.qml
+///   gives the plugin its service's styles (styleUrls(service), one map
+///   type each) and shows the map type `mapTypeIndex`. A change of
+///   `service`, or of `mapboxToken` while it is Mapbox, makes the map
+///   again: the plugin's parameters are fixed when the map is made.
+/// - A Mapbox pick makes the token load (MapboxSetting::load). Once it is
+///   known that the token cannot be used (none, refused, unreadable), a
+///   warning toast says so, with "Use OpenFreeMap"; it is taken back when
+///   that is no longer so.
 /// - The tile cache's directory and size are read once, here: the plugin
 ///   takes them when the map is made, so a new size applies at the next
-///   start (decision 86).
+///   start (decision 86). Mapbox's map keeps no disk cache.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type
 /// `MapSettings`. Not final: QML's registration derives from it.
-class MapSettings : public QObject {
+class MapSettings : public ToastSource {
   Q_OBJECT
-  /// Every basemap's MapLibre style, in map-type order.
-  Q_PROPERTY(QStringList styleUrls READ styleUrls CONSTANT FINAL)
-  /// The map type of the shown basemap: an index into styleUrls and the
-  /// plugin's supportedMapTypes.
+  /// The shown basemap's service: which plugin the map is made with.
+  Q_PROPERTY(Service service READ service NOTIFY basemapChanged FINAL)
+  /// The map type of the shown basemap in the theme: an index into
+  /// styleUrls(service) and the plugin's supportedMapTypes.
   Q_PROPERTY(int mapTypeIndex READ mapTypeIndex NOTIFY basemapChanged FINAL)
-  /// The shown basemap's attribution, plain text.
+  /// The shown basemap's attribution, plain text, its parts separated by
+  /// spaces.
   Q_PROPERTY(QString attribution READ attribution NOTIFY basemapChanged FINAL)
+  /// The same parts, each a map of `text` (plain) and `url` (its page).
+  Q_PROPERTY(QVariantList attributionLinks READ attributionLinks NOTIFY
+                 basemapChanged FINAL)
+  /// The logo the shown basemap's terms require: an image's path in the
+  /// app's QML module ("images/..."), or "" for none.
+  Q_PROPERTY(
+      QString attributionLogo READ attributionLogo NOTIFY basemapChanged FINAL)
+  /// The user's basemap cannot be shown (a Mapbox pick without a usable
+  /// token): the theme's is shown instead.
+  Q_PROPERTY(bool fallback READ fallback NOTIFY fallbackChanged FINAL)
+  /// The Mapbox plugin's `maplibre.api.key`: the usable token while Mapbox
+  /// is shown, else "".
+  Q_PROPERTY(
+      QString mapboxToken READ mapboxToken NOTIFY mapboxTokenChanged FINAL)
   /// The plugin's `maplibre.cache.directory`.
   Q_PROPERTY(QString tileCacheDirectory READ tileCacheDirectory CONSTANT FINAL)
   /// The plugin's `maplibre.cache.size`: bytes, as decimal text
@@ -54,7 +84,7 @@ class MapSettings : public QObject {
   Q_PROPERTY(QString tileCacheSize READ tileCacheSize CONSTANT FINAL)
   /// Where the station sprites are written (§5.5).
   Q_PROPERTY(QString spriteDirectory READ spriteDirectory CONSTANT FINAL)
-  /// Every basemap's name, in map-type order: the map's basemap picker
+  /// Every basemap's name, in the table's order: the map's basemap picker
   /// (§5.6) lists them after "Follow the theme".
   Q_PROPERTY(QStringList basemapNames READ basemapNames CONSTANT FINAL)
   /// The basemap the user picked (`map/basemap`): its row of basemapNames,
@@ -63,10 +93,18 @@ class MapSettings : public QObject {
   Q_PROPERTY(int chosenIndex READ chosenIndex NOTIFY choiceChanged FINAL)
 
  public:
+  /// view::BasemapService, for QML; in its order.
+  enum class Service : quint8 { OpenFreeMap, Mapbox };
+  Q_ENUM(Service)
+
+  /// The fallback toast's action: choose the theme's basemap.
+  static constexpr ActionId use_openfreemap_action{1};
+
   /// `cache_dir` holds the tile cache (maplibre/) and the sprites
-  /// (sprites/); neither is created here. `settings` and `appearance` must
-  /// outlive this object; on their thread.
+  /// (sprites/); neither is created here. Every reference must outlive
+  /// this object; on their thread.
   MapSettings(SettingsStore& settings, const Appearance& appearance,
+              MapboxSetting& mapbox, NotificationListModel& toasts,
               const std::filesystem::path& cache_dir,
               QObject* parent = nullptr);
   MapSettings(const MapSettings&) = delete;
@@ -84,31 +122,56 @@ class MapSettings : public QObject {
   /// Any other index is ignored.
   Q_INVOKABLE void chooseIndex(int index);
 
-  [[nodiscard]] QStringList styleUrls() const;
+  /// `service`'s styles (view::service_styles), one map type each.
+  Q_INVOKABLE static QStringList styleUrls(Service service);
+  [[nodiscard]] Service service() const noexcept;
   [[nodiscard]] int mapTypeIndex() const noexcept;
   [[nodiscard]] QString attribution() const;
+  [[nodiscard]] QVariantList attributionLinks() const;
+  [[nodiscard]] QString attributionLogo() const;
+  [[nodiscard]] bool fallback() const noexcept;
+  [[nodiscard]] QString mapboxToken() const;
   [[nodiscard]] QString tileCacheDirectory() const { return tile_cache_dir_; }
   [[nodiscard]] QString tileCacheSize() const { return tile_cache_size_; }
   [[nodiscard]] QString spriteDirectory() const { return sprite_dir_; }
   [[nodiscard]] static QStringList basemapNames();
   [[nodiscard]] int chosenIndex() const noexcept;
 
+  void act(ActionId id, RequestGeneration generation) override;
+
  Q_SIGNALS:
   void basemapChanged();
   /// The user's pick changed (chosenIndex).
   void choiceChanged();
+  void mapboxTokenChanged();
+  void fallbackChanged();
 
  private:
-  /// Resolves the basemap again from the store and the theme.
+  /// Resolves the basemap again from the store, the theme and the token.
   void on_inputs_changed();
+  /// The user's pick is a basemap whose service needs a token.
+  [[nodiscard]] bool needs_token() const noexcept;
+  /// Reads the token, when the user's pick needs one not yet read.
+  void load_token();
+  /// Posts or takes back the fallback toast.
+  void follow_token();
 
   SettingsStore* settings_;
   const Appearance* appearance_;
+  MapboxSetting* mapbox_;
+  NotificationListModel* toasts_;
   view::Basemap shown_;
+  /// shown_'s map type in the theme (mapTypeIndex).
+  int map_type_;
   std::optional<view::Basemap> chosen_;
+  QString mapbox_token_;
   QString tile_cache_dir_;
   QString tile_cache_size_;
   QString sprite_dir_;
+  /// The fallback toast's request: counted, so a toast taken back is not
+  /// acted on.
+  std::uint64_t generation_ = 0;
+  bool warned_ = false;
 };
 
 }  // namespace mov::app
