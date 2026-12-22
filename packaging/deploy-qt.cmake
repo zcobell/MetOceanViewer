@@ -81,6 +81,16 @@ foreach(driver IN LISTS sql_drivers)
     endif()
 endforeach()
 
+# The deploy tools copy every position plugin; the application uses no
+# position source, and the NMEA one links Qt Serial Port, which is not
+# shipped (macdeployqt: "Cannot resolve rpath @rpath/QtSerialPort...").
+file(GLOB position_plugins "${QT_DEPLOY_PREFIX}/${MOV_DEPLOY_PLUGINDIR}/position/*")
+foreach(plugin IN LISTS position_plugins)
+    get_filename_component(name "${plugin}" NAME)
+    message(STATUS "Removing unused position plugin ${name}")
+    file(REMOVE "${plugin}")
+endforeach()
+
 # Windows: MapLibre renders with OpenGL, and opengl32sw.dll (Mesa llvmpipe) is
 # Qt's fallback where the GPU driver has no OpenGL 2. windeployqt copies it
 # unless told not to (never pass --no-opengl-sw); say so if Qt lacks it.
