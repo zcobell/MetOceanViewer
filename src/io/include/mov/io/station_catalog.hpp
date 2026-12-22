@@ -26,6 +26,7 @@
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
@@ -41,11 +42,18 @@ inline constexpr std::string_view catalog_format = "metoceanviewer-stations";
 inline constexpr unsigned catalog_major = 1;
 inline constexpr unsigned catalog_minor = 0;
 
-/// The providers a catalog can hold: those with Capabilities.
+/// The providers a catalog can hold (those with Capabilities), in the one
+/// order every per-provider variant, tuple and table follows: the file's
+/// blocks, StationCatalog's alternatives, the app's networks
+/// (view::network_table). A new catalog provider is one more entry here
+/// (decision 105); the types below and view's are derived from the list.
+using CatalogProviders =
+    core::TypeList<core::provider::Coops, core::provider::Usgs,
+                   core::provider::Ndbc>;
+
+/// A provider a catalog can hold: one of CatalogProviders.
 template <class P>
-concept CatalogProvider = std::same_as<P, core::provider::Coops> or
-                          std::same_as<P, core::provider::Usgs> or
-                          std::same_as<P, core::provider::Ndbc>;
+concept CatalogProvider = core::listed_in<P, CatalogProviders>;
 
 /// One document a catalog was built from.
 struct CatalogSource {
@@ -122,8 +130,13 @@ using CoopsCatalog = Catalog<core::provider::Coops>;
 using UsgsCatalog = Catalog<core::provider::Usgs>;
 using NdbcCatalog = Catalog<core::provider::Ndbc>;
 
-/// A catalog of whichever provider its file names.
-using StationCatalog = std::variant<CoopsCatalog, UsgsCatalog, NdbcCatalog>;
+/// A catalog of whichever provider its file names: one alternative per
+/// CatalogProviders entry, in its order.
+using StationCatalog =
+    core::apply_types<core::map_types<CatalogProviders, Catalog>, std::variant>;
+static_assert(
+    std::same_as<StationCatalog,
+                 std::variant<CoopsCatalog, UsgsCatalog, NdbcCatalog>>);
 
 /// The provider of the catalog.
 [[nodiscard]] core::DataSource source_of(const StationCatalog& catalog);

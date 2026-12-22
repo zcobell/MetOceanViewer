@@ -107,10 +107,9 @@ struct Rig {
       selection, layers, time, zones,
       mov::view::DisplayChoice{
           .zone = mov::view::DisplayZone{*mov::view::ZoneId::make("UTC")}}};
-  mov::app::SelectionFetch fetch{
-      selection, query,
-      mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
-      time, time};
+  mov::app::SelectionFetch fetch{selection, query,
+                                 mov::app::FetchProviders{coops, usgs, ndbc},
+                                 time, time};
   Details details{selection, query,
                   fetch,     {.catalogs = layers, .projects = projects},
                   time,      time};

@@ -94,6 +94,14 @@ struct StationLayersForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
+/// One catalog provider's map source (StationLayers.source(n)).
+struct LayerSourceForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::LayerSource)
+  QML_NAMED_ELEMENT(LayerSource)
+  QML_UNCREATABLE("Created by the composition")
+};
+
 /// The Data tab's network rows, a list model (StationLayers::rows).
 struct StationTypeListModelForeign {
   Q_GADGET

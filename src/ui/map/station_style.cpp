@@ -7,19 +7,26 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QtCore/QtLogging>
 #include <algorithm>
+#include <cstddef>
+#include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <utility>
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
@@ -122,18 +129,60 @@ bool layer_visible(view::CatalogLayer layer, core::TypeSet shown) noexcept {
       });
 }
 
-view::CatalogLayer to_catalog_layer(StationStyle::Layer layer) noexcept {
-  switch (layer) {
-    case StationStyle::Layer::CoopsGauges:
-      return view::CatalogLayer::coops_gauges;
-    case StationStyle::Layer::Ndbc:
-      return view::CatalogLayer::ndbc;
-    case StationStyle::Layer::Usgs:
-      return view::CatalogLayer::usgs;
-    case StationStyle::Layer::CoopsPredictions:
+namespace {
+
+/// A marker kind's word in a layer's style id.
+[[nodiscard]] std::string_view marker_id(view::MarkerKind kind) noexcept {
+  switch (kind) {
+    case view::MarkerKind::gauge:
+      return "gauge";
+    case view::MarkerKind::prediction:
+      return "prediction";
+    case view::MarkerKind::project:
       break;
   }
-  return view::CatalogLayer::coops_predictions;
+  return "project";
+}
+
+}  // namespace
+
+SourceStyleIds style_ids(core::DataSource source) {
+  const std::string token{core::to_token(source)};
+  if (not has_glyph(source)) {
+    return {.source = token, .glyph_name = {}, .glyph_image = {}};
+  }
+  return {
+      .source = token, .glyph_name = token, .glyph_image = "glyph-" + token};
+}
+
+LayerStyleIds style_ids(view::CatalogLayer layer) {
+  const view::CatalogLayerInfo& row = view::info(layer);
+  SourceStyleIds source = style_ids(row.source);
+  std::string circle = source.source;
+  circle += '-';
+  circle += marker_id(row.marker);
+  std::string glyph = draws_glyph(layer) ? circle + "-glyph" : std::string{};
+  return {.circle = std::move(circle),
+          .glyph = std::move(glyph),
+          .source = std::move(source.source),
+          .glyph_name = draws_glyph(layer) ? std::move(source.glyph_name)
+                                           : std::string{}};
+}
+
+std::optional<view::CatalogLayer> catalog_layer_at(int row) noexcept {
+  if (row < 0 or
+      std::cmp_greater_equal(row, view::catalog_layer_table.size())) {
+    return std::nullopt;
+  }
+  return view::catalog_layer_table[static_cast<std::size_t>(row)].layer;
+}
+
+std::optional<core::DataSource> network_source_at(int network) noexcept {
+  if (network < 0 or
+      std::cmp_greater_equal(network, view::network_table.size())) {
+    return std::nullopt;
+  }
+  return view::network_table[static_cast<std::size_t>(network)].source;
 }
 
 Ring to_ring(StationStyle::RingLayer ring) noexcept {
@@ -150,22 +199,105 @@ StationStyle::~StationStyle() = default;
 
 QString StationStyle::css(const QColor& color) const { return ui::css(color); }
 
-QVariantList StationStyle::filter(Layer layer,
+namespace {
+
+/// The layer numbered `row`, or a warning naming the call.
+[[nodiscard]] std::optional<view::CatalogLayer> layer_or_warn(
+    int row, const char* call) {
+  const std::optional<view::CatalogLayer> layer = catalog_layer_at(row);
+  if (not layer) {
+    qWarning("StationStyle.%s: no catalog layer %d", call, row);
+  }
+  return layer;
+}
+
+/// The provider numbered `network`, or a warning naming the call.
+[[nodiscard]] std::optional<core::DataSource> source_or_warn(int network,
+                                                             const char* call) {
+  const std::optional<core::DataSource> source = network_source_at(network);
+  if (not source) {
+    qWarning("StationStyle.%s: no catalog source %d", call, network);
+  }
+  return source;
+}
+
+}  // namespace
+
+int StationStyle::sourceCount() noexcept {
+  return static_cast<int>(view::network_table.size());
+}
+
+QList<int> StationStyle::layersBottomUp() {
+  QList<int> rows;
+  for (std::size_t row = view::catalog_layer_table.size(); row > 0; --row) {
+    rows.push_back(static_cast<int>(row - 1));
+  }
+  return rows;
+}
+
+QString StationStyle::sourceId(int network) const {
+  const auto source = source_or_warn(network, "sourceId");
+  return source ? to_qstring(style_ids(*source).source) : QString{};
+}
+
+QString StationStyle::glyphName(int network) const {
+  const auto source = source_or_warn(network, "glyphName");
+  return source ? to_qstring(style_ids(*source).glyph_name) : QString{};
+}
+
+QString StationStyle::glyphImage(int network) const {
+  const auto source = source_or_warn(network, "glyphImage");
+  return source ? to_qstring(style_ids(*source).glyph_image) : QString{};
+}
+
+QString StationStyle::sourceToken(int network) const {
+  const auto source = source_or_warn(network, "sourceToken");
+  return source ? to_qstring(core::to_token(*source)) : QString{};
+}
+
+int StationStyle::layerSource(int layer) const {
+  const auto found = layer_or_warn(layer, "layerSource");
+  if (not found) {
+    return -1;
+  }
+  // Every layer's source is a catalog provider (view's layer table).
+  return static_cast<int>(
+      view::network_index(view::info(*found).source).value_or(0));
+}
+
+QString StationStyle::layerId(int layer) const {
+  const auto found = layer_or_warn(layer, "layerId");
+  return found ? to_qstring(style_ids(*found).circle) : QString{};
+}
+
+QString StationStyle::glyphLayerId(int layer) const {
+  const auto found = layer_or_warn(layer, "glyphLayerId");
+  return found ? to_qstring(style_ids(*found).glyph) : QString{};
+}
+
+QVariantList StationStyle::filter(int layer,
                                   const QStringList& shownTypes) const {
-  return layer_filter(to_catalog_layer(layer), types_of(shownTypes))
-      .toVariantList();
+  const auto found = layer_or_warn(layer, "filter");
+  // ["any"] alone draws nothing.
+  return found ? layer_filter(*found, types_of(shownTypes)).toVariantList()
+               : QJsonArray{QStringLiteral("any")}.toVariantList();
 }
 
-QJsonObject StationStyle::circleLayout(Layer layer,
+QJsonObject StationStyle::circleLayout(int layer,
                                        const QStringList& shownTypes) const {
-  return QJsonObject{{QStringLiteral("visibility"),
-                      visibility(layer_visible(to_catalog_layer(layer),
-                                               types_of(shownTypes)))}};
+  const auto found = layer_or_warn(layer, "circleLayout");
+  return QJsonObject{
+      {QStringLiteral("visibility"),
+       visibility(found and layer_visible(*found, types_of(shownTypes)))}};
 }
 
-QJsonObject StationStyle::circlePaint(Layer layer, const QColor& fill,
+QJsonObject StationStyle::circlePaint(int layer, const QColor& fill,
                                       const QColor& stroke) const {
-  const view::MarkerKind kind = view::info(to_catalog_layer(layer)).marker;
+  const auto found = layer_or_warn(layer, "circlePaint");
+  if (not found) {
+    return {};
+  }
+  const view::MarkerKind kind = view::info(*found).marker;
   const bool ring = kind == view::MarkerKind::prediction;
   return QJsonObject{
       {QStringLiteral("circle-radius"), circle_radius_expression(kind)},
@@ -196,34 +328,12 @@ QString StationStyle::ringSourceId(RingLayer ring) const {
   return to_qstring(style_ids(to_ring(ring)).source);
 }
 
-QString StationStyle::layerId(Layer layer) const {
-  return to_qstring(style_ids(to_catalog_layer(layer)).circle);
-}
-
-QString StationStyle::glyphLayerId(Layer layer) const {
-  return to_qstring(style_ids(to_catalog_layer(layer)).glyph);
-}
-
-QString StationStyle::sourceId(Layer layer) const {
-  return to_qstring(style_ids(to_catalog_layer(layer)).source);
-}
-
-QString StationStyle::sourceToken(Layer layer) const {
-  return to_qstring(core::to_token(view::info(to_catalog_layer(layer)).source));
-}
-
-QString StationStyle::glyphName(Layer layer) const {
-  return to_qstring(style_ids(to_catalog_layer(layer)).glyph_name);
-}
-
-QString StationStyle::glyphImage(Layer layer) const {
-  const QString name = glyphName(layer);
-  return name.isEmpty() ? QString{} : QStringLiteral("glyph-") + name;
-}
-
-QJsonObject StationStyle::glyphLayout(Layer layer,
-                                      const QStringList& shownTypes,
+QJsonObject StationStyle::glyphLayout(int layer, const QStringList& shownTypes,
                                       double devicePixelRatio) const {
+  const auto found = layer_or_warn(layer, "glyphLayout");
+  if (not found) {
+    return {};
+  }
   // The sprite is glyph_pixel_size logical px, drawn at the pixel ratio;
   // MapLibre takes it at ratio 1, so it is scaled by 1 / ratio, and
   // shrunk to glyph_min_pixel_size where the glyph first shows.
@@ -231,8 +341,11 @@ QJsonObject StationStyle::glyphLayout(Layer layer,
   const double full = 1.0 / ratio;
   const double smallest =
       glyph_min_pixel_size.value() / glyph_pixel_size.value() / ratio;
+  const bool glyph = draws_glyph(*found);
   return QJsonObject{
-      {QStringLiteral("icon-image"), glyphImage(layer)},
+      {QStringLiteral("icon-image"),
+       glyph ? to_qstring(style_ids(view::info(*found).source).glyph_image)
+             : QString{}},
       {QStringLiteral("icon-size"),
        QJsonArray{QStringLiteral("interpolate"),
                   QJsonArray{QStringLiteral("linear")},
@@ -241,8 +354,7 @@ QJsonObject StationStyle::glyphLayout(Layer layer,
       {QStringLiteral("icon-allow-overlap"), true},
       {QStringLiteral("icon-ignore-placement"), true},
       {QStringLiteral("visibility"),
-       visibility(
-           layer_visible(to_catalog_layer(layer), types_of(shownTypes)))},
+       visibility(glyph and layer_visible(*found, types_of(shownTypes)))},
   };
 }
 

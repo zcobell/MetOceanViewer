@@ -3,9 +3,9 @@
 
 #pragma once
 
-// The three data providers (docs/providers-design.md §6.1): each turns a
-// request into a Head (chain.hpp) of its value with the fetch's warnings
-// and statistics, or a Failure. Called on the Network's thread only
+// The data providers (docs/providers-design.md §6.1; DataProviders below): each
+// turns a request into a Head (chain.hpp) of its value with the fetch's
+// warnings and statistics, or a Failure. Called on the Network's thread only
 // (another thread ends the process: qFatal). A result already in the
 // session cache comes back as a Head of its own copy, made on the pool and
 // finished on the Network's thread, as a job's is.
@@ -24,6 +24,8 @@
 
 #include <QFuture>
 #include <concepts>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -31,9 +33,11 @@
 #include "mov/core/daily_series.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
 #include "mov/providers/chain.hpp"
@@ -114,7 +118,51 @@ class NdbcProvider {
   Network* network_;
 };
 
-static_assert(Fetcher<CoopsProvider> and Fetcher<UsgsProvider> and
-              Fetcher<NdbcProvider>);
+/// The data providers, in one order (decision 105): the app's
+/// per-provider types (the references it fetches through, the series a
+/// fetch ends in) are derived from this list, so a new provider is one more
+/// entry here. The order follows core::ProviderRequest's alternatives.
+using DataProviders = core::TypeList<CoopsProvider, UsgsProvider, NdbcProvider>;
+
+namespace detail {
+
+template <class P>
+using RequestOf = typename P::Request;
+
+}  // namespace detail
+
+static_assert(
+    [] {
+      bool all = true;
+      core::for_each_type(DataProviders{},
+                          [&all]<class P>() { all = all and Fetcher<P>; });
+      return all;
+    }(),
+    "every data provider is a Fetcher");
+static_assert(
+    std::same_as<
+        core::ProviderRequest,
+        core::apply_types<core::map_types<DataProviders, detail::RequestOf>,
+                          std::variant>>,
+    "core::ProviderRequest has one alternative per data provider, in "
+    "DataProviders' order");
+
+/// The data provider of DataProviders that serves a request of type R.
+template <class R>
+using ProviderFor = core::type_at<
+    DataProviders,
+    core::index_of_type<core::map_types<DataProviders, detail::RequestOf>, R>>;
+
+/// One reference per data provider, in DataProviders' order: what the app
+/// fetches through (the composition's providers, or a test's).
+using DataProviderRefs = core::apply_types<
+    core::map_types<DataProviders, std::add_lvalue_reference_t>, std::tuple>;
+
+/// The provider of `refs` that serves `request`'s alternative R.
+template <class R>
+[[nodiscard]] ProviderFor<R>& provider_for(const DataProviderRefs& refs,
+                                           const R& /*request*/) noexcept {
+  return std::get<ProviderFor<R>&>(refs);
+}
 
 }  // namespace mov::providers

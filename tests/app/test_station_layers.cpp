@@ -33,6 +33,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/in_view.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace {
@@ -118,7 +119,7 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   const StationTypeListModel& rows = *layers.rows();
   REQUIRE(rows.rowCount(QModelIndex{}) == 10);
   CHECK(layers.shown() == mov::view::default_shown_types);
-  CHECK(layers.coopsGeoJson().isEmpty());
+  CHECK(layers.source<Coops>().geoJson().isEmpty());
   CHECK(layers.layer<Usgs>() == nullptr);
   CHECK(not layers.counts<Coops>().has_value());
 
@@ -152,18 +153,40 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   CHECK(rows.roleNames().value(StationTypeListModel::InViewRole) == "inView");
 }
 
+TEST_CASE("one map source per catalog provider, in network order",
+          "[app][layers]") {
+  StationLayers layers;
+  for (std::size_t n = 0; n < mov::view::network_table.size(); ++n) {
+    const mov::app::LayerSource* const source =
+        layers.source(static_cast<int>(n));
+    REQUIRE(source != nullptr);
+    CHECK(source->source() == mov::view::network_table[n].source);
+    CHECK(source->sourceToken().toStdString() ==
+          core::to_token(mov::view::network_table[n].source));
+    CHECK(source->geoJson().isEmpty());
+    // Owned by the layers, so QML never takes it.
+    CHECK(source->parent() == &layers);
+  }
+  CHECK(layers.source(-1) == nullptr);
+  CHECK(layers.source(static_cast<int>(mov::view::network_table.size())) ==
+        nullptr);
+  CHECK(&layers.source<Usgs>() ==
+        layers.source(static_cast<int>(mov::view::network_of<Usgs>)));
+}
+
 TEST_CASE("installing null takes a layer away", "[app][layers]") {
   StationLayers layers;
   layers.set_count_box(gulf());
   layers.install<Coops>(coops_layer());
   REQUIRE(layers.counts<Coops>().has_value());
   int coops_installed = 0;
-  QObject::connect(&layers, &StationLayers::coopsInstalled, &layers,
+  QObject::connect(&layers.source<Coops>(),
+                   &mov::app::LayerSource::geoJsonChanged, &layers,
                    [&] { ++coops_installed; });
   layers.install<Coops>(nullptr);
   CHECK(coops_installed == 1);
   CHECK(layers.layer<Coops>() == nullptr);
-  CHECK(layers.coopsGeoJson().isEmpty());
+  CHECK(layers.source<Coops>().geoJson().isEmpty());
   CHECK(not layers.counts<Coops>().has_value());
 }
 
@@ -171,9 +194,11 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   StationLayers layers;
   int coops_installed = 0;
   int ndbc_installed = 0;
-  QObject::connect(&layers, &StationLayers::coopsInstalled, &layers,
+  QObject::connect(&layers.source<Coops>(),
+                   &mov::app::LayerSource::geoJsonChanged, &layers,
                    [&] { ++coops_installed; });
-  QObject::connect(&layers, &StationLayers::ndbcInstalled, &layers,
+  QObject::connect(&layers.source<Ndbc>(),
+                   &mov::app::LayerSource::geoJsonChanged, &layers,
                    [&] { ++ndbc_installed; });
   std::vector<DS> installed;
   QObject::connect(&layers, &StationLayers::installed, &layers,
@@ -185,8 +210,9 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   CHECK(ndbc_installed == 1);
   CHECK(installed == std::vector{DS::noaa_coops, DS::ndbc});
   CHECK(layers.layer<Coops>() == coops);
-  CHECK(layers.coopsGeoJson() == coops->geojson);
-  CHECK(not layers.coopsGeoJson().isEmpty());
+  CHECK(layers.source<Coops>().geoJson() == coops->geojson);
+  CHECK(not layers.source<Coops>().geoJson().isEmpty());
+  CHECK(layers.source<Usgs>().geoJson().isEmpty());
   // No view yet: no counts.
   CHECK(not layers.counts<Coops>().has_value());
   CHECK(not layers.drawn_in_view().has_value());

@@ -59,7 +59,7 @@ using CatalogLoad = std::expected<CatalogLoadReport, fetch::Error>;
 ///    the pool), its layer built on the pool (build_layer_on_pool) and
 ///    installed in StationLayers on the GUI thread. The USGS key step
 ///    starts beside them.
-/// 2. **Gate.** The startup waits for the three loads and the end of the
+/// 2. **Gate.** The startup waits for every provider's load and the end of the
 ///    key step, whichever way each ends. The step bounds itself; a key it
 ///    finds goes to the sink, not here, so a key that arrives after the
 ///    gate is applied all the same (decision 95).

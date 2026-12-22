@@ -14,6 +14,8 @@
 
 #include "mov/core/overloaded.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/type_list.hpp"
+#include "mov/io/station_catalog.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::view {
@@ -42,20 +44,14 @@ std::optional<SavedStation> parse_saved_station(std::string_view text) {
     return std::nullopt;
   }
   const std::string_view id = text.substr(colon + 1);
-  switch (*source) {
-    case core::DataSource::noaa_coops:
-      return saved<core::provider::Coops>(id);
-    case core::DataSource::usgs:
-      return saved<core::provider::Usgs>(id);
-    case core::DataSource::ndbc:
-      return saved<core::provider::Ndbc>(id);
-    case core::DataSource::harmonics:
-    case core::DataSource::adcirc:
-    case core::DataSource::dflowfm:
-    case core::DataSource::user:
-      break;
-  }
-  return std::nullopt;
+  // A source of no catalog provider names no saved station.
+  std::optional<SavedStation> found;
+  core::for_each_type(io::CatalogProviders{}, [&]<class P>() {
+    if (P::source == *source) {
+      found = saved<P>(id);
+    }
+  });
+  return found;
 }
 
 std::string format_saved_station(const SavedStation& station) {

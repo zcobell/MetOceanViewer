@@ -18,6 +18,8 @@ Item {
     readonly property NotificationListModel notifications: probe.appState.notifications
     readonly property StationLayers stationLayers: probe.appState.stationLayers
     readonly property StationTypeListModel networkRows: probe.stationLayers.rows
+    readonly property LayerSource firstSource: probe.stationLayers.source(0)
+    readonly property string firstSourceToken: probe.firstSource?.sourceToken ?? ""
     readonly property MapCamera mapCamera: probe.appState.mapCamera
     readonly property MapScale mapScale: probe.appState.mapScale
     readonly property MapSettings mapSettings: probe.appState.mapSettings

@@ -74,6 +74,21 @@ TEST_CASE("the catalog providers' places in network_table", "[view][network]") {
   STATIC_REQUIRE(view::network_label<core::provider::Usgs> == "USGS");
   STATIC_REQUIRE(provider(DS::usgs).source() == DS::usgs);
   STATIC_REQUIRE(type(DS::ndbc, ST::ndbc_buoy).source() == DS::ndbc);
+  STATIC_REQUIRE(view::network_index(DS::ndbc) == std::size_t{2});
+  STATIC_REQUIRE(not view::network_index(DS::user).has_value());
+  STATIC_REQUIRE(not view::network_index(DS::harmonics).has_value());
+}
+
+TEST_CASE("every type is shown at the start but the prediction-only stations",
+          "[view][network]") {
+  STATIC_REQUIRE(not view::shown_by_default(ST::coops_predictions));
+  STATIC_REQUIRE(view::shown_by_default(ST::coops_water_level));
+  STATIC_REQUIRE(view::shown_by_default(ST::ndbc_fixed));
+  STATIC_REQUIRE(view::default_shown_types ==
+                 core::TypeSet{ST::coops_water_level, ST::coops_met,
+                               ST::coops_air_gap, ST::usgs_stream,
+                               ST::ndbc_buoy, ST::ndbc_fixed});
+  STATIC_REQUIRE(view::view_of(ST::usgs_stream).type == ST::usgs_stream);
 }
 
 TEST_CASE("the rows' labels", "[view][network]") {

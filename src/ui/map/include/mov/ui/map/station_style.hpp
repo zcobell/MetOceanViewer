@@ -6,6 +6,7 @@
 #include <QColor>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QList>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -13,9 +14,12 @@
 #include <QtCore/QtTypes>
 #include <algorithm>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <string_view>
 
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
@@ -31,11 +35,12 @@
 ///   Pick reads the same tables.
 /// - here: the stroke widths, disc or ring, the opacity of inactive sites,
 ///   from which zoom and at what size the glyph shows, and every style id
-///   (layer, source, image, sprite name: style_ids).
-/// - StationMapStyle.qml: the colors (a fill token per provider, the
-///   project palette, the stroke token, the glyph's color) and the glyph
-///   icon per provider. The badges elsewhere take a source's color from
-///   Tokens.sourceColor, the one table keyed by source token.
+///   (layer, source, image, sprite name: style_ids), derived from view's
+///   tables and the provider tokens.
+/// - Tokens.sourceStyles (the Design module), read by StationMapStyle.qml:
+///   each provider's fill color and glyph icon, keyed by its token, as the
+///   badges elsewhere take them; and the project palette, the stroke and
+///   the glyph's color.
 namespace mov::ui {
 
 /// `rgba(r, g, b, a)`: a color as MapLibre reads CSS. QML writes a
@@ -160,46 +165,85 @@ struct RingStyleIds {
 inline constexpr RingStyleIds project_style_ids{.layer = "project-stations",
                                                 .source = "project"};
 
-/// The style ids of a catalog layer's parameters in StationMapStyle.qml.
-struct LayerStyleIds {
-  /// The circle layer ("coops-gauges").
-  std::string_view circle;
-  /// The glyph symbol layer over it ("coops-gauges-glyph"); empty for
-  /// CO-OPS predictions, which draw no glyph.
-  std::string_view glyph;
-  /// The GeoJSON source, one per provider ("coops").
-  std::string_view source;
-  /// The glyph's sprite name (GlyphSprite::name, "coops") and, as
-  /// `glyph-<name>`, its style image; empty when there is no glyph.
-  std::string_view glyph_name;
+/// Whether a catalog layer draws its provider's glyph over its markers: a
+/// gauge layer does; the CO-OPS prediction ring does not.
+[[nodiscard]] constexpr bool draws_glyph(view::CatalogLayer layer) noexcept {
+  return view::info(layer).marker == view::MarkerKind::gauge;
+}
+
+/// Whether any layer of `source` draws its glyph: the provider then has a
+/// glyph sprite and its style image.
+[[nodiscard]] constexpr bool has_glyph(core::DataSource source) noexcept {
+  return std::ranges::any_of(
+      view::every_catalog_layer, [source](view::CatalogLayer layer) {
+        return view::info(layer).source == source and draws_glyph(layer);
+      });
+}
+
+/// The style ids of a catalog provider's parameters, all derived from its
+/// token (core::to_token, "noaa_coops"), so a new provider needs none
+/// written: its GeoJSON source is the token, and, when it has a glyph
+/// (has_glyph), so is the glyph's sprite name (GlyphSprite::name, the
+/// sprite file's stem), with `glyph-<token>` its style image. Both glyph
+/// ids are empty without a glyph.
+struct SourceStyleIds {
+  std::string source;
+  std::string glyph_name;
+  std::string glyph_image;
+  friend bool operator==(const SourceStyleIds&,
+                         const SourceStyleIds&) = default;
 };
 
-[[nodiscard]] constexpr LayerStyleIds style_ids(
-    view::CatalogLayer layer) noexcept {
-  switch (layer) {
-    case view::CatalogLayer::coops_gauges:
-      return {.circle = "coops-gauges",
-              .glyph = "coops-gauges-glyph",
-              .source = "coops",
-              .glyph_name = "coops"};
-    case view::CatalogLayer::ndbc:
-      return {.circle = "ndbc",
-              .glyph = "ndbc-glyph",
-              .source = "ndbc",
-              .glyph_name = "ndbc"};
-    case view::CatalogLayer::usgs:
-      return {.circle = "usgs",
-              .glyph = "usgs-glyph",
-              .source = "usgs",
-              .glyph_name = "usgs"};
-    case view::CatalogLayer::coops_predictions:
-      break;
-  }
-  return {.circle = "coops-predictions",
-          .glyph = {},
-          .source = "coops",
-          .glyph_name = {}};
+[[nodiscard]] SourceStyleIds style_ids(core::DataSource source);
+
+/// The style ids of a catalog layer's parameters in StationMapStyle.qml,
+/// derived from its row of view's layer table: the circle layer is
+/// `<provider token>-<marker kind>` ("noaa_coops-gauge",
+/// "noaa_coops-prediction"; unique, as no two rows share both), the glyph
+/// layer over it the same with `-glyph` (empty when the layer draws no
+/// glyph, draws_glyph), and the source and glyph sprite are its
+/// provider's (style_ids(source)), so the layer and the payload pick
+/// reads are the same provider's by construction.
+struct LayerStyleIds {
+  std::string circle;
+  std::string glyph;
+  std::string source;
+  std::string glyph_name;
+  friend bool operator==(const LayerStyleIds&, const LayerStyleIds&) = default;
+};
+
+[[nodiscard]] LayerStyleIds style_ids(view::CatalogLayer layer);
+
+namespace detail {
+
+[[nodiscard]] constexpr bool layer_ids_unique() noexcept {
+  // The circle id is the pair (source, marker): no two rows may share it.
+  return std::ranges::all_of(
+      view::catalog_layer_table, [](const view::CatalogLayerInfo& row) {
+        return std::ranges::count_if(
+                   view::catalog_layer_table,
+                   [&row](const view::CatalogLayerInfo& other) {
+                     return other.source == row.source and
+                            other.marker == row.marker;
+                   }) == 1;
+      });
 }
+static_assert(layer_ids_unique(),
+              "each catalog layer has its own provider and marker kind");
+
+}  // namespace detail
+
+/// The catalog layer at place `row` of view's layer table (as
+/// StationStyle's QML methods number the layers), or nullopt for a place
+/// with none.
+[[nodiscard]] std::optional<view::CatalogLayer> catalog_layer_at(
+    int row) noexcept;
+
+/// The catalog provider at place `network` of view::network_table (as
+/// StationStyle's QML methods and StationLayers::source number them), or
+/// nullopt for a place with none.
+[[nodiscard]] std::optional<core::DataSource> network_source_at(
+    int network) noexcept;
 
 /// The types of `tokens` (core::to_token); a token that names no type is
 /// left out. The tokens come from StationLayers::shownTypes, their one
@@ -225,7 +269,12 @@ inline constexpr double inactive_opacity = 0.45;
 /// The station layers' expressions for QML: one instance in
 /// StationMapStyle.qml, stateless. Each method is a function of its
 /// arguments, so a QML binding that passes Tokens' colors or the shown
-/// types is evaluated again when they change. Registered for QML by ui as
+/// types is evaluated again when they change. The catalog's parameters
+/// are made from the tables: `sourceCount` sources (one per catalog
+/// provider, numbered by view::network_table, as StationLayers::source)
+/// and the `layersBottomUp` layers (numbered by view's layer table), so
+/// the QML names no provider and no layer. A number with no row gives an
+/// empty id or expression and a warning. Registered for QML by ui as
 /// `StationStyle` (src/ui/qml_types/map_types.hpp). Not final: QML's
 /// registration derives from it.
 class StationStyle : public QObject {
@@ -238,11 +287,14 @@ class StationStyle : public QObject {
   Q_PROPERTY(double glyphMinZoomLevel READ glyphMinZoomLevel CONSTANT FINAL)
   /// glyph_pixel_size: the glyph sprites' size, in logical px.
   Q_PROPERTY(double glyphPixelSize READ glyphPixelSize CONSTANT FINAL)
+  /// The number of catalog sources, one per catalog provider: sources
+  /// 0 to sourceCount - 1.
+  Q_PROPERTY(int sourceCount READ sourceCount CONSTANT FINAL)
+  /// The catalog layers' numbers in draw order, bottom to top (view's
+  /// layer table reversed): the order the style adds them in.
+  Q_PROPERTY(QList<int> layersBottomUp READ layersBottomUp CONSTANT FINAL)
 
  public:
-  /// view::CatalogLayer, as QML names it (`StationStyle.Usgs`).
-  enum class Layer : quint8 { CoopsGauges, Ndbc, Usgs, CoopsPredictions };
-  Q_ENUM(Layer)
   /// ui::Ring, as QML names it (`StationStyle.SelectionRing`).
   enum class RingLayer : quint8 { HoverRing, SelectionRing };
   Q_ENUM(RingLayer)
@@ -263,43 +315,52 @@ class StationStyle : public QObject {
   [[nodiscard]] static double glyphPixelSize() noexcept {
     return glyph_pixel_size.value();
   }
+  [[nodiscard]] static int sourceCount() noexcept;
+  [[nodiscard]] static QList<int> layersBottomUp();
 
   // QML calls Q_INVOKABLEs on an instance, and moc makes no static ones.
   // NOLINTBEGIN(readability-convert-member-functions-to-static)
 
   /// css(color).
   Q_INVOKABLE QString css(const QColor& color) const;
+
+  // ---- a catalog source, by its place in view::network_table ----------
+
+  /// style_ids(source): the GeoJSON source's id, and the glyph's sprite
+  /// name and style image (empty for a provider without a glyph).
+  Q_INVOKABLE QString sourceId(int network) const;
+  Q_INVOKABLE QString glyphName(int network) const;
+  Q_INVOKABLE QString glyphImage(int network) const;
+  /// The provider's token (core::to_token): its row of
+  /// Tokens.sourceStyles.
+  Q_INVOKABLE QString sourceToken(int network) const;
+
+  // ---- a catalog layer, by its place in view's layer table ------------
+
+  /// The place in view::network_table of the provider the layer draws
+  /// (its row's source), -1 for a layer with no row.
+  Q_INVOKABLE int layerSource(int layer) const;
+  /// style_ids(layer): the circle layer's id and the glyph layer's (empty
+  /// when it draws no glyph).
+  Q_INVOKABLE QString layerId(int layer) const;
+  Q_INVOKABLE QString glyphLayerId(int layer) const;
   /// The layer's FilterParameter expression (layer_filter) for the shown
   /// types' tokens (StationLayers::shownTypes).
-  Q_INVOKABLE QVariantList filter(Layer layer,
+  Q_INVOKABLE QVariantList filter(int layer,
                                   const QStringList& shownTypes) const;
   /// The circle layer's layout: its visibility.
-  Q_INVOKABLE QJsonObject circleLayout(Layer layer,
+  Q_INVOKABLE QJsonObject circleLayout(int layer,
                                        const QStringList& shownTypes) const;
   /// The circle layer's paint: a disc of `fill` with a `stroke` ring, or
-  /// for CO-OPS predictions a ring of `fill` and no disc; dimmed where
+  /// for a prediction layer a ring of `fill` and no disc; dimmed where
   /// `active` is false.
-  Q_INVOKABLE QJsonObject circlePaint(Layer layer, const QColor& fill,
+  Q_INVOKABLE QJsonObject circlePaint(int layer, const QColor& fill,
                                       const QColor& stroke) const;
-  /// style_ids(layer): the circle layer's id, the glyph layer's, the
-  /// source's, and the glyph sprite's name (the last two empty for CO-OPS
-  /// predictions).
-  Q_INVOKABLE QString layerId(Layer layer) const;
-  Q_INVOKABLE QString glyphLayerId(Layer layer) const;
-  Q_INVOKABLE QString sourceId(Layer layer) const;
-  Q_INVOKABLE QString glyphName(Layer layer) const;
-  /// The token of the provider the layer draws (core::to_token of its
-  /// view::info(layer).source): its row of Tokens.sourceStyles.
-  Q_INVOKABLE QString sourceToken(Layer layer) const;
-  /// The style image id of the layer's glyph, `glyph-<glyphName>`
-  /// ("glyph-usgs"); empty for CO-OPS predictions.
-  Q_INVOKABLE QString glyphImage(Layer layer) const;
-  /// The glyph layer's layout: the image at glyphPixelSize / pixel ratio
-  /// (the sprite is drawn at a pixel ratio, GlyphSprite's
-  /// pathDevicePixelRatio, and MapLibre takes every image at ratio 1),
-  /// placed whatever overlaps it, and the visibility.
-  Q_INVOKABLE QJsonObject glyphLayout(Layer layer,
-                                      const QStringList& shownTypes,
+  /// The glyph layer's layout: its provider's glyph image at
+  /// glyphPixelSize / pixel ratio (the sprite is drawn at a pixel ratio,
+  /// GlyphSprite's pathDevicePixelRatio, and MapLibre takes every image at
+  /// ratio 1), placed whatever overlaps it, and the visibility.
+  Q_INVOKABLE QJsonObject glyphLayout(int layer, const QStringList& shownTypes,
                                       double devicePixelRatio) const;
   /// The glyph layer's paint: dimmed where `active` is false.
   Q_INVOKABLE QJsonObject glyphPaint() const;
@@ -336,9 +397,5 @@ class StationStyle : public QObject {
 
 /// The ring of a QML RingLayer.
 [[nodiscard]] Ring to_ring(StationStyle::RingLayer ring) noexcept;
-
-/// The view's layer of a QML Layer.
-[[nodiscard]] view::CatalogLayer to_catalog_layer(
-    StationStyle::Layer layer) noexcept;
 
 }  // namespace mov::ui

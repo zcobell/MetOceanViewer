@@ -31,6 +31,7 @@ mov_add_test(
         test_timeseries_constexpr.cpp
         test_station_constexpr.cpp
         test_station_table_constexpr.cpp
+        test_type_list_constexpr.cpp
     LIBRARIES mov::core
 )
 

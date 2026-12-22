@@ -85,6 +85,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/ui/map/station_style.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/station_layer.hpp"
 #include "timed_application.hpp"
 
@@ -184,12 +185,14 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
 
   // ---- install ---------------------------------------------------------
   std::vector<std::pair<std::string, qint64>> installs;
-  QObject::connect(&layers, &mov::app::StationLayers::coopsInstalled, &layers,
-                   [&] { installs.emplace_back("coops", log.now()); });
-  QObject::connect(&layers, &mov::app::StationLayers::usgsInstalled, &layers,
-                   [&] { installs.emplace_back("usgs", log.now()); });
-  QObject::connect(&layers, &mov::app::StationLayers::ndbcInstalled, &layers,
-                   [&] { installs.emplace_back("ndbc", log.now()); });
+  for (int n = 0; n < static_cast<int>(mov::view::network_table.size()); ++n) {
+    const mov::app::LayerSource* const source = layers.source(n);
+    QObject::connect(source, &mov::app::LayerSource::geoJsonChanged, &layers,
+                     [&installs, &log, source] {
+                       installs.emplace_back(
+                           source->sourceToken().toStdString(), log.now());
+                     });
+  }
   const qint64 install_start = log.mark();
   root.start_catalogs_when_shown(window);
   REQUIRE(mov::test::drive_until([&] { return installs.size() == 3; }, 60s));
@@ -386,7 +389,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
         "\"median_ms\":{:.2f},\"max_ms\":{:.2f}}}\n",
         provider, geojson.size(), bytes, took[took.size() / 2], took.back());
   };
-  transcode("coops", layers.coopsGeoJson());
-  transcode("usgs", layers.usgsGeoJson());
-  transcode("ndbc", layers.ndbcGeoJson());
+  for (int n = 0; n < static_cast<int>(mov::view::network_table.size()); ++n) {
+    const mov::app::LayerSource* const source = layers.source(n);
+    transcode(source->sourceToken().toStdString(), source->geoJson());
+  }
 }

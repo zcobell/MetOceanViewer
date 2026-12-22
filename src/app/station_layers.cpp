@@ -6,7 +6,6 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <concepts>
 #include <cstddef>
 #include <optional>
 #include <string_view>
@@ -32,15 +31,27 @@ using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 
-template <io::CatalogProvider P>
-[[nodiscard]] QString geojson_of(const SharedLayer<P>& layer) {
-  return layer ? layer->geojson : QString{};
+}  // namespace
+
+LayerSource::LayerSource(core::DataSource source, QObject* parent)
+    : QObject{parent}, source_{source} {}
+
+LayerSource::~LayerSource() = default;
+
+QString LayerSource::sourceToken() const {
+  const std::string_view token = core::to_token(source_);
+  return QString::fromUtf8(token.data(), static_cast<qsizetype>(token.size()));
 }
 
-}  // namespace
+void LayerSource::set_geojson(QString geojson) {
+  geojson_ = std::move(geojson);
+  Q_EMIT geoJsonChanged();
+}
 
 StationLayers::StationLayers(QObject* parent)
     : QObject{parent},
+      sources_{make_sources(
+          this, std::make_index_sequence<view::network_table.size()>{})},
       shown_{view::default_shown_types},
       rows_{view::default_shown_types,
             [this](core::TypeSet shown) { set_shown(shown); }} {}
@@ -54,13 +65,8 @@ void StationLayers::install(SharedLayer<P> layer) {
   rows_.update(shown_, counts_);
   Q_EMIT countsChanged();
   Q_EMIT installed(P::source);
-  if constexpr (std::same_as<P, Coops>) {
-    Q_EMIT coopsInstalled();
-  } else if constexpr (std::same_as<P, Usgs>) {
-    Q_EMIT usgsInstalled();
-  } else {
-    Q_EMIT ndbcInstalled();
-  }
+  const SharedLayer<P>& now = std::get<SharedLayer<P>>(layers_);
+  sources_[view::network_of<P>].set_geojson(now ? now->geojson : QString{});
 }
 
 template void StationLayers::install(SharedLayer<Coops>);
@@ -118,11 +124,12 @@ std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {
   return sum;
 }
 
-QString StationLayers::coopsGeoJson() const {
-  return geojson_of(layer<Coops>());
+LayerSource* StationLayers::source(int network) {
+  if (network < 0 or std::cmp_greater_equal(network, sources_.size())) {
+    return nullptr;
+  }
+  return &sources_[static_cast<std::size_t>(network)];
 }
-QString StationLayers::usgsGeoJson() const { return geojson_of(layer<Usgs>()); }
-QString StationLayers::ndbcGeoJson() const { return geojson_of(layer<Ndbc>()); }
 
 QStringList StationLayers::shownTypes() const {
   QStringList tokens;

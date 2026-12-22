@@ -22,8 +22,10 @@
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json_write.hpp"
+#include "mov/io/station_catalog.hpp"
 
 namespace mov::io::detail::catalog {
 
@@ -32,8 +34,7 @@ namespace mov::io::detail::catalog {
 
 /// Which provider's catalog or station: one alternative per CatalogProvider,
 /// in the order of StationCatalog. Dispatch is by visit, never by index.
-using CatalogKind = std::variant<core::provider::Coops, core::provider::Usgs,
-                                 core::provider::Ndbc>;
+using CatalogKind = core::apply_types<CatalogProviders, std::variant>;
 
 /// The member name of a provider's station block, the one table of them.
 template <class P>

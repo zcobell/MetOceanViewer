@@ -123,10 +123,9 @@ struct Rig {
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
   mov::app::Query query{selection, layers, time, zones, view::DisplayChoice{}};
-  mov::app::SelectionFetch fetch{
-      selection, query,
-      mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
-      time, time};
+  mov::app::SelectionFetch fetch{selection, query,
+                                 mov::app::FetchProviders{coops, usgs, ndbc},
+                                 time, time};
   Details details{selection, query,
                   fetch,     {.catalogs = layers, .projects = projects},
                   time,      time};

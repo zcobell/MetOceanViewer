@@ -17,6 +17,7 @@
 #include "mov/core/point_index.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/io/geojson.hpp"
 #include "mov/io/station_catalog.hpp"
 
@@ -46,12 +47,13 @@ static_assert(std::ranges::all_of(
              row.token != active_property;
     }));
 static_assert(io::PropertyName::make(active_property).has_value());
-static_assert(column_count<core::provider::Coops> <=
-                  io::PropertySchema::max_properties and
-              column_count<core::provider::Usgs> <=
-                  io::PropertySchema::max_properties and
-              column_count<core::provider::Ndbc> <=
-                  io::PropertySchema::max_properties);
+static_assert([] {
+  bool fit = true;
+  core::for_each_type(io::CatalogProviders{}, [&fit]<class P>() {
+    fit = fit and column_count<P> <= io::PropertySchema::max_properties;
+  });
+  return fit;
+}());
 
 [[nodiscard]] io::PropertyName property_name(std::string_view text) {
   return io::PropertyName::make(text).value();  // checked above
@@ -146,19 +148,17 @@ struct PayloadBuilder {
 
 }  // namespace detail
 
-BuiltPayload build_station_payload(
-    const io::Catalog<core::provider::Coops>& catalog) {
+template <io::CatalogProvider P>
+BuiltPayload build_station_payload(const io::Catalog<P>& catalog) {
   return detail::PayloadBuilder::build(catalog);
 }
 
-BuiltPayload build_station_payload(
-    const io::Catalog<core::provider::Usgs>& catalog) {
-  return detail::PayloadBuilder::build(catalog);
-}
-
-BuiltPayload build_station_payload(
-    const io::Catalog<core::provider::Ndbc>& catalog) {
-  return detail::PayloadBuilder::build(catalog);
-}
+// One per io::CatalogProviders entry (a missing one is a link error).
+template BuiltPayload build_station_payload(
+    const io::Catalog<core::provider::Coops>&);
+template BuiltPayload build_station_payload(
+    const io::Catalog<core::provider::Usgs>&);
+template BuiltPayload build_station_payload(
+    const io::Catalog<core::provider::Ndbc>&);
 
 }  // namespace mov::view

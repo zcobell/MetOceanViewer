@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <variant>
 
@@ -107,6 +108,12 @@ TEST_CASE("AppServices hands out its services", "[app][services]") {
   CHECK(services.network().options().clock_start.has_value());
   CHECK(services.catalogs().cache_path<core::provider::Coops>().parent_path() ==
         dir / "stations");
+  // One of each data provider; the fetch's references are to them.
+  const mov::providers::DataProviderRefs refs = services.data_providers();
+  CHECK(&std::get<mov::providers::UsgsProvider&>(refs) ==
+        &services.data_provider<mov::providers::UsgsProvider>());
+  CHECK(&std::get<mov::providers::NdbcProvider&>(refs) ==
+        &services.data_provider<mov::providers::NdbcProvider>());
 }
 
 TEST_CASE("the user's options name an INI file, a cache and a transport",
@@ -182,8 +189,10 @@ TEST_CASE("AppServices' secrets: the stored USGS key reaches its Network",
       10s);
   REQUIRE(ended.has_value());
   CHECK(std::holds_alternative<mov::app::UsgsKeyFound>(*ended));
-  REQUIRE(mov::test::providers::finish(services.usgs().series(
-      mov::test::providers::station<core::provider::Usgs>("USGS-01646500"))));
+  REQUIRE(mov::test::providers::finish(
+      services.data_provider<mov::providers::UsgsProvider>().series(
+          mov::test::providers::station<core::provider::Usgs>(
+              "USGS-01646500"))));
   REQUIRE(log != nullptr);
   REQUIRE(log->requests.size() == 1);
   CHECK(log->requests.front().api_key ==
@@ -234,8 +243,9 @@ TEST_CASE("destroying AppServices with a fetch, a read and a write in flight",
 
     // A fetch: kept with its progress watched, its exchanges hanging.
     chain = mov::providers::keep(
-        services.coops().fetch(ten_days()), context,
-        [&](const QFuture<Result<CoopsValue>>&) { stage_ran = true; },
+        services.data_provider<mov::providers::CoopsProvider>().fetch(
+            ten_days()),
+        context, [&](const QFuture<Result<CoopsValue>>&) { stage_ran = true; },
         [&](mov::fetch::Progress) { ++progress_calls; });
     REQUIRE(mov::test::drive_until([&] { return log->live > 0; }, 30s));
 

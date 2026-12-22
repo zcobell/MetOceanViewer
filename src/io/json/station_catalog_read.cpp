@@ -38,6 +38,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/traverse.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/json_write.hpp"
@@ -208,7 +209,8 @@ class Unknowns {
 
 // One decoded station of whichever provider its block names.
 using AnyEntry =
-    std::variant<CatalogEntry<Coops>, CatalogEntry<Usgs>, CatalogEntry<Ndbc>>;
+    core::apply_types<core::map_types<CatalogProviders, CatalogEntry>,
+                      std::variant>;
 
 class Decoder {
  public:
@@ -925,7 +927,8 @@ class Stations {
   }
 
  private:
-  std::tuple<Bucket<Coops>, Bucket<Usgs>, Bucket<Ndbc>> buckets_;
+  core::apply_types<core::map_types<CatalogProviders, Bucket>, std::tuple>
+      buckets_;
   std::optional<Fault> fault_;
   std::size_t elements_ = 0;
 };

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <tuple>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/netcdf_queue.hpp"
@@ -15,6 +16,7 @@
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/zone_source.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
@@ -119,9 +121,19 @@ class AppServices {
   [[nodiscard]] providers::CatalogStore& catalogs() noexcept {
     return catalogs_;
   }
-  [[nodiscard]] providers::CoopsProvider& coops() noexcept { return coops_; }
-  [[nodiscard]] providers::UsgsProvider& usgs() noexcept { return usgs_; }
-  [[nodiscard]] providers::NdbcProvider& ndbc() noexcept { return ndbc_; }
+  /// The data provider P (one of providers::DataProviders).
+  template <class P>
+  [[nodiscard]] P& data_provider() noexcept {
+    return std::get<P>(data_providers_);
+  }
+  /// A reference to each data provider, for the selection's fetch.
+  [[nodiscard]] providers::DataProviderRefs data_providers() noexcept {
+    return std::apply(
+        [](auto&... provider) {
+          return providers::DataProviderRefs{provider...};
+        },
+        data_providers_);
+  }
   [[nodiscard]] providers::UpdateCheck& update_check() noexcept {
     return update_check_;
   }
@@ -142,9 +154,8 @@ class AppServices {
   SecretStore secrets_;
   providers::Network network_;
   providers::CatalogStore catalogs_;
-  providers::CoopsProvider coops_;
-  providers::UsgsProvider usgs_;
-  providers::NdbcProvider ndbc_;
+  /// One per providers::DataProviders entry, each on network_.
+  core::apply_types<providers::DataProviders, std::tuple> data_providers_;
   providers::UpdateCheck update_check_;
 };
 

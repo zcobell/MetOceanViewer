@@ -409,9 +409,12 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   MapRig rig;
   rig.layers().set_shown(every_type);
 
-  const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
-  const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
-  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
+  const std::vector<Feature> usgs =
+      features_of(rig.layers().source<mov::core::provider::Usgs>().geoJson());
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
   REQUIRE_FALSE(coops.empty());
   REQUIRE_FALSE(usgs.empty());
   REQUIRE_FALSE(ndbc.empty());
@@ -658,10 +661,13 @@ TEST_CASE("A click on a marker selects its station and rings it",
   mov::test::require_maplibre_provider();
   MapRig rig;
   rig.layers().set_shown(every_type);
-  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
-  std::vector<Feature> everyone = features_of(rig.layers().coopsGeoJson());
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
+  std::vector<Feature> everyone =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
   everyone.insert(everyone.end(), ndbc.begin(), ndbc.end());
-  const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
+  const std::vector<Feature> usgs =
+      features_of(rig.layers().source<mov::core::provider::Usgs>().geoJson());
   everyone.insert(everyone.end(), usgs.begin(), usgs.end());
   const std::optional<QGeoCoordinate> found =
       isolated(ndbc, has("buoy"), everyone, clearance_m);
@@ -750,10 +756,12 @@ TEST_CASE("A click on a marker fills the Details panel", "[map-layers]") {
   mov::test::require_maplibre_provider();
   MapRig rig{false, mov::test::providers::answer};
   rig.layers().set_shown(every_type);
-  const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
   std::vector<Feature> everyone = coops;
   for (const QString& other :
-       {rig.layers().usgsGeoJson(), rig.layers().ndbcGeoJson()}) {
+       {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+        rig.layers().source<mov::core::provider::Ndbc>().geoJson()}) {
     const std::vector<Feature> features = features_of(other);
     everyone.insert(everyone.end(), features.begin(), features.end());
   }

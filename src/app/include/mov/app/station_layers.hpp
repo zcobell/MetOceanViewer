@@ -6,19 +6,61 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <tuple>
+#include <utility>
 
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_type_list_model.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/in_view.hpp"
+#include "mov/view/network_rows.hpp"
 
 namespace mov::app {
+
+/// One catalog provider's map source (docs/gui-design.md §5.2): the GeoJSON
+/// of its installed layer, empty before the first install. StationLayers
+/// holds one per catalog provider (StationLayers::source), and the map's
+/// style binds a GeoJSON source to each, so the style names no provider.
+/// GUI thread. Registered for QML by ui as the uncreatable type
+/// `LayerSource`. Not final: QML's registration derives from it.
+class LayerSource : public QObject {
+  Q_OBJECT
+  /// The installed layer's GeoJSON; empty before the first install.
+  Q_PROPERTY(QString geoJson READ geoJson NOTIFY geoJsonChanged FINAL)
+  /// The provider's token (core::to_token): its row of Tokens.sourceStyles.
+  Q_PROPERTY(QString sourceToken READ sourceToken CONSTANT FINAL)
+
+ public:
+  LayerSource(core::DataSource source, QObject* parent);
+  LayerSource(const LayerSource&) = delete;
+  LayerSource& operator=(const LayerSource&) = delete;
+  LayerSource(LayerSource&&) = delete;
+  LayerSource& operator=(LayerSource&&) = delete;
+  ~LayerSource() override;
+
+  [[nodiscard]] core::DataSource source() const noexcept { return source_; }
+  [[nodiscard]] const QString& geoJson() const noexcept { return geojson_; }
+  [[nodiscard]] QString sourceToken() const;
+
+  /// Takes the new layer's GeoJSON and emits geoJsonChanged, even when it
+  /// is the same text (a layer installed again).
+  void set_geojson(QString geojson);
+
+ Q_SIGNALS:
+  void geoJsonChanged();
+
+ private:
+  core::DataSource source_;
+  QString geojson_;
+};
 
 /// The catalog station layers (docs/gui-design.md §5.2, §6.6): each
 /// provider's installed layer (catalog, payload, GeoJSON), the station types
@@ -28,7 +70,7 @@ namespace mov::app {
 ///
 /// - install() puts a layer built on a worker (build_layer) in place of the
 ///   provider's, and emits installed(source) for C++ (search, favorites
-///   and recents rebuild from it) and the provider's *Installed NOTIFY for
+///   and recents rebuild from it) and its LayerSource's geoJsonChanged for
 ///   QML (the map's source).
 /// - The shown types start as view::default_shown_types (a session value,
 ///   §4.10) and change through set_shown() or a row's switch.
@@ -43,10 +85,6 @@ class StationLayers : public QObject {
   Q_OBJECT
   /// The Data tab's network rows.
   Q_PROPERTY(mov::app::StationTypeListModel* rows READ rows CONSTANT FINAL)
-  /// Each provider's GeoJSON source (empty until its layer is installed).
-  Q_PROPERTY(QString coopsGeoJson READ coopsGeoJson NOTIFY coopsInstalled FINAL)
-  Q_PROPERTY(QString usgsGeoJson READ usgsGeoJson NOTIFY usgsInstalled FINAL)
-  Q_PROPERTY(QString ndbcGeoJson READ ndbcGeoJson NOTIFY ndbcInstalled FINAL)
   /// The tokens of the shown types, for the style layers' filters.
   Q_PROPERTY(QStringList shownTypes READ shownTypes NOTIFY shownChanged FINAL)
 
@@ -59,9 +97,9 @@ class StationLayers : public QObject {
   ~StationLayers() override;
 
   /// Replaces P's layer with `layer`, recounts P, and emits
-  /// installed(P::source) and P's *Installed signal. Null takes P's layer
-  /// away, as before the first install: no GeoJSON, no counts (the map
-  /// bench uses it to install a layer again).
+  /// installed(P::source) and P's LayerSource's geoJsonChanged. Null takes
+  /// P's layer away, as before the first install: no GeoJSON, no counts
+  /// (the map bench uses it to install a layer again).
   template <io::CatalogProvider P>
   void install(SharedLayer<P> layer);
 
@@ -94,9 +132,16 @@ class StationLayers : public QObject {
   }
 
   [[nodiscard]] StationTypeListModel* rows() noexcept { return &rows_; }
-  [[nodiscard]] QString coopsGeoJson() const;
-  [[nodiscard]] QString usgsGeoJson() const;
-  [[nodiscard]] QString ndbcGeoJson() const;
+
+  /// The map source of the catalog provider at `network` (its place in
+  /// view::network_table, as StationStyle numbers the sources), or null
+  /// for a place no provider has. Owned here.
+  [[nodiscard]] Q_INVOKABLE mov::app::LayerSource* source(int network);
+  /// P's map source.
+  template <io::CatalogProvider P>
+  [[nodiscard]] const LayerSource& source() const noexcept {
+    return sources_[view::network_of<P>];
+  }
   [[nodiscard]] QStringList shownTypes() const;
   /// The stations the map draws in the count box, every provider's
   /// (InViewCounts::drawn summed), for the map's description to screen
@@ -107,9 +152,6 @@ class StationLayers : public QObject {
  Q_SIGNALS:
   /// A provider's layer was installed (C++ consumers).
   void installed(mov::core::DataSource source);
-  void coopsInstalled();
-  void usgsInstalled();
-  void ndbcInstalled();
   void shownChanged();
   /// The counts may have changed (a recount).
   void countsChanged();
@@ -121,10 +163,18 @@ class StationLayers : public QObject {
   template <io::CatalogProvider P>
   void recount_one();
 
-  std::tuple<SharedLayer<core::provider::Coops>,
-             SharedLayer<core::provider::Usgs>,
-             SharedLayer<core::provider::Ndbc>>
+  /// One LayerSource per catalog provider, in network_table's order, each
+  /// parented to `parent` (QML never owns one).
+  template <std::size_t... N>
+  [[nodiscard]] static std::array<LayerSource, sizeof...(N)> make_sources(
+      QObject* parent, std::index_sequence<N...> /*networks*/) {
+    return {LayerSource{view::network_table[N].source, parent}...};
+  }
+
+  core::apply_types<core::map_types<io::CatalogProviders, SharedLayer>,
+                    std::tuple>
       layers_;
+  std::array<LayerSource, view::network_table.size()> sources_;
   core::TypeSet shown_;
   std::optional<core::MercatorBox> box_;
   NetworkCounts counts_;

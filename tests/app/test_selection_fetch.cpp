@@ -224,9 +224,8 @@ struct Rig {
   mov::app::StationLayers layers;
   mov::app::Query query{selection, layers, time, zones, view::DisplayChoice{}};
   std::unique_ptr<SelectionFetch> fetch = std::make_unique<SelectionFetch>(
-      selection, query,
-      mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
-      time, time);
+      selection, query, mov::app::FetchProviders{coops, usgs, ndbc}, time,
+      time);
   Record record{*fetch, selection};
 };
 

@@ -74,22 +74,21 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
-  mov::app::AppState state{
-      {.clock = time,
-       .timer_source = time,
-       .zones = zones,
-       .settings_report = report,
-       .settings_store = store,
-       .settings_writer = writer,
-       .catalogs = catalogs,
-       .map_cache_dir = map_cache_dir,
-       .tile_cache_clearer = clearer,
-       .network = network,
-       .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
-       .usgs_key_step = mov::app::no_usgs_key,
-       .update_check = update_check,
-       .secrets = secrets,
-       .netcdf = netcdf}};
+  mov::app::AppState state{{.clock = time,
+                            .timer_source = time,
+                            .zones = zones,
+                            .settings_report = report,
+                            .settings_store = store,
+                            .settings_writer = writer,
+                            .catalogs = catalogs,
+                            .map_cache_dir = map_cache_dir,
+                            .tile_cache_clearer = clearer,
+                            .network = network,
+                            .providers = {coops, usgs, ndbc},
+                            .usgs_key_step = mov::app::no_usgs_key,
+                            .update_check = update_check,
+                            .secrets = secrets,
+                            .netcdf = netcdf}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(
@@ -107,6 +106,10 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
         state.stationLayers());
   CHECK(probe.property("networkRows").value<QObject*>() ==
         state.stationLayers()->rows());
+  CHECK(probe.property("firstSource").value<QObject*>() ==
+        state.stationLayers()->source(0));
+  CHECK(probe.property("firstSourceToken").toString() ==
+        QStringLiteral("noaa_coops"));
   CHECK(probe.property("mapCamera").value<QObject*>() == state.mapCamera());
   CHECK(probe.property("mapScale").value<QObject*>() == state.mapScale());
   CHECK(probe.property("mapSettings").value<QObject*>() == state.mapSettings());

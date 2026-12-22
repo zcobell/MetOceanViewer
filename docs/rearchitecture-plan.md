@@ -924,14 +924,26 @@ style A). The mockups are not in the repository.
      (NWPS, ECCC, UK EA, PEGELONLINE, Hub'Eau, Kartverket, OPW, NZ Hilltop and others). Design
      for an open set of providers now: a new network should be a new provider plus table rows,
      not edits scattered through the code. In review, treat a hard-coded provider list or a
-     per-provider switch outside one table as a finding. Known places as of this date:
+     per-provider switch outside one table as a finding. Known places as of this date, all
+     fixed by 2026-12-21:
      - the provider-colour and provider-glyph switches in `ProviderRow.qml`,
-       `DetailsFrame.qml` and `SearchPanel.qml` (gui-design §11 items 7, 17);
+       `DetailsFrame.qml` and `SearchPanel.qml` (gui-design §11 items 7, 17): fixed in G13,
+       `Tokens.sourceStyles`;
      - the search panel's hand-written provider menu and `indexes_of`, and the in-band
-       "0 = all" filter index (§11 item 18);
+       "0 = all" filter index (§11 item 18): fixed in G13, `view::SearchScope`;
      - the per-provider layers in `StationMapStyle.qml` and the layer-to-payload mapping held
-       twice (§11 G7b item 5);
-     - `FetchProviders{coops, usgs, ndbc}` and the `RawSeries` variant (§4.3).
+       twice (§11 G7b item 5): the style is made from `view`'s tables and its ids derived
+       (gui-design §5.2, "From the tables");
+     - `FetchProviders{coops, usgs, ndbc}` and the `RawSeries` variant (§4.3): derived from
+       `providers::DataProviders`, with one visitation point (`provider_for`).
+
+     The lists are written once: `io::CatalogProviders` and `providers::DataProviders`
+     (`core::TypeList`); `view`'s variants (`StationRef`, `SavedStation`), app's tuples and
+     every loop over the catalog providers derive from the first, `RawSeries` and the fetch's
+     provider references from the second. What a new network still edits, besides its own
+     provider code and the table rows (`network_table`, `catalog_layer_table`,
+     `station_type_views`, `Tokens.sourceStyles`, core's type and source tables), is listed
+     in gui-design §11 item 20.
      Some networks are worldwide and use other datums, units and time zones, keep only weeks of
      real-time history, need per-user keys, or overlap existing networks (NWPS and USGS);
      provider-neutral types should not assume otherwise.

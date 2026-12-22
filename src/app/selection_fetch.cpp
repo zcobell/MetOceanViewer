@@ -128,16 +128,16 @@ void SelectionFetch::start_series(const UsgsId& station) {
   if (not begin_stage()) {
     return;
   }
-  keep_stage(
-      providers_.usgs.series(station), FetchStep{.number = 1, .count = 2},
-      [this, station](providers::Result<core::usgs::SeriesSet> result) {
-        on_series(std::move(result).transform(
-            [&station](fetch::Fetched<core::usgs::SeriesSet> fetched) {
-              return FetchedSiteSeries{
-                  .station = station,
-                  .series = core::usgs::SiteSeries{std::move(fetched.value)}};
-            }));
-      });
+  keep_stage(std::get<providers::UsgsProvider&>(providers_).series(station),
+             FetchStep{.number = 1, .count = 2},
+             [this, station](providers::Result<core::usgs::SeriesSet> result) {
+               on_series(std::move(result).transform(
+                   [&station](fetch::Fetched<core::usgs::SeriesSet> fetched) {
+                     return FetchedSiteSeries{.station = station,
+                                              .series = core::usgs::SiteSeries{
+                                                  std::move(fetched.value)}};
+                   }));
+             });
 }
 
 void SelectionFetch::on_series(
@@ -174,13 +174,11 @@ void SelectionFetch::start_data(const core::ProviderRequest& request,
                        this->on_data<Value>(std::move(result));
                      });
   };
+  // Each request goes to the one provider that serves its type.
   std::visit(
-      core::Overloaded{
-          [&](const core::coops::Request& r) {
-            fetch_from(providers_.coops, r);
-          },
-          [&](const core::usgs::Request& r) { fetch_from(providers_.usgs, r); },
-          [&](const core::ndbc::StdMet& r) { fetch_from(providers_.ndbc, r); }},
+      [&](const auto& r) {
+        fetch_from(providers::provider_for(providers_, r), r);
+      },
       request);
 }
 

@@ -193,22 +193,22 @@ struct AppStateRig {
         fake{mov::test::providers::fake_network(
             std::move(script),
             mov::providers::NetworkOptions{.clock_start = now})},
-        state{std::make_unique<mov::app::AppState>(mov::app::AppStateServices{
-            .clock = time,
-            .timer_source = time,
-            .zones = zones,
-            .settings_report = report,
-            .settings_store = settings,
-            .settings_writer = writer,
-            .catalogs = store,
-            .map_cache_dir = map_cache_dir,
-            .tile_cache_clearer = clearer,
-            .network = *fake.network,
-            .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
-            .usgs_key_step = std::move(key_step),
-            .update_check = update_check,
-            .secrets = secrets,
-            .netcdf = netcdf})} {}
+        state{std::make_unique<mov::app::AppState>(
+            mov::app::AppStateServices{.clock = time,
+                                       .timer_source = time,
+                                       .zones = zones,
+                                       .settings_report = report,
+                                       .settings_store = settings,
+                                       .settings_writer = writer,
+                                       .catalogs = store,
+                                       .map_cache_dir = map_cache_dir,
+                                       .tile_cache_clearer = clearer,
+                                       .network = *fake.network,
+                                       .providers = {coops, usgs, ndbc},
+                                       .usgs_key_step = std::move(key_step),
+                                       .update_check = update_check,
+                                       .secrets = secrets,
+                                       .netcdf = netcdf})} {}
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;

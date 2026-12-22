@@ -9,10 +9,13 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/type_visibility.hpp"
 
 /// The Data tab's "Observation networks" (docs/gui-design.md sections 5.2
 /// and 6.6): one row per catalog provider with a switch for all its types,
@@ -26,34 +29,49 @@ struct NetworkInfo {
   std::string_view label;
 };
 
-/// The catalog providers, in the order the Data tab lists them.
+/// The catalog providers, in the order the Data tab lists them: row n is
+/// io::CatalogProviders' entry n (checked below), so a new provider is one
+/// more entry there and one more row here.
 inline constexpr std::array network_table{
     NetworkInfo{.source = core::DataSource::noaa_coops, .label = "NOAA CO-OPS"},
     NetworkInfo{.source = core::DataSource::usgs, .label = "USGS"},
     NetworkInfo{.source = core::DataSource::ndbc, .label = "NDBC"},
 };
 
+/// A catalog provider's place in network_table and io::CatalogProviders:
+/// what per-provider state in app (a layer, a refresh, a load report) is
+/// indexed by.
+template <io::CatalogProvider P>
+inline constexpr std::size_t network_of =
+    core::index_of_type<io::CatalogProviders, P>;
+
 namespace detail {
 
-template <io::CatalogProvider P>
-[[nodiscard]] consteval std::size_t find_network() {
-  const auto found =
-      std::ranges::find(network_table, P::source, &NetworkInfo::source);
-  return static_cast<std::size_t>(found - network_table.begin());
+[[nodiscard]] constexpr bool network_table_follows_catalog_providers() {
+  bool same = network_table.size() == io::CatalogProviders::size;
+  core::for_each_type(io::CatalogProviders{}, [&same]<class P>() {
+    same = same and network_of<P> < network_table.size() and
+           network_table[network_of<P>].source == P::source;
+  });
+  return same;
 }
+static_assert(network_table_follows_catalog_providers(),
+              "network_table has a row per io::CatalogProviders entry, in "
+              "its order");
 
 }  // namespace detail
 
-/// A catalog provider's place in network_table: what per-provider state in
-/// app (a layer, a refresh, a load report) is indexed by.
-template <io::CatalogProvider P>
-inline constexpr std::size_t network_of = detail::find_network<P>();
-
-static_assert(network_of<core::provider::Coops> == 0 and
-                  network_of<core::provider::Usgs> == 1 and
-                  network_of<core::provider::Ndbc> == 2 and
-                  network_table.size() == 3,
-              "every catalog provider is in network_table, in this order");
+/// The place of `source` in network_table; nullopt for a source that is no
+/// catalog provider (a model, a project file).
+[[nodiscard]] constexpr std::optional<std::size_t> network_index(
+    core::DataSource source) noexcept {
+  const auto found =
+      std::ranges::find(network_table, source, &NetworkInfo::source);
+  if (found == network_table.end()) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(found - network_table.begin());
+}
 
 /// A catalog provider's name as the Data tab, the toasts and the log show
 /// it.
@@ -65,32 +83,12 @@ inline constexpr std::string_view network_label =
 /// network_table's order.
 template <class F>
 constexpr void for_each_catalog_provider(F&& f) {
-  f.template operator()<core::provider::Coops>();
-  f.template operator()<core::provider::Usgs>();
-  f.template operator()<core::provider::Ndbc>();
+  core::for_each_type(io::CatalogProviders{}, std::forward<F>(f));
 }
 
-/// A station type's name as its Data tab row shows it (the table of
-/// section 5.2).
+/// A station type's name as its Data tab row shows it (station_type_views).
 [[nodiscard]] constexpr std::string_view label(core::StationType t) noexcept {
-  // No default label: a new type does not compile until it is given one.
-  switch (t) {
-    case core::StationType::coops_water_level:
-      return "Water level";
-    case core::StationType::coops_met:
-      return "Meteorological";
-    case core::StationType::coops_air_gap:
-      return "Air gap";
-    case core::StationType::coops_predictions:
-      return "Tide predictions";
-    case core::StationType::usgs_stream:
-      return "Stream gauges";
-    case core::StationType::ndbc_buoy:
-      return "Buoys";
-    case core::StationType::ndbc_fixed:
-      break;
-  }
-  return "Fixed stations";
+  return view_of(t).label;
 }
 
 /// One row: a provider's (`type` empty) or one of its types'. `network` is

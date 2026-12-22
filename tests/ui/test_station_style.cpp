@@ -9,6 +9,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -19,8 +20,10 @@
 #include <utility>
 
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
 #include "mov/ui/map/station_style.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
 
@@ -136,34 +139,51 @@ TEST_CASE("a layer's filter matches its shown types", "[station-style]") {
                                types_of({QStringLiteral("predictions")})));
 }
 
+namespace {
+
+/// A catalog layer's number for StationStyle's QML methods: its row.
+[[nodiscard]] int row_of(mov::view::CatalogLayer layer) {
+  return static_cast<int>(layer);
+}
+
+/// A provider's number for StationStyle's QML methods: its network.
+[[nodiscard]] int network_of(mov::core::DataSource source) {
+  return static_cast<int>(mov::view::network_index(source).value());
+}
+
+}  // namespace
+
 TEST_CASE("StationStyle gives each layer its expressions for QML",
           "[station-style]") {
+  using mov::view::CatalogLayer;
   const StationStyle style;
   CHECK(StationStyle::glyphMinZoom() == mov::ui::glyph_min_zoom.value());
   CHECK(StationStyle::glyphPixelSize() == mov::ui::glyph_pixel_size.value());
+  const int usgs = row_of(CatalogLayer::usgs);
+  const int ndbc = row_of(CatalogLayer::ndbc);
+  const int predictions = row_of(CatalogLayer::coops_predictions);
 
   SECTION("filter is the layer's, as a variant list") {
-    const QVariantList filter =
-        style.filter(StationStyle::Layer::Usgs, {QStringLiteral("stream")});
+    const QVariantList filter = style.filter(usgs, {QStringLiteral("stream")});
     CHECK(QJsonArray::fromVariantList(filter) ==
-          mov::ui::layer_filter(mov::view::CatalogLayer::usgs,
+          mov::ui::layer_filter(CatalogLayer::usgs,
                                 mov::ui::types_of({QStringLiteral("stream")})));
   }
 
   SECTION("a circle layer is hidden when none of its types is shown") {
-    const auto layer = GENERATE(
-        StationStyle::Layer::CoopsGauges, StationStyle::Layer::Ndbc,
-        StationStyle::Layer::Usgs, StationStyle::Layer::CoopsPredictions);
-    CHECK(compact(style.circleLayout(layer, every_type)) ==
+    const auto layer =
+        GENERATE(CatalogLayer::coops_gauges, CatalogLayer::ndbc,
+                 CatalogLayer::usgs, CatalogLayer::coops_predictions);
+    CHECK(compact(style.circleLayout(row_of(layer), every_type)) ==
           R"({"visibility":"visible"})");
-    CHECK(compact(style.circleLayout(layer, {})) == R"({"visibility":"none"})");
+    CHECK(compact(style.circleLayout(row_of(layer), {})) ==
+          R"({"visibility":"none"})");
   }
 
   SECTION("a gauge is filled; a prediction is a ring of the fill color") {
     const QColor fill{0x12, 0xab, 0x34};
     const QColor stroke{Qt::white};
-    const QJsonObject gauge =
-        style.circlePaint(StationStyle::Layer::Ndbc, fill, stroke);
+    const QJsonObject gauge = style.circlePaint(ndbc, fill, stroke);
     CHECK(gauge["circle-color"].toString() == "rgba(18, 171, 52, 1)");
     CHECK(gauge["circle-stroke-color"].toString() == "rgba(255, 255, 255, 1)");
     CHECK(gauge["circle-radius"].toArray() ==
@@ -173,8 +193,7 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
           R"(["case",["==",["get","active"],false],0.45,1])");
     CHECK(gauge["circle-stroke-opacity"] == gauge["circle-opacity"]);
 
-    const QJsonObject ring =
-        style.circlePaint(StationStyle::Layer::CoopsPredictions, fill, stroke);
+    const QJsonObject ring = style.circlePaint(predictions, fill, stroke);
     CHECK(ring["circle-color"].toString() == "rgba(0, 0, 0, 0)");
     CHECK(ring["circle-stroke-color"].toString() == "rgba(18, 171, 52, 1)");
     CHECK(ring["circle-radius"].toArray() ==
@@ -182,36 +201,34 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
   }
 
   SECTION("the style ids are style_ids'") {
-    using mov::view::CatalogLayer;
-    CHECK(style.layerId(StationStyle::Layer::CoopsGauges) == "coops-gauges");
-    CHECK(style.glyphLayerId(StationStyle::Layer::CoopsGauges) ==
-          "coops-gauges-glyph");
-    CHECK(style.sourceId(StationStyle::Layer::CoopsPredictions) == "coops");
-    CHECK(style.layerId(StationStyle::Layer::CoopsPredictions) ==
-          "coops-predictions");
-    CHECK(style.glyphLayerId(StationStyle::Layer::CoopsPredictions).isEmpty());
-    CHECK(style.glyphName(StationStyle::Layer::CoopsPredictions).isEmpty());
-    const auto layer = GENERATE(
-        StationStyle::Layer::CoopsGauges, StationStyle::Layer::Ndbc,
-        StationStyle::Layer::Usgs, StationStyle::Layer::CoopsPredictions);
-    const auto ids = mov::ui::style_ids(mov::ui::to_catalog_layer(layer));
-    CHECK(style.layerId(layer).toStdString() == ids.circle);
-    CHECK(style.glyphLayerId(layer).toStdString() == ids.glyph);
-    CHECK(style.sourceId(layer).toStdString() == ids.source);
-    CHECK(style.glyphName(layer).toStdString() == ids.glyph_name);
+    const auto layer =
+        GENERATE(CatalogLayer::coops_gauges, CatalogLayer::ndbc,
+                 CatalogLayer::usgs, CatalogLayer::coops_predictions);
+    const auto ids = mov::ui::style_ids(layer);
+    CHECK(style.layerId(row_of(layer)).toStdString() == ids.circle);
+    CHECK(style.glyphLayerId(row_of(layer)).toStdString() == ids.glyph);
+    const int network = style.layerSource(row_of(layer));
+    CHECK(network == network_of(mov::view::info(layer).source));
+    CHECK(style.sourceId(network).toStdString() == ids.source);
   }
 
-  SECTION("each gauge layer has its glyph; predictions have none") {
-    CHECK(style.glyphImage(StationStyle::Layer::CoopsGauges) == "glyph-coops");
-    CHECK(style.glyphImage(StationStyle::Layer::Ndbc) == "glyph-ndbc");
-    CHECK(style.glyphImage(StationStyle::Layer::Usgs) == "glyph-usgs");
-    CHECK(style.glyphImage(StationStyle::Layer::CoopsPredictions).isEmpty());
+  SECTION("each provider's ids come from its token") {
+    const auto source =
+        GENERATE(mov::core::DataSource::noaa_coops, mov::core::DataSource::usgs,
+                 mov::core::DataSource::ndbc);
+    const int network = network_of(source);
+    const auto ids = mov::ui::style_ids(source);
+    CHECK(style.sourceId(network).toStdString() == ids.source);
+    CHECK(style.glyphName(network).toStdString() == ids.glyph_name);
+    CHECK(style.glyphImage(network).toStdString() == ids.glyph_image);
+    CHECK(style.sourceToken(network).toStdString() ==
+          mov::core::to_token(source));
   }
 
   SECTION("a glyph is shown at 1 / ratio of its sprite") {
     const double ratio = GENERATE(1.0, 2.0);
-    const QJsonObject layout = style.glyphLayout(
-        StationStyle::Layer::Usgs, {QStringLiteral("stream")}, ratio);
+    const QJsonObject layout =
+        style.glyphLayout(usgs, {QStringLiteral("stream")}, ratio);
     CHECK(layout["icon-image"].toString() == "glyph-usgs");
     const QJsonArray size = layout["icon-size"].toArray();
     REQUIRE(size.size() == 7);
@@ -224,32 +241,97 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
     CHECK(layout["icon-allow-overlap"].toBool());
     CHECK(layout["icon-ignore-placement"].toBool());
     CHECK(layout["visibility"].toString() == "visible");
-    CHECK(style.glyphLayout(StationStyle::Layer::Usgs, {}, ratio)["visibility"]
-              .toString() == "none");
+    CHECK(style.glyphLayout(usgs, {}, ratio)["visibility"].toString() ==
+          "none");
+    CHECK(style
+              .glyphLayout(row_of(CatalogLayer::coops_gauges), every_type,
+                           ratio)["icon-image"]
+              .toString() == "glyph-noaa_coops");
   }
 
   SECTION("a ratio that is not positive counts as 1") {
-    CHECK(style.glyphLayout(StationStyle::Layer::Ndbc, every_type, 0.0) ==
-          style.glyphLayout(StationStyle::Layer::Ndbc, every_type, 1.0));
+    CHECK(style.glyphLayout(ndbc, every_type, 0.0) ==
+          style.glyphLayout(ndbc, every_type, 1.0));
   }
 
   SECTION("the glyph fades with its marker") {
     CHECK(compact(style.glyphPaint()) ==
           R"({"icon-opacity":["case",["==",["get","active"],false],0.45,1]})");
   }
+
+  SECTION("a number with no row gives nothing") {
+    const int layer =
+        GENERATE(-1, static_cast<int>(mov::view::catalog_layer_table.size()));
+    CHECK(style.layerSource(layer) == -1);
+    CHECK(style.layerId(layer).isEmpty());
+    CHECK(style.glyphLayerId(layer).isEmpty());
+    CHECK(compact(QJsonArray::fromVariantList(
+              style.filter(layer, every_type))) == R"(["any"])");
+    CHECK(compact(style.circleLayout(layer, every_type)) ==
+          R"({"visibility":"none"})");
+    CHECK(style.circlePaint(layer, Qt::red, Qt::white).isEmpty());
+    CHECK(style.glyphLayout(layer, every_type, 1.0).isEmpty());
+    const int network =
+        GENERATE(-1, static_cast<int>(mov::view::network_table.size()));
+    CHECK(style.sourceId(network).isEmpty());
+    CHECK(style.glyphName(network).isEmpty());
+    CHECK(style.glyphImage(network).isEmpty());
+    CHECK(style.sourceToken(network).isEmpty());
+  }
 }
 
-TEST_CASE("StationStyle's layers are view's catalog layers",
+TEST_CASE("the style's catalog parameters come from view's tables",
           "[station-style]") {
   using mov::view::CatalogLayer;
-  CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::CoopsGauges) ==
-        CatalogLayer::coops_gauges);
-  CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::Ndbc) ==
-        CatalogLayer::ndbc);
-  CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::Usgs) ==
-        CatalogLayer::usgs);
-  CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::CoopsPredictions) ==
-        CatalogLayer::coops_predictions);
+  CHECK(StationStyle::sourceCount() ==
+        static_cast<int>(mov::view::network_table.size()));
+  // Bottom to top: the layer table reversed.
+  CHECK(StationStyle::layersBottomUp() ==
+        QList<int>{row_of(CatalogLayer::coops_predictions),
+                   row_of(CatalogLayer::usgs), row_of(CatalogLayer::ndbc),
+                   row_of(CatalogLayer::coops_gauges)});
+  for (const CatalogLayer layer : mov::view::every_catalog_layer) {
+    CHECK(mov::ui::catalog_layer_at(row_of(layer)) == layer);
+  }
+  CHECK(not mov::ui::catalog_layer_at(-1).has_value());
+  CHECK(not mov::ui::network_source_at(
+                static_cast<int>(mov::view::network_table.size()))
+                .has_value());
+  CHECK(mov::ui::network_source_at(0) == mov::view::network_table[0].source);
+}
+
+TEST_CASE("a layer's style ids are its provider's and its marker's",
+          "[station-style]") {
+  using mov::view::CatalogLayer;
+  CHECK(mov::ui::style_ids(CatalogLayer::coops_gauges) ==
+        mov::ui::LayerStyleIds{.circle = "noaa_coops-gauge",
+                               .glyph = "noaa_coops-gauge-glyph",
+                               .source = "noaa_coops",
+                               .glyph_name = "noaa_coops"});
+  CHECK(mov::ui::style_ids(CatalogLayer::coops_predictions) ==
+        mov::ui::LayerStyleIds{.circle = "noaa_coops-prediction",
+                               .glyph = {},
+                               .source = "noaa_coops",
+                               .glyph_name = {}});
+  CHECK(mov::ui::style_ids(CatalogLayer::usgs) ==
+        mov::ui::LayerStyleIds{.circle = "usgs-gauge",
+                               .glyph = "usgs-gauge-glyph",
+                               .source = "usgs",
+                               .glyph_name = "usgs"});
+  CHECK(mov::ui::style_ids(mov::core::DataSource::ndbc) ==
+        mov::ui::SourceStyleIds{.source = "ndbc",
+                                .glyph_name = "ndbc",
+                                .glyph_image = "glyph-ndbc"});
+  // The source a layer draws is the provider pick reads its payload from
+  // (map_pointer.cpp): both are the layer row's source.
+  for (const CatalogLayer layer : mov::view::every_catalog_layer) {
+    CHECK(mov::ui::style_ids(layer).source ==
+          mov::ui::style_ids(mov::view::info(layer).source).source);
+  }
+  STATIC_REQUIRE(mov::ui::has_glyph(mov::core::DataSource::noaa_coops));
+  STATIC_REQUIRE_FALSE(mov::ui::has_glyph(mov::core::DataSource::user));
+  STATIC_REQUIRE(mov::ui::draws_glyph(CatalogLayer::coops_gauges));
+  STATIC_REQUIRE_FALSE(mov::ui::draws_glyph(CatalogLayer::coops_predictions));
 }
 
 TEST_CASE("a ring sits outside the largest marker", "[station-style]") {
