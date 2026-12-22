@@ -7,6 +7,7 @@
 // application times its dispatches when a benchmark asks
 // (timed_application.hpp).
 
+#include <QLocale>
 #include <catch2/catch_session.hpp>
 
 #include "mov/ui/fonts.hpp"
@@ -14,6 +15,10 @@
 #include "timed_application.hpp"
 
 int main(int argc, char* argv[]) {
+  // Text the tests compare (dates, numbers) follows the default locale; pin
+  // it, or a run on a machine set to another region (macOS uses the user's
+  // region settings) formats "Sept 30" or "0,30" and fails.
+  QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
   mov::ui::select_graphics_api();
   const mov::test::TimedApplication app(argc, argv);
   mov::ui::prepare_process();
