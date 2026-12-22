@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QtCore/QtTypes>
 #include <chrono>
 #include <cstdint>
 
@@ -54,7 +55,7 @@ class UsgsKeySetting : public QObject {
   Q_PROPERTY(QString message READ message NOTIFY changed FINAL)
 
  public:
-  enum class State : std::uint8_t {
+  enum class State : quint8 {
     Unknown,   ///< not read yet, or the keychain has not answered
     Absent,    ///< no key is stored
     Stored,    ///< a key is stored

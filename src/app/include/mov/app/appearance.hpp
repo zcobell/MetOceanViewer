@@ -4,7 +4,7 @@
 #pragma once
 
 #include <QObject>
-#include <cstdint>
+#include <QtCore/QtTypes>
 
 #include "mov/app/settings_store.hpp"
 #include "mov/view/color_scheme.hpp"
@@ -32,7 +32,7 @@ class Appearance : public QObject {
  public:
   /// view::ThemePreference, as QML names it (`Appearance.System`, ...).
   /// Dark stays last: setTheme rejects anything above it.
-  enum class Theme : std::uint8_t { System, Light, Dark };
+  enum class Theme : quint8 { System, Light, Dark };
   Q_ENUM(Theme)
 
   /// Reads and writes the preference through `settings`, which must

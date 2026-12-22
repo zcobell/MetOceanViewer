@@ -10,6 +10,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QtCore/QtTypes>
 #include <algorithm>
 #include <cstdint>
 #include <string_view>
@@ -240,10 +241,10 @@ class StationStyle : public QObject {
 
  public:
   /// view::CatalogLayer, as QML names it (`StationStyle.Usgs`).
-  enum class Layer : std::uint8_t { CoopsGauges, Ndbc, Usgs, CoopsPredictions };
+  enum class Layer : quint8 { CoopsGauges, Ndbc, Usgs, CoopsPredictions };
   Q_ENUM(Layer)
   /// ui::Ring, as QML names it (`StationStyle.SelectionRing`).
-  enum class RingLayer : std::uint8_t { HoverRing, SelectionRing };
+  enum class RingLayer : quint8 { HoverRing, SelectionRing };
   Q_ENUM(RingLayer)
 
   explicit StationStyle(QObject* parent = nullptr);

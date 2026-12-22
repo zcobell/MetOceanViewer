@@ -695,11 +695,16 @@ TEST_CASE("hostile: data over (time, station) in a v5 file",
 TEST_CASE("hostile: 5000 data variables", "[io][station_nc][hostile]") {
   CfSpec spec;
   spec.customize = [](Cdf& f, int station, int sample) {
+    // Every definition first, then every value: alternating them leaves and
+    // re-enters define mode 5000 times, each nc_enddef walking every
+    // variable so far (quadratic: over a minute under ASan).
     const std::vector<double> values(12, 1.0);
+    const auto name = [](int i) { return "v" + std::to_string(i); };
     for (int i = 0; i < 5000; ++i) {
-      const std::string name = "v" + std::to_string(i);
-      f.var(name, NC_DOUBLE, {station, sample});
-      f.put(name, values);
+      f.var(name(i), NC_DOUBLE, {station, sample});
+    }
+    for (int i = 0; i < 5000; ++i) {
+      f.put(name(i), values);
     }
   };
   const FixtureFile file{spec};

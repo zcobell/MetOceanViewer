@@ -10,9 +10,9 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <QtCore/QtTypes>
 #include <array>
 #include <cstddef>
-#include <cstdint>
 #include <optional>
 #include <string>
 #include <unordered_set>
@@ -47,7 +47,7 @@ class StationListModel : public QAbstractListModel {
  public:
   /// A row's part of the list, in the list's order; QML reads it as
   /// `StationListModel.Favorites` and so on.
-  enum class Section : std::uint8_t { Favorites, Results, Recents };
+  enum class Section : quint8 { Favorites, Results, Recents };
   Q_ENUM(Section)
 
   enum Role : int {
