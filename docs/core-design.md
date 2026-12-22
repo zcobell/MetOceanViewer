@@ -1644,6 +1644,13 @@ needed outside 0000–9999. Cells with `,`, **`;`** (the field separator of deci
 locales), `"`, CR or LF are quoted; the `'` guard covers id, name, quantity, unit and
 datum. `write_csv` streams in 64 KiB chunks; `format_csv` moves the buffer out.
 
+Several tables go into one file through the overloads over
+`std::span<const core::StationTable>`: the header once, then each table's rows in order. A
+compare export uses them for its one table per export column key
+(`docs/chart-design.md` §6.4); every row names its own quantity, unit and datum, so two
+stations of one quantity against different datums read back apart. The single-table
+functions are these over one table.
+
 Daily values (decision 34) have overloads over `std::span<const DailyAtStation>`: the time
 column is `date` (`YYYY-MM-DD`, the station's local calendar day, years as `time_utc`'s), in
 place of `time_utc`, so a reader cannot take a day for a UTC instant; `statistic` (the USGS

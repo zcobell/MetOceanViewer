@@ -13,7 +13,9 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -37,11 +39,13 @@ using Writer =
     std::function<Written(const std::filesystem::path&,
                           const mov::core::StationTable&, const StopToken&)>;
 
-/// Two stations of 4000 rows: every text format is several 64 KiB chunks.
-mov::core::StationTable large_table() {
-  std::string text =
+/// Two stations of 4000 rows against `datum`: every text format is several
+/// 64 KiB chunks.
+mov::core::StationTable large_table(std::string_view datum = "MSL") {
+  std::string text = std::format(
       "% IMEDS generic format\n% year month day hour min sec value\n"
-      "MetOceanViewer    UTC    MSL    m\n";
+      "MetOceanViewer    UTC    {}    m\n",
+      datum);
   for (int s = 0; s < 2; ++s) {
     text += std::format("S{}    30.0    -90.0\n", s);
     for (int r = 0; r < 4000; ++r) {
@@ -69,6 +73,16 @@ std::vector<NamedWriter> writers() {
       {.name = "out.csv",
        .write = [](const auto& p, const auto& t,
                    const auto& s) { return mov::io::write_csv(p, t, s); }},
+      {.name = "tables.csv",
+       .write =
+           [](const auto& p, const auto& t, const auto& s) {
+             // Several tables in one file (a compare export): the
+             // stations again against another datum.
+             const std::vector<mov::core::StationTable> tables{
+                 t, large_table("MLLW")};
+             return mov::io::write_csv(
+                 p, std::span<const mov::core::StationTable>{tables}, s);
+           }},
       {.name = "out.imeds",
        .write =
            [](const auto& p, const auto& t, const auto& s) {
