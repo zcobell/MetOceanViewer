@@ -17,7 +17,9 @@
 #include <QImageReader>
 #include <QImageWriter>
 #include <QPainter>
+#include <QPoint>
 #include <QPointF>
+#include <QRect>
 #include <QRectF>
 #include <QSaveFile>
 #include <QSize>
@@ -28,6 +30,49 @@
 #include <expected>
 
 namespace mov::ui {
+
+namespace {
+
+/// The device pixels of `image` with any opacity; empty when none has.
+[[nodiscard]] QRect ink_of(const QImage& image) {
+  int left = image.width();
+  int right = -1;
+  int top = image.height();
+  int bottom = -1;
+  for (int y = 0; y < image.height(); ++y) {
+    for (int x = 0; x < image.width(); ++x) {
+      if (qAlpha(image.pixel(x, y)) > 0) {
+        left = std::min(left, x);
+        right = std::max(right, x);
+        top = std::min(top, y);
+        bottom = std::max(bottom, y);
+      }
+    }
+  }
+  return right < left ? QRect{}
+                      : QRect{QPoint{left, top}, QPoint{right, bottom}};
+}
+
+/// `spec`'s glyph in `font`, drawn on a transparent image of `side` device
+/// pixels with its text origin at `origin` (logical pixels).
+[[nodiscard]] QImage drawn(const GlyphSpec& spec, const QFont& font, int side,
+                           QPointF origin) {
+  QImage image{side, side, QImage::Format_ARGB32_Premultiplied};
+  if (image.isNull()) {
+    return {};
+  }
+  image.setDevicePixelRatio(spec.device_pixel_ratio);
+  image.fill(Qt::transparent);
+  QPainter painter{&image};
+  painter.setRenderHint(QPainter::Antialiasing);
+  painter.setRenderHint(QPainter::TextAntialiasing);
+  painter.setFont(font);
+  painter.setPen(spec.color);
+  painter.drawText(origin, spec.glyph);
+  return image;
+}
+
+}  // namespace
 
 QImage render_glyph(const GlyphSpec& spec) {
   const auto positive = [](double x) { return std::isfinite(x) and x > 0; };
@@ -40,12 +85,6 @@ QImage render_glyph(const GlyphSpec& spec) {
     return {};
   }
   const int side = static_cast<int>(device_side);
-  QImage image{side, side, QImage::Format_ARGB32_Premultiplied};
-  if (image.isNull()) {
-    return {};
-  }
-  image.setDevicePixelRatio(spec.device_pixel_ratio);
-  image.fill(Qt::transparent);
 
   QFont font{spec.font_family};
   font.setPixelSize(static_cast<int>(std::lround(spec.pixel_size)));
@@ -56,22 +95,37 @@ QImage render_glyph(const GlyphSpec& spec) {
   font.setVariableAxis(QFont::Tag{"opsz"},
                        static_cast<float>(std::max(opsz_min, spec.pixel_size)));
   // Centred on the glyph's ink, not its advance and line box, which an icon
-  // font does not fill evenly.
+  // font does not fill evenly. The font's tight bounds place it first; the
+  // ink as drawn then corrects that, as the bounds are the default
+  // instance's on some platforms (CoreText: the ink stood two device
+  // pixels off centre on macOS) and ignore the rasterizer's rounding.
   const QFontMetricsF metrics{font};
-  const QRectF ink = metrics.tightBoundingRect(spec.glyph);
+  const QRectF bounds = metrics.tightBoundingRect(spec.glyph);
   // The centre of the image in logical px: side / ratio, which ceil() may
   // make a little more than pixel_size.
   const double logical_side = side / spec.device_pixel_ratio;
   const QPointF centre{logical_side / 2, logical_side / 2};
-  const QPointF origin = centre - ink.center();
+  const QPointF origin = centre - bounds.center();
 
-  QPainter painter{&image};
-  painter.setRenderHint(QPainter::Antialiasing);
-  painter.setRenderHint(QPainter::TextAntialiasing);
-  painter.setFont(font);
-  painter.setPen(spec.color);
-  painter.drawText(origin, spec.glyph);
-  return image;
+  // A trial on twice the side, the glyph in its middle, so ink the bounds
+  // misplace is not cut off.
+  const QPointF margin{logical_side / 2, logical_side / 2};
+  const QImage trial = drawn(spec, font, 2 * side, origin + margin);
+  if (trial.isNull()) {
+    return {};
+  }
+  const QRect ink = ink_of(trial);
+  if (ink.isNull()) {
+    return drawn(spec, font, side, origin);
+  }
+  // Where the ink's centre is, against the trial's centre (side device px).
+  const QPointF ink_centre{(ink.left() + ink.right() + 1) / 2.0,
+                           (ink.top() + ink.bottom() + 1) / 2.0};
+  const QPointF off_centre =
+      (QPointF{static_cast<double>(side), static_cast<double>(side)} -
+       ink_centre) /
+      spec.device_pixel_ratio;
+  return drawn(spec, font, side, origin + off_centre);
 }
 
 QString sprite_file_name(const QImage& image, const QString& stem) {
