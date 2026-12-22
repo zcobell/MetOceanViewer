@@ -151,7 +151,9 @@ namespace {
 [[nodiscard]] int network_of(mov::core::DataSource source) {
   const std::optional<std::size_t> index = mov::view::network_index(source);
   REQUIRE(index.has_value());
-  return static_cast<int>(*index);
+  // -1 is no network: StationStyle's methods refuse it, so the checks fail.
+  return index.transform([](std::size_t i) { return static_cast<int>(i); })
+      .value_or(-1);
 }
 
 }  // namespace
