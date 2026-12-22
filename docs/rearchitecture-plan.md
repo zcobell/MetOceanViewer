@@ -940,6 +940,17 @@ style A). The mockups are not in the repository.
      behave; the house controls (Button, IconButton, Toggle, Chip, CheckBox) set
      `focusPolicy: Qt.StrongFocus` instead, so the control checklist (gui-design §6.4) and
      `FocusReturn` hold the same on every platform.
+107. **The file chooser is Qt's `QtQuick.Dialogs` FileDialog (decided 2026-12-21, G13).**
+     Native on macOS and Windows, Qt's own fallback on Linux; no house file browser.
+108. **Project stations are rings in the project's color, drawn over the catalog markers
+     (decided 2026-12-21, G13),** so a user's own stations are never hidden under the
+     catalogs.
+109. **Search has a "Projects" chip (decided 2026-12-21, G13).** It filters to project
+     stations; "All" includes them too. Projects are one more source in the chip table
+     (decision 105), not a special case of "All".
+110. **A slow silent add shows progress in a toast (decided 2026-12-21, G13).** After about
+     a second, a toast shows "Reading N files…" with progress and Cancel; it becomes the
+     done toast of decision 55.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
