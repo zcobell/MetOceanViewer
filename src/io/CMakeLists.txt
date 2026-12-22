@@ -113,6 +113,10 @@ target_sources(
     PRIVATE csv_export.cpp imeds.cpp imeds_write.cpp normalize.cpp station_names.cpp
 )
 
+# Stations' series as one table for the export writers (assemble), shared by
+# the CLI's fetch and the app's export.
+target_sources(mov_io PRIVATE series_table.cpp)
+
 # ADCIRC netCDF station output and D-Flow FM history files, and what the
 # netCDF readers share (model_netcdf).
 target_sources(mov_io PRIVATE adcirc_netcdf.cpp adcirc_schema.cpp dflow.cpp model_netcdf.cpp)

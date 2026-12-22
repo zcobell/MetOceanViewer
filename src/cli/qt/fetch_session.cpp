@@ -50,6 +50,7 @@
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/io/series_table.hpp"
 #include "mov/io/text_file.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/data_providers.hpp"
@@ -97,7 +98,7 @@ struct RequestCount {
 };
 
 /// One station's data, as the output takes it.
-using Payload = std::variant<StationColumns, io::DailyAtStation>;
+using Payload = std::variant<io::StationColumns, io::DailyAtStation>;
 
 struct StationDone {
   StationOutcome outcome;
@@ -122,13 +123,14 @@ std::optional<core::usgs::Sublocation> sublocation_of(const UsgsFetch& f) {
 
 Payload payload_of(core::FileStation station, providers::CoopsValue value,
                    const CoopsFetch& f) {
-  return StationColumns{.station = std::move(station),
-                        .columns = columns_of(std::move(value.data), f.choice)};
+  return io::StationColumns{
+      .station = std::move(station),
+      .columns = columns_of(std::move(value.data), f.choice)};
 }
 
 Payload payload_of(core::FileStation station, providers::NdbcValue value,
                    const NdbcFetch& f) {
-  return StationColumns{
+  return io::StationColumns{
       .station = std::move(station),
       .columns = columns_of(std::move(value.data), f.columns)};
 }
@@ -138,9 +140,9 @@ Payload payload_of(core::FileStation station, providers::UsgsValue value,
   return std::visit(
       core::Overloaded{
           [&](std::vector<core::TimeSeries>&& columns) -> Payload {
-            return StationColumns{.station = std::move(station),
-                                  .columns = std::move(columns),
-                                  .sublocation = sublocation_of(f)};
+            return io::StationColumns{.station = std::move(station),
+                                      .columns = std::move(columns),
+                                      .sublocation = sublocation_of(f)};
           },
           [&](core::DailySeries&& d) -> Payload {
             return io::DailyAtStation{.station = std::move(station),
@@ -153,35 +155,12 @@ Payload payload_of(core::FileStation station, providers::UsgsValue value,
 bool has_data(const Payload& payload) {
   return std::visit(
       core::Overloaded{
-          [](const StationColumns& c) { return has_samples(c.columns); },
+          [](const io::StationColumns& c) { return has_samples(c.columns); },
           [](const io::DailyAtStation& d) { return not d.data.empty(); }},
       payload);
 }
 
 // ---- the output -------------------------------------------------------------
-
-Diagnostic assemble_problem(const AssembleError& error) {
-  return std::visit(
-      core::Overloaded{
-          [](const UnitConflict& c) {
-            return Diagnostic{
-                .severity = Severity::error,
-                .code = "unit_conflict",
-                .message = std::format(
-                    "station {}: its {} is in a unit that does not convert to "
-                    "the unit of the stations before it",
-                    c.station.view(), core::token(c.quantity)),
-                .subject = std::string{c.station.view()}};
-          },
-          [](const core::TableError&) {
-            return Diagnostic{.severity = Severity::error,
-                              .code = "table",
-                              .message =
-                                  "the stations' series do not make one "
-                                  "table (an internal error)"};
-          }},
-      error);
-}
 
 /// One station's data in `units` (decision 42), or every series refused.
 std::expected<Payload, Problems> in_units(Payload payload,
@@ -191,13 +170,14 @@ std::expected<Payload, Problems> in_units(Payload payload,
           Station&& station) -> std::expected<Payload, Problems> {
         std::vector<std::remove_cvref_t<Station>> one;
         one.push_back(std::forward<Station>(station));
-        return in_system(std::move(one), units)
+        return io::in_system(std::move(one), units)
             .transform([](auto converted) {
               return Payload{std::move(converted.front())};
             })
-            .transform_error([&](const std::vector<UnitRefused>& refused) {
+            .transform_error([&](const std::vector<io::UnitRefused>& refused) {
               return core::to_vector(
-                  refused | std::views::transform([&](const UnitRefused& r) {
+                  refused |
+                  std::views::transform([&](const io::UnitRefused& r) {
                     return describe(r, units);
                   }));
             });
@@ -222,9 +202,10 @@ std::expected<SeriesData, Diagnostic> series_data(
   if (daily) {
     return SeriesData{alternatives<io::DailyAtStation>(std::move(payloads))};
   }
-  auto table = assemble(alternatives<StationColumns>(std::move(payloads)));
+  auto table =
+      io::assemble(alternatives<io::StationColumns>(std::move(payloads)));
   if (not table) {
-    return std::unexpected{assemble_problem(table.error())};
+    return std::unexpected{describe(table.error())};
   }
   return SeriesData{*std::move(table)};
 }
