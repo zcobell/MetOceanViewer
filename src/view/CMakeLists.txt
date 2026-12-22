@@ -17,6 +17,7 @@ mov_add_module(
         in_view.cpp
         map_description.cpp
         pick.cpp
+        plot_series.cpp
         project_payload.cpp
         query_state.cpp
         saved_station.cpp

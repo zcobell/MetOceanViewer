@@ -19,6 +19,7 @@ mov_add_test(
         test_in_view.cpp
         test_map_description.cpp
         test_pick.cpp
+        test_plot_series.cpp
         test_project_payload.cpp
         test_query_state.cpp
         test_saved_station.cpp
@@ -40,6 +41,7 @@ mov_add_test(
         test_marker_constexpr.cpp
         test_network_rows_constexpr.cpp
         test_palette_constexpr.cpp
+        test_plot_series_constexpr.cpp
         test_query_menus_constexpr.cpp
         test_range_preset_constexpr.cpp
         test_station_layer_constexpr.cpp
