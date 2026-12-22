@@ -847,8 +847,7 @@ TEST_CASE("A project's stations are drawn in its palette color",
   // msl_small.imeds.
   using ProjectRole = mov::app::ProjectLayerListModel::Role;
   const auto name_of = [&](int row) {
-    return projects.data(projects.index(row), ProjectRole::NameRole)
-        .toString();
+    return projects.data(projects.index(row), ProjectRole::NameRole).toString();
   };
   projects.remove(name_of(0) == QStringLiteral("msl_small.imeds") ? 1 : 0);
   REQUIRE(name_of(0) == QStringLiteral("msl_small.imeds"));
