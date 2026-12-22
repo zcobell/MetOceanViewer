@@ -232,7 +232,8 @@ core::TimeSeries random_series(std::mt19937_64& rng) {
 TEST_CASE("an empty series has no samples, runs or step",
           "[view][plot_series]") {
   const view::PlotSeries p = view::PlotSeries::make(core::TimeSeries{});
-  CHECK(p == view::PlotSeries{});
+  const view::PlotSeries default_constructed;
+  CHECK(p == default_constructed);
   CHECK(p.empty());
   CHECK(p.times().empty());
   CHECK(p.values().empty());
@@ -243,8 +244,7 @@ TEST_CASE("an empty series has no samples, runs or step",
   CHECK_FALSE(p.runs().next_gap_at_least(0, 1ms));
 }
 
-TEST_CASE("one sample is one run of one, with no step",
-          "[view][plot_series]") {
+TEST_CASE("one sample is one run of one, with no step", "[view][plot_series]") {
   const view::PlotSeries p = view::PlotSeries::make(every(1h, {val(2.5)}));
   CHECK(p.size() == 1);
   CHECK(p.values()[0] == 2.5);
@@ -258,24 +258,23 @@ TEST_CASE("one sample is one run of one, with no step",
 
 TEST_CASE("an all-Missing or all-Dry series packs to nothing",
           "[view][plot_series]") {
-  const auto all_missing =
-      view::PlotSeries::make(every(6min, std::vector<core::Sample>(10, missing)));
+  const auto all_missing = view::PlotSeries::make(
+      every(6min, std::vector<core::Sample>(10, missing)));
   CHECK(all_missing.empty());
   CHECK(all_missing.runs().empty());
   CHECK_FALSE(all_missing.step());
   const auto all_dry =
       view::PlotSeries::make(every(6min, std::vector<core::Sample>(10, dry)));
-  CHECK(all_dry == view::PlotSeries{});
+  CHECK(all_dry == all_missing);
   // One value among Missing samples: one run, still no step.
   const auto one = view::PlotSeries::make(every(6min, {missing, val(1), dry}));
   CHECK(runs_of(one) == std::vector<Span>{{0, 1}});
   CHECK_FALSE(one.step());
 }
 
-TEST_CASE("packing keeps the value samples in order",
-          "[view][plot_series]") {
-  const auto s = every(10min, {val(1), missing, val(2), dry, dry, val(3),
-                               val(4), missing});
+TEST_CASE("packing keeps the value samples in order", "[view][plot_series]") {
+  const auto s = every(
+      10min, {val(1), missing, val(2), dry, dry, val(3), val(4), missing});
   const view::PlotSeries p = view::PlotSeries::make(s);
   CHECK(std::vector<double>(p.values().begin(), p.values().end()) ==
         std::vector<double>{1, 2, 3, 4});
@@ -291,6 +290,7 @@ TEST_CASE("packing keeps the value samples in order",
 TEST_CASE("alternating Missing gives one run per value",
           "[view][plot_series]") {
   std::vector<core::Sample> samples;
+  samples.reserve(200);
   for (int i = 0; i < 200; ++i) {
     samples.push_back(i % 2 == 0 ? val(static_cast<double>(i)) : missing);
   }
@@ -381,8 +381,8 @@ TEST_CASE("the gap rule near the ends uses the side it has",
     CHECK(p.step() == 24h * 365);
   }
   SECTION("a regular series is one run, its step the cadence") {
-    const auto p =
-        view::PlotSeries::make(every(6min, std::vector<core::Sample>(50, val(0))));
+    const auto p = view::PlotSeries::make(
+        every(6min, std::vector<core::Sample>(50, val(0))));
     CHECK(runs_of(p) == std::vector<Span>{{0, 50}});
     CHECK(p.step() == 6min);
   }
@@ -391,8 +391,8 @@ TEST_CASE("the gap rule near the ends uses the side it has",
 TEST_CASE("equal times cannot reach a PlotSeries", "[view][plot_series]") {
   // The design's "identical times" case: TimeSeries refuses them, so the
   // packed times are strictly increasing by construction.
-  CHECK_FALSE(core::TimeSeries::make({t0, t0}, {val(1), val(2)},
-                                     core::SeriesMeta{}));
+  CHECK_FALSE(
+      core::TimeSeries::make({t0, t0}, {val(1), val(2)}, core::SeriesMeta{}));
 }
 
 TEST_CASE("steps and gaps across the whole time range saturate",
@@ -417,9 +417,9 @@ TEST_CASE("steps and gaps across the whole time range saturate",
 
 TEST_CASE("runs answer by index", "[view][plot_series]") {
   // Runs [0, 2) [2, 3) [3, 6) [6, 7) with gaps 3, 9, 2 steps.
-  const auto s = every(1min, {val(0), val(1), missing, missing, val(2), dry,
-                              dry, dry, dry, dry, dry, dry, dry, val(3), val(4),
-                              val(5), missing, val(6)});
+  const auto s = every(
+      1min, {val(0), val(1), missing, missing, val(2), dry, dry, dry, dry, dry,
+             dry, dry, dry, val(3), val(4), val(5), missing, val(6)});
   const view::PlotSeries p = view::PlotSeries::make(s);
   REQUIRE(runs_of(p) == std::vector<Span>{{0, 2}, {2, 3}, {3, 6}, {6, 7}});
   CHECK(std::vector<std::size_t>(p.runs().ends().begin(),
@@ -509,7 +509,8 @@ TEST_CASE("the gap tree agrees with a linear scan",
       for (const Duration d :
            {Duration{-1}, Duration::zero(), Duration{1}, Duration{50},
             Duration{100}, Duration{150}, Duration{201}, Duration::max()}) {
-        REQUIRE(p.runs().next_gap_at_least(j, d) == linear_next_gap(gaps, j, d));
+        REQUIRE(p.runs().next_gap_at_least(j, d) ==
+                linear_next_gap(gaps, j, d));
       }
       if (j < gaps.size()) {
         const Duration exact = gaps[j];
@@ -538,7 +539,8 @@ TEST_CASE("nearest finds the closest time within the tolerance",
   CHECK_FALSE(view::nearest(std::span<const core::Time>{}, t0, 1h));
 }
 
-TEST_CASE("nearest is exact for times far apart", "[view][plot_series][nearest]") {
+TEST_CASE("nearest is exact for times far apart",
+          "[view][plot_series][nearest]") {
   using Ms = std::chrono::milliseconds;
   const core::Time lowest{Ms{std::numeric_limits<std::int64_t>::min()}};
   const core::Time highest{Ms{std::numeric_limits<std::int64_t>::max()}};

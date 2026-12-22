@@ -39,8 +39,7 @@ Duration step_between(core::Time earlier, core::Time later) noexcept {
 /// The steps between successive times of `times`.
 class Steps {
  public:
-  explicit Steps(std::span<const core::Time> times) noexcept
-      : times_{times} {}
+  explicit Steps(std::span<const core::Time> times) noexcept : times_{times} {}
 
   /// The number of steps: one less than the times, none without times.
   [[nodiscard]] std::size_t size() const noexcept {
@@ -87,11 +86,8 @@ class Steps {
            (*this)[k] > gap_step_factor * *local;
   }
 
-  /// The median of every step; nullopt without one.
-  [[nodiscard]] std::optional<Duration> median() const {
-    if (size() == 0) {
-      return std::nullopt;
-    }
+  /// The median of every step. Precondition: size() > 0.
+  [[nodiscard]] Duration median() const {
     std::vector<Duration> all = core::to_vector(
         std::views::iota(std::size_t{0}, size()) |
         std::views::transform([this](std::size_t k) { return (*this)[k]; }));
@@ -122,9 +118,7 @@ std::vector<Duration> max_tree(std::span<const Duration> gaps) {
 }  // namespace
 
 Runs::Runs(std::vector<std::size_t> ends, std::vector<Duration> gaps)
-    : ends_{std::move(ends)},
-      gaps_{std::move(gaps)},
-      tree_{max_tree(gaps_)} {}
+    : ends_{std::move(ends)}, gaps_{std::move(gaps)}, tree_{max_tree(gaps_)} {}
 
 std::optional<std::size_t> Runs::run_of(std::size_t i) const noexcept {
   if (ends_.empty() or i >= ends_.back()) {
@@ -195,7 +189,8 @@ PlotSeries PlotSeries::make(const core::TimeSeries& s) {
     ends.push_back(out.times_.size());
   }
   out.runs_ = Runs{std::move(ends), std::move(gaps)};
-  out.step_ = value_count >= 2 ? steps.median() : std::nullopt;
+  // Two values are two samples, so there is a step.
+  out.step_ = value_count >= 2 ? std::optional{steps.median()} : std::nullopt;
   return out;
 }
 

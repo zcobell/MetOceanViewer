@@ -51,8 +51,7 @@ TEST_CASE("nearest at compile time", "[view][plot_series][nearest]") {
   STATIC_REQUIRE(not view::nearest(std::span<const core::Time>{}, at(0), 1h));
   constexpr std::array<core::Time, 1> one{at(0)};
   STATIC_REQUIRE(view::nearest(one, at(0), 0ms) == 0);
-  STATIC_REQUIRE(
-      view::nearest(one, at(0), core::Time::duration::max()) == 0);
+  STATIC_REQUIRE(view::nearest(one, at(0), core::Time::duration::max()) == 0);
 }
 
 TEST_CASE("nearest does not overflow between far times",
