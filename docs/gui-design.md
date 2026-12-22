@@ -702,6 +702,28 @@ not registered for QML).
   chain never runs its stage. The tests and the `[stress]` cases
   (`mov_app_selection_fetch_stress`) assert the count stays 0.
 
+**As built (C8, Phase 5).** The fetch itself is `app::StationFetch`
+(`mov/app/station_fetch.hpp`), which knows no `Selection` and no `Query`, so the compare set
+can hold one per member (docs/chart-design.md §6.3). `SelectionFetch` is a thin owner over
+one; its signals, generation, Cancel, Retry and tests are unchanged.
+- `start(EditedRequest, now)` stops the fetch in flight and makes the request; `sent()` is
+  the request last made and its `now`, which `SelectionFetch` compares an edit against.
+- The USGS series go to an `AdoptSeries` sink, `(id, SiteSeries, now) -> EditedRequest`,
+  called synchronously in the series stage at the clock's `now` then. `SelectionFetch`'s
+  sink calls `Query::adopt` and makes the query's request again. A sink that stops or
+  restarts the fetch ends that stage.
+- `stop()` ends the fetch without an outcome; `cancel()` ends it `Cancelled`, even with
+  nothing loading (`SelectionFetch` decides when a cancel applies: also a restart due).
+- The fetch's outcome types (`FetchOutcome`, `FetchGeneration`, `FetchStep`, `RawSeries`)
+  live in its header. A generation belongs to one object: two fetches count from the
+  same start.
+- **It is never destroyed from inside its own signals or its sink**: the stage goes on
+  using the object after it emits. An owner that drops one from there stops it and calls
+  `deleteLater()`. The destructor checks the rule (`qFatal`) and `notifying()` reports it.
+  Its tests (`test_station_fetch.cpp`) drop a fetch from each signal and from the sink, and
+  the `[stress]` cases (`mov_app_station_fetch_stress`) add, restart and drop up to six
+  fetches at random, some from their own signals.
+
 ### 4.4 Display derivation
 
 `Details` derives what the panel shows from `Fetched{raw}`: series in display units, labels,

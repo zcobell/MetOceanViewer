@@ -60,6 +60,7 @@ mov_add_module(
         settings_toasts.cpp
         settings_writer.cpp
         side_panel_state.cpp
+        station_fetch.cpp
         station_layers.cpp
         station_search.cpp
         station_type_list_model.cpp
@@ -94,6 +95,7 @@ mov_add_module(
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
         include/mov/app/side_panel_state.hpp
+        include/mov/app/station_fetch.hpp
         include/mov/app/station_layers.hpp
         include/mov/app/station_search.hpp
         include/mov/app/station_type_list_model.hpp

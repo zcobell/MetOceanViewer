@@ -38,6 +38,7 @@ mov_add_test(
         test_settings.cpp
         test_settings_page.cpp
         test_side_panel_state.cpp
+        test_station_fetch.cpp
         test_station_layers.cpp
         test_station_search.cpp
         test_timer.cpp
@@ -66,7 +67,7 @@ endif()
 # The hidden [stress] cases of the selection's fetch (test_selection_fetch.cpp;
 # docs/gui-design.md §8), as their own test, so they can be repeated alone:
 #   ctest --preset dev-qt -R '^mov_app_selection_fetch_stress$' --repeat until-fail:200
-add_test(NAME mov_app_selection_fetch_stress COMMAND mov_app_tests "[stress]" --warn NoAssertions)
+add_test(NAME mov_app_selection_fetch_stress COMMAND mov_app_tests "[stress][selection_fetch]" --warn NoAssertions)
 set_tests_properties(
     mov_app_selection_fetch_stress
     PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
@@ -74,6 +75,22 @@ set_tests_properties(
 if(WIN32)
     set_property(
         TEST mov_app_selection_fetch_stress
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
+
+# The hidden [stress] cases of one station's fetch (test_station_fetch.cpp):
+# fetches added, restarted and dropped at random, from their own signals too.
+#   ctest --preset dev-qt -R '^mov_app_station_fetch_stress$' --repeat until-fail:200
+add_test(NAME mov_app_station_fetch_stress COMMAND mov_app_tests "[stress][station_fetch]" --warn NoAssertions)
+set_tests_properties(
+    mov_app_station_fetch_stress
+    PROPERTIES LABELS qt TIMEOUT 120 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+)
+if(WIN32)
+    set_property(
+        TEST mov_app_station_fetch_stress
         APPEND
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )
