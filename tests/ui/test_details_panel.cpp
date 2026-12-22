@@ -101,8 +101,12 @@ struct Rig {
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
-  mov::app::Query query{selection, layers, time, zones,
-                        mov::view::DisplayChoice{}};
+  // UTC, not the system zone: the tiles' times are compared as text, and
+  // the system zone is the machine's (UTC in CI, US Central on a desk).
+  mov::app::Query query{
+      selection, layers, time, zones,
+      mov::view::DisplayChoice{
+          .zone = mov::view::DisplayZone{*mov::view::ZoneId::make("UTC")}}};
   mov::app::SelectionFetch fetch{
       selection, query,
       mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
@@ -179,8 +183,9 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
         QAccessible::queryAccessibleInterface(child);
     if (node != nullptr and
         node->text(QAccessible::Name).startsWith(QStringLiteral("Highest"))) {
-      CHECK(node->text(QAccessible::Name)
-                .startsWith(QStringLiteral("Highest, 0.30 m, Sep 30, ")));
+      const QString name = node->text(QAccessible::Name);
+      INFO("name: " << name.toStdString());
+      CHECK(name.startsWith(QStringLiteral("Highest, 0.30 m, Sep 30, ")));
     }
     tiles += child->property("number").isValid() ? 1 : 0;
   }

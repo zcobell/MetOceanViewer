@@ -272,6 +272,16 @@ function(mov_install_app target)
     if(APPLE)
         set_target_properties(${target} ${arg_TOOLS} PROPERTIES INSTALL_RPATH "@executable_path/../Frameworks")
         install(TARGETS ${target} BUNDLE DESTINATION .)
+        # The build tree stages the MapLibre.Location QML module beside the
+        # executable (mov_stage_maplibre_runtime), and installing the bundle
+        # copies it. A package has it in Contents/Resources/qml (the deploy
+        # step), and codesign refuses files that are not code in
+        # Contents/MacOS ("code object is not signed at all"), so the staged
+        # copy is removed from the installed bundle.
+        install(
+            CODE
+                "file(REMOVE_RECURSE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/${MOV_APP_BUNDLE}/Contents/MacOS/MapLibre\")"
+        )
         set(installed_executable "${MOV_APP_BUNDLE}")
         set(tool_dir "${MOV_APP_BUNDLE}/Contents/MacOS")
         if(arg_TOOLS)

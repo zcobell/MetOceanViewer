@@ -951,6 +951,13 @@ style A). The mockups are not in the repository.
 110. **A slow silent add shows progress in a toast (decided 2026-12-21, G13).** After about
      a second, a toast shows "Reading N files…" with progress and Cancel; it becomes the
      done toast of decision 55.
+111. **No Esri basemap (decided 2026-12-21).** Esri's basemap service needs a per-user ArcGIS
+     key; the owner chose to drop it rather than ask users for a second key. The basemaps
+     are OpenFreeMap (default, keyless) and Mapbox (the user's own token, if its terms allow
+     a free GPL desktop app; decision 81). G7d builds Mapbox only.
+112. **Provisional calls (decided 2026-12-21).** When a package meets a question only the
+     owner can answer while the owner is away, the main session picks the most conservative
+     option, records it here marked "provisional, owner to confirm", and continues.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

@@ -193,7 +193,7 @@ Item {
         appearance: shell.appState.appearance
         stationSearch: shell.appState.stationSearch
         searchPanel: searchPanel
-        onSearchClosed: shell.focusFallback?.forceActiveFocus(Qt.OtherFocusReason)
+        onSearchClosed: QuietFocus.give(shell.focusFallback, Qt.OtherFocusReason)
     }
 
     // The drawer: the rail and, while open, the panel, as one surface.
@@ -383,7 +383,7 @@ Item {
         // has the focus (and flies to the station).
         onChosen: {
             topRow.searchField.clear();
-            shell.focusFallback?.forceActiveFocus(Qt.OtherFocusReason);
+            QuietFocus.give(shell.focusFallback, Qt.OtherFocusReason);
         }
     }
 
@@ -408,7 +408,7 @@ Item {
         onDismissRequested: {
             shell.appState.firstRun.dismiss();
             shell.firstRunCardRequested = false;
-            shell.focusFallback?.forceActiveFocus(Qt.OtherFocusReason);
+            QuietFocus.give(shell.focusFallback, Qt.OtherFocusReason);
         }
         onUpdateSettingsRequested: shell.openSettings("updates")
     }

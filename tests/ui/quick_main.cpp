@@ -7,6 +7,7 @@
 // These tests load no map.
 
 #include <QGuiApplication>
+#include <QLocale>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
 #include <catch2/catch_session.hpp>
@@ -14,6 +15,10 @@
 #include "mov/ui/fonts.hpp"
 
 int main(int argc, char* argv[]) {
+  // Text the tests compare (dates, numbers) follows the default locale; pin
+  // it, or a run on a machine set to another region (macOS uses the user's
+  // region settings) formats "Sept 30" or "0,30" and fails.
+  QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
   QQuickWindow::setGraphicsApi(QSGRendererInterface::Software);
   const QGuiApplication app(argc, argv);
   // tests/ui/test_fonts.cpp checks the registration itself.

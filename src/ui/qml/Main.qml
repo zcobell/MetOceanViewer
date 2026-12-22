@@ -58,12 +58,11 @@ Basic.ApplicationWindow {
         // the map's handlers take the press), and its keys pan, zoom and
         // reset it (docs/gui-design.md §5.6).
         focusPolicy: Qt.TabFocus
-        // Whether a press gave the map its focus: then no focus ring, as a
-        // control's visualFocus has it. (An Item has no focusReason.)
-        property bool pressFocused: false
+        // A press, or a panel closing after a click, gives the map its focus
+        // quietly (QuietFocus): then no focus ring, as on a control.
         onActiveFocusChanged: {
-            if (!mapView.activeFocus)
-                mapView.pressFocused = false;
+            if (!mapView.activeFocus && QuietFocus.item === mapView)
+                QuietFocus.item = null;
         }
 
         Accessible.role: Accessible.Graphic
@@ -163,6 +162,39 @@ Basic.ApplicationWindow {
             }
         }
 
+        // MapView's own wheel zoom jumps a whole zoom level in one frame
+        // per notch: off, for the glide below. (MapView names no handler.)
+        function replaceWheelZoom() {
+            for (const handler of mapView.map.data) {
+                if (handler instanceof WheelHandler)
+                    handler.enabled = false;
+            }
+        }
+
+        // The wheel and the zoom buttons and keys glide (MapZoomer).
+        MapZoomer {
+            id: zoomer
+
+            map: mapView.map
+        }
+
+        // A wheel notch zooms one level about the pointer, as MapView's did,
+        // but gliding. Its devices are MapView's: a trackpad's scroll
+        // zooms only where Qt tells it from a mouse's (macOS, Wayland);
+        // elsewhere a trackpad pinches (MapView's PinchHandler).
+        WheelHandler {
+            id: wheelZoom
+
+            objectName: "mapWheelZoom"
+            acceptedDevices: Qt.platform.pluginName === "cocoa" || Qt.platform.pluginName === "wayland" ? PointerDevice.Mouse | PointerDevice.TouchPad : PointerDevice.Mouse
+            onWheel: event => {
+                if (event.modifiers !== Qt.NoModifier)
+                    return;
+                flight.stop();
+                zoomer.zoomBy(event.angleDelta.y / 120, mapView.map.mapFromItem(mapView, wheelZoom.point.position));
+            }
+        }
+
         // A press on the map focuses it. Only watching (a passive grab):
         // the press still pans or taps.
         PointHandler {
@@ -171,8 +203,7 @@ Basic.ApplicationWindow {
             acceptedButtons: Qt.AllButtons
             onActiveChanged: {
                 if (focusOnPress.active) {
-                    mapView.pressFocused = true;
-                    mapView.forceActiveFocus(Qt.MouseFocusReason);
+                    QuietFocus.give(mapView, Qt.MouseFocusReason);
                 }
             }
         }
@@ -183,7 +214,7 @@ Basic.ApplicationWindow {
             objectName: "mapFocusRing"
             anchors.fill: parent
             anchors.margins: Tokens.focusRingWidth
-            visible: mapView.activeFocus && !mapView.pressFocused
+            visible: mapView.activeFocus && QuietFocus.item !== mapView
 
             FocusRing {}
         }
@@ -274,6 +305,7 @@ Basic.ApplicationWindow {
 
         // Flies to `to` at `zoomLevel`, from wherever the map is.
         function flyTo(to: geoPoint, zoomLevel: real) {
+            zoomer.stop();
             flight.stop();
             flightCenter.from = mapView.map.center;
             flightCenter.to = QtPositioning.coordinate(to.lat, to.lon);
@@ -294,11 +326,11 @@ Basic.ApplicationWindow {
             return true;
         }
 
-        // One zoom level in (1) or out (-1), within the map's range.
+        // One zoom level in (1) or out (-1), within the map's range,
+        // gliding about the middle.
         function zoomBy(levels: int) {
             flight.stop();
-            const map = mapView.map;
-            map.zoomLevel = Math.min(Math.max(map.zoomLevel + levels, map.minimumZoomLevel), map.maximumZoomLevel);
+            zoomer.zoomBy(levels, Qt.point(mapView.map.width / 2, mapView.map.height / 2));
         }
 
         // The basemap MapSettings names, once the plugin has listed its map
@@ -352,6 +384,7 @@ Basic.ApplicationWindow {
         // without a pan; then on every change.
         Component.onCompleted: {
             mapView.yieldDragsToItems();
+            mapView.replaceWheelZoom();
             mapView.showBasemap();
             if (mapView.map.mapReady)
                 mapView.reportView();
