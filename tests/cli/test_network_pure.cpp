@@ -7,7 +7,6 @@
 // section 9).
 
 #include <algorithm>
-#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -37,11 +36,13 @@
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/estimate.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/io/series_table.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/fixture.hpp"
 
@@ -453,54 +454,41 @@ TEST_CASE("check_memory: the bound, saturating", "[cli][fetch_plan]") {
 
 // ---- what a fetch writes ----------------------------------------------------
 
-TEST_CASE("assemble: one table, union axes, units of the first station",
-          "[cli][series_output]") {
-  std::vector<cli::StationColumns> stations;
-  stations.push_back(cli::StationColumns{
-      .station = file_station("A"),
-      .columns = {
-          series(core::Quantity::water_level, "m",
-                 {"2026-10-01T00:00:00Z", "2026-10-01T00:06:00Z"}, {1.0, 2.0}),
-          series(core::Quantity::air_temperature, "degC",
-                 {"2026-10-01T00:06:00Z", "2026-10-01T00:12:00Z"},
-                 {20.0, 21.0})}});
-  stations.push_back(cli::StationColumns{
-      .station = file_station("B"),
-      .columns = {series(core::Quantity::water_level, "ft",
-                         {"2026-10-01T00:00:00Z"}, {1.0})},
-      .sublocation = cu::Sublocation::make("Headwater").value()});
-  const auto out = cli::assemble(std::move(stations));
-  REQUIRE(out.has_value());
-  const auto& t = out->table;
-  REQUIRE(t.size() == 2);
-  REQUIRE(t.schema().size() == 2);
-  CHECK(t.times(core::StationIndex{0}).size() == 3);
-  const auto a_level = t.column(core::StationIndex{0}, core::ColumnIndex{0});
-  CHECK(a_level[0] == sample(1.0));
-  CHECK(a_level[2] == core::Sample{core::Missing{}});
-  const auto b_level = t.column(core::StationIndex{1}, core::ColumnIndex{0});
-  const std::optional<double> b0 = b_level[0].value();
-  REQUIRE(b0.has_value());
-  CHECK(b0.value_or(0.0) == Catch::Approx(0.3048));
-  const auto b_air = t.column(core::StationIndex{1}, core::ColumnIndex{1});
-  CHECK(b_air[0] == core::Sample{core::Missing{}});
-  REQUIRE(out->sublocations.size() == 1);
-  CHECK(out->sublocations[0].station == core::StationIndex{1});
-}
-
-TEST_CASE("assemble: a unit that does not convert", "[cli][series_output]") {
-  std::vector<cli::StationColumns> stations;
-  stations.push_back(cli::StationColumns{
-      .station = file_station("A"),
-      .columns = {series(core::Quantity::water_level, "m",
-                         {"2026-10-01T00:00:00Z"}, {1.0})}});
-  stations.push_back(cli::StationColumns{
-      .station = file_station("B"),
-      .columns = {series(core::Quantity::water_level, "degC",
-                         {"2026-10-01T00:00:00Z"}, {1.0})}});
-  const auto out = cli::assemble(std::move(stations));
-  REQUIRE(not out.has_value());
-  CHECK(std::holds_alternative<cli::UnitConflict>(out.error()));
+// assemble itself is io's (tests/io/test_series_table.cpp); the CLI words
+// its errors.
+TEST_CASE("describe: why the fetched stations do not make one table",
+          "[cli][describe][series_output]") {
+  const core::StationKey b = file_station("B").id;
+  const auto check = [&](const io::AssembleError& error, std::string_view code,
+                         std::string_view message) {
+    const cli::Diagnostic d = cli::describe(error);
+    CHECK(d.severity == cli::Severity::error);
+    CHECK(d.code == code);
+    CHECK(d.message == message);
+    CHECK(d.subject == "B");
+  };
+  check(io::DuplicateQuantity{.station = b,
+                              .quantity = core::Quantity::wind_speed},
+        "duplicate_quantity",
+        "station B: it has two wind_speed series, and a table holds one "
+        "series of a quantity at each station");
+  check(
+      io::DatumConflict{.station = b, .quantity = core::Quantity::water_level},
+      "datum_conflict",
+      "station B: its water_level is against another datum than at the "
+      "stations before it, and a table names one datum for each quantity");
+  check(io::UnitConflict{.station = b, .quantity = core::Quantity::water_level},
+        "unit_conflict",
+        "station B: its water_level is in a unit that does not convert to "
+        "the unit of the stations before it");
+  const cli::Diagnostic table =
+      cli::describe(io::AssembleError{core::TableError{
+          core::StationError{.station = core::StationIndex{1},
+                             .fault = core::DuplicateStationId{}}}});
+  CHECK(table.code == "table");
+  CHECK(table.message ==
+        "the stations' series do not make one table (an internal error)");
+  CHECK(table.subject.empty());
 }
 
 TEST_CASE("columns_of: the columns a request names", "[cli][fetched]") {

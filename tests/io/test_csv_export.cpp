@@ -9,13 +9,19 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/csv_export.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -307,4 +313,94 @@ TEST_CASE("write_csv replaces a file atomically and reports failures",
   const auto missing = io::write_csv(dir / "no_such_dir" / "out.csv", table);
   REQUIRE(not missing.has_value());
   CHECK(std::holds_alternative<io::FileError>(missing.error()));
+}
+
+// ---- several tables in one file (a compare export) --------------------------
+
+namespace {
+
+/// A water level in feet against `datum`.
+core::SeriesMeta level_ft(core::VerticalDatum datum) {
+  const core::SeriesMeta meta =
+      core::SeriesMeta::make({.quantity = core::Quantity::water_level,
+                              .label = {},
+                              .unit = core::LengthUnit::foot});
+  const auto with = meta.assume_datum(datum);
+  REQUIRE(with.has_value());
+  return *with;
+}
+
+/// One station `id` with the one value `v` at `minute` past 2020-01-01.
+core::StationTable one_value(const core::SeriesMeta& meta, std::string id,
+                             int minute, double v) {
+  return test::one_column_table(meta,
+                                {{.id = id,
+                                  .name = std::move(id),
+                                  .where = test::location(1.0, 2.0),
+                                  .times = {test::utc(2020, 1, 1, 0, minute)},
+                                  .samples = {test::value(v)}}});
+}
+
+}  // namespace
+
+TEST_CASE("several tables: one header, then each table's rows (golden)",
+          "[io][csv]") {
+  // Two stations of one quantity against two datums: two tables, and every
+  // row names its own datum.
+  const std::vector<core::StationTable> tables{
+      one_value(level_ft(core::VerticalDatum::mllw), "A", 0, 1.5),
+      one_value(level_ft(core::VerticalDatum::navd88), "B", 6, 2.5),
+      one_value(level_ft(core::VerticalDatum::stnd), "C", 12, -0.5)};
+  CHECK(io::format_csv(tables) ==
+        std::string{header} +
+            "A,A,2020-01-01T00:00:00.000Z,water_level,1.500000,value,ft,"
+            "MLLW\r\n"
+            "B,B,2020-01-01T00:06:00.000Z,water_level,2.500000,value,ft,"
+            "NAVD88\r\n"
+            "C,C,2020-01-01T00:12:00.000Z,water_level,-0.500000,value,ft,"
+            "STND\r\n");
+}
+
+TEST_CASE("several tables: none is the header, one is format_csv(table)",
+          "[io][csv]") {
+  CHECK(io::format_csv(std::span<const core::StationTable>{}) == header);
+  const auto table = named("n");
+  CHECK(io::format_csv(std::span{&table, 1}) == io::format_csv(table));
+  // An empty table between two adds nothing.
+  const std::vector<core::StationTable> tables{table, core::StationTable{},
+                                               table};
+  const std::string row = row_of(table) + "\r\n";
+  CHECK(io::format_csv(tables) == std::string{header} + row + row);
+}
+
+TEST_CASE("several tables: write_csv streams what format_csv returns",
+          "[io][csv]") {
+  // Long enough that the chunks straddle the tables.
+  constexpr std::size_t n = 20000;
+  std::vector<core::Time> times;
+  std::vector<core::Sample> samples;
+  for (std::size_t i = 0; i < n; ++i) {
+    times.push_back(test::utc(2020, 1, 1) +
+                    std::chrono::seconds{static_cast<std::int64_t>(i)});
+    samples.push_back(test::value(static_cast<double>(i)));
+  }
+  const auto big = [&](std::string id, core::VerticalDatum datum) {
+    return test::one_column_table(level_ft(datum),
+                                  {{.id = id,
+                                    .name = std::move(id),
+                                    .where = test::location(1.0, 2.0),
+                                    .times = times,
+                                    .samples = samples}});
+  };
+  const std::vector<core::StationTable> tables{
+      big("A", core::VerticalDatum::mllw),
+      big("B", core::VerticalDatum::navd88)};
+  const std::string csv = io::format_csv(tables);
+  CHECK(static_cast<std::size_t>(std::ranges::count(csv, '\n')) == 2 * n + 1);
+  CHECK(csv.size() > 2 * (std::size_t{1} << 16));
+
+  const test::ScratchDir dir;
+  REQUIRE(io::write_csv(dir / "two.csv", tables).has_value());
+  CHECK(test::read_bytes(dir / "two.csv") == csv);
+  CHECK(test::entry_names(dir.path()) == std::vector<std::string>{"two.csv"});
 }

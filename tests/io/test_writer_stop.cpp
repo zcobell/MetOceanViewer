@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
@@ -69,6 +70,14 @@ std::vector<NamedWriter> writers() {
       {.name = "out.csv",
        .write = [](const auto& p, const auto& t,
                    const auto& s) { return mov::io::write_csv(p, t, s); }},
+      {.name = "tables.csv",
+       .write =
+           [](const auto& p, const auto& t, const auto& s) {
+             // Several tables in one file (a compare export).
+             const std::vector<mov::core::StationTable> tables{t, t};
+             return mov::io::write_csv(
+                 p, std::span<const mov::core::StationTable>{tables}, s);
+           }},
       {.name = "out.imeds",
        .write =
            [](const auto& p, const auto& t, const auto& s) {

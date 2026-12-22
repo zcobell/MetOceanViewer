@@ -41,12 +41,26 @@ namespace mov::io {
 /// A table with no stations or no columns is the header line alone.
 [[nodiscard]] std::string format_csv(const core::StationTable& table);
 
+/// Several tables in one CSV (a compare export: one table per export column
+/// key): the header once, then each table's rows as format_csv writes them,
+/// table by table. Every row names its own quantity, unit and datum, so
+/// tables that differ in those read back apart. No table is the header line
+/// alone; format_csv(table) is this over the one table.
+[[nodiscard]] std::string format_csv(
+    std::span<const core::StationTable> tables);
+
 /// format_csv, written atomically (write_file_atomic) without building the
 /// whole text in memory first. `stop` is checked between the 64 KiB chunks
 /// and before the rename: a stop is Cancelled, with the target as it was.
 [[nodiscard]] std::expected<void, Error> write_csv(
     const std::filesystem::path& path, const core::StationTable& table,
     const StopToken& stop = {});
+
+/// The tables' format_csv, written atomically and streamed (and stopped) as
+/// write_csv of one table.
+[[nodiscard]] std::expected<void, Error> write_csv(
+    const std::filesystem::path& path,
+    std::span<const core::StationTable> tables, const StopToken& stop = {});
 
 /// Daily values (decision 34) as CSV: the same format, except that a day is
 /// not an instant, so the time column is `date` (`YYYY-MM-DD`, the station's
