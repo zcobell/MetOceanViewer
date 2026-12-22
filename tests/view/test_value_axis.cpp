@@ -41,7 +41,7 @@ std::optional<view::PlotRange> autoscale(double min, double max) {
 view::PlotRange range_of(double min, double max) {
   const auto range = autoscale(min, max);
   REQUIRE(range.has_value());
-  return *range;
+  return range.value_or(view::PlotRange::initial());  // checked above
 }
 
 view::TickSpace space(double extent, double spacing) {
@@ -409,11 +409,10 @@ TEST_CASE("value_ticks hold their bounds over random ranges",
     const double a = draw();
     // Mostly a nearby second value, sometimes an unrelated one.
     const double b = i % 3 == 0 ? draw() : a * (1.0 + (1e-6 * i));
-    const auto range = autoscale(std::min(a, b), std::max(a, b));
-    REQUIRE(range.has_value());
-    CHECK(is_plot_range(*range));
-    CHECK(range->contains(a));
-    CHECK(range->contains(b));
-    check_ticks(*range, space(extent(random), spacing(random)));
+    const view::PlotRange range = range_of(std::min(a, b), std::max(a, b));
+    CHECK(is_plot_range(range));
+    CHECK(range.contains(a));
+    CHECK(range.contains(b));
+    check_ticks(range, space(extent(random), spacing(random)));
   }
 }
