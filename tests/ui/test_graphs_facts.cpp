@@ -130,7 +130,7 @@ TEST_CASE("Qt Graphs' value labels through a NumberLabel delegate",
   // in plain text, but the axis renderer's own empty items remain.
   mov::test::QuickHarness harness;
   harness.expect_non_plain_text();
-  QQuickItem& graphs = g::load_probe(harness, g::Labels::number_label);
+  const QQuickItem& graphs = g::load_probe(harness, g::Labels::number_label);
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.drive(3));
   QStringList shown_labels;
@@ -295,7 +295,7 @@ TEST_CASE("A refilled line is drawn in the next frame", "[graphs]") {
   QXYSeries& line = g::add_line(graphs, harness.root());
   line.replace(g::flat_line(2.0));
   REQUIRE(frames.drive(2));
-  const QColor color = harness.root().property("lineColor").value<QColor>();
+  const auto color = harness.root().property("lineColor").value<QColor>();
   const QPointF low = g::to_pixel(graphs, 500.0, 2.0);
   const QPointF high = g::to_pixel(graphs, 500.0, 8.0);
 
@@ -509,6 +509,7 @@ TEST_CASE("Cost of the number of LineSeries in one GraphsView",
     g::FrameCounter frames{harness.window()};
     REQUIRE(frames.drive(2));
     std::vector<QXYSeries*> lines;
+    lines.reserve(static_cast<std::size_t>(count));
     for (qsizetype i = 0; i < count; ++i) {
       lines.push_back(&g::add_line(graphs, harness.root()));
     }
@@ -538,6 +539,7 @@ TEST_CASE("Cost of idle LineSeries beside active ones",
     REQUIRE(frames.drive(2));
     const long idle_kib = resident_kib() - before_kib;
     std::vector<QXYSeries*> active;
+    active.reserve(5);
     for (int i = 0; i < 5; ++i) {
       active.push_back(&g::add_line(graphs, harness.root()));
     }
