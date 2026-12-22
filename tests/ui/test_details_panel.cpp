@@ -99,8 +99,12 @@ struct Rig {
   mov::providers::NdbcProvider ndbc{*fake.network};
   mov::app::Selection selection;
   mov::app::StationLayers layers;
-  mov::app::Query query{selection, layers, time, zones,
-                        mov::view::DisplayChoice{}};
+  // UTC, not the system zone: the tiles' times are compared as text, and
+  // the system zone is the machine's (UTC in CI, US Central on a desk).
+  mov::app::Query query{
+      selection, layers, time, zones,
+      mov::view::DisplayChoice{
+          .zone = mov::view::DisplayZone{*mov::view::ZoneId::make("UTC")}}};
   mov::app::SelectionFetch fetch{
       selection, query,
       mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
