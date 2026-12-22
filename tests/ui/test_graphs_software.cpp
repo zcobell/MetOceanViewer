@@ -39,10 +39,10 @@ TEST_CASE("A GraphsView draws its lines on the software renderer", "[graphs]") {
   REQUIRE(harness.window().rendererInterface()->graphicsApi() ==
           QSGRendererInterface::Software);
   g::FrameCounter frames{harness.window()};
-  REQUIRE(frames.wait(3));
+  REQUIRE(frames.drive(3));
   QXYSeries& line = g::add_line(graphs, harness.root());
   line.replace(g::flat_line(2.0));
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
 
   const QList<QQuickItem*> shapes = g::shapes_under(graphs);
   REQUIRE(shapes.size() == 1);

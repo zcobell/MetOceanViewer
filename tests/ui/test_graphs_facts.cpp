@@ -92,7 +92,7 @@ void collect_garbage(mov::test::QuickHarness& harness,
                      g::FrameCounter& frames) {
   for (int i = 0; i < 3; ++i) {
     harness.engine().collectGarbage();
-    REQUIRE(frames.wait(2));
+    REQUIRE(frames.drive(2));
   }
 }
 
@@ -114,7 +114,7 @@ TEST_CASE("Qt Graphs makes text items of its own with every axis label off",
          {QStringLiteral("valueAxisVisible"), axis_visible}})));
     g::show_exposed(harness);
     g::FrameCounter frames{harness.window()};
-    REQUIRE(frames.wait(3));
+    REQUIRE(frames.drive(3));
     INFO("value axis visible: " << axis_visible);
     const QStringList found = harness.non_plain_text();
     REQUIRE_FALSE(found.isEmpty());
@@ -132,7 +132,7 @@ TEST_CASE("Qt Graphs' value labels through a NumberLabel delegate",
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness, g::Labels::number_label);
   g::FrameCounter frames{harness.window()};
-  REQUIRE(frames.wait(3));
+  REQUIRE(frames.drive(3));
   QStringList shown_labels;
   for (const QString& item : g::text_items_under(graphs)) {
     if (item.startsWith(u"NumberLabel") and not item.endsWith(u" hidden")) {
@@ -172,7 +172,7 @@ TEST_CASE("Stacked GraphsViews share their plot area's edges", "[graphs]") {
                         {QStringLiteral("valueAxisVisible"), axis_visible}}));
       g::show_exposed(harness);
       g::FrameCounter frames{harness.window()};
-      REQUIRE(frames.wait(3));
+      REQUIRE(frames.drive(3));
       INFO("value axis visible: " << axis_visible
                                   << ", labels shown: " << labels_shown);
       const QRectF upper = g::plot_area(*harness.find(QStringLiteral("upper")));
@@ -198,12 +198,12 @@ TEST_CASE("dataPointCoordinatesAt maps plot-area pixels as the chart will",
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   auto* const line =
       qobject_cast<QLineSeries*>(&g::add_line(graphs, harness.root()));
   REQUIRE(line != nullptr);
   line->replace(g::flat_line(2.0));
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   const QRectF plot = g::plot_area(graphs);
   // The probe's margins and visible value axis put the plot off the origin
   // on both axes, so a mapping that ignored either would show here.
@@ -235,7 +235,7 @@ TEST_CASE("Who owns a line added to a GraphsView", "[graphs]") {
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   const auto add = [&graphs](QObject* line) {
     REQUIRE(
         QMetaObject::invokeMethod(&graphs, "addSeries", Q_ARG(QObject*, line)));
@@ -273,7 +273,7 @@ TEST_CASE("Who owns a line added to a GraphsView", "[graphs]") {
 
   REQUIRE(QMetaObject::invokeMethod(&graphs, "removeSeries",
                                     Q_ARG(QObject*, from_cpp.data())));
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   REQUIRE_FALSE(from_cpp.isNull());
   CHECK(from_cpp->parent() == nullptr);
 }
@@ -291,10 +291,10 @@ TEST_CASE("A refilled line is drawn in the next frame", "[graphs]") {
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   QXYSeries& line = g::add_line(graphs, harness.root());
   line.replace(g::flat_line(2.0));
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   const QColor color = harness.root().property("lineColor").value<QColor>();
   const QPointF low = g::to_pixel(graphs, 500.0, 2.0);
   const QPointF high = g::to_pixel(graphs, 500.0, 8.0);
@@ -334,7 +334,7 @@ TEST_CASE("A ScatterSeries makes one item per point", "[graphs]") {
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   auto* const component =
       harness.root().property("scatterComponent").value<QQmlComponent*>();
   REQUIRE(component != nullptr);
@@ -343,7 +343,7 @@ TEST_CASE("A ScatterSeries makes one item per point", "[graphs]") {
   scatter->setParent(&graphs);
   REQUIRE(QMetaObject::invokeMethod(&graphs, "addSeries",
                                     Q_ARG(QObject*, scatter)));
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   const qsizetype before = graphs.findChildren<QQuickItem*>().size();
   constexpr qsizetype markers = 200;
   QList<QPointF> points;
@@ -351,7 +351,7 @@ TEST_CASE("A ScatterSeries makes one item per point", "[graphs]") {
     points.push_back(QPointF{5.0 * static_cast<double>(i), 2.0});
   }
   qobject_cast<QXYSeries*>(scatter)->replace(points);
-  REQUIRE(frames.wait(3));
+  REQUIRE(frames.drive(3));
   CHECK(graphs.findChildren<QQuickItem*>().size() - before == markers);
 }
 
@@ -364,7 +364,7 @@ TEST_CASE("A dashed line 1.5 px wide renders as set", "[graphs]") {
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
-  REQUIRE(frames.wait(2));
+  REQUIRE(frames.drive(2));
   auto* const line =
       qobject_cast<QLineSeries*>(&g::add_line(graphs, harness.root()));
   REQUIRE(line != nullptr);
@@ -372,7 +372,7 @@ TEST_CASE("A dashed line 1.5 px wide renders as set", "[graphs]") {
   line->setDashPattern({4.0, 3.0});
   line->setWidth(1.5);
   line->replace(g::flat_line(5.0));
-  REQUIRE(frames.wait(3));
+  REQUIRE(frames.drive(3));
   const QImage image = harness.window().grabWindow();
   const QRectF plot = g::plot_area(graphs);
   const int row = static_cast<int>(g::to_pixel(graphs, 0.0, 5.0).y());
@@ -477,7 +477,7 @@ RefillCost measure_refills(g::FrameCounter& frames,
       lines[i]->replace(line);
     }
     replace_ms.push_back(elapsed_ms(timer));
-    REQUIRE(frames.wait(2));
+    REQUIRE(frames.drive(2));
     frame_ms.push_back(elapsed_ms(timer));
   }
   std::ranges::sort(replace_ms);
@@ -507,7 +507,7 @@ TEST_CASE("Cost of the number of LineSeries in one GraphsView",
     harness.expect_non_plain_text();
     QQuickItem& graphs = g::load_probe(harness);
     g::FrameCounter frames{harness.window()};
-    REQUIRE(frames.wait(2));
+    REQUIRE(frames.drive(2));
     std::vector<QXYSeries*> lines;
     for (qsizetype i = 0; i < count; ++i) {
       lines.push_back(&g::add_line(graphs, harness.root()));
@@ -527,7 +527,7 @@ TEST_CASE("Cost of idle LineSeries beside active ones",
     harness.expect_non_plain_text();
     QQuickItem& graphs = g::load_probe(harness);
     g::FrameCounter frames{harness.window()};
-    REQUIRE(frames.wait(2));
+    REQUIRE(frames.drive(2));
     const long before_kib = resident_kib();
     QElapsedTimer adding;
     adding.start();
@@ -535,7 +535,7 @@ TEST_CASE("Cost of idle LineSeries beside active ones",
       static_cast<void>(g::add_line(graphs, harness.root()));
     }
     const double add_ms = elapsed_ms(adding);
-    REQUIRE(frames.wait(2));
+    REQUIRE(frames.drive(2));
     const long idle_kib = resident_kib() - before_kib;
     std::vector<QXYSeries*> active;
     for (int i = 0; i < 5; ++i) {
@@ -546,7 +546,7 @@ TEST_CASE("Cost of idle LineSeries beside active ones",
     for (int i = 0; i < 21; ++i) {
       QElapsedTimer timer;
       timer.start();
-      REQUIRE(frames.wait(1));
+      REQUIRE(frames.drive(1));
       unchanged_ms.push_back(elapsed_ms(timer));
     }
     std::ranges::sort(unchanged_ms);

@@ -83,9 +83,10 @@ class FrameCounter {
 
   [[nodiscard]] int count() const { return count_.load(); }
 
-  /// Asks for frames until `frames` more have been swapped; false after
-  /// `timeout`.
-  [[nodiscard]] bool wait(int frames, std::chrono::milliseconds timeout = 10s) {
+  /// Runs the event loop (drive_until), asking for frames, until `frames`
+  /// more have been swapped; false after `timeout`.
+  [[nodiscard]] bool drive(int frames,
+                           std::chrono::milliseconds timeout = 10s) {
     const int target = count() + frames;
     return drive_until(
         [this, target] {
