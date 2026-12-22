@@ -62,8 +62,9 @@ struct AddFile {
   std::uint64_t stage;
   /// Its layer's id, reserved when it came: the layers are committed in
   /// the order their files came (rows and palette slots alike), whatever
-  /// order their reads end in. None for a folder.
-  std::optional<view::LayerId> layer;
+  /// order their reads end in. A folder's goes unused: ids are never
+  /// given twice, so a gap is harmless.
+  view::LayerId layer;
   /// Its layer, built and waiting for the files before it to end.
   std::shared_ptr<const ProjectLayerData> built = nullptr;
   /// Its layer is being built (after the read): "Preparing the layer…".
@@ -311,7 +312,7 @@ class AddData : public ToastSource {
   void started_on_queue(std::uint64_t key, std::uint64_t stage,
                         view::AddStatus status);
   /// That stage ended: its watchdog stops.
-  void ended_on_queue(AddFile& file);
+  static void ended_on_queue(AddFile& file);
   void on_watchdog(std::uint64_t key, std::uint64_t stage);
   /// Ends file `key` with `status`, `message` and `warnings`, then
   /// after_end().

@@ -355,7 +355,8 @@ TEST_CASE("a progress toast stays, updates in place, then leaves as done",
   CHECK(progress() == 0.75);
 
   // Done: no progress, and it leaves after its lifetime from now.
-  Toast done = toast_from(source, 4, Kind::success, QStringLiteral("Added"));
+  const Toast done =
+      toast_from(source, 4, Kind::success, QStringLiteral("Added"));
   CHECK(model.update(done));
   CHECK(titles(model) == QStringList{QStringLiteral("Added")});
   CHECK_FALSE(progress().isValid());

@@ -369,7 +369,7 @@ void AddData::addFiles(const QList<QUrl>& urls) {
         .silent = not dialog_open_,
         .stage = 0,
         // Reserved now: the layers join in the order the files came.
-        .layer = folder ? std::nullopt : std::optional{projects_.reserve_id()},
+        .layer = projects_.reserve_id(),
     });
     if (not folder) {
       to_detect.push_back(key);
@@ -617,7 +617,7 @@ void AddData::on_read(std::uint64_t key, QueuedRead<TableRead> read) {
   file->building = true;
   const QFuture<ProjectLayerBuild> build = QtConcurrent::run(
       QThreadPool::globalInstance(),
-      [id = *file->layer, name = file->name, kind = read->kind,
+      [id = file->layer, name = file->name, kind = read->kind,
        table = std::move(read->table)]() mutable noexcept {
         return build_project_layer(id, std::move(name), kind, std::move(table));
       });
@@ -664,7 +664,7 @@ void AddData::commit_in_order() {
     std::shared_ptr<const ProjectLayerData> built = std::move(file->built);
     QString message = file->message;
     const std::size_t warnings = file->warnings;
-    const view::LayerId id = *file->layer;
+    const view::LayerId id = file->layer;
     // The file ends first: the layer's signals find it added.
     end(key, AddStatus::added, std::move(message), warnings);
     projects_.add(id, std::move(built));

@@ -74,7 +74,7 @@ TEST_CASE("A determinate ProgressBar fills its share of the track",
           "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, bars));
-  QQuickItem& fill = piece(harness, "known", "fill");
+  const QQuickItem& fill = piece(harness, "known", "fill");
   CHECK(fill.isVisible());
   CHECK(fill.width() == 50.0);
   CHECK_FALSE(piece(harness, "known", "runner").isVisible());

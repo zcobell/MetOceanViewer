@@ -186,7 +186,7 @@ class StationSearch : public QObject {
   [[nodiscard]] const QString& text() const noexcept { return text_; }
   void setText(const QString& text);
   [[nodiscard]] static QStringList scopeNames();
-  [[nodiscard]] int scopeIndex() const noexcept;
+  [[nodiscard]] int scopeIndex() const;
   /// An index outside scopeNames is ignored.
   void setScopeIndex(int index);
   [[nodiscard]] const view::SearchScope& scope() const noexcept {

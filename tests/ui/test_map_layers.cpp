@@ -866,6 +866,7 @@ TEST_CASE("A project's stations are drawn in its palette color",
   released->store(false);
   auto held = std::make_shared<std::atomic<int>>(0);
   std::vector<QFuture<void>> holds;
+  holds.reserve(static_cast<std::size_t>(pool.maxThreadCount()));
   for (int i = 0; i < pool.maxThreadCount(); ++i) {
     holds.push_back(QtConcurrent::run(&pool, [released, held] {
       held->fetch_add(1);

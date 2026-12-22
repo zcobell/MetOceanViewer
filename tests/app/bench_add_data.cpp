@@ -92,7 +92,7 @@ void write_imeds(const std::filesystem::path& path, int seed) {
                    [&arrived] { arrived = Clock::now(); });
   watcher.setFuture(shown);
   REQUIRE(mov::test::drive_until([&] { return arrived.has_value(); }, 120s));
-  return *arrived - asked;
+  return arrived.value_or(asked) - asked;
 }
 
 [[nodiscard]] double ms(Clock::duration d) {

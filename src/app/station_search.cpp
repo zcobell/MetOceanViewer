@@ -241,7 +241,7 @@ QStringList StationSearch::scopeNames() {
   return names;
 }
 
-int StationSearch::scopeIndex() const noexcept {
+int StationSearch::scopeIndex() const {
   return static_cast<int>(std::ranges::find(view::search_scopes, scope_) -
                           view::search_scopes.begin());
 }

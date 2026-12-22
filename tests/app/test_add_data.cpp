@@ -125,6 +125,8 @@ class GlobalPool {
   GlobalPool& operator=(const GlobalPool&) = delete;
   GlobalPool(GlobalPool&&) = delete;
   GlobalPool& operator=(GlobalPool&&) = delete;
+  // drive_until can throw only bad_alloc, which ends the test run anyway.
+  // NOLINTNEXTLINE(bugprone-exception-escape)
   ~GlobalPool() {
     release();
     // Tasks left on it by a failed check must not outlive the test.

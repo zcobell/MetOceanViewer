@@ -166,12 +166,20 @@ TEST_CASE("A dropped folder is refused with a message", "[ui][add_data]") {
   CHECK(tree.contains(QStringLiteral("Add the files inside it instead.")));
   CHECK(rig.state().projectLayers()->count() == 0);
 
-  SECTION("Done") { harness.click(*item_named(harness, "doneButton")); }
-  SECTION("Escape") { harness.press_key(Qt::Key_Escape); }
   // AddData hears of the close as it starts, before the exit transition:
   // the row goes at once.
-  CHECK_FALSE(rig.state().addData()->dialogOpen());
-  CHECK(rig.state().addData()->files()->rowCount({}) == 0);
+  const auto closed_at_once = [&] {
+    return not rig.state().addData()->dialogOpen() and
+           rig.state().addData()->files()->rowCount({}) == 0;
+  };
+  SECTION("Done") {
+    harness.click(*item_named(harness, "doneButton"));
+    CHECK(closed_at_once());
+  }
+  SECTION("Escape") {
+    harness.press_key(Qt::Key_Escape);
+    CHECK(closed_at_once());
+  }
   REQUIRE(mov::test::wait_until_closed(*dialog));
 }
 

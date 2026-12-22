@@ -425,7 +425,7 @@ TEST_CASE("Every source has a style: each provider's and the projects'",
 
 TEST_CASE("A source or a slot with no style has the fallback, with a warning",
           "[ui][tokens]") {
-  Tokens tokens;
+  const Tokens tokens;
   const QColor fallback = tokens.color("sourceFallback");
   const mov::test::MessageCapture messages;
   CHECK(tokens.source_style("harmonics", 0).first == fallback);

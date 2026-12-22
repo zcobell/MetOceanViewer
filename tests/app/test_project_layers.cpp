@@ -44,7 +44,6 @@ namespace io = mov::io;
 namespace view = mov::view;
 
 using mov::test::app::add_project;
-using mov::test::app::imeds_table;
 
 /// Adds `fixture` (an IMEDS file) to `projects` as a layer; its id.
 view::LayerId add(ProjectLayerListModel& projects, std::string_view fixture,
