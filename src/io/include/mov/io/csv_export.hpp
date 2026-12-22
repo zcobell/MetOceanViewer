@@ -43,9 +43,14 @@ namespace mov::io {
 
 /// Several tables in one CSV (a compare export: one table per export column
 /// key): the header once, then each table's rows as format_csv writes them,
-/// table by table. Every row names its own quantity, unit and datum, so
-/// tables that differ in those read back apart. No table is the header line
-/// alone; format_csv(table) is this over the one table.
+/// table by table. With no tables the text is the header line alone;
+/// format_csv(table) is this over the one table.
+///
+/// Precondition: no station id is in two tables with one quantity token,
+/// unit and datum (as their cells read). Every row names its own station,
+/// quantity, unit and datum, so the rows then read back unambiguously; two
+/// such tables would interleave one series' rows with another's. Checked by
+/// an assert in debug builds.
 [[nodiscard]] std::string format_csv(
     std::span<const core::StationTable> tables);
 

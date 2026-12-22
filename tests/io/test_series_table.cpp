@@ -241,13 +241,39 @@ TEST_CASE("assemble: a later station's unit is converted to the first's",
 
 TEST_CASE("assemble: a unit that does not convert is UnitConflict",
           "[io][series_table]") {
+  struct Row {
+    std::optional<core::Unit> first;
+    std::optional<core::Unit> later;
+  };
+  // Another family, or a unit at one station and none at the other, either
+  // way round: no unit converts only to no unit.
+  const Row row = GENERATE(Row{.first = unit("m"), .later = unit("degC")},
+                           Row{.first = std::nullopt, .later = unit("m")},
+                           Row{.first = unit("m"), .later = std::nullopt});
+  const auto text = [](const std::optional<core::Unit>& u) {
+    return u ? std::string{core::symbol(*u)} : std::string{"none"};
+  };
+  CAPTURE(text(row.first), text(row.later));
   const auto out = io::assemble(
-      stations({{"A", {series(Quantity::water_level, unit("m"), {1.0})}},
-                {"B", {series(Quantity::water_level, unit("degC"), {1.0})}}}));
+      stations({{"A", {series(Quantity::water_level, row.first, {1.0})}},
+                {"B", {series(Quantity::water_level, row.later, {1.0})}}}));
   REQUIRE(not out.has_value());
   CHECK(out.error() ==
         io::AssembleError{io::UnitConflict{.station = key("B"),
-                                           .quantity = Quantity::water_level}});
+                                           .quantity = Quantity::water_level,
+                                           .found = row.later,
+                                           .first_station = key("A"),
+                                           .expected = row.first}});
+}
+
+TEST_CASE("assemble: no unit at every station is one unitless variable",
+          "[io][series_table]") {
+  const auto out = io::assemble(
+      stations({{"A", {series(Quantity::water_level, std::nullopt, {1.0})}},
+                {"B", {series(Quantity::water_level, std::nullopt, {2.0})}}}));
+  REQUIRE(out.has_value());
+  CHECK(not out->table.schema()[0].unit());
+  CHECK(value_at(out->table, 1, 0, 0) == 2.0);
 }
 
 TEST_CASE("assemble: a station with a quantity twice is DuplicateQuantity",
@@ -301,8 +327,11 @@ TEST_CASE("assemble: a datum other than the first station's is DatumConflict",
       stations({{"A", {level(row.first)}}, {"B", {level(row.later, "ft")}}}));
   REQUIRE(not out.has_value());
   CHECK(out.error() ==
-        io::AssembleError{io::DatumConflict{
-            .station = key("B"), .quantity = Quantity::water_level}});
+        io::AssembleError{io::DatumConflict{.station = key("B"),
+                                            .quantity = Quantity::water_level,
+                                            .found = row.later,
+                                            .first_station = key("A"),
+                                            .expected = row.first}});
 }
 
 TEST_CASE("assemble: equal datums make one variable with that datum",
@@ -367,9 +396,74 @@ TEST_CASE("assemble: the first failing column is the error",
                                {"B", {level(VerticalDatum::navd88)}},
                                {"C", {level(VerticalDatum::mllw, "degC")}}}));
     REQUIRE(not out.has_value());
+    CHECK(out.error() == io::AssembleError{io::DatumConflict{
+                             .station = key("B"),
+                             .quantity = Quantity::water_level,
+                             .found = VerticalDatum::navd88,
+                             .first_station = key("A"),
+                             .expected = VerticalDatum::mllw}});
+  }
+  SECTION("the first station is the first with the quantity") {
+    const auto out =
+        io::assemble(stations({{"A", {}},
+                               {"B", {level(VerticalDatum::mllw)}},
+                               {"C", {level(VerticalDatum::navd88)}}}));
+    REQUIRE(not out.has_value());
+    const auto* conflict = std::get_if<io::DatumConflict>(&out.error());
+    REQUIRE(conflict != nullptr);
+    CHECK(conflict->station == key("C"));
+    CHECK(conflict->first_station == key("B"));
+  }
+}
+
+TEST_CASE("assemble: one token, two generic quantities is QuantityConflict",
+          "[io][series_table]") {
+  // A schema keys on the token (mov/core/quantity.hpp): two generic
+  // quantities that share one but differ in standard name are two
+  // quantities the table could not tell apart.
+  const auto generic = [](std::string_view standard_name) {
+    return core::QuantityId{
+        core::GenericQuantity::parse(
+            {.token = "gage_height", .standard_name = standard_name})
+            .value()};
+  };
+  SECTION("at two stations") {
+    const auto out = io::assemble(
+        stations({{"A", {series(generic("a"), unit("m"), {1.0})}},
+                  {"B", {series(generic("b"), unit("m"), {2.0})}}}));
+    REQUIRE(not out.has_value());
     CHECK(out.error() ==
-          io::AssembleError{io::DatumConflict{
-              .station = key("B"), .quantity = Quantity::water_level}});
+          io::AssembleError{io::QuantityConflict{.station = key("B"),
+                                                 .token = "gage_height",
+                                                 .first_station = key("A")}});
+  }
+  SECTION("before the datum and the unit") {
+    const auto out = io::assemble(
+        stations({{"A", {series(generic("a"), unit("m"), {1.0})}},
+                  {"B",
+                   {std::move(series(generic("b"), unit("degC"), {2.0}))
+                        .assume_datum(VerticalDatum::navd88)
+                        .value()}}}));
+    REQUIRE(not out.has_value());
+    CHECK(std::holds_alternative<io::QuantityConflict>(out.error()));
+  }
+  SECTION("after the duplicate") {
+    const auto out =
+        io::assemble(stations({{"A",
+                                {series(generic("a"), unit("m"), {1.0}),
+                                 series(generic("b"), unit("m"), {2.0})}}}));
+    REQUIRE(not out.has_value());
+    CHECK(out.error() == io::AssembleError{io::DuplicateQuantity{
+                             .station = key("A"), .quantity = generic("b")}});
+  }
+  SECTION("one standard name at two stations is one variable") {
+    const auto out = io::assemble(
+        stations({{"A", {series(generic("a"), unit("m"), {1.0})}},
+                  {"B", {series(generic("a"), unit("ft"), {1.0})}}}));
+    REQUIRE(out.has_value());
+    REQUIRE(out->table.schema().size() == 1);
+    CHECK(out->table.schema()[0].quantity() == generic("a"));
+    CHECK(near(value_at(out->table, 1, 0, 0), 0.3048));
   }
 }
 

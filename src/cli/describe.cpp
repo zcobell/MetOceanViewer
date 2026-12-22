@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -15,6 +16,7 @@
 #include <utility>
 #include <variant>
 
+#include "mov/core/datum.hpp"
 #include "mov/core/enum_table.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
@@ -490,6 +492,14 @@ Diagnostic describe(const io::AssembleError& error) {
         printable(std::format("station {}: {}", station.view(), what)),
         std::string{station.view()});
   };
+  const auto datum = [](const std::optional<core::VerticalDatum>& d) {
+    return d ? std::string{core::to_string(*d)}
+             : std::string{"without a datum"};
+  };
+  const auto unit = [](const std::optional<core::Unit>& u) {
+    return u ? std::format("in {}", core::symbol(*u))
+             : std::string{"without a unit"};
+  };
   return std::visit(
       core::Overloaded{
           [](const core::TableError&) {
@@ -504,20 +514,29 @@ Diagnostic describe(const io::AssembleError& error) {
                             "series of a quantity at each station",
                             core::token(e.quantity)));
           },
+          [&](const io::QuantityConflict& e) {
+            return at_station(
+                "quantity_conflict", e.station,
+                std::format("its {0} is another quantity than the {0} at "
+                            "station {1} (another standard name), and a "
+                            "table holds one quantity of each name",
+                            e.token, e.first_station.view()));
+          },
           [&](const io::DatumConflict& e) {
             return at_station(
                 "datum_conflict", e.station,
-                std::format("its {} is against another datum than at the "
-                            "stations before it, and a table names one datum "
-                            "for each quantity",
-                            core::token(e.quantity)));
+                std::format("its {} is {} here and {} at station {}, and a "
+                            "table names one datum for each quantity",
+                            core::token(e.quantity), datum(e.found),
+                            datum(e.expected), e.first_station.view()));
           },
           [&](const io::UnitConflict& e) {
             return at_station(
                 "unit_conflict", e.station,
-                std::format("its {} is in a unit that does not convert to "
-                            "the unit of the stations before it",
-                            core::token(e.quantity)));
+                std::format("its {} is {} here and {} at station {}, and the "
+                            "one does not convert to the other",
+                            core::token(e.quantity), unit(e.found),
+                            unit(e.expected), e.first_station.view()));
           }},
       error);
 }

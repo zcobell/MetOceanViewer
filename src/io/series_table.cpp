@@ -7,7 +7,11 @@
 #include <cstddef>
 #include <expected>
 #include <iterator>
+#include <optional>
+#include <ranges>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -40,11 +44,10 @@ core::TimeAxis union_axis(std::span<const core::TimeSeries> columns) {
       });
 }
 
-/// The series' samples on `axis` (a superset of its times), Missing
-/// elsewhere: one merge pass.
-core::Column on_axis(const core::TimeSeries& s,
-                     std::span<const core::Time> axis) {
-  core::Column out(axis.size());
+/// The series' samples into `out`, a column on `axis` (a superset of its
+/// times) that is Missing until filled: one merge pass.
+void fill_on_axis(core::Column& out, const core::TimeSeries& s,
+                  std::span<const core::Time> axis) {
   const auto times = s.times();
   const auto samples = s.samples();
   std::size_t j = 0;
@@ -54,67 +57,78 @@ core::Column on_axis(const core::TimeSeries& s,
       ++j;
     }
   }
-  return out;
 }
 
-/// The variable of each quantity, in the order first met, with the
-/// metadata of its first series.
+/// The variable of each quantity token, in the order first met, with the
+/// metadata of its first series and the station that had it.
 struct Schema {
   std::vector<core::Variable> variables;
+  std::vector<core::StationKey> first_station;
 
-  [[nodiscard]] std::size_t index_of(const core::TimeSeries& s) {
+  /// The index of the variable of `s`'s token, added if `s` is the first
+  /// series with it.
+  [[nodiscard]] std::size_t index_of(const core::TimeSeries& s,
+                                     const core::StationKey& station) {
+    const std::string_view token = core::token(s.meta().quantity());
     const auto it = std::ranges::find(
-        variables, s.meta().quantity(),
-        [](const core::Variable& v) { return v.meta.quantity(); });
+        variables, token,
+        [](const core::Variable& v) { return core::token(v.meta.quantity()); });
     if (it != variables.end()) {
       return static_cast<std::size_t>(it - variables.begin());
     }
     variables.push_back(core::Variable{.meta = s.meta(), .per_station = {}});
+    first_station.push_back(station);
     return variables.size() - 1;
   }
 };
 
-/// The series in the unit of the variable's metadata (the first station's:
-/// io's fold rule), unless that variable has no unit.
-std::expected<core::TimeSeries, UnitConflict> in_unit_of(
-    const core::Variable& variable, core::TimeSeries s,
-    const core::StationKey& station) {
-  if (not variable.meta.unit()) {
-    return s;
-  }
-  return to_unit_of(variable.meta, std::move(s))
-      .transform_error([&](const UnitMismatch&) {
-        return UnitConflict{.station = station,
-                            .quantity = variable.meta.quantity()};
-      });
-}
-
-/// A station's series of `variable`'s quantity as the variable holds it,
-/// in assemble's check order. `taken`: the station has a column of that
-/// quantity already.
+/// A station's series of variable `k`'s token as the variable holds it
+/// (the first station's passes unchanged), checked in assemble's order
+/// after DuplicateQuantity: the quantity, the datum, then the unit
+/// (io::to_unit_of: the first station's unit wins; no unit converts only
+/// to no unit).
 std::expected<core::TimeSeries, AssembleError> fitted(
-    const core::Variable& variable, bool taken, core::TimeSeries s,
+    const Schema& schema, std::size_t k, core::TimeSeries s,
     const core::StationKey& station) {
-  if (taken) {
-    return std::unexpected{DuplicateQuantity{
-        .station = station, .quantity = variable.meta.quantity()}};
+  const core::SeriesMeta& meta = schema.variables[k].meta;
+  if (s.meta().quantity() != meta.quantity()) {
+    return std::unexpected{
+        QuantityConflict{.station = station,
+                         .token = std::string{core::token(meta.quantity())},
+                         .first_station = schema.first_station[k]}};
   }
-  if (s.meta().datum() != variable.meta.datum()) {
-    return std::unexpected{DatumConflict{.station = station,
-                                         .quantity = variable.meta.quantity()}};
+  if (s.meta().datum() != meta.datum()) {
+    return std::unexpected{
+        DatumConflict{.station = station,
+                      .quantity = meta.quantity(),
+                      .found = s.meta().datum(),
+                      .first_station = schema.first_station[k],
+                      .expected = meta.datum()}};
   }
-  return in_unit_of(variable, std::move(s), station)
-      .transform_error([](UnitConflict c) { return AssembleError{c}; });
+  return to_unit_of(meta, std::move(s))
+      .transform_error([&](const UnitMismatch& m) {
+        return AssembleError{
+            UnitConflict{.station = station,
+                         .quantity = meta.quantity(),
+                         .found = m.other,
+                         .first_station = schema.first_station[k],
+                         .expected = m.first}};
+      });
 }
 
 }  // namespace
 
 std::expected<InstantSeries, AssembleError> assemble(
     std::vector<StationColumns> stations) {
+  // Pass 1: the schema, and the variable of each station's each column.
   Schema schema;
+  std::vector<std::vector<std::size_t>> variable_of;
+  variable_of.reserve(stations.size());
   for (const StationColumns& s : stations) {
+    std::vector<std::size_t>& variable = variable_of.emplace_back();
+    variable.reserve(s.columns.size());
     for (const core::TimeSeries& c : s.columns) {
-      static_cast<void>(schema.index_of(c));
+      variable.push_back(schema.index_of(c, s.station.id));
     }
   }
   std::vector<core::TimeAxis> axes;
@@ -122,20 +136,26 @@ std::expected<InstantSeries, AssembleError> assemble(
   std::vector<ColumnSublocation> sublocations;
   for (StationColumns& s : stations) {
     const std::size_t i = rows.size();
+    const std::vector<std::size_t>& variable = variable_of[i];
     core::TimeAxis axis = union_axis(s.columns);
     std::vector<bool> taken(schema.variables.size(), false);
     for (core::Variable& v : schema.variables) {
       v.per_station.emplace_back(axis.size());  // all Missing until filled
     }
-    for (core::TimeSeries& c : s.columns) {
-      const std::size_t k = schema.index_of(c);
-      auto series =
-          fitted(schema.variables[k], taken[k], std::move(c), s.station.id);
+    for (const std::size_t j :
+         std::views::iota(std::size_t{0}, s.columns.size())) {
+      core::TimeSeries& c = s.columns[j];
+      const std::size_t k = variable[j];
+      if (taken[k]) {
+        return std::unexpected{DuplicateQuantity{
+            .station = s.station.id, .quantity = c.meta().quantity()}};
+      }
+      auto series = fitted(schema, k, std::move(c), s.station.id);
       if (not series) {
         return std::unexpected{std::move(series).error()};
       }
       taken[k] = true;
-      schema.variables[k].per_station[i] = on_axis(*series, axis);
+      fill_on_axis(schema.variables[k].per_station[i], *series, axis);
       if (s.sublocation) {
         sublocations.push_back(
             ColumnSublocation{.station = core::StationIndex{i},

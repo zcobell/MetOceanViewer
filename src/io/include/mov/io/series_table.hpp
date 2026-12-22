@@ -9,16 +9,19 @@
 
 #include <expected>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
 #include "mov/core/daily_series.hpp"
+#include "mov/core/datum.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
 
 namespace mov::io {
@@ -38,8 +41,8 @@ struct StationColumns {
   std::optional<core::usgs::Sublocation> sublocation{};
 };
 
-/// A station with two columns of one quantity: a table has one column per
-/// quantity at each station.
+/// A station with two columns of one quantity token: a table has one
+/// column per quantity at each station.
 struct DuplicateQuantity {
   core::StationKey station;
   core::QuantityId quantity;
@@ -47,46 +50,71 @@ struct DuplicateQuantity {
                          const DuplicateQuantity&) = default;
 };
 
-/// A quantity whose series at a later station is against another datum (or
-/// has none where the first has one, or the reverse) than at the first
-/// station that has it. A table's variable carries one datum, so the later
-/// station would be labelled with the first one's.
+/// A later station's (`station`) series has the token of the quantity at
+/// the first station with that token (`first_station`) but is another
+/// quantity: two generic quantities that differ in standard name
+/// (core::GenericQuantity). A schema keys on the token, so the table would
+/// label one as the other.
+struct QuantityConflict {
+  core::StationKey station;
+  std::string token;
+  core::StationKey first_station;
+  friend bool operator==(const QuantityConflict&,
+                         const QuantityConflict&) = default;
+};
+
+/// A quantity whose series at a later station (`station`, against `found`)
+/// is against another datum than at the first station that has it
+/// (`first_station`, against `expected`); nullopt is no datum. A table's
+/// variable carries one datum, so the later station would be labelled with
+/// the first one's.
 struct DatumConflict {
   core::StationKey station;
   core::QuantityId quantity;
+  std::optional<core::VerticalDatum> found;
+  core::StationKey first_station;
+  std::optional<core::VerticalDatum> expected;
   friend bool operator==(const DatumConflict&, const DatumConflict&) = default;
 };
 
-/// A quantity whose series at a later station has a unit that does not
-/// convert to the unit it has at the first station that has it.
+/// A quantity whose series at a later station (`station`, in `found`) is in
+/// a unit that does not convert to its unit at the first station that has
+/// it (`first_station`, `expected`); nullopt is no unit, which converts to
+/// nothing but no unit.
 struct UnitConflict {
   core::StationKey station;
   core::QuantityId quantity;
+  std::optional<core::Unit> found;
+  core::StationKey first_station;
+  std::optional<core::Unit> expected;
   friend bool operator==(const UnitConflict&, const UnitConflict&) = default;
 };
 
 /// Why the stations do not make one table. TableError is what
-/// core::StationTable::make refuses (two stations with one id, a time
-/// beyond the file bound).
-using AssembleError = std::variant<core::TableError, DuplicateQuantity,
-                                   DatumConflict, UnitConflict>;
+/// core::StationTable::make refuses besides: two stations with one id, a
+/// time beyond the file bound. A schema that repeats a token cannot reach
+/// it (QuantityConflict, DuplicateQuantity).
+using AssembleError =
+    std::variant<core::TableError, DuplicateQuantity, QuantityConflict,
+                 DatumConflict, UnitConflict>;
 
-/// The stations as one table: the schema is every quantity in the order
-/// first met (station by station, column by column), each with the
+/// The stations as one table: the schema is every quantity token in the
+/// order first met (station by station, column by column), each with the
 /// metadata of its first series; a later series of a quantity is converted
-/// to that unit (core::convert) when its unit differs. Each station's axis
+/// to that unit (io::to_unit_of) when its unit differs. Each station's axis
 /// is the union of its columns' times, and a column is Missing where it has
 /// no sample; a station without a quantity has it all Missing.
 ///
-/// A later series' datum must equal the first one's (the metas-agree law
-/// of io::combine): a variable has one datum, and the writers label every
-/// station's column with it. STND names each station's own zero, so one
-/// STND variable is true of every station; whether two stations' STND
-/// heights may share a chart axis is the view's rule, not the table's.
+/// A later series' quantity and datum must equal the first one's (the
+/// metas-agree law of io::combine): a variable has one datum, and the
+/// writers label every station's column with it. STND names each station's
+/// own zero, so one STND variable is true of every station; whether two
+/// stations' STND heights may share a chart axis is the view's rule, not
+/// the table's.
 ///
 /// The checks run station by station, column by column: DuplicateQuantity,
-/// then DatumConflict, then UnitConflict; the first failing column is the
-/// error. TableError is checked last, over the whole table.
+/// QuantityConflict, DatumConflict, then UnitConflict; the first failing
+/// column is the error. TableError is checked last, over the whole table.
 [[nodiscard]] std::expected<InstantSeries, AssembleError> assemble(
     std::vector<StationColumns> stations);
 

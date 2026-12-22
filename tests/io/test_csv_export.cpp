@@ -367,10 +367,11 @@ TEST_CASE("several tables: none is the header, one is format_csv(table)",
   const auto table = named("n");
   CHECK(io::format_csv(std::span{&table, 1}) == io::format_csv(table));
   // An empty table between two adds nothing.
+  const auto other = named("n", "S2");
   const std::vector<core::StationTable> tables{table, core::StationTable{},
-                                               table};
-  const std::string row = row_of(table) + "\r\n";
-  CHECK(io::format_csv(tables) == std::string{header} + row + row);
+                                               other};
+  CHECK(io::format_csv(tables) ==
+        std::string{header} + row_of(table) + "\r\n" + row_of(other) + "\r\n");
 }
 
 TEST_CASE("several tables: write_csv streams what format_csv returns",

@@ -20,8 +20,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
@@ -183,10 +187,34 @@ bool emit_table(Sink<Flush>& sink, const core::StationTable& table) {
   return true;
 }
 
+#ifndef NDEBUG
+// format_csv's precondition over several tables: no two (station id,
+// quantity token, unit, datum) row keys are equal, as the cells read back.
+// Within one table they cannot be (ids and tokens are unique there).
+bool row_keys_distinct(std::span<const core::StationTable> tables) {
+  using Key = std::tuple<std::string_view, std::string_view, std::string_view,
+                         std::optional<core::VerticalDatum>>;
+  std::vector<Key> keys;
+  for (const core::StationTable& table : tables) {
+    for (const core::StationIndex i : table.stations()) {
+      for (const core::SeriesMeta& meta : table.schema()) {
+        const std::optional<core::Unit>& unit = meta.unit();
+        keys.emplace_back(
+            table.station(i).id.view(), core::token(meta.quantity()),
+            unit ? core::symbol(*unit) : std::string_view{}, meta.datum());
+      }
+    }
+  }
+  std::ranges::sort(keys);
+  return std::ranges::adjacent_find(keys) == keys.end();
+}
+#endif
+
 // The header, then each table's rows in order.
 template <class Flush>
 void emit_csv(std::span<const core::StationTable> tables, std::size_t chunk,
               Flush flush) {
+  assert(row_keys_distinct(tables));  // see format_csv(span)
   Sink<Flush> sink{.buffer = std::string{header_row},
                    .chunk = chunk,
                    .flush = std::move(flush)};

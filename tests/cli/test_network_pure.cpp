@@ -30,6 +30,7 @@
 #include "mov/cli/selection.hpp"
 #include "mov/cli/series_output.hpp"
 #include "mov/cli/station_list.hpp"
+#include "mov/core/datum.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/station_type.hpp"
@@ -472,15 +473,46 @@ TEST_CASE("describe: why the fetched stations do not make one table",
         "duplicate_quantity",
         "station B: it has two wind_speed series, and a table holds one "
         "series of a quantity at each station");
+  const core::StationKey a = file_station("A").id;
   check(
-      io::DatumConflict{.station = b, .quantity = core::Quantity::water_level},
-      "datum_conflict",
-      "station B: its water_level is against another datum than at the "
-      "stations before it, and a table names one datum for each quantity");
-  check(io::UnitConflict{.station = b, .quantity = core::Quantity::water_level},
+      io::QuantityConflict{
+          .station = b, .token = "gage_height", .first_station = a},
+      "quantity_conflict",
+      "station B: its gage_height is another quantity than the gage_height "
+      "at station A (another standard name), and a table holds one "
+      "quantity of each name");
+  check(io::DatumConflict{.station = b,
+                          .quantity = core::Quantity::water_level,
+                          .found = core::VerticalDatum::navd88,
+                          .first_station = a,
+                          .expected = core::VerticalDatum::mllw},
+        "datum_conflict",
+        "station B: its water_level is NAVD88 here and MLLW at station A, "
+        "and a table names one datum for each quantity");
+  check(io::DatumConflict{.station = b,
+                          .quantity = core::Quantity::water_level,
+                          .found = std::nullopt,
+                          .first_station = a,
+                          .expected = core::VerticalDatum::stnd},
+        "datum_conflict",
+        "station B: its water_level is without a datum here and STND at "
+        "station A, and a table names one datum for each quantity");
+  check(io::UnitConflict{.station = b,
+                         .quantity = core::Quantity::water_level,
+                         .found = core::parse_unit("m/s"),
+                         .first_station = a,
+                         .expected = core::parse_unit("m")},
         "unit_conflict",
-        "station B: its water_level is in a unit that does not convert to "
-        "the unit of the stations before it");
+        "station B: its water_level is in m/s here and in m at station A, "
+        "and the one does not convert to the other");
+  check(io::UnitConflict{.station = b,
+                         .quantity = core::Quantity::water_level,
+                         .found = core::parse_unit("ft"),
+                         .first_station = a,
+                         .expected = std::nullopt},
+        "unit_conflict",
+        "station B: its water_level is in ft here and without a unit at "
+        "station A, and the one does not convert to the other");
   const cli::Diagnostic table =
       cli::describe(io::AssembleError{core::TableError{
           core::StationError{.station = core::StationIndex{1},
