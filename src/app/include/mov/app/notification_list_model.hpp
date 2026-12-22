@@ -66,9 +66,10 @@ class NotificationListModel final : public QAbstractListModel {
   /// Replaces the toast about `toast`'s origin (its source and request),
   /// shown or waiting, in place: a progress toast that moves on, or that
   /// becomes its done toast. A shown toast without progress leaves
-  /// `lifetime` after the update (an error stays). With none about it,
-  /// posts it. `toast` must have an origin.
-  void update(Toast toast);
+  /// `lifetime` after the update (an error stays). Whether there was one:
+  /// with none (the user closed it), nothing changes. `toast` must have an
+  /// origin.
+  [[nodiscard]] bool update(Toast toast);
 
   /// Closes the toast in `row`; a row that does not exist is ignored.
   Q_INVOKABLE void dismiss(int row);

@@ -150,7 +150,7 @@ QHash<int, QByteArray> NotificationListModel::roleNames() const {
           {ActionsRole, "actions"}, {ProgressRole, "progress"}};
 }
 
-void NotificationListModel::update(Toast toast) {
+bool NotificationListModel::update(Toast toast) {
   assert(toast.origin);
   const ToastSource* const source = toast.origin->source.data();
   const RequestGeneration generation = toast.origin->generation;
@@ -163,16 +163,16 @@ void NotificationListModel::update(Toast toast) {
     const QModelIndex at =
         index(static_cast<int>(std::distance(shown_.begin(), shown)));
     Q_EMIT dataChanged(at, at);
-    return;
+    return true;
   }
   const auto waiting = std::ranges::find_if(waiting_, [&](const Toast& t) {
     return is_about(t, source, generation);
   });
-  if (waiting != waiting_.end()) {
-    *waiting = std::move(toast);
-    return;
+  if (waiting == waiting_.end()) {
+    return false;
   }
-  post(std::move(toast));
+  *waiting = std::move(toast);
+  return true;
 }
 
 std::unique_ptr<Timer> NotificationListModel::expiry_of(std::uint64_t id,

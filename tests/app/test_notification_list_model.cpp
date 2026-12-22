@@ -349,14 +349,14 @@ TEST_CASE("a progress toast stays, updates in place, then leaves as done",
   QObject::connect(&model, &QAbstractItemModel::rowsInserted,
                    [&inserted] { ++inserted; });
   reading.progress = mov::app::ToastProgress{.done = 3, .total = 4};
-  model.update(reading);
+  CHECK(model.update(reading));
   CHECK(changed == 1);
   CHECK(inserted == 0);
   CHECK(progress() == 0.75);
 
   // Done: no progress, and it leaves after its lifetime from now.
   Toast done = toast_from(source, 4, Kind::success, QStringLiteral("Added"));
-  model.update(done);
+  CHECK(model.update(done));
   CHECK(titles(model) == QStringList{QStringLiteral("Added")});
   CHECK_FALSE(progress().isValid());
   time.advance(NotificationListModel::lifetime - 1ms);
@@ -365,19 +365,28 @@ TEST_CASE("a progress toast stays, updates in place, then leaves as done",
   CHECK(rows(model) == 0);
 }
 
-TEST_CASE("an update of a toast not shown waits or posts", "[app][toasts]") {
+TEST_CASE("an update replaces a toast shown or waiting, never a closed one",
+          "[app][toasts]") {
   mov::test::ManualTime time{start};
   NotificationListModel model{time};
   RecordingSource source;
-  // None about the request: update posts it.
-  model.update(toast_from(source, 1, Kind::info, QStringLiteral("One")));
-  CHECK(titles(model) == QStringList{QStringLiteral("One")});
+  // None about the request (never posted, or closed): nothing changes.
+  CHECK_FALSE(
+      model.update(toast_from(source, 1, Kind::info, QStringLiteral("One"))));
+  CHECK(rows(model) == 0);
+  model.post(toast_from(source, 1, Kind::info, QStringLiteral("One")));
+  model.dismiss(0);
+  CHECK_FALSE(
+      model.update(toast_from(source, 1, Kind::info, QStringLiteral("One"))));
+  CHECK(rows(model) == 0);
   // Waiting behind three: updated where it waits.
   model.post(toast(Kind::error, QStringLiteral("A")));
   model.post(toast(Kind::error, QStringLiteral("B")));
+  model.post(toast(Kind::error, QStringLiteral("C")));
   model.post(toast_from(source, 2, Kind::info, QStringLiteral("Two")));
   REQUIRE(model.waiting() == 1);
-  model.update(toast_from(source, 2, Kind::info, QStringLiteral("Two again")));
+  CHECK(model.update(
+      toast_from(source, 2, Kind::info, QStringLiteral("Two again"))));
   CHECK(model.waiting() == 1);
   model.dismiss(1);
   CHECK(titles(model).contains(QStringLiteral("Two again")));

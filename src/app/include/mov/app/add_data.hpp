@@ -327,6 +327,9 @@ class AddData : public ToastSource {
   /// Opens the dialog for the batch, or ends the batch with its toast
   /// (decision 55), or moves its progress toast on (decision 110).
   void settle_batch();
+  /// The silent batch ended with no file needing the dialog: its files go,
+  /// and its done toast says what was added.
+  void end_batch();
   void set_dialog_open(bool open);
   /// A silent file came: its batch's progress toast is due after
   /// progress_delay, unless it shows already.

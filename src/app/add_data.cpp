@@ -153,6 +153,22 @@ using view::AddStatus;
       .arg(names.size() - shown);
 }
 
+/// The success toast of a batch that added the files `added` (D55).
+[[nodiscard]] Toast added_toast(const QStringList& added) {
+  return Toast{
+      .kind = Toast::Kind::success,
+      .message = {.title =
+                      added.size() == 1
+                          ? QStringLiteral("Added 1 file")
+                          : QStringLiteral("Added %1 files").arg(added.size()),
+                  .body = QStringLiteral("%1 %2 on the map.")
+                              .arg(names_text(added),
+                                   added.size() == 1 ? QStringLiteral("is")
+                                                     : QStringLiteral("are")),
+                  .details = {}},
+      .origin = std::nullopt};
+}
+
 /// `watcher`, done with, deleted once the event loop returns to it: never
 /// inside its own signal.
 void retire(QObject& owner, std::unique_ptr<QObject>& watcher) {
@@ -304,7 +320,7 @@ AddData::AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
       progress_timer_{timers.make_timer([this] {
         if (pendingCount() > 0 and not dialog_open_) {
           progress_shown_ = true;
-          toasts_.update(progress_toast());
+          toasts_.post(progress_toast());
         }
       })} {}
 
@@ -823,10 +839,15 @@ void AddData::settle_batch() {
   }
   if (not view::adds_silently(batch)) {
     if (progress_shown_) {
-      toasts_.update(progress_toast());  // still under way
+      // Still under way. Closed by the user, it stays closed.
+      static_cast<void>(toasts_.update(progress_toast()));
     }
     return;
   }
+  end_batch();
+}
+
+void AddData::end_batch() {
   QStringList added;
   for (const AddFile& file : files_.files()) {
     if (file.silent and file.status == AddStatus::added) {
@@ -843,24 +864,15 @@ void AddData::settle_batch() {
     }
     return;  // every file was cancelled
   }
-  Toast done{
-      .kind = Toast::Kind::success,
-      .message = {.title =
-                      added.size() == 1
-                          ? QStringLiteral("Added 1 file")
-                          : QStringLiteral("Added %1 files").arg(added.size()),
-                  .body = QStringLiteral("%1 %2 on the map.")
-                              .arg(names_text(added),
-                                   added.size() == 1 ? QStringLiteral("is")
-                                                     : QStringLiteral("are")),
-                  .details = {}},
-      .origin = std::nullopt};
+  Toast done = added_toast(added);
   if (shown) {
-    // The progress toast becomes the done toast (decision 110).
+    // The progress toast becomes the done toast (decision 110), or, if
+    // the user closed it, the done toast comes on its own.
     done.origin = ToastOrigin{
         .source = this, .generation = RequestGeneration{batch_}, .actions = {}};
-    toasts_.update(std::move(done));
-    return;
+    if (toasts_.update(done)) {
+      return;
+    }
   }
   toasts_.post(std::move(done));
 }

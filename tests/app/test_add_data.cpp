@@ -620,6 +620,26 @@ TEST_CASE("a slow silent batch shows its progress, then its done toast",
   CHECK_FALSE(progress().isValid());
 }
 
+TEST_CASE("a progress toast closed by the user stays closed",
+          "[app][add_data]") {
+  Rig rig;
+  const Spinner spinner;
+  const auto holding = rig.queue.read(spinner.reader());
+  REQUIRE(mov::test::drive_until([&] { return spinner.started->load(); }, 30s));
+  rig.add.addFiles({fixture_url("io/imeds/msl_small.imeds"),
+                    fixture_url("io/imeds/mllw_small.imeds")});
+  rig.time.advance(AddData::progress_delay);
+  REQUIRE(rig.toasts.rowCount({}) == 1);
+  rig.toasts.dismiss(0);
+  rig.add.cancel(0);  // the batch moves on
+  CHECK(rig.toasts.rowCount({}) == 0);
+  *spinner.released = true;
+  REQUIRE(mov::test::drive_until([&] { return rig.files().empty(); }, 30s));
+  // The done toast comes on its own.
+  REQUIRE(rig.toasts.rowCount({}) == 1);
+  CHECK(rig.toast_title(0) == QStringLiteral("Added 1 file"));
+}
+
 TEST_CASE("the progress toast's Cancel cancels the batch", "[app][add_data]") {
   Rig rig;
   const Spinner spinner;
