@@ -88,9 +88,9 @@ using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
 /// - A selection change makes the state Loading at once, so a Ready of
 ///   the previous station is never shown under the new one's header.
 /// - A project station is displayed from its layer's table in memory, on
-///   the pool as a fetch is, when SelectionFetch ends its turn with Idle
-///   (it fetches nothing for one). Its footer names the file instead of
-///   the fetch's age.
+///   the pool as a fetch is, when SelectionFetch ends its turn with
+///   InMemory (it fetches nothing for one). Its footer names the file instead
+///   of the fetch's age.
 /// - retry() and cancel() are SelectionFetch's.
 ///
 /// Registered for QML by ui as the uncreatable type `Details`. GUI thread.
@@ -115,12 +115,12 @@ class Details : public QObject {
   /// Failed, Stalled and Cancelled offer Retry.
   Q_PROPERTY(bool canRetry READ canRetry NOTIFY stateChanged FINAL)
   // The header: the selected station.
-  /// "NOAA CO-OPS", "USGS", "NDBC", or a project station's layer name.
-  Q_PROPERTY(QString providerName READ providerName NOTIFY headerChanged FINAL)
+  /// The station's source: "NOAA CO-OPS", "USGS", "NDBC", or a project
+  /// station's layer name.
+  Q_PROPERTY(QString sourceName READ sourceName NOTIFY headerChanged FINAL)
   /// "noaa_coops", "usgs", "ndbc" or "project" (station_facts.hpp): with
-  /// sourceSlot, Tokens.sourceColor names the badge's color.
-  Q_PROPERTY(
-      QString providerToken READ providerToken NOTIFY headerChanged FINAL)
+  /// sourceSlot, Tokens.sourceStyle gives the badge's color and glyph.
+  Q_PROPERTY(QString sourceToken READ sourceToken NOTIFY headerChanged FINAL)
   /// A project station's palette slot; 0 for a catalog station.
   Q_PROPERTY(int sourceSlot READ sourceSlot NOTIFY headerChanged FINAL)
 
@@ -185,8 +185,8 @@ class Details : public QObject {
   [[nodiscard]] QString messageBody() const;
   [[nodiscard]] QString messageDetails() const;
   [[nodiscard]] bool canRetry() const;
-  [[nodiscard]] QString providerName() const;
-  [[nodiscard]] QString providerToken() const;
+  [[nodiscard]] QString sourceName() const;
+  [[nodiscard]] QString sourceToken() const;
   [[nodiscard]] int sourceSlot() const;
   [[nodiscard]] QString stationType() const;
   [[nodiscard]] QString stationName() const;

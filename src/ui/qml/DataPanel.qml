@@ -11,15 +11,15 @@ import MetOceanViewer.Design
 // The Data tab (docs/gui-design.md §6.6): "Observation networks", one row
 // per row of StationLayers' `rows` (each provider's ProviderRow, then its
 // station types' TypeRows), then "Projects": a ProjectRow per project
-// layer, the drop zone (large while there is none, a line after them) and
-// the Add data button. A drop lands anywhere in the window
-// (AddDataDropArea); the zone says so.
+// layer and the drop zone (large while there is none, a line after them).
+// A drop lands anywhere in the window (AddDataDropArea); the zone says so.
+// The Add data button is the tab's footer, pinned under the page
+// (Shell.qml, SidePanel's footers).
 ColumnLayout {
     id: panel
 
     required property StationLayers stationLayers
     required property ProjectLayerListModel projectLayers
-    required property Command addData
 
     readonly property bool hasProjects: panel.projectLayers.count > 0
 
@@ -124,14 +124,5 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
         }
-    }
-
-    Button {
-        Layout.fillWidth: true
-        variant: Button.Primary
-        glyph: Icons.add
-        text: panel.addData.text
-        enabled: panel.addData.enabled
-        onClicked: panel.addData.trigger()
     }
 }

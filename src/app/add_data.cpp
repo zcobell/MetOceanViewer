@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -38,6 +39,7 @@
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/read_error.hpp"
+#include "mov/app/timer.hpp"
 #include "mov/app/to_message.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/station_table.hpp"
@@ -70,22 +72,44 @@ using view::AddStatus;
   return std::filesystem::path{path.toStdU16String()};
 }
 
-/// The status line of a file.
-[[nodiscard]] QString status_text(const AddFile& file) {
+/// The status line of a file whose stage runs.
+[[nodiscard]] QString running_text(const AddFile& file) {
+  if (file.not_responding) {
+    return QStringLiteral("Not responding");
+  }
+  if (file.status == AddStatus::detecting) {
+    return QStringLiteral("Detecting the format…");
+  }
+  if (file.built) {
+    return QStringLiteral("Waiting for the files before it");
+  }
+  return file.building ? QStringLiteral("Preparing the layer…")
+                       : QStringLiteral("Reading…");
+}
+
+/// The status line of a file added with `warnings` warnings.
+[[nodiscard]] QString added_text(std::size_t warnings) {
+  if (warnings == 1) {
+    return QStringLiteral("Added, with a warning");
+  }
+  return warnings > 0 ? QStringLiteral("Added, with %1 warnings").arg(warnings)
+                      : QStringLiteral("Added");
+}
+
+/// The status line of a file; `blocker` names the file the queue waits
+/// for, if one stopped responding.
+[[nodiscard]] QString status_text(const AddFile& file, const QString& blocker) {
   switch (file.status) {
     case AddStatus::queued:
-      return QStringLiteral("Waiting");
+      return file.on_queue and not blocker.isEmpty()
+                 ? QStringLiteral("Waiting for %1, which isn't responding")
+                       .arg(blocker)
+                 : QStringLiteral("Waiting");
     case AddStatus::detecting:
-      return QStringLiteral("Detecting the format…");
     case AddStatus::reading:
-      return QStringLiteral("Reading…");
+      return running_text(file);
     case AddStatus::added:
-      if (file.warnings == 1) {
-        return QStringLiteral("Added, with a warning");
-      }
-      return file.warnings > 0
-                 ? QStringLiteral("Added, with %1 warnings").arg(file.warnings)
-                 : QStringLiteral("Added");
+      return added_text(file.warnings);
     case AddStatus::later:
       return QStringLiteral("Arrives in a later version");
     case AddStatus::unreadable:
@@ -186,11 +210,14 @@ QVariant AddFileListModel::data(const QModelIndex& index, int role) const {
       // An int, as QML's delegates take it (AddFileListModel.Added).
       return static_cast<int>(file.status);
     case StatusTextRole:
-      return status_text(file);
+      return status_text(file, queue_blocker_);
     case MessageRole:
       return file.message;
     case PendingRole:
       return view::pending(file.status);
+    case RunningRole:
+      return file.status == AddStatus::detecting or
+             file.status == AddStatus::reading;
     default:
       return {};
   }
@@ -199,7 +226,8 @@ QVariant AddFileListModel::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> AddFileListModel::roleNames() const {
   return {{NameRole, "name"},       {KindRole, "kind"},
           {StatusRole, "status"},   {StatusTextRole, "statusText"},
-          {MessageRole, "message"}, {PendingRole, "pending"}};
+          {MessageRole, "message"}, {PendingRole, "pending"},
+          {RunningRole, "running"}};
 }
 
 AddFile* AddFileListModel::find(std::uint64_t key) noexcept {
@@ -229,15 +257,56 @@ void AddFileListModel::changed(std::uint64_t key) {
   }
 }
 
+void AddFileListModel::redraw_all() {
+  if (not files_.empty()) {
+    Q_EMIT dataChanged(index(0), index(static_cast<int>(files_.size()) - 1));
+  }
+}
+
+void AddFileListModel::set_queue_blocker(QString name) {
+  if (name == queue_blocker_) {
+    return;
+  }
+  queue_blocker_ = std::move(name);
+  redraw_all();
+}
+
 // ---- AddData ----
 
-// The model's Status mirrors view::AddStatus.
-static_assert(static_cast<int>(AddFileListModel::Status::Cancelled) ==
-              static_cast<int>(AddStatus::cancelled));
+// The model's Status mirrors view::AddStatus, enumerator by enumerator.
+template <AddFileListModel::Status S, AddStatus A>
+constexpr bool mirrors = std::to_underlying(S) == std::to_underlying(A);
+static_assert(mirrors<AddFileListModel::Status::Queued, AddStatus::queued>);
+static_assert(
+    mirrors<AddFileListModel::Status::Detecting, AddStatus::detecting>);
+static_assert(mirrors<AddFileListModel::Status::Reading, AddStatus::reading>);
+static_assert(mirrors<AddFileListModel::Status::Added, AddStatus::added>);
+static_assert(mirrors<AddFileListModel::Status::Later, AddStatus::later>);
+static_assert(
+    mirrors<AddFileListModel::Status::Unreadable, AddStatus::unreadable>);
+static_assert(mirrors<AddFileListModel::Status::Folder, AddStatus::folder>);
+static_assert(
+    mirrors<AddFileListModel::Status::Cancelled, AddStatus::cancelled>);
+
+std::size_t AddData::text_read_limit() noexcept {
+  const int threads = QThreadPool::globalInstance()->maxThreadCount();
+  return std::max<std::size_t>(2, static_cast<std::size_t>(threads) / 2);
+}
 
 AddData::AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
-                 NotificationListModel& toasts, QObject* parent)
-    : QObject{parent}, queue_{queue}, projects_{projects}, toasts_{toasts} {}
+                 NotificationListModel& toasts, TimerSource& timers,
+                 QObject* parent)
+    : ToastSource{parent},
+      queue_{queue},
+      projects_{projects},
+      toasts_{toasts},
+      timers_{timers},
+      progress_timer_{timers.make_timer([this] {
+        if (pendingCount() > 0 and not dialog_open_) {
+          progress_shown_ = true;
+          toasts_.update(progress_toast());
+        }
+      })} {}
 
 AddData::~AddData() {
   for (const AddFile& file : files_.files()) {
@@ -252,7 +321,16 @@ bool AddData::accepts(const QList<QUrl>& urls) {
   return std::ranges::any_of(urls, &QUrl::isLocalFile);
 }
 
+QStringList AddData::nameFilters() {
+  QStringList filters;
+  for (const std::string& filter : view::add_name_filters()) {
+    filters.push_back(QString::fromStdString(filter));
+  }
+  return filters;
+}
+
 void AddData::addFiles(const QList<QUrl>& urls) {
+  std::vector<std::uint64_t> to_detect;
   bool any = false;
   for (const QUrl& url : urls) {
     if (not url.isLocalFile()) {
@@ -274,17 +352,24 @@ void AddData::addFiles(const QList<QUrl>& urls) {
         .warnings = 0,
         .silent = not dialog_open_,
         .stage = 0,
-        .queued_stop = {},
-        .pool_stop = nullptr,
-        .watcher = nullptr});
+        // Reserved now: the layers join in the order the files came.
+        .layer = folder ? std::nullopt : std::optional{projects_.reserve_id()},
+    });
     if (not folder) {
-      detect(key);
+      to_detect.push_back(key);
     }
   }
-  if (any) {
-    Q_EMIT filesChanged();
-    settle_batch();
+  if (not any) {
+    return;
   }
+  for (const std::uint64_t key : to_detect) {
+    detect(key);
+  }
+  if (not dialog_open_ and not to_detect.empty()) {
+    start_batch();
+  }
+  Q_EMIT filesChanged();
+  settle_batch();
 }
 
 void AddData::cancel(int row) {
@@ -302,7 +387,23 @@ void AddData::cancel(int row) {
   finish(file.key, AddStatus::cancelled, QString{});
 }
 
-void AddData::openDialog() { set_dialog_open(true); }
+void AddData::act(ActionId id, RequestGeneration generation) {
+  if (id != cancel_batch or generation.value != batch_) {
+    return;
+  }
+  progress_shown_ = false;  // the toast is gone already
+  std::vector<std::uint64_t> batch;
+  for (const AddFile& file : files_.files()) {
+    if (file.silent and view::pending(file.status)) {
+      batch.push_back(file.key);
+    }
+  }
+  for (const std::uint64_t key : batch) {
+    if (const auto row = files_.row_of(key)) {
+      cancel(*row);
+    }
+  }
+}
 
 void AddData::closeDialog() {
   if (not dialog_open_) {
@@ -311,12 +412,11 @@ void AddData::closeDialog() {
   // The files that ended go; those under way go on, as a batch.
   files_.remove_if(
       [](const AddFile& file) { return not view::pending(file.status); });
-  for (const AddFile& file : files_.files()) {
-    if (AddFile* f = files_.find(file.key)) {
-      f->silent = true;
-    }
-  }
+  files_.update_each([](AddFile& file) { file.silent = true; });
   set_dialog_open(false);
+  if (pendingCount() > 0) {
+    start_batch();
+  }
   Q_EMIT filesChanged();
 }
 
@@ -340,6 +440,10 @@ int AddData::problemCount() const {
 }
 
 // ---- The stages ----
+//
+// A stage changes its file through files_.find() and redraws it last
+// (set_status, finish): a signal can change the list, so no AddFile* is
+// held across one.
 
 void AddData::detect(std::uint64_t key) {
   AddFile* const file = files_.find(key);
@@ -347,14 +451,12 @@ void AddData::detect(std::uint64_t key) {
   const providers::Posted<QueuedRead<io::FileDetection>> posted =
       queue_.detect(to_path(file->path));
   file->queued_stop = posted.stop;
+  file->queued_future = posted.result;
+  file->on_queue = true;
   file->watcher = watch(
       *this, posted.result,
       [this, key, stage] {
-        AddFile* const f = files_.find(key);
-        if (f != nullptr and f->stage == stage and
-            f->status == AddStatus::queued) {
-          set_status(*f, AddStatus::detecting);
-        }
+        started_on_queue(key, stage, AddStatus::detecting);
       },
       [this, key, stage](QFuture<QueuedRead<io::FileDetection>> future) {
         AddFile* const f = files_.find(key);
@@ -362,6 +464,7 @@ void AddData::detect(std::uint64_t key) {
           return;  // cancelled, or the list let it go
         }
         retire(*this, f->watcher);
+        ended_on_queue(*f);
         if (future.isCanceled()) {
           finish(key, AddStatus::cancelled, QString{});
           return;
@@ -377,8 +480,7 @@ void AddData::on_detected(std::uint64_t key,
     return;
   }
   const io::FileType kind = io::file_type_of(*detected);
-  AddFile* const file = files_.find(key);
-  file->kind = kind;
+  files_.find(key)->kind = kind;
   const view::FileKindInfo& info = view::file_kind(kind);
   switch (info.route) {
     case view::AddRoute::read_netcdf:
@@ -399,7 +501,6 @@ void AddData::on_detected(std::uint64_t key,
 void AddData::read_netcdf(std::uint64_t key, io::FileType kind) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
-  set_status(*file, AddStatus::queued);
   const auto posted = queue_.read(
       [path = to_path(file->path), kind](
           const io::ReadContext& ctx) -> std::expected<TableRead, io::Error> {
@@ -413,34 +514,42 @@ void AddData::read_netcdf(std::uint64_t key, io::FileType kind) {
             });
       });
   file->queued_stop = posted.stop;
+  file->queued_future = posted.result;
+  file->on_queue = true;
   file->watcher = watch(
       *this, posted.result,
-      [this, key, stage] {
-        AddFile* const f = files_.find(key);
-        if (f != nullptr and f->stage == stage and
-            f->status == AddStatus::queued) {
-          set_status(*f, AddStatus::reading);
-        }
-      },
+      [this, key, stage] { started_on_queue(key, stage, AddStatus::reading); },
       [this, key, stage](QFuture<QueuedRead<TableRead>> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
           return;
         }
         retire(*this, f->watcher);
+        ended_on_queue(*f);
         if (future.isCanceled()) {
           finish(key, AddStatus::cancelled, QString{});
           return;
         }
         on_read(key, providers::take_finished(future));
       });
+  set_status(key, AddStatus::queued);
 }
 
 void AddData::read_text(std::uint64_t key, io::FileType kind) {
+  if (running_reads_ >= text_read_limit()) {
+    waiting_reads_.push_back({.key = key, .kind = kind});
+    set_status(key, AddStatus::queued);
+    return;
+  }
+  start_text(key, kind);
+}
+
+void AddData::start_text(std::uint64_t key, io::FileType kind) {
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
+  ++running_reads_;
+  file->holds_pool_slot = true;
   file->pool_stop = std::make_shared<std::atomic<bool>>(false);
-  set_status(*file, AddStatus::reading);
   using Result = QueuedRead<TableRead>;
   const QFuture<Result> read = providers::run_guarded(
       *QThreadPool::globalInstance(),
@@ -470,6 +579,8 @@ void AddData::read_text(std::uint64_t key, io::FileType kind) {
         retire(*this, f->watcher);
         on_read(key, providers::take_finished(future));
       });
+  // Admitted: it runs now.
+  set_status(key, AddStatus::reading);
 }
 
 void AddData::on_read(std::uint64_t key, QueuedRead<TableRead> read) {
@@ -485,20 +596,18 @@ void AddData::on_read(std::uint64_t key, QueuedRead<TableRead> read) {
   }
   AddFile* const file = files_.find(key);
   const std::uint64_t stage = ++file->stage;
-  const view::LayerId id = projects_.reserve_id();
-  const std::size_t warnings = read->warnings.size();
-  QString message = warnings_text(read->warnings);
+  file->warnings = read->warnings.size();
+  file->message = warnings_text(read->warnings);
+  file->building = true;
   const QFuture<ProjectLayerBuild> build = QtConcurrent::run(
       QThreadPool::globalInstance(),
-      [id, name = file->name, path = file->path, kind = read->kind,
+      [id = *file->layer, name = file->name, kind = read->kind,
        table = std::move(read->table)]() mutable noexcept {
-        return build_project_layer(id, std::move(name), std::move(path), kind,
-                                   std::move(table));
+        return build_project_layer(id, std::move(name), kind, std::move(table));
       });
   file->watcher = watch(
       *this, build, [] {},
-      [this, key, stage, id, warnings,
-       message = std::move(message)](QFuture<ProjectLayerBuild> future) {
+      [this, key, stage](QFuture<ProjectLayerBuild> future) {
         AddFile* const f = files_.find(key);
         if (f == nullptr or f->stage != stage or not view::pending(f->status)) {
           return;  // cancelled while it was built: not added
@@ -510,38 +619,192 @@ void AddData::on_read(std::uint64_t key, QueuedRead<TableRead> read) {
                  one_line(to_message(ReadError{built.error()})));
           return;
         }
-        projects_.add(id, *std::move(built));
-        finish(key, AddStatus::added, message, warnings);
+        on_built(key, *std::move(built));
       });
+  set_status(key, AddStatus::reading);
+  files_.changed(key);  // "Preparing the layer…"
+}
+
+void AddData::on_built(std::uint64_t key,
+                       std::shared_ptr<const ProjectLayerData> data) {
+  AddFile* const file = files_.find(key);
+  file->building = false;
+  file->built = std::move(data);
+  release_pool_slot(*file);
+  files_.changed(key);
+  after_end();
+}
+
+void AddData::commit_in_order() {
+  for (;;) {
+    const std::vector<AddFile>& files = files_.files();
+    const auto next = std::ranges::find_if(
+        files, [](const AddFile& file) { return view::pending(file.status); });
+    if (next == files.end() or not next->built) {
+      return;  // the first file under way is not built yet
+    }
+    const std::uint64_t key = next->key;
+    AddFile* const file = files_.find(key);
+    std::shared_ptr<const ProjectLayerData> built = std::move(file->built);
+    QString message = file->message;
+    const std::size_t warnings = file->warnings;
+    const view::LayerId id = *file->layer;
+    // The file ends first: the layer's signals find it added.
+    end(key, AddStatus::added, std::move(message), warnings);
+    projects_.add(id, std::move(built));
+  }
+}
+
+void AddData::admit_waiting() {
+  while (running_reads_ < text_read_limit() and not waiting_reads_.empty()) {
+    const WaitingRead next = waiting_reads_.front();
+    waiting_reads_.pop_front();
+    const AddFile* const file = files_.find(next.key);
+    if (file != nullptr and file->status == AddStatus::queued) {
+      start_text(next.key, next.kind);
+    }
+  }
+}
+
+void AddData::release_pool_slot(AddFile& file) {
+  if (file.holds_pool_slot) {
+    file.holds_pool_slot = false;
+    --running_reads_;
+  }
+}
+
+void AddData::started_on_queue(std::uint64_t key, std::uint64_t stage,
+                               AddStatus status) {
+  AddFile* const file = files_.find(key);
+  if (file == nullptr or file->stage != stage or
+      file->status != AddStatus::queued) {
+    return;
+  }
+  file->watchdog =
+      timers_.make_timer([this, key, stage] { on_watchdog(key, stage); });
+  file->watchdog->start(not_responding);
+  set_status(key, status);
+}
+
+void AddData::ended_on_queue(AddFile& file) {
+  file.watchdog.reset();
+  file.on_queue = false;
+  file.not_responding = false;
+}
+
+void AddData::on_watchdog(std::uint64_t key, std::uint64_t stage) {
+  AddFile* const file = files_.find(key);
+  if (file == nullptr or file->stage != stage or not file->on_queue) {
+    return;
+  }
+  file->not_responding = true;
+  // Its task may run on after the file's Cancel: the queue is free only
+  // when the task ends.
+  blocker_ = key;
+  auto watcher = std::make_unique<QFutureWatcher<void>>();
+  QObject::connect(watcher.get(), &QFutureWatcherBase::finished, this,
+                   [this, key] {
+                     if (blocker_ == key) {
+                       blocker_.reset();
+                       retire(*this, blocker_watch_);
+                       files_.set_queue_blocker({});
+                     }
+                   });
+  watcher->setFuture(file->queued_future);
+  retire(*this, blocker_watch_);
+  blocker_watch_ = std::move(watcher);
+  const QString name = file->name;
+  files_.changed(key);
+  files_.set_queue_blocker(name);
 }
 
 // ---- State ----
 
-void AddData::set_status(AddFile& file, view::AddStatus status) {
-  if (file.status == status) {
+void AddData::set_status(std::uint64_t key, view::AddStatus status) {
+  AddFile* const file = files_.find(key);
+  if (file == nullptr or file->status == status) {
     return;
   }
-  file.status = status;
-  files_.changed(file.key);
+  file->status = status;
+  files_.changed(key);
   Q_EMIT filesChanged();
 }
 
 void AddData::finish(std::uint64_t key, view::AddStatus status, QString message,
                      std::size_t warnings) {
+  end(key, status, std::move(message), warnings);
+  after_end();
+}
+
+void AddData::after_end() {
+  // A file that ended no longer holds back the built ones behind it, nor
+  // a pool slot.
+  commit_in_order();
+  admit_waiting();
+  settle_batch();
+}
+
+void AddData::end(std::uint64_t key, view::AddStatus status, QString message,
+                  std::size_t warnings) {
   AddFile* const file = files_.find(key);
   if (file == nullptr) {
     return;
   }
   ++file->stage;  // whatever still runs for it is dropped
   retire(*this, file->watcher);
+  file->watchdog.reset();
   file->queued_stop = {};
   file->pool_stop.reset();
+  file->built.reset();
+  file->building = false;
+  file->on_queue = false;
+  file->not_responding = false;
+  release_pool_slot(*file);
   file->message = std::move(message);
   file->warnings = warnings;
   file->status = status;
   files_.changed(key);
   Q_EMIT filesChanged();
-  settle_batch();
+}
+
+void AddData::start_batch() {
+  if (progress_shown_ or progress_timer_->active()) {
+    return;
+  }
+  ++batch_;
+  progress_timer_->start(progress_delay);
+}
+
+Toast AddData::progress_toast() {
+  std::size_t total = 0;
+  std::size_t done = 0;
+  for (const AddFile& file : files_.files()) {
+    if (file.silent) {
+      ++total;
+      done += view::pending(file.status) ? 0U : 1U;
+    }
+  }
+  return Toast{
+      .kind = Toast::Kind::info,
+      .message = {.title = total == 1
+                               ? QStringLiteral("Reading 1 file…")
+                               : QStringLiteral("Reading %1 files…").arg(total),
+                  .body = QStringLiteral("%1 of %2 done").arg(done).arg(total),
+                  .details = {}},
+      .origin =
+          ToastOrigin{.source = this,
+                      .generation = RequestGeneration{batch_},
+                      .actions = {ToastAction{.label = QStringLiteral("Cancel"),
+                                              .id = cancel_batch}}},
+      .progress = ToastProgress{.done = done, .total = total}};
+}
+
+void AddData::withdraw_progress() {
+  progress_timer_->stop();
+  if (progress_shown_) {
+    progress_shown_ = false;
+    withdraw(RequestGeneration{batch_});
+  }
 }
 
 void AddData::settle_batch() {
@@ -559,7 +822,10 @@ void AddData::settle_batch() {
     return;
   }
   if (not view::adds_silently(batch)) {
-    return;  // still under way
+    if (progress_shown_) {
+      toasts_.update(progress_toast());  // still under way
+    }
+    return;
   }
   QStringList added;
   for (const AddFile& file : files_.files()) {
@@ -568,11 +834,16 @@ void AddData::settle_batch() {
     }
   }
   files_.remove_if([](const AddFile& file) { return file.silent; });
+  progress_timer_->stop();
+  const bool shown = std::exchange(progress_shown_, false);
   Q_EMIT filesChanged();
   if (added.isEmpty()) {
+    if (shown) {
+      withdraw(RequestGeneration{batch_});
+    }
     return;  // every file was cancelled
   }
-  toasts_.post(Toast{
+  Toast done{
       .kind = Toast::Kind::success,
       .message = {.title =
                       added.size() == 1
@@ -583,7 +854,15 @@ void AddData::settle_batch() {
                                    added.size() == 1 ? QStringLiteral("is")
                                                      : QStringLiteral("are")),
                   .details = {}},
-      .origin = std::nullopt});
+      .origin = std::nullopt};
+  if (shown) {
+    // The progress toast becomes the done toast (decision 110).
+    done.origin = ToastOrigin{
+        .source = this, .generation = RequestGeneration{batch_}, .actions = {}};
+    toasts_.update(std::move(done));
+    return;
+  }
+  toasts_.post(std::move(done));
 }
 
 void AddData::set_dialog_open(bool open) {
@@ -592,12 +871,10 @@ void AddData::set_dialog_open(bool open) {
   }
   dialog_open_ = open;
   if (open) {
-    // On screen now: no file of the list is part of a silent batch.
-    for (const AddFile& file : files_.files()) {
-      if (AddFile* f = files_.find(file.key)) {
-        f->silent = false;
-      }
-    }
+    // On screen now: no file of the list is part of a silent batch, and
+    // the batch's toast gives way to the dialog.
+    files_.update_each([](AddFile& file) { file.silent = false; });
+    withdraw_progress();
   }
   Q_EMIT dialogOpenChanged();
 }

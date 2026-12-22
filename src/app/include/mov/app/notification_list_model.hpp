@@ -44,6 +44,9 @@ class NotificationListModel final : public QAbstractListModel {
     BodyRole,
     DetailsRole,
     ActionsRole,  ///< the actions' labels, a QStringList (empty: none)
+    /// The work's fraction done, 0 to 1, for a toast with progress; no
+    /// value for the others.
+    ProgressRole,
   };
 
   static constexpr std::size_t max_visible = 3;
@@ -60,6 +63,12 @@ class NotificationListModel final : public QAbstractListModel {
   /// Shows `toast`, or queues it behind the visible ones (in place of an
   /// identical waiting toast).
   void post(Toast toast);
+  /// Replaces the toast about `toast`'s origin (its source and request),
+  /// shown or waiting, in place: a progress toast that moves on, or that
+  /// becomes its done toast. A shown toast without progress leaves
+  /// `lifetime` after the update (an error stays). With none about it,
+  /// posts it. `toast` must have an origin.
+  void update(Toast toast);
 
   /// Closes the toast in `row`; a row that does not exist is ignored.
   Q_INVOKABLE void dismiss(int row);
@@ -89,6 +98,10 @@ class NotificationListModel final : public QAbstractListModel {
   /// `row` as an index into the rows, if it is one.
   [[nodiscard]] std::optional<std::size_t> checked_row(int row) const noexcept;
   void show(Toast toast);
+  /// The timer that takes shown toast `id` away: none for an error or a
+  /// toast with progress, which stay.
+  [[nodiscard]] std::unique_ptr<Timer> expiry_of(std::uint64_t id,
+                                                 const Toast& toast);
   void remove_row(std::size_t row);
   void expire(std::uint64_t id);
   /// ToastSource::withdrawn: removes the toasts of `source` about

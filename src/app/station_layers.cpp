@@ -13,18 +13,15 @@
 #include <tuple>
 #include <type_traits>
 #include <utility>
-#include <variant>
 
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/station_type_list_model.hpp"
 #include "mov/core/mercator.hpp"
-#include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_rows.hpp"
-#include "mov/view/station_ref.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace mov::app {
@@ -81,17 +78,6 @@ const view::StationPayload* StationLayers::payload(
   };
   std::apply([&match](const auto&... layer) { (match(layer), ...); }, layers_);
   return found;
-}
-
-bool StationLayers::in_catalog(const view::StationRef& ref) const {
-  return std::visit(
-      core::Overloaded{
-          [this]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
-            const SharedLayer<P>& l = layer<P>();
-            return l and l->catalog->find(r.id) != nullptr;
-          },
-          [](const view::ProjectStationRef&) { return false; }},
-      ref);
 }
 
 void StationLayers::set_count_box(const core::MercatorBox& box) {

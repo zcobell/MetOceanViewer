@@ -166,17 +166,22 @@ TEST_CASE("A dropped folder is refused with a message", "[ui][add_data]") {
   CHECK(tree.contains(QStringLiteral("Add the files inside it instead.")));
   CHECK(rig.state().projectLayers()->count() == 0);
 
-  // Done lets the row go.
-  harness.click(*item_named(harness, "doneButton"));
-  REQUIRE(mov::test::wait_until_closed(*dialog));
+  SECTION("Done") { harness.click(*item_named(harness, "doneButton")); }
+  SECTION("Escape") { harness.press_key(Qt::Key_Escape); }
+  // AddData hears of the close as it starts, before the exit transition:
+  // the row goes at once.
+  CHECK_FALSE(rig.state().addData()->dialogOpen());
   CHECK(rig.state().addData()->files()->rowCount({}) == 0);
+  REQUIRE(mov::test::wait_until_closed(*dialog));
 }
 
 TEST_CASE("A drop with the dialog open joins its list", "[ui][add_data]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
-  rig.state().addData()->openDialog();
+  std::filesystem::create_directory(dir / "stations");
+  const auto folder = urls_mime({url_of(dir / "stations")});
+  REQUIRE(drop_at(harness, *folder, on_the_map));
   QObject* const dialog = popup_named(harness, "addDataDialog");
   REQUIRE(mov::test::wait_until_opened(*dialog));
 
@@ -189,7 +194,7 @@ TEST_CASE("A drop with the dialog open joins its list", "[ui][add_data]") {
   REQUIRE(mov::test::drive_until(
       [&] { return rig.state().addData()->pendingCount() == 0; }, 30s));
   CHECK(mov::test::is_open(*dialog));
-  CHECK(rig.state().addData()->files()->rowCount({}) == 2);
+  CHECK(rig.state().addData()->files()->rowCount({}) == 3);
   const QString tree = harness.accessibility_tree();
   INFO(tree.toStdString());
   CHECK(tree.contains(QStringLiteral("IMEDS · Added")));

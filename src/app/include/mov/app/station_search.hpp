@@ -29,6 +29,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/search.hpp"
+#include "mov/view/search_scope.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -59,12 +60,13 @@ class StationListModel : public QAbstractListModel {
     NameRole,
     /// QML's role name is `stationId`.
     IdRole,
-    ProviderRole,
+    /// The source's token (StationFacts::token): with paletteSlot, the
+    /// badge's style (Tokens.sourceStyle).
+    SourceRole,
     DetailRole,
     ResolvedRole,
     FavoriteRole,
-    /// A project station's palette slot (0 for a catalog station): with
-    /// the provider token, the badge's color (Tokens.sourceColor).
+    /// A project station's palette slot (0 for a catalog station).
     SlotRole,
   };
 
@@ -111,12 +113,12 @@ struct StationRow {
   /// does not have it.
   QString name;
   QString id;
-  /// The source's token ("noaa_coops", or "project"): the badge's color.
-  QString provider;
+  /// The source's token ("noaa_coops", or "project"): the badge's style.
+  QString source;
   /// A project station's palette slot; 0 for a catalog station.
   int slot;
   /// The line under the name, empty for none: for a match of the text (a
-  /// result, or a favorite while there is text), the provider and where it
+  /// result, or a favorite while there is text), the source and where it
   /// lies from the map center; "Not in the current station list" for a
   /// station no installed catalog has.
   QString detail;
@@ -146,8 +148,8 @@ struct StationSearchServices {
 /// order, then the recents. With text, folded (fold_for_search), they are
 /// the favorites that match it, then the best other matches (results) of
 /// the installed catalogs and the project layers, each ranked by
-/// view::search; the provider filter limits both (a project station shows
-/// only under "All providers"). On the GUI
+/// view::search; the source filter (view::SearchScope: all, a provider,
+/// the projects; decision 109) limits both. On the GUI
 /// thread, measured at 40,000 keys with 500 favorites under §4.8's 4 ms
 /// (bench_station_search.cpp). The favorite and recent rows and the
 /// favorites' search entries are made only when their inputs change: a
@@ -162,12 +164,12 @@ class StationSearch : public QObject {
   Q_OBJECT
   /// What the user typed.
   Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged FINAL)
-  /// The provider filter's choices: all providers, then each catalog
-  /// provider (view::network_table's order).
-  Q_PROPERTY(QStringList providerNames READ providerNames CONSTANT FINAL)
-  /// The chosen filter, an index into providerNames.
-  Q_PROPERTY(int providerIndex READ providerIndex WRITE setProviderIndex NOTIFY
-                 providerIndexChanged FINAL)
+  /// The source filter's choices (view::search_scopes): all, each
+  /// catalog provider, the projects.
+  Q_PROPERTY(QStringList scopeNames READ scopeNames CONSTANT FINAL)
+  /// The chosen filter, an index into scopeNames.
+  Q_PROPERTY(int scopeIndex READ scopeIndex WRITE setScopeIndex NOTIFY
+                 scopeIndexChanged FINAL)
   Q_PROPERTY(mov::app::StationListModel* rows READ rows CONSTANT FINAL)
   /// The rows in the results section.
   Q_PROPERTY(int resultCount READ resultCount NOTIFY rowsChanged FINAL)
@@ -183,10 +185,13 @@ class StationSearch : public QObject {
 
   [[nodiscard]] const QString& text() const noexcept { return text_; }
   void setText(const QString& text);
-  [[nodiscard]] static QStringList providerNames();
-  [[nodiscard]] int providerIndex() const noexcept { return provider_index_; }
-  /// An index outside providerNames is ignored.
-  void setProviderIndex(int index);
+  [[nodiscard]] static QStringList scopeNames();
+  [[nodiscard]] int scopeIndex() const noexcept;
+  /// An index outside scopeNames is ignored.
+  void setScopeIndex(int index);
+  [[nodiscard]] const view::SearchScope& scope() const noexcept {
+    return scope_;
+  }
   [[nodiscard]] StationListModel* rows() noexcept { return &rows_; }
   /// The rows that match the text: its favorites and results.
   [[nodiscard]] int resultCount() const noexcept;
@@ -204,7 +209,7 @@ class StationSearch : public QObject {
 
  Q_SIGNALS:
   void textChanged();
-  void providerIndexChanged();
+  void scopeIndexChanged();
   /// The rows were made again.
   void rowsChanged();
 
@@ -226,7 +231,7 @@ class StationSearch : public QObject {
 
   StationSearchServices services_;
   QString text_;
-  int provider_index_ = 0;
+  view::SearchScope scope_ = view::AllStations{};
   /// Whether the rows are matches of the text (it folds to something).
   bool searching_ = false;
   StationListModel rows_;

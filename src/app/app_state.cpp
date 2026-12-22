@@ -63,7 +63,8 @@ AppState::AppState(AppStateServices services)
                      services.tile_cache_clearer},
       side_panel_{services.settings_store},
       usgs_key_{services.secrets, services.network, services.timer_source},
-      add_data_{services.netcdf, project_layers_, notifications_} {
+      add_data_{services.netcdf, project_layers_, notifications_,
+                services.timer_source} {
   if (auto toast = settings_report_toast(services.settings_report)) {
     notifications_.post(*std::move(toast));
   }
@@ -72,16 +73,8 @@ AppState::AppState(AppStateServices services)
                      notifications_.post(settings_write_toast(error));
                    });
   // A removed project layer's station is no longer selectable.
-  QObject::connect(
-      &project_layers_, &ProjectLayerListModel::removed, &selection_,
-      [this](view::LayerId layer) {
-        const auto& current = selection_.current();
-        const auto* project =
-            current ? std::get_if<view::ProjectStationRef>(&*current) : nullptr;
-        if (project != nullptr and project->layer == layer) {
-          selection_.clear();
-        }
-      });
+  QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
+                   &selection_, &Selection::forget_layer);
   // The in-view counts follow the camera once it settles (§5.4).
   QObject::connect(&map_camera_, &MapCamera::settled, &station_layers_, [this] {
     if (const auto& view = map_camera_.settled_view()) {

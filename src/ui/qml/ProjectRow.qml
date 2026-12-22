@@ -37,7 +37,7 @@ RowLayout {
         radius: height / 2
         color: "transparent"
         border.width: 2
-        border.color: Tokens.sourceColor("project", row.paletteSlot)
+        border.color: Tokens.sourceColor(Tokens.projectSource, row.paletteSlot)
         opacity: row.shown ? 1 : Tokens.disabledOpacity
     }
 

@@ -20,6 +20,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFuture>
 #include <QGeoCoordinate>
 #include <QImage>
 #include <QJsonArray>
@@ -35,9 +36,11 @@
 #include <QQuickWindow>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
+#include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -64,10 +67,12 @@
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/netcdf_queue.hpp"
+#include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/station_search.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
@@ -815,24 +820,73 @@ TEST_CASE("A project's stations are drawn in its palette color",
       &window, nullptr, QPoint{}, Qt::IgnoreAction, Qt::NoButton,
       Qt::NoModifier));
 
-  // The dialog with files under way: the netCDF queue held by a task that
-  // waits for its release.
+  // The netCDF queue, held by a task that waits for its release: the
+  // files wait behind it.
   auto released = std::make_shared<std::atomic<bool>>(false);
-  const auto holding = rig.root().services().netcdf().read(
-      [released](const mov::io::ReadContext& ctx)
-          -> std::expected<bool, mov::io::Error> {
-        while (not *released and not ctx.stop.stop_requested()) {
-          std::this_thread::yield();
-        }
-        return true;
-      });
+  const auto hold_queue = [&] {
+    released->store(false);
+    return rig.root().netcdf().read([released](const mov::io::ReadContext& ctx)
+                                        -> std::expected<bool, mov::io::Error> {
+      while (not *released and not ctx.stop.stop_requested()) {
+        std::this_thread::yield();
+      }
+      return true;
+    });
+  };
   mov::app::AddData& add = *rig.state().addData();
-  add.openDialog();
-  add.addFiles(
-      {imeds,
-       QUrl::fromLocalFile(QString::fromStdU16String(
-           mov::test::fixture("io/imeds/mllw_small.imeds").u16string()))});
-  REQUIRE(mov::test::drive_until([&] { return add.pendingCount() == 2; }, 5s));
+  const QUrl mllw = QUrl::fromLocalFile(QString::fromStdU16String(
+      mov::test::fixture("io/imeds/mllw_small.imeds").u16string()));
+
+  // A slow silent add: after a second, its progress toast (decision 110).
+  {
+    const auto holding = hold_queue();
+    add.addFiles({mllw});
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.state().notifications()->rowCount({}) == 1; }, 5s));
+    static_cast<void>(mov::test::drive_until([] { return false; }, 300ms));
+    WARN("Screenshot: " << MapRig::save(window.grabWindow(),
+                                        "add-data-toast.png")
+                               .toStdString());
+    *released = true;
+    REQUIRE(
+        mov::test::drive_until([&] { return add.pendingCount() == 0; }, 30s));
+  }
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  REQUIRE(projects.count() == 1);
+  projects.remove(0);
+
+  // The dialog with files under way: a folder opens it, then two IMEDS
+  // files are read on a pool whose threads are all held, so the reads,
+  // admitted, run until it is released.
+  const mov::test::ScratchDir folder;
+  add.addFiles({QUrl::fromLocalFile(
+      QString::fromStdU16String(folder.path().u16string()))});
+  REQUIRE(add.dialogOpen());
+  QThreadPool& pool = *QThreadPool::globalInstance();
+  released->store(false);
+  auto held = std::make_shared<std::atomic<int>>(0);
+  std::vector<QFuture<void>> holds;
+  for (int i = 0; i < pool.maxThreadCount(); ++i) {
+    holds.push_back(QtConcurrent::run(&pool, [released, held] {
+      held->fetch_add(1);
+      while (not *released) {
+        std::this_thread::yield();
+      }
+    }));
+  }
+  REQUIRE(mov::test::drive_until(
+      [&] { return held->load() == pool.maxThreadCount(); }, 5s));
+  add.addFiles({imeds, mllw});
+  const auto status_of = [&](int row) {
+    return add.files()->files()[static_cast<std::size_t>(row)].status;
+  };
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return add.files()->rowCount({}) == 3 and
+               status_of(1) == mov::view::AddStatus::reading and
+               status_of(2) == mov::view::AddStatus::reading;
+      },
+      5s));
   // Its enter transition done, the bars running.
   static_cast<void>(mov::test::drive_until([] { return false; }, 500ms));
   WARN("Screenshot: " << MapRig::save(window.grabWindow(),
@@ -841,41 +895,48 @@ TEST_CASE("A project's stations are drawn in its palette color",
   *released = true;
   REQUIRE(mov::test::drive_until([&] { return add.pendingCount() == 0; }, 30s));
   add.closeDialog();
-  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  // In the order the files came: msl_small.imeds first, in the first
+  // palette slot.
   REQUIRE(projects.count() == 2);
-  // The two reads race, so either file may be the first row: keep
-  // msl_small.imeds.
   using ProjectRole = mov::app::ProjectLayerListModel::Role;
-  const auto name_of = [&](int row) {
-    return projects.data(projects.index(row), ProjectRole::NameRole).toString();
-  };
-  projects.remove(name_of(0) == QStringLiteral("msl_small.imeds") ? 1 : 0);
-  REQUIRE(name_of(0) == QStringLiteral("msl_small.imeds"));
-  const int slot =
-      projects.data(projects.index(0), ProjectRole::SlotRole).toInt();
+  CHECK(projects.data(projects.index(0), ProjectRole::NameRole).toString() ==
+        QStringLiteral("msl_small.imeds"));
+  CHECK(projects.data(projects.index(0), ProjectRole::SlotRole).toInt() == 0);
+  projects.remove(1);
 
-  // Its first station in its palette color, the catalogs hidden: it is a
-  // CO-OPS gauge's place, whose marker is drawn over it.
-  rig.layers().set_shown(TypeSet{});
+  // Its first station in its palette color, over the CO-OPS gauge at the
+  // same place: the project layers are drawn above the catalogs (decision
+  // 108).
   const QGeoCoordinate station{39.355, -74.4183};
   rig.look_at(station, dot_zoom);
-  // Tokens.projectPalette's first two (light).
-  const std::array<QColor, 2> palette{QColor{QStringLiteral("#d94c8a")},
-                                      QColor{QStringLiteral("#d99400")}};
-  REQUIRE(slot >= 0);
-  REQUIRE(slot < 2);
-  const QColor ring = palette.at(static_cast<std::size_t>(slot));
+  const QColor ring{QStringLiteral("#c82a70")};  // Tokens.projectPalette[0]
   CHECK(rig.wait_for_frame(
       [&](const QImage& frame) {
         return count_near(frame, rig.pixel_of(station), 7, ring, 12) >= 8;
       },
       "project-layer-failed.png"));
 
-  // For review: Zoom to shows both stations, beside the project's Data row,
-  // with the catalogs but CO-OPS's, whose gauges are at the same places.
-  rig.layers().set_shown(TypeSet{StationType::usgs_stream,
-                                 StationType::ndbc_buoy,
-                                 StationType::ndbc_fixed});
+  // The search limited to the projects (decision 109).
+  rig.state().stationSearch()->setScopeIndex(
+      static_cast<int>(mov::app::StationSearch::scopeNames().indexOf(
+          QStringLiteral("Projects"))));
+  auto* const field =
+      window.findChild<QQuickItem*>(QStringLiteral("searchField"));
+  REQUIRE(field != nullptr);
+  window.requestActivate();
+  field->forceActiveFocus();
+  REQUIRE(field->setProperty("text", QStringLiteral("NOAA")));
+  REQUIRE(rig.state().stationSearch()->resultCount() == 2);
+  static_cast<void>(rig.wait_for_settled_frames(5s));
+  WARN(
+      "Screenshot: " << MapRig::save(window.grabWindow(), "search-projects.png")
+                            .toStdString());
+  REQUIRE(field->setProperty("text", QString{}));
+  rig.state().stationSearch()->setScopeIndex(0);
+  field->setFocus(false);
+
+  // For review: Zoom to shows both stations, their rings over the
+  // catalogs' markers, beside the project's Data row.
   rig.state().sidePanel()->setOpen(true);
   projects.zoomTo(0);
   static_cast<void>(rig.wait_for_settled_frames(20s));

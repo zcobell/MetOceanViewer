@@ -103,7 +103,7 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::on_installed);
   QObject::connect(&layers_, &StationLayers::countsChanged, this,
                    &MapMarks::update);
-  QObject::connect(&projects_, &ProjectLayerListModel::changed, this,
+  QObject::connect(&projects_, &ProjectLayerListModel::layersChanged, this,
                    &MapMarks::update);
   // Selection::select emits changed() before revealRequested(), and both
   // connections are direct, so update() has already made selected_ the

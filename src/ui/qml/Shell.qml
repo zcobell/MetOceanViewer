@@ -323,12 +323,24 @@ Item {
                     objectName: "dataPanel"
                     stationLayers: shell.appState.stationLayers
                     projectLayers: shell.appState.projectLayers
-                    addData: shell.actions.addData
                 }
 
                 QueryPanel {
                     objectName: "queryPanel"
                 }
+
+                // And one footer per tab, in the same order.
+                footers: [
+                    Button {
+                        objectName: "addDataButton"
+                        variant: Button.Primary
+                        glyph: Icons.add
+                        text: shell.actions.addData.text
+                        enabled: shell.actions.addData.enabled
+                        onClicked: shell.actions.addData.trigger()
+                    },
+                    Item {}
+                ]
             }
         }
     }
@@ -365,7 +377,7 @@ Item {
         y: topRow.y + topRow.searchBox.y + topRow.searchBox.height + Tokens.space1
         width: topRow.searchBox.width
         maximumListHeight: shell.height - searchPanel.y - 3 * Tokens.controlHeight - Tokens.space4
-        visible: topRow.searchField.activeFocus || searchPanel.providerMenu.opened
+        visible: topRow.searchField.activeFocus || searchPanel.scopeMenu.opened
         search: shell.appState.stationSearch
         // A row was chosen: the field starts empty next time, and the map
         // has the focus (and flies to the station).

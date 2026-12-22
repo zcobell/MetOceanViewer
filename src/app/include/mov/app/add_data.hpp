@@ -5,32 +5,40 @@
 
 #include <QAbstractListModel>
 #include <QByteArray>
+#include <QFuture>
 #include <QHash>
 #include <QList>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QUrl>
 #include <QVariant>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include "mov/app/read_error.hpp"
+#include "mov/app/timer.hpp"
+#include "mov/app/toast.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/warning.hpp"
 #include "mov/providers/serial_queue.hpp"
 #include "mov/view/add_data.hpp"
+#include "mov/view/layer_id.hpp"
 
 namespace mov::app {
 
 class NetcdfQueue;
 class NotificationListModel;
 class ProjectLayerListModel;
+struct ProjectLayerData;
 
 /// A file of Add data's list, as AddData follows it.
 struct AddFile {
@@ -52,13 +60,31 @@ struct AddFile {
   /// Counts its stages (detection, read, build): a stage's result lands
   /// only while it is the current one, so a cancelled stage's is dropped.
   std::uint64_t stage;
+  /// Its layer's id, reserved when it came: the layers are committed in
+  /// the order their files came (rows and palette slots alike), whatever
+  /// order their reads end in. None for a folder.
+  std::optional<view::LayerId> layer;
+  /// Its layer, built and waiting for the files before it to end.
+  std::shared_ptr<const ProjectLayerData> built = nullptr;
+  /// Its layer is being built (after the read): "Preparing the layer…".
+  bool building = false;
+  /// Its running stage is on the netCDF queue (detection or the read).
+  bool on_queue = false;
+  /// Its stage on the queue has run past AddData::not_responding.
+  bool not_responding = false;
+  /// It holds one of the pool's IMEDS read slots (text_read_limit).
+  bool holds_pool_slot = false;
   /// Stops its task on the netCDF queue (detection or read).
-  providers::TaskStop queued_stop;
+  providers::TaskStop queued_stop = {};
+  /// That task's future, to hear its end once it stops responding.
+  QFuture<void> queued_future = {};
   /// Stops its IMEDS read on the pool (polled by the reader).
-  std::shared_ptr<std::atomic<bool>> pool_stop;
+  std::shared_ptr<std::atomic<bool>> pool_stop = nullptr;
   /// Watches the running stage's future (its start and end); none when
   /// no stage runs.
-  std::unique_ptr<QObject> watcher;
+  std::unique_ptr<QObject> watcher = nullptr;
+  /// Fires when its stage on the queue has run for not_responding.
+  std::unique_ptr<Timer> watchdog = nullptr;
 };
 
 /// The files of Add data's dialog (docs/gui-design.md §4.9), in the order
@@ -69,8 +95,9 @@ class AddFileListModel : public QAbstractListModel {
   Q_OBJECT
 
  public:
-  /// view::AddStatus, as QML names it (`AddFileListModel.Reading`).
-  enum class Status : std::uint8_t {
+  /// view::AddStatus, as QML names it (`AddFileListModel.Reading`); each
+  /// enumerator is asserted against its twin in add_data.cpp.
+  enum class Status : quint8 {
     Queued,
     Detecting,
     Reading,
@@ -88,12 +115,14 @@ class AddFileListModel : public QAbstractListModel {
     KindRole,
     /// The Status.
     StatusRole,
-    /// "Reading…", "Added · 12 stations", "Can't be read", ...
+    /// "Reading…", "Added · 12 stations", "Not responding", ...
     StatusTextRole,
     /// The reason or the warnings, under the status; empty for none.
     MessageRole,
     /// Work is under way (Cancel applies).
     PendingRole,
+    /// It runs now (a running bar); a waiting file shows none.
+    RunningRole,
   };
 
   explicit AddFileListModel(QObject* parent = nullptr);
@@ -111,7 +140,8 @@ class AddFileListModel : public QAbstractListModel {
   [[nodiscard]] const std::vector<AddFile>& files() const noexcept {
     return files_;
   }
-  /// The file `key`, or null.
+  /// The file `key`, or null. Only to read, or to change before its row
+  /// is redrawn (changed): a signal emitted meanwhile may change the list.
   [[nodiscard]] AddFile* find(std::uint64_t key) noexcept;
   /// The row of file `key`, or none.
   [[nodiscard]] std::optional<int> row_of(std::uint64_t key) const noexcept;
@@ -119,6 +149,14 @@ class AddFileListModel : public QAbstractListModel {
   void append(AddFile file);
   /// File `key` changed: its row is redrawn.
   void changed(std::uint64_t key);
+  /// Applies `change` to every file, then redraws every row.
+  template <class Change>
+  void update_each(Change change) {
+    for (AddFile& file : files_) {
+      change(file);
+    }
+    redraw_all();
+  }
   /// Removes the files `remove` accepts.
   template <class Pred>
   void remove_if(Pred remove) {
@@ -130,26 +168,35 @@ class AddFileListModel : public QAbstractListModel {
       }
     }
   }
+  /// The file whose stage on the netCDF queue stopped responding, which
+  /// every file waiting for the queue waits behind; empty for none.
+  void set_queue_blocker(QString name);
 
  private:
+  void redraw_all();
+
   std::vector<AddFile> files_;
+  QString queue_blocker_;
 };
 
-/// Add data (docs/gui-design.md §4.9; decisions 55, 74, 83): the files a
-/// user drops or chooses become project layers.
+/// Add data (docs/gui-design.md §4.9; decisions 55, 74, 83, 110): the
+/// files a user drops or chooses become project layers.
 ///
 /// - addFiles() takes local files only; a folder is listed as refused
 ///   (decision 83). Each file is detected on the netCDF queue ahead of
 ///   every read (io::detect_file), then routed by view::file_kind: a
 ///   station netCDF file is read on the queue, an IMEDS file on the pool,
-///   the kinds of Phase 6 and the unreadable ones are listed with the
-///   reason. A read becomes a layer on the pool (build_project_layer) and
-///   joins ProjectLayerListModel.
-/// - Each file shows its own status: queued, then running (detecting,
+///   at most text_read_limit() at once (the others wait, so Details and
+///   the map's work still get threads); the kinds of Phase 6 and the
+///   unreadable ones are listed with the reason. A read becomes a layer on
+///   the pool (build_project_layer); the layers join ProjectLayerListModel
+///   in the order their files came.
+/// - Each file shows its own status: waiting, then running (detecting,
 ///   reading), then where it ended. cancel(row) stops it at once while it
-///   waits for the queue, and at its reader's next stop poll while it is
-///   read (detection reads a few attributes and is not polled: its result
-///   is dropped).
+///   waits, and at its reader's next stop poll while it is read. A stage
+///   on the queue that runs past not_responding shows "Not responding":
+///   netCDF-C cannot be interrupted, so its Cancel only stops waiting for
+///   it, and the files behind it on the queue say they wait for it.
 /// - Decision 55: files added while the dialog is closed form a batch.
 ///   When it ends with every file added without a warning (or cancelled),
 ///   a success toast says so and the dialog stays closed; as soon as one
@@ -157,25 +204,43 @@ class AddFileListModel : public QAbstractListModel {
 ///   the dialog opens with the list. With the dialog open, new files join
 ///   its list. Closing it lets the files that ended go; those under way
 ///   go on, as a batch.
+/// - Decision 110: a batch still under way after progress_delay shows a
+///   toast, "Reading N files…", with its progress and Cancel (the whole
+///   batch); it becomes the batch's done toast.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `AddData`.
 /// Not final: QML's registration derives from it.
-class AddData : public QObject {
+class AddData : public ToastSource {
   Q_OBJECT
   Q_PROPERTY(mov::app::AddFileListModel* files READ files CONSTANT FINAL)
-  /// The dialog shows the list: set by openDialog() and by a batch that
-  /// needs it; closeDialog() ends it.
+  /// The dialog shows the list: opened by a batch that needs it;
+  /// closeDialog() ends it.
   Q_PROPERTY(bool dialogOpen READ dialogOpen NOTIFY dialogOpenChanged FINAL)
   /// The files under way.
   Q_PROPERTY(int pendingCount READ pendingCount NOTIFY filesChanged FINAL)
   /// The files added, and those that need the user (for the footer).
   Q_PROPERTY(int addedCount READ addedCount NOTIFY filesChanged FINAL)
   Q_PROPERTY(int problemCount READ problemCount NOTIFY filesChanged FINAL)
+  /// The file chooser's name filters (view::add_name_filters).
+  Q_PROPERTY(QStringList nameFilters READ nameFilters CONSTANT FINAL)
 
  public:
+  /// How long a silent batch runs before its progress toast shows.
+  static constexpr std::chrono::milliseconds progress_delay{1000};
+  /// How long a stage on the netCDF queue runs before its file shows
+  /// "Not responding".
+  static constexpr std::chrono::seconds not_responding{30};
+  /// The toast's Cancel.
+  static constexpr ActionId cancel_batch{1};
+
+  /// How many IMEDS reads (each with its layer's build) run on the pool at
+  /// once: half the pool's threads, at least 2.
+  [[nodiscard]] static std::size_t text_read_limit() noexcept;
+
   /// Each must outlive the object.
   AddData(NetcdfQueue& queue, ProjectLayerListModel& projects,
-          NotificationListModel& toasts, QObject* parent = nullptr);
+          NotificationListModel& toasts, TimerSource& timers,
+          QObject* parent = nullptr);
   AddData(const AddData&) = delete;
   AddData& operator=(const AddData&) = delete;
   AddData(AddData&&) = delete;
@@ -191,7 +256,9 @@ class AddData : public QObject {
   Q_INVOKABLE void addFiles(const QList<QUrl>& urls);
   /// Stops row `row`'s file, if it is under way.
   Q_INVOKABLE void cancel(int row);
-  Q_INVOKABLE void openDialog();
+  /// The dialog is asked to close (Done, Esc): called at once, not after
+  /// its exit transition, so a file that ends meanwhile is settled as the
+  /// silent batch it now is.
   Q_INVOKABLE void closeDialog();
 
   [[nodiscard]] AddFileListModel* files() noexcept { return &files_; }
@@ -199,6 +266,10 @@ class AddData : public QObject {
   [[nodiscard]] int pendingCount() const;
   [[nodiscard]] int addedCount() const;
   [[nodiscard]] int problemCount() const;
+  [[nodiscard]] static QStringList nameFilters();
+
+  /// The progress toast's Cancel: cancels the batch `generation` names.
+  void act(ActionId id, RequestGeneration generation) override;
 
  Q_SIGNALS:
   void dialogOpenChanged();
@@ -213,28 +284,77 @@ class AddData : public QObject {
     /// What detection found, which named the reader.
     io::FileType kind;
   };
+  /// An IMEDS read waiting for a pool slot.
+  struct WaitingRead {
+    std::uint64_t key;
+    io::FileType kind;
+  };
 
   void detect(std::uint64_t key);
   void on_detected(std::uint64_t key,
                    const QueuedRead<io::FileDetection>& detected);
   void read_netcdf(std::uint64_t key, io::FileType kind);
   void read_text(std::uint64_t key, io::FileType kind);
+  void start_text(std::uint64_t key, io::FileType kind);
   void on_read(std::uint64_t key, QueuedRead<TableRead> read);
-  /// Ends file `key` with `status`, `message` and `warnings`.
+  void on_built(std::uint64_t key,
+                std::shared_ptr<const ProjectLayerData> data);
+  /// Adds the built layers whose files came before every file still under
+  /// way, in the order the files came.
+  void commit_in_order();
+  /// Starts the waiting IMEDS reads while there are free slots.
+  void admit_waiting();
+  /// Frees `file`'s pool slot, if it holds one.
+  void release_pool_slot(AddFile& file);
+  /// A stage of file `key` started on the queue: it is `status` now, and
+  /// its watchdog runs.
+  void started_on_queue(std::uint64_t key, std::uint64_t stage,
+                        view::AddStatus status);
+  /// That stage ended: its watchdog stops.
+  void ended_on_queue(AddFile& file);
+  void on_watchdog(std::uint64_t key, std::uint64_t stage);
+  /// Ends file `key` with `status`, `message` and `warnings`, then
+  /// after_end().
   void finish(std::uint64_t key, view::AddStatus status, QString message,
               std::size_t warnings = 0);
-  void set_status(AddFile& file, view::AddStatus status);
+  /// Ends file `key`: its work stops, its row is redrawn.
+  void end(std::uint64_t key, view::AddStatus status, QString message,
+           std::size_t warnings);
+  /// What a file's end lets go on: the built layers behind it, the reads
+  /// waiting for a slot, the batch.
+  void after_end();
+  void set_status(std::uint64_t key, view::AddStatus status);
   /// Opens the dialog for the batch, or ends the batch with its toast
-  /// (decision 55).
+  /// (decision 55), or moves its progress toast on (decision 110).
   void settle_batch();
   void set_dialog_open(bool open);
+  /// A silent file came: its batch's progress toast is due after
+  /// progress_delay, unless it shows already.
+  void start_batch();
+  /// The progress toast for the batch as it is now.
+  [[nodiscard]] Toast progress_toast();
+  /// Takes the batch's progress toast back (the dialog took the batch).
+  void withdraw_progress();
 
   NetcdfQueue& queue_;
   ProjectLayerListModel& projects_;
   NotificationListModel& toasts_;
+  TimerSource& timers_;
   AddFileListModel files_;
   bool dialog_open_ = false;
   std::uint64_t next_key_ = 1;
+  /// The IMEDS reads waiting for a slot, in the order they came.
+  std::deque<WaitingRead> waiting_reads_;
+  std::size_t running_reads_ = 0;
+  /// The silent batch: its generation (the toast's request), whether its
+  /// progress toast shows, and the timer that shows it.
+  std::uint64_t batch_ = 0;
+  bool progress_shown_ = false;
+  std::unique_ptr<Timer> progress_timer_;
+  /// The file whose queue stage stopped responding, and the watcher of
+  /// that stage's end (it may outlive the file's Cancel).
+  std::optional<std::uint64_t> blocker_;
+  std::unique_ptr<QObject> blocker_watch_;
 };
 
 }  // namespace mov::app

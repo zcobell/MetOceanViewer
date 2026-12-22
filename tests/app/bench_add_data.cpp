@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// A large drop and Details beside it (docs/gui-design.md §4.9, B2): 50
+// IMEDS files of 20 stations × 8,760 hourly values each are added while a
+// project station's display (derive_display, what Details runs on the
+// pool) is asked for. Reported: the drop's time, and the display's time
+// idle and during the drop. Hidden ("[.][benchmark]"); run by name in a
+// Release build:
+//   mov_app_tests "[benchmark][add_data]"
+
+#include <QFuture>
+#include <QList>
+#include <QString>
+#include <QThreadPool>
+#include <QTimeZone>
+#include <QUrl>
+#include <QtConcurrent/QtConcurrentRun>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <optional>
+
+#include "mov/app/add_data.hpp"
+#include "mov/app/displayed.hpp"
+#include "mov/app/netcdf_queue.hpp"
+#include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/timer.hpp"
+#include "mov/test/manual_time.hpp"
+#include "mov/test/qt_drive.hpp"
+#include "mov/test/scratch_dir.hpp"
+#include "mov/view/settings.hpp"
+
+namespace {
+
+using namespace std::chrono_literals;
+using Clock = std::chrono::steady_clock;
+
+constexpr int files = 50;
+constexpr int stations = 20;
+constexpr int hours = 8760;
+
+/// An IMEDS file of `stations` × `hours` hourly values.
+void write_imeds(const std::filesystem::path& path, int seed) {
+  std::ofstream out{path};
+  out << "% IMEDS generic format - Water Level\n"
+         "% year month day hour min sec watlev(m)\n"
+         "BENCH    UTC    MSL\n";
+  for (int s = 0; s < stations; ++s) {
+    out << std::format("STA_{}_{} {:.4f} {:.4f}\n", seed, s, 30.0 + (0.1 * s),
+                       -80.0 - (0.1 * seed));
+    for (int h = 0; h < hours; ++h) {
+      const int day = h / 24;
+      // 2015 is not a leap year: day 0 to 364.
+      const auto date = std::chrono::year_month_day{
+          std::chrono::sys_days{std::chrono::year{2015} / 1 / 1} +
+          std::chrono::days{day}};
+      out << std::format("{} {:02} {:02} {:02} 00 00 {:.3f}\n",
+                         static_cast<int>(date.year()),
+                         static_cast<unsigned>(date.month()),
+                         static_cast<unsigned>(date.day()), h % 24,
+                         0.5 + (0.001 * ((h * 7 + s) % 1000)));
+    }
+  }
+}
+
+/// derive_display of `layer`'s first station on the global pool, as
+/// Details runs it; its time from the ask to the result on this thread.
+[[nodiscard]] Clock::duration display_time(
+    const mov::app::ProjectLayer& layer) {
+  const auto asked = Clock::now();
+  const QFuture<std::size_t> shown =
+      QtConcurrent::run(QThreadPool::globalInstance(), [data = layer.data] {
+        return mov::app::derive_display(
+                   mov::app::ProjectSeries{.layer = data, .station = 0},
+                   mov::app::DisplayInputs{.choice = mov::view::DisplayChoice{},
+                                           .column = std::nullopt},
+                   QTimeZone::utc())
+            .derived.series.size();
+      });
+  REQUIRE(mov::test::drive_until([&] { return shown.isFinished(); }, 120s));
+  return Clock::now() - asked;
+}
+
+[[nodiscard]] double ms(Clock::duration d) {
+  return std::chrono::duration<double, std::milli>(d).count();
+}
+
+}  // namespace
+
+TEST_CASE("Add data: a 50-file drop beside a Details display",
+          "[.][benchmark][add_data]") {
+  const mov::test::ScratchDir dir;
+  QList<QUrl> urls;
+  for (int f = 0; f < files; ++f) {
+    const auto path = dir / std::format("bench_{:02}.imeds", f);
+    write_imeds(path, f);
+    urls.push_back(
+        QUrl::fromLocalFile(QString::fromStdU16String(path.u16string())));
+  }
+  mov::test::ManualTime time{mov::core::Time{}};
+  mov::app::NetcdfQueue queue;
+  mov::app::ProjectLayerListModel projects;
+  mov::app::NotificationListModel toasts{time};
+  mov::app::QtTimerSource timers;
+  mov::app::AddData add{queue, projects, toasts, timers};
+
+  // The layer the selection is of.
+  add.addFiles({urls.front()});
+  REQUIRE(
+      mov::test::drive_until([&] { return add.pendingCount() == 0; }, 120s));
+  REQUIRE(projects.count() == 1);
+  const mov::app::ProjectLayer selected = projects.layers().front();
+  const auto idle = display_time(selected);
+
+  const auto dropped = Clock::now();
+  add.addFiles(urls.mid(1));
+  // A selection made while the drop is read.
+  REQUIRE(mov::test::drive_until([&] { return add.pendingCount() < files - 1; },
+                                 120s));
+  const auto busy = display_time(selected);
+  REQUIRE(
+      mov::test::drive_until([&] { return add.pendingCount() == 0; }, 600s));
+  const auto drop = Clock::now() - dropped;
+  REQUIRE(projects.count() == files);
+
+  WARN(std::format(
+      "{} threads, {} IMEDS reads at once; a {}-file drop ({} stations × {} "
+      "values each): {:.0f} ms; Details' display idle {:.1f} ms, during the "
+      "drop {:.1f} ms",
+      QThreadPool::globalInstance()->maxThreadCount(),
+      mov::app::AddData::text_read_limit(), files - 1, stations, hours,
+      ms(drop), ms(idle), ms(busy)));
+}

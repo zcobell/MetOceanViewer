@@ -12,6 +12,7 @@ mov_add_module(
     SOURCES
         camera_position.cpp
         camera_view.cpp
+        add_data.cpp
         coops_choice.cpp
         display.cpp
         in_view.cpp

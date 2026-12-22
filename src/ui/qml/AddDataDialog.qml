@@ -9,10 +9,12 @@ import MetOceanViewer.Design
 
 // The Add data dialog (docs/gui-design.md §4.9, decision 55): every file
 // of AddData's list with its kind, its status and, while it is under way,
-// a bar and Cancel; a file not added says why under its name. It opens
-// when AddData asks (a batch that needs the user) or from "Add data…"
-// while files are listed; closing it (Done, Close, Escape) lets the files
-// that ended go. The options pane comes with Phase 6.
+// Cancel and, while it runs, a bar; a file not added says why under its
+// name. It opens when AddData asks (a batch that needs the user). Closing
+// it (Done, Close, Escape) tells AddData at once, as the close starts
+// (aboutToHide), not after the exit transition: the files that ended go,
+// and a file that ends meanwhile belongs to the silent batch. The options
+// pane comes with Phase 6.
 DialogFrame {
     id: dialog
 
@@ -33,7 +35,7 @@ DialogFrame {
     }
     glyph: Icons.upload_file
 
-    onClosed: dialog.addData.closeDialog()
+    onAboutToHide: dialog.addData.closeDialog()
 
     Connections {
         target: dialog.addData
@@ -79,6 +81,7 @@ DialogFrame {
                 required property string statusText
                 required property string message
                 required property bool pending
+                required property bool running
 
                 readonly property bool added: fileRow.status === AddFileListModel.Added
                 readonly property bool warned: fileRow.added && fileRow.message !== ""
@@ -129,37 +132,15 @@ DialogFrame {
                     }
                 }
 
-                // Under way: a bar running across, as the step's own
-                // progress is not known.
-                Rectangle {
-                    id: track
-
+                // Running: a bar running across, as the step's own progress
+                // is not known. A file that waits (its turn on the queue, a
+                // read slot) shows none.
+                ProgressBar {
                     objectName: "progress"
-                    visible: fileRow.pending
+                    visible: fileRow.running
                     Layout.fillWidth: true
-                    implicitHeight: Tokens.progressBarHeight
-                    radius: height / 2
-                    color: Tokens.surfaceHover
-                    clip: true
-                    Accessible.role: Accessible.ProgressBar
-                    Accessible.name: fileRow.statusText
-
-                    Rectangle {
-                        id: runner
-
-                        width: track.width / 3
-                        height: track.height
-                        radius: track.radius
-                        color: Tokens.accent
-
-                        NumberAnimation on x {
-                            running: track.visible
-                            from: -runner.width
-                            to: track.width
-                            duration: 4 * Tokens.durationLong
-                            loops: Animation.Infinite
-                        }
-                    }
+                    indeterminate: true
+                    label: fileRow.statusText
                 }
 
                 TextLabel {

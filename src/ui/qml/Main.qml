@@ -478,7 +478,8 @@ Basic.ApplicationWindow {
         objectName: "fileChooser"
         title: qsTr("Add data")
         fileMode: Dialogs.FileDialog.OpenFiles
-        nameFilters: [qsTr("Station data (*.nc *.nc4 *.imeds *.txt *.dat)"), qsTr("All files (*)")]
+        // From view's file kinds table (view::add_name_filters).
+        nameFilters: window.appState.addData.nameFilters
         onAccepted: window.appState.addData.addFiles(fileChooser.selectedFiles)
     }
 }

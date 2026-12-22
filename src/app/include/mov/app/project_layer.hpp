@@ -24,8 +24,6 @@ namespace mov::app {
 struct ProjectLayerData {
   /// The file's name, which names the layer ("gauges.imeds").
   QString name;
-  /// The file, as given.
-  QString path;
   /// What detection found.
   io::FileType kind;
   /// The stations and their series, as the reader gave them.
@@ -52,10 +50,13 @@ using ProjectLayerBuild =
     std::expected<std::shared_ptr<const ProjectLayerData>, fetch::Thrown>;
 
 /// The data of a layer `id` from a file read as `table`. CPU work in the
-/// file's size (the payload, the index, the search entries): run it on the
-/// pool, never on the GUI thread (§3.4 rule 1). `table` must not be null.
+/// file's size (the payload with its GeoJSON features, the index, the
+/// search entries): run it on the pool, never on the GUI thread (§3.4 rule
+/// 1). Everything the map's source needs of the layer is made here, so a
+/// layer that is added is drawn: joining the layers' features cannot fail
+/// (ProjectLayerListModel). `table` must not be null.
 [[nodiscard]] ProjectLayerBuild build_project_layer(
-    view::LayerId id, QString name, QString path, io::FileType kind,
+    view::LayerId id, QString name, io::FileType kind,
     std::shared_ptr<const core::StationTable> table) noexcept;
 
 }  // namespace mov::app

@@ -10,6 +10,7 @@
 #include <QModelIndex>
 #include <QString>
 #include <QStringList>
+#include <QTimeZone>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -22,6 +23,8 @@
 
 #include "catalog_test_support.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/displayed.hpp"
+#include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
@@ -29,6 +32,7 @@
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/time.hpp"
+#include "mov/io/file_type.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/fake_zones.hpp"
@@ -41,6 +45,7 @@
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
 
 namespace {
 
@@ -147,8 +152,8 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK(ready->inputs == mov::app::display_inputs(rig.query.state()));
 
   // The header.
-  CHECK(rig.details.providerName() == QStringLiteral("NOAA CO-OPS"));
-  CHECK(rig.details.providerToken() == QStringLiteral("noaa_coops"));
+  CHECK(rig.details.sourceName() == QStringLiteral("NOAA CO-OPS"));
+  CHECK(rig.details.sourceToken() == QStringLiteral("noaa_coops"));
   CHECK(rig.details.stationName() == QStringLiteral("Pensacola"));
   CHECK(rig.details.stationId() == QStringLiteral("8729840"));
   CHECK(rig.details.stationType() == QStringLiteral("Water level"));
@@ -206,7 +211,7 @@ TEST_CASE("NDBC and USGS data are displayed", "[app][details]") {
     REQUIRE(rig.details.kind() == Details::Kind::Ready);
     CHECK(rig.details.series()->rowCount({}) == 1);
     CHECK(rig.details.stats()->rowCount({}) == 3);
-    CHECK(rig.details.providerName() == QStringLiteral("NDBC"));
+    CHECK(rig.details.sourceName() == QStringLiteral("NDBC"));
     // Not in the rig's catalogs: the id stands for the name.
     CHECK(rig.details.stationName() == QStringLiteral("41002"));
     CHECK(rig.details.position().isEmpty());
@@ -341,12 +346,12 @@ TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
 }
 
 TEST_CASE("each outcome's state and its words", "[app][details]") {
-  SECTION("nothing selected, or a project station: Empty") {
+  SECTION("nothing selected, or a station of a layer gone: Empty") {
     Rig rig{answer};
     rig.select(
         view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0});
     CHECK(rig.details.kind() == Details::Kind::Empty);
-    CHECK(rig.details.providerName().isEmpty());
+    CHECK(rig.details.sourceName().isEmpty());
     CHECK_FALSE(rig.details.messageTitle().isEmpty());
     rig.selection.clear();
     rig.time.advance(0ms);
@@ -564,4 +569,58 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   CHECK_FALSE(stats.data(stats.index(0), Qt::DisplayRole).isValid());
   CHECK_FALSE(
       stats.data(stats.index(7), mov::app::StatListModel::LabelRole).isValid());
+}
+
+TEST_CASE("a project station's data, from its layer in memory",
+          "[app][details]") {
+  Rig rig{answer};
+  QObject::connect(&rig.projects, &mov::app::ProjectLayerListModel::removed,
+                   &rig.selection, &mov::app::Selection::forget_layer);
+  const view::LayerId id = mov::test::app::add_project(
+      rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("gauges.imeds"));
+  rig.selection.select(view::ProjectStationRef{.layer = id, .station = 1});
+  CHECK(rig.details.kind() == Details::Kind::Loading);
+  CHECK(rig.details.loadingTitle() == QStringLiteral("Reading gauges.imeds"));
+  rig.time.advance(0ms);
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(rig.sent() == 0);  // nothing fetched
+  CHECK(rig.details.sourceName() == QStringLiteral("gauges.imeds"));
+  CHECK(rig.details.sourceToken() == QStringLiteral("project"));
+  CHECK(rig.details.sourceSlot() == 0);
+  CHECK(rig.details.stationName() == QStringLiteral("NOAA_8413320"));
+  CHECK(rig.details.stationType() == QStringLiteral("IMEDS"));
+  // The footer names the file, not a fetch's age.
+  CHECK(rig.details.fetchAge() == QStringLiteral("From gauges.imeds"));
+  CHECK(rig.details.series()->rowCount({}) == 1);
+  CHECK(rig.details.seriesTitle().toStdString() ==
+        "Values");  // IMEDS names no quantity
+
+  // The layer is removed: the selection lets go, the header follows.
+  int headers = 0;
+  QObject::connect(&rig.details, &Details::headerChanged, &rig.details,
+                   [&] { ++headers; });
+  rig.projects.remove(0);
+  rig.time.advance(0ms);
+  CHECK(headers >= 1);
+  CHECK_FALSE(rig.selection.current().has_value());
+  CHECK(rig.details.kind() == Details::Kind::Empty);
+}
+
+TEST_CASE("a project station's display is each column of its table",
+          "[app][details]") {
+  const view::LayerId id{1};
+  auto built = mov::app::build_project_layer(
+      id, QStringLiteral("gauges.imeds"), mov::io::FileType::imeds,
+      mov::test::app::imeds_table("io/imeds/msl_small.imeds"));
+  REQUIRE(built);
+  const mov::app::Displayed shown = mov::app::derive_display(
+      mov::app::ProjectSeries{.layer = *built, .station = 0},
+      mov::app::DisplayInputs{.choice = view::DisplayChoice{},
+                              .column = std::nullopt},
+      QTimeZone::utc());
+  REQUIRE(shown.derived.series.size() == 1);
+  CHECK(shown.title.toStdString() == "Values");  // IMEDS names no quantity
+  CHECK_FALSE(shown.summary.isEmpty());
+  CHECK_FALSE(shown.tile_texts.empty());
 }

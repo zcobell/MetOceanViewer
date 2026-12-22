@@ -38,6 +38,7 @@
 #include "mov/view/network_rows.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/search.hpp"
+#include "mov/view/search_scope.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -67,22 +68,6 @@ using Section = StationListModel::Section;
   return view::saved_station_of(ref).transform(view::format_saved_station);
 }
 
-/// Whether `provider_index` (0: all; else network_table's
-/// provider_index - 1) lets `ref`'s provider through; a project station
-/// only with all.
-[[nodiscard]] bool shown_by(int provider_index, const view::StationRef& ref) {
-  return std::visit(
-      core::Overloaded{
-          [provider_index]<io::CatalogProvider P>(const view::CatalogRef<P>&) {
-            const auto shown = static_cast<std::size_t>(provider_index);
-            return shown == 0 or shown - 1 == view::network_of<P>;
-          },
-          [provider_index](const view::ProjectStationRef&) {
-            return provider_index == 0;
-          }},
-      ref);
-}
-
 /// `ref`'s search entry, if an installed layer has the station.
 [[nodiscard]] std::optional<view::SearchEntry> entry_of(
     const StationLayers& layers, const view::StationRef& ref) {
@@ -103,22 +88,19 @@ using Section = StationListModel::Section;
       ref);
 }
 
-/// The installed layers' indexes that `provider_index` lets through (0:
-/// all, the project layers' too; else network_table's provider_index - 1).
+/// The indexes of the installed layers and the project layers that
+/// `scope` shows.
 [[nodiscard]] std::vector<const view::SearchIndex*> indexes_of(
     const StationLayers& layers, const ProjectLayerListModel& projects,
-    int provider_index) {
+    const view::SearchScope& scope) {
   std::vector<const view::SearchIndex*> out;
-  const auto add = [&]<io::CatalogProvider P>(const SharedLayer<P>& layer) {
-    const auto shown = static_cast<std::size_t>(provider_index);
-    if (layer and (shown == 0 or shown - 1 == view::network_of<P>)) {
+  view::for_each_catalog_provider([&]<io::CatalogProvider P>() {
+    if (const SharedLayer<P>& layer = layers.layer<P>();
+        layer and view::shows_catalog<P>(scope)) {
       out.push_back(&layer->search);
     }
-  };
-  add(layers.layer<core::provider::Coops>());
-  add(layers.layer<core::provider::Usgs>());
-  add(layers.layer<core::provider::Ndbc>());
-  if (provider_index == 0) {
+  });
+  if (view::shows_projects(scope)) {
     for (const ProjectLayer& project : projects.layers()) {
       out.push_back(&project.data->search);
     }
@@ -199,8 +181,8 @@ QVariant StationListModel::data(const QModelIndex& index, int role) const {
       return row.name;
     case IdRole:
       return row.id;
-    case ProviderRole:
-      return row.provider;
+    case SourceRole:
+      return row.source;
     case DetailRole:
       return row.detail;
     case ResolvedRole:
@@ -217,7 +199,7 @@ QVariant StationListModel::data(const QModelIndex& index, int role) const {
 QHash<int, QByteArray> StationListModel::roleNames() const {
   return {{SectionRole, "section"},   {SectionTitleRole, "sectionTitle"},
           {NameRole, "name"},         {IdRole, "stationId"},
-          {ProviderRole, "provider"}, {DetailRole, "detail"},
+          {SourceRole, "source"},     {DetailRole, "detail"},
           {ResolvedRole, "resolved"}, {FavoriteRole, "favorite"},
           {SlotRole, "paletteSlot"}};
 }
@@ -231,8 +213,8 @@ StationSearch::StationSearch(StationSearchServices services, QObject* parent)
       recents_{services.settings.current().remembered.recents} {
   QObject::connect(&services_.layers, &StationLayers::installed, this,
                    &StationSearch::rebuild_all);
-  QObject::connect(&services_.projects, &ProjectLayerListModel::changed, this,
-                   &StationSearch::rebuild_all);
+  QObject::connect(&services_.projects, &ProjectLayerListModel::layersChanged,
+                   this, &StationSearch::rebuild_all);
   QObject::connect(&services_.query, &Query::unitsChanged, this,
                    &StationSearch::rebuild_all);
   QObject::connect(&services_.settings, &SettingsStore::changed, this,
@@ -251,21 +233,30 @@ void StationSearch::setText(const QString& text) {
   rebuild_rows();
 }
 
-QStringList StationSearch::providerNames() {
-  QStringList names{QStringLiteral("All providers")};
-  for (const view::NetworkInfo& network : view::network_table) {
-    names.push_back(to_qstring(network.label));
+QStringList StationSearch::scopeNames() {
+  QStringList names;
+  for (const view::SearchScope& scope : view::search_scopes) {
+    names.push_back(to_qstring(view::scope_label(scope)));
   }
   return names;
 }
 
-void StationSearch::setProviderIndex(int index) {
-  if (index < 0 or index >= providerNames().size() or
-      index == provider_index_) {
+int StationSearch::scopeIndex() const noexcept {
+  return static_cast<int>(std::ranges::find(view::search_scopes, scope_) -
+                          view::search_scopes.begin());
+}
+
+void StationSearch::setScopeIndex(int index) {
+  if (index < 0 or std::cmp_greater_equal(index, view::search_scopes.size())) {
     return;
   }
-  provider_index_ = index;
-  Q_EMIT providerIndexChanged();
+  const view::SearchScope& chosen =
+      view::search_scopes[static_cast<std::size_t>(index)];
+  if (chosen == scope_) {
+    return;
+  }
+  scope_ = chosen;
+  Q_EMIT scopeIndexChanged();
   rebuild_rows();
 }
 
@@ -295,23 +286,22 @@ StationRow StationSearch::row_of(StationRow::Section section,
   if (not resolved) {
     detail = QStringLiteral("Not in the current station list");
   } else if (matched) {
-    detail = found.source_label;
+    detail = found.label;
     if (center) {
       detail += QStringLiteral(" · ") +
                 to_qstring(view::from_center(*center, *found.at, units));
     }
   }
   const std::optional<std::string> key = favorite_key(ref);
-  return StationRow{
-      .section = section,
-      .ref = ref,
-      .name = std::move(found.name),
-      .id = std::move(found.id),
-      .provider = std::move(found.source),
-      .slot = found.slot ? static_cast<int>(found.slot->index()) : 0,
-      .detail = std::move(detail),
-      .resolved = resolved,
-      .favorite = key and favorite_keys_.contains(*key)};
+  return StationRow{.section = section,
+                    .ref = ref,
+                    .name = std::move(found.name),
+                    .id = std::move(found.id),
+                    .source = std::move(found.token),
+                    .slot = found.palette_index(),
+                    .detail = std::move(detail),
+                    .resolved = resolved,
+                    .favorite = key and favorite_keys_.contains(*key)};
 }
 
 void StationSearch::rebuild_rows() {
@@ -337,7 +327,7 @@ void StationSearch::rebuild_rows() {
   if (const std::size_t all = favorite_index_.entries().size(); all > 0) {
     const std::array<const view::SearchIndex*, 1> index{&favorite_index_};
     for (const view::SearchHit& hit : view::search(query, index, center, all)) {
-      if (shown_by(provider_index_, hit.entry->ref)) {
+      if (view::shows(scope_, hit.entry->ref)) {
         favorites.push_back(row(Section::Favorites, hit));
       }
     }
@@ -345,7 +335,7 @@ void StationSearch::rebuild_rows() {
   // The best other matches: as many more as there are favorites among
   // them, so that leaving those out still fills the limit.
   const std::vector<const view::SearchIndex*> indexes =
-      indexes_of(services_.layers, services_.projects, provider_index_);
+      indexes_of(services_.layers, services_.projects, scope_);
   std::vector<StationRow> results;
   results.reserve(view::search_limit);
   for (const view::SearchHit& hit : view::search(

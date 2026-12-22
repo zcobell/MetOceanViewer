@@ -122,6 +122,7 @@ mov_add_test(
         test_menu.cpp
         test_modal_host.cpp
         test_picker_field.cpp
+        test_progress_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
         test_text_field.cpp

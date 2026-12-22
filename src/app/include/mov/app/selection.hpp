@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <optional>
 
+#include "mov/view/layer_id.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -14,8 +15,9 @@ namespace mov::app {
 /// The selected station, if any (docs/gui-design.md §1.3, §4.1, §5.5): one
 /// view::StationRef, which names the station by its id, never by an index
 /// into a catalog. So a refresh that replaces the catalog leaves the
-/// selection as it was; whether the station is still in the catalog (its
-/// ring) is StationLayers::in_catalog. The pointer, search, favorites and
+/// selection as it was; whether its source still holds the station (the
+/// ring, the label) is facts_of(...).at, whatever the source: a catalog or
+/// a project layer (station_facts.hpp). The pointer, search, favorites and
 /// recents select in C++ (QML holds no handles, §4.2); QML only clears
 /// (Esc, the panel's close button). Registered for QML by ui as the
 /// uncreatable type `Selection`. GUI thread. Not final: QML's registration
@@ -52,6 +54,9 @@ class Selection : public QObject {
   void select(const view::StationRef& ref, Reveal reveal = Reveal::in_place);
   /// Clears the selection; changed() unless there was none.
   Q_INVOKABLE void clear();
+  /// Project layer `layer` was removed: a station of it is no longer
+  /// selected (ProjectLayerListModel::removed).
+  void forget_layer(view::LayerId layer);
 
   [[nodiscard]] const std::optional<view::StationRef>& current()
       const noexcept {

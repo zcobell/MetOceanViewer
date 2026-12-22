@@ -288,6 +288,9 @@ class StationStyle : public QObject {
   Q_INVOKABLE QString glyphLayerId(Layer layer) const;
   Q_INVOKABLE QString sourceId(Layer layer) const;
   Q_INVOKABLE QString glyphName(Layer layer) const;
+  /// The token of the provider the layer draws (core::to_token of its
+  /// view::info(layer).source): its row of Tokens.sourceStyles.
+  Q_INVOKABLE QString sourceToken(Layer layer) const;
   /// The style image id of the layer's glyph, `glyph-<glyphName>`
   /// ("glyph-usgs"); empty for CO-OPS predictions.
   Q_INVOKABLE QString glyphImage(Layer layer) const;
@@ -310,8 +313,8 @@ class StationStyle : public QObject {
   // The project layers (G13): one source holds every layer's stations, each
   // feature marked with its layer's property (view::project_property), and
   // one circle layer draws them, its filter and colors keyed by that
-  // property. `mapLayers` is ProjectLayerListModel.mapLayers: a list of
-  // {property, slot, shown}.
+  // property. `mapLayers` is ProjectLayerListModel.mapLayers, read by
+  // view::project_map_layer's keys.
 
   /// project_style_ids: the project circle layer and its source.
   Q_INVOKABLE QString projectLayerId() const;
@@ -322,9 +325,11 @@ class StationStyle : public QObject {
   /// Visible while a layer is shown.
   Q_INVOKABLE QJsonObject projectLayout(const QVariantList& mapLayers) const;
   /// A ring (no fill: a hollow marker, told from a catalog's disc) in the
-  /// layer's palette color, `palette[slot]`, at the project radii.
+  /// layer's palette color, `palette[slot]`, at the project radii; a slot
+  /// outside the palette is `fallback` (Tokens.sourceStyle's policy).
   Q_INVOKABLE QJsonObject projectPaint(const QVariantList& mapLayers,
-                                       const QVariantList& palette) const;
+                                       const QVariantList& palette,
+                                       const QColor& fallback) const;
 
   // NOLINTEND(readability-convert-member-functions-to-static)
 };

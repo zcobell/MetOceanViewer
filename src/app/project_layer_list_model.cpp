@@ -6,20 +6,18 @@
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QDateTime>
-#include <QDebug>
-#include <QFuture>
 #include <QHash>
 #include <QLocale>
+#include <QMetaObject>
 #include <QModelIndex>
+#include <QObject>
 #include <QString>
-#include <QThreadPool>
 #include <QTimeZone>
 #include <QVariant>
 #include <QVariantList>
 #include <QVariantMap>
 #include <algorithm>
 #include <cstddef>
-#include <expected>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -30,11 +28,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/fetch/thrown.hpp"
 #include "mov/io/geojson.hpp"
-#include "mov/providers/guarded.hpp"
-#include "mov/providers/take_finished.hpp"
-#include "mov/view/add_data.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/project_summary.hpp"
@@ -81,8 +75,6 @@ namespace {
   return text;
 }
 
-using SourceBuild = std::expected<QString, fetch::Thrown>;
-
 }  // namespace
 
 ProjectLayerListModel::ProjectLayerListModel(QObject* parent)
@@ -106,8 +98,6 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
       return layer.data->name;
     case DetailRole:
       return detail_text(layer.data->summary);
-    case KindRole:
-      return to_qstring(view::file_kind(layer.data->kind).label);
     case SlotRole:
       return static_cast<int>(layer.slot.index());
     case ShownRole:
@@ -120,9 +110,11 @@ QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
 }
 
 QHash<int, QByteArray> ProjectLayerListModel::roleNames() const {
-  return {{NameRole, "name"},   {DetailRole, "detail"},
-          {KindRole, "kind"},   {SlotRole, "paletteSlot"},
-          {ShownRole, "shown"}, {CanZoomRole, "canZoom"}};
+  return {{NameRole, "name"},
+          {DetailRole, "detail"},
+          {SlotRole, "paletteSlot"},
+          {ShownRole, "shown"},
+          {CanZoomRole, "canZoom"}};
 }
 
 view::LayerId ProjectLayerListModel::reserve_id() noexcept {
@@ -141,8 +133,8 @@ void ProjectLayerListModel::add(view::LayerId id,
                                  .data = std::move(data)});
   endInsertRows();
   Q_EMIT countChanged();
-  rebuild_source();
-  announce();
+  rejoin_source();
+  Q_EMIT layersChanged();
 }
 
 void ProjectLayerListModel::remove(int row) {
@@ -155,9 +147,9 @@ void ProjectLayerListModel::remove(int row) {
   layers_.erase(layers_.begin() + row);
   endRemoveRows();
   Q_EMIT countChanged();
-  rebuild_source();
+  rejoin_source();
   Q_EMIT removed(id);
-  announce();
+  Q_EMIT layersChanged();
 }
 
 void ProjectLayerListModel::setShown(int row, bool shown) {
@@ -168,7 +160,7 @@ void ProjectLayerListModel::setShown(int row, bool shown) {
   layers_[static_cast<std::size_t>(row)].shown = shown;
   const QModelIndex changed_row = index(row);
   Q_EMIT dataChanged(changed_row, changed_row, {ShownRole});
-  announce();
+  Q_EMIT layersChanged();
 }
 
 void ProjectLayerListModel::zoomTo(int row) {
@@ -186,11 +178,12 @@ QVariantList ProjectLayerListModel::mapLayers() const {
   QVariantList out;
   out.reserve(count());
   for (const ProjectLayer& layer : layers_) {
-    const io::PropertyName property = view::project_property(layer.id);
+    const io::PropertyName name = view::project_property(layer.id);
+    namespace key = view::project_map_layer;
     out.push_back(QVariantMap{
-        {QStringLiteral("property"), to_qstring(property.view())},
-        {QStringLiteral("slot"), static_cast<int>(layer.slot.index())},
-        {QStringLiteral("shown"), layer.shown}});
+        {to_qstring(key::property), to_qstring(name.view())},
+        {to_qstring(key::slot), static_cast<int>(layer.slot.index())},
+        {to_qstring(key::shown), layer.shown}});
   }
   return out;
 }
@@ -217,46 +210,23 @@ const ProjectLayer* ProjectLayerListModel::at(int row) const noexcept {
   return &layers_[static_cast<std::size_t>(row)];
 }
 
-void ProjectLayerListModel::announce() {
-  Q_EMIT layersChanged();
-  Q_EMIT changed();
+void ProjectLayerListModel::rejoin_source() {
+  if (join_due_) {
+    return;
+  }
+  join_due_ = true;
+  QMetaObject::invokeMethod(this, &ProjectLayerListModel::join_source,
+                            Qt::QueuedConnection);
 }
 
-void ProjectLayerListModel::rebuild_source() {
-  // The layers' data, held by the task: a layer removed meanwhile stays
-  // alive until the build is done (and dropped).
-  std::vector<std::shared_ptr<const ProjectLayerData>> data =
-      core::to_vector(layers_ | std::views::transform(&ProjectLayer::data));
-  const std::uint64_t generation = ++source_generation_;
-  providers::run_guarded(
-      *QThreadPool::globalInstance(),
-      [data = std::move(data)]() -> SourceBuild {
-        const std::vector<const view::ProjectPayload*> payloads =
-            core::to_vector(
-                data |
-                std::views::transform(
-                    [](const std::shared_ptr<const ProjectLayerData>& d) {
-                      return &d->payload;
-                    }));
-        return QString::fromStdString(view::project_source(payloads));
-      },
-      [](fetch::Thrown thrown) noexcept -> SourceBuild {
-        return std::unexpected{thrown};
-      })
-      .then(this, [this, generation](QFuture<SourceBuild> f) {
-        SourceBuild built = providers::take_finished(f);
-        if (generation != source_generation_) {
-          return;  // superseded by a later change
-        }
-        if (not built) {
-          qWarning() << "The project layers' map source could not be built;"
-                        " the map keeps the previous one.";
-          return;
-        }
-        geojson_ = *std::move(built);
-        ++installed_source_;
-        Q_EMIT geoJsonChanged();
-      });
+void ProjectLayerListModel::join_source() {
+  join_due_ = false;
+  const std::vector<const view::ProjectPayload*> payloads = core::to_vector(
+      layers_ | std::views::transform([](const ProjectLayer& layer) {
+        return &layer.data->payload;
+      }));
+  geojson_ = QString::fromStdString(view::project_source(payloads));
+  Q_EMIT geoJsonChanged();
 }
 
 }  // namespace mov::app

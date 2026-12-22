@@ -22,7 +22,7 @@ Card {
     // The most the list may take before it scrolls.
     property real maximumListHeight: 400
     readonly property alias list: list
-    readonly property alias providerMenu: providerMenu
+    readonly property alias scopeMenu: scopeMenu
 
     // Where the pointer was last seen over a row, in the panel's
     // coordinates; none before the first hover. A row made under a still
@@ -96,37 +96,39 @@ Card {
             Chip {
                 id: chip
 
-                objectName: "providerChip"
+                objectName: "scopeChip"
                 anchors.right: parent.right
                 // The field keeps the focus: its keys drive the list.
                 focusPolicy: Qt.NoFocus
-                text: panel.search.providerNames[panel.search.providerIndex] + " ▾"
-                Accessible.name: qsTr("Providers: %1").arg(panel.search.providerNames[panel.search.providerIndex])
-                onClicked: providerMenu.open()
+                text: panel.search.scopeNames[panel.search.scopeIndex] + " ▾"
+                Accessible.name: qsTr("Sources: %1").arg(panel.search.scopeNames[panel.search.scopeIndex])
+                onClicked: scopeMenu.open()
 
                 Menu {
-                    id: providerMenu
+                    id: scopeMenu
 
-                    objectName: "providerMenu"
+                    objectName: "scopeMenu"
                     y: parent.height
-                    x: parent.width - providerMenu.width
+                    x: parent.width - scopeMenu.width
+                }
 
-                    MenuRow {
-                        text: panel.search.providerNames[0]
-                        onTriggered: panel.search.providerIndex = 0
+                // One row per source the search can be limited to (All, each
+                // provider, Projects: view::search_scopes), made at run time
+                // (a Menu takes them through insertItem).
+                Instantiator {
+                    model: panel.search.scopeNames
+
+                    delegate: MenuRow {
+                        id: scopeRow
+
+                        required property int index
+                        required property string modelData
+
+                        text: scopeRow.modelData
+                        onTriggered: panel.search.scopeIndex = scopeRow.index
                     }
-                    MenuRow {
-                        text: panel.search.providerNames[1]
-                        onTriggered: panel.search.providerIndex = 1
-                    }
-                    MenuRow {
-                        text: panel.search.providerNames[2]
-                        onTriggered: panel.search.providerIndex = 2
-                    }
-                    MenuRow {
-                        text: panel.search.providerNames[3]
-                        onTriggered: panel.search.providerIndex = 3
-                    }
+                    onObjectAdded: (index, row) => scopeMenu.insertItem(index, row as MenuRow)
+                    onObjectRemoved: (index, row) => scopeMenu.removeItem(row as MenuRow)
                 }
             }
         }
@@ -172,7 +174,7 @@ Card {
                 required property int section
                 required property string name
                 required property string stationId
-                required property string provider
+                required property string source
                 required property int paletteSlot
                 required property string detail
                 required property bool resolved
@@ -232,7 +234,7 @@ Card {
                     width: row.recent ? Tokens.space2 : Tokens.controlHeight - Tokens.space2
                     height: dot.width
                     radius: dot.width / 2
-                    color: Tokens.sourceColor(row.provider, row.paletteSlot)
+                    color: Tokens.sourceColor(row.source, row.paletteSlot)
                 }
 
                 Column {

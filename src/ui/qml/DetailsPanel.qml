@@ -69,20 +69,12 @@ ColumnLayout {
                 }
             }
 
-            Rectangle {
+            ProgressBar {
+                objectName: "detailsProgress"
                 Layout.fillWidth: true
-                implicitHeight: Tokens.progressBarHeight
-                radius: height / 2
-                color: Tokens.surfaceHover
-                Accessible.role: Accessible.ProgressBar
-                Accessible.name: panel.details.progressText
-
-                Rectangle {
-                    width: parent.width * panel.details.progressFraction
-                    height: parent.height
-                    radius: parent.radius
-                    color: Tokens.accent
-                }
+                indeterminate: !panel.details.progressKnown
+                value: panel.details.progressFraction
+                label: panel.details.progressText
             }
 
             NumberLabel {

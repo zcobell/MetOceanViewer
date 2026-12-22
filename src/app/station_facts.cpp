@@ -43,10 +43,10 @@ template <io::CatalogProvider P>
   const QString id = to_qstring(ref.id.value());
   StationFacts facts{.name = id,
                      .id = id,
-                     .source = to_qstring(core::to_token(P::source)),
-                     .source_label = to_qstring(view::network_label<P>),
+                     .source = CatalogSource{.provider = P::source},
+                     .token = to_qstring(core::to_token(P::source)),
+                     .label = to_qstring(view::network_label<P>),
                      .type = {},
-                     .slot = std::nullopt,
                      .at = std::nullopt};
   const SharedLayer<P>& layer = catalogs.layer<P>();
   const auto* const entry = layer ? layer->catalog->find(ref.id) : nullptr;
@@ -66,10 +66,10 @@ template <io::CatalogProvider P>
                                          const view::ProjectStationRef& ref) {
   StationFacts facts{.name = {},
                      .id = {},
-                     .source = to_qstring(project_source_token),
-                     .source_label = {},
+                     .source = ProjectSource{.slot = std::nullopt},
+                     .token = to_qstring(project_source_token),
+                     .label = {},
                      .type = {},
-                     .slot = std::nullopt,
                      .at = std::nullopt};
   const ProjectLayer* const layer = projects.find(ref.layer);
   const core::FileStation* const station = projects.station(ref);
@@ -79,9 +79,9 @@ template <io::CatalogProvider P>
   facts.id = to_qstring(station->id.view());
   facts.name =
       station->name.empty() ? facts.id : to_qstring(station->name.view());
-  facts.source_label = layer->data->name;
+  facts.label = layer->data->name;
   facts.type = to_qstring(view::file_kind(layer->data->kind).label);
-  facts.slot = layer->slot;
+  facts.source = ProjectSource{.slot = layer->slot};
   facts.at = station->location;
   return facts;
 }

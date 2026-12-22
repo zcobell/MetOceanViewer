@@ -67,7 +67,7 @@ Details::Details(const Selection& selection, const Query& query,
                    &Details::on_selection_changed);
   QObject::connect(layers_, &StationLayers::installed, this,
                    &Details::headerChanged);
-  QObject::connect(projects_, &ProjectLayerListModel::changed, this,
+  QObject::connect(projects_, &ProjectLayerListModel::layersChanged, this,
                    &Details::headerChanged);
 }
 
@@ -95,30 +95,22 @@ void Details::on_progressed(FetchGeneration generation, FetchStep step,
 void Details::on_outcome(FetchGeneration /*generation*/,
                          const FetchOutcome& outcome) {
   fetching_.reset();  // its progress is over
-  std::visit(core::Overloaded{
-                 [this](const Idle&) {
-                   const auto& station = selection_->current();
-                   const auto* project =
-                       station ? std::get_if<view::ProjectStationRef>(&*station)
-                               : nullptr;
-                   if (project != nullptr) {
-                     show_project(*project);
-                   } else {
-                     set_state(Empty{});
-                   }
-                 },
-                 [this](const Fetched& fetched) {
-                   const auto& station = selection_->current();
-                   if (not station) {  // SelectionFetch fetches a selection
-                     set_state(Empty{});
-                     return;
-                   }
-                   display(SeriesSource{fetched.shared()}, *station,
-                           query_->state().request, clock_->now());
-                 },
-                 [this](const Cancelled&) { on_cancelled(); },
-                 [this](const auto& shown_as_is) { set_state(shown_as_is); }},
-             outcome);
+  std::visit(
+      core::Overloaded{
+          [this](const Idle&) { set_state(Empty{}); },
+          [this](const InMemory& memory) { show_project(memory.station); },
+          [this](const Fetched& fetched) {
+            const auto& station = selection_->current();
+            if (not station) {  // SelectionFetch fetches a selection
+              set_state(Empty{});
+              return;
+            }
+            display(SeriesSource{fetched.shared()}, *station,
+                    query_->state().request, clock_->now());
+          },
+          [this](const Cancelled&) { on_cancelled(); },
+          [this](const auto& shown_as_is) { set_state(shown_as_is); }},
+      outcome);
 }
 
 void Details::on_selection_changed() {
@@ -253,12 +245,12 @@ Details::Kind Details::kind() const {
 
 QString Details::loadingTitle() const {
   const StationFacts facts = header();
-  if (facts.source == project_source_token) {
-    return QStringLiteral("Reading %1").arg(facts.source_label);
+  if (facts.from_project()) {
+    return QStringLiteral("Reading %1").arg(facts.label);
   }
-  return facts.source_label.isEmpty()
+  return facts.label.isEmpty()
              ? QStringLiteral("Fetching data")
-             : QStringLiteral("Fetching data from %1").arg(facts.source_label);
+             : QStringLiteral("Fetching data from %1").arg(facts.label);
 }
 
 namespace {
@@ -313,7 +305,7 @@ QString Details::progressText() const {
 }
 
 std::optional<Message> Details::message() const {
-  const QString provider = providerName();
+  const QString provider = sourceName();
   return std::visit(
       core::Overloaded{
           [](const Empty&) -> std::optional<Message> {
@@ -372,12 +364,9 @@ StationFacts Details::header() const {
   return facts_of(*layers_, *projects_, *current);
 }
 
-QString Details::providerName() const { return header().source_label; }
-QString Details::providerToken() const { return header().source; }
-int Details::sourceSlot() const {
-  const std::optional<view::PaletteSlot> slot = header().slot;
-  return slot ? static_cast<int>(slot->index()) : 0;
-}
+QString Details::sourceName() const { return header().label; }
+QString Details::sourceToken() const { return header().token; }
+int Details::sourceSlot() const { return header().palette_index(); }
 QString Details::stationType() const { return header().type; }
 QString Details::stationName() const { return header().name; }
 QString Details::stationId() const { return header().id; }

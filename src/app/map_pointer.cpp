@@ -36,7 +36,7 @@ MapPointer::MapPointer(const MapCamera& camera, const StationLayers& layers,
                    &MapPointer::repick_hover);
   QObject::connect(&layers_, &StationLayers::installed, this,
                    &MapPointer::repick_hover);
-  QObject::connect(&projects_, &ProjectLayerListModel::changed, this,
+  QObject::connect(&projects_, &ProjectLayerListModel::layersChanged, this,
                    &MapPointer::repick_hover);
 }
 

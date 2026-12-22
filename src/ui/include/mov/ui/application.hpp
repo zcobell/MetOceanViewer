@@ -12,6 +12,7 @@
 
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/netcdf_queue.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
 
@@ -55,8 +56,11 @@ class CompositionRoot {
 
   [[nodiscard]] QQmlApplicationEngine& engine() noexcept { return engine_; }
   [[nodiscard]] app::AppState& state() noexcept { return state_; }
-  /// The services the state was given (the tests hold the netCDF queue).
-  [[nodiscard]] app::AppServices& services() noexcept { return services_; }
+  /// The netCDF queue the state was given: the GUI tests hold it, to see
+  /// Add data's files under way.
+  [[nodiscard]] app::NetcdfQueue& netcdf() noexcept {
+    return services_.netcdf();
+  }
 
  private:
   app::AppServices services_;

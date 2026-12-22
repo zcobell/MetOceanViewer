@@ -75,16 +75,19 @@ inline constexpr std::array catalog_layer_table{
   return catalog_layer_table[static_cast<std::size_t>(layer)];
 }
 
-/// Where a layer sits in the stack, counted from the top: 0 is drawn above
-/// every other layer, and pick tries the lower ranks first.
-[[nodiscard]] constexpr std::size_t rank_of(CatalogLayer layer) noexcept {
-  return static_cast<std::size_t>(layer);
-}
+/// The rank every project layer shares: above every catalog layer, as
+/// project stations are drawn at the top of the stack (section 5.2,
+/// decision 108: a user's own stations are never hidden under the
+/// catalogs). Among themselves, project layers keep the order they are
+/// given to pick.
+inline constexpr std::size_t project_layer_rank = 0;
 
-/// The rank every project layer shares: below every catalog layer, as
-/// project stations are drawn at the bottom of the stack (section 5.2).
-/// Among themselves, project layers keep the order they are given to pick.
-inline constexpr std::size_t project_layer_rank = catalog_layer_table.size();
+/// Where a layer sits in the stack, counted from the top: 0 is drawn above
+/// every other layer, and pick tries the lower ranks first. The catalog
+/// layers follow the project layers, in the table's order.
+[[nodiscard]] constexpr std::size_t rank_of(CatalogLayer layer) noexcept {
+  return project_layer_rank + 1 + static_cast<std::size_t>(layer);
+}
 
 namespace detail {
 

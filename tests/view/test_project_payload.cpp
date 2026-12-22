@@ -34,10 +34,9 @@ TEST_CASE("a project payload holds its stations in order", "[view][payload]") {
   const std::vector stations{at(30.4, -87.2), at(29.3, -94.8)};
   const auto payload = view::build_project_payload(view::LayerId{7}, stations);
   CHECK(
-      payload.geojson() ==
-      R"({"type":"FeatureCollection","features":[)"
+      payload.features() ==
       R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2,30.4]},"properties":{"layer_7":true}},)"
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-94.8,29.3]},"properties":{"layer_7":true}}]})");
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-94.8,29.3]},"properties":{"layer_7":true}})");
   CHECK(payload.size() == 2);
   CHECK(std::vector(payload.refs().begin(), payload.refs().end()) ==
         std::vector{
@@ -55,7 +54,7 @@ TEST_CASE("a project payload holds its stations in order", "[view][payload]") {
 
 TEST_CASE("an empty project layer has an empty payload", "[view][payload]") {
   const auto payload = view::build_project_payload(view::LayerId{1}, {});
-  CHECK(payload.geojson() == R"({"type":"FeatureCollection","features":[]})");
+  CHECK(payload.features().empty());
   CHECK(payload.size() == 0);
   CHECK(payload.index().empty());
 }
@@ -83,7 +82,8 @@ TEST_CASE("the project source holds every layer's features, in order",
   }
   SECTION("one is its own collection") {
     const std::vector<const view::ProjectPayload*> one{&a};
-    CHECK(view::project_source(one) == a.geojson());
+    CHECK(view::project_source(one) ==
+          R"({"type":"FeatureCollection","features":[)" + a.features() + "]}");
   }
   SECTION("several, an empty one among them") {
     const std::vector<const view::ProjectPayload*> all{&b, &empty, &a};

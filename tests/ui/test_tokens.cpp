@@ -7,7 +7,9 @@
 // the application font uses, and the two inputs.
 
 #include <QColor>
+#include <QJSValue>
 #include <QList>
+#include <QMetaObject>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -18,13 +20,18 @@
 #include <cmath>
 #include <cstddef>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
+#include "mov/app/station_facts.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/station.hpp"
 #include "mov/test/design.hpp"
+#include "mov/test/message_capture.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/fonts.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
 
@@ -95,6 +102,20 @@ class Tokens {
 
   [[nodiscard]] QList<QColor> colors(const char* name) const {
     return value(name).value<QList<QColor>>();
+  }
+
+  /// Tokens.sourceStyle(source, slot): its color and glyph.
+  [[nodiscard]] std::pair<QColor, QString> source_style(std::string_view source,
+                                                        int slot) const {
+    QVariant style;
+    REQUIRE(QMetaObject::invokeMethod(
+        tokens_, "sourceStyle", Q_RETURN_ARG(QVariant, style),
+        Q_ARG(QString, QString::fromUtf8(source.data(), static_cast<qsizetype>(
+                                                            source.size()))),
+        Q_ARG(int, slot)));
+    const QVariantMap map = style.value<QJSValue>().toVariant().toMap();
+    return {map.value(QStringLiteral("color")).value<QColor>(),
+            map.value(QStringLiteral("glyph")).toString()};
   }
 
  private:
@@ -369,4 +390,68 @@ TEST_CASE("Each engine starts with fresh token inputs", "[ui][tokens]") {
   const Tokens fresh;
   CHECK_FALSE(fresh.value("dark").toBool());
   CHECK_FALSE(fresh.value("frosted").toBool());
+}
+
+TEST_CASE("Every source has a style: each provider's and the projects'",
+          "[ui][tokens]") {
+  Tokens tokens;
+  // The token QML spells is app's.
+  CHECK(tokens.value("projectSource").toString().toStdString() ==
+        mov::app::project_source_token);
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QColor fallback = tokens.color("sourceFallback");
+    for (const mov::view::NetworkInfo& network : mov::view::network_table) {
+      const std::string_view token = mov::core::to_token(network.source);
+      INFO("source " << token);
+      const auto [color, glyph] = tokens.source_style(token, 0);
+      CHECK(color.isValid());
+      CHECK(color != fallback);
+      CHECK_FALSE(glyph.isEmpty());
+    }
+    // A project layer's color is its palette slot's.
+    const QList<QColor> palette = tokens.colors("projectPalette");
+    for (int slot = 0; slot < static_cast<int>(palette.size()); ++slot) {
+      const auto [color, glyph] =
+          tokens.source_style(mov::app::project_source_token, slot);
+      CHECK(color == palette[slot]);
+      CHECK_FALSE(glyph.isEmpty());
+    }
+    // No source: the fallback, quietly.
+    CHECK(tokens.source_style("", 0).first == fallback);
+  }
+}
+
+TEST_CASE("A source or a slot with no style has the fallback, with a warning",
+          "[ui][tokens]") {
+  Tokens tokens;
+  const QColor fallback = tokens.color("sourceFallback");
+  const mov::test::MessageCapture messages;
+  CHECK(tokens.source_style("harmonics", 0).first == fallback);
+  CHECK(messages.any_contains("no style for the source harmonics"));
+  CHECK(tokens
+            .source_style(mov::app::project_source_token,
+                          static_cast<int>(mov::view::PaletteSlot::count))
+            .first == fallback);
+  CHECK(messages.any_contains("no palette slot"));
+}
+
+TEST_CASE("Project rings stand out from the basemap",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QList<QColor> palette = tokens.colors("projectPalette");
+    for (qsizetype slot = 0; slot < palette.size(); ++slot) {
+      INFO("slot " << slot);
+      const Basemap& map = *theme.basemap;
+      for (const auto& [where, under] :
+           {std::pair{"land", map.land}, std::pair{"water", map.water}}) {
+        INFO(map.name << " " << where);
+        CHECK(contrast(palette[slot], under) >= 3.0);
+      }
+    }
+  }
 }

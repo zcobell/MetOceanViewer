@@ -11,7 +11,9 @@
 #include <optional>
 
 #include "catalog_test_support.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -92,9 +94,11 @@ TEST_CASE("the selection is kept over a catalog swap", "[app][selection]") {
   selection.select(ref<Ndbc>("ZZZZ1"));
   REQUIRE(changes == 1);
   // The station a selection names: whether it is in the catalog in use.
+  const mov::app::ProjectLayerListModel no_projects;
   const auto selected_in_catalog = [&] {
     const auto& current = selection.current();
-    return current.has_value() and layers.in_catalog(*current);
+    return current.has_value() and
+           mov::app::facts_of(layers, no_projects, *current).at.has_value();
   };
   REQUIRE(selected_in_catalog());
 
@@ -110,4 +114,23 @@ TEST_CASE("the selection is kept over a catalog swap", "[app][selection]") {
   layers.install<Ndbc>(layer_of<Ndbc>(mov::test::app::two_ndbc_stations()));
   CHECK(changes == 1);
   CHECK(selected_in_catalog());
+}
+
+TEST_CASE("a removed project layer's station is let go", "[app][selection]") {
+  Selection selection;
+  int changes = 0;
+  QObject::connect(&selection, &Selection::changed, &selection,
+                   [&] { ++changes; });
+  const mov::view::StationRef station = mov::view::ProjectStationRef{
+      .layer = mov::view::LayerId{2}, .station = 0};
+  selection.select(station);
+  // Another layer, or a catalog station: kept.
+  selection.forget_layer(mov::view::LayerId{1});
+  CHECK(selection.current() == station);
+  selection.forget_layer(mov::view::LayerId{2});
+  CHECK_FALSE(selection.current().has_value());
+  CHECK(changes == 2);
+  selection.select(ref<Ndbc>("41002"));
+  selection.forget_layer(mov::view::LayerId{2});
+  CHECK(selection.current() == ref<Ndbc>("41002"));
 }

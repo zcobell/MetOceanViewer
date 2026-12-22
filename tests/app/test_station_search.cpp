@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "map_pointer_rig.hpp"
@@ -35,6 +36,7 @@
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
 
 namespace {
 
@@ -148,7 +150,7 @@ TEST_CASE("results rank by match, then nearest the map center",
   CHECK(rows[1].detail ==
         QStringLiteral("NOAA CO-OPS · 151 km E of map center"));
   CHECK(rows[1].id == QStringLiteral("8729108"));
-  CHECK(rows[1].provider == QStringLiteral("noaa_coops"));
+  CHECK(rows[1].source == QStringLiteral("noaa_coops"));
   CHECK(rows[1].resolved);
 
   // The exact id over the name's words.
@@ -170,28 +172,28 @@ TEST_CASE("results rank by match, then nearest the map center",
   CHECK(rig.search.resultCount() == 0);
 }
 
-TEST_CASE("the provider filter limits the results", "[app][search]") {
+TEST_CASE("the source filter limits the results", "[app][search]") {
   SearchRig rig;
-  CHECK(StationSearch::providerNames() ==
-        QStringList{QStringLiteral("All providers"),
-                    QStringLiteral("NOAA CO-OPS"), QStringLiteral("USGS"),
-                    QStringLiteral("NDBC")});
+  CHECK(StationSearch::scopeNames() ==
+        QStringList{QStringLiteral("All"), QStringLiteral("NOAA CO-OPS"),
+                    QStringLiteral("USGS"), QStringLiteral("NDBC"),
+                    QStringLiteral("Projects")});
   rig.search.setText(QStringLiteral("pensacola"));
   CHECK(rig.search.resultCount() == 2);
   int changes = 0;
-  QObject::connect(&rig.search, &StationSearch::providerIndexChanged,
-                   &rig.search, [&] { ++changes; });
-  rig.search.setProviderIndex(3);
+  QObject::connect(&rig.search, &StationSearch::scopeIndexChanged, &rig.search,
+                   [&] { ++changes; });
+  rig.search.setScopeIndex(3);
   CHECK(changes == 1);
   CHECK(rig.names(Section::Results) ==
         std::vector<QString>{QStringLiteral("Pensacola buoy")});
-  rig.search.setProviderIndex(2);  // USGS: no layer installed
+  rig.search.setScopeIndex(2);  // USGS: no layer installed
   CHECK(rig.search.resultCount() == 0);
-  rig.search.setProviderIndex(4);
-  rig.search.setProviderIndex(-1);
-  rig.search.setProviderIndex(2);
+  rig.search.setScopeIndex(5);
+  rig.search.setScopeIndex(-1);
+  rig.search.setScopeIndex(2);
   CHECK(changes == 2);
-  CHECK(rig.search.providerIndex() == 2);
+  CHECK(rig.search.scopeIndex() == 2);
 }
 
 TEST_CASE("choosing a row selects the station and flies to it",
@@ -424,13 +426,13 @@ TEST_CASE("favorites first and filtered, then results, recents when empty",
   CHECK(rig.names(Section::Favorites).empty());
   CHECK(rig.names(Section::Results) ==
         std::vector<QString>{QStringLiteral("Panama City")});
-  // The provider filter limits the favorites too.
+  // The source filter limits the favorites too.
   rig.search.setText(QStringLiteral("pensacola"));
-  rig.search.setProviderIndex(3);  // NDBC
+  rig.search.setScopeIndex(3);  // NDBC
   CHECK(rig.names(Section::Favorites).empty());
   CHECK(rig.names(Section::Results) ==
         std::vector<QString>{QStringLiteral("Pensacola buoy")});
-  rig.search.setProviderIndex(0);
+  rig.search.setScopeIndex(0);
   CHECK(rig.names(Section::Favorites) ==
         std::vector<QString>{QStringLiteral("Pensacola")});
   // Empty again: the saved lists.
@@ -494,7 +496,7 @@ TEST_CASE("the list's roles for QML", "[app][search]") {
         QVariant{QStringLiteral("Stations")});
   CHECK(role(0, Model::NameRole) == QVariant{QStringLiteral("Dauphin Island")});
   CHECK(role(0, Model::IdRole) == QVariant{QStringLiteral("8735180")});
-  CHECK(role(0, Model::ProviderRole) == QVariant{QStringLiteral("noaa_coops")});
+  CHECK(role(0, Model::SourceRole) == QVariant{QStringLiteral("noaa_coops")});
   CHECK(role(0, Model::DetailRole) == QVariant{QStringLiteral("NOAA CO-OPS")});
   CHECK(role(0, Model::ResolvedRole) == QVariant{true});
   CHECK(role(0, Model::FavoriteRole) == QVariant{false});
@@ -514,4 +516,40 @@ TEST_CASE("the list's roles for QML", "[app][search]") {
   CHECK(role(1, Model::SectionRole) ==
         QVariant{static_cast<int>(Model::Section::Recents)});
   CHECK(role(1, Model::SectionTitleRole) == QVariant{QStringLiteral("Recent")});
+}
+
+TEST_CASE("project stations are found under All and Projects",
+          "[app][search]") {
+  SearchRig rig;
+  mov::test::app::add_project(rig.map.projects, "io/imeds/msl_small.imeds",
+                              QStringLiteral("gauges.imeds"));
+  rig.search.setText(QStringLiteral("8413320"));
+  REQUIRE(rig.names(Section::Results) ==
+          std::vector<QString>{QStringLiteral("NOAA_8413320")});
+  const StationRow& row = rig.search.rows()->rows()[0];
+  CHECK(row.source == QStringLiteral("project"));
+  CHECK(row.detail.contains(QStringLiteral("gauges.imeds")));
+  CHECK(std::holds_alternative<view::ProjectStationRef>(row.ref));
+
+  const auto scope = [](const char* name) {
+    return static_cast<int>(
+        StationSearch::scopeNames().indexOf(QString::fromLatin1(name)));
+  };
+  rig.search.setScopeIndex(scope("Projects"));
+  CHECK(rig.search.resultCount() == 1);
+  rig.search.setScopeIndex(scope("NDBC"));
+  CHECK(rig.search.resultCount() == 0);
+
+  // Projects shows only the projects: not the catalogs' Pensacola.
+  rig.search.setScopeIndex(scope("All"));
+  rig.search.setText(QStringLiteral("pensacola"));
+  CHECK(rig.search.resultCount() == 2);
+  rig.search.setScopeIndex(scope("Projects"));
+  CHECK(rig.search.resultCount() == 0);
+
+  // A removed layer's stations leave the results.
+  rig.search.setText(QStringLiteral("8413320"));
+  REQUIRE(rig.search.resultCount() == 1);
+  rig.map.projects.remove(0);
+  CHECK(rig.search.resultCount() == 0);
 }

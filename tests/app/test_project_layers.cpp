@@ -14,6 +14,8 @@
 #include <chrono>
 #include <memory>
 #include <optional>
+#include <ranges>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -24,12 +26,15 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/project_payload.hpp"
 #include "mov/view/station_ref.hpp"
+#include "project_layer_fixtures.hpp"
 
 namespace {
 
@@ -38,23 +43,13 @@ using mov::app::ProjectLayerListModel;
 namespace io = mov::io;
 namespace view = mov::view;
 
-[[nodiscard]] std::shared_ptr<const mov::core::StationTable> table_of(
-    std::string_view fixture) {
-  auto read = io::read_imeds(mov::test::fixture(fixture), io::ReadContext{});
-  REQUIRE(read);
-  return std::make_shared<const mov::core::StationTable>(
-      std::move(read->value.table));
-}
+using mov::test::app::add_project;
+using mov::test::app::imeds_table;
 
 /// Adds `fixture` (an IMEDS file) to `projects` as a layer; its id.
 view::LayerId add(ProjectLayerListModel& projects, std::string_view fixture,
                   QString name) {
-  const view::LayerId id = projects.reserve_id();
-  auto built = mov::app::build_project_layer(
-      id, std::move(name), QString{}, io::FileType::imeds, table_of(fixture));
-  REQUIRE(built);
-  projects.add(id, *std::move(built));
-  return id;
+  return add_project(projects, fixture, std::move(name));
 }
 
 /// Counts `signal`'s emissions.
@@ -75,7 +70,7 @@ template <class Signal>
 
 TEST_CASE("a project layer's Data row", "[app][project_layers]") {
   ProjectLayerListModel projects;
-  const auto changed = count(projects, &ProjectLayerListModel::changed);
+  const auto changed = count(projects, &ProjectLayerListModel::layersChanged);
   const auto first = add(projects, "io/imeds/msl_small.imeds",
                          QStringLiteral("msl_small.imeds"));
   const auto second = add(projects, "io/imeds/mllw_small.imeds",
@@ -85,7 +80,6 @@ TEST_CASE("a project layer's Data row", "[app][project_layers]") {
   CHECK(*changed == 2);
   using R = ProjectLayerListModel::Role;
   CHECK(role(projects, 0, R::NameRole) == QStringLiteral("msl_small.imeds"));
-  CHECK(role(projects, 0, R::KindRole) == QStringLiteral("IMEDS"));
   const QString detail = role(projects, 0, R::DetailRole).toString();
   CHECK(detail.startsWith(QStringLiteral("2 stations")));
   CHECK(detail.contains(QStringLiteral("2015")));
@@ -102,7 +96,7 @@ TEST_CASE("show, hide, Zoom to and Remove", "[app][project_layers]") {
   ProjectLayerListModel projects;
   const auto id = add(projects, "io/imeds/msl_small.imeds",
                       QStringLiteral("msl_small.imeds"));
-  const auto changed = count(projects, &ProjectLayerListModel::changed);
+  const auto changed = count(projects, &ProjectLayerListModel::layersChanged);
   std::vector<std::pair<mov::app::GeoPoint, mov::app::GeoPoint>> zoom;
   QObject::connect(&projects, &ProjectLayerListModel::zoomRequested,
                    [&zoom](mov::app::GeoPoint sw, mov::app::GeoPoint ne) {
@@ -118,10 +112,16 @@ TEST_CASE("show, hide, Zoom to and Remove", "[app][project_layers]") {
   CHECK(*changed == 1);
   projects.setShown(0, false);  // no change
   CHECK(*changed == 1);
+  // The map's entry, by the keys the style reads (project_map_layer).
   const QVariantMap map_layer = projects.mapLayers().front().toMap();
-  CHECK(map_layer.value(QStringLiteral("property")) ==
+  const auto key = [](std::string_view k) {
+    return QString::fromLatin1(k.data(), static_cast<qsizetype>(k.size()));
+  };
+  CHECK(map_layer.size() == 3);
+  CHECK(map_layer.value(key(view::project_map_layer::property)) ==
         QStringLiteral("layer_%1").arg(id.value()));
-  CHECK(map_layer.value(QStringLiteral("shown")) == false);
+  CHECK(map_layer.value(key(view::project_map_layer::slot)) == 0);
+  CHECK(map_layer.value(key(view::project_map_layer::shown)) == false);
 
   projects.zoomTo(0);
   REQUIRE(zoom.size() == 1);
@@ -143,28 +143,60 @@ TEST_CASE("show, hide, Zoom to and Remove", "[app][project_layers]") {
   CHECK(removed.size() == 1);
 }
 
+namespace {
+
+/// The source of `projects`' layers as project_source writes it at once.
+[[nodiscard]] QString expected_source(const ProjectLayerListModel& projects) {
+  const auto payloads = mov::core::to_vector(
+      projects.layers() |
+      std::views::transform([](const mov::app::ProjectLayer& layer) {
+        return &layer.data->payload;
+      }));
+  return QString::fromStdString(view::project_source(payloads));
+}
+
+}  // namespace
+
 TEST_CASE("the map's source holds every layer's stations",
           "[app][project_layers]") {
   ProjectLayerListModel projects;
+  const auto sources = count(projects, &ProjectLayerListModel::geoJsonChanged);
   const auto first =
       add(projects, "io/imeds/msl_small.imeds", QStringLiteral("a"));
   const auto second =
       add(projects, "io/imeds/mllw_small.imeds", QStringLiteral("b"));
-  REQUIRE(mov::test::drive_until(
-      [&] {
-        return projects.geoJson().contains(
-                   QStringLiteral("layer_%1").arg(first.value())) and
-               projects.geoJson().contains(
-                   QStringLiteral("layer_%1").arg(second.value()));
-      },
-      30s));
+  // Joined once for both adds (one per event loop turn), and the same
+  // bytes as project_source of every layer.
+  CHECK(*sources == 0);
+  REQUIRE(mov::test::drive_until([&] { return *sources == 1; }, 5s));
+  CHECK_FALSE(mov::test::drive_until([&] { return *sources > 1; }, 50ms));
+  CHECK(projects.geoJson() == expected_source(projects));
+  CHECK(projects.geoJson().contains(
+      QStringLiteral("layer_%1").arg(first.value())));
+  CHECK(projects.geoJson().contains(
+      QStringLiteral("layer_%1").arg(second.value())));
+
   projects.remove(0);
+  REQUIRE(mov::test::drive_until([&] { return *sources == 2; }, 5s));
+  CHECK(projects.geoJson() == expected_source(projects));
+  CHECK_FALSE(projects.geoJson().contains(
+      QStringLiteral("layer_%1").arg(first.value())));
+
+  // Showing or hiding changes the style, not the source.
+  projects.setShown(0, false);
+  CHECK_FALSE(mov::test::drive_until([&] { return *sources > 2; }, 50ms));
+}
+
+TEST_CASE("many adds make one source, byte for byte", "[app][project_layers]") {
+  ProjectLayerListModel projects;
+  for (int i = 0; i < 20; ++i) {
+    static_cast<void>(add(
+        projects,
+        i % 2 == 0 ? "io/imeds/msl_small.imeds" : "io/imeds/mllw_small.imeds",
+        QStringLiteral("f%1").arg(i)));
+  }
   REQUIRE(mov::test::drive_until(
-      [&] {
-        return not projects.geoJson().contains(
-            QStringLiteral("layer_%1").arg(first.value()));
-      },
-      30s));
+      [&] { return projects.geoJson() == expected_source(projects); }, 5s));
 }
 
 TEST_CASE("a project station's facts come from its layer",
@@ -177,9 +209,12 @@ TEST_CASE("a project station's facts come from its layer",
   const mov::app::StationFacts facts =
       mov::app::facts_of(rig.layers, rig.projects, ref);
   CHECK(facts.name == QStringLiteral("NOAA_8413320"));
-  CHECK(facts.source == QStringLiteral("project"));
-  CHECK(facts.source_label == QStringLiteral("msl_small.imeds"));
-  CHECK(facts.slot == view::PaletteSlot::make(0));
+  CHECK(facts.from_project());
+  CHECK(facts.token.toStdString() == mov::app::project_source_token);
+  CHECK(facts.label == QStringLiteral("msl_small.imeds"));
+  CHECK(facts.palette_index() == 0);
+  CHECK(std::get<mov::app::ProjectSource>(facts.source).slot ==
+        view::PaletteSlot::make(0));
   REQUIRE(facts.at.has_value());
   CHECK(facts.at.transform(&mov::core::Location::lat) ==
         std::optional{44.3917});
@@ -190,14 +225,19 @@ TEST_CASE("a project station's facts come from its layer",
       view::CatalogRef<mov::core::provider::Ndbc>{
           .id =
               *mov::core::StationId<mov::core::provider::Ndbc>::make("PNSB1")});
-  CHECK(buoy.source == QStringLiteral("ndbc"));
+  CHECK(buoy.token == QStringLiteral("ndbc"));
   CHECK(buoy.name == QStringLiteral("Pensacola buoy"));
-  CHECK_FALSE(buoy.slot.has_value());
+  CHECK_FALSE(buoy.from_project());
+  CHECK(std::get<mov::app::CatalogSource>(buoy.source).provider ==
+        mov::core::DataSource::ndbc);
 
-  // Gone with its layer.
+  // Gone with its layer: only the project token stays.
   rig.projects.remove(0);
   const mov::app::StationFacts gone =
       mov::app::facts_of(rig.layers, rig.projects, ref);
+  CHECK(gone.from_project());
+  CHECK(gone.palette_index() == 0);
+  CHECK(gone.label.isEmpty());
   CHECK_FALSE(gone.at.has_value());
 }
 

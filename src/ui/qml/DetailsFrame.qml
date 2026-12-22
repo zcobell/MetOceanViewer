@@ -19,14 +19,8 @@ import MetOceanViewer.Design
 Card {
     id: frame
 
-    // The badge's glyph by the source's token (Tokens.sourceColor is its
-    // color).
-    readonly property var sourceGlyphs: ({
-            noaa_coops: Icons.waves,
-            usgs: Icons.water_drop,
-            ndbc: Icons.sailing,
-            project: Icons.upload_file
-        })
+    // The badge's color and glyph: the source's row of Tokens.sourceStyles.
+    readonly property var sourceStyle: Tokens.sourceStyle(frame.details.sourceToken, frame.details.sourceSlot)
 
     required property Selection selection
     required property Details details
@@ -55,13 +49,13 @@ Card {
                 implicitWidth: Tokens.detailsBadgeSize
                 implicitHeight: Tokens.detailsBadgeSize
                 radius: Tokens.radiusMedium
-                color: Qt.alpha(Tokens.sourceColor(frame.details.providerToken, frame.details.sourceSlot), Tokens.dark ? 0.22 : 0.12)
+                color: Qt.alpha(frame.sourceStyle.color, Tokens.dark ? 0.22 : 0.12)
 
                 Icon {
                     anchors.centerIn: parent
-                    glyph: frame.sourceGlyphs[frame.details.providerToken] ?? Icons.waves
+                    glyph: frame.sourceStyle.glyph
                     filled: true
-                    color: Tokens.sourceColor(frame.details.providerToken, frame.details.sourceSlot)
+                    color: frame.sourceStyle.color
                 }
             }
 
@@ -72,7 +66,7 @@ Card {
                 SectionHeading {
                     objectName: "detailsProvider"
                     Layout.fillWidth: true
-                    text: frame.details.stationType === "" ? frame.details.providerName : qsTr("%1 · %2").arg(frame.details.providerName).arg(frame.details.stationType)
+                    text: frame.details.stationType === "" ? frame.details.sourceName : qsTr("%1 · %2").arg(frame.details.sourceName).arg(frame.details.stationType)
                     Accessible.role: Accessible.StaticText
                 }
 

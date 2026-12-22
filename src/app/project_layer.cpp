@@ -31,7 +31,7 @@ namespace {
 }  // namespace
 
 ProjectLayerBuild build_project_layer(
-    view::LayerId id, QString name, QString path, io::FileType kind,
+    view::LayerId id, QString name, io::FileType kind,
     std::shared_ptr<const core::StationTable> table) noexcept {
   auto task = [&]() -> ProjectLayerBuild {
     const core::StationTable& stations = *table;
@@ -57,7 +57,6 @@ ProjectLayerBuild build_project_layer(
     const view::ProjectSummary summary = view::summarize(stations);
     return std::make_shared<const ProjectLayerData>(
         ProjectLayerData{.name = std::move(name),
-                         .path = std::move(path),
                          .kind = kind,
                          .table = std::move(table),
                          .payload = std::move(payload),

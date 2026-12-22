@@ -8,8 +8,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "mov/core/enum_table.hpp"
 #include "mov/io/file_type.hpp"
@@ -43,6 +45,10 @@ struct FileKindInfo {
   std::string_view label;
   /// Why it is not added, for `later` and `unreadable`; empty otherwise.
   std::string_view reason;
+  /// The file chooser's patterns for the kind, space-separated ("*.nc
+  /// *.nc4"), for the kinds that are read; empty for the others. Detection
+  /// goes by content, not by name: the patterns only narrow the chooser.
+  std::string_view patterns;
 };
 
 /// One row per io::FileType, in the enumeration's order.
@@ -50,56 +56,67 @@ inline constexpr std::array file_kind_table{
     FileKindInfo{.type = io::FileType::station_netcdf,
                  .route = AddRoute::read_netcdf,
                  .label = "Station netCDF",
-                 .reason = {}},
+                 .reason = {},
+                 .patterns = "*.nc *.nc4"},
     FileKindInfo{.type = io::FileType::foreign_cf_netcdf,
                  .route = AddRoute::read_netcdf,
                  .label = "CF station netCDF",
-                 .reason = {}},
+                 .reason = {},
+                 .patterns = "*.nc *.nc4"},
     FileKindInfo{.type = io::FileType::legacy_station_netcdf,
                  .route = AddRoute::read_netcdf,
                  .label = "Station netCDF (MetOceanViewer 4)",
-                 .reason = {}},
+                 .reason = {},
+                 .patterns = "*.nc *.nc4"},
     FileKindInfo{.type = io::FileType::adcirc_netcdf,
                  .route = AddRoute::later,
                  .label = "ADCIRC netCDF",
                  .reason = "ADCIRC output arrives in a later version: it needs "
-                           "options this version does not ask for yet."},
+                           "options this version does not ask for yet.",
+                 .patterns = {}},
     FileKindInfo{.type = io::FileType::dflow_netcdf,
                  .route = AddRoute::later,
                  .label = "D-Flow FM history",
                  .reason =
                      "D-Flow FM output arrives in a later version: it needs "
-                     "options this version does not ask for yet."},
+                     "options this version does not ask for yet.",
+                 .patterns = {}},
     FileKindInfo{.type = io::FileType::imeds,
                  .route = AddRoute::read_text,
                  .label = "IMEDS",
-                 .reason = {}},
+                 .reason = {},
+                 .patterns = "*.imeds *.txt *.dat"},
     FileKindInfo{.type = io::FileType::adcirc_ascii,
                  .route = AddRoute::later,
                  .label = "ADCIRC ASCII",
                  .reason =
                      "ADCIRC output arrives in a later version: it needs the "
                      "run's station file, which this version does not ask "
-                     "for yet."},
+                     "for yet.",
+                 .patterns = {}},
     FileKindInfo{.type = io::FileType::hwm_csv,
                  .route = AddRoute::later,
                  .label = "High-water marks",
-                 .reason = "High-water marks arrive in a later version."},
+                 .reason = "High-water marks arrive in a later version.",
+                 .patterns = {}},
     FileKindInfo{.type = io::FileType::unrecognized_text,
                  .route = AddRoute::unreadable,
                  .label = "Unrecognized file",
-                 .reason = "This isn't a format MetOceanViewer reads."},
+                 .reason = "This isn't a format MetOceanViewer reads.",
+                 .patterns = {}},
     FileKindInfo{.type = io::FileType::unsupported_netcdf,
                  .route = AddRoute::unreadable,
                  .label = "netCDF",
                  .reason = "This netCDF file holds no station time series "
-                           "MetOceanViewer reads."},
+                           "MetOceanViewer reads.",
+                 .patterns = {}},
     FileKindInfo{.type = io::FileType::other_format_netcdf,
                  .route = AddRoute::unreadable,
                  .label = "netCDF",
                  .reason =
                      "This file is in a MetOceanViewer format this version "
-                     "doesn't read."},
+                     "doesn't read.",
+                 .patterns = {}},
 };
 
 static_assert(core::indexed_by_enumerator(file_kind_table,
@@ -108,8 +125,15 @@ static_assert(core::indexed_by_enumerator(file_kind_table,
 static_assert(std::ranges::all_of(file_kind_table, [](const FileKindInfo& k) {
   const bool read =
       k.route == AddRoute::read_netcdf or k.route == AddRoute::read_text;
-  return not k.label.empty() and read == k.reason.empty();
+  return not k.label.empty() and read == k.reason.empty() and
+         read == not k.patterns.empty();
 }));
+
+/// The file chooser's name filters (Qt's "Label (*.a *.b)"): the station
+/// files Add data reads, every pattern of file_kind_table's read kinds
+/// once, in the table's order; then every file, as detection goes by
+/// content.
+[[nodiscard]] std::vector<std::string> add_name_filters();
 
 /// The kind's row.
 [[nodiscard]] constexpr const FileKindInfo& file_kind(

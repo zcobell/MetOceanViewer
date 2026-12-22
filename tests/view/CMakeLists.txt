@@ -11,6 +11,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 mov_add_test(
     mov_view_tests
     SOURCES
+        test_add_data.cpp
         test_camera_position.cpp
         test_camera_view.cpp
         test_coops_choice.cpp
@@ -44,6 +45,7 @@ mov_add_test(
         test_palette_constexpr.cpp
         test_query_menus_constexpr.cpp
         test_range_preset_constexpr.cpp
+        test_search_scope_constexpr.cpp
         test_station_layer_constexpr.cpp
         test_type_visibility_constexpr.cpp
         test_view_scale_constexpr.cpp
