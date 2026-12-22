@@ -219,27 +219,30 @@ struct Rig {
 /// sink's hook, when set, runs first (inside the sink).
 class Member {
  public:
+  // The analyzer does not see Qt's parent ownership: owner_ deletes the
+  // fetch.
+  // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
   Member(Rig& rig, const view::StationRef& station)
       : rig_{&rig},
-        fetch_{std::make_unique<StationFetch>(
+        fetch_{new StationFetch{
             rig.providers(),
             [this](const UsgsId& id, core::usgs::SiteSeries series,
                    core::Time now) {
               return adopt(id, std::move(series), now);
             },
-            rig.time, rig.time)},
+            rig.time, rig.time, &owner_}},
         record_{*fetch_} {
     choose(station);
-    // A flag of its own: a fetch deleted later may outlive the Member when
-    // a check fails.
-    QObject::connect(fetch_.get(), &QObject::destroyed,
+    // A flag of its own: owner_ deletes a fetch still there after the rest
+    // of the Member is gone.
+    QObject::connect(fetch_, &QObject::destroyed,
                      [destroyed = destroyed_] { *destroyed = true; });
   }
   Member(const Member&) = delete;
   Member& operator=(const Member&) = delete;
   Member(Member&&) = delete;
   Member& operator=(Member&&) = delete;
-  ~Member() { fetch_.reset(); }
+  ~Member() = default;
 
   /// The station whose data the next start() asks.
   void choose(const view::StationRef& station) {
@@ -260,9 +263,16 @@ class Member {
   /// the fetch's own signals.
   void drop() {
     fetch_->stop();
-    fetch_.release()->deleteLater();
+    std::exchange(fetch_, nullptr)->deleteLater();
   }
 
+  /// The request the fetch sent last (REQUIREs one).
+  [[nodiscard]] SentRequest sent() const {
+    const std::optional<SentRequest>& sent = fetch_->sent();
+    REQUIRE(sent.has_value());
+    return sent.value_or(
+        SentRequest{.request = view::NothingToFetch{}, .now = core::Time{}});
+  }
   [[nodiscard]] bool live() const noexcept { return fetch_ != nullptr; }
   [[nodiscard]] StationFetch& fetch() { return *fetch_; }
   [[nodiscard]] Record& record() noexcept { return record_; }
@@ -271,7 +281,7 @@ class Member {
     return station_;
   }
   /// Destroys the fetch now (outside its signals, where that is allowed).
-  void reset() { fetch_.reset(); }
+  void reset() { delete std::exchange(fetch_, nullptr); }
 
   /// What the sink was given, each call.
   struct Adoption {
@@ -286,12 +296,15 @@ class Member {
  private:
   view::EditedRequest adopt(const UsgsId& id, core::usgs::SiteSeries series,
                             core::Time now) {
-    adoptions.push_back(Adoption{
-        .station = id, .now = now, .notifying = fetch_ and fetch_->notifying()});
+    adoptions.push_back(
+        Adoption{.station = id,
+                 .now = now,
+                 .notifying = fetch_ != nullptr and fetch_->notifying()});
     if (on_adopt) {
       on_adopt();
     }
-    if (auto adopted = view::adopt_series(state_.station, id, std::move(series))) {
+    if (auto adopted =
+            view::adopt_series(state_.station, id, std::move(series))) {
       state_.station = *std::move(adopted);
     }
     return view::edited_request(state_, now);
@@ -300,7 +313,11 @@ class Member {
   Rig* rig_;
   view::RequestState state_;
   view::StationRef station_ = buoy();
-  std::unique_ptr<StationFetch> fetch_;
+  /// The fetch's parent, which owns it: the fetch is deleted by
+  /// drop()'s deferred delete, by reset(), or with the Member.
+  QObject owner_;
+  /// Null once dropped or reset.
+  StationFetch* fetch_;
   Record record_;
   std::shared_ptr<bool> destroyed_ = std::make_shared<bool>(false);
 };
@@ -314,8 +331,8 @@ const fetch::Fetched<V>* fetched_value(const Record& record) {
 
 /// Runs the loop until `member`'s fetch is not loading.
 [[nodiscard]] bool settle(Member& member) {
-  return mov::test::drive_until(
-      [&] { return not member.fetch().loading(); }, 30s);
+  return mov::test::drive_until([&] { return not member.fetch().loading(); },
+                                30s);
 }
 
 /// Runs the loop until every exchange sent was aborted.
@@ -358,10 +375,9 @@ TEST_CASE("a station's request is fetched: started, progress, one outcome",
     member.start();
     CHECK(member.record().started == 1);
     CHECK(member.fetch().loading());
-    REQUIRE(member.fetch().sent().has_value());
-    CHECK(*member.fetch().sent() ==
-          SentRequest{.request = member.request_at(test_now()),
-                      .now = test_now()});
+    const SentRequest sent = member.sent();
+    CHECK(sent == SentRequest{.request = member.request_at(test_now()),
+                              .now = test_now()});
     REQUIRE(settle(member));
     REQUIRE(member.record().outcomes.size() == 1);
     const auto* value =
@@ -399,9 +415,8 @@ TEST_CASE("USGS: the site's series go to the sink, then its request's data",
   }};
   Member member{rig, river()};
   member.start();
-  REQUIRE(member.fetch().sent().has_value());
-  CHECK(std::holds_alternative<view::SeriesFirst>(
-      member.fetch().sent()->request));
+  const SentRequest first = member.sent();
+  CHECK(std::holds_alternative<view::SeriesFirst>(first.request));
   REQUIRE(rig.hanging());
   rig.time.advance(1min);
   const core::Time later = test_now() + 1min;
@@ -416,11 +431,10 @@ TEST_CASE("USGS: the site's series go to the sink, then its request's data",
   CHECK(member.adoptions.front().now == later);
   CHECK(member.adoptions.front().notifying);
   // The request sent is the sink's, made at that now.
-  REQUIRE(member.fetch().sent().has_value());
-  CHECK(member.fetch().sent()->now == later);
-  CHECK(std::holds_alternative<core::ProviderRequest>(
-      member.fetch().sent()->request));
-  CHECK(member.fetch().sent()->request == member.request_at(later));
+  const SentRequest sent = member.sent();
+  CHECK(sent.now == later);
+  CHECK(std::holds_alternative<core::ProviderRequest>(sent.request));
+  CHECK(sent.request == member.request_at(later));
   const auto* value = fetched_value<mov::providers::UsgsValue>(member.record());
   REQUIRE(value != nullptr);
   CHECK(member.record().started == 1);
@@ -451,23 +465,25 @@ TEST_CASE("USGS: what the sink returns decides the second stage",
   }
   SECTION("a sink that does not adopt: Idle, with a warning") {
     Rig rig{answer};
-    StationFetch fetch{rig.providers(),
-                       [](const UsgsId& id, core::usgs::SiteSeries /*series*/,
-                          core::Time /*now*/) -> view::EditedRequest {
-                         return view::SeriesFirst{.station = id};
-                       },
-                       rig.time, rig.time};
-    Record record{fetch};
+    StationFetch fetch{
+        rig.providers(),
+        [](const UsgsId& id, const core::usgs::SiteSeries& /*series*/,
+           core::Time /*now*/) -> view::EditedRequest {
+          return view::SeriesFirst{.station = id};
+        },
+        rig.time, rig.time};
+    const Record record{fetch};
     const mov::test::MessageCapture messages;
-    fetch.start(view::SeriesFirst{.station =
-                                      std::get<view::CatalogRef<Usgs>>(river()).id},
-                rig.time.now());
+    fetch.start(
+        view::SeriesFirst{.station =
+                              std::get<view::CatalogRef<Usgs>>(river()).id},
+        rig.time.now());
     REQUIRE(mov::test::drive_until([&] { return not fetch.loading(); }, 30s));
     CHECK(record.last<Idle>() != nullptr);
     CHECK(messages.any_contains("the USGS series were not adopted"));
     CHECK(rig.sent() == 1);
-    CHECK(mov::test::drive_until(
-        [&] { return Network::live_jobs() == 0; }, 10s));
+    CHECK(
+        mov::test::drive_until([&] { return Network::live_jobs() == 0; }, 10s));
     CHECK(record.violations.empty());
   }
   SECTION("a sink that stops the fetch: nothing more is asked") {
@@ -497,21 +513,22 @@ TEST_CASE("USGS: what the sink returns decides the second stage",
     // The buoy's request was one step, made by start().
     CHECK(member.record().progress.back().first ==
           FetchStep{.number = 1, .count = 1});
-    REQUIRE(member.fetch().sent().has_value());
-    CHECK(member.fetch().sent()->request == member.request_at(test_now()));
+    const SentRequest sent = member.sent();
+    CHECK(sent.request == member.request_at(test_now()));
     check_clean(rig, {&member});
   }
 }
 
 TEST_CASE("a request that sends nothing ends at once", "[app][station_fetch]") {
   Rig rig{answer};
-  StationFetch fetch{rig.providers(),
-                     [](const UsgsId& id, core::usgs::SiteSeries /*series*/,
-                        core::Time /*now*/) -> view::EditedRequest {
-                       return view::SeriesFirst{.station = id};
-                     },
-                     rig.time, rig.time};
-  Record record{fetch};
+  StationFetch fetch{
+      rig.providers(),
+      [](const UsgsId& id, const core::usgs::SiteSeries& /*series*/,
+         core::Time /*now*/) -> view::EditedRequest {
+        return view::SeriesFirst{.station = id};
+      },
+      rig.time, rig.time};
+  const Record record{fetch};
   const core::Time now = rig.time.now();
   SECTION("nothing to fetch: Idle") {
     fetch.start(view::NothingToFetch{}, now);
@@ -698,8 +715,8 @@ TEST_CASE("a fetch dropped from inside its own signals is deleted later",
   }
   SECTION("from the outcome of a request that sends nothing") {
     QObject::connect(&member.fetch(), &StationFetch::outcome, drop);
-    member.choose(view::ProjectStationRef{.layer = view::LayerId{1},
-                                          .station = 0});
+    member.choose(
+        view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0});
     member.start();
     CHECK(not member.live());
     CHECK(member.record().last<mov::app::InMemory>() != nullptr);

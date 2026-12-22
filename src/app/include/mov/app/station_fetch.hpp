@@ -152,11 +152,11 @@ using AdoptSeries = std::function<view::EditedRequest(
 ///
 /// - start(request, now) stops the fetch in flight and makes `request`:
 ///   NothingToFetch ends Idle at once, an InMemory InMemory, a
-///   CoopsUnlisted Unlisted, a QueryProblem NotOffered; a ProviderRequest starts loading (started,
-///   progressed, then one outcome). A SeriesFirst fetches the site's
-///   series, hands them to the AdoptSeries sink, then fetches the data of
-///   the request the sink returns (or ends in its outcome, NotOffered when
-///   the site has no series to ask).
+///   CoopsUnlisted Unlisted, a QueryProblem NotOffered; a ProviderRequest
+///   starts loading (started, progressed, then one outcome). A SeriesFirst
+///   fetches the site's series, hands them to the AdoptSeries sink, then
+///   fetches the data of the request the sink returns (or ends in its outcome,
+///   NotOffered when the site has no series to ask).
 /// - The fetch in flight is one KeptChain (§3.4 rule 2): one cancel stops
 ///   whichever stage runs. Its stages are plain continuations on this
 ///   object; nothing crosses a pool stage.
@@ -237,8 +237,8 @@ class StationFetch : public QObject {
   void progressed(mov::app::FetchGeneration generation,
                   mov::app::FetchStep step, mov::fetch::Progress progress);
   /// What the fetch ended in, with the generation of its started (Idle,
-  /// InMemory, Unlisted and NotOffered have none, nor has a Cancelled when nothing
-  /// was loading). Not emitted when stop() or start() stops the fetch.
+  /// InMemory, Unlisted and NotOffered have none, nor has a Cancelled when
+  /// nothing was loading). Not emitted when stop() or start() stops the fetch.
   void outcome(mov::app::FetchGeneration generation,
                const mov::app::FetchOutcome& outcome);
   /// A stage result of an older generation was dropped.
