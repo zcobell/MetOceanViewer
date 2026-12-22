@@ -27,6 +27,8 @@ qt_add_qml_module(
     IMPORT_PATH "${MOV_MAPLIBRE_QML_IMPORT_DIR}"
     QML_FILES
         AboutDialog.qml
+        AddDataDialog.qml
+        AddDataDropArea.qml
         BrandMenu.qml
         ChartPlaceholder.qml
         Command.qml
@@ -46,6 +48,7 @@ qt_add_qml_module(
         MapStationLabel.qml
         MapZoomer.qml
         NetworkRow.qml
+        ProjectRow.qml
         ProviderRow.qml
         QueryPanel.qml
         ReleaseNotesDialog.qml

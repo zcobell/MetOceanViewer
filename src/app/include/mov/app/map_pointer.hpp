@@ -12,6 +12,7 @@
 namespace mov::app {
 
 class MapCamera;
+class ProjectLayerListModel;
 class Selection;
 class StationLayers;
 
@@ -19,7 +20,8 @@ class StationLayers;
 /// map's TapHandler and HoverHandler pass the pointer's position, in the
 /// map item's logical pixels; MapPointer places it on the Mercator plane
 /// with the camera's current view (view::mercator_at) and picks among the
-/// installed catalog layers and the shown types (view::pick, with
+/// installed catalog layers and the shown types, and the shown project
+/// layers (view::pick, with
 /// view::pick_tolerance). A tap on a station selects it; a tap on empty map
 /// keeps the selection. A hover on a station makes it hovered(). Nothing is
 /// picked before the first view. The handlers take only a passive grab, so
@@ -36,9 +38,10 @@ class MapPointer : public QObject {
   Q_PROPERTY(bool overStation READ overStation NOTIFY hoveredChanged FINAL)
 
  public:
-  /// The three must outlive the pointer.
+  /// The four must outlive the pointer.
   MapPointer(const MapCamera& camera, const StationLayers& layers,
-             Selection& selection, QObject* parent = nullptr);
+             const ProjectLayerListModel& projects, Selection& selection,
+             QObject* parent = nullptr);
   MapPointer(const MapPointer&) = delete;
   MapPointer& operator=(const MapPointer&) = delete;
   MapPointer(MapPointer&&) = delete;
@@ -56,7 +59,8 @@ class MapPointer : public QObject {
 
   /// The station under the pointer's last position: picked again when the
   /// map settles after moving under a still pointer (MapCamera::settled),
-  /// when the shown types change and when a catalog is installed, so it
+  /// when the shown types change, when a catalog is installed and when
+  /// the project layers change, so it
   /// never names a station no longer drawn there. Between a camera change
   /// and its settle it may lag the map.
   [[nodiscard]] const std::optional<view::StationRef>& hovered()
@@ -78,6 +82,7 @@ class MapPointer : public QObject {
   void repick_hover();
 
   const MapCamera& camera_;
+  const ProjectLayerListModel& projects_;
   const StationLayers& layers_;
   Selection& selection_;
   std::optional<view::StationRef> hovered_;

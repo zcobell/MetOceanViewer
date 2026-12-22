@@ -4,7 +4,9 @@
 #include "mov/app/selection.hpp"
 
 #include <optional>
+#include <variant>
 
+#include "mov/view/layer_id.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace mov::app {
@@ -27,6 +29,14 @@ void Selection::clear() {
   }
   current_.reset();
   Q_EMIT changed();
+}
+
+void Selection::forget_layer(view::LayerId layer) {
+  const auto* const project =
+      current_ ? std::get_if<view::ProjectStationRef>(&*current_) : nullptr;
+  if (project != nullptr and project->layer == layer) {
+    clear();
+  }
 }
 
 }  // namespace mov::app

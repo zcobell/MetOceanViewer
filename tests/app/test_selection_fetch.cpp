@@ -344,11 +344,15 @@ TEST_CASE("USGS: a site with no continuous series ends NotOffered",
 }
 
 TEST_CASE("what sends nothing ends at once", "[app][selection_fetch]") {
-  SECTION("nothing selected, or a project station: Idle") {
+  SECTION("a project station: InMemory; nothing selected: Idle") {
     Rig rig{answer};
-    rig.select(
-        view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0});
-    REQUIRE(rig.record.last<Idle>() != nullptr);
+    const view::ProjectStationRef project{.layer = view::LayerId{1},
+                                          .station = 0};
+    rig.select(project);
+    const auto* memory = rig.record.last<mov::app::InMemory>();
+    REQUIRE(memory != nullptr);
+    CHECK(memory->station == project);
+    CHECK(rig.record.last<Idle>() == nullptr);
     rig.select(buoy());
     rig.selection.clear();
     rig.turn();
