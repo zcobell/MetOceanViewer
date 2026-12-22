@@ -517,6 +517,16 @@ TEST_CASE("a request that sends nothing ends at once", "[app][station_fetch]") {
     fetch.start(view::NothingToFetch{}, now);
     CHECK(record.last<Idle>() != nullptr);
   }
+  SECTION("a project station: InMemory") {
+    const view::ProjectStationRef project{.layer = view::LayerId{1},
+                                          .station = 0};
+    const view::RequestState state{.station =
+                                       view::start_choice(project, nullptr)};
+    fetch.start(view::edited_request(state, now), now);
+    const auto* memory = record.last<mov::app::InMemory>();
+    REQUIRE(memory != nullptr);
+    CHECK(memory->station == project);
+  }
   SECTION("a CO-OPS station without menus: Unlisted") {
     const view::RequestState state{
         .station = view::start_choice(pensacola(), nullptr)};
@@ -692,7 +702,7 @@ TEST_CASE("a fetch dropped from inside its own signals is deleted later",
                                           .station = 0});
     member.start();
     CHECK(not member.live());
-    CHECK(member.record().last<Idle>() != nullptr);
+    CHECK(member.record().last<mov::app::InMemory>() != nullptr);
   }
   SECTION("from started: nothing is sent") {
     QObject::connect(&member.fetch(), &StationFetch::started, drop);

@@ -275,8 +275,9 @@ TEST_CASE("USGS, NDBC and project stations start without a CO-OPS catalog",
       view::start_choice(view::StationRef{project}, nullptr);
   CHECK(own == StationChoice{view::ProjectStation{.ref = project}});
   CHECK(view::product_menu(own) == view::Menu{});
+  // Its series are in memory: nothing to fetch, something to show.
   CHECK(view::edited_request(view::RequestState{.station = own}, now) ==
-        view::EditedRequest{view::NothingToFetch{}});
+        view::EditedRequest{view::InMemory{.station = project}});
 
   CHECK(view::start_choice(std::nullopt, nullptr) ==
         StationChoice{view::NoStation{}});

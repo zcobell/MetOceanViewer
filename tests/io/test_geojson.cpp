@@ -218,6 +218,35 @@ TEST_CASE("a value past the schema is refused", "[io][geojson]") {
         std::unexpected{ValueOutsideSchema{.feature = 0, .column = 0}});
 }
 
+TEST_CASE("feature lists join into one collection, in order", "[io][geojson]") {
+  const PropertySchema first = schema({"layer_1"});
+  const PropertySchema second = schema({"layer_2"});
+  const std::array a{
+      PointFeature{.location = at(30.0, -87.0), .values = {true}},
+      PointFeature{.location = at(31.0, -88.0), .values = {true}}};
+  const std::array b{
+      PointFeature{.location = at(40.0, -74.0), .values = {true}}};
+  const std::string list_a = io::format_point_feature_list(first, a).value();
+  const std::string list_b = io::format_point_feature_list(second, b).value();
+  const std::string none = io::format_point_feature_list(first, {}).value();
+  CHECK(none.empty());
+  // A list is a collection's features: format_point_features frames it.
+  CHECK(io::join_feature_lists(std::array<std::string_view, 1>{list_a}) ==
+        io::format_point_features(first, a).value());
+  // Empty lists add nothing, not an empty element.
+  const std::string joined = io::join_feature_lists(
+      std::array<std::string_view, 4>{none, list_a, none, list_b});
+  CHECK(joined == R"({"type":"FeatureCollection","features":[)" + list_a + "," +
+                      list_b + "]}");
+  const auto features = parse(joined)["features"];
+  REQUIRE(features.size() == 3);
+  CHECK(features[2]["properties"]["layer_2"] == true);
+  CHECK(io::join_feature_lists(std::span<const std::string_view>{}) ==
+        R"({"type":"FeatureCollection","features":[]})");
+  CHECK(io::format_point_feature_list(schema({}), a) ==
+        std::unexpected{ValueOutsideSchema{.feature = 0, .column = 0}});
+}
+
 TEST_CASE("random points read back exactly, in input order", "[io][geojson]") {
   // Seeded: the same points on every run and every standard library
   // (mt19937_64's output is specified; the distributions are not, so the

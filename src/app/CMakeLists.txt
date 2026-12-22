@@ -23,6 +23,7 @@ find_package(Qt6Keychain CONFIG REQUIRED)
 mov_add_module(
     app
     SOURCES
+        add_data.cpp
         app_services.cpp
         app_state.cpp
         appearance.cpp
@@ -43,6 +44,8 @@ mov_add_module(
         netcdf_queue.cpp
         no_keychain.cpp
         notification_list_model.cpp
+        project_layer.cpp
+        project_layer_list_model.cpp
         provider_layer.cpp
         qt_keychain.cpp
         query.cpp
@@ -60,6 +63,7 @@ mov_add_module(
         settings_toasts.cpp
         settings_writer.cpp
         side_panel_state.cpp
+        station_facts.cpp
         station_fetch.cpp
         station_layers.cpp
         station_search.cpp
@@ -72,6 +76,7 @@ mov_add_module(
         zone_source.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
+        include/mov/app/add_data.hpp
         include/mov/app/app_state.hpp
         include/mov/app/appearance.hpp
         include/mov/app/catalog_refresher.hpp
@@ -85,6 +90,7 @@ mov_add_module(
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
         include/mov/app/notification_list_model.hpp
+        include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
         include/mov/app/release_check.hpp
         include/mov/app/saved_stations.hpp

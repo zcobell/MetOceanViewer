@@ -13,8 +13,10 @@
 #include <variant>
 
 #include "mov/app/map_pointer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
@@ -73,31 +75,24 @@ StationMark StationMark::of(core::Location location, QString name) {
       .geojson = geojson};
 }
 
-StationMark mark_of(const StationLayers& layers, const view::StationRef& ref) {
-  return std::visit(
-      core::Overloaded{
-          [&layers]<io::CatalogProvider P>(const view::CatalogRef<P>& r) {
-            const SharedLayer<P>& layer = layers.layer<P>();
-            const auto* const entry =
-                layer ? layer->catalog->find(r.id) : nullptr;
-            if (entry == nullptr) {
-              return StationMark{};
-            }
-            const std::string_view name = entry->station.name.view();
-            return StationMark::of(
-                entry->station.location,
-                to_qstring(name.empty() ? r.id.value() : name));
-          },
-          [](const view::ProjectStationRef&) { return StationMark{}; }},
-      ref);
+StationMark mark_of(const StationLayers& layers,
+                    const ProjectLayerListModel& projects,
+                    const view::StationRef& ref) {
+  StationFacts facts = facts_of(layers, projects, ref);
+  if (not facts.at) {
+    return StationMark{};
+  }
+  return StationMark::of(*facts.at, std::move(facts.name));
 }
 
 MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
-                   const StationLayers& layers, QObject* parent)
+                   const StationLayers& layers,
+                   const ProjectLayerListModel& projects, QObject* parent)
     : QObject{parent},
       selection_{selection},
       pointer_{pointer},
-      layers_{layers} {
+      layers_{layers},
+      projects_{projects} {
   QObject::connect(&selection_, &Selection::changed, this, [this] {
     reveal_waits_for_.reset();  // another station: its reveal, if any, follows
     update();
@@ -108,13 +103,15 @@ MapMarks::MapMarks(const Selection& selection, const MapPointer& pointer,
                    &MapMarks::on_installed);
   QObject::connect(&layers_, &StationLayers::countsChanged, this,
                    &MapMarks::update);
+  QObject::connect(&projects_, &ProjectLayerListModel::layersChanged, this,
+                   &MapMarks::update);
   // Selection::select emits changed() before revealRequested(), and both
   // connections are direct, so update() has already made selected_ the
   // revealed station's mark (and ended an earlier wait). A catalog station
   // with no mark waits only while its provider has no layer yet (the
   // startup): a layer that lacks it has nothing to fly to, and a later
   // refresh must not move the map from where the user took it. A project
-  // station is not flown to (G13).
+  // station has its mark as soon as it can be selected, so it never waits.
   QObject::connect(&selection_, &Selection::revealRequested, this, [this] {
     if (selected_.shown) {
       Q_EMIT flyRequested(selected_.at);
@@ -129,7 +126,7 @@ MapMarks::~MapMarks() = default;
 
 StationMark MapMarks::mark_of(
     const std::optional<view::StationRef>& ref) const {
-  return ref ? app::mark_of(layers_, *ref) : StationMark{};
+  return ref ? app::mark_of(layers_, projects_, *ref) : StationMark{};
 }
 
 void MapMarks::on_installed(core::DataSource source) {

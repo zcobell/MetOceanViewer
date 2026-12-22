@@ -320,3 +320,75 @@ TEST_CASE("a source may post a toast from its action", "[app][toasts]") {
   model.act(0, 0);
   CHECK(titles(model) == QStringList{"again"});
 }
+
+TEST_CASE("a progress toast stays, updates in place, then leaves as done",
+          "[app][toasts]") {
+  mov::test::ManualTime time{start};
+  NotificationListModel model{time};
+  RecordingSource source;
+  Toast reading = toast_from(source, 4, Kind::info, QStringLiteral("Reading"),
+                             retry_action());
+  reading.progress = mov::app::ToastProgress{.done = 1, .total = 4};
+  model.post(reading);
+  REQUIRE(rows(model) == 1);
+  const auto progress = [&model] {
+    return model.data(model.index(0), NotificationListModel::ProgressRole);
+  };
+  CHECK(model.roleNames().value(NotificationListModel::ProgressRole) ==
+        "progress");
+  CHECK(progress() == 0.25);
+  // Under way, it does not leave on its own.
+  time.advance(NotificationListModel::lifetime * 3);
+  REQUIRE(rows(model) == 1);
+
+  // Updated in place: the same row, its data changed.
+  int changed = 0;
+  QObject::connect(&model, &QAbstractItemModel::dataChanged,
+                   [&changed] { ++changed; });
+  int inserted = 0;
+  QObject::connect(&model, &QAbstractItemModel::rowsInserted,
+                   [&inserted] { ++inserted; });
+  reading.progress = mov::app::ToastProgress{.done = 3, .total = 4};
+  CHECK(model.update(reading));
+  CHECK(changed == 1);
+  CHECK(inserted == 0);
+  CHECK(progress() == 0.75);
+
+  // Done: no progress, and it leaves after its lifetime from now.
+  const Toast done =
+      toast_from(source, 4, Kind::success, QStringLiteral("Added"));
+  CHECK(model.update(done));
+  CHECK(titles(model) == QStringList{QStringLiteral("Added")});
+  CHECK_FALSE(progress().isValid());
+  time.advance(NotificationListModel::lifetime - 1ms);
+  CHECK(rows(model) == 1);
+  time.advance(1ms);
+  CHECK(rows(model) == 0);
+}
+
+TEST_CASE("an update replaces a toast shown or waiting, never a closed one",
+          "[app][toasts]") {
+  mov::test::ManualTime time{start};
+  NotificationListModel model{time};
+  RecordingSource source;
+  // None about the request (never posted, or closed): nothing changes.
+  CHECK_FALSE(
+      model.update(toast_from(source, 1, Kind::info, QStringLiteral("One"))));
+  CHECK(rows(model) == 0);
+  model.post(toast_from(source, 1, Kind::info, QStringLiteral("One")));
+  model.dismiss(0);
+  CHECK_FALSE(
+      model.update(toast_from(source, 1, Kind::info, QStringLiteral("One"))));
+  CHECK(rows(model) == 0);
+  // Waiting behind three: updated where it waits.
+  model.post(toast(Kind::error, QStringLiteral("A")));
+  model.post(toast(Kind::error, QStringLiteral("B")));
+  model.post(toast(Kind::error, QStringLiteral("C")));
+  model.post(toast_from(source, 2, Kind::info, QStringLiteral("Two")));
+  REQUIRE(model.waiting() == 1);
+  CHECK(model.update(
+      toast_from(source, 2, Kind::info, QStringLiteral("Two again"))));
+  CHECK(model.waiting() == 1);
+  model.dismiss(1);
+  CHECK(titles(model).contains(QStringLiteral("Two again")));
+}

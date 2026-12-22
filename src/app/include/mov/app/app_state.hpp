@@ -6,6 +6,7 @@
 #include <QObject>
 #include <filesystem>
 
+#include "mov/app/add_data.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
@@ -17,7 +18,9 @@
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
@@ -72,6 +75,8 @@ struct AppStateServices {
   providers::UpdateCheck& update_check;
   /// The USGS key under Settings › Data sources (UsgsKeySetting).
   const SecretStore& secrets;
+  /// Add data's detections and netCDF reads (§3.4).
+  NetcdfQueue& netcdf;
 };
 
 /// What the QML window sees (docs/gui-design.md §4.1): the root window takes
@@ -111,6 +116,9 @@ class AppState : public QObject {
       mov::app::SettingsPage* settingsPage READ settingsPage CONSTANT FINAL)
   Q_PROPERTY(mov::app::UsgsKeySetting* usgsKey READ usgsKey CONSTANT FINAL)
   Q_PROPERTY(mov::app::SidePanelState* sidePanel READ sidePanel CONSTANT FINAL)
+  Q_PROPERTY(mov::app::ProjectLayerListModel* projectLayers READ projectLayers
+                 CONSTANT FINAL)
+  Q_PROPERTY(mov::app::AddData* addData READ addData CONSTANT FINAL)
 
  public:
   explicit AppState(AppStateServices services);
@@ -153,6 +161,10 @@ class AppState : public QObject {
     return &settings_page_;
   }
   [[nodiscard]] UsgsKeySetting* usgsKey() noexcept { return &usgs_key_; }
+  [[nodiscard]] ProjectLayerListModel* projectLayers() noexcept {
+    return &project_layers_;
+  }
+  [[nodiscard]] AddData* addData() noexcept { return &add_data_; }
   /// The selected station's fetch (§4.3); Details shows it.
   [[nodiscard]] SelectionFetch& selection_fetch() noexcept {
     return selection_fetch_;
@@ -167,6 +179,7 @@ class AppState : public QObject {
   Appearance appearance_;
   NotificationListModel notifications_;
   StationLayers station_layers_;
+  ProjectLayerListModel project_layers_;
   MapCamera map_camera_;
   MapSettings map_settings_;
   Selection selection_;
@@ -186,6 +199,7 @@ class AppState : public QObject {
   SettingsPage settings_page_;
   SidePanelState side_panel_;
   UsgsKeySetting usgs_key_;
+  AddData add_data_;
 };
 
 }  // namespace mov::app

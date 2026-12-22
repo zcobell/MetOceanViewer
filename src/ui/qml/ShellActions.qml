@@ -60,13 +60,11 @@ QtObject {
         enabled: false
     }
 
-    // G13.
     readonly property Command addData: Command {
         text: qsTr("Add data…")
         glyph: Icons.upload_file
         keysInMenuBar: actions.keysInMenuBar
         keys: "Ctrl+Shift+O"
-        enabled: false
     }
     // Phase 6.
     readonly property Command importLegacySession: Command {

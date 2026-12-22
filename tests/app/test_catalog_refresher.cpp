@@ -28,7 +28,9 @@
 #include "catalog_test_support.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/steps.hpp"
@@ -172,8 +174,10 @@ TEST_CASE("an accepted refresh replaces the layer and keeps the selection",
   // Both selections stay; the one whose station left loses only its ring.
   CHECK(selection_changes == 0);
   CHECK(gone.current() == ref<Ndbc>("ZZZZ1"));
-  CHECK(not rig.layers.in_catalog(ref<Ndbc>("ZZZZ1")));
-  CHECK(rig.layers.in_catalog(ref<Ndbc>("41002")));
+  // The ring is drawn where the facts place the station (map_marks).
+  const mov::app::ProjectLayerListModel no_projects;
+  CHECK(not mov::app::facts_of(rig.layers, no_projects, ref<Ndbc>("ZZZZ1")).at);
+  CHECK(mov::app::facts_of(rig.layers, no_projects, ref<Ndbc>("41002")).at);
   // Background: silent.
   CHECK(rig.toasts.rowCount(QModelIndex{}) == 0);
   CHECK(not rig.refresher.refreshing());

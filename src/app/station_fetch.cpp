@@ -85,6 +85,9 @@ void StationFetch::dispatch(view::EditedRequest request, core::Time now) {
   std::visit(
       core::Overloaded{
           [this](const view::NothingToFetch&) { finish(generation_, Idle{}); },
+          [this](const view::InMemory& memory) {
+            finish(generation_, InMemory{.station = memory.station});
+          },
           [this](const view::CoopsUnlisted& station) {
             finish(generation_, Unlisted{.station = station});
           },

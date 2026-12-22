@@ -25,6 +25,7 @@
 #include "mov/providers/chain.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -36,10 +37,16 @@ using RawSeries = std::variant<fetch::Fetched<providers::CoopsValue>,
 
 // ---- What a station's fetch ends in (docs/gui-design.md §4.3) ----
 
-/// Nothing to fetch: nothing is selected, or a project station (its series
-/// are in memory).
+/// Nothing to fetch: nothing is selected.
 struct Idle {
   friend constexpr bool operator==(Idle, Idle) = default;
+};
+
+/// A project station: nothing is fetched; its series are in memory, read
+/// from its file (Details shows them from its layer).
+struct InMemory {
+  view::ProjectStationRef station;
+  friend constexpr bool operator==(const InMemory&, const InMemory&) = default;
 };
 
 /// A CO-OPS station without menus (view::CoopsUnlisted says why): nothing
@@ -89,8 +96,8 @@ struct Cancelled {
   friend constexpr bool operator==(Cancelled, Cancelled) = default;
 };
 
-using FetchOutcome = std::variant<Idle, Unlisted, NotOffered, Fetched, Failed,
-                                  Stalled, Cancelled>;
+using FetchOutcome = std::variant<Idle, InMemory, Unlisted, NotOffered, Fetched,
+                                  Failed, Stalled, Cancelled>;
 
 /// Which fetch a signal belongs to: started, progressed and outcome of one
 /// fetch carry the same generation. Each stop moves generation() on, so
@@ -144,8 +151,8 @@ using AdoptSeries = std::function<view::EditedRequest(
 /// for the selected station, and the compare set one per member.
 ///
 /// - start(request, now) stops the fetch in flight and makes `request`:
-///   NothingToFetch ends Idle at once, a CoopsUnlisted Unlisted, a
-///   QueryProblem NotOffered; a ProviderRequest starts loading (started,
+///   NothingToFetch ends Idle at once, an InMemory InMemory, a
+///   CoopsUnlisted Unlisted, a QueryProblem NotOffered; a ProviderRequest starts loading (started,
 ///   progressed, then one outcome). A SeriesFirst fetches the site's
 ///   series, hands them to the AdoptSeries sink, then fetches the data of
 ///   the request the sink returns (or ends in its outcome, NotOffered when
@@ -230,7 +237,7 @@ class StationFetch : public QObject {
   void progressed(mov::app::FetchGeneration generation,
                   mov::app::FetchStep step, mov::fetch::Progress progress);
   /// What the fetch ended in, with the generation of its started (Idle,
-  /// Unlisted and NotOffered have none, nor has a Cancelled when nothing
+  /// InMemory, Unlisted and NotOffered have none, nor has a Cancelled when nothing
   /// was loading). Not emitted when stop() or start() stops the fetch.
   void outcome(mov::app::FetchGeneration generation,
                const mov::app::FetchOutcome& outcome);

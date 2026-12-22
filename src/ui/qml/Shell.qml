@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import MetOceanViewer.Design
 
 // The shell over the map (docs/gui-design.md §6.6): everything in the main
@@ -27,6 +28,9 @@ import MetOceanViewer.Design
 //   it again. It stays clear of the side panel and of Details: while
 //   Details leaves it no room, it hides (it is not dismissed) until Details
 //   closes.
+// - Add data (§4.9): the window's drop target (AddDataDropArea), the
+//   dialog with the file list (AddDataDialog); the Add data command and
+//   "Add more…" ask Main.qml for the file chooser (addFilesRequested).
 // - The About, Settings, release notes and Keyboard shortcuts dialogs, and
 //   the commands
 //   with their keys (ShellActions): what each command does is here.
@@ -59,9 +63,16 @@ Item {
     // The right edge of the cards at the left: the panel's, or the rail's
     // while the panel is hidden.
     readonly property real leftCardsRight: drawer.x + drawer.width
+    // The popups' overlay of the shell's window, for the drop target: the
+    // shell's own attached property, which follows the shell into its
+    // window.
+    readonly property Item popupOverlay: T.Overlay.overlay
 
     // The Quit command: Main.qml quits.
     signal quitRequested
+    // Add data's file chooser: Main.qml opens the platform's, whose files
+    // go to AppState.addData.
+    signal addFilesRequested
     // A page of the project to open in the browser (Documentation, Settings,
     // the update toast), only ever from openLink: Main.qml opens it.
     signal linkRequested(url link)
@@ -96,6 +107,13 @@ Item {
     // handled: a menu row's command runs while the menu still holds the
     // focus, and the dialog must give the focus back to where it was
     // before the menu opened.
+    Connections {
+        target: shell.actions.addData
+
+        function onTriggered() {
+            shell.addFilesRequested();
+        }
+    }
     Connections {
         target: shell.actions.settings
 
@@ -232,9 +250,9 @@ Item {
                     joined: shell.panelOpen
                     glyph: Icons.database
                     text: qsTr("Data")
-                    // G13: the number of project layers, described for screen
+                    // The number of project layers, described for screen
                     // readers.
-                    badge: 0
+                    badge: shell.appState.projectLayers.count
                 }
                 RailTab {
                     joined: shell.panelOpen
@@ -304,12 +322,25 @@ Item {
                 DataPanel {
                     objectName: "dataPanel"
                     stationLayers: shell.appState.stationLayers
-                    addData: shell.actions.addData
+                    projectLayers: shell.appState.projectLayers
                 }
 
                 QueryPanel {
                     objectName: "queryPanel"
                 }
+
+                // And one footer per tab, in the same order.
+                footers: [
+                    Button {
+                        objectName: "addDataButton"
+                        variant: Button.Primary
+                        glyph: Icons.add
+                        text: shell.actions.addData.text
+                        enabled: shell.actions.addData.enabled
+                        onClicked: shell.actions.addData.trigger()
+                    },
+                    Item {}
+                ]
             }
         }
     }
@@ -346,7 +377,7 @@ Item {
         y: topRow.y + topRow.searchBox.y + topRow.searchBox.height + Tokens.space1
         width: topRow.searchBox.width
         maximumListHeight: shell.height - searchPanel.y - 3 * Tokens.controlHeight - Tokens.space4
-        visible: topRow.searchField.activeFocus || searchPanel.providerMenu.opened
+        visible: topRow.searchField.activeFocus || searchPanel.scopeMenu.opened
         search: shell.appState.stationSearch
         // A row was chosen: the field starts empty next time, and the map
         // has the focus (and flies to the station).
@@ -394,6 +425,19 @@ Item {
         maximumToastWidth: shell.width - 2 * (Tokens.space4 + Tokens.mapControlsWidth + Tokens.space3 + Tokens.mapScaleWidth + Tokens.space2)
         notifications: shell.appState.notifications
         focusFallback: shell.focusFallback
+    }
+
+    AddDataDialog {
+        id: addDataDialog
+
+        addData: shell.appState.addData
+        onAddMoreRequested: shell.addFilesRequested()
+    }
+
+    // Drops land anywhere, over any card or dialog: in the popups' overlay.
+    AddDataDropArea {
+        parent: shell.popupOverlay
+        addData: shell.appState.addData
     }
 
     AboutDialog {

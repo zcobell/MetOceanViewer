@@ -88,7 +88,7 @@ class SelectionFetch : public QObject {
   void progressed(mov::app::FetchGeneration generation,
                   mov::app::FetchStep step, mov::fetch::Progress progress);
   /// What the fetch ended in, with the generation of its started (Idle,
-  /// Unlisted and NotOffered have none, nor has a Cancelled restart that
+  /// InMemory, Unlisted and NotOffered have none, nor has a Cancelled restart that
   /// was due but not begun). Not emitted when a later change stops the
   /// fetch: the next restart's signals follow.
   void outcome(mov::app::FetchGeneration generation,

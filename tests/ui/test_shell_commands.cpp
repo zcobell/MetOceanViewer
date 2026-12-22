@@ -72,7 +72,7 @@ TEST_CASE("Each command has its keys, and only the built ones are enabled",
       Case{.name = "openRecent", .keys = "", .enabled = false},
       Case{.name = "saveSession", .keys = "Ctrl+S", .enabled = false},
       Case{.name = "saveSessionAs", .keys = "Ctrl+Shift+S", .enabled = false},
-      Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = false},
+      Case{.name = "addData", .keys = "Ctrl+Shift+O", .enabled = true},
       Case{.name = "importLegacySession", .keys = "", .enabled = false},
       Case{.name = "exportData", .keys = "", .enabled = false},
       Case{.name = "search", .keys = "Ctrl+K", .enabled = true},
@@ -148,6 +148,8 @@ TEST_CASE("Every enabled command does what it says", "[ui][shell]") {
       {QStringLiteral("documentation"),
        [&rig] { CHECK(rig.counter("linkRequests") == 1); }},
       {QStringLiteral("about"), opens("aboutDialog")},
+      {QStringLiteral("addData"),
+       [&rig] { CHECK(rig.counter("addFilesRequests") == 1); }},
       {QStringLiteral("checkForUpdates"),
        [&rig] { CHECK(rig.state().releaseCheck()->checking()); }},
       {QStringLiteral("quit"), [&rig] { CHECK(rig.counter("quits") == 1); }},
@@ -236,8 +238,7 @@ TEST_CASE("A built command's keys run it", "[ui][shell]") {
     tab(harness);
     const QString before = focused_name(harness);
     for (const auto& [key, modifiers] :
-         {std::pair{Qt::Key_O, Qt::ControlModifier | Qt::ShiftModifier},
-          std::pair{Qt::Key_N, Qt::KeyboardModifiers{Qt::ControlModifier}},
+         {std::pair{Qt::Key_N, Qt::KeyboardModifiers{Qt::ControlModifier}},
           std::pair{Qt::Key_O, Qt::KeyboardModifiers{Qt::ControlModifier}},
           std::pair{Qt::Key_S, Qt::KeyboardModifiers{Qt::ControlModifier}},
           std::pair{Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier}}) {
@@ -302,7 +303,7 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
                      "    MenuItem \"Save session\" disabled\n"
                      "    MenuItem \"Save session as…\" disabled\n"
                      "    Separator \"\"\n"
-                     "    MenuItem \"Add data…\" disabled\n"
+                     "    MenuItem \"Add data…\"\n"
                      "    MenuItem \"Import legacy session (.mvs)…\" disabled\n"
                      "    MenuItem \"Export\" disabled\n"
                      "    Separator \"\"\n"
@@ -327,7 +328,8 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   SECTION(
       "Settings opens its dialog, which gives the focus back to the "
       "menu button") {
-    // Down reaches the first enabled row, Settings.
+    // Down reaches the first enabled row, Add data; then Settings.
+    harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Down);
     harness.press_key(Qt::Key_Return);
     QObject* const settings = popup_named(harness, "settingsDialog");
@@ -339,9 +341,9 @@ TEST_CASE("The brand menu holds the commands and runs them", "[ui][shell]") {
   }
 
   SECTION("Quit asks to quit") {
-    // Settings, the three Help rows, Check for updates, About, Quit: Down
-    // skips the disabled rows.
-    for (int row = 0; row < 7; ++row) {
+    // Add data, Settings, the three Help rows, Check for updates, About,
+    // Quit: Down skips the disabled rows.
+    for (int row = 0; row < 8; ++row) {
       harness.press_key(Qt::Key_Down);
     }
     harness.press_key(Qt::Key_Return);
@@ -396,7 +398,8 @@ TEST_CASE("The help button's menu holds Help's three commands", "[ui][shell]") {
       return command(rig, name)->property("keysText").toString();
     };
     CHECK(shortcut_list(harness) ==
-          QStringList{QStringLiteral("Search stations"), keys_of("search"),
+          QStringList{QStringLiteral("Add data…"), keys_of("addData"),
+                      QStringLiteral("Search stations"), keys_of("search"),
                       QStringLiteral("Settings"), keys_of("settings"),
                       QStringLiteral("Quit"), keys_of("quit"),
                       QStringLiteral("On the map"),

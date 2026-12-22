@@ -14,21 +14,6 @@ NetworkRow {
     // The provider's token (StationTypeListModel's `provider` role).
     required property string provider
 
-    // The color of a provider's markers, by its token.
-    function providerColor(provider: string): color {
-        switch (provider) {
-        case "noaa_coops":
-            return Tokens.coops;
-        case "usgs":
-            return Tokens.usgs;
-        case "ndbc":
-            return Tokens.ndbc;
-        default:
-            console.warn(`ProviderRow: no color for provider ${provider}`);
-            return Tokens.textTertiary;
-        }
-    }
-
     nameLabel.font.weight: Tokens.weightMedium
 
     Rectangle {
@@ -37,7 +22,7 @@ NetworkRow {
         implicitWidth: Tokens.providerDotSize
         implicitHeight: Tokens.providerDotSize
         radius: height / 2
-        color: row.providerColor(row.provider)
+        color: Tokens.sourceColor(row.provider, 0)
     }
 
     IconButton {
