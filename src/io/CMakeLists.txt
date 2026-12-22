@@ -11,6 +11,17 @@ find_package(netCDF CONFIG REQUIRED)
 # build is compiled in: the application tells mov::io where proj.db is
 # (set_projection_data_dir), or $MOV_PROJ_DATA does.
 find_package(PROJ CONFIG REQUIRED)
+# PROJ's exported target names the system libraries as raw flags
+# ($<LINK_ONLY:-lm>, $<LINK_ONLY:-ldl>), where HDF5 and SQLite name them as
+# libraries (m, dl). CMake de-duplicates libraries but never flags, so every
+# link line held -lm and -ldl twice, and Apple's ld warned "ignoring
+# duplicate libraries". Named as libraries, they are de-duplicated (CMP0156).
+get_target_property(mov_proj_interface PROJ::proj INTERFACE_LINK_LIBRARIES)
+if(mov_proj_interface)
+    string(REGEX REPLACE "<LINK_ONLY:-l([A-Za-z0-9_]+)>" "<LINK_ONLY:\\1>" mov_proj_interface "${mov_proj_interface}")
+    set_target_properties(PROJ::proj PROPERTIES INTERFACE_LINK_LIBRARIES "${mov_proj_interface}")
+endif()
+unset(mov_proj_interface)
 # nlohmann/json (the harmonics file, the provider bodies) and zlib (gunzip):
 # private too, included only by src/io/json/ and src/io/gzip.cpp
 # (the third_party_include_gate test checks it).

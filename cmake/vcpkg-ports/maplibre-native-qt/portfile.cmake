@@ -174,6 +174,12 @@ vcpkg_cmake_configure(
         -DMLN_QT_WITH_INTERNAL_ICU=ON
         # Third-party warnings must not fail our build on a newer compiler.
         -DMLN_WITH_WERROR=OFF
+        # With RTTI: core's default (-fno-rtti) reaches the Qt plugins too, so
+        # their QObject classes (MapLibre.Location's Style, a QQuickItem) had
+        # no type info. UBSan's vptr check then rejects every member call on
+        # one from our code (asan-ubsan qt), and dynamic_cast or typeid on
+        # one is undefined. Qt itself is built with RTTI.
+        -DMLN_WITH_RTTI=ON
     MAYBE_UNUSED_VARIABLES
         MLN_QT_WITH_INTERNAL_ICU
         OpenGL_GL_PREFERENCE

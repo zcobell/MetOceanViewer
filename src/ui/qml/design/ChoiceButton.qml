@@ -18,8 +18,11 @@ import QtQuick.Templates as T
 T.TabButton {
     id: control
 
-    // The bar this button is in, once the bar has taken it.
-    readonly property ChoiceBar bar: T.TabBar.tabBar as ChoiceBar
+    // The bar this button is in, once the bar has taken it. The cast runs
+    // only when there is a bar: qmlcachegen's code for `as ChoiceBar` calls
+    // QMetaObject::cast on ChoiceBar's meta-object, which is null in an
+    // engine that has loaded no ChoiceBar (UBSan: a member call on null).
+    readonly property ChoiceBar bar: T.TabBar.tabBar ? T.TabBar.tabBar as ChoiceBar : null
 
     focusPolicy: control.checked || control.activeFocus ? Qt.StrongFocus : Qt.ClickFocus
     opacity: control.enabled || !control.bar || !control.bar.enabled ? 1 : Tokens.disabledOpacity

@@ -4,6 +4,6 @@
 # "gage" (USGS stream gage), "pres" (NDBC pressure column), "nd" (netCDF
 # ndims), "fpr" (gpg --with-colons fingerprint records), "degreee" (the CF unit
 # spelling degreeE, which codespell reads as a typo), "lond" (the journal
-# abbreviation "Proc. R. Soc. Lond.").
-ignore-words-list = thirdparty,gage,pres,nd,fpr,degreee,lond
+# abbreviation "Proc. R. Soc. Lond."), "linz" (Land Information New Zealand).
+ignore-words-list = thirdparty,gage,pres,nd,fpr,degreee,lond,linz
 skip = ./build*,./MetOceanViewer,./MetOceanData,./MetOceanHWMStats,./MetOceanInstaller,./ProcessCrmsDatabase,./libraries,./thirdparty,./.git,./.claude,./docs/provider-apis,./tests/fixtures,./packaging/licenses

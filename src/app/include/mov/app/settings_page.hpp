@@ -5,7 +5,7 @@
 
 #include <QObject>
 #include <QStringList>
-#include <cstdint>
+#include <QtCore/QtTypes>
 #include <vector>
 
 #include "mov/app/map_settings.hpp"
@@ -58,7 +58,7 @@ class SettingsPage : public QObject {
  public:
   /// The tile cache's Clear: none asked yet (`Idle`), running, or its
   /// outcome. A Clear while one runs is ignored.
-  enum class TileCacheClear : std::uint8_t { Idle, Clearing, Cleared, Failed };
+  enum class TileCacheClear : quint8 { Idle, Clearing, Cleared, Failed };
   Q_ENUM(TileCacheClear)
 
   /// Each reference outlives this object.

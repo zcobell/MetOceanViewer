@@ -13,12 +13,15 @@
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
+#include <QThreadPool>
 #include <QVariant>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <thread>
 #include <variant>
 #include <vector>
 
@@ -76,6 +79,35 @@ bool requested(const CatalogRefresher& r) {
   const auto& run = r.state<Ndbc>().running;
   return run.has_value() and run->trigger == RefreshTrigger::requested;
 }
+
+/// Holds every thread of `pool` busy from take() until release() (or its
+/// destruction), so work queued meanwhile waits: an ordering a test needs,
+/// not a timing.
+class PoolHold {
+ public:
+  explicit PoolHold(QThreadPool& pool) : pool_{&pool} {}
+  PoolHold(const PoolHold&) = delete;
+  PoolHold& operator=(const PoolHold&) = delete;
+  PoolHold(PoolHold&&) = delete;
+  PoolHold& operator=(PoolHold&&) = delete;
+  ~PoolHold() { release(); }
+
+  void take() {
+    for (int i = 0; i < pool_->maxThreadCount(); ++i) {
+      pool_->start([released = released_] {
+        while (not released->load()) {
+          std::this_thread::yield();
+        }
+      });
+    }
+  }
+  void release() noexcept { released_->store(true); }
+
+ private:
+  QThreadPool* pool_;
+  std::shared_ptr<std::atomic<bool>> released_ =
+      std::make_shared<std::atomic<bool>>(false);
+};
 
 /// NDBC's refresh has its layer building.
 bool installing(const CatalogRefresher& r) {
@@ -410,14 +442,20 @@ TEST_CASE("the refresher destroyed while its layer builds", "[app][refresh]") {
   rig.layers.install<Ndbc>(before);
   auto refresher = std::make_unique<CatalogRefresher>(rig.store, rig.layers,
                                                       rig.toasts, rig.time);
+  // The global pool's threads are held until the refresher is gone, so the
+  // build cannot finish first. Without that, a build done before then()
+  // attached ran its continuation at once (then(context) calls it directly
+  // on the context's thread), and under load the layer went in before the
+  // refresher was destroyed (the flake at the CHECKs below).
+  PoolHold hold{*QThreadPool::globalInstance()};
   bool posted = false;
   QObject::connect(refresher.get(), &CatalogRefresher::changed, refresher.get(),
                    [&] {
                      if (not posted and installing(*refresher)) {
                        posted = true;
-                       // Queued before the layer build starts, so it runs
-                       // before the build's continuation is posted: the
-                       // refresher is gone while its layer builds.
+                       // Emitted before the build is queued: the pool is
+                       // held before the build reaches it.
+                       hold.take();
                        QMetaObject::invokeMethod(
                            &rig.layers, [&refresher] { refresher.reset(); },
                            Qt::QueuedConnection);
@@ -426,9 +464,14 @@ TEST_CASE("the refresher destroyed while its layer builds", "[app][refresh]") {
   REQUIRE(refresher->refresh<Ndbc>(RefreshTrigger::requested) ==
           RefreshStart::started);
   REQUIRE(mov::test::drive_until([&] { return refresher == nullptr; }, 30s));
-  // The build finishes on the pool and finds no refresher (ASan: no use
-  // after free): the old layer stays, and no toast is posted.
+  CHECK(rig.layers.layer<Ndbc>() == before);
+  // The build runs now and finds no refresher (ASan: no use after free):
+  // the old layer stays, and no toast is posted.
+  hold.release();
+  REQUIRE(mov::test::drive_until(
+      [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
+      30s));
   CHECK(not mov::test::drive_until(
-      [&] { return rig.layers.layer<Ndbc>() != before; }, 200ms));
+      [&] { return rig.layers.layer<Ndbc>() != before; }, 50ms));
   CHECK(rig.toasts.rowCount(QModelIndex{}) == 0);
 }
