@@ -316,6 +316,33 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   CHECK(top >= rig.window().height() - 240.0);  // Tokens.detailsBottomClearance
 }
 
+// The owner's macOS report: closing a station's Details with a click drew
+// the map's focus ring around the whole window. A click's focus shows no
+// ring, wherever it lands; a keyboard focus still does.
+TEST_CASE("Closing Details with a click gives the map its focus without a ring",
+          "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const auto battery =
+      mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+  REQUIRE(battery.has_value());
+  rig.state().selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+  const QQuickItem& frame = rig.item("detailsFrame");
+  REQUIRE(mov::test::drive_until([&] { return frame.isVisible(); }, 5s));
+  rig.click_at(centre_of(rig.item("detailsCloseButton")));
+  REQUIRE(mov::test::drive_until([&] { return not frame.isVisible(); }, 5s));
+  CHECK(rig.map_view().hasActiveFocus());
+  CHECK(not rig.item("mapFocusRing").isVisible());
+
+  // The keyboard's focus shows it again.
+  rig.item("searchField").forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(not rig.map_view().hasActiveFocus());
+  rig.map_view().forceActiveFocus(Qt::TabFocusReason);
+  CHECK(rig.item("mapFocusRing").isVisible());
+}
+
 TEST_CASE("A click on the search field or a panel keeps the focus off the map",
           "[map-keys]") {
   mov::test::require_maplibre_provider();

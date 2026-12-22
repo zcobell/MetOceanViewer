@@ -57,12 +57,11 @@ Basic.ApplicationWindow {
         // the map's handlers take the press), and its keys pan, zoom and
         // reset it (docs/gui-design.md §5.6).
         focusPolicy: Qt.TabFocus
-        // Whether a press gave the map its focus: then no focus ring, as a
-        // control's visualFocus has it. (An Item has no focusReason.)
-        property bool pressFocused: false
+        // A press, or a panel closing after a click, gives the map its focus
+        // quietly (QuietFocus): then no focus ring, as on a control.
         onActiveFocusChanged: {
-            if (!mapView.activeFocus)
-                mapView.pressFocused = false;
+            if (!mapView.activeFocus && QuietFocus.item === mapView)
+                QuietFocus.item = null;
         }
 
         Accessible.role: Accessible.Graphic
@@ -169,8 +168,7 @@ Basic.ApplicationWindow {
             acceptedButtons: Qt.AllButtons
             onActiveChanged: {
                 if (focusOnPress.active) {
-                    mapView.pressFocused = true;
-                    mapView.forceActiveFocus(Qt.MouseFocusReason);
+                    QuietFocus.give(mapView, Qt.MouseFocusReason);
                 }
             }
         }
@@ -181,7 +179,7 @@ Basic.ApplicationWindow {
             objectName: "mapFocusRing"
             anchors.fill: parent
             anchors.margins: Tokens.focusRingWidth
-            visible: mapView.activeFocus && !mapView.pressFocused
+            visible: mapView.activeFocus && QuietFocus.item !== mapView
 
             FocusRing {}
         }

@@ -53,7 +53,7 @@ QtObject {
         // take the focus.
         const back = keeper.backToPrevious && keeper.previous && keeper.previous.visible;
         const target = back ? keeper.previous : keeper.fallback;
-        target?.forceActiveFocus(keeper.byKeyboard ? Qt.TabFocusReason : Qt.OtherFocusReason);
+        QuietFocus.give(target, keeper.byKeyboard ? Qt.TabFocusReason : Qt.OtherFocusReason);
     }
 
     // Hiding the area may leave the focus on a hidden item inside it: then

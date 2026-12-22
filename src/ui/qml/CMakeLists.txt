@@ -13,7 +13,7 @@
 add_subdirectory(design)
 
 # Before qt_add_qml_module, which writes the qmldir.
-set_source_files_properties(ItemTree.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(ItemTree.qml QuietFocus.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 qt_add_library(mov_ui_qml STATIC)
 qt_add_qml_module(
@@ -38,6 +38,7 @@ qt_add_qml_module(
         FocusReturn.qml
         HelpMenu.qml
         ItemTree.qml
+        QuietFocus.qml
         MacMenuBar.qml
         Main.qml
         MapControls.qml
