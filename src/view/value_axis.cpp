@@ -161,10 +161,12 @@ struct Step {
   int decimals;
 };
 
-// The multiples of `step` inside [lo, hi]: [ceil(lo / step), floor(hi /
-// step)], corrected by one where the quotient's rounding put a multiple
-// just outside. Precondition: step >= step_ulps ulps of the magnitude, so
-// both indices are below 2^51 and convert exactly.
+// The multiples of `step` inside [lo, hi], as computed (i * step, rounded):
+// [ceil(lo / step), floor(hi / step)], corrected by one at either end where
+// the quotient and the product round differently (fuzz_value_ticks found
+// -105 * 1e306 rounding onto a range's min while -1.05e308 / 1e306 rounds
+// to -104.99999999999999). Precondition: step >= step_ulps ulps of the
+// magnitude, so both indices are below 2^51 and convert exactly.
 struct Multiples {
   std::int64_t first;
   std::int64_t last;
@@ -183,11 +185,18 @@ std::int64_t saturated_index(double integral) noexcept {
 Multiples multiples_inside(double lo, double hi, double step) noexcept {
   std::int64_t first = saturated_index(std::ceil(lo / step));
   std::int64_t last = saturated_index(std::floor(hi / step));
-  if (static_cast<double>(first) * step < lo) {
+  const auto multiple = [step](std::int64_t i) noexcept {
+    return static_cast<double>(i) * step;
+  };
+  if (multiple(first) < lo) {
     ++first;
+  } else if (multiple(first - 1) >= lo) {
+    --first;
   }
-  if (static_cast<double>(last) * step > hi) {
+  if (multiple(last) > hi) {
     --last;
+  } else if (multiple(last + 1) <= hi) {
+    ++last;
   }
   return {.first = first, .last = last};
 }

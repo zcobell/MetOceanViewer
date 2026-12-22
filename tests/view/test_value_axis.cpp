@@ -344,6 +344,20 @@ TEST_CASE("value_ticks at +-1e308", "[view][value_axis]") {
   check_ticks(range_of(1e307, 1.5e308), space(1000.0, 1.0));
 }
 
+TEST_CASE("value_ticks keep a multiple whose product rounds onto an end",
+          "[view][value_axis]") {
+  // fuzz_value_ticks: the range is [-1.05e308, 5e306] and the step a
+  // computed 1e306 (an ulp above). -1.05e308 / step rounds to
+  // -104.99999999999999, yet -105 * step rounds onto the minimum: the
+  // tick is inside and is drawn.
+  const view::PlotRange r = range_of(-1e308, -1.6856014197986936e-308);
+  const view::TickSpace s = space(424.50000856816763, 2.0);
+  const view::ValueTicks ticks = view::value_ticks(r, s);
+  CHECK(ticks.first() == -105);
+  CHECK(values_of(ticks).front() == r.min());
+  check_ticks(r, s);
+}
+
 TEST_CASE("value_ticks with no room gives at most a tick or two",
           "[view][value_axis]") {
   const view::PlotRange r = range_of(0.0, 10.0);  // [-0.5, 10.5]
