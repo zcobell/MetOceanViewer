@@ -13,6 +13,7 @@
 #include <QObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QString>
@@ -672,18 +673,24 @@ TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
   REQUIRE(fallback != nullptr);
   REQUIRE(
       mov::test::drive_until([fallback] { return fallback->isVisible(); }, 5s));
-  REQUIRE(window.findChild<QQuickItem*>(QStringLiteral("mapboxTokenField")) !=
-          nullptr);
-  // The page scrolled to its end, where the token field is.
+  auto* const field =
+      window.findChild<QQuickItem*>(QStringLiteral("mapboxTokenField"));
+  REQUIRE(field != nullptr);
+  // The page scrolled to its end, where the token field is: the page's
+  // height settles as its rows lay out, so it scrolls until the field
+  // shows whole inside it.
   auto* const page = window.findChild<QQuickItem*>(QStringLiteral("mapPage"));
   REQUIRE(page != nullptr);
   REQUIRE(mov::test::drive_until(
-      [page] {
-        return page->property("contentHeight").toReal() > page->height();
+      [page, field] {
+        page->setProperty("contentY", page->property("contentHeight").toReal() -
+                                          page->height());
+        const QRectF shown = field->mapRectToItem(
+            page, QRectF{0, 0, field->width(), field->height()});
+        return field->isVisible() and shown.top() >= 0 and
+               shown.bottom() <= page->height();
       },
       5s));
-  REQUIRE(page->setProperty(
-      "contentY", page->property("contentHeight").toReal() - page->height()));
   if (not wait_for_settled_frames(window, 10s)) {
     WARN("The window was still changing after 10 s");
   }

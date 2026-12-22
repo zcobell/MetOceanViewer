@@ -308,7 +308,7 @@ DialogFrame {
                         objectName: "mapboxTokenField"
                         Layout.fillWidth: true
                         Accessible.name: qsTr("Mapbox access token")
-                        placeholderText: qsTr("Paste a new token")
+                        placeholderText: qsTr("Paste a token")
                         echoMode: TextInput.Password
                         enabled: !mapPage.mapbox.busy
                         onAccepted: saveMapboxToken.clicked()
