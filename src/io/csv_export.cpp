@@ -20,8 +20,12 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
+#include <vector>
 
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
@@ -165,11 +169,10 @@ bool emit_rows(Sink<Flush>& sink, const RowFrame& frame, const Axis& axis,
   return true;
 }
 
+// One table's rows: station by station, then column, then time; false when
+// the sink stopped the export.
 template <class Flush>
-void emit_csv(const core::StationTable& table, std::size_t chunk, Flush flush) {
-  Sink<Flush> sink{.buffer = std::string{header_row},
-                   .chunk = chunk,
-                   .flush = std::move(flush)};
+bool emit_table(Sink<Flush>& sink, const core::StationTable& table) {
   for (const core::StationIndex i : table.stations()) {
     const std::span<const core::Time> times = table.times(i);
     for (const std::size_t k :
@@ -177,8 +180,47 @@ void emit_csv(const core::StationTable& table, std::size_t chunk, Flush flush) {
       const RowFrame frame = frame_of(table.station(i), table.schema()[k]);
       if (not emit_rows(sink, frame, times,
                         table.column(i, core::ColumnIndex{k}), append_time)) {
-        return;
+        return false;
       }
+    }
+  }
+  return true;
+}
+
+#ifndef NDEBUG
+// format_csv's precondition over several tables: no two (station id,
+// quantity token, unit, datum) row keys are equal, as the cells read back.
+// Within one table they cannot be (ids and tokens are unique there).
+bool row_keys_distinct(std::span<const core::StationTable> tables) {
+  using Key = std::tuple<std::string_view, std::string_view, std::string_view,
+                         std::optional<core::VerticalDatum>>;
+  std::vector<Key> keys;
+  for (const core::StationTable& table : tables) {
+    for (const core::StationIndex i : table.stations()) {
+      for (const core::SeriesMeta& meta : table.schema()) {
+        const std::optional<core::Unit>& unit = meta.unit();
+        keys.emplace_back(
+            table.station(i).id.view(), core::token(meta.quantity()),
+            unit ? core::symbol(*unit) : std::string_view{}, meta.datum());
+      }
+    }
+  }
+  std::ranges::sort(keys);
+  return std::ranges::adjacent_find(keys) == keys.end();
+}
+#endif
+
+// The header, then each table's rows in order.
+template <class Flush>
+void emit_csv(std::span<const core::StationTable> tables, std::size_t chunk,
+              Flush flush) {
+  assert(row_keys_distinct(tables));  // see format_csv(span)
+  Sink<Flush> sink{.buffer = std::string{header_row},
+                   .chunk = chunk,
+                   .flush = std::move(flush)};
+  for (const core::StationTable& table : tables) {
+    if (not emit_table(sink, table)) {
+      return;
     }
   }
   sink.flush(sink.buffer);
@@ -238,21 +280,31 @@ std::expected<void, Error> write_with(const std::filesystem::path& path,
 
 }  // namespace
 
-std::string format_csv(const core::StationTable& table) {
-  return format_with([&table](std::size_t chunk, auto flush) {
-    emit_csv(table, chunk, flush);
+std::string format_csv(std::span<const core::StationTable> tables) {
+  return format_with([tables](std::size_t chunk, auto flush) {
+    emit_csv(tables, chunk, flush);
   });
+}
+
+std::string format_csv(const core::StationTable& table) {
+  return format_csv(std::span{&table, 1});
+}
+
+std::expected<void, Error> write_csv(const std::filesystem::path& path,
+                                     std::span<const core::StationTable> tables,
+                                     const StopToken& stop) {
+  return write_with(
+      path,
+      [tables](std::size_t chunk, auto flush) {
+        emit_csv(tables, chunk, flush);
+      },
+      stop);
 }
 
 std::expected<void, Error> write_csv(const std::filesystem::path& path,
                                      const core::StationTable& table,
                                      const StopToken& stop) {
-  return write_with(
-      path,
-      [&table](std::size_t chunk, auto flush) {
-        emit_csv(table, chunk, flush);
-      },
-      stop);
+  return write_csv(path, std::span{&table, 1}, stop);
 }
 
 std::string format_csv(std::span<const DailyAtStation> stations) {
