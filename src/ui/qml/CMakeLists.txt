@@ -70,9 +70,11 @@ qt_add_qml_module(
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")
 # One link per QML import (QtQuick, QtQml.Models, QtQuick.Controls,
-# QtQuick.Templates, QtLocation, QtPositioning, MetOceanViewer.Design), so qmlcachegen and
-# qmllint see their type information. mov::app: the types app_types.hpp registers, and
-# the metatypes the registrar reads them from.
+# QtQuick.Templates, QtLocation, QtPositioning, MetOceanViewer.Design; QtGraphs for the
+# chart, docs/chart-design.md §3.3), so qmlcachegen and qmllint see their type
+# information. mov::app: the types app_types.hpp registers, and the metatypes the
+# registrar reads them from. Qt Graphs is ui's alone: app may not link it
+# (cmake/Layering.cmake).
 target_link_libraries(
     mov_ui_qml
     PRIVATE
@@ -85,6 +87,7 @@ target_link_libraries(
         Qt6::QuickTemplates2
         Qt6::Location
         Qt6::Positioning
+        Qt6::Graphs
 )
 mov_enforce_layer(mov_ui_qml ui)
 mov_enforce_layer(mov_ui_qmlplugin ui)

@@ -93,8 +93,9 @@ endif()
 # (the plain-text check included), app's types as QML sees them, the
 # composition root, the platform's color scheme, the application font in
 # QML, the design system (tokens and their contrast, the text controls, the
-# house controls of docs/gui-design.md §6.4, one file each) and the About
-# dialog. On Qt Quick's software renderer
+# house controls of docs/gui-design.md §6.4, one file each), the About
+# dialog and Qt Graphs on the software renderer (test_graphs_software.cpp,
+# docs/chart-design.md C1). On Qt Quick's software renderer
 # (quick_main.cpp), so no GL; no map is loaded. The harness's key path is
 # Qt's platform input API (Qt6::GuiPrivate).
 mov_add_test(
@@ -137,6 +138,7 @@ mov_add_test(
         test_glyph_sprite.cpp
         test_map_pointer_area.cpp
         test_map_controls.cpp
+        test_graphs_software.cpp
     LIBRARIES
         mov::ui
         mov_ui_map
@@ -146,6 +148,7 @@ mov_add_test(
         mov::test_providers
         Qt6::Quick
         Qt6::GuiPrivate
+        Qt6::Graphs
 )
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
@@ -164,9 +167,11 @@ if(WIN32)
     )
 endif()
 
-# Label gui: rendering, and the screenshot for humans.
-# bench_catalog_refresh.cpp and bench_map_layers.cpp are hidden benchmarks
-# ("[.][benchmark]"), run by name.
+# Label gui: rendering, the screenshot for humans, and the Qt Graphs facts
+# the chart rests on (test_graphs_facts.cpp, in the QML harness: hence the
+# test QML module and Qt6::GuiPrivate). bench_catalog_refresh.cpp,
+# bench_map_layers.cpp and test_graphs_facts.cpp's "[benchmark]" cases are
+# hidden benchmarks ("[.][benchmark]"), run by name.
 mov_add_test(
     mov_ui_tests
     GUI
@@ -175,9 +180,20 @@ mov_add_test(
         test_main_window.cpp
         test_map_layers.cpp
         test_map_keys.cpp
+        test_graphs_facts.cpp
         bench_catalog_refresh.cpp
         bench_map_layers.cpp
-    LIBRARIES mov::ui mov_ui_map mov::test_providers Qt6::Quick Qt6::Location Qt6::Sql
+    LIBRARIES
+        mov::ui
+        mov_ui_map
+        mov_ui_test_qml
+        mov_ui_test_qmlplugin
+        mov::test_providers
+        Qt6::Quick
+        Qt6::Location
+        Qt6::Sql
+        Qt6::Graphs
+        Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
 # Each map-layer case loads the window and the bundled catalogs again.
