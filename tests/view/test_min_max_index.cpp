@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <utility>
@@ -30,24 +31,22 @@ namespace view = mov::view;
 using mov::test::view::SeriesShape;
 using mov::test::view::SplitMix;
 
-/// The first smallest and first largest of values[lo, hi) by one plain
-/// loop with strict comparisons: the definition the index must meet.
+/// The first smallest and first largest of values[lo, hi) by
+/// std::ranges::min_element and max_element, which return the first: the
+/// definition the index must meet, by another algorithm than the index's
+/// one-pass scan.
 std::optional<view::Extrema> brute_force(std::span<const double> values,
                                          std::size_t lo, std::size_t hi) {
   hi = std::min(hi, values.size());
   if (lo >= hi) {
     return std::nullopt;
   }
-  view::Extrema e{.min = lo, .max = lo};
-  for (std::size_t i = lo + 1; i < hi; ++i) {
-    if (values[i] < values[e.min]) {
-      e.min = i;
-    }
-    if (values[i] > values[e.max]) {
-      e.max = i;
-    }
-  }
-  return e;
+  const auto part = values.subspan(lo, hi - lo);
+  const auto offset = [&part](auto it) {
+    return static_cast<std::size_t>(it - part.begin());
+  };
+  return view::Extrema{.min = lo + offset(std::ranges::min_element(part)),
+                       .max = lo + offset(std::ranges::max_element(part))};
 }
 
 std::vector<double> seeded_values(std::uint64_t seed, std::size_t n,
@@ -55,9 +54,9 @@ std::vector<double> seeded_values(std::uint64_t seed, std::size_t n,
   SplitMix rng{seed};
   const std::uint64_t middle = levels / 2;  // values around 0
   std::vector<double> v(n);
-  for (double& x : v) {
-    x = static_cast<double>(rng.below(levels)) - static_cast<double>(middle);
-  }
+  std::ranges::generate(v, [&rng, levels, middle] {
+    return static_cast<double>(rng.below(levels)) - static_cast<double>(middle);
+  });
   return v;
 }
 
@@ -94,9 +93,7 @@ TEST_CASE("MinMaxIndex keeps the first of equal extremes",
   check_every_window(std::vector<double>(100, 2.5));
   // Increasing and decreasing: the ends are the extremes.
   std::vector<double> up(100);
-  for (std::size_t i = 0; i < up.size(); ++i) {
-    up[i] = static_cast<double>(i);
-  }
+  std::iota(up.begin(), up.end(), 0.0);
   check_every_window(up);
   const std::vector<double> down(up.rbegin(), up.rend());
   check_every_window(down);

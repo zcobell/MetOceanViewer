@@ -88,7 +88,7 @@ component, overlays, dialogs and the painter.
 |---|---|---|
 | K1 | Drawing index | `view::PlotSeries` holds a series' value samples packed into contiguous arrays (times, doubles), its runs and a min/max index: blocks of 16, nodes `{min, max, imin, imax}`, ties going to the earlier sample. A column's first and last points are its end samples. Phase 5 builds no `Bucket` pyramid; Phase 6's statistics use `core::summarize` on the pool (§5.1). |
 | K2 | Gaps | A line breaks at a Missing or Dry sample, and at a step longer than 3 × the step around it (the larger of the medians of the 8 steps on each side). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that the narrowest gaps are joined. A one-sample polyline is a marker (§5.2). Provisional (Q2). |
-| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). Qt Graphs shows a refilled line one frame after the overlays whatever thread decimates; so the case for the GUI thread is cost and simplicity (no generation, no mailbox, no stale frame), not frame coherence. **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2, the worst zoom and 6 series with the adversaries, moves decimation to the pool (C-P, §4). |
+| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). Qt Graphs shows a refilled line one frame after the overlays whatever thread decimates; so the case for the GUI thread is cost and simplicity (no generation, no mailbox, no stale frame), not frame coherence. **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, at whichever of the two zooms of §4 costs more (zoomed out, so far), moves decimation to the pool (C-P, §4). |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
 | K6 | Line-renderer boundary | `LineLayer.qml` is the only QML that imports `QtGraphs`. It owns everything Qt Graphs does for one pane: the `GraphsView`, the hidden axes, the `LineSeries` pool fed by `GraphsLineFeeder`, and the marker layer. Its written interface is in §3.2. The overview is another instance. It is injected from `Main` down; the tests inject a stub (§3.2). |
@@ -261,6 +261,23 @@ A `Bucket` fold costs about 38 ns a sample against about 2 ns for a min/max loop
 difference is why r1's `Bucket` pyramid (r1's K1) gave way to K1's min/max index. C15
 re-measures on the shipped kernel.
 
+C3's kernel (the `ColumnGrid`, its sample edges and one `MinMaxIndex` query per column;
+`tests/view/bench_chart_kernel.cpp`), the median and p95 of 5 runs of 101 frames on the same
+host while it ran other jobs:
+
+| Kernel frame, 2,560 columns | 5 series | 6 series |
+|---|---|---|
+| Zoomed out (~205 samples a column) | 1.31 / 1.39 ms | 1.59 / 1.65 ms |
+| Zoomed out, cold cache (64 MB streamed before each frame) | 3.30 / 3.53 ms | |
+| Zoomed out, pan sweep | 1.33 / 1.40 ms | |
+| 32 samples a column | 0.24 / 0.28 ms | 0.28 / 0.33 ms |
+
+Zoomed out is the costly zoom, not 32 a column: its edge searches and nodes spread over the
+whole year. Before C3's fix round (an exponential search from the previous answer, with a
+64-bit division per edge), 6 series zoomed out took about 2.1 ms in the first bench and
+2.8 ms median in the A/B, above K3's 2 ms for the kernel alone; cold, 5 series still take
+3.3 ms. C15 starts from these numbers; K3's threshold and C-P are unchanged.
+
 ### 2.4 C1 to confirm
 
 C1 probes Qt Graphs before any chart code is written (§9). Until it reports, these rows are
@@ -403,10 +420,16 @@ the same):
   series for every input, adversaries included (§5.3). C15 measures:
   - on the dev host: the bench's `stages_ms.refill` and `gui` (the whole GUI-thread frame:
     decimation, conversion, `replace`, overlays and bindings), in Release;
-  - at the expanded width × DPR 2 and the worst zoom for the kernel (about 32 samples per
-    column, where the linear scan is longest);
+  - at the expanded width × DPR 2, at two zooms, judged by the worse: zoomed out (the whole
+    series in view), where the edge searches and the index's nodes spread over the whole
+    series, and at about 32 samples a column, where the scans at the ends are longest but
+    the frame touches little memory. Zoomed out is the costly one: about 5 times the
+    32-a-column frame in C3's kernel bench (§2.3);
+  - warm and cold (a buffer larger than the last-level cache streamed before each timed
+    frame), and in a pan sweep (the window moved by a fraction of a column a frame);
   - at 6 series, with the adversaries (alternating Missing, a cadence change) and a
-    crosshair sweep.
+    crosshair sweep;
+  - as the median and p95 of a run on an otherwise idle node.
 
   The judged run is the owner's, on GH1 hardware (Q27). **2 ms** is a quarter of a 120 Hz
   frame (8.3 ms); the rest is left for Qt Graphs' shapes, the render and the shell.
@@ -524,8 +547,10 @@ one polyline. That gives at most n + 1 polylines before the cap and at most 256 
   - edges at the absolute multiples of `q`, from `window.begin − floor_mod(window.begin, q)`
     (floor division, so times before 1970 work) to the first edge at or after `window.end`;
   - at most n + 1 columns, with edges saturated at `Time`'s limits;
-  - a column's samples are the packed index range between two edges (two `lower_bound`s);
-    an empty column emits nothing;
+  - a column's samples are the packed index range between two edges. `sample_edges` finds
+    them all in one scan: one `lower_bound` for the first edge, then for each next one an
+    exponential search from a guess (the previous answer plus the previous column's count),
+    O(log d) for a guess d samples off. An empty column emits nothing;
   - `constexpr`, tested with `STATIC_REQUIRE` (integer arithmetic only).
 - **`view::decimate(const PlotSeries&, const ColumnGrid&) -> Decimated`**: per polyline of
   §5.2, per column it meets, `first` (the range's first sample), `min`, `max` (the index) and

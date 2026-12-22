@@ -2,22 +2,25 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The chart kernel at D69's workload (docs/chart-design.md section 2.3):
-// 5 series of 525,600 one-minute values over 2,560 columns. Hidden
+// 5 and 6 series of 525,600 one-minute values over 2,560 columns. Hidden
 // ([.][benchmark]); run in a Release build:
 //
 //   build/release/tests/view/mov_view_tests "[chart_kernel][benchmark]"
 //
-// "frame" is the kernel's share of a frame for all five series: the
-// ColumnGrid, one lower_bound per edge and one MinMaxIndex query per
-// column, yielding each column's first, min, max and last index ("of
-// which" times the edges alone). It is
-// timed zoomed out (the year, ~205 values a column) and at the kernel's
-// worst zoom (~32 values a column, where the scans at the ends are
-// longest). Beside it, for scale, the same columns by a linear scan
-// (min_element and max_element over the doubles, the GH1 bench's kernel)
-// and by core::summarize over the samples (the oracle; ~38 ns a sample).
-// Every kernel's answer is checked against the scan before anything is
-// timed.
+// "frame" is the kernel's share of a frame for every series: the
+// ColumnGrid, its sample edges (one lower_bound for the first edge, then an
+// exponential search from a guess for each next one) and one MinMaxIndex
+// query per column, yielding each column's first, min, max and last index
+// ("of which" times the edges alone). It is timed zoomed out (the year,
+// ~205 values a column), the costly zoom, where the edges' searches and the
+// nodes are spread over the whole series, and at ~32 values a column, where
+// the scans at the ends are longest but the frame touches little memory.
+// Beside it, for scale, the same columns by a linear scan (min_element and
+// max_element over the doubles, the GH1 bench's kernel) and by
+// core::summarize over the samples (the oracle; ~38 ns a sample). Every
+// kernel's answer is checked against the scan before anything is timed,
+// and every timed body returns a checksum of the indices it found. These
+// are warm-cache numbers: each iteration repeats the same frame.
 
 #include <algorithm>
 #include <catch2/benchmark/catch_benchmark.hpp>
@@ -43,7 +46,7 @@ namespace view = mov::view;
 using mov::test::view::Packed;
 using std::chrono::milliseconds;
 
-constexpr std::size_t series_count = 5;
+constexpr std::size_t series_count = 6;
 constexpr std::size_t year_minutes = 525'600;
 constexpr std::int64_t minute_ms = 60'000;
 constexpr std::size_t width = 2'560;
@@ -105,6 +108,27 @@ std::vector<Column4> by_index(const Shown& s, const view::ColumnGrid& grid) {
     }
   }
   return out;
+}
+
+/// The indices of every column, folded into one number, so that no query's
+/// result is dead.
+std::size_t checksum(const std::vector<Column4>& columns) {
+  std::size_t sum = 0;
+  for (const Column4& c : columns) {
+    sum += c.first + (c.min ^ c.max) + c.last;
+  }
+  return sum;
+}
+
+/// The checksum of every column of the first `count` series.
+template <class Kernel>
+std::size_t frame(std::span<const Shown> shown, std::size_t count,
+                  Kernel kernel) {
+  std::size_t sum = 0;
+  for (const Shown& s : shown.first(count)) {
+    sum += checksum(kernel(s));
+  }
+  return sum;
 }
 
 std::vector<Column4> by_scan(const Shown& s, const view::ColumnGrid& grid) {
@@ -171,53 +195,63 @@ TEST_CASE("the chart kernel at D69's workload",
     REQUIRE(by_summarize(s, year) == year_minutes);
   }
 
-  BENCHMARK("build: MinMaxIndex::make, 5 x 525,600 values") {
-    std::size_t built = 0;
-    for (const Shown& s : shown) {
-      built += view::MinMaxIndex::make(s.packed.values).size();
+  BENCHMARK_ADVANCED("build: MinMaxIndex::make alone, 5 x 525,600 values")(
+      Catch::Benchmark::Chronometer meter) {
+    // The values copied and the results kept outside the timed region:
+    // PlotSeries moves in the vector it packed.
+    const auto runs = static_cast<std::size_t>(meter.runs());
+    std::vector<std::vector<double>> inputs;
+    inputs.reserve(runs * 5);
+    for (std::size_t r = 0; r < runs; ++r) {
+      for (std::size_t k = 0; k < 5; ++k) {
+        inputs.push_back(shown[k].packed.values);
+      }
     }
-    return built;
+    std::vector<view::MinMaxIndex> built(runs * 5);
+    meter.measure([&](int run) {
+      std::size_t sizes = 0;
+      for (std::size_t k = 0; k < 5; ++k) {
+        const std::size_t at = (static_cast<std::size_t>(run) * 5) + k;
+        built[at] = view::MinMaxIndex::make(std::move(inputs[at]));
+        sizes += built[at].size();
+      }
+      return sizes;
+    });
   };
+  const auto zoomed_out = [&](const Shown& s) {
+    return by_index(s, view::ColumnGrid::make(
+                           *core::TimeRange::make(first, past), columns));
+  };
+  const auto at_32 = [&](const Shown& s) { return by_index(s, zoomed); };
   BENCHMARK("frame, zoomed out: grid + MinMaxIndex, 5 series") {
-    std::size_t points = 0;
-    for (const Shown& s : shown) {
-      points += by_index(s, view::ColumnGrid::make(
-                                *core::TimeRange::make(first, past), columns))
-                    .size();
-    }
-    return points;
+    return frame(shown, 5, zoomed_out);
+  };
+  BENCHMARK("frame, zoomed out: grid + MinMaxIndex, 6 series") {
+    return frame(shown, 6, zoomed_out);
   };
   BENCHMARK("of which ColumnGrid::sample_edges, zoomed out, 5 series") {
-    std::size_t last = 0;
-    for (const Shown& s : shown) {
-      last += year.sample_edges(s.packed.times).back();
+    std::size_t sum = 0;
+    for (const Shown& s : std::span{shown}.first(5)) {
+      const std::vector<std::size_t> edges = year.sample_edges(s.packed.times);
+      sum += edges.back() + edges[edges.size() / 2];
     }
-    return last;
+    return sum;
   };
   BENCHMARK("frame, 32 a column: grid + MinMaxIndex, 5 series") {
-    std::size_t points = 0;
-    for (const Shown& s : shown) {
-      points += by_index(s, zoomed).size();
-    }
-    return points;
+    return frame(shown, 5, at_32);
+  };
+  BENCHMARK("frame, 32 a column: grid + MinMaxIndex, 6 series") {
+    return frame(shown, 6, at_32);
   };
   BENCHMARK("frame, zoomed out: min_element/max_element scan, 5 series") {
-    std::size_t points = 0;
-    for (const Shown& s : shown) {
-      points += by_scan(s, year).size();
-    }
-    return points;
+    return frame(shown, 5, [&](const Shown& s) { return by_scan(s, year); });
   };
   BENCHMARK("frame, 32 a column: min_element/max_element scan, 5 series") {
-    std::size_t points = 0;
-    for (const Shown& s : shown) {
-      points += by_scan(s, zoomed).size();
-    }
-    return points;
+    return frame(shown, 5, [&](const Shown& s) { return by_scan(s, zoomed); });
   };
   BENCHMARK("frame, zoomed out: core::summarize, 5 series") {
     std::size_t values = 0;
-    for (const Shown& s : shown) {
+    for (const Shown& s : std::span{shown}.first(5)) {
       values += by_summarize(s, year);
     }
     return values;

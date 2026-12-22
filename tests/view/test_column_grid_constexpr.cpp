@@ -13,12 +13,14 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <utility>
 #include <vector>
 
 #include "chart_kernel_support.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/column_grid.hpp"
 #include "mov/view/min_max_index.hpp"
 
@@ -55,11 +57,9 @@ constexpr std::int64_t ms_of(core::Time t) {
 
 /// Every edge of g in milliseconds.
 constexpr std::vector<std::int64_t> edges(const view::ColumnGrid& g) {
-  std::vector<std::int64_t> out;
-  for (std::size_t j = 0; j <= g.size(); ++j) {
-    out.push_back(ms_of(g.edge(j)));
-  }
-  return out;
+  return core::to_vector(
+      std::views::iota(std::size_t{0}, g.size() + 1) |
+      std::views::transform([&g](std::size_t j) { return ms_of(g.edge(j)); }));
 }
 
 }  // namespace
@@ -111,9 +111,6 @@ TEST_CASE("ColumnGrid puts its edges at absolute multiples of q",
                                                        110});
   STATIC_REQUIRE(g.column(0) == window(0, 10));
   STATIC_REQUIRE(g.column(10) == window(100, 110));
-  // Past the end: the last edge and the last column.
-  STATIC_REQUIRE(g.edge(99) == at(110));
-  STATIC_REQUIRE(g.column(99) == window(100, 110));
 
   // On the edges: n columns exactly.
   STATIC_REQUIRE(grid(0, 100, 10).size() == 10);
@@ -207,6 +204,29 @@ TEST_CASE("ColumnGrid's sample edges are each edge's lower bound",
                  std::vector<std::size_t>{0, 2, 3, 3, 4});
   STATIC_REQUIRE(grid(0, 40, 4).sample_edges({}) ==
                  std::vector<std::size_t>{0, 0, 0, 0, 0});
+
+  // A guess that is wrong both ways: 4 samples in column 0, then 1, then 4.
+  constexpr std::array uneven{at(0),  at(2),  at(4),  at(6),  at(15),
+                              at(20), at(22), at(24), at(26), at(35)};
+  STATIC_REQUIRE(grid(0, 40, 4).sample_edges(uneven) ==
+                 std::vector<std::size_t>{0, 4, 5, 9, 10});
+}
+
+TEST_CASE("ColumnGrid's sample edges hold at Time's limits",
+          "[view][column_grid]") {
+  constexpr std::array times{at(int64_min), at(int64_min + 1),
+                             at(int64_max - 1)};
+  // One column: the edges are int64_min, 0 and int64_max.
+  STATIC_REQUIRE(grid(int64_min, int64_max, 1).sample_edges(times) ==
+                 std::vector<std::size_t>{0, 2, 3});
+  STATIC_REQUIRE(grid(int64_min, int64_max, 2).sample_edges(times) ==
+                 std::vector<std::size_t>{0, 2, 3});
+  // q = 3 near the top: edges at most int64_max - 5, then 3 on, the last
+  // saturated.
+  constexpr std::array top{at(int64_max - 5), at(int64_max - 1)};
+  constexpr view::ColumnGrid g = grid(int64_max - 5, int64_max, 2);
+  STATIC_REQUIRE(g.sample_edges(top).front() == 0);
+  STATIC_REQUIRE(g.sample_edges(top).back() == 2);
 }
 
 TEST_CASE("MinMaxIndex finds the first extremes at compile time",
@@ -227,9 +247,10 @@ TEST_CASE("MinMaxIndex finds the first extremes at compile time",
   // -0.0 and 0.0 are one value: the first is both extremes.
   STATIC_REQUIRE(query({-0.0, 0.0}, 0, 2) == view::Extrema{.min = 0, .max = 0});
 
-  // 40 values through the pyramid: two whole blocks and 8 at the end. The
-  // smallest value is at 3 and 20 and the largest at 17 and 38: the first
-  // of each wins, whichever node holds it.
+  // 40 values: two whole blocks and 8 at the end. The smallest value is at 3
+  // and 20 and the largest at 17 and 38: the first of each wins, whichever
+  // node holds it. The first three windows reach a whole block; [18, 40) is
+  // below linear_below and scanned outright.
   constexpr auto forty = [] {
     std::vector<double> v(40, 0.5);
     v[3] = -1.0;

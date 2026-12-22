@@ -14,7 +14,6 @@
 #include <cstdint>
 #include <limits>
 #include <ranges>
-#include <set>
 #include <span>
 #include <vector>
 
@@ -107,17 +106,31 @@ void check_pan(core::TimeRange window, view::Columns n, std::int64_t by) {
                                              window.end() + milliseconds{by});
   const view::ColumnGrid h = view::ColumnGrid::make(panned, n);
   REQUIRE(h.column_duration() == g.column_duration());
-  const auto g_edges =
-      std::views::iota(std::size_t{0}, g.size() + 1) |
-      std::views::transform([&g](std::size_t j) { return ms_of(g.edge(j)); });
-  const std::set<std::int64_t> edges(g_edges.begin(), g_edges.end());
+  const auto edges_of = [](const view::ColumnGrid& grid) {
+    return std::views::iota(std::size_t{0}, grid.size() + 1) |
+           std::views::transform(
+               [&grid](std::size_t j) { return grid.edge(j); });
+  };
+  const auto inside = [&g](core::Time e) {
+    return g.edge(0) <= e and e <= g.edge(g.size());
+  };
   INFO("pan " << by);
-  CHECK(std::ranges::all_of(
-      std::views::iota(std::size_t{0}, h.size() + 1), [&](std::size_t j) {
-        const core::Time e = h.edge(j);
-        const bool inside = g.edge(0) <= e and e <= g.edge(g.size());
-        return not inside or edges.contains(ms_of(e));
-      }));
+  // Both edge sequences increase strictly: a subset is a subsequence.
+  CHECK(std::ranges::includes(edges_of(g),
+                              edges_of(h) | std::views::filter(inside)));
+}
+
+/// Whether g's sample edges over `times` are core::index_window's, column
+/// by column.
+bool edges_are_index_windows(std::span<const core::Time> times,
+                             const view::ColumnGrid& g) {
+  const std::vector<std::size_t> edges = g.sample_edges(times);
+  return edges.size() == g.size() + 1 and
+         std::ranges::all_of(
+             std::views::iota(std::size_t{0}, g.size()), [&](std::size_t j) {
+               return core::Window{.lo = edges[j], .hi = edges[j + 1]} ==
+                      core::index_window(times, g.column(j));
+             });
 }
 
 }  // namespace
@@ -195,5 +208,54 @@ TEST_CASE("ColumnGrid's sample edges agree with core::index_window",
       REQUIRE(core::Window{.lo = edges[j], .hi = edges[j + 1]} ==
               core::index_window(times, g.column(j)));
     }
+  }
+}
+
+TEST_CASE("ColumnGrid's sample edges follow a change of cadence",
+          "[view][column_grid]") {
+  // A day at 60 minutes, a day at 15 and a day at 60 again: the guess from
+  // the previous column is too small, then too large, by a factor of 4.
+  constexpr std::int64_t minute = 60'000;
+  constexpr std::int64_t day = 1'440 * minute;
+  std::vector<core::Time> times;
+  times.reserve(24 + 96 + 24);
+  for (std::int64_t t = 0; t < day; t += 60 * minute) {
+    times.push_back(at(t));
+  }
+  for (std::int64_t t = day; t < 2 * day; t += 15 * minute) {
+    times.push_back(at(t));
+  }
+  for (std::int64_t t = 2 * day; t < 3 * day; t += 60 * minute) {
+    times.push_back(at(t));
+  }
+  for (const std::size_t n : {1U, 7U, 72U, 100U, 288U, 1'000U, 2'560U}) {
+    INFO(n << " columns");
+    const view::Columns c = view::Columns::clamped(n);
+    CHECK(edges_are_index_windows(
+        times,
+        view::ColumnGrid::make(*core::TimeRange::make(at(0), at(3 * day)), c)));
+    // Windows that start and end inside the 15-minute day.
+    CHECK(edges_are_index_windows(
+        times,
+        view::ColumnGrid::make(
+            *core::TimeRange::make(at(day / 2), at(day + (day / 2))), c)));
+    CHECK(edges_are_index_windows(
+        times, view::ColumnGrid::make(
+                   *core::TimeRange::make(at(day + (day / 3)),
+                                          at((2 * day) + (day / 2))),
+                   c)));
+  }
+}
+
+TEST_CASE("ColumnGrid's sample edges hold over the whole of Time",
+          "[view][column_grid]") {
+  const std::vector<core::Time> times{at(int64_min), at(int64_min + 1),
+                                      at(int64_max - 1)};
+  for (const std::size_t n : {1U, 2U, 3U, 2'560U, 65'536U}) {
+    INFO(n << " columns");
+    CHECK(edges_are_index_windows(
+        times, view::ColumnGrid::make(
+                   *core::TimeRange::make(at(int64_min), at(int64_max)),
+                   view::Columns::clamped(n))));
   }
 }

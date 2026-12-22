@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
 #include <compare>
 #include <cstddef>
@@ -96,28 +97,42 @@ class ColumnGrid {
     // end - begin is in [1, 2^64 - 1]: exact in unsigned arithmetic.
     const std::uint64_t span =
         static_cast<std::uint64_t>(end) - static_cast<std::uint64_t>(begin);
-    const std::uint64_t columns = n.count();
-    const std::uint64_t q =
-        (span / columns) + (span % columns != 0 ? 1U : 0U);  // >= 1
+    const std::uint64_t q = ceil_div_unsigned(span, n.count());  // >= 1
     const std::int64_t first = floor_div(begin, q);
     const std::int64_t past = ceil_div(end, q);
     // past - first < span / q + 2 <= n + 2: small, so the difference of two
     // int64 values cannot overflow.
-    return ColumnGrid{q, first, static_cast<std::size_t>(past - first)};
+    return ColumnGrid{q, first, static_cast<std::size_t>(past - first),
+                      saturated_product(first, q), saturated_product(past, q)};
   }
 
   /// The number of columns, 1 to n + 1.
   [[nodiscard]] constexpr std::size_t size() const noexcept { return size_; }
 
   /// Edge j of 0 to size(): column j is [edge(j), edge(j + 1)). Edges
-  /// increase strictly. A j past size() gives the last edge.
+  /// increase strictly. j <= size() is asserted; past it, release builds
+  /// give the last edge.
   [[nodiscard]] constexpr core::Time edge(std::size_t j) const noexcept {
-    const auto k = first_ + static_cast<std::int64_t>(std::min(j, size_));
-    return core::Time{std::chrono::milliseconds{saturated_product(k, q_)}};
+    assert(j <= size_);
+    if (j == 0) {
+      return edge0_;
+    }
+    if (j >= size_) {
+      return edge_last_;
+    }
+    // An interior edge lies strictly inside the window, so (first + j) q
+    // fits in int64 and the product is exact. It is taken in unsigned
+    // arithmetic, which wraps instead of overflowing, so it is exact for
+    // q > int64_max too (where the only interior edge is 0).
+    const auto k = static_cast<std::uint64_t>(first_) + j;
+    return core::Time{
+        std::chrono::milliseconds{static_cast<std::int64_t>(k * q_)}};
   }
 
-  /// Column j of 0 to size() - 1. A j past the last column gives the last.
+  /// Column j of 0 to size() - 1. j < size() is asserted; past it, release
+  /// builds give the last column.
   [[nodiscard]] constexpr core::TimeRange column(std::size_t j) const noexcept {
+    assert(j < size_);
     const std::size_t c = std::min(j, size_ - 1);
     // Edges increase strictly, so the range is never empty.
     return *core::TimeRange::make(edge(c), edge(c + 1));
@@ -138,19 +153,27 @@ class ColumnGrid {
   /// first and last index bound the samples the columns cover. `times`
   /// increase strictly (TimeSeries, PlotSeries).
   ///
-  /// A binary search for the first edge, then a galloping search from each
-  /// answer for the next: O(log k) for a column of k samples, in memory the
-  /// last search touched. (A binary search over the whole series per edge
-  /// misses the cache on most probes: at 2,560 columns of a year of minutes
-  /// it took about half the kernel's frame.)
+  /// A scan over the edges: one binary search for the first edge, then for
+  /// each next one an exponential search from a guess, the previous answer
+  /// plus the previous column's count. On a regular series the guess is
+  /// right and costs two probes on one cache line; when the cadence changes
+  /// the search gallops from the guess either way, O(log d) for a guess d
+  /// samples off. (A binary search over the whole series per edge misses
+  /// the cache on most probes: at 2,560 columns of a year of minutes it took
+  /// about half the kernel's frame.)
   [[nodiscard]] constexpr std::vector<std::size_t> sample_edges(
       std::span<const core::Time> times) const {
     std::vector<std::size_t> out;
     out.reserve(size_ + 1);
     out.push_back(static_cast<std::size_t>(
-        std::ranges::lower_bound(times, edge(0)) - times.begin()));
+        std::ranges::lower_bound(times, edge0_) - times.begin()));
+    std::size_t count = 0;  // the previous column's samples
     for (std::size_t j = 1; j <= size_; ++j) {
-      out.push_back(galloped_lower_bound(times, out.back(), edge(j)));
+      const std::size_t from = out.back();
+      const std::size_t at =
+          exponential_lower_bound(times, from, from + count, edge(j));
+      count = at - from;
+      out.push_back(at);
     }
     return out;
   }
@@ -164,26 +187,55 @@ class ColumnGrid {
   static constexpr std::int64_t int64_min =
       std::numeric_limits<std::int64_t>::min();
 
-  constexpr ColumnGrid(std::uint64_t q, std::int64_t first,
-                       std::size_t size) noexcept
-      : q_{q}, first_{first}, size_{size} {}
+  constexpr ColumnGrid(std::uint64_t q, std::int64_t first, std::size_t size,
+                       std::int64_t edge0, std::int64_t edge_last) noexcept
+      : q_{q},
+        first_{first},
+        size_{size},
+        edge0_{std::chrono::milliseconds{edge0}},
+        edge_last_{std::chrono::milliseconds{edge_last}} {}
 
   /// The first index from `from` on whose time is not before t, when every
-  /// time before `from` is: probes from, from + 1, from + 3, from + 7, ...
-  /// (steps doubling) until a time is not before t, then a binary search
-  /// inside the last step.
-  [[nodiscard]] static constexpr std::size_t galloped_lower_bound(
-      std::span<const core::Time> times, std::size_t from,
+  /// time before `from` is (std::ranges::lower_bound over times[from, end)):
+  /// an exponential search from `guess`. It probes the guess and the time
+  /// before it, then gallops the way they point with steps doubling (1, 2,
+  /// 4, ...), then binary-searches inside the last step.
+  [[nodiscard]] static constexpr std::size_t exponential_lower_bound(
+      std::span<const core::Time> times, std::size_t from, std::size_t guess,
       core::Time t) noexcept {
-    std::size_t lo = from;  // every time before lo is before t
-    std::size_t hi = from;  // the probe
-    for (std::size_t step = 1; hi < times.size() and times[hi] < t; step *= 2) {
-      lo = hi + 1;
-      hi = std::min(hi + step, times.size());
+    const std::size_t n = times.size();
+    std::size_t lo = std::clamp(guess, from, n);  // every time before lo < t
+    std::size_t hi = lo;                          // the answer is at most hi
+    if (lo < n and times[lo] < t) {
+      // Forward: probes lo + 1, lo + 2, lo + 4, ...
+      ++lo;
+      hi = lo;
+      for (std::size_t step = 1; hi < n and times[hi] < t; step *= 2) {
+        lo = hi + 1;
+        hi = std::min(hi + step, n);
+      }
+    } else {
+      // Backward from hi (hi == n, or times[hi] is not before t): probes
+      // hi - 1, hi - 2, hi - 4, ... down to from.
+      lo = from;
+      for (std::size_t step = 1; hi > from; step *= 2) {
+        const std::size_t probe = hi - std::min(step, hi - from);
+        if (times[probe] < t) {
+          lo = probe + 1;
+          break;
+        }
+        hi = probe;
+      }
     }
     const auto bracket = times.subspan(lo, hi - lo);
     return lo + static_cast<std::size_t>(std::ranges::lower_bound(bracket, t) -
                                          bracket.begin());
+  }
+
+  /// ceil(a / b) for b >= 1, exact over all of uint64.
+  [[nodiscard]] static constexpr std::uint64_t ceil_div_unsigned(
+      std::uint64_t a, std::uint64_t b) noexcept {
+    return (a / b) + (a % b != 0 ? 1U : 0U);
   }
 
   /// floor(a / q) for q >= 1. A q beyond int64 is larger than |a| for
@@ -197,7 +249,9 @@ class ColumnGrid {
     return (a / d) - (a % d != 0 and a < 0 ? 1 : 0);
   }
 
-  /// ceil(a / q) for q >= 1.
+  /// ceil(a / q) for q >= 1, and a > int64_min when q > int64_max (a
+  /// window's end always is): at a = int64_min and q = 2^63 it gives 0, not
+  /// -1.
   [[nodiscard]] static constexpr std::int64_t ceil_div(
       std::int64_t a, std::uint64_t q) noexcept {
     if (q > static_cast<std::uint64_t>(int64_max)) {
@@ -207,7 +261,8 @@ class ColumnGrid {
     return (a / d) + (a % d != 0 and a > 0 ? 1 : 0);
   }
 
-  /// k q in milliseconds, saturated at int64's limits.
+  /// k q in milliseconds, saturated at int64's limits. Used for the two end
+  /// edges only, once per grid.
   [[nodiscard]] static constexpr std::int64_t saturated_product(
       std::int64_t k, std::uint64_t q) noexcept {
     if (k == 0) {
@@ -225,9 +280,11 @@ class ColumnGrid {
     return k < int64_min / d ? int64_min : k * d;
   }
 
-  std::uint64_t q_;     // milliseconds per column, >= 1
-  std::int64_t first_;  // k of column 0
-  std::size_t size_;    // columns, >= 1
+  std::uint64_t q_;       // milliseconds per column, >= 1
+  std::int64_t first_;    // k of column 0
+  std::size_t size_;      // columns, >= 1
+  core::Time edge0_;      // first_ q, saturated: only the end edges can be
+  core::Time edge_last_;  // (first_ + size_) q, saturated
 };
 
 }  // namespace mov::view

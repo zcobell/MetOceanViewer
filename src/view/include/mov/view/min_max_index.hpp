@@ -4,18 +4,18 @@
 #pragma once
 
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
+#include "mov/core/finite.hpp"
 #include "mov/core/series_ops.hpp"
-#include "mov/core/to_vector.hpp"
 
 /// The chart's drawing index (docs/chart-design.md section 5.1, K1): where
 /// the smallest and the largest value of any index range are, over a
@@ -39,16 +39,18 @@ struct Extrema {
 /// index; the same for the maximum. That is lexicographic on (value, index),
 /// so it is associative and commutative and a query may join nodes in any
 /// order: a query's answer is always the first occurrence, as
-/// core::summarize's (std::ranges::min_element and max_element; never
-/// minmax_element, which returns the last maximum).
+/// core::summarize's (and std::ranges::min_element's and max_element's;
+/// never minmax_element, which returns the last maximum).
 ///
-/// A query scans the values left over at both ends with min_element and
-/// max_element and joins at most two nodes per level: O(block_size +
-/// log(n / block_size)). Fewer than linear_below values are scanned outright.
+/// A query scans the values left over at both ends and joins at most two
+/// nodes per level: O(block_size + log(n / block_size)). Fewer than
+/// linear_below values are scanned outright.
 ///
-/// The values are finite (PlotSeries packs Sample values, finite by
-/// construction). -0.0 and 0.0 are equal values, so the first of them is the
-/// extreme, as in core::Bucket. A default index is empty.
+/// The values must be finite (asserted): PlotSeries packs Sample values,
+/// finite by construction. A NaN would make the join unordered, and a
+/// query's answer would depend on the order it joins nodes in. -0.0 and 0.0
+/// are equal values, so the first of them is the extreme, as in
+/// core::Bucket. A default index is empty.
 class MinMaxIndex {
  public:
   static constexpr std::size_t block_size = 16;
@@ -60,9 +62,11 @@ class MinMaxIndex {
 
   constexpr MinMaxIndex() noexcept = default;
 
-  /// The index of `values`, which it keeps. O(n). Throws std::length_error
-  /// past max_size, as a vector does past its max_size.
+  /// The index of `values`, which it keeps. O(n). The values are finite
+  /// (asserted). Throws std::length_error past max_size, as a vector does
+  /// past its max_size.
   [[nodiscard]] static constexpr MinMaxIndex make(std::vector<double> values) {
+    assert(std::ranges::all_of(values, core::is_finite));
     if (values.size() > max_size) {
       throw std::length_error{"MinMaxIndex: more than 2^32 - 1 values"};
     }
@@ -101,7 +105,9 @@ class MinMaxIndex {
     // blocks [first, past) and fewer than block_size values at each end.
     const std::size_t first = (lo + block_size - 1) / block_size;
     const std::size_t past = hi / block_size;
-    Node joint = from_blocks(first, past);
+    // Joined in place, not through an optional or an identity node: both
+    // of those measured about 40 % slower at 32 values a column.
+    Node joint = joined_blocks(first, past);
     if (lo < first * block_size) {
       joint = joined(joint, scanned(lo, first * block_size));
     }
@@ -141,22 +147,34 @@ class MinMaxIndex {
   }
 
   /// The node of the values at [lo, hi), lo < hi <= size(): the first
-  /// smallest and the first largest.
+  /// smallest and the first largest. It is joined restricted to a
+  /// contiguous range, in one pass from the left: the accumulator always
+  /// holds the earlier index, so the index tie-break reduces to keeping it,
+  /// which is the strict comparison.
   [[nodiscard]] constexpr Node scanned(std::size_t lo,
                                        std::size_t hi) const noexcept {
-    const auto part = std::span<const double>{values_}.subspan(lo, hi - lo);
-    const auto smallest = std::ranges::min_element(part);
-    const auto largest = std::ranges::max_element(part);
-    return Node{.min = *smallest,
-                .max = *largest,
-                .imin = position(lo, smallest - part.begin()),
-                .imax = position(lo, largest - part.begin())};
+    Node n{.min = values_[lo],
+           .max = values_[lo],
+           .imin = position(lo),
+           .imax = position(lo)};
+    for (std::size_t i = lo + 1; i < hi; ++i) {
+      const double v = values_[i];
+      if (v < n.min) {
+        n.min = v;
+        n.imin = position(i);
+      }
+      if (v > n.max) {
+        n.max = v;
+        n.imax = position(i);
+      }
+    }
+    return n;
   }
 
   [[nodiscard]] static constexpr std::uint32_t position(
-      std::size_t lo, std::ptrdiff_t offset) noexcept {
+      std::size_t i) noexcept {
     // make refused more than max_size values, so this fits.
-    return static_cast<std::uint32_t>(lo + static_cast<std::size_t>(offset));
+    return static_cast<std::uint32_t>(i);
   }
 
   /// The nodes of a level: 0 for the blocks, each one above half as many.
@@ -171,8 +189,8 @@ class MinMaxIndex {
   /// then halving it. Each node taken covers whole blocks inside the range,
   /// and every level the range reaches exists, since a parent needs both of
   /// its children.
-  [[nodiscard]] constexpr Node from_blocks(std::size_t first,
-                                           std::size_t past) const noexcept {
+  [[nodiscard]] constexpr Node joined_blocks(std::size_t first,
+                                             std::size_t past) const noexcept {
     Node joint = level(0)[first];
     ++first;
     for (std::size_t height = 0; first < past; ++height) {
@@ -199,21 +217,24 @@ class MinMaxIndex {
     if (blocks == 0) {
       return;
     }
-    nodes_ =
-        core::to_vector(std::views::iota(std::size_t{0}, blocks) |
-                        std::views::transform([this](std::size_t b) {
-                          return scanned(b * block_size, (b + 1) * block_size);
-                        }));
-    nodes_.reserve(2 * blocks);  // every level: blocks/2 + blocks/4 + ...
+    nodes_.reserve(2 * blocks);  // every level: blocks + blocks/2 + ...
+    for (std::size_t b = 0; b < blocks; ++b) {
+      nodes_.push_back(scanned(b * block_size, (b + 1) * block_size));
+    }
     starts_ = {0, blocks};
     for (std::size_t below = blocks; below >= 2; below /= 2) {
-      const std::size_t start = starts_[starts_.size() - 2];
-      for (std::size_t j = 0; j < below / 2; ++j) {
-        const Node parent =
-            joined(nodes_[start + (2 * j)], nodes_[start + (2 * j) + 1]);
-        nodes_.push_back(parent);
-      }
+      append_parents(starts_[starts_.size() - 2], below);
       starts_.push_back(nodes_.size());
+    }
+  }
+
+  /// Appends the parents of the `count` nodes from `start`: each pair of
+  /// neighbours joined, and no parent for an odd last node. By index, not
+  /// by span, so the growing vector invalidates nothing.
+  constexpr void append_parents(std::size_t start, std::size_t count) {
+    for (std::size_t j = 0; j < count / 2; ++j) {
+      nodes_.push_back(
+          joined(nodes_[start + (2 * j)], nodes_[start + (2 * j) + 1]));
     }
   }
 
