@@ -182,6 +182,21 @@ class KeysRig {
     QCoreApplication::sendEvent(window_, &event);
   }
 
+  /// Waits until the zoom glide (MapZoomer) settles on `zoom_level`.
+  [[nodiscard]] bool wait_for_zoom(double zoom_level) const {
+    return mov::test::drive_until(
+        [&] { return std::abs(zoom() - zoom_level) < 1e-6; }, 5s);
+  }
+  /// A wheel turn of `notches` (out when negative) at `where` of the window.
+  void wheel_at(QPointF where, int notches) {
+    constexpr int notch = 120;
+    QWheelEvent event(where, window_->mapToGlobal(where), QPoint{},
+                      QPoint{0, notches * notch}, Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    event.setTimestamp(timestamp_ += 16);
+    QCoreApplication::sendEvent(window_, &event);
+  }
+
   /// Waits until the map is at `where` and `zoom_level` (the Reset's
   /// flight takes Tokens.durationLong).
   [[nodiscard]] bool wait_for_view(const QGeoCoordinate& where,
@@ -269,11 +284,11 @@ TEST_CASE("The map's keys pan, zoom and reset it", "[map-keys]") {
 
   // + (also = unshifted, and the keypad's), and -.
   rig.press(Qt::Key_Plus, Qt::ShiftModifier);
-  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+  CHECK(rig.wait_for_zoom(home_zoom + 1));
   rig.press(Qt::Key_Equal);
-  CHECK(rig.zoom() == Catch::Approx(home_zoom + 2));
+  CHECK(rig.wait_for_zoom(home_zoom + 2));
   rig.press(Qt::Key_Minus, Qt::KeypadModifier);
-  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+  CHECK(rig.wait_for_zoom(home_zoom + 1));
   // A key with Ctrl is a shortcut's: the map leaves it.
   rig.press(Qt::Key_Minus, Qt::ControlModifier);
   rig.press(Qt::Key_Right, Qt::ControlModifier);
@@ -292,10 +307,10 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   const mov::test::ScratchDir dir;
   KeysRig rig{dir.path()};
   rig.click_at(centre_of(rig.item("zoomInButton")));
-  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+  CHECK(rig.wait_for_zoom(home_zoom + 1));
   rig.click_at(centre_of(rig.item("zoomOutButton")));
   rig.click_at(centre_of(rig.item("zoomOutButton")));
-  CHECK(rig.zoom() == Catch::Approx(home_zoom - 1));
+  CHECK(rig.wait_for_zoom(home_zoom - 1));
 
   rig.look_at(pensacola, 9);
   rig.click_at(centre_of(rig.item("resetViewButton")));
@@ -308,7 +323,7 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   // No ring for a click's focus, as on a control.
   CHECK(not rig.item("mapFocusRing").isVisible());
   rig.press(Qt::Key_Equal);
-  CHECK(rig.zoom() == Catch::Approx(home_zoom + 1));
+  CHECK(rig.wait_for_zoom(home_zoom + 1));
 
   // The controls stay below what Details may cover (§5.6).
   const QQuickItem& controls = rig.item("mapControls");
@@ -341,6 +356,45 @@ TEST_CASE("Closing Details with a click gives the map its focus without a ring",
   REQUIRE(not rig.map_view().hasActiveFocus());
   rig.map_view().forceActiveFocus(Qt::TabFocusReason);
   CHECK(rig.item("mapFocusRing").isVisible());
+}
+
+// The owner's report: the wheel's zoom jumped. A notch glides one zoom
+// level over several frames, about the point under the pointer; notches
+// that come before the glide settles add to it.
+TEST_CASE("The wheel zooms gliding, about the pointer", "[map-keys]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  rig.look_at(pensacola, 8);
+  REQUIRE(rig.wait_for_zoom(8));
+  auto* const map = rig.map_view().property("map").value<QQuickItem*>();
+  REQUIRE(map != nullptr);
+
+  // Off the middle, so the anchor shows.
+  const QPointF at = rig.map_view().mapToScene(
+      {rig.map_view().width() * 0.7, rig.map_view().height() * 0.4});
+  const QGeoCoordinate under = rig.coordinate_at(map->mapFromScene(at));
+  rig.wheel_at(at, 1);
+  // Not there in one step.
+  CHECK(rig.zoom() < 9 - 0.05);
+  // Several frames in between.
+  int between = 0;
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        const double zoom = rig.zoom();
+        if (zoom > 8 + 1e-3 and zoom < 9 - 1e-3) ++between;
+        return std::abs(zoom - 9) < 1e-6;
+      },
+      5s));
+  CHECK(between >= 3);
+  const QGeoCoordinate after = rig.coordinate_at(map->mapFromScene(at));
+  INFO("the point under the pointer moved " << after.distanceTo(under) << " m");
+  CHECK(after.distanceTo(under) < 50.0);
+
+  // Two quick notches out: two levels.
+  rig.wheel_at(at, -1);
+  rig.wheel_at(at, -1);
+  CHECK(rig.wait_for_zoom(7));
 }
 
 TEST_CASE("A click on the search field or a panel keeps the focus off the map",
