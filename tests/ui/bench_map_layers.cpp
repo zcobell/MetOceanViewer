@@ -60,6 +60,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <iostream>
 #include <memory>
@@ -185,8 +186,9 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
 
   // ---- install ---------------------------------------------------------
   std::vector<std::pair<std::string, qint64>> installs;
-  for (int n = 0; n < static_cast<int>(mov::view::network_table.size()); ++n) {
-    const mov::app::LayerSource* const source = layers.source(n);
+  for (std::size_t n = 0; n < mov::view::network_table.size(); ++n) {
+    const mov::app::LayerSource* const source =
+        layers.source(static_cast<int>(n));
     QObject::connect(source, &mov::app::LayerSource::geoJsonChanged, &layers,
                      [&installs, &log, source] {
                        installs.emplace_back(
@@ -389,8 +391,9 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
         "\"median_ms\":{:.2f},\"max_ms\":{:.2f}}}\n",
         provider, geojson.size(), bytes, took[took.size() / 2], took.back());
   };
-  for (int n = 0; n < static_cast<int>(mov::view::network_table.size()); ++n) {
-    const mov::app::LayerSource* const source = layers.source(n);
+  for (std::size_t n = 0; n < mov::view::network_table.size(); ++n) {
+    const mov::app::LayerSource* const source =
+        layers.source(static_cast<int>(n));
     transcode(source->sourceToken().toStdString(), source->geoJson());
   }
 }

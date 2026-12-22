@@ -17,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cstddef>
+#include <optional>
 #include <utility>
 
 #include "mov/core/provider/station_type.hpp"
@@ -148,7 +149,9 @@ namespace {
 
 /// A provider's number for StationStyle's QML methods: its network.
 [[nodiscard]] int network_of(mov::core::DataSource source) {
-  return static_cast<int>(mov::view::network_index(source).value());
+  const std::optional<std::size_t> index = mov::view::network_index(source);
+  REQUIRE(index.has_value());
+  return static_cast<int>(*index);
 }
 
 }  // namespace
