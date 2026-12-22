@@ -53,10 +53,10 @@ std::optional<view::Extrema> brute_force(std::span<const double> values,
 std::vector<double> seeded_values(std::uint64_t seed, std::size_t n,
                                   std::uint64_t levels) {
   SplitMix rng{seed};
+  const std::uint64_t middle = levels / 2;  // values around 0
   std::vector<double> v(n);
   for (double& x : v) {
-    x = static_cast<double>(rng.below(levels)) -
-        static_cast<double>(levels / 2);
+    x = static_cast<double>(rng.below(levels)) - static_cast<double>(middle);
   }
   return v;
 }

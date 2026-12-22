@@ -44,7 +44,7 @@ using mov::test::view::Packed;
 using std::chrono::milliseconds;
 
 constexpr std::size_t series_count = 5;
-constexpr std::size_t samples = 525'600;
+constexpr std::size_t year_minutes = 525'600;
 constexpr std::int64_t minute_ms = 60'000;
 constexpr std::size_t width = 2'560;
 
@@ -63,14 +63,14 @@ Shown year_series(std::uint64_t seed) {
   mov::test::view::SplitMix rng{seed};
   core::TimeAxis times;
   std::vector<core::Sample> values;
-  times.reserve(samples);
-  values.reserve(samples);
-  for (std::size_t i = 0; i < samples; ++i) {
+  times.reserve(year_minutes);
+  values.reserve(year_minutes);
+  for (std::size_t i = 0; i < year_minutes; ++i) {
     const auto minute = static_cast<std::int64_t>(i);
-    times.push_back(core::Time{milliseconds{start + (minute * minute_ms)}});
+    times.emplace_back(milliseconds{start + (minute * minute_ms)});
     // A triangle wave of 12.4 h and +-0.05 of noise, in steps of 0.001.
     const std::int64_t phase = minute % 744;
-    const double tide = static_cast<double>(phase < 372 ? phase : 744 - phase);
+    const auto tide = static_cast<double>(phase < 372 ? phase : 744 - phase);
     const double noise = static_cast<double>(rng.below(100)) - 50.0;
     values.push_back(core::finite_or_missing((tide + noise) / 1000.0));
   }
@@ -146,6 +146,7 @@ std::size_t by_summarize(const Shown& s, const view::ColumnGrid& grid) {
 TEST_CASE("the chart kernel at D69's workload",
           "[.][benchmark][chart_kernel]") {
   std::vector<Shown> shown;
+  shown.reserve(series_count);
   for (std::uint64_t k = 0; k < series_count; ++k) {
     shown.push_back(year_series(k + 1));
   }
@@ -156,7 +157,8 @@ TEST_CASE("the chart kernel at D69's workload",
       view::ColumnGrid::make(*core::TimeRange::make(first, past), columns);
   // 32 values a column: 2,560 x 32 minutes from mid-year.
   const core::Time mid =
-      first + milliseconds{static_cast<std::int64_t>(samples / 2) * minute_ms};
+      first +
+      milliseconds{static_cast<std::int64_t>(year_minutes / 2) * minute_ms};
   const view::ColumnGrid zoomed = view::ColumnGrid::make(
       *core::TimeRange::make(
           mid, mid + milliseconds{static_cast<std::int64_t>(width) * 32 *
@@ -166,7 +168,7 @@ TEST_CASE("the chart kernel at D69's workload",
   for (const Shown& s : shown) {
     REQUIRE(by_index(s, year) == by_scan(s, year));
     REQUIRE(by_index(s, zoomed) == by_scan(s, zoomed));
-    REQUIRE(by_summarize(s, year) == samples);
+    REQUIRE(by_summarize(s, year) == year_minutes);
   }
 
   BENCHMARK("build: MinMaxIndex::make, 5 x 525,600 values") {

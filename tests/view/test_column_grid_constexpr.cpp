@@ -39,8 +39,9 @@ constexpr core::TimeRange window(std::int64_t begin, std::int64_t end) {
   return *core::TimeRange::make(at(begin), at(end));
 }
 
+/// n columns; the tests pass counts in range, so nothing is clamped.
 constexpr view::Columns columns(std::size_t n) {
-  return *view::Columns::make(n);
+  return view::Columns::clamped(n);
 }
 
 constexpr view::ColumnGrid grid(std::int64_t begin, std::int64_t end,
@@ -96,7 +97,7 @@ TEST_CASE("Columns hold 1 to 65,536", "[view][column_grid]") {
       view::Columns::clamped(std::numeric_limits<std::size_t>::max()).count() ==
       65'536);
   STATIC_REQUIRE(columns(2) < columns(3));
-  STATIC_REQUIRE(columns(3) == view::Columns::clamped(3));
+  STATIC_REQUIRE(view::Columns::make(3) == columns(3));
 }
 
 TEST_CASE("ColumnGrid puts its edges at absolute multiples of q",
@@ -243,6 +244,8 @@ TEST_CASE("MinMaxIndex finds the first extremes at compile time",
   STATIC_REQUIRE(query(forty(), 18, 40) == view::Extrema{.min = 20, .max = 38});
   STATIC_REQUIRE(view::MinMaxIndex::make(forty()) ==
                  view::MinMaxIndex::make(forty()));
-  STATIC_REQUIRE(view::MinMaxIndex::make({}) == view::MinMaxIndex{});
+  constexpr view::MinMaxIndex none;
+  STATIC_REQUIRE(view::MinMaxIndex::make({}) == none);
+  STATIC_REQUIRE(view::MinMaxIndex::make({}).empty());
   STATIC_REQUIRE(view::MinMaxIndex::make({1.0}).size() == 1);
 }
