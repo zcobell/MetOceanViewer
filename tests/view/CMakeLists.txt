@@ -6,18 +6,20 @@
 # settings, pick, and the payload invariant on the catalog fixtures and the
 # station snapshots, its GeoJSON parsed back with nlohmann/json (tests may
 # include it; src may not, outside src/io/json/). bench_view.cpp holds hidden
-# benchmarks.
+# benchmarks; bench_chart_kernel.cpp the chart kernel's at D69's workload.
 find_package(nlohmann_json CONFIG REQUIRED)
 mov_add_test(
     mov_view_tests
     SOURCES
         test_camera_position.cpp
         test_camera_view.cpp
+        test_column_grid.cpp
         test_coops_choice.cpp
         test_display.cpp
         test_frosting.cpp
         test_in_view.cpp
         test_map_description.cpp
+        test_min_max_index.cpp
         test_pick.cpp
         test_project_payload.cpp
         test_query_state.cpp
@@ -31,9 +33,11 @@ mov_add_test(
         test_usgs_series_menu.cpp
         test_view_scale.cpp
         bench_view.cpp
+        bench_chart_kernel.cpp
     CONSTEXPR_SOURCES
         test_basemap_constexpr.cpp
         test_color_scheme_constexpr.cpp
+        test_column_grid_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp
