@@ -175,8 +175,9 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
         QAccessible::queryAccessibleInterface(child);
     if (node != nullptr and
         node->text(QAccessible::Name).startsWith(QStringLiteral("Highest"))) {
-      CHECK(node->text(QAccessible::Name)
-                .startsWith(QStringLiteral("Highest, 0.30 m, Sep 30, ")));
+      const QString name = node->text(QAccessible::Name);
+      INFO("name: " << name.toStdString());
+      CHECK(name.startsWith(QStringLiteral("Highest, 0.30 m, Sep 30, ")));
     }
     tiles += child->property("number").isValid() ? 1 : 0;
   }
