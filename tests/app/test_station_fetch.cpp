@@ -463,6 +463,20 @@ TEST_CASE("USGS: what the sink returns decides the second stage",
     CHECK(rig.sent() == 1);
     check_clean(rig, {&member});
   }
+  SECTION("a failed series fetch: Failed, and the sink is not called") {
+    Rig rig{[](const HttpRequest& r) {
+      return r.url.toString().contains(QStringLiteral("data_type="))
+                 ? json(R"({"code":"bad request"})", 400)
+                 : answer(r);
+    }};
+    Member member{rig, river()};
+    member.start();
+    REQUIRE(settle(member));
+    CHECK(member.record().last<Failed>() != nullptr);
+    CHECK(member.adoptions.empty());
+    CHECK(rig.sent() == 1);
+    check_clean(rig, {&member});
+  }
   SECTION("a sink that does not adopt: Idle, with a warning") {
     Rig rig{answer};
     StationFetch fetch{
