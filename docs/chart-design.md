@@ -657,7 +657,9 @@ only at the QML edge.
   by member for Stacked (§6.3). The panel shows at most 3 panes, with a line naming the rest;
   the expanded chart shows all (Q8).
 - **`view::PlotRange`** is finite, with `min < max` and `max − min > 64 × ulp(max(|min|,
-  |max|))`. Only `autoscale` makes one, so `min + i × step` is distinct for every tick.
+  |max|))`. Only `autoscale` makes one. The width alone does not keep ticks apart (64 ulps
+  over up to 1,000 intervals is a step below an ulp), so `value_ticks` also takes a step of
+  at least 4 ulps of `max(|min|, |max|)`; with both, every tick is distinct.
 - **`view::autoscale(std::optional<core::ValueRange> visible) -> std::optional<PlotRange>`**
   is stateless. It is the join of the pane's shown series over the window
   (`visible_range`), padded 5 % on each side:

@@ -29,7 +29,9 @@ mov_add_test(
         test_station_payload.cpp
         test_station_ref.cpp
         test_usgs_series_menu.cpp
+        test_value_axis.cpp
         test_view_scale.cpp
+        test_viewport.cpp
         bench_view.cpp
     CONSTEXPR_SOURCES
         test_basemap_constexpr.cpp
@@ -43,8 +45,14 @@ mov_add_test(
         test_query_menus_constexpr.cpp
         test_range_preset_constexpr.cpp
         test_station_layer_constexpr.cpp
+        test_tick_space_constexpr.cpp
         test_type_visibility_constexpr.cpp
         test_view_scale_constexpr.cpp
+        test_viewport_constexpr.cpp
     LIBRARIES mov::view nlohmann_json::nlohmann_json
 )
 target_compile_definitions(mov_view_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
+
+# Autoscale and the value ticks over any four doubles: a range, an extent
+# and a spacing (docs/chart-design.md section 5.6).
+mov_add_fuzz_test(fuzz_value_ticks SOURCES fuzz_value_ticks.cpp LIBRARIES mov::view CORPUS view/value_ticks)
