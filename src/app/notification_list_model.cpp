@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <QVariant>
 #include <algorithm>
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -130,26 +131,64 @@ QVariant NotificationListModel::data(const QModelIndex& index, int role) const {
       }
       return labels;
     }
+    case ProgressRole:
+      if (not toast.progress) {
+        return {};
+      }
+      return toast.progress->total == 0
+                 ? 0.0
+                 : static_cast<double>(toast.progress->done) /
+                       static_cast<double>(toast.progress->total);
     default:
       return {};
   }
 }
 
 QHash<int, QByteArray> NotificationListModel::roleNames() const {
-  return {{KindRole, "kind"},
-          {TitleRole, "title"},
-          {BodyRole, "body"},
-          {DetailsRole, "details"},
-          {ActionsRole, "actions"}};
+  return {{KindRole, "kind"},       {TitleRole, "title"},
+          {BodyRole, "body"},       {DetailsRole, "details"},
+          {ActionsRole, "actions"}, {ProgressRole, "progress"}};
+}
+
+bool NotificationListModel::update(Toast toast) {
+  assert(toast.origin);
+  const ToastSource* const source = toast.origin->source.data();
+  const RequestGeneration generation = toast.origin->generation;
+  const auto shown = std::ranges::find_if(shown_, [&](const Shown& s) {
+    return is_about(s.toast, source, generation);
+  });
+  if (shown != shown_.end()) {
+    shown->toast = std::move(toast);
+    shown->expiry = expiry_of(shown->id, shown->toast);
+    const QModelIndex at =
+        index(static_cast<int>(std::distance(shown_.begin(), shown)));
+    Q_EMIT dataChanged(at, at);
+    return true;
+  }
+  const auto waiting = std::ranges::find_if(waiting_, [&](const Toast& t) {
+    return is_about(t, source, generation);
+  });
+  if (waiting == waiting_.end()) {
+    return false;
+  }
+  *waiting = std::move(toast);
+  return true;
+}
+
+std::unique_ptr<Timer> NotificationListModel::expiry_of(std::uint64_t id,
+                                                        const Toast& toast) {
+  if (toast.kind == Toast::Kind::error or toast.progress) {
+    return nullptr;
+  }
+  std::unique_ptr<Timer> expiry =
+      timers_->make_timer([this, id] { expire(id); });
+  expiry->start(lifetime);
+  return expiry;
 }
 
 void NotificationListModel::show(Toast toast) {
   const std::uint64_t id = next_id_++;
-  std::unique_ptr<Timer> expiry;
-  if (toast.kind != Toast::Kind::error) {
-    expiry = timers_->make_timer([this, id] { expire(id); });
-    expiry->start(lifetime);
-  }
+  std::unique_ptr<Timer> expiry = expiry_of(id, toast);
   const auto row = static_cast<int>(shown_.size());
   beginInsertRows(QModelIndex{}, row, row);
   shown_.push_back(

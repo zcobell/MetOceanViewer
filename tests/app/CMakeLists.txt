@@ -4,14 +4,16 @@
 # Label qt: the app layer under a QCoreApplication, offscreen. The tests are
 # held to app's layer rules (docs/gui-design.md §3.3, §8): the link check
 # below, and the app_qt_includes scan of this directory.
-# bench_station_search.cpp is a hidden benchmark ("[.][benchmark]"), run by
-# name.
+# bench_station_search.cpp and bench_add_data.cpp are hidden benchmarks
+# ("[.][benchmark]"), run by name.
 mov_add_test(
     mov_app_tests
     QT
     SOURCES
         main.cpp
         bench_station_search.cpp
+        bench_add_data.cpp
+        test_add_data.cpp
         test_app_services.cpp
         test_appearance.cpp
         test_catalog_refresher.cpp
@@ -29,6 +31,7 @@ mov_add_test(
         test_message.cpp
         test_netcdf_queue.cpp
         test_notification_list_model.cpp
+        test_project_layers.cpp
         test_query.cpp
         test_refresh_toasts.cpp
         test_release_check.cpp
@@ -42,7 +45,8 @@ mov_add_test(
         test_station_search.cpp
         test_timer.cpp
         test_usgs_key_setting.cpp
-    LIBRARIES mov::app mov::test_manual_time mov::test_providers Qt6::Core
+    # mov_nc_fixtures: Add data's netCDF files of the kinds not read.
+    LIBRARIES mov::app mov::test_manual_time mov::test_providers mov_nc_fixtures Qt6::Core
 )
 mov_enforce_layer(mov_app_tests app)
 

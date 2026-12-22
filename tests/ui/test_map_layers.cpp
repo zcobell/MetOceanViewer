@@ -13,16 +13,21 @@
 // around it, so the checks hold whatever MapLibre's antialiasing does at
 // the edge.
 
+#include <qpa/qplatformdrag.h>
+#include <qpa/qwindowsysteminterface.h>
+
 #include <QColor>
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFuture>
 #include <QGeoCoordinate>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QObject>
 #include <QPoint>
@@ -31,34 +36,48 @@
 #include <QQuickWindow>
 #include <QString>
 #include <QStringList>
+#include <QThreadPool>
 #include <QUrl>
 #include <QVariant>
 #include <QVariantMap>
+#include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <cstdlib>
+#include <expected>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "maplibre_provider.hpp"
+#include "mov/app/add_data.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/netcdf_queue.hpp"
+#include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/app/station_search.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
+#include "mov/io/error.hpp"
+#include "mov/io/read_limits.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -66,6 +85,7 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/view/add_data.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/station_ref.hpp"
 
@@ -249,6 +269,7 @@ class MapRig {
   }
 
   [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
+  [[nodiscard]] mov::ui::CompositionRoot& root() { return root_; }
   [[nodiscard]] mov::app::StationLayers& layers() {
     return *root_.state().stationLayers();
   }
@@ -767,6 +788,161 @@ TEST_CASE("A click on a marker fills the Details panel", "[map-layers]") {
   CHECK_FALSE(loading->isVisible());
   // For review: the station's data in the Details panel.
   static_cast<void>(MapRig::save(rig.window().grabWindow(), "details.png"));
+}
+
+// Add data in the main window (docs/gui-design.md §4.9): a project's
+// stations on the map in its palette color, below the catalogs'; for
+// review, the drop overlay during a drag, the dialog with files under way
+// and the project's Data row.
+TEST_CASE("A project's stations are drawn in its palette color",
+          "[map-layers][add_data]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  const QUrl imeds = QUrl::fromLocalFile(QString::fromStdU16String(
+      mov::test::fixture("io/imeds/msl_small.imeds").u16string()));
+  QQuickWindow& window = rig.window();
+
+  // The overlay during a drag over the map.
+  QMimeData mime;
+  mime.setUrls({imeds});
+  const QPoint middle{window.width() / 2, window.height() / 2};
+  REQUIRE(QWindowSystemInterface::handleDrag(&window, &mime, middle,
+                                             Qt::CopyAction, Qt::LeftButton,
+                                             Qt::NoModifier)
+              .isAccepted());
+  auto* const overlay =
+      window.findChild<QQuickItem*>(QStringLiteral("dropOverlay"));
+  REQUIRE(overlay != nullptr);
+  REQUIRE(mov::test::drive_until([&] { return overlay->isVisible(); }, 5s));
+  WARN("Screenshot: "
+       << MapRig::save(window.grabWindow(), "add-data-drop.png").toStdString());
+  static_cast<void>(QWindowSystemInterface::handleDrag(
+      &window, nullptr, QPoint{}, Qt::IgnoreAction, Qt::NoButton,
+      Qt::NoModifier));
+
+  // The netCDF queue, held by a task that waits for its release: the
+  // files wait behind it.
+  auto released = std::make_shared<std::atomic<bool>>(false);
+  const auto hold_queue = [&] {
+    released->store(false);
+    return rig.root().netcdf().read([released](const mov::io::ReadContext& ctx)
+                                        -> std::expected<bool, mov::io::Error> {
+      while (not *released and not ctx.stop.stop_requested()) {
+        std::this_thread::yield();
+      }
+      return true;
+    });
+  };
+  mov::app::AddData& add = *rig.state().addData();
+  const QUrl mllw = QUrl::fromLocalFile(QString::fromStdU16String(
+      mov::test::fixture("io/imeds/mllw_small.imeds").u16string()));
+
+  // A slow silent add: after a second, its progress toast (decision 110).
+  {
+    const auto holding = hold_queue();
+    add.addFiles({mllw});
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.state().notifications()->rowCount({}) == 1; }, 5s));
+    static_cast<void>(mov::test::drive_until([] { return false; }, 300ms));
+    WARN("Screenshot: " << MapRig::save(window.grabWindow(),
+                                        "add-data-toast.png")
+                               .toStdString());
+    *released = true;
+    REQUIRE(
+        mov::test::drive_until([&] { return add.pendingCount() == 0; }, 30s));
+  }
+  mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+  REQUIRE(projects.count() == 1);
+  projects.remove(0);
+
+  // The dialog with files under way: a folder opens it, then two IMEDS
+  // files are read on a pool whose threads are all held, so the reads,
+  // admitted, run until it is released.
+  const mov::test::ScratchDir folder;
+  add.addFiles({QUrl::fromLocalFile(
+      QString::fromStdU16String(folder.path().u16string()))});
+  REQUIRE(add.dialogOpen());
+  QThreadPool& pool = *QThreadPool::globalInstance();
+  released->store(false);
+  auto held = std::make_shared<std::atomic<int>>(0);
+  std::vector<QFuture<void>> holds;
+  holds.reserve(static_cast<std::size_t>(pool.maxThreadCount()));
+  for (int i = 0; i < pool.maxThreadCount(); ++i) {
+    holds.push_back(QtConcurrent::run(&pool, [released, held] {
+      held->fetch_add(1);
+      while (not *released) {
+        std::this_thread::yield();
+      }
+    }));
+  }
+  REQUIRE(mov::test::drive_until(
+      [&] { return held->load() == pool.maxThreadCount(); }, 5s));
+  add.addFiles({imeds, mllw});
+  const auto status_of = [&](int row) {
+    return add.files()->files()[static_cast<std::size_t>(row)].status;
+  };
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return add.files()->rowCount({}) == 3 and
+               status_of(1) == mov::view::AddStatus::reading and
+               status_of(2) == mov::view::AddStatus::reading;
+      },
+      5s));
+  // Its enter transition done, the bars running.
+  static_cast<void>(mov::test::drive_until([] { return false; }, 500ms));
+  WARN("Screenshot: " << MapRig::save(window.grabWindow(),
+                                      "add-data-progress.png")
+                             .toStdString());
+  *released = true;
+  REQUIRE(mov::test::drive_until([&] { return add.pendingCount() == 0; }, 30s));
+  add.closeDialog();
+  // In the order the files came: msl_small.imeds first, in the first
+  // palette slot.
+  REQUIRE(projects.count() == 2);
+  using ProjectRole = mov::app::ProjectLayerListModel::Role;
+  CHECK(projects.data(projects.index(0), ProjectRole::NameRole).toString() ==
+        QStringLiteral("msl_small.imeds"));
+  CHECK(projects.data(projects.index(0), ProjectRole::SlotRole).toInt() == 0);
+  projects.remove(1);
+
+  // Its first station in its palette color, over the CO-OPS gauge at the
+  // same place: the project layers are drawn above the catalogs (decision
+  // 108).
+  const QGeoCoordinate station{39.355, -74.4183};
+  rig.look_at(station, dot_zoom);
+  const QColor ring{QStringLiteral("#c82a70")};  // Tokens.projectPalette[0]
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return count_near(frame, rig.pixel_of(station), 7, ring, 12) >= 8;
+      },
+      "project-layer-failed.png"));
+
+  // The search limited to the projects (decision 109).
+  rig.state().stationSearch()->setScopeIndex(
+      static_cast<int>(mov::app::StationSearch::scopeNames().indexOf(
+          QStringLiteral("Projects"))));
+  auto* const field =
+      window.findChild<QQuickItem*>(QStringLiteral("searchField"));
+  REQUIRE(field != nullptr);
+  window.requestActivate();
+  field->forceActiveFocus();
+  REQUIRE(field->setProperty("text", QStringLiteral("NOAA")));
+  REQUIRE(rig.state().stationSearch()->resultCount() == 2);
+  static_cast<void>(rig.wait_for_settled_frames(5s));
+  WARN(
+      "Screenshot: " << MapRig::save(window.grabWindow(), "search-projects.png")
+                            .toStdString());
+  REQUIRE(field->setProperty("text", QString{}));
+  rig.state().stationSearch()->setScopeIndex(0);
+  field->setFocus(false);
+
+  // For review: Zoom to shows both stations, their rings over the
+  // catalogs' markers, beside the project's Data row.
+  rig.state().sidePanel()->setOpen(true);
+  projects.zoomTo(0);
+  static_cast<void>(rig.wait_for_settled_frames(20s));
+  WARN("Screenshot: "
+       << MapRig::save(window.grabWindow(), "project-layer.png").toStdString());
 }
 
 // For a human to look at, not a gate: the markers over New York Harbor on

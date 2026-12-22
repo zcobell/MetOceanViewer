@@ -23,6 +23,8 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_type_list_model.hpp"
 #include "mov/app/view_box.hpp"
@@ -307,15 +309,20 @@ TEST_CASE("a recount emits only the rows whose count changed",
   CHECK(log.changes.size() == before);
 }
 
-TEST_CASE("whether a station is in an installed catalog", "[app][layers]") {
+TEST_CASE("a station is placed when an installed catalog has it",
+          "[app][layers]") {
   StationLayers layers;
-  CHECK(not layers.in_catalog(ref<Coops>("8729840")));
+  const mov::app::ProjectLayerListModel no_projects;
+  const auto placed = [&](const mov::view::StationRef& r) {
+    return mov::app::facts_of(layers, no_projects, r).at.has_value();
+  };
+  CHECK(not placed(ref<Coops>("8729840")));
   layers.install<Coops>(coops_layer());
-  CHECK(layers.in_catalog(ref<Coops>("8729840")));
-  CHECK(not layers.in_catalog(ref<Coops>("8000000")));
-  CHECK(not layers.in_catalog(ref<Ndbc>("42040")));
-  CHECK(not layers.in_catalog(mov::view::ProjectStationRef{
-      .layer = mov::view::LayerId{1}, .station = 0}));
+  CHECK(placed(ref<Coops>("8729840")));
+  CHECK(not placed(ref<Coops>("8000000")));
+  CHECK(not placed(ref<Ndbc>("42040")));
+  CHECK(not placed(mov::view::ProjectStationRef{.layer = mov::view::LayerId{1},
+                                                .station = 0}));
 }
 
 TEST_CASE("the camera's settled view reaches the counts", "[app][layers]") {

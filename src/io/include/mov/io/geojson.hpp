@@ -167,4 +167,18 @@ struct ValueOutsideSchema {
 format_point_features(const PropertySchema& schema,
                       std::span<const PointFeature> features);
 
+/// The features format_point_features writes, without the collection
+/// around them: the Feature objects joined by commas, empty for none. A
+/// source of many parts (the project layers, one list each) writes each
+/// part once and joins them with join_feature_lists.
+[[nodiscard]] std::expected<std::string, ValueOutsideSchema>
+format_point_feature_list(const PropertySchema& schema,
+                          std::span<const PointFeature> features);
+
+/// One FeatureCollection of the feature lists, in order: lists from
+/// format_point_feature_list, the empty ones skipped. One list gives
+/// what format_point_features gives for its features.
+[[nodiscard]] std::string join_feature_lists(
+    std::span<const std::string_view> lists);
+
 }  // namespace mov::io

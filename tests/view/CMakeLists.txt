@@ -11,6 +11,7 @@ find_package(nlohmann_json CONFIG REQUIRED)
 mov_add_test(
     mov_view_tests
     SOURCES
+        test_add_data.cpp
         test_camera_position.cpp
         test_camera_view.cpp
         test_coops_choice.cpp
@@ -20,6 +21,7 @@ mov_add_test(
         test_map_description.cpp
         test_pick.cpp
         test_project_payload.cpp
+        test_project_summary.cpp
         test_query_state.cpp
         test_saved_station.cpp
         test_search.cpp
@@ -34,6 +36,7 @@ mov_add_test(
         test_viewport.cpp
         bench_view.cpp
     CONSTEXPR_SOURCES
+        test_add_data_constexpr.cpp
         test_basemap_constexpr.cpp
         test_color_scheme_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
@@ -44,6 +47,7 @@ mov_add_test(
         test_palette_constexpr.cpp
         test_query_menus_constexpr.cpp
         test_range_preset_constexpr.cpp
+        test_search_scope_constexpr.cpp
         test_station_layer_constexpr.cpp
         test_tick_space_constexpr.cpp
         test_type_visibility_constexpr.cpp

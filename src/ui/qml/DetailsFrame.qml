@@ -19,6 +19,9 @@ import MetOceanViewer.Design
 Card {
     id: frame
 
+    // The badge's color and glyph: the source's row of Tokens.sourceStyles.
+    readonly property var sourceStyle: Tokens.sourceStyle(frame.details.sourceToken, frame.details.sourceSlot)
+
     required property Selection selection
     required property Details details
     // The star's favorites; without them the star is disabled.
@@ -27,20 +30,6 @@ Card {
     property Item focusFallback: null
     // The content, under the header.
     default property alias content: slot.data
-
-    // The color of a provider's markers, by its token.
-    function providerColor(provider: string): color {
-        switch (provider) {
-        case "noaa_coops":
-            return Tokens.coops;
-        case "usgs":
-            return Tokens.usgs;
-        case "ndbc":
-            return Tokens.ndbc;
-        default:
-            return Tokens.textTertiary;
-        }
-    }
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
@@ -60,13 +49,13 @@ Card {
                 implicitWidth: Tokens.detailsBadgeSize
                 implicitHeight: Tokens.detailsBadgeSize
                 radius: Tokens.radiusMedium
-                color: Qt.alpha(frame.providerColor(frame.details.providerToken), Tokens.dark ? 0.22 : 0.12)
+                color: Qt.alpha(frame.sourceStyle.color, Tokens.dark ? 0.22 : 0.12)
 
                 Icon {
                     anchors.centerIn: parent
-                    glyph: frame.details.providerToken === "usgs" ? Icons.water_drop : frame.details.providerToken === "ndbc" ? Icons.sailing : Icons.waves
+                    glyph: frame.sourceStyle.glyph
                     filled: true
-                    color: frame.providerColor(frame.details.providerToken)
+                    color: frame.sourceStyle.color
                 }
             }
 
@@ -77,7 +66,7 @@ Card {
                 SectionHeading {
                     objectName: "detailsProvider"
                     Layout.fillWidth: true
-                    text: frame.details.stationType === "" ? frame.details.providerName : qsTr("%1 · %2").arg(frame.details.providerName).arg(frame.details.stationType)
+                    text: frame.details.stationType === "" ? frame.details.sourceName : qsTr("%1 · %2").arg(frame.details.sourceName).arg(frame.details.stationType)
                     Accessible.role: Accessible.StaticText
                 }
 

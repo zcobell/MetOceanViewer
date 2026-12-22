@@ -10,16 +10,18 @@ import MetOceanViewer.Design
 
 // The Data tab (docs/gui-design.md §6.6): "Observation networks", one row
 // per row of StationLayers' `rows` (each provider's ProviderRow, then its
-// station types' TypeRows), then "Projects" with the Add data button.
-//
-// Projects come with G13 (the project layers and Add data); until then the
-// section is the empty state, a drop zone, and the button is disabled with
-// its command.
+// station types' TypeRows), then "Projects": a ProjectRow per project
+// layer and the drop zone (large while there is none, a line after them).
+// A drop lands anywhere in the window (AddDataDropArea); the zone says so.
+// The Add data button is the tab's footer, pinned under the page
+// (Shell.qml, SidePanel's footers).
 ColumnLayout {
     id: panel
 
     required property StationLayers stationLayers
-    required property Command addData
+    required property ProjectLayerListModel projectLayers
+
+    readonly property bool hasProjects: panel.projectLayers.count > 0
 
     spacing: Tokens.space3
 
@@ -62,20 +64,42 @@ ColumnLayout {
         text: qsTr("Projects")
     }
 
-    // The empty state: a drop zone (G13 accepts the drop).
+    Repeater {
+        model: panel.projectLayers
+
+        delegate: ProjectRow {
+            layers: panel.projectLayers
+        }
+    }
+
+    // The drop zone: the empty state, or a line after the rows.
     Rectangle {
         objectName: "dropZone"
         Layout.fillWidth: true
-        implicitHeight: dropHint.implicitHeight + 2 * Tokens.space5
+        implicitHeight: (panel.hasProjects ? dropLine.implicitHeight : dropHint.implicitHeight) + 2 * (panel.hasProjects ? Tokens.space2 : Tokens.space5)
         radius: Tokens.radiusMedium
         color: Tokens.surfaceSunken
         border.color: Tokens.outlineStrong
         border.width: Tokens.outlineWidth
 
+        TextLabel {
+            id: dropLine
+
+            anchors.centerIn: parent
+            width: parent.width - 2 * Tokens.space4
+            visible: panel.hasProjects
+            horizontalAlignment: Text.AlignHCenter
+            text: qsTr("Drop more files here or anywhere on the map")
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.labelSize
+            wrapMode: Text.Wrap
+        }
+
         ColumnLayout {
             id: dropHint
 
             anchors.centerIn: parent
+            visible: !panel.hasProjects
             width: parent.width - 2 * Tokens.space4
             spacing: Tokens.space1
 
@@ -100,14 +124,5 @@ ColumnLayout {
                 wrapMode: Text.Wrap
             }
         }
-    }
-
-    Button {
-        Layout.fillWidth: true
-        variant: Button.Primary
-        glyph: Icons.add
-        text: panel.addData.text
-        enabled: panel.addData.enabled
-        onClicked: panel.addData.trigger()
     }
 }

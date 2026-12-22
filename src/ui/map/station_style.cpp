@@ -10,13 +10,17 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 #include <QVariantList>
+#include <QVariantMap>
 #include <algorithm>
 #include <span>
 #include <string_view>
 
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/project_payload.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
 
@@ -204,6 +208,10 @@ QString StationStyle::sourceId(Layer layer) const {
   return to_qstring(style_ids(to_catalog_layer(layer)).source);
 }
 
+QString StationStyle::sourceToken(Layer layer) const {
+  return to_qstring(core::to_token(view::info(to_catalog_layer(layer)).source));
+}
+
 QString StationStyle::glyphName(Layer layer) const {
   return to_qstring(style_ids(to_catalog_layer(layer)).glyph_name);
 }
@@ -240,6 +248,90 @@ QJsonObject StationStyle::glyphLayout(Layer layer,
 
 QJsonObject StationStyle::glyphPaint() const {
   return QJsonObject{{QStringLiteral("icon-opacity"), active_opacity()}};
+}
+
+namespace {
+
+/// An entry of ProjectLayerListModel.mapLayers, read by
+/// view::project_map_layer's keys.
+struct ProjectMapLayer {
+  QString property;
+  int slot;
+  bool shown;
+};
+
+[[nodiscard]] ProjectMapLayer project_map_layer_of(const QVariant& layer) {
+  const QVariantMap row = layer.toMap();
+  const auto value = [&row](std::string_view key) {
+    return row.value(
+        QString::fromLatin1(key.data(), static_cast<qsizetype>(key.size())));
+  };
+  return ProjectMapLayer{
+      .property = value(view::project_map_layer::property).toString(),
+      .slot = value(view::project_map_layer::slot).toInt(),
+      .shown = value(view::project_map_layer::shown).toBool()};
+}
+
+}  // namespace
+
+QString StationStyle::projectLayerId() const {
+  return to_qstring(project_style_ids.layer);
+}
+
+QString StationStyle::projectSourceId() const {
+  return to_qstring(project_style_ids.source);
+}
+
+QVariantList StationStyle::projectFilter(const QVariantList& mapLayers) const {
+  QJsonArray any{QStringLiteral("any")};
+  for (const QVariant& layer : mapLayers) {
+    const ProjectMapLayer row = project_map_layer_of(layer);
+    if (row.shown) {
+      any.push_back(QJsonArray{QStringLiteral("has"), row.property});
+    }
+  }
+  // ["any"] alone keeps nothing, as it should with no layer shown.
+  return any.toVariantList();
+}
+
+QJsonObject StationStyle::projectLayout(const QVariantList& mapLayers) const {
+  const bool any_shown = std::ranges::any_of(
+      mapLayers,
+      [](const QVariant& layer) { return project_map_layer_of(layer).shown; });
+  return QJsonObject{{QStringLiteral("visibility"), visibility(any_shown)}};
+}
+
+QJsonObject StationStyle::projectPaint(const QVariantList& mapLayers,
+                                       const QVariantList& palette,
+                                       const QColor& fallback) const {
+  // Tokens.sourceStyle's policy: a slot outside the palette is the
+  // fallback color (Tokens warns of it).
+  const auto color_of = [&](int slot) {
+    return slot >= 0 and slot < palette.size()
+               ? palette.at(slot).value<QColor>()
+               : fallback;
+  };
+  // A feature no shown layer marks is filtered out; it would be the
+  // fallback.
+  QJsonValue stroke = ui::css(fallback);
+  if (not mapLayers.isEmpty()) {
+    QJsonArray by_layer{QStringLiteral("case")};
+    for (const QVariant& layer : mapLayers) {
+      const ProjectMapLayer row = project_map_layer_of(layer);
+      by_layer.push_back(QJsonArray{QStringLiteral("has"), row.property});
+      by_layer.push_back(ui::css(color_of(row.slot)));
+    }
+    by_layer.push_back(ui::css(fallback));
+    stroke = by_layer;
+  }
+  constexpr view::MarkerKind kind = view::MarkerKind::project;
+  return QJsonObject{
+      {QStringLiteral("circle-radius"), circle_radius_expression(kind)},
+      {QStringLiteral("circle-color"), ui::css(Qt::transparent)},
+      {QStringLiteral("circle-stroke-width"),
+       circle_stroke_width_expression(kind)},
+      {QStringLiteral("circle-stroke-color"), stroke},
+  };
 }
 
 // NOLINTEND(readability-convert-member-functions-to-static)
