@@ -935,6 +935,11 @@ style A). The mockups are not in the repository.
      Some networks are worldwide and use other datums, units and time zones, keep only weeks of
      real-time history, need per-user keys, or overlap existing networks (NWPS and USGS);
      provider-neutral types should not assume otherwise.
+106. **Buttons take the focus on a click on every platform, macOS included (decided
+     2026-12-21).** Qt gives Quick buttons `Qt.TabFocus` on macOS, as native Mac buttons
+     behave; the house controls (Button, IconButton, Toggle, Chip, CheckBox) set
+     `focusPolicy: Qt.StrongFocus` instead, so the control checklist (gui-design §6.4) and
+     `FocusReturn` hold the same on every platform.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
