@@ -33,8 +33,15 @@ file(GLOB maplibre_libraries RELATIVE "${QT_DEPLOY_PREFIX}" "${QT_DEPLOY_PREFIX}
 set(scan_libraries "")
 foreach(library IN LISTS maplibre_libraries)
     if(library MATCHES "/([^/]+)\\.framework$")
-        # A framework's binary is the file named after it.
-        list(APPEND scan_libraries "${library}/${CMAKE_MATCH_1}")
+        # A framework's binary is the file named after it, by its real path
+        # (Versions/A/<name>, not the symlink at the top): macdeployqt writes
+        # the dependencies relative to the path it is given, as
+        # @loader_path/.., and dyld resolves @loader_path from the real path.
+        # Given the symlink, QMapLibre looked for Qt in
+        # QMapLibre.framework/Versions/ and the app did not start.
+        file(REAL_PATH "${QT_DEPLOY_PREFIX}/${library}/${CMAKE_MATCH_1}" binary)
+        file(RELATIVE_PATH binary "${QT_DEPLOY_PREFIX}" "${binary}")
+        list(APPEND scan_libraries "${binary}")
     elseif(library MATCHES "\\.(dll|dylib)$" AND NOT IS_SYMLINK "${QT_DEPLOY_PREFIX}/${library}")
         list(APPEND scan_libraries "${library}")
     endif()
@@ -80,6 +87,24 @@ foreach(driver IN LISTS sql_drivers)
         file(REMOVE "${driver}")
     endif()
 endforeach()
+
+# macOS: every relative dependency of the MapLibre frameworks must resolve
+# inside the bundle; a broken one stops the application at launch (dyld:
+# "Library not loaded"), which no test before the package would see.
+if(CMAKE_HOST_APPLE)
+    foreach(library IN LISTS scan_libraries)
+        set(binary "${QT_DEPLOY_PREFIX}/${library}")
+        get_filename_component(loader_dir "${binary}" DIRECTORY)
+        execute_process(COMMAND otool -L "${binary}" OUTPUT_VARIABLE dependencies COMMAND_ERROR_IS_FATAL ANY)
+        string(REGEX MATCHALL "@loader_path/[^ \t\n(]+" relative "${dependencies}")
+        foreach(dependency IN LISTS relative)
+            string(REPLACE "@loader_path" "${loader_dir}" path "${dependency}")
+            if(NOT EXISTS "${path}")
+                message(FATAL_ERROR "${library} needs ${dependency}, which is not in the bundle (${path})")
+            endif()
+        endforeach()
+    endforeach()
+endif()
 
 # The deploy tools copy every position plugin; the application uses no
 # position source, and the NMEA one links Qt Serial Port, which is not
