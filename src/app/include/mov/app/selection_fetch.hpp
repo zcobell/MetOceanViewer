@@ -37,10 +37,16 @@ using RawSeries = std::variant<fetch::Fetched<providers::CoopsValue>,
 
 // ---- What a selection's fetch ends in (docs/gui-design.md §4.3) ----
 
-/// Nothing to fetch: nothing is selected, or a project station (its series
-/// are in memory).
+/// Nothing to fetch: nothing is selected.
 struct Idle {
   friend constexpr bool operator==(Idle, Idle) = default;
+};
+
+/// A project station: nothing is fetched; its series are in memory, read
+/// from its file (Details shows them from its layer).
+struct InMemory {
+  view::ProjectStationRef station;
+  friend constexpr bool operator==(const InMemory&, const InMemory&) = default;
 };
 
 /// A CO-OPS station without menus (view::CoopsUnlisted says why): nothing
@@ -90,8 +96,8 @@ struct Cancelled {
   friend constexpr bool operator==(Cancelled, Cancelled) = default;
 };
 
-using FetchOutcome = std::variant<Idle, Unlisted, NotOffered, Fetched, Failed,
-                                  Stalled, Cancelled>;
+using FetchOutcome = std::variant<Idle, InMemory, Unlisted, NotOffered, Fetched,
+                                  Failed, Stalled, Cancelled>;
 
 /// Which fetch a signal belongs to: started, progressed and outcome of one
 /// fetch carry the same generation. Each stop moves generation() on, so

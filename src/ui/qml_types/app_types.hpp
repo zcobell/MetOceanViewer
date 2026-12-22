@@ -29,6 +29,7 @@
 
 #include <QObject>
 
+#include "mov/app/add_data.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
@@ -41,6 +42,7 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/saved_stations.hpp"
@@ -262,6 +264,32 @@ struct UsgsKeySettingForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::UsgsKeySetting)
   QML_NAMED_ELEMENT(UsgsKeySetting)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The project layers (AppState::projectLayers): the Data panel's rows and
+/// the map's project source.
+struct ProjectLayerListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::ProjectLayerListModel)
+  QML_NAMED_ELEMENT(ProjectLayerListModel)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Add data (AppState::addData): the drop overlay, the dialog and the
+/// file chooser.
+struct AddDataForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::AddData)
+  QML_NAMED_ELEMENT(AddData)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// Add data's files, with AddFileListModel.Status.
+struct AddFileListModelForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::AddFileListModel)
+  QML_NAMED_ELEMENT(AddFileListModel)
   QML_UNCREATABLE("Created by the composition")
 };
 

@@ -20,10 +20,14 @@ import MetOceanViewer.Design
 // (each sits above the basemap's labels), then the layers' filters. The
 // circle layers are view's catalog layer table bottom to top, so the one
 // drawn on top is the one pick tries first (test_station_map_style.cpp
-// checks the order). G13's project layers go below coops-predictions
-// (project_layer_rank). Above every station layer, the hover ring, then
-// the selection ring (§5.5): each a circle layer over a one-feature source
-// that MapMarks gives.
+// checks the order). The project layers' one circle layer goes above
+// every catalog layer (project_layer_rank, decision 108): one source of
+// every layer's stations, each feature marked with its layer's property,
+// so a layer added or removed changes the data, not the style's
+// parameters. Above every station layer, the hover ring, then the
+// selection ring (§5.5): each a circle layer over a one-feature source
+// that MapMarks gives. A layer's color and glyph are its provider's row of
+// Tokens.sourceStyles (StationStyle.sourceToken).
 //
 // The layers' objectNames are for the bench (bench_map_layers.cpp).
 Style {
@@ -33,6 +37,8 @@ Style {
     required property MapSettings mapSettings
     // The hovered and selected stations' ring sources.
     required property MapMarks mapMarks
+    // The project layers: one source, one circle layer (G13).
+    required property ProjectLayerListModel projectLayers
     // The screen's, for the sprites: each is drawn at it, and shown at
     // 1 / the ratio it was drawn at (StationStyle.glyphLayout).
     required property real devicePixelRatio
@@ -45,6 +51,10 @@ Style {
 
     function features(geojson: string): string {
         return geojson.length > 0 ? geojson : root.emptyFeatures;
+    }
+    // The style of the provider `layer` (StationStyle.Layer) draws.
+    function sourceStyle(layer: int): var {
+        return Tokens.sourceStyle(expressions.sourceToken(layer), 0);
     }
 
     StationStyle {
@@ -70,7 +80,7 @@ Style {
         id: coopsGlyph
 
         layer: StationStyle.CoopsGauges
-        glyph: Icons.waves
+        glyph: root.sourceStyle(StationStyle.CoopsGauges).glyph
         devicePixelRatio: root.devicePixelRatio
         directory: root.mapSettings.spriteDirectory
     }
@@ -78,7 +88,7 @@ Style {
         id: usgsGlyph
 
         layer: StationStyle.Usgs
-        glyph: Icons.water_drop
+        glyph: root.sourceStyle(StationStyle.Usgs).glyph
         devicePixelRatio: root.devicePixelRatio
         directory: root.mapSettings.spriteDirectory
     }
@@ -86,7 +96,7 @@ Style {
         id: ndbcGlyph
 
         layer: StationStyle.Ndbc
-        glyph: Icons.sailing
+        glyph: root.sourceStyle(StationStyle.Ndbc).glyph
         devicePixelRatio: root.devicePixelRatio
         directory: root.mapSettings.spriteDirectory
     }
@@ -107,6 +117,12 @@ Style {
         styleId: expressions.sourceId(StationStyle.Ndbc)
         type: "geojson"
         property string data: root.features(root.stationLayers.ndbcGeoJson)
+    }
+
+    SourceParameter {
+        styleId: expressions.projectSourceId()
+        type: "geojson"
+        property string data: root.features(root.projectLayers.geoJson)
     }
 
     SourceParameter {
@@ -143,7 +159,7 @@ Style {
         type: "circle"
         property string source: expressions.sourceId(StationStyle.CoopsPredictions)
         layout: expressions.circleLayout(StationStyle.CoopsPredictions, root.shown)
-        paint: expressions.circlePaint(StationStyle.CoopsPredictions, Tokens.coops, Tokens.markerStroke)
+        paint: expressions.circlePaint(StationStyle.CoopsPredictions, root.sourceStyle(StationStyle.CoopsPredictions).color, Tokens.markerStroke)
     }
     LayerParameter {
         objectName: expressions.layerId(StationStyle.Usgs)
@@ -151,7 +167,7 @@ Style {
         type: "circle"
         property string source: expressions.sourceId(StationStyle.Usgs)
         layout: expressions.circleLayout(StationStyle.Usgs, root.shown)
-        paint: expressions.circlePaint(StationStyle.Usgs, Tokens.usgs, Tokens.markerStroke)
+        paint: expressions.circlePaint(StationStyle.Usgs, root.sourceStyle(StationStyle.Usgs).color, Tokens.markerStroke)
     }
     LayerParameter {
         objectName: expressions.glyphLayerId(StationStyle.Usgs)
@@ -168,7 +184,7 @@ Style {
         type: "circle"
         property string source: expressions.sourceId(StationStyle.Ndbc)
         layout: expressions.circleLayout(StationStyle.Ndbc, root.shown)
-        paint: expressions.circlePaint(StationStyle.Ndbc, Tokens.ndbc, Tokens.markerStroke)
+        paint: expressions.circlePaint(StationStyle.Ndbc, root.sourceStyle(StationStyle.Ndbc).color, Tokens.markerStroke)
     }
     LayerParameter {
         objectName: expressions.glyphLayerId(StationStyle.Ndbc)
@@ -185,7 +201,7 @@ Style {
         type: "circle"
         property string source: expressions.sourceId(StationStyle.CoopsGauges)
         layout: expressions.circleLayout(StationStyle.CoopsGauges, root.shown)
-        paint: expressions.circlePaint(StationStyle.CoopsGauges, Tokens.coops, Tokens.markerStroke)
+        paint: expressions.circlePaint(StationStyle.CoopsGauges, root.sourceStyle(StationStyle.CoopsGauges).color, Tokens.markerStroke)
     }
     LayerParameter {
         objectName: expressions.glyphLayerId(StationStyle.CoopsGauges)
@@ -195,6 +211,18 @@ Style {
         property real minzoom: expressions.glyphMinZoom
         layout: expressions.glyphLayout(StationStyle.CoopsGauges, root.shown, coopsGlyph.pathDevicePixelRatio)
         paint: expressions.glyphPaint()
+    }
+
+    // The project layers, above every catalog layer (project_layer_rank,
+    // decision 108): each layer's ring in its palette color, the hidden
+    // ones filtered out.
+    LayerParameter {
+        objectName: expressions.projectLayerId()
+        styleId: expressions.projectLayerId()
+        type: "circle"
+        property string source: expressions.projectSourceId()
+        layout: expressions.projectLayout(root.projectLayers.mapLayers)
+        paint: expressions.projectPaint(root.projectLayers.mapLayers, Tokens.projectPalette, Tokens.sourceFallback)
     }
 
     LayerParameter {
@@ -213,6 +241,11 @@ Style {
     }
 
     // ---- filters: the shown types (StationLayers.shownTypes) ---------------
+
+    FilterParameter {
+        styleId: expressions.projectLayerId()
+        expression: expressions.projectFilter(root.projectLayers.mapLayers)
+    }
 
     FilterParameter {
         styleId: expressions.layerId(StationStyle.CoopsPredictions)

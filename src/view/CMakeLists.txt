@@ -12,12 +12,14 @@ mov_add_module(
     SOURCES
         camera_position.cpp
         camera_view.cpp
+        add_data.cpp
         coops_choice.cpp
         display.cpp
         in_view.cpp
         map_description.cpp
         pick.cpp
         project_payload.cpp
+        project_summary.cpp
         query_state.cpp
         saved_station.cpp
         search.cpp

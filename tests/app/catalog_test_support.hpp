@@ -25,6 +25,7 @@
 #include "fake_tile_cache_clearer.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_refresher.hpp"
+#include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/secret_store.hpp"
@@ -206,7 +207,8 @@ struct AppStateRig {
             .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
             .usgs_key_step = std::move(key_step),
             .update_check = update_check,
-            .secrets = secrets})} {}
+            .secrets = secrets,
+            .netcdf = netcdf})} {}
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;
@@ -226,6 +228,7 @@ struct AppStateRig {
   mov::app::SettingsStore settings{mov::view::UserSettings{}};
   const mov::app::SettingsWriter writer{settings, time, dir / "settings.ini",
                                         mov::view::UserSettings{}};
+  mov::app::NetcdfQueue netcdf;
   /// Reset it to destroy the view-models before the Network.
   std::unique_ptr<mov::app::AppState> state;
 };

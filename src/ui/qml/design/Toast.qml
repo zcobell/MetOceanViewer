@@ -8,7 +8,8 @@ import QtQuick.Templates as T
 
 // A toast (docs/gui-design.md §4.6, §6.4): a pill with the kind's icon,
 // the title, the body, a button per action, a Details button when there
-// are details, and a Close button.
+// are details, and a Close button; under them, for work under way, its
+// progress.
 //
 //     Toast {
 //         kind: Toast.Error
@@ -55,6 +56,9 @@ T.Control {
     property bool expanded: false
     // The widest the toast may be; unbounded unless its owner caps it.
     property real maximumWidth: Number.POSITIVE_INFINITY
+    // The fraction done, 0 to 1, of the work the toast is about, shown as
+    // a bar; undefined for a toast about no work under way.
+    property var progress: undefined
 
     signal actionRequested(int index)
     signal dismissRequested
@@ -211,6 +215,24 @@ T.Control {
                     text: qsTr("Close")
                     onClicked: control.dismissRequested()
                 }
+            }
+        }
+
+        Item {
+            objectName: "progressRow"
+            visible: typeof control.progress === "number"
+            width: line.width
+            implicitHeight: progressBar.implicitHeight + Tokens.space2
+
+            ProgressBar {
+                id: progressBar
+
+                objectName: "toastProgress"
+                // Under the title, past the icon.
+                x: kindIcon.width + line.spacing
+                width: parent.width - x - Tokens.space2
+                value: typeof control.progress === "number" ? control.progress : 0
+                label: control.title
             }
         }
 

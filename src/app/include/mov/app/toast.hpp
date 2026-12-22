@@ -12,6 +12,7 @@
 #include <QString>
 #include <QtCore/QtTypes>
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -79,6 +80,14 @@ struct ToastOrigin {
   std::vector<ToastAction> actions;
 };
 
+/// How far the work a toast is about has come: `done` of `total` (a total
+/// of 0 is not started).
+struct ToastProgress {
+  std::size_t done;
+  std::size_t total;
+  friend constexpr bool operator==(ToastProgress, ToastProgress) = default;
+};
+
 /// One notification.
 struct Toast {
   Q_GADGET
@@ -96,6 +105,10 @@ struct Toast {
   /// toasts); a toast with an origin may have no actions and still be
   /// withdrawn.
   std::optional<ToastOrigin> origin;
+  /// Work under way, with a bar: the toast stays until its source updates
+  /// it (NotificationListModel::update) or withdraws it. None for the
+  /// rest.
+  std::optional<ToastProgress> progress = std::nullopt;
 };
 
 }  // namespace mov::app

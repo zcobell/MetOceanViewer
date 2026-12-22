@@ -123,6 +123,7 @@ mov_add_test(
         test_menu.cpp
         test_modal_host.cpp
         test_picker_field.cpp
+        test_progress_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
         test_text_field.cpp
@@ -130,6 +131,7 @@ mov_add_test(
         test_toast_area.cpp
         test_shell.cpp
         test_shell_commands.cpp
+        test_add_data_drop.cpp
         test_settings_dialog.cpp
         test_toggle.cpp
         test_tool_tip.cpp
@@ -168,8 +170,8 @@ if(WIN32)
 endif()
 
 # Label gui: rendering, the screenshot for humans, and the Qt Graphs facts
-# the chart rests on (test_graphs_facts.cpp, in the QML harness: hence the
-# test QML module and Qt6::GuiPrivate). bench_catalog_refresh.cpp,
+# the chart rests on (test_graphs_facts.cpp, in the QML harness, with the
+# test QML module's probes). bench_catalog_refresh.cpp,
 # bench_map_layers.cpp and test_graphs_facts.cpp's "[benchmark]" cases are
 # hidden benchmarks ("[.][benchmark]"), run by name.
 mov_add_test(

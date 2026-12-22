@@ -167,11 +167,12 @@ TEST_CASE("pick: the higher layer of the table with a hit wins",
   const Screen screen{mov::test::view::mercator(0.25, 0.4), scale};
   const auto buoys_payload = payload({ndbc("41001", screen.location(4, 0))});
   const auto files = project(1, {screen.location(1, 0)});
-  // Both discs hold the pointer and the project center is nearer, but NDBC
-  // is drawn above project stations: it wins, whatever the list order.
-  const std::array layers{project_layer(files), ndbc_layer(buoys_payload)};
-  CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
-                           view::pick_tolerance)) == "41001");
+  // Both discs hold the pointer and the buoy's center is nearer, but
+  // project stations are drawn above the catalogs (decision 108): the
+  // project station wins, whatever the list order.
+  const std::array layers{ndbc_layer(buoys_payload), project_layer(files)};
+  CHECK(name_of(view::pick(layers, screen.point(3, 0), scale,
+                           view::pick_tolerance)) == "project 1/0");
 }
 
 TEST_CASE("pick: project layers stack in the order given", "[view][pick]") {
@@ -218,19 +219,20 @@ TEST_CASE("pick: the marker sets the disc", "[view][pick]") {
                                .caps = harmonic}});
   REQUIRE(c.has_value());
   const auto coops = view::build_station_payload(*c).payload;
-  const auto files = project(1, {screen.location(-5, 0)});
+  const auto files = project(1, {screen.location(-3, 0)});
   const std::array layers{
       PickLayer{CatalogPickLayer{.payload = coops,
                                  .shown = core::TypeSet{ST::coops_predictions},
                                  .layer = CatalogLayer::coops_predictions}},
       project_layer(files)};
-  // The prediction ring (4 px) is drawn above the project square but
-  // misses at 4.5 px; the square's inscribed disc (5.5 px) holds the
-  // pointer at 5 px, so it wins.
-  CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
-                           view::pick_tolerance)) == "project 1/0");
-  // At 3.5 px both hold it, and the ring is on top.
+  // The project ring (5.5 px) is drawn above the prediction ring (4 px):
+  // where both discs hold the pointer (3.5 px from the prediction, 4 px
+  // from the project station), the project station wins.
   CHECK(name_of(view::pick(layers, screen.point(1, 0), scale,
+                           view::pick_tolerance)) == "project 1/0");
+  // Where only the prediction's disc holds it (0.5 px; 7 px from the
+  // project station), the prediction wins.
+  CHECK(name_of(view::pick(layers, screen.point(4, 0), scale,
                            view::pick_tolerance)) == "8720001");
 }
 
@@ -267,20 +269,21 @@ TEST_CASE("pick ties", "[view][pick]") {
   SECTION("by the tolerance, the higher layer") {
     const auto p = payload({ndbc("41001", at)});
     const auto files = project(1, {at});
-    const std::array layers{project_layer(files), ndbc_layer(p)};
+    // The project layers are drawn over the catalogs (decision 108).
+    const std::array layers{ndbc_layer(p), project_layer(files)};
     CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
-                             view::pick_tolerance)) == "41001");
+                             view::pick_tolerance)) == "project 1/0");
     const auto more = project(2, {at});
     const std::array projects{project_layer(more), project_layer(files)};
     CHECK(name_of(view::pick(projects, screen.point(0, 0), scale,
                              view::pick_tolerance)) == "project 2/0");
   }
   SECTION("by the tolerance, a nearer center in a lower layer") {
-    const auto p = payload({ndbc("41001", screen.location(7, 0))});
-    const auto files = project(1, {screen.location(-6, 0)});
+    const auto p = payload({ndbc("41001", screen.location(6, 0))});
+    const auto files = project(1, {screen.location(-7, 0)});
     const std::array layers{ndbc_layer(p), project_layer(files)};
     CHECK(name_of(view::pick(layers, screen.point(0, 0), scale,
-                             view::pick_tolerance)) == "project 1/0");
+                             view::pick_tolerance)) == "41001");
   }
 }
 

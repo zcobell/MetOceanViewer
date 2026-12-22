@@ -63,6 +63,7 @@ qt_add_qml_module(
         ModalHost.qml
         NumberLabel.qml
         PickerField.qml
+        ProgressBar.qml
         Rail.qml
         RailTab.qml
         RaisedSurface.qml

@@ -265,8 +265,8 @@ EditedRequest edited_request(const RequestState& request, core::Time now) {
   return std::visit(
       core::Overloaded{
           [](const NoStation&) -> EditedRequest { return NothingToFetch{}; },
-          [](const ProjectStation&) -> EditedRequest {
-            return NothingToFetch{};
+          [](const ProjectStation& p) -> EditedRequest {
+            return InMemory{.station = p.ref};
           },
           [](const CoopsUnlisted& unlisted) -> EditedRequest {
             return unlisted;
