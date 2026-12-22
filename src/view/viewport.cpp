@@ -5,10 +5,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 
-#include "mov/core/detail/numeric.hpp"
 #include "mov/core/finite.hpp"
 #include "mov/core/time.hpp"
 
@@ -41,10 +41,10 @@ constexpr Duration one_ms{1};
 [[nodiscard]] Duration to_duration(double ms) noexcept {
   constexpr double limit = 0x1.0p60;
   constexpr Duration::rep saturated = Duration::rep{1} << 60;
-  if (not(core::detail::magnitude(ms) < limit)) {
+  if (not(std::abs(ms) < limit)) {
     return Duration{ms < 0.0 ? -saturated : saturated};
   }
-  return Duration{core::detail::round_half_away(ms)};
+  return Duration{static_cast<Duration::rep>(std::llround(ms))};
 }
 
 // The span within +-max_abs_time_ms; a span wholly beyond one limit
@@ -135,7 +135,7 @@ Viewport Viewport::clamped_into(
 
 Time Viewport::time_at(double fraction) const noexcept {
   const double share =
-      core::detail::is_nan(fraction) ? 0.0 : std::clamp(fraction, 0.0, 1.0);
+      std::isnan(fraction) ? 0.0 : std::clamp(fraction, 0.0, 1.0);
   return window_.begin() + to_duration(share * as_double(width_of(window_)));
 }
 

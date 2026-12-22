@@ -11,7 +11,6 @@
 #include <limits>
 #include <optional>
 
-#include "mov/core/detail/numeric.hpp"
 #include "mov/core/finite.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/view/tick_space.hpp"
@@ -19,8 +18,6 @@
 namespace mov::view {
 
 namespace {
-
-using core::detail::magnitude;
 
 constexpr double largest = std::numeric_limits<double>::max();
 constexpr double lowest = std::numeric_limits<double>::lowest();
@@ -100,7 +97,7 @@ double finite_or_limit(double v) noexcept {
 
 // The PlotRange invariant, over finite lo and hi.
 bool wide_enough(double lo, double hi) noexcept {
-  const double magnitude_of_range = std::max(magnitude(lo), magnitude(hi));
+  const double magnitude_of_range = std::max(std::abs(lo), std::abs(hi));
   // hi - lo is +inf from the lowest to the largest double: wide enough.
   return lo < hi and hi - lo > range_ulps * ulp(magnitude_of_range);
 }
@@ -138,7 +135,7 @@ std::optional<PlotRange> autoscale(
   // of magnitude (one at zero), at least 128 subnormal steps. That is more
   // than a tenth of |centre|, so the range holds [a, b] and is wide enough.
   const double centre = (a / 2.0) + (b / 2.0);
-  const double size = magnitude(centre);
+  const double size = std::abs(centre);
   const double order = size == 0.0 ? 1.0 : power_of_ten(decimal_exponent(size));
   const double half_width = std::max(order, 2.0 * range_ulps * denorm_min);
   return PlotRange{finite_or_limit(centre - half_width),
@@ -177,7 +174,7 @@ struct Multiples {
 // real inputs far inside.
 std::int64_t saturated_index(double integral) noexcept {
   constexpr double limit = 0x1.0p60;
-  if (not(magnitude(integral) < limit)) {
+  if (not(std::abs(integral) < limit)) {
     return integral < 0.0 ? -(std::int64_t{1} << 60) : std::int64_t{1} << 60;
   }
   return static_cast<std::int64_t>(integral);
@@ -200,7 +197,7 @@ Multiples multiples_inside(double lo, double hi, double step) noexcept {
 Step choose_step(PlotRange range, std::size_t intervals) noexcept {
   const double lo = range.min();
   const double hi = range.max();
-  const double size = std::max(magnitude(lo), magnitude(hi));
+  const double size = std::max(std::abs(lo), std::abs(hi));
   const double least = step_ulps * ulp(size);
   const auto allowed = static_cast<double>(std::max<std::size_t>(intervals, 1));
   // No step below width / allowed can meet the rule; halved, as the width
