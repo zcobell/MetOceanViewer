@@ -1143,26 +1143,60 @@ statuses; its options pane stays empty until Phase 6.
 - `app::AddData` follows each file through detection (`NetcdfQueue::detect`), its read
   (`read_station_netcdf` on the queue, `read_imeds` on the pool with an atomic stop) and its
   build (`build_project_layer` on the pool), with a stage counter so a cancelled stage's
-  result is dropped. A `QFutureWatcher` per stage reports its start (queued → detecting or
-  reading) and its end. Files added while the dialog is closed form a batch: it ends with a
-  toast when none needs the dialog (cancelled files need none), or opens the dialog as soon
-  as one does. Closing the dialog drops the files that ended. `AddFileListModel` holds the
-  rows.
+  result is dropped. A `QFutureWatcher` per stage reports its start (waiting → detecting or
+  reading) and its end. `AddFileListModel` holds the rows; a row's bar shows only while its
+  stage runs (`running`), not while it waits.
+- **Order.** Each file reserves its layer's id when it comes. A built layer waits ("Waiting
+  for the files before it") until every file before it has ended, so the layers' rows and
+  palette slots follow the order the files came, whatever order their reads end in.
+- **IMEDS reads are admitted** at most `AddData::text_read_limit()` at a time: half the
+  global pool's threads, at least 2. The others wait ("Waiting"), so a large drop leaves
+  threads for Details' display and the map's work; "Reading…" means the read runs.
+  Measured (`tests/app/bench_add_data.cpp`, hidden): Release build, dev container,
+  Xeon E5-2696 v4, 20 pool threads, so 10 reads at once. A 49-file drop of 20 stations ×
+  8,760 hourly values each was added in 254–292 ms (three runs); a project station's
+  display, asked for while the drop was read, reached the GUI thread in 0.9–1.5 ms,
+  against 0.9–1.1 ms idle.
+- **A file that does not respond.** netCDF-C cannot be interrupted, so a stage on the
+  netCDF queue has no hard timeout. One that has run 30 s (`AddData::not_responding`)
+  shows "Not responding"; its Cancel ends the row at once and stops waiting for it, but its
+  task runs on until netCDF returns. The files behind it on the queue say they wait for it.
+  At quit the queue's join (§3.4) still waits for that task: a file that never returns
+  holds the shutdown.
+- **Batches (D55, decision 110).** Files added while the dialog is closed form a batch. It
+  ends with a success toast when none needs the dialog (cancelled files need none), or
+  opens the dialog as soon as one does. A batch still under way after 1 s
+  (`AddData::progress_delay`) shows a toast, "Reading N files…", with its progress and
+  Cancel (the whole batch); that toast becomes the done toast in place
+  (`NotificationListModel::update`), or is withdrawn when the dialog opens. The dialog
+  tells AddData of its close as the close starts (`aboutToHide`: Done, Close, Escape), so a
+  file that ends during the exit transition is the silent batch's; the files that ended
+  go.
 - `app::ProjectLayerListModel` holds the layers: a `ProjectLayerData` (the table, the
-  payload, the search index and `view::ProjectSummary`) shared read-only, plus the palette
-  slot and the shown flag. It builds the map's one project source on the pool
-  (`view::project_source`) when a layer comes or goes.
+  payload with its GeoJSON features, the search index and `view::ProjectSummary`) shared
+  read-only, plus the palette slot and the shown flag. The map's one project source is
+  the layers' features joined (`view::project_source`, `io::join_feature_lists`), once per
+  event-loop turn however many layers came or went in it; the build made the features, so
+  the join cannot fail. `mapLayers` gives QML each layer's property, slot and shown flag,
+  keyed by `view::project_map_layer`.
 - `app::facts_of` (`mov/app/station_facts.hpp`) is the one place a `StationRef` becomes
-  what the UI shows of it: name, id, source token and label, type, palette slot and
-  position. MapMarks, StationSearch and Details use it; a source added later adds a branch
-  there and a row in `Tokens.sourceColors`.
-- A project station's Details come from memory: `SelectionFetch` ends with Idle (no
-  fetch), and Details displays a `ProjectSeries` (every column of the station) on the pool,
-  as it displays a fetch.
-- Entry points: the Add data command (Ctrl ⇧ O, the menus, the Data tab's button) and
-  the dialog's "Add more…" emit `Shell.addFilesRequested`; Main.qml opens a
-  `QtQuick.Dialogs` `FileDialog`. `AddDataDropArea` is the overlay's drop target and its
-  drag overlay; `AddDataDialog` is the list.
+  what the UI shows of it: name, id, source (a catalog provider or a project layer with
+  its palette slot), source token and label, type and position. MapMarks, StationSearch
+  and Details use it; a source added later adds a branch there and a row in
+  `Tokens.sourceStyles` (its color and glyph; test_tokens checks a row for each).
+- A project station's Details come from memory: `SelectionFetch` ends with
+  `InMemory{station}` (no fetch), and Details displays a `ProjectSeries` (every column of
+  the station) on the pool, as it displays a fetch. Its footer names the file. A removed
+  layer's station is let go (`Selection::forget_layer`).
+- Search (decision 109): the source filter is `view::SearchScope` (All, each catalog
+  provider, Projects; `view::search_scopes`). All includes the project layers' stations.
+- Entry points: the Add data command (Ctrl ⇧ O, the menus, the Data tab's footer button)
+  and the dialog's "Add more…" emit `Shell.addFilesRequested`; Main.qml opens a
+  `QtQuick.Dialogs` `FileDialog` (decision 107) whose name filters come from
+  `view::file_kind_table` (`AddData.nameFilters`). Where the platform has no file dialog,
+  Qt's own (`QtQuick.Dialogs.quickimpl`) is shown: the package deploys it, and
+  `--self-test` compiles it. `AddDataDropArea` is the overlay's drop target and its drag
+  overlay; `AddDataDialog` is the list.
 
 ### 4.10 Settings
 
@@ -1675,9 +1709,9 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
   expression from `view`'s tables (`css()`, `layer_filter`, the circle and glyph layouts and
   paints) and gives every style id (`style_ids`: layer, source, image, sprite name), and
   `GlyphSprite` draws the sprites (§5.5). Which part of a marker's look is `view`'s, the
-  glue's and the QML's is written in `station_style.hpp`; the provider → color and icon
-  table is in `StationMapStyle.qml` until G7b or the Data tab needs it too, when it moves
-  to the Design module. `StationMapStyle.qml` is the
+  glue's and the QML's is written in `station_style.hpp`; the source → color and icon
+  table is `Tokens.sourceStyles` in the Design module (G13), which `StationMapStyle.qml`
+  reads through `StationStyle.sourceToken`. `StationMapStyle.qml` is the
   `MapLibre.style` of the `MapView`: the three `SourceParameter`s bound to `StationLayers`'
   GeoJSON (an empty FeatureCollection until a layer is installed, because the plugin never
   re-adds a layer whose source was missing), the images, the layers in the order above and
@@ -1699,8 +1733,10 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
   They start at zoom 9 (D99): at zoom 8 the marker is 10 px across and a glyph does not
   fit in it. The glyph layers filter like their circles.
 - **Project layers (G13):** a ring in the layer's palette color (`Tokens.projectPalette`),
-  no fill, at the `project` radii, below every catalog layer. A hidden layer is filtered
-  out. Hover and selection came with G7b (§5.5).
+  no fill, at the `project` radii, above every catalog layer (decision 108: a user's own
+  stations are never hidden under a catalog's; pick tries them first). Each color has
+  3:1 on its theme's basemap (test_tokens). A hidden layer is filtered out. Hover and
+  selection came with G7b (§5.5).
 
 **Measured (G7a).** `tests/ui/bench_map_layers.cpp`, a hidden benchmark: the main window
 with the bundled catalogs and local one-color basemaps. Host: dev container, Release build
@@ -2207,6 +2243,7 @@ controls not restyled.
 | | `Chip` | `T.AbstractButton` | `CheckBox` or `Button` |
 | | `ToolTip` | `T.ToolTip` | `ToolTip` |
 | | `Card` (solid) | `T.Pane` | `Pane` |
+| | `ProgressBar` (determinate, indeterminate; G13) | `T.ProgressBar` | `ProgressBar` |
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
@@ -2613,9 +2650,11 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
 - **Theme.** The theme button sets Light or Dark explicitly; System returns with Settings
   (G12).
 - **Rail and panel: a drawer (D104; as built in G13a).** One `Card` (`drawer`) holds the
-  rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel and a
+  rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel, a
   default content slot of pages, which `Shell.qml` declares, `DataPanel` and `QueryPanel`,
-  in the rail's order). The card grows out of the rail when the panel opens; a divider
+  in the rail's order, and `footers`, one per page in the same order, pinned under the
+  scrolling page: the Data tab's is the Add data button). A page taller than the panel
+  scrolls, with a scroll indicator in a strip kept clear at its right. The card grows out of the rail when the panel opens; a divider
   between the rail and the panel is broken at the current tab, and the tab's tint
   (`drawerJoin`) is drawn as one shape from the tab's left edge to the panel, rounded on
   the tab's side, so the tab and the panel read as one surface. The joined tab
@@ -3110,7 +3149,8 @@ Follow-ups from G10c's review, no decision needed:
    `Ready` display from `Details` instead.
 9. **Provider colors and glyphs written twice.** `DetailsFrame` copies `ProviderRow`'s
    provider → color switch and adds a provider → glyph ternary. Add
-   `Tokens.providerColor(token)` and a glyph sibling, and use them in both.
+   `Tokens.providerColor(token)` and a glyph sibling, and use them in both. *Done in G13:*
+   `Tokens.sourceStyle(token, slot)` gives both, from `Tokens.sourceStyles`.
 10. **The header, computed per getter.** `Details::header()` depends only on `Selection`
     and `StationLayers`, yet six getters recompute it (a catalog find and a type scan) on
     each `headerChanged`. Cache one `Header` when the signal fires, or extract a
@@ -3158,7 +3198,8 @@ Follow-ups from G11's review, no decision needed:
     0 means every provider and n means `network_table[n - 1]`; `SearchPanel.qml` writes four
     `MenuRow`s by hand, and `indexes_of` lists the providers by hand too. Generate the menu
     from `providerNames`, and hold the filter as `optional<network index>`, converted once at
-    the QML edge.
+    the QML edge. *Done in G13 (decision 109):* `view::SearchScope`, the menu made from
+    `scopeNames`.
 19. **"Folded by the caller" is not enforced.** `view::search` and `view::SearchEntry` take
     plain strings that must already be folded (`app::fold_for_search`); an unfolded query
     matches nothing. A `FoldedText` type made only by the fold would make the contract a

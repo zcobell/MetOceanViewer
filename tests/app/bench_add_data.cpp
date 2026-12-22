@@ -10,7 +10,9 @@
 //   mov_app_tests "[benchmark][add_data]"
 
 #include <QFuture>
+#include <QFutureWatcher>
 #include <QList>
+#include <QObject>
 #include <QString>
 #include <QThreadPool>
 #include <QTimeZone>
@@ -82,8 +84,15 @@ void write_imeds(const std::filesystem::path& path, int seed) {
                    QTimeZone::utc())
             .derived.series.size();
       });
-  REQUIRE(mov::test::drive_until([&] { return shown.isFinished(); }, 120s));
-  return Clock::now() - asked;
+  // Stamped when the result reaches this thread's loop, not when the
+  // drive's 10 ms check sees it.
+  std::optional<Clock::time_point> arrived;
+  QFutureWatcher<std::size_t> watcher;
+  QObject::connect(&watcher, &QFutureWatcherBase::finished, &watcher,
+                   [&arrived] { arrived = Clock::now(); });
+  watcher.setFuture(shown);
+  REQUIRE(mov::test::drive_until([&] { return arrived.has_value(); }, 120s));
+  return *arrived - asked;
 }
 
 [[nodiscard]] double ms(Clock::duration d) {
