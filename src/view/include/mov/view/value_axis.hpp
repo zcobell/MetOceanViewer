@@ -132,7 +132,8 @@ class ValueTicks;
 /// which `(ceil(max / step) - floor(min / step)) * min_spacing <= extent`
 /// and that is at least 4 ulps of max(|min|, |max|), so no two ticks
 /// coincide ([5e15, 5e15 + 100] gets a step of 5, not 0.2). Where the rule
-/// is met, adjacent ticks are at least min_spacing apart on screen.
+/// is met, adjacent ticks are at least min_spacing apart on screen, less
+/// the rounding of each tick to a double (two ulps of the magnitude).
 ///
 /// When no step meets the rule (a pane too short for two labels), the step
 /// is the first one wider than the range's magnitude: at most one tick (at

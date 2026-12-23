@@ -677,7 +677,11 @@ only at the QML edge.
   - the step is the smallest of 1, 2, 2.5, 5 × 10^k of at least 4 ulps with
     `(ceil(max/s) − floor(min/s)) × min_spacing ≤ extent`, found by multiplying powers of ten
     (no `log10`) and searched linearly: the rule is not monotone in the step. Where the rule
-    is met, adjacent ticks are at least `min_spacing` apart on screen;
+    is met, adjacent ticks are at least `min_spacing` apart on screen, less the rounding of
+    each tick to a double: two ulps of the range's magnitude, which is 8 % of a gap only for
+    steps of a dozen ulps (a near-flat range at −1e308). `tick_intervals` is the exact
+    floor of extent / spacing, computed in integers: the rounded quotient can count an
+    interval that does not fit, by one at ordinary lengths and by hundreds at subnormal ones;
   - no step meets it in a pane too short for two labels: then the first step past the
     range's magnitude, at most one tick (three at ±1e308). When the rule's step has no
     multiple in the range but there is room for one label (`tick_intervals ≥ 1`), the step is

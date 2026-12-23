@@ -42,6 +42,22 @@ TEST_CASE("tick intervals are capped", "[view][value_axis]") {
   STATIC_REQUIRE(intervals(denorm_min, largest) == 0);
 }
 
+TEST_CASE("tick intervals are the exact floor", "[view][value_axis]") {
+  // The rounded quotient of these is 606.0; the exact one is just below.
+  STATIC_REQUIRE(intervals(0x1.26b560ef9f98ep+10, 0x1.f1fd42a34571ep+0) == 605);
+  STATIC_REQUIRE(intervals(0x1.20a4e9b9affb2p+11, 0x1.7ce42c80e838fp+4) == 96);
+  // Subnormal lengths (fuzz_value_ticks found these): 2766 / 3 is 922, but
+  // 2766 / 1000 rounds to 3 units, which once counted as room for 1000.
+  STATIC_REQUIRE(intervals(2766 * denorm_min, 3 * denorm_min) == 922);
+  STATIC_REQUIRE(intervals(3 * denorm_min, 2 * denorm_min) == 1);
+  STATIC_REQUIRE(intervals(denorm_min, denorm_min) == 1);
+  STATIC_REQUIRE(intervals(1.0, denorm_min) == view::max_tick_intervals);
+  STATIC_REQUIRE(intervals(denorm_min, 1.0) == 0);
+  STATIC_REQUIRE(intervals(largest, largest) == 1);
+  STATIC_REQUIRE(intervals(largest, largest / 1000.0) == 1000);
+  STATIC_REQUIRE(intervals(largest, largest / 999.5) == 999);
+}
+
 TEST_CASE("no room gives no intervals", "[view][value_axis]") {
   // Before a label is measured, and for any input that is not a length.
   STATIC_REQUIRE(intervals(0.0, 20.0) == 0);

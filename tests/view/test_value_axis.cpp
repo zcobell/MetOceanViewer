@@ -101,6 +101,28 @@ bool is_ladder_step(double step) {
       [m](double c) { return std::abs(m - c) <= 1e-9 * c; });
 }
 
+// Whether adjacent ticks are at least min_spacing_px apart on screen,
+// compared as fractions of the axis: those stay normal doubles where a
+// subnormal extent would round pixel positions to whole units. A tick is
+// its multiple of the step rounded to a double, and the rule's quotients
+// max / step and min / step are rounded too, so a gap may fall short by
+// two ulps of the range's magnitude (8 % of a 12-ulp step near -1e308; a
+// few 1e-16 of a gap at ordinary magnitudes), plus fraction_of's own
+// rounding.
+bool gaps_leave_room(const view::PlotRange& r, view::TickSpace space,
+                     const std::vector<double>& values) {
+  const double room = space.min_spacing_px / space.extent_px;
+  const double size = std::max(std::abs(r.min()), std::abs(r.max()));
+  const double half_width = (r.max() / 2.0) - (r.min() / 2.0);
+  const double slack = (ulp_of(size) / half_width) +
+                       (8.0 * std::numeric_limits<double>::epsilon());
+  const auto at = values | std::views::transform(
+                               [&r](double v) { return r.fraction_of(v); });
+  return std::ranges::adjacent_find(at, [room, slack](double a, double b) {
+           return b - a < room - slack;
+         }) == at.end();
+}
+
 // Every documented property of value_ticks over a range and a space.
 void check_ticks(const view::PlotRange& range, view::TickSpace s) {
   const view::ValueTicks ticks = view::value_ticks(range, s);
@@ -128,12 +150,7 @@ void check_ticks(const view::PlotRange& range, view::TickSpace s) {
   // Where the spacing rule is met, adjacent ticks have their room on screen.
   if (intervals >= 1 and
       spanned(range, ticks.step()) <= static_cast<double>(intervals)) {
-    const auto px = values | std::views::transform([&](double v) {
-                      return range.fraction_of(v) * s.extent_px;
-                    });
-    CHECK(std::ranges::adjacent_find(px, [&s](double a, double b) {
-            return b - a < s.min_spacing_px * (1.0 - 1e-9);
-          }) == px.end());
+    CHECK(gaps_leave_room(range, s, values));
   }
   // No two labels read the same.
   const std::vector<std::string> labels = labels_of(ticks);
@@ -526,6 +543,36 @@ TEST_CASE("value_ticks show one tick where there is room for one label",
   CHECK(centred.step() == 5.0);
   CHECK(values_of(centred) == std::vector{5.0});
   check_ticks(five, one_label);
+}
+
+TEST_CASE("value_ticks leave room on a subnormal axis", "[view][value_axis]") {
+  // fuzz_value_ticks' crash: 2766 units of denorm_min with 3.5 units a
+  // label. tick_intervals once rounded this to 1000 intervals.
+  const view::TickSpace s{.extent_px = 2766 * denorm_min,
+                          .min_spacing_px = 2766 * denorm_min / 790.5};
+  REQUIRE(view::tick_intervals(s) == 922);
+  const view::ValueTicks ticks =
+      view::value_ticks(view::PlotRange::initial(), s);
+  CHECK(ticks.step() == 0.002);
+  check_ticks(view::PlotRange::initial(), s);
+}
+
+TEST_CASE("value_ticks a few ulps apart keep their room",
+          "[view][value_axis]") {
+  // fuzz_value_ticks: 2815 ulps near -1e308 with room for 255 labels. The
+  // step is 12.5 ulps, so rounding each tick to a double moves a gap by up
+  // to 8 % of a step; the spacing rule still leaves every gap its room
+  // less that rounding.
+  const auto range = view::autoscale(mov::core::ValueRange{
+      .min = -0x1.1ccf385ebc8a0p+1023, .max = -0x1.1ccf385ebbda1p+1023});
+  REQUIRE(range.has_value());
+  const view::TickSpace s{.extent_px = 0x1.e300014c8cb23p-429,
+                          .min_spacing_px = 0x1.e300014c8cb23p-429 / 255.5};
+  REQUIRE(view::tick_intervals(s) == 255);
+  const view::ValueTicks ticks =
+      view::value_ticks(range.value_or(view::PlotRange::initial()), s);
+  CHECK(ticks.step() < 16.0 * ulp_of(1e308));
+  check_ticks(range.value_or(view::PlotRange::initial()), s);
 }
 
 TEST_CASE("value_ticks meet the spacing rule when they can",

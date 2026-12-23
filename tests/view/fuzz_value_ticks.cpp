@@ -106,6 +106,28 @@ void check_notation(const view::ValueTicks& ticks) {
   require(digits_of(readout) >= digits_of(n));
 }
 
+// Whether adjacent ticks are at least min_spacing_px apart on screen,
+// compared as fractions of the axis: those stay normal doubles where a
+// subnormal extent would round pixel positions to whole units. A tick is
+// its multiple of the step rounded to a double, and the rule's quotients
+// max / step and min / step are rounded too, so a gap may fall short by
+// two ulps of the range's magnitude (8 % of a 12-ulp step near -1e308; a
+// few 1e-16 of a gap at ordinary magnitudes), plus fraction_of's own
+// rounding.
+bool gaps_leave_room(const view::PlotRange& r, view::TickSpace space,
+                     const std::vector<double>& values) {
+  const double room = space.min_spacing_px / space.extent_px;
+  const double size = std::max(std::abs(r.min()), std::abs(r.max()));
+  const double half_width = (r.max() / 2.0) - (r.min() / 2.0);
+  const double slack = (ulp_of(size) / half_width) +
+                       (8.0 * std::numeric_limits<double>::epsilon());
+  const auto at = values | std::views::transform(
+                               [&r](double v) { return r.fraction_of(v); });
+  return std::ranges::adjacent_find(at, [room, slack](double a, double b) {
+           return b - a < room - slack;
+         }) == at.end();
+}
+
 void check_ticks(const view::PlotRange& r, view::TickSpace space) {
   const view::ValueTicks ticks = view::value_ticks(r, space);
   const double step = ticks.step();
@@ -136,12 +158,7 @@ void check_ticks(const view::PlotRange& r, view::TickSpace space) {
   // Where the spacing rule is met, the labels have their room on screen.
   const double spanned = std::ceil(r.max() / step) - std::floor(r.min() / step);
   if (intervals >= 1 and spanned <= static_cast<double>(intervals)) {
-    const auto px = values | std::views::transform([&](double v) {
-                      return r.fraction_of(v) * space.extent_px;
-                    });
-    require(std::ranges::adjacent_find(px, [&](double a, double b) {
-              return b - a < space.min_spacing_px * (1.0 - 1e-9);
-            }) == px.end());
+    require(gaps_leave_room(r, space, values));
   }
 
   std::vector<std::string> labels =
