@@ -301,7 +301,7 @@ Item {
         QVariant::fromValue(static_cast<QObject*>(&model))}})));
   REQUIRE(harness.show());
   QQuickItem* const field = item_named(harness, "field");
-  QObject* const popup =
+  auto* const popup =
       field->findChild<QObject*>(QStringLiteral("menuFieldPopup"));
   REQUIRE(popup != nullptr);
   open_from_keyboard(harness, *field, *popup);

@@ -69,7 +69,8 @@ class Cursor {
       return std::nullopt;
     }
     int value = 0;
-    std::from_chars(rest_.data(), rest_.data() + digits, value);
+    const std::string_view number = rest_.substr(0, digits);
+    std::from_chars(number.data(), number.data() + number.size(), value);
     rest_.remove_prefix(digits);
     return value;
   }

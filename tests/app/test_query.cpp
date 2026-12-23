@@ -401,7 +401,7 @@ TEST_CASE("the range menu", "[app][query]") {
 TEST_CASE("the date fields and the calendar's days, in the display zone",
           "[app][query]") {
   // 2026-11-15 00:00 UTC is 2026-11-14 18:00 in Chicago.
-  Rig rig{{.zone = zone("America/Chicago")}};
+  const Rig rig{{.zone = zone("America/Chicago")}};
   const Query& q = rig.query;
   const QVariant evening = q.parseInstant(QStringLiteral("Nov 14, 2026 18:00"));
   REQUIRE(evening.isValid());

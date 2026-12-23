@@ -675,7 +675,7 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
         30s);
   };
   const auto open = [&window](const char* parent, const char* popup) {
-    QObject* const found =
+    auto* const found =
         named(window, parent)->findChild<QObject*>(QString::fromUtf8(popup));
     REQUIRE(found != nullptr);
     REQUIRE(QMetaObject::invokeMethod(found, "open"));

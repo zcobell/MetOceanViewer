@@ -333,11 +333,11 @@ QString Query::rangeText() const {
 }
 
 QString Query::rangeDescription() const {
-  const QString name = rangeNames().at(rangeIndex());
   const auto range = covered();
   if (not range) {
-    return name;
+    return rangeNames().at(rangeIndex());
   }
+  const QString name = rangeNames().at(rangeIndex());
   const QTimeZone zone = display_zone();
   const QDateTime end =
       QDateTime::fromMSecsSinceEpoch(ms_of(range->end()), zone);

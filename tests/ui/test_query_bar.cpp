@@ -468,7 +468,7 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
   rig.select_pensacola();
   REQUIRE(rig.settle());
   QQuickItem* const range = field(harness, "rangeField");
-  QObject* const popover =
+  auto* const popover =
       range->findChild<QObject*>(QStringLiteral("rangePopover"));
   REQUIRE(popover != nullptr);
   mov::test::open_from_keyboard(harness, *range, *popover);
@@ -553,7 +553,7 @@ TEST_CASE("The Range calendar of an NDBC buoy starts in 1970",
   load(harness, rig);
   rig.select_buoy();
   QQuickItem* const range = field(harness, "rangeField");
-  QObject* const popover =
+  auto* const popover =
       range->findChild<QObject*>(QStringLiteral("rangePopover"));
   REQUIRE(popover != nullptr);
   harness.click(*range);
@@ -578,8 +578,7 @@ TEST_CASE("The units quick menu edits the one setting",
   CHECK(name_of(*button) == QStringLiteral("Units and time zone"));
   CHECK(mov::test::accessible_description(*button) ==
         QStringLiteral("m above MLLW, UTC"));
-  QObject* const menu =
-      button->findChild<QObject*>(QStringLiteral("unitsMenu"));
+  auto* const menu = button->findChild<QObject*>(QStringLiteral("unitsMenu"));
   REQUIRE(menu != nullptr);
   mov::test::open_from_keyboard(harness, *button, *menu);
   const QString tree = harness.accessibility_tree();

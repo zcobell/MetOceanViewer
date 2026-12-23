@@ -55,9 +55,9 @@ TEST_CASE("what is not a time", "[view][civil_time]") {
     CHECK_FALSE(view::parse_civil_time(text).has_value());
   }
   // February 29th only in a leap year.
-  CHECK(view::parse_civil_time("2028-02-29").has_value());
-  CHECK(view::parse_civil_time("2028-02-29")->date ==
-        year{2028} / February / 29);
+  CHECK(view::parse_civil_time("2028-02-29").transform([](const auto& civil) {
+    return civil.date;
+  }) == std::optional{year{2028} / February / 29});
 }
 
 TEST_CASE("a time as a field shows it, and back", "[view][civil_time]") {
