@@ -39,7 +39,8 @@ namespace mov::app {
 /// - The signals, generation(), loading() and stale_dropped() are the
 ///   StationFetch's.
 ///
-/// Like its StationFetch, never destroyed from inside its own signals.
+/// Never destroyed from inside its own signals: they are its
+/// StationFetch's, which enforces the rule (the qFatal names StationFetch).
 ///
 /// GUI thread, the Network's: keep() checks it. Not registered for QML:
 /// Details (G10c) shows the outcome and calls cancel() and retry().

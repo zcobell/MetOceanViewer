@@ -139,8 +139,16 @@ struct SentRequest {
 /// Where a USGS site's series go when the series stage has them: the
 /// owner adopts them into the station's choice (SelectionFetch: Query::
 /// adopt) and returns the data request of the series chosen, made at
-/// `now` (the clock's when the stage ran). It runs synchronously in the
-/// stage, so nothing can come between the adoption and the data request.
+/// `now` (the clock's when the stage ran, read once by StationFetch, so
+/// sent().now is the instant the request was resolved at). It runs
+/// synchronously in the stage, so nothing can come between the adoption
+/// and the data request.
+///
+/// Contract: it adopts, so it never returns a SeriesFirst (if it does, the
+/// fetch ends Idle with a warning naming the site; asking again would
+/// loop), and it does not throw (an exception would be stored in a future
+/// nobody reads, and the fetch would end Stalled). It may stop, cancel or
+/// start the fetch; that ends the stage.
 using AdoptSeries = std::function<view::EditedRequest(
     const core::StationId<core::provider::Usgs>& station,
     core::usgs::SiteSeries series, core::Time now)>;
@@ -160,15 +168,24 @@ using AdoptSeries = std::function<view::EditedRequest(
 /// - The fetch in flight is one KeptChain (§3.4 rule 2): one cancel stops
 ///   whichever stage runs. Its stages are plain continuations on this
 ///   object; nothing crosses a pool stage.
-/// - stop() stops the fetch in flight without an outcome; cancel() stops
-///   it and ends it Cancelled. Both move to a new generation.
+/// - stop() stops the fetch in flight without an outcome and moves to a
+///   new generation; cancel() stops the fetch in flight and ends it
+///   Cancelled, and does nothing when nothing is loading.
+/// - **One outcome per generation**, and generations grow in the order of
+///   their started signals. Signals are synchronous, so a slot that calls
+///   start() from inside an emission makes the next generation's signals
+///   reach the later slots first: a listener among several drops a signal
+///   whose generation is below the last one it saw.
 /// - The stall timer (stall_timeout, from the TimerSource) restarts at
 ///   every progress change and at the USGS stage switch; when it fires the
 ///   fetch stops and ends Stalled. No deadline is set in the fetch's
 ///   options: the Network's per-exchange limits still apply.
 /// - A stage of an older generation drops its result and counts it
 ///   (stale_dropped, staleDropped). A cancelled chain never runs its
-///   stage, so the count stays 0 unless that rule breaks.
+///   stage, but a head that has already finished at keep() (a job that
+///   ends in its first steps, such as a plan of no units) runs its stage
+///   inside keep(), before pending_ holds the chain: a stop made from the
+///   progress told there drops that stage's result as stale.
 ///
 /// **Never destroyed from inside its own signals or its sink**: a stage
 /// goes on using the object after it emits or calls the sink. To drop a
@@ -176,9 +193,12 @@ using AdoptSeries = std::function<view::EditedRequest(
 /// stop() it at once and deleteLater() it: the deferred delete runs on a
 /// later turn of the event loop, after the stage has returned. The
 /// destructor checks the rule (qFatal); notifying() tells whether a
-/// signal or the sink of this object is running.
+/// signal or the sink of this object is running. A fetch waiting for its
+/// deferred delete still holds its sink, which captures its owner: make it
+/// a QObject child of that owner, or never start it again.
 ///
-/// GUI thread, the Network's: keep() checks it.
+/// GUI thread, the Network's: keep() checks it, and start(), stop() and
+/// cancel() assert it.
 class StationFetch : public QObject {
   Q_OBJECT
 
@@ -186,8 +206,8 @@ class StationFetch : public QObject {
   /// Without progress for this long a fetch ends Stalled (S8).
   static constexpr std::chrono::seconds stall_timeout{120};
 
-  /// The providers, `clock` and `timers` must outlive the object. `adopt`
-  /// is not empty (qFatal otherwise).
+  /// The providers and `clock` must outlive the object (a timer may
+  /// outlive its source). `adopt` is not empty (qFatal otherwise).
   StationFetch(FetchProviders providers, AdoptSeries adopt, const Clock& clock,
                TimerSource& timers, QObject* parent = nullptr);
   StationFetch(const StationFetch&) = delete;
@@ -204,10 +224,10 @@ class StationFetch : public QObject {
   /// Stops the fetch in flight, if one is, without an outcome, and moves
   /// to a new generation.
   void stop();
-  /// Stops the fetch in flight, if one is, and ends it Cancelled with the
-  /// generation it had; generation() then moves on. It ends Cancelled
-  /// also when nothing is loading: whether a cancel applies is the
-  /// owner's call (SelectionFetch cancels a restart due too).
+  /// Stops the fetch in flight and ends it Cancelled with the generation it
+  /// had; generation() then moves on. Nothing when nothing is loading: the
+  /// last generation has had its outcome (SelectionFetch ends a restart
+  /// due Cancelled itself).
   void cancel();
 
   [[nodiscard]] FetchGeneration generation() const noexcept {
@@ -215,7 +235,9 @@ class StationFetch : public QObject {
   }
   /// Between started and the outcome.
   [[nodiscard]] bool loading() const noexcept { return loading_; }
-  /// Stage results dropped because their generation was not current.
+  /// Stage results dropped because their generation was not current: 0
+  /// unless a stop was made from the progress told inside keep() (see the
+  /// class comment).
   [[nodiscard]] std::size_t stale_dropped() const noexcept {
     return stale_dropped_;
   }
@@ -236,9 +258,12 @@ class StationFetch : public QObject {
   /// from its own start.
   void progressed(mov::app::FetchGeneration generation,
                   mov::app::FetchStep step, mov::fetch::Progress progress);
-  /// What the fetch ended in, with the generation of its started (Idle,
-  /// InMemory, Unlisted and NotOffered have none, nor has a Cancelled when
-  /// nothing was loading). Not emitted when stop() or start() stops the fetch.
+  /// What the fetch ended in, once per generation, with the generation of
+  /// its started. Idle, InMemory, Unlisted and NotOffered made by start()
+  /// have no started; after a USGS series stage, the sink's request can end
+  /// NotOffered, Idle or InMemory with the series' started. Not emitted
+  /// when stop() or start() stops the fetch. It can be emitted inside
+  /// another of the object's emissions (class comment).
   void outcome(mov::app::FetchGeneration generation,
                const mov::app::FetchOutcome& outcome);
   /// A stage result of an older generation was dropped.
@@ -247,10 +272,14 @@ class StationFetch : public QObject {
  private:
   /// Counts the object's signals and sink calls running (notifying_).
   class Notifying;
+  /// Runs `f` (an emit or the sink call) counted in notifying_: every emit
+  /// and the sink call go through it.
+  template <class F>
+  decltype(auto) notify(F&& f);
 
-  /// Starts what `request` (made at `now`) asks for, or ends in its
-  /// outcome.
-  void dispatch(view::EditedRequest request, core::Time now);
+  /// Starts what `request` (made at `now`) asks for, as step `step` (2 of
+  /// 2 after the USGS series, else 1 of 1), or ends in its outcome.
+  void dispatch(view::EditedRequest request, core::Time now, FetchStep step);
   /// A USGS site's series as the series stage hands them to the sink: the
   /// id and the series as one value.
   struct FetchedSiteSeries {
@@ -285,7 +314,9 @@ class StationFetch : public QObject {
   providers::KeptChain pending_;
   FetchGeneration generation_;
   /// Counts keep_stage calls: a stage that ran inside keep() and started
-  /// the next one has already replaced pending_.
+  /// the next one has already replaced pending_, which keep_stage must
+  /// not overwrite with the finished chain (the inner fetch could then not
+  /// be cancelled).
   std::uint64_t stage_ = 0;
   bool loading_ = false;
   std::size_t stale_dropped_ = 0;

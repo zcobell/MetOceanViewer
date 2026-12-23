@@ -84,8 +84,9 @@ if(WIN32)
     )
 endif()
 
-# The hidden [stress] cases of one station's fetch (test_station_fetch.cpp):
-# fetches added, restarted and dropped at random, from their own signals too.
+# The hidden [stress] cases of one station's fetch (C11; test_station_fetch.cpp):
+# fetches added, restarted, cancelled and dropped at random, from their own
+# signals and sink too (MOV_STRESS_SEED=<n> replays a run's actions).
 #   ctest --preset dev-qt -R '^mov_app_station_fetch_stress$' --repeat until-fail:200
 add_test(NAME mov_app_station_fetch_stress COMMAND mov_app_tests "[stress][station_fetch]" --warn NoAssertions)
 set_tests_properties(

@@ -6,11 +6,15 @@
 // drive it: no Selection and no Query, a request state of the member's own
 // and a sink that adopts the USGS series with view::adopt_series. A fetch
 // per provider, the series stage and its sink, the outcomes that send
-// nothing, start/stop/cancel, the stall timer, two fetches side by side,
-// the rule that a fetch is never destroyed inside its own signals (a fetch
-// dropped from them is deleted later, safely), and hidden [stress] cases
-// (ctest mov_app_station_fetch_stress) that add, restart and drop fetches
-// at random points, from their own signals too.
+// nothing, start/stop/cancel and one outcome per generation, the stall
+// timer (across the USGS stage switch too), fetches side by side (one
+// request twice, as jobs and as cache hits), the stale drop a stop made
+// inside keep() leads to, the stage_ guard, the rule that a fetch is never
+// destroyed inside its own signals (a fetch dropped from them is deleted
+// later, safely), and hidden [stress] cases (ctest
+// mov_app_station_fetch_stress; MOV_STRESS_SEED replays the actions) that
+// add, restart, cancel and drop fetches at random points, from their own
+// signals and sink too.
 
 #include <QObject>
 #include <QString>
@@ -24,8 +28,10 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -39,6 +45,7 @@
 #include "mov/fetch/steps.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
+#include "mov/test/env.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/message_capture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -103,9 +110,10 @@ bool is_of(const view::StationRef& station, const mov::app::RawSeries& raw) {
 }
 
 /// What a StationFetch signalled, checked as it lands:
-/// - a fetch's progressed and outcome carry its started's generation (a
-///   Cancelled may carry a later one; Idle, Unlisted and NotOffered have no
-///   started);
+/// - one outcome per generation;
+/// - a fetch's progressed and its Fetched, Failed, Stalled or Cancelled
+///   carry its started's generation (Idle, InMemory, Unlisted and
+///   NotOffered may have no started);
 /// - progress never decreases within a step;
 /// - a Fetched is the series of `station`, the station last started;
 /// - each signal runs with notifying() true.
@@ -140,14 +148,14 @@ struct Record {
         &fetch, &StationFetch::outcome,
         [this, &fetch](FetchGeneration g, const FetchOutcome& o) {
           expect(fetch.notifying(), "outcome: not notifying");
+          expect(ended.insert(g.value).second,
+                 "outcome: a second one for its generation");
           const bool ended_a_fetch = std::holds_alternative<Fetched>(o) or
                                      std::holds_alternative<Failed>(o) or
-                                     std::holds_alternative<Stalled>(o);
+                                     std::holds_alternative<Stalled>(o) or
+                                     std::holds_alternative<Cancelled>(o);
           if (ended_a_fetch) {
             expect(started_generation == g, "outcome: not its started's");
-          } else if (std::holds_alternative<Cancelled>(o)) {
-            expect(not started_generation or g >= *started_generation,
-                   "Cancelled: an older fetch's");
           }
           if (const auto* f = std::get_if<Fetched>(&o)) {
             expect(station and is_of(*station, f->raw()),
@@ -177,6 +185,8 @@ struct Record {
   FetchGeneration progress_generation;
   std::vector<FetchOutcome> outcomes;
   FetchGeneration last_generation;
+  /// The generations that had their outcome.
+  std::set<std::uint64_t> ended;
   std::size_t stale = 0;
   std::vector<std::string> violations;
 };
@@ -249,6 +259,8 @@ class Member {
     state_.station = view::start_choice(station, rig_->catalog.get());
     station_ = station;
   }
+  /// The range the next start() asks.
+  void choose_range(core::QueryRange range) { state_.range = range; }
   /// Starts the state's request at the clock's now.
   void start() { start_at(rig_->time.now()); }
   void start_at(core::Time now) {
@@ -329,6 +341,15 @@ const fetch::Fetched<V>* fetched_value(const Record& record) {
   return f == nullptr ? nullptr : std::get_if<fetch::Fetched<V>>(&f->raw());
 }
 
+/// A range that ended 3 h before the clock's now: the providers cache only
+/// a range that ended at least 2 h before the Network's now (fresh data),
+/// so its fetch is a cache hit once fetched.
+[[nodiscard]] core::QueryRange settled_range() {
+  auto range = core::TimeRange::make(test_now() - 27h, test_now() - 3h);
+  REQUIRE(range.has_value());
+  return core::Between{.range = *range};
+}
+
 /// Runs the loop until `member`'s fetch is not loading.
 [[nodiscard]] bool settle(Member& member) {
   return mov::test::drive_until([&] { return not member.fetch().loading(); },
@@ -343,8 +364,11 @@ const fetch::Fetched<V>* fetched_value(const Record& record) {
 }
 
 /// Checks that no job, exchange or stale result is left, that each fetch
-/// dropped was destroyed, and that nothing broke a Record's rules.
-void check_clean(Rig& rig, const std::vector<Member*>& members) {
+/// dropped was destroyed, and that nothing broke a Record's rules. A stale
+/// drop is allowed only where `stale` says (a stop from the progress told
+/// inside keep(), StationFetch's class comment).
+void check_clean(Rig& rig, const std::vector<Member*>& members,
+                 std::size_t stale = 0) {
   CHECK(mov::test::drive_until(
       [&] {
         mov::test::flush_deferred_deletes();
@@ -352,9 +376,9 @@ void check_clean(Rig& rig, const std::vector<Member*>& members) {
       },
       10s));
   for (Member* member : members) {
-    CHECK(member->record().stale == 0);
+    CHECK(member->record().stale == stale);
     if (member->live()) {
-      CHECK(member->fetch().stale_dropped() == 0);
+      CHECK(member->fetch().stale_dropped() == stale);
       CHECK(not member->fetch().notifying());
     } else {
       CHECK(member->destroyed());
@@ -494,7 +518,8 @@ TEST_CASE("USGS: what the sink returns decides the second stage",
         rig.time.now());
     REQUIRE(mov::test::drive_until([&] { return not fetch.loading(); }, 30s));
     CHECK(record.last<Idle>() != nullptr);
-    CHECK(messages.any_contains("the USGS series were not adopted"));
+    CHECK(messages.any_contains(
+        "the USGS series of USGS-01646500 were not adopted"));
     CHECK(rig.sent() == 1);
     CHECK(
         mov::test::drive_until([&] { return Network::live_jobs() == 0; }, 10s));
@@ -630,18 +655,35 @@ TEST_CASE("stop() ends nothing; cancel() ends Cancelled",
   check_clean(rig, {&member});
 }
 
-TEST_CASE("cancel() with nothing loading still ends Cancelled",
+TEST_CASE("cancel() with nothing loading does nothing",
           "[app][station_fetch]") {
-  // Whether a cancel applies is the owner's call (SelectionFetch cancels a
-  // restart due before anything loads).
+  // One outcome per generation: the last one has had its own.
   Rig rig{answer};
-  Member member{rig, buoy()};
-  const FetchGeneration before = member.fetch().generation();
-  member.fetch().cancel();
-  REQUIRE(member.record().last<Cancelled>() != nullptr);
-  CHECK(member.record().last_generation == before);
-  CHECK(member.fetch().generation() > before);
-  CHECK(rig.sent() == 0);
+  Member member{rig, pensacola()};
+  SECTION("before any start") {
+    const FetchGeneration before = member.fetch().generation();
+    member.fetch().cancel();
+    CHECK(member.record().outcomes.empty());
+    CHECK(member.fetch().generation() == before);
+  }
+  SECTION("from the slot of a Fetched: no second outcome for its generation") {
+    int cancels = 0;
+    QObject::connect(&member.fetch(), &StationFetch::outcome, [&] {
+      ++cancels;
+      member.fetch().cancel();
+    });
+    member.start();
+    REQUIRE(settle(member));
+    const FetchGeneration fetched = member.fetch().generation();
+    REQUIRE(member.record().outcomes.size() == 1);
+    CHECK(member.record().last<Fetched>() != nullptr);
+    CHECK(member.record().last_generation == fetched);
+    CHECK(cancels == 1);
+    member.fetch().cancel();  // later, outside any signal: still nothing
+    CHECK(member.record().outcomes.size() == 1);
+    CHECK(member.fetch().generation() == fetched);
+  }
+  CHECK(rig.sent() <= 2);
   check_clean(rig, {&member});
 }
 
@@ -692,6 +734,161 @@ TEST_CASE("two fetches over one Network are independent",
   CHECK(gauge.record().outcomes.size() == 1);
   CHECK(river_site.record().outcomes.size() == 1);
   check_clean(rig, {&gauge, &river_site});
+}
+
+TEST_CASE("USGS: the stall timer restarts at the switch to the data stage",
+          "[app][station_fetch]") {
+  // Every exchange hangs; the series are answered by hand after 100 s.
+  Rig rig{[](const HttpRequest&) { return FakeResponse{.when = Hang{}}; }};
+  Member member{rig, river()};
+  member.start();
+  REQUIRE(rig.hanging());
+  rig.time.advance(100s);
+  REQUIRE(rig.fake.transport->complete(
+      QStringLiteral("data_type="),
+      json(bytes_of("providers/cassettes/usgs_site_series/body1.json"))));
+  REQUIRE(mov::test::drive_until([&] { return rig.sent() == 2; }, 10s));
+  REQUIRE(member.adoptions.size() == 1);
+  // 200 s since the start, 100 s into the data stage: a fresh 120 s.
+  rig.time.advance(100s);
+  CHECK(member.fetch().loading());
+  CHECK(member.record().outcomes.empty());
+  rig.time.advance(20s);
+  CHECK(member.record().last<Stalled>() != nullptr);
+  // The data's exchange is aborted; the series' was answered.
+  CHECK(mov::test::drive_until([&] { return rig.aborted() == 1; }, 10s));
+  check_clean(rig, {&member});
+}
+
+TEST_CASE("two fetches of one request are independent",
+          "[app][station_fetch]") {
+  // The providers do not coalesce fetches in flight: each fetch owns its
+  // head, so one owner's cancel never ends the other's (the compare
+  // member of the selected station beside SelectionFetch).
+  SECTION("both jobs") {
+    // Answers 50 ms after the request, so exchanges are in flight.
+    Rig rig{[](const HttpRequest& r) {
+      FakeResponse response = answer(r);
+      response.when = 50ms;
+      return response;
+    }};
+    Member first{rig, pensacola()};
+    Member second{rig, pensacola()};
+    first.start();
+    second.start();
+    CHECK(first.sent() == second.sent());
+    CHECK(Network::live_jobs() == 2);
+    REQUIRE(mov::test::drive_until([&] { return rig.sent() > 0; }, 10s));
+    first.fetch().cancel();
+    REQUIRE(settle(second));
+    CHECK(first.record().last<Cancelled>() != nullptr);
+    CHECK(first.record().outcomes.size() == 1);
+    CHECK(fetched_value<mov::providers::CoopsValue>(second.record()) !=
+          nullptr);
+    // What was aborted was the first's: the second's two exchanges (its
+    // observations and predictions) were answered.
+    CHECK(rig.aborted() <= 2);
+    CHECK(rig.fake.log->count(FakeLog::Kind::completed) >= 2);
+    CHECK(rig.fake.log->count(FakeLog::Kind::completed) + rig.aborted() ==
+          rig.sent());
+    check_clean(rig, {&first, &second});
+  }
+  SECTION("both cache hits") {
+    Rig rig{answer};
+    {
+      Member warm{rig, pensacola()};
+      warm.choose_range(settled_range());
+      warm.start();
+      REQUIRE(settle(warm));
+    }
+    const std::size_t warm_sent = rig.sent();
+    Member first{rig, pensacola()};
+    Member second{rig, pensacola()};
+    first.choose_range(settled_range());
+    second.choose_range(settled_range());
+    first.start();
+    second.start();
+    first.fetch().cancel();
+    REQUIRE(settle(second));
+    CHECK(first.record().last<Cancelled>() != nullptr);
+    CHECK(first.record().outcomes.size() == 1);
+    CHECK(fetched_value<mov::providers::CoopsValue>(second.record()) !=
+          nullptr);
+    CHECK(rig.sent() == warm_sent);  // hits: nothing asked again
+    check_clean(rig, {&first, &second});
+  }
+}
+
+namespace {
+
+/// A buoy range wholly after the clock's now: NDBC's plan has no units, so
+/// the job ends (NoData) before its head is returned, and the stage runs
+/// inside keep(), after the progress {0, 0} told there.
+[[nodiscard]] core::QueryRange future_range() {
+  auto range = core::TimeRange::make(test_now() + 24h, test_now() + 48h);
+  REQUIRE(range.has_value());
+  return core::Between{.range = *range};
+}
+
+}  // namespace
+
+TEST_CASE("a stop from the progress told inside keep() drops the result",
+          "[app][station_fetch]") {
+  // The one way to a stale drop (StationFetch's class comment): the stop
+  // reaches no chain, pending_ holding none yet, and the stage then runs.
+  // The drop is what keeps an outcome from following the stop.
+  Rig rig{answer};
+  Member member{rig, buoy()};
+  member.choose_range(future_range());
+  SECTION("stop()") {
+    QObject::connect(&member.fetch(), &StationFetch::progressed,
+                     [&] { member.fetch().stop(); });
+    member.start();
+    CHECK(member.record().progress.size() == 1);
+    CHECK(member.record().outcomes.empty());
+    CHECK(member.fetch().stale_dropped() == 1);
+    CHECK(not member.fetch().loading());
+  }
+  SECTION("drop()") {
+    QObject::connect(&member.fetch(), &StationFetch::progressed,
+                     [&] { member.drop(); });
+    member.start();
+    CHECK(not member.live());
+    CHECK(member.record().outcomes.empty());
+  }
+  CHECK(member.record().stale == 1);
+  CHECK(rig.sent() == 0);
+  check_clean(rig, {&member}, 1);
+}
+
+TEST_CASE("a fetch started from a stage run inside keep() stays cancellable",
+          "[app][station_fetch]") {
+  // The finished outer chain must not replace the inner one in pending_
+  // (StationFetch::keep_stage's stage_ guard): cancel() then reaches the
+  // inner job.
+  Rig rig{[](const HttpRequest& r) {
+    return is_coops(r) ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
+  Member member{rig, buoy()};
+  member.choose_range(future_range());
+  bool once = false;
+  QObject::connect(&member.fetch(), &StationFetch::outcome, [&] {
+    if (not once) {
+      once = true;
+      member.choose(pensacola());
+      member.choose_range(view::default_range);
+      member.start();
+    }
+  });
+  member.start();  // the buoy's stage ends inside keep(): Failed (NoData)
+  REQUIRE(member.record().outcomes.size() == 1);
+  CHECK(member.record().last<Failed>() != nullptr);
+  CHECK(member.fetch().loading());  // the gauge's, started from the slot
+  REQUIRE(rig.hanging());
+  member.fetch().cancel();
+  CHECK(member.record().last<Cancelled>() != nullptr);
+  CHECK(all_aborted(rig));
+  check_clean(rig, {&member});
 }
 
 TEST_CASE("destroying a fetch outside its signals cancels its fetch",
@@ -784,27 +981,80 @@ TEST_CASE("a fetch dropped from its stall's outcome is deleted later",
 
 namespace {
 
-/// Where a member drops itself (Member::drop) from, when armed.
-enum class DropFrom : std::uint8_t { nowhere, started, progressed, outcome };
+/// A stress run's action seed: random, unless MOV_STRESS_SEED sets it (the
+/// delay seed is the next one). It replays the sequence of actions only:
+/// the Network's real millisecond timers and the pool's scheduling still
+/// vary from run to run, so a failure may not repeat.
+[[nodiscard]] unsigned stress_seed() {
+  if (const auto text = mov::test::env("MOV_STRESS_SEED")) {
+    return static_cast<unsigned>(std::stoul(*text));
+  }
+  return std::random_device{}();
+}
 
-/// Members (at most 6, as in the compare set) added, restarted, cancelled,
-/// stopped and dropped `count` times at random moments (0 to 3 ms apart),
-/// some dropping themselves from their own signals; then every member left
-/// fetches again and ends in its station's data.
-void stress(Rig& rig, int count, unsigned delay_seed = 0) {
+/// Where an armed member acts from (once), and what it does there.
+enum class From : std::uint8_t { started, progressed, outcome, sink };
+enum class Act : std::uint8_t { drop, restart, cancel };
+struct Armed {
+  From from;
+  Act act;
+};
+
+/// How a stress run paces its actions, and what it requires of them.
+struct Pace {
+  int actions;
+  int max_delay_ms;  ///< between two actions: 0 to this
+  /// One action in this many also moves the clock by the stall timeout
+  /// (0: never), at most 5 times (the answers' times stay in the range).
+  int stall_one_in;
+  /// Outcomes Fetched or Failed in the random phase, at least: completions
+  /// that raced the actions, not only tickets withdrawn from the gate.
+  std::size_t min_landed;
+  /// Every member's range (the default: the last 24 hours, never cached).
+  core::QueryRange range = view::default_range;
+};
+
+/// What the random phase did.
+struct Counts {
+  std::size_t landed = 0;  ///< Fetched or Failed
+  std::size_t stalled = 0;
+  std::size_t cancelled = 0;
+  std::size_t sent = 0;
+  std::size_t aborted = 0;
+};
+
+/// Members (at most 6, as in the compare set; four stations, so the same
+/// request on the same host often runs twice) added, restarted, cancelled,
+/// stopped, destroyed and armed `pace.actions` times at random moments.
+/// An armed member drops itself, restarts or cancels from its own started,
+/// progressed, outcome or sink. Some actions move the clock by the stall
+/// timeout. Then:
+/// - every member's fetch must end by itself (the clock is then moved on,
+///   so a fetch that never ends shows as Stalled, not hidden by a restart);
+/// - Record checks one outcome per generation throughout;
+/// - every member left fetches again and ends in its station's data.
+/// No range here is wholly in the future, so no stale drop is allowed
+/// (StationFetch's class comment).
+///
+/// QTBUG-151272 (a stage attached to a finished head, then cancelled) is
+/// not reached here: StationFetch never keeps such a chain (rule 2), and a
+/// cache hit finishes after keep().
+void stress(Rig& rig, const Pace& pace, unsigned seed) {
   const std::vector<view::StationRef> stations{pensacola(), panama_city(),
                                                buoy(), river()};
-  const auto seed = std::random_device{}();
-  INFO("action seed " << seed << ", delay seed " << delay_seed);
+  INFO("MOV_STRESS_SEED=" << seed);
   std::mt19937 rng{seed};
   std::uniform_int_distribution<std::size_t> which{0, stations.size() - 1};
-  std::uniform_int_distribution<int> delay_ms{0, 3};
+  std::uniform_int_distribution<int> delay_ms{0, pace.max_delay_ms};
   std::uniform_int_distribution<int> action{0, 19};
-  std::uniform_int_distribution<int> drop_from{1, 3};
+  std::uniform_int_distribution<int> from{0, 3};
+  std::uniform_int_distribution<int> act{0, 2};
+  std::uniform_int_distribution<int> stall{0,
+                                           std::max(pace.stall_one_in, 1) - 1};
   // Every member made, kept to the end: a dropped one's Record is checked
   // too, and its fetch's deferred delete may still be due.
   std::vector<std::unique_ptr<Member>> members;
-  std::vector<DropFrom> armed;
+  std::vector<std::optional<Armed>> armed;
   const auto live = [&] {
     std::vector<std::size_t> out;
     for (std::size_t i = 0; i < members.size(); ++i) {
@@ -814,38 +1064,57 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0) {
     }
     return out;
   };
+  // Runs the act armed at `here`, once.
+  const auto act_on = [&](std::size_t index, From here) {
+    Member& member = *members[index];
+    if (not armed[index] or armed[index]->from != here or not member.live()) {
+      return;
+    }
+    const Act what = armed[index]->act;
+    armed[index].reset();
+    switch (what) {
+      case Act::drop:
+        member.drop();
+        break;
+      case Act::restart:
+        member.choose(stations[which(rng)]);
+        member.start();
+        break;
+      case Act::cancel:
+        member.fetch().cancel();
+        break;
+    }
+  };
   const auto add = [&] {
     const std::size_t index = members.size();
     members.push_back(std::make_unique<Member>(rig, stations[which(rng)]));
-    armed.push_back(DropFrom::nowhere);
+    armed.emplace_back();
     Member& member = *members.back();
-    const auto drop_if = [&member, &armed, index](DropFrom here) {
-      if (armed[index] == here and member.live()) {
-        member.drop();
-      }
-    };
+    member.choose_range(pace.range);
     QObject::connect(&member.fetch(), &StationFetch::started,
-                     [drop_if] { drop_if(DropFrom::started); });
+                     [&act_on, index] { act_on(index, From::started); });
     QObject::connect(&member.fetch(), &StationFetch::progressed,
-                     [drop_if] { drop_if(DropFrom::progressed); });
+                     [&act_on, index] { act_on(index, From::progressed); });
     QObject::connect(&member.fetch(), &StationFetch::outcome,
-                     [drop_if] { drop_if(DropFrom::outcome); });
+                     [&act_on, index] { act_on(index, From::outcome); });
+    member.on_adopt = [&act_on, index] { act_on(index, From::sink); };
     member.start();
   };
-  int remaining = count;
+  int remaining = pace.actions;
+  int stalls = 0;
   QTimer timer;
   timer.setSingleShot(true);
   QObject::connect(&timer, &QTimer::timeout, [&] {
     const std::vector<std::size_t> now_live = live();
-    const int act = action(rng);
-    if (now_live.empty() or (act < 3 and now_live.size() < 6)) {
+    const int what = action(rng);
+    if (now_live.empty() or (what < 3 and now_live.size() < 6)) {
       add();
     } else {
       const std::size_t index =
           now_live[std::uniform_int_distribution<std::size_t>{
               0, now_live.size() - 1}(rng)];
       Member& member = *members[index];
-      switch (act) {
+      switch (what) {
         case 3:
           member.fetch().cancel();
           break;
@@ -857,7 +1126,9 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0) {
           break;
         case 6:
         case 7:
-          armed[index] = static_cast<DropFrom>(drop_from(rng));
+        case 8:
+          armed[index] = Armed{.from = static_cast<From>(from(rng)),
+                               .act = static_cast<Act>(act(rng))};
           break;
         default:
           member.choose(stations[which(rng)]);
@@ -865,20 +1136,57 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0) {
           break;
       }
     }
+    if (pace.stall_one_in > 0 and stalls < 5 and stall(rng) == 0) {
+      ++stalls;
+      rig.time.advance(StationFetch::stall_timeout);
+    }
     if (--remaining > 0) {
       timer.start(std::chrono::milliseconds{delay_ms(rng)});
     }
   });
   timer.start(0);
-  REQUIRE(mov::test::drive_until([&] { return remaining == 0; }, 60s));
-  // Whatever the last action left, each member still there fetches again
-  // and ends in its station's data (Record checks the station).
+  REQUIRE(mov::test::drive_until([&] { return remaining == 0; }, 90s));
+  for (auto& slot : armed) {
+    slot.reset();
+  }
+  const auto count_of = [&]<class T>(std::type_identity<T>) {
+    std::size_t n = 0;
+    for (const auto& member : members) {
+      n += static_cast<std::size_t>(std::ranges::count_if(
+          member->record().outcomes,
+          [](const FetchOutcome& o) { return std::holds_alternative<T>(o); }));
+    }
+    return n;
+  };
+  // Every fetch ends by itself, on the answers alone.
+  CHECK(mov::test::drive_until(
+      [&] {
+        return std::ranges::none_of(members, [](const auto& m) {
+          return m->live() and m->fetch().loading();
+        });
+      },
+      60s));
+  const Counts counts{.landed = count_of(std::type_identity<Fetched>{}) +
+                                count_of(std::type_identity<Failed>{}),
+                      .stalled = count_of(std::type_identity<Stalled>{}),
+                      .cancelled = count_of(std::type_identity<Cancelled>{}),
+                      .sent = rig.sent(),
+                      .aborted = rig.aborted()};
+  // A fetch that never ended would end Stalled now.
+  rig.time.advance(StationFetch::stall_timeout);
+  CHECK(count_of(std::type_identity<Stalled>{}) == counts.stalled);
+  WARN("members " << members.size() << ", landed " << counts.landed
+                  << ", stalled " << counts.stalled << ", cancelled "
+                  << counts.cancelled << ", sent " << counts.sent
+                  << ", aborted in flight " << counts.aborted);
+  CHECK(counts.landed >= pace.min_landed);
+  // Each member left fetches again and ends in its station's data (Record
+  // checks the station).
   std::vector<Member*> all;
-  for (std::size_t i = 0; i < members.size(); ++i) {
-    all.push_back(members[i].get());
-    if (members[i]->live()) {
-      armed[i] = DropFrom::nowhere;
-      members[i]->start();
+  for (const auto& member : members) {
+    all.push_back(member.get());
+    if (member->live()) {
+      member->start();
     }
   }
   REQUIRE(mov::test::drive_until(
@@ -897,32 +1205,69 @@ void stress(Rig& rig, int count, unsigned delay_seed = 0) {
   check_clean(rig, all);
 }
 
+/// Answers 0 to 2 ms after the request (seeded by `seed`), with no cache:
+/// every fetch is a job.
+[[nodiscard]] FakeTransport::Script delayed_answers(unsigned seed) {
+  return [delays = std::make_shared<std::mt19937>(seed)](const HttpRequest& r) {
+    FakeResponse response = answer(r);
+    response.when = std::chrono::milliseconds{
+        std::uniform_int_distribution<int>{0, 2}(*delays)};
+    return response;
+  };
+}
+
 }  // namespace
 
 TEST_CASE("station fetches added and dropped at random points: jobs",
           "[.][stress][app][station_fetch]") {
-  // No cache: every fetch is a job, answered 0 to 2 ms after the request.
-  const auto delay_seed = std::random_device{}();
-  std::mt19937 delays{delay_seed};
-  Rig rig{[&](const HttpRequest& r) {
-            FakeResponse response = answer(r);
-            response.when = std::chrono::milliseconds{
-                std::uniform_int_distribution<int>{0, 2}(delays)};
-            return response;
-          },
-          NetworkOptions{.cache_bytes = 0}};
-  stress(rig, 400, delay_seed);
+  // 400 actions 0 to 3 ms apart: most CO-OPS and NDBC tickets are withdrawn
+  // from the gate (200 and 250 ms spacing) before they are sent; USGS
+  // completions race the actions.
+  const unsigned seed = stress_seed();
+  Rig rig{delayed_answers(seed + 1), NetworkOptions{.cache_bytes = 0}};
+  stress(rig,
+         Pace{.actions = 400,
+              .max_delay_ms = 3,
+              .stall_one_in = 50,
+              .min_landed = 5},
+         seed);
+}
+
+TEST_CASE("station fetches added and dropped at random points: gate-paced",
+          "[.][stress][app][station_fetch]") {
+  // Actions 0 to 300 ms apart, about the gate's spacing: CO-OPS and NDBC
+  // exchanges are admitted, so completions race the actions on every host.
+  const unsigned seed = stress_seed();
+  Rig rig{delayed_answers(seed + 1), NetworkOptions{.cache_bytes = 0}};
+  stress(rig,
+         Pace{.actions = 60,
+              .max_delay_ms = 300,
+              .stall_one_in = 20,
+              .min_landed = 10},
+         seed);
 }
 
 TEST_CASE("station fetches added and dropped at random points: cache hits",
           "[.][stress][app][station_fetch]") {
-  // Each station's default request fetched once first: then nearly every
-  // fetch is a cache hit, finished on the Network's thread.
+  // Each station's request over a settled range fetched once first: then
+  // nearly every fetch is a cache hit, finished on the Network's thread
+  // (the USGS site series too). The clock stays put, so the requests stay
+  // the cached ones.
+  const unsigned seed = stress_seed();
   Rig rig{answer};
   for (const auto& station : {pensacola(), panama_city(), buoy(), river()}) {
     Member warm{rig, station};
+    warm.choose_range(settled_range());
     warm.start();
     REQUIRE(settle(warm));
   }
-  stress(rig, 400);
+  const std::size_t warm_sent = rig.sent();
+  stress(rig,
+         Pace{.actions = 400,
+              .max_delay_ms = 3,
+              .stall_one_in = 0,
+              .min_landed = 100,  // measured 242-272 over five seeds
+              .range = settled_range()},
+         seed);
+  CHECK(rig.sent() == warm_sent);  // every fetch was a hit
 }

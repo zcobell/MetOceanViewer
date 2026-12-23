@@ -43,7 +43,16 @@ void SelectionFetch::cancel() {
     return;
   }
   restart_timer_->stop();
-  station_.cancel();
+  if (station_.loading()) {
+    station_.cancel();
+    return;
+  }
+  // A restart due, nothing loading yet: StationFetch has nothing to cancel.
+  // End it Cancelled with the current generation, and move on as a stop
+  // does, so the next fetch's generation is past this outcome's.
+  const FetchGeneration generation = station_.generation();
+  station_.stop();
+  Q_EMIT outcome(generation, Cancelled{});
 }
 
 void SelectionFetch::retry() { restart(); }
