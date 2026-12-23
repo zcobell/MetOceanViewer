@@ -6,8 +6,8 @@
 #include <QFuture>
 #include <QObject>
 #include <QThread>
+#include <QtCore/QtGlobal>
 #include <QtCore/QtLogging>
-#include <QtGlobal>
 #include <cstdint>
 #include <expected>
 #include <string>
