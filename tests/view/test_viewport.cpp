@@ -6,6 +6,7 @@
 // with factors of 1e+-300, NaN and 0, a one-sample span and times at the
 // limits. Runtime tests: zoom rounds doubles to milliseconds.
 
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <chrono>
@@ -68,6 +69,32 @@ void check_invariants(const view::Viewport& v) {
   CHECK(v.minimum_width() > Duration::zero());
   CHECK(v.span().begin().time_since_epoch().count() >= -core::max_abs_time_ms);
   CHECK(v.span().end().time_since_epoch().count() <= core::max_abs_time_ms);
+}
+
+// The laws the operations keep, for a viewport made (or last clamped)
+// with `step`: clamped_into is the identity on unchanged content, reset is
+// idempotent, a pan that does not reach an end is undone by its opposite,
+// and time_at undoes fraction_of inside the window (to the millisecond
+// while the width is below 2^50 ms, where the doubles round exactly).
+void check_laws(const view::Viewport& v, std::optional<Duration> step,
+                std::mt19937_64& random) {
+  CHECK(v.clamped_into(v.span(), step) == v);
+  CHECK(v.reset().reset() == v.reset());
+  CHECK(v.reset().clamped_into(v.span(), step) == v.reset());
+  const Duration room = std::min(v.window().begin() - v.span().begin(),
+                                 v.span().end() - v.window().end());
+  const Duration by{std::uniform_int_distribution<Duration::rep>{
+      -room.count(), room.count()}(random)};
+  CHECK(v.panned(by).panned(-by) == v);
+  const Duration w = width(v);
+  const core::Time t = v.window().begin() +
+                       Duration{std::uniform_int_distribution<Duration::rep>{
+                           0, w.count()}(random)};
+  if (w < Duration{Duration::rep{1} << 50}) {
+    CHECK(v.time_at(v.fraction_of(t)) == t);
+  } else {
+    CHECK(std::chrono::abs(v.time_at(v.fraction_of(t)) - t) <= 8ms);
+  }
 }
 
 }  // namespace
@@ -148,8 +175,11 @@ TEST_CASE("zoom keeps the anchor in its place", "[view][viewport]") {
   CHECK(std::abs(deeper.fraction_of(other) - before) < 1.0 / 36 / 3600 / 1000);
   check_invariants(deeper);
 
-  // Zooming out by the inverse brings the width back.
-  CHECK(width(deeper.zoomed(other, 10.0)) == width(in));
+  // Zooming out by the inverse brings the width back, and the window to
+  // within the millisecond the anchor's share rounds to.
+  const view::Viewport back = deeper.zoomed(other, 10.0);
+  CHECK(width(back) == width(in));
+  CHECK(std::chrono::abs(back.window().begin() - in.window().begin()) <= 1ms);
 }
 
 TEST_CASE("zoom stops at the minimum width and the span", "[view][viewport]") {
@@ -295,8 +325,10 @@ TEST_CASE("every operation keeps the invariants", "[view][viewport]") {
     const core::Time begin{Duration{begin_ms(random)}};
     const Duration length = std::chrono::abs(any_duration()) + 1ms;
     const core::Time end = begin + length;  // may pass the limit: clamped
-    view::Viewport v = view::Viewport::make(range(begin, end), any_duration());
+    std::optional<Duration> smallest = any_duration();
+    view::Viewport v = view::Viewport::make(range(begin, end), smallest);
     check_invariants(v);
+    check_laws(v, smallest, random);
     for (int step = 0; step < 50; ++step) {
       switch (op(random)) {
         case 0:
@@ -313,16 +345,33 @@ TEST_CASE("every operation keeps the invariants", "[view][viewport]") {
           v = v.zoomed(v.time_at(unit(random)), std::pow(10.0, 300.0));
           break;
         case 4:
+          smallest = any_duration();
           v = v.clamped_into(
               range(v.span().begin() - std::chrono::abs(any_duration()),
                     v.span().end()),
-              any_duration());
+              smallest);
           break;
         default:
           v = v.reset();
           break;
       }
       check_invariants(v);
+      check_laws(v, smallest, random);
+    }
+  }
+}
+
+TEST_CASE("the viewport laws hold on a month of data", "[view][viewport]") {
+  std::seed_seq seed{2026, 12, 22};
+  std::mt19937_64 random{seed};
+  const view::Viewport v = month();
+  const core::Time anchor = t0 + (10 * day);
+  for (const view::Viewport& w :
+       {v, v.zoomed(anchor, 0.5), v.zoomed(anchor, 0.01).panned(-3 * day),
+        v.zoomed(anchor, 1e-300),
+        v.zoomed(anchor, 0.2).panned(Duration::max())}) {
+    for (int i = 0; i < 20; ++i) {
+      check_laws(w, 6min, random);
     }
   }
 }

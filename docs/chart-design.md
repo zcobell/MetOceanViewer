@@ -660,27 +660,54 @@ only at the QML edge.
   |max|))`. Only `autoscale` makes one. The width alone does not keep ticks apart (64 ulps
   over up to 1,000 intervals is a step below an ulp), so `value_ticks` also takes a step of
   at least 4 ulps of `max(|min|, |max|)`; with both, every tick is distinct.
+  `fraction_of(value)` is exactly 0 at `min` and 1 at `max`; a difference that would pass the
+  largest double is taken halved, so it is infinite only where the fraction itself is.
 - **`view::autoscale(std::optional<core::ValueRange> visible) -> std::optional<PlotRange>`**
   is stateless. It is the join of the pane's shown series over the window
   (`visible_range`), padded 5 % on each side:
   - padding is clamped so the result stays finite (±1e308 data);
-  - a flat or near-flat range widens to ± one step at its order of magnitude (±1 at 0), and
-    at least to PlotRange's ulp floor;
+  - a flat or near-flat range (padded width at most 64 ulps) widens to ± one power of ten at
+    the order of magnitude of its centre (`std::midpoint`, which keeps a subnormal centre),
+    ±1 at 0, and at least 128 subnormal steps. The 64-ulp threshold stays: labels no longer
+    depend on it, because the notation below keeps them apart at any width;
   - `nullopt` when nothing is visible. The surface keeps the last range
     (`value_or(previous)`), and its first frame with nothing visible uses [0, 1].
-- **`view::value_ticks(PlotRange, TickSpace) -> ValueTicks{double step; std::int64_t first;
-  std::size_t count; int decimals}`**:
-  - the step is the smallest of 1, 2, 2.5, 5 × 10^k with
+- **`view::value_ticks(PlotRange, TickSpace) -> ValueTicks`**, a class with `step()`,
+  `first()`, `count()`, `notation()` and `values()`:
+  - the step is the smallest of 1, 2, 2.5, 5 × 10^k of at least 4 ulps with
     `(ceil(max/s) − floor(min/s)) × min_spacing ≤ extent`, found by multiplying powers of ten
-    (no `log10`);
-  - tick i is `(first + i) × step` over `views::iota(0, count)`, with `first` and `count`
-    through `checked_count`, so there is no `+= step` loop to stall;
-  - `decimals` is a function of the step: `max(0, −exponent)`, plus one for 2.5, capped at
-    10;
+    (no `log10`) and searched linearly: the rule is not monotone in the step. Where the rule
+    is met, adjacent ticks are at least `min_spacing` apart on screen;
+  - no step meets it in a pane too short for two labels: then the first step past the
+    range's magnitude, at most one tick (three at ±1e308). When the rule's step has no
+    multiple in the range but there is room for one label (`tick_intervals ≥ 1`), the step is
+    the widest candidate with a multiple in it: [0.23, 2.23] with one interval shows "2";
+  - tick i is `m × step` for `m` in `views::iota(first, first + count)`, so there is no
+    `+= step` loop to stall. `first` and `count` come from a saturating conversion local to
+    `view` (`detail::saturated_int64`, ±2^60, shared with the viewport's millisecond
+    conversion); C3's `checked_count` is unsigned and returns `nullopt`, so it needs a signed
+    sibling before the two can merge. The indices stay below 2^51 (asserted), and `count` is
+    clamped to `max(tick_intervals + 1, 3)` inside `value_ticks`;
+  - **`notation`** is a `LabelNotation = variant<FixedNotation{int decimals},
+    ScientificNotation{int exponent; int significant}>`, chosen so no two adjacent labels
+    read the same. Fixed takes the step's decimals (`max(0, −exponent)`, plus one for 2.5);
+    labels are scientific when that is over 10 (a step below 1e-10, such as a residual of
+    1e-13) or when |tick| reaches 1e15 (fixed labels at 1e308 are 309 digits of a computed
+    step's rounding). Scientific labels carry each their own exponent and `significant`
+    digits, from the largest tick's exponent to the step's last digit. Where two adjacent
+    labels would still match, one digit more, then 17 significant digits, which tell any two
+    doubles apart;
+  - `view::reference_label(double, LabelNotation)` is the reference wording: `std::format`,
+    so the "C" locale. `value_ticks` checks labels with it (into a buffer, no allocation), as
+    do the tests and the fuzzer; `ui`'s localized `NumberLabel` writes the same digits;
   - the value labels, the grid and the painter draw the same ticks;
   - a `difference` pane also draws its zero line in `Tokens.axisLine`;
   - `fuzz_value_ticks` drives autoscale and value_ticks from bytes, including 5e15 ± 1 and
-    1e-300.
+    1e-300; an aiming block makes near-flat ranges and mid-range interval counts common. It
+    checks the properties, not the formula: the ladder form of the step, the count bound,
+    ticks increasing, inside the range and in [0, 1] on it, every multiple present, the
+    on-screen spacing where the rule is met, and all labels distinct. The unit tests also
+    compare the step with a brute-force search at ordinary magnitudes.
 
 ### 5.7 Readout and facts
 
@@ -691,8 +718,13 @@ only at the QML edge.
 - The pointer drives the crosshair. From the keyboard it steps the samples of the primary
   series: the first shown series with a value in the window, else the first shown series.
   The window pans by half its width when the crosshair leaves it.
-- `view::value_decimals(double step)` is the step's decimals plus one, at most 6. `app` words
-  values with `QLocale` and the unit symbol.
+- `view::value_notation(const ValueTicks&) -> LabelNotation` is the ticks' notation with one
+  digit more: at most 10 fixed decimals (as many as a tick label can have, so the readout never
+  shows fewer than its axis) or 17 significant digits. `app` words values in it with `QLocale`
+  and the unit symbol.
+- `KeyedAt{sample}` is a bare index into the primary series. A content change or
+  `clamped_into` can leave it past that series' end, and the type cannot prevent it, so `app`
+  re-anchors it by time on every content change (C13).
 - `view::chart_facts(const FactInputs&) -> vector<ChartFact>`, with `ChartFact =
   variant<SeriesShown{size_t}, SeriesHidden{size_t}, WindowFact{TimeRange},
   PaneRange{size_t pane, PlotRange}>`. `app` words them for `Chart::description` (§7.5).
@@ -1168,7 +1200,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C10 | C7 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8, C9 | M (2.5) |
 | C11 | C8 | `StationFetch` seam: request and now at `start`, adopt sink, deferred destruction; `SelectionFetch` over it (§6.3) | `mov/app/station_fetch.hpp`, `selection_fetch.*` | moved tests unchanged, `[stress]` `--repeat until-fail:200` | bryce-lelbach (lead), ben-deane, neckbeard-nate | — | M (2.5) |
 | C12 | (C10) | `ShownSeries` carries `PlotSeries`; `display_series` builds it; `DisplayedSeries` keeps the residual error; zone-only reuse (§5.1, §6.2) | `mov/view/series_display.hpp`, `src/app/displayed.cpp` | view and app rows for the change | ben-deane (lead), bryce-lelbach | C4 | S (1) |
-| C13 | C9 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart` | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C7, C8, C12 | M (3) |
+| C13 | C9 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C7, C8, C12 | M (3) |
 | C14 | C10 | Details feeds the chart: `Details::chart`, `ChartZone` in `derive_display`, policies, `Cancelled` restore; GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13 | S (1.5) |
 | C15 | C11 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here; the GH1 scenario for the owner | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | C5 | S (1.5) |
 | C16 | (C12) | `LineLayer`, `GraphsLineFeeder`, `StubLineLayer`, the injection from `Main` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*`, `tests/ui/qml/StubLineLayer.qml`, `Main.qml`, `Shell.qml` | harness (stub), GUI (a line, a gap, markers) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C1, C13 | M (2.5) |

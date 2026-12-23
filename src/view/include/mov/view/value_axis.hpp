@@ -3,17 +3,21 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <ranges>
+#include <string>
+#include <variant>
 
 #include "mov/core/series_ops.hpp"
 #include "mov/view/tick_space.hpp"
 
 /// A pane's value axis (docs/chart-design.md section 5.6): the range it
-/// shows, made by autoscale from what is visible, and the ticks on it. The
-/// value labels, the grid and the painter all draw the same ValueTicks.
+/// shows, made by autoscale from what is visible, and the ticks on it with
+/// the notation of their labels. The value labels, the grid and the
+/// painter all draw the same ValueTicks.
 ///
 /// Every function here is total. The arithmetic is not constexpr: floor,
 /// ceil and nextafter are not constant expressions in MSVC's STL or
@@ -35,11 +39,11 @@ class PlotRange;
 [[nodiscard]] std::optional<PlotRange> autoscale(
     std::optional<core::ValueRange> visible) noexcept;
 
-/// A finite value range with min < max, wide enough to hold distinct
-/// ticks: max - min is more than 64 ulps of max(|min|, |max|), so ticks
-/// computed as integer multiples of a step are distinct (value_ticks).
-/// Only autoscale and initial make one; max - min may exceed the largest
-/// double (from the lowest double to the largest).
+/// A finite value range with min < max and max - min more than 64 ulps of
+/// max(|min|, |max|), so it holds many multiples of any step of at least 4
+/// ulps (value_ticks' floor, which is what keeps ticks distinct). Only
+/// autoscale and initial make one; max - min may exceed the largest double
+/// (from the lowest double to the largest).
 class PlotRange {
  public:
   /// [0, 1]: the range of a pane that has never shown a value.
@@ -55,15 +59,21 @@ class PlotRange {
     return min_ <= value and value <= max_;
   }
 
-  /// Where `value` lies on the axis: 0 at min, 1 at max, outside [0, 1]
-  /// beyond them; a NaN value gives NaN. Never overflows, from the lowest
-  /// double to the largest.
+  /// Where `value` lies on the axis: exactly 0 at min and 1 at max, in
+  /// [0, 1] between them, outside it beyond them. No difference overflows
+  /// for a finite value (one that would is taken halved), so the result is
+  /// infinite only where the fraction itself passes the largest double (a
+  /// value far outside a narrow range). NaN gives NaN.
   [[nodiscard]] double fraction_of(double value) const noexcept;
 
   friend constexpr bool operator==(PlotRange, PlotRange) = default;
 
  private:
   constexpr PlotRange(double min, double max) noexcept : min_{min}, max_{max} {}
+
+  /// autoscale's body over a visible range.
+  [[nodiscard]] static std::optional<PlotRange> holding(
+      core::ValueRange visible) noexcept;
 
   friend std::optional<PlotRange> autoscale(
       std::optional<core::ValueRange> visible) noexcept;
@@ -72,28 +82,75 @@ class PlotRange {
   double max_;
 };
 
-/// The most decimals a tick label gets: a step of 1e-300 is labelled with
-/// 10, not 300.
+/// Tick labels in fixed notation with this many decimals: 0.25 with 2.
+struct FixedNotation {
+  int decimals;
+  friend constexpr bool operator==(FixedNotation, FixedNotation) = default;
+};
+
+/// Tick labels in scientific notation, each with its own exponent and
+/// `significant` significant digits: 1.25e-13 with 3. `exponent` is the
+/// decimal exponent of the largest |tick|, whose label is the widest.
+struct ScientificNotation {
+  int exponent;
+  int significant;
+  friend constexpr bool operator==(ScientificNotation,
+                                   ScientificNotation) = default;
+};
+
+/// How a pane's value labels are written, so that no two adjacent tick
+/// labels read the same.
+using LabelNotation = std::variant<FixedNotation, ScientificNotation>;
+
+/// The most decimals a fixed tick label gets. A step that needs more (below
+/// 1e-10) is labelled in scientific notation.
 inline constexpr int max_tick_decimals = 10;
 
-/// The most decimals a readout value gets (value_decimals).
-inline constexpr int max_value_decimals = 6;
+/// From this |tick| up, labels are scientific: fixed ones would run past 15
+/// digits, and past 2^53 their low digits are the rounding of a computed
+/// step (1e308 printed fixed is 309 digits of it).
+inline constexpr double scientific_magnitude = 1e15;
+
+/// The most significant digits a label gets: std::numeric_limits<double>::
+/// max_digits10, which tells any two doubles apart.
+inline constexpr int max_significant_digits = 17;
+
+/// The most decimals a fixed readout value gets (value_notation): as many
+/// as a tick label can have.
+inline constexpr int max_value_decimals = max_tick_decimals;
+
+/// The reference wording of `value` in `notation`: std::format's "{:.Nf}"
+/// or "{:.Ne}", so the "C" locale. value_ticks, the tests and the fuzzer
+/// check labels with it; ui's localized NumberLabel writes the same digits.
+[[nodiscard]] std::string reference_label(double value, LabelNotation notation);
 
 class ValueTicks;
 
-/// The ticks of a pane's value axis. The step is the smallest of 1, 2, 2.5
-/// and 5 times a power of ten for which
-/// `(ceil(max / step) - floor(min / step)) * min_spacing <= extent`, and is
-/// at least 4 ulps of max(|min|, |max|), so no two ticks coincide (a range
-/// of 1 at 5e15 gets a step of 5, not 0.2). When no step meets the rule (a
-/// pane too short for two labels), the step is the first one wider than
-/// the range's magnitude, which gives at most one tick (at most three at
-/// +-1e308). So the ticks number at most
-/// max(tick_intervals(space) + 1, 3), whatever the input. Total.
+/// The ticks of a pane's value axis.
+///
+/// The step is the smallest of 1, 2, 2.5 and 5 times a power of ten for
+/// which `(ceil(max / step) - floor(min / step)) * min_spacing <= extent`
+/// and that is at least 4 ulps of max(|min|, |max|), so no two ticks
+/// coincide ([5e15, 5e15 + 100] gets a step of 5, not 0.2). Where the rule
+/// is met, adjacent ticks are at least min_spacing apart on screen.
+///
+/// When no step meets the rule (a pane too short for two labels), the step
+/// is the first one wider than the range's magnitude: at most one tick (at
+/// most three at +-1e308). When the rule's step has no multiple in the
+/// range but the pane has room for one label (tick_intervals at least 1),
+/// the step is the widest candidate with a multiple in it, which gives one
+/// tick: [0.23, 2.23] with one interval is labelled 2.
+///
+/// The ticks number at most max(tick_intervals(space) + 1, 3), whatever
+/// the input. The notation is the step's: fixed with its decimals, or
+/// scientific below 1e-10 or from scientific_magnitude up; with one digit
+/// more, or 17 significant digits, where two adjacent labels would still
+/// read the same (reference_label). Total.
 [[nodiscard]] ValueTicks value_ticks(PlotRange range, TickSpace space) noexcept;
 
-/// Ticks at `(first + i) * step` for i in [0, count): every multiple of the
-/// step inside the range, in increasing order. Made only by value_ticks.
+/// Ticks at `m * step` for m in [first, first + count): every multiple of
+/// the step inside the range, in increasing order. Made only by
+/// value_ticks.
 class ValueTicks {
  public:
   /// The distance between two ticks: positive and finite.
@@ -103,18 +160,18 @@ class ValueTicks {
   [[nodiscard]] constexpr std::int64_t first() const noexcept { return first_; }
   /// The number of ticks; 0 when no multiple of the step is in the range.
   [[nodiscard]] constexpr std::size_t count() const noexcept { return count_; }
-  /// The decimals a label needs for this step: max(0, -exponent), plus one
-  /// for 2.5 times a power of ten, at most max_tick_decimals.
-  [[nodiscard]] constexpr int decimals() const noexcept { return decimals_; }
+  /// How the labels are written: no two adjacent ones read the same.
+  [[nodiscard]] constexpr LabelNotation notation() const noexcept {
+    return notation_;
+  }
 
-  /// The tick values, increasing, each computed from its index (never by
-  /// adding steps), so a tick loop cannot stall on a step below an ulp.
+  /// The tick values, increasing, each computed from its multiple (never
+  /// by adding steps), so a tick loop cannot stall on a step below an ulp.
   [[nodiscard]] auto values() const noexcept {
-    return std::views::iota(std::size_t{0}, count_) |
-           std::views::transform([step = step_,
-                                  first = first_](std::size_t i) noexcept {
-             return static_cast<double>(first + static_cast<std::int64_t>(i)) *
-                    step;
+    return std::views::iota(first_,
+                            first_ + static_cast<std::int64_t>(count_)) |
+           std::views::transform([step = step_](std::int64_t m) noexcept {
+             return static_cast<double>(m) * step;
            });
   }
 
@@ -126,28 +183,41 @@ class ValueTicks {
     double step;
     std::int64_t first;
     std::size_t count;
-    int decimals;
+    LabelNotation notation;
   };
 
   explicit constexpr ValueTicks(Fields f) noexcept
       : step_{f.step},
         first_{f.first},
         count_{f.count},
-        decimals_{f.decimals} {}
+        notation_{f.notation} {}
 
   friend ValueTicks value_ticks(PlotRange range, TickSpace space) noexcept;
 
   double step_;
   std::int64_t first_;
   std::size_t count_;
-  int decimals_;
+  LabelNotation notation_;
 };
 
-/// The decimals of a readout value on a pane with these ticks: the ticks'
-/// decimals plus one, at most max_value_decimals.
-[[nodiscard]] constexpr int value_decimals(const ValueTicks& ticks) noexcept {
-  return ticks.decimals() < max_value_decimals ? ticks.decimals() + 1
-                                               : max_value_decimals;
+/// The notation of a readout value on a pane with these ticks: the ticks'
+/// with one digit more, at most max_value_decimals fixed decimals or
+/// max_significant_digits significant digits. Never fewer digits than the
+/// tick labels.
+[[nodiscard]] constexpr LabelNotation value_notation(
+    const ValueTicks& ticks) noexcept {
+  struct OneMore {
+    constexpr LabelNotation operator()(FixedNotation f) const noexcept {
+      return FixedNotation{.decimals =
+                               std::min(f.decimals + 1, max_value_decimals)};
+    }
+    constexpr LabelNotation operator()(ScientificNotation s) const noexcept {
+      return ScientificNotation{
+          .exponent = s.exponent,
+          .significant = std::min(s.significant + 1, max_significant_digits)};
+    }
+  };
+  return std::visit(OneMore{}, ticks.notation());
 }
 
 }  // namespace mov::view

@@ -6,11 +6,11 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdint>
 #include <optional>
 
 #include "mov/core/finite.hpp"
 #include "mov/core/time.hpp"
+#include "saturated.hpp"
 
 namespace mov::view {
 
@@ -36,15 +36,10 @@ constexpr Duration one_ms{1};
 }
 
 // A count of milliseconds as a duration: rounded half away from zero, and
-// saturated at +-2^60 ms (NaN at the positive limit), so every double
-// converts. Callers clamp their values far inside.
+// saturated (detail::saturated_int64), so every double converts. Callers
+// clamp their values far inside.
 [[nodiscard]] Duration to_duration(double ms) noexcept {
-  constexpr double limit = 0x1.0p60;
-  constexpr Duration::rep saturated = Duration::rep{1} << 60;
-  if (not(std::abs(ms) < limit)) {
-    return Duration{ms < 0.0 ? -saturated : saturated};
-  }
-  return Duration{static_cast<Duration::rep>(std::llround(ms))};
+  return Duration{detail::saturated_int64(ms)};
 }
 
 // The span within +-max_abs_time_ms; a span wholly beyond one limit
@@ -55,16 +50,17 @@ constexpr Duration one_ms{1};
   return *TimeRange::make(begin, end);  // begin < end by the clamps
 }
 
+// The larger of minimum_window_floor and 10 x the smallest step, at most
+// the span's width. A step that is not positive counts as none (the clamp
+// at zero), and one past the time limit saturates there, so the tenfold
+// cannot overflow.
 [[nodiscard]] Duration minimum_for(
     TimeRange span, std::optional<Duration> smallest_step) noexcept {
   constexpr Duration::rep tenfold = 10;
-  Duration minimum = minimum_window_floor;
-  if (smallest_step and *smallest_step > Duration::zero()) {
-    // Steps past the time limit saturate: the span bounds them below.
-    const Duration step = std::min(*smallest_step, Duration{time_limit});
-    minimum = std::max(minimum, step * tenfold);
-  }
-  return std::min(minimum, width_of(span));
+  const Duration step = std::clamp(smallest_step.value_or(Duration::zero()),
+                                   Duration::zero(), Duration{time_limit});
+  return std::min(std::max(minimum_window_floor, step * tenfold),
+                  width_of(span));
 }
 
 }  // namespace
@@ -99,18 +95,20 @@ Viewport Viewport::zoomed(Time anchor, double factor) const noexcept {
 }
 
 Viewport Viewport::panned(Duration by) const noexcept {
+  // Clamped as a delta, so begin + by cannot overflow (Duration::max() is
+  // End); with_window's own clamp is then a no-op.
   const Duration back = span_.begin() - window_.begin();  // <= 0
   const Duration ahead = span_.end() - window_.end();     // >= 0
-  const Duration move = std::clamp(by, back, ahead);
-  return Viewport{
-      span_, *TimeRange::make(window_.begin() + move, window_.end() + move),
-      minimum_};
+  return with_window(window_.begin() + std::clamp(by, back, ahead),
+                     width_of(window_));
 }
 
 Viewport Viewport::panned_by_fraction(double fraction) const noexcept {
   if (not core::is_finite(fraction)) {
     return *this;
   }
+  // Clamped in double first, so the conversion sees a value inside the
+  // span (below 2^54 ms) and never relies on its saturation.
   const double back = as_double(span_.begin() - window_.begin());
   const double ahead = as_double(span_.end() - window_.end());
   const double move =
