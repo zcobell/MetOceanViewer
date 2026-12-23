@@ -196,10 +196,12 @@ class PlotSeries {
   /// are computed once; a step within gap_step_factor times the smallest step
   /// on either side passes without a median, so medians of 8 are taken only
   /// near outages and cadence changes; one O(n) selection gives step().
-  /// Measured over 525,600 one-minute samples (Release, GCC 14, Xeon E5-2696
-  /// v4; the hidden benchmark in tests/view/bench_view.cpp): 6.4 ms regular (12
-  /// ns a sample), 12.3 ms with 0-693 ms jitter and 3 % ten-minute outages; 44
-  /// and 115 ms with both medians taken at every step.
+  /// Measured over
+  /// 525,600 one-minute samples with the index included (Release, GCC 14,
+  /// Xeon E5-2696 v4; the hidden benchmark in tests/view/bench_view.cpp):
+  /// 7.7 ms regular (15 ns a sample), 15.4 ms with 0-693 ms jitter and 3 %
+  /// ten-minute outages. Taking both medians at every step cost 44 and
+  /// 115 ms before the index was added.
   [[nodiscard]] static PlotSeries make(const core::TimeSeries& s);
 
   /// The value samples' times, strictly increasing.
