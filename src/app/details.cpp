@@ -26,6 +26,7 @@
 #include "mov/fetch/thrown.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/view/series_display.hpp"
 
 namespace mov::app {
 
@@ -163,11 +164,20 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
                       view::RequestState request, core::Time fetched) {
   const auto key = ++display_generation_;
   const DisplayInputs inputs = display_inputs(query_->state());
+  // The zone alone changed: the series shown, worded again.
+  std::shared_ptr<const view::DisplayedSeries> same_series;
+  if (const Ready* shown = ready();
+      shown != nullptr and shown->raw == raw and
+      series_choice(shown->inputs) == series_choice(inputs)) {
+    same_series = shown->shown->derived;
+  }
   using Result = std::expected<Displayed, fetch::Thrown>;
   providers::run_guarded(
       *QThreadPool::globalInstance(),
-      [raw, inputs, zone = query_->display_zone()]() -> Result {
-        return derive_display(raw, inputs, zone);
+      [raw, inputs, same_series = std::move(same_series),
+       zone = query_->display_zone()]() -> Result {
+        return same_series ? worded(same_series, zone)
+                           : derive_display(raw, inputs, zone);
       },
       [](fetch::Thrown thrown) noexcept -> Result {
         return std::unexpected{thrown};

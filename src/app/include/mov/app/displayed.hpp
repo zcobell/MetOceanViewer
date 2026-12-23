@@ -13,6 +13,7 @@
 
 #include "mov/app/project_layer.hpp"
 #include "mov/app/selection_fetch.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
@@ -36,11 +37,12 @@ struct StatText {
 
 /// What the Details panel shows of a fetched station's series
 /// (docs/gui-design.md §4.4): view::display_series' result and its text.
-/// Made on the pool by derive_display and shared read-only.
+/// Made on the pool by derive_display or worded and shared read-only.
 struct Displayed {
-  /// The series and tiles as values.
-  view::DisplayedSeries derived;
-  /// derived.tiles as text.
+  /// The series, their drawings and the tiles as values; never null. Shared
+  /// by the displays that differ in the zone only.
+  std::shared_ptr<const view::DisplayedSeries> derived;
+  /// derived->tiles as text, with times in the display zone.
   std::vector<StatText> tile_texts;
   /// The chart's title, the first series' quantity: "Water level".
   QString title;
@@ -79,10 +81,23 @@ struct DisplayInputs {
 /// `query`'s display inputs.
 [[nodiscard]] DisplayInputs display_inputs(const view::QueryState& query);
 
-/// The display of `raw` in `inputs`' unit system and, for NDBC, its column
-/// (view::shown_column), with times in `zone`, the zone of
-/// `inputs.choice`. CPU work on the series:
-/// run it on the pool (§3.4 rule 1). It may throw only bad_alloc.
+/// The part of DisplayInputs that the series depend on: all but the zone,
+/// which only words them. All that derive_series is given besides the
+/// source, so displays of one source with equal choices have equal
+/// series and may share them.
+struct SeriesChoice {
+  core::UnitSystem units;
+  std::optional<view::NdbcColumn> column;
+  friend bool operator==(const SeriesChoice&, const SeriesChoice&) = default;
+};
+
+/// `inputs`' series choice.
+[[nodiscard]] SeriesChoice series_choice(const DisplayInputs& inputs);
+
+/// The series of `source` (never a null fetch) in `choice`'s unit system
+/// and, for NDBC, its column (view::shown_column); never null. CPU work on
+/// the series, their drawings (view::PlotSeries) included: run it on the
+/// pool (§3.4 rule 1). It may throw only bad_alloc.
 ///
 /// - CO-OPS: a series, an observed and predicted pair (with its residual),
 ///   the half of a pair that has data, or wind (speed, gust, direction).
@@ -90,18 +105,19 @@ struct DisplayInputs {
 /// - USGS: the instantaneous series. A daily series shows nothing: the
 ///   Query tab offers continuous series only (§4.7).
 /// - NDBC: the shown column; nothing when the result lacks it.
-[[nodiscard]] Displayed derive_display(const RawSeries& raw,
-                                       const DisplayInputs& inputs,
-                                       const QTimeZone& zone);
+/// - A project station: each column of its table, a water level as observed
+///   and its prediction as predicted (so a pair gets its residual), the
+///   others as they are.
+[[nodiscard]] std::shared_ptr<const view::DisplayedSeries> derive_series(
+    const SeriesSource& source, const SeriesChoice& choice);
 
-/// The display of a project station: each column of its table, a water
-/// level as observed and its prediction as predicted (so a pair gets its
-/// residual), the others as they are. Run it on the pool.
-[[nodiscard]] Displayed derive_display(const ProjectSeries& project,
-                                       const DisplayInputs& inputs,
-                                       const QTimeZone& zone);
+/// The display of `series` (never null), which it shares, with times in
+/// `zone`. It reads the tiles and the counts, not the samples.
+[[nodiscard]] Displayed worded(
+    std::shared_ptr<const view::DisplayedSeries> series, const QTimeZone& zone);
 
-/// derive_display of what `source` holds (never a null fetch).
+/// The display of `source` in `inputs`, whose zone is `zone`: derive_series,
+/// then worded. Run it on the pool.
 [[nodiscard]] Displayed derive_display(const SeriesSource& source,
                                        const DisplayInputs& inputs,
                                        const QTimeZone& zone);

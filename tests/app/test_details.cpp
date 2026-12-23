@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <QTimeZone>
 #include <QVariant>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -20,6 +21,7 @@
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "catalog_test_support.hpp"
 #include "mov/app/details.hpp"
@@ -31,7 +33,11 @@
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
@@ -43,12 +49,15 @@
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
+#include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
 namespace {
 
+using Catch::Approx;
 using mov::app::Details;
 using mov::app::Ready;
 using mov::test::app::Coops;
@@ -265,6 +274,88 @@ TEST_CASE("units and zone are displayed again without a refetch",
   rig.query.chooseZone(2);  // America/Chicago, five hours behind in October
   REQUIRE(mov::test::drive_until([&] { return when() != in_utc; }, 10s));
   CHECK(rig.sent() == sent);
+}
+
+TEST_CASE("a zone change keeps the series shown; a unit change makes new ones",
+          "[app][details][chart]") {
+  Rig rig{answer};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  rig.zones.release();
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.query.zoneNames().size() == 3; }, 10s));
+  // Whether the display on screen is in the query's units and zone.
+  const auto landed = [&rig] {
+    return std::get<Ready>(rig.details.state()).inputs ==
+           mov::app::display_inputs(rig.query.state());
+  };
+  const auto shown = [&rig] {
+    return std::get<Ready>(rig.details.state()).shown;
+  };
+  rig.query.chooseZone(1);  // UTC
+  REQUIRE(mov::test::drive_until(landed, 10s));
+  // Held, so that nothing made later can have its address.
+  const std::shared_ptr<const mov::app::Displayed> in_utc = shown();
+  REQUIRE(in_utc->derived->series.size() == 3);
+
+  SECTION("the zone alone: the same series, worded again") {
+    rig.query.chooseZone(2);  // America/Chicago
+    REQUIRE(mov::test::drive_until(landed, 10s));
+    CHECK(shown()->derived == in_utc->derived);
+    CHECK(shown()->tile_texts.front().when != in_utc->tile_texts.front().when);
+    CHECK(shown()->summary == in_utc->summary);
+    CHECK(rig.details.series()->series().data() ==
+          in_utc->derived->series.data());
+  }
+  SECTION("the units: new series, each with the drawing of its values") {
+    rig.query.chooseUnits(1);  // English
+    REQUIRE(mov::test::drive_until(landed, 10s));
+    CHECK(shown()->derived != in_utc->derived);
+    const view::ShownSeries& observed = shown()->derived->series.front();
+    const view::PlotSeries& in_metres = in_utc->derived->series.front().plot();
+    REQUIRE_FALSE(observed.plot().empty());
+    REQUIRE_FALSE(in_metres.empty());
+    CHECK(observed.plot().values().front() ==
+          Approx(in_metres.values().front() / 0.3048));
+    CHECK(observed.plot() == view::PlotSeries::make(observed.series()));
+  }
+  SECTION("the zone, then the units before it landed: neither is lost") {
+    rig.query.chooseZone(2);
+    rig.query.chooseUnits(1);
+    REQUIRE(mov::test::drive_until(landed, 10s));
+    CHECK(shown()->derived != in_utc->derived);
+    CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("ft"));
+    CHECK(shown()->tile_texts.front().when != in_utc->tile_texts.front().when);
+  }
+  SECTION("the same units and zone of another fetch: its own series") {
+    rig.details.retry();
+    REQUIRE(rig.settle());
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+    CHECK(shown()->derived != in_utc->derived);
+  }
+}
+
+TEST_CASE("the footer words the interval of the times, not the line's step",
+          "[app][details][chart]") {
+  // One value among Missing samples every six minutes: no line to step
+  // along (PlotSeries::step), but a cadence.
+  const mov::core::Time t0{
+      std::chrono::sys_days{std::chrono::year{2026} / 10 / 1}};
+  const mov::core::Sample missing{mov::core::Missing{}};
+  auto made = mov::core::TimeSeries::make(
+      {t0, t0 + 6min, t0 + 12min},
+      {missing, mov::core::finite_or_missing(1.0), missing},
+      mov::core::SeriesMeta{});
+  REQUIRE(made.has_value());
+  const auto series =
+      std::make_shared<const view::DisplayedSeries>(view::display_series(
+          {{.series = *std::move(made), .role = view::SeriesRole::other}},
+          mov::core::UnitSystem::metric));
+  REQUIRE_FALSE(series->series.front().plot().step().has_value());
+  const mov::app::Displayed shown = mov::app::worded(series, QTimeZone::utc());
+  CHECK(shown.summary == QStringLiteral("1 value · 6-min interval"));
+  CHECK(shown.derived == series);
 }
 
 TEST_CASE("units changed while the series are displayed: shown in them",
@@ -615,7 +706,7 @@ TEST_CASE("a project station's display is each column of its table",
       mov::app::DisplayInputs{.choice = view::DisplayChoice{},
                               .column = std::nullopt},
       QTimeZone::utc());
-  REQUIRE(shown.derived.series.size() == 1);
+  REQUIRE(shown.derived->series.size() == 1);
   CHECK(shown.title.toStdString() == "Values");  // IMEDS names no quantity
   CHECK_FALSE(shown.summary.isEmpty());
   CHECK_FALSE(shown.tile_texts.empty());

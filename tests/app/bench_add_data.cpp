@@ -82,7 +82,7 @@ void write_imeds(const std::filesystem::path& path, int seed) {
                    mov::app::DisplayInputs{.choice = mov::view::DisplayChoice{},
                                            .column = std::nullopt},
                    QTimeZone::utc())
-            .derived.series.size();
+            .derived->series.size();
       });
   // Stamped when the result reaches this thread's loop, not when the
   // drive's 10 ms check sees it.

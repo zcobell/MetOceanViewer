@@ -33,11 +33,10 @@ namespace {
 ShownSeries shown(SeriesInput input, core::UnitSystem units,
                   SeriesColor color) {
   auto converted = core::convert(input.series, units);
-  return ShownSeries{
-      .series = converted ? *std::move(converted) : std::move(input.series),
-      .role = input.role,
-      .color = color,
-      .visible = input.role != SeriesRole::residual};
+  if (converted) {
+    input.series = *std::move(converted);
+  }
+  return ShownSeries::make(std::move(input), color);
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -48,9 +47,9 @@ const ShownSeries* find_role(std::span<const ShownSeries> series,
 
 StatTile tile(TileKind kind, const ShownSeries& of, core::Extreme extreme) {
   return StatTile{.kind = kind,
-                  .swatch = of.color,
+                  .swatch = of.color(),
                   .value = extreme.value,
-                  .unit = of.series.meta().unit(),
+                  .unit = of.series().meta().unit(),
                   .at = extreme.time};
 }
 
@@ -60,14 +59,14 @@ std::vector<StatTile> pair_tiles(const ShownSeries& observed,
                                  const ShownSeries& predicted,
                                  const ShownSeries* residual) {
   std::vector<StatTile> tiles;
-  if (const auto stats = core::quick_stats(observed.series).stats) {
+  if (const auto stats = core::quick_stats(observed.series()).stats) {
     tiles.push_back(tile(TileKind::peak_observed, observed, stats->max));
   }
-  if (const auto stats = core::quick_stats(predicted.series).stats) {
+  if (const auto stats = core::quick_stats(predicted.series()).stats) {
     tiles.push_back(tile(TileKind::peak_predicted, predicted, stats->max));
   }
   if (residual != nullptr) {
-    if (const auto stats = core::quick_stats(residual->series).stats) {
+    if (const auto stats = core::quick_stats(residual->series()).stats) {
       const core::Extreme largest =
           std::abs(stats->min.value) > std::abs(stats->max.value) ? stats->min
                                                                   : stats->max;
@@ -79,20 +78,24 @@ std::vector<StatTile> pair_tiles(const ShownSeries& observed,
 
 /// The series' highest, lowest and mean, when it has a value.
 std::vector<StatTile> single_tiles(const ShownSeries& series) {
-  const auto stats = core::quick_stats(series.series).stats;
+  const auto stats = core::quick_stats(series.series()).stats;
   if (not stats) {
     return {};
   }
   return {tile(TileKind::highest, series, stats->max),
           tile(TileKind::lowest, series, stats->min),
           StatTile{.kind = TileKind::mean,
-                   .swatch = series.color,
+                   .swatch = series.color(),
                    .value = stats->mean,
-                   .unit = series.series.meta().unit(),
+                   .unit = series.series().meta().unit(),
                    .at = std::nullopt}};
 }
 
 }  // namespace
+
+ShownSeries ShownSeries::make(SeriesInput input, SeriesColor color) {
+  return ShownSeries{std::move(input.series), input.role, color};
+}
 
 DisplayedSeries display_series(std::vector<SeriesInput> inputs,
                                core::UnitSystem units) {
@@ -108,8 +111,8 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
     return out;
   }
   const ShownSeries& first = out.series.front();
-  out.values = core::quick_stats(first.series).values();
-  out.interval = median_step(first.series.times());
+  out.values = first.plot().size();
+  out.interval = median_step(first.series().times());
 
   const ShownSeries* const observed =
       find_role(out.series, SeriesRole::observed);
@@ -120,16 +123,16 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
     return out;
   }
   auto residual = core::residual(core::ObsVsPred{
-      .observed = observed->series, .predicted = predicted->series});
+      .observed = observed->series(), .predicted = predicted->series()});
   // Pointers into out.series: taken again after the push_back.
   const std::ptrdiff_t observed_at = observed - out.series.data();
   const std::ptrdiff_t predicted_at = predicted - out.series.data();
   if (residual) {
-    out.series.push_back(
-        ShownSeries{.series = *std::move(residual),
-                    .role = SeriesRole::residual,
-                    .color = series_color(SeriesRole::residual, 0),
-                    .visible = false});
+    out.series.push_back(ShownSeries::make(
+        {.series = *std::move(residual), .role = SeriesRole::residual},
+        series_color(SeriesRole::residual, 0)));
+  } else {
+    out.residual_error = residual.error();
   }
   out.tiles = pair_tiles(out.series[static_cast<std::size_t>(observed_at)],
                          out.series[static_cast<std::size_t>(predicted_at)],
@@ -138,7 +141,7 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
 }
 
 std::string series_label(const ShownSeries& shown) {
-  switch (shown.role) {
+  switch (shown.role()) {
     case SeriesRole::observed:
       return "Observed";
     case SeriesRole::predicted:
@@ -148,7 +151,7 @@ std::string series_label(const ShownSeries& shown) {
     case SeriesRole::other:
       break;
   }
-  const core::SeriesMeta& meta = shown.series.meta();
+  const core::SeriesMeta& meta = shown.series().meta();
   if (not meta.label().empty()) {
     return std::string{meta.label()};
   }

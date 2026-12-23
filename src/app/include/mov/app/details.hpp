@@ -82,6 +82,8 @@ using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
 /// - Query::displayChanged displays the Ready series again in the new
 ///   units, zone or column, from the raw series held: nothing is fetched.
 ///   A display that finishes in a choice no longer current is made again.
+///   A new zone alone shares the series shown (Displayed::derived) and only
+///   words them again.
 /// - Cancelled shows the last Ready again, with its rows' visibility, when
 ///   it is of the selected station and the current request (the same
 ///   view::edited_request); otherwise the state is Cancelled.
