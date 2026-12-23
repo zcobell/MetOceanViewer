@@ -117,6 +117,23 @@ using Outcome = std::expected<std::string, std::string>;
   return "compiled";
 }
 
+// Add data's file chooser (Main.qml) is the platform's where there is one,
+// and Qt Quick's own otherwise (an AppImage without a platform theme):
+// that fallback is a module of its own, QtQuick.Dialogs.quickimpl, which
+// only a dialog shown at run time loads. Compiled here, so a package
+// without it (or without what it imports) fails.
+[[nodiscard]] Outcome check_file_dialog_fallback() {
+  QQmlEngine engine;
+  QQmlComponent component(&engine);
+  component.setData(
+      "import QtQuick.Dialogs.quickimpl as Fallback\nFallback.FileDialog {}\n",
+      QUrl{});
+  if (not component.isReady()) {
+    return std::unexpected{component.errorString().trimmed().toStdString()};
+  }
+  return "QtQuick.Dialogs.quickimpl";
+}
+
 [[nodiscard]] Outcome check_window_icon() {
   constexpr int size = 64;
   if (QGuiApplication::windowIcon().pixmap(size).isNull()) {
@@ -299,6 +316,7 @@ bool run_self_test(std::ostream& out, const FontRegistration& fonts) {
   const std::array results{
       report(out, "maplibre geoservices plugin", check_maplibre_plugin()),
       report(out, "QML module", check_main_qml()),
+      report(out, "file dialog fallback", check_file_dialog_fallback()),
       report(out, "window icon", check_window_icon()),
       report(out, "fonts", check_fonts(fonts)),
       report(out, "TLS", check_tls()),

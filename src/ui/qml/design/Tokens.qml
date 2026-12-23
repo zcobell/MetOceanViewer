@@ -117,8 +117,10 @@ QtObject {
     readonly property color axisLine: tokens.dark ? "#3d434e" : "#c9ced6"
 
     // ---- projects (decision 56): view::PaletteSlot indexes this list -------
+    // A project station is a ring with no halo: each color has 3:1 on its
+    // theme's basemap, land and water (test_tokens).
 
-    readonly property list<color> projectPalette: tokens.dark ? ["#e86a9e", "#d28e05", "#9887ef", "#4fd1d9", "#ff8f4a", "#4cc27c", "#b0b8c4", "#6aa9ff"] : ["#d94c8a", "#d99400", "#6a4ce2", "#0f7f87", "#c25a12", "#1d7a45", "#4b5361", "#1257c4"]
+    readonly property list<color> projectPalette: tokens.dark ? ["#e86a9e", "#d28e05", "#9887ef", "#4fd1d9", "#ff8f4a", "#4cc27c", "#b0b8c4", "#6aa9ff"] : ["#c82a70", "#926300", "#6a4ce2", "#0e7980", "#af5110", "#1d7a45", "#4b5361", "#1257c4"]
 
     // ---- high-water marks (Phase 6): one per class of core::ErrorClasses,
     // lowest first, blue through gray to red (decision 54) -------------------
@@ -208,6 +210,10 @@ QtObject {
     readonly property int detailsBadgeSize: 40
     readonly property int statTileHeight: 76
     readonly property int progressBarHeight: 6
+    // A scroll indicator's thumb.
+    readonly property int scrollIndicatorWidth: 4
+    // A ProgressBar's width when nothing lays it out.
+    readonly property int progressBarWidth: 160
     readonly property int chartHeight: 160
     // The map controls' column at the right edge (MapControls.qml): an
     // icon button on a card padded by space1. The toasts stay clear of it.
@@ -239,11 +245,19 @@ QtObject {
     // MultiEffect.blurMax of every shadow: the blur at `blur` 1, in pixels.
     readonly property int shadowBlurMax: 48
 
+    // ---- stacking -------------------------------------------------------------
+    // The popups' overlay stacks them by z from 0, one more for each popup
+    // opened: an item of the overlay at this z is above any number of them
+    // (the window's drop target, AddDataDropArea).
+    readonly property int zAboveEveryPopup: 1000000
+
     // ---- motion (Qt 6.11 has no reduced-motion hint: keep it short) --------
 
     readonly property int durationShort: 120
     readonly property int durationMedium: 200
     readonly property int durationLong: 300
+    // One crossing of an indeterminate ProgressBar's runner.
+    readonly property int progressRunDuration: 1200
     readonly property int easing: Easing.OutCubic
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
@@ -251,5 +265,67 @@ QtObject {
     // A series' color: view::SeriesColor's index into seriesColors.
     function seriesColor(index: int): color {
         return tokens.seriesColors[index] ?? tokens.observed;
+    }
+
+    // ---- sources (decision 105) --------------------------------------------
+    // A source is named by its token: a catalog provider's
+    // (core::to_token) or a project layer's, projectSource (app's
+    // project_source_token; test_tokens pins the two together).
+
+    readonly property string projectSource: "project"
+    // The color of a source, or of a palette slot, with no row: the one
+    // fallback.
+    readonly property color sourceFallback: tokens.textTertiary
+    // Each source's markers and badges: its color (a project layer's is its
+    // palette slot's, so none here) and its glyph. test_tokens checks a row
+    // for every core::DataSource token the app shows and projectSource.
+    readonly property var sourceStyles: ({
+            noaa_coops: {
+                color: tokens.coops,
+                glyph: Icons.waves
+            },
+            usgs: {
+                color: tokens.usgs,
+                glyph: Icons.water_drop
+            },
+            ndbc: {
+                color: tokens.ndbc,
+                glyph: Icons.sailing
+            },
+            [tokens.projectSource]: {
+                color: tokens.sourceFallback,
+                glyph: Icons.upload_file
+            }
+        })
+
+    // The style of `source` ({color, glyph}), a project layer's in palette
+    // slot `slot`. No source ("", nothing selected) has the fallback; a
+    // token or a slot with no row has it too, with a warning.
+    function sourceStyle(source: string, slot: int): var {
+        if (source === "")
+            return {
+                color: tokens.sourceFallback,
+                glyph: ""
+            };
+        const row = tokens.sourceStyles[source];
+        if (row === undefined) {
+            console.warn("Tokens: no style for the source", source);
+            return {
+                color: tokens.sourceFallback,
+                glyph: ""
+            };
+        }
+        if (source !== tokens.projectSource)
+            return row;
+        const slotColor = tokens.projectPalette[slot];
+        if (slotColor === undefined)
+            console.warn("Tokens: no palette slot", slot);
+        return {
+            color: slotColor ?? tokens.sourceFallback,
+            glyph: row.glyph
+        };
+    }
+    function sourceColor(source: string, slot: int): color {
+        return tokens.sourceStyle(source, slot).color;
     }
 }

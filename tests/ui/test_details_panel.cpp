@@ -24,6 +24,7 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
@@ -99,6 +100,7 @@ struct Rig {
   mov::providers::NdbcProvider ndbc{*fake.network};
   mov::app::Selection selection;
   mov::app::StationLayers layers;
+  mov::app::ProjectLayerListModel projects;
   // UTC, not the system zone: the tiles' times are compared as text, and
   // the system zone is the machine's (UTC in CI, US Central on a desk).
   mov::app::Query query{
@@ -109,7 +111,9 @@ struct Rig {
       selection, query,
       mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
       time, time};
-  Details details{selection, query, fetch, layers, time, time};
+  Details details{selection, query,
+                  fetch,     {.catalogs = layers, .projects = projects},
+                  time,      time};
 };
 
 /// The frame and the panel, as the Shell places them.

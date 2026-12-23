@@ -7,6 +7,8 @@
 #include <QLocale>
 #include <QString>
 #include <QTimeZone>
+#include <cstddef>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -17,6 +19,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
@@ -149,20 +152,12 @@ DisplayInputs display_inputs(const view::QueryState& query) {
                        .column = ndbc != nullptr ? ndbc->column : std::nullopt};
 }
 
-Displayed derive_display(const RawSeries& raw, const DisplayInputs& inputs,
-                         const QTimeZone& zone) {
-  std::vector<SeriesInput> series =
-      std::visit(core::Overloaded{
-                     [](const fetch::Fetched<providers::CoopsValue>& f) {
-                       return inputs_of(f.value.data);
-                     },
-                     [](const fetch::Fetched<providers::UsgsValue>& f) {
-                       return inputs_of(f.value.data);
-                     },
-                     [&inputs](const fetch::Fetched<providers::NdbcValue>& f) {
-                       return inputs_of(f.value.data, inputs.column);
-                     }},
-                 raw);
+namespace {
+
+/// The panel's text of `series` shown in `inputs`' units.
+[[nodiscard]] Displayed displayed_of(std::vector<SeriesInput> series,
+                                     const DisplayInputs& inputs,
+                                     const QTimeZone& zone) {
   Displayed out{
       .derived = view::display_series(std::move(series), inputs.choice.units),
       .tile_texts = {},
@@ -185,6 +180,49 @@ Displayed derive_display(const RawSeries& raw, const DisplayInputs& inputs,
   }
   out.summary = summary_text(locale, out.derived);
   return out;
+}
+
+}  // namespace
+
+Displayed derive_display(const RawSeries& raw, const DisplayInputs& inputs,
+                         const QTimeZone& zone) {
+  return displayed_of(
+      std::visit(core::Overloaded{
+                     [](const fetch::Fetched<providers::CoopsValue>& f) {
+                       return inputs_of(f.value.data);
+                     },
+                     [](const fetch::Fetched<providers::UsgsValue>& f) {
+                       return inputs_of(f.value.data);
+                     },
+                     [&inputs](const fetch::Fetched<providers::NdbcValue>& f) {
+                       return inputs_of(f.value.data, inputs.column);
+                     }},
+                 raw),
+      inputs, zone);
+}
+
+Displayed derive_display(const ProjectSeries& project,
+                         const DisplayInputs& inputs, const QTimeZone& zone) {
+  const core::StationTable& table = *project.layer->table;
+  const core::StationIndex station{project.station};
+  std::vector<SeriesInput> series;
+  series.reserve(table.schema().size());
+  for (std::size_t k = 0; k < table.schema().size(); ++k) {
+    series.push_back(input(table.series(station, core::ColumnIndex{k})));
+  }
+  return displayed_of(std::move(series), inputs, zone);
+}
+
+Displayed derive_display(const SeriesSource& source,
+                         const DisplayInputs& inputs, const QTimeZone& zone) {
+  return std::visit(
+      core::Overloaded{[&](const std::shared_ptr<const RawSeries>& raw) {
+                         return derive_display(*raw, inputs, zone);
+                       },
+                       [&](const ProjectSeries& project) {
+                         return derive_display(project, inputs, zone);
+                       }},
+      source);
 }
 
 }  // namespace mov::app

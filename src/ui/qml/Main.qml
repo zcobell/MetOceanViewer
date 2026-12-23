@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Controls.Basic as Basic
 import QtLocation
 import QtPositioning
@@ -143,6 +144,7 @@ Basic.ApplicationWindow {
             stationLayers: window.appState.stationLayers
             mapSettings: window.appState.mapSettings
             mapMarks: window.appState.mapMarks
+            projectLayers: window.appState.projectLayers
             devicePixelRatio: Screen.devicePixelRatio
         }
 
@@ -173,6 +175,7 @@ Basic.ApplicationWindow {
         MapZoomer {
             id: zoomer
 
+            objectName: "mapZoomer"
             map: mapView.map
         }
 
@@ -270,6 +273,35 @@ Basic.ApplicationWindow {
             function onFlyRequested(to: geoPoint) {
                 mapView.flyTo(to, Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel));
             }
+        }
+
+        Connections {
+            target: window.appState.projectLayers
+
+            function onZoomRequested(southWest: geoPoint, northEast: geoPoint) {
+                mapView.flyToBox(southWest, northEast);
+            }
+        }
+
+        // Flies to show the box from `southWest` to `northEast`, clear of
+        // the cards' margin; a box of one station at most at the zoom a
+        // station's glyph shows from, plus 3.
+        function flyToBox(southWest: geoPoint, northEast: geoPoint) {
+            const map = mapView.map;
+            const center = map.center;
+            const zoom = map.zoomLevel;
+            const shape = QtPositioning.rectangle(QtPositioning.coordinate(northEast.lat, southWest.lon), QtPositioning.coordinate(southWest.lat, northEast.lon));
+            // Fitted at once to read the view that shows it, then flown to
+            // from where the map was: no frame is drawn in between.
+            map.fitViewportToGeoShape(shape, Tokens.space6 * 4);
+            const fitted = map.center;
+            const fittedZoom = Math.min(map.zoomLevel, flightStyle.glyphMinZoomLevel + 3);
+            map.center = center;
+            map.zoomLevel = zoom;
+            mapView.flyTo({
+                lat: fitted.latitude,
+                lon: fitted.longitude
+            }, fittedZoom);
         }
 
         // Flies to `to` at `zoomLevel`, from wherever the map is.
@@ -404,6 +436,7 @@ Basic.ApplicationWindow {
         // The native menu bar handles the keys there (decision 102).
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
+        onAddFilesRequested: fileChooser.open()
         // Shell.openLink checked it: a page of the project.
         onLinkRequested: link => Qt.openUrlExternally(link)
     }
@@ -469,5 +502,18 @@ Basic.ApplicationWindow {
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
+    }
+
+    // Add data's file chooser (Shell.addFilesRequested): the platform's
+    // where there is one, Qt's own otherwise.
+    Dialogs.FileDialog {
+        id: fileChooser
+
+        objectName: "fileChooser"
+        title: qsTr("Add data")
+        fileMode: Dialogs.FileDialog.OpenFiles
+        // From view's file kinds table (view::add_name_filters).
+        nameFilters: window.appState.addData.nameFilters
+        onAccepted: window.appState.addData.addFiles(fileChooser.selectedFiles)
     }
 }

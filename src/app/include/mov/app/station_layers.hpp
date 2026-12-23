@@ -17,7 +17,6 @@
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/in_view.hpp"
-#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -72,10 +71,11 @@ class StationLayers : public QObject {
     return std::get<SharedLayer<P>>(layers_);
   }
 
-  /// Whether `ref` names a station of an installed catalog (a project
-  /// station never does). A selection keeps its ref over a refresh; this
-  /// says whether the station is still there to draw a ring on.
-  [[nodiscard]] bool in_catalog(const view::StationRef& ref) const;
+  /// The payload of `source`'s installed layer; null before its first
+  /// install, or for a source that is no catalog provider. What a style
+  /// layer draws is its row's source (view::catalog_layer_table).
+  [[nodiscard]] const view::StationPayload* payload(
+      core::DataSource source) const noexcept;
 
   /// The box to count in, the MapCamera's settled view: recounts.
   void set_count_box(const core::MercatorBox& box);

@@ -11,9 +11,12 @@ import MetOceanViewer.Design
 // own: a frame with
 // the current tab's title, a button that hides the panel, and the pages,
 // the items declared inside it (a default content slot), one per rail tab
-// in the rail's order; the page at `currentIndex` shows. A pane to screen
-// readers, named by its tab. A page taller than the panel scrolls, and
-// follows the keyboard's focus.
+// in the rail's order; the page at `currentIndex` shows. Under the pages,
+// pinned outside the scroller, the current tab's footer, if any: the
+// items of `footers`, one per tab in the same order (an empty Item for a
+// tab with none). A pane to screen readers, named by its tab. A page
+// taller than the panel scrolls, with a scroll indicator, and follows the
+// keyboard's focus.
 T.Pane {
     id: panel
 
@@ -23,6 +26,8 @@ T.Pane {
     required property string title
     // The pages, one per rail tab.
     default property alias pages: tabs.data
+    // The footers, one per rail tab, pinned under its page.
+    property alias footers: footerTabs.data
 
     // The hide button was pressed.
     signal hideRequested
@@ -82,8 +87,29 @@ T.Pane {
             StackLayout {
                 id: tabs
 
-                width: scroller.width
+                // The scroll indicator's strip is kept clear, scrolling or
+                // not, so the page's width never depends on its height.
+                width: scroller.width - Tokens.scrollIndicatorWidth - Tokens.space1
                 currentIndex: panel.currentIndex
+            }
+
+            // Shown while the page is taller than the panel: where the
+            // view is in it. Attached, it is placed at the scroller's right
+            // edge and follows its position.
+            T.ScrollIndicator.vertical: T.ScrollIndicator {
+                objectName: "panelScrollIndicator"
+                implicitWidth: Tokens.scrollIndicatorWidth + Tokens.space1
+                padding: 0
+                rightPadding: Tokens.space1
+                Accessible.ignored: true
+
+                contentItem: Rectangle {
+                    implicitWidth: Tokens.scrollIndicatorWidth
+                    implicitHeight: Tokens.scrollIndicatorWidth
+                    radius: width / 2
+                    color: Tokens.textTertiary
+                    visible: scroller.interactive
+                }
             }
 
             Connections {
@@ -95,6 +121,15 @@ T.Pane {
                         scroller.reveal(focused);
                 }
             }
+        }
+
+        StackLayout {
+            id: footerTabs
+
+            objectName: "panelFooter"
+            Layout.fillWidth: true
+            currentIndex: panel.currentIndex
+            visible: (footerTabs.children[footerTabs.currentIndex]?.implicitHeight ?? 0) > 0
         }
     }
 }
