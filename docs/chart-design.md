@@ -267,7 +267,8 @@ C1 probed Qt Graphs 6.11.3 before any chart code was written (§9). The tests li
 `tests/ui/test_graphs_facts.cpp` (label `gui`: Xvfb and Mesa llvmpipe on Linux, and again at
 `QT_SCALE_FACTOR=2` as `mov_ui_tests_graphs_dpr2`) and `tests/ui/test_graphs_software.cpp`
 (label `qt`: Qt Quick's software renderer). The timings come from llvmpipe on the dev host
-(2026-12-22) and are only a guide.
+(2026-12-22) and are only a guide. The eight `[graphs]` cases take about 1.8 s together in
+`dev-qt` (Catch2 `--durations`, either ratio); under `coverage-qt` they are unmeasured.
 
 | # | Question | Answer | Evidence | Pinned by | Branch taken |
 |---|---|---|---|---|---|
