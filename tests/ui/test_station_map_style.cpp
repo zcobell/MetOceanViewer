@@ -18,28 +18,37 @@
 #include <memory>
 #include <ranges>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
+#include "mov/app/provider_layer.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/settings_writer.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/station.hpp"
+#include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
+#include "mov/test/catalogs.hpp"
 #include "mov/test/fake_mapbox_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/map/station_style.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/settings.hpp"
 #include "mov/view/station_layer.hpp"
 
@@ -71,9 +80,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       mov::providers::NetworkOptions{},
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::CatalogStore catalogs{network, dir / "stations"};
-  mov::providers::CoopsProvider coops{network};
-  mov::providers::UsgsProvider usgs{network};
-  mov::providers::NdbcProvider ndbc{network};
+  mov::test::providers::DataProviderSet providers{network};
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
@@ -81,23 +88,22 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
-  mov::app::AppState state{
-      {.clock = time,
-       .timer_source = time,
-       .zones = zones,
-       .settings_report = report,
-       .settings_store = store,
-       .settings_writer = writer,
-       .catalogs = catalogs,
-       .map_cache_dir = map_cache_dir,
-       .tile_cache_clearer = clearer,
-       .network = network,
-       .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
-       .usgs_key_step = mov::app::no_usgs_key,
-       .update_check = update_check,
-       .secrets = secrets,
-       .mapbox_check = mapbox_check,
-       .netcdf = netcdf}};
+  mov::app::AppState state{{.clock = time,
+                            .timer_source = time,
+                            .zones = zones,
+                            .settings_report = report,
+                            .settings_store = store,
+                            .settings_writer = writer,
+                            .catalogs = catalogs,
+                            .map_cache_dir = map_cache_dir,
+                            .tile_cache_clearer = clearer,
+                            .network = network,
+                            .providers = providers.refs(),
+                            .usgs_key_step = mov::app::no_usgs_key,
+                            .update_check = update_check,
+                            .secrets = secrets,
+                            .mapbox_check = mapbox_check,
+                            .netcdf = netcdf}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
   // the object lives in the harness, not in load()'s result.
@@ -113,25 +119,66 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
         QVariant::fromValue(static_cast<QObject*>(state.projectLayers()))},
        {QStringLiteral("devicePixelRatio"), 1.0}}));
 
+  // Every parameter, in the order the style adds them (its children are
+  // made in that order): the plugin applies them so.
+  std::vector<Layer> sources;
+  std::vector<std::string> images;
   std::vector<Layer> declared;
+  std::vector<std::string> filters;
   for (QObject* child : style->children()) {
-    if (child->inherits("QMapLibre::LayerParameter")) {
+    const std::string id = child->property("styleId").toString().toStdString();
+    if (child->inherits("QMapLibre::SourceParameter")) {
+      sources.push_back(
+          {.id = id, .type = child->property("type").toString().toStdString()});
+    } else if (child->inherits("QMapLibre::ImageParameter")) {
+      images.push_back(id);
+    } else if (child->inherits("QMapLibre::LayerParameter")) {
       declared.push_back(
-          {.id = child->property("styleId").toString().toStdString(),
-           .type = child->property("type").toString().toStdString()});
+          {.id = id, .type = child->property("type").toString().toStdString()});
+      // The bench finds a layer by its style id.
+      CHECK(child->objectName().toStdString() == id);
+    } else if (child->inherits("QMapLibre::FilterParameter")) {
+      filters.push_back(id);
     }
   }
+
+  // One GeoJSON source per catalog provider, in network order, then the
+  // project layers', then the rings'.
+  std::vector<Layer> expected_sources;
+  std::vector<std::string> expected_images;
+  for (const mov::view::NetworkInfo& row : mov::view::network_table) {
+    const mov::ui::SourceStyleIds ids = mov::ui::style_ids(row.source);
+    expected_sources.push_back({.id = ids.source, .type = "geojson"});
+    if (ids.glyph) {
+      expected_images.push_back(ids.glyph->image);
+    }
+  }
+  expected_sources.push_back(
+      {.id = std::string{mov::ui::project_style_ids.source},
+       .type = "geojson"});
+  for (const mov::ui::Ring ring :
+       {mov::ui::Ring::hover, mov::ui::Ring::selection}) {
+    expected_sources.push_back(
+        {.id = std::string{mov::ui::style_ids(ring).source},
+         .type = "geojson"});
+  }
+  CHECK(sources == expected_sources);
+  CHECK(images == expected_images);
 
   // Bottom to top: the catalog table reversed, each circle layer followed
   // by its glyph layer, if it has one, then the project layers (above
   // every catalog layer, view::project_layer_rank, decision 108).
   std::vector<Layer> expected;
+  std::vector<std::string> expected_filters{
+      std::string{mov::ui::project_style_ids.layer}};
   for (const mov::view::CatalogLayer layer :
        mov::view::every_catalog_layer | std::views::reverse) {
     const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);
-    expected.push_back({.id = std::string{ids.circle}, .type = "circle"});
-    if (not ids.glyph.empty()) {
-      expected.push_back({.id = std::string{ids.glyph}, .type = "symbol"});
+    expected.push_back({.id = ids.circle, .type = "circle"});
+    expected_filters.push_back(ids.circle);
+    if (ids.glyph) {
+      expected.push_back({.id = ids.glyph->layer, .type = "symbol"});
+      expected_filters.push_back(ids.glyph->layer);
     }
   }
   expected.push_back(
@@ -144,4 +191,90 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
         {.id = std::string{mov::ui::style_ids(ring).layer}, .type = "circle"});
   }
   CHECK(declared == expected);
+  CHECK(filters == expected_filters);
+}
+
+TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
+          "[station-style]") {
+  mov::test::ManualTime time{start};
+  const mov::test::FakeZones zones{{"UTC"}};
+  const mov::test::ScratchDir dir;
+  const mov::app::SettingsReport report{};
+  mov::app::SettingsStore store{mov::view::UserSettings{}};
+  const mov::app::SettingsWriter writer{store, time, dir / "settings.ini",
+                                        mov::view::UserSettings{}};
+  mov::providers::Network network{
+      mov::providers::NetworkOptions{},
+      std::make_unique<mov::providers::QnamTransport>()};
+  mov::providers::CatalogStore catalogs{network, dir / "stations"};
+  mov::test::providers::DataProviderSet providers{network};
+  mov::providers::UpdateCheck update_check{network};
+  const mov::app::SecretStore secrets{
+      mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  const std::filesystem::path map_cache_dir = dir / "map";
+  mov::ui::MapLibreTileCacheClearer clearer;
+  mov::app::NetcdfQueue netcdf;
+  mov::app::AppState state{{.clock = time,
+                            .timer_source = time,
+                            .zones = zones,
+                            .settings_report = report,
+                            .settings_store = store,
+                            .settings_writer = writer,
+                            .catalogs = catalogs,
+                            .map_cache_dir = map_cache_dir,
+                            .tile_cache_clearer = clearer,
+                            .network = network,
+                            .providers = providers.refs(),
+                            .usgs_key_step = mov::app::no_usgs_key,
+                            .update_check = update_check,
+                            .secrets = secrets,
+                            .netcdf = netcdf}};
+  mov::test::QuickHarness harness;
+  const QObject* const style = &mov::test::require_loaded(harness.load(
+      QStringLiteral("MetOceanViewer"), QStringLiteral("StationMapStyle"),
+      {{QStringLiteral("stationLayers"),
+        QVariant::fromValue(static_cast<QObject*>(state.stationLayers()))},
+       {QStringLiteral("mapSettings"),
+        QVariant::fromValue(static_cast<QObject*>(state.mapSettings()))},
+       {QStringLiteral("mapMarks"),
+        QVariant::fromValue(static_cast<QObject*>(state.mapMarks()))},
+       {QStringLiteral("projectLayers"),
+        QVariant::fromValue(static_cast<QObject*>(state.projectLayers()))},
+       {QStringLiteral("devicePixelRatio"), 1.0}}));
+
+  const auto data_of = [style](const std::string& id) {
+    for (QObject* child : style->children()) {
+      if (child->inherits("QMapLibre::SourceParameter") and
+          child->property("styleId").toString().toStdString() == id) {
+        return child->property("data").toString();
+      }
+    }
+    return QStringLiteral("(no source)");
+  };
+  const QString empty =
+      QStringLiteral(R"({"type":"FeatureCollection","features":[]})");
+  const std::string ndbc_source =
+      mov::ui::style_ids(mov::core::DataSource::ndbc).source;
+  CHECK(data_of(ndbc_source) == empty);
+
+  using mov::core::provider::Ndbc;
+  auto read = mov::io::parse_station_catalog(
+      mov::test::catalog_text(
+          "ndbc",
+          R"({"id":"PNSB1","name":"Pensacola buoy","lon":-87.20296,"lat":30.4044,"ndbc":{"platform_type":"buoy"}})"),
+      start, {});
+  REQUIRE(read.has_value());
+  auto* const catalog = std::get_if<mov::io::Catalog<Ndbc>>(&read->value);
+  REQUIRE(catalog != nullptr);
+  auto built = mov::app::build_layer<Ndbc>(
+      std::make_shared<const mov::io::Catalog<Ndbc>>(std::move(*catalog)));
+  REQUIRE(built.has_value());
+  state.stationLayers()->install<Ndbc>(*std::move(built));
+
+  const QString& installed = state.stationLayers()->source<Ndbc>().geoJson();
+  REQUIRE(not installed.isEmpty());
+  CHECK(data_of(ndbc_source) == installed);
+  // The other providers' sources are untouched.
+  CHECK(data_of(mov::ui::style_ids(mov::core::DataSource::usgs).source) ==
+        empty);
 }

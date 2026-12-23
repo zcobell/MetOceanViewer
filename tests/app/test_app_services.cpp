@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <variant>
 
@@ -107,6 +108,14 @@ TEST_CASE("AppServices hands out its services", "[app][services]") {
   CHECK(services.network().options().clock_start.has_value());
   CHECK(services.catalogs().cache_path<core::provider::Coops>().parent_path() ==
         dir / "stations");
+  // One of each data provider: every fetch's references are to the same
+  // ones.
+  const mov::providers::DataProviderRefs refs = services.data_providers();
+  const mov::providers::DataProviderRefs again = services.data_providers();
+  CHECK(&mov::providers::provider<mov::providers::UsgsProvider>(refs) ==
+        &mov::providers::provider<mov::providers::UsgsProvider>(again));
+  CHECK(&mov::providers::provider<mov::providers::NdbcProvider>(refs) ==
+        &mov::providers::provider<mov::providers::NdbcProvider>(again));
 }
 
 TEST_CASE("the user's options name an INI file, a cache and a transport",
@@ -182,8 +191,11 @@ TEST_CASE("AppServices' secrets: the stored USGS key reaches its Network",
       10s);
   REQUIRE(ended.has_value());
   CHECK(std::holds_alternative<mov::app::UsgsKeyFound>(*ended));
-  REQUIRE(mov::test::providers::finish(services.usgs().series(
-      mov::test::providers::station<core::provider::Usgs>("USGS-01646500"))));
+  REQUIRE(mov::test::providers::finish(
+      mov::providers::provider<mov::providers::UsgsProvider>(
+          services.data_providers())
+          .series(mov::test::providers::station<core::provider::Usgs>(
+              "USGS-01646500"))));
   REQUIRE(log != nullptr);
   REQUIRE(log->requests.size() == 1);
   CHECK(log->requests.front().api_key ==
@@ -234,8 +246,10 @@ TEST_CASE("destroying AppServices with a fetch, a read and a write in flight",
 
     // A fetch: kept with its progress watched, its exchanges hanging.
     chain = mov::providers::keep(
-        services.coops().fetch(ten_days()), context,
-        [&](const QFuture<Result<CoopsValue>>&) { stage_ran = true; },
+        mov::providers::provider<mov::providers::CoopsProvider>(
+            services.data_providers())
+            .fetch(ten_days()),
+        context, [&](const QFuture<Result<CoopsValue>>&) { stage_ran = true; },
         [&](mov::fetch::Progress) { ++progress_calls; });
     REQUIRE(mov::test::drive_until([&] { return log->live > 0; }, 30s));
 

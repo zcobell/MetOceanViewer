@@ -195,23 +195,23 @@ struct AppStateRig {
         fake{mov::test::providers::fake_network(
             std::move(script),
             mov::providers::NetworkOptions{.clock_start = now})},
-        state{std::make_unique<mov::app::AppState>(mov::app::AppStateServices{
-            .clock = time,
-            .timer_source = time,
-            .zones = zones,
-            .settings_report = report,
-            .settings_store = settings,
-            .settings_writer = writer,
-            .catalogs = store,
-            .map_cache_dir = map_cache_dir,
-            .tile_cache_clearer = clearer,
-            .network = *fake.network,
-            .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
-            .usgs_key_step = std::move(key_step),
-            .update_check = update_check,
-            .secrets = secrets,
-            .mapbox_check = mapbox_check,
-            .netcdf = netcdf})} {}
+        state{std::make_unique<mov::app::AppState>(
+            mov::app::AppStateServices{.clock = time,
+                                       .timer_source = time,
+                                       .zones = zones,
+                                       .settings_report = report,
+                                       .settings_store = settings,
+                                       .settings_writer = writer,
+                                       .catalogs = store,
+                                       .map_cache_dir = map_cache_dir,
+                                       .tile_cache_clearer = clearer,
+                                       .network = *fake.network,
+                                       .providers = providers.refs(),
+                                       .usgs_key_step = std::move(key_step),
+                                       .update_check = update_check,
+                                       .secrets = secrets,
+                                       .mapbox_check = mapbox_check,
+                                       .netcdf = netcdf})} {}
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;
@@ -220,9 +220,7 @@ struct AppStateRig {
   const mov::test::FakeZones zones{{"UTC"}};
   mov::test::providers::FakeNetwork fake;
   mov::providers::CatalogStore store{*fake.network, dir / "stations"};
-  mov::providers::CoopsProvider coops{*fake.network};
-  mov::providers::UsgsProvider usgs{*fake.network};
-  mov::providers::NdbcProvider ndbc{*fake.network};
+  mov::test::providers::DataProviderSet providers{*fake.network};
   mov::providers::UpdateCheck update_check{*fake.network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};

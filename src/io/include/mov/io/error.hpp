@@ -254,6 +254,9 @@ enum class FormatErrc : std::uint8_t {
   unsupported_statistic,  // a daily statistic the station netCDF format has
                           // no CF cell method for (subject: the code)
   time_not_midnight,      // a day of a daily file that is not 00:00
+  // station catalog, continued
+  unknown_provider,  // a catalog of a network this reader does not know,
+                     // a newer program's (subject: its token; decision 115)
 };
 
 /// A file that parses but does not mean what its format requires.

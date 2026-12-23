@@ -18,6 +18,8 @@ Item {
     readonly property NotificationListModel notifications: probe.appState.notifications
     readonly property StationLayers stationLayers: probe.appState.stationLayers
     readonly property StationTypeListModel networkRows: probe.stationLayers.rows
+    readonly property LayerSource usgsSource: probe.stationLayers.source("usgs")
+    readonly property bool noSuchSource: probe.stationLayers.source("bom") === null
     readonly property MapCamera mapCamera: probe.appState.mapCamera
     readonly property MapScale mapScale: probe.appState.mapScale
     readonly property MapSettings mapSettings: probe.appState.mapSettings

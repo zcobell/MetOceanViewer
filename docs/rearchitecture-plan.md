@@ -924,14 +924,26 @@ style A). The mockups are not in the repository.
      (NWPS, ECCC, UK EA, PEGELONLINE, Hub'Eau, Kartverket, OPW, NZ Hilltop and others). Design
      for an open set of providers now: a new network should be a new provider plus table rows,
      not edits scattered through the code. In review, treat a hard-coded provider list or a
-     per-provider switch outside one table as a finding. Known places as of this date:
+     per-provider switch outside one table as a finding. Known places as of this date, all
+     fixed by 2026-12-21:
      - the provider-colour and provider-glyph switches in `ProviderRow.qml`,
-       `DetailsFrame.qml` and `SearchPanel.qml` (gui-design §11 items 7, 17);
+       `DetailsFrame.qml` and `SearchPanel.qml` (gui-design §11 items 7, 17): fixed in G13,
+       `Tokens.sourceStyles`;
      - the search panel's hand-written provider menu and `indexes_of`, and the in-band
-       "0 = all" filter index (§11 item 18);
+       "0 = all" filter index (§11 item 18): fixed in G13, `view::SearchScope`;
      - the per-provider layers in `StationMapStyle.qml` and the layer-to-payload mapping held
-       twice (§11 G7b item 5);
-     - `FetchProviders{coops, usgs, ndbc}` and the `RawSeries` variant (§4.3).
+       twice (§11 G7b item 5): the style is made from `view`'s tables and its ids derived
+       (gui-design §5.2, "From the tables");
+     - `FetchProviders{coops, usgs, ndbc}` and the `RawSeries` variant (§4.3): derived from
+       `providers::DataProviders`, with one visitation point (`provider_for`).
+
+     The lists are written once: `io::CatalogProviders` and `providers::DataProviders`
+     (`core::TypeList`); `view`'s variants (`StationRef`, `SavedStation`), app's tuples and
+     every loop over the catalog providers derive from the first, `RawSeries` and the fetch's
+     provider references from the second. What a new network still edits, besides its own
+     provider code and the table rows (`network_table`, `catalog_layer_table`,
+     `station_type_views`, `Tokens.sourceStyles`, core's type and source tables), is the
+     checklist in `docs/adding-a-network.md`.
      Some networks are worldwide and use other datums, units and time zones, keep only weeks of
      real-time history, need per-user keys, or overlap existing networks (NWPS and USGS);
      provider-neutral types should not assume otherwise.
@@ -958,6 +970,23 @@ style A). The mockups are not in the repository.
 112. **Provisional calls (decided 2026-12-21).** When a package meets a question only the
      owner can answer while the owner is away, the main session picks the most conservative
      option, records it here marked "provisional, owner to confirm", and continues.
+115. **A new provider is a minor file-format change (decided 2026-12-22).** Adding a network
+     to the station catalog, series JSON or station netCDF bumps the format's minor, not its
+     major, so no network needs a format 2.0 or a migration. A reader skips what it does not
+     know instead of failing: a station netCDF `station_provider` token leaves that station
+     without a source (`unknown_provider` warning); in a newer-minor catalog an unknown
+     provider's block is ignored and counted; a catalog file of an unknown network is the
+     named FormatError `unknown_provider` (the app never opens one: it opens each network's
+     catalog by its own name); series JSON consumers read an unknown `provider` as absent.
+     Station-catalog §9, series-JSON §7, station-netCDF §13.
+116. **Station-type tokens are network-qualified (decided 2026-12-22).** A type's token is
+     its network's token, `.`, and its name: `noaa_coops.water_level`, `noaa_coops.met`,
+     `noaa_coops.air_gap`, `noaa_coops.predictions`, `usgs.stream`, `ndbc.buoy`,
+     `ndbc.fixed`, so two networks may each have a `water_level`. The tokens are the map's
+     GeoJSON property names, `StationLayers.shownTypes` and what session files will store.
+     The CLI's `--type` takes a token or, for the provider given, a bare name. No settings
+     key stored the old tokens, so nothing is migrated. Core-design §2 (station types),
+     gui-design §5.2, CLI §4.
 117. **A Mapbox start uses the stored token at once (decided 2026-12-22, G7d).** With a
      stored token, the Mapbox map is made at once and the token is checked with Mapbox
      meanwhile. If Mapbox cannot be reached (no HTTP answer), the map shows OpenFreeMap,

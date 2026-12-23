@@ -217,16 +217,12 @@ struct Rig {
   mov::test::ManualTime time;
   mov::test::FakeZones zones{{"UTC", "America/Chicago"}};
   mov::test::providers::FakeNetwork fake;
-  mov::providers::CoopsProvider coops{*fake.network};
-  mov::providers::UsgsProvider usgs{*fake.network};
-  mov::providers::NdbcProvider ndbc{*fake.network};
+  mov::test::providers::DataProviderSet providers{*fake.network};
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   mov::app::Query query{selection, layers, time, zones, view::DisplayChoice{}};
   std::unique_ptr<SelectionFetch> fetch = std::make_unique<SelectionFetch>(
-      selection, query,
-      mov::app::FetchProviders{.coops = coops, .usgs = usgs, .ndbc = ndbc},
-      time, time);
+      selection, query, providers.refs(), time, time);
   Record record{*fetch, selection};
 };
 

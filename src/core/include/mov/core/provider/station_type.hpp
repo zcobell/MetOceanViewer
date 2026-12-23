@@ -9,8 +9,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include "mov/core/enum_set.hpp"
@@ -35,11 +37,72 @@ enum class StationType : std::uint8_t {
   ndbc_buoy,
   ndbc_fixed,
 };
-inline constexpr std::array every_station_type{
-    StationType::coops_water_level, StationType::coops_met,
-    StationType::coops_air_gap,     StationType::coops_predictions,
-    StationType::usgs_stream,       StationType::ndbc_buoy,
-    StationType::ndbc_fixed};
+
+/// One row of the type table.
+struct StationTypeInfo {
+  StationType type;
+  /// The provider whose stations have the type.
+  DataSource source;
+  /// The type's token: its provider's token (to_token(source)), '.', then
+  /// its name, a lower-case letter then lower-case letters and '_'
+  /// ("noaa_coops.water_level"; decision 116). What the CLI prints and its
+  /// `--type` takes, and the station GeoJSON's property name. Qualified by
+  /// the network, so two networks may each have a `water_level` type.
+  std::string_view token;
+};
+
+/// The type table: one row per type, in enumerator order, each provider's
+/// rows together in the order the Data tab and the CLI list them.
+inline constexpr std::array station_type_table{
+    StationTypeInfo{.type = StationType::coops_water_level,
+                    .source = DataSource::noaa_coops,
+                    .token = "noaa_coops.water_level"},
+    StationTypeInfo{.type = StationType::coops_met,
+                    .source = DataSource::noaa_coops,
+                    .token = "noaa_coops.met"},
+    StationTypeInfo{.type = StationType::coops_air_gap,
+                    .source = DataSource::noaa_coops,
+                    .token = "noaa_coops.air_gap"},
+    StationTypeInfo{.type = StationType::coops_predictions,
+                    .source = DataSource::noaa_coops,
+                    .token = "noaa_coops.predictions"},
+    StationTypeInfo{.type = StationType::usgs_stream,
+                    .source = DataSource::usgs,
+                    .token = "usgs.stream"},
+    StationTypeInfo{.type = StationType::ndbc_buoy,
+                    .source = DataSource::ndbc,
+                    .token = "ndbc.buoy"},
+    StationTypeInfo{.type = StationType::ndbc_fixed,
+                    .source = DataSource::ndbc,
+                    .token = "ndbc.fixed"},
+};
+
+/// Every type, in enumerator order: the table's.
+inline constexpr auto every_station_type =
+    []<std::size_t... I>(std::index_sequence<I...> /*rows*/) {
+      return std::array{station_type_table[I].type...};
+    }(std::make_index_sequence<station_type_table.size()>{});
+
+/// Whether `t` is the last enumerator. A switch without a default, so a new
+/// enumerator stops the build here (-Wswitch); the static_assert below then
+/// holds only once station_type_table has its row, in enumerator order.
+[[nodiscard]] constexpr bool is_last(StationType t) noexcept {
+  switch (t) {
+    case StationType::coops_water_level:
+    case StationType::coops_met:
+    case StationType::coops_air_gap:
+    case StationType::coops_predictions:
+    case StationType::usgs_stream:
+    case StationType::ndbc_buoy:
+      return false;
+    case StationType::ndbc_fixed:
+      break;
+  }
+  return true;
+}
+static_assert(is_last(every_station_type.back()) and
+                  indexed_by_enumerator(every_station_type),
+              "station_type_table has a row per StationType, in order");
 
 template <>
 struct Enumerators<StationType> {
@@ -49,52 +112,22 @@ struct Enumerators<StationType> {
 /// The types a station has, or the types a layer shows.
 using TypeSet = EnumSet<StationType>;
 
-/// One row of the type table.
-struct StationTypeInfo {
-  StationType type;
-  /// The provider whose stations have the type.
-  DataSource source;
-  /// The CLI's `--type` token and the station GeoJSON's property name:
-  /// unique across providers, a lower-case letter then lower-case letters
-  /// and '_'.
-  std::string_view token;
-};
-
-/// The type table: one row per type, in enumerator order, each provider's
-/// rows together in the order the Data tab and the CLI list them.
-inline constexpr std::array station_type_table{
-    StationTypeInfo{.type = StationType::coops_water_level,
-                    .source = DataSource::noaa_coops,
-                    .token = "water_level"},
-    StationTypeInfo{.type = StationType::coops_met,
-                    .source = DataSource::noaa_coops,
-                    .token = "met"},
-    StationTypeInfo{.type = StationType::coops_air_gap,
-                    .source = DataSource::noaa_coops,
-                    .token = "air_gap"},
-    StationTypeInfo{.type = StationType::coops_predictions,
-                    .source = DataSource::noaa_coops,
-                    .token = "predictions"},
-    StationTypeInfo{.type = StationType::usgs_stream,
-                    .source = DataSource::usgs,
-                    .token = "stream"},
-    StationTypeInfo{.type = StationType::ndbc_buoy,
-                    .source = DataSource::ndbc,
-                    .token = "buoy"},
-    StationTypeInfo{.type = StationType::ndbc_fixed,
-                    .source = DataSource::ndbc,
-                    .token = "fixed"},
-};
-
 /// The type's row.
 [[nodiscard]] constexpr const StationTypeInfo& info(StationType t) noexcept {
   return station_type_table[static_cast<std::size_t>(t)];
 }
 
-/// The type's token: "water_level", "met", "air_gap", "predictions",
-/// "stream", "buoy", "fixed".
+/// The type's token: "noaa_coops.water_level", "noaa_coops.met",
+/// "noaa_coops.air_gap", "noaa_coops.predictions", "usgs.stream",
+/// "ndbc.buoy", "ndbc.fixed".
 [[nodiscard]] constexpr std::string_view to_token(StationType t) noexcept {
   return info(t).token;
+}
+
+/// The type's name within its network: its token after the network's token
+/// and the '.' ("water_level"). Unique among one provider's types only.
+[[nodiscard]] constexpr std::string_view name_of(StationType t) noexcept {
+  return info(t).token.substr(to_token(info(t).source).size() + 1);
 }
 
 /// The provider whose stations have the type.
@@ -120,11 +153,21 @@ static_assert(std::ranges::all_of(station_type_table,
 
 namespace detail {
 
-[[nodiscard]] constexpr bool is_type_token(std::string_view token) noexcept {
+/// A row's token is its provider's token, '.', then a name: a lower-case
+/// letter, then lower-case letters and '_'.
+[[nodiscard]] constexpr bool is_type_token(
+    const StationTypeInfo& row) noexcept {
   const auto lower = [](char c) { return c >= 'a' and c <= 'z'; };
-  return not token.empty() and lower(token.front()) and
-         std::ranges::all_of(token,
-                             [&](char c) { return lower(c) or c == '_'; });
+  const std::string_view network = to_token(row.source);
+  if (not row.token.starts_with(network) or
+      row.token.size() <= network.size() + 1 or
+      row.token[network.size()] != '.') {
+    return false;
+  }
+  const std::string_view name = row.token.substr(network.size() + 1);
+  return lower(name.front()) and std::ranges::all_of(name, [&](char c) {
+           return lower(c) or c == '_';
+         });
 }
 
 [[nodiscard]] constexpr std::ptrdiff_t type_count(DataSource s) noexcept {
@@ -145,10 +188,9 @@ namespace detail {
         [&row](const StationTypeInfo& r) { return r.source == row.source; });
   };
   const auto& t = station_type_table;
-  return t.size() == every_station_type.size() and
-         indexed_by_enumerator(t, &StationTypeInfo::type) and
+  return indexed_by_enumerator(t, &StationTypeInfo::type) and
          std::ranges::all_of(t, unique_token) and
-         std::ranges::all_of(t, is_type_token, &StationTypeInfo::token) and
+         std::ranges::all_of(t, is_type_token) and
          std::ranges::all_of(t, one_run);
 }
 static_assert(valid_type_table());
@@ -197,20 +239,38 @@ struct OtherProviderTypeToken {
 using StationTypeTokenError =
     std::variant<UnknownTypeToken, OtherProviderTypeToken>;
 
-/// Provider P's type with exactly this token (case-sensitive): the CLI's
-/// `--type` filter.
-template <Provider P>
-[[nodiscard]] constexpr std::expected<StationType, StationTypeTokenError>
-parse_station_type(std::string_view token) noexcept {
+/// The type with exactly this token (case-sensitive), if any.
+[[nodiscard]] constexpr std::optional<StationType> parse_station_type_token(
+    std::string_view token) noexcept {
   const auto row =
       std::ranges::find(station_type_table, token, &StationTypeInfo::token);
   if (row == station_type_table.end()) {
-    return std::unexpected{UnknownTypeToken{}};
-  }
-  if (row->source != P::source) {
-    return std::unexpected{OtherProviderTypeToken{.owner = row->source}};
+    return std::nullopt;
   }
   return row->type;
+}
+
+/// Provider P's type with exactly this token, or with exactly this name
+/// (name_of; case-sensitive): the CLI's `--type` filter, whose command
+/// already names the provider. Another provider's token is
+/// OtherProviderTypeToken; a bare name is looked up among P's types only.
+template <Provider P>
+[[nodiscard]] constexpr std::expected<StationType, StationTypeTokenError>
+parse_station_type(std::string_view text) noexcept {
+  if (const auto type = parse_station_type_token(text)) {
+    if (source_of(*type) != P::source) {
+      return std::unexpected{OtherProviderTypeToken{.owner = source_of(*type)}};
+    }
+    return *type;
+  }
+  const auto own = std::ranges::find_if(
+      station_type_table, [text](const StationTypeInfo& row) {
+        return row.source == P::source and name_of(row.type) == text;
+      });
+  if (own == station_type_table.end()) {
+    return std::unexpected{UnknownTypeToken{}};
+  }
+  return own->type;
 }
 
 /// A CO-OPS station's types: water level when it has an observed series,

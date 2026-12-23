@@ -37,6 +37,7 @@
 #include "mov/test/fake_mapbox_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
@@ -67,9 +68,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
       mov::providers::NetworkOptions{},
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::CatalogStore catalogs{network, dir / "stations"};
-  mov::providers::CoopsProvider coops{network};
-  mov::providers::UsgsProvider usgs{network};
-  mov::providers::NdbcProvider ndbc{network};
+  mov::test::providers::DataProviderSet providers{network};
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
@@ -78,23 +77,22 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
-  mov::app::AppState state{
-      {.clock = time,
-       .timer_source = time,
-       .zones = zones,
-       .settings_report = report,
-       .settings_store = store,
-       .settings_writer = writer,
-       .catalogs = catalogs,
-       .map_cache_dir = map_cache_dir,
-       .tile_cache_clearer = clearer,
-       .network = network,
-       .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
-       .usgs_key_step = mov::app::no_usgs_key,
-       .update_check = update_check,
-       .secrets = secrets,
-       .mapbox_check = mapbox_check,
-       .netcdf = netcdf}};
+  mov::app::AppState state{{.clock = time,
+                            .timer_source = time,
+                            .zones = zones,
+                            .settings_report = report,
+                            .settings_store = store,
+                            .settings_writer = writer,
+                            .catalogs = catalogs,
+                            .map_cache_dir = map_cache_dir,
+                            .tile_cache_clearer = clearer,
+                            .network = network,
+                            .providers = providers.refs(),
+                            .usgs_key_step = mov::app::no_usgs_key,
+                            .update_check = update_check,
+                            .secrets = secrets,
+                            .mapbox_check = mapbox_check,
+                            .netcdf = netcdf}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(
@@ -112,6 +110,9 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
         state.stationLayers());
   CHECK(probe.property("networkRows").value<QObject*>() ==
         state.stationLayers()->rows());
+  CHECK(probe.property("usgsSource").value<QObject*>() ==
+        &state.stationLayers()->source<mov::core::provider::Usgs>());
+  CHECK(probe.property("noSuchSource").toBool());
   CHECK(probe.property("mapCamera").value<QObject*>() == state.mapCamera());
   CHECK(probe.property("mapScale").value<QObject*>() == state.mapScale());
   CHECK(probe.property("mapSettings").value<QObject*>() == state.mapSettings());

@@ -3,9 +3,9 @@
 
 #pragma once
 
-// The three data providers (docs/providers-design.md §6.1): each turns a
-// request into a Head (chain.hpp) of its value with the fetch's warnings
-// and statistics, or a Failure. Called on the Network's thread only
+// The data providers (docs/providers-design.md §6.1; DataProviders below): each
+// turns a request into a Head (chain.hpp) of its value with the fetch's
+// warnings and statistics, or a Failure. Called on the Network's thread only
 // (another thread ends the process: qFatal). A result already in the
 // session cache comes back as a Head of its own copy, made on the pool and
 // finished on the Network's thread, as a job's is.
@@ -24,6 +24,9 @@
 
 #include <QFuture>
 #include <concepts>
+#include <functional>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -31,11 +34,14 @@
 #include "mov/core/daily_series.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
+#include "mov/io/station_catalog.hpp"
 #include "mov/providers/chain.hpp"
 #include "mov/providers/network.hpp"
 
@@ -53,6 +59,8 @@ using CoopsValue = core::AtStation<core::StationId<core::provider::Coops>,
 
 class CoopsProvider {
  public:
+  /// The catalog provider whose stations it serves.
+  using Stations = core::provider::Coops;
   using Request = core::coops::Request;
   using Value = CoopsValue;
 
@@ -73,6 +81,7 @@ using UsgsValue =
 
 class UsgsProvider {
  public:
+  using Stations = core::provider::Usgs;
   using Request = core::usgs::Request;
   using Value = UsgsValue;
 
@@ -102,6 +111,7 @@ using NdbcValue =
 
 class NdbcProvider {
  public:
+  using Stations = core::provider::Ndbc;
   using Request = core::ndbc::StdMet;
   using Value = NdbcValue;
 
@@ -114,7 +124,67 @@ class NdbcProvider {
   Network* network_;
 };
 
-static_assert(Fetcher<CoopsProvider> and Fetcher<UsgsProvider> and
-              Fetcher<NdbcProvider>);
+/// The data providers, in one order (decision 105): the app's
+/// per-provider types (the references it fetches through, the series a
+/// fetch ends in) are derived from this list. A new network is an entry
+/// here, in io::CatalogProviders (mov/io/station_catalog.hpp) and in
+/// core::ProviderRequest (mov/core/provider/query.hpp), in the same order,
+/// which the static_asserts below check; the rest is the checklist of
+/// docs/adding-a-network.md.
+using DataProviders = core::TypeList<CoopsProvider, UsgsProvider, NdbcProvider>;
+
+namespace detail {
+
+template <class P>
+using RequestOf = typename P::Request;
+template <class P>
+using StationsOf = typename P::Stations;
+
+}  // namespace detail
+
+/// Each data provider's Request, in DataProviders' order.
+using DataRequests = core::map_types<DataProviders, detail::RequestOf>;
+
+static_assert(core::all_unique<DataProviders>,
+              "DataProviders lists each provider once");
+static_assert(core::all_unique<DataRequests>,
+              "no two data providers serve one request type");
+static_assert(core::all_of_types(DataProviders{},
+                                 []<class P>() { return Fetcher<P>; }),
+              "every data provider is a Fetcher");
+static_assert(std::same_as<core::ProviderRequest,
+                           core::apply_types<DataRequests, std::variant>>,
+              "core::ProviderRequest has one alternative per data provider, in "
+              "DataProviders' order");
+static_assert(std::same_as<core::map_types<DataProviders, detail::StationsOf>,
+                           io::CatalogProviders>,
+              "DataProviders serves the stations of io::CatalogProviders, one "
+              "provider per catalog, in its order");
+
+/// The data provider of DataProviders that serves a request of type R.
+template <core::listed_in<DataRequests> R>
+using ProviderFor =
+    core::type_at<DataProviders, core::index_of_type<DataRequests, R>>;
+
+/// One reference per data provider, in DataProviders' order: what the app
+/// fetches through (the composition's providers, or a test's). Rebinds on
+/// assignment, as a reference_wrapper does: never assigns through to a
+/// provider.
+using DataProviderRefs =
+    core::apply_types<core::map_types<DataProviders, std::reference_wrapper>,
+                      std::tuple>;
+
+/// The provider P of `refs`.
+template <core::listed_in<DataProviders> P>
+[[nodiscard]] P& provider(const DataProviderRefs& refs) noexcept {
+  return std::get<std::reference_wrapper<P>>(refs).get();
+}
+
+/// The provider of `refs` that serves `request`'s alternative R.
+template <core::listed_in<DataRequests> R>
+[[nodiscard]] ProviderFor<R>& provider_for(const DataProviderRefs& refs,
+                                           const R& /*request*/) noexcept {
+  return provider<ProviderFor<R>>(refs);
+}
 
 }  // namespace mov::providers
