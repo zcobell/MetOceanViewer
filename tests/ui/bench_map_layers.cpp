@@ -149,14 +149,14 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
               .what = mov::fetch::TransportErrc::host_not_found};
         });
   };
-  mov::ui::CompositionRoot root{std::move(options)};
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
   mov::app::AppState& state = root.state();
   state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
   const QStringList styles{fixture_url("basemap-light-style.json"),
                            fixture_url("basemap-dark-style.json"),
                            fixture_url("basemap-liberty-style.json")};
   const auto loaded =
-      root.load_main_window({{QStringLiteral("basemapStyles"), styles}});
+      root.load_main_window({{QStringLiteral("openFreeMapStyles"), styles}});
   REQUIRE(loaded.has_value());
   QQuickWindow& window = **loaded;
   REQUIRE(mov::test::drive_until([&] { return window.isExposed(); }, 10s));

@@ -72,15 +72,18 @@ namespace {
 class KeysRig {
  public:
   explicit KeysRig(const std::filesystem::path& dir)
-      : root_{mov::app::AppServicesOptions::in_directory(dir)},
+      : root_{mov::app::AppServicesOptions::in_directory(dir),
+              mov::ui::NoMapboxCheck{}},
         warnings_{root_.engine()} {
     const QStringList styles{fixture_url("basemap-light-style.json"),
                              fixture_url("basemap-dark-style.json"),
                              fixture_url("basemap-liberty-style.json")};
     REQUIRE(styles.size() ==
-            static_cast<qsizetype>(mov::view::every_basemap.size()));
+            static_cast<qsizetype>(mov::view::service_styles(
+                                       mov::view::BasemapService::openfreemap)
+                                       .count));
     const auto loaded = root_.load_main_window(
-        QVariantMap{{QStringLiteral("basemapStyles"), styles}});
+        QVariantMap{{QStringLiteral("openFreeMapStyles"), styles}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());
     REQUIRE(loaded.has_value());
     window_ = *loaded;

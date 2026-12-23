@@ -180,9 +180,24 @@ TEST_CASE("Secret and MapboxToken: trimmed, not empty, bounded",
   CHECK(trimmed.reveal() == "pk.eyJ1");
   CHECK(MapboxToken::make(" ").error() == mov::app::MapboxTokenError::empty);
   CHECK(MapboxToken::make("pk.a b").error() ==
-        mov::app::MapboxTokenError::not_printable);
+        mov::app::MapboxTokenError::bad_character);
   CHECK(MapboxToken::make("pk.\xc3\xa9").error() ==
-        mov::app::MapboxTokenError::not_printable);
+        mov::app::MapboxTokenError::bad_character);
+  // Only a token's own characters, which the token check and the map send
+  // alike: '#' would end the map's URL, '%' and '+' be decoded on one path
+  // only.
+  for (const char* const text : {"pk.a#b", "pk.a%41", "pk.a+b", "pk.a&b=c"}) {
+    INFO(text);
+    CHECK(MapboxToken::make(text).error() ==
+          mov::app::MapboxTokenError::bad_character);
+  }
+  const MapboxToken base64url = token("pk.eyJ1Ijoi_x-Y.Zz09");
+  CHECK(base64url.reveal() == "pk.eyJ1Ijoi_x-Y.Zz09");
+  // A secret token is never sent in a URL.
+  CHECK(MapboxToken::make("sk.eyJ1").error() ==
+        mov::app::MapboxTokenError::secret);
+  const MapboxToken temporary = token("tk.eyJ1");
+  CHECK(temporary.reveal() == "tk.eyJ1");
   CHECK(MapboxToken::make(std::string(MapboxToken::max_bytes, 't')));
   CHECK(
       MapboxToken::make(std::string(MapboxToken::max_bytes + 1, 't')).error() ==

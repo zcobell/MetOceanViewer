@@ -60,9 +60,9 @@ struct Connection {
 
 }  // namespace
 
-LocalHttpServer::LocalHttpServer(Handler handler)
+LocalHttpServer::LocalHttpServer(Handler handler, quint16 port)
     : handler_{std::move(handler)} {
-  if (not server_.listen(QHostAddress::LocalHost, 0)) {
+  if (not server_.listen(QHostAddress::LocalHost, port)) {
     throw std::runtime_error("the local test server cannot listen");
   }
   QObject::connect(&server_, &QTcpServer::newConnection, this,
@@ -101,6 +101,9 @@ void LocalHttpServer::on_connection() {
               parse_request(state->buffer.left(end));
           requests_.push_back(request);
           const ServerReply reply = handler_(request);
+          if (reply.silent) {
+            return;
+          }
           if (reply.hang_after_headers) {
             socket->write(head_of(reply, reply.body.size() + 1));
             socket->flush();

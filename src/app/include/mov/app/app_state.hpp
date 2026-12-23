@@ -19,6 +19,8 @@
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -75,8 +77,11 @@ struct AppStateServices {
   UsgsKeyStep usgs_key_step;
   /// GitHub's latest release (ReleaseCheck).
   providers::UpdateCheck& update_check;
-  /// The USGS key under Settings › Data sources (UsgsKeySetting).
+  /// The USGS key under Settings › Data sources (UsgsKeySetting), and the
+  /// Mapbox token (MapboxSetting).
   const SecretStore& secrets;
+  /// Whether Mapbox takes the token (MapboxSetting).
+  MapboxTokenCheck& mapbox_check;
   /// Add data's detections and netCDF reads (§3.4).
   NetcdfQueue& netcdf;
   /// The home country (system_country): first in the Data tab (decision
@@ -103,6 +108,7 @@ class AppState : public QObject {
       mov::app::StationLayers* stationLayers READ stationLayers CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapCamera* mapCamera READ mapCamera CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapSettings* mapSettings READ mapSettings CONSTANT FINAL)
+  Q_PROPERTY(mov::app::MapboxSetting* mapbox READ mapbox CONSTANT FINAL)
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapPointer* mapPointer READ mapPointer CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapMarks* mapMarks READ mapMarks CONSTANT FINAL)
@@ -142,6 +148,7 @@ class AppState : public QObject {
   }
   [[nodiscard]] MapCamera* mapCamera() noexcept { return &map_camera_; }
   [[nodiscard]] MapSettings* mapSettings() noexcept { return &map_settings_; }
+  [[nodiscard]] MapboxSetting* mapbox() noexcept { return &mapbox_; }
   [[nodiscard]] Selection* selection() noexcept { return &selection_; }
   [[nodiscard]] MapPointer* mapPointer() noexcept { return &map_pointer_; }
   [[nodiscard]] MapMarks* mapMarks() noexcept { return &map_marks_; }
@@ -186,6 +193,7 @@ class AppState : public QObject {
   StationLayers station_layers_;
   ProjectLayerListModel project_layers_;
   MapCamera map_camera_;
+  MapboxSetting mapbox_;
   MapSettings map_settings_;
   Selection selection_;
   MapPointer map_pointer_;

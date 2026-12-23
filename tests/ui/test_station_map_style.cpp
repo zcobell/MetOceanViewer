@@ -25,6 +25,7 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/secret_store.hpp"
@@ -40,6 +41,7 @@
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/catalogs.hpp"
+#include "mov/test/fake_mapbox_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
@@ -83,6 +85,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::test::FakeMapboxCheck mapbox_check;
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
@@ -100,6 +103,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .usgs_key_step = mov::app::no_usgs_key,
                             .update_check = update_check,
                             .secrets = secrets,
+                            .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
@@ -209,6 +213,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::test::FakeMapboxCheck mapbox_check;
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
@@ -226,6 +231,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
                             .usgs_key_step = mov::app::no_usgs_key,
                             .update_check = update_check,
                             .secrets = secrets,
+                            .mapbox_check = mapbox_check,
                             .netcdf = netcdf,
                             .home_country = std::nullopt}};
   mov::test::QuickHarness harness;

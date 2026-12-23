@@ -211,8 +211,9 @@ TEST_CASE("the user's settings round-trip", "[view][settings]") {
                     .zone = zone("America/Chicago")},
       DisplayChoice{.units = UnitSystem::english, .zone = zone("Etc/GMT+5")},
       DisplayChoice{.units = UnitSystem::metric, .zone = zone("UTC-05:00")}};
-  const std::array<std::optional<Basemap>, 4> basemaps{
-      std::nullopt, Basemap::positron, Basemap::dark, Basemap::liberty};
+  const std::array<std::optional<Basemap>, 5> basemaps{
+      std::nullopt, Basemap::positron, Basemap::dark, Basemap::liberty,
+      Basemap::mapbox};
   for (const ThemePreference theme :
        {ThemePreference::system, ThemePreference::light,
         ThemePreference::dark}) {
@@ -383,9 +384,9 @@ TEST_CASE("a display zone that is not a zone id takes the system's",
 TEST_CASE("the basemap is a basemap's token, or followTheme",
           "[view][settings]") {
   for (const BasemapInfo& row : basemap_table) {
-    INFO(row.token);
+    INFO(row.setting_value);
     const ParsedSettings read =
-        parse_user_settings({{"map/basemap", std::string{row.token}}});
+        parse_user_settings({{"map/basemap", std::string{row.setting_value}}});
     CHECK(read.settings.preferences.basemap == row.basemap);
     CHECK(read.problems.empty());
   }

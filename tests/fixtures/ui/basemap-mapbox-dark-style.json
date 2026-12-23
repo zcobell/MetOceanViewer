@@ -1,0 +1,12 @@
+{
+  "version": 8,
+  "name": "Background only, Mapbox's dark basemap's place: one opaque colour, no sources, no network",
+  "sources": {},
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": {"background-color": "#2a2238"}
+    }
+  ]
+}
