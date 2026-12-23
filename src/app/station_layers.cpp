@@ -70,7 +70,7 @@ const view::StationPayload* StationLayers::payload(
     view::Network network) const noexcept {
   const view::StationPayload* found = nullptr;
   std::ignore = core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
-    const SharedLayer<P>& l = layer<P>();
+    const SharedLayer<P>& l = this->template layer<P>();
     if (view::network_of<P> != network) {
       return false;
     }
