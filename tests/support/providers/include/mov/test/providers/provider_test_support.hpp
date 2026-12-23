@@ -15,12 +15,15 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/providers/chain.hpp"
+#include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/providers/cassette.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -51,6 +54,28 @@ struct FakeNetwork {
       std::make_unique<Network>(std::move(options), std::move(transport));
   return out;
 }
+
+/// One of each data provider (mov::providers::DataProviders) on one
+/// Network, and the references a fetch takes to them: the rigs' one place
+/// that knows the providers.
+class DataProviderSet {
+ public:
+  explicit DataProviderSet(Network& network)
+      : providers_{[&network]<class... P>(core::TypeList<P...> /*list*/) {
+          return std::tuple<P...>{P{network}...};
+        }(mov::providers::DataProviders{})} {}
+
+  [[nodiscard]] mov::providers::DataProviderRefs refs() noexcept {
+    return std::apply(
+        [](auto&... provider) {
+          return mov::providers::DataProviderRefs{provider...};
+        },
+        providers_);
+  }
+
+ private:
+  core::apply_types<mov::providers::DataProviders, std::tuple> providers_;
+};
 
 /// Drives a future to its end and checks that no job is left.
 template <class T>

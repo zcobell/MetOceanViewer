@@ -9,18 +9,26 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QList>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
+#include <QtCore/QtTypes>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 #include <cstddef>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
 #include "mov/ui/map/station_style.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
 
@@ -37,11 +45,17 @@ using mov::ui::StationStyle;
       QJsonDocument{object}.toJson(QJsonDocument::Compact));
 }
 
-const QStringList every_type{
-    QStringLiteral("water_level"), QStringLiteral("met"),
-    QStringLiteral("air_gap"),     QStringLiteral("predictions"),
-    QStringLiteral("stream"),      QStringLiteral("buoy"),
-    QStringLiteral("fixed")};
+const QStringList every_type{QStringLiteral("noaa_coops.water_level"),
+                             QStringLiteral("noaa_coops.met"),
+                             QStringLiteral("noaa_coops.air_gap"),
+                             QStringLiteral("noaa_coops.predictions"),
+                             QStringLiteral("usgs.stream"),
+                             QStringLiteral("ndbc.buoy"),
+                             QStringLiteral("ndbc.fixed")};
+
+[[nodiscard]] QString text(std::string_view s) {
+  return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
+}
 
 }  // namespace
 
@@ -103,8 +117,9 @@ TEST_CASE("types_of reads type tokens and ignores the rest",
   using mov::core::StationType;
   using mov::core::TypeSet;
   CHECK(mov::ui::types_of({}) == TypeSet{});
-  CHECK(mov::ui::types_of({QStringLiteral("stream"), QStringLiteral("buoy"),
-                           QStringLiteral("no-such-type")}) ==
+  CHECK(mov::ui::types_of(
+            {QStringLiteral("usgs.stream"), QStringLiteral("ndbc.buoy"),
+             QStringLiteral("no-such-type"), QStringLiteral("stream")}) ==
         (TypeSet{StationType::usgs_stream} | TypeSet{StationType::ndbc_buoy}));
   const TypeSet all = mov::ui::types_of(every_type);
   for (const StationType type : mov::core::every_station_type) {
@@ -117,53 +132,57 @@ TEST_CASE("a layer's filter matches its shown types", "[station-style]") {
   using mov::view::CatalogLayer;
   CHECK(compact(mov::ui::layer_filter(CatalogLayer::coops_gauges,
                                       types_of(every_type))) ==
-        R"(["any",["==",["get","water_level"],true],["==",["get","met"],true],)"
-        R"(["==",["get","air_gap"],true]])");
+        R"(["any",["==",["get","noaa_coops.water_level"],true],)"
+        R"(["==",["get","noaa_coops.met"],true],)"
+        R"(["==",["get","noaa_coops.air_gap"],true]])");
   // Types of other layers do not enter it.
   CHECK(compact(mov::ui::layer_filter(
-            CatalogLayer::ndbc,
-            types_of({QStringLiteral("fixed"), QStringLiteral("stream")}))) ==
-        R"(["any",["==",["get","fixed"],true]])");
+            CatalogLayer::ndbc, types_of({QStringLiteral("ndbc.fixed"),
+                                          QStringLiteral("usgs.stream")}))) ==
+        R"(["any",["==",["get","ndbc.fixed"],true]])");
   // None shown: a filter that matches nothing, and the layer is hidden.
   CHECK(compact(mov::ui::layer_filter(
-            CatalogLayer::usgs, types_of({QStringLiteral("water_level")}))) ==
+            CatalogLayer::usgs,
+            types_of({QStringLiteral("noaa_coops.water_level")}))) ==
         R"(["any"])");
-  CHECK_FALSE(mov::ui::layer_visible(CatalogLayer::usgs,
-                                     types_of({QStringLiteral("met")})));
+  CHECK_FALSE(mov::ui::layer_visible(
+      CatalogLayer::usgs, types_of({QStringLiteral("noaa_coops.met")})));
   CHECK(mov::ui::layer_visible(CatalogLayer::usgs,
-                               types_of({QStringLiteral("stream")})));
-  CHECK(mov::ui::layer_visible(CatalogLayer::coops_predictions,
-                               types_of({QStringLiteral("predictions")})));
+                               types_of({QStringLiteral("usgs.stream")})));
+  CHECK(mov::ui::layer_visible(
+      CatalogLayer::coops_predictions,
+      types_of({QStringLiteral("noaa_coops.predictions")})));
 }
 
-TEST_CASE("StationStyle gives each layer its expressions for QML",
-          "[station-style]") {
-  const StationStyle style;
+TEST_CASE("a map layer gives its expressions for QML", "[station-style]") {
+  using mov::ui::MapLayer;
+  using mov::view::CatalogLayer;
   CHECK(StationStyle::glyphMinZoom() == mov::ui::glyph_min_zoom.value());
   CHECK(StationStyle::glyphPixelSize() == mov::ui::glyph_pixel_size.value());
+  const MapLayer usgs{CatalogLayer::usgs};
+  const MapLayer ndbc{CatalogLayer::ndbc};
+  const MapLayer predictions{CatalogLayer::coops_predictions};
 
   SECTION("filter is the layer's, as a variant list") {
-    const QVariantList filter =
-        style.filter(StationStyle::Layer::Usgs, {QStringLiteral("stream")});
+    const QVariantList filter = usgs.filter({QStringLiteral("usgs.stream")});
     CHECK(QJsonArray::fromVariantList(filter) ==
-          mov::ui::layer_filter(mov::view::CatalogLayer::usgs,
-                                mov::ui::types_of({QStringLiteral("stream")})));
+          mov::ui::layer_filter(
+              CatalogLayer::usgs,
+              mov::ui::types_of({QStringLiteral("usgs.stream")})));
   }
 
   SECTION("a circle layer is hidden when none of its types is shown") {
-    const auto layer = GENERATE(
-        StationStyle::Layer::CoopsGauges, StationStyle::Layer::Ndbc,
-        StationStyle::Layer::Usgs, StationStyle::Layer::CoopsPredictions);
-    CHECK(compact(style.circleLayout(layer, every_type)) ==
+    const auto layer = GENERATE(from_range(mov::view::every_catalog_layer));
+    CHECK(compact(MapLayer{layer}.circleLayout(every_type)) ==
           R"({"visibility":"visible"})");
-    CHECK(compact(style.circleLayout(layer, {})) == R"({"visibility":"none"})");
+    CHECK(compact(MapLayer{layer}.circleLayout({})) ==
+          R"({"visibility":"none"})");
   }
 
   SECTION("a gauge is filled; a prediction is a ring of the fill color") {
     const QColor fill{0x12, 0xab, 0x34};
     const QColor stroke{Qt::white};
-    const QJsonObject gauge =
-        style.circlePaint(StationStyle::Layer::Ndbc, fill, stroke);
+    const QJsonObject gauge = ndbc.circlePaint(fill, stroke);
     CHECK(gauge["circle-color"].toString() == "rgba(18, 171, 52, 1)");
     CHECK(gauge["circle-stroke-color"].toString() == "rgba(255, 255, 255, 1)");
     CHECK(gauge["circle-radius"].toArray() ==
@@ -173,8 +192,7 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
           R"(["case",["==",["get","active"],false],0.45,1])");
     CHECK(gauge["circle-stroke-opacity"] == gauge["circle-opacity"]);
 
-    const QJsonObject ring =
-        style.circlePaint(StationStyle::Layer::CoopsPredictions, fill, stroke);
+    const QJsonObject ring = predictions.circlePaint(fill, stroke);
     CHECK(ring["circle-color"].toString() == "rgba(0, 0, 0, 0)");
     CHECK(ring["circle-stroke-color"].toString() == "rgba(18, 171, 52, 1)");
     CHECK(ring["circle-radius"].toArray() ==
@@ -182,36 +200,24 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
   }
 
   SECTION("the style ids are style_ids'") {
-    using mov::view::CatalogLayer;
-    CHECK(style.layerId(StationStyle::Layer::CoopsGauges) == "coops-gauges");
-    CHECK(style.glyphLayerId(StationStyle::Layer::CoopsGauges) ==
-          "coops-gauges-glyph");
-    CHECK(style.sourceId(StationStyle::Layer::CoopsPredictions) == "coops");
-    CHECK(style.layerId(StationStyle::Layer::CoopsPredictions) ==
-          "coops-predictions");
-    CHECK(style.glyphLayerId(StationStyle::Layer::CoopsPredictions).isEmpty());
-    CHECK(style.glyphName(StationStyle::Layer::CoopsPredictions).isEmpty());
-    const auto layer = GENERATE(
-        StationStyle::Layer::CoopsGauges, StationStyle::Layer::Ndbc,
-        StationStyle::Layer::Usgs, StationStyle::Layer::CoopsPredictions);
-    const auto ids = mov::ui::style_ids(mov::ui::to_catalog_layer(layer));
-    CHECK(style.layerId(layer).toStdString() == ids.circle);
-    CHECK(style.glyphLayerId(layer).toStdString() == ids.glyph);
-    CHECK(style.sourceId(layer).toStdString() == ids.source);
-    CHECK(style.glyphName(layer).toStdString() == ids.glyph_name);
-  }
-
-  SECTION("each gauge layer has its glyph; predictions have none") {
-    CHECK(style.glyphImage(StationStyle::Layer::CoopsGauges) == "glyph-coops");
-    CHECK(style.glyphImage(StationStyle::Layer::Ndbc) == "glyph-ndbc");
-    CHECK(style.glyphImage(StationStyle::Layer::Usgs) == "glyph-usgs");
-    CHECK(style.glyphImage(StationStyle::Layer::CoopsPredictions).isEmpty());
+    const auto layer = GENERATE(from_range(mov::view::every_catalog_layer));
+    const auto ids = mov::ui::style_ids(layer);
+    const MapLayer row{layer};
+    CHECK(row.layerId().toStdString() == ids.circle);
+    CHECK(row.hasGlyph() == ids.glyph.has_value());
+    CHECK(
+        row.glyphLayerId().toStdString() ==
+        ids.glyph
+            .transform([](const mov::ui::GlyphLayerIds& g) { return g.layer; })
+            .value_or(std::string{}));
+    CHECK(row.source() == mov::ui::MapSource{mov::view::layer_network(layer)});
+    CHECK(row.source().sourceId().toStdString() == ids.source);
   }
 
   SECTION("a glyph is shown at 1 / ratio of its sprite") {
     const double ratio = GENERATE(1.0, 2.0);
-    const QJsonObject layout = style.glyphLayout(
-        StationStyle::Layer::Usgs, {QStringLiteral("stream")}, ratio);
+    const QJsonObject layout =
+        usgs.glyphLayout({QStringLiteral("usgs.stream")}, ratio);
     CHECK(layout["icon-image"].toString() == "glyph-usgs");
     const QJsonArray size = layout["icon-size"].toArray();
     REQUIRE(size.size() == 7);
@@ -224,32 +230,113 @@ TEST_CASE("StationStyle gives each layer its expressions for QML",
     CHECK(layout["icon-allow-overlap"].toBool());
     CHECK(layout["icon-ignore-placement"].toBool());
     CHECK(layout["visibility"].toString() == "visible");
-    CHECK(style.glyphLayout(StationStyle::Layer::Usgs, {}, ratio)["visibility"]
-              .toString() == "none");
+    CHECK(usgs.glyphLayout({}, ratio)["visibility"].toString() == "none");
+    CHECK(MapLayer{CatalogLayer::coops_gauges}
+              .glyphLayout(every_type, ratio)["icon-image"]
+              .toString() == "glyph-noaa_coops");
+    // A layer without a glyph is hidden whatever is shown.
+    CHECK(predictions.glyphLayout(every_type, ratio)["visibility"] == "none");
   }
 
   SECTION("a ratio that is not positive counts as 1") {
-    CHECK(style.glyphLayout(StationStyle::Layer::Ndbc, every_type, 0.0) ==
-          style.glyphLayout(StationStyle::Layer::Ndbc, every_type, 1.0));
+    CHECK(ndbc.glyphLayout(every_type, 0.0) ==
+          ndbc.glyphLayout(every_type, 1.0));
   }
 
   SECTION("the glyph fades with its marker") {
+    const StationStyle style;
     CHECK(compact(style.glyphPaint()) ==
           R"({"icon-opacity":["case",["==",["get","active"],false],0.45,1]})");
   }
+
+  SECTION("a default one, QML's default value, is no layer") {
+    const MapLayer none;
+    CHECK(none.layerId().isEmpty());
+    CHECK_FALSE(none.hasGlyph());
+    CHECK(none.glyphLayerId().isEmpty());
+    CHECK(none.source() == mov::ui::MapSource{});
+    CHECK(compact(QJsonArray::fromVariantList(none.filter(every_type))) ==
+          R"(["any"])");
+    CHECK(compact(none.circleLayout(every_type)) == R"({"visibility":"none"})");
+    CHECK(none.circlePaint(Qt::red, Qt::white).isEmpty());
+    CHECK(none.glyphLayout(every_type, 1.0).isEmpty());
+  }
 }
 
-TEST_CASE("StationStyle's layers are view's catalog layers",
+TEST_CASE("a map source gives its provider's ids for QML", "[station-style]") {
+  const auto network = GENERATE(from_range(mov::view::every_network));
+  const mov::ui::MapSource source{network};
+  const auto ids = mov::ui::style_ids(network.source());
+  CHECK(source.token() == text(mov::core::to_token(network.source())));
+  CHECK(source.sourceId().toStdString() == ids.source);
+  CHECK(source.hasGlyph() == ids.glyph.has_value());
+  CHECK(source.glyphName().toStdString() ==
+        ids.glyph.transform([](const mov::ui::GlyphIds& g) { return g.name; })
+            .value_or(std::string{}));
+  CHECK(source.glyphImage().toStdString() ==
+        ids.glyph.transform([](const mov::ui::GlyphIds& g) { return g.image; })
+            .value_or(std::string{}));
+
+  const mov::ui::MapSource none;
+  CHECK(none.token().isEmpty());
+  CHECK(none.sourceId().isEmpty());
+  CHECK_FALSE(none.hasGlyph());
+  CHECK(none.glyphName().isEmpty());
+  CHECK(none.glyphImage().isEmpty());
+}
+
+TEST_CASE("the style's catalog parameters come from view's tables",
+          "[station-style]") {
+  using mov::ui::MapLayer;
+  using mov::ui::MapSource;
+  using mov::view::CatalogLayer;
+  // One source per network, in its order.
+  QList<MapSource> sources;
+  for (const mov::view::Network network : mov::view::every_network) {
+    sources.push_back(MapSource{network});
+  }
+  CHECK(StationStyle::sources() == sources);
+  // Bottom to top: the layer table reversed.
+  CHECK(StationStyle::layersBottomUp() ==
+        QList<MapLayer>{MapLayer{CatalogLayer::coops_predictions},
+                        MapLayer{CatalogLayer::usgs},
+                        MapLayer{CatalogLayer::ndbc},
+                        MapLayer{CatalogLayer::coops_gauges}});
+}
+
+TEST_CASE("a layer's style ids are its provider's and its marker's",
           "[station-style]") {
   using mov::view::CatalogLayer;
-  CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::CoopsGauges) ==
-        CatalogLayer::coops_gauges);
-  CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::Ndbc) ==
-        CatalogLayer::ndbc);
-  CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::Usgs) ==
-        CatalogLayer::usgs);
-  CHECK(mov::ui::to_catalog_layer(StationStyle::Layer::CoopsPredictions) ==
-        CatalogLayer::coops_predictions);
+  CHECK(mov::ui::style_ids(CatalogLayer::coops_gauges) ==
+        mov::ui::LayerStyleIds{
+            .circle = "noaa_coops-gauge",
+            .source = "noaa_coops",
+            .glyph = mov::ui::GlyphLayerIds{.layer = "noaa_coops-gauge-glyph",
+                                            .sprite = "noaa_coops"}});
+  CHECK(mov::ui::style_ids(CatalogLayer::coops_predictions) ==
+        mov::ui::LayerStyleIds{.circle = "noaa_coops-prediction",
+                               .source = "noaa_coops",
+                               .glyph = std::nullopt});
+  CHECK(mov::ui::style_ids(CatalogLayer::usgs) ==
+        mov::ui::LayerStyleIds{
+            .circle = "usgs-gauge",
+            .source = "usgs",
+            .glyph = mov::ui::GlyphLayerIds{.layer = "usgs-gauge-glyph",
+                                            .sprite = "usgs"}});
+  CHECK(mov::ui::style_ids(mov::core::DataSource::ndbc) ==
+        mov::ui::SourceStyleIds{
+            .source = "ndbc",
+            .glyph = mov::ui::GlyphIds{.name = "ndbc", .image = "glyph-ndbc"}});
+  // The source a layer draws is the provider pick reads its payload from
+  // (map_pointer.cpp): both are the layer's network.
+  for (const CatalogLayer layer : mov::view::every_catalog_layer) {
+    CHECK(mov::ui::style_ids(layer).source ==
+          mov::ui::style_ids(mov::view::layer_network(layer).source()).source);
+  }
+  STATIC_REQUIRE(mov::ui::has_glyph(mov::core::DataSource::noaa_coops));
+  STATIC_REQUIRE_FALSE(mov::ui::has_glyph(mov::core::DataSource::user));
+  STATIC_REQUIRE(mov::ui::draws_glyph(CatalogLayer::coops_gauges));
+  STATIC_REQUIRE_FALSE(mov::ui::draws_glyph(CatalogLayer::coops_predictions));
 }
 
 TEST_CASE("a ring sits outside the largest marker", "[station-style]") {

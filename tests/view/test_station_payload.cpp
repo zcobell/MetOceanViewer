@@ -141,9 +141,9 @@ TEST_CASE("a CO-OPS payload holds the stations that have a type",
   CHECK(
       built.geojson ==
       R"({"type":"FeatureCollection","features":[)"
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-66.982,44.904]},"properties":{"predictions":true}},)"
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-74.044831,40.606224]},"properties":{"air_gap":true}},)"
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},"properties":{"water_level":true,"met":true}}]})");
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-66.982,44.904]},"properties":{"noaa_coops.predictions":true}},)"
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-74.044831,40.606224]},"properties":{"noaa_coops.air_gap":true}},)"
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},"properties":{"noaa_coops.water_level":true,"noaa_coops.met":true}}]})");
   CHECK(std::vector(payload.stations().begin(), payload.stations().end()) ==
         std::vector{view::PayloadStation{.ref = ref<Coops>("8410140"),
                                          .types = {ST::coops_predictions}},
@@ -165,9 +165,9 @@ TEST_CASE("an NDBC payload: buoys and fixed stations", "[view][payload]") {
   CHECK(
       view::build_station_payload(catalog).geojson ==
       R"({"type":"FeatureCollection","features":[)"
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-72.317,34.724]},"properties":{"buoy":true}},)"
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-89.428,28.905]},"properties":{"fixed":true}},)"
-      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-76.436,38.899]},"properties":{"fixed":true}}]})");
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-72.317,34.724]},"properties":{"ndbc.buoy":true}},)"
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-89.428,28.905]},"properties":{"ndbc.fixed":true}},)"
+      R"({"type":"Feature","geometry":{"type":"Point","coordinates":[-76.436,38.899]},"properties":{"ndbc.fixed":true}}]})");
   check_invariant(catalog);
 }
 
@@ -217,11 +217,12 @@ TEST_CASE("a USGS site that is not current is active: false",
   const auto properties = [&doc](std::size_t i) {
     return doc.at("features").at(i).at("properties");
   };
-  CHECK(properties(0) == Json{{"stream", true}});  // ongoing
-  CHECK(properties(1) == Json{{"stream", true}});  // 30 days before
-  CHECK(properties(2) == Json{{"stream", true}, {"active", false}});  // 31
-  CHECK(properties(3) == Json{{"stream", true}});  // one series current
-  CHECK(properties(4) == Json{{"stream", true}, {"active", false}});  // none
+  CHECK(properties(0) == Json{{"usgs.stream", true}});  // ongoing
+  CHECK(properties(1) == Json{{"usgs.stream", true}});  // 30 days before
+  CHECK(properties(2) == Json{{"usgs.stream", true}, {"active", false}});  // 31
+  CHECK(properties(3) == Json{{"usgs.stream", true}});  // one series current
+  CHECK(properties(4) ==
+        Json{{"usgs.stream", true}, {"active", false}});  // none
   check_invariant(catalog);
 }
 

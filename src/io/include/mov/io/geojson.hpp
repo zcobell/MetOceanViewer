@@ -26,14 +26,15 @@ namespace mov::io {
 enum class PropertyNameError : std::uint8_t {
   empty,
   too_long,           // more than PropertyName::max_length characters
-  invalid_character,  // not a-z first, then a-z, 0-9 or '_'
+  invalid_character,  // not a-z first, then a-z, 0-9, '_' or '.'
 };
 
 /// The name of a feature property: a lower-case ASCII letter, then
-/// lower-case letters, digits and '_', at most max_length characters (a
-/// station-type token, "active"). Such a name needs no escaping in JSON and
-/// reads the same in a MapLibre ["get", name] expression. Holds its own
-/// characters; built only by make.
+/// lower-case letters, digits, '_' and '.', at most max_length characters (a
+/// station-type token such as "noaa_coops.water_level", "active"). Such a
+/// name needs no escaping in JSON and reads the same in a MapLibre
+/// ["get", name] expression, which takes the name whole (a '.' is not a
+/// path). Holds its own characters; built only by make.
 class PropertyName {
  public:
   static constexpr std::size_t max_length = 32;
@@ -49,7 +50,7 @@ class PropertyName {
       return std::unexpected{PropertyNameError::too_long};
     }
     if (not lower(text.front()) or not std::ranges::all_of(text, [&](char c) {
-          return lower(c) or digit(c) or c == '_';
+          return lower(c) or digit(c) or c == '_' or c == '.';
         })) {
       return std::unexpected{PropertyNameError::invalid_character};
     }
@@ -155,7 +156,7 @@ struct ValueOutsideSchema {
 ///
 ///   {"type":"FeatureCollection","features":[{"type":"Feature",
 ///    "geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},
-///    "properties":{"water_level":true,"met":true}},...]}
+///    "properties":{"noaa_coops.water_level":true,"noaa_coops.met":true}},...]}
 ///
 /// Feature i is features[i]. Coordinates are longitude then latitude, each
 /// in the shortest text that reads back as the same double (-0 is written

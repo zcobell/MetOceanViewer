@@ -224,8 +224,11 @@ constexpr std::array format_codes{
                     "a daily statistic the format has no cell method for"},
     Row<FormatErrc>{FormatErrc::time_not_midnight,
                     "a day of a daily file that is not at 00:00"},
+    Row<FormatErrc>{FormatErrc::unknown_provider,
+                    "a station catalog of a network this version does not "
+                    "know"},
 };
-static_assert(in_order(format_codes, FormatErrc::time_not_midnight));
+static_assert(in_order(format_codes, FormatErrc::unknown_provider));
 
 using io::WarningCode;
 // The token is io::to_token's; it is not repeated here.

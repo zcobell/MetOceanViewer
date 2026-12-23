@@ -613,6 +613,50 @@ TEST_CASE("a newer minor is read with its unknown content ignored and counted",
   check_at(strict, "\"hash\"", ParseErrc::bad_member);
 }
 
+TEST_CASE("a catalog of a network this reader does not know says so",
+          "[io][catalog][version]") {
+  // A new network is a minor change (decision 115): its catalog is named by a
+  // token this reader has never seen. Whatever the minor and whatever the
+  // stations hold, the reader names the network rather than a member.
+  for (const std::string_view version : {"1.0", "1.1"}) {
+    CAPTURE(version);
+    const auto e = format_error_in(cat::parse(document(
+        "bom", R"({"id":"052000","name":"a","lon":151,"lat":-33,"bom":{}})",
+        version)));
+    CHECK(e.code == FormatErrc::unknown_provider);
+    CHECK(e.subject == "bom");
+  }
+  // A near miss of a known token is a network this reader does not know too.
+  const auto noaa = format_error_in(cat::parse(document("noaa", "")));
+  CHECK(noaa.code == FormatErrc::unknown_provider);
+  CHECK(noaa.subject == "noaa");
+  // A source core knows that never has a catalog, or no token at all, is a
+  // bad member.
+  check_at(document("harmonics", ""), "\"harmonics\"", ParseErrc::bad_member);
+  check_at(document("", ""), "\"\",", ParseErrc::bad_member);
+}
+
+TEST_CASE("a newer minor's block of an unknown network is skipped",
+          "[io][catalog][version]") {
+  // A station of a known network that a newer writer also gave a block of a
+  // network this reader does not know: the known block is read, the other
+  // ignored and counted.
+  const std::string stations =
+      R"({"id":"41001","name":"a","lon":-72.7,"lat":34.7,"ndbc":{},)"
+      R"("bom":{"gauge":"052000"}},)"
+      R"({"id":"41002","name":"b","lon":-75.4,"lat":31.8,"ndbc":{}})";
+  const auto read = cat::parse(document("ndbc", stations, "1.1"));
+  REQUIRE(read.has_value());
+  CHECK(read->warnings ==
+        std::vector<io::Warning>{
+            {.code = WarningCode::minor_newer, .subject = "1.1"},
+            {.code = WarningCode::newer_content_ignored,
+             .subject = "stations[].bom"}});
+  CHECK(std::get<io::NdbcCatalog>(read->value).size() == 2);
+  // In a file of this minor the format has no such block: an unknown member.
+  check_at(document("ndbc", stations), "\"bom\"", ParseErrc::bad_member);
+}
+
 TEST_CASE("a newer minor counts at most 32 distinct unknown paths",
           "[io][catalog][version]") {
   std::string members;
@@ -790,7 +834,6 @@ TEST_CASE("each station value the format refuses is a ParseError at it",
       // header values
       refused(document("harmonics", ""), "\"harmonics\"",
               ParseErrc::bad_member),
-      refused(document("noaa", ""), "\"noaa\"", ParseErrc::bad_member),
       refused(
           R"({"format":"metoceanviewer-stations","version":"1.0","provider":"ndbc",)"
           R"("generated":"2026-10-15 17:00:00","sources":[],"stations":[]})",

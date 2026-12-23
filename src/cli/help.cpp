@@ -111,7 +111,7 @@ Selection (one of):
                             (within KM kilometres)
   --type T[,T...]           with --bbox or --near: only the stations of any
                             of these types (default: every type; the
-                            tokens of 'stations --help')
+                            types of 'stations --help')
 
 Times: --start T --end T, ISO 8601 UTC such as 2026-09-01T00:00:00Z; the end
 is exclusive. With --daily (USGS): dates YYYY-MM-DD.
@@ -188,7 +188,8 @@ P is coops, usgs or ndbc.
                             (default: every type). coops: water_level,
                             met, air_gap, predictions (tide predictions
                             only, no gauge); usgs: stream; ndbc: buoy,
-                            fixed
+                            fixed (a name, or the whole token as list
+                            prints it: noaa_coops.met)
   --catalog FILE            list, show: read this catalog instead of the one
                             compiled in (or its newer cache)
   --partial                 build: keep a build that lost some of its

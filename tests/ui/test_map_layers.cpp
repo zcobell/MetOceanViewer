@@ -421,9 +421,12 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   MapRig rig;
   rig.layers().set_shown(every_type);
 
-  const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
-  const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
-  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
+  const std::vector<Feature> usgs =
+      features_of(rig.layers().source<mov::core::provider::Usgs>().geoJson());
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
   REQUIRE_FALSE(coops.empty());
   REQUIRE_FALSE(usgs.empty());
   REQUIRE_FALSE(ndbc.empty());
@@ -433,7 +436,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
 
   // A USGS site that is current: no "active": false, so not faded.
   const auto current_stream = [](const Feature& f) {
-    return f.active and f.types == QStringList{QStringLiteral("stream")};
+    return f.active and f.types == QStringList{QStringLiteral("usgs.stream")};
   };
   const auto alone = [&everyone](
                          const std::vector<Feature>& candidates,
@@ -443,8 +446,8 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     REQUIRE(found.has_value());
     return found.value_or(QGeoCoordinate{});
   };
-  const QGeoCoordinate gauge = alone(coops, has("water_level"));
-  const QGeoCoordinate buoy = alone(ndbc, has("buoy"));
+  const QGeoCoordinate gauge = alone(coops, has("noaa_coops.water_level"));
+  const QGeoCoordinate buoy = alone(ndbc, has("ndbc.buoy"));
 
   // A filled marker of `colour` at `where`, on `background`.
   const auto marker_shows =
@@ -466,7 +469,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   const auto witness_for = [&coops](const QGeoCoordinate& where) {
     const auto found = std::ranges::find_if(coops, [&](const Feature& f) {
       const double d = f.where.distanceTo(where);
-      return has("water_level")(f) and d > 25'000 and d < 80'000;
+      return has("noaa_coops.water_level")(f) and d > 25'000 and d < 80'000;
     });
     return found == coops.end() ? std::optional<QGeoCoordinate>{}
                                 : std::optional{found->where};
@@ -500,7 +503,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
         };
       };
   const QGeoCoordinate prediction =
-      alone(coops, with_witness(only("predictions")));
+      alone(coops, with_witness(only("noaa_coops.predictions")));
   const QGeoCoordinate stream = alone(usgs, with_witness(current_stream));
   const QGeoCoordinate prediction_witness =
       witness_for(prediction).value_or(QGeoCoordinate{});
@@ -548,7 +551,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     // zoom, about a pixel apart), and nothing else within 5 km.
     std::optional<std::pair<QGeoCoordinate, QGeoCoordinate>> pair;
     for (const Feature& gauge_feature : coops) {
-      if (not has("water_level")(gauge_feature)) {
+      if (not has("noaa_coops.water_level")(gauge_feature)) {
         continue;
       }
       const auto partner = std::ranges::find_if(usgs, [&](const Feature& site) {
@@ -795,13 +798,16 @@ TEST_CASE("A click on a marker selects its station and rings it",
   mov::test::require_maplibre_provider();
   MapRig rig;
   rig.layers().set_shown(every_type);
-  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
-  std::vector<Feature> everyone = features_of(rig.layers().coopsGeoJson());
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
+  std::vector<Feature> everyone =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
   everyone.insert(everyone.end(), ndbc.begin(), ndbc.end());
-  const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
+  const std::vector<Feature> usgs =
+      features_of(rig.layers().source<mov::core::provider::Usgs>().geoJson());
   everyone.insert(everyone.end(), usgs.begin(), usgs.end());
   const std::optional<QGeoCoordinate> found =
-      isolated(ndbc, has("buoy"), everyone, clearance_m);
+      isolated(ndbc, has("ndbc.buoy"), everyone, clearance_m);
   REQUIRE(found.has_value());
   const QGeoCoordinate buoy = found.value_or(QGeoCoordinate{});
   const QColor fill = rig.token("ndbc");
@@ -887,15 +893,17 @@ TEST_CASE("A click on a marker fills the Details panel", "[map-layers]") {
   mov::test::require_maplibre_provider();
   MapRig rig{false, mov::test::providers::answer};
   rig.layers().set_shown(every_type);
-  const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
   std::vector<Feature> everyone = coops;
   for (const QString& other :
-       {rig.layers().usgsGeoJson(), rig.layers().ndbcGeoJson()}) {
+       {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+        rig.layers().source<mov::core::provider::Ndbc>().geoJson()}) {
     const std::vector<Feature> features = features_of(other);
     everyone.insert(everyone.end(), features.begin(), features.end());
   }
   const std::optional<QGeoCoordinate> found =
-      isolated(coops, has("water_level"), everyone, clearance_m);
+      isolated(coops, has("noaa_coops.water_level"), everyone, clearance_m);
   REQUIRE(found.has_value());
   const QGeoCoordinate gauge = found.value_or(QGeoCoordinate{});
   rig.look_at(gauge, dot_zoom);

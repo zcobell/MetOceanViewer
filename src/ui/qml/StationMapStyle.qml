@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import MapLibre.Location
 import MetOceanViewer.Design
@@ -14,22 +16,37 @@ import MetOceanViewer.Design
 // comes from StationStyle (style_ids); who owns which part of a marker's
 // look is written in station_style.hpp.
 //
+// The catalog's parameters are made from view's tables, not written here
+// (decision 105): a source, and a glyph sprite and image where the
+// provider has a glyph, per catalog provider (StationStyle.sources, each
+// a mapSource whose token names its StationLayers.source); a circle
+// layer, and a glyph layer over a gauge, per row of the layer table
+// (StationStyle.layersBottomUp, each a mapLayer with its expressions). A
+// provider's color and glyph are its row of Tokens.sourceStyles, by its
+// token. So a new provider is table rows, and this file does not change.
+//
 // Set as the MapView's `MapLibre.style`. The plugin applies parameters in
-// the order they are declared and again, in that order, every time the
+// the order they are added and again, in that order, every time the
 // basemap's style loads: sources, then images, then layers bottom to top
 // (each sits above the basemap's labels), then the layers' filters. The
-// circle layers are view's catalog layer table bottom to top, so the one
-// drawn on top is the one pick tries first (test_station_map_style.cpp
-// checks the order). The project layers' one circle layer goes above
-// every catalog layer (project_layer_rank, decision 108): one source of
-// every layer's stations, each feature marked with its layer's property,
-// so a layer added or removed changes the data, not the style's
-// parameters. Above every station layer, the hover ring, then the
-// selection ring (§5.5): each a circle layer over a one-feature source
-// that MapMarks gives. A layer's color and glyph are its provider's row of
-// Tokens.sourceStyles (StationStyle.sourceToken).
+// Style adds its declared children when it completes, so every parameter
+// is made and added here, in that order, once the Style is complete
+// (build()); none is declared. The circle layers are view's catalog layer
+// table bottom to top, so the one drawn on top is the one pick tries
+// first (test_station_map_style.cpp checks the order). The project layers'
+// one circle layer goes above every catalog layer (project_layer_rank,
+// decision 108): one source of every layer's stations, each feature marked
+// with its layer's property, so a layer added or removed changes the data,
+// not the style's parameters. Above every station layer, the hover ring,
+// then the selection ring (§5.5): each a circle layer over a one-feature
+// source that MapMarks gives.
 //
-// The layers' objectNames are for the bench (bench_map_layers.cpp).
+// Every property a parameter declares is passed to MapLibre, so the
+// templates below declare only the style's own (data, source, minzoom);
+// what a parameter shows is bound when it is made.
+//
+// The layers' objectNames are their style ids, for the bench
+// (bench_map_layers.cpp).
 Style {
     id: root
 
@@ -52,227 +69,178 @@ Style {
     function features(geojson: string): string {
         return geojson.length > 0 ? geojson : root.emptyFeatures;
     }
-    // The style of the provider `layer` (StationStyle.Layer) draws.
-    function sourceStyle(layer: int): var {
-        return Tokens.sourceStyle(expressions.sourceToken(layer), 0);
+    // The style of the catalog provider whose token is `token`: its row of
+    // Tokens.sourceStyles.
+    function sourceStyle(token: string): var {
+        return Tokens.sourceStyle(token, 0);
     }
 
     StationStyle {
         id: expressions
     }
 
-    // ---- sprites --------------------------------------------------------
+    // ---- templates: build() makes the parameters from them ---------------
 
-    // A provider's glyph sprite: the layer's name, the theme's colour on
-    // its marker, the screen's ratio.
-    component ProviderGlyph: GlyphSprite {
-        required property int layer // StationStyle.Layer
-        readonly property StationStyle ids: StationStyle {}
+    Component {
+        id: glyphSprite
 
-        name: ids.glyphName(layer)
-        fontFamily: Icons.fontFamily
-        color: Tokens.textOnAccent
-        pixelSize: ids.glyphPixelSize
-        dark: Tokens.dark
+        GlyphSprite {
+            fontFamily: Icons.fontFamily
+            color: Tokens.textOnAccent
+            pixelSize: expressions.glyphPixelSize
+            dark: Tokens.dark
+            devicePixelRatio: root.devicePixelRatio
+            directory: root.mapSettings.spriteDirectory
+        }
     }
+    Component {
+        id: geoJsonSource
 
-    ProviderGlyph {
-        id: coopsGlyph
-
-        layer: StationStyle.CoopsGauges
-        glyph: root.sourceStyle(StationStyle.CoopsGauges).glyph
-        devicePixelRatio: root.devicePixelRatio
-        directory: root.mapSettings.spriteDirectory
+        SourceParameter {
+            type: "geojson"
+            property string data
+        }
     }
-    ProviderGlyph {
-        id: usgsGlyph
+    Component {
+        id: image
 
-        layer: StationStyle.Usgs
-        glyph: root.sourceStyle(StationStyle.Usgs).glyph
-        devicePixelRatio: root.devicePixelRatio
-        directory: root.mapSettings.spriteDirectory
+        ImageParameter {}
     }
-    ProviderGlyph {
-        id: ndbcGlyph
+    Component {
+        id: circleLayer
 
-        layer: StationStyle.Ndbc
-        glyph: root.sourceStyle(StationStyle.Ndbc).glyph
-        devicePixelRatio: root.devicePixelRatio
-        directory: root.mapSettings.spriteDirectory
+        LayerParameter {
+            type: "circle"
+            property string source
+        }
     }
+    Component {
+        id: glyphLayer
 
-    // ---- sources --------------------------------------------------------
+        LayerParameter {
+            type: "symbol"
+            property string source
+            property real minzoom: expressions.glyphMinZoom
+        }
+    }
+    Component {
+        id: layerFilter
 
-    SourceParameter {
-        styleId: expressions.sourceId(StationStyle.CoopsGauges)
-        type: "geojson"
-        property string data: root.features(root.stationLayers.coopsGeoJson)
-    }
-    SourceParameter {
-        styleId: expressions.sourceId(StationStyle.Usgs)
-        type: "geojson"
-        property string data: root.features(root.stationLayers.usgsGeoJson)
-    }
-    SourceParameter {
-        styleId: expressions.sourceId(StationStyle.Ndbc)
-        type: "geojson"
-        property string data: root.features(root.stationLayers.ndbcGeoJson)
+        FilterParameter {}
     }
 
-    SourceParameter {
-        styleId: expressions.projectSourceId()
-        type: "geojson"
-        property string data: root.features(root.projectLayers.geoJson)
+    // Makes a parameter of `kind` with `properties` and adds it to the
+    // style, after every parameter added before it.
+    function add(kind: Component, properties: var): void {
+        root.addParameter(kind.createObject(root, properties));
     }
 
-    SourceParameter {
-        styleId: expressions.ringSourceId(StationStyle.HoverRing)
-        type: "geojson"
-        property string data: root.mapMarks.hovered.geojson
-    }
-    SourceParameter {
-        styleId: expressions.ringSourceId(StationStyle.SelectionRing)
-        type: "geojson"
-        property string data: root.mapMarks.selected.geojson
+    function build(): void {
+        const sources = expressions.sources;
+        const layers = expressions.layersBottomUp;
+
+        // ---- sources ----------------------------------------------------
+        for (const source of sources) {
+            const layerSource = root.stationLayers.source(source.token);
+            root.add(geoJsonSource, {
+                styleId: source.sourceId,
+                data: Qt.binding(() => root.features(layerSource.geoJson))
+            });
+        }
+        root.add(geoJsonSource, {
+            styleId: expressions.projectSourceId(),
+            data: Qt.binding(() => root.features(root.projectLayers.geoJson))
+        });
+        root.add(geoJsonSource, {
+            styleId: expressions.ringSourceId(StationStyle.HoverRing),
+            data: Qt.binding(() => root.mapMarks.hovered.geojson)
+        });
+        root.add(geoJsonSource, {
+            styleId: expressions.ringSourceId(StationStyle.SelectionRing),
+            data: Qt.binding(() => root.mapMarks.selected.geojson)
+        });
+
+        // ---- glyph sprites and their images -----------------------------
+        // A provider's sprite, by its token: its name, the theme's colour on
+        // its marker, the screen's ratio. Parented to the style, which keeps
+        // it.
+        const sprites = {};
+        for (const source of sources) {
+            if (!source.hasGlyph)
+                continue;
+            const token = source.token;
+            const sprite = glyphSprite.createObject(root, {
+                name: source.glyphName,
+                glyph: Qt.binding(() => root.sourceStyle(token).glyph)
+            }) as GlyphSprite;
+            sprites[token] = sprite;
+            root.add(image, {
+                styleId: source.glyphImage,
+                source: Qt.binding(() => sprite.path)
+            });
+        }
+
+        // ---- layers, bottom to top ---------------------------------------
+        for (const layer of layers) {
+            const token = layer.source.token;
+            root.add(circleLayer, {
+                objectName: layer.layerId,
+                styleId: layer.layerId,
+                source: layer.source.sourceId,
+                layout: Qt.binding(() => layer.circleLayout(root.shown)),
+                paint: Qt.binding(() => layer.circlePaint(root.sourceStyle(token).color, Tokens.markerStroke))
+            });
+            if (!layer.hasGlyph)
+                continue;
+            const sprite = sprites[token] as GlyphSprite;
+            root.add(glyphLayer, {
+                objectName: layer.glyphLayerId,
+                styleId: layer.glyphLayerId,
+                source: layer.source.sourceId,
+                layout: Qt.binding(() => layer.glyphLayout(root.shown, sprite.pathDevicePixelRatio)),
+                paint: expressions.glyphPaint()
+            });
+        }
+
+        // The project layers, above every catalog layer (project_layer_rank,
+        // decision 108): each layer's ring in its palette color, the hidden
+        // ones filtered out.
+        root.add(circleLayer, {
+            objectName: expressions.projectLayerId(),
+            styleId: expressions.projectLayerId(),
+            source: expressions.projectSourceId(),
+            layout: Qt.binding(() => expressions.projectLayout(root.projectLayers.mapLayers)),
+            paint: Qt.binding(() => expressions.projectPaint(root.projectLayers.mapLayers, Tokens.projectPalette, Tokens.sourceFallback))
+        });
+
+        for (const ring of [StationStyle.HoverRing, StationStyle.SelectionRing]) {
+            root.add(circleLayer, {
+                objectName: expressions.ringLayerId(ring),
+                styleId: expressions.ringLayerId(ring),
+                source: expressions.ringSourceId(ring),
+                paint: Qt.binding(() => expressions.ringPaint(ring, ring === StationStyle.SelectionRing ? Tokens.selectionRing : Tokens.hoverRing))
+            });
+        }
+
+        // ---- filters: the shown types (StationLayers.shownTypes) ---------
+        root.add(layerFilter, {
+            styleId: expressions.projectLayerId(),
+            expression: Qt.binding(() => expressions.projectFilter(root.projectLayers.mapLayers))
+        });
+        for (const layer of layers) {
+            const filter = () => layer.filter(root.shown);
+            root.add(layerFilter, {
+                styleId: layer.layerId,
+                expression: Qt.binding(filter)
+            });
+            if (layer.hasGlyph) {
+                root.add(layerFilter, {
+                    styleId: layer.glyphLayerId,
+                    expression: Qt.binding(filter)
+                });
+            }
+        }
     }
 
-    // ---- images ---------------------------------------------------------
-
-    ImageParameter {
-        styleId: expressions.glyphImage(StationStyle.CoopsGauges)
-        source: coopsGlyph.path
-    }
-    ImageParameter {
-        styleId: expressions.glyphImage(StationStyle.Usgs)
-        source: usgsGlyph.path
-    }
-    ImageParameter {
-        styleId: expressions.glyphImage(StationStyle.Ndbc)
-        source: ndbcGlyph.path
-    }
-
-    // ---- layers, bottom to top -------------------------------------------
-
-    LayerParameter {
-        objectName: expressions.layerId(StationStyle.CoopsPredictions)
-        styleId: expressions.layerId(StationStyle.CoopsPredictions)
-        type: "circle"
-        property string source: expressions.sourceId(StationStyle.CoopsPredictions)
-        layout: expressions.circleLayout(StationStyle.CoopsPredictions, root.shown)
-        paint: expressions.circlePaint(StationStyle.CoopsPredictions, root.sourceStyle(StationStyle.CoopsPredictions).color, Tokens.markerStroke)
-    }
-    LayerParameter {
-        objectName: expressions.layerId(StationStyle.Usgs)
-        styleId: expressions.layerId(StationStyle.Usgs)
-        type: "circle"
-        property string source: expressions.sourceId(StationStyle.Usgs)
-        layout: expressions.circleLayout(StationStyle.Usgs, root.shown)
-        paint: expressions.circlePaint(StationStyle.Usgs, root.sourceStyle(StationStyle.Usgs).color, Tokens.markerStroke)
-    }
-    LayerParameter {
-        objectName: expressions.glyphLayerId(StationStyle.Usgs)
-        styleId: expressions.glyphLayerId(StationStyle.Usgs)
-        type: "symbol"
-        property string source: expressions.sourceId(StationStyle.Usgs)
-        property real minzoom: expressions.glyphMinZoom
-        layout: expressions.glyphLayout(StationStyle.Usgs, root.shown, usgsGlyph.pathDevicePixelRatio)
-        paint: expressions.glyphPaint()
-    }
-    LayerParameter {
-        objectName: expressions.layerId(StationStyle.Ndbc)
-        styleId: expressions.layerId(StationStyle.Ndbc)
-        type: "circle"
-        property string source: expressions.sourceId(StationStyle.Ndbc)
-        layout: expressions.circleLayout(StationStyle.Ndbc, root.shown)
-        paint: expressions.circlePaint(StationStyle.Ndbc, root.sourceStyle(StationStyle.Ndbc).color, Tokens.markerStroke)
-    }
-    LayerParameter {
-        objectName: expressions.glyphLayerId(StationStyle.Ndbc)
-        styleId: expressions.glyphLayerId(StationStyle.Ndbc)
-        type: "symbol"
-        property string source: expressions.sourceId(StationStyle.Ndbc)
-        property real minzoom: expressions.glyphMinZoom
-        layout: expressions.glyphLayout(StationStyle.Ndbc, root.shown, ndbcGlyph.pathDevicePixelRatio)
-        paint: expressions.glyphPaint()
-    }
-    LayerParameter {
-        objectName: expressions.layerId(StationStyle.CoopsGauges)
-        styleId: expressions.layerId(StationStyle.CoopsGauges)
-        type: "circle"
-        property string source: expressions.sourceId(StationStyle.CoopsGauges)
-        layout: expressions.circleLayout(StationStyle.CoopsGauges, root.shown)
-        paint: expressions.circlePaint(StationStyle.CoopsGauges, root.sourceStyle(StationStyle.CoopsGauges).color, Tokens.markerStroke)
-    }
-    LayerParameter {
-        objectName: expressions.glyphLayerId(StationStyle.CoopsGauges)
-        styleId: expressions.glyphLayerId(StationStyle.CoopsGauges)
-        type: "symbol"
-        property string source: expressions.sourceId(StationStyle.CoopsGauges)
-        property real minzoom: expressions.glyphMinZoom
-        layout: expressions.glyphLayout(StationStyle.CoopsGauges, root.shown, coopsGlyph.pathDevicePixelRatio)
-        paint: expressions.glyphPaint()
-    }
-
-    // The project layers, above every catalog layer (project_layer_rank,
-    // decision 108): each layer's ring in its palette color, the hidden
-    // ones filtered out.
-    LayerParameter {
-        objectName: expressions.projectLayerId()
-        styleId: expressions.projectLayerId()
-        type: "circle"
-        property string source: expressions.projectSourceId()
-        layout: expressions.projectLayout(root.projectLayers.mapLayers)
-        paint: expressions.projectPaint(root.projectLayers.mapLayers, Tokens.projectPalette, Tokens.sourceFallback)
-    }
-
-    LayerParameter {
-        objectName: expressions.ringLayerId(StationStyle.HoverRing)
-        styleId: expressions.ringLayerId(StationStyle.HoverRing)
-        type: "circle"
-        property string source: expressions.ringSourceId(StationStyle.HoverRing)
-        paint: expressions.ringPaint(StationStyle.HoverRing, Tokens.hoverRing)
-    }
-    LayerParameter {
-        objectName: expressions.ringLayerId(StationStyle.SelectionRing)
-        styleId: expressions.ringLayerId(StationStyle.SelectionRing)
-        type: "circle"
-        property string source: expressions.ringSourceId(StationStyle.SelectionRing)
-        paint: expressions.ringPaint(StationStyle.SelectionRing, Tokens.selectionRing)
-    }
-
-    // ---- filters: the shown types (StationLayers.shownTypes) ---------------
-
-    FilterParameter {
-        styleId: expressions.projectLayerId()
-        expression: expressions.projectFilter(root.projectLayers.mapLayers)
-    }
-
-    FilterParameter {
-        styleId: expressions.layerId(StationStyle.CoopsPredictions)
-        expression: expressions.filter(StationStyle.CoopsPredictions, root.shown)
-    }
-    FilterParameter {
-        styleId: expressions.layerId(StationStyle.Usgs)
-        expression: expressions.filter(StationStyle.Usgs, root.shown)
-    }
-    FilterParameter {
-        styleId: expressions.glyphLayerId(StationStyle.Usgs)
-        expression: expressions.filter(StationStyle.Usgs, root.shown)
-    }
-    FilterParameter {
-        styleId: expressions.layerId(StationStyle.Ndbc)
-        expression: expressions.filter(StationStyle.Ndbc, root.shown)
-    }
-    FilterParameter {
-        styleId: expressions.glyphLayerId(StationStyle.Ndbc)
-        expression: expressions.filter(StationStyle.Ndbc, root.shown)
-    }
-    FilterParameter {
-        styleId: expressions.layerId(StationStyle.CoopsGauges)
-        expression: expressions.filter(StationStyle.CoopsGauges, root.shown)
-    }
-    FilterParameter {
-        styleId: expressions.glyphLayerId(StationStyle.CoopsGauges)
-        expression: expressions.filter(StationStyle.CoopsGauges, root.shown)
-    }
+    Component.onCompleted: root.build()
 }

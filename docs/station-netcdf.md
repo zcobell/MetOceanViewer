@@ -693,7 +693,7 @@ empty one in every kind; only the v5 writer substitutes `"Station <id>"`.
 
 | Change | Bump | Examples |
 |---|---|---|
-| Add an optional attribute or variable, a registry token, a layout the reader already must accept (L3 output) | minor | `elevation` becoming written, new quantity token, new flag meaning |
+| Add an optional attribute or variable, a registry token, a `station_provider` token (a new network, plan decision 115), a layout the reader already must accept (L3 output) | minor | `elevation` becoming written, new quantity token, new flag meaning, a BoM station |
 | Change meaning/units/dtype/name/dimension order of an existing item, make an optional item required, change layout rules, change time encoding | major | |
 | Move to a newer CF version | minor if the new CF only adds | e.g. `Conventions="CF-1.12"` |
 
@@ -705,7 +705,9 @@ Minor versions:
   day)"`, was not adopted: CF §7.3.2's `interval` is the spacing of the data the statistic was
   computed from, not the cell, and `point` would call a daily statistic an instant (§16.1).
 
-Reader policy: same major, any minor => read; minor newer than the reader => `W-MINOR-NEWER` and unknown attributes/variables are ignored (with one exception, below); major newer => `UnsupportedVersion{found, supported}`;
+Reader policy: a `station_provider` token the reader does not know, in any minor, leaves
+that station without a source and is counted (`unknown_provider`, §12); the file is read.
+Same major, any minor => read; minor newer than the reader => `W-MINOR-NEWER` and unknown attributes/variables are ignored (with one exception, below); major newer => `UnsupportedVersion{found, supported}`;
 missing/unparsable version in a file that has `metoceanviewer_format` => `BadVersion`. Writers always write the newest version they implement. A major bump keeps reading all earlier majors for as long as the project
 supports them (decided at bump time). Files written by 1.x are valid CF-1.11 at every minor.
 

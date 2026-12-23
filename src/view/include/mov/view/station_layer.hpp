@@ -7,11 +7,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <utility>
 
 #include "mov/core/enum_table.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/network_rows.hpp"
 
 /// The map's station layers in draw order (docs/gui-design.md section 5.2):
 /// which marker each draws, which station types it may show, and where it
@@ -22,16 +25,30 @@
 /// first.
 namespace mov::view {
 
-/// The catalog station layers, topmost first.
+/// The catalog station layers, topmost first. A new one is an enumerator
+/// here, a case in is_last and a row of catalog_layer_table, each checked
+/// by the build.
 enum class CatalogLayer : std::uint8_t {
   coops_gauges,
   ndbc,
   usgs,
   coops_predictions,
 };
-inline constexpr std::array every_catalog_layer{
-    CatalogLayer::coops_gauges, CatalogLayer::ndbc, CatalogLayer::usgs,
-    CatalogLayer::coops_predictions};
+
+/// Whether `layer` is the last enumerator: the guard that makes a new
+/// enumerator break the build here (no default), and then, through the
+/// static_assert below the table, until it has its row.
+[[nodiscard]] constexpr bool is_last(CatalogLayer layer) noexcept {
+  switch (layer) {
+    case CatalogLayer::coops_gauges:
+    case CatalogLayer::ndbc:
+    case CatalogLayer::usgs:
+      return false;
+    case CatalogLayer::coops_predictions:
+      return true;
+  }
+  return false;
+}
 
 /// One row of the layer table.
 struct CatalogLayerInfo {
@@ -69,6 +86,12 @@ inline constexpr std::array catalog_layer_table{
                      .types = {core::StationType::coops_predictions}},
 };
 
+/// Every layer, topmost first: the table's.
+inline constexpr auto every_catalog_layer =
+    []<std::size_t... I>(std::index_sequence<I...> /*rows*/) {
+      return std::array{catalog_layer_table[I].layer...};
+    }(std::make_index_sequence<catalog_layer_table.size()>{});
+
 /// The layer's row.
 [[nodiscard]] constexpr const CatalogLayerInfo& info(
     CatalogLayer layer) noexcept {
@@ -92,6 +115,16 @@ inline constexpr std::size_t project_layer_rank = 0;
 namespace detail {
 
 [[nodiscard]] constexpr bool valid_layer_table() noexcept {
+  // Each row's source is a network, and its types are that network's.
+  const bool sources =
+      std::ranges::all_of(catalog_layer_table, [](const CatalogLayerInfo& row) {
+        return network_index(row.source).has_value() and
+               std::ranges::all_of(core::every_station_type,
+                                   [&row](core::StationType t) {
+                                     return not row.types.contains(t) or
+                                            core::source_of(t) == row.source;
+                                   });
+      });
   // Each type in exactly one row.
   const bool partition =
       std::ranges::all_of(core::every_station_type, [](core::StationType type) {
@@ -102,14 +135,37 @@ namespace detail {
       });
   return core::indexed_by_enumerator(catalog_layer_table,
                                      &CatalogLayerInfo::layer) and
-         partition and
+         is_last(every_catalog_layer.back()) and sources and partition and
          std::ranges::none_of(catalog_layer_table,
                               [](const CatalogLayerInfo& row) {
                                 return row.marker == MarkerKind::project;
                               });
 }
-static_assert(valid_layer_table());
+static_assert(valid_layer_table(),
+              "catalog_layer_table has a row per CatalogLayer, in order, each "
+              "of a network's types, and every type in one row");
+
+/// The network of a layer's source, checked by valid_layer_table: a
+/// constant-evaluation failure (throw) if it were none.
+[[nodiscard]] consteval Network network_of_source(core::DataSource source) {
+  const std::optional<Network> network = network_index(source);
+  if (not network) {
+    throw "a catalog layer's source has no row in network_table";
+  }
+  return *network;
+}
+
+inline constexpr auto layer_networks =
+    []<std::size_t... I>(std::index_sequence<I...> /*rows*/) {
+      return std::array{network_of_source(catalog_layer_table[I].source)...};
+    }(std::make_index_sequence<catalog_layer_table.size()>{});
 
 }  // namespace detail
+
+/// The network whose catalog's source `layer` draws, and whose payload pick
+/// reads for it.
+[[nodiscard]] constexpr Network layer_network(CatalogLayer layer) noexcept {
+  return detail::layer_networks[static_cast<std::size_t>(layer)];
+}
 
 }  // namespace mov::view
