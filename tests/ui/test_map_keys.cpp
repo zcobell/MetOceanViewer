@@ -376,8 +376,15 @@ TEST_CASE("The wheel zooms gliding, about the pointer", "[map-keys]") {
   const QPointF at = rig.map_view().mapToScene(
       {rig.map_view().width() * 0.7, rig.map_view().height() * 0.4});
   const QGeoCoordinate under = rig.coordinate_at(map->mapFromScene(at));
+  // A slower glide than the app's, so that even a slow renderer (llvmpipe
+  // under the coverage build: a few frames a second) draws several frames
+  // on the way; the glide's length in frames is the renderer's, not ours.
+  auto* const zoomer =
+      rig.window().findChild<QObject*>(QStringLiteral("mapZoomer"));
+  REQUIRE(zoomer != nullptr);
+  REQUIRE(zoomer->setProperty("timeConstant", 0.5));
   rig.wheel_at(at, 1);
-  // Not there in one step.
+  // Not there in one step: MapView's own handler zoomed at once.
   CHECK(rig.zoom() < 9 - 0.05);
   // Several frames in between.
   int between = 0;
@@ -387,7 +394,7 @@ TEST_CASE("The wheel zooms gliding, about the pointer", "[map-keys]") {
         if (zoom > 8 + 1e-3 and zoom < 9 - 1e-3) ++between;
         return std::abs(zoom - 9) < 1e-6;
       },
-      5s));
+      15s));
   CHECK(between >= 3);
   const QGeoCoordinate after = rig.coordinate_at(map->mapFromScene(at));
   INFO("the point under the pointer moved " << after.distanceTo(under) << " m");
@@ -396,7 +403,8 @@ TEST_CASE("The wheel zooms gliding, about the pointer", "[map-keys]") {
   // Two quick notches out: two levels.
   rig.wheel_at(at, -1);
   rig.wheel_at(at, -1);
-  CHECK(rig.wait_for_zoom(7));
+  CHECK(mov::test::drive_until([&] { return std::abs(rig.zoom() - 7) < 1e-6; },
+                               15s));
 }
 
 TEST_CASE("A click on the search field or a panel keeps the focus off the map",

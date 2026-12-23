@@ -136,6 +136,7 @@ Item {
     MapZoomer {
         id: zoomer
 
+        objectName: "mapZoomer"
         map: mapView.map
     }
 
