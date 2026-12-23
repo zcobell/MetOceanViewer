@@ -60,6 +60,7 @@ if(MOV_ENABLE_QT)
             Core
             Concurrent
             Gui
+            Graphs
             Network
             Sql
             Qml

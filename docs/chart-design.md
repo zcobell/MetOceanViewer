@@ -88,7 +88,7 @@ component, overlays, dialogs and the painter.
 |---|---|---|
 | K1 | Drawing index | `view::PlotSeries` holds a series' value samples packed into contiguous arrays (times, doubles), its runs and a min/max index: blocks of 16, nodes `{min, max, imin, imax}`, ties going to the earlier sample. A column's first and last points are its end samples. Phase 5 builds no `Bucket` pyramid; Phase 6's statistics use `core::summarize` on the pool (§5.1). |
 | K2 | Gaps | A line breaks at a Missing or Dry sample, and at a step longer than 3 × the step around it (the larger of the medians of the 8 steps on each side). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that the narrowest gaps are joined. A one-sample polyline is a marker (§5.2). Provisional (Q2). |
-| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). Qt Graphs shows a refilled line one frame after the overlays whatever thread decimates; so the case for the GUI thread is cost and simplicity (no generation, no mailbox, no stale frame), not frame coherence. **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2, the worst zoom and 6 series with the adversaries, moves decimation to the pool (C-P, §4). |
+| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). Qt Graphs shows a refilled line one frame after the overlays whatever thread decimates; so the case for the GUI thread is cost and simplicity (no generation, no mailbox, no stale frame), not frame coherence. **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, at whichever of the two zooms of §4 costs more (zoomed out, so far), moves decimation to the pool (C-P, §4). |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
 | K6 | Line-renderer boundary | `LineLayer.qml` is the only QML that imports `QtGraphs`. It owns everything Qt Graphs does for one pane: the `GraphsView`, the hidden axes, the `LineSeries` pool fed by `GraphsLineFeeder`, and the marker layer. Its written interface is in §3.2. The overview is another instance. It is injected from `Main` down; the tests inject a stub (§3.2). |
@@ -102,7 +102,7 @@ component, overlays, dialogs and the painter.
 | K14 | Column grid | Column edges sit at absolute multiples of `q = ceil(span / n)` ms, so a pan at a fixed zoom keeps every column's summary (no shimmer). `ColumnGrid::make` is total (§5.3). |
 | K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`. `view::plan_export` checks a request against the content's metadata in a pinned order and returns an `ExportPlan`, which only it can make. `app::Export` accepts only a plan (§6.4). |
 | K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task (pool; station netCDF on the queue). Export owns its stop flag; every task finishes with a value (a cancel is the `Cancelled` error value). The lock is released in the one continuation. Export's destructor raises the stop (§4, §6.4). |
-| K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV and IMEDS write several tables into one file. Station netCDF refuses mixed datums for one quantity (provisional, Q23). Members not ready are skipped and listed in the done toast (provisional, Q24) (§6.4). |
+| K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (provisional, Q29), and station netCDF refuses mixed datums for one quantity (provisional, Q23). Members not ready are skipped and listed in the done toast (provisional, Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display generation. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility; the chips and compare rows read and write it through `Chart`. `Chart::setContent(content, ViewportPolicy)` decides whether the viewport is kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
 
@@ -143,7 +143,7 @@ component, overlays, dialogs and the painter.
 7. `tools/bench/chart_bench` on the shipped kernel, with compare and adversary scenarios; the
    K3 measurement.
 8. `cli::assemble` and `cli::in_system` move to `io`, so the CLI and the app shape exports the
-   same way. `io` gains multi-table CSV and IMEDS writers.
+   same way. `io` gains a multi-table CSV writer; IMEDS stays one table per file (Q29).
 9. Units for station netCDF differ between the two front ends:
    - the CLI refuses `--units english` with a netCDF output (a usage error, `docs/cli.md:289-291`):
      the user typed a contradiction;
@@ -205,7 +205,7 @@ installed there, so behavior a header does not show is listed in §2.4 for C1.
 | Qt Graphs' point renderer keeps a `QMap` entry and a `QQuickShapePath` per line, so idle lines cost memory and maybe time | `QtGraphs/6.11.3/QtGraphs/private/pointrenderer_p.h:56-75` |
 | `GraphsTheme` takes `backgroundVisible`, `plotAreaBackgroundVisible`, `gridVisible` and the axis line colors | `QtGraphs/qgraphstheme.h:91-95, 138-178` |
 | Qt Graphs builds a line's shape asynchronously, so a refilled line shows one frame later; `QQuickShape` has a `status` property | `tools/bench/chart_bench/README.md` (`first_frame_ms`); `QtQuickShapes/6.11.3/QtQuickShapes/private/qquickshape_p.h:366` |
-| `libQt6Graphs.so.6` (3.2 MB) needs Quick3D, Quick3DRuntimeRender, Quick3DUtils, ShaderTools, QuickShapes, OpenGL, QmlMeta, QmlModels, QmlWorkerScript and Concurrent; its `qmldir` depends on `QtQuick3D` | `readelf -d`; `qml/QtGraphs/qmldir` |
+| Linux only: `libQt6Graphs.so.6.11.3` (3.2 MB, as installed, stripped) needs Quick3D, Quick3DRuntimeRender, Quick3DUtils, ShaderTools, QuickShapes, OpenGL, QmlMeta, QmlModels, QmlWorkerScript and Concurrent; its `qmldir` depends on `QtQuick3D`. Sizes are file sizes; C1's first report gave `du` figures, which this host's compressed filesystem shrinks (1.8 MB for the same file) | `readelf -d`; `ls -l ~/Qt/6.11.3/gcc_64/lib`; `qml/QtGraphs/qmldir` |
 | `QPdfWriter(QIODevice*)`, `setResolution`, `setTitle`, `setCreator`, `setPdfVersion` | `QtGui/qpdfwriter.h:26-65` |
 | `QTimeZone::offsetData`, `hasTransitions`, `transitions(from, to)` returning `OffsetData{atUtc, offsetFromUtc, abbreviation, …}` | `QtCore/qtimezone.h:164-200` |
 | `QAccessible::Chart` is a role (`Accessible.Chart` in QML) | `QtGui/qaccessible_base.h:213` |
@@ -229,7 +229,7 @@ installed there, so behavior a header does not show is listed in §2.4 for C1.
 | The bench draws every run as its own `LineSeries`, scans columns with `min_element`/`max_element`, and refills and ticks on the GUI thread | `tools/bench/chart_bench/m4.hpp:50-74`; `GraphsChart.qml:45-69`; `chart_data.cpp:131-216` |
 | `cli::assemble` keys its schema by quantity and keeps the first series' metadata, so two members with different datums are labelled with the first one's; "a station has a quantity twice" is only an `assert` | `src/cli/series_output.cpp:150-163, 238`; `src/core/include/mov/core/station_table.hpp:110-116` |
 | `AssembleError = variant<TableError, UnitConflict>`; `in_system` has an instant and a daily overload | `src/cli/include/mov/cli/series_output.hpp:85, 112-115` |
-| The writers: `write_csv` (long format, datum per row from the variable's meta), `write_imeds` (exactly one column; each station block names datum and unit, not the quantity), `write_station_netcdf`; `ExportFormat` (with `series_json`) and `accepts_daily` | `src/io/include/mov/io/csv_export.hpp:18-49`; `imeds.hpp:98-139`; `station_netcdf.hpp:185-188`; `export_format.hpp:17-36` |
+| The writers: `write_csv` (long format, datum per row from the variable's meta), `write_imeds` (exactly one column; the header line names the file's one datum and unit, and no line names the quantity), `write_station_netcdf`; `ExportFormat` (with `series_json`) and `accepts_daily` | `src/io/include/mov/io/csv_export.hpp:18-49`; `imeds.hpp:98-139`; `station_netcdf.hpp:185-188`; `export_format.hpp:17-36` |
 | `target_replaced(error)`: the rename was done and only the directory sync failed | `src/io/include/mov/io/error.hpp:275-283` |
 | `core::StopToken` wraps a predicate, so two flags compose in one token | `src/core/include/mov/core/stop_token.hpp:17-30` |
 | `NetcdfQueue` has `detect` and `read`, no write; teardown cancels it first, and a read blocked in netCDF-C makes the join unbounded | `src/app/include/mov/app/netcdf_queue.hpp:55-85`; `app_services.hpp:60-80` |
@@ -261,23 +261,59 @@ A `Bucket` fold costs about 38 ns a sample against about 2 ns for a min/max loop
 difference is why r1's `Bucket` pyramid (r1's K1) gave way to K1's min/max index. C15
 re-measures on the shipped kernel.
 
-### 2.4 C1 to confirm
+C3's kernel (the `ColumnGrid`, its sample edges and one `MinMaxIndex` query per column;
+`tests/view/bench_chart_kernel.cpp`), the median and p95 of 5 runs of 101 frames on the same
+host while it ran other jobs:
 
-C1 probes Qt Graphs before any chart code is written (§9). Until it reports, these rows are
-assumptions, and each names what changes if the assumption fails.
+| Kernel frame, 2,560 columns | 5 series | 6 series |
+|---|---|---|
+| Zoomed out (~205 samples a column) | 1.31 / 1.39 ms | 1.59 / 1.65 ms |
+| Zoomed out, cold cache (64 MB streamed before each frame) | 3.30 / 3.53 ms | |
+| Zoomed out, pan sweep | 1.33 / 1.40 ms | |
+| 32 samples a column | 0.24 / 0.28 ms | 0.28 / 0.33 ms |
 
-| # | Question | Assumed | If not |
-|---|---|---|---|
-| P1 | Idle-line cost: 2,000 cleared `LineSeries` beside 5 active ones, frame time and memory | small; K2's cap of 256 per series holds | lower the cap (a constant in `view`) |
-| P2 | Ownership: lines made by `Component.createObject(graphsView)` and set to `CppOwnership` survive `gc()` | yes | make lines in C++ through the engine |
-| P3 | With axis labels off, every pane's `plotArea` has the same left and right edge for equal margins | yes | the feeder sets explicit margins from the gutter |
-| P4 | Our x mapping from the window and `plotArea` agrees with `dataPointCoordinatesAt` within ±0.5 px | yes | map through `dataPointCoordinatesAt` in `ui` |
-| P5 | The inner `QQuickShape`'s `status` is reachable from the test, so a test can wait for shapes to be Ready | unknown | tests wait for the second `frameSwapped` |
-| P6 | `QScatterSeries` without a `pointDelegate` draws markers with no item per point | unknown | markers are a capped `Repeater` overlay in `LineLayer` |
-| P7 | `GraphsView` with labels off and hidden axes leaves no non-plain text for `mov::test::non_plain_text_items` | yes | the check skips Qt Graphs' internal items by type, named in the test |
-| P8 | `GraphsView` loads on Qt Quick's software renderer without a QML warning (its grid is a shader effect) | **no** (so K10's stub) | the `qt` tests may use Qt Graphs too |
-| P9 | Runtime dependencies on macOS and Windows match Linux's (§2.1) and the package grows ~9.5 MB on Linux | yes | C2 lists the differences |
-| P10 | `dashPattern` and width 1.5 render as set on Mesa and on the owner's GPUs | yes | the predicted series loses its dash (Q5 relies on color alone) |
+Zoomed out is the costly zoom, not 32 a column: its edge searches and nodes spread over the
+whole year. Before C3's fix round (an exponential search from the previous answer, with a
+64-bit division per edge), 6 series zoomed out took about 2.1 ms in the first bench and
+2.8 ms median in the A/B, above K3's 2 ms for the kernel alone; cold, 5 series still take
+3.3 ms. C15 starts from these numbers; K3's threshold and C-P are unchanged.
+
+### 2.4 C1's answers
+
+C1 probed Qt Graphs 6.11.3 before any chart code was written (§9). The tests live in
+`tests/ui/test_graphs_facts.cpp` (label `gui`: Xvfb and Mesa llvmpipe on Linux, and again at
+`QT_SCALE_FACTOR=2` as `mov_ui_tests_graphs_dpr2`) and `tests/ui/test_graphs_software.cpp`
+(label `qt`: Qt Quick's software renderer). The timings come from llvmpipe on the dev host
+(2026-12-22) and are only a guide. The eight `[graphs]` cases take about 1.8 s together in
+`dev-qt` (Catch2 `--durations`, either ratio); under `coverage-qt` they are unmeasured.
+
+| # | Question | Answer | Evidence | Pinned by | Branch taken |
+|---|---|---|---|---|---|
+| P1 | Idle-line cost: 2,000 `LineSeries` beside 5 active ones, frame time and memory; does K2's cap of 256 hold? | small; the cap of 256 holds, below the jump between 256 and 512 | two runs on a shared Slurm node; times to a swap are taken as the GUI thread hears of it, each next frame asked for at the swap. 2,000 idle lines (added, never filled) beside 5 refilled ones of 1,600 points: `replace()` p50 1.9 ms against 1.2 ms alone; an unchanged frame 34–36 ms against 34 ms; refill to second swap 76–79 ms against 78–80 ms; adding the 2,000 took 110–118 ms; resident memory +0.3–1.0 MB (noise at this size; heaptrack would measure it). 8,000 points over n lines, `replace()` p50 / refill to second swap p50: n = 1: 1.2 / 74–79 ms; 128: 1.8–1.9 / 89–93 ms; 256: 3.1 / 91–94 ms; 512: 8.4–8.8 / 115–123 ms. Refill to second swap is about two unchanged frames plus the sync at every n, so the bench's "one frame later" (§2.1) was its poll, not a lag | hidden benchmarks `[graphs-cost][.][benchmark]`: "Cost of idle LineSeries beside active ones", "Cost of the number of LineSeries in one GraphsView" (they only print) | none: K2 keeps 256 |
+| P2 | Do lines made by `Component.createObject(graphsView)` or set to `CppOwnership` survive `gc()`? | yes | `addSeries` neither parents nor owns; `removeSeries` neither deletes nor reparents. A line from `createObject(null)` is JavaScript's: `gc()` deletes it, and `~QAbstractSeries` removes it from the view, so it silently disappears from the chart. `~QGraphsView` removes each series before its members go, so lines parented to the view are safe | "Who owns a line added to a GraphsView" | none needed: parent every line to the view; never make one unparented in JavaScript |
+| P3 | With axis labels off, does every pane's `plotArea` have the same left and right edges for equal margins? | yes, with a caveat | equal for value ranges 0–1 and ±12,500, labels on or off. A visible `ValueAxis` reserves a fixed 60 px beside the margin (labels 40, ticks 15, gap 5: private constants in `qgraphsview_p.h`); one with `visible: false` reserves nothing, so the plot area is the margins | "Stacked GraphsViews share their plot area's edges" | hide both axes and set the margins to the gutter |
+| P4 | Does our x mapping from the window and `plotArea` agree with `dataPointCoordinatesAt` within ±0.5 px? | yes | error 0 at the corners and the centre, given pixels relative to the plot area's top left. `dataPointCoordinatesAt` takes plot-area pixels, not the GraphsView's; given those it is off by the plot area's origin | "dataPointCoordinatesAt maps plot-area pixels as the chart will" | none |
+| P5 | Is the inner `QQuickShape`'s `status` reachable, so a test can wait for shapes to be Ready? | reachable, and nothing to wait for | one `QQuickShape` child of the GraphsView draws every XY series; `asynchronous` is false; status is Ready after a frame. A `grabWindow()` right after `replace()`, which polishes, syncs and renders on its own, shows the new points. That the next frame on screen shows them too is inferred from `asynchronous: false`, not observed | "A grab right after replace() shows the refill" | tests wait for one frame after a refill, not for a status |
+| P6 | Does `QScatterSeries` without a `pointDelegate` draw markers with no item per point? | no | 200 markers add exactly 200 child items | "A ScatterSeries makes one item per point" | markers are a capped `Repeater` overlay in `LineLayer` |
+| P7 | Does `GraphsView` with labels off and hidden axes leave no non-plain text? | no | the axis renderer still makes `QQuickText` items in AutoText, with the axis visible or hidden: 2 shown, empty (the titles), and a pool of 21 hidden ones. With a `NumberLabel` `labelDelegate` the labels are plain text, but the empty items remain | "Qt Graphs makes text items of its own with every axis label off"; "Qt Graphs' value labels through a NumberLabel delegate" | the check skips Qt Graphs' empty `QQuickText` items in `AxisRenderer` by type, named in the test |
+| P8 | Does `GraphsView` load on Qt Quick's software renderer without a QML warning? | yes, on Linux | no QML warning; renders frames and draws the line (the shape's `SoftwareRenderer`); the axis line, ticks and grid are shader effects and are not drawn, which the chart does not use. Linux's offscreen platform logs two Qt messages, not QML warnings: "QRhiGles2: Failed to create temporary context" and "QRhiGles2: Failed to create context"; the test fails on any other. macOS and Windows: first observed on their CI and the owner's machines | "A GraphsView draws its lines on the software renderer" | the `qt` tests may use Qt Graphs; K10's stub is optional |
+| P9 | Do the runtime dependencies on macOS and Windows match Linux's, and how much does the package grow? | Linux answered; macOS and Windows open for C2 | Linux: §2.1's row. New to the package beside what Qt Quick already needs: Graphs 3.2 MB, ShaderTools 5.7, Quick3DRuntimeRender 4.7, Quick3D 2.0, Quick3DUtils 0.5, QuickShapes 0.4, about 16.5 MB of files; plus `qml/QtGraphs` (0.4 MB) and, if `qt_deploy_qml_imports` follows the `qmldir`, `qml/QtQuick3D` (2.1 MB). A lines-only use cannot drop Quick3D: `libQt6Graphs` links it. The design's "~9.5 MB" matches the same files compressed (the host's filesystem stores them in about 9.6 MB), not the package, which C2 measures | `readelf -d`, `ls -l`, `du` | C2 lists the differences and measures the package |
+| P10 | Do `dashPattern` and width 1.5 render as set on Mesa and on the owner's GPUs? | yes, on Mesa at device pixel ratios 1 and 2; the owner's GPUs untested (GH1) | the width: the line's coverage summed down a column inside a dash is 1.58 px at ratio 1 and 1.50 at ratio 2 (the test allows 1.5 ± 0.25, so 1 or 2 px fail). `dashPattern` counts in line widths, as `QPen`'s does: [4, 3] at width 1.5 repeats every 10.5 px (10 and 11 alternating at ratio 1, 10.5 at ratio 2), and with square caps the dashes are 7–8 px against 7.5 expected (width 1 would give 5) | "A dashed line 1.5 px wide renders as set" | none |
+
+#### Consequences for rev 3
+
+For the design agent to fold in; this section does not change the design above.
+- K10: the software-renderer stub is optional (P8), once macOS and Windows CI agree.
+- §2.1's row "a refilled line shows one frame later" is contradicted (P5, P1): the shape is
+  not asynchronous, and the bench's lag was its poll. Tests wait one frame after a refill.
+- Mapping: hit tests pass plot-area-relative pixels to `dataPointCoordinatesAt` (P4).
+- Axes: hide both `GraphsView` axes and set the margins to the gutter, or account for the
+  fixed 60 px a visible `ValueAxis` takes (P3).
+- Markers: no `ScatterSeries`; the capped overlay (P6).
+- The plain-text check skips `AxisRenderer`'s empty `QQuickText` items by type (P7).
+- Lines: parented to the GraphsView, never JavaScript-owned without a parent (P2).
+- Packaging: about 16.5 MB of new libraries on Linux, plus `qml/QtQuick3D` if deployed (P9).
+- K2's cap of 256 stands (P1); no change.
 
 ### 2.5 GH1: not run yet, and what a failure changes
 
@@ -314,7 +350,7 @@ core <- io <- fetch <- providers <- view <- app <- ui        cli: core, io, fetc
 | Layer | Phase 5 content |
 |---|---|
 | `core` | `axis_quantity(QuantityId)` beside `datum_applicable`; residual uses it (`series_ops.cpp:100-105`) |
-| `io` | `assemble`, `in_system` (both overloads), `InstantSeries`, `StationColumns`, `AssembleError` (+ `DatumConflict`, `DuplicateQuantity`), `UnitConflict`, `UnitRefused`, moved from `cli`; multi-table `write_csv` and `write_imeds` (§6.4) |
+| `io` | `assemble`, `in_system` (both overloads), `InstantSeries`, `StationColumns`, `AssembleError` (+ `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`), `UnitConflict`, `UnitRefused`, moved from `cli`; multi-table `write_csv` (§6.4) |
 | `view` | `MinMaxIndex`, `Columns`, `ColumnGrid`, `PlotSeries`, `decimate` (§5.1–5.3); `Viewport`, `Cursor` (§5.4); `ZoneOffsets`, `time_ticks`, `PlotRange`, `autoscale`, `value_ticks` (§5.5–5.6); `AxisDatum`, `axis_key`, `axis_groups`, `chart_facts`, `nearest` (§5.6–5.7); `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series` (§6.3); `ExportRequest`, `plan_export`, `prepare_export`, `file_stem` (§6.4) |
 | `app` | `Chart`, `ChartSurface` and their list models and gadgets; `chart_picture`; `zone_offsets(QTimeZone, TimeRange)`; `Details::chart`; `StationFetch` (from `SelectionFetch`), `CompareSet`, `CompareFetch`, `CompareChartFeed`; `Export`; `NetcdfQueue::write`; label, readout and error wording with `QLocale` |
 | `ui` | `ChartView`, `LineLayer` and `GraphsLineFeeder`, the overlays (`GridLines`, `TimeAxis`, `ValueLabels`, `Crosshair`, `ReadoutCard`), `ExpandedChart`, `OverviewBrush`, `ChartTable`; compare panel QML and map marks; `ExportDialog`; `ChartPainter` (PNG on a `QImage`, PDF on a `QPdfWriter`); `StubLineLayer` in `tests/ui/qml` |
@@ -403,10 +439,16 @@ the same):
   series for every input, adversaries included (§5.3). C15 measures:
   - on the dev host: the bench's `stages_ms.refill` and `gui` (the whole GUI-thread frame:
     decimation, conversion, `replace`, overlays and bindings), in Release;
-  - at the expanded width × DPR 2 and the worst zoom for the kernel (about 32 samples per
-    column, where the linear scan is longest);
+  - at the expanded width × DPR 2, at two zooms, judged by the worse: zoomed out (the whole
+    series in view), where the edge searches and the index's nodes spread over the whole
+    series, and at about 32 samples a column, where the scans at the ends are longest but
+    the frame touches little memory. Zoomed out is the costly one: about 5 times the
+    32-a-column frame in C3's kernel bench (§2.3);
+  - warm and cold (a buffer larger than the last-level cache streamed before each timed
+    frame), and in a pan sweep (the window moved by a fraction of a column a frame);
   - at 6 series, with the adversaries (alternating Missing, a cadence change) and a
-    crosshair sweep.
+    crosshair sweep;
+  - as the median and p95 of a run on an otherwise idle node.
 
   The judged run is the owner's, on GH1 hardware (Q27). **2 ms** is a quarter of a 120 Hz
   frame (8.3 ms); the rest is left for Qt Graphs' shapes, the render and the shell.
@@ -524,8 +566,10 @@ one polyline. That gives at most n + 1 polylines before the cap and at most 256 
   - edges at the absolute multiples of `q`, from `window.begin − floor_mod(window.begin, q)`
     (floor division, so times before 1970 work) to the first edge at or after `window.end`;
   - at most n + 1 columns, with edges saturated at `Time`'s limits;
-  - a column's samples are the packed index range between two edges (two `lower_bound`s);
-    an empty column emits nothing;
+  - a column's samples are the packed index range between two edges. `sample_edges` finds
+    them all in one scan: one `lower_bound` for the first edge, then for each next one an
+    exponential search from a guess (the previous answer plus the previous column's count),
+    O(log d) for a guess d samples off. An empty column emits nothing;
   - `constexpr`, tested with `STATIC_REQUIRE` (integer arithmetic only).
 - **`view::decimate(const PlotSeries&, const ColumnGrid&) -> Decimated`**: per polyline of
   §5.2, per column it meets, `first` (the range's first sample), `min`, `max` (the index) and
@@ -836,7 +880,12 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
 **Fetch seam (C11).** `app::StationFetch` is one station, one request and one `KeptChain`, with
 the stall timer, the generation, the USGS two stages and the outcome signals.
 `start(EditedRequest, core::Time now)` takes its request by value. An adopt sink
-`(StationId, SiteSeries) -> EditedRequest` is called synchronously in the USGS series stage.
+`(StationId, SiteSeries, core::Time now) -> EditedRequest` is called synchronously in the USGS
+series stage. StationFetch reads the clock once for it and passes `now` in, so the request the
+sink returns is resolved at the instant recorded with it (`sent().now`). With two arguments the
+sink would read a clock of its own, and a Latest range could resolve at two instants. Then
+`SelectionFetch` would see an edit where there is none and fetch again. The sink adopts (it never
+returns `SeriesFirst`) and does not throw.
 - `SelectionFetch` becomes the `Selection`/`Query` adapter over one `StationFetch`; its sink
   calls `Query::adopt`. Its tests and `[stress]` cases pass unchanged.
 - `CompareFetch`'s sink calls `CompareSet::adopt`.
@@ -924,9 +973,11 @@ this order:
 4. `imeds_one_series_per_station`: IMEDS with a station contributing more than one series;
 5. `imeds_one_quantity`: IMEDS whose series are not all one quantity (an IMEDS block names
    datum and unit, not the quantity);
-6. `netcdf_mixed_datums{quantity}`: station netCDF with one quantity in two datum tokens
+6. `imeds_mixed_datums`: IMEDS whose series are in two datum tokens (an IMEDS file names
+   one datum and one unit, on its header line; provisional, Q29);
+7. `netcdf_mixed_datums{quantity}`: station netCDF with one quantity in two datum tokens
    (provisional, Q23);
-7. `netcdf_unit_conflict{quantity}`: station netCDF with one quantity in units that do not
+8. `netcdf_unit_conflict{quantity}`: station netCDF with one quantity in units that do not
    convert.
 
 The plan says, per table, which `(station, series)` pairs go into it:
@@ -935,7 +986,9 @@ The plan says, per table, which `(station, series)` pairs go into it:
   key is `ExportColumnKey{QuantityId; optional<Unit>; optional<VerticalDatum>}`. It compares
   datum tokens, not `AxisDatum`: STND rows at two stations are each labelled truthfully in a
   file, though they cannot share a pane.
-- **Station netCDF** always makes one table, so it refuses at check 6.
+- **IMEDS and station netCDF** always make one table, so they refuse at checks 6 and 7.
+  IMEDS's one table takes the first station's unit; `io::assemble` converts the others or
+  refuses with `UnitConflict` (provisional, Q29).
 - Skipped members are in the plan, with their state.
 
 **Shaping and writing** run as one task, from the snapshot:
@@ -943,13 +996,19 @@ The plan says, per table, which `(station, series)` pairs go into it:
   io::AssembleError>` makes, per table, `io::StationColumns` from the chosen series (display
   units, as the user sees them), then runs `io::assemble`. `RangeChoice::window` slices with
   `core::slice`.
-- `io::assemble` gains `DatumConflict{station, quantity}` (one quantity in two datum tokens
-  across a table) and `DuplicateQuantity{station, quantity}` in place of the `assert`. The CLI
-  words both (`docs/cli.md`).
-- CSV and IMEDS run on the pool (`run_guarded`): shape, then the multi-table
-  `io::write_csv(path, span<const StationTable>, stop)` and `io::write_imeds(…)`. CSV writes
-  one header, then each table's rows; IMEDS writes one header, then each table's station
-  blocks. Each block and row carries its own datum.
+- `io::assemble` gains `DuplicateQuantity{station, quantity}` in place of the `assert`,
+  `QuantityConflict{station, token, first_station}` (two generic quantities with one token),
+  and `DatumConflict{station, quantity, found, first_station, expected}` (one quantity in two
+  datum tokens across a table); `UnitConflict` carries the two units and the first station the
+  same way. The CLI words them all (`docs/cli.md`). `core::TableError` stays reachable:
+  `DuplicateStationId` when one station id is in two members, so `plan_export` checks it and
+  the app words it as the user's input, not as an internal error.
+- CSV and IMEDS run on the pool (`run_guarded`): shape, then
+  `io::write_csv(path, span<const StationTable>, stop)` or `io::write_imeds(path, table, …)`.
+  CSV writes one header, then each table's rows, and each row carries its own datum; its
+  precondition is that no station id is in two tables with one quantity token, unit and datum,
+  which the export column key guarantees. IMEDS writes its one table: the header line names
+  the file's one datum and unit, so a per-block datum cannot be written (provisional, Q29).
 - Station netCDF shapes on the pool, then posts the `shared_ptr<const StationTable>` to
   `NetcdfQueue::write(table, path, now, stop)`, new, which runs `write_station_netcdf` on the
   queue. It converts to canonical units itself and reports `unit_converted`.
@@ -1164,7 +1223,7 @@ readout, line end), as GM proposed (provisional: Q6).
 | `view`: kernel | `MinMaxIndex` against brute force (ties, block edges); `ColumnGrid` absolute edges, pan stability (same edges after a pan by whole columns), negative times, extreme spans, `Columns` bounds (`STATIC_REQUIRE`); `PlotSeries` packing, runs, the local gap rule across a cadence change, alternating Missing; `decimate` against the `core::summarize` oracle over the grid's edges; join property (every drawn gap ≥ `q`, every joined one < `q`); cap property (the 256 widest gaps drawn); point and polyline bounds on the adversaries; markers | every preset; 90 % gate |
 | `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than `min_spacing`, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the decimals cap; `autoscale` all-Missing and flat; `nearest` ties; `axis_key` table (STND at two stations, unknown units); `axis_groups`, `member_panes`; `chart_facts` | every preset; 90 % gate |
 | `view`: compare, export | `as_member`; `member_series` per `SitsOut`; `plan_export` for each problem in the pinned order (a request with two problems reports the first); compare plans grouped by column key; `prepare_export` of a mixed-datum compare set, written by io and read back with each member's datum; `to_io` exhaustive; `file_stem` for every `StationRef` kind | every preset; 90 % gate |
-| `io` | `assemble` and `in_system` moved with their tests; `DatumConflict`, `DuplicateQuantity`; multi-table CSV and IMEDS goldens; CLI goldens byte-identical | every preset |
+| `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held | `fuzz` preset |
 | `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `linesChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; `ViewportPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` slots, cap, refusals, adopt and relist; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel before and during the write (target unchanged, lock released, toast "cancelled"), Export destroyed mid-write (target unchanged, no temp file left), a read-only target, skipped members listed, warnings and `target_replaced` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
 | QML | `QuickHarness` with `StubLineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; plain text over each | `qt` |
@@ -1200,9 +1259,9 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C6 | (C4) | `ZoneOffsets` (make, instants, merge), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
 | C7 | (C4, C5) | `PlotRange`, `autoscale`, `value_ticks`, `value_decimals`, `TickSpace`; `Viewport`, `Cursor`; `fuzz_value_ticks` (§5.4, §5.6) | `mov/view/value_axis.hpp`, `viewport.hpp` | §8 axis rows | ben-deane (lead), neckbeard-nate, jason-turner | — | M (2) |
 | C8 | (C5, C7) | `core::axis_quantity`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `mov/view/axis_key.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
-| C9 | C6 | `io::assemble` and the moved types (§3.1), `DatumConflict`, `DuplicateQuantity`; multi-table `write_csv` and `write_imeds`; the CLI calls them; `docs/cli.md` wording | `mov/io/series_table.hpp`, `src/io/…`, `src/cli/series_output.*` | moved tests, goldens identical, new goldens | neckbeard-nate (lead), uncle-bob-martin, sean-parent | — | M (2.5) |
-| C10 | C7 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8, C9 | M (2.5) |
-| C11 | C8 | `StationFetch` seam: request and now at `start`, adopt sink, deferred destruction; `SelectionFetch` over it (§6.3) | `mov/app/station_fetch.hpp`, `selection_fetch.*` | moved tests unchanged, `[stress]` `--repeat until-fail:200` | bryce-lelbach (lead), ben-deane, neckbeard-nate | — | M (2.5) |
+| C9 | C6 | `io::assemble` and the moved types (§3.1), `DuplicateQuantity`, `QuantityConflict`, `DatumConflict` and `UnitConflict` with what their messages name; multi-table `write_csv` (IMEDS stays one table, provisional Q29); the CLI calls them; `docs/cli.md` wording | `mov/io/series_table.hpp`, `src/io/…`, `src/cli/series_output.*` | moved tests, goldens identical, new goldens | neckbeard-nate (lead), uncle-bob-martin, sean-parent | — | M (2.5) |
+| C10 | C7 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8, C9 | M (2.5) |
+| C11 | C8 | `StationFetch` seam: request and now at `start`, adopt sink `(id, SiteSeries, now)`, deferred destruction, one outcome per generation (`cancel()` with nothing loading does nothing); `SelectionFetch` over it (§6.3) | `mov/app/station_fetch.hpp`, `selection_fetch.*` | moved tests unchanged; the stale drop from a stop inside `keep()`, the `stage_` guard, the stall across the USGS stage switch, one request twice; `[stress]` (jobs, gate-paced, cache hits; `MOV_STRESS_SEED`) `--repeat until-fail:200`; it does not reach QTBUG-151272's path | bryce-lelbach (lead), ben-deane, neckbeard-nate | — | M (2.5) |
 | C12 | (C10) | `ShownSeries` carries `PlotSeries`; `display_series` builds it; `DisplayedSeries` keeps the residual error; zone-only reuse (§5.1, §6.2) | `mov/view/series_display.hpp`, `src/app/displayed.cpp` | view and app rows for the change | ben-deane (lead), bryce-lelbach | C4 | S (1) |
 | C13 | C9 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C7, C8, C12 | M (3) |
 | C14 | C10 | Details feeds the chart: `Details::chart`, `ChartZone` in `derive_display`, policies, `Cancelled` restore; GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13 | S (1.5) |
@@ -1216,7 +1275,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C22 | C17 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
 | C23 | C18 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C24 | C19 | `CompareSet`: slots, `MemberId`, add and refusals, adopt, relist, candidate, the panel's mode state. No network | `mov/app/compare_set.hpp` | §8 `app` rows for the set | ben-deane (lead), architecture-clarity-reviewer, uncle-bob-martin | C10 | M (2) |
-| C25 | C20 | `CompareFetch` over `StationFetch`: range once, seed, member ids and generations, states, deferred destruction, `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch | bryce-lelbach (lead), ben-deane, neckbeard-nate | C11, C12, C24 | M (3) |
+| C25 | C20 | `CompareFetch` over `StationFetch`: range once, seed, member ids and generations, states, deferred destruction, `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; measure the stall clock against the gate. Six NDBC members with yearly files of about 24 s each must not end `Stalled`: the stall clock runs from the request, and a member queued behind its siblings at NDBC's one in flight reports no progress. If they do, exclude gate wait from the stall (the job reports its admission), an owner question | bryce-lelbach (lead), ben-deane, neckbeard-nate | C11, C12, C24 | M (3) |
 | C26 | C21 | `CompareChartFeed`: measure, Overlay and Stacked panes, zone merge, `Keep` on landing, letters in the readout | `mov/app/compare_chart_feed.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | C22 | Compare panel (§7.3): mode switch, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, announcements | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26 | M (3) |
 | C28 | C23 | Compare marks: the compare source, rings and letter sprites, highlight | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
@@ -1305,7 +1364,7 @@ named package only.
 | Q10 | Undo after removing a member | None; removal is explicit and announced | C24 |
 | Q11 | Is the compare set remembered? | For the run only; sessions in Phase 6 | C24 |
 | Q12 | What does a data export hold? | The shown series over the fetched range in display units (netCDF in canonical units, said in the toast), with a visible-window option; IMEDS only with one series per station and one quantity | C21 |
-| Q13 | Compare data export | One table per (quantity, unit, datum) key, every member with its own datum; CSV and IMEDS write the tables into one file; no union or resampling | C29 |
+| Q13 | Compare data export | One table per (quantity, unit, datum) key, every member with its own datum; CSV writes the tables into one file, IMEDS only one table (Q29); no union or resampling | C29 |
 | Q14 | Image themes and page | PNG in the theme as shown, at least 2× pixels; PDF in light colors, landscape, Letter or A4 by locale, with a title block | C23 |
 | Q15 | Series JSON from the app? | Not offered (the plan lists CSV, IMEDS, netCDF; the CLI has JSON) | C21 |
 | Q16 | Cross-station statistics (peak lag, peak difference) | Phase 6, with D53's measures | — |
@@ -1321,6 +1380,7 @@ named package only.
 | Q26 | Qt Graphs' dependencies in the packages (Quick3D, Quick3DRuntimeRender, Quick3DUtils, ShaderTools, OpenGL; ~9.5 MB on Linux; ShaderTools' third-party notices) | Accepted: the cost of D67 | C2 |
 | Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench's `gui` scenario with GH1? | Yes; until then the dev-host numbers decide provisionally, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
 | Q28 | Start Phase 5 while G13 and G16 are open? | Yes; only C30 waits for G13 (§1.4) | C30, C31 |
+| Q29 | IMEDS of a compare set: an IMEDS file has one datum and unit line, so several tables cannot share one | One table per file; a compare IMEDS export with two datum tokens is refused, worded as Q23 ("IMEDS holds one datum; export CSV, or compare stations on one datum"); one file per datum is the alternative | C10, C29 |
 
 ---
 
