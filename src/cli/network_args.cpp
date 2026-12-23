@@ -152,13 +152,14 @@ const ProviderRow& provider_row(core::DataSource source) {
   return *row;
 }
 
-/// P's station-type tokens, for a message: "water_level, met, air_gap,
-/// predictions".
+/// P's station-type names, for a message: "water_level, met, air_gap,
+/// predictions". `--type` takes a name or the whole token
+/// ("noaa_coops.water_level"); the command already names the provider.
 template <core::Provider P>
 std::string type_token_list() {
   return core::joined(core::station_types_of<P>() |
                           std::views::transform([](core::StationType t) {
-                            return core::to_token(t);
+                            return core::name_of(t);
                           }),
                       ", ");
 }

@@ -319,20 +319,24 @@ metocean-data stations build --provider P -o FILE|- [--partial] [--timeout SECON
   text (`ID LAT LON TYPES NAME`), CSV (`id,name,latitude,longitude,types`) or JSON, which is
   a catalog file of those stations (it can be given back as `--catalog`). An empty list is
   exit 3.
-- `--type T[,T...]` takes the provider's type tokens (`docs/gui-design.md` §5.2, decision
-  70), exact and lower case. A station is listed when it has any of them.
+- `--type T[,T...]` takes the provider's station types (`docs/gui-design.md` §5.2, decision
+  70), exact and lower case: each a type's name (`water_level`) or its token, the network's
+  token, a dot and the name (`noaa_coops.water_level`, decision 116). A station is listed
+  when it has any of them.
 
-  | Provider | Types |
+  | Provider | Types (name; token) |
   |---|---|
-  | `coops` | `water_level` (an observed water-level series), `met` (a met sensor), `air_gap` (an air-gap sensor), `predictions` (harmonic tide predictions and none of the others: a prediction station without a gauge) |
-  | `usgs` | `stream` (every site) |
-  | `ndbc` | `buoy` (platform `buoy`, `tao`, `dart` or `usv`), `fixed` (any other platform) |
+  | `coops` | `water_level` (an observed water-level series), `met` (a met sensor), `air_gap` (an air-gap sensor), `predictions` (harmonic tide predictions and none of the others: a prediction station without a gauge); tokens `noaa_coops.water_level`, `noaa_coops.met`, `noaa_coops.air_gap`, `noaa_coops.predictions` |
+  | `usgs` | `stream` (every site); token `usgs.stream` |
+  | `ndbc` | `buoy` (platform `buoy`, `tao`, `dart` or `usv`), `fixed` (any other platform); tokens `ndbc.buoy`, `ndbc.fixed` |
 
-  A token that is unknown, empty, given twice, or another provider's (`--provider coops
-  --type buoy`) is a usage error (exit 2) that names the provider's tokens. When `--type`
-  rules out every station of a selection, a `no_data` warning says so (exit 3).
-- The types column lists a station's types in the order of the table, separated by commas:
-  `water_level,met`. CSV quotes it when there are several (RFC 4180). The JSON has no
+  A type that is unknown, empty, given twice, or another provider's token (`--provider coops
+  --type ndbc.buoy`; a bare `buoy` is unknown to coops) is a usage error (exit 2) that names
+  the provider's type names. When `--type` rules out every station of a selection, a
+  `no_data` warning says so (exit 3).
+- The types column lists a station's type tokens in the order of the table, separated by
+  commas: `noaa_coops.water_level,noaa_coops.met`. CSV quotes it when there are several
+  (RFC 4180). The JSON has no
   types: they follow from each station's capabilities, and the catalog format has no
   member for them. No catalog that v5 builds has a station of no type (decision 91). A
   `--catalog` written elsewhere may hold one (say, a CO-OPS station whose only offer is

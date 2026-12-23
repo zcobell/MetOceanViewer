@@ -410,6 +410,19 @@ TEST_CASE("stations list --type: the provider's type tokens",
                 {"stations", "list", "--provider", "usgs", "--type", "stream"})
                 .action)
             .types == TypeSet{StationType::usgs_stream});
+  // A type's whole token, network included (decision 116), as well as its
+  // name.
+  CHECK(std::get<cli::StationsList<Coops>>(
+            stations_of({"stations", "list", "--provider", "coops", "--type",
+                         "noaa_coops.met,water_level"})
+                .action)
+            .types ==
+        TypeSet{StationType::coops_water_level, StationType::coops_met});
+  CHECK(std::get<cli::StationsList<Ndbc>>(
+            stations_of({"stations", "list", "--provider", "ndbc", "--type",
+                         "ndbc.fixed"})
+                .action)
+            .types == TypeSet{StationType::ndbc_fixed});
 }
 
 TEST_CASE("stations list --type: usage errors name the provider's tokens",
@@ -426,17 +439,26 @@ TEST_CASE("stations list --type: usage errors name the provider's tokens",
   // Case-sensitive.
   CHECK(usage_of({"stations", "list", "--provider", "coops", "--type", "MET"})
             .value == "MET");
-  const auto other =
-      usage_of({"stations", "list", "--provider", "coops", "--type", "buoy"});
+  // Another provider's type: by its token; its bare name is only a name of
+  // that provider's, so to coops it is unknown.
+  const auto other = usage_of(
+      {"stations", "list", "--provider", "coops", "--type", "ndbc.buoy"});
   CHECK(other.code == UsageErrc::bad_value);
-  CHECK(other.value == "buoy");
+  CHECK(other.value == "ndbc.buoy");
   CHECK(other.expected ==
         "an ndbc type; coops types: water_level, met, air_gap, predictions");
-  CHECK(usage_of({"stations", "list", "--provider", "ndbc", "--type", "stream"})
-            .expected == "a usgs type; ndbc types: buoy, fixed");
+  CHECK(usage_of({"stations", "list", "--provider", "coops", "--type", "buoy"})
+            .expected == coops_types);
   CHECK(usage_of(
-            {"stations", "list", "--provider", "usgs", "--type", "predictions"})
+            {"stations", "list", "--provider", "ndbc", "--type", "usgs.stream"})
+            .expected == "a usgs type; ndbc types: buoy, fixed");
+  CHECK(usage_of({"stations", "list", "--provider", "usgs", "--type",
+                  "noaa_coops.predictions"})
             .expected == "a coops type; usgs types: stream");
+  // A name is not qualified by another network.
+  CHECK(usage_of({"stations", "list", "--provider", "usgs", "--type",
+                  "noaa_coops.stream"})
+            .expected == "usgs types, separated by commas: stream");
   // An empty value, and an empty token before or after a comma, name no
   // type.
   for (const std::string_view value : {"", ",met", "met,"}) {
@@ -450,6 +472,9 @@ TEST_CASE("stations list --type: usage errors name the provider's tokens",
   CHECK(
       usage_of({"stations", "list", "--provider", "coops", "--type", "met,met"})
           .expected == "each type once");
+  CHECK(usage_of({"stations", "list", "--provider", "coops", "--type",
+                  "met,noaa_coops.met"})
+            .expected == "each type once");
   // list only.
   CHECK(usage_of({"stations", "show", "--provider", "coops", "--station",
                   "8729840", "--type", "met"})
@@ -495,8 +520,8 @@ TEST_CASE("fetch --type: an area's station types (decision 90)",
                 .target)
             .types == TypeSet{StationType::ndbc_buoy});
   // The tokens, parser and errors of stations list.
-  const auto other = usage_of(
-      with({"fetch", "coops", "--bbox", "-90,25,-80,31", "--type", "buoy"}));
+  const auto other = usage_of(with(
+      {"fetch", "coops", "--bbox", "-90,25,-80,31", "--type", "ndbc.buoy"}));
   CHECK(other.code == UsageErrc::bad_value);
   CHECK(other.subject == "--type");
   CHECK(other.expected ==

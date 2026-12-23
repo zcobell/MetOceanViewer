@@ -94,7 +94,7 @@ struct StationLayersForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// One catalog provider's map source (StationLayers.source(n)).
+/// One catalog provider's map source (StationLayers.source(token)).
 struct LayerSourceForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::LayerSource)

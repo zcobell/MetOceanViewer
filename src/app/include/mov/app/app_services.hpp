@@ -121,11 +121,6 @@ class AppServices {
   [[nodiscard]] providers::CatalogStore& catalogs() noexcept {
     return catalogs_;
   }
-  /// The data provider P (one of providers::DataProviders).
-  template <class P>
-  [[nodiscard]] P& data_provider() noexcept {
-    return std::get<P>(data_providers_);
-  }
   /// A reference to each data provider, for the selection's fetch.
   [[nodiscard]] providers::DataProviderRefs data_providers() noexcept {
     return std::apply(

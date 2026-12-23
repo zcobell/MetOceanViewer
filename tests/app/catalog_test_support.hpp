@@ -204,7 +204,7 @@ struct AppStateRig {
                                        .map_cache_dir = map_cache_dir,
                                        .tile_cache_clearer = clearer,
                                        .network = *fake.network,
-                                       .providers = {coops, usgs, ndbc},
+                                       .providers = providers.refs(),
                                        .usgs_key_step = std::move(key_step),
                                        .update_check = update_check,
                                        .secrets = secrets,
@@ -217,9 +217,7 @@ struct AppStateRig {
   const mov::test::FakeZones zones{{"UTC"}};
   mov::test::providers::FakeNetwork fake;
   mov::providers::CatalogStore store{*fake.network, dir / "stations"};
-  mov::providers::CoopsProvider coops{*fake.network};
-  mov::providers::UsgsProvider usgs{*fake.network};
-  mov::providers::NdbcProvider ndbc{*fake.network};
+  mov::test::providers::DataProviderSet providers{*fake.network};
   mov::providers::UpdateCheck update_check{*fake.network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};

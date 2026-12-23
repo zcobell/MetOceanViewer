@@ -77,7 +77,7 @@ predictions and datums; USGS sites with their map series (decision 33: instantan
 |---|---|---|---|
 | `format` | string | yes | Exactly `"metoceanviewer-stations"`. A file without it is not this format. |
 | `version` | string | yes | `"<major>.<minor>"`, each a decimal number without leading zeros. This spec is `1.0` (§9). |
-| `provider` | string | yes | `noaa_coops`, `usgs` or `ndbc`: the station netCDF `station_provider` tokens (SN §5) of the three catalog providers. |
+| `provider` | string | yes | `noaa_coops`, `usgs` or `ndbc`: the station netCDF `station_provider` tokens (SN §5) of the three catalog providers. A later minor may add a network's token (§9); a reader that does not know a token says so (`unknown_provider`, §8.1). |
 | `generated` | timestamp | yes | When the catalog was built. The startup choice and the refresh rules compare it (§10). |
 | `sources` | array | yes | The documents the catalog was built from, each `{"url": text, "retrieved": timestamp}`, in the order they were fetched. May be empty (a hand-made catalog). At most 256. |
 | `stations` | array | yes | §5. May be empty. |
@@ -204,7 +204,8 @@ the value at fault (of its object when a member is missing) and the text from th
 | `FormatError not_this_format` | `format` absent, not a string, or another text (subject: the text). |
 | `FormatError bad_version` | `version` absent or not `<major>.<minor>` (subject: the text). |
 | `FormatError unsupported_version` | A major other than 1 (subject: the version). |
-| `ParseError bad_member` | A member missing, repeated, or of the wrong JSON type (`null` included); a `provider` other than the three; an id not in its canonical form; text with U+0000; a token the format does not know; a token repeated in its array; a station without its provider's block, with two blocks, or with another provider's; a blank `unit`; a `sublocation` that is not one (§6.2); in a file of this minor or an older one, any unknown member (C8). |
+| `FormatError unknown_provider` | A `provider` token the reader does not know, in a file of any minor (subject: the token): the catalog of a network added after the reader (§9). Nothing else in the file is judged. |
+| `ParseError bad_member` | A member missing, repeated, or of the wrong JSON type (`null` included); a `provider` that names no catalog provider (`harmonics`) or is empty; an id not in its canonical form; text with U+0000; a token the format does not know; a token repeated in its array; a station without its provider's block, with two blocks, or with another provider's; a blank `unit`; a `sublocation` that is not one (§6.2); in a file of this minor or an older one, any unknown member (C8). |
 | `ParseError bad_date` | A date or timestamp not exactly in its form, or not a real date or time of day. |
 | `ParseError out_of_range` | A position outside the ranges of §5; a `last` before its `first`; an `MSL` height other than exactly 0 as written (`0.00001` is refused, though it rounds to 0). |
 | `FormatError inconsistent_metadata` | A USGS station whose series repeat an id (subject: the station id and the id). Overlapping epochs are legal (§6.2). |
@@ -224,7 +225,8 @@ A reader that stops at the first error reports it in this order, so a file alway
 same error:
 
 1. syntax, nesting, repeated members and the size limits, in document order;
-2. `format`, then `version`, wherever they are in the file;
+2. `format`, then `version`, then whether the reader knows the `provider` token
+   (`unknown_provider`), wherever they are in the file;
 3. one failure (§8.1 `bad_member`, `bad_date`, `out_of_range`, `inconsistent_metadata`)
    from each of these places, and of them the one that starts first in the text:
    - `provider`;
@@ -257,13 +259,14 @@ back sorted by id however the file orders them.
 | Change | Bump | Examples |
 |---|---|---|
 | Wording, examples | none | |
-| A new optional member, a new token in a set or in `predictions`, a new provider block member | minor | `1.1`: a station time zone; a CO-OPS met product |
-| A change of meaning or unit of an existing member, a new required member, a removal, a new provider | major | |
+| A new optional member, a new token in a set or in `predictions`, a new provider block member, a new provider (a network: its `provider` token and its block, decision 115) | minor | `1.1`: a station time zone; a CO-OPS met product; a BoM catalog |
+| A change of meaning or unit of an existing member, a new required member, a removal | major | |
 
 | File | Reader behavior |
 |---|---|
 | Major 1, minor ≤ the reader's | Read strictly: unknown members and tokens are errors (C8). |
-| Major 1, newer minor | `minor_newer`; unknown members and tokens are ignored and counted (§8.2). |
+| Major 1, newer minor | `minor_newer`; unknown members and tokens are ignored and counted (§8.2), a block of a network the reader does not know among them. |
+| Major 1, a `provider` the reader does not know | `unknown_provider` (§8.1), in any minor: the catalog of a newer program's network. A reader that loads several catalogs skips it and reads the others; MetOceanViewer opens each network's catalog by name, so it never meets one. |
 | Any other major | `unsupported_version`. |
 
 The schema describes 1.0 in full; its `version` pattern accepts every 1.x, so a validator can

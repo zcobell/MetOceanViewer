@@ -95,9 +95,7 @@ struct Rig {
   mov::test::ManualTime time;
   mov::test::FakeZones zones{{"UTC"}, "UTC"};
   mov::test::providers::FakeNetwork fake;
-  mov::providers::CoopsProvider coops{*fake.network};
-  mov::providers::UsgsProvider usgs{*fake.network};
-  mov::providers::NdbcProvider ndbc{*fake.network};
+  mov::test::providers::DataProviderSet providers{*fake.network};
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
@@ -107,9 +105,8 @@ struct Rig {
       selection, layers, time, zones,
       mov::view::DisplayChoice{
           .zone = mov::view::DisplayZone{*mov::view::ZoneId::make("UTC")}}};
-  mov::app::SelectionFetch fetch{selection, query,
-                                 mov::app::FetchProviders{coops, usgs, ndbc},
-                                 time, time};
+  mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
+                                 time};
   Details details{selection, query,
                   fetch,     {.catalogs = layers, .projects = projects},
                   time,      time};

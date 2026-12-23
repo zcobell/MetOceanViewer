@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <string_view>
+#include <utility>
 #include <variant>
 
 #include "mov/core/overloaded.hpp"
@@ -22,9 +23,9 @@ struct AllStations {
   friend constexpr bool operator==(AllStations, AllStations) = default;
 };
 
-/// One catalog provider's stations: network_table[network].
+/// One catalog provider's stations.
 struct NetworkStations {
-  std::size_t network;
+  Network network;
   friend constexpr bool operator==(NetworkStations, NetworkStations) = default;
 };
 
@@ -39,22 +40,20 @@ using SearchScope = std::variant<AllStations, NetworkStations, ProjectStations>;
 /// The filter's chips, in order: all, each catalog provider in
 /// network_table's order, then the projects. Projects are one more source
 /// among the providers (decision 109), not part of "All" by accident.
-inline constexpr auto search_scopes = [] {
-  std::array<SearchScope, network_table.size() + 2> scopes{};
-  scopes.front() = AllStations{};
-  for (std::size_t i = 0; i < network_table.size(); ++i) {
-    scopes[i + 1] = NetworkStations{.network = i};
-  }
-  scopes.back() = ProjectStations{};
-  return scopes;
-}();
+inline constexpr auto search_scopes =
+    []<std::size_t... I>(std::index_sequence<I...> /*networks*/) {
+      return std::array<SearchScope, sizeof...(I) + 2>{
+          SearchScope{AllStations{}},
+          SearchScope{NetworkStations{.network = every_network[I]}}...,
+          SearchScope{ProjectStations{}}};
+    }(std::make_index_sequence<every_network.size()>{});
 
 /// A chip's label: "All", the provider's name, "Projects".
 [[nodiscard]] constexpr std::string_view scope_label(const SearchScope& scope) {
   return std::visit(
       core::Overloaded{
           [](AllStations) -> std::string_view { return "All"; },
-          [](NetworkStations n) { return network_table[n.network].label; },
+          [](NetworkStations n) { return n.network.label(); },
           [](ProjectStations) -> std::string_view { return "Projects"; }},
       scope);
 }

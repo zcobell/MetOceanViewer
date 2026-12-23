@@ -36,7 +36,9 @@ namespace mov::io::detail::catalog {
 /// in the order of StationCatalog. Dispatch is by visit, never by index.
 using CatalogKind = core::apply_types<CatalogProviders, std::variant>;
 
-/// The member name of a provider's station block, the one table of them.
+/// The member name of a provider's station block, the one table of them. A
+/// provider of CatalogProviders without a row stops the build: block_name(kind)
+/// asks for every kind's.
 template <class P>
 struct BlockName {
   std::string_view name;
@@ -60,10 +62,11 @@ template <class P>
   return std::visit([]<class P>(P /*provider*/) { return P::source; }, kind);
 }
 
-/// Every kind, in CatalogKind's order.
-inline constexpr std::array<CatalogKind, 3> every_kind{
-    CatalogKind{core::provider::Coops{}}, CatalogKind{core::provider::Usgs{}},
-    CatalogKind{core::provider::Ndbc{}}};
+/// Every kind, in CatalogKind's order: one per CatalogProviders entry.
+inline constexpr auto every_kind =
+    []<class... P>(core::TypeList<P...> /*list*/) {
+      return std::array<CatalogKind, sizeof...(P)>{CatalogKind{P{}}...};
+    }(CatalogProviders{});
 
 /// The kind whose provider is `source`, or nullopt (a source with no
 /// catalog: harmonics, model output, user files).
