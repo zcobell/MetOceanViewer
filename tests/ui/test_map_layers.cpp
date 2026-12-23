@@ -905,7 +905,7 @@ std::string said(const mov::app::MapboxSetting& setting) {
 }
 
 bool toast_says(MapRig& rig, const char* text) {
-  mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  const mov::app::NotificationListModel& toasts = *rig.state().notifications();
   for (int row = 0; row < toasts.rowCount({}); ++row) {
     if (toasts
             .data(toasts.index(row, 0),
@@ -966,7 +966,7 @@ TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
   MapRig rig{{.mapbox_check = startup::api_at(port),
               .stored_mapbox_token = startup::stored_token}};
   mov::app::MapboxSetting& setting = *rig.state().mapbox();
-  mov::app::MapSettings& settings = *rig.state().mapSettings();
+  const mov::app::MapSettings& settings = *rig.state().mapSettings();
   const bool answered = mov::test::drive_until(
       [&] {
         return setting.state() == mov::app::MapboxSetting::State::Unreachable;

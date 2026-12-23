@@ -87,7 +87,7 @@ TEST_CASE("the check asks for the light style with the token",
 TEST_CASE("each answer says what Mapbox thinks of the token",
           "[ui][mapbox_probe]") {
   const mov::test::MessageCapture messages;
-  const auto answered = [](ServerReply reply) {
+  const auto answered = [](const ServerReply& reply) {
     const LocalHttpServer server{
         [reply](const ReceivedRequest&) { return reply; }};
     mov::ui::MapboxProbe probe{base_of(server)};

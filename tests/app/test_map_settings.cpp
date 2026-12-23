@@ -340,7 +340,7 @@ TEST_CASE("a stored Mapbox pick with a stored token: Mapbox from the start",
   const mov::test::ScratchDir dir;
   mov::test::ManualTime time{mov::test::app::mid_november()};
   mov::test::FakeMapboxCheck check;
-  mov::app::SecretStore secrets{
+  const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   {
     MapboxSetting earlier{secrets, check, time};
@@ -352,7 +352,7 @@ TEST_CASE("a stored Mapbox pick with a stored token: Mapbox from the start",
   MapboxSetting mapbox{secrets, check, time};
   mov::app::NotificationListModel toasts{time};
   SettingsStore store{settings};
-  Appearance appearance{store};
+  const Appearance appearance{store};
   MapSettings map{{.settings = store,
                    .appearance = appearance,
                    .mapbox = mapbox,
@@ -383,13 +383,13 @@ TEST_CASE("the start waits for the token's read only so long",
   MapboxSetting mapbox{secrets, check, time};
   mov::app::NotificationListModel toasts{time};
   SettingsStore store{settings};
-  Appearance appearance{store};
-  MapSettings map{{.settings = store,
-                   .appearance = appearance,
-                   .mapbox = mapbox,
-                   .toasts = toasts,
-                   .timers = time},
-                  cache_dir};
+  const Appearance appearance{store};
+  const MapSettings map{{.settings = store,
+                         .appearance = appearance,
+                         .mapbox = mapbox,
+                         .toasts = toasts,
+                         .timers = time},
+                        cache_dir};
   CHECK_FALSE(map.basemapSettled());
   time.advance(MapSettings::map_token_wait - 1ms);
   CHECK_FALSE(map.basemapSettled());

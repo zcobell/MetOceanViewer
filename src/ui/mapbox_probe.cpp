@@ -113,7 +113,7 @@ class Check final : public QObject {
     // destroy the probe, and with it the reply and this.
     deadline_.stop();
     QObject::disconnect(reply_, nullptr, this, nullptr);
-    app::MapboxTokenCheck::Done done = std::move(done_);
+    const app::MapboxTokenCheck::Done done = std::move(done_);
     QNetworkReply* const reply = reply_;
     reply->abort();
     reply->deleteLater();
