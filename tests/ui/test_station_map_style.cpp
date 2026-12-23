@@ -211,6 +211,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::test::FakeMapboxCheck mapbox_check;
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;
@@ -228,6 +229,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
                             .usgs_key_step = mov::app::no_usgs_key,
                             .update_check = update_check,
                             .secrets = secrets,
+                            .mapbox_check = mapbox_check,
                             .netcdf = netcdf}};
   mov::test::QuickHarness harness;
   const QObject* const style = &mov::test::require_loaded(harness.load(
