@@ -18,12 +18,15 @@ namespace mov::app {
 enum class MapboxTokenError : std::uint8_t {
   empty,          ///< nothing but white space
   too_long,       ///< more than MapboxToken::max_bytes after trimming
-  not_printable,  ///< a byte outside printable ASCII (0x21-0x7E)
+  bad_character,  ///< a character outside [A-Za-z0-9._-]
+  secret,         ///< a secret token ("sk."), which no client may send
 };
 
-/// A Mapbox access token: trimmed, 1 to max_bytes printable ASCII bytes, no
-/// space (Mapbox's are "pk." and a JWT, about 90 bytes). No stream operator,
-/// no formatter: it cannot reach a log by accident.
+/// A Mapbox public access token: trimmed, 1 to max_bytes of
+/// [A-Za-z0-9._-] (Mapbox's tokens are "pk." and a base64url JWT, about 90
+/// bytes), not a secret "sk." token. Only those characters, so the token
+/// check and the map send the same bytes: neither escapes nor splits them.
+/// No stream operator, no formatter: it cannot reach a log by accident.
 class MapboxToken {
  public:
   static constexpr std::size_t max_bytes = 1024;

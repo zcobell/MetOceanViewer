@@ -37,6 +37,7 @@ them it is skipped with a notice and the packages are unsigned (see
 | Icons, DMG background | `packaging/icons/`, `packaging/macos/dmg-background.png`, made by `tools/make_icons.py` |
 | Qt's license texts | `packaging/licenses/qt/`, fetched by `tools/fetch_qt_licenses.py` |
 | Fonts, their license texts | `src/ui/qml/design/fonts/` (resources of the binary; `SOURCES.txt` pins them), `packaging/licenses/fonts/`; the icon subset by `tools/subset_icons.py` |
+| The Mapbox logo, its license text | `src/ui/qml/images/mapbox-logo.svg` (a resource of the binary), `packaging/licenses/mapbox/` |
 | Self-test, smoke test | `src/ui/self_test.cpp` (`--self-test`), `packaging/smoke-test.sh` |
 | CI | `.github/workflows/package.yml` |
 | AppImage build image | `tools/dev/appimage/Dockerfile` |

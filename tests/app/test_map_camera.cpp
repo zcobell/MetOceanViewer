@@ -160,6 +160,30 @@ TEST_CASE("the map opens where the settings say, and resets home",
   CHECK(fresh.startZoomLevel() == fresh.homeZoomLevel());
 }
 
+TEST_CASE("a map made again opens where the last one was", "[app][camera]") {
+  // A switch to or from Mapbox makes the map again (docs/gui-design.md
+  // §5.1): it opens at the last position the old map reported, settled or
+  // not.
+  mov::test::ManualTime time{start};
+  const auto pensacola =
+      CameraPosition::make({.lat = 30.4044, .lon = -87.2112}, 9.25);
+  REQUIRE(pensacola);
+  SettingsStore settings{
+      UserSettings{.preferences = {}, .remembered = {.camera = *pensacola}}};
+  MapCamera camera{time, settings};
+  CHECK(camera.openingCenter() == camera.startCenter());
+  CHECK(camera.openingZoomLevel() == camera.startZoomLevel());
+
+  camera.setPosition({.lat = 29.0, .lon = -88.0}, 5.3);
+  CHECK(camera.openingCenter() == GeoPoint{.lat = 29.0, .lon = -88.0});
+  CHECK(camera.openingZoomLevel() == 5.3);
+  // Not a position: ignored, as setPosition ignores it.
+  camera.setPosition({.lat = 95.0, .lon = -88.0}, 5.3);
+  CHECK(camera.openingCenter() == GeoPoint{.lat = 29.0, .lon = -88.0});
+  // The start is the session's first: unchanged.
+  CHECK(camera.startCenter() == GeoPoint{.lat = 30.4044, .lon = -87.2112});
+}
+
 TEST_CASE("the camera's position is remembered when the view settles",
           "[app][camera]") {
   mov::test::ManualTime time{start};

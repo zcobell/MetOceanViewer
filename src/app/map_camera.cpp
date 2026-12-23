@@ -62,6 +62,14 @@ void MapCamera::setPosition(const GeoPoint& center, double zoomLevel) {
 
 GeoPoint MapCamera::startCenter() const noexcept { return point_of(start_); }
 
+GeoPoint MapCamera::openingCenter() const noexcept {
+  return point_of(position_.value_or(start_));
+}
+
+double MapCamera::openingZoomLevel() const noexcept {
+  return position_.value_or(start_).zoom_level();
+}
+
 GeoPoint MapCamera::homeCenter() const noexcept { return point_of(home_); }
 
 void MapCamera::settle() {

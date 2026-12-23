@@ -19,12 +19,18 @@ Basic.ApplicationWindow {
     // composition (mov/ui/application.hpp) when it loads the window.
     required property AppState appState
 
-    // Every basemap's MapLibre style, one map type each, in
+    // Each basemap service's MapLibre styles, one map type each, in
     // MapSettings.styleUrls' order (docs/gui-design.md §5.1): OpenFreeMap's
-    // keyless vector tiles, loaded asynchronously; offline the map shows
-    // only the style's background. The GUI tests and the render self-test
-    // set local styles, one per basemap.
-    property list<string> basemapStyles: window.appState.mapSettings.styleUrls
+    // keyless vector tiles, and Mapbox's with the user's token, loaded
+    // asynchronously; offline the map shows only the style's background.
+    // The GUI tests and the render self-test set local styles, one per
+    // basemap.
+    property list<string> openFreeMapStyles: window.appState.mapSettings.styleUrls(MapSettings.OpenFreeMap)
+    property list<string> mapboxStyles: window.appState.mapSettings.styleUrls(MapSettings.Mapbox)
+
+    // The map shown: the loader's (StationMap); null until the basemap is
+    // settled, and for the moment a switch of service makes it again.
+    readonly property StationMap mapView: mapLoader.item as StationMap
 
     width: 1280
     height: 800
@@ -48,378 +54,189 @@ Basic.ApplicationWindow {
         value: Application.styleHints.accessibility.contrastPreference === Qt.HighContrast
     }
 
-    MapView {
-        id: mapView
+    // The map, made with the shown basemap's service (§5.1). A map's plugin
+    // is set once, and the plugin's parameters (the provider, the token,
+    // the cache) differ by service, so a switch to or from Mapbox, or a new
+    // token, makes the map again. MapSettings shows OpenFreeMap until the
+    // token is usable, so a Mapbox map is never made without one; at the
+    // start it waits (basemapSettled) while a Mapbox pick's token is read,
+    // so a start makes one map.
+    Loader {
+        id: mapLoader
 
-        objectName: "mapView" // found by the GUI smoke test
+        objectName: "mapLoader"
         anchors.fill: parent
-        // The map takes the focus from Tab and from a press on it (the
-        // PointHandler below; a plain Item's click focus never comes, as
-        // the map's handlers take the press), and its keys pan, zoom and
-        // reset it (docs/gui-design.md §5.6).
-        focusPolicy: Qt.TabFocus
-        // A press, or a panel closing after a click, gives the map its focus
-        // quietly (QuietFocus): then no focus ring, as on a control.
-        onActiveFocusChanged: {
-            if (!mapView.activeFocus && QuietFocus.item === mapView)
-                QuietFocus.item = null;
+        active: false
+
+        // What the map was made with, as follow() read it: its plugin's
+        // parameters read these, which change only between one map and
+        // the next, never under a live plugin.
+        property int madeFor: MapSettings.OpenFreeMap
+        // The Mapbox access token, a secret: never logged. "" for
+        // OpenFreeMap.
+        property string madeWithSecretToken: ""
+        // The service's tiles may be kept on disk (MapSettings.diskCache).
+        property bool madeWithDiskCache: true
+        // Where the map opens: where the last one was (MapCamera).
+        property var openingCenter: ({
+                lat: 0,
+                lon: 0
+            })
+        property real openingZoom: 0
+
+        // Makes the map again if its service or token is not the one
+        // MapSettings names; later, so the map is not destroyed inside a
+        // signal it sent.
+        function follow() {
+            const settings = window.appState.mapSettings;
+            if (!settings.basemapSettled)
+                return;
+            // mapboxToken is "" unless Mapbox is shown.
+            if (mapLoader.active && settings.service === mapLoader.madeFor && settings.mapboxToken === mapLoader.madeWithSecretToken)
+                return;
+            // Read before the old map goes, which may report a view as it
+            // does.
+            const old = window.mapView;
+            const hadFocus = old?.activeFocus ?? false;
+            const quiet = old !== null && QuietFocus.item === old;
+            const camera = window.appState.mapCamera;
+            const center = camera.openingCenter();
+            const zoom = camera.openingZoomLevel();
+            // Off first: the old map's plugin reads the made* properties.
+            // Off and on also makes Mapbox's map again for a new token,
+            // whose component is the same.
+            mapLoader.active = false;
+            mapLoader.madeFor = settings.service;
+            mapLoader.madeWithSecretToken = settings.mapboxToken;
+            mapLoader.madeWithDiskCache = settings.diskCache;
+            mapLoader.openingCenter = {
+                lat: center.lat,
+                lon: center.lon
+            };
+            mapLoader.openingZoom = zoom;
+            mapLoader.sourceComponent = settings.service === MapSettings.Mapbox ? mapboxMap : openFreeMapMap;
+            mapLoader.active = true;
+            // The focus as it was: quiet after a press, with its ring after
+            // a key.
+            if (hadFocus && quiet)
+                QuietFocus.give(window.mapView, Qt.OtherFocusReason);
+            else if (hadFocus)
+                window.mapView.forceActiveFocus(Qt.TabFocusReason);
         }
 
-        Accessible.role: Accessible.Graphic
-        Accessible.name: qsTr("Map")
-        Accessible.description: window.appState.mapMarks.mapDescription
-
-        // The arrows pan by a quarter of the view, + and - zoom, and Home
-        // resets the view. A key with Ctrl, Alt or Meta is a shortcut's,
-        // left to it. The Keyboard shortcuts dialog lists these keys
-        // (ShortcutsDialog.mapKeys): keep it in step.
-        Keys.onPressed: event => {
-            const plain = (event.modifiers & ~(Qt.ShiftModifier | Qt.KeypadModifier)) === 0;
-            event.accepted = plain && mapView.mapKey(event.key);
-        }
-
-        // Does what map key `key` asks; whether it is one.
-        function mapKey(key: int): bool {
-            const map = mapView.map;
-            const quarterX = Math.round(map.width / 4);
-            const quarterY = Math.round(map.height / 4);
-            switch (key) {
-            case Qt.Key_Left:
-                return mapView.panBy(-quarterX, 0);
-            case Qt.Key_Right:
-                return mapView.panBy(quarterX, 0);
-            case Qt.Key_Up:
-                return mapView.panBy(0, -quarterY);
-            case Qt.Key_Down:
-                return mapView.panBy(0, quarterY);
-            case Qt.Key_Plus:
-            case Qt.Key_Equal:
-                mapView.zoomBy(1);
-                return true;
-            case Qt.Key_Minus:
-                mapView.zoomBy(-1);
-                return true;
-            case Qt.Key_Home:
-                mapView.resetView();
-                return true;
-            }
-            return false;
-        }
-
-        // Read once, when the map is made (a map's plugin is set once): a
-        // new tile cache size applies at the next start.
-        map.plugin: Plugin {
-            name: "maplibre"
-
-            // A JavaScript array, which the plugin reads as a list; a
-            // string it would split on commas, which a URL may hold.
-            PluginParameter {
-                name: "maplibre.map.styles"
-                value: Array.from(window.basemapStyles)
-            }
-            PluginParameter {
-                name: "maplibre.cache.directory"
-                value: window.appState.mapSettings.tileCacheDirectory
-            }
-            PluginParameter {
-                name: "maplibre.cache.size"
-                value: window.appState.mapSettings.tileCacheSize
-            }
-            PluginParameter {
-                name: "maplibre.client.name"
-                value: Application.name
-            }
-            PluginParameter {
-                name: "maplibre.client.version"
-                value: Application.version
-            }
-        }
-        // Where the map was when it last settled (state/camera), at first
-        // the home view: the US Gulf and Atlantic coasts.
-        map.center: QtPositioning.coordinate(window.appState.mapCamera.startCenter.lat, window.appState.mapCamera.startCenter.lon)
-        map.zoomLevel: window.appState.mapCamera.startZoomLevel
-
-        MapLibre.style: StationMapStyle {
-            objectName: "stationMapStyle" // found by the bench
-            stationLayers: window.appState.stationLayers
-            mapSettings: window.appState.mapSettings
-            mapMarks: window.appState.mapMarks
-            projectLayers: window.appState.projectLayers
-            devicePixelRatio: Screen.devicePixelRatio
-        }
-
-        // The map pans only from a press it got itself. A surface over the
-        // map (a card, a dialog) takes a press on its empty part, but Qt
-        // still offers that press to the handlers under it, and MapView's
-        // DragHandlers, allowed by default to take a drag over from an item,
-        // panned the map under a dragged dialog. Here they take over from no
-        // item; on the bare map no item holds the press, so they still pan.
-        // (MapView names no handler: they are found among the map's data.)
-        function yieldDragsToItems() {
-            for (const handler of mapView.map.data) {
-                if (handler instanceof DragHandler)
-                    handler.grabPermissions = PointerHandler.CanTakeOverFromHandlersOfDifferentType | PointerHandler.ApprovesTakeOverByAnything;
-            }
-        }
-
-        // MapView's own wheel zoom jumps a whole zoom level in one frame
-        // per notch: off, for the glide below. (MapView names no handler.)
-        function replaceWheelZoom() {
-            for (const handler of mapView.map.data) {
-                if (handler instanceof WheelHandler)
-                    handler.enabled = false;
-            }
-        }
-
-        // The wheel and the zoom buttons and keys glide (MapZoomer).
-        MapZoomer {
-            id: zoomer
-
-            objectName: "mapZoomer"
-            map: mapView.map
-        }
-
-        // A wheel notch zooms one level about the pointer, as MapView's did,
-        // but gliding. Its devices are MapView's: a trackpad's scroll
-        // zooms only where Qt tells it from a mouse's (macOS, Wayland);
-        // elsewhere a trackpad pinches (MapView's PinchHandler).
-        WheelHandler {
-            id: wheelZoom
-
-            objectName: "mapWheelZoom"
-            acceptedDevices: Qt.platform.pluginName === "cocoa" || Qt.platform.pluginName === "wayland" ? PointerDevice.Mouse | PointerDevice.TouchPad : PointerDevice.Mouse
-            onWheel: event => {
-                if (event.modifiers !== Qt.NoModifier)
-                    return;
-                flight.stop();
-                zoomer.zoomBy(event.angleDelta.y / 120, mapView.map.mapFromItem(mapView, wheelZoom.point.position));
-            }
-        }
-
-        // A press on the map focuses it. Only watching (a passive grab):
-        // the press still pans or taps.
-        PointHandler {
-            id: focusOnPress
-
-            acceptedButtons: Qt.AllButtons
-            onActiveChanged: {
-                if (focusOnPress.active) {
-                    QuietFocus.give(mapView, Qt.MouseFocusReason);
-                }
-            }
-        }
-
-        // The keyboard focus ring (§6.4): not for a press's focus; inside
-        // the map's edge, as the map fills the window.
-        Item {
-            objectName: "mapFocusRing"
-            anchors.fill: parent
-            anchors.margins: Tokens.focusRingWidth
-            visible: mapView.activeFocus && QuietFocus.item !== mapView
-
-            FocusRing {}
-        }
-
-        // Taps and hovers on the stations (§5.5), over the whole map.
-        MapPointerArea {
-            anchors.fill: parent
-            mapPointer: window.appState.mapPointer
-        }
-
-        // The names of the hovered and the selected station, the selected
-        // on top.
-        MapStationLabel {
-            objectName: "hoverLabel"
-            parent: mapView.map
-            mark: window.appState.mapMarks.hovered
-        }
-        MapStationLabel {
-            objectName: "selectionLabel"
-            parent: mapView.map
-            z: 1
-            mark: window.appState.mapMarks.selected
-        }
-
-        // A selection made away from the map flies to the station (§5.5),
-        // in to at least the zoom where the markers show their glyphs.
-        ParallelAnimation {
-            id: flight
-
-            CoordinateAnimation {
-                id: flightCenter
-
-                target: mapView.map
-                property: "center"
-                duration: Tokens.durationLong
-                easing.type: Easing.InOutQuad
-            }
-            NumberAnimation {
-                id: flightZoom
-
-                target: mapView.map
-                property: "zoomLevel"
-                duration: Tokens.durationLong
-                easing.type: Easing.InOutQuad
-            }
-        }
-
-        StationStyle {
-            id: flightStyle
-        }
-
-        Connections {
-            target: window.appState.mapMarks
-
-            function onFlyRequested(to: geoPoint) {
-                mapView.flyTo(to, Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel));
-            }
-        }
-
-        Connections {
-            target: window.appState.projectLayers
-
-            function onZoomRequested(southWest: geoPoint, northEast: geoPoint) {
-                mapView.flyToBox(southWest, northEast);
-            }
-        }
-
-        // Flies to show the box from `southWest` to `northEast`, clear of
-        // the cards' margin; a box of one station at most at the zoom a
-        // station's glyph shows from, plus 3.
-        function flyToBox(southWest: geoPoint, northEast: geoPoint) {
-            const map = mapView.map;
-            const center = map.center;
-            const zoom = map.zoomLevel;
-            const shape = QtPositioning.rectangle(QtPositioning.coordinate(northEast.lat, southWest.lon), QtPositioning.coordinate(southWest.lat, northEast.lon));
-            // Fitted at once to read the view that shows it, then flown to
-            // from where the map was: no frame is drawn in between.
-            map.fitViewportToGeoShape(shape, Tokens.space6 * 4);
-            const fitted = map.center;
-            const fittedZoom = Math.min(map.zoomLevel, flightStyle.glyphMinZoomLevel + 3);
-            map.center = center;
-            map.zoomLevel = zoom;
-            mapView.flyTo({
-                lat: fitted.latitude,
-                lon: fitted.longitude
-            }, fittedZoom);
-        }
-
-        // Flies to `to` at `zoomLevel`, from wherever the map is.
-        function flyTo(to: geoPoint, zoomLevel: real) {
-            zoomer.stop();
-            flight.stop();
-            flightCenter.from = mapView.map.center;
-            flightCenter.to = QtPositioning.coordinate(to.lat, to.lon);
-            flightZoom.from = mapView.map.zoomLevel;
-            flightZoom.to = zoomLevel;
-            flight.start();
-        }
-
-        // Reset view (the button, Home): back to the home view.
-        function resetView() {
-            mapView.flyTo(window.appState.mapCamera.homeCenter, window.appState.mapCamera.homeZoomLevel);
-        }
-
-        // Moves the view `dx`, `dy` pixels east and south; true.
-        function panBy(dx: int, dy: int): bool {
-            flight.stop();
-            mapView.map.pan(dx, dy);
-            return true;
-        }
-
-        // One zoom level in (1) or out (-1), within the map's range,
-        // gliding about the middle.
-        function zoomBy(levels: int) {
-            flight.stop();
-            zoomer.zoomBy(levels, Qt.point(mapView.map.width / 2, mapView.map.height / 2));
-        }
-
-        // The basemap MapSettings names, once the plugin has listed its map
-        // types: a switch reloads the style, and the station layers with it
-        // (§5.1).
-        function showBasemap() {
-            const types = mapView.map.supportedMapTypes;
-            const index = window.appState.mapSettings.mapTypeIndex;
-            if (index < types.length)
-                mapView.map.activeMapType = types[index];
-            else if (types.length > 0)
-                // The plugin listed fewer styles than MapSettings has.
-                console.warn(`basemap ${index} is not among the map's ${types.length} map types`);
-        }
-
-        // What the map shows, for the in-view counts and the pointer
-        // (docs/gui-design.md §5.4): its corner coordinates and its size.
-        function reportView() {
-            const center = mapView.map.center;
-            window.appState.mapCamera.setPosition({
-                lat: center.latitude,
-                lon: center.longitude
-            }, mapView.map.zoomLevel);
-            mapView.measureScale();
-            const nw = mapView.map.toCoordinate(Qt.point(0, 0), false);
-            const se = mapView.map.toCoordinate(Qt.point(mapView.map.width, mapView.map.height), false);
-            window.appState.mapCamera.setView({
-                northWest: {
-                    lat: nw.latitude,
-                    lon: nw.longitude
-                },
-                southEast: {
-                    lat: se.latitude,
-                    lon: se.longitude
-                },
-                widthPx: mapView.map.width,
-                heightPx: mapView.map.height
-            });
-        }
-
-        // The ground distance across the scale bar's room, where it sits
-        // (§5.6); NaN when an end is off the map.
-        function measureScale() {
-            const start = scaleBar.mapToItem(mapView.map, scaleBar.roomX, scaleBar.barY);
-            const from = mapView.map.toCoordinate(start, false);
-            const to = mapView.map.toCoordinate(Qt.point(start.x + scaleBar.room, start.y), false);
-            window.appState.mapScale.measure(from.isValid && to.isValid ? from.distanceTo(to) : NaN, scaleBar.room);
-        }
-
-        // Once the map is ready, so the first frame has a view (and counts)
-        // without a pan; then on every change.
-        Component.onCompleted: {
-            mapView.yieldDragsToItems();
-            mapView.replaceWheelZoom();
-            mapView.showBasemap();
-            if (mapView.map.mapReady)
-                mapView.reportView();
-        }
+        Component.onCompleted: mapLoader.follow()
 
         Connections {
             target: window.appState.mapSettings
 
+            function onBasemapSettledChanged() {
+                Qt.callLater(mapLoader.follow);
+            }
             function onBasemapChanged() {
-                mapView.showBasemap();
+                Qt.callLater(mapLoader.follow);
+            }
+            function onMapboxTokenChanged() {
+                Qt.callLater(mapLoader.follow);
             }
         }
+    }
 
-        Connections {
-            target: mapView.map
+    // OpenFreeMap: keyless; its tiles in the disk cache, whose size applies
+    // at the next start (decision 86).
+    Component {
+        id: openFreeMapMap
 
-            function onSupportedMapTypesChanged() {
-                mapView.showBasemap();
+        StationMap {
+            appState: window.appState
+            scaleBar: scaleBar
+            openingCenter: mapLoader.openingCenter
+            openingZoom: mapLoader.openingZoom
+
+            plugin: Plugin {
+                name: "maplibre"
+
+                // A JavaScript array, which the plugin reads as a list; a
+                // string it would split on commas, which a URL may hold.
+                PluginParameter {
+                    name: "maplibre.map.styles"
+                    value: Array.from(window.openFreeMapStyles)
+                }
+                // The cache from MapSettings.diskCache: in memory, the
+                // plugin ignores the directory and keeps nothing on disk.
+                PluginParameter {
+                    name: "maplibre.cache.memory"
+                    value: !mapLoader.madeWithDiskCache
+                }
+                PluginParameter {
+                    name: "maplibre.cache.directory"
+                    value: window.appState.mapSettings.tileCacheDirectory
+                }
+                PluginParameter {
+                    name: "maplibre.cache.size"
+                    value: window.appState.mapSettings.tileCacheSize
+                }
+                PluginParameter {
+                    name: "maplibre.client.name"
+                    value: Application.name
+                }
+                PluginParameter {
+                    name: "maplibre.client.version"
+                    value: Application.version
+                }
             }
-            function onMapReadyChanged() {
-                if (mapView.map.mapReady)
-                    mapView.reportView();
-            }
-            function onCenterChanged() {
-                mapView.reportView();
-            }
-            function onZoomLevelChanged() {
-                mapView.reportView();
-            }
-            function onWidthChanged() {
-                mapView.reportView();
-            }
-            function onHeightChanged() {
-                mapView.reportView();
+        }
+    }
+
+    // Mapbox, with the user's token: `mapbox://` URLs go to Mapbox's API
+    // with it. Its tiles are kept in memory only, never on disk: Mapbox's
+    // terms let a device cache them 30 days at most (§5.1;
+    // MapSettings.diskCache is false for it).
+    Component {
+        id: mapboxMap
+
+        StationMap {
+            appState: window.appState
+            scaleBar: scaleBar
+            openingCenter: mapLoader.openingCenter
+            openingZoom: mapLoader.openingZoom
+
+            plugin: Plugin {
+                name: "maplibre"
+
+                PluginParameter {
+                    name: "maplibre.api.provider"
+                    value: "mapbox"
+                }
+                PluginParameter {
+                    name: "maplibre.api.key"
+                    value: mapLoader.madeWithSecretToken
+                }
+                PluginParameter {
+                    name: "maplibre.map.styles"
+                    value: Array.from(window.mapboxStyles)
+                }
+                // The cache from MapSettings.diskCache: in memory, the
+                // plugin ignores the directory and keeps nothing on disk.
+                PluginParameter {
+                    name: "maplibre.cache.memory"
+                    value: !mapLoader.madeWithDiskCache
+                }
+                PluginParameter {
+                    name: "maplibre.cache.directory"
+                    value: window.appState.mapSettings.tileCacheDirectory
+                }
+                PluginParameter {
+                    name: "maplibre.cache.size"
+                    value: window.appState.mapSettings.tileCacheSize
+                }
+                PluginParameter {
+                    name: "maplibre.client.name"
+                    value: Application.name
+                }
+                PluginParameter {
+                    name: "maplibre.client.version"
+                    value: Application.version
+                }
             }
         }
     }
@@ -431,8 +248,8 @@ Basic.ApplicationWindow {
         objectName: "shell" // found by the map-layer tests
         anchors.fill: parent
         appState: window.appState
-        focusFallback: mapView
-        mapBottomInset: attributionBox.height + 2 * Tokens.space1
+        focusFallback: window.mapView
+        mapBottomInset: attribution.height + 2 * Tokens.space1
         // The native menu bar handles the keys there (decision 102).
         actions.keysInMenuBar: Qt.platform.os === "osx"
         onQuitRequested: Qt.quit()
@@ -458,14 +275,14 @@ Basic.ApplicationWindow {
         objectName: "mapControls"
         anchors.right: parent.right
         anchors.rightMargin: Tokens.space4
-        anchors.bottom: attributionBox.top
+        anchors.bottom: attribution.top
         anchors.bottomMargin: Tokens.space2
         mapSettings: window.appState.mapSettings
-        canZoomIn: mapView.map.zoomLevel < mapView.map.maximumZoomLevel
-        canZoomOut: mapView.map.zoomLevel > mapView.map.minimumZoomLevel
-        onResetRequested: mapView.resetView()
-        onZoomInRequested: mapView.zoomBy(1)
-        onZoomOutRequested: mapView.zoomBy(-1)
+        canZoomIn: window.mapView ? window.mapView.map.zoomLevel < window.mapView.map.maximumZoomLevel : false
+        canZoomOut: window.mapView ? window.mapView.map.zoomLevel > window.mapView.map.minimumZoomLevel : false
+        onResetRequested: window.mapView?.resetView()
+        onZoomInRequested: window.mapView?.zoomBy(1)
+        onZoomOutRequested: window.mapView?.zoomBy(-1)
     }
 
     ScaleBar {
@@ -477,31 +294,22 @@ Basic.ApplicationWindow {
         anchors.bottom: mapControls.bottom
         mapScale: window.appState.mapScale
         // Measured again when the bar moves (a resized window).
-        onXChanged: mapView.measureScale()
-        onYChanged: mapView.measureScale()
+        onXChanged: window.mapView?.measureScale()
+        onYChanged: window.mapView?.measureScale()
     }
 
-    // Required by the data licenses of the basemap shown.
-    Rectangle {
-        id: attributionBox
+    // Required by the data licenses of the basemap shown, each part a link
+    // to its page; Mapbox's terms add its logo, over the map beside them
+    // (§5.1).
+    MapAttribution {
+        id: attribution
 
+        objectName: "attribution"
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.margins: Tokens.space1
-        implicitWidth: attribution.implicitWidth + 2 * Tokens.space1
-        implicitHeight: attribution.implicitHeight + 2 * Tokens.space1
-        color: Tokens.surfaceSolid
-        opacity: Tokens.mapOverlayOpacity
-        radius: Tokens.radiusSmall
-
-        TextLabel {
-            id: attribution
-
-            anchors.centerIn: parent
-            text: window.appState.mapSettings.attribution
-            color: Tokens.textSecondary
-            font.pixelSize: Tokens.captionSize
-        }
+        mapSettings: window.appState.mapSettings
+        onLinkRequested: link => Qt.openUrlExternally(link)
     }
 
     // Add data's file chooser (Shell.addFilesRequested): the platform's

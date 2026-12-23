@@ -24,6 +24,8 @@ Item {
     readonly property MapScale mapScale: probe.appState.mapScale
     readonly property MapSettings mapSettings: probe.appState.mapSettings
     readonly property int basemap: probe.mapSettings.mapTypeIndex
+    readonly property MapboxSetting mapbox: probe.appState.mapbox
+    readonly property bool mapboxUnread: probe.mapbox.state === MapboxSetting.Unknown
     readonly property Selection selection: probe.appState.selection
     readonly property CatalogRefresher catalogRefresher: probe.appState.catalogRefresher
     readonly property bool selectionActive: probe.selection.active

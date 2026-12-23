@@ -77,7 +77,8 @@ constexpr SettingKey<bool, Flag> first_run_dismissed_key{
 constexpr SettingKey<bool, Flag> side_panel_open_key{
     .name = "state/sidePanelOpen", .codec = {}};
 
-/// `map/basemap`: "followTheme", or a basemap's token (basemap_table).
+/// `map/basemap`: "followTheme", or a basemap's setting_value
+/// (basemap_table).
 struct BasemapChoice {
   static constexpr std::string_view follow_theme = "followTheme";
 
@@ -88,14 +89,14 @@ struct BasemapChoice {
       return std::optional<Basemap>{};
     }
     const auto row =
-        std::ranges::find(basemap_table, text, &BasemapInfo::token);
+        std::ranges::find(basemap_table, text, &BasemapInfo::setting_value);
     if (row == basemap_table.end()) {
       return std::unexpected{ValueFault::unreadable};
     }
     return std::optional{row->basemap};
   }
   [[nodiscard]] static std::string format(std::optional<Basemap> chosen) {
-    return std::string{chosen ? info(*chosen).token : follow_theme};
+    return std::string{chosen ? info(*chosen).setting_value : follow_theme};
   }
 };
 static_assert(SettingCodec<BasemapChoice, std::optional<Basemap>>);

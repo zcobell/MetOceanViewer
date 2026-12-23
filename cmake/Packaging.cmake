@@ -349,7 +349,8 @@ function(mov_install_app target)
     # (packaging/licenses/qt, tools/fetch_qt_licenses.py: Qt's binaries carry
     # none) and the bundled fonts' (packaging/licenses/fonts, with a README
     # on how they relate to the GPL; the fonts are resources of the binary,
-    # src/ui/qml/design/fonts/SOURCES.txt). The
+    # src/ui/qml/design/fonts/SOURCES.txt) and the Mapbox logo's
+    # (packaging/licenses/mapbox). The
     # AppImage adds the Ubuntu packages' (appimage.cmake).
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION ${MOV_INSTALL_DOCDIR})
     _mov_vcpkg_notices(notices)
@@ -365,6 +366,13 @@ function(mov_install_app target)
             "${MOV_PACKAGING_DIR}/licenses/fonts/Inter-OFL-1.1.txt"
             "${MOV_PACKAGING_DIR}/licenses/fonts/MaterialSymbols-Apache-2.0.txt"
         DESTINATION "${MOV_INSTALL_DOCDIR}/third-party/fonts"
+    )
+    # The Mapbox logo, a resource of the binary like the fonts (§5.1).
+    install(
+        FILES
+            "${MOV_PACKAGING_DIR}/licenses/mapbox/README.txt"
+            "${MOV_PACKAGING_DIR}/licenses/mapbox/mapbox-gl-js-BSD-3-Clause.txt"
+        DESTINATION "${MOV_INSTALL_DOCDIR}/third-party/mapbox"
     )
 
     # Qt itself: macdeployqt and windeployqt through Qt's deploy API, run at
