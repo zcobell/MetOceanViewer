@@ -88,15 +88,26 @@ constexpr TypeSet predictions{StationType::coops_predictions};
 
 TEST_CASE("the type table names each type once, by provider",
           "[core][station_type][constexpr]") {
+  // Each token is its network's token, '.', and its name (decision 116).
   STATIC_REQUIRE(core::to_token(StationType::coops_water_level) ==
-                 "water_level");
-  STATIC_REQUIRE(core::to_token(StationType::coops_met) == "met");
-  STATIC_REQUIRE(core::to_token(StationType::coops_air_gap) == "air_gap");
+                 "noaa_coops.water_level");
+  STATIC_REQUIRE(core::to_token(StationType::coops_met) == "noaa_coops.met");
+  STATIC_REQUIRE(core::to_token(StationType::coops_air_gap) ==
+                 "noaa_coops.air_gap");
   STATIC_REQUIRE(core::to_token(StationType::coops_predictions) ==
-                 "predictions");
-  STATIC_REQUIRE(core::to_token(StationType::usgs_stream) == "stream");
-  STATIC_REQUIRE(core::to_token(StationType::ndbc_buoy) == "buoy");
-  STATIC_REQUIRE(core::to_token(StationType::ndbc_fixed) == "fixed");
+                 "noaa_coops.predictions");
+  STATIC_REQUIRE(core::to_token(StationType::usgs_stream) == "usgs.stream");
+  STATIC_REQUIRE(core::to_token(StationType::ndbc_buoy) == "ndbc.buoy");
+  STATIC_REQUIRE(core::to_token(StationType::ndbc_fixed) == "ndbc.fixed");
+  STATIC_REQUIRE(core::name_of(StationType::coops_water_level) ==
+                 "water_level");
+  STATIC_REQUIRE(core::name_of(StationType::usgs_stream) == "stream");
+  STATIC_REQUIRE(core::name_of(StationType::ndbc_fixed) == "fixed");
+
+  // The guard of every_station_type: the last enumerator is its last entry.
+  STATIC_REQUIRE(core::is_last(StationType::ndbc_fixed));
+  STATIC_REQUIRE_FALSE(core::is_last(StationType::coops_water_level));
+  STATIC_REQUIRE(core::is_last(core::every_station_type.back()));
 
   STATIC_REQUIRE(core::source_of(StationType::coops_predictions) ==
                  DataSource::noaa_coops);
@@ -167,12 +178,27 @@ TEST_CASE("a type token parses back for its provider only",
                             : core::parse_station_type<provider::Ndbc>(token);
     return parsed == t;
   }));
-  STATIC_REQUIRE(core::parse_station_type<provider::Usgs>("met") ==
+  // A name parses for its own provider; another provider's type is
+  // recognised by its token only.
+  STATIC_REQUIRE(std::ranges::all_of(core::every_station_type, [](auto t) {
+    return core::parse_station_type_token(core::to_token(t)) == t;
+  }));
+  STATIC_REQUIRE(core::parse_station_type<provider::Coops>("water_level") ==
+                 StationType::coops_water_level);
+  STATIC_REQUIRE(core::parse_station_type<provider::Ndbc>("buoy") ==
+                 StationType::ndbc_buoy);
+  STATIC_REQUIRE(core::parse_station_type<provider::Usgs>("noaa_coops.met") ==
                  std::unexpected{StationTypeTokenError{OtherProviderTypeToken{
                      .owner = core::DataSource::noaa_coops}}});
-  STATIC_REQUIRE(core::parse_station_type<provider::Coops>("buoy") ==
+  STATIC_REQUIRE(core::parse_station_type<provider::Coops>("ndbc.buoy") ==
                  std::unexpected{StationTypeTokenError{
                      OtherProviderTypeToken{.owner = core::DataSource::ndbc}}});
+  STATIC_REQUIRE(core::parse_station_type<provider::Coops>("buoy") ==
+                 std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
+  STATIC_REQUIRE(
+      core::parse_station_type<provider::Usgs>("noaa_coops.stream") ==
+      std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
+  STATIC_REQUIRE_FALSE(core::parse_station_type_token("water_level"));
   STATIC_REQUIRE(core::parse_station_type<provider::Coops>("Met") ==
                  std::unexpected{StationTypeTokenError{UnknownTypeToken{}}});
   STATIC_REQUIRE(core::parse_station_type<provider::Coops>("") ==

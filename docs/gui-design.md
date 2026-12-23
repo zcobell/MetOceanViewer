@@ -509,7 +509,7 @@ marked ★):
 | key step (`stored_usgs_key`), Settings | `UsgsKeySink(key)`: `set_usgs_key`, logged | `Network` |
 | `CatalogStartup` | `refresh<P>(background)` for each stale catalog | `CatalogRefresher` |
 | `CatalogStartup` | `ready()` | `ReleaseCheck` (`start()`) |
-| `StationLayers` | `installed(source)`; `coopsInstalled`, `usgsInstalled`, `ndbcInstalled` (QML) | `StationSearch` (rows made again: results, favorites and recents resolved); map glue (the source) |
+| `StationLayers` | `installed(source)`; its `LayerSource`'s `geoJsonChanged` (QML, one per provider: `source(token)`) | `StationSearch` (rows made again: results, favorites and recents resolved); map glue (the source) |
 | Settings › Data sources | `refreshNow()`, `cancel()` | `CatalogRefresher` |
 | `CatalogRefresher` | `post(Toast)` (requested refreshes) | `NotificationListModel` |
 | QML map | `setView(ViewBox)` | `MapCamera` |
@@ -677,8 +677,13 @@ not registered for QML).
 - **Outcome.** `FetchOutcome` is `Idle` (nothing selected, or a project station), `Unlisted{
   view::CoopsUnlisted}`, `NotOffered{QueryProblem}`, `Fetched`, `Failed{fetch::Failure}`,
   `Stalled` or `Cancelled`. `Fetched` holds the `RawSeries` (a variant of
-  `fetch::Fetched<CoopsValue | UsgsValue | NdbcValue>`, the trail included) as a non-null
-  `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the pool.
+  `fetch::Fetched<P::Value>` for each `P` of `providers::DataProviders`, the trail included)
+  as a non-null `shared_ptr<const RawSeries>`: `raw()` reads it, `shared()` hands it to the
+  pool.
+- **Providers.** `FetchProviders` is `providers::DataProviderRefs`, a reference per
+  `DataProviders` entry. A request goes to the provider whose `Request` is its alternative
+  (`providers::provider_for`); `core::ProviderRequest` is checked to have one alternative per
+  provider, in the list's order (decision 105).
 - **Signals.** `started(gen)` (loading, progress unknown), `progressed(gen, FetchStep,
   fetch::Progress)`, then one `outcome(gen, FetchOutcome)`. All three carry the generation
   of the fetch they belong to, so Details can pair an outcome with its `started`. Each stop
@@ -1585,15 +1590,20 @@ station one or more types. It lives in `core` because the CLI's `stations list -
 the same table (D70, D77); only the default visibility is `view`'s. A station is drawn when
 any of its types is on.
 
+A type's token is network-qualified (plan decision 116): the provider's token, `.`, and the
+type's name, so two networks may each have a `water_level`. The tokens are the GeoJSON
+property names below, `StationLayers.shownTypes` and what a session file will store; the CLI's
+`--type` also takes the bare name (CLI §4).
+
 | Provider | Type (token) | Rule | Default |
 |---|---|---|---|
-| CO-OPS | Water level (`water_level`) | `observed` not empty | on |
-| CO-OPS | Meteorological (`met`) | `met` not empty | on |
-| CO-OPS | Air gap (`air_gap`) | `air_gap` | on |
-| CO-OPS | Tide predictions (`predictions`) | no observed, met or air gap, and `predictions` is `any_interval` | **off** |
-| USGS | Stream gauges (`stream`) | every site | on |
-| NDBC | Buoys (`buoy`) | `platform_type` `buoy`, `tao`, `dart` or `usv` (`core::ndbc_buoy_platforms`) | on |
-| NDBC | Fixed stations (`fixed`) | any other `platform_type` | on |
+| CO-OPS | Water level (`noaa_coops.water_level`) | `observed` not empty | on |
+| CO-OPS | Meteorological (`noaa_coops.met`) | `met` not empty | on |
+| CO-OPS | Air gap (`noaa_coops.air_gap`) | `air_gap` | on |
+| CO-OPS | Tide predictions (`noaa_coops.predictions`) | no observed, met or air gap, and `predictions` is `any_interval` | **off** |
+| USGS | Stream gauges (`usgs.stream`) | every site | on |
+| NDBC | Buoys (`ndbc.buoy`) | `platform_type` `buoy`, `tao`, `dart` or `usv` (`core::ndbc_buoy_platforms`) | on |
+| NDBC | Fixed stations (`ndbc.fixed`) | any other `platform_type` | on |
 
 A gauge with predictions stays a gauge, and its predictions are a series in Details (D60). The
 predictions type holds only harmonic stations without a gauge, about 1,020 (D70). Subordinate
@@ -1617,9 +1627,9 @@ in no other list (`src/io/include/mov/io/wire/coops_catalog.hpp:44-48`). GC chan
   optional).
 - **Updated:** the snapshot, SC §10 (the CO-OPS build) and the counts in SC §12.
 - **CLI** (D70): `stations list` lists every type by default and gains `--type T[,T...]`,
-  taking the type tokens of the table above. A station is listed when it has any of the given
-  types. A token that is unknown, or not one of the provider's types, is a usage error naming
-  the provider's tokens. The text and CSV outputs gain a `types` column; the JSON output
+  taking the type tokens of the table above or their names (`water_level`). A station is
+  listed when it has any of the given types. A token or name that is unknown, or not one of
+  the provider's types, is a usage error naming the provider's types. The text and CSV outputs gain a `types` column; the JSON output
   has none: it stays a valid catalog file, whose stations' types follow from their
   capabilities.
 
@@ -1632,11 +1642,13 @@ for a USGS site that is not current (D92; the rule is under **Payload** below):
 
 ```json
 {"type":"Feature","geometry":{"type":"Point","coordinates":[-87.2112,30.4044]},
- "properties":{"water_level":true,"met":true}}
+ "properties":{"noaa_coops.water_level":true,"noaa_coops.met":true}}
 ```
 
 There is one style layer per visual kind. Its `FilterParameter` is built from the enabled
-types, for example `["any", ["==", ["get", "water_level"], true], ["==", ["get", "met"], true]]`.
+types, for example
+`["any", ["==", ["get", "noaa_coops.water_level"], true], ["==", ["get", "noaa_coops.met"], true]]`
+(`get` takes the name whole: the `.` is not a path).
 When every type of a layer is off, its `visibility` is `none`.
 
 Why one source per provider rather than one per type:
@@ -1711,12 +1723,26 @@ MapLibre reads CSS colors, and QML's `#AARRGGBB` is read differently, so the glu
   `GlyphSprite` draws the sprites (§5.5). Which part of a marker's look is `view`'s, the
   glue's and the QML's is written in `station_style.hpp`; the source → color and icon
   table is `Tokens.sourceStyles` in the Design module (G13), which `StationMapStyle.qml`
-  reads through `StationStyle.sourceToken`. `StationMapStyle.qml` is the
-  `MapLibre.style` of the `MapView`: the three `SourceParameter`s bound to `StationLayers`'
-  GeoJSON (an empty FeatureCollection until a layer is installed, because the plugin never
-  re-adds a layer whose source was missing), the images, the layers in the order above and
-  their filters. The plugin re-applies all of them, in that order, whenever the basemap's
-  style loads.
+  reads by each source's token. `StationMapStyle.qml` is the
+  `MapLibre.style` of the `MapView`: a `SourceParameter` per catalog provider bound to its
+  `StationLayers.source(token).geoJson` (an empty FeatureCollection until a layer is installed,
+  because the plugin never re-adds a layer whose source was missing), the images, the
+  layers in the order above and their filters. The plugin re-applies all of them, in that
+  order, whenever the basemap's style loads.
+- **From the tables (decision 105).** The QML names no provider and no layer:
+  `build()` makes every parameter once the `Style` is complete, in the plugin's order,
+  from two lists of values: `StationStyle.sources` (a `mapSource` per `view::network_table`
+  row: one source, and a glyph sprite and image where the provider has a glyph) and
+  `StationStyle.layersBottomUp` (a `mapLayer` per `catalog_layer_table` row: a circle
+  layer, and a glyph layer over a gauge, with the layer's filter, layout and paint). QML
+  passes no row number back to C++; a layer names its source by value, and
+  `StationLayers.source` and `Tokens.sourceStyles` are looked up by the provider's token.
+  The
+  style ids are derived, not written: a source and a sprite are the provider's token
+  (`noaa_coops`, `usgs`, `ndbc`), an image `glyph-<token>`, a circle layer
+  `<token>-<marker kind>` (`noaa_coops-gauge`, `noaa_coops-prediction`) and its glyph layer
+  that plus `-glyph`. A layer's source is its table row's provider, the one pick reads the
+  payload of, so drawing and picking cannot disagree (§11 item 5).
 - **Markers** (the approved mockup, A2): a circle whose `circle-radius` plus its stroke is
   `view`'s radius, so picking (§5.3) sees what is drawn. Radius and stroke are both linear
   between the radius table's stops, so their sum is `view`'s radius at every zoom. The
@@ -3134,6 +3160,8 @@ Follow-ups from G7b's review, no decision needed:
 5. **Layer → provider written twice.** Picking maps a catalog layer to its provider's
    payload in `map_pointer.cpp` (`payload_of`), drawing through `style_ids(layer).source`.
    Add the provider to `CatalogLayerInfo` and derive both, so they cannot disagree.
+   *Done:* `CatalogLayerInfo::source` (G13) feeds pick, and `style_ids(layer)` derives the
+   source id from it (decision 105 cleanup, §5.2 "From the tables").
 6. **A second GeoJSON writer.** `StationMark::of` formats the ring's one-point source by
    hand beside `io/geojson.hpp`; build it through `io` instead.
 7. **Names and a writable value.** `MapPointer::hovered()` and `MapMarks::hovered` differ
@@ -3204,6 +3232,24 @@ Follow-ups from G11's review, no decision needed:
     plain strings that must already be folded (`app::fold_for_search`); an unfolded query
     matches nothing. A `FoldedText` type made only by the fold would make the contract a
     type.
+
+From the decision 105 cleanup (2026-12-21), no decision needed:
+
+20. **What a new network still edits outside its tables.** The provider lists are written
+    once (`io::CatalogProviders`, `providers::DataProviders`) and the map style, the Data tab,
+    search and the selection's fetch are made from them and from the table rows
+    (`view::network_table`, `catalog_layer_table`, `station_type_views`,
+    `Tokens.sourceStyles`). The rest is the checklist in `adding-a-network.md`, each line
+    marked compile-checked, test-checked or unchecked. What stays as it is, and why:
+    - **Explicit instantiations** stay one line per provider. An explicit instantiation
+      cannot be written over a type list; a macro over the list could, at the cost of a
+      macro, or the definitions could move to the headers, at the cost of their includes.
+    - **The provider's own query and display** stay written per provider: making them open
+      would need a per-provider plug-in interface (a query model, menus and a display
+      adapter per provider), a redesign of the Query tab beyond this cleanup.
+    - **Sprite names.** The CO-OPS glyph's sprite stem is now its token, `noaa_coops`; the
+      four `coops-*` sprites an older build wrote stay in the sprite directory (each under
+      1 KB), as no stem cleans another's.
 
 ---
 

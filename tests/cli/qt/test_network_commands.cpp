@@ -580,7 +580,8 @@ TEST_CASE("stations list and show", "[cli][qt][stations]") {
   CHECK(list.code == 0);
   CHECK(list.out ==
         "id,name,latitude,longitude,types\n"
-        "8729840,Pensacola,30.404400,-87.211200,\"water_level,met\"\n");
+        "8729840,Pensacola,30.404400,-87.211200,"
+        "\"noaa_coops.water_level,noaa_coops.met\"\n");
   // --type keeps the stations of any of the types; none is exit 3.
   const auto predictions = QtCli{never, dir.path()}.run(
       {"stations", "list", "--provider", "coops", "--catalog", coops_catalog(),
@@ -588,8 +589,9 @@ TEST_CASE("stations list and show", "[cli][qt][stations]") {
   CHECK(predictions.code == 0);
   CHECK(predictions.out ==
         "id,name,latitude,longitude,types\n"
-        "1612340,HONOLULU,21.303333,-157.864528,predictions\n"
-        "8769858,East Sabine Lake,29.812700,-93.862100,predictions\n");
+        "1612340,HONOLULU,21.303333,-157.864528,noaa_coops.predictions\n"
+        "8769858,East Sabine Lake,29.812700,-93.862100,"
+        "noaa_coops.predictions\n");
   const auto none = QtCli{never, dir.path()}.run(
       {"stations", "list", "--provider", "coops", "--catalog", coops_catalog(),
        "--bbox", "-90,25,-80,31", "--type", "air_gap"});
@@ -603,7 +605,7 @@ TEST_CASE("stations list and show", "[cli][qt][stations]") {
   CHECK(ruled_out.out.empty());
   CHECK(ruled_out.err ==
         "metocean-data: warning: no station selected is of --type "
-        "air_gap,predictions\n");
+        "noaa_coops.air_gap,noaa_coops.predictions\n");
   const auto show = QtCli{never, dir.path()}.run(
       {"stations", "show", "--provider", "coops", "--catalog", coops_catalog(),
        "--station", "8729840"});

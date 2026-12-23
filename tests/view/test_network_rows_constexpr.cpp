@@ -4,10 +4,12 @@
 // The Data tab's network rows and their switches
 // (mov/view/network_rows.hpp).
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <string_view>
 
 #include "mov/core/provider/station_type.hpp"
@@ -22,20 +24,16 @@ namespace view = mov::view;
 using ST = core::StationType;
 using DS = core::DataSource;
 
-/// The provider's place in network_table.
-constexpr std::size_t index_of(DS s) {
-  std::size_t i = 0;
-  while (view::network_table[i].source != s) {
-    ++i;
-  }
-  return i;
+/// The provider's network.
+constexpr view::Network network(DS s) {
+  return *std::ranges::find(view::every_network, s, &view::Network::source);
 }
 
 constexpr view::NetworkRow provider(DS s) {
-  return {.network = index_of(s), .type = std::nullopt};
+  return {.network = network(s), .type = std::nullopt};
 }
 constexpr view::NetworkRow type(DS s, ST t) {
-  return {.network = index_of(s), .type = t};
+  return {.network = network(s), .type = t};
 }
 
 /// The catalog providers' sources, in for_each_catalog_provider's order.
@@ -66,14 +64,34 @@ TEST_CASE("each provider's row, then its types' rows", "[view][network]") {
 }
 
 TEST_CASE("the catalog providers' places in network_table", "[view][network]") {
-  STATIC_REQUIRE(view::network_of<core::provider::Coops> == 0);
-  STATIC_REQUIRE(view::network_of<core::provider::Usgs> == 1);
-  STATIC_REQUIRE(view::network_of<core::provider::Ndbc> == 2);
+  STATIC_REQUIRE(view::network_of<core::provider::Coops>.index() == 0);
+  STATIC_REQUIRE(view::network_of<core::provider::Usgs>.index() == 1);
+  STATIC_REQUIRE(view::network_of<core::provider::Ndbc>.index() == 2);
+  STATIC_REQUIRE(view::network_of<core::provider::Usgs>.source() == DS::usgs);
+  STATIC_REQUIRE(view::every_network.size() == view::network_table.size());
+  STATIC_REQUIRE(view::every_network[2] ==
+                 view::network_of<core::provider::Ndbc>);
   STATIC_REQUIRE(visit_order() ==
                  std::array<DS, 3>{DS::noaa_coops, DS::usgs, DS::ndbc});
   STATIC_REQUIRE(view::network_label<core::provider::Usgs> == "USGS");
   STATIC_REQUIRE(provider(DS::usgs).source() == DS::usgs);
   STATIC_REQUIRE(type(DS::ndbc, ST::ndbc_buoy).source() == DS::ndbc);
+  STATIC_REQUIRE(view::network_index(DS::ndbc) ==
+                 view::network_of<core::provider::Ndbc>);
+  STATIC_REQUIRE(not view::network_index(DS::user).has_value());
+  STATIC_REQUIRE(not view::network_index(DS::harmonics).has_value());
+}
+
+TEST_CASE("every type is shown at the start but the prediction-only stations",
+          "[view][network]") {
+  STATIC_REQUIRE(not view::shown_by_default(ST::coops_predictions));
+  STATIC_REQUIRE(view::shown_by_default(ST::coops_water_level));
+  STATIC_REQUIRE(view::shown_by_default(ST::ndbc_fixed));
+  STATIC_REQUIRE(view::default_shown_types ==
+                 core::TypeSet{ST::coops_water_level, ST::coops_met,
+                               ST::coops_air_gap, ST::usgs_stream,
+                               ST::ndbc_buoy, ST::ndbc_fixed});
+  STATIC_REQUIRE(view::view_of(ST::usgs_stream).type == ST::usgs_stream);
 }
 
 TEST_CASE("the rows' labels", "[view][network]") {
@@ -138,4 +156,20 @@ TEST_CASE("a switch turns its type, or its provider's types, on or off",
   STATIC_REQUIRE(view::with_types(shown, view::types_of(DS::ndbc), false) ==
                  core::TypeSet{ST::coops_water_level, ST::coops_met,
                                ST::coops_air_gap, ST::usgs_stream});
+}
+
+TEST_CASE("one value per network, indexed by network only", "[view][network]") {
+  STATIC_REQUIRE([] {
+    view::PerNetwork<int> counts;
+    counts[view::network_of<core::provider::Usgs>] = 7;
+    return counts[view::network_of<core::provider::Usgs>] == 7 and
+           counts[view::network_of<core::provider::Coops>] == 0;
+  }());
+  // Each made from its network.
+  constexpr view::PerNetwork<DS> sources{
+      [](view::Network n) { return n.source(); }};
+  STATIC_REQUIRE(sources[view::network_of<core::provider::Ndbc>] == DS::ndbc);
+  STATIC_REQUIRE(std::ranges::equal(
+      sources,
+      view::network_table | std::views::transform(&view::NetworkInfo::source)));
 }

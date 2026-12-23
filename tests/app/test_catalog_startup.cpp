@@ -189,7 +189,7 @@ TEST_CASE("startup offline: the snapshots' layers, then silent refreshes",
   REQUIRE(rig.layers.layer<Usgs>() != nullptr);
   REQUIRE(rig.layers.layer<Ndbc>() != nullptr);
   CHECK(rig.layers.layer<Usgs>()->payload.size() > 10'000);
-  CHECK(not rig.layers.usgsGeoJson().isEmpty());
+  CHECK(not rig.layers.source<Usgs>().geoJson().isEmpty());
   const auto usgs_before = rig.layers.layer<Usgs>();
 
   // The step ends with no key; every catalog is stale, so three background

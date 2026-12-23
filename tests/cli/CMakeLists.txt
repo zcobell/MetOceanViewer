@@ -213,8 +213,8 @@ if(MOV_ENABLE_QT)
     )
     # stations list over the CO-OPS golden catalog, in each format: every
     # type (prediction-only stations included; the JSON is the catalog
-    # itself), one type, and several (decision 70). Goldens in
-    # tests/fixtures/cli/stations/.
+    # itself), one type, and several, by token and by name (decisions 70,
+    # 116). Goldens in tests/fixtures/cli/stations/.
     set(coops_golden "${cli_fixtures}/io/station_catalog/coops_lists.json")
     foreach(format text csv json)
         if(format STREQUAL "json")
@@ -239,7 +239,17 @@ if(MOV_ENABLE_QT)
         mov_add_cli_test(
             stations_list_air_gap_met_${format}
             CODE 0
-            ARGS stations list --provider coops --catalog "${coops_golden}" --type air_gap,met --format ${format}
+            ARGS
+                stations
+                list
+                --provider
+                coops
+                --catalog
+                "${coops_golden}"
+                --type
+                noaa_coops.air_gap,met
+                --format
+                ${format}
             STDOUT_FILE "${cli_fixtures}/cli/stations/coops_air_gap_met.${format}"
             STDERR_EMPTY
         )
@@ -254,9 +264,9 @@ if(MOV_ENABLE_QT)
     mov_add_cli_test(
         stations_list_other_provider_type
         CODE 2
-        ARGS stations list --provider coops --type water_level,buoy
+        ARGS stations list --provider coops --type water_level,ndbc.buoy
         STDERR_REGEX
-            "invalid value 'buoy' for --type: an ndbc type; coops types: water_level, met, air_gap, predictions"
+            "invalid value 'ndbc\\.buoy' for --type: an ndbc type; coops types: water_level, met, air_gap, predictions"
     )
     # The proj.db a package ships beside the program (decision 48): found
     # without MOV_PROJ_DATA, and used exactly, so an empty one is an error

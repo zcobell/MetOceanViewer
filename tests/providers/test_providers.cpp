@@ -12,7 +12,10 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <functional>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -20,6 +23,7 @@
 #include "mov/core/daily_series.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/timeseries.hpp"
@@ -46,7 +50,55 @@ cc::Request water_level(cc::LevelKind kind, core::TimeRange range) {
           .product = cc::WaterLevel{.kind = kind, .datum = cc::Datum::msl}};
 }
 
+/// Whether a data provider serves requests of type R.
+template <class R>
+concept has_provider = requires { typename ProviderFor<R>; };
+
 }  // namespace
+
+TEST_CASE("each request has one data provider, in DataProviders' order",
+          "[providers]") {
+  STATIC_REQUIRE(
+      std::is_same_v<ProviderFor<mov::core::coops::Request>, CoopsProvider>);
+  STATIC_REQUIRE(
+      std::is_same_v<ProviderFor<mov::core::usgs::Request>, UsgsProvider>);
+  STATIC_REQUIRE(
+      std::is_same_v<ProviderFor<mov::core::ndbc::StdMet>, NdbcProvider>);
+  STATIC_REQUIRE(
+      std::is_same_v<DataProviderRefs,
+                     std::tuple<std::reference_wrapper<CoopsProvider>,
+                                std::reference_wrapper<UsgsProvider>,
+                                std::reference_wrapper<NdbcProvider>>>);
+  // Only a request of a data provider has one.
+  STATIC_REQUIRE_FALSE(has_provider<int>);
+  STATIC_REQUIRE_FALSE(has_provider<mov::core::ProviderRequest>);
+  STATIC_REQUIRE(has_provider<mov::core::ndbc::StdMet>);
+
+  // Nothing is fetched: the network is never asked.
+  auto fake = fake_network({});
+  CoopsProvider coops{*fake.network};
+  UsgsProvider usgs{*fake.network};
+  NdbcProvider ndbc{*fake.network};
+  const DataProviderRefs refs{coops, usgs, ndbc};
+  const mov::core::ProviderRequest request = core::ndbc::StdMet{
+      .station = station<core::provider::Ndbc>("41002"),
+      .range = span(at(2026y / 9 / 30, 22h), at(2026y / 10 / 1, 2h))};
+  const bool to_ndbc = std::visit(
+      [&](const auto& r) {
+        return static_cast<const void*>(&provider_for(refs, r)) == &ndbc;
+      },
+      request);
+  CHECK(to_ndbc);
+
+  // Assigning the references rebinds them: the providers are untouched.
+  CoopsProvider other_coops{*fake.network};
+  UsgsProvider other_usgs{*fake.network};
+  NdbcProvider other_ndbc{*fake.network};
+  DataProviderRefs rebound = refs;
+  rebound = DataProviderRefs{other_coops, other_usgs, other_ndbc};
+  CHECK(&provider<CoopsProvider>(rebound) == &other_coops);
+  CHECK(&provider<NdbcProvider>(refs) == &ndbc);
+}
 
 TEST_CASE("CO-OPS: a water level from a recorded exchange",
           "[providers][coops][cassette]") {

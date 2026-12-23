@@ -4,10 +4,13 @@
 // The station-layer table (mov/view/station_layer.hpp): the draw order of
 // docs/gui-design.md section 5.2, read from the top.
 
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/station_layer.hpp"
 
 namespace {
@@ -53,4 +56,24 @@ TEST_CASE("each catalog layer draws its types with its marker",
   STATIC_REQUIRE(view::info(CatalogLayer::ndbc).types ==
                  core::TypeSet{ST::ndbc_buoy, ST::ndbc_fixed});
   STATIC_REQUIRE(view::info(CatalogLayer::ndbc).layer == CatalogLayer::ndbc);
+}
+
+TEST_CASE("every catalog layer has its row, and a network to draw from",
+          "[view][layers]") {
+  // The list is the table's; is_last guards it against a new enumerator.
+  STATIC_REQUIRE(view::every_catalog_layer ==
+                 std::array{CatalogLayer::coops_gauges, CatalogLayer::ndbc,
+                            CatalogLayer::usgs,
+                            CatalogLayer::coops_predictions});
+  STATIC_REQUIRE(view::is_last(CatalogLayer::coops_predictions));
+  STATIC_REQUIRE_FALSE(view::is_last(CatalogLayer::coops_gauges));
+  // CO-OPS's gauges and predictions draw from one network.
+  STATIC_REQUIRE(view::layer_network(CatalogLayer::coops_gauges) ==
+                 view::network_of<core::provider::Coops>);
+  STATIC_REQUIRE(view::layer_network(CatalogLayer::coops_predictions) ==
+                 view::network_of<core::provider::Coops>);
+  STATIC_REQUIRE(view::layer_network(CatalogLayer::usgs) ==
+                 view::network_of<core::provider::Usgs>);
+  STATIC_REQUIRE(view::layer_network(CatalogLayer::ndbc) ==
+                 view::network_of<core::provider::Ndbc>);
 }

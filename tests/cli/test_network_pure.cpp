@@ -535,16 +535,24 @@ TEST_CASE("format_station_list: text, CSV and a catalog", "[cli][stations]") {
   REQUIRE(csv.has_value());
   CHECK(*csv ==
         "id,name,latitude,longitude,types\n"
-        "8729840,Pensacola,30.404400,-87.211200,\"water_level,met\"\n"
-        "8769858,East Sabine Lake,29.812700,-93.862100,predictions\n"
-        "8771972,San Luis Pass,29.095000,-95.113300,\"water_level,met\"\n");
+        "8729840,Pensacola,30.404400,-87.211200,"
+        "\"noaa_coops.water_level,noaa_coops.met\"\n"
+        "8769858,East Sabine Lake,29.812700,-93.862100,noaa_coops.predictions\n"
+        "8771972,San Luis Pass,29.095000,-95.113300,"
+        "\"noaa_coops.water_level,noaa_coops.met\"\n");
   const auto text = cli::format_station_list<Coops>(coops.header(), entries,
                                                     cli::ListFormat::text);
   REQUIRE(text.has_value());
   CHECK(*text ==
-        "8729840    30.40440    -87.21120  water_level,met  Pensacola\n"
-        "8769858    29.81270    -93.86210  predictions      East Sabine Lake\n"
-        "8771972    29.09500    -95.11330  water_level,met  San Luis Pass\n");
+        "8729840    30.40440    -87.21120  "
+        "noaa_coops.water_level,noaa_coops.met  "
+        "Pensacola\n"
+        "8769858    29.81270    -93.86210  noaa_coops.predictions              "
+        "   "
+        "East Sabine Lake\n"
+        "8771972    29.09500    -95.11330  "
+        "noaa_coops.water_level,noaa_coops.met  "
+        "San Luis Pass\n");
   const auto json = cli::format_station_list<Coops>(coops.header(), entries,
                                                     cli::ListFormat::json);
   REQUIRE(json.has_value());
@@ -558,14 +566,17 @@ TEST_CASE("types_text: a station's type tokens, by provider",
           "[cli][stations]") {
   const auto coops = catalog<Coops>("io/station_catalog/coops_lists.json");
   CHECK(cli::types_text(*coops.find(id<Coops>("8729840"))) ==
-        "water_level,met");
-  CHECK(cli::types_text(*coops.find(id<Coops>("8517986"))) == "air_gap");
-  CHECK(cli::types_text(*coops.find(id<Coops>("8769858"))) == "predictions");
+        "noaa_coops.water_level,noaa_coops.met");
+  CHECK(cli::types_text(*coops.find(id<Coops>("8517986"))) ==
+        "noaa_coops.air_gap");
+  CHECK(cli::types_text(*coops.find(id<Coops>("8769858"))) ==
+        "noaa_coops.predictions");
   const auto ndbc = catalog<Ndbc>("io/station_catalog/ndbc.json");
-  CHECK(cli::types_text(*ndbc.find(id<Ndbc>("41001"))) == "buoy");
-  CHECK(cli::types_text(*ndbc.find(id<Ndbc>("BURL1"))) == "fixed");
+  CHECK(cli::types_text(*ndbc.find(id<Ndbc>("41001"))) == "ndbc.buoy");
+  CHECK(cli::types_text(*ndbc.find(id<Ndbc>("BURL1"))) == "ndbc.fixed");
   const auto usgs = catalog<Usgs>("io/station_catalog/usgs.json");
-  CHECK(cli::types_text(*usgs.find(id<Usgs>("USGS-07010000"))) == "stream");
+  CHECK(cli::types_text(*usgs.find(id<Usgs>("USGS-07010000"))) ==
+        "usgs.stream");
 }
 
 TEST_CASE("has_any_type: a station of any of the types", "[cli][stations]") {
@@ -622,6 +633,8 @@ TEST_CASE("format_station_show: a prediction-only station's datums",
 }
 
 TEST_CASE("stations --help names every station type", "[cli][stations]") {
+  // Under each provider by name: `--type` takes the name or the whole token
+  // (decision 116).
   const auto help = mov::test::CliHarness{}.run({"stations", "--help"});
   REQUIRE(help.code == 0);
   // The --type paragraph, as words.
@@ -640,7 +653,7 @@ TEST_CASE("stations --help names every station type", "[cli][stations]") {
     words.emplace(word.begin(), word.end());
   }
   for (const core::StationTypeInfo& type : core::station_type_table) {
-    CHECK(words.contains(type.token));
+    CHECK(words.contains(core::name_of(type.type)));
   }
 }
 
@@ -652,7 +665,8 @@ TEST_CASE("format_station_show: what a station offers", "[cli][stations]") {
                                                     cli::ListFormat::text);
   REQUIRE(text.has_value());
   CHECK(text->find("station:  8729840\n") != std::string::npos);
-  CHECK(text->find("types:    water_level,met\n") != std::string::npos);
+  CHECK(text->find("types:    noaa_coops.water_level,noaa_coops.met\n") !=
+        std::string::npos);
   CHECK(text->find("water_level") != std::string::npos);
   CHECK(text->find("wind_speed") != std::string::npos);
   CHECK(text->find("datums:   stnd mhhw mhw mtl msl mlw mllw navd88\n") !=

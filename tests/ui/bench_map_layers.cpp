@@ -60,6 +60,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
+#include <cstddef>
 #include <format>
 #include <iostream>
 #include <memory>
@@ -85,6 +86,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/ui/map/station_style.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/station_layer.hpp"
 #include "timed_application.hpp"
 
@@ -184,15 +186,18 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
 
   // ---- install ---------------------------------------------------------
   std::vector<std::pair<std::string, qint64>> installs;
-  QObject::connect(&layers, &mov::app::StationLayers::coopsInstalled, &layers,
-                   [&] { installs.emplace_back("coops", log.now()); });
-  QObject::connect(&layers, &mov::app::StationLayers::usgsInstalled, &layers,
-                   [&] { installs.emplace_back("usgs", log.now()); });
-  QObject::connect(&layers, &mov::app::StationLayers::ndbcInstalled, &layers,
-                   [&] { installs.emplace_back("ndbc", log.now()); });
+  for (const mov::view::NetworkInfo& row : mov::view::network_table) {
+    const std::string token{mov::core::to_token(row.source)};
+    const mov::app::LayerSource* const source =
+        layers.source(QString::fromStdString(token));
+    QObject::connect(
+        source, &mov::app::LayerSource::geoJsonChanged, &layers,
+        [&installs, &log, token] { installs.emplace_back(token, log.now()); });
+  }
   const qint64 install_start = log.mark();
   root.start_catalogs_when_shown(window);
-  REQUIRE(mov::test::drive_until([&] { return installs.size() == 3; }, 60s));
+  REQUIRE(mov::test::drive_until(
+      [&] { return installs.size() == mov::view::network_table.size(); }, 60s));
   idle(1500ms);
   log.report("install", install_start, log.now());
   for (const auto& [provider, at] : installs) {
@@ -228,12 +233,18 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
     std::vector<QObject*> found;
     for (const mov::view::CatalogLayer layer : of) {
       const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);
-      const std::string_view id = glyph ? ids.glyph : ids.circle;
-      if (id.empty()) {
+      if (glyph and not ids.glyph) {
         continue;
       }
-      auto* const object = window.findChild<QObject*>(
-          QString::fromUtf8(id.data(), static_cast<qsizetype>(id.size())));
+      const std::string id =
+          glyph ? ids.glyph
+                      .transform([](const mov::ui::GlyphLayerIds& g) {
+                        return g.layer;
+                      })
+                      .value_or(std::string{})
+                : ids.circle;
+      auto* const object =
+          window.findChild<QObject*>(QString::fromStdString(id));
       REQUIRE(object != nullptr);
       found.push_back(object);
     }
@@ -386,7 +397,8 @@ TEST_CASE("the station layers' cost to the GUI thread and MapLibre",
         "\"median_ms\":{:.2f},\"max_ms\":{:.2f}}}\n",
         provider, geojson.size(), bytes, took[took.size() / 2], took.back());
   };
-  transcode("coops", layers.coopsGeoJson());
-  transcode("usgs", layers.usgsGeoJson());
-  transcode("ndbc", layers.ndbcGeoJson());
+  for (const mov::view::NetworkInfo& row : mov::view::network_table) {
+    const std::string token{mov::core::to_token(row.source)};
+    transcode(token, layers.source(QString::fromStdString(token))->geoJson());
+  }
 }
