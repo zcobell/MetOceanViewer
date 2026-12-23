@@ -942,8 +942,8 @@ style A). The mockups are not in the repository.
      every loop over the catalog providers derive from the first, `RawSeries` and the fetch's
      provider references from the second. What a new network still edits, besides its own
      provider code and the table rows (`network_table`, `catalog_layer_table`,
-     `station_type_views`, `Tokens.sourceStyles`, core's type and source tables), is listed
-     in gui-design §11 item 20.
+     `station_type_views`, `Tokens.sourceStyles`, core's type and source tables), is the
+     checklist in `docs/adding-a-network.md`.
      Some networks are worldwide and use other datums, units and time zones, keep only weeks of
      real-time history, need per-user keys, or overlap existing networks (NWPS and USGS);
      provider-neutral types should not assume otherwise.
@@ -983,6 +983,23 @@ style A). The mockups are not in the repository.
      all button head the list. Projects moves above Observation networks. The design is
      mockup option A of the G17 design note (outside the repository, decision 79);
      `docs/gui-design.md` §6.6 states it.
+115. **A new provider is a minor file-format change (decided 2026-12-22).** Adding a network
+     to the station catalog, series JSON or station netCDF bumps the format's minor, not its
+     major, so no network needs a format 2.0 or a migration. A reader skips what it does not
+     know instead of failing: a station netCDF `station_provider` token leaves that station
+     without a source (`unknown_provider` warning); in a newer-minor catalog an unknown
+     provider's block is ignored and counted; a catalog file of an unknown network is the
+     named FormatError `unknown_provider` (the app never opens one: it opens each network's
+     catalog by its own name); series JSON consumers read an unknown `provider` as absent.
+     Station-catalog §9, series-JSON §7, station-netCDF §13.
+116. **Station-type tokens are network-qualified (decided 2026-12-22).** A type's token is
+     its network's token, `.`, and its name: `noaa_coops.water_level`, `noaa_coops.met`,
+     `noaa_coops.air_gap`, `noaa_coops.predictions`, `usgs.stream`, `ndbc.buoy`,
+     `ndbc.fixed`, so two networks may each have a `water_level`. The tokens are the map's
+     GeoJSON property names, `StationLayers.shownTypes` and what session files will store.
+     The CLI's `--type` takes a token or, for the provider given, a bare name. No settings
+     key stored the old tokens, so nothing is migrated. Core-design §2 (station types),
+     gui-design §5.2, CLI §4.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

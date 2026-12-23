@@ -1,10 +1,10 @@
 id,name,latitude,longitude,types
-1611400,Nawiliwili,21.954400,-159.356100,"water_level,met"
-1617433,Kawaihae,20.036600,-155.829400,"water_level,met"
-8419870,Seavey Island,43.079723,-70.741110,"water_level,met"
-8517986,Verrazano-Narrows Air Gap,40.606224,-74.044830,air_gap
-8575437,Chesapeake Bay Bridge Visibility,38.994804,-76.388110,met
-8729840,Pensacola,30.404400,-87.211200,"water_level,met"
-8771972,San Luis Pass,29.095000,-95.113300,"water_level,met"
-8775302,Texas State Aquarium Visibility,27.812500,-97.388610,met
-9063020,Buffalo,42.877445,-78.890470,"water_level,met"
+1611400,Nawiliwili,21.954400,-159.356100,"noaa_coops.water_level,noaa_coops.met"
+1617433,Kawaihae,20.036600,-155.829400,"noaa_coops.water_level,noaa_coops.met"
+8419870,Seavey Island,43.079723,-70.741110,"noaa_coops.water_level,noaa_coops.met"
+8517986,Verrazano-Narrows Air Gap,40.606224,-74.044830,noaa_coops.air_gap
+8575437,Chesapeake Bay Bridge Visibility,38.994804,-76.388110,noaa_coops.met
+8729840,Pensacola,30.404400,-87.211200,"noaa_coops.water_level,noaa_coops.met"
+8771972,San Luis Pass,29.095000,-95.113300,"noaa_coops.water_level,noaa_coops.met"
+8775302,Texas State Aquarium Visibility,27.812500,-97.388610,noaa_coops.met
+9063020,Buffalo,42.877445,-78.890470,"noaa_coops.water_level,noaa_coops.met"

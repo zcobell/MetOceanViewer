@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -46,10 +47,12 @@ std::optional<SavedStation> parse_saved_station(std::string_view text) {
   const std::string_view id = text.substr(colon + 1);
   // A source of no catalog provider names no saved station.
   std::optional<SavedStation> found;
-  core::for_each_type(io::CatalogProviders{}, [&]<class P>() {
-    if (P::source == *source) {
-      found = saved<P>(id);
+  std::ignore = core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
+    if (P::source != *source) {
+      return false;
     }
+    found = saved<P>(id);
+    return true;
   });
   return found;
 }

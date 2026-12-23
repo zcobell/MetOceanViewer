@@ -18,12 +18,12 @@ import MetOceanViewer.Design
 //
 // The catalog's parameters are made from view's tables, not written here
 // (decision 105): a source, and a glyph sprite and image where the
-// provider has a glyph, per catalog provider (StationStyle.sourceCount,
-// StationLayers.source(n)); a circle layer, and a glyph layer over a
-// gauge, per row of the layer table (StationStyle.layersBottomUp). A
-// provider's color and glyph are its row of Tokens.sourceStyles
-// (StationStyle.sourceToken). So a new provider is table rows, and this
-// file does not change.
+// provider has a glyph, per catalog provider (StationStyle.sources, each
+// a mapSource whose token names its StationLayers.source); a circle
+// layer, and a glyph layer over a gauge, per row of the layer table
+// (StationStyle.layersBottomUp, each a mapLayer with its expressions). A
+// provider's color and glyph are its row of Tokens.sourceStyles, by its
+// token. So a new provider is table rows, and this file does not change.
 //
 // Set as the MapView's `MapLibre.style`. The plugin applies parameters in
 // the order they are added and again, in that order, every time the
@@ -69,10 +69,10 @@ Style {
     function features(geojson: string): string {
         return geojson.length > 0 ? geojson : root.emptyFeatures;
     }
-    // The style of the catalog provider at `network`: its row of
+    // The style of the catalog provider whose token is `token`: its row of
     // Tokens.sourceStyles.
-    function sourceStyle(network: int): var {
-        return Tokens.sourceStyle(expressions.sourceToken(network), 0);
+    function sourceStyle(token: string): var {
+        return Tokens.sourceStyle(token, 0);
     }
 
     StationStyle {
@@ -136,14 +136,15 @@ Style {
     }
 
     function build(): void {
+        const sources = expressions.sources;
         const layers = expressions.layersBottomUp;
 
         // ---- sources ----------------------------------------------------
-        for (let n = 0; n < expressions.sourceCount; ++n) {
-            const source = root.stationLayers.source(n);
+        for (const source of sources) {
+            const layerSource = root.stationLayers.source(source.token);
             root.add(geoJsonSource, {
-                styleId: expressions.sourceId(n),
-                data: Qt.binding(() => root.features(source.geoJson))
+                styleId: source.sourceId,
+                data: Qt.binding(() => root.features(layerSource.geoJson))
             });
         }
         root.add(geoJsonSource, {
@@ -160,46 +161,43 @@ Style {
         });
 
         // ---- glyph sprites and their images -----------------------------
-        // A provider's sprite: its name, the theme's colour on its marker,
-        // the screen's ratio. Parented to the style, which keeps it.
-        const sprites = [];
-        for (let n = 0; n < expressions.sourceCount; ++n) {
-            const name = expressions.glyphName(n);
-            if (name === "") {
-                sprites.push(null);
+        // A provider's sprite, by its token: its name, the theme's colour on
+        // its marker, the screen's ratio. Parented to the style, which keeps
+        // it.
+        const sprites = {};
+        for (const source of sources) {
+            if (!source.hasGlyph)
                 continue;
-            }
-            const network = n;
+            const token = source.token;
             const sprite = glyphSprite.createObject(root, {
-                name: name,
-                glyph: Qt.binding(() => root.sourceStyle(network).glyph)
+                name: source.glyphName,
+                glyph: Qt.binding(() => root.sourceStyle(token).glyph)
             }) as GlyphSprite;
-            sprites.push(sprite);
+            sprites[token] = sprite;
             root.add(image, {
-                styleId: expressions.glyphImage(n),
+                styleId: source.glyphImage,
                 source: Qt.binding(() => sprite.path)
             });
         }
 
         // ---- layers, bottom to top ---------------------------------------
         for (const layer of layers) {
-            const network = expressions.layerSource(layer);
+            const token = layer.source.token;
             root.add(circleLayer, {
-                objectName: expressions.layerId(layer),
-                styleId: expressions.layerId(layer),
-                source: expressions.sourceId(network),
-                layout: Qt.binding(() => expressions.circleLayout(layer, root.shown)),
-                paint: Qt.binding(() => expressions.circlePaint(layer, root.sourceStyle(network).color, Tokens.markerStroke))
+                objectName: layer.layerId,
+                styleId: layer.layerId,
+                source: layer.source.sourceId,
+                layout: Qt.binding(() => layer.circleLayout(root.shown)),
+                paint: Qt.binding(() => layer.circlePaint(root.sourceStyle(token).color, Tokens.markerStroke))
             });
-            const glyphId = expressions.glyphLayerId(layer);
-            if (glyphId === "")
+            if (!layer.hasGlyph)
                 continue;
-            const sprite = sprites[network];
+            const sprite = sprites[token] as GlyphSprite;
             root.add(glyphLayer, {
-                objectName: glyphId,
-                styleId: glyphId,
-                source: expressions.sourceId(network),
-                layout: Qt.binding(() => expressions.glyphLayout(layer, root.shown, sprite.pathDevicePixelRatio)),
+                objectName: layer.glyphLayerId,
+                styleId: layer.glyphLayerId,
+                source: layer.source.sourceId,
+                layout: Qt.binding(() => layer.glyphLayout(root.shown, sprite.pathDevicePixelRatio)),
                 paint: expressions.glyphPaint()
             });
         }
@@ -230,15 +228,14 @@ Style {
             expression: Qt.binding(() => expressions.projectFilter(root.projectLayers.mapLayers))
         });
         for (const layer of layers) {
-            const filter = () => expressions.filter(layer, root.shown);
+            const filter = () => layer.filter(root.shown);
             root.add(layerFilter, {
-                styleId: expressions.layerId(layer),
+                styleId: layer.layerId,
                 expression: Qt.binding(filter)
             });
-            const glyphId = expressions.glyphLayerId(layer);
-            if (glyphId !== "") {
+            if (layer.hasGlyph) {
                 root.add(layerFilter, {
-                    styleId: glyphId,
+                    styleId: layer.glyphLayerId,
                     expression: Qt.binding(filter)
                 });
             }

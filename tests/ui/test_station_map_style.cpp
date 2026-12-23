@@ -41,6 +41,7 @@
 #include "mov/test/catalogs.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/map/station_style.hpp"
@@ -77,9 +78,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       mov::providers::NetworkOptions{},
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::CatalogStore catalogs{network, dir / "stations"};
-  mov::providers::CoopsProvider coops{network};
-  mov::providers::UsgsProvider usgs{network};
-  mov::providers::NdbcProvider ndbc{network};
+  mov::test::providers::DataProviderSet providers{network};
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
@@ -96,7 +95,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .map_cache_dir = map_cache_dir,
                             .tile_cache_clearer = clearer,
                             .network = network,
-                            .providers = {coops, usgs, ndbc},
+                            .providers = providers.refs(),
                             .usgs_key_step = mov::app::no_usgs_key,
                             .update_check = update_check,
                             .secrets = secrets,
@@ -146,8 +145,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   for (const mov::view::NetworkInfo& row : mov::view::network_table) {
     const mov::ui::SourceStyleIds ids = mov::ui::style_ids(row.source);
     expected_sources.push_back({.id = ids.source, .type = "geojson"});
-    if (not ids.glyph_image.empty()) {
-      expected_images.push_back(ids.glyph_image);
+    if (ids.glyph) {
+      expected_images.push_back(ids.glyph->image);
     }
   }
   expected_sources.push_back(
@@ -173,9 +172,9 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
     const mov::ui::LayerStyleIds ids = mov::ui::style_ids(layer);
     expected.push_back({.id = ids.circle, .type = "circle"});
     expected_filters.push_back(ids.circle);
-    if (not ids.glyph.empty()) {
-      expected.push_back({.id = ids.glyph, .type = "symbol"});
-      expected_filters.push_back(ids.glyph);
+    if (ids.glyph) {
+      expected.push_back({.id = ids.glyph->layer, .type = "symbol"});
+      expected_filters.push_back(ids.glyph->layer);
     }
   }
   expected.push_back(
@@ -204,9 +203,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
       mov::providers::NetworkOptions{},
       std::make_unique<mov::providers::QnamTransport>()};
   mov::providers::CatalogStore catalogs{network, dir / "stations"};
-  mov::providers::CoopsProvider coops{network};
-  mov::providers::UsgsProvider usgs{network};
-  mov::providers::NdbcProvider ndbc{network};
+  mov::test::providers::DataProviderSet providers{network};
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
@@ -223,7 +220,7 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
                             .map_cache_dir = map_cache_dir,
                             .tile_cache_clearer = clearer,
                             .network = network,
-                            .providers = {coops, usgs, ndbc},
+                            .providers = providers.refs(),
                             .usgs_key_step = mov::app::no_usgs_key,
                             .update_check = update_check,
                             .secrets = secrets,

@@ -54,7 +54,7 @@ using core::provider::Usgs;
   for (const core::StationType t : view::catalog_tree_types) {
     const auto network = view::network_index(core::source_of(t));
     out.by_type.push_back(
-        network ? counts.at(*network).transform(
+        network ? counts[*network].transform(
                       [t](const view::InViewCounts& c) { return c.of(t); })
                 : std::nullopt);
   }
@@ -67,15 +67,9 @@ using core::provider::Usgs;
 
 }  // namespace
 
-LayerSource::LayerSource(core::DataSource source, QObject* parent)
-    : QObject{parent}, source_{source} {}
+LayerSource::LayerSource(QObject* parent) : QObject{parent} {}
 
 LayerSource::~LayerSource() = default;
-
-QString LayerSource::sourceToken() const {
-  const std::string_view token = core::to_token(source_);
-  return QString::fromUtf8(token.data(), static_cast<qsizetype>(token.size()));
-}
 
 void LayerSource::set_geojson(QString geojson) {
   geojson_ = std::move(geojson);
@@ -88,8 +82,7 @@ StationLayers::StationLayers(QObject* parent)
 StationLayers::StationLayers(std::optional<view::CountryCode> home,
                              QObject* parent)
     : QObject{parent},
-      sources_{make_sources(
-          this, std::make_index_sequence<view::network_table.size()>{})},
+      sources_{[this](view::Network /*network*/) { return LayerSource{this}; }},
       shown_{view::catalog_type_set(catalog_tree(home).start_shown(
           view::catalog_shown(view::default_shown_types)))},
       rows_{catalog_tree(home), view::catalog_shown(shown_), fold,
@@ -115,15 +108,16 @@ template void StationLayers::install(SharedLayer<Usgs>);
 template void StationLayers::install(SharedLayer<Ndbc>);
 
 const view::StationPayload* StationLayers::payload(
-    core::DataSource source) const noexcept {
+    view::Network network) const noexcept {
   const view::StationPayload* found = nullptr;
-  const auto match = [&found, source](const auto& layer) {
-    using Layer = typename std::remove_cvref_t<decltype(layer)>::element_type;
-    if (layer and Layer::Provider::source == source) {
-      found = &layer->payload;
+  std::ignore = core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
+    const SharedLayer<P>& l = this->template layer<P>();
+    if (view::network_of<P> != network) {
+      return false;
     }
-  };
-  std::apply([&match](const auto&... layer) { (match(layer), ...); }, layers_);
+    found = l ? &l->payload : nullptr;
+    return true;
+  });
   return found;
 }
 
@@ -169,11 +163,13 @@ std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {
   return sum;
 }
 
-LayerSource* StationLayers::source(int network) {
-  if (network < 0 or std::cmp_greater_equal(network, sources_.size())) {
-    return nullptr;
-  }
-  return &sources_[static_cast<std::size_t>(network)];
+LayerSource* StationLayers::source(const QString& token) {
+  const std::optional<core::DataSource> source =
+      core::parse_data_source(token.toStdString());
+  const std::optional<view::Network> network =
+      source.and_then(view::network_index);
+  return network.transform([this](view::Network n) { return &sources_[n]; })
+      .value_or(nullptr);
 }
 
 QStringList StationLayers::shownTypes() const {

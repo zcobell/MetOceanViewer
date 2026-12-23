@@ -47,10 +47,8 @@ TEST_CASE("a type list gives its variants, tuples and places",
 
   STATIC_REQUIRE(mov::core::index_of_type<Three, int> == 0);
   STATIC_REQUIRE(mov::core::index_of_type<Three, double> == 2);
-  STATIC_REQUIRE(mov::core::index_of_type<Three, float> == Three::size);
-  STATIC_REQUIRE(mov::core::index_of_type<TypeList<>, int> == 0);
-  // The first place of a type listed twice.
-  STATIC_REQUIRE(mov::core::index_of_type<TypeList<char, int, int>, int> == 1);
+  // A type not listed, or listed twice, has no place: index_of_type does not
+  // compile for it (a static_assert names the rule).
 
   STATIC_REQUIRE(std::is_same_v<mov::core::type_at<Three, 0>, int>);
   STATIC_REQUIRE(std::is_same_v<mov::core::type_at<Three, 2>, double>);
@@ -58,8 +56,41 @@ TEST_CASE("a type list gives its variants, tuples and places",
   STATIC_REQUIRE(mov::core::listed_in<char, Three>);
   STATIC_REQUIRE_FALSE(mov::core::listed_in<float, Three>);
   STATIC_REQUIRE_FALSE(mov::core::listed_in<int, TypeList<>>);
+  STATIC_REQUIRE_FALSE(mov::core::listed_in<int, TypeList<char, int, int>>);
+  STATIC_REQUIRE_FALSE(mov::core::listed_in<int, std::tuple<int>>);
+
+  STATIC_REQUIRE(mov::core::count_of_type<TypeList<char, int, int>, int> == 2);
+  STATIC_REQUIRE(mov::core::count_of_type<Three, float> == 0);
+  STATIC_REQUIRE(mov::core::all_unique<Three>);
+  STATIC_REQUIRE(mov::core::all_unique<TypeList<>>);
+  STATIC_REQUIRE_FALSE(mov::core::all_unique<TypeList<char, int, char>>);
+
+  STATIC_REQUIRE(mov::core::type_list<Three>);
+  STATIC_REQUIRE_FALSE(mov::core::type_list<std::tuple<int>>);
 
   STATIC_REQUIRE(sizes_in_order<Three>() ==
                  std::array{sizeof(int), sizeof(char), sizeof(double)});
   STATIC_REQUIRE(sizes_in_order<TypeList<>>().empty());
+}
+
+TEST_CASE("all_of_types and any_of_types fold a predicate over the list",
+          "[core][type-list]") {
+  constexpr auto small = []<class T>() { return sizeof(T) <= sizeof(int); };
+  STATIC_REQUIRE_FALSE(mov::core::all_of_types(Three{}, small));
+  STATIC_REQUIRE(mov::core::all_of_types(TypeList<char, int>{}, small));
+  STATIC_REQUIRE(mov::core::all_of_types(TypeList<>{}, small));
+  STATIC_REQUIRE(mov::core::any_of_types(Three{}, small));
+  STATIC_REQUIRE_FALSE(mov::core::any_of_types(TypeList<double>{}, small));
+  STATIC_REQUIRE_FALSE(mov::core::any_of_types(TypeList<>{}, small));
+}
+
+TEST_CASE("any_of_types stops at the first true one", "[core][type-list]") {
+  STATIC_REQUIRE([] {
+    std::size_t asked = 0;
+    const bool found = mov::core::any_of_types(Three{}, [&]<class T>() {
+      ++asked;
+      return std::is_same_v<T, char>;
+    });
+    return found and asked == 2;
+  }());
 }

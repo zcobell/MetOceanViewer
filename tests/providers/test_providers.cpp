@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <functional>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -49,6 +50,10 @@ cc::Request water_level(cc::LevelKind kind, core::TimeRange range) {
           .product = cc::WaterLevel{.kind = kind, .datum = cc::Datum::msl}};
 }
 
+/// Whether a data provider serves requests of type R.
+template <class R>
+concept has_provider = requires { typename ProviderFor<R>; };
+
 }  // namespace
 
 TEST_CASE("each request has one data provider, in DataProviders' order",
@@ -61,7 +66,13 @@ TEST_CASE("each request has one data provider, in DataProviders' order",
       std::is_same_v<ProviderFor<mov::core::ndbc::StdMet>, NdbcProvider>);
   STATIC_REQUIRE(
       std::is_same_v<DataProviderRefs,
-                     std::tuple<CoopsProvider&, UsgsProvider&, NdbcProvider&>>);
+                     std::tuple<std::reference_wrapper<CoopsProvider>,
+                                std::reference_wrapper<UsgsProvider>,
+                                std::reference_wrapper<NdbcProvider>>>);
+  // Only a request of a data provider has one.
+  STATIC_REQUIRE_FALSE(has_provider<int>);
+  STATIC_REQUIRE_FALSE(has_provider<mov::core::ProviderRequest>);
+  STATIC_REQUIRE(has_provider<mov::core::ndbc::StdMet>);
 
   // Nothing is fetched: the network is never asked.
   auto fake = fake_network({});
@@ -78,6 +89,15 @@ TEST_CASE("each request has one data provider, in DataProviders' order",
       },
       request);
   CHECK(to_ndbc);
+
+  // Assigning the references rebinds them: the providers are untouched.
+  CoopsProvider other_coops{*fake.network};
+  UsgsProvider other_usgs{*fake.network};
+  NdbcProvider other_ndbc{*fake.network};
+  DataProviderRefs rebound = refs;
+  rebound = DataProviderRefs{other_coops, other_usgs, other_ndbc};
+  CHECK(&provider<CoopsProvider>(rebound) == &other_coops);
+  CHECK(&provider<NdbcProvider>(refs) == &ndbc);
 }
 
 TEST_CASE("CO-OPS: a water level from a recorded exchange",

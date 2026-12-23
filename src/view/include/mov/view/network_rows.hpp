@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -33,15 +34,15 @@ struct NetworkInfo {
   Country country;
   /// Its place among its country's networks in the Data tab, lower first:
   /// unique within a country (checked below). The table's own order is
-  /// identity, never shown (network_of).
+  /// identity, never shown (Network).
   std::size_t display_rank;
 };
 
 /// The catalog providers: row n is io::CatalogProviders' entry n (checked
 /// below), so a new provider is one more entry there and one more row here,
-/// appended anywhere. That order numbers per-provider state (network_of)
-/// and is never shown: the Data tab orders its rows by country and
-/// display_rank (network_tree.hpp).
+/// at the same place (docs/adding-a-network.md). That order numbers
+/// per-provider state (Network) and is never shown: the Data tab orders its
+/// rows by country and display_rank (network_tree.hpp).
 inline constexpr std::array network_table{
     NetworkInfo{.source = core::DataSource::noaa_coops,
                 .label = "NOAA CO-OPS",
@@ -75,21 +76,113 @@ static_assert(std::ranges::all_of(network_table,
               "every network's country has a row in country_table");
 
 /// A catalog provider's place in network_table and io::CatalogProviders:
-/// what per-provider state in app (a layer, a refresh, a load report) is
-/// indexed by.
+/// what per-provider state in app (a layer, a refresh, a load report, a map
+/// source) is indexed by. Only Network::of (network_of<P>, network_index)
+/// and every_network make one, so it is always a row of network_table:
+/// never shown, never stored (files and settings name a provider by its
+/// token).
+class Network {
+ public:
+  /// P's place.
+  template <io::CatalogProvider P>
+  [[nodiscard]] static constexpr Network of() noexcept {
+    return Network{core::index_of_type<io::CatalogProviders, P>};
+  }
+  /// The place of `source`; nullopt for a source that is no catalog
+  /// provider (a model, a project file).
+  [[nodiscard]] static constexpr std::optional<Network> of(
+      core::DataSource source) noexcept {
+    const auto found =
+        std::ranges::find(network_table, source, &NetworkInfo::source);
+    if (found == network_table.end()) {
+      return std::nullopt;
+    }
+    return Network{static_cast<std::size_t>(found - network_table.begin())};
+  }
+  /// Every network, in network_table's order.
+  [[nodiscard]] static constexpr auto every() noexcept {
+    return []<std::size_t... I>(std::index_sequence<I...> /*rows*/) {
+      return std::array<Network, sizeof...(I)>{Network{I}...};
+    }(std::make_index_sequence<network_table.size()>{});
+  }
+
+  /// The place itself, for an array of one value per network (PerNetwork).
+  [[nodiscard]] constexpr std::size_t index() const noexcept { return index_; }
+  [[nodiscard]] constexpr const NetworkInfo& info() const noexcept {
+    return network_table[index_];
+  }
+  [[nodiscard]] constexpr core::DataSource source() const noexcept {
+    return info().source;
+  }
+  [[nodiscard]] constexpr std::string_view label() const noexcept {
+    return info().label;
+  }
+
+  friend constexpr bool operator==(Network, Network) noexcept = default;
+
+ private:
+  constexpr explicit Network(std::size_t index) noexcept : index_{index} {}
+
+  std::size_t index_;
+};
+
+/// A catalog provider's network.
 template <io::CatalogProvider P>
-inline constexpr std::size_t network_of =
-    core::index_of_type<io::CatalogProviders, P>;
+inline constexpr Network network_of = Network::of<P>();
+
+/// The network of `source`; nullopt for a source that is no catalog
+/// provider (a model, a project file).
+[[nodiscard]] constexpr std::optional<Network> network_index(
+    core::DataSource source) noexcept {
+  return Network::of(source);
+}
+
+/// Every network, in network_table's order.
+inline constexpr auto every_network = Network::every();
+
+/// One value per network, indexed by Network only: the per-provider state
+/// of app (counts, load reports, map sources).
+template <class T>
+class PerNetwork {
+ public:
+  /// Each value value-initialized.
+  constexpr PerNetwork() = default;
+  /// Each network's value is `make(network)`, made in place: T need not
+  /// move.
+  template <class F>
+    requires std::invocable<F&, Network>
+  constexpr explicit PerNetwork(F make)
+      : values_{[&make]<std::size_t... I>(std::index_sequence<I...> /*n*/) {
+          return std::array<T, sizeof...(I)>{make(every_network[I])...};
+        }(std::make_index_sequence<network_table.size()>{})} {}
+
+  [[nodiscard]] constexpr T& operator[](Network n) noexcept {
+    return values_[n.index()];
+  }
+  [[nodiscard]] constexpr const T& operator[](Network n) const noexcept {
+    return values_[n.index()];
+  }
+  [[nodiscard]] constexpr auto begin() noexcept { return values_.begin(); }
+  [[nodiscard]] constexpr auto end() noexcept { return values_.end(); }
+  [[nodiscard]] constexpr auto begin() const noexcept {
+    return values_.begin();
+  }
+  [[nodiscard]] constexpr auto end() const noexcept { return values_.end(); }
+
+  friend constexpr bool operator==(const PerNetwork&,
+                                   const PerNetwork&) = default;
+
+ private:
+  std::array<T, network_table.size()> values_{};
+};
 
 namespace detail {
 
 [[nodiscard]] constexpr bool network_table_follows_catalog_providers() {
-  bool same = network_table.size() == io::CatalogProviders::size;
-  core::for_each_type(io::CatalogProviders{}, [&same]<class P>() {
-    same = same and network_of<P> < network_table.size() and
-           network_table[network_of<P>].source == P::source;
-  });
-  return same;
+  return network_table.size() == io::CatalogProviders::size and
+         core::all_of_types(io::CatalogProviders{}, []<class P>() {
+           return network_table[network_of<P>.index()].source == P::source;
+         });
 }
 static_assert(network_table_follows_catalog_providers(),
               "network_table has a row per io::CatalogProviders entry, in "
@@ -97,23 +190,10 @@ static_assert(network_table_follows_catalog_providers(),
 
 }  // namespace detail
 
-/// The place of `source` in network_table; nullopt for a source that is no
-/// catalog provider (a model, a project file).
-[[nodiscard]] constexpr std::optional<std::size_t> network_index(
-    core::DataSource source) noexcept {
-  const auto found =
-      std::ranges::find(network_table, source, &NetworkInfo::source);
-  if (found == network_table.end()) {
-    return std::nullopt;
-  }
-  return static_cast<std::size_t>(found - network_table.begin());
-}
-
 /// A catalog provider's name as the Data tab, the toasts and the log show
 /// it.
 template <io::CatalogProvider P>
-inline constexpr std::string_view network_label =
-    network_table[network_of<P>].label;
+inline constexpr std::string_view network_label = network_of<P>.label();
 
 /// Calls `f.template operator()<P>()` for each catalog provider, in
 /// network_table's order.

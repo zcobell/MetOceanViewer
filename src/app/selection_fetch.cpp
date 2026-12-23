@@ -128,16 +128,17 @@ void SelectionFetch::start_series(const UsgsId& station) {
   if (not begin_stage()) {
     return;
   }
-  keep_stage(std::get<providers::UsgsProvider&>(providers_).series(station),
-             FetchStep{.number = 1, .count = 2},
-             [this, station](providers::Result<core::usgs::SeriesSet> result) {
-               on_series(std::move(result).transform(
-                   [&station](fetch::Fetched<core::usgs::SeriesSet> fetched) {
-                     return FetchedSiteSeries{.station = station,
-                                              .series = core::usgs::SiteSeries{
-                                                  std::move(fetched.value)}};
-                   }));
-             });
+  keep_stage(
+      providers::provider<providers::UsgsProvider>(providers_).series(station),
+      FetchStep{.number = 1, .count = 2},
+      [this, station](providers::Result<core::usgs::SeriesSet> result) {
+        on_series(std::move(result).transform(
+            [&station](fetch::Fetched<core::usgs::SeriesSet> fetched) {
+              return FetchedSiteSeries{
+                  .station = station,
+                  .series = core::usgs::SiteSeries{std::move(fetched.value)}};
+            }));
+      });
 }
 
 void SelectionFetch::on_series(

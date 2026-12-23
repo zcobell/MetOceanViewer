@@ -6,7 +6,6 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -26,35 +25,31 @@
 
 namespace mov::app {
 
-/// Each catalog provider's counts in view, indexed by view::network_of<P>;
-/// nullopt while not known (no layer installed, or no view settled yet).
-using NetworkCounts =
-    std::array<std::optional<view::InViewCounts>, view::network_table.size()>;
+/// Each catalog provider's counts in view; nullopt while not known (no
+/// layer installed, or no view settled yet).
+using NetworkCounts = view::PerNetwork<std::optional<view::InViewCounts>>;
 
 /// One catalog provider's map source (docs/gui-design.md §5.2): the GeoJSON
 /// of its installed layer, empty before the first install. StationLayers
-/// holds one per catalog provider (StationLayers::source), and the map's
-/// style binds a GeoJSON source to each, so the style names no provider.
-/// GUI thread. Registered for QML by ui as the uncreatable type
-/// `LayerSource`. Not final: QML's registration derives from it.
+/// holds one per catalog provider (StationLayers::source, by the
+/// provider's token), and the map's style binds a GeoJSON source to each,
+/// so the style names no provider. GUI thread. Registered for QML by ui as
+/// the uncreatable type `LayerSource`. Not final: QML's registration
+/// derives from it.
 class LayerSource : public QObject {
   Q_OBJECT
   /// The installed layer's GeoJSON; empty before the first install.
   Q_PROPERTY(QString geoJson READ geoJson NOTIFY geoJsonChanged FINAL)
-  /// The provider's token (core::to_token): its row of Tokens.sourceStyles.
-  Q_PROPERTY(QString sourceToken READ sourceToken CONSTANT FINAL)
 
  public:
-  LayerSource(core::DataSource source, QObject* parent);
+  explicit LayerSource(QObject* parent);
   LayerSource(const LayerSource&) = delete;
   LayerSource& operator=(const LayerSource&) = delete;
   LayerSource(LayerSource&&) = delete;
   LayerSource& operator=(LayerSource&&) = delete;
   ~LayerSource() override;
 
-  [[nodiscard]] core::DataSource source() const noexcept { return source_; }
   [[nodiscard]] const QString& geoJson() const noexcept { return geojson_; }
-  [[nodiscard]] QString sourceToken() const;
 
   /// Takes the new layer's GeoJSON and emits geoJsonChanged, even when it
   /// is the same text (a layer installed again).
@@ -64,7 +59,6 @@ class LayerSource : public QObject {
   void geoJsonChanged();
 
  private:
-  core::DataSource source_;
   QString geojson_;
 };
 
@@ -123,11 +117,11 @@ class StationLayers : public QObject {
     return std::get<SharedLayer<P>>(layers_);
   }
 
-  /// The payload of `source`'s installed layer; null before its first
-  /// install, or for a source that is no catalog provider. What a style
-  /// layer draws is its row's source (view::catalog_layer_table).
+  /// The payload of `network`'s installed layer; null before its first
+  /// install. What a style layer draws is its row's network
+  /// (view::layer_network).
   [[nodiscard]] const view::StationPayload* payload(
-      core::DataSource source) const noexcept;
+      view::Network network) const noexcept;
 
   /// The box to count in, the MapCamera's settled view: recounts.
   void set_count_box(const core::MercatorBox& box);
@@ -147,10 +141,10 @@ class StationLayers : public QObject {
 
   [[nodiscard]] NetworkTreeListModel* rows() noexcept { return &rows_; }
 
-  /// The map source of the catalog provider at `network` (its place in
-  /// view::network_table, as StationStyle numbers the sources), or null
-  /// for a place no provider has. Owned here.
-  [[nodiscard]] Q_INVOKABLE mov::app::LayerSource* source(int network);
+  /// The map source of the catalog provider whose token (core::to_token)
+  /// is `token`, as StationStyle's sources name them, or null for a token
+  /// no catalog provider has. Owned here.
+  [[nodiscard]] Q_INVOKABLE mov::app::LayerSource* source(const QString& token);
   /// P's map source.
   template <io::CatalogProvider P>
   [[nodiscard]] const LayerSource& source() const noexcept {
@@ -179,18 +173,11 @@ class StationLayers : public QObject {
   template <io::CatalogProvider P>
   void recount_one();
 
-  /// One LayerSource per catalog provider, in network_table's order, each
-  /// parented to `parent` (QML never owns one).
-  template <std::size_t... N>
-  [[nodiscard]] static std::array<LayerSource, sizeof...(N)> make_sources(
-      QObject* parent, std::index_sequence<N...> /*networks*/) {
-    return {LayerSource{view::network_table[N].source, parent}...};
-  }
-
   core::apply_types<core::map_types<io::CatalogProviders, SharedLayer>,
                     std::tuple>
       layers_;
-  std::array<LayerSource, view::network_table.size()> sources_;
+  /// Each parented to this (QML never owns one).
+  view::PerNetwork<LayerSource> sources_;
   core::TypeSet shown_;
   std::optional<core::MercatorBox> box_;
   NetworkCounts counts_;

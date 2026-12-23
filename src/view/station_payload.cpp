@@ -47,13 +47,9 @@ static_assert(std::ranges::all_of(
              row.token != active_property;
     }));
 static_assert(io::PropertyName::make(active_property).has_value());
-static_assert([] {
-  bool fit = true;
-  core::for_each_type(io::CatalogProviders{}, [&fit]<class P>() {
-    fit = fit and column_count<P> <= io::PropertySchema::max_properties;
-  });
-  return fit;
-}());
+static_assert(core::all_of_types(io::CatalogProviders{}, []<class P>() {
+  return column_count<P> <= io::PropertySchema::max_properties;
+}));
 
 [[nodiscard]] io::PropertyName property_name(std::string_view text) {
   return io::PropertyName::make(text).value();  // checked above

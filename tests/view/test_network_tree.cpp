@@ -465,7 +465,7 @@ TEST_CASE("shown types by number, and the catalog's by station type",
   CHECK(networks[0].token == "noaa_coops");
   CHECK(networks[0].types.size() == 4);
   CHECK(networks[0].types[3].label == "Tide predictions");
-  CHECK(networks[2].types[1].token == "fixed");
+  CHECK(networks[2].types[1].token == "ndbc.fixed");
 }
 
 TEST_CASE("a group key", "[view][network_tree]") {
