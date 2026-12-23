@@ -14,6 +14,7 @@ mov_add_module(
         camera_view.cpp
         add_data.cpp
         coops_choice.cpp
+        decimate.cpp
         display.cpp
         in_view.cpp
         map_description.cpp

@@ -21,6 +21,13 @@
 // kernel's answer is checked against the scan before anything is timed,
 // and every timed body returns a checksum of the indices it found. These
 // are warm-cache numbers: each iteration repeats the same frame.
+//
+// A second case ("[decimate]") times view::decimate over 6 series and the
+// adversaries of K2, beside the sample edges alone and the edges with the
+// queries: what is left is decimate's own, the polylines and writing the
+// points. It prints the median and the p95 of its own frames, not Catch2's
+// statistics: every scenario of a zoom runs once a round, in a random
+// order, so a busy host slows them all alike.
 
 #include <algorithm>
 #include <catch2/benchmark/catch_benchmark.hpp>
@@ -28,7 +35,11 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <iostream>
+#include <numeric>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -37,7 +48,9 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/view/column_grid.hpp"
+#include "mov/view/decimate.hpp"
 #include "mov/view/min_max_index.hpp"
+#include "mov/view/plot_series.hpp"
 
 namespace {
 
@@ -59,26 +72,46 @@ struct Shown {
   view::MinMaxIndex index;
 };
 
-/// A year at one minute from 2024-01-01, values a smooth tide plus noise,
-/// no gaps (D69's series).
-Shown year_series(std::uint64_t seed) {
-  constexpr std::int64_t start = 1'704'067'200'000;
+/// 2024-01-01.
+constexpr std::int64_t year_start = 1'704'067'200'000;
+
+/// Which samples of a year of minutes are Missing.
+enum class Outages : std::uint8_t { none, every_second, random_blocks };
+
+/// A year at one minute from year_start, values a smooth tide plus noise;
+/// with no outages, D69's series.
+core::TimeSeries year_of(std::uint64_t seed, Outages outages) {
   mov::test::view::SplitMix rng{seed};
+  mov::test::view::SplitMix outage_rng{~seed};
   core::TimeAxis times;
   std::vector<core::Sample> values;
   times.reserve(year_minutes);
   values.reserve(year_minutes);
+  std::uint64_t down = 0;  // minutes left of the current outage
   for (std::size_t i = 0; i < year_minutes; ++i) {
     const auto minute = static_cast<std::int64_t>(i);
-    times.emplace_back(milliseconds{start + (minute * minute_ms)});
+    times.emplace_back(milliseconds{year_start + (minute * minute_ms)});
     // A triangle wave of 12.4 h and +-0.05 of noise, in steps of 0.001.
     const std::int64_t phase = minute % 744;
     const auto tide = static_cast<double>(phase < 372 ? phase : 744 - phase);
     const double noise = static_cast<double>(rng.below(100)) - 50.0;
-    values.push_back(core::finite_or_missing((tide + noise) / 1000.0));
+    if (outages == Outages::random_blocks and down == 0 and
+        outage_rng.below(300) == 0) {
+      down = 1 + outage_rng.below(600);
+    }
+    if (down > 0 or (outages == Outages::every_second and i % 2 == 1)) {
+      down -= down > 0 ? 1 : 0;
+      values.emplace_back(core::Missing{});
+    } else {
+      values.push_back(core::finite_or_missing((tide + noise) / 1000.0));
+    }
   }
-  core::TimeSeries series = *core::TimeSeries::make(
-      std::move(times), std::move(values), core::SeriesMeta{});
+  return *core::TimeSeries::make(std::move(times), std::move(values),
+                                 core::SeriesMeta{});
+}
+
+Shown year_series(std::uint64_t seed) {
+  core::TimeSeries series = year_of(seed, Outages::none);
   Packed packed = mov::test::view::packed(series);
   view::MinMaxIndex index = view::MinMaxIndex::make(packed.values);
   return Shown{.series = std::move(series),
@@ -149,6 +182,86 @@ std::vector<Column4> by_scan(const Shown& s, const view::ColumnGrid& grid) {
     }
   }
   return out;
+}
+
+/// A folded number of everything decimate gives.
+std::size_t checksum(const view::Decimated& d) {
+  std::size_t sum = d.points.size() + d.markers.size();
+  if (not d.points.empty()) {
+    sum += static_cast<std::size_t>(d.points.back().t.time_since_epoch().count());
+  }
+  return std::accumulate(d.ends.begin(), d.ends.end(), sum);
+}
+
+/// The kernel alone on a PlotSeries: the grid's sample edges and one query
+/// a column, nothing written.
+std::size_t kernel_alone(const view::PlotSeries& s,
+                         const view::ColumnGrid& grid) {
+  const std::vector<std::size_t> edges = grid.sample_edges(s.times());
+  std::size_t sum = 0;
+  for (std::size_t j = 0; j < grid.size(); ++j) {
+    if (const auto e = s.index().query({.lo = edges[j], .hi = edges[j + 1]})) {
+      sum += edges[j] + (e->min ^ e->max) + edges[j + 1];
+    }
+  }
+  return sum;
+}
+
+/// The grid's sample edges alone.
+std::size_t edges_alone(const view::PlotSeries& s,
+                        const view::ColumnGrid& grid) {
+  const std::vector<std::size_t> edges = grid.sample_edges(s.times());
+  return edges.back() + edges[edges.size() / 2];
+}
+
+/// One thing to time: a frame of 6 series, given the frame's number.
+struct Scenario {
+  std::string name;
+  std::function<std::size_t(std::int64_t)> frame;
+  std::vector<double> times_ms{};
+};
+
+/// Times every scenario once a round, in an order drawn anew each round (one
+/// that follows another over the same series finds it warmer), and prints
+/// each one's median and p95. Warm: the frame runs once untimed first, as the last frame has
+/// in the application; without that, the scenarios' series (10 MB each)
+/// evict each other's. Cold: 64 MB, more than the host's last-level cache,
+/// are streamed before each timed frame.
+void time_interleaved(const std::string& title, std::vector<Scenario> scenarios,
+                      bool cold) {
+  constexpr std::int64_t rounds = 505;
+  std::vector<std::uint64_t> evict(cold ? 8U << 20U : 0, 1);
+  std::uint64_t sink = 0;
+  mov::test::view::SplitMix rng{505};
+  std::vector<std::size_t> order(scenarios.size());
+  std::iota(order.begin(), order.end(), std::size_t{0});
+  for (std::int64_t round = 0; round < rounds; ++round) {
+    for (std::size_t k = order.size(); k > 1; --k) {  // Fisher-Yates
+      std::swap(order[k - 1], order[rng.below(k)]);
+    }
+    for (const std::size_t at : order) {
+      Scenario& s = scenarios[at];
+      if (cold) {
+        std::ranges::for_each(evict,
+                              [&sink](std::uint64_t& x) { sink += ++x; });
+      } else {
+        sink += s.frame(round);
+      }
+      const auto begin = std::chrono::steady_clock::now();
+      sink += s.frame(round);
+      const std::chrono::duration<double, std::milli> took =
+          std::chrono::steady_clock::now() - begin;
+      s.times_ms.push_back(took.count());
+    }
+  }
+  std::cout << title << (cold ? ", cold cache" : "") << " (checksum " << sink
+            << ")\n";
+  for (Scenario& s : scenarios) {
+    std::ranges::sort(s.times_ms);
+    std::cout << "  " << s.name << ": median "
+              << s.times_ms[s.times_ms.size() / 2] << " ms, p95 "
+              << s.times_ms[s.times_ms.size() * 95 / 100] << " ms\n";
+  }
 }
 
 /// The value count of every column's Bucket (summarize over the samples).
@@ -256,4 +369,76 @@ TEST_CASE("the chart kernel at D69's workload",
     }
     return values;
   };
+}
+
+TEST_CASE("view::decimate over 6 series at D69's workload",
+          "[.][benchmark][chart_kernel][decimate]") {
+  const auto plots = [](Outages outages) {
+    std::vector<view::PlotSeries> out;
+    out.reserve(series_count);
+    for (std::uint64_t k = 0; k < series_count; ++k) {
+      out.push_back(view::PlotSeries::make(year_of(k + 1, outages)));
+    }
+    return out;
+  };
+  const std::vector<view::PlotSeries> regular = plots(Outages::none);
+  const std::vector<view::PlotSeries> alternating =
+      plots(Outages::every_second);
+  const std::vector<view::PlotSeries> gappy = plots(Outages::random_blocks);
+  const view::Columns columns = view::Columns::clamped(width);
+
+  // `count` minutes from the middle of the year (from its start when that
+  // is the whole of it), panned by `pan` ms a frame.
+  const auto scenarios = [&](std::int64_t count, std::int64_t pan) {
+    const auto year = static_cast<std::int64_t>(year_minutes);
+    const std::int64_t begin =
+        year_start + (count == year ? 0 : (year / 2) * minute_ms);
+    const auto grid_at = [begin, count, pan, columns](std::int64_t round) {
+      const core::Time from{milliseconds{begin + (round * pan)}};
+      return view::ColumnGrid::make(
+          *core::TimeRange::make(from, from + milliseconds{count * minute_ms}),
+          columns);
+    };
+    const auto each = [grid_at](const std::vector<view::PlotSeries>& shown,
+                                auto kernel) {
+      return [&shown, grid_at, kernel](std::int64_t round) {
+        const view::ColumnGrid grid = grid_at(round);
+        return std::accumulate(
+            shown.begin(), shown.end(), std::size_t{0},
+            [&](std::size_t sum, const view::PlotSeries& s) {
+              return sum + kernel(s, grid);
+            });
+      };
+    };
+    const auto drawn = [](const view::PlotSeries& s,
+                          const view::ColumnGrid& grid) {
+      return checksum(view::decimate(s, grid));
+    };
+    std::vector<Scenario> out;
+    const auto add = [&](const std::string& shape,
+                         const std::vector<view::PlotSeries>& shown) {
+      out.push_back({.name = shape + ", sample edges alone",
+                     .frame = each(shown, edges_alone)});
+      out.push_back({.name = shape + ", edges and queries alone",
+                     .frame = each(shown, kernel_alone)});
+      out.push_back({.name = shape + ", decimate", .frame = each(shown, drawn)});
+    };
+    add("no gaps", regular);
+    add("every second sample Missing", alternating);
+    add("outages of 1 to 600 minutes", gappy);
+    return out;
+  };
+
+  constexpr auto year = static_cast<std::int64_t>(year_minutes);
+  constexpr auto w = static_cast<std::int64_t>(width);
+  time_interleaved("zoomed out", scenarios(year, 0), false);
+  time_interleaved("zoomed out", scenarios(year, 0), true);
+  // A third of a column (205 min) a frame.
+  time_interleaved("zoomed out, pan sweep", scenarios(year, 68 * minute_ms),
+                   false);
+  time_interleaved("32 samples a column", scenarios(32 * w, 0), false);
+  time_interleaved("32 samples a column", scenarios(32 * w, 0), true);
+  // The most polylines: every second sample Missing gives 1,280 a series,
+  // capped at 256.
+  time_interleaved("1 sample a column", scenarios(w, 0), false);
 }

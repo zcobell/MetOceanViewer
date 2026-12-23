@@ -16,6 +16,7 @@ mov_add_test(
         test_camera_view.cpp
         test_column_grid.cpp
         test_coops_choice.cpp
+        test_decimate.cpp
         test_display.cpp
         test_frosting.cpp
         test_in_view.cpp
@@ -68,3 +69,14 @@ target_compile_definitions(mov_view_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_S
 # Autoscale and the value ticks over any four doubles: a range, an extent
 # and a spacing (docs/chart-design.md section 5.6).
 mov_add_fuzz_test(fuzz_value_ticks SOURCES fuzz_value_ticks.cpp LIBRARIES mov::view CORPUS view/value_ticks)
+
+# Decimation over any series, window and column count, against the oracle of
+# decimate_oracle.hpp (docs/chart-design.md sections 5.2 and 5.3). Inputs
+# longer than 4 kB add nothing: the samples repeat, and stop at 2,048.
+mov_add_fuzz_test(
+    fuzz_decimate
+    SOURCES fuzz_decimate.cpp
+    LIBRARIES mov::view
+    CORPUS view/decimate
+    MAX_LEN 4096
+)
