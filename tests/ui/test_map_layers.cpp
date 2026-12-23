@@ -686,7 +686,7 @@ TEST_CASE("A still map finishes its transitions", "[map-layers]") {
     everyone.insert(everyone.end(), features.begin(), features.end());
   }
   const std::optional<QGeoCoordinate> found =
-      isolated(ndbc, has("buoy"), everyone, clearance_m);
+      isolated(ndbc, has("ndbc.buoy"), everyone, clearance_m);
   REQUIRE(found.has_value());
   const QGeoCoordinate buoy = found.value_or(QGeoCoordinate{});
   const auto rest_at = [&](double zoom_level) {
