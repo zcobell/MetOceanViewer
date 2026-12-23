@@ -454,10 +454,15 @@ TEST_CASE("IMEDS reads beyond the limit wait, and say so", "[app][add_data]") {
   pool.hold(4);
   REQUIRE(mov::test::drive_until([&] { return pool.holding() == 4; }, 30s));
   rig.add.addFiles(imeds_copies(dir, {"a.imeds", "b.imeds", "c.imeds"}));
+  // Until the third is detected too: detection runs on the netCDF queue,
+  // one file after another, and under load the third can still be in
+  // detection (running, "Detecting…") when the second's read is admitted.
   REQUIRE(mov::test::drive_until(
       [&] {
         return rig.files().size() == 3 and
-               rig.files()[1].status == AddStatus::reading;
+               rig.files()[1].status == AddStatus::reading and
+               rig.files()[2].kind.has_value() and
+               rig.files()[2].status != AddStatus::detecting;
       },
       30s));
   CHECK(rig.running(0));
