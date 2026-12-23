@@ -115,14 +115,19 @@ mov_add_test(
         test_card.cpp
         test_check_box.cpp
         test_chip.cpp
+        test_date_field.cpp
         test_details_panel.cpp
         test_dialog_frame.cpp
+        test_field_button.cpp
         test_focus_ring.cpp
         test_icon_button.cpp
         test_menu.cpp
+        test_menu_field.cpp
         test_modal_host.cpp
+        test_month_calendar.cpp
         test_picker_field.cpp
         test_progress_bar.cpp
+        test_query_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
         test_text_field.cpp

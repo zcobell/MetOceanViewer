@@ -41,6 +41,7 @@ mov_add_module(
         map_scale.cpp
         map_settings.cpp
         mapbox_token.cpp
+        menu_list_model.cpp
         netcdf_queue.cpp
         no_keychain.cpp
         notification_list_model.cpp
@@ -88,6 +89,7 @@ mov_add_module(
         include/mov/app/map_pointer.hpp
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
+        include/mov/app/menu_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp

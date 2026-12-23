@@ -32,6 +32,7 @@
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/provider/query.hpp"
@@ -51,6 +52,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -222,7 +224,8 @@ struct Rig {
   mov::providers::NdbcProvider ndbc{*fake.network};
   mov::app::Selection selection;
   mov::app::StationLayers layers;
-  mov::app::Query query{selection, layers, time, zones, view::DisplayChoice{}};
+  mov::app::SettingsStore settings{view::UserSettings{}};
+  mov::app::Query query{selection, layers, time, zones, settings};
   std::unique_ptr<SelectionFetch> fetch = std::make_unique<SelectionFetch>(
       selection, query, mov::app::FetchProviders{coops, usgs, ndbc}, time,
       time);
@@ -308,7 +311,7 @@ TEST_CASE("USGS: the site's series, adopted, then the chosen series' data",
   CHECK(std::get<core::TimeSeries>(value->value.data).size() == 3);
   // Adopted: the menu is the site's, the default series chosen.
   CHECK(not rig.query.seriesPending());
-  CHECK(not rig.query.productNames().isEmpty());
+  CHECK(rig.query.productMenu()->total() > 0);
   CHECK(rig.query.productIndex() >= 0);
   // adopt emits no requestEdited: one start, one outcome (§4.1 ★).
   CHECK(edited == 0);
@@ -412,8 +415,8 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
   // Custom fixes the 24 hours the preset covers now: within the minute of
   // the request sent, the same instants, so the same request.
   SECTION("Custom at the same minute is the request sent: nothing") {
-    rig.time.advance(30s);  // the same minute
-    rig.query.chooseRange(3);
+    rig.time.advance(30s);     // the same minute
+    rig.query.chooseRange(4);  // Custom
     rig.turn();
     CHECK(rig.record.started == 1);
     CHECK(rig.sent() == sent);
@@ -429,11 +432,8 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
     CHECK(rig.sent() == sent + 2);
   }
   SECTION("units and zone fetch nothing") {
-    rig.zones.release();
-    REQUIRE(mov::test::drive_until(
-        [&] { return rig.query.zoneNames().size() > 1; }, 10s));
     rig.query.chooseUnits(1);
-    rig.query.chooseZone(1);
+    rig.query.chooseQuickZone(1);  // UTC
     rig.turn();
     CHECK(rig.record.started == 1);
     CHECK(rig.record.outcomes.size() == 1);

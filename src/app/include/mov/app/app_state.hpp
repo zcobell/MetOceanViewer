@@ -51,7 +51,7 @@ namespace mov::app {
 struct AppStateServices {
   Clock& clock;
   TimerSource& timer_source;
-  /// The platform's time zones, for the Query tab.
+  /// The platform's time zones, for the query and Settings.
   const ZoneSource& zones;
   /// What the startup read of the settings file found, told in a toast.
   const SettingsReport& settings_report;

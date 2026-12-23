@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -26,11 +27,12 @@
 #include "mov/view/station_ref.hpp"
 #include "mov/view/usgs_series_menu.hpp"
 
-/// The Query tab's state (docs/gui-design.md sections 4.2, 4.7): what is
-/// asked of the selected station over which range (RequestState), and how
-/// the answer is shown (DisplayChoice). The app's Query holds one
-/// QueryState and edits it only through the functions here, each of which
-/// says what it changed (EditEffect).
+/// The query's state (docs/gui-design.md sections 4.2, 4.7): what is asked
+/// of the selected station over which range (RequestState), and how the
+/// answer is shown (DisplayChoice). The app's Query holds one QueryState
+/// and edits it only through the functions here, each of which says what
+/// it changed (EditEffect); the Details bar and Settings › Units & time
+/// show and edit it.
 ///
 /// A state is not a request: edited_request turns a RequestState into the
 /// request a fetch sends, or says why there is none. It takes no
@@ -63,7 +65,8 @@ enum class UnlistedReason : std::uint8_t {
 
 /// A CO-OPS station without menus: the menus come from the catalog's
 /// entry, so there are none until a catalog lists it with a product
-/// (relist). `reason` says which case it is, for the Query tab's words.
+/// (relist). `reason` says which case it is, for the Parameter field's
+/// words.
 struct CoopsUnlisted {
   core::StationId<core::provider::Coops> station;
   UnlistedReason reason;
@@ -108,7 +111,7 @@ struct RequestState {
   friend bool operator==(const RequestState&, const RequestState&) = default;
 };
 
-/// The Query tab's state: what is asked, and how the answer is shown.
+/// The query's state: what is asked, and how the answer is shown.
 struct QueryState {
   RequestState request{};
   DisplayChoice display{};
@@ -133,15 +136,15 @@ struct QueryState {
                                    const io::CoopsCatalog& coops);
 
 /// `current` with the series of USGS site `station` known: its menu built
-/// from `site` (UsgsSeriesMenu::adopt). The series chosen is the one
-/// `current` had chosen when the new menu has it (the site's series
-/// fetched again: a Retry or refresh of the fetch), else
+/// from `site` as of `today` (UsgsSeriesMenu::adopt). The series chosen is
+/// the one `current` had chosen when the new menu has it (the site's
+/// series fetched again: a Retry or refresh of the fetch), else
 /// core::usgs::default_series's. nullopt when `current` is not that
 /// site's choice: the series arrived for a station no longer selected.
 [[nodiscard]] std::optional<StationChoice> adopt_series(
     const StationChoice& current,
     const core::StationId<core::provider::Usgs>& station,
-    core::usgs::SiteSeries site);
+    core::usgs::SiteSeries site, std::chrono::sys_days today);
 
 // ---- Edits ----
 
@@ -186,6 +189,11 @@ EditEffect set_zone(DisplayChoice& display, const DisplayZone& zone);
 /// Whether the chosen CO-OPS product takes the datum (CoopsChoice::
 /// datum_applies); false for any other choice.
 [[nodiscard]] bool datum_applies(const StationChoice& station);
+
+/// The provider the station's choice asks: nullopt with nothing
+/// selected and for a project station, which asks none.
+[[nodiscard]] std::optional<core::DataSource> source_of(
+    const StationChoice& station);
 
 /// Whether the menu waits for the USGS site's series (no adopt_series
 /// yet).

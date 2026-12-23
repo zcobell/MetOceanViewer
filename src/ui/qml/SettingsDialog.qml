@@ -193,25 +193,25 @@ DialogFrame {
                 heading: qsTr("Units and time")
 
                 Setting {
-                    label: qsTr("Default units")
-                    hint: qsTr("New queries start in these units.")
+                    label: qsTr("Units")
+                    hint: qsTr("Applies at once to every station. The menu on the chart's units line changes it too.")
 
                     SegmentedControl {
                         objectName: "unitsControl"
-                        Accessible.name: qsTr("Default units")
+                        Accessible.name: qsTr("Units")
                         model: dialog.appState.settingsPage.unitNames
                         currentIndex: dialog.appState.settingsPage.unitIndex
                         onActivated: index => dialog.appState.settingsPage.chooseUnits(index)
                     }
                 }
                 Setting {
-                    label: qsTr("Default time zone")
-                    hint: qsTr("Data are kept in UTC; this changes only how times are shown.")
+                    label: qsTr("Time zone")
+                    hint: qsTr("Data are kept in UTC; this changes only how times are shown, at once.")
 
                     PickerField {
                         objectName: "zonePicker"
                         Layout.fillWidth: true
-                        Accessible.name: qsTr("Default time zone")
+                        Accessible.name: qsTr("Time zone")
                         model: dialog.appState.settingsPage.zoneNames
                         currentIndex: dialog.appState.settingsPage.zoneIndex
                         onActivated: index => dialog.appState.settingsPage.chooseZone(index)

@@ -117,8 +117,19 @@ inline void check_requires(const QByteArray& element, const char* property) {
 
 /// Whether `control`'s FocusRing shows.
 inline bool focus_ring_shown(const QQuickItem& control) {
-  const auto* const ring =
-      control.findChild<QQuickItem*>(QStringLiteral("focusRing"));
+  const QString name = QStringLiteral("focusRing");
+  // The background's ring first: a control's popup (a MenuField's filter, a
+  // picker's fields) may hold rings of its own, made before the
+  // background.
+  const auto* const background = qobject_cast<const QQuickItem*>(
+      control.property("background").value<QObject*>());
+  const QQuickItem* ring = background == nullptr ? nullptr
+                           : background->objectName() == name
+                               ? background
+                               : background->findChild<QQuickItem*>(name);
+  if (ring == nullptr) {
+    ring = control.findChild<QQuickItem*>(name);
+  }
   REQUIRE(ring != nullptr);
   return ring->isVisible();
 }

@@ -14,9 +14,12 @@ mov_add_test(
         test_add_data.cpp
         test_camera_position.cpp
         test_camera_view.cpp
+        test_civil_time.cpp
         test_coops_choice.cpp
         test_display.cpp
         test_frosting.cpp
+        test_history_limit.cpp
+        test_menu_rows.cpp
         test_in_view.cpp
         test_map_description.cpp
         test_pick.cpp

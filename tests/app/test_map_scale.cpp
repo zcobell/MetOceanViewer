@@ -15,12 +15,14 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/settings.hpp"
 
 namespace {
 
@@ -32,8 +34,8 @@ struct Rig {
   mov::test::FakeZones zones{{"UTC"}};
   mov::app::Selection selection;
   mov::app::StationLayers layers;
-  mov::app::Query query{selection, layers, time, zones,
-                        mov::view::DisplayChoice{}};
+  mov::app::SettingsStore settings{mov::view::UserSettings{}};
+  mov::app::Query query{selection, layers, time, zones, settings};
   MapScale scale{query};
   int changes = 0;
 

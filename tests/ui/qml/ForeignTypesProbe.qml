@@ -34,6 +34,8 @@ Item {
     readonly property bool selectedMarkShown: probe.selectedMark.shown
     readonly property Query query: probe.appState.query
     readonly property list<string> rangeNames: probe.query.rangeNames
+    readonly property MenuListModel productMenu: probe.query.productMenu
+    readonly property int productMenuTotal: probe.productMenu.total
     readonly property Details details: probe.appState.details
     readonly property bool detailsEmpty: probe.details.kind === Details.Empty
     readonly property SeriesListModel series: probe.details.series

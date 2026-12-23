@@ -8,6 +8,8 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <ranges>
+#include <string>
 #include <utility>
 #include <variant>
 
@@ -17,6 +19,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/coops_choice.hpp"
@@ -124,14 +127,16 @@ StationChoice relist(const StationChoice& current,
 
 std::optional<StationChoice> adopt_series(const StationChoice& current,
                                           const core::StationId<Usgs>& station,
-                                          core::usgs::SiteSeries site) {
+                                          core::usgs::SiteSeries site,
+                                          std::chrono::sys_days today) {
   const auto* usgs = std::get_if<UsgsChoice>(&current);
   if (usgs == nullptr or usgs->station != station) {
     return std::nullopt;
   }
   const auto keep = usgs->series.and_then(&UsgsSeriesMenu::chosen_series);
-  return UsgsChoice{.station = station,
-                    .series = UsgsSeriesMenu::adopt(std::move(site), keep)};
+  return UsgsChoice{
+      .station = station,
+      .series = UsgsSeriesMenu::adopt(std::move(site), keep, today)};
 }
 
 EditEffect choose_range_row(RequestState& request, std::size_t row,
@@ -205,18 +210,27 @@ Menu product_menu(const StationChoice& station) {
       core::Overloaded{
           [](const CoopsChoice& choice) {
             return menu_of(choice.product_rows(), &CoopsProductRow::label,
-                           no_detail, choice.product_index());
+                           no_detail, &CoopsProductRow::group,
+                           choice.product_index());
           },
           [](const UsgsChoice& choice) {
             if (not choice.series) {
               return Menu{};
             }
-            return menu_of(choice.series->rows(), &UsgsSeriesRow::label,
-                           &UsgsSeriesRow::detail, choice.series->chosen_row());
+            return Menu{.rows = core::to_vector(
+                            choice.series->rows() |
+                            std::views::transform([](const UsgsSeriesRow& row) {
+                              return MenuRow{.label = row.label,
+                                             .detail = row.detail,
+                                             .group = std::string{row.group},
+                                             .dormant = row.dormant};
+                            })),
+                        .chosen = choice.series->chosen_row()};
           },
           [](const NdbcChoice& choice) {
             return menu_of(
                 ndbc_column_menu, &NdbcColumnRow::label, no_detail,
+                &NdbcColumnRow::group,
                 choice.column.transform([](NdbcColumn c) {
                   return static_cast<std::size_t>(std::to_underlying(c));
                 }));
@@ -233,12 +247,37 @@ Menu datum_menu(const StationChoice& station) {
     return Menu{};
   }
   return menu_of(coops->datum_rows(), &CoopsDatumRow::label,
-                 &CoopsDatumRow::detail, coops->datum_index());
+                 &CoopsDatumRow::detail, &CoopsDatumRow::group,
+                 coops->datum_index());
 }
 
 bool datum_applies(const StationChoice& station) {
   const auto* coops = std::get_if<CoopsChoice>(&station);
   return coops != nullptr and coops->datum_applies();
+}
+
+std::optional<core::DataSource> source_of(const StationChoice& station) {
+  return std::visit(
+      core::Overloaded{
+          [](const CoopsChoice&) -> std::optional<core::DataSource> {
+            return core::DataSource::noaa_coops;
+          },
+          [](const CoopsUnlisted&) -> std::optional<core::DataSource> {
+            return core::DataSource::noaa_coops;
+          },
+          [](const UsgsChoice&) -> std::optional<core::DataSource> {
+            return core::DataSource::usgs;
+          },
+          [](const NdbcChoice&) -> std::optional<core::DataSource> {
+            return core::DataSource::ndbc;
+          },
+          [](const NoStation&) -> std::optional<core::DataSource> {
+            return std::nullopt;
+          },
+          [](const ProjectStation&) -> std::optional<core::DataSource> {
+            return std::nullopt;
+          }},
+      station);
 }
 
 bool series_pending(const StationChoice& station) {

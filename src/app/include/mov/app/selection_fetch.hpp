@@ -65,7 +65,7 @@ struct Unlisted {
   friend bool operator==(const Unlisted&, const Unlisted&) = default;
 };
 
-/// The query makes no request (shown in the Query tab, never sent).
+/// The query makes no request (shown in Details, never sent).
 struct NotOffered {
   core::QueryProblem problem;
   friend bool operator==(const NotOffered&, const NotOffered&) = default;

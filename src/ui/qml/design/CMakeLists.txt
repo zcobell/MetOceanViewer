@@ -48,19 +48,23 @@ qt_add_qml_module(
         ChoiceBar.qml
         ChoiceButton.qml
         Chip.qml
+        DateField.qml
         DialogFrame.qml
         Divider.qml
         Elevation.qml
         FieldBackground.qml
+        FieldButton.qml
         FocusRing.qml
         Icon.qml
         IconButton.qml
         Icons.qml
         IndicatorLabel.qml
         Menu.qml
+        MenuField.qml
         MenuRow.qml
         MenuSeparator.qml
         ModalHost.qml
+        MonthCalendar.qml
         NumberLabel.qml
         PickerField.qml
         ProgressBar.qml

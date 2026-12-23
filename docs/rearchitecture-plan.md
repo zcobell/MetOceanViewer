@@ -738,7 +738,8 @@ style A). The mockups are not in the repository.
     setting overrides.
 50. **Left panel: two tabs, Data and Query,** switched by a rail on the window edge.
     Data holds the observation layers and the user's project layers with **Add data**;
-    Query holds time range, product, datum, units and time zone.
+    Query holds time range, product, datum, units and time zone. *Amended by decisions
+    113 and 115:* the Query tab is gone; its fields are in Details and Settings.
 51. **Model-to-gauge pairing snaps by location, as v4 does, improved.** v4
     (`usertimeseries.cpp`, `getUniqueStationList`) takes the *first* station within a
     hard-coded 0.00001° Euclidean distance in degrees. v5 takes the *nearest* station
@@ -815,7 +816,9 @@ style A). The mockups are not in the repository.
     exemption.
 73. **Units, display time zone, pairing tolerance and HWM class breaks are per-user
     defaults that seed each new session;** a `.movs` session keeps its own values, so it
-    looks the same on another machine.
+    looks the same on another machine. *Amended by decision 115* for units and zone: they
+    are one user setting, not a default; whether a `.movs` carries them is a Phase 6
+    question.
 74. **Phase 4's Add data loads only the formats that need no input** (station netCDF in
     its three dialects, IMEDS) as simple project layers. ADCIRC ASCII, DFlow, generic
     netCDF and HWM files arrive with Phase 6.
@@ -970,6 +973,35 @@ style A). The mockups are not in the repository.
 112. **Provisional calls (decided 2026-12-21).** When a package meets a question only the
      owner can answer while the owner is away, the main session picks the most conservative
      option, records it here marked "provisional, owner to confirm", and continues.
+113. **The Details bar: Parameter, Datum and Range in Details (decided 2026-12-22, G18;
+     mockups params-A and time-A).** Users could not tell how to pick another parameter at a
+     station with many, nor how to pick a time range. Three fields are pinned under the
+     Details header, kept when a fetch fails:
+     - **Parameter** opens a filterable, grouped menu. Groups come from a per-provider
+       `view` table: CO-OPS water level, meteorological, oceanographic; NDBC wind, waves,
+       air, water; USGS a table of our own (the Water Data API's series metadata carry no
+       group, and its `parameter_group_code` groups water-quality codes for reports). Each
+       row shows its code, unit and sublocation (D37). USGS series with no value in 30 days
+       (D92) go last, hidden behind a "Show N with no data in 30 days" row.
+     - **Datum** is CO-OPS only; NDBC and project stations have none.
+     - **Range** opens a popover (decision 114).
+     One parameter at a time in Details. A project station's file shows every series, so its
+     Parameter and Range are off, with the reason.
+114. **The range is the fetch window (decided 2026-12-22, G18).** Presets: last 24 hours,
+     3 days, 5 days and 30 days, each showing the span it covers, applied on a click. Custom:
+     From and To, typed or picked on a month calendar built on `QtQuick.Templates`, fetched
+     only with an explicit "Fetch range". Days after today are off; days before what the
+     provider keeps are off with the reason, from a per-provider history-limit table beside
+     D105's (`view::history_table`). The range carries over to the next station. Chart zoom
+     and pan never fetch; the "Showing … · Reset" pill is Phase 5's.
+115. **No Query tab; units and zone are one setting (decided 2026-12-22, G18).** Units and
+     display zone live in Settings › Units & time, applied at once and remembered: one
+     setting, no default-versus-session split. A quick menu on the Details chart's units
+     line ("m above MLLW") switches metric or English and the zone (the system's, UTC, the
+     one set) and edits the same setting; "All time zones…" opens Settings there. The rail
+     keeps one tab, Data, which opens and closes the side panel. `view::QueryState` and
+     `app::Query` keep their rules (gui-design §4.7); `app::Query` exposes its menus as
+     sectioned list models (`MenuListModel`).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

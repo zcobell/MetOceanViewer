@@ -21,21 +21,21 @@
 #include "mov/core/time.hpp"
 #include "mov/core/windows.hpp"
 
-/// What the app's Query tab asks of the selected station, and make_request,
-/// which turns it into a provider request or says why it cannot
+/// What the app's query (the Details bar) asks of the selected station, and
+/// make_request, which turns it into a provider request or says why it cannot
 /// (docs/gui-design.md sections 4.2 and 4.7). The query holds what the
 /// request needs; units and the display time zone change only how a result
 /// is shown, so they are the view's, not the query's.
 namespace mov::core {
 
 /// The latest `span` before now: the range ends at now floored to the
-/// minute (the Query tab's presets).
+/// minute (the Range field's presets).
 struct Latest {
   WindowSpan span;
   friend constexpr bool operator==(Latest, Latest) = default;
 };
 
-/// A fixed range (the Query tab's Custom).
+/// A fixed range (the Range field's Custom).
 struct Between {
   TimeRange range;
   friend constexpr bool operator==(const Between&, const Between&) = default;
@@ -81,7 +81,7 @@ struct RangeOutOfBounds {
 
 /// Why a query is not sent, whatever the provider: its range does not fit,
 /// or the station does not offer its product (CO-OPS) or series (USGS).
-/// Shown in the Query tab. Each make_request returns a narrower error;
+/// Shown in the Details bar. Each make_request returns a narrower error;
 /// to_query_problem widens it.
 using QueryProblem =
     std::variant<RangeOutOfBounds, coops::NotOffered, usgs::NotOffered>;
@@ -109,7 +109,7 @@ using ProviderRequest =
 
 }  // namespace mov::core
 
-/// The queries. A query is the Query tab's state, not a request: two queries
+/// The queries. A query is the query's state, not a request: two queries
 /// with a Latest range are equal at different times, and two different
 /// queries can make the same request. To decide whether to fetch again,
 /// compare the requests make_request returns, not the queries.
@@ -136,7 +136,7 @@ namespace mov::core::coops {
   return std::holds_alternative<WaterLevel>(product_of(choice, Datum::stnd));
 }
 
-/// The Query tab's state for a CO-OPS station. The datum is a value of its
+/// The query's state for a CO-OPS station. The datum is a value of its
 /// own: it is kept while a met product or air gap is chosen, so choosing
 /// water level again brings it back.
 struct Query {
@@ -179,7 +179,7 @@ class SiteSeries {
   Capabilities<provider::Usgs> caps_;
 };
 
-/// The Query tab's state for a USGS site: continuous values of a parameter
+/// The query's state for a USGS site: continuous values of a parameter
 /// at a sublocation (choose_series picks it once the site's series are
 /// known). Daily values are not asked here: a day range is the site's
 /// calendar days, which the core does not derive from instants (decision
@@ -197,7 +197,7 @@ using RequestProblem = std::variant<RangeOutOfBounds, NotOffered>;
 
 namespace mov::core::ndbc {
 
-/// The Query tab's state for an NDBC station: every standard-met column
+/// The query's state for an NDBC station: every standard-met column
 /// comes in one request, so the column shown is the view's choice, not the
 /// query's.
 struct Query {

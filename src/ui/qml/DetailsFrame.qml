@@ -10,9 +10,11 @@ import MetOceanViewer.Design
 // (Details): the provider's badge, the provider and station type, the
 // name, the id and position; then the favorite star (a check box: whether
 // the station is a favorite, Favorites), Download and Expand (Phase 5),
-// disabled until then, and Close, which clears the selection. Its content is the items declared inside it (a default
-// content slot): the Shell puts the DetailsPanel there. The content scrolls
-// under the header when the frame is shorter than it.
+// disabled until then, and Close, which clears the selection. Under the
+// header, `pinned` (the Shell's QueryBar), which never scrolls. Its content
+// is the items declared inside it (a default content slot): the Shell puts
+// the DetailsPanel there. The content scrolls under the header and the
+// pinned item when the frame is shorter than it.
 //
 // When it hides with the focus inside (Close, or the selection cleared
 // elsewhere), the focus goes to `focusFallback`, the map (FocusReturn).
@@ -30,6 +32,8 @@ Card {
     property Item focusFallback: null
     // The content, under the header.
     default property alias content: slot.data
+    // Pinned under the header, above the content: the Details bar.
+    property alias pinned: pinnedSlot.data
 
     implicitWidth: Tokens.detailsPanelWidth
     padding: Tokens.space5
@@ -130,6 +134,15 @@ Card {
                     onClicked: frame.selection.clear()
                 }
             }
+        }
+
+        // What is pinned sets Layout.fillWidth to span the frame.
+        ColumnLayout {
+            id: pinnedSlot
+
+            Layout.fillWidth: true
+            visible: pinnedSlot.children.length > 0
+            spacing: Tokens.space2
         }
 
         // The content scrolls when the Shell's cap leaves it less height

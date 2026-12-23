@@ -12,16 +12,21 @@ import MetOceanViewer.Design
 // - Top row: the brand card with its menu, the station search with its
 //   panel of results, favorites and recents, and the theme, help (a menu,
 //   decision 101) and settings buttons (TopRow).
-// - Left: the drawer (decision 104), one card holding the rail with the
-//   Data and Query tabs and, while open, the panel (SidePanel) grown out of
-//   it, with one page per tab, declared here in the rail's order; the
-//   current tab is joined to the panel. Choosing a tab opens the drawer on
-//   it or swaps its page; choosing the current tab again, the panel's hide
-//   button or Esc inside the drawer closes it. Never on hover. Open or
-//   closed is remembered (SidePanelState); closed at first.
+// - Left: the drawer (decision 104), one card holding the rail and, while
+//   open, the panel (SidePanel) grown out of it, with one page per tab,
+//   declared here in the rail's order; the current tab is joined to the
+//   panel. The rail has one tab, Data, since the Query tab went into
+//   Details and Settings (decision 115): it opens and closes the panel.
+//   Choosing a tab opens the drawer on it or swaps its page; choosing the
+//   current tab again, the panel's hide button or Esc inside the drawer
+//   closes it. Never on hover. Open or closed is remembered
+//   (SidePanelState); closed at first.
 // - Right: the Details frame, while a station is selected (DetailsFrame),
-//   with the DetailsPanel in its content slot; the frame has the station's
-//   header and Close, the Shell caps its height.
+//   with the Details bar (QueryBar: Parameter, Datum, Range) pinned under
+//   its header and the DetailsPanel in its content slot; the frame has the
+//   station's header and Close, the Shell caps its height. The units line
+//   of the chart opens a quick menu of units and zones; its "All time
+//   zones…" opens Settings at Units & time.
 // - Bottom center: the toasts (ToastArea), each capped clear of the map's
 //   bottom-right corner, its controls and scale bar (decision 100), and above them the first-run card
 //   (FirstRunCard) until it is dismissed; Help's "Show welcome card" shows
@@ -254,11 +259,6 @@ Item {
                     // readers.
                     badge: shell.appState.projectLayers.count
                 }
-                RailTab {
-                    joined: shell.panelOpen
-                    glyph: Icons.tune
-                    text: qsTr("Query")
-                }
             }
 
             // The seam between the rail and the panel: a divider, open at
@@ -325,10 +325,6 @@ Item {
                     projectLayers: shell.appState.projectLayers
                 }
 
-                QueryPanel {
-                    objectName: "queryPanel"
-                }
-
                 // And one footer per tab, in the same order.
                 footers: [
                     Button {
@@ -338,8 +334,7 @@ Item {
                         text: shell.actions.addData.text
                         enabled: shell.actions.addData.enabled
                         onClicked: shell.actions.addData.trigger()
-                    },
-                    Item {}
+                    }
                 ]
             }
         }
@@ -358,12 +353,18 @@ Item {
         details: shell.appState.details
         favorites: shell.appState.favorites
         focusFallback: shell.focusFallback
+        pinned: QueryBar {
+            objectName: "queryBar"
+            Layout.fillWidth: true
+            query: shell.appState.query
+        }
 
         DetailsPanel {
             objectName: "detailsPanel"
             Layout.fillWidth: true
             details: shell.appState.details
             query: shell.appState.query
+            onSettingsRequested: section => shell.openSettings(section)
         }
     }
 

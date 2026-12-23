@@ -33,7 +33,7 @@ namespace mov::app {
 [[nodiscard]] Message to_message(const ReadError& error);
 /// A station-list refresh that left the list in use as it was.
 [[nodiscard]] Message to_message(const providers::RefreshProblem& problem);
-/// A query that is not sent (the Query tab shows it).
+/// A query that is not sent (the Details bar shows it).
 [[nodiscard]] Message to_message(const core::QueryProblem& problem);
 /// What threw (fetch::Thrown) as a sentence, for a message's body.
 [[nodiscard]] QString thrown_sentence(fetch::Thrown thrown);

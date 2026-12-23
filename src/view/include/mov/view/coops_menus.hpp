@@ -16,16 +16,23 @@
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/view/menu_rows.hpp"
 
-/// The Query tab's CO-OPS menus (docs/gui-design.md section 4.7): every
+/// The Details bar's CO-OPS menus (docs/gui-design.md section 4.7): every
 /// product row and every datum row they can show, and the rows a station
 /// offers.
 namespace mov::view {
 
-/// One row of the CO-OPS product menu: its label and the product it picks
-/// (without a datum: the datum has its own menu).
+/// The CO-OPS product menu's groups, as their headings read.
+inline constexpr std::string_view coops_water_level_group = "Water level";
+inline constexpr std::string_view coops_met_group = "Meteorological";
+inline constexpr std::string_view coops_ocean_group = "Oceanographic";
+
+/// One row of the CO-OPS product menu: its label, its group, and the
+/// product it picks (without a datum: the datum has its own menu).
 struct CoopsProductRow {
   std::string_view label;
+  std::string_view group;
   core::coops::ProductChoice choice;
   friend constexpr bool operator==(const CoopsProductRow&,
                                    const CoopsProductRow&) = default;
@@ -34,8 +41,10 @@ struct CoopsProductRow {
 namespace detail {
 
 [[nodiscard]] constexpr CoopsProductRow met_row(
-    std::string_view label, core::coops::Met product) noexcept {
+    std::string_view label, std::string_view group,
+    core::coops::Met product) noexcept {
   return {.label = label,
+          .group = group,
           .choice = core::coops::Meteorological{
               .product = product,
               .interval = core::coops::MetInterval::six_minute}};
@@ -43,48 +52,65 @@ namespace detail {
 
 }  // namespace detail
 
-/// Every row, in menu order: water level (observed against predicted,
-/// observed, predicted), the met products at 6 minutes in
-/// core::coops::default_product_order's order, then air gap. Every choice
-/// of default_product_order has a row, so a station's default product is
-/// always one the menu shows.
+/// Every row, in menu order, by group: water level (observed against
+/// predicted, plain "Water level" as the Details bar's Parameter field
+/// shows it whole at the card's width; then observed only, predicted only
+/// and air gap, the water surface's distance below a bridge), meteorological
+/// (wind, air pressure, air temperature, humidity, visibility) and
+/// oceanographic (water temperature, conductivity, salinity), the met products
+/// at 6 minutes. Every choice of core::coops::default_product_order has a row,
+/// so a station's default product is always one the menu shows.
 inline constexpr auto coops_product_menu = std::to_array<CoopsProductRow>({
-    {.label = "Observed vs predicted, 6 min",
+    {.label = "Water level",
+     .group = coops_water_level_group,
      .choice =
          core::coops::ObservedVsPredicted{
              .grid = core::coops::PairedGrid::six_minute}},
-    {.label = "Observed vs predicted, hourly",
+    {.label = "Water level, hourly",
+     .group = coops_water_level_group,
      .choice =
          core::coops::ObservedVsPredicted{.grid =
                                               core::coops::PairedGrid::hourly}},
-    {.label = "Observed water level, 6 min",
+    {.label = "Observed only, 6 min",
+     .group = coops_water_level_group,
      .choice =
          core::coops::ObservedLevel{.series =
                                         core::coops::Observed::six_minute}},
-    {.label = "Observed water level, hourly",
+    {.label = "Observed only, hourly",
+     .group = coops_water_level_group,
      .choice =
          core::coops::ObservedLevel{.series = core::coops::Observed::hourly}},
-    {.label = "Observed water level, 1 min",
+    {.label = "Observed only, 1 min",
+     .group = coops_water_level_group,
      .choice =
          core::coops::ObservedLevel{.series =
                                         core::coops::Observed::one_minute}},
-    {.label = "Predicted water level, 6 min",
+    {.label = "Predicted only, 6 min",
+     .group = coops_water_level_group,
      .choice =
          core::coops::PredictedLevel{.interval =
                                          core::coops::PredictionInterval::six}},
-    {.label = "Predicted water level, hourly",
+    {.label = "Predicted only, hourly",
+     .group = coops_water_level_group,
      .choice =
          core::coops::PredictedLevel{
              .interval = core::coops::PredictionInterval::sixty}},
-    detail::met_row("Wind", core::coops::Met::wind),
-    detail::met_row("Air pressure", core::coops::Met::air_pressure),
-    detail::met_row("Air temperature", core::coops::Met::air_temperature),
-    detail::met_row("Water temperature", core::coops::Met::water_temperature),
-    detail::met_row("Humidity", core::coops::Met::humidity),
-    detail::met_row("Conductivity", core::coops::Met::conductivity),
-    detail::met_row("Salinity", core::coops::Met::salinity),
-    detail::met_row("Visibility", core::coops::Met::visibility),
-    {.label = "Air gap", .choice = core::coops::AirGap{}},
+    {.label = "Air gap",
+     .group = coops_water_level_group,
+     .choice = core::coops::AirGap{}},
+    detail::met_row("Wind", coops_met_group, core::coops::Met::wind),
+    detail::met_row("Air pressure", coops_met_group,
+                    core::coops::Met::air_pressure),
+    detail::met_row("Air temperature", coops_met_group,
+                    core::coops::Met::air_temperature),
+    detail::met_row("Humidity", coops_met_group, core::coops::Met::humidity),
+    detail::met_row("Visibility", coops_met_group,
+                    core::coops::Met::visibility),
+    detail::met_row("Water temperature", coops_ocean_group,
+                    core::coops::Met::water_temperature),
+    detail::met_row("Conductivity", coops_ocean_group,
+                    core::coops::Met::conductivity),
+    detail::met_row("Salinity", coops_ocean_group, core::coops::Met::salinity),
 });
 
 namespace detail {
@@ -93,10 +119,11 @@ namespace detail {
   const auto once = [](const auto& value, auto projection) {
     return std::ranges::count(coops_product_menu, value, projection) == 1;
   };
-  return std::ranges::all_of(
+  return groups_contiguous(coops_product_menu, &CoopsProductRow::group) and
+         std::ranges::all_of(
              coops_product_menu,
              [&](const CoopsProductRow& row) {
-               return not row.label.empty() and
+               return not row.label.empty() and not row.group.empty() and
                       once(row.label, &CoopsProductRow::label) and
                       once(row.choice, &CoopsProductRow::choice);
              }) and
@@ -129,13 +156,21 @@ static_assert(valid_coops_product_menu());
           [&caps](const CoopsProductRow& row) { return offers(caps, row); }));
 }
 
-/// One row of the CO-OPS datum menu: the datum, its token and its name.
+/// The CO-OPS datum menu's groups, as their headings read.
+inline constexpr std::string_view coops_tidal_datum_group = "Tidal";
+inline constexpr std::string_view coops_fixed_datum_group =
+    "Geodetic and station";
+
+/// One row of the CO-OPS datum menu: the datum, its token, its name and
+/// its group.
 struct CoopsDatumRow {
   core::coops::Datum datum;
   /// The core token: "MLLW", "NAVD88", "STND".
   std::string_view label;
   /// What the token stands for: "Mean lower low water".
   std::string_view detail;
+  /// Tidal (from the station's tides) or geodetic and station.
+  std::string_view group;
   friend constexpr bool operator==(const CoopsDatumRow&,
                                    const CoopsDatumRow&) = default;
 };
@@ -143,10 +178,12 @@ struct CoopsDatumRow {
 namespace detail {
 
 [[nodiscard]] constexpr CoopsDatumRow datum_row(
-    core::coops::Datum datum, std::string_view detail) noexcept {
+    core::coops::Datum datum, std::string_view detail,
+    std::string_view group = coops_tidal_datum_group) noexcept {
   return {.datum = datum,
           .label = core::to_string(core::coops::to_vertical(datum)),
-          .detail = detail};
+          .detail = detail,
+          .group = group};
 }
 
 }  // namespace detail
@@ -162,14 +199,18 @@ inline constexpr std::array coops_datum_menu{
     detail::datum_row(core::coops::Datum::mlw, "Mean low water"),
     detail::datum_row(core::coops::Datum::mllw, "Mean lower low water"),
     detail::datum_row(core::coops::Datum::navd88,
-                      "North American Vertical Datum of 1988"),
-    detail::datum_row(core::coops::Datum::stnd, "Station datum"),
+                      "North American Vertical Datum of 1988",
+                      coops_fixed_datum_group),
+    detail::datum_row(core::coops::Datum::stnd, "Station datum",
+                      coops_fixed_datum_group),
     detail::datum_row(core::coops::Datum::igld85,
-                      "International Great Lakes Datum of 1985"),
+                      "International Great Lakes Datum of 1985",
+                      coops_fixed_datum_group),
 };
 static_assert(coops_datum_menu.size() == core::coops::every_datum.size() and
               core::indexed_by_enumerator(coops_datum_menu,
-                                          &CoopsDatumRow::datum));
+                                          &CoopsDatumRow::datum) and
+              groups_contiguous(coops_datum_menu, &CoopsDatumRow::group));
 
 /// The datum rows the station serves (core::serves; decision 32), in menu
 /// order. Never empty: a station serves STND or MSL.

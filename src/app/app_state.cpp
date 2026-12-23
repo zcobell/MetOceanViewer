@@ -25,7 +25,7 @@ AppState::AppState(AppStateServices services)
       map_pointer_{map_camera_, station_layers_, project_layers_, selection_},
       map_marks_{selection_, map_pointer_, station_layers_, project_layers_},
       query_{selection_, station_layers_, services.clock, services.zones,
-             services.settings_store.current().preferences.display},
+             services.settings_store},
       map_scale_{query_},
       selection_fetch_{selection_, query_, services.providers, services.clock,
                        services.timer_source},

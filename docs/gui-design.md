@@ -914,16 +914,18 @@ write and a startup settings problem.
 ### 4.7 Query and Details
 
 **`Query`** holds `view::QueryState`: time range, product or parameter, datum, units and
-display zone. It offers:
-- **Time-range presets:** 24 h, 3 d, 5 d (`view` presets; a preset ends now, floored to the
-  minute) and Custom (start and end in the display zone).
+display zone. Its range, product and datum are the Details bar's fields; its units and zone
+mirror the user's setting (decisions 113 to 115; "As built (G18)" below). It offers:
+- **Time-range presets:** last 24 hours, 3 days, 5 days and 30 days (`view` presets; a
+  preset ends now, floored to the minute) and Custom (start and end in the display zone).
 - **Product menu** from the station's capabilities:
   - CO-OPS: `view` menu rows filtered by `core::offered`;
   - USGS: the site's `SeriesSet`, adopted (`Query::adopt`) from the series fetch;
   - NDBC: the standard-met columns.
 - **Vertical datum** (CO-OPS only): the station's offered datums (D32).
 - **Units:** Metric or English.
-- **Display time zone:** a list built once on the pool from `QTimeZone::availableTimeZoneIds()`.
+- **Display time zone:** the setting's; Settings lists every zone (§4.10), the quick menu
+  the system's, UTC and the one set.
 
 Range, product and datum emit `requestEdited`; a datum chosen while the product takes none
 emits only the choice's NOTIFY. Units, zone and the NDBC column emit `displayChanged`.
@@ -946,7 +948,7 @@ one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
   `DisplayChoice{units, zone}`. `view::edited_request` takes only the `RequestState`, so no
   display edit can change a request. `station` is a `StationChoice` variant: `NoStation`,
   `ProjectStation`, `CoopsUnlisted{station, reason}` (`no_catalog`, `not_in_catalog` or
-  `offers_nothing`, for the Query tab's words), `CoopsChoice`, `UsgsChoice` or
+  `offers_nothing`, for the Parameter field's words), `CoopsChoice`, `UsgsChoice` or
   `NdbcChoice`. A `CoopsChoice` holds the station's menus and one chosen row of each, so
   every product and datum it holds is one the station offers. Its only constructors are
   `start` (the defaults) and `relisted` (a refreshed catalog). `NdbcChoice::column` is a row
@@ -961,11 +963,11 @@ one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
   description (D37). The NDBC menu is `ndbc_column_menu`, `default_column_order` first.
   Nothing is chosen there until the user picks a column; Details shows
   `view::shown_column(choice, has)`: the user's column, else `default_column` of the result.
-  QML picks every row by index. The range menu is the three presets, then Custom, and
+  QML picks every row by index. The range menu is the four presets, then Custom, and
   choosing Custom fixes the range the preset covers at that moment. `rangeFits` is false
   (and `rangeStartMs`, `rangeEndMs` are 0) only at a clock no range fits.
-  `setCustomRange` returns a `Query::RangeOutcome` (`accepted`, `out_of_bounds`,
-  `empty_or_inverted`) for the date fields to word.
+  `setCustomRange` returns a `Query::RangeOutcome` (`Accepted`, `OutOfBounds`,
+  `EmptyOrInverted`) for the date fields to word.
 - **Signals.** The NDBC column emits `displayChanged`, not `requestEdited`: every column
   comes in one request. A CO-OPS datum chosen while the product takes none
   (`view::EditEffect::choice_changed`) emits only `choiceChanged`. `requestEdited` also
@@ -977,13 +979,55 @@ one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
   `QueryProblem`. Once its series are adopted, a USGS site asks its chosen series
   directly. Requests compare equal only at the same `now` (§4.2).
 - **Zones.** `Query` takes an `app::ZoneSource` (in `AppStateServices`, as the clock is;
-  `PlatformZones` in the application): the zone menu, built once off the GUI thread, which
-  lists the system zone, then UTC, then the platform's ids in order; the `QTimeZone` of an
-  id; and the system zone's id for its label. The system zone is `QTimeZone::LocalTime`, so
-  it follows the system during a session.
-- **Defaults.** `defaults/units` (`metric`, `english`) and `defaults/displayZone` (`System`,
-  or a zone id: an IANA id or a Qt offset id such as `UTC-05:00`) seed each new `Query`. A
-  zone id the platform does not know falls back to the system zone.
+  `PlatformZones` in the application) for the `QTimeZone` of an id and the system zone's id
+  for its label. The system zone is `QTimeZone::LocalTime`, so it follows the system during
+  a session. The full zone menu is Settings' (`SettingsPage`).
+- **Units and zone: one setting (decision 115).** `Query` takes the `SettingsStore` and
+  mirrors `preferences.display`, stored as `defaults/units` (`metric`, `english`) and
+  `defaults/displayZone` (`System`, or a zone id: an IANA id or a Qt offset id such as
+  `UTC-05:00`; the keys keep their names for the files already written). A change from
+  Settings or the quick menu (`chooseUnits`, `chooseQuickZone`, which write the store)
+  emits `displayChanged` at once, and the range's texts change with the zone. A zone id the
+  platform does not know shows as the system zone.
+
+**As built (G18): the Details bar (decisions 113, 114).** QML `QueryBar` (pinned in the
+frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `MenuField`,
+`DateField`, `MonthCalendar` (§6.4).
+- **Menus as models.** `productMenu` and `datumMenu` are `app::MenuListModel`s: a
+  `view::Menu`'s rows (label, detail, group, dormant) with the chosen mark, the typed
+  `filter` (every word, folded as search folds, in label, detail or group) and
+  `showDormant`; the role `row` is a shown row's place in the whole menu, what
+  `chooseProduct` and `chooseDatum` take. Rows equal to the shown ones move only the
+  chosen mark, so an open list keeps its place.
+- **Groups.** `view` tables: `coops_product_menu` rows carry Water level, Meteorological or
+  Oceanographic; `coops_datum_menu` Tidal or Geodetic and station; `ndbc_column_menu` Wind,
+  Waves, Air, Water; USGS series take `usgs_group_of(parameter)` from
+  `usgs_parameter_groups` (water level and flow, water quality, weather, else Other), then
+  "No data in 30 days" for a series whose last value is older than
+  `core::usgs_current_within` (from the series metadata, so it costs nothing). A USGS row's
+  detail is "code · unit · sublocation · description". `view::groups_contiguous` holds
+  every table to one run per group.
+- **Fields.** At the card's width (520 px) none elides with its default choice: Parameter
+  shows a glyph in place of its label, and the CO-OPS rows say "Water level" (observed
+  against predicted, 6 min), "Water level, hourly", "Observed only, …", "Predicted only, …",
+  the group naming what they measure. Parameter: busy while a USGS site's series load (`seriesPending`), off with
+  `parameterNote` when there is no menu (a CO-OPS station not in the list, a project
+  station: "Every series of the file"); filterable past eight rows; an NDBC buoy with no
+  column chosen reads "Automatic". Datum: shown when the station has datums, off with
+  `datumNote` ("Wind takes no datum") while the product takes none. Range: `rangeText`,
+  `rangeDescription` for screen readers; off for a project station. A field that is off
+  keeps its tab stop and gives its reason in its tooltip and description.
+- **Range popover.** The four presets with `presetSpans()` ("Dec 21, 21:12 – now"), applied
+  on a click; From and To `DateField`s (`parseInstant`, `formatInstant`: "Dec 19, 2026
+  21:12" or ISO, `view::parse_civil_time`); the `MonthCalendar` over day numbers in the
+  display zone (`today`, `dayOfInstant`, `instantOnDay`), days after today off, days before
+  `earliestDay` off with `historyNote` (`view::history_table`: CO-OPS and USGS keep their
+  whole record, NDBC begins in 1970); `zoneNote`; "Fetch range" calls `setCustomRange` and
+  words its outcome.
+- **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
+  and datum never elide, the zone shows as `zoneAbbreviation` and elides first; screen
+  readers hear the zone's full name) opening a `Menu`: Metric, English, the quick zones, and "All time zones…", which asks the Shell to
+  open Settings at `units`.
 
 **`Details`** shows:
 - **Header:** provider and station type, name, id and position, a favorite star (an
@@ -1262,8 +1306,8 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
-| `defaults/units` | metric, english | metric | preference | user default, seeds a session | G10a |
-| `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user default, seeds a session | G10a |
+| `defaults/units` | metric, english | metric | preference | user, applied at once (D115) | G10a, G18 |
+| `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user, applied at once (D115) | G10a, G18 |
 | `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
@@ -1277,22 +1321,24 @@ exists:
 - layer and type visibility;
 - project layers and their colors;
 - the selection and the query;
-- units and display zone;
 - the camera;
 - the pairing tolerance (`defaults/pairingToleranceMeters`, 100 m, D71) and manual pairings;
 - the HWM breaks of each HWM layer (`defaults/hwmBreaks…`, `core::ErrorClasses` defaults).
 
 The pairing-tolerance and HWM-break keys come with Phase 6, the first code that reads them.
 
-Values that stay with the user: theme, translucency, basemap, favorites, recents, update and
-cache settings, secrets, and the harmonics file (with H9).
+Values that stay with the user: theme, translucency, basemap, units and display zone
+(decision 115: one setting, applied at once; whether a `.movs` carries them is a Phase 6
+question), favorites, recents, update and cache settings, secrets, and the harmonics file
+(with H9).
 
 **The dialog (G12).** `SettingsDialog.qml` has a rail of sections and one page per section:
 Appearance, Units and time, Map, Data sources, Updates and About. `openAt(name)` shows a
 section. Each page reads one view-model:
 - the theme: `Appearance`;
-- the default units and zone, the basemap, the tile cache's size and Clear: `app::SettingsPage`,
-  one menu each;
+- the units and zone (the one setting `Query` mirrors, applied at once; the Details units
+  line's quick menu edits it too), the basemap, the tile cache's size and Clear:
+  `app::SettingsPage`, one menu each;
 - the USGS key: `app::UsgsKeySetting`. Its own read, `load_usgs_key` as the startup's (one
   outcome mapping), runs the first time the page shows. Save hands the key to the `Network`
   once the key is stored. Each wait is bounded (10 s): past it the page is usable again, and
@@ -2394,7 +2440,8 @@ As built (G4b; the composite group):
   ```
 
   A `SegmentedControl` and a `Rail` need an `Accessible.name`. The segments share the
-  track's width equally. The `Rail` draws no surface: the shell puts it in a `Card`. A
+  track's width equally, each asking for the widest label's room, so none elides at the
+  control's own width. The `Rail` draws no surface: the shell puts it in a `Card`. A
   `RailTab` requires `glyph` and `text`; its `badge` count (shown above 0) is not seen by
   screen readers, so its meaning goes in the tab's `Accessible.description`. A
   `PickerField` is named by the label it sits under; its value and its `detail` are its
@@ -2603,8 +2650,8 @@ The approved mockup, described:
   - **Global actions** at the right edge: theme, help, settings.
 - **macOS** also gets a native menu bar with the same items (D75): a Controls `MenuBar`
   (native since 6.8), created only on macOS.
-- **Left:** a narrow rail with Data and Query tabs (labeled icons; Data has a project-count
-  badge) and one collapsible panel.
+- **Left:** a narrow rail with the Data tab (a labeled icon with a project-count badge),
+  which opens and closes one collapsible panel. The Query tab is gone (decision 115).
   - **Data tab:** "Observation networks", with one row per provider: color dot, name, count
     in view, and an eye switch for all its types. Under each provider sit its type rows
     (§5.2), indented, each with a count and a switch. A type row counts its type's
@@ -2615,10 +2662,10 @@ The approved mockup, described:
     project the section is a large drop zone. Each layer's row (`ProjectRow.qml`): a
     palette ring, the file's name, "N stations · span" (UTC), then the eye, Zoom to and
     Remove. The Data tab's badge counts the layers.
-  - **Query tab:** context line, time-range presets, start and end, product, datum, a units
-    segmented control, display time zone, and a footnote saying that units and time zone
-    change no data.
-- **Right:** the Details panel (§4.7), its height capped.
+- **Right:** the Details panel (§4.7), its height capped. Under its header the Details bar
+  (decision 113): Parameter, Datum (CO-OPS) and Range, kept through a failed fetch. The
+  chart's units line opens the units quick menu; units and zone live in Settings › Units &
+  time (decision 115).
 - **Bottom:** toasts in the center; map controls, scale bar and attribution at the right
   edge.
 - **Overlays:** Settings, Add data and About in `DialogFrame`, over a scrim.
@@ -3016,6 +3063,19 @@ reviewers listed.
   without the flag; no lines when standard error is not a terminal, unless forced.
 - Reviewers: uncle-bob-martin, neckbeard-nate.
 
+**G18 — the Details bar; no Query tab (decisions 113 to 115).** M (4).
+- Parameter, Datum and Range pinned in Details (§4.7 "As built (G18)"); the menus as
+  `MenuListModel`s with groups from `view` tables and USGS series with no recent data last;
+  the Range popover with presets, date fields and `MonthCalendar`; `view::history_table`;
+  units and zone as one setting, mirrored by `Query`, with the quick menu on the units line;
+  the Query tab and `QueryPanel.qml` removed; house controls `FieldButton`, `MenuField`,
+  `DateField`, `MonthCalendar`.
+- Tests: each control's checklist; the bar per station kind (CO-OPS datum, a USGS site
+  loading, NDBC, a project station, a failed fetch), its keys and names, the popover, the
+  quick menu; Settings' units and zone applied at once; `view` tables, civil-time parsing,
+  history limits.
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach.
+
 **G16 — phase integration.** M (2.5).
 - Screenshot set; benchmark and frame numbers recorded in this page; accessibility sweep;
   manual drag checklist per OS (three files from the file manager, with and without the
@@ -3072,6 +3132,7 @@ G8.
 | G10c | G9, G10b | 3 | 7 |
 | G11 | G7b, G9 | 2.5 | 7 |
 | G13 | G7b, G9, G10c, G11 | 4.5 | 8 |
+| G18 | G10a, G10c, G12, G13 | 4 | 9 |
 | G16 | all | 2.5 | 9 |
 
 G14 (session seam) of revision 1 is removed (D78).

@@ -89,8 +89,9 @@ TEST_CASE("a search keystroke at 40000 keys with 500 favorites",
   map.show();
   map.time.advance(1s);  // a settled map: results by distance, with places
   const mov::test::FakeZones zones{{"UTC"}};
-  const mov::app::Query query{map.selection, map.layers, map.time, zones, {}};
   mov::app::SettingsStore settings{full_lists()};
+  const mov::app::Query query{map.selection, map.layers, map.time, zones,
+                              settings};
   mov::app::NotificationListModel notifications{map.time};
   mov::app::Favorites favorites{settings, map.selection, notifications};
   mov::app::StationSearch search{

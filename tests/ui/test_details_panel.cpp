@@ -30,6 +30,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
@@ -44,7 +45,9 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
+#include "mov/view/display.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -72,6 +75,14 @@ std::shared_ptr<const mov::io::CoopsCatalog> coops_catalog() {
   auto* catalog = std::get_if<mov::io::CoopsCatalog>(&read->value);
   REQUIRE(catalog != nullptr);
   return std::make_shared<const mov::io::CoopsCatalog>(std::move(*catalog));
+}
+
+/// The settings: metric, in UTC.
+mov::view::UserSettings in_utc() {
+  mov::view::UserSettings settings;
+  settings.preferences.display.zone =
+      mov::view::DisplayZone{*mov::view::ZoneId::make("UTC")};
+  return settings;
 }
 
 /// Pensacola selected over a FakeTransport that answers with `script`.
@@ -103,10 +114,8 @@ struct Rig {
   mov::app::ProjectLayerListModel projects;
   // UTC, not the system zone: the tiles' times are compared as text, and
   // the system zone is the machine's (UTC in CI, US Central on a desk).
-  mov::app::Query query{
-      selection, layers, time, zones,
-      mov::view::DisplayChoice{
-          .zone = mov::view::DisplayZone{*mov::view::ZoneId::make("UTC")}}};
+  mov::app::SettingsStore settings{in_utc()};
+  mov::app::Query query{selection, layers, time, zones, settings};
   mov::app::SelectionFetch fetch{selection, query,
                                  mov::app::FetchProviders{coops, usgs, ndbc},
                                  time, time};

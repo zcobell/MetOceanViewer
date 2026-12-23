@@ -90,7 +90,7 @@ using view::SeriesRole;
   if (const auto* series = std::get_if<core::TimeSeries>(&value)) {
     return {input(*series)};
   }
-  return {};  // a daily series: not offered by the Query tab (§4.7)
+  return {};  // a daily series: not offered by the Parameter field (§4.7)
 }
 
 [[nodiscard]] std::vector<SeriesInput> inputs_of(

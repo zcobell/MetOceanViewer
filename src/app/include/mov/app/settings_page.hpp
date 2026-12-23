@@ -18,11 +18,11 @@
 namespace mov::app {
 
 /// The Settings dialog's values that no other view-model owns
-/// (docs/gui-design.md §4.10, §9 G12): the default units and display zone
-/// (which seed each new session, decision 73), the basemap, the tile
-/// cache's size and its Clear. Each is a menu: its rows' names and the
-/// chosen row, chosen with choose*(row). Every change goes to the settings,
-/// which save it.
+/// (docs/gui-design.md §4.10, §9 G12): the units and display zone (one
+/// setting, applied at once; Query mirrors it, decision 115), the basemap,
+/// the tile cache's size and its Clear. Each is a menu: its rows' names and
+/// the chosen row, chosen with choose*(row). Every change goes to the
+/// settings, which save it.
 ///
 /// - The basemap is MapSettings::choose (row 0 follows the theme; then
 ///   view::basemap_table's rows).

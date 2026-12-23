@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Query tab's state (mov/view/query_state.hpp): the choice a selected
+// The query's state (mov/view/query_state.hpp): the choice a selected
 // station starts at, per provider and station type; relisting under a new
 // CO-OPS catalog; adopting a USGS site's series; each edit's effect; the
 // menus as labels; the Custom range; and the request the state makes
@@ -175,9 +175,12 @@ StationChoice waiting_site() {
   return view::start_choice(ref<Usgs>("USGS-07374000"), nullptr);
 }
 
+/// The day of `now`, as Query::adopt passes it.
+const std::chrono::sys_days today = std::chrono::floor<std::chrono::days>(now);
+
 StationChoice adopted(const StationChoice& current, const cu::SiteSeries& s) {
   return mov::test::must(
-      view::adopt_series(current, site_id("USGS-07374000"), s));
+      view::adopt_series(current, site_id("USGS-07374000"), s, today));
 }
 
 }  // namespace
@@ -206,11 +209,11 @@ TEST_CASE("each CO-OPS station type starts at its defaults",
     CHECK(chosen_label(view::datum_menu(s)) == datum);
   };
   // A gauge: observed against predicted at MLLW.
-  starts_at("8729840", "Observed vs predicted, 6 min", "MLLW");
+  starts_at("8729840", "Water level", "MLLW");
   // A prediction-only station: predictions, MLLW from its table.
-  starts_at("8769858", "Predicted water level, 6 min", "MLLW");
+  starts_at("8769858", "Predicted only, 6 min", "MLLW");
   // A Great Lakes gauge without predictions: observed, at IGLD85.
-  starts_at("9063020", "Observed water level, 6 min", "IGLD85");
+  starts_at("9063020", "Observed only, 6 min", "IGLD85");
   // An air-gap station: air gap; the datum (MSL alone) does not apply.
   starts_at("8517986", "Air gap", "MSL");
   CHECK_FALSE(view::datum_applies(start("8517986")));
@@ -221,6 +224,24 @@ TEST_CASE("each CO-OPS station type starts at its defaults",
                                                    "MLW", "MLLW", "NAVD88",
                                                    "STND"});
   CHECK(datums.rows.at(6).detail == "North American Vertical Datum of 1988");
+  CHECK(datums.rows.at(5).group == "Tidal");
+  CHECK(datums.rows.at(6).group == "Geodetic and station");
+  const view::Menu products = view::product_menu(start("8729840"));
+  CHECK(products.rows.front().group == "Water level");
+  CHECK(view::groups_contiguous(products.rows, &view::MenuRow::group));
+}
+
+TEST_CASE("the provider a station's choice asks", "[view][query]") {
+  CHECK(view::source_of(view::start_choice(ref<Coops>("8729840"), nullptr)) ==
+        core::DataSource::noaa_coops);
+  CHECK(view::source_of(waiting_site()) == core::DataSource::usgs);
+  CHECK(view::source_of(view::start_choice(ref<Ndbc>("42040"), nullptr)) ==
+        core::DataSource::ndbc);
+  CHECK_FALSE(view::source_of(view::NoStation{}).has_value());
+  CHECK_FALSE(
+      view::source_of(view::ProjectStation{
+                          .ref = {.layer = view::LayerId{1}, .station = 0}})
+          .has_value());
 }
 
 TEST_CASE("a CO-OPS station without menus says why", "[view][query][coops]") {
@@ -265,6 +286,8 @@ TEST_CASE("USGS, NDBC and project stations start without a CO-OPS catalog",
   const view::Menu columns = view::product_menu(ndbc);
   CHECK(columns.rows.size() == view::ndbc_column_menu.size());
   CHECK(columns.rows.front().label == "Wind speed");
+  CHECK(columns.rows.front().group == "Wind");
+  CHECK(columns.rows.back().group == "Water");
   CHECK_FALSE(columns.chosen.has_value());  // the result's default column
   CHECK(view::datum_menu(ndbc) == view::Menu{});
   CHECK_FALSE(view::datum_applies(ndbc));
@@ -296,8 +319,7 @@ TEST_CASE("a new CO-OPS catalog relists the CO-OPS choice",
             EditEffect::request_edited);
     const StationChoice relisted = view::relist(request.station, second);
     // Predictions are gone: the default product (observed) at MHHW, kept.
-    CHECK(chosen_label(view::product_menu(relisted)) ==
-          "Observed water level, 6 min");
+    CHECK(chosen_label(view::product_menu(relisted)) == "Observed only, 6 min");
     CHECK(chosen_label(view::datum_menu(relisted)) == "MHHW");
     CHECK(coops_of(relisted).caps() == second.find(id<Coops>("8729840"))->caps);
   }
@@ -334,16 +356,18 @@ TEST_CASE("a USGS site's series are adopted for that site only",
   // series (gage height) chosen.
   CHECK(labels(menu) == std::vector<std::string>{
                             "name of 00065", "name of 00060", "name of 00010"});
-  CHECK(menu.rows.at(0).detail.empty());
+  CHECK(menu.rows.at(0).detail == "00065");
+  CHECK(menu.rows.at(0).group == "Water level and flow");
+  CHECK(menu.rows.at(2).group == "Water quality");
   CHECK(menu.chosen == std::size_t{0});
 
   // Another site, or a station of another provider: not adopted.
-  CHECK_FALSE(
-      view::adopt_series(waiting_site(), site_id("USGS-01646500"), river())
-          .has_value());
+  CHECK_FALSE(view::adopt_series(waiting_site(), site_id("USGS-01646500"),
+                                 river(), today)
+                  .has_value());
   CHECK_FALSE(
       view::adopt_series(view::start_choice(ref<Ndbc>("42040"), nullptr),
-                         site_id("USGS-07374000"), river())
+                         site_id("USGS-07374000"), river(), today)
           .has_value());
 }
 
@@ -370,7 +394,9 @@ TEST_CASE("the edits and their effects", "[view][query]") {
 
   SECTION("range rows: the presets and Custom") {
     CHECK(view::range_menu_labels ==
-          std::array<std::string_view, 4>{"24 h", "3 d", "5 d", "Custom"});
+          std::array<std::string_view, 5>{"Last 24 hours", "Last 3 days",
+                                          "Last 5 days", "Last 30 days",
+                                          "Custom range"});
     CHECK(view::choose_range_row(request, 0, now) == EditEffect::unchanged);
     CHECK(view::choose_range_row(request, 2, now) ==
           EditEffect::request_edited);
@@ -422,11 +448,11 @@ TEST_CASE("the edits and their effects", "[view][query]") {
   }
   SECTION("an NDBC column is a display change") {
     request.station = view::start_choice(ref<Ndbc>("42040"), nullptr);
-    CHECK(view::choose_product(request, 1) == EditEffect::display_changed);
+    CHECK(view::choose_product(request, 3) == EditEffect::display_changed);
     CHECK(std::get<view::NdbcChoice>(request.station).column ==
           view::NdbcColumn::wave_height);
-    CHECK(view::product_menu(request.station).chosen == std::size_t{1});
-    CHECK(view::choose_product(request, 1) == EditEffect::unchanged);
+    CHECK(view::product_menu(request.station).chosen == std::size_t{3});
+    CHECK(view::choose_product(request, 3) == EditEffect::unchanged);
     CHECK(view::choose_product(request, view::ndbc_column_menu.size()) ==
           EditEffect::no_such_row);
     CHECK(view::choose_datum(request, 0) == EditEffect::no_such_row);

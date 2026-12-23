@@ -7,7 +7,7 @@
 
 namespace mov::view {
 
-/// What an edit of the Query tab did (docs/gui-design.md section 4.7). The
+/// What an edit of the query did (docs/gui-design.md section 4.7). The
 /// app turns the first three into its signals: request_edited into
 /// Query::requestEdited (a fetch may be due), display_changed into
 /// Query::displayChanged (what is held is shown again, nothing is fetched),

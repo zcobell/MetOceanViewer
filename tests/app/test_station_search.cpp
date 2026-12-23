@@ -100,8 +100,8 @@ struct SearchRig {
 
   PointerRig map;
   mov::test::FakeZones zones{{"UTC"}};
-  mov::app::Query query{map.selection, map.layers, map.time, zones, {}};
   mov::app::SettingsStore settings;
+  mov::app::Query query{map.selection, map.layers, map.time, zones, settings};
   mov::app::NotificationListModel notifications{map.time};
   mov::app::Favorites favorites{settings, map.selection, notifications};
   mov::app::Recents recents{settings, map.selection};

@@ -73,7 +73,7 @@ struct Words {
 [[nodiscard]] Words range_words(const QString& p) {
   return {
       .said = QStringLiteral("%1 can't send data for this time range.").arg(p),
-      .next = QStringLiteral("Choose another time range in the Query tab.")};
+      .next = QStringLiteral("Choose another range in the Range field above.")};
 }
 
 [[nodiscard]] Words error_words(const fetch::Error& error, const QString& p) {
@@ -106,14 +106,14 @@ struct Words {
             return Words{
                 .said = QStringLiteral("%1 couldn't provide this data.").arg(p),
                 .next = QStringLiteral(
-                    "Try another product or time range in the Query tab.")};
+                    "Try another parameter or range in the fields above.")};
           },
           [&](const fetch::NoData&) {
             return Words{
                 .said = QStringLiteral("%1 has no data for this time range.")
                             .arg(p),
                 .next = QStringLiteral(
-                    "Choose another time range in the Query tab.")};
+                    "Choose another range in the Range field above.")};
           },
           [&](const fetch::DeadlineExceeded&) {
             return Words{
@@ -169,7 +169,7 @@ Message not_offered_words(const core::QueryProblem& problem,
             return Message{
                 .title = QStringLiteral("That time range is too far out."),
                 .body = QStringLiteral(
-                    "Choose a time range closer to today in the Query tab."),
+                    "Choose a range closer to today in the Range field above."),
                 .details = {}};
           },
           [&provider](core::coops::NotOffered why) {

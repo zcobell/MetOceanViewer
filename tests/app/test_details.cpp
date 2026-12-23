@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -30,6 +31,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/file_type.hpp"
@@ -44,6 +46,7 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -122,7 +125,15 @@ struct Rig {
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
-  mov::app::Query query{selection, layers, time, zones, view::DisplayChoice{}};
+  mov::app::SettingsStore settings{view::UserSettings{}};
+  mov::app::Query query{selection, layers, time, zones, settings};
+
+  /// Sets the display zone setting to `id`.
+  void set_zone(std::string_view id) {
+    settings.update([zone = *view::ZoneId::make(id)](view::UserSettings& s) {
+      s.preferences.display.zone = zone;
+    });
+  }
   mov::app::SelectionFetch fetch{selection, query,
                                  mov::app::FetchProviders{coops, usgs, ndbc},
                                  time, time};
@@ -254,10 +265,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
     return stats.data(stats.index(0), mov::app::StatListModel::WhenRole)
         .toString();
   };
-  rig.zones.release();
-  REQUIRE(mov::test::drive_until(
-      [&] { return rig.query.zoneNames().size() == 3; }, 10s));
-  rig.query.chooseZone(1);  // UTC
+  rig.set_zone("UTC");
   REQUIRE(mov::test::drive_until(
       [&] {
         return std::get<Ready>(rig.details.state()).inputs ==
@@ -265,7 +273,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
       },
       10s));
   const QString in_utc = when();
-  rig.query.chooseZone(2);  // America/Chicago, five hours behind in October
+  rig.set_zone("America/Chicago");  // five hours behind in October
   REQUIRE(mov::test::drive_until([&] { return when() != in_utc; }, 10s));
   CHECK(rig.sent() == sent);
 }
@@ -295,8 +303,8 @@ TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
     return rig.series_role(0, Role::QuantityRole);
   };
   const auto choose_pressure = [](Rig& rig) {
-    rig.query.chooseProduct(static_cast<int>(
-        rig.query.productNames().indexOf(QStringLiteral("Air pressure"))));
+    rig.query.chooseProduct(
+        static_cast<int>(mov::view::NdbcColumn::air_pressure));
   };
   SECTION("at Ready") {
     Rig rig{answer};

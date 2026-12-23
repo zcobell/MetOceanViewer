@@ -88,7 +88,7 @@ struct DisplayInputs {
 ///   the half of a pair that has data, or wind (speed, gust, direction).
 ///   A water level is the observed series, its prediction the predicted.
 /// - USGS: the instantaneous series. A daily series shows nothing: the
-///   Query tab offers continuous series only (§4.7).
+///   Parameter field offers continuous series only (§4.7).
 /// - NDBC: the shown column; nothing when the result lacks it.
 [[nodiscard]] Displayed derive_display(const RawSeries& raw,
                                        const DisplayInputs& inputs,

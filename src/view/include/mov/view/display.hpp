@@ -23,9 +23,9 @@
 
 /// How a fetched series is shown, apart from what is fetched
 /// (docs/gui-design.md section 4.7): the unit system and the display time
-/// zone. Each is a session value seeded from the user's default
-/// (`defaults/units`, `defaults/displayZone`; decision 73). Changing either
-/// shows the series held again; nothing is fetched.
+/// zone. Both are the user's setting (`defaults/units`,
+/// `defaults/displayZone`; decision 115). Changing either shows the series
+/// held again; nothing is fetched.
 namespace mov::view {
 
 /// One row of the units menu.

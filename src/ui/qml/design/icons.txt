@@ -33,7 +33,7 @@ ads_click
 keyboard
 menu_book
 
-# Rail tabs: Data, Query
+# Rail tab: Data. Settings: the Units & time page
 database
 tune
 
@@ -52,6 +52,13 @@ refresh
 # Pickers, menus, toasts
 expand_more
 chevron_right
+chevron_left
+progress_activity
+
+# Details bar: the Parameter, Datum and Range fields; the calendar
+show_chart
+straighten
+calendar_today
 check
 check_circle
 info

@@ -50,7 +50,8 @@ qt_add_qml_module(
         NetworkRow.qml
         ProjectRow.qml
         ProviderRow.qml
-        QueryPanel.qml
+        QueryBar.qml
+        RangePopover.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml
         SearchPanel.qml
@@ -65,6 +66,7 @@ qt_add_qml_module(
         ToastArea.qml
         TopRow.qml
         TypeRow.qml
+        UnitsButton.qml
     RESOURCES images/app-icon.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
     # The QML names of the map glue's types (mov_ui_map), likewise.
