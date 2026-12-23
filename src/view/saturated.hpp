@@ -5,9 +5,10 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
-// The one saturating double-to-integer conversion of src/view's value axis
-// and viewport (tick indices, millisecond counts). Private to the layer.
+// The saturating integer arithmetic of src/view's axes and viewport (tick
+// indices, millisecond counts, local times). Private to the layer.
 namespace mov::view::detail {
 
 /// Where saturated_int64 stops: 2^60. Any bound up to 2^62 keeps i - 1,
@@ -28,6 +29,19 @@ inline constexpr double saturation_limit = 0x1.0p60;
     return v < 0.0 ? -limit : limit;
   }
   return static_cast<std::int64_t>(std::llround(v));
+}
+
+/// a + b, saturated at int64's limits.
+[[nodiscard]] constexpr std::int64_t saturated_sum(std::int64_t a,
+                                                   std::int64_t b) noexcept {
+  using Limits = std::numeric_limits<std::int64_t>;
+  if (b > 0 and a > Limits::max() - b) {
+    return Limits::max();
+  }
+  if (b < 0 and a < Limits::min() - b) {
+    return Limits::min();
+  }
+  return a + b;
 }
 
 }  // namespace mov::view::detail

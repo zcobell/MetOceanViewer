@@ -664,17 +664,28 @@ only at the QML edge.
 
 ### 5.5 Zones and time ticks (K4)
 
-- **`view::ZoneOffsets`.**
-  - Construction: `make(std::chrono::seconds initial, span<const Transition> transitions)
-    -> expected<ZoneOffsets, ZoneError>` with `Transition{Time at; seconds offset;
-    std::string abbreviation}`. `ZoneError` is `unsorted`, `offset_out_of_range` (beyond
-    ±26 h) or `too_many` (over 100,000). The fuzzer builds it from bytes.
-  - Offsets are in seconds: Africa/Monrovia was −0:44:30 until 1972, Europe/Amsterdam
-    +0:19:32 until 1937, and Chicago's LMT is −5:50:36.
+- **`view::ZoneOffsets`.** One zone's clock settings over a span of time.
+  - Construction: `make(TimeRange covered, ClockSetting initial, vector<Transition>)
+    -> expected<ZoneOffsets, ZoneError>` with `ClockSetting{seconds offset; std::string
+    abbreviation}` and `Transition{Time at; ClockSetting clock}`, so the first period has an
+    abbreviation too. `ZoneError` is `unsorted`, `outside_span`, `offset_out_of_range` (beyond
+    ±26 h) or `too_many` (over 100,000). A transition at the span's start replaces `initial`,
+    one at its end is dropped (Qt's `transitions(from, to)` returns both), and one that changes
+    nothing is dropped, so equal tables compare equal. The fuzzer builds tables from bytes.
+  - Offsets are in seconds: Africa/Monrovia was −0:44:30 until 1972, and Chicago's LMT is
+    −5:50:36.
   - `local(Time)` adds the offset. `instants(LocalTime) -> LocalInstants =
-    variant<Unique{Time}, Nonexistent{Time next_valid}, Ambiguous{Time earlier, later}>`.
-  - `merge(const ZoneOffsets&) -> expected<ZoneOffsets, ZoneError>` joins two tables of one
-    zone over different spans, for compare members.
+    variant<Unique{Time at}, Nonexistent{Time next_valid}, Ambiguous{Time earlier, later}>`.
+    `first_instant(local_days) -> optional<Time>` is the day's start, `nullopt` for a day that
+    was skipped whole. `clock_at(Time)` gives the offset and the abbreviation.
+  - `merge(const ZoneOffsets&) -> expected<ZoneOffsets, ZoneMergeError>` joins two tables of one
+    zone over different spans, for compare members. It needs `covers()`: only where both tables
+    know the zone can they be compared, and a hole between them may hide transitions. So the
+    spans must overlap (`disjoint` otherwise) and every offset, transition and abbreviation
+    must agree on the overlap (`conflict`). Two zones therefore do not merge, unless they agree
+    over the whole overlap (Chicago and Regina in winter), which no table can tell: the
+    caller merges tables of the one display zone. Members share the requested range (K8), so
+    their spans overlap.
 - **`app::zone_offsets(QTimeZone, TimeRange)`** runs on the pool with the derivation. It takes
   the offset at the start from `offsetData` and the `transitions(from, to)` over the span ± 1
   day. When `hasTransitions()` is false, it builds one entry. Each period's abbreviation comes
@@ -682,39 +693,51 @@ only at the QML edge.
   "CDT". `app::ChartZone{QTimeZone zone; view::ZoneOffsets offsets}` is built for the chart's
   K8 span.
 - **`view::time_ticks(TimeRange window, TickSpace space, const ZoneOffsets&) -> TimeTicks`**,
-  with `TickSpace{double extent_px; double min_spacing_px}`. Each tick is
-  `TimeTick{Time at; double x; TickLabel label; std::optional<seconds> offset}`.
+  a class with `step()` and `ticks()`. Each tick is
+  `TimeTick{Time at; double x; TickLabel label; std::optional<seconds> offset}`, with `x` in
+  pixels from the window's start.
   - **Steps:** 1, 5, 15, 30 minutes; 1, 3, 6, 12 hours; 1, 2, 7, 14 days; 1, 3, 6 months; 1,
-    2, 5, 10, 20, 50, 100 years (a USGS daily record runs 146 years).
+    2, 5 × 10^k years up to 10,000 (a USGS daily record runs 146 years). None is below a
+    minute, as the `time` label is `HH:mm`: a window of seconds may have no tick.
   - **Choosing a step:** take the smallest step whose shortest real instance is at least
-    `min_spacing_px` wide. The shortest instance is the step minus the window's largest offset
-    change for minutes and hours (a 3 h step across spring forward is 2 h), 23 h for a day,
-    28 days for a month, 365 days for a year. `ui` measures `min_spacing_px` from a sample
-    label's width plus `space4`.
+    `min_spacing_px` wide. The shortest instance is the step's (28 days for a month, 90 for
+    three, 181 for six, 365 for a year), less what a skip in the window can take from it: across
+    a skip of `g`, two ticks are at least `step − g mod step` apart. So 3 h across a spring
+    forward is 2 h, 1 h stays 1 h, and a day that loses an hour is 23 h. If no step is long
+    enough, take the longest; if the step has no tick in the window, take the longest that has
+    one. `ui` measures `min_spacing_px` from a sample label's width plus `space4`.
   - **Anchoring** is absolute, never on the window's start:
     - minutes and hours on the local time of day (every step divides 24 h);
     - multi-day steps on the civil day number since 1970-01-01, mod k;
     - months on `year × 12 + month`, mod k; years on the year, mod k.
-  - **The walk is in local civil time** (`std::chrono::year_month_day`, `hh_mm_ss`; no tz
-    database). Each tick maps back through `instants`:
-    - a `Nonexistent` time-of-day tick is skipped;
-    - both instants of an `Ambiguous` one are drawn, each with its `offset` set, so `app`
+  - **The walk is in local civil time**, one stretch of constant offset after another
+    (`std::chrono::year_month_day`; no tz database), so the ticks come out in the order of time:
+    - a skipped time of day is in no stretch and gets no tick;
+    - a repeated one is in two and gets two ticks, each with its `offset` set, so `app`
       labels them "01:00 CDT" and "01:00 CST";
     - a day, month or year tick is at the day's first instant, which is local midnight or the
-      first existing time after it (America/Santiago);
+      first existing time after it (America/Santiago). Where midnight happens twice
+      (America/Havana), the second is a `time` tick with its offset;
     - a day with no instant at all gets no tick (Pacific/Apia, 2011-12-30), and does not take
       the next day's.
-  - **Labels.** `TickLabel` is `time`, `day`, `month` or `year`: within an hourly step a tick
-    on a day boundary is a `day`, so every day change is named.
-  - **Spacing.** After the walk, a tick closer than `min_spacing_px` to the last one kept is
-    dropped, unless it outranks it (year > month > day > time), in which case the other one
-    goes.
-  - **Bounds.** At most `checked_count(extent / min_spacing) + 2` ticks, and the walk stops
-    after a fixed number of steps whatever the input.
+  - **Labels.** `TickLabel` is `time`, `day`, `month` or `year`. The step decides it: a month
+    step gives `month` on January too, and a day step `day` on the 1st. Within a step of
+    minutes or hours the first instant of every day is a `day`, so every day change is named.
+  - **Spacing.** During the walk, a tick closer than `min_spacing_px` to the last one kept is
+    dropped, unless it outranks it (day > time), in which case the other one goes.
+  - **Distinct labels.** Two adjacent labels never read the same in a real zone. The fuzzer found
+    the one table that breaks it: clocks set back into the day before, then forward again past
+    midnight, so the day has had its tick already.
+  - **Bounds.** At most `tick_intervals(space) + 1` ticks, and none when that is 0. The walk
+    costs the ticks plus the transitions in the window. Outside the years ±32767 of
+    `std::chrono::year` there are no ticks.
+  - `fuzz_time_ticks` builds a table, a window and a space from bytes. It checks `make`'s
+    verdict, `instants` and `first_instant` against a scan of every period, that a table cut
+    into overlapping parts merges back, and the ticks against a scan of the calendar.
 - **Wording.** `app` words each label with `QLocale` by kind (`HH:mm`, `MMM d`, `MMM yyyy`,
-  `yyyy`). The zone's abbreviation for the window's right end is precomputed in
-  `ZoneOffsets` ("CDT"; "CST/CDT" when the window crosses a transition), so no `QTimeZone`
-  call runs per frame.
+  `yyyy`), from `ZoneOffsets::local`. The zone's abbreviation for the window ("CDT";
+  "CST/CDT" when the window crosses a transition) comes from `clock_at` and `transitions()`,
+  so no `QTimeZone` call runs per frame.
 
 ### 5.6 Axis keys, panes, autoscale, value ticks
 
@@ -1511,7 +1534,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 |---|---|---|---|---|---|---|
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C5 | `decimate`: joins, cap, markers, `visible_range`; oracle, bounds, adversaries; `fuzz_decimate` (§5.2–5.3) | `mov/view/decimate.hpp` | oracle, properties, fuzz | conor-hoekstra (lead), neckbeard-nate | — (C3, C4 built) | M (2) |
-| C6 | `ZoneOffsets` (make, instants, merge), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
+| C6 | `ZoneOffsets` (make, instants, first_instant, merge), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
 | C8 | `core::axis_quantity`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `mov/view/axis_key.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
 | C10 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
 | C12 | `ShownSeries` carries `PlotSeries`; `display_series` builds it; `DisplayedSeries` keeps the residual error; zone-only reuse (§5.1, §6.2). The footer keeps showing `interval`, never `step()`. `Runs` and `step()` depend only on the times and on which samples are values, so a unit change can reuse them and repack the values alone | `mov/view/series_display.hpp`, `src/app/displayed.cpp` | view and app rows for the change; one value among Missing samples keeps its interval | ben-deane (lead), bryce-lelbach | — (C4 built) | S (1) |
