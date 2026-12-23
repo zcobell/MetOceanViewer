@@ -20,12 +20,19 @@
 #include <optional>
 #include <string>
 
+#include "catalog_test_support.hpp"
 #include "fake_tile_cache_clearer.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/mapbox_token_check.hpp"
+#include "mov/app/notification_list_model.hpp"
+#include "mov/app/secret_store.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/settings_store.hpp"
+#include "mov/test/fake_mapbox_check.hpp"
+#include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -44,7 +51,18 @@ struct Rig {
   const mov::test::ScratchDir dir;
   mov::app::SettingsStore settings;
   mov::app::Appearance appearance{settings};
-  mov::app::MapSettings map{settings, appearance, dir / "map"};
+  mov::test::ManualTime time{mov::test::app::mid_november()};
+  mov::test::FakeMapboxCheck check;
+  mov::app::SecretStore secrets{
+      mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::app::MapboxSetting mapbox{secrets, check, time};
+  mov::app::NotificationListModel toasts{time};
+  mov::app::MapSettings map{{.settings = settings,
+                             .appearance = appearance,
+                             .mapbox = mapbox,
+                             .toasts = toasts,
+                             .timers = time},
+                            dir / "map"};
   mov::test::FakeTileCacheClearer clearer;
   SettingsPage page{settings, map, clearer};
 

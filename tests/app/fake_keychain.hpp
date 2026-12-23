@@ -20,6 +20,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <utility>
@@ -38,13 +39,15 @@ class FakeKeychainState {
   using Secret = mov::app::detail::Secret;
 
   /// How every call answers: `working` keeps entries; the others answer
-  /// with that status, or (hang) not until answer_held().
+  /// with that status, or (hang) not until answer_held(), or (throws) not
+  /// at all: the call throws, and the store cancels the operation.
   enum class Mode : std::uint8_t {
     working,
     unavailable,
     refused,
     failed,
     hang,
+    throws,
   };
 
   explicit FakeKeychainState(Mode mode) : mode_{mode} {}
@@ -143,6 +146,8 @@ class FakeKeychainState {
         case Mode::hang:
           held_.push_back(Held{.host = &host, .done = std::move(done)});
           return;
+        case Mode::throws:
+          throw std::runtime_error{"the keychain threw"};
       }
     }
     done(std::move(reply));

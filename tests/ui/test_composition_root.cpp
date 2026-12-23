@@ -21,7 +21,8 @@ TEST_CASE("The composition root destroys the engine before the state",
   {
     const mov::test::ScratchDir dir;
     mov::ui::CompositionRoot root{
-        mov::app::AppServicesOptions::in_directory(dir.path())};
+        mov::app::AppServicesOptions::in_directory(dir.path()),
+        mov::ui::NoMapboxCheck{}};
     QObject::connect(&root.engine(), &QObject::destroyed,
                      [&destroyed] { destroyed.emplace_back("engine"); });
     QObject::connect(&root.state(), &QObject::destroyed,

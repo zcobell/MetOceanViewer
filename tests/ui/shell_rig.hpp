@@ -125,7 +125,7 @@ struct ShellRig {
   explicit ShellRig(const std::filesystem::path& dir,
                     ShellWindow size = ShellWindow::usual,
                     ShellAnswers answers = not_found())
-      : root{shell_options(dir, std::move(answers))} {
+      : root{shell_options(dir, std::move(answers)), ui::NoMapboxCheck{}} {
     static_cast<void>(require_loaded(harness.load_source(
         shell_in_window,
         {{QStringLiteral("appState"),

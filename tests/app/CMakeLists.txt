@@ -29,6 +29,7 @@ mov_add_test(
         test_map_pointer.cpp
         test_map_scale.cpp
         test_map_settings.cpp
+        test_mapbox_setting.cpp
         test_menu_list_model.cpp
         test_message.cpp
         test_netcdf_queue.cpp

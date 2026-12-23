@@ -140,11 +140,12 @@ fi
 if [[ -t 0 && -t 1 ]]; then
   docker_args+=(--interactive --tty)
 fi
-# The live tests' opt-in and the optional USGS key (tests/support/include/
-# mov/test/live.hpp, tests/providers/live_client.hpp), so that
+# The live tests' opt-in, the optional USGS key and the Mapbox token
+# (tests/support/include/mov/test/live.hpp, tests/providers/live_client.hpp,
+# tests/ui/test_mapbox_live.cpp), so that
 # `MOV_LIVE_API=1 tools/dev/run.sh ctest ... -L live` runs them. Passed by
 # name only: the key's value never appears on docker's command line.
-for name in MOV_LIVE_API MOV_USGS_API_KEY; do
+for name in MOV_LIVE_API MOV_USGS_API_KEY MOV_MAPBOX_TOKEN; do
   if [[ -n "${!name+set}" ]]; then
     docker_args+=(--env "${name}")
   fi

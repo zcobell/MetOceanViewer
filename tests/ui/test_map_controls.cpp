@@ -70,7 +70,8 @@ Item {
 
 struct ControlsRig {
   explicit ControlsRig(const std::filesystem::path& dir)
-      : root{mov::app::AppServicesOptions::in_directory(dir)} {
+      : root{mov::app::AppServicesOptions::in_directory(dir),
+             mov::ui::NoMapboxCheck{}} {
     static_cast<void>(require_loaded(harness.load_source(
         controls_in_window,
         {{QStringLiteral("appState"),

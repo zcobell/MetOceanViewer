@@ -20,8 +20,10 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QFuture>
 #include <QGeoCoordinate>
+#include <QIODevice>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -32,6 +34,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
+#include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QString>
@@ -50,6 +53,9 @@
 #include <cstddef>
 #include <cstdlib>
 #include <expected>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -58,14 +64,18 @@
 #include <utility>
 #include <vector>
 
+#include "../providers/local_http_server.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/geo_point.hpp"
+#include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -77,14 +87,18 @@
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/io/error.hpp"
+#include "mov/io/key_file.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/test/env.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/message_capture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/ui/mapbox_probe.hpp"
 #include "mov/view/add_data.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/station_ref.hpp"
@@ -100,6 +114,8 @@ using mov::core::TypeSet;
 const QColor light_background{0xd9, 0xe8, 0xf5};
 const QColor dark_background{0x20, 0x26, 0x2e};
 const QColor liberty_background{0xf5, 0xe6, 0xc8};
+// basemap-mapbox-{light,dark}-style.json: Mapbox's two, its service's order.
+const QColor mapbox_light_background{0xd8, 0xf0, 0xdc};
 
 [[nodiscard]] QString fixture_url(const char* name) {
   return QUrl::fromLocalFile(QString::fromStdString(
@@ -218,28 +234,67 @@ struct Feature {
   return count;
 }
 
+// The data providers' default answer: no such host.
+mov::test::providers::FakeResponse refuse(
+    const mov::test::providers::HttpRequest& /*request*/) {
+  return mov::test::providers::FakeResponse{
+      .what = mov::fetch::TransportErrc::host_not_found};
+}
+
+// What a MapRig is made with.
+struct MapRigOptions {
+  // OpenFreeMap's real basemaps (network) instead of the local ones.
+  bool real_basemaps = false;
+  // The data providers' requests get its answers.
+  mov::test::providers::FakeTransport::Script answer = refuse;
+  // Mapbox's styles (light, dark); local fixtures when empty.
+  QStringList mapbox_styles = {};
+  // How the token is checked: by nobody (every token unverified) unless a
+  // test checks it.
+  mov::ui::MapboxCheckChoice mapbox_check = mov::ui::NoMapboxCheck{};
+  // A token stored, with Mapbox picked, before the window opens: a start
+  // of a Mapbox user.
+  std::optional<std::string> stored_mapbox_token = std::nullopt;
+};
+
 // The main window over the bundled catalogs, with local basemaps and no
 // network.
 class MapRig {
  public:
-  // The local basemaps; with `real_basemaps`, OpenFreeMap's (network).
-  // The data providers' requests get `answer`'s answers: by default the
-  // transport refuses them.
-  explicit MapRig(bool real_basemaps = false,
-                  mov::test::providers::FakeTransport::Script answer = refuse)
-      : root_{options(std::move(answer))}, warnings_{root_.engine()} {
+  explicit MapRig(MapRigOptions options = {})
+      : dir_{},
+        root_{root_options(dir_, options), options.mapbox_check},
+        warnings_{root_.engine()} {
     root_.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
     const QStringList styles{fixture_url("basemap-light-style.json"),
                              fixture_url("basemap-dark-style.json"),
                              fixture_url("basemap-liberty-style.json")};
     REQUIRE(styles.size() ==
-            static_cast<qsizetype>(mov::view::every_basemap.size()));
+            static_cast<qsizetype>(mov::view::service_styles(
+                                       mov::view::BasemapService::openfreemap)
+                                       .count));
+    QStringList mapbox_styles = std::move(options.mapbox_styles);
+    if (mapbox_styles.isEmpty()) {
+      mapbox_styles = {fixture_url("basemap-mapbox-light-style.json"),
+                       fixture_url("basemap-mapbox-dark-style.json")};
+    }
+    REQUIRE(mapbox_styles.size() ==
+            static_cast<qsizetype>(
+                mov::view::service_styles(mov::view::BasemapService::mapbox)
+                    .count));
     const auto loaded = root_.load_main_window(
-        real_basemaps ? QVariantMap{}
-                      : QVariantMap{{QStringLiteral("basemapStyles"), styles}});
+        options.real_basemaps
+            ? QVariantMap{}
+            : QVariantMap{{QStringLiteral("openFreeMapStyles"), styles},
+                          {QStringLiteral("mapboxStyles"), mapbox_styles}});
     INFO((loaded ? QString{} : loaded.error()).toStdString());
     REQUIRE(loaded.has_value());
     window_ = *loaded;
+    loader_ = window_->findChild<QQuickItem*>(QStringLiteral("mapLoader"));
+    REQUIRE(loader_ != nullptr);
+    count_new_maps();
+    QObject::connect(loader_, &QQuickItem::childrenChanged, window_,
+                     [this] { count_new_maps(); });
     root_.start_catalogs_when_shown(*window_);
     REQUIRE(
         mov::test::drive_until([this] { return window_->isExposed(); }, 5s));
@@ -248,13 +303,14 @@ class MapRig {
     // map.
     root_.state().firstRun()->dismiss();
     REQUIRE_FALSE(root_.state().sidePanel()->open());
-    auto* const map_view =
-        window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
-    REQUIRE(map_view != nullptr);
-    map_ = map_view->property("map").value<QQuickItem*>();
-    REQUIRE(map_ != nullptr);
+    // At the start of a Mapbox user, the map waits for the token's read.
     REQUIRE(mov::test::drive_until(
-        [this] { return map_->property("mapReady").toBool(); }, 30s));
+        [this] {
+          return window_->findChild<QQuickItem*>(QStringLiteral("mapView")) !=
+                 nullptr;
+        },
+        30s));
+    REQUIRE(find_map());
     mov::app::StationLayers& layers = this->layers();
     REQUIRE(mov::test::drive_until(
         [&layers] {
@@ -267,6 +323,11 @@ class MapRig {
         "MetOceanViewer.Design", "Tokens");
     REQUIRE(tokens_ != nullptr);
   }
+
+  // The rig's directory: settings, secrets, the map's caches (map/).
+  [[nodiscard]] const std::filesystem::path& dir() const { return dir_.path(); }
+  // The maps the window has made so far.
+  [[nodiscard]] int maps_made() const { return maps_made_; }
 
   [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
   [[nodiscard]] mov::ui::CompositionRoot& root() { return root_; }
@@ -314,6 +375,22 @@ class MapRig {
   }
 
   [[nodiscard]] QQuickItem& map() { return *map_; }
+  // The StationMap around it.
+  [[nodiscard]] QQuickItem& map_view() { return *map_view_; }
+
+  // Waits for the map the window makes again (a switch to or from Mapbox,
+  // §5.1), then uses it: whether it came, ready, within 30 s.
+  [[nodiscard]] bool wait_for_new_map() {
+    const QPointer<QQuickItem> old = map_view_;
+    return mov::test::drive_until(
+               [this, &old] {
+                 auto* const found =
+                     window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
+                 return old.isNull() and found != nullptr;
+               },
+               30s) and
+           find_map();
+  }
 
   // Waits until a frame satisfies `check` (MapLibre draws asynchronously,
   // and may leave a frame blank, test_main_window.cpp), for at most 30 s.
@@ -332,6 +409,18 @@ class MapRig {
                     << save(last, failure_name).toStdString());
     }
     return met;
+  }
+
+  // Draws the window `n` times with no event loop between, so at most the
+  // first draws the map: the map's request for its next frame waits in this
+  // thread's queue meanwhile. As an animation elsewhere in the window does
+  // when its frames fall between the map's. The platform's update request is
+  // sent directly; QQuickWindow::update() would merge with the map's.
+  void draw_window(int n) {
+    for (int i = 0; i < n; ++i) {
+      QEvent request{QEvent::UpdateRequest};
+      QCoreApplication::sendEvent(window_, &request);
+    }
   }
 
   // Waits until the frames have stopped changing for 1.5 s, for at most
@@ -363,18 +452,41 @@ class MapRig {
   }
 
  private:
-  static mov::test::providers::FakeResponse refuse(
-      const mov::test::providers::HttpRequest& /*request*/) {
-    return mov::test::providers::FakeResponse{
-        .what = mov::fetch::TransportErrc::host_not_found};
+  void count_new_maps() {
+    for (QQuickItem* const child : loader_->childItems()) {
+      if (not child->property("movCounted").toBool()) {
+        child->setProperty("movCounted", true);
+        ++maps_made_;
+      }
+    }
   }
 
-  [[nodiscard]] mov::app::AppServicesOptions options(
-      mov::test::providers::FakeTransport::Script answer) const {
-    auto options = mov::app::AppServicesOptions::in_directory(dir_.path());
-    options.transport = [answer = std::move(answer)] {
+  // Finds the map, and waits until it is ready.
+  [[nodiscard]] bool find_map() {
+    map_view_ = window_->findChild<QQuickItem*>(QStringLiteral("mapView"));
+    if (map_view_ == nullptr) {
+      return false;
+    }
+    map_ = map_view_->property("map").value<QQuickItem*>();
+    return map_ != nullptr and
+           mov::test::drive_until(
+               [this] { return map_->property("mapReady").toBool(); }, 30s);
+  }
+
+  [[nodiscard]] static mov::app::AppServicesOptions root_options(
+      const mov::test::ScratchDir& dir, const MapRigOptions& rig) {
+    auto options = mov::app::AppServicesOptions::in_directory(dir.path());
+    options.transport = [answer = rig.answer] {
       return std::make_unique<mov::test::providers::FakeTransport>(answer);
     };
+    if (rig.stored_mapbox_token) {
+      // As an earlier session left them: the owner-only file of a store
+      // without a keychain (SecretStoreOptions::files_only), and the pick.
+      std::filesystem::create_directories(dir.path() / "secrets");
+      REQUIRE(mov::io::write_key_file(dir.path() / "secrets" / "mapbox-token",
+                                      *rig.stored_mapbox_token));
+      std::ofstream{dir.path() / "settings.ini"} << "[map]\nbasemap=mapbox\n";
+    }
     return options;
   }
 
@@ -382,6 +494,11 @@ class MapRig {
   mov::ui::CompositionRoot root_;
   mov::test::QmlWarnings warnings_;
   QQuickWindow* window_ = nullptr;
+  QQuickItem* loader_ = nullptr;
+  // The maps the loader has made, each marked once seen.
+  int maps_made_ = 0;
+  // The loader's map; null once a switch of service destroys it.
+  QPointer<QQuickItem> map_view_;
   QQuickItem* map_ = nullptr;
   QObject* tokens_ = nullptr;
 };
@@ -606,10 +723,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   SECTION("from the glyph zoom, the provider's glyph sits on the marker") {
     const QColor fill = rig.token("ndbc");
     rig.look_at(buoy, glyph_zoom);
-    // Known issue (docs/gui-design.md §11 item 4): with the shell in the
-    // window, the glyph sometimes never draws. Reported, not failed, until
-    // the cause is found.
-    CHECK_NOFAIL(rig.wait_for_frame(
+    CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
           const QPoint centre = rig.pixel_of(buoy);
           // Inside the fill (radius 9): the glyph's light pixels, and the
@@ -649,6 +763,460 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     rig.state().mapSettings()->choose(std::nullopt);
     CHECK(marker_shows(stream, rig.token("usgs"), light_background,
                        "basemap-follows.png"));
+  }
+
+  SECTION("to Mapbox and back, the camera and the markers stay") {
+    // Where the map is before each switch; the new map must open there,
+    // with no look_at between.
+    const auto opens_where = [&rig](const QGeoCoordinate& where,
+                                    double zoom_level) {
+      const auto center = rig.map().property("center").value<QGeoCoordinate>();
+      CHECK(center.distanceTo(where) < 1.0);
+      CHECK(std::abs(rig.map().property("zoomLevel").toDouble() - zoom_level) <
+            1e-9);
+    };
+    // What the new map must keep: a project layer (G13), a selected
+    // station and its label, and the keyboard focus.
+    mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
+    rig.state().addData()->addFiles(
+        {QUrl::fromLocalFile(QString::fromStdU16String(
+            mov::test::fixture("io/imeds/msl_small.imeds").u16string()))});
+    REQUIRE(mov::test::drive_until([&] { return projects.count() == 1; }, 30s));
+    const QGeoCoordinate project_station{39.355, -74.4183};
+    const QColor project_ring{QStringLiteral("#c82a70")};  // projectPalette[0]
+    const auto project_draws = [&](const char* name) {
+      rig.look_at(project_station, dot_zoom);
+      return rig.wait_for_frame(
+          [&](const QImage& frame) {
+            return count_near(frame, rig.pixel_of(project_station), 7,
+                              project_ring, 12) >= 8;
+          },
+          name);
+    };
+    REQUIRE(project_draws("mapbox-project-before.png"));
+    rig.look_at(buoy, dot_zoom);
+    REQUIRE(marker_shows(buoy, rig.token("ndbc"), light_background,
+                         "mapbox-select-before.png"));
+    rig.click_at(rig.scene_of(buoy));
+    REQUIRE(rig.state().selection()->active());
+    // The label beside the selected station, on whichever map shows.
+    const auto label_beside = [&rig, &buoy] {
+      auto* const label =
+          rig.window().findChild<QQuickItem*>(QStringLiteral("selectionLabel"));
+      if (label == nullptr or not label->isVisible()) {
+        return false;
+      }
+      const QPointF left = label->mapToScene(QPointF{0, label->height() / 2});
+      return left.x() > rig.scene_of(buoy).x() + 10 and
+             std::abs(left.y() - rig.scene_of(buoy).y()) < 2;
+    };
+    REQUIRE(mov::test::drive_until(label_beside, 10s));
+    rig.map_view().forceActiveFocus(Qt::TabFocusReason);
+    REQUIRE(rig.map_view().hasActiveFocus());
+
+    rig.look_at(gauge, dot_zoom);
+    REQUIRE(marker_shows(gauge, rig.token("coops"), light_background,
+                         "mapbox-before.png"));
+
+    // The token from the SecretStore (a file here; the offline check
+    // leaves it unverified, so usable), then Mapbox.
+    mov::app::MapboxSetting& mapbox = *rig.state().mapbox();
+    REQUIRE(mapbox.save(QStringLiteral("pk.test-token")));
+    REQUIRE(
+        mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
+    REQUIRE(mapbox.usable().has_value());
+    rig.state().mapSettings()->choose(mov::view::Basemap::mapbox);
+    REQUIRE(rig.wait_for_new_map());
+    opens_where(gauge, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(gauge);
+          return near_colour(frame.pixelColor(centre), rig.token("coops")) and
+                 near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                             mapbox_light_background);
+        },
+        "mapbox-light.png"));
+    auto* const logo =
+        rig.window().findChild<QQuickItem*>(QStringLiteral("attributionLogo"));
+    REQUIRE(logo != nullptr);
+    CHECK(logo->isVisible());
+    CHECK(rig.map_view().hasActiveFocus());
+    CHECK(project_draws("mapbox-project.png"));
+
+    // Panned on Mapbox, then back to the theme's OpenFreeMap basemap.
+    rig.look_at(buoy, dot_zoom);
+    CHECK(mov::test::drive_until(label_beside, 10s));
+    REQUIRE(mov::test::drive_until(
+        [&rig, &buoy] {
+          const mov::app::GeoPoint at =
+              rig.state().mapCamera()->openingCenter();
+          return QGeoCoordinate{at.lat, at.lon}.distanceTo(buoy) < 1.0;
+        },
+        10s));
+    rig.state().mapSettings()->choose(std::nullopt);
+    REQUIRE(rig.wait_for_new_map());
+    opens_where(buoy, dot_zoom);
+    CHECK(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          const QPoint centre = rig.pixel_of(buoy);
+          return near_colour(frame.pixelColor(centre), rig.token("ndbc")) and
+                 near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                             light_background);
+        },
+        "mapbox-back.png"));
+    CHECK_FALSE(logo->isVisible());
+    CHECK(mov::test::drive_until(label_beside, 10s));
+    CHECK(rig.map_view().hasActiveFocus());
+    CHECK(project_draws("mapbox-project-back.png"));
+  }
+}
+
+namespace {
+namespace startup {
+
+using mov::providers::test::LocalHttpServer;
+using mov::providers::test::ReceivedRequest;
+using mov::providers::test::ServerReply;
+
+const char* const stored_token = "pk.eyJ1Ijoic3RhcnQifQ.test";
+
+// Mapbox's answers to the token check: its style, or its own refusal.
+ServerReply accepts(const ReceivedRequest& /*request*/) {
+  return ServerReply{.status = 200,
+                     .headers = {{QByteArrayLiteral("Content-Type"),
+                                  QByteArrayLiteral("application/json")}},
+                     .body = QByteArrayLiteral("{}")};
+}
+ServerReply refuses(const ReceivedRequest& /*request*/) {
+  return ServerReply{
+      .status = 401,
+      .headers = {{QByteArrayLiteral("Content-Type"),
+                   QByteArrayLiteral("application/json; charset=utf-8")}},
+      .body =
+          QByteArrayLiteral(R"({"message":"Not Authorized - Invalid Token"})")};
+}
+
+// A port nobody listens on (yet).
+quint16 closed_port() { return LocalHttpServer{accepts}.port(); }
+
+mov::ui::MapboxApi api_at(quint16 port) {
+  return mov::ui::MapboxApi{
+      .base = QUrl{QStringLiteral("http://127.0.0.1:%1").arg(port)},
+      .deadline = 5s};
+}
+
+// The tile cache's database, which the Mapbox map must never write.
+std::filesystem::path tile_db(const MapRig& rig) {
+  return rig.dir() / "map" / "maplibre" / "maplibre.db";
+}
+
+// What the setting says, for a failed wait.
+std::string said(const mov::app::MapboxSetting& setting) {
+  return std::format("state {}, busy {}: {}", static_cast<int>(setting.state()),
+                     setting.busy(), setting.message().toStdString());
+}
+
+bool toast_says(MapRig& rig, const char* text) {
+  const mov::app::NotificationListModel& toasts = *rig.state().notifications();
+  for (int row = 0; row < toasts.rowCount({}); ++row) {
+    if (toasts
+            .data(toasts.index(row, 0),
+                  mov::app::NotificationListModel::BodyRole)
+            .toString()
+            .startsWith(QString::fromUtf8(text))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace startup
+}  // namespace
+
+// Decision 117: a Mapbox user's start makes the Mapbox map at once from the
+// stored token, while Mapbox is asked; one map, and no tile on disk.
+TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
+          "[map-layers][mapbox-start]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::MessageCapture messages;
+  const startup::LocalHttpServer mapbox{startup::accepts};
+  MapRig rig{{.mapbox_check = startup::api_at(mapbox.port()),
+              .stored_mapbox_token = startup::stored_token}};
+  mov::app::MapboxSetting& setting = *rig.state().mapbox();
+  const bool answered = mov::test::drive_until(
+      [&] {
+        return setting.state() == mov::app::MapboxSetting::State::Accepted;
+      },
+      30s);
+  INFO(startup::said(setting));
+  REQUIRE(answered);
+  CHECK(rig.state().mapSettings()->service() ==
+        mov::app::MapSettings::Service::Mapbox);
+  REQUIRE(mapbox.requests().size() == 1);
+  // Panned and drawn: still the one map, and nothing in the disk cache.
+  // Open water, away from every station.
+  rig.look_at(QGeoCoordinate{24.0, -88.0}, dot_zoom);
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        return near_colour(
+            frame.pixelColor(rig.pixel_of(QGeoCoordinate{24.0, -88.0})),
+            mapbox_light_background);
+      },
+      "mapbox-start.png"));
+  CHECK(rig.maps_made() == 1);
+  CHECK_FALSE(std::filesystem::exists(startup::tile_db(rig)));
+  CHECK_FALSE(messages.any_contains(startup::stored_token));
+}
+
+// Mapbox not reached at the start: OpenFreeMap (its cached tiles) and a
+// toast, then Mapbox once it answers.
+TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
+          "[map-layers][mapbox-start]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::MessageCapture messages;
+  const quint16 port = startup::closed_port();
+  MapRig rig{{.mapbox_check = startup::api_at(port),
+              .stored_mapbox_token = startup::stored_token}};
+  mov::app::MapboxSetting& setting = *rig.state().mapbox();
+  const mov::app::MapSettings& settings = *rig.state().mapSettings();
+  const bool answered = mov::test::drive_until(
+      [&] {
+        return setting.state() == mov::app::MapboxSetting::State::Unreachable;
+      },
+      30s);
+  INFO(startup::said(setting));
+  REQUIRE(answered);
+  // Mapbox's map at once, then OpenFreeMap's.
+  REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 2; }, 30s));
+  CHECK(settings.service() == mov::app::MapSettings::Service::OpenFreeMap);
+  CHECK(settings.fallback());
+  CHECK(startup::toast_says(rig, "Mapbox cannot be reached."));
+
+  // Mapbox answers again; the network's return (or the retry) asks it.
+  const startup::LocalHttpServer mapbox{startup::accepts, port};
+  setting.recheck();
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return setting.state() == mov::app::MapboxSetting::State::Accepted;
+      },
+      30s));
+  REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 3; }, 30s));
+  CHECK(settings.service() == mov::app::MapSettings::Service::Mapbox);
+  CHECK_FALSE(startup::toast_says(rig, "Mapbox cannot be reached."));
+  CHECK_FALSE(messages.any_contains(startup::stored_token));
+}
+
+// Mapbox refuses the stored token: OpenFreeMap, and the toast says why.
+TEST_CASE("A start with a refused token falls back to OpenFreeMap",
+          "[map-layers][mapbox-start]") {
+  mov::test::require_maplibre_provider();
+  const startup::LocalHttpServer mapbox{startup::refuses};
+  MapRig rig{{.mapbox_check = startup::api_at(mapbox.port()),
+              .stored_mapbox_token = startup::stored_token}};
+  mov::app::MapboxSetting& setting = *rig.state().mapbox();
+  const bool answered = mov::test::drive_until(
+      [&] {
+        return setting.state() == mov::app::MapboxSetting::State::Rejected;
+      },
+      30s);
+  INFO(startup::said(setting));
+  REQUIRE(answered);
+  REQUIRE(mov::test::drive_until(
+      [&] {
+        return rig.state().mapSettings()->service() ==
+               mov::app::MapSettings::Service::OpenFreeMap;
+      },
+      10s));
+  REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 2; }, 30s));
+  CHECK(startup::toast_says(rig, "Mapbox refused your access token."));
+}
+
+// A Mapbox map made while its style cannot load (offline at start: the
+// Mapbox map keeps no disk cache, §5.1) draws the stations once the style
+// loads: MapLibre retries it, and the plugin's style parameters (the
+// station layers) must be added to the style that finally loads.
+TEST_CASE("A basemap style that loads late still shows the stations",
+          "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  // A port nobody listens on yet.
+  const quint16 port = mov::providers::test::LocalHttpServer{[](const auto&) {
+                         return mov::providers::test::ServerReply{};
+                       }}.port();
+  const auto style_at = [port](const char* name) {
+    return QStringLiteral("http://127.0.0.1:%1/%2")
+        .arg(port)
+        .arg(QString::fromUtf8(name));
+  };
+  MapRig rig{
+      {.mapbox_styles = {style_at("light.json"), style_at("dark.json")}}};
+  rig.layers().set_shown(every_type);
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
+  const std::optional<QGeoCoordinate> found =
+      isolated(coops, has("noaa_coops.water_level"), coops, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate gauge = found.value_or(QGeoCoordinate{});
+
+  mov::app::MapboxSetting& mapbox = *rig.state().mapbox();
+  REQUIRE(mapbox.save(QStringLiteral("pk.test-token")));
+  REQUIRE(mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
+  REQUIRE(mapbox.usable().has_value());
+  rig.state().mapSettings()->choose(mov::view::Basemap::mapbox);
+  REQUIRE(rig.wait_for_new_map());
+  rig.look_at(gauge, dot_zoom);
+  // The style's first request is refused; then the server comes up.
+  REQUIRE(mov::test::drive_until([] { return false; }, 2s) == false);
+  const QByteArray style = [] {
+    QFile file{QString::fromStdString(
+        mov::test::fixture("ui/basemap-mapbox-light-style.json")
+            .generic_string())};
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    return file.readAll();
+  }();
+  const mov::providers::test::LocalHttpServer server{
+      [&style](const auto&) {
+        return mov::providers::test::ServerReply{
+            .headers = {{"Content-Type", "application/json"}}, .body = style};
+      },
+      port};
+  CHECK(rig.wait_for_frame(
+      [&](const QImage& frame) {
+        const QPoint centre = rig.pixel_of(gauge);
+        return near_colour(frame.pixelColor(centre), rig.token("coops")) and
+               near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                           mapbox_light_background);
+      },
+      "style-late.png"));
+  CHECK_FALSE(server.requests().empty());
+}
+
+// MapLibre asks for the next frame of a transition from the scene graph's
+// render thread, which sleeps between frames. Frames of the window that did
+// not draw the map used to leave that request undelivered in the sleeping
+// thread: the markers stayed between two colors, or a glyph at the start of
+// its fade-in, until something else drew the window. The overlay port's
+// portfile.cmake explains the cause and the fix. Here a transition starts,
+// the window draws such frames part-way through it, and then nothing touches
+// the window (no grabWindow() either) until the transition is long over. On
+// a slow renderer the transition may end before the request is lost, so the
+// first section looks for a lost request directly.
+TEST_CASE("A still map finishes its transitions", "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  rig.state().mapSettings()->choose(mov::view::Basemap::liberty);
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
+  std::vector<Feature> everyone = ndbc;
+  for (const QString& other :
+       {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+        rig.layers().source<mov::core::provider::Coops>().geoJson()}) {
+    const std::vector<Feature> features = features_of(other);
+    everyone.insert(everyone.end(), features.begin(), features.end());
+  }
+  const std::optional<QGeoCoordinate> found =
+      isolated(ndbc, has("ndbc.buoy"), everyone, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate buoy = found.value_or(QGeoCoordinate{});
+  const auto rest_at = [&](double zoom_level) {
+    rig.look_at(buoy, zoom_level);
+    REQUIRE(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return count_near(frame, rig.pixel_of(buoy), dot_half,
+                            rig.token("ndbc")) >= 9;
+        },
+        "still-map-before.png"));
+    REQUIRE(rig.wait_for_settled_frames(20s));
+  };
+  // Runs the event loop for `into_transition`, draws the window three times,
+  // leaves it alone for 3 s (MapLibre's transitions and fades take 300 ms),
+  // and returns what it shows then.
+  const auto after_stillness = [&](std::chrono::milliseconds into_transition) {
+    static_cast<void>(
+        mov::test::drive_until([] { return false; }, into_transition));
+    rig.draw_window(3);
+    static_cast<void>(mov::test::drive_until([] { return false; }, 3s));
+    return rig.window().grabWindow();
+  };
+
+  // The cause itself, whatever the renderer's speed: at rest, a frame of
+  // the window without the map must not bring out a map frame that was
+  // asked for before it. With a request left behind, every try did. One
+  // clean try is enough: something else (a cursor, a slow renderer's late
+  // frame) may add a frame to a try, but cannot take one away.
+  SECTION("no request for a frame is left behind at rest") {
+    rest_at(dot_zoom);
+    int swaps = 0;
+    const QObject counter;
+    QObject::connect(&rig.window(), &QQuickWindow::frameSwapped, &counter,
+                     [&swaps] { ++swaps; });
+    // Runs until no frame has been drawn for 3 s, for at most 60 s.
+    const auto wait_until_quiet = [&swaps] {
+      int seen = swaps;
+      QElapsedTimer quiet;
+      quiet.start();
+      return mov::test::drive_until(
+          [&] {
+            if (std::exchange(seen, swaps) != swaps) quiet.restart();
+            return quiet.durationElapsed() >= 3s;
+          },
+          60s);
+    };
+    std::vector<int> frames;
+    for (int i = 0; i < 6 and not std::ranges::contains(frames, 1); ++i) {
+      rig.layers().set_shown(i % 2 == 0 ? TypeSet{} : every_type);
+      REQUIRE(wait_until_quiet());
+      swaps = 0;
+      rig.draw_window(1);
+      REQUIRE(wait_until_quiet());
+      frames.push_back(swaps);
+    }
+    CAPTURE(frames);
+    CHECK(std::ranges::contains(frames, 1));
+  }
+
+  SECTION("the markers' change of color") {
+    rest_at(dot_zoom);
+    using Theme = mov::app::Appearance::Theme;
+    for (const Theme theme : {Theme::Dark, Theme::Light}) {
+      const QColor before = rig.token("ndbc");
+      rig.state().appearance()->setTheme(theme);
+      const QColor after = rig.token("ndbc");
+      REQUIRE(not near_colour(before, after, 20));
+      const QImage frame = after_stillness(50ms);
+      const QColor drawn = frame.pixelColor(rig.pixel_of(buoy));
+      INFO("saved to "
+           << MapRig::save(frame, "still-map-color.png").toStdString());
+      INFO("the marker is " << drawn.name().toStdString() << ", from "
+                            << before.name().toStdString() << " to "
+                            << after.name().toStdString());
+      CHECK(near_colour(drawn, after));
+    }
+  }
+
+  SECTION("a glyph's fade-in") {
+    const QColor fill = rig.token("ndbc");
+    // The fade starts once the new zoom's tile is laid out, which takes a
+    // varying time: several points, from before the glyph shows at all.
+    for (const auto into : {40ms, 60ms, 80ms, 100ms}) {
+      rest_at(dot_zoom);
+      rig.look_at(buoy, glyph_zoom);
+      const QImage still = after_stillness(into);
+      const auto glyph_pixels = [&](const QImage& frame) {
+        return count_lighter(frame, rig.pixel_of(buoy), glyph_half, fill, 150);
+      };
+      // Drawn again until it settles, it is the same: nothing was left.
+      INFO("saved to "
+           << MapRig::save(still, "still-map-glyph.png").toStdString());
+      for (int i = 0; i < 40; ++i) {
+        rig.window().update();
+        static_cast<void>(mov::test::drive_until([] { return false; }, 20ms));
+      }
+      const int settled = glyph_pixels(rig.window().grabWindow());
+      CAPTURE(into.count(), settled);
+      REQUIRE(settled >= 12);
+      CHECK(glyph_pixels(still) == settled);
+    }
   }
 }
 
@@ -754,7 +1322,7 @@ TEST_CASE("A click on a marker selects its station and rings it",
 // selection's fetch runs and the Details panel shows the station's data.
 TEST_CASE("A click on a marker fills the Details panel", "[map-layers]") {
   mov::test::require_maplibre_provider();
-  MapRig rig{false, mov::test::providers::answer};
+  MapRig rig{{.answer = mov::test::providers::answer}};
   rig.layers().set_shown(every_type);
   const std::vector<Feature> coops =
       features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
@@ -965,7 +1533,7 @@ TEST_CASE("A project's stations are drawn in its palette color",
 TEST_CASE("Screenshots of the main window with markers",
           "[.][screenshot][map-screenshot]") {
   mov::test::require_maplibre_provider();
-  MapRig rig{true, mov::test::providers::answer};
+  MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
   const QGeoCoordinate harbor{40.62, -74.05};
   rig.look_at(harbor, 10.5);
   // The Battery selected, its data (the FakeTransport's) in Details.
@@ -992,5 +1560,32 @@ TEST_CASE("Screenshots of the main window with markers",
   }
   WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
                                       "main-window-dark.png")
+                             .toStdString());
+}
+
+// Saves map-mapbox-light.png beside main-window-light.png: the same view on
+// Mapbox's light basemap, with its logo and attribution (§5.1). It needs
+// the network and a Mapbox public token in MOV_MAPBOX_TOKEN, else it
+// skips; the token is never printed. Hidden, as the case above.
+TEST_CASE("Screenshot of the main window on Mapbox",
+          "[.][screenshot][map-screenshot]") {
+  mov::test::require_maplibre_provider();
+  const std::optional<std::string> token = mov::test::env("MOV_MAPBOX_TOKEN");
+  if (not token or token->empty()) {
+    SKIP("set MOV_MAPBOX_TOKEN to a Mapbox public token to take it");
+  }
+  MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
+  mov::app::MapboxSetting& mapbox = *rig.state().mapbox();
+  REQUIRE(mapbox.save(QString::fromStdString(*token)));
+  REQUIRE(mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
+  REQUIRE(mapbox.usable().has_value());
+  rig.state().mapSettings()->choose(mov::view::Basemap::mapbox);
+  REQUIRE(rig.wait_for_new_map());
+  rig.look_at(QGeoCoordinate{40.62, -74.05}, 10.5);
+  if (not rig.wait_for_settled_frames(20s)) {
+    WARN("The map was still changing after 20 s");
+  }
+  WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                      "map-mapbox-light.png")
                              .toStdString());
 }
