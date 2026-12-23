@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cassert>
+#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +19,7 @@
 #include <ranges>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 
 #include "mov/core/finite.hpp"
@@ -163,14 +165,6 @@ std::optional<PlotRange> autoscale(
   return visible.and_then(&PlotRange::holding);
 }
 
-std::string reference_label(double value, LabelNotation notation) {
-  if (const auto* fixed = std::get_if<FixedNotation>(&notation)) {
-    return std::format("{:.{}f}", value, std::max(fixed->decimals, 0));
-  }
-  const auto& scientific = std::get<ScientificNotation>(notation);
-  return std::format("{:.{}e}", value, std::max(scientific.significant - 1, 0));
-}
-
 namespace {
 
 // The mantissas of a tick step, smallest first, with the decimals each
@@ -314,30 +308,49 @@ std::size_t tick_bound(std::size_t intervals) noexcept {
   return std::max<std::size_t>(intervals + 1, 3);
 }
 
-// A tick label written into a buffer, so that value_ticks compares labels
-// without allocating. A label longer than the buffer (none is: at most 28
-// characters fixed, 24 scientific) compares by its prefix, which can only
-// make two labels look alike and add a digit.
+// How std::format writes a notation: the floating-point format and the
+// precision ("{:.Nf}" or "{:.Ne}").
+struct Spec {
+  std::chars_format format;
+  int precision;
+};
+
+Spec spec_of(const LabelNotation& notation) noexcept {
+  if (const auto* f = std::get_if<FixedNotation>(&notation)) {
+    return {.format = std::chars_format::fixed,
+            .precision = std::max(f->decimals, 0)};
+  }
+  const auto* s = std::get_if<ScientificNotation>(&notation);
+  return {.format = std::chars_format::scientific,
+          .precision = s == nullptr ? 0 : std::max(s->significant - 1, 0)};
+}
+
+// A tick label written into a buffer with std::to_chars, so that
+// value_ticks compares labels without allocating or throwing. std::format
+// writes a double as to_chars does with the same format and precision, so
+// these are reference_label's characters. A label that does not fit (no
+// tick label is longer than 28 characters fixed, 24 scientific) equals
+// any other label, which can only add a digit.
 struct Label {
   std::array<char, 48> text{};
   std::size_t size = 0;
+  bool fits = false;
 
   friend bool operator==(const Label& a, const Label& b) noexcept {
-    return std::string_view{a.text.data(), a.size} ==
-           std::string_view{b.text.data(), b.size};
+    return not a.fits or not b.fits or
+           std::string_view{a.text.data(), a.size} ==
+               std::string_view{b.text.data(), b.size};
   }
 };
 
 Label label_of(double value, LabelNotation notation) noexcept {
   Label out;
-  const auto written =
-      std::holds_alternative<FixedNotation>(notation)
-          ? std::format_to_n(out.text.data(), out.text.size(), "{:.{}f}", value,
-                             std::get<FixedNotation>(notation).decimals)
-          : std::format_to_n(
-                out.text.data(), out.text.size(), "{:.{}e}", value,
-                std::get<ScientificNotation>(notation).significant - 1);
-  out.size = std::min(static_cast<std::size_t>(written.size), out.text.size());
+  const Spec spec = spec_of(notation);
+  char* const begin = out.text.data();
+  const auto [end, error] = std::to_chars(begin, begin + out.text.size(), value,
+                                          spec.format, spec.precision);
+  out.fits = error == std::errc{};
+  out.size = out.fits ? static_cast<std::size_t>(end - begin) : 0;
   return out;
 }
 
@@ -405,6 +418,13 @@ LabelNotation notation_for(const Step& step, std::int64_t first,
 }
 
 }  // namespace
+
+std::string reference_label(double value, LabelNotation notation) {
+  const Spec spec = spec_of(notation);
+  return spec.format == std::chars_format::fixed
+             ? std::format("{:.{}f}", value, spec.precision)
+             : std::format("{:.{}e}", value, spec.precision);
+}
 
 ValueTicks value_ticks(PlotRange range, TickSpace space) noexcept {
   const double lo = range.min();

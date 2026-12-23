@@ -606,7 +606,7 @@ TEST_CASE("value_ticks take the smallest step, by brute force",
     const double b =
         a + (std::abs(a) * share(random) * (i % 2 == 0 ? 1.0 : 1e-3));
     const view::PlotRange range = range_of(a, b);
-    const std::size_t n = static_cast<std::size_t>(intervals(random));
+    const auto n = static_cast<std::size_t>(intervals(random));
     const view::TickSpace s = space(static_cast<double>(n) * 20.0 + 10.0, 20.0);
     REQUIRE(view::tick_intervals(s) == n);
     CAPTURE(a, b, n);

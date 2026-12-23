@@ -173,7 +173,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
     if (not std::isfinite(b)) {
       b = a;
     }
-    if (not(std::isfinite(space.extent_px) and space.extent_px > 0.0)) {
+    if (not std::isfinite(space.extent_px) or space.extent_px <= 0.0) {
       space.extent_px = 400.0;
     }
     space.min_spacing_px = space.extent_px / (intervals + 0.5);
