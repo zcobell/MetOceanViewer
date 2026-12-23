@@ -142,7 +142,7 @@ vcpkg_replace_string("${SOURCE_PATH}/CMakeLists.txt" "add_subdirectory(test)" ""
 # replaces everything, without a new "start loading". So a style finished
 # after a failure gets the queue again, as a starting one does.
 # tests/ui/test_map_layers.cpp: "A basemap style that loads late still
-# shows the stations".
+# shows the stations". Added in port-version 5 (G7d).
 vcpkg_replace_string("${SOURCE_PATH}/src/location/qgeomap_p.hpp" "    bool m_styleLoaded = false;\n"
                      "    bool m_styleLoaded = false;\n    bool m_styleFailed = false;\n"
 )

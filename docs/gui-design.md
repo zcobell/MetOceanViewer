@@ -1633,7 +1633,7 @@ KWallet, and a keychain that prompts.
     - A style that fails to load and then loads (MapLibre retries it) keeps the station
       layers: the overlay port patches the plugin, which otherwise applied the queued style
       parameters to the failed style and none to the one that loaded
-      (`cmake/vcpkg-ports/maplibre-native-qt/portfile.cmake`, port-version 4). The
+      (`cmake/vcpkg-ports/maplibre-native-qt/portfile.cmake`, port-version 5). The
       map-layers case "A basemap style that loads late still shows the stations" fails on
       the unpatched plugin: the style draws, the stations do not.
     - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
