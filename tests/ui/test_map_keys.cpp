@@ -40,9 +40,9 @@
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_scale.hpp"
-#include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/core/geo.hpp"
@@ -455,7 +455,7 @@ TEST_CASE("The scale bar follows the zoom and the units", "[map-keys]") {
   CHECK(scale.label().endsWith(QStringLiteral(" m")));
 
   // English units: feet here, miles at zoom 8.
-  rig.state().query()->chooseUnits(1);
+  rig.state().displaySetting()->chooseUnits(1);
   CHECK(scale.label().endsWith(QStringLiteral(" ft")));
   rig.look_at(pensacola, 8);
   CHECK(scale.label().endsWith(QStringLiteral(" mi")));
@@ -538,6 +538,28 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     // Let the selection's flight end before measuring.
     static_cast<void>(mov::test::drive_until([] { return false; }, 1500ms));
     unmoved(scene_rect(frame));
+  }
+  SECTION("the Range popover") {
+    const auto battery =
+        mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+    REQUIRE(battery.has_value());
+    rig.state().selection()->select(
+        mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+    const QQuickItem& field = rig.item("rangeField");
+    REQUIRE(mov::test::drive_until([&] { return field.isVisible(); }, 5s));
+    // Let the selection's flight end before measuring.
+    static_cast<void>(mov::test::drive_until([] { return false; }, 1500ms));
+    rig.click_at(
+        field.mapToScene(QPointF{field.width() / 2, field.height() / 2}));
+    const auto* const popover =
+        field.findChild<QObject*>(QStringLiteral("rangePopover"));
+    REQUIRE(popover != nullptr);
+    REQUIRE(mov::test::drive_until(
+        [&] { return popover->property("opened").toBool(); }, 5s));
+    const auto* const content = qobject_cast<QQuickItem*>(
+        popover->property("contentItem").value<QObject*>());
+    REQUIRE(content != nullptr);
+    unmoved(scene_rect(*content->parentItem()));
   }
   SECTION("the search panel") {
     const QQuickItem& field = rig.item("searchField");

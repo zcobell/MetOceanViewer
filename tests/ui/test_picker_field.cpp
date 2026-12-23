@@ -33,8 +33,6 @@ const QByteArray datum_then_button = R"(
     objectName: "datum"
     width: 240
     Accessible.name: "Vertical datum"
-    glyph: Icons.info
-    detail: "Mean lower low water"
     model: ["MLLW", "<b>NAVD88</b>", "MSL"]
     onActivated: index => {
       parent.clicks += 1;
@@ -100,18 +98,15 @@ QList<QQuickItem*> options(const QuickHarness& harness) {
 
 }  // namespace
 
-TEST_CASE(
-    "PickerField is a combo box named by its label, its value and detail "
-    "described",
-    "[ui][controls]") {
+TEST_CASE("PickerField is a combo box named by its label, its value described",
+          "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, datum_then_button));
   CHECK(harness.accessibility_tree().toStdString() ==
         "Window \"\"\n"
         "  ComboBox \"Vertical datum\"\n"
         "  Button \"Apply\"\n");
-  CHECK(accessible_description(*datum(harness)) ==
-        QStringLiteral("MLLW, Mean lower low water"));
+  CHECK(accessible_description(*datum(harness)) == QStringLiteral("MLLW"));
 }
 
 TEST_CASE("An unnamed PickerField is named by its value, not described twice",
@@ -123,10 +118,6 @@ TEST_CASE("An unnamed PickerField is named by its value, not described twice",
         "Window \"\"\n"
         "  ComboBox \"MLLW\"\n");
   CHECK(accessible_description(*datum(harness)).isEmpty());
-  REQUIRE(datum(harness)->setProperty("detail",
-                                      QStringLiteral("Mean lower low water")));
-  CHECK(accessible_description(*datum(harness)) ==
-        QStringLiteral("Mean lower low water"));
 }
 
 TEST_CASE("A PickerField shows its model's textRole, in the field and the list",
@@ -214,7 +205,7 @@ TEST_CASE("In the open list, Down highlights and Enter chooses, activated",
                   QStringLiteral("<b>NAVD88</b>"))
             ->isVisible());
   CHECK(accessible_description(*datum(harness)) ==
-        QStringLiteral("<b>NAVD88</b>, Mean lower low water"));
+        QStringLiteral("<b>NAVD88</b>"));
 }
 
 TEST_CASE("A click opens the list; a click on an option chooses it",
@@ -270,9 +261,6 @@ TEST_CASE("PickerField takes its colors from Tokens, list open, in both themes",
     const QQuickItem* const shown = part(*field, "contentItem");
     CHECK(color_of(*text_item(*shown, QStringLiteral("MLLW"))) ==
           token_color(harness, "textPrimary"));
-    CHECK(
-        color_of(*text_item(*shown, QStringLiteral("Mean lower low water"))) ==
-        token_color(harness, "textTertiary"));
     CHECK(color_of(*part(*field, "indicator")) ==
           token_color(harness, "textTertiary"));
     CHECK(color_of(*face) == token_color(harness, "surfaceSolid"));

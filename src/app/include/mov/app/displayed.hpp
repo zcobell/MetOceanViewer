@@ -67,7 +67,7 @@ using SeriesSource =
 /// What a fetch's display depends on besides its series: the unit system
 /// and zone, and the NDBC column chosen, which the query holds with the
 /// station (view::NdbcChoice) since it starts anew with each one.
-/// Query::displayChanged signals a change of any of them.
+/// DisplaySetting::changed and Query::displayChanged signal their changes.
 struct DisplayInputs {
   view::DisplayChoice choice;
   /// The NDBC column chosen; nullopt for the default column (and for the
@@ -76,8 +76,9 @@ struct DisplayInputs {
   friend bool operator==(const DisplayInputs&, const DisplayInputs&) = default;
 };
 
-/// `query`'s display inputs.
-[[nodiscard]] DisplayInputs display_inputs(const view::QueryState& query);
+/// The display inputs of `station` under the units and zone `choice`.
+[[nodiscard]] DisplayInputs display_inputs(const view::DisplayChoice& choice,
+                                           const view::StationChoice& station);
 
 /// The display of `raw` in `inputs`' unit system and, for NDBC, its column
 /// (view::shown_column), with times in `zone`, the zone of

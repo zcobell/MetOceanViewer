@@ -6,7 +6,7 @@ import QtQuick.Templates as T
 import MetOceanViewer.Design
 
 // The chart's units line as a button (docs/gui-design.md §4.7, decision
-// 115): the units and datum ("m above MLLW"), the display zone, and a
+// 120): the units and datum ("m above MLLW"), the display zone, and a
 // chevron; it opens the units quick menu (DetailsPanel). Small and quiet,
 // as the line it replaces; its outline and the focus ring show on hover
 // and keyboard focus. The line never elides: the zone shows as its

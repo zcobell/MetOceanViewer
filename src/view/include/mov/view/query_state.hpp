@@ -19,8 +19,8 @@
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/coops_choice.hpp"
-#include "mov/view/display.hpp"
 #include "mov/view/edit_effect.hpp"
+#include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/range_preset.hpp"
@@ -28,15 +28,15 @@
 #include "mov/view/usgs_series_menu.hpp"
 
 /// The query's state (docs/gui-design.md sections 4.2, 4.7): what is asked
-/// of the selected station over which range (RequestState), and how the
-/// answer is shown (DisplayChoice). The app's Query holds one QueryState
-/// and edits it only through the functions here, each of which says what
-/// it changed (EditEffect); the Details bar and Settings › Units & time
-/// show and edit it.
+/// of the selected station over which range (RequestState). The app's Query
+/// holds one and edits it only through the functions here, each of which
+/// says what it changed (EditEffect); the Details bar shows and edits it.
+/// How the answer is shown (DisplayChoice: units and zone) is the user's
+/// setting, not the query's.
 ///
-/// A state is not a request: edited_request turns a RequestState into the
-/// request a fetch sends, or says why there is none. It takes no
-/// DisplayChoice, so no display edit can change a request. CoopsChoice and
+/// A state is not a request: edited_request turns it into the request a
+/// fetch sends, or says why there is none. No unit or zone is in it, so
+/// changing one can never change a request. CoopsChoice and
 /// UsgsSeriesMenu hold only products, datums and series their menus offer,
 /// and NdbcChoice only a row of ndbc_column_menu, so a request is refused
 /// only for its range (or, for USGS, when the site has nothing to ask).
@@ -84,9 +84,9 @@ struct UsgsChoice {
 
 /// An NDBC station. Every column comes in one request, so `column` (the
 /// row of ndbc_column_menu the user picked; nullopt until they pick one)
-/// is a display choice, not part of the request: edited_request ignores
-/// it. It is held here, not in DisplayChoice, because it belongs to the
-/// station and starts anew with each one. Details shows shown_column.
+/// changes what is shown, not the request: edited_request ignores it. It
+/// is held here, not in DisplayChoice, because it belongs to the station
+/// and starts anew with each one. Details shows shown_column.
 struct NdbcChoice {
   core::StationId<core::provider::Ndbc> station;
   std::optional<NdbcColumn> column;
@@ -109,13 +109,6 @@ struct RequestState {
   core::QueryRange range = default_range;
   StationChoice station = NoStation{};
   friend bool operator==(const RequestState&, const RequestState&) = default;
-};
-
-/// The query's state: what is asked, and how the answer is shown.
-struct QueryState {
-  RequestState request{};
-  DisplayChoice display{};
-  friend bool operator==(const QueryState&, const QueryState&) = default;
 };
 
 // ---- The station's choice ----
@@ -148,13 +141,6 @@ struct QueryState {
 
 // ---- Edits ----
 
-/// Chooses row `row` of the range menu (range_menu_labels: the presets,
-/// then Custom). Custom fixes the range the current one covers at `now`,
-/// so the start and end fields show it. request_edited, unchanged,
-/// no_such_row, or range_does_not_fit (Custom, at a `now` no range fits).
-EditEffect choose_range_row(RequestState& request, std::size_t row,
-                            core::Time now);
-
 /// Sets the range: request_edited, or unchanged when it is the range.
 EditEffect set_range(RequestState& request, const core::QueryRange& range);
 
@@ -167,13 +153,6 @@ EditEffect choose_product(RequestState& request, std::size_t row);
 /// Chooses row `row` of the CO-OPS datum menu (CoopsChoice::choose_datum);
 /// no_such_row for any other station.
 EditEffect choose_datum(RequestState& request, std::size_t row);
-
-/// Chooses row `row` of unit_system_menu: display_changed, unchanged, or
-/// no_such_row.
-EditEffect choose_units(DisplayChoice& display, std::size_t row);
-
-/// Sets the display zone: display_changed, or unchanged.
-EditEffect set_zone(DisplayChoice& display, const DisplayZone& zone);
 
 // ---- What the menus show ----
 
@@ -216,11 +195,21 @@ template <std::predicate<core::Quantity> Has>
 enum class CustomRangeError : std::uint8_t {
   out_of_bounds,      ///< a bound beyond +-core::max_abs_time_ms
   empty_or_inverted,  ///< the start is not before the end
+  before_history,     ///< a bound's day is DayProblem::before_history
+  after_today,        ///< a bound's day is DayProblem::after_today
 };
 
-/// The Custom range from the date fields, in milliseconds since the epoch.
+/// One end of a Custom range: its instant, in milliseconds since the epoch,
+/// and its day on the display zone's calendar, which the app knows.
+struct RangeBound {
+  std::int64_t ms;
+  std::chrono::sys_days day;
+};
+
+/// The Custom range from `begin` to `end`, whose days must be within
+/// `limits`: nothing typed is cut short in silence.
 [[nodiscard]] std::expected<core::Between, CustomRangeError> custom_range(
-    std::int64_t begin_ms, std::int64_t end_ms);
+    const RangeBound& begin, const RangeBound& end, const DayLimits& limits);
 
 // ---- The edited request ----
 

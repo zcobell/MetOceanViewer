@@ -55,3 +55,4 @@ mov_add_test(
     LIBRARIES mov::view nlohmann_json::nlohmann_json
 )
 target_compile_definitions(mov_view_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
+mov_add_fuzz_test(fuzz_civil_time SOURCES fuzz_civil_time.cpp LIBRARIES mov::view CORPUS view/civil_time)

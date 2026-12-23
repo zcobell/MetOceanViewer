@@ -15,8 +15,8 @@ import MetOceanViewer.Design
 // - Left: the drawer (decision 104), one card holding the rail and, while
 //   open, the panel (SidePanel) grown out of it, with one page per tab,
 //   declared here in the rail's order; the current tab is joined to the
-//   panel. The rail has one tab, Data, since the Query tab went into
-//   Details and Settings (decision 120): it opens and closes the panel.
+//   panel. The rail has one tab, Data (decision 120): it opens and closes
+//   the panel.
 //   Choosing a tab opens the drawer on it or swaps its page; choosing the
 //   current tab again, the panel's hide button or Esc inside the drawer
 //   closes it. Never on hover. Open or closed is remembered
@@ -357,13 +357,14 @@ Item {
             objectName: "queryBar"
             Layout.fillWidth: true
             query: shell.appState.query
+            display: shell.appState.displaySetting
         }
 
         DetailsPanel {
             objectName: "detailsPanel"
             Layout.fillWidth: true
             details: shell.appState.details
-            query: shell.appState.query
+            display: shell.appState.displaySetting
             onSettingsRequested: section => shell.openSettings(section)
         }
     }

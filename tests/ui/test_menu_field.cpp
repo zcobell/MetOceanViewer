@@ -16,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <string>
+#include <utility>
 
 #include "control_checklist.hpp"
 #include "mov/app/menu_list_model.hpp"
@@ -165,7 +166,8 @@ TEST_CASE("A MenuField's popup: groups, the chosen row, the filter focused",
   CHECK(tree.contains(QStringLiteral("Heading \"Water level and flow\"")));
   CHECK(tree.contains(QStringLiteral("Heading \"Water quality\"")));
   CHECK(tree.contains(QStringLiteral("ListItem \"Discharge\" selected")));
-  CHECK(tree.contains(QStringLiteral("Button \"Show 1 more\"")));
+  CHECK(tree.contains(
+      QStringLiteral("Button \"Show 1 more: No data in 30 days\"")));
   CHECK(tree.contains(QStringLiteral("EditableText \"Filter 9 parameters\"")));
 }
 
@@ -317,4 +319,41 @@ Item {
   harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
   REQUIRE(wait_until_closed(*popup));
   CHECK(harness.root().property("lastRow").toInt() == 2);
+}
+
+TEST_CASE("A MenuField: Enter chooses the highlighted row, scrolled away",
+          "[ui][controls]") {
+  Rig rig;
+  mov::view::Menu menu = series_menu();
+  for (int i = 0; i < 40; ++i) {
+    menu.rows.push_back(mov::view::MenuRow{
+        .label = "More " + std::to_string(i), .detail = "", .group = "Other"});
+  }
+  rig.model.set_menu(std::move(menu));
+  rig.open_by_keyboard();
+  REQUIRE(rig.highlighted() == 1);
+  // Scrolled to its end, the list has dropped the highlighted row's item.
+  REQUIRE(QMetaObject::invokeMethod(rig.list(), "positionViewAtEnd"));
+  static_cast<void>(drive_until([] { return false; }, 50ms));
+  rig.harness.press_key(Qt::Key_Return);
+  REQUIRE(wait_until_closed(*rig.popup()));
+  CHECK(clicks(rig.harness.root()) == 1);
+  CHECK(rig.last_row() == 1);
+}
+
+TEST_CASE("A MenuField open while its rows change starts over",
+          "[ui][controls]") {
+  Rig rig;
+  rig.open_by_keyboard();
+  rig.type(QStringLiteral("temp"));
+  rig.harness.press_key(Qt::Key_Down);
+  mov::view::Menu menu = series_menu();
+  menu.rows.erase(menu.rows.begin());
+  menu.chosen = 0;
+  rig.model.set_menu(std::move(menu));
+  // The model's filter is cleared with the rows: the field says the same,
+  // and the chosen row is highlighted.
+  CHECK(rig.model.filter().isEmpty());
+  CHECK(rig.filter()->property("text").toString().isEmpty());
+  CHECK(rig.highlighted() == 0);
 }

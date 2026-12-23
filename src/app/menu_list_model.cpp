@@ -65,6 +65,11 @@ void MenuListModel::set_menu(view::Menu menu) {
       }
     }
     Q_EMIT rowsChanged();
+    // A dormant row shows only while it is the chosen one.
+    if (kept_rows() != shown_) {
+      refilter();
+      return;
+    }
     Q_EMIT shownChanged();  // chosenIndex
     return;
   }
@@ -99,18 +104,30 @@ void MenuListModel::setShowDormant(bool show) {
   refilter();
 }
 
+bool MenuListModel::filtering() const {
+  return folded_filter_.find_first_not_of(' ') != std::string::npos;
+}
+
+bool MenuListModel::tucked_away(std::size_t row) const {
+  return menu_.rows[row].dormant and menu_.chosen != row;
+}
+
 bool MenuListModel::keeps(std::size_t row) const {
-  if (folded_filter_.find_first_not_of(' ') == std::string::npos) {
-    return show_dormant_ or not menu_.rows[row].dormant;
+  if (filtering()) {
+    return view::matches_words(folded_[row], folded_filter_);
   }
-  return view::matches_words(folded_[row], folded_filter_);
+  return show_dormant_ or not tucked_away(row);
+}
+
+std::vector<std::size_t> MenuListModel::kept_rows() const {
+  return core::to_vector(
+      std::views::iota(std::size_t{0}, menu_.rows.size()) |
+      std::views::filter([this](std::size_t row) { return keeps(row); }));
 }
 
 void MenuListModel::refilter() {
   beginResetModel();
-  shown_ = core::to_vector(
-      std::views::iota(std::size_t{0}, menu_.rows.size()) |
-      std::views::filter([this](std::size_t row) { return keeps(row); }));
+  shown_ = kept_rows();
   endResetModel();
   Q_EMIT shownChanged();
 }
@@ -124,12 +141,17 @@ int MenuListModel::total() const noexcept {
 }
 
 int MenuListModel::hiddenCount() const noexcept {
-  if (folded_filter_.find_first_not_of(' ') != std::string::npos or
-      show_dormant_) {
-    return 0;
+  return filtering() ? 0 : total() - count();
+}
+
+QString MenuListModel::hiddenGroup() const {
+  if (hiddenCount() == 0) {
+    return {};
   }
-  return static_cast<int>(
-      std::ranges::count_if(menu_.rows, &view::MenuRow::dormant));
+  const auto rows = std::views::iota(std::size_t{0}, menu_.rows.size());
+  const auto hidden = std::ranges::find_if(
+      rows, [this](std::size_t row) { return tucked_away(row); });
+  return hidden == rows.end() ? QString{} : text_of(menu_.rows[*hidden].group);
 }
 
 int MenuListModel::chosenIndex() const {

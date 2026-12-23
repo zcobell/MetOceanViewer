@@ -21,6 +21,7 @@ mov_add_test(
         test_clock.cpp
         test_details.cpp
         test_details_words.cpp
+        test_display_setting.cpp
         test_first_run.cpp
         test_geo_point.cpp
         test_map_camera.cpp

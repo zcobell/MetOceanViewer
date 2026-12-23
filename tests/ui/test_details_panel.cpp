@@ -24,6 +24,7 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/query.hpp"
@@ -113,12 +114,15 @@ struct Rig {
   // UTC, not the system zone: the tiles' times are compared as text, and
   // the system zone is the machine's (UTC in CI, US Central on a desk).
   mov::app::SettingsStore settings{in_utc()};
-  mov::app::Query query{selection, layers, time, zones, settings};
+  mov::app::DisplaySetting display{settings, zones, time};
+  mov::app::Query query{selection, layers, time, display};
   mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
                                  time};
-  Details details{selection, query,
-                  fetch,     {.catalogs = layers, .projects = projects},
-                  time,      time};
+  Details details{{.selection = selection, .query = query, .display = display},
+                  fetch,
+                  {.catalogs = layers, .projects = projects},
+                  time,
+                  time};
 };
 
 /// The frame and the panel, as the Shell places them.
@@ -128,14 +132,14 @@ import QtQuick.Layouts
 import MetOceanViewer
 DetailsFrame {
     id: frame
-    required property Query query
+    required property DisplaySetting display
     width: 520
     height: 900
     DetailsPanel {
         objectName: "detailsPanel"
         Layout.fillWidth: true
         details: frame.details
-        query: frame.query
+        display: frame.display
     }
 }
 )";
@@ -148,8 +152,8 @@ void load(QuickHarness& harness, Rig& rig) {
         QVariant::fromValue(static_cast<QObject*>(&rig.selection))},
        {QStringLiteral("details"),
         QVariant::fromValue(static_cast<QObject*>(&rig.details))},
-       {QStringLiteral("query"),
-        QVariant::fromValue(static_cast<QObject*>(&rig.query))}})));
+       {QStringLiteral("display"),
+        QVariant::fromValue(static_cast<QObject*>(&rig.display))}})));
   REQUIRE(harness.show());
 }
 

@@ -739,7 +739,7 @@ style A). The mockups are not in the repository.
 50. **Left panel: two tabs, Data and Query,** switched by a rail on the window edge.
     Data holds the observation layers and the user's project layers with **Add data**;
     Query holds time range, product, datum, units and time zone. *Amended by decisions
-    113 and 115:* the Query tab is gone; its fields are in Details and Settings.
+    118 to 120:* the Query tab is gone; its fields are in Details and Settings.
 51. **Model-to-gauge pairing snaps by location, as v4 does, improved.** v4
     (`usertimeseries.cpp`, `getUniqueStationList`) takes the *first* station within a
     hard-coded 0.00001° Euclidean distance in degrees. v5 takes the *nearest* station
@@ -999,7 +999,7 @@ style A). The mockups are not in the repository.
        air, water; USGS a table of our own (the Water Data API's series metadata carry no
        group, and its `parameter_group_code` groups water-quality codes for reports). Each
        row shows its code, unit and sublocation (D37). USGS series with no value in 30 days
-       (D92) go last, hidden behind a "Show N with no data in 30 days" row.
+       (D92) go last, hidden behind a "Show N more: No data in 30 days" row.
      - **Datum** is CO-OPS only; NDBC and project stations have none.
      - **Range** opens a popover (decision 119).
      One parameter at a time in Details. A project station's file shows every series, so its
@@ -1007,18 +1007,21 @@ style A). The mockups are not in the repository.
 119. **The range is the fetch window (decided 2026-12-22, G18).** Presets: last 24 hours,
      3 days, 5 days and 30 days, each showing the span it covers, applied on a click. Custom:
      From and To, typed or picked on a month calendar built on `QtQuick.Templates`, fetched
-     only with an explicit "Fetch range". Days after today are off; days before what the
-     provider keeps are off with the reason, from a per-provider history-limit table beside
-     D105's (`view::history_table`). The range carries over to the next station. Chart zoom
+     only with an explicit "Fetch range", which also fetches the same range again after a
+     failure. Days after today are off; days before what the provider keeps are off with the
+     reason, from a per-provider history-limit table beside D105's (`view::history_table`).
+     The same limits hold for typed dates: one outside them is refused with the reason, not
+     moved. The range carries over to the next station; if it starts before that station's
+     data, the bar says why. Chart zoom
      and pan never fetch; the "Showing … · Reset" pill is Phase 5's.
 120. **No Query tab; units and zone are one setting (decided 2026-12-22, G18).** Units and
      display zone live in Settings › Units & time, applied at once and remembered: one
      setting, no default-versus-session split. A quick menu on the Details chart's units
      line ("m above MLLW") switches metric or English and the zone (the system's, UTC, the
-     one set) and edits the same setting; "All time zones…" opens Settings there. The rail
-     keeps one tab, Data, which opens and closes the side panel. `view::QueryState` and
-     `app::Query` keep their rules (gui-design §4.7); `app::Query` exposes its menus as
-     sectioned list models (`MenuListModel`).
+     named one set last) and edits the same setting; "All time zones…" opens Settings there. The rail
+     keeps one tab, Data, which opens and closes the side panel. `app::Query` keeps what is
+     asked (`view::RequestState`), its menus sectioned list models (`MenuListModel`);
+     `app::DisplaySetting` owns the units and zone (gui-design §4.7).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

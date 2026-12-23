@@ -24,6 +24,7 @@
 
 #include "catalog_test_support.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -124,7 +125,13 @@ struct Rig {
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
   mov::app::SettingsStore settings{view::UserSettings{}};
-  mov::app::Query query{selection, layers, time, zones, settings};
+  mov::app::DisplaySetting display{settings, zones, time};
+  mov::app::Query query{selection, layers, time, display};
+
+  /// The display inputs now.
+  [[nodiscard]] mov::app::DisplayInputs inputs() const {
+    return mov::app::display_inputs(display.choice(), query.request().station);
+  }
 
   /// Sets the display zone setting to `id`.
   void set_zone(std::string_view id) {
@@ -134,9 +141,11 @@ struct Rig {
   }
   mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
                                  time};
-  Details details{selection, query,
-                  fetch,     {.catalogs = layers, .projects = projects},
-                  time,      time};
+  Details details{{.selection = selection, .query = query, .display = display},
+                  fetch,
+                  {.catalogs = layers, .projects = projects},
+                  time,
+                  time};
 };
 
 using Role = mov::app::SeriesListModel::Role;
@@ -155,8 +164,8 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   const auto* ready = std::get_if<Ready>(&rig.details.state());
   REQUIRE(ready != nullptr);
   CHECK(ready->station == pensacola());
-  CHECK(ready->request == rig.query.state().request);
-  CHECK(ready->inputs == mov::app::display_inputs(rig.query.state()));
+  CHECK(ready->request == rig.query.request());
+  CHECK(ready->inputs == rig.inputs());
 
   // The header.
   CHECK(rig.details.sourceName() == QStringLiteral("NOAA CO-OPS"));
@@ -244,7 +253,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
   // The residual shown: a visibility kept across the units change.
   rig.details.series()->setVisible(2, true);
 
-  rig.query.chooseUnits(1);  // English
+  rig.display.chooseUnits(1);  // English
   REQUIRE(mov::test::drive_until(
       [&] {
         return rig.series_role(0, Role::UnitRole) == QStringLiteral("ft");
@@ -265,8 +274,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
   rig.set_zone("UTC");
   REQUIRE(mov::test::drive_until(
       [&] {
-        return std::get<Ready>(rig.details.state()).inputs ==
-               mov::app::display_inputs(rig.query.state());
+        return std::get<Ready>(rig.details.state()).inputs == rig.inputs();
       },
       10s));
   const QString in_utc = when();
@@ -284,15 +292,14 @@ TEST_CASE("units changed while the series are displayed: shown in them",
       &rig.fetch, &mov::app::SelectionFetch::outcome,
       [&rig](mov::app::FetchGeneration, const mov::app::FetchOutcome& outcome) {
         if (std::holds_alternative<mov::app::Fetched>(outcome)) {
-          rig.query.chooseUnits(1);
+          rig.display.chooseUnits(1);
         }
       });
   rig.select(pensacola());
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("ft"));
-  CHECK(std::get<Ready>(rig.details.state()).inputs ==
-        mov::app::display_inputs(rig.query.state()));
+  CHECK(std::get<Ready>(rig.details.state()).inputs == rig.inputs());
 }
 
 TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
@@ -449,7 +456,7 @@ TEST_CASE("Cancel shows the last data again when they are the query's",
   }
   SECTION("in other units since: the data again, displayed anew") {
     rig.details.retry();
-    rig.query.chooseUnits(1);
+    rig.display.chooseUnits(1);
     rig.details.cancel();
     CHECK(rig.details.kind() == Details::Kind::Ready);
     REQUIRE(mov::test::drive_until(

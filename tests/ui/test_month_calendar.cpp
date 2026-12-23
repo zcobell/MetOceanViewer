@@ -7,6 +7,7 @@
 // order, the keys that move the highlight and pick, and a click.
 
 #include <QByteArray>
+#include <QMetaObject>
 #include <QObject>
 #include <QQuickItem>
 #include <QString>
@@ -196,4 +197,44 @@ TEST_CASE("MonthCalendar shades the range and fills its ends",
           token_color(rig.harness, "textTertiary"));
   }
   check_target_size(*rig.day(1));
+}
+
+TEST_CASE("MonthCalendar before 1970: the reason, the range, nothing for none",
+          "[ui][controls]") {
+  // Day numbers before 1970-01-01 are negative: real days, never "none".
+  QuickHarness harness;
+  const auto calendar = [&harness](const QByteArray& properties) {
+    static_cast<void>(load_controls(harness,
+                                    "MonthCalendar { objectName: \"calendar\"; "
+                                    "today: 20000; " +
+                                        properties + " }",
+                                    {.width = 400, .height = 400}));
+    QQuickItem* const item = item_named(harness, "calendar");
+    // December 31, 1969.
+    REQUIRE(QMetaObject::invokeMethod(item, "highlight", Q_ARG(int, -1)));
+    REQUIRE(item_in(*item, "calendarTitle")->property("text").toString() ==
+            QStringLiteral("December 1969"));
+    return item;
+  };
+  SECTION("a day before a limit of day 0 shows why it is off") {
+    const QQuickItem* const item =
+        calendar("earliestDay: 0; earliestReason: \"NDBC data begin in 1970\"");
+    CHECK(item_in(*item, "calendarReason")->property("text").toString() ==
+          QStringLiteral("NDBC data begin in 1970"));
+    harness.click(*item_in(*item, "day12"));
+    CHECK(item_in(*item, "calendarReason")->property("text").toString() ==
+          QStringLiteral("NDBC data begin in 1970"));
+  }
+  SECTION("a range in 1969 is shaded") {
+    const QQuickItem* const item =
+        calendar("rangeStart: -10; rangeEnd: -5");  // December 22 to 27
+    CHECK(item_in(*item, "day22")->property("isEnd").toBool());
+    CHECK(item_in(*item, "day25")->property("inRange").toBool());
+    CHECK_FALSE(item_in(*item, "day28")->property("inRange").toBool());
+  }
+  SECTION("no range: no day is an end") {
+    const QQuickItem* const item = calendar("");
+    CHECK_FALSE(item_in(*item, "day31")->property("isEnd").toBool());
+    CHECK_FALSE(item_in(*item, "day31")->property("inRange").toBool());
+  }
 }

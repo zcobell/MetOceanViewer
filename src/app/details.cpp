@@ -42,11 +42,12 @@ namespace {
 
 }  // namespace
 
-Details::Details(const Selection& selection, const Query& query,
-                 SelectionFetch& fetch, StationSources sources,
-                 const Clock& clock, TimerSource& timers)
-    : selection_{&selection},
-      query_{&query},
+Details::Details(DetailsSubject subject, SelectionFetch& fetch,
+                 StationSources sources, const Clock& clock,
+                 TimerSource& timers)
+    : selection_{&subject.selection},
+      query_{&subject.query},
+      display_{&subject.display},
       fetch_{&fetch},
       layers_{&sources.catalogs},
       projects_{&sources.projects},
@@ -62,6 +63,8 @@ Details::Details(const Selection& selection, const Query& query,
   QObject::connect(fetch_, &SelectionFetch::outcome, this,
                    &Details::on_outcome);
   QObject::connect(query_, &Query::displayChanged, this,
+                   &Details::on_display_changed);
+  QObject::connect(display_, &DisplaySetting::changed, this,
                    &Details::on_display_changed);
   QObject::connect(selection_, &Selection::changed, this,
                    &Details::on_selection_changed);
@@ -105,8 +108,8 @@ void Details::on_outcome(FetchGeneration /*generation*/,
               set_state(Empty{});
               return;
             }
-            display(SeriesSource{fetched.shared()}, *station,
-                    query_->state().request, clock_->now());
+            display(SeriesSource{fetched.shared()}, *station, query_->request(),
+                    clock_->now());
           },
           [this](const Cancelled&) { on_cancelled(); },
           [this](const auto& shown_as_is) { set_state(shown_as_is); }},
@@ -129,7 +132,7 @@ void Details::show_project(const view::ProjectStationRef& ref) {
     return;
   }
   display(ProjectSeries{.layer = layer->data, .station = ref.station}, ref,
-          query_->state().request, clock_->now());
+          query_->request(), clock_->now());
 }
 
 void Details::on_display_changed() {
@@ -143,7 +146,7 @@ void Details::on_cancelled() {
   // one time (a Latest range resolves at it).
   const bool same =
       last_ready_ and selection_->current() == last_ready_->station and
-      view::edited_request(query_->state().request, last_ready_->fetched) ==
+      view::edited_request(query_->request(), last_ready_->fetched) ==
           view::edited_request(last_ready_->request, last_ready_->fetched);
   if (not same) {
     set_state(Cancelled{});
@@ -152,21 +155,25 @@ void Details::on_cancelled() {
   const Ready again = *last_ready_;
   ++display_generation_;
   install(again);
-  if (again.inputs != display_inputs(query_->state())) {
+  if (again.inputs != inputs_now()) {
     on_display_changed();
   }
 }
 
 // ---- The state ----
 
+DisplayInputs Details::inputs_now() const {
+  return display_inputs(display_->choice(), query_->request().station);
+}
+
 void Details::display(const SeriesSource& raw, view::StationRef station,
                       view::RequestState request, core::Time fetched) {
   const auto key = ++display_generation_;
-  const DisplayInputs inputs = display_inputs(query_->state());
+  const DisplayInputs inputs = inputs_now();
   using Result = std::expected<Displayed, fetch::Thrown>;
   providers::run_guarded(
       *QThreadPool::globalInstance(),
-      [raw, inputs, zone = query_->display_zone()]() -> Result {
+      [raw, inputs, zone = display_->time_zone()]() -> Result {
         return derive_display(raw, inputs, zone);
       },
       [](fetch::Thrown thrown) noexcept -> Result {
@@ -181,7 +188,7 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
         }
         // The units, zone or column changed while it was made (before
         // Ready, so on_display_changed did not start another).
-        if (inputs != display_inputs(query_->state())) {
+        if (inputs != inputs_now()) {
           display(raw, station, request, fetched);
           return;
         }

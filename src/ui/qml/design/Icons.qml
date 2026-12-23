@@ -17,7 +17,6 @@ QtObject {
             "\ue161": "\udbb8\udd61",
             "\ue2c8": "\udbb8\udec8",
             "\ue312": "\udbb8\udf12",
-            "\ue41c": "\udbb9\udc1c",
             "\ue502": "\udbb9\udd02",
             "\ue518": "\udbb9\udd18",
             "\ue51c": "\udbb9\udd1c",
@@ -83,7 +82,6 @@ QtObject {
     readonly property string settings: "\ue8b8"
     readonly property string show_chart: "\ue6e1"
     readonly property string star: "\uf09a"
-    readonly property string straighten: "\ue41c"
     readonly property string system_update: "\uf2cd"
     readonly property string tune: "\ue429"
     readonly property string upload_file: "\ue9fc"

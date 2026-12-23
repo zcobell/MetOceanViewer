@@ -17,74 +17,105 @@ import MetOceanViewer.Design
 // - Range: the window of data fetched (RangePopover); off for a project
 //   station.
 // A field with nothing to offer stays in its place, drawn off, and says
-// why in its tooltip and to screen readers.
-RowLayout {
+// why in its tooltip and to screen readers. Under them, why the range's
+// first days have no data here, when the provider keeps no such days (a
+// range carried over from another station). Another station closes what is
+// open: it was for the last one.
+ColumnLayout {
     id: bar
 
     required property Query query
+    required property DisplaySetting display
 
-    spacing: Tokens.space2
+    spacing: Tokens.space1
 
-    MenuField {
-        id: parameter
+    Connections {
+        target: bar.query
 
-        objectName: "parameterField"
-        // It takes what Datum and Range leave.
-        Layout.fillWidth: true
-        Layout.minimumWidth: 120
-        Layout.preferredWidth: implicitWidth
-        label: qsTr("Parameter")
-        // The glyph stands for the label, the room for a longer name.
-        glyph: Icons.show_chart
-        model: bar.query.productMenu
-        busy: bar.query.seriesPending
-        unavailableReason: bar.query.productMenu.total === 0 ? bar.query.parameterNote : ""
-        // An NDBC station shows the first column it reports until one is
-        // chosen.
-        text: parameter.busy ? qsTr("Loading…") : bar.query.productMenu.total === 0 ? qsTr("None") : bar.query.productMenu.chosenLabel || qsTr("Automatic")
-        detail: bar.query.productMenu.chosenDetail
-        filterable: bar.query.productMenu.total > 8
-        filterPlaceholder: qsTr("Filter %n parameters", "", bar.query.productMenu.total)
-        hiddenRowText: qsTr("Show %n with no data in 30 days", "", bar.query.productMenu.hiddenCount)
-        popupMinimumWidth: bar.width
-        onActivated: row => bar.query.chooseProduct(row)
-    }
-
-    MenuField {
-        objectName: "datumField"
-        visible: bar.query.datumMenu.total > 0
-        Layout.minimumWidth: implicitWidth
-        Layout.maximumWidth: implicitWidth
-        label: qsTr("Datum")
-        model: bar.query.datumMenu
-        text: bar.query.datumMenu.chosenLabel
-        detail: bar.query.datumMenu.chosenDetail
-        unavailableReason: bar.query.datumApplies ? "" : bar.query.datumNote
-        filterable: false
-        popupMinimumWidth: 240
-        onActivated: row => bar.query.chooseDatum(row)
-    }
-
-    FieldButton {
-        id: range
-
-        objectName: "rangeField"
-        Layout.minimumWidth: implicitWidth
-        Layout.maximumWidth: implicitWidth
-        label: qsTr("Range")
-        glyph: Icons.calendar_today
-        text: bar.query.rangeText
-        detail: bar.query.rangeDescription
-        unavailableReason: bar.query.rangeApplies ? "" : qsTr("A file's series cover their own times")
-        onOpenRequested: popover.open()
-
-        RangePopover {
-            id: popover
-
-            objectName: "rangePopover"
-            query: bar.query
-            y: range.height + Tokens.space1
-            x: range.width - popover.width
+        function onStationChanged() {
+            parameter.dismiss();
+            datum.dismiss();
+            popover.dismiss();
         }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: Tokens.space2
+
+        MenuField {
+            id: parameter
+
+            objectName: "parameterField"
+            // It takes what Datum and Range leave.
+            Layout.fillWidth: true
+            Layout.minimumWidth: 120
+            Layout.preferredWidth: implicitWidth
+            label: qsTr("Parameter")
+            // The glyph stands for the label, the room for a longer name.
+            glyph: Icons.show_chart
+            model: bar.query.productMenu
+            busy: bar.query.seriesPending
+            unavailableReason: bar.query.productMenu.total === 0 ? bar.query.parameterNote : ""
+            // An NDBC station shows the first column it reports until one is
+            // chosen.
+            text: parameter.busy ? qsTr("Loading…") : bar.query.productMenu.total === 0 ? qsTr("None") : bar.query.productMenu.chosenLabel || qsTr("Automatic")
+            detail: bar.query.productMenu.chosenDetail
+            filterable: bar.query.productMenu.total > 8
+            filterPlaceholder: qsTr("Filter %n parameters", "", bar.query.productMenu.total)
+            popupMinimumWidth: bar.width
+            onActivated: row => bar.query.chooseProduct(row)
+        }
+
+        MenuField {
+            id: datum
+
+            objectName: "datumField"
+            visible: bar.query.datumMenu.total > 0
+            Layout.minimumWidth: implicitWidth
+            Layout.maximumWidth: implicitWidth
+            label: qsTr("Datum")
+            model: bar.query.datumMenu
+            text: bar.query.datumMenu.chosenLabel
+            detail: bar.query.datumMenu.chosenDetail
+            unavailableReason: bar.query.datumApplies ? "" : bar.query.datumNote
+            filterable: false
+            popupMinimumWidth: 240
+            onActivated: row => bar.query.chooseDatum(row)
+        }
+
+        FieldButton {
+            id: range
+
+            objectName: "rangeField"
+            Layout.minimumWidth: implicitWidth
+            Layout.maximumWidth: implicitWidth
+            label: qsTr("Range")
+            glyph: Icons.calendar_today
+            text: bar.query.rangeText
+            detail: bar.query.rangeDescription
+            unavailableReason: bar.query.rangeNote
+            onOpenRequested: popover.open()
+
+            RangePopover {
+                id: popover
+
+                objectName: "rangePopover"
+                query: bar.query
+                display: bar.display
+                y: range.height + Tokens.space1
+                x: range.width - popover.width
+            }
+        }
+    }
+
+    TextLabel {
+        objectName: "rangeLimitNote"
+        Layout.fillWidth: true
+        visible: text !== ""
+        text: bar.query.rangeLimitNote
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.WordWrap
     }
 }

@@ -12,6 +12,7 @@
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
@@ -101,6 +102,8 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapPointer* mapPointer READ mapPointer CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapMarks* mapMarks READ mapMarks CONSTANT FINAL)
+  Q_PROPERTY(mov::app::DisplaySetting* displaySetting READ displaySetting
+                 CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapScale* mapScale READ mapScale CONSTANT FINAL)
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
@@ -140,6 +143,9 @@ class AppState : public QObject {
   [[nodiscard]] Selection* selection() noexcept { return &selection_; }
   [[nodiscard]] MapPointer* mapPointer() noexcept { return &map_pointer_; }
   [[nodiscard]] MapMarks* mapMarks() noexcept { return &map_marks_; }
+  [[nodiscard]] DisplaySetting* displaySetting() noexcept {
+    return &display_setting_;
+  }
   [[nodiscard]] Query* query() noexcept { return &query_; }
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
@@ -185,6 +191,7 @@ class AppState : public QObject {
   Selection selection_;
   MapPointer map_pointer_;
   MapMarks map_marks_;
+  DisplaySetting display_setting_;
   Query query_;
   MapScale map_scale_;
   SelectionFetch selection_fetch_;

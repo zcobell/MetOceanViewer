@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <optional>
 
 #include "mov/core/station.hpp"
 #include "mov/view/history_limit.hpp"
@@ -43,6 +44,19 @@ TEST_CASE("the first day a range may start on", "[view][history]") {
   constexpr sys_days first{year{1970} / std::chrono::January / 1};
   STATIC_REQUIRE(view::earliest_day(view::BeginsOn{.first = first}, today) ==
                  first);
+}
+
+TEST_CASE("a day outside a station's days", "[view][history]") {
+  constexpr sys_days first{year{1970} / std::chrono::January / 1};
+  constexpr view::DayLimits ndbc{.earliest = first, .latest = today};
+  STATIC_REQUIRE(not view::day_problem(first, ndbc));
+  STATIC_REQUIRE(not view::day_problem(today, ndbc));
+  STATIC_REQUIRE(view::day_problem(first - days{1}, ndbc) ==
+                 view::DayProblem::before_history);
+  STATIC_REQUIRE(view::day_problem(today + days{1}, ndbc) ==
+                 view::DayProblem::after_today);
+  constexpr view::DayLimits whole{.earliest = std::nullopt, .latest = today};
+  STATIC_REQUIRE(not view::day_problem(first - days{36'500}, whole));
 }
 
 TEST_CASE("why the earlier days are disabled", "[view][history]") {

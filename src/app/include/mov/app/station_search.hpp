@@ -18,9 +18,9 @@
 #include <unordered_set>
 #include <vector>
 
+#include "mov/app/display_setting.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/project_layer_list_model.hpp"
-#include "mov/app/query.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
@@ -136,8 +136,8 @@ struct StationSearchServices {
   Selection& selection;
   /// The settled view's center orders ties and places each result.
   const MapCamera& camera;
-  /// The session's units, for the distances.
-  const Query& query;
+  /// The units, for the distances.
+  const DisplaySetting& display;
   /// The favorites and recents lists.
   const SettingsStore& settings;
   Favorites& favorites;

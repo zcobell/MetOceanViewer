@@ -32,6 +32,7 @@ mov_add_module(
         clock.cpp
         details.cpp
         details_words.cpp
+        display_setting.cpp
         displayed.cpp
         first_run.cpp
         keychain_thread.cpp
@@ -82,6 +83,7 @@ mov_add_module(
         include/mov/app/catalog_refresher.hpp
         include/mov/app/catalog_startup.hpp
         include/mov/app/details.hpp
+        include/mov/app/display_setting.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp

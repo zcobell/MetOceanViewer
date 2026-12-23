@@ -57,7 +57,6 @@ progress_activity
 
 # Details bar: the Parameter, Datum and Range fields; the calendar
 show_chart
-straighten
 calendar_today
 check
 check_circle

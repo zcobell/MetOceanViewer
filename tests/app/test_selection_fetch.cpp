@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
@@ -223,7 +224,8 @@ struct Rig {
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   mov::app::SettingsStore settings{view::UserSettings{}};
-  mov::app::Query query{selection, layers, time, zones, settings};
+  mov::app::DisplaySetting display{settings, zones, time};
+  mov::app::Query query{selection, layers, time, display};
   std::unique_ptr<SelectionFetch> fetch = std::make_unique<SelectionFetch>(
       selection, query, providers.refs(), time, time);
   Record record{*fetch, selection};
@@ -309,7 +311,7 @@ TEST_CASE("USGS: the site's series, adopted, then the chosen series' data",
   // Adopted: the menu is the site's, the default series chosen.
   CHECK(not rig.query.seriesPending());
   CHECK(rig.query.productMenu()->total() > 0);
-  CHECK(rig.query.productIndex() >= 0);
+  CHECK(rig.query.productMenu()->chosenIndex() >= 0);
   // adopt emits no requestEdited: one start, one outcome (§4.1 ★).
   CHECK(edited == 0);
   CHECK(rig.record.started == 1);
@@ -428,9 +430,25 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
     CHECK(rig.record.outcomes.size() == 2);
     CHECK(rig.sent() == sent + 2);
   }
+  SECTION("Fetch range on the range here already fetches nothing") {
+    rig.query.chooseRange(1);
+    rig.turn();
+    REQUIRE(rig.settle());
+    const qint64 start = rig.query.rangeStartMs().toLongLong();
+    const qint64 end = rig.query.rangeEndMs().toLongLong();
+    REQUIRE(rig.query.setCustomRange(start, end) ==
+            mov::app::Query::RangeOutcome::Accepted);
+    rig.turn();
+    REQUIRE(rig.settle());
+    const int started = rig.record.started;
+    REQUIRE(rig.query.setCustomRange(start, end) ==
+            mov::app::Query::RangeOutcome::Accepted);
+    rig.turn();
+    CHECK(rig.record.started == started);
+  }
   SECTION("units and zone fetch nothing") {
-    rig.query.chooseUnits(1);
-    rig.query.chooseQuickZone(1);  // UTC
+    rig.display.chooseUnits(1);
+    rig.display.chooseQuickZone(1);  // UTC
     rig.turn();
     CHECK(rig.record.started == 1);
     CHECK(rig.record.outcomes.size() == 1);
@@ -484,10 +502,22 @@ TEST_CASE("Cancel stops the fetch; Retry fetches again",
   rig.fetch->cancel();  // nothing loading: nothing happens
   CHECK(rig.record.outcomes.size() == 1);
   hang = false;
-  rig.fetch->retry();
-  CHECK(rig.record.started == 2);
-  REQUIRE(rig.settle());
-  CHECK(rig.record.last<Fetched>() != nullptr);
+  SECTION("Retry") {
+    rig.fetch->retry();
+    CHECK(rig.record.started == 2);
+    REQUIRE(rig.settle());
+    CHECK(rig.record.last<Fetched>() != nullptr);
+  }
+  SECTION("Fetch range, the range it had") {
+    // The preset's own instants: the request is the one cancelled.
+    REQUIRE(rig.query.setCustomRange(rig.query.rangeStartMs().toLongLong(),
+                                     rig.query.rangeEndMs().toLongLong()) ==
+            mov::app::Query::RangeOutcome::Accepted);
+    rig.turn();
+    CHECK(rig.record.started == 2);
+    REQUIRE(rig.settle());
+    CHECK(rig.record.last<Fetched>() != nullptr);
+  }
   check_clean(rig);
 }
 

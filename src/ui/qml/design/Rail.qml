@@ -14,7 +14,7 @@ import QtQuick
 //             id: rail
 //             Accessible.name: qsTr("Panels")
 //             RailTab { glyph: Icons.database; text: qsTr("Data") }
-//             RailTab { glyph: Icons.tune; text: qsTr("Query") }
+//             RailTab { glyph: Icons.layers; text: qsTr("Map") }
 //         }
 //     }
 //     StackLayout { currentIndex: rail.currentIndex; ... }

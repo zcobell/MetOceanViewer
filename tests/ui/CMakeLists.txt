@@ -126,6 +126,7 @@ mov_add_test(
         test_modal_host.cpp
         test_month_calendar.cpp
         test_picker_field.cpp
+        test_popover.cpp
         test_progress_bar.cpp
         test_query_bar.cpp
         test_rail.cpp

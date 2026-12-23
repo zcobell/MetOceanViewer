@@ -130,8 +130,8 @@ struct SystemZone {
 /// The display time zone: the system's, or a named one.
 using DisplayZone = std::variant<SystemZone, ZoneId>;
 
-/// The unit system and the display time zone. The default is the user
-/// default's default: metric, in the system's zone (docs/gui-design.md
+/// The unit system and the display time zone. The settings start at
+/// the defaults here: metric, in the system's zone (docs/gui-design.md
 /// section 4.10).
 struct DisplayChoice {
   core::UnitSystem units = core::UnitSystem::metric;

@@ -22,10 +22,10 @@
 #include <vector>
 
 #include "map_pointer_rig.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/notification_list_model.hpp"
-#include "mov/app/query.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/search_fold.hpp"
 #include "mov/app/selection.hpp"
@@ -101,7 +101,7 @@ struct SearchRig {
   PointerRig map;
   mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings;
-  mov::app::Query query{map.selection, map.layers, map.time, zones, settings};
+  mov::app::DisplaySetting display{settings, zones, map.time};
   mov::app::NotificationListModel notifications{map.time};
   mov::app::Favorites favorites{settings, map.selection, notifications};
   mov::app::Recents recents{settings, map.selection};
@@ -110,7 +110,7 @@ struct SearchRig {
                                       .projects = map.projects,
                                       .selection = map.selection,
                                       .camera = map.camera,
-                                      .query = query,
+                                      .display = display,
                                       .settings = settings,
                                       .favorites = favorites}};
 };

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -92,6 +93,34 @@ static_assert(history_table_covers_networks(),
   }
   if (const auto* begins = std::get_if<BeginsOn>(&limit)) {
     return begins->first;
+  }
+  return std::nullopt;
+}
+
+/// The calendar days a range may touch at a station: from `earliest`
+/// (nullopt: from any day) to `latest`, today. The Range field's calendar
+/// disables the others, and a typed or carried-over day outside them is a
+/// DayProblem, so one rule holds for all three.
+struct DayLimits {
+  std::optional<std::chrono::sys_days> earliest;
+  std::chrono::sys_days latest;
+  friend constexpr bool operator==(const DayLimits&,
+                                   const DayLimits&) = default;
+};
+
+enum class DayProblem : std::uint8_t {
+  before_history,  ///< before the provider's data (history_note says why)
+  after_today,
+};
+
+/// What is wrong with a range that touches `day`; nullopt for nothing.
+[[nodiscard]] constexpr std::optional<DayProblem> day_problem(
+    std::chrono::sys_days day, const DayLimits& limits) noexcept {
+  if (limits.earliest and day < *limits.earliest) {
+    return DayProblem::before_history;
+  }
+  if (day > limits.latest) {
+    return DayProblem::after_today;
   }
   return std::nullopt;
 }

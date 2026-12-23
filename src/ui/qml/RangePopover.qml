@@ -12,52 +12,95 @@ import MetOceanViewer.Design
 // window of data fetched. The presets, each with the span it covers, apply
 // on a click and close it. A Custom range is typed in the From and To
 // fields or picked on the calendar, then fetched with "Fetch range";
-// nothing is fetched before. The calendar edits the field last focused
-// (From first; a pick in From moves on to To), keeping its time of day.
-// Days after today are off, and so are days before what the provider
-// keeps, with the reason. The times are in the display zone, which the
-// line under the calendar names.
-T.Popup {
+// nothing is fetched before. The calendar edits the field last pressed or
+// focused (From first; a pick in From moves on to To), keeping its time of
+// day; one day picked for both is that whole day.
+//
+// The two instants are what is edited: a field shows its instant in the
+// display zone, and only typing in it makes a new one, so a range left
+// alone stays as it is, whatever its text cannot say (which of an autumn
+// night's two 01:30s). Days after today are off, and so are days before
+// what the provider keeps, on the calendar and typed alike, with the reason
+// under the field.
+Popover {
     id: popover
 
     required property Query query
+    required property DisplaySetting display
 
-    // The From and To instants of the Custom range being edited.
-    property double fromMs: 0
-    property double toMs: 0
+    // The Custom range being edited, in milliseconds since the epoch;
+    // undefined while what its field holds is no time.
+    property var fromMs: undefined
+    property var toMs: undefined
+    // Why each field cannot be fetched; empty when it can.
+    property string fromProblem: ""
+    property string toProblem: ""
     // The calendar edits To (else From).
     property bool editingTo: false
-    // What "Fetch range" found wrong; empty when nothing.
+    // What "Fetch range" found wrong with the two; empty when nothing.
     property string problem: ""
-    // The keyboard opened it: the field's ring shows when it closes.
-    property bool byKeyboard: false
-    // The presets' spans, made on opening.
+    // Read on opening and when the zone changes: they move with the clock.
     property list<string> spans: []
+    property int today: 0
+    property var earliestDay: undefined
 
-    readonly property var fromParsed: popover.query.parseInstant(fromField.text)
-    readonly property var toParsed: popover.query.parseInstant(toField.text)
-
-    // The day of `ms`, or -1 when undefined.
-    function dayOf(ms: var): int {
-        return ms === undefined || ms === null ? -1 : popover.query.dayOfInstant(ms);
+    // The day of `ms`, or undefined.
+    function dayOf(ms: var): var {
+        return ms === undefined ? undefined : popover.query.dayOfInstant(ms);
     }
-    function pickDay(day: int) {
-        if (popover.editingTo) {
-            popover.toMs = popover.query.instantOnDay(day, popover.toParsed ?? popover.toMs);
-            toField.text = popover.query.formatInstant(popover.toMs);
-        } else {
-            popover.fromMs = popover.query.instantOnDay(day, popover.fromParsed ?? popover.fromMs);
-            fromField.text = popover.query.formatInstant(popover.fromMs);
-            popover.editingTo = true;
-        }
+    // Why the field `text` of the instant `ms` cannot be fetched.
+    function problemOf(ms: var, text: string): string {
+        return ms === undefined ? popover.query.textProblem(text) : popover.query.boundProblem(ms);
+    }
+    function setFrom(ms: var) {
+        popover.fromMs = ms;
+        popover.fromProblem = popover.problemOf(ms, fromField.text);
         popover.problem = "";
     }
-    function fetchRange() {
-        if (popover.fromParsed === undefined || popover.toParsed === undefined) {
-            popover.problem = qsTr("Type a date and time, as Dec 19, 2026 21:12.");
+    function setTo(ms: var) {
+        popover.toMs = ms;
+        popover.toProblem = popover.problemOf(ms, toField.text);
+        popover.problem = "";
+    }
+    // The instants and what is off, as the display zone and the clock have
+    // them now; a field that holds no time keeps what was typed.
+    function refresh() {
+        popover.spans = popover.query.presetSpans();
+        popover.today = popover.query.today();
+        popover.earliestDay = popover.query.earliestDay();
+        if (popover.fromMs !== undefined)
+            fromField.text = popover.query.formatInstant(popover.fromMs);
+        if (popover.toMs !== undefined)
+            toField.text = popover.query.formatInstant(popover.toMs);
+        popover.setFrom(popover.fromMs ?? popover.query.parseInstant(fromField.text));
+        popover.setTo(popover.toMs ?? popover.query.parseInstant(toField.text));
+        calendar.highlight(popover.dayOf(popover.editingTo ? popover.toMs : popover.fromMs) ?? popover.today);
+    }
+    function pickDay(day: int) {
+        // The range set gives a time of day to a field that holds none.
+        if (!popover.editingTo) {
+            const from = popover.query.instantOnDay(day, popover.fromMs ?? popover.query.rangeStartMs ?? 0);
+            fromField.text = popover.query.formatInstant(from);
+            popover.setFrom(from);
+            popover.editingTo = true;
             return;
         }
-        switch (popover.query.setCustomRange(popover.fromParsed, popover.toParsed)) {
+        let to = popover.query.instantOnDay(day, popover.toMs ?? popover.query.rangeEndMs ?? 0);
+        // One day for both, at times that make no range: the whole day.
+        if (popover.dayOf(popover.fromMs) === day && to <= popover.fromMs) {
+            const from = popover.query.startOfDay(day);
+            fromField.text = popover.query.formatInstant(from);
+            popover.setFrom(from);
+            to = popover.query.endOfDay(day);
+        }
+        toField.text = popover.query.formatInstant(to);
+        popover.setTo(to);
+    }
+    function fetchRange() {
+        // The fields say what is wrong with either.
+        if (popover.fromProblem !== "" || popover.toProblem !== "")
+            return;
+        switch (popover.query.setCustomRange(popover.fromMs, popover.toMs)) {
         case Query.Accepted:
             popover.close();
             return;
@@ -65,41 +108,34 @@ T.Popup {
             popover.problem = qsTr("From must come before To.");
             return;
         default:
-            popover.problem = qsTr("That range is too long or out of reach.");
+            // Midnight passed while it was open: say what is off now.
+            popover.refresh();
         }
     }
 
     width: Math.max(implicitWidth, 380)
-    implicitWidth: popover.implicitContentWidth + popover.leftPadding + popover.rightPadding
-    implicitHeight: popover.implicitContentHeight + popover.topPadding + popover.bottomPadding
     padding: Tokens.space3
-    margins: Tokens.space2
-    popupType: T.Popup.Item
-    focus: true
-    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
 
     onAboutToShow: {
-        popover.byKeyboard = (popover.parent as T.Control)?.visualFocus ?? false;
-        popover.spans = popover.query.presetSpans();
         popover.fromMs = popover.query.rangeStartMs;
         popover.toMs = popover.query.rangeEndMs;
-        fromField.text = popover.query.formatInstant(popover.fromMs);
-        toField.text = popover.query.formatInstant(popover.toMs);
+        // The latest month in view; the first pick is From's.
+        popover.editingTo = true;
+        popover.refresh();
         popover.editingTo = false;
-        popover.problem = "";
-        calendar.highlight(popover.dayOf(popover.toMs));
     }
-    onOpened: presets.itemAt(Math.min(popover.query.rangeIndex, presets.count - 1))?.forceActiveFocus(Qt.PopupFocusReason)
-    // The focus back to the field, for the keyboard's reason when the
-    // keyboard opened it, so its ring shows.
-    onClosed: {
-        const opener = popover.parent as T.Control;
-        if (!opener || !opener.visible)
-            return;
-        const reason = popover.byKeyboard ? Qt.TabFocusReason : Qt.PopupFocusReason;
-        if (opener.activeFocus && opener.focusReason !== reason)
-            opener.focus = false;
-        opener.forceActiveFocus(reason);
+    onOpened: {
+        const preset = presets.itemAt(popover.query.rangeIndex);
+        (preset ?? fromField).forceActiveFocus(Qt.PopupFocusReason);
+    }
+
+    Connections {
+        target: popover.display
+        enabled: popover.visible
+
+        function onZoneChanged() {
+            popover.refresh();
+        }
     }
 
     contentItem: ColumnLayout {
@@ -167,14 +203,9 @@ T.Popup {
                         }
                     }
 
-                    background: Rectangle {
-                        radius: Tokens.radiusSmall
-                        color: preset.chosen ? Tokens.surfaceSunken : preset.hovered ? Tokens.surfaceHover : "transparent"
-
-                        FocusRing {
-                            visible: preset.visualFocus
-                            radius: parent.radius
-                        }
+                    background: RowBackground {
+                        highlighted: preset.hovered || preset.visualFocus
+                        ringShown: preset.visualFocus
                     }
                 }
             }
@@ -215,19 +246,34 @@ T.Popup {
                     Layout.fillWidth: true
                     Accessible.name: qsTr("From")
                     selected: !popover.editingTo
-                    invalid: popover.fromParsed === undefined
-                    errorText: qsTr("Not a date and time")
+                    invalid: popover.fromProblem !== ""
+                    errorText: popover.fromProblem
                     onActiveFocusChanged: {
                         if (fromField.activeFocus)
                             popover.editingTo = false;
                     }
+                    // The calendar's days take no focus: a press here again
+                    // is no change of it.
+                    onPressed: popover.editingTo = false
                     onTextEdited: {
-                        popover.problem = "";
-                        if (popover.fromParsed !== undefined)
-                            calendar.highlight(popover.dayOf(popover.fromParsed));
+                        popover.setFrom(popover.query.parseInstant(fromField.text));
+                        if (popover.fromMs !== undefined)
+                            calendar.highlight(popover.query.dayOfInstant(popover.fromMs));
                     }
                     Keys.onReturnPressed: popover.fetchRange()
                     Keys.onEnterPressed: popover.fetchRange()
+                }
+
+                TextLabel {
+                    objectName: "rangeFromProblem"
+                    Layout.fillWidth: true
+                    visible: popover.fromProblem !== ""
+                    text: popover.fromProblem
+                    color: Tokens.danger
+                    font.pixelSize: Tokens.captionSize
+                    wrapMode: Text.WordWrap
+                    // The field's description says it.
+                    Accessible.ignored: true
                 }
             }
 
@@ -250,19 +296,34 @@ T.Popup {
                     Layout.fillWidth: true
                     Accessible.name: qsTr("To")
                     selected: popover.editingTo
-                    invalid: popover.toParsed === undefined
-                    errorText: qsTr("Not a date and time")
+                    invalid: popover.toProblem !== ""
+                    errorText: popover.toProblem
                     onActiveFocusChanged: {
                         if (toField.activeFocus)
                             popover.editingTo = true;
                     }
+                    // The calendar's days take no focus: a press here again
+                    // is no change of it.
+                    onPressed: popover.editingTo = true
                     onTextEdited: {
-                        popover.problem = "";
-                        if (popover.toParsed !== undefined)
-                            calendar.highlight(popover.dayOf(popover.toParsed));
+                        popover.setTo(popover.query.parseInstant(toField.text));
+                        if (popover.toMs !== undefined)
+                            calendar.highlight(popover.query.dayOfInstant(popover.toMs));
                     }
                     Keys.onReturnPressed: popover.fetchRange()
                     Keys.onEnterPressed: popover.fetchRange()
+                }
+
+                TextLabel {
+                    objectName: "rangeToProblem"
+                    Layout.fillWidth: true
+                    visible: popover.toProblem !== ""
+                    text: popover.toProblem
+                    color: Tokens.danger
+                    font.pixelSize: Tokens.captionSize
+                    wrapMode: Text.WordWrap
+                    // The field's description says it.
+                    Accessible.ignored: true
                 }
             }
         }
@@ -272,18 +333,18 @@ T.Popup {
 
             objectName: "rangeCalendar"
             Layout.alignment: Qt.AlignHCenter
-            today: popover.query.today()
-            earliestDay: popover.query.earliestDay
+            today: popover.today
+            earliestDay: popover.earliestDay
             earliestReason: popover.query.historyNote
-            rangeStart: popover.dayOf(popover.fromParsed)
-            rangeEnd: popover.dayOf(popover.toParsed)
+            rangeStart: popover.dayOf(popover.fromMs)
+            rangeEnd: popover.dayOf(popover.toMs)
             onPicked: day => popover.pickDay(day)
         }
 
         TextLabel {
             objectName: "rangeZoneNote"
             Layout.fillWidth: true
-            text: popover.query.zoneNote
+            text: popover.display.zoneNote
             color: Tokens.textTertiary
             font.pixelSize: Tokens.captionSize
             wrapMode: Text.WordWrap
@@ -318,12 +379,5 @@ T.Popup {
                 onClicked: popover.fetchRange()
             }
         }
-    }
-
-    background: Rectangle {
-        radius: Tokens.radiusLarge
-        color: Tokens.surfaceSolid
-        border.color: Tokens.outlineStrong
-        border.width: Tokens.outlineWidth
     }
 }

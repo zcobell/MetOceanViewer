@@ -131,11 +131,18 @@ TEST_CASE("a stall, a query not offered and an unlisted station",
       mov::app::not_offered_words(mov::core::coops::NotOffered::product, coops);
   CHECK(product.title ==
         QStringLiteral("This station doesn't measure that product."));
-  CHECK(product.body.contains(coops));
+  CHECK(product.body ==
+        QStringLiteral("Choose another parameter above; NOAA CO-OPS has "
+                       "nothing to send for this one."));
+  CHECK(mov::app::not_offered_words(mov::core::coops::NotOffered::datum, coops)
+            .body == QStringLiteral("Choose another datum above; NOAA CO-OPS "
+                                    "has nothing to send for this one."));
   const Message site = mov::app::not_offered_words(
       mov::core::usgs::NotOffered::parameter, QStringLiteral("USGS"));
   CHECK(site.title ==
         QStringLiteral("This site doesn't measure that parameter."));
+  CHECK(site.body == QStringLiteral("Choose another parameter above; USGS has "
+                                    "nothing to send for this one."));
   CHECK(
       mov::app::not_offered_words(mov::core::RangeOutOfBounds{}, coops).title ==
       QStringLiteral("That time range is too far out."));

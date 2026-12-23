@@ -287,7 +287,7 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
 }
 
 // Decision 104: the panel is a drawer on the rail's current tab. Decision
-// 115: the rail has one tab, Data, which opens and closes it.
+// 120: the rail has one tab, Data, which opens and closes it.
 TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
@@ -302,7 +302,7 @@ TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
   REQUIRE_FALSE(panel->isVisible());
   const double closed_width = drawer->width();
 
-  // The Query tab went into Details and Settings.
+  // One tab, Data.
   CHECK(rail->property("count").toInt() == 1);
   CHECK(harness.find_object(QStringLiteral("queryPanel")) == nullptr);
 

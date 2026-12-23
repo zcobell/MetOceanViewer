@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "mov/app/clock.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -66,6 +67,14 @@ struct Ready {
 using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
                                   Failed, Stalled, Cancelled>;
 
+/// What Details shows: the station, what is asked of it, and the units and
+/// zone. Each must outlive what holds this.
+struct DetailsSubject {
+  const Selection& selection;
+  const Query& query;
+  const DisplaySetting& display;
+};
+
 /// The Details panel (docs/gui-design.md §4.7): the selected
 /// station's header, its fetch's state and, once fetched, its series
 /// (series()), stat tiles (stats()) and footer. The chart is Phase 5's.
@@ -73,13 +82,15 @@ using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
 /// - SelectionFetch's started and progressed make the state Loading (the
 ///   progress of the fetch whose started came last); its outcome ends it.
 /// - A Fetched outcome is displayed off the GUI thread: derive_display
-///   on the global pool, from the shared raw series, with Query's display
-///   inputs (DisplayInputs: units, zone, NDBC column) read when it starts.
+///   on the global pool, from the shared raw series, with the display
+///   inputs (DisplayInputs: DisplaySetting's units and zone, Query's NDBC
+///   column) read when it starts.
 ///   The result is installed as Ready unless something changed the state
 ///   or the selection meanwhile (a generation, §3.4); the pool task is
 ///   never cancelled, a superseded one is dropped. The state stays Loading
 ///   until then.
-/// - Query::displayChanged displays the Ready series again in the new
+/// - DisplaySetting::changed and Query::displayChanged display the Ready
+///   series again in the new
 ///   units, zone or column, from the raw series held: nothing is fetched.
 ///   A display that finishes in a choice no longer current is made again.
 /// - Cancelled shows the last Ready again, with its rows' visibility, when
@@ -161,8 +172,8 @@ class Details : public QObject {
   static constexpr std::chrono::seconds age_refresh{30};
 
   /// Every argument must outlive the object.
-  Details(const Selection& selection, const Query& query, SelectionFetch& fetch,
-          StationSources sources, const Clock& clock, TimerSource& timers);
+  Details(DetailsSubject subject, SelectionFetch& fetch, StationSources sources,
+          const Clock& clock, TimerSource& timers);
   Details(const Details&) = delete;
   Details& operator=(const Details&) = delete;
   Details(Details&&) = delete;
@@ -223,7 +234,9 @@ class Details : public QObject {
   /// Shows the last Ready again, or Cancelled.
   void on_cancelled();
 
-  /// Displays `raw` on the pool in Query's current display inputs and
+  /// The display inputs now.
+  [[nodiscard]] DisplayInputs inputs_now() const;
+  /// Displays `raw` on the pool in the current display inputs and
   /// installs it as Ready.
   void display(const SeriesSource& raw, view::StationRef station,
                view::RequestState request, core::Time fetched);
@@ -238,6 +251,7 @@ class Details : public QObject {
 
   const Selection* selection_;
   const Query* query_;
+  const DisplaySetting* display_;
   SelectionFetch* fetch_;
   const StationLayers* layers_;
   const ProjectLayerListModel* projects_;

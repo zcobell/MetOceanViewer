@@ -9,19 +9,21 @@ import QtQuick.Templates as T
 // A month of days to pick one from (docs/gui-design.md §6.4), built on
 // QtQuick.Templates (Qt's MonthGrid is a QtQuick.Controls type, which the
 // design module does not import). Days are numbers, days since
-// 1970-01-01 on the calendar of the zone the times are shown in, so no
-// JavaScript Date ever reads the machine's zone:
+// 1970-01-01 on the calendar of the zone the times are shown in; those
+// before it are negative, so "no day" is undefined, never a number. The
+// machine's time zone plays no part: a JavaScript Date only turns a number
+// into its date and back, in UTC, or carries a date to the locale's text.
 //
 //     MonthCalendar {
-//         today: query.today()
-//         earliestDay: query.earliestDay
+//         today: popover.today   // read again each time it is shown
+//         earliestDay: popover.earliestDay
 //         earliestReason: query.historyNote
 //         rangeStart: fromDay; rangeEnd: toDay
 //         onPicked: day => ...
 //     }
 //
 // Days after `today` are disabled, and so are days before `earliestDay`
-// (when it is a number), each with its reason, which screen readers hear
+// (unless it is undefined), each with its reason, which screen readers hear
 // as the day's description and which shows under the grid while such a
 // day is hovered or has the keyboard's highlight. The days from
 // `rangeStart` to `rangeEnd` are shaded, their ends filled with the
@@ -43,9 +45,9 @@ T.Control {
     property string earliestReason: ""
     // Why the days after today are off.
     property string futureReason: qsTr("After today")
-    // The days shaded as the range, and its ends; -1 for none.
-    property int rangeStart: -1
-    property int rangeEnd: -1
+    // The first and last day of the range shaded; undefined for none.
+    property var rangeStart: undefined
+    property var rangeEnd: undefined
 
     // The month shown: its year, and its month from 0 (January).
     property int shownYear: control.civil(control.today).year
@@ -60,9 +62,9 @@ T.Control {
     readonly property int leadingBlanks: control.civil(control.firstOfMonth).weekday
     readonly property int daysInMonth: control.dayOf(control.shownYear, control.shownMonth + 1, 1) - control.firstOfMonth
     readonly property int cellSize: Tokens.controlHeight
-    // The disabled day hovered or highlighted, whose reason shows; -1 for
-    // none.
-    property int explainedDay: -1
+    // The disabled day hovered or highlighted, whose reason shows;
+    // undefined for none.
+    property var explainedDay: undefined
 
     // The calendar date of `day`: year, month from 0, date, weekday from
     // 0 (Sunday).
@@ -77,7 +79,8 @@ T.Control {
     }
     // The day of a calendar date; months past 11 run into the next year.
     function dayOf(year: int, month: int, date: int): int {
-        return Math.floor(Date.UTC(year, month, date) / 86400000);
+        // Not Date.UTC, which takes the years 0 to 99 for 1900 to 1999.
+        return Math.floor(new Date(0).setUTCFullYear(year, month, date) / 86400000);
     }
     // Why `day` cannot be picked; empty when it can.
     function reasonOff(day: int): string {
@@ -90,7 +93,9 @@ T.Control {
     // `day` written in full, in the user's locale.
     function fullName(day: int): string {
         const c = control.civil(day);
-        return new Date(c.year, c.month, c.date).toLocaleDateString(Qt.locale(), Locale.LongFormat);
+        const noon = new Date(2000, 0, 1, 12);
+        noon.setFullYear(c.year, c.month, c.date);
+        return noon.toLocaleDateString(Qt.locale(), Locale.LongFormat);
     }
     // Shows the month of `day`.
     function showMonthOf(day: int) {
@@ -107,7 +112,7 @@ T.Control {
     function highlight(day: int) {
         control.highlightedDay = day;
         control.showMonthOf(day);
-        control.explainedDay = control.reasonOff(day) === "" ? -1 : day;
+        control.explainedDay = control.reasonOff(day) === "" ? undefined : day;
     }
     // Moves the highlight by a month, to the same date or the month's last.
     function highlightMonth(step: int) {
@@ -255,7 +260,7 @@ T.Control {
                         readonly property bool inMonth: cell.index >= control.leadingBlanks && cell.index < control.leadingBlanks + control.daysInMonth
                         readonly property string reason: control.reasonOff(cell.day)
                         readonly property bool isEnd: cell.day === control.rangeStart || cell.day === control.rangeEnd
-                        readonly property bool inRange: control.rangeStart >= 0 && control.rangeEnd >= 0 && cell.day >= control.rangeStart && cell.day <= control.rangeEnd
+                        readonly property bool inRange: control.rangeStart !== undefined && control.rangeEnd !== undefined && cell.day >= control.rangeStart && cell.day <= control.rangeEnd
                         readonly property bool highlightedHere: grid.visualFocus && cell.day === control.highlightedDay
 
                         objectName: cell.inMonth ? `day${control.civil(cell.day).date}` : ""
@@ -273,7 +278,7 @@ T.Control {
                         Accessible.description: cell.reason
 
                         onClicked: control.pick(cell.day)
-                        onHoveredChanged: control.explainedDay = cell.hovered && cell.reason !== "" ? cell.day : (control.explainedDay === cell.day ? -1 : control.explainedDay)
+                        onHoveredChanged: control.explainedDay = cell.hovered && cell.reason !== "" ? cell.day : (control.explainedDay === cell.day ? undefined : control.explainedDay)
 
                         contentItem: TextLabel {
                             horizontalAlignment: Text.AlignHCenter
@@ -320,7 +325,7 @@ T.Control {
             objectName: "calendarReason"
             width: parent.width
             height: implicitHeight
-            text: control.explainedDay >= 0 ? control.reasonOff(control.explainedDay) : ""
+            text: control.explainedDay !== undefined ? control.reasonOff(control.explainedDay) : ""
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
             wrapMode: Text.WordWrap

@@ -22,8 +22,8 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
-#include "mov/app/query.hpp"
 #include "mov/app/release_check.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -137,14 +137,14 @@ TEST_CASE("Settings' controls write the settings", "[ui][settings]") {
   }
 }
 
-// Decision 115: the units and the zone are one setting, applied at once to
+// Decision 120: the units and the zone are one setting, applied at once to
 // what Details shows; the quick menu on the chart's units line edits the
 // same setting.
 TEST_CASE("Settings' units and zone apply at once", "[ui][settings]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QObject* const dialog = popup_named(rig.harness, "settingsDialog");
-  const mov::app::Query& query = *rig.state().query();
+  const mov::app::DisplaySetting& display = *rig.state().displaySetting();
   open_at(*dialog, "units");
   CHECK(item_named(rig.harness, "unitsPage")->isVisible());
   const QString tree = rig.harness.accessibility_tree();
@@ -156,23 +156,22 @@ TEST_CASE("Settings' units and zone apply at once", "[ui][settings]") {
   SECTION("the units") {
     QQuickItem* const units = item_named(rig.harness, "unitsControl");
     REQUIRE(QMetaObject::invokeMethod(units, "activated", Q_ARG(int, 1)));
-    CHECK(query.unitIndex() == 1);
-    CHECK(rig.state().settingsPage()->unitIndex() == 1);
+    CHECK(display.unitIndex() == 1);
   }
   SECTION("the zone") {
-    const mov::app::SettingsPage& page = *rig.state().settingsPage();
-    REQUIRE(drive_until([&page] { return page.zoneNames().size() > 2; }, 10s));
+    REQUIRE(drive_until([&display] { return display.zoneNames().size() > 2; },
+                        10s));
     const auto utc =
-        static_cast<int>(page.zoneNames().indexOf(QStringLiteral("UTC")));
+        static_cast<int>(display.zoneNames().indexOf(QStringLiteral("UTC")));
     REQUIRE(utc >= 0);
     QQuickItem* const zone = item_named(rig.harness, "zonePicker");
     REQUIRE(QMetaObject::invokeMethod(zone, "activated", Q_ARG(int, utc)));
-    CHECK(query.zoneName() == QStringLiteral("UTC"));
-    CHECK(query.quickZoneNames().at(query.quickZoneIndex()) ==
+    CHECK(display.zoneName() == QStringLiteral("UTC"));
+    CHECK(display.quickZoneNames().at(display.quickZoneIndex()) ==
           QStringLiteral("UTC"));
   }
   SECTION("the quick menu's choice shows here") {
-    rig.state().query()->chooseUnits(1);
+    rig.state().displaySetting()->chooseUnits(1);
     CHECK(item_named(rig.harness, "unitsControl")
               ->property("currentIndex")
               .toInt() == 1);

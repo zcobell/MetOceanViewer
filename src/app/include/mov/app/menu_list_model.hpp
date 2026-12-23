@@ -27,7 +27,8 @@ namespace mov::app {
 /// The filter matches every word typed anywhere in a row's label, detail
 /// and group, folded as search folds (fold_for_search). Dormant rows (a
 /// USGS series with no recent data) are hidden while the filter is empty,
-/// until showDormant; hiddenCount says how many. Query owns two, the
+/// until showDormant, except the chosen one; hiddenCount says how many and
+/// hiddenGroup what they are. Query owns two, the
 /// product and datum menus, and sets their rows. GUI thread. Registered for
 /// QML by ui as the uncreatable type `MenuListModel`. Not final: QML's
 /// registration derives from it.
@@ -45,6 +46,9 @@ class MenuListModel : public QAbstractListModel {
   Q_PROPERTY(int total READ total NOTIFY rowsChanged FINAL)
   /// The dormant rows hidden (0 while the filter has text).
   Q_PROPERTY(int hiddenCount READ hiddenCount NOTIFY shownChanged FINAL)
+  /// The hidden rows' group ("No data in 30 days"); empty when none is
+  /// hidden.
+  Q_PROPERTY(QString hiddenGroup READ hiddenGroup NOTIFY shownChanged FINAL)
   /// The chosen row's place among the shown rows; -1 when none is chosen
   /// or the filter hides it.
   Q_PROPERTY(int chosenIndex READ chosenIndex NOTIFY shownChanged FINAL)
@@ -72,8 +76,9 @@ class MenuListModel : public QAbstractListModel {
   ~MenuListModel() override;
 
   /// Shows `menu`. Rows equal to the current ones only move the chosen
-  /// mark (no reset, so an open list keeps its place); others reset the
-  /// list and clear the filter and showDormant.
+  /// mark (no reset, so an open list keeps its place, unless the mark
+  /// leaves or takes a dormant row); others reset the list and clear the
+  /// filter and showDormant.
   void set_menu(view::Menu menu);
 
   [[nodiscard]] const view::Menu& menu() const noexcept { return menu_; }
@@ -85,6 +90,7 @@ class MenuListModel : public QAbstractListModel {
   [[nodiscard]] int count() const noexcept;
   [[nodiscard]] int total() const noexcept;
   [[nodiscard]] int hiddenCount() const noexcept;
+  [[nodiscard]] QString hiddenGroup() const;
   [[nodiscard]] int chosenIndex() const;
   [[nodiscard]] QString chosenLabel() const;
   [[nodiscard]] QString chosenDetail() const;
@@ -104,7 +110,14 @@ class MenuListModel : public QAbstractListModel {
  private:
   /// Recomputes the shown rows, resetting the list.
   void refilter();
+  /// Whether the filter has a word.
+  [[nodiscard]] bool filtering() const;
+  /// Whether `row` waits behind showDormant when nothing filters: dormant,
+  /// and not the chosen row.
+  [[nodiscard]] bool tucked_away(std::size_t row) const;
   [[nodiscard]] bool keeps(std::size_t row) const;
+  /// The rows to show, in order.
+  [[nodiscard]] std::vector<std::size_t> kept_rows() const;
 
   view::Menu menu_;
   /// Each row's label, detail and group, folded, for the filter.

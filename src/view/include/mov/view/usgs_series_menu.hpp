@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "mov/core/provider/query.hpp"
+#include "mov/core/provider/station_type.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/view/edit_effect.hpp"
 
@@ -32,9 +33,29 @@ inline constexpr std::string_view usgs_flow_group = "Water level and flow";
 inline constexpr std::string_view usgs_quality_group = "Water quality";
 inline constexpr std::string_view usgs_weather_group = "Weather";
 inline constexpr std::string_view usgs_other_group = "Other";
+
+namespace detail {
+
+/// "No data in <days> days", its days core::usgs_current_within's.
+inline constexpr auto usgs_dormant_text = [] {
+  constexpr std::string_view before = "No data in ";
+  constexpr std::string_view after = " days";
+  constexpr auto days = core::usgs_current_within.count();
+  static_assert(days >= 10 and days < 100, "two digits");
+  std::array<char, before.size() + 2 + after.size()> text{};
+  auto out = std::ranges::copy(before, text.begin()).out;
+  *out++ = static_cast<char>('0' + (days / 10));
+  *out++ = static_cast<char>('0' + (days % 10));
+  std::ranges::copy(after, out);
+  return text;
+}();
+
+}  // namespace detail
+
 /// The last group: series whose last value is older than
 /// core::usgs_current_within (decision 92's rule), shown closed.
-inline constexpr std::string_view usgs_dormant_group = "No data in 30 days";
+inline constexpr std::string_view usgs_dormant_group{
+    detail::usgs_dormant_text.data(), detail::usgs_dormant_text.size()};
 
 /// A parameter code's group in the series menu.
 struct UsgsParameterGroup {
@@ -43,53 +64,99 @@ struct UsgsParameterGroup {
 };
 
 /// The common continuous parameters' groups; any other code is in
-/// usgs_other_group. Sorted by code.
+/// usgs_other_group. Sorted by code. The names and units are the
+/// parameter-codes collection's (api.waterdata.usgs.gov/ogcapi/v0,
+/// 2026-12-23).
 inline constexpr std::array usgs_parameter_groups{
+    // Temperature, water (deg C).
     UsgsParameterGroup{.code = "00010", .group = usgs_quality_group},
+    // Temperature, water (deg F).
     UsgsParameterGroup{.code = "00011", .group = usgs_quality_group},
+    // Temperature, air (deg C).
     UsgsParameterGroup{.code = "00020", .group = usgs_weather_group},
+    // Temperature, air (deg F).
     UsgsParameterGroup{.code = "00021", .group = usgs_weather_group},
+    // Air pressure (mm/Hg).
     UsgsParameterGroup{.code = "00025", .group = usgs_weather_group},
+    // Wind speed (mph).
     UsgsParameterGroup{.code = "00035", .group = usgs_weather_group},
+    // Wind direction (Deg).
     UsgsParameterGroup{.code = "00036", .group = usgs_weather_group},
+    // Precipitation (in).
     UsgsParameterGroup{.code = "00045", .group = usgs_weather_group},
+    // Relative humidity (%).
     UsgsParameterGroup{.code = "00052", .group = usgs_weather_group},
+    // Stream velocity (ft/sec).
     UsgsParameterGroup{.code = "00055", .group = usgs_flow_group},
+    // Discharge (ft3/s).
     UsgsParameterGroup{.code = "00060", .group = usgs_flow_group},
+    // Discharge, instant. (ft3/s).
     UsgsParameterGroup{.code = "00061", .group = usgs_flow_group},
+    // Gage height (ft).
     UsgsParameterGroup{.code = "00065", .group = usgs_flow_group},
+    // Specific cond at 25C (uS/cm @25C).
     UsgsParameterGroup{.code = "00095", .group = usgs_quality_group},
+    // Dissolved oxygen (mg/l).
     UsgsParameterGroup{.code = "00300", .group = usgs_quality_group},
+    // Diss oxygen,%saturtn (% saturatn).
     UsgsParameterGroup{.code = "00301", .group = usgs_quality_group},
+    // pH (std units).
     UsgsParameterGroup{.code = "00400", .group = usgs_quality_group},
+    // Salinity (ppth).
     UsgsParameterGroup{.code = "00480", .group = usgs_quality_group},
+    // GageHeightAboveDatum (m).
     UsgsParameterGroup{.code = "30207", .group = usgs_flow_group},
+    // Discharge (m3/sec).
     UsgsParameterGroup{.code = "30208", .group = usgs_flow_group},
+    // fDOM, water, in situ (ug/l QSE).
     UsgsParameterGroup{.code = "32295", .group = usgs_quality_group},
+    // Relative fChl, water, in situ (RFU).
     UsgsParameterGroup{.code = "32315", .group = usgs_quality_group},
+    // fChl, water, in situ (ug/l).
     UsgsParameterGroup{.code = "32316", .group = usgs_quality_group},
+    // fPC, water, in situ (ug/l).
     UsgsParameterGroup{.code = "32319", .group = usgs_quality_group},
+    // Wind gust speed (mph).
     UsgsParameterGroup{.code = "61728", .group = usgs_weather_group},
+    // Solar radiation down (W/m2).
     UsgsParameterGroup{.code = "62608", .group = usgs_weather_group},
+    // Elevation, lake/res, NGVD29 (ft).
     UsgsParameterGroup{.code = "62614", .group = usgs_flow_group},
+    // Elevation, lake/res, NAVD88 (ft).
     UsgsParameterGroup{.code = "62615", .group = usgs_flow_group},
+    // Elevation, ocean/est, NGVD29 (ft).
     UsgsParameterGroup{.code = "62619", .group = usgs_flow_group},
+    // Elevation, ocean/est, NAVD88 (ft).
     UsgsParameterGroup{.code = "62620", .group = usgs_flow_group},
+    // Turbidity, Nephelom (NTU).
     UsgsParameterGroup{.code = "63675", .group = usgs_quality_group},
+    // Turbidity, Form Neph (FNU).
     UsgsParameterGroup{.code = "63680", .group = usgs_quality_group},
+    // Water level, depth LSD (ft).
     UsgsParameterGroup{.code = "72019", .group = usgs_flow_group},
+    // Elevation, NGVD29 (ft).
     UsgsParameterGroup{.code = "72020", .group = usgs_flow_group},
+    // Discharge,tide fltrd (ft3/s).
     UsgsParameterGroup{.code = "72137", .group = usgs_flow_group},
+    // Mean water velocity (ft/sec).
     UsgsParameterGroup{.code = "72255", .group = usgs_flow_group},
+    // Wind speed (knots).
     UsgsParameterGroup{.code = "82127", .group = usgs_weather_group},
+    // Salinity, at 25C (PSU).
     UsgsParameterGroup{.code = "90860", .group = usgs_quality_group},
+    // NO3+NO2,water,insitu (mg/l as N).
     UsgsParameterGroup{.code = "99133", .group = usgs_quality_group},
 };
-static_assert(std::ranges::is_sorted(usgs_parameter_groups, std::ranges::less{},
-                                     &UsgsParameterGroup::code) and
-              std::ranges::adjacent_find(usgs_parameter_groups, {},
-                                         &UsgsParameterGroup::code) ==
-                  usgs_parameter_groups.end());
+static_assert(
+    std::ranges::is_sorted(usgs_parameter_groups, std::ranges::less{},
+                           &UsgsParameterGroup::code) and
+    std::ranges::adjacent_find(usgs_parameter_groups, {},
+                               &UsgsParameterGroup::code) ==
+        usgs_parameter_groups.end() and
+    std::ranges::all_of(
+        usgs_parameter_groups, [](const UsgsParameterGroup& row) {
+          return core::usgs::ParameterCode::make(row.code).has_value();
+        }));
 
 /// The groups in menu order; usgs_group_rank is a place in it.
 inline constexpr std::array usgs_group_order{

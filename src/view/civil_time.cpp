@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 
 namespace mov::view {
 
@@ -75,6 +76,16 @@ class Cursor {
     return value;
   }
 
+  /// A year: exactly four digits.
+  std::optional<int> year() noexcept {
+    constexpr std::size_t year_digits = 4;
+    return std::cmp_equal(
+               std::ranges::find_if_not(rest_, is_digit) - rest_.begin(),
+               year_digits)
+               ? number(year_digits)
+               : std::nullopt;
+  }
+
   /// A run of letters.
   constexpr std::string_view word() noexcept {
     const auto end = std::ranges::find_if_not(rest_, is_letter);
@@ -124,22 +135,21 @@ class Cursor {
   return std::chrono::hours{*hour} + minutes{*minute};
 }
 
-[[nodiscard]] std::optional<CivilTime> civil(int year, unsigned month,
-                                             unsigned day,
-                                             std::optional<minutes> time) {
+[[nodiscard]] std::optional<WallTime> civil(int year, unsigned month,
+                                            unsigned day,
+                                            std::optional<minutes> time) {
   const std::chrono::year_month_day date{std::chrono::year{year},
                                          std::chrono::month{month},
                                          std::chrono::day{day}};
   if (not date.ok() or not time) {
     return std::nullopt;
   }
-  return CivilTime{.date = date, .time_of_day = *time};
+  return WallTime{.date = date, .time_of_day = *time};
 }
 
 /// "2026-12-19", then " 21:12" or "T21:12" or nothing.
-[[nodiscard]] std::optional<CivilTime> iso(Cursor& in) {
-  constexpr std::size_t year_digits = 4;
-  const auto year = in.number(year_digits);
+[[nodiscard]] std::optional<WallTime> iso(Cursor& in) {
+  const auto year = in.year();
   if (not year or not in.take('-')) {
     return std::nullopt;
   }
@@ -151,20 +161,24 @@ class Cursor {
   if (not day) {
     return std::nullopt;
   }
-  static_cast<void>(in.take('T'));
+  if (in.take('T')) {
+    in.skip_spaces();
+    if (in.done()) {
+      return std::nullopt;
+    }
+  }
   return civil(*year, static_cast<unsigned>(*month),
                static_cast<unsigned>(*day), time_of_day(in));
 }
 
 /// "Dec 19, 2026", then " 21:12" or nothing.
-[[nodiscard]] std::optional<CivilTime> named(Cursor& in) {
+[[nodiscard]] std::optional<WallTime> named(Cursor& in) {
   const auto month = month_of(in.word());
   in.skip_spaces();
   const auto day = in.number(2);
   static_cast<void>(in.take(','));
   in.skip_spaces();
-  constexpr std::size_t year_digits = 4;
-  const auto year = in.number(year_digits);
+  const auto year = in.year();
   if (not month or not day or not year) {
     return std::nullopt;
   }
@@ -173,7 +187,7 @@ class Cursor {
 
 }  // namespace
 
-std::optional<CivilTime> parse_civil_time(std::string_view text) {
+std::optional<WallTime> parse_civil_time(std::string_view text) {
   Cursor in{text};
   in.skip_spaces();
   if (in.done()) {
@@ -183,11 +197,11 @@ std::optional<CivilTime> parse_civil_time(std::string_view text) {
                                                                     : named(in);
 }
 
-std::string format_civil_time(const CivilTime& time) {
+std::string format_civil_time(const WallTime& time) {
   const auto hours =
       std::chrono::duration_cast<std::chrono::hours>(time.time_of_day);
   return std::format(
-      "{} {}, {} {:02}:{:02}",
+      "{} {}, {:04} {:02}:{:02}",
       month_names[static_cast<unsigned>(time.date.month()) - 1].substr(
           0, short_month),
       static_cast<unsigned>(time.date.day()),

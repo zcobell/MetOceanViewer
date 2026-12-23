@@ -12,9 +12,8 @@ import QtQuick
 //
 //     DateField {
 //         Accessible.name: qsTr("From")
-//         text: query.formatInstant(fromMs)
-//         invalid: !query.parseInstant(text)
-//         errorText: qsTr("Not a date and time")
+//         invalid: errorText !== ""
+//         errorText: query.textProblem(text)
 //     }
 TextField {
     id: control

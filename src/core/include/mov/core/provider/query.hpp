@@ -81,8 +81,8 @@ struct RangeOutOfBounds {
 
 /// Why a query is not sent, whatever the provider: its range does not fit,
 /// or the station does not offer its product (CO-OPS) or series (USGS).
-/// Shown in the Details bar. Each make_request returns a narrower error;
-/// to_query_problem widens it.
+/// The Details panel's message says it. Each make_request returns a narrower
+/// error; to_query_problem widens it.
 using QueryProblem =
     std::variant<RangeOutOfBounds, coops::NotOffered, usgs::NotOffered>;
 
@@ -113,10 +113,10 @@ using ProviderRequest =
 
 }  // namespace mov::core
 
-/// The queries. A query is the query's state, not a request: two queries
-/// with a Latest range are equal at different times, and two different
-/// queries can make the same request. To decide whether to fetch again,
-/// compare the requests make_request returns, not the queries.
+/// The queries. A query says what is wanted, a request what is sent: a query
+/// with a Latest range makes another request at another time, and two
+/// different queries can make the same request. To decide whether to fetch
+/// again, compare the requests make_request returns, not the queries.
 namespace mov::core::coops {
 
 /// The product a choice is at a datum. The datum is used by water level

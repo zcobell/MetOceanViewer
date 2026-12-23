@@ -24,7 +24,6 @@ set_source_files_properties(
     FieldBackground.qml
     IndicatorLabel.qml
     RaisedSurface.qml
-    RowBackground.qml
     StateLayer.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE
 )
@@ -67,6 +66,7 @@ qt_add_qml_module(
         MonthCalendar.qml
         NumberLabel.qml
         PickerField.qml
+        Popover.qml
         ProgressBar.qml
         Rail.qml
         RailTab.qml

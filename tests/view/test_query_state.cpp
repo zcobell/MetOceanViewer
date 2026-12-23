@@ -31,14 +31,13 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/core/unit_system.hpp"
 #include "mov/core/windows.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/test/catalogs.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/usgs_sites.hpp"
-#include "mov/view/display.hpp"
 #include "mov/view/edit_effect.hpp"
+#include "mov/view/history_limit.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
@@ -61,7 +60,7 @@ using mov::test::view::Coops;
 using mov::test::view::Ndbc;
 using mov::test::view::Usgs;
 using view::EditEffect;
-using view::QueryState;
+using view::RequestState;
 using view::StationChoice;
 
 namespace {
@@ -186,13 +185,11 @@ StationChoice adopted(const StationChoice& current, const cu::SiteSeries& s) {
 }  // namespace
 
 TEST_CASE("a new session's state", "[view][query]") {
-  const QueryState state;
-  CHECK(state.request.range ==
-        view::range_of(view::RangePreset::last_24_hours));
-  CHECK(state.request.station == StationChoice{view::NoStation{}});
-  CHECK(state.display == view::DisplayChoice{});
+  const RequestState request;
+  CHECK(request.range == view::range_of(view::RangePreset::last_24_hours));
+  CHECK(request.station == StationChoice{view::NoStation{}});
   CHECK(std::holds_alternative<view::NothingToFetch>(
-      view::edited_request(state.request, now)));
+      view::edited_request(request, now)));
 }
 
 TEST_CASE("each CO-OPS station type starts at its defaults",
@@ -397,33 +394,13 @@ TEST_CASE("the edits and their effects", "[view][query]") {
           std::array<std::string_view, 5>{"Last 24 hours", "Last 3 days",
                                           "Last 5 days", "Last 30 days",
                                           "Custom range"});
-    CHECK(view::choose_range_row(request, 0, now) == EditEffect::unchanged);
-    CHECK(view::choose_range_row(request, 2, now) ==
-          EditEffect::request_edited);
-    CHECK(request.range == view::range_of(view::RangePreset::last_5_days));
-    // Custom fixes the range the preset covers now.
-    CHECK(view::choose_range_row(request, view::custom_range_row, now) ==
-          EditEffect::request_edited);
-    CHECK(request.range ==
-          core::QueryRange{core::Between{.range = last(std::chrono::days{5})}});
-    CHECK(view::choose_range_row(request, view::custom_range_row, now) ==
-          EditEffect::unchanged);
-    CHECK(view::choose_range_row(request, view::custom_range_row + 1, now) ==
-          EditEffect::no_such_row);
-    CHECK(view::range_row(request.range) == view::custom_range_row);
-  }
-  SECTION("a Latest that does not fit at now cannot become Custom") {
-    const core::Time far{std::chrono::milliseconds{core::max_abs_time_ms}};
-    CHECK(view::choose_range_row(request, view::custom_range_row,
-                                 far + std::chrono::minutes{2}) ==
-          EditEffect::range_does_not_fit);
-    CHECK(request.range == view::default_range);
   }
   SECTION("set_range") {
     const core::QueryRange custom =
         core::Between{.range = last(std::chrono::hours{2})};
     CHECK(view::set_range(request, custom) == EditEffect::request_edited);
     CHECK(view::set_range(request, custom) == EditEffect::unchanged);
+    CHECK(view::range_row(request.range) == view::custom_range_row);
   }
   SECTION("a CO-OPS product and a datum it takes are request edits") {
     const view::Menu products = view::product_menu(request.station);
@@ -474,22 +451,6 @@ TEST_CASE("the edits and their effects", "[view][query]") {
   }
 }
 
-TEST_CASE("units and zone are display changes", "[view][query]") {
-  view::DisplayChoice display;
-  CHECK(
-      view::choose_units(display, view::unit_row(core::UnitSystem::english)) ==
-      EditEffect::display_changed);
-  CHECK(view::choose_units(display, 1) == EditEffect::unchanged);
-  CHECK(view::choose_units(display, view::unit_system_menu.size()) ==
-        EditEffect::no_such_row);
-  const auto utc = view::ZoneId::make("UTC");
-  REQUIRE(utc.has_value());
-  CHECK(view::set_zone(display, *utc) == EditEffect::display_changed);
-  CHECK(view::set_zone(display, *utc) == EditEffect::unchanged);
-  CHECK(display ==
-        view::DisplayChoice{.units = core::UnitSystem::english, .zone = *utc});
-}
-
 TEST_CASE("the NDBC column Details shows", "[view][query]") {
   const auto only = [](std::initializer_list<core::Quantity> present) {
     return [present](core::Quantity q) {
@@ -509,20 +470,54 @@ TEST_CASE("the NDBC column Details shows", "[view][query]") {
 }
 
 TEST_CASE("the Custom range from the date fields", "[view][query]") {
-  const auto range = view::custom_range(1'000, 61'000);
+  // Days since 1970-01-01, as a zone's calendar has them; no limits.
+  const auto on = [](std::int64_t ms, int day) {
+    return view::RangeBound{
+        .ms = ms, .day = std::chrono::sys_days{std::chrono::days{day}}};
+  };
+  const view::DayLimits none{.earliest = std::nullopt,
+                             .latest = std::chrono::sys_days::max()};
+  const auto range = view::custom_range(on(1'000, 0), on(61'000, 0), none);
   REQUIRE(range.has_value());
   CHECK(range->range.begin().time_since_epoch().count() == 1'000);
   CHECK(range->range.end().time_since_epoch().count() == 61'000);
-  CHECK(view::custom_range(5, 5) ==
+  CHECK(view::custom_range(on(5, 0), on(5, 0), none) ==
         std::unexpected{view::CustomRangeError::empty_or_inverted});
-  CHECK(view::custom_range(6, 5) ==
+  CHECK(view::custom_range(on(6, 0), on(5, 0), none) ==
         std::unexpected{view::CustomRangeError::empty_or_inverted});
-  CHECK(view::custom_range(0, core::max_abs_time_ms + 1) ==
+  CHECK(view::custom_range(on(0, 0), on(core::max_abs_time_ms + 1, 0), none) ==
         std::unexpected{view::CustomRangeError::out_of_bounds});
-  CHECK(view::custom_range(-core::max_abs_time_ms - 1, 0) ==
+  CHECK(view::custom_range(on(-core::max_abs_time_ms - 1, 0), on(0, 0), none) ==
         std::unexpected{view::CustomRangeError::out_of_bounds});
-  CHECK(view::custom_range(-core::max_abs_time_ms, core::max_abs_time_ms)
+  CHECK(view::custom_range(on(-core::max_abs_time_ms, 0),
+                           on(core::max_abs_time_ms, 0), none)
             .has_value());
+}
+
+TEST_CASE("a Custom range stays within the days a station has",
+          "[view][query][history]") {
+  constexpr std::int64_t day_ms = 86'400'000;
+  const auto from_to = [](int first, int last) {
+    const auto on = [](int day) {
+      return view::RangeBound{
+          .ms = day * day_ms + 1,
+          .day = std::chrono::sys_days{std::chrono::days{day}}};
+    };
+    const std::chrono::sys_days epoch{};
+    return view::custom_range(
+        on(first), view::RangeBound{.ms = on(last).ms + 1, .day = on(last).day},
+        view::DayLimits{.earliest = epoch,
+                        .latest = epoch + std::chrono::days{100}});
+  };
+  CHECK(from_to(0, 100).has_value());  // both limits are days it has
+  CHECK(from_to(-1, 5) ==
+        std::unexpected{view::CustomRangeError::before_history});
+  CHECK(from_to(-9, -1) ==
+        std::unexpected{view::CustomRangeError::before_history});
+  CHECK(from_to(5, 101) ==
+        std::unexpected{view::CustomRangeError::after_today});
+  CHECK(from_to(101, 102) ==
+        std::unexpected{view::CustomRangeError::after_today});
 }
 
 TEST_CASE("the request the state makes", "[view][query]") {

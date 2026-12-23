@@ -34,6 +34,7 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
@@ -266,6 +267,15 @@ struct ReleaseCheckForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::ReleaseCheck)
   QML_NAMED_ELEMENT(ReleaseCheck)
+  QML_UNCREATABLE("Created by the composition")
+};
+
+/// The units and time zone (AppState::displaySetting): Settings › Units &
+/// time and the quick menu on the chart's units line.
+struct DisplaySettingForeign {
+  Q_GADGET
+  QML_FOREIGN(mov::app::DisplaySetting)
+  QML_NAMED_ELEMENT(DisplaySetting)
   QML_UNCREATABLE("Created by the composition")
 };
 

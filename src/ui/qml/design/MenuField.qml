@@ -19,18 +19,19 @@ import QtQuick.Templates as T
 //     }
 //
 // The model is app's MenuListModel, or any list model with its roles
-// (label, detail, group, chosen, row) and properties (filter, showDormant,
-// hiddenCount, total, count): the field writes what is typed to its
-// `filter` and the model shows the rows that match. Rows the model hides
-// until asked (a USGS series with no recent data) are behind a row at the
-// end that shows them. `activated` gives the chosen row's `row` role, its
+// (label, detail, group, chosen, row), properties (filter, showDormant,
+// hiddenCount, hiddenGroup, chosenIndex) and signal rowsChanged: the field
+// writes what is typed to its `filter` and the model shows the rows that
+// match. Rows the model hides until asked (a USGS series with no recent
+// data) are behind a row at the end that shows them. New rows while it is
+// open start it over, unfiltered. `activated` gives the chosen row's `row` role, its
 // row in the whole list, whatever the filter shows.
 //
 // Open, the filter field has the focus: typing filters, Up and Down move
 // the highlight through the rows, Enter chooses the highlighted one, and
 // Escape closes; without a filter field the list takes the same keys,
-// Space choosing too. Closing gives the focus back to the field, its ring
-// shown when the keyboard opened it.
+// Space choosing too. Closing gives the focus back to the field (Popover).
+// dismiss() closes it from outside; so does an `unavailableReason`.
 FieldButton {
     id: control
 
@@ -40,9 +41,13 @@ FieldButton {
     property bool filterable: true
     // The filter field's placeholder, which names it to screen readers.
     property string filterPlaceholder: qsTr("Filter")
-    // The text of the row that shows the rows the model hides; %n is their
-    // number.
-    property string hiddenRowText: qsTr("Show %n more", "", control.model ? control.model.hiddenCount : 0)
+    // The text of the row that shows the rows the model hides: how many and
+    // their group ("Show 3 more: No data in 30 days").
+    readonly property string hiddenRowText: {
+        const more = qsTr("Show %n more", "", control.model ? control.model.hiddenCount : 0);
+        const group = control.model ? control.model.hiddenGroup : "";
+        return group === "" ? more : qsTr("%1: %2").arg(more).arg(group);
+    }
     // The popup's least width; it is never narrower than the field.
     property int popupMinimumWidth: 0
 
@@ -52,15 +57,32 @@ FieldButton {
     // The user chose the row `row` of the whole list.
     signal activated(int row)
 
-    onOpenRequested: rowList.open()
+    function dismiss() {
+        rowList.dismiss();
+    }
 
-    T.Popup {
+    onOpenRequested: rowList.open()
+    onAvailableChanged: {
+        if (!control.available)
+            control.dismiss();
+    }
+
+    // Another list while it is open: what was typed was for the old one.
+    Connections {
+        target: control.model
+        enabled: rowList.visible
+        ignoreUnknownSignals: true
+
+        function onRowsChanged() {
+            filter.text = control.model.filter;
+            rowList.startAtChosen();
+        }
+    }
+
+    Popover {
         id: rowList
 
         objectName: "menuFieldPopup"
-        // The keyboard opened it: the focus ring shows when it gives the
-        // focus back.
-        property bool byKeyboard: false
         // The highlighted row; `list.count` for the row that shows the
         // hidden ones; -1 for none.
         property int highlight: -1
@@ -81,9 +103,12 @@ FieldButton {
                 list.positionViewAtEnd();
         }
         function chooseHighlighted() {
-            if (rowList.highlight >= 0 && rowList.highlight < list.count)
+            if (rowList.highlight >= 0 && rowList.highlight < list.count) {
+                // Scrolled away by the wheel, the row has no item to click.
+                list.positionViewAtIndex(rowList.highlight, ListView.Contain);
+                list.forceLayout();
                 (list.itemAtIndex(rowList.highlight) as T.AbstractButton)?.click();
-            else if (rowList.highlight === list.count && rowList.hiddenCount > 0)
+            } else if (rowList.highlight === list.count && rowList.hiddenCount > 0)
                 control.model.showDormant = true;
         }
         function startAtChosen() {
@@ -95,16 +120,8 @@ FieldButton {
 
         y: control.height + Tokens.space1
         width: Math.max(control.width, control.popupMinimumWidth)
-        implicitHeight: rowList.implicitContentHeight + rowList.topPadding + rowList.bottomPadding
-        padding: Tokens.space2
-        // Keeps it inside the window; the list scrolls in what is left.
-        margins: Tokens.space2
-        popupType: T.Popup.Item
-        focus: true
-        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
 
         onAboutToShow: {
-            rowList.byKeyboard = control.visualFocus;
             pointer.last = Qt.point(-1, -1);
             const below = control.mapToItem(null, 0, control.height).y;
             rowList.listMaxHeight = Math.max(Tokens.controlHeight * 3, control.windowHeight - below - 2 * rowList.margins - rowList.topPadding - rowList.bottomPadding - (filter.visible ? filter.height : 0) - hint.height - 3 * Tokens.space1 - Tokens.space1);
@@ -114,17 +131,6 @@ FieldButton {
             rowList.startAtChosen();
         }
         onOpened: (control.filterable ? filter : list).forceActiveFocus(Qt.PopupFocusReason)
-        // The focus back to the field, for the keyboard's reason when the
-        // keyboard opened it, so its ring shows; the popup may have given
-        // it back already, for its own reason.
-        onClosed: {
-            if (!control.visible || !control.enabled)
-                return;
-            const reason = rowList.byKeyboard ? Qt.TabFocusReason : Qt.PopupFocusReason;
-            if (control.activeFocus && control.focusReason !== reason)
-                control.focus = false;
-            control.forceActiveFocus(reason);
-        }
 
         contentItem: Column {
             spacing: Tokens.space1
@@ -246,9 +252,12 @@ FieldButton {
                     Accessible.description: option.detail
                     Accessible.selected: option.chosen
 
+                    // Closed first: the choice may change the rows, and
+                    // this one with them.
                     onClicked: {
-                        control.activated(option.row);
+                        const row = option.row;
                         rowList.close();
+                        control.activated(row);
                     }
 
                     contentItem: Item {
@@ -355,11 +364,6 @@ FieldButton {
                 font.pixelSize: Tokens.captionSize
                 Accessible.ignored: true
             }
-        }
-
-        background: RaisedSurface {
-            elevation: Tokens.elevationMenu
-            color: Tokens.surfaceSolid
         }
     }
 }

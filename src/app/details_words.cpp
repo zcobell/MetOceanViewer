@@ -146,6 +146,15 @@ struct Words {
   return QString::fromStdString(s);
 }
 
+/// What to do about a parameter or a datum `provider` does not have for the
+/// station: `field` is the Details bar's field that offers others.
+[[nodiscard]] QString choose_another(const QString& field,
+                                     const QString& provider) {
+  return QStringLiteral(
+             "Choose another %1 above; %2 has nothing to send for this one.")
+      .arg(field, provider);
+}
+
 }  // namespace
 
 Message failure_words(const fetch::Failure& failure, const QString& provider) {
@@ -193,10 +202,10 @@ Message not_offered_words(const core::QueryProblem& problem,
             }();
             return Message{
                 .title = said,
-                .body = QStringLiteral("Choose another option in the Query "
-                                       "tab; %1 has nothing to send for this "
-                                       "one.")
-                            .arg(provider),
+                .body = choose_another(why == core::coops::NotOffered::datum
+                                           ? QStringLiteral("datum")
+                                           : QStringLiteral("parameter"),
+                                       provider),
                 .details = {}};
           },
           [&provider](core::usgs::NotOffered why) {
@@ -217,10 +226,7 @@ Message not_offered_words(const core::QueryProblem& problem,
             }();
             return Message{
                 .title = said,
-                .body = QStringLiteral("Choose another option in the Query "
-                                       "tab; %1 has nothing to send for this "
-                                       "one.")
-                            .arg(provider),
+                .body = choose_another(QStringLiteral("parameter"), provider),
                 .details = {}};
           }},
       problem);

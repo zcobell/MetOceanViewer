@@ -20,8 +20,8 @@
 #include <vector>
 
 #include "map_pointer_rig.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
-#include "mov/app/query.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_search.hpp"
@@ -90,8 +90,7 @@ TEST_CASE("a search keystroke at 40000 keys with 500 favorites",
   map.time.advance(1s);  // a settled map: results by distance, with places
   const mov::test::FakeZones zones{{"UTC"}};
   mov::app::SettingsStore settings{full_lists()};
-  const mov::app::Query query{map.selection, map.layers, map.time, zones,
-                              settings};
+  const mov::app::DisplaySetting display{settings, zones, map.time};
   mov::app::NotificationListModel notifications{map.time};
   mov::app::Favorites favorites{settings, map.selection, notifications};
   mov::app::StationSearch search{
@@ -99,7 +98,7 @@ TEST_CASE("a search keystroke at 40000 keys with 500 favorites",
                                       .projects = map.projects,
                                       .selection = map.selection,
                                       .camera = map.camera,
-                                      .query = query,
+                                      .display = display,
                                       .settings = settings,
                                       .favorites = favorites}};
   REQUIRE(search.rows()->rows().size() ==

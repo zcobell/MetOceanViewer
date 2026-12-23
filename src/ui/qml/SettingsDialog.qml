@@ -199,9 +199,9 @@ DialogFrame {
                     SegmentedControl {
                         objectName: "unitsControl"
                         Accessible.name: qsTr("Units")
-                        model: dialog.appState.settingsPage.unitNames
-                        currentIndex: dialog.appState.settingsPage.unitIndex
-                        onActivated: index => dialog.appState.settingsPage.chooseUnits(index)
+                        model: dialog.appState.displaySetting.unitNames
+                        currentIndex: dialog.appState.displaySetting.unitIndex
+                        onActivated: index => dialog.appState.displaySetting.chooseUnits(index)
                     }
                 }
                 Setting {
@@ -212,9 +212,9 @@ DialogFrame {
                         objectName: "zonePicker"
                         Layout.fillWidth: true
                         Accessible.name: qsTr("Time zone")
-                        model: dialog.appState.settingsPage.zoneNames
-                        currentIndex: dialog.appState.settingsPage.zoneIndex
-                        onActivated: index => dialog.appState.settingsPage.chooseZone(index)
+                        model: dialog.appState.displaySetting.zoneNames
+                        currentIndex: dialog.appState.displaySetting.zoneIndex
+                        onActivated: index => dialog.appState.displaySetting.chooseZone(index)
                     }
                 }
             }

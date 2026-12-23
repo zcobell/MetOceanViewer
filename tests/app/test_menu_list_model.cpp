@@ -160,3 +160,22 @@ TEST_CASE("a new menu clears the filter and the dormant rows' show",
   model.set_menu({});
   CHECK(model.total() == 0);
 }
+
+TEST_CASE("a chosen dormant row shows with the others", "[app][menu-model]") {
+  MenuListModel model;
+  model.set_menu(sample(3));  // Turbidity, dormant
+  CHECK(model.count() == 4);
+  CHECK(model.chosenIndex() == 3);
+  CHECK(model.hiddenCount() == 0);
+  CHECK(model.hiddenGroup().isEmpty());
+  // Another chosen: it waits with the hidden rows again.
+  model.set_menu(sample(0));
+  CHECK(model.count() == 3);
+  CHECK(model.chosenIndex() == 0);
+  CHECK(model.hiddenCount() == 1);
+  CHECK(model.hiddenGroup() == "Water quality");
+  // While a filter shows it, the filter alone decides.
+  model.setFilter(QStringLiteral("turb"));
+  CHECK(model.count() == 1);
+  CHECK(model.hiddenGroup().isEmpty());
+}
