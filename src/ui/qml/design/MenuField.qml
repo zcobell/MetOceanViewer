@@ -159,6 +159,10 @@ FieldButton {
                 boundsBehavior: Flickable.StopAtBounds
                 // The popup moves the highlight, from the filter field.
                 keyNavigationEnabled: false
+                // The view gives its current row the focus, so the current
+                // row is the highlighted one: Space presses that row, never
+                // the first.
+                currentIndex: rowList.highlight < list.count ? rowList.highlight : -1
                 // No rows made ahead: see PickerField.
                 cacheBuffer: 0
                 Accessible.role: Accessible.List
@@ -168,6 +172,8 @@ FieldButton {
                 Keys.onDownPressed: rowList.move(1)
                 Keys.onReturnPressed: rowList.chooseHighlighted()
                 Keys.onEnterPressed: rowList.chooseHighlighted()
+                // The hidden rows' row has no current item: Space on the
+                // list itself.
                 Keys.onSpacePressed: rowList.chooseHighlighted()
 
                 // Only a moving pointer moves the highlight: rows that

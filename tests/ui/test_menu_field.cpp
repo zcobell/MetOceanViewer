@@ -310,7 +310,10 @@ Item {
   auto* const list =
       field->findChild<QQuickItem*>(QStringLiteral("menuFieldList"));
   CHECK(list->hasActiveFocus());
+  // The highlight starts at the chosen row.
+  CHECK(popup->property("highlight").toInt() == 1);
   harness.press_key(Qt::Key_Down);
+  CHECK(popup->property("highlight").toInt() == 2);
   harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
   REQUIRE(wait_until_closed(*popup));
   CHECK(harness.root().property("lastRow").toInt() == 2);
