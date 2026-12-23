@@ -27,6 +27,7 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/view/min_max_index.hpp"
 #include "mov/view/plot_series.hpp"
 
 namespace core = mov::core;
@@ -586,6 +587,56 @@ TEST_CASE("polyline_end agrees with a linear scan",
         REQUIRE(p.runs().polyline_end(run(0), gaps[j]) ==
                 run(linear_polyline_end(gaps, 0, gaps[j])));
       }
+    }
+  }
+}
+
+TEST_CASE("index() holds the values and agrees with a scan",
+          "[view][plot_series][property]") {
+  std::mt19937_64 rng = fixed_rng(4);
+  // Long series too, so the queries reach the index's levels; values from
+  // few integers, so ties are common (the first occurrence wins).
+  std::uniform_int_distribution<int> small{-3, 3};
+  std::uniform_int_distribution<int> percent{0, 99};
+  std::vector<core::TimeSeries> cases;
+  for (int trial = 0; trial < 60; ++trial) {
+    cases.push_back(random_series(rng));
+  }
+  for (const std::size_t n : {std::size_t{1}, std::size_t{31}, std::size_t{33},
+                              std::size_t{1000}, std::size_t{4099}}) {
+    std::vector<core::Sample> samples;
+    samples.reserve(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      samples.push_back(
+          percent(rng) < 5 ? missing : val(static_cast<double>(small(rng))));
+    }
+    cases.push_back(every(1min, std::move(samples)));
+  }
+  for (const core::TimeSeries& s : cases) {
+    const view::PlotSeries p = view::PlotSeries::make(s);
+    INFO(s.size() << " samples, " << p.size() << " values");
+    const std::span<const double> values = p.values();
+    REQUIRE(p.index().size() == p.size());
+    REQUIRE(p.index().values().data() == values.data());  // one copy
+    std::uniform_int_distribution<std::size_t> position{0, p.size()};
+    std::vector<core::Window> windows{{.lo = 0, .hi = p.size()}};
+    std::ranges::copy(p.runs(), std::back_inserter(windows));
+    for (int k = 0; k < 40; ++k) {
+      const std::size_t a = position(rng);
+      const std::size_t b = position(rng);
+      windows.push_back({.lo = std::min(a, b), .hi = std::max(a, b)});
+    }
+    for (const core::Window w : windows) {
+      const auto window = values.subspan(w.lo, w.hi - w.lo);
+      const auto at = [&](auto it) {
+        return w.lo + static_cast<std::size_t>(it - window.begin());
+      };
+      const std::optional<view::Extrema> expected =
+          window.empty() ? std::nullopt
+                         : std::optional{view::Extrema{
+                               .min = at(std::ranges::min_element(window)),
+                               .max = at(std::ranges::max_element(window))}};
+      REQUIRE(p.index().query(w) == expected);
     }
   }
 }

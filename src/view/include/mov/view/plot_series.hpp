@@ -17,6 +17,7 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/view/min_max_index.hpp"
 #include "mov/view/time_steps.hpp"
 
 /// A series as the chart draws it (docs/chart-design.md §5.1, K1, K2): its
@@ -169,7 +170,8 @@ namespace detail {
 
 /// A series' value samples, packed for drawing: times() and values() hold
 /// the value samples in order (Missing and Dry samples dropped; both break
-/// the line anyway), runs() the line's runs. A regular value: the default
+/// the line anyway), runs() the line's runs and index() the extremes of any
+/// range of the values (K1), which own them. A regular value: the default
 /// is the PlotSeries of an empty series.
 ///
 /// Gap rule (K2): the line breaks between the series' samples i and i + 1
@@ -185,20 +187,19 @@ namespace detail {
 /// step. The larger of the two medians keeps a 60 to 15 minute cadence
 /// change inside one series (USGS sites make them) from breaking the line
 /// at every step of the minority cadence: one side of a change is pure.
-///
-/// MinMaxIndex (C3) joins as `index()` when C3 lands.
 class PlotSeries {
  public:
   PlotSeries() = default;
 
-  /// Total. O(n) for n samples: the steps are computed once; a step within
-  /// gap_step_factor times the smallest step on either side passes without
-  /// a median, so medians of 8 are taken only near outages and cadence
-  /// changes; one O(n) selection gives step(). Measured over 525,600
-  /// one-minute samples (Release, GCC 14, Xeon E5-2696 v4; the hidden
-  /// benchmark in tests/view/bench_view.cpp): 6.4 ms regular (12 ns a
-  /// sample), 12.3 ms with 0-693 ms jitter and 3 % ten-minute outages;
-  /// 44 and 115 ms with both medians taken at every step.
+  /// Total below MinMaxIndex::max_size (2^32 - 1) value samples; past it
+  /// MinMaxIndex::make throws std::length_error. O(n) for n samples: the steps
+  /// are computed once; a step within gap_step_factor times the smallest step
+  /// on either side passes without a median, so medians of 8 are taken only
+  /// near outages and cadence changes; one O(n) selection gives step().
+  /// Measured over 525,600 one-minute samples (Release, GCC 14, Xeon E5-2696
+  /// v4; the hidden benchmark in tests/view/bench_view.cpp): 6.4 ms regular (12
+  /// ns a sample), 12.3 ms with 0-693 ms jitter and 3 % ten-minute outages; 44
+  /// and 115 ms with both medians taken at every step.
   [[nodiscard]] static PlotSeries make(const core::TimeSeries& s);
 
   /// The value samples' times, strictly increasing.
@@ -209,9 +210,14 @@ class PlotSeries {
 
   /// The value samples' values, finite, as long as times().
   [[nodiscard]] std::span<const double> values() const& noexcept {
-    return values_;
+    return index_.values();
   }
   std::span<const double> values() const&& = delete;
+
+  /// The extremes of any window of the packed values (MinMaxIndex::query),
+  /// the decimation's index (§5.3).
+  [[nodiscard]] const MinMaxIndex& index() const& noexcept { return index_; }
+  const MinMaxIndex& index() const&& = delete;
 
   [[nodiscard]] const Runs& runs() const& noexcept { return runs_; }
   const Runs& runs() const&& = delete;
@@ -242,15 +248,16 @@ class PlotSeries {
   friend bool operator==(const PlotSeries&, const PlotSeries&) = default;
 
  private:
-  PlotSeries(std::vector<core::Time> times, std::vector<double> values,
-             Runs runs, std::optional<core::Time::duration> step) noexcept
+  PlotSeries(std::vector<core::Time> times, MinMaxIndex index, Runs runs,
+             std::optional<core::Time::duration> step) noexcept
       : times_{std::move(times)},
-        values_{std::move(values)},
+        index_{std::move(index)},
         runs_{std::move(runs)},
         step_{step} {}
 
   std::vector<core::Time> times_;
-  std::vector<double> values_;
+  /// Holds the values: values() is index_.values(), as long as times_.
+  MinMaxIndex index_;
   Runs runs_;
   std::optional<core::Time::duration> step_;
 };

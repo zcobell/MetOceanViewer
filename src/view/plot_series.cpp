@@ -17,6 +17,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/view/min_max_index.hpp"
 #include "mov/view/time_steps.hpp"
 
 namespace mov::view {
@@ -204,7 +205,10 @@ PlotSeries PlotSeries::make(const core::TimeSeries& s) {
   const std::optional<Duration> step =
       p.times.size() >= 2 ? upper_median(steps) : std::nullopt;
   Runs runs{std::move(p.ends), p.gaps};
-  return PlotSeries{std::move(p.times), std::move(p.values), std::move(runs),
+  // The values came from Sample::value, finite by construction, as
+  // MinMaxIndex::make asserts.
+  MinMaxIndex index = MinMaxIndex::make(std::move(p.values));
+  return PlotSeries{std::move(p.times), std::move(index), std::move(runs),
                     step};
 }
 
