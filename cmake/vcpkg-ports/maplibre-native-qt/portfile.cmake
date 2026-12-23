@@ -144,6 +144,29 @@ vcpkg_replace_string("${SOURCE_PATH}/src/core/CMakeLists.txt" "        map.cpp m
                      "        map.cpp map_p.hpp\n        mov_ambient_cache.cpp mov_ambient_cache.hpp\n"
 )
 
+# A map with Qt Quick's threaded render loop (the default on every desktop)
+# could stop part-way through a paint transition until something else drew the
+# window. The map lives on the scene graph's render thread, which delivers its
+# posted events in one QCoreApplication::processEvents() per frame, then sleeps
+# until the GUI thread asks for the next frame. An event posted *during* that
+# pass waits for the pass after it. MapLibre's "repaint" report arrives as one
+# posted event, and upstream answered it by posting a second one to the same
+# thread (MapPrivate::needsRendering to Map::needsRendering), so the request
+# for the next frame could be left in the queue of a thread nobody wakes.
+# Forward it at once, and post it only to the GUI thread, whose event loop
+# runs. Posting there keeps what upstream's queue was for: requests made while
+# the map is synced or drawn still coalesce (MapPrivate::m_renderQueued), and
+# none reaches QQuickItem::update() from inside updatePaintNode().
+# Test: "A still map finishes its transitions" (tests/ui/test_map_layers.cpp).
+vcpkg_replace_string("${SOURCE_PATH}/src/core/map.cpp"
+    "connect(this, &MapPrivate::needsRendering, map, &Map::needsRendering, Qt::QueuedConnection);"
+    "connect(this, &MapPrivate::needsRendering, map, &Map::needsRendering, Qt::DirectConnection);"
+)
+vcpkg_replace_string("${SOURCE_PATH}/src/location/qgeomap.cpp"
+    "QObject::connect(mbglNode->map(), &Map::needsRendering, q, &QGeoMap::sgNodeChanged);"
+    "QObject::connect(mbglNode->map(), &Map::needsRendering, q, &QGeoMap::sgNodeChanged, Qt::QueuedConnection);"
+)
+
 if(VCPKG_TARGET_IS_OSX)
     # Qt Quick renders through Metal on macOS; OpenGL is deprecated there.
     set(renderer -DMLN_WITH_METAL=ON)

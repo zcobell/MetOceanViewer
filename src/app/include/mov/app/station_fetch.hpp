@@ -20,6 +20,7 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/providers/chain.hpp"
@@ -29,11 +30,19 @@
 
 namespace mov::app {
 
+namespace detail {
+
+template <class P>
+using FetchedValueOf = fetch::Fetched<typename P::Value>;
+
+}  // namespace detail
+
 /// A provider's fetched series with the fetch's trail (warnings,
-/// statistics): what a station's fetch hands to Details.
-using RawSeries = std::variant<fetch::Fetched<providers::CoopsValue>,
-                               fetch::Fetched<providers::UsgsValue>,
-                               fetch::Fetched<providers::NdbcValue>>;
+/// statistics): what a station's fetch hands to Details. One alternative
+/// per providers::DataProviders entry, in its order.
+using RawSeries = core::apply_types<
+    core::map_types<providers::DataProviders, detail::FetchedValueOf>,
+    std::variant>;
 
 // ---- What a station's fetch ends in (docs/gui-design.md §4.3) ----
 
@@ -119,12 +128,9 @@ struct FetchStep {
   friend constexpr bool operator==(FetchStep, FetchStep) = default;
 };
 
-/// The data providers a station's fetch asks (AppServices' handles).
-struct FetchProviders {
-  providers::CoopsProvider& coops;
-  providers::UsgsProvider& usgs;
-  providers::NdbcProvider& ndbc;
-};
+/// The data providers a station's fetch asks (AppServices' handles): one
+/// reference per providers::DataProviders entry, in its order.
+using FetchProviders = providers::DataProviderRefs;
 
 /// A request a fetch made, and the `now` it was made at: a Latest range
 /// resolves at its `now`, so an owner deciding whether an edit needs a new

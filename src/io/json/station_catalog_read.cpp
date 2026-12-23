@@ -38,6 +38,7 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/traverse.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/detail/json.hpp"
 #include "mov/io/detail/json_write.hpp"
@@ -208,7 +209,8 @@ class Unknowns {
 
 // One decoded station of whichever provider its block names.
 using AnyEntry =
-    std::variant<CatalogEntry<Coops>, CatalogEntry<Usgs>, CatalogEntry<Ndbc>>;
+    core::apply_types<core::map_types<CatalogProviders, CatalogEntry>,
+                      std::variant>;
 
 class Decoder {
  public:
@@ -925,7 +927,8 @@ class Stations {
   }
 
  private:
-  std::tuple<Bucket<Coops>, Bucket<Usgs>, Bucket<Ndbc>> buckets_;
+  core::apply_types<core::map_types<CatalogProviders, Bucket>, std::tuple>
+      buckets_;
   std::optional<Fault> fault_;
   std::size_t elements_ = 0;
 };
@@ -959,12 +962,21 @@ std::expected<Version, Error> identify(const Value& root) {
   return *parsed;
 }
 
-// The provider the file names: one of the three catalog providers.
+// The provider the file names: a catalog provider. A token core does not
+// know is a network added after this reader (a minor change, decision 115):
+// FormatError unknown_provider, which says so by name, where a source core
+// knows that has no catalog (harmonics) is bad_member.
 Decoded<tokens::CatalogKind> provider_of(Decoder& d, const Value& root) {
   return d.required(root, "provider").and_then([&](const Value* v) {
     return d.string_of(*v).and_then(
         [&](std::string_view s) -> Decoded<tokens::CatalogKind> {
           const auto source = core::parse_data_source(s);
+          if (not source and not s.empty()) {
+            return std::unexpected{Fault{
+                .offset = v->offset,
+                .error = detail::format_error(FormatErrc::unknown_provider,
+                                              detail::subject_of(s))}};
+          }
           const auto kind = source ? tokens::kind_of(*source) : std::nullopt;
           if (not kind) {
             return std::unexpected{d.fault(ParseErrc::bad_member, *v)};
@@ -972,6 +984,13 @@ Decoded<tokens::CatalogKind> provider_of(Decoder& d, const Value& root) {
           return *kind;
         });
   });
+}
+
+// Whether the fault is unknown_provider: the file is of a network this
+// reader does not know, so nothing else in it can be judged.
+bool unknown_provider(const Fault& fault) {
+  const auto* format = std::get_if<FormatError>(&fault.error);
+  return format != nullptr and format->code == FormatErrc::unknown_provider;
 }
 
 Decoded<CatalogHeader> header_of(Decoder& d, const Value& root) {
@@ -1028,6 +1047,9 @@ Decoded<Header> judge(Decoder& d, const Value& root, const Stations& stations,
   std::vector<Fault> faults;
   d.note_unknown(root, document_keep, "");
   const auto provider = provider_of(d, root);
+  if (not provider and unknown_provider(provider.error())) {
+    return std::unexpected{provider.error()};
+  }
   if (not provider) {
     faults.push_back(provider.error());
   } else if (const auto other = stations.first_of_another(*provider)) {

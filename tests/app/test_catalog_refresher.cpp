@@ -141,8 +141,9 @@ TEST_CASE("an accepted refresh replaces the layer and keeps the selection",
   const auto before = layer_of<Ndbc>(mov::test::app::two_ndbc_stations());
   rig.layers.install<Ndbc>(before);
   int installs = 0;
-  QObject::connect(&rig.layers, &mov::app::StationLayers::ndbcInstalled,
-                   &rig.layers, [&] { ++installs; });
+  QObject::connect(&rig.layers.source<Ndbc>(),
+                   &mov::app::LayerSource::geoJsonChanged, &rig.layers,
+                   [&] { ++installs; });
   mov::app::Selection gone;
   gone.select(ref<Ndbc>("ZZZZ1"));
   mov::app::Selection kept;

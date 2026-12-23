@@ -82,11 +82,8 @@ struct BuiltPayload {
 /// The source and payload of a catalog: its stations that have a type
 /// (core::station_types), in catalog order (by id). Runs on a worker: for
 /// the 16,902-site USGS catalog it formats about 2 MB of GeoJSON.
-[[nodiscard]] BuiltPayload build_station_payload(
-    const io::Catalog<core::provider::Coops>& catalog);
-[[nodiscard]] BuiltPayload build_station_payload(
-    const io::Catalog<core::provider::Usgs>& catalog);
-[[nodiscard]] BuiltPayload build_station_payload(
-    const io::Catalog<core::provider::Ndbc>& catalog);
+/// Defined for every io::CatalogProviders entry.
+template <io::CatalogProvider P>
+[[nodiscard]] BuiltPayload build_station_payload(const io::Catalog<P>& catalog);
 
 }  // namespace mov::view

@@ -179,8 +179,9 @@ constexpr std::array format_codes{
     TokenRow<FormatErrc>{FormatErrc::unsupported_statistic,
                          "unsupported_statistic"},
     TokenRow<FormatErrc>{FormatErrc::time_not_midnight, "time_not_midnight"},
+    TokenRow<FormatErrc>{FormatErrc::unknown_provider, "unknown_provider"},
 };
-static_assert(in_order(format_codes, FormatErrc::time_not_midnight));
+static_assert(in_order(format_codes, FormatErrc::unknown_provider));
 
 // Tokens only: usage_message composes each code's text around its subject.
 constexpr std::array usage_codes{

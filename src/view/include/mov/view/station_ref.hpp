@@ -8,6 +8,8 @@
 #include <variant>
 
 #include "mov/core/station.hpp"
+#include "mov/core/type_list.hpp"
+#include "mov/io/station_catalog.hpp"
 #include "mov/view/layer_id.hpp"
 
 namespace mov::view {
@@ -34,13 +36,14 @@ struct ProjectStationRef {
 };
 
 /// The identity of anything selectable on the map (docs/gui-design.md
-/// sections 1.3 and 4.2): a catalog station of one of the three providers,
-/// or a project station. Not default-constructible (no station is selected
-/// by default: Selection holds an optional). Ordered, so a set or map key:
-/// first by alternative (CO-OPS, USGS, NDBC, project), then by value.
-using StationRef =
-    std::variant<CatalogRef<core::provider::Coops>,
-                 CatalogRef<core::provider::Usgs>,
-                 CatalogRef<core::provider::Ndbc>, ProjectStationRef>;
+/// sections 1.3 and 4.2): a station of a catalog provider (a CatalogRef
+/// per io::CatalogProviders entry, in its order), or a project station.
+/// Not default-constructible (no station is selected by default: Selection
+/// holds an optional). Ordered, so a set or map key: first by alternative
+/// (the catalog providers, then project), then by value.
+using StationRef = core::apply_types<
+    core::append_types<core::map_types<io::CatalogProviders, CatalogRef>,
+                       ProjectStationRef>,
+    std::variant>;
 
 }  // namespace mov::view

@@ -5,14 +5,19 @@
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/type_visibility.hpp"
 
 /// The Data tab's "Observation networks" (docs/gui-design.md sections 5.2
 /// and 6.6): one row per catalog provider with a switch for all its types,
@@ -26,82 +31,154 @@ struct NetworkInfo {
   std::string_view label;
 };
 
-/// The catalog providers, in the order the Data tab lists them.
+/// The catalog providers, in the order the Data tab lists them: row n is
+/// io::CatalogProviders' entry n (checked below), so a new provider is one
+/// more entry there and one more row here (docs/adding-a-network.md).
 inline constexpr std::array network_table{
     NetworkInfo{.source = core::DataSource::noaa_coops, .label = "NOAA CO-OPS"},
     NetworkInfo{.source = core::DataSource::usgs, .label = "USGS"},
     NetworkInfo{.source = core::DataSource::ndbc, .label = "NDBC"},
 };
 
-namespace detail {
+/// A catalog provider's place in network_table and io::CatalogProviders:
+/// what per-provider state in app (a layer, a refresh, a load report, a map
+/// source) is indexed by. Only Network::of (network_of<P>, network_index)
+/// and every_network make one, so it is always a row of network_table:
+/// never shown, never stored (files and settings name a provider by its
+/// token).
+class Network {
+ public:
+  /// P's place.
+  template <io::CatalogProvider P>
+  [[nodiscard]] static constexpr Network of() noexcept {
+    return Network{core::index_of_type<io::CatalogProviders, P>};
+  }
+  /// The place of `source`; nullopt for a source that is no catalog
+  /// provider (a model, a project file).
+  [[nodiscard]] static constexpr std::optional<Network> of(
+      core::DataSource source) noexcept {
+    const auto found =
+        std::ranges::find(network_table, source, &NetworkInfo::source);
+    if (found == network_table.end()) {
+      return std::nullopt;
+    }
+    return Network{static_cast<std::size_t>(found - network_table.begin())};
+  }
+  /// Every network, in network_table's order.
+  [[nodiscard]] static constexpr auto every() noexcept {
+    return []<std::size_t... I>(std::index_sequence<I...> /*rows*/) {
+      return std::array<Network, sizeof...(I)>{Network{I}...};
+    }(std::make_index_sequence<network_table.size()>{});
+  }
 
+  /// The place itself, for an array of one value per network (PerNetwork).
+  [[nodiscard]] constexpr std::size_t index() const noexcept { return index_; }
+  [[nodiscard]] constexpr const NetworkInfo& info() const noexcept {
+    return network_table[index_];
+  }
+  [[nodiscard]] constexpr core::DataSource source() const noexcept {
+    return info().source;
+  }
+  [[nodiscard]] constexpr std::string_view label() const noexcept {
+    return info().label;
+  }
+
+  friend constexpr bool operator==(Network, Network) noexcept = default;
+
+ private:
+  constexpr explicit Network(std::size_t index) noexcept : index_{index} {}
+
+  std::size_t index_;
+};
+
+/// A catalog provider's network.
 template <io::CatalogProvider P>
-[[nodiscard]] consteval std::size_t find_network() {
-  const auto found =
-      std::ranges::find(network_table, P::source, &NetworkInfo::source);
-  return static_cast<std::size_t>(found - network_table.begin());
+inline constexpr Network network_of = Network::of<P>();
+
+/// The network of `source`; nullopt for a source that is no catalog
+/// provider (a model, a project file).
+[[nodiscard]] constexpr std::optional<Network> network_index(
+    core::DataSource source) noexcept {
+  return Network::of(source);
 }
 
+/// Every network, in network_table's order.
+inline constexpr auto every_network = Network::every();
+
+/// One value per network, indexed by Network only: the per-provider state
+/// of app (counts, load reports, map sources).
+template <class T>
+class PerNetwork {
+ public:
+  /// Each value value-initialized.
+  constexpr PerNetwork() = default;
+  /// Each network's value is `make(network)`, made in place: T need not
+  /// move.
+  template <class F>
+    requires std::invocable<F&, Network>
+  constexpr explicit PerNetwork(F make)
+      : values_{[&make]<std::size_t... I>(std::index_sequence<I...> /*n*/) {
+          return std::array<T, sizeof...(I)>{make(every_network[I])...};
+        }(std::make_index_sequence<network_table.size()>{})} {}
+
+  [[nodiscard]] constexpr T& operator[](Network n) noexcept {
+    return values_[n.index()];
+  }
+  [[nodiscard]] constexpr const T& operator[](Network n) const noexcept {
+    return values_[n.index()];
+  }
+  [[nodiscard]] constexpr auto begin() noexcept { return values_.begin(); }
+  [[nodiscard]] constexpr auto end() noexcept { return values_.end(); }
+  [[nodiscard]] constexpr auto begin() const noexcept {
+    return values_.begin();
+  }
+  [[nodiscard]] constexpr auto end() const noexcept { return values_.end(); }
+
+  friend constexpr bool operator==(const PerNetwork&,
+                                   const PerNetwork&) = default;
+
+ private:
+  std::array<T, network_table.size()> values_{};
+};
+
+namespace detail {
+
+[[nodiscard]] constexpr bool network_table_follows_catalog_providers() {
+  return network_table.size() == io::CatalogProviders::size and
+         core::all_of_types(io::CatalogProviders{}, []<class P>() {
+           return network_table[network_of<P>.index()].source == P::source;
+         });
+}
+static_assert(network_table_follows_catalog_providers(),
+              "network_table has a row per io::CatalogProviders entry, in "
+              "its order");
+
 }  // namespace detail
-
-/// A catalog provider's place in network_table: what per-provider state in
-/// app (a layer, a refresh, a load report) is indexed by.
-template <io::CatalogProvider P>
-inline constexpr std::size_t network_of = detail::find_network<P>();
-
-static_assert(network_of<core::provider::Coops> == 0 and
-                  network_of<core::provider::Usgs> == 1 and
-                  network_of<core::provider::Ndbc> == 2 and
-                  network_table.size() == 3,
-              "every catalog provider is in network_table, in this order");
 
 /// A catalog provider's name as the Data tab, the toasts and the log show
 /// it.
 template <io::CatalogProvider P>
-inline constexpr std::string_view network_label =
-    network_table[network_of<P>].label;
+inline constexpr std::string_view network_label = network_of<P>.label();
 
 /// Calls `f.template operator()<P>()` for each catalog provider, in
 /// network_table's order.
 template <class F>
 constexpr void for_each_catalog_provider(F&& f) {
-  f.template operator()<core::provider::Coops>();
-  f.template operator()<core::provider::Usgs>();
-  f.template operator()<core::provider::Ndbc>();
+  core::for_each_type(io::CatalogProviders{}, std::forward<F>(f));
 }
 
-/// A station type's name as its Data tab row shows it (the table of
-/// section 5.2).
+/// A station type's name as its Data tab row shows it (station_type_views).
 [[nodiscard]] constexpr std::string_view label(core::StationType t) noexcept {
-  // No default label: a new type does not compile until it is given one.
-  switch (t) {
-    case core::StationType::coops_water_level:
-      return "Water level";
-    case core::StationType::coops_met:
-      return "Meteorological";
-    case core::StationType::coops_air_gap:
-      return "Air gap";
-    case core::StationType::coops_predictions:
-      return "Tide predictions";
-    case core::StationType::usgs_stream:
-      return "Stream gauges";
-    case core::StationType::ndbc_buoy:
-      return "Buoys";
-    case core::StationType::ndbc_fixed:
-      break;
-  }
-  return "Fixed stations";
+  return view_of(t).label;
 }
 
-/// One row: a provider's (`type` empty) or one of its types'. `network` is
-/// the provider's place in network_table (a valid index: the rows come from
-/// network_rows).
+/// One row: a provider's (`type` empty) or one of its types'.
 struct NetworkRow {
-  std::size_t network;
+  Network network;
   std::optional<core::StationType> type;
 
   [[nodiscard]] constexpr core::DataSource source() const noexcept {
-    return network_table[network].source;
+    return network.source();
   }
   friend constexpr bool operator==(const NetworkRow&,
                                    const NetworkRow&) = default;
@@ -110,23 +187,29 @@ struct NetworkRow {
 /// Every row, top to bottom: each provider of network_table, then its
 /// types in the order of core's type table.
 inline constexpr auto network_rows = [] {
-  std::array<NetworkRow, network_table.size() + core::every_station_type.size()>
-      rows{};
-  std::size_t i = 0;
-  for (std::size_t n = 0; n < network_table.size(); ++n) {
-    rows[i++] = NetworkRow{.network = n, .type = std::nullopt};
-    for (const core::StationTypeInfo& row : core::station_type_table) {
-      if (row.source == network_table[n].source) {
-        rows[i++] = NetworkRow{.network = n, .type = row.type};
+  // Built in a vector, as a Network has no default to fill an array with.
+  const auto rows = [] {
+    std::vector<NetworkRow> out;
+    for (const Network n : every_network) {
+      out.push_back(NetworkRow{.network = n, .type = std::nullopt});
+      for (const core::StationTypeInfo& row : core::station_type_table) {
+        if (row.source == n.source()) {
+          out.push_back(NetworkRow{.network = n, .type = row.type});
+        }
       }
     }
-  }
-  return rows;
+    return out;
+  };
+  return [&rows]<std::size_t... I>(std::index_sequence<I...> /*rows*/) {
+    const std::vector<NetworkRow> built = rows();
+    return std::array<NetworkRow, sizeof...(I)>{built[I]...};
+  }(std::make_index_sequence<network_table.size() +
+                             core::every_station_type.size()>{});
 }();
 
 /// The row's label: its type's, or its provider's.
 [[nodiscard]] constexpr std::string_view label(const NetworkRow& row) noexcept {
-  return row.type ? label(*row.type) : network_table[row.network].label;
+  return row.type ? label(*row.type) : row.network.label();
 }
 
 /// The provider's types, as a set.
@@ -172,12 +255,9 @@ namespace detail {
 
 [[nodiscard]] constexpr bool valid_network_rows() noexcept {
   // Each type once, under its own provider's row.
-  std::optional<std::size_t> current;
+  std::optional<Network> current;
   std::size_t types = 0;
   for (const NetworkRow& row : network_rows) {
-    if (row.network >= network_table.size()) {
-      return false;
-    }
     if (not row.type) {
       current = row.network;
       continue;

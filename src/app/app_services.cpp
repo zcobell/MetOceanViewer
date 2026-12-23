@@ -10,12 +10,15 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 #include "mov/app/map_settings.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/providers/catalog.hpp"
+#include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/transport.hpp"
@@ -23,6 +26,13 @@
 namespace mov::app {
 
 namespace {
+
+/// One of each data provider, each on `network`.
+template <class... P>
+[[nodiscard]] std::tuple<P...> providers_on(providers::Network& network,
+                                            core::TypeList<P...> /*list*/) {
+  return std::tuple<P...>{P{network}...};
+}
 
 [[nodiscard]] std::unique_ptr<providers::Transport> make_qnam_transport() {
   return std::make_unique<providers::QnamTransport>();
@@ -89,9 +99,7 @@ AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
       network_{providers::NetworkOptions{.clock_start = clock_.now()},
                make_transport(options)},
       catalogs_{network_, std::move(options.catalog_cache_dir)},
-      coops_{network_},
-      usgs_{network_},
-      ndbc_{network_},
+      data_providers_{providers_on(network_, providers::DataProviders{})},
       update_check_{network_} {}
 
 AppServices::~AppServices() {

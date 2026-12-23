@@ -13,10 +13,13 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <QtCore/QtTypes>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "catalog_test_support.hpp"
@@ -33,6 +36,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/in_view.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace {
@@ -118,7 +122,7 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   const StationTypeListModel& rows = *layers.rows();
   REQUIRE(rows.rowCount(QModelIndex{}) == 10);
   CHECK(layers.shown() == mov::view::default_shown_types);
-  CHECK(layers.coopsGeoJson().isEmpty());
+  CHECK(layers.source<Coops>().geoJson().isEmpty());
   CHECK(layers.layer<Usgs>() == nullptr);
   CHECK(not layers.counts<Coops>().has_value());
 
@@ -135,7 +139,7 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
 
   const int predictions = row_of(DS::noaa_coops, ST::coops_predictions);
   CHECK(cell(rows, predictions, StationTypeListModel::TypeRole) ==
-        "predictions");
+        "noaa_coops.predictions");
   CHECK(cell(rows, predictions, StationTypeListModel::LabelRole) ==
         "Tide predictions");
   CHECK(cell(rows, predictions, StationTypeListModel::IsProviderRole) == false);
@@ -152,18 +156,41 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   CHECK(rows.roleNames().value(StationTypeListModel::InViewRole) == "inView");
 }
 
+TEST_CASE("one map source per catalog provider, by its token",
+          "[app][layers]") {
+  StationLayers layers;
+  std::vector<const mov::app::LayerSource*> seen;
+  for (const mov::view::NetworkInfo& row : mov::view::network_table) {
+    const std::string_view token = core::to_token(row.source);
+    const mov::app::LayerSource* const source = layers.source(
+        QString::fromUtf8(token.data(), static_cast<qsizetype>(token.size())));
+    REQUIRE(source != nullptr);
+    CHECK(source->geoJson().isEmpty());
+    // Owned by the layers, so QML never takes it.
+    CHECK(source->parent() == &layers);
+    CHECK(std::ranges::find(seen, source) == seen.end());
+    seen.push_back(source);
+  }
+  // A token of no catalog provider, or of none at all.
+  CHECK(layers.source(QStringLiteral("harmonics")) == nullptr);
+  CHECK(layers.source(QStringLiteral("bom")) == nullptr);
+  CHECK(layers.source(QString{}) == nullptr);
+  CHECK(&layers.source<Usgs>() == layers.source(QStringLiteral("usgs")));
+}
+
 TEST_CASE("installing null takes a layer away", "[app][layers]") {
   StationLayers layers;
   layers.set_count_box(gulf());
   layers.install<Coops>(coops_layer());
   REQUIRE(layers.counts<Coops>().has_value());
   int coops_installed = 0;
-  QObject::connect(&layers, &StationLayers::coopsInstalled, &layers,
+  QObject::connect(&layers.source<Coops>(),
+                   &mov::app::LayerSource::geoJsonChanged, &layers,
                    [&] { ++coops_installed; });
   layers.install<Coops>(nullptr);
   CHECK(coops_installed == 1);
   CHECK(layers.layer<Coops>() == nullptr);
-  CHECK(layers.coopsGeoJson().isEmpty());
+  CHECK(layers.source<Coops>().geoJson().isEmpty());
   CHECK(not layers.counts<Coops>().has_value());
 }
 
@@ -171,9 +198,11 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   StationLayers layers;
   int coops_installed = 0;
   int ndbc_installed = 0;
-  QObject::connect(&layers, &StationLayers::coopsInstalled, &layers,
+  QObject::connect(&layers.source<Coops>(),
+                   &mov::app::LayerSource::geoJsonChanged, &layers,
                    [&] { ++coops_installed; });
-  QObject::connect(&layers, &StationLayers::ndbcInstalled, &layers,
+  QObject::connect(&layers.source<Ndbc>(),
+                   &mov::app::LayerSource::geoJsonChanged, &layers,
                    [&] { ++ndbc_installed; });
   std::vector<DS> installed;
   QObject::connect(&layers, &StationLayers::installed, &layers,
@@ -185,8 +214,9 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   CHECK(ndbc_installed == 1);
   CHECK(installed == std::vector{DS::noaa_coops, DS::ndbc});
   CHECK(layers.layer<Coops>() == coops);
-  CHECK(layers.coopsGeoJson() == coops->geojson);
-  CHECK(not layers.coopsGeoJson().isEmpty());
+  CHECK(layers.source<Coops>().geoJson() == coops->geojson);
+  CHECK(not layers.source<Coops>().geoJson().isEmpty());
+  CHECK(layers.source<Usgs>().geoJson().isEmpty());
   // No view yet: no counts.
   CHECK(not layers.counts<Coops>().has_value());
   CHECK(not layers.drawn_in_view().has_value());
@@ -247,9 +277,10 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   rows.setShown(row_of(DS::noaa_coops, ST::coops_predictions), true);
   CHECK(shown_changes == 1);
   CHECK(layers.shown().contains(ST::coops_predictions));
-  CHECK(layers.shownTypes() == QStringList{"water_level", "met", "air_gap",
-                                           "predictions", "stream", "buoy",
-                                           "fixed"});
+  CHECK(layers.shownTypes() ==
+        QStringList{"noaa_coops.water_level", "noaa_coops.met",
+                    "noaa_coops.air_gap", "noaa_coops.predictions",
+                    "usgs.stream", "ndbc.buoy", "ndbc.fixed"});
   CHECK(known_counts<Coops>(layers).drawn == 3);
   // Only what changed: the predictions' switch, and CO-OPS's switch, mixed
   // state and count. The type counts did not change.

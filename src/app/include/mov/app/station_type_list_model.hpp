@@ -22,10 +22,9 @@
 
 namespace mov::app {
 
-/// Each catalog provider's counts in view, indexed by view::network_of<P>;
-/// nullopt while not known (no layer installed, or no view settled yet).
-using NetworkCounts =
-    std::array<std::optional<view::InViewCounts>, view::network_table.size()>;
+/// Each catalog provider's counts in view; nullopt while not known (no
+/// layer installed, or no view settled yet).
+using NetworkCounts = view::PerNetwork<std::optional<view::InViewCounts>>;
 
 /// The Data tab's "Observation networks" rows (docs/gui-design.md §6.6):
 /// the rows of view::network_rows, each provider with its switch and its
@@ -42,7 +41,8 @@ class StationTypeListModel : public QAbstractListModel {
   enum Role : int {
     /// The provider's token ("noaa_coops", "usgs", "ndbc").
     ProviderRole = Qt::UserRole + 1,
-    /// The type's token ("water_level", ...); empty on a provider row.
+    /// The type's token ("noaa_coops.water_level", ...); empty on a
+    /// provider row.
     TypeRole,
     /// The row's name: the provider's or the type's.
     LabelRole,
