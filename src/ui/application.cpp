@@ -5,6 +5,7 @@
 
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QNetworkInformation>
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQmlEngine>
@@ -24,6 +25,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/mapbox_setting.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/color_scheme.hpp"
@@ -34,8 +36,10 @@
 
 namespace mov::ui {
 
-CompositionRoot::CompositionRoot(app::AppServicesOptions options)
+CompositionRoot::CompositionRoot(app::AppServicesOptions options,
+                                 const MapboxCheckChoice& mapbox_check)
     : services_{std::move(options)},
+      mapbox_check_{make_mapbox_check(mapbox_check)},
       state_{app::AppStateServices{
           .clock = services_.clock(),
           .timer_source = services_.timer_source(),
@@ -55,7 +59,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
               usgs_key_load_),
           .update_check = services_.update_check(),
           .secrets = services_.secrets(),
-          .mapbox_check = services_.mapbox_check(),
+          .mapbox_check = *mapbox_check_,
           .netcdf = services_.netcdf(),
       }} {
   // QML refers to the state; it never owns it.
@@ -134,18 +138,37 @@ namespace {
     return EXIT_FAILURE;
   }
   CompositionRoot root{app::AppServicesOptions::in_directory(
-      QFileInfo{scratch.path()}.filesystemFilePath())};
+                           QFileInfo{scratch.path()}.filesystemFilePath()),
+                       NoMapboxCheck{}};
   if (not start_render_self_test(root, std::cout)) {
     return EXIT_FAILURE;
   }
   return run_event_loop();
 }
 
+// Mapbox could not be reached (decision 117): asked again as soon as the
+// platform says the network is back, besides MapboxSetting's own retries.
+// Only where Qt has a reachability backend; the application's alone, so no
+// test loads one.
+void recheck_mapbox_when_online(app::MapboxSetting& mapbox) {
+  if (not QNetworkInformation::loadBackendByFeatures(
+          QNetworkInformation::Feature::Reachability)) {
+    return;
+  }
+  QObject::connect(QNetworkInformation::instance(),
+                   &QNetworkInformation::reachabilityChanged, &mapbox,
+                   [&mapbox](QNetworkInformation::Reachability reachability) {
+                     if (reachability ==
+                         QNetworkInformation::Reachability::Online) {
+                       mapbox.recheck();
+                     }
+                   });
+}
+
 [[nodiscard]] int run_main_window() {
-  app::AppServicesOptions options = app::AppServicesOptions::for_user();
   // The user's token is checked with Mapbox itself (§5.1).
-  options.mapbox_check = [] { return std::make_unique<MapboxProbe>(); };
-  CompositionRoot root{std::move(options)};
+  CompositionRoot root{app::AppServicesOptions::for_user(), MapboxApi{}};
+  recheck_mapbox_when_online(*root.state().mapbox());
   const auto window = root.load_main_window();
   if (not window) {
     std::cerr << "metoceanviewer: " << window.error().toStdString() << '\n';

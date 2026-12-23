@@ -353,7 +353,7 @@ bool start_render_self_test(CompositionRoot& root, std::ostream& out) {
               .count),
       QUrl::fromLocalFile(style_path).toString());
   const auto loaded =
-      root.load_main_window({{QStringLiteral("basemapStyles"), styles}});
+      root.load_main_window({{QStringLiteral("openFreeMapStyles"), styles}});
   if (not loaded) {
     out << "FAIL map renders: " << loaded.error().toStdString() << '\n'
         << std::flush;

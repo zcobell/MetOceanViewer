@@ -18,6 +18,7 @@
 #include "mov/app/mapbox_setting.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/settings_store.hpp"
+#include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/settings.hpp"
@@ -45,20 +46,28 @@ static_assert(
 [[nodiscard]] view::Basemap resolve(const SettingsStore& settings,
                                     const Appearance& appearance,
                                     const MapboxSetting& mapbox) {
-  return view::resolve_basemap(settings.current().preferences.basemap,
-                               appearance.dark(), mapbox.usable().has_value());
+  return view::resolve_basemap(
+      {.chosen = settings.current().preferences.basemap,
+       .dark = appearance.dark(),
+       .access_token_usable = mapbox.usable().has_value()});
 }
 
-/// The token is known to be of no use: none, refused, unreadable, or (still
-/// Unknown once the read ends) the keychain did not answer in time.
+/// The map cannot use the token, known from a settled state: none, refused,
+/// unreadable, unreachable, or (Unknown once the read ends) the keychain
+/// did not answer in time. A Save under way leaves the state as it was, so
+/// the toast stays until its verdict.
 [[nodiscard]] bool token_unusable(const MapboxSetting& mapbox) {
   switch (mapbox.state()) {
     case MapboxSetting::State::Unknown:
+      return not mapbox.busy();
     case MapboxSetting::State::Absent:
+    case MapboxSetting::State::Unreachable:
     case MapboxSetting::State::Rejected:
     case MapboxSetting::State::Unusable:
     case MapboxSetting::State::Failed:
-      return not mapbox.busy();
+    case MapboxSetting::State::NotRemoved:
+      return true;
+    case MapboxSetting::State::Checking:
     case MapboxSetting::State::Accepted:
     case MapboxSetting::State::Unverified:
       break;
@@ -72,14 +81,27 @@ static_assert(
       return QStringLiteral(
           "Mapbox needs your access token. Enter it in Settings › Map; "
           "until then the map shows OpenFreeMap.");
+    case MapboxSetting::State::Unreachable:
+      return QStringLiteral(
+          "Mapbox cannot be reached. The map shows OpenFreeMap, and Mapbox "
+          "again once it answers.");
     case MapboxSetting::State::Rejected:
       return QStringLiteral(
           "Mapbox refused your access token. Enter a new one in Settings › "
           "Map; until then the map shows OpenFreeMap.");
+    case MapboxSetting::State::Unusable:
+      return QStringLiteral(
+          "The Mapbox access token kept is not a valid token. Enter a new "
+          "one in Settings › Map; until then the map shows OpenFreeMap.");
+    case MapboxSetting::State::NotRemoved:
+      return QStringLiteral(
+          "The map no longer uses your Mapbox access token, though the "
+          "keychain kept it (see Settings › Map). Until you enter one, the "
+          "map shows OpenFreeMap.");
     case MapboxSetting::State::Unknown:
+    case MapboxSetting::State::Checking:
     case MapboxSetting::State::Accepted:
     case MapboxSetting::State::Unverified:
-    case MapboxSetting::State::Unusable:
     case MapboxSetting::State::Failed:
       break;
   }
@@ -96,6 +118,7 @@ std::filesystem::path tile_cache_dir(const std::filesystem::path& cache_dir) {
 
 MapSettings::MapSettings(SettingsStore& settings, const Appearance& appearance,
                          MapboxSetting& mapbox, NotificationListModel& toasts,
+                         TimerSource& timers,
                          const std::filesystem::path& cache_dir,
                          QObject* parent)
     : ToastSource{parent},
@@ -111,7 +134,8 @@ MapSettings::MapSettings(SettingsStore& settings, const Appearance& appearance,
       tile_cache_dir_{qt_path(tile_cache_dir(cache_dir))},
       tile_cache_size_{
           QString::number(settings.current().preferences.tile_cache.bytes())},
-      sprite_dir_{qt_path(cache_dir / "sprites")} {
+      sprite_dir_{qt_path(cache_dir / "sprites")},
+      settle_timer_{timers.make_timer([this] { settle_basemap(); })} {
   QObject::connect(settings_, &SettingsStore::changed, this,
                    &MapSettings::on_inputs_changed);
   QObject::connect(appearance_, &Appearance::darkChanged, this,
@@ -121,10 +145,24 @@ MapSettings::MapSettings(SettingsStore& settings, const Appearance& appearance,
   QObject::connect(mapbox_, &MapboxSetting::changed, this,
                    &MapSettings::follow_token);
   load_token();
+  // A Mapbox pick whose token is being read: the map waits for it, briefly.
+  if (needs_token() and mapbox_->busy()) {
+    settled_ = false;
+    settle_timer_->start(map_token_wait);
+  }
   follow_token();
 }
 
 MapSettings::~MapSettings() = default;
+
+void MapSettings::settle_basemap() {
+  if (settled_) {
+    return;
+  }
+  settled_ = true;
+  settle_timer_->stop();
+  Q_EMIT basemapSettledChanged();
+}
 
 void MapSettings::choose(std::optional<view::Basemap> basemap) {
   settings_->update([basemap](view::UserSettings& settings) {
@@ -186,9 +224,14 @@ QVariantList MapSettings::attributionLinks() const {
   return links;
 }
 
+QString MapSettings::attributionLogoName() const {
+  const std::optional<view::BasemapLogo> logo = view::info(shown_).logo;
+  return logo ? to_qstring(logo->name) : QString{};
+}
+
 QString MapSettings::attributionLogo() const {
-  const std::optional<std::string_view> logo = view::info(shown_).logo;
-  return logo ? QStringLiteral("images/") + to_qstring(*logo) : QString{};
+  const std::optional<view::BasemapLogo> logo = view::info(shown_).logo;
+  return logo ? QStringLiteral("images/") + to_qstring(logo->file) : QString{};
 }
 
 bool MapSettings::fallback() const noexcept {
@@ -204,14 +247,20 @@ QString MapSettings::mapboxToken() const {
 }
 
 void MapSettings::act(ActionId id, RequestGeneration generation) {
-  if (id == use_openfreemap_action and warned_ and
+  if (id == use_openfreemap_action and warned_.has_value() and
       generation == RequestGeneration{generation_}) {
-    choose(std::nullopt);
+    followTheme();
   }
 }
 
+void MapSettings::followTheme() { choose(std::nullopt); }
+
+bool MapSettings::diskCache() const noexcept {
+  return view::info(view::info(shown_).service).disk_cache;
+}
+
 bool MapSettings::needs_token() const noexcept {
-  return chosen_ and view::info(view::info(*chosen_).service).needs_token;
+  return chosen_ and view::info(view::info(*chosen_).service).needs_access_token;
 }
 
 void MapSettings::load_token() {
@@ -224,13 +273,22 @@ void MapSettings::load_token() {
 }
 
 void MapSettings::follow_token() {
-  const bool warn = needs_token() and token_unusable(*mapbox_);
+  if (not mapbox_->busy() or mapbox_->state() != MapboxSetting::State::Unknown) {
+    settle_basemap();
+  }
+  const std::optional<MapboxSetting::State> warn =
+      needs_token() and token_unusable(*mapbox_)
+          ? std::optional{mapbox_->state()}
+          : std::nullopt;
   if (warn == warned_) {
     return;
   }
+  // A new reason replaces the toast; none takes it back.
+  if (warned_) {
+    withdraw(RequestGeneration{generation_});
+  }
   warned_ = warn;
   if (not warn) {
-    withdraw(RequestGeneration{generation_});
     return;
   }
   ++generation_;

@@ -13,7 +13,6 @@
 #include <utility>
 
 #include "mov/app/map_settings.hpp"
-#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/providers/catalog.hpp"
@@ -35,14 +34,6 @@ namespace {
     qFatal("AppServices: AppServicesOptions::transport is not set");
   }
   return options.transport();
-}
-
-[[nodiscard]] std::unique_ptr<MapboxTokenCheck> make_mapbox_check(
-    const AppServicesOptions& options) {
-  if (options.mapbox_check) {
-    return options.mapbox_check();
-  }
-  return std::make_unique<OfflineMapboxTokenCheck>();
 }
 
 }  // namespace
@@ -95,7 +86,6 @@ AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
                                                 : std::nullopt},
       map_cache_dir_{std::move(options.map_cache_dir)},
       secrets_{std::move(options.secrets)},
-      mapbox_check_{make_mapbox_check(options)},
       network_{providers::NetworkOptions{.clock_start = clock_.now()},
                make_transport(options)},
       catalogs_{network_, std::move(options.catalog_cache_dir)},

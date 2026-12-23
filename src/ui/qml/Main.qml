@@ -25,11 +25,11 @@ Basic.ApplicationWindow {
     // asynchronously; offline the map shows only the style's background.
     // The GUI tests and the render self-test set local styles, one per
     // basemap.
-    property list<string> basemapStyles: window.appState.mapSettings.styleUrls(MapSettings.OpenFreeMap)
+    property list<string> openFreeMapStyles: window.appState.mapSettings.styleUrls(MapSettings.OpenFreeMap)
     property list<string> mapboxStyles: window.appState.mapSettings.styleUrls(MapSettings.Mapbox)
 
-    // The map shown: the loader's (StationMap); null for the moment a
-    // switch of service makes it again.
+    // The map shown: the loader's (StationMap); null until the basemap is
+    // settled, and for the moment a switch of service makes it again.
     readonly property StationMap mapView: mapLoader.item as StationMap
 
     width: 1280
@@ -58,35 +58,70 @@ Basic.ApplicationWindow {
     // is set once, and the plugin's parameters (the provider, the token,
     // the cache) differ by service, so a switch to or from Mapbox, or a new
     // token, makes the map again. MapSettings shows OpenFreeMap until the
-    // token is usable, so a Mapbox map is never made without one.
+    // token is usable, so a Mapbox map is never made without one; at the
+    // start it waits (basemapSettled) while a Mapbox pick's token is read,
+    // so a start makes one map.
     Loader {
         id: mapLoader
 
         objectName: "mapLoader"
         anchors.fill: parent
-        sourceComponent: openFreeMapMap
+        active: false
 
-        // What the map was made for.
+        // What the map was made with, as follow() read it: its plugin's
+        // parameters read these, which change only between one map and
+        // the next, never under a live plugin.
         property int madeFor: MapSettings.OpenFreeMap
-        property string madeWith: ""
+        // The Mapbox access token, a secret: never logged. "" for
+        // OpenFreeMap.
+        property string madeWithSecretToken: ""
+        // The service's tiles may be kept on disk (MapSettings.diskCache).
+        property bool madeWithDiskCache: true
+        // Where the map opens: where the last one was (MapCamera).
+        property var openingCenter: ({
+                lat: 0,
+                lon: 0
+            })
+        property real openingZoom: 0
 
         // Makes the map again if its service or token is not the one
         // MapSettings names; later, so the map is not destroyed inside a
         // signal it sent.
         function follow() {
             const settings = window.appState.mapSettings;
-            const service = settings.service;
-            const token = service === MapSettings.Mapbox ? settings.mapboxToken : "";
-            if (service === mapLoader.madeFor && token === mapLoader.madeWith)
+            if (!settings.basemapSettled)
                 return;
-            const hadFocus = window.mapView?.activeFocus ?? false;
-            mapLoader.madeFor = service;
-            mapLoader.madeWith = token;
+            // mapboxToken is "" unless Mapbox is shown.
+            if (mapLoader.active && settings.service === mapLoader.madeFor && settings.mapboxToken === mapLoader.madeWithSecretToken)
+                return;
+            // Read before the old map goes, which may report a view as it
+            // does.
+            const old = window.mapView;
+            const hadFocus = old?.activeFocus ?? false;
+            const quiet = old !== null && QuietFocus.item === old;
+            const camera = window.appState.mapCamera;
+            const center = camera.openingCenter();
+            const zoom = camera.openingZoomLevel();
+            // Off first: the old map's plugin reads the made* properties.
+            // Off and on also makes Mapbox's map again for a new token,
+            // whose component is the same.
             mapLoader.active = false;
-            mapLoader.sourceComponent = service === MapSettings.Mapbox ? mapboxMap : openFreeMapMap;
+            mapLoader.madeFor = settings.service;
+            mapLoader.madeWithSecretToken = settings.mapboxToken;
+            mapLoader.madeWithDiskCache = settings.diskCache;
+            mapLoader.openingCenter = {
+                lat: center.lat,
+                lon: center.lon
+            };
+            mapLoader.openingZoom = zoom;
+            mapLoader.sourceComponent = settings.service === MapSettings.Mapbox ? mapboxMap : openFreeMapMap;
             mapLoader.active = true;
-            if (hadFocus)
+            // The focus as it was: quiet after a press, with its ring after
+            // a key.
+            if (hadFocus && quiet)
                 QuietFocus.give(window.mapView, Qt.OtherFocusReason);
+            else if (hadFocus)
+                window.mapView.forceActiveFocus(Qt.TabFocusReason);
         }
 
         Component.onCompleted: mapLoader.follow()
@@ -94,6 +129,9 @@ Basic.ApplicationWindow {
         Connections {
             target: window.appState.mapSettings
 
+            function onBasemapSettledChanged() {
+                Qt.callLater(mapLoader.follow);
+            }
             function onBasemapChanged() {
                 Qt.callLater(mapLoader.follow);
             }
@@ -103,14 +141,16 @@ Basic.ApplicationWindow {
         }
     }
 
-    // OpenFreeMap: keyless; its tiles in the ambient disk cache, whose size
-    // applies at the next start (decision 86).
+    // OpenFreeMap: keyless; its tiles in the disk cache, whose size applies
+    // at the next start (decision 86).
     Component {
         id: openFreeMapMap
 
         StationMap {
             appState: window.appState
             scaleBar: scaleBar
+            openingCenter: mapLoader.openingCenter
+            openingZoom: mapLoader.openingZoom
 
             plugin: Plugin {
                 name: "maplibre"
@@ -119,7 +159,13 @@ Basic.ApplicationWindow {
                 // string it would split on commas, which a URL may hold.
                 PluginParameter {
                     name: "maplibre.map.styles"
-                    value: Array.from(window.basemapStyles)
+                    value: Array.from(window.openFreeMapStyles)
+                }
+                // The cache from MapSettings.diskCache: in memory, the
+                // plugin ignores the directory and keeps nothing on disk.
+                PluginParameter {
+                    name: "maplibre.cache.memory"
+                    value: !mapLoader.madeWithDiskCache
                 }
                 PluginParameter {
                     name: "maplibre.cache.directory"
@@ -143,13 +189,16 @@ Basic.ApplicationWindow {
 
     // Mapbox, with the user's token: `mapbox://` URLs go to Mapbox's API
     // with it. Its tiles are kept in memory only, never on disk: Mapbox's
-    // terms let a device cache them 30 days at most (§5.1).
+    // terms let a device cache them 30 days at most (§5.1;
+    // MapSettings.diskCache is false for it).
     Component {
         id: mapboxMap
 
         StationMap {
             appState: window.appState
             scaleBar: scaleBar
+            openingCenter: mapLoader.openingCenter
+            openingZoom: mapLoader.openingZoom
 
             plugin: Plugin {
                 name: "maplibre"
@@ -160,15 +209,25 @@ Basic.ApplicationWindow {
                 }
                 PluginParameter {
                     name: "maplibre.api.key"
-                    value: window.appState.mapSettings.mapboxToken
+                    value: mapLoader.madeWithSecretToken
                 }
                 PluginParameter {
                     name: "maplibre.map.styles"
                     value: Array.from(window.mapboxStyles)
                 }
+                // The cache from MapSettings.diskCache: in memory, the
+                // plugin ignores the directory and keeps nothing on disk.
                 PluginParameter {
                     name: "maplibre.cache.memory"
-                    value: true
+                    value: !mapLoader.madeWithDiskCache
+                }
+                PluginParameter {
+                    name: "maplibre.cache.directory"
+                    value: window.appState.mapSettings.tileCacheDirectory
+                }
+                PluginParameter {
+                    name: "maplibre.cache.size"
+                    value: window.appState.mapSettings.tileCacheSize
                 }
                 PluginParameter {
                     name: "maplibre.client.name"

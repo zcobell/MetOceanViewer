@@ -233,6 +233,14 @@ DialogFrame {
                         mapPage.mapbox.load();
                 }
 
+                Connections {
+                    target: mapPage.mapbox
+
+                    function onSaved() {
+                        mapboxTokenField.clear();
+                    }
+                }
+
                 Setting {
                     label: qsTr("Basemap")
 
@@ -255,7 +263,7 @@ DialogFrame {
                     Button {
                         objectName: "useOpenFreeMapButton"
                         text: qsTr("Use OpenFreeMap")
-                        onClicked: dialog.appState.settingsPage.chooseBasemap(0)
+                        onClicked: dialog.appState.mapSettings.followTheme()
                     }
                 }
                 Setting {
@@ -319,10 +327,9 @@ DialogFrame {
                         objectName: "saveMapboxTokenButton"
                         text: qsTr("Save")
                         enabled: !mapPage.mapbox.busy && mapboxTokenField.text.length > 0
-                        onClicked: {
-                            if (mapPage.mapbox.save(mapboxTokenField.text))
-                                mapboxTokenField.clear();
-                        }
+                        // The field keeps the text until it is stored, so a
+                        // refused token can be corrected.
+                        onClicked: mapPage.mapbox.save(mapboxTokenField.text)
                     }
                     Button {
                         objectName: "removeMapboxTokenButton"

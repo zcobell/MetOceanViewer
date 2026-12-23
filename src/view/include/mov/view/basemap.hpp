@@ -36,24 +36,26 @@ struct BasemapServiceInfo {
   BasemapService service;
   /// The name the settings and messages use.
   std::string_view name;
-  /// The user's access token is required: without one the service cannot
-  /// be shown (resolve_basemap).
-  bool needs_token;
+  /// The user's access token for the service is required: without one the
+  /// service cannot be shown (resolve_basemap).
+  bool needs_access_token;
   /// Its tiles may be kept in the disk cache (`map/tileCacheMiB`, decision
   /// 86). Mapbox's terms allow a device cache of 30 days at most (Product
   /// Terms 2.8.1), which MapLibre's size-bounded cache does not enforce, so
   /// Mapbox's map keeps its tiles in memory for the session only (§5.1).
+  /// The map's plugin takes its cache parameters from this
+  /// (MapSettings::diskCache).
   bool disk_cache;
 };
 
 inline constexpr std::array basemap_service_table{
     BasemapServiceInfo{.service = BasemapService::openfreemap,
                        .name = "OpenFreeMap",
-                       .needs_token = false,
+                       .needs_access_token = false,
                        .disk_cache = true},
     BasemapServiceInfo{.service = BasemapService::mapbox,
                        .name = "Mapbox",
-                       .needs_token = true,
+                       .needs_access_token = true,
                        .disk_cache = false},
 };
 static_assert(core::indexed_by_enumerator(basemap_service_table,
@@ -87,12 +89,22 @@ struct AttributionLink {
   std::string_view url;
 };
 
+/// A logo a basemap's terms require beside its attribution.
+struct BasemapLogo {
+  /// An image's file name in the app's QML module (images/).
+  std::string_view file;
+  /// What it shows, for the accessibility tree.
+  std::string_view name;
+  friend constexpr bool operator==(const BasemapLogo&,
+                                   const BasemapLogo&) = default;
+};
+
 /// One row of the basemap table.
 struct BasemapInfo {
   Basemap basemap;
   BasemapService service;
-  /// The `map/basemap` setting's token.
-  std::string_view token;
+  /// The `map/basemap` setting's value for it.
+  std::string_view setting_value;
   /// The name a picker shows.
   std::string_view name;
   /// Its MapLibre style in the light theme.
@@ -102,9 +114,8 @@ struct BasemapInfo {
   std::string_view dark_style;
   /// What its terms and data licenses require on screen, in order.
   std::span<const AttributionLink> attribution;
-  /// The logo its terms require beside the attribution: an image's file
-  /// name in the app's QML module (images/), or none.
-  std::optional<std::string_view> logo;
+  /// The logo its terms require beside the attribution, or none.
+  std::optional<BasemapLogo> logo;
 };
 
 namespace detail {
@@ -135,7 +146,7 @@ inline constexpr std::array mapbox_attribution{
 inline constexpr std::array basemap_table{
     BasemapInfo{.basemap = Basemap::positron,
                 .service = BasemapService::openfreemap,
-                .token = "positron",
+                .setting_value = "positron",
                 .name = "Positron",
                 .light_style = "https://tiles.openfreemap.org/styles/positron",
                 .dark_style = "https://tiles.openfreemap.org/styles/positron",
@@ -143,7 +154,7 @@ inline constexpr std::array basemap_table{
                 .logo = std::nullopt},
     BasemapInfo{.basemap = Basemap::dark,
                 .service = BasemapService::openfreemap,
-                .token = "dark",
+                .setting_value = "dark",
                 .name = "Dark",
                 .light_style = "https://tiles.openfreemap.org/styles/dark",
                 .dark_style = "https://tiles.openfreemap.org/styles/dark",
@@ -151,7 +162,7 @@ inline constexpr std::array basemap_table{
                 .logo = std::nullopt},
     BasemapInfo{.basemap = Basemap::liberty,
                 .service = BasemapService::openfreemap,
-                .token = "liberty",
+                .setting_value = "liberty",
                 .name = "Liberty",
                 .light_style = "https://tiles.openfreemap.org/styles/liberty",
                 .dark_style = "https://tiles.openfreemap.org/styles/liberty",
@@ -159,12 +170,13 @@ inline constexpr std::array basemap_table{
                 .logo = std::nullopt},
     BasemapInfo{.basemap = Basemap::mapbox,
                 .service = BasemapService::mapbox,
-                .token = "mapbox",
+                .setting_value = "mapbox",
                 .name = "Mapbox",
                 .light_style = "mapbox://styles/mapbox/light-v10",
                 .dark_style = "mapbox://styles/mapbox/dark-v10",
                 .attribution = detail::mapbox_attribution,
-                .logo = "mapbox-logo.svg"},
+                .logo = BasemapLogo{.file = "mapbox-logo.svg",
+                                    .name = "Mapbox logo"}},
 };
 static_assert(core::indexed_by_enumerator(basemap_table,
                                           &BasemapInfo::basemap) and
@@ -229,22 +241,32 @@ struct ServiceStyles {
   return index;
 }
 
+/// What decides the basemap shown.
+struct BasemapInputs {
+  /// The user's choice (`map/basemap`), or none: follow the theme.
+  std::optional<Basemap> chosen;
+  /// The theme is dark.
+  bool dark = false;
+  /// The map has an access token it may use (§5.1), for a service that
+  /// needs one.
+  bool access_token_usable = false;
+};
+
 /// The basemap the map shows (decision 61): the user's choice when there is
-/// one (`map/basemap`), else the theme's, positron when light and dark when
-/// dark. A choice whose service needs a token is shown only with
-/// `token_ready`, the user's token checked (§5.1); without it the map
-/// shows the theme's basemap.
-[[nodiscard]] constexpr Basemap resolve_basemap(std::optional<Basemap> chosen,
-                                                bool dark,
-                                                bool token_ready) noexcept {
-  const Basemap theme = dark ? Basemap::dark : Basemap::positron;
-  if (not chosen) {
+/// one, else the theme's, positron when light and dark when dark. A choice
+/// whose service needs an access token is shown only while the map has one
+/// it may use; without it the map shows the theme's basemap.
+[[nodiscard]] constexpr Basemap resolve_basemap(
+    const BasemapInputs& inputs) noexcept {
+  const Basemap theme = inputs.dark ? Basemap::dark : Basemap::positron;
+  if (not inputs.chosen) {
     return theme;
   }
-  if (info(info(*chosen).service).needs_token and not token_ready) {
+  if (info(info(*inputs.chosen).service).needs_access_token and
+      not inputs.access_token_usable) {
     return theme;
   }
-  return *chosen;
+  return *inputs.chosen;
 }
 
 }  // namespace mov::view

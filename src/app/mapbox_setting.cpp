@@ -5,6 +5,8 @@
 
 #include <QPointer>
 #include <QString>
+#include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -14,6 +16,7 @@
 #include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/secret_words.hpp"
+#include "mov/app/timer.hpp"
 #include "mov/app/within.hpp"
 
 namespace mov::app {
@@ -26,7 +29,11 @@ namespace {
       return QStringLiteral("Enter a token first.");
     case MapboxTokenError::too_long:
       return QStringLiteral("That is not a token: it is too long.");
-    case MapboxTokenError::not_printable:
+    case MapboxTokenError::secret:
+      return QStringLiteral(
+          "That is a secret token (sk.), which must never leave your Mapbox "
+          "account. Use a public token: it starts with pk.");
+    case MapboxTokenError::bad_character:
       break;
   }
   return QStringLiteral(
@@ -43,17 +50,25 @@ template <class Error>
   return QStringLiteral("A token is kept in %1.").arg(secret_place(storage));
 }
 
-/// The state and message of a stored token Mapbox answered about.
+/// The state of a stored token Mapbox answered about.
 [[nodiscard]] MapboxSetting::State state_of(MapboxVerdict verdict) {
   switch (verdict) {
     case MapboxVerdict::accepted:
       return MapboxSetting::State::Accepted;
     case MapboxVerdict::rejected:
       return MapboxSetting::State::Rejected;
+    case MapboxVerdict::unreachable:
+      return MapboxSetting::State::Unreachable;
     case MapboxVerdict::unverified:
       break;
   }
   return MapboxSetting::State::Unverified;
+}
+
+/// The map may use a token with this verdict.
+[[nodiscard]] bool usable_with(MapboxVerdict verdict) {
+  return verdict == MapboxVerdict::accepted or
+         verdict == MapboxVerdict::unverified;
 }
 
 [[nodiscard]] QString checked(MapboxVerdict verdict, SecretStorage storage) {
@@ -64,22 +79,48 @@ template <class Error>
       return QStringLiteral(
           "Mapbox refused the stored token: it may have been deleted or "
           "restricted. Enter a new one, or choose another basemap.");
+    case MapboxVerdict::unreachable:
+      return kept_in(storage) +
+             QStringLiteral(
+                 " Mapbox cannot be reached, so the map shows OpenFreeMap "
+                 "and asks Mapbox again later.");
     case MapboxVerdict::unverified:
       break;
   }
   return kept_in(storage) +
-         QStringLiteral(" Mapbox could not be reached to check it.");
+         QStringLiteral(
+             " Mapbox's answer did not say whether it takes it; the map "
+             "tries it.");
+}
+
+[[nodiscard]] QString not_answered_yet() {
+  return QStringLiteral(
+      "The keychain has not answered; it may be waiting to be unlocked. Its "
+      "answer shows here when it comes.");
 }
 
 }  // namespace
 
 MapboxSetting::MapboxSetting(const SecretStore& store, MapboxTokenCheck& check,
                              TimerSource& timers, QObject* parent)
-    : QObject{parent}, store_{&store}, check_{&check}, timers_{&timers} {}
+    : QObject{parent},
+      store_{&store},
+      check_{&check},
+      timers_{&timers},
+      retry_{timers.make_timer([this] { stored_check(); })} {}
 
-MapboxSetting::~MapboxSetting() = default;
+// The checks under way would answer a gone object: none answers now.
+MapboxSetting::~MapboxSetting() { check_->cancel(); }
 
 std::uint64_t MapboxSetting::begin() {
+  // A keychain operation supersedes a check of the stored token, which is
+  // stopped.
+  ++checking_;
+  retry_->stop();
+  if (asking_) {
+    asking_ = false;
+    check_->cancel();
+  }
   busy_ = true;
   Q_EMIT changed();
   return ++operation_;
@@ -105,13 +146,11 @@ void MapboxSetting::settle_message(QString message) {
 }
 
 void MapboxSetting::not_answered(std::uint64_t operation) {
-  if (operation != operation_) {
-    return;
+  // The answer still applies when it comes, unless a later operation
+  // started: the keychain and this object then agree again.
+  if (operation == operation_ and busy_) {
+    settle_message(not_answered_yet());
   }
-  ++operation_;  // the late answer is dropped
-  settle_message(QStringLiteral(
-      "The keychain has not answered; it may be waiting to be unlocked. "
-      "Try again once it is."));
 }
 
 void MapboxSetting::load() {
@@ -129,47 +168,90 @@ void MapboxSetting::load() {
           not_answered(operation);
         }
       });
-  waits.answer.then(
-      this, [this, operation](const SecretStore::MapboxTokenRead& read) {
-        if (operation != operation_) {
-          return;
+  waits.answer
+      .then(this,
+            [this, operation](const SecretStore::MapboxTokenRead& read) {
+              if (operation != operation_) {
+                return;
+              }
+              if (not read) {
+                if (const auto* invalid =
+                        std::get_if<StoredSecretInvalid>(&read.error())) {
+                  settle(State::Unusable, std::nullopt,
+                         QStringLiteral("The token kept in %1 is not a valid "
+                                        "token; enter a new one.")
+                             .arg(secret_place(invalid->storage)));
+                  return;
+                }
+                settle(State::Failed, std::nullopt,
+                       QStringLiteral("The token could not be read. ") +
+                           why(read.error()));
+                return;
+              }
+              if (not read->value) {
+                stored_.reset();
+                settle(State::Absent, std::nullopt,
+                       QStringLiteral("No token is stored."));
+                return;
+              }
+              check_stored(*read->value, read->storage);
+            })
+      // The keychain cancelled the read (or this object is going: the
+      // guard drops it).
+      .onCanceled(this, [self = QPointer{this}, operation] {
+        if (self and operation == self->operation_) {
+          self->settle(State::Failed, std::nullopt,
+                       QStringLiteral("The token could not be read: the "
+                                      "keychain cancelled the read."));
         }
-        if (not read) {
-          if (const auto* invalid =
-                  std::get_if<StoredSecretInvalid>(&read.error())) {
-            settle(State::Unusable, std::nullopt,
-                   QStringLiteral("The token kept in %1 is not a valid "
-                                  "token; enter a new one.")
-                       .arg(secret_place(invalid->storage)));
-            return;
-          }
-          settle(State::Failed, std::nullopt,
-                 QStringLiteral("The token could not be read. ") +
-                     why(read.error()));
-          return;
-        }
-        if (not read->value) {
-          settle(State::Absent, std::nullopt,
-                 QStringLiteral("No token is stored."));
-          return;
-        }
-        check_stored(operation, *read->value, read->storage);
       });
 }
 
-void MapboxSetting::check_stored(std::uint64_t operation, MapboxToken token,
-                                 SecretStorage storage) {
-  check_->check(token, [self = QPointer{this}, operation, token,
-                        storage](MapboxVerdict verdict) mutable {
-    if (self.isNull() or operation != self->operation_) {
-      return;
+void MapboxSetting::check_stored(MapboxToken token, SecretStorage storage) {
+  stored_ = token;
+  storage_ = storage;
+  retry_wait_ = mapbox_retry_first;
+  // Decision 117: the map is made with it now, while Mapbox is asked.
+  settle(State::Checking, std::move(token),
+         kept_in(storage) + QStringLiteral(" Mapbox is being asked about it."));
+  stored_check();
+}
+
+void MapboxSetting::stored_check() {
+  if (not stored_) {
+    return;
+  }
+  const std::uint64_t checking = ++checking_;
+  asking_ = true;
+  check_->check(*stored_, [self = QPointer{this}, checking](
+                              MapboxVerdict verdict) {
+    if (self and checking == self->checking_) {
+      self->asking_ = false;
+      self->settle_verdict(verdict);
     }
-    self->settle(state_of(verdict),
-                 verdict == MapboxVerdict::rejected
-                     ? std::nullopt
-                     : std::optional{std::move(token)},
-                 checked(verdict, storage));
   });
+}
+
+void MapboxSetting::recheck() {
+  if (state_ == State::Unreachable and not busy_) {
+    retry_->stop();
+    stored_check();
+  }
+}
+
+void MapboxSetting::settle_verdict(MapboxVerdict verdict) {
+  if (not stored_) {
+    return;
+  }
+  if (verdict == MapboxVerdict::unreachable) {
+    retry_->start(retry_wait_);
+    retry_wait_ = std::min(retry_wait_ * 2, mapbox_retry_longest);
+  } else {
+    retry_->stop();
+    retry_wait_ = mapbox_retry_first;
+  }
+  settle(state_of(verdict), usable_with(verdict) ? stored_ : std::nullopt,
+         checked(verdict, storage_));
 }
 
 bool MapboxSetting::save(const QString& text) {
@@ -211,18 +293,31 @@ void MapboxSetting::store(std::uint64_t operation, MapboxToken token,
           not_answered(operation);
         }
       });
-  waits.answer.then(this, [this, operation, verdict, token = std::move(token)](
-                              const SecretStore::Write& written) {
-    if (operation != operation_) {
-      return;
-    }
-    if (not written) {
-      settle_message(QStringLiteral("The token was not saved. ") +
-                     why(written.error()));
-      return;
-    }
-    settle(state_of(verdict), token, checked(verdict, written->storage));
-  });
+  waits.answer
+      .then(this,
+            [this, operation, verdict,
+             token = std::move(token)](const SecretStore::Write& written) {
+              if (operation != operation_) {
+                return;
+              }
+              if (not written) {
+                settle_message(QStringLiteral("The token was not saved. ") +
+                               why(written.error()));
+                return;
+              }
+              stored_ = token;
+              storage_ = written->storage;
+              retry_wait_ = mapbox_retry_first;
+              settle_verdict(verdict);
+              Q_EMIT saved();
+            })
+      .onCanceled(this, [self = QPointer{this}, operation] {
+        if (self and operation == self->operation_) {
+          self->settle_message(
+              QStringLiteral("The token was not saved: the keychain "
+                             "cancelled the operation; try again."));
+        }
+      });
 }
 
 void MapboxSetting::remove() {
@@ -230,6 +325,12 @@ void MapboxSetting::remove() {
     return;
   }
   const std::uint64_t operation = begin();
+  // The map stops using the token now, whatever the keychain answers.
+  stored_.reset();
+  if (usable_) {
+    usable_.reset();
+    Q_EMIT usableChanged();
+  }
   Bounded<SecretStore::Remove> waits =
       bounded(store_->remove_mapbox_token().result, *timers_, *this,
               mapbox_setting_bound);
@@ -239,21 +340,30 @@ void MapboxSetting::remove() {
           not_answered(operation);
         }
       });
-  waits.answer.then(this, [this,
-                           operation](const SecretStore::Remove& removed) {
-    if (operation != operation_) {
-      return;
-    }
-    // The file goes even when the keychain refused: the map stops
-    // using the token either way.
-    if (not removed) {
-      settle(
-          State::Unknown, std::nullopt,
-          QStringLiteral("The token was not removed. ") + why(removed.error()));
-      return;
-    }
-    settle(State::Absent, std::nullopt, QStringLiteral("No token is stored."));
-  });
+  waits.answer
+      .then(this,
+            [this, operation](const SecretStore::Remove& removed) {
+              if (operation != operation_) {
+                return;
+              }
+              // The file goes even when the keychain refused.
+              if (not removed) {
+                settle(State::NotRemoved, std::nullopt,
+                       QStringLiteral("The token was not removed. ") +
+                           why(removed.error()));
+                return;
+              }
+              settle(State::Absent, std::nullopt,
+                     QStringLiteral("No token is stored."));
+            })
+      .onCanceled(this, [self = QPointer{this}, operation] {
+        if (self and operation == self->operation_) {
+          self->settle(State::NotRemoved, std::nullopt,
+                       QStringLiteral("The token was not removed: the "
+                                      "keychain cancelled the operation; try "
+                                      "again."));
+        }
+      });
 }
 
 }  // namespace mov::app

@@ -8,7 +8,6 @@
 #include <memory>
 
 #include "mov/app/clock.hpp"
-#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
@@ -40,10 +39,6 @@ struct AppServicesOptions {
   /// The secrets' keychain and fallback directory (docs/gui-design.md
   /// §4.12).
   SecretStoreOptions secrets;
-  /// Makes the Mapbox token check, once (§5.1): ui sets its MapboxProbe
-  /// for the user. Unset (both factories below leave it so):
-  /// OfflineMapboxTokenCheck, which asks nobody.
-  std::function<std::unique_ptr<MapboxTokenCheck>()> mapbox_check = {};
 
   /// The user's: settings.ini in QStandardPaths::AppConfigLocation,
   /// CatalogStore's default cache directory (stations/ in
@@ -120,10 +115,6 @@ class AppServices {
   /// The USGS key and the Mapbox token. CatalogStartup reads the key
   /// (load_usgs_key) for network().set_usgs_key (§4.5).
   [[nodiscard]] const SecretStore& secrets() const noexcept { return secrets_; }
-  /// Whether Mapbox takes the user's token (MapboxSetting).
-  [[nodiscard]] MapboxTokenCheck& mapbox_check() noexcept {
-    return *mapbox_check_;
-  }
   [[nodiscard]] providers::Network& network() noexcept { return network_; }
   [[nodiscard]] providers::CatalogStore& catalogs() noexcept {
     return catalogs_;
@@ -149,7 +140,6 @@ class AppServices {
   NetcdfQueue netcdf_;
   std::filesystem::path map_cache_dir_;
   SecretStore secrets_;
-  std::unique_ptr<MapboxTokenCheck> mapbox_check_;
   providers::Network network_;
   providers::CatalogStore catalogs_;
   providers::CoopsProvider coops_;

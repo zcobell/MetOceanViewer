@@ -458,10 +458,12 @@ AppServices  (owner; seen only by run_application)
   Clock + TimerSource, SettingsStore, SettingsWriter(SerialQueue), SecretStore,
   NetcdfQueue(SerialQueue), Network(QnamTransport), Coops/Usgs/NdbcProvider,
   CatalogStore, UpdateCheck
+MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
 AppState     (composition only: owns the view-models, holds no logic)
-  Appearance, StationLayers, MapCamera, Selection, MapPointer, MapMarks, Query, SelectionFetch,
-  Details, StationSearch, Favorites, Recents, NotificationListModel,
-  ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher, CatalogStartup
+  Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, MapPointer,
+  MapMarks, Query, SelectionFetch, Details, StationSearch, Favorites, Recents,
+  NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
+  CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
 
@@ -477,9 +479,11 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
   the application's one `exec()`.
 - **Destruction order:** first the engine, then `AppState` (the view-models), then
   `AppServices`, whose teardown is §3.4's list.
-- **The injection seam** is `CompositionRoot(AppServicesOptions)` (G5): the settings file,
-  the catalog cache directory and the transport factory, as `cli::qt::RunnerConfig` does for
-  the CLI. `AppServicesOptions::for_user()` is the application's (`settings.ini` in
+- **The injection seam** is `CompositionRoot(AppServicesOptions, MapboxCheckChoice)` (G5,
+  G7d): the settings file, the catalog cache directory and the transport factory, as
+  `cli::qt::RunnerConfig` does for the CLI, and how the Mapbox token is checked, which has
+  no default (`MapboxApi` for the application, `NoMapboxCheck` for the self-test and most
+  tests; §5.1). `AppServicesOptions::for_user()` is the application's (`settings.ini` in
   `QStandardPaths::AppConfigLocation`, `CatalogStore::default_cache_dir()`,
   `QnamTransport`). It reads no file: constructing a user-scope `QSettings` only to ask its
   file name would read the INI files; `in_directory(dir)` puts both
@@ -1365,13 +1369,18 @@ key and the Mapbox token. `AppServicesOptions::for_user()` gives it the platform
 (`SecretStoreOptions::for_user`); `in_directory()` gives it none
 (`SecretStoreOptions::files_only`) and a `secrets/` directory, so the render self-test and
 the tests never reach the user's keychain. The API is typed: `write_usgs_key` takes a
-`providers::ApiKey`, `write_mapbox_token` an `app::MapboxToken` (trimmed printable ASCII,
-at most 1,024 bytes), both validated before they reach the store; `read_usgs_key` and
+`providers::ApiKey`, `write_mapbox_token` an `app::MapboxToken` (trimmed, 1 to 1,024
+bytes of `[A-Za-z0-9._-]`, never a secret `sk.` token), both validated before they reach
+the store; `read_usgs_key` and
 `read_mapbox_token` give back the type, in a `StoredSecret<T>` (the value if any, where it
 is kept, and `plain_copy_left`), or `StoredSecretInvalid` when what is stored is not one
 (written by something else; it is not deleted). The untyped text (`detail::Secret`) and the
 keychain interface (`detail::Keychain`) are private to the store. The keychain write is the
-second place that calls `ApiKey::reveal()` (PD §8).
+second place that calls `ApiKey::reveal()` (PD §8). `MapboxToken::reveal()` has three
+callers: the keychain write, `ui::mapbox_check_url` (the token check's query) and
+`MapSettings::mapboxToken` (the map plugin's `maplibre.api.key`, only while Mapbox is
+shown). Tests capture Qt's messages over the token's paths (the check's answers, a Save, a
+start offline and online) and fail on any that holds it.
 
 Each operation returns at once a `SecretTask<T>`: its `QFuture` and a `SecretControl`.
 `stage()` says whether it waits behind another keychain job (`queued`, which the Settings
@@ -1555,60 +1564,83 @@ KWallet, and a keychain that prompts.
       ambient cache keeps tiles up to 2,047 MiB with no age limit, so the Mapbox map uses
       none of it.
     - The token is the user's (ToS: the end user is responsible for their API keys).
-  - **Provisional calls, owner to confirm (D112).**
-    - P1. Product Terms 1.13 says a Service Offering must not be combined with open-source
-      software in a way that would put it under that license. We read it as satisfied:
-      MetOceanViewer is GPL, but Mapbox's content and services do not become GPL by being
-      fetched with the user's token.
-    - P2. A "Licensed Application" must be "owned or controlled by Customer" (3.31). The
-      user controls their own installation, so for that user it is their Licensed
-      Application.
-    - P3. Station layers over a Mapbox map are allowed. Studio styles are for use on a
-      "Mapbox Map" (2.11), and 3.36 counts any map that includes Mapbox content as one.
-    - P4. The styles are `light-v10` and `dark-v10`, the v10 styles MapLibre Native's
-      Mapbox configuration lists. The v11 styles use features MapLibre may not render.
-      Neither style has been rendered here: no token was available.
-    - P5. The logo SVG comes from mapbox-gl-js v1.13.3 (BSD-3-Clause; the mark is a Mapbox
-      trademark, used as its attribution requires). It is shipped as
-      `src/ui/qml/images/mapbox-logo.svg`, and its license is in
-      `packaging/licenses/mapbox/`.
-    - P6. The tiles are kept in memory only, for the session (`maplibre.cache.memory`).
-      A session longer than 30 days could still hold a tile past the limit.
-    - P7. The token is checked with Mapbox at each start, with one request to the Styles API
-      (`ui::MapboxProbe`), and at each Save.
-    - P8. `ui::MapboxProbe` uses its own `QNetworkAccessManager`, in ui. The map's own
-      requests also bypass `providers::Network`. It could move to providers once the map's
-      traffic has a home there.
+  - **Provisional calls, owner to confirm:** G7d-1 to G7d-8 in the plan's §6 (D112): the
+    terms' readings (GPL, the Licensed Application, layers over the map), the v10 styles,
+    the logo's source, the memory-only cache, a check at each start, and the probe outside
+    `providers::Network`.
   - **As built.** `view::basemap_table` has one row per basemap, with its service, its light
     and dark styles, its attribution links and its logo. `view::basemap_service_table` says
     whether a service needs a token and may use the disk cache (D105: one table each).
     `Basemap::mapbox` has two styles and follows the theme by itself (D61). A Mapbox pick
     shows the theme's OpenFreeMap basemap until the token is usable
-    (`view::resolve_basemap`'s `token_ready`).
+    (`view::resolve_basemap`'s `access_token_usable`).
     - The token is `app::MapboxSetting` (Settings › Map). It is stored through `SecretStore`
       (§4.12), never in the settings file. Save asks Mapbox first
-      (`app::MapboxTokenCheck`): a token Mapbox refuses (401, 403) is not stored, while one
-      it could not be asked about is stored and tried. A stored token is read and checked
-      when a Mapbox pick needs it, once per pick, so a keychain that does not answer is not
-      asked again behind the user's back.
+      (`app::MapboxTokenCheck`): a token Mapbox refuses is not stored; one Mapbox could not
+      be reached for, or whose answer said neither, is stored. A stored token is read when
+      a Mapbox pick needs it, once per pick, so a keychain that does not answer is not
+      asked again behind the user's back; its late answer still applies.
+    - **A start with a stored token (D117).** The token is usable at once (`Checking`), so
+      the map is made with Mapbox while Mapbox is asked. Accepted, or unverified (an answer
+      that is neither, such as a 5xx or a 429), it stays. Refused, the map shows
+      OpenFreeMap with the refusal's toast. Not reached (no HTTP answer within the check's
+      15 s), the map shows OpenFreeMap, which has a disk cache, with a toast that says
+      Mapbox cannot be reached; the token is asked about again after 30 s, then after waits
+      that double up to 10 minutes, and at once when Qt's `QNetworkInformation` says the
+      network is back. The map switches to Mapbox when Mapbox answers. Trade-offs: an
+      offline start makes two maps (Mapbox's, then OpenFreeMap's), each start spends one
+      Styles API request on the user's account, and a revoked token draws Mapbox's empty
+      map until the check answers. `MapSettings::basemapSettled` holds the map back at the
+      start while a Mapbox pick's token is read (at most 2 s), so a start makes one map,
+      not OpenFreeMap's first.
+    - **The check** (`ui::MapboxProbe`): one GET of the light style from the Styles API,
+      with the token in the query, decided on the headers: 200 is accepted at once and the
+      body is not read; 401 or 403 is a refusal only when its body (read up to 4 KiB) is
+      Mapbox's JSON error (an object with a string `message`), since a filtering proxy's
+      403 says nothing of the token; any other status is unverified; no answer is
+      unreachable. It follows no redirect, retries nothing (a 429 is not sent again on the
+      user's account) and has one deadline for all of it. `cancel()`, called when a check
+      is superseded and when `MapboxSetting` goes, aborts it unanswered. It is outside
+      `providers::Network`; providers-design P1 records the exception.
+      `ui::CompositionRoot` owns it, chosen by its second argument (`MapboxApi` for the
+      application; `NoMapboxCheck`, which asks nobody and answers unverified, for the
+      self-test and the tests).
     - `app::MapSettings` gives QML the service, the map type, the attribution links, the
-      logo and the token, and `fallback` when the pick cannot be shown. While the token is
-      missing, refused or unreadable, a warning toast says so in plain words, with "Use
-      OpenFreeMap", which follows the theme again. Settings › Map shows the same choice.
+      logo and its accessible name, the token, `diskCache` and `fallback` when the pick
+      cannot be shown. While the token is missing, refused, unreadable, kept by a keychain
+      that refused to remove it, or Mapbox cannot be reached, a warning toast says which in
+      plain words, with "Use OpenFreeMap", which follows the theme again
+      (`MapSettings::followTheme`); a new reason replaces it, and a Save under way leaves it
+      up until the verdict. Settings › Map shows the same choice. The token field keeps
+      its text until the token is stored.
     - The plugin is set once per map, and a Mapbox map's parameters (`maplibre.api.provider:
-      "mapbox"`, `maplibre.api.key`, `maplibre.cache.memory`) differ from OpenFreeMap's. So
-      the map (`StationMap.qml`: an Item around the `MapView`, since MapLibre's attached
-      style finds its map only on a `MapView` or a `Map`) sits in a `Loader` in `Main.qml`,
-      which makes it again when the service or the token changes. The new map opens at
-      `MapCamera::openingCenter`/`openingZoomLevel`, the old map's last position, and its
-      `StationMapStyle` adds the station layers again.
+      "mapbox"`, `maplibre.api.key`) differ from OpenFreeMap's. So the map
+      (`StationMap.qml`: an Item around the `MapView`, since MapLibre's attached style finds
+      its map only on a `MapView` or a `Map`) sits in a `Loader` in `Main.qml`, which makes
+      it again when the service or the token changes. The cache parameters come from
+      `MapSettings::diskCache` (`view::BasemapServiceInfo::disk_cache`):
+      `maplibre.cache.memory` when false, so the plugin opens no database. `follow()` reads
+      the old map's camera (`MapCamera::openingCenter`/`openingZoomLevel`) and focus before
+      the old map goes, and the new map opens there (`StationMap`'s `openingCenter` and
+      `openingZoom`), with the focus as it was (quiet after a press, with its ring after a
+      key). A flight under way ends where the map was. The selection, the station and
+      project layers are bindings to app models, so they survive by construction.
+    - A style that fails to load and then loads (MapLibre retries it) keeps the station
+      layers: the overlay port patches the plugin, which otherwise applied the queued style
+      parameters to the failed style and none to the one that loaded
+      (`cmake/vcpkg-ports/maplibre-native-qt/portfile.cmake`, port-version 4). The
+      map-layers case "A basemap style that loads late still shows the stations" fails on
+      the unpatched plugin: the style draws, the stations do not.
     - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
       them, on the map.
     - Tests: `tests/view/test_basemap_constexpr.cpp`, `tests/app/test_mapbox_setting.cpp`,
       `tests/app/test_map_settings.cpp` and `tests/ui/test_mapbox_probe.cpp` (against a
-      local server). `tests/ui/test_map_layers.cpp` switches to Mapbox and back with local
-      styles and a token saved through `SecretStore`: the camera and the markers stay.
-      `tests/ui/test_mapbox_live.cpp` (label live) runs only with `MOV_MAPBOX_TOKEN`.
+      local server, one that never answers too). `tests/ui/test_map_layers.cpp` switches to
+      Mapbox and back with local styles: the camera, the markers, a project layer, the
+      selection label and the focus stay; it starts a Mapbox user online (one map, no
+      `maplibre.db`), offline (OpenFreeMap and the toast, then Mapbox when the server comes
+      up) and refused, and loads a style late. `tests/ui/test_mapbox_live.cpp` (label live)
+      runs only with `MOV_MAPBOX_TOKEN`.
 - **As built (G7a).** `view::basemap_table` (`basemap.hpp`) lists the three, and
   `view::resolve_basemap` picks one from `map/basemap` and the theme. `app::MapSettings`
   gives QML the style URLs (`styleUrls`), the basemap's map-type index (`mapTypeIndex`),
@@ -1646,7 +1678,9 @@ KWallet, and a keychain that prompts.
     running map's database are gone after Clear). The size on disk is not shown yet. It need not cover
     `sprites/`: a damaged sprite is written again and older renderings are deleted
     (§5.5).
-- **Offline**, the basemap shows its background color, and nothing else changes.
+- **Offline**, an OpenFreeMap map shows the tiles its disk cache holds, and its
+  background color elsewhere; the stations draw as ever. A Mapbox pick shows OpenFreeMap
+  while Mapbox cannot be reached (D117): Mapbox's map keeps no disk cache.
 - **A theme or basemap switch reloads the style.** That re-parses every GeoJSON source in one
   sync (§2.1), so the station layers are not "set once per launch". G7a measures the stall
   of a theme switch with every layer installed.
@@ -3243,13 +3277,10 @@ Follow-ups from G12's review, no decision needed:
 
 Follow-ups from G7c's review, no decision needed:
 
-13. **Map behavior in `Main.qml`.** The keys, the flight, the view reports and the scale
-    measure (`mapKey`, `panBy`, `zoomBy`, `flyTo`, `resetView`, `reportView`,
-    `measureScale`) are inline functions of a 400-line `Main.qml`, testable only through
-    the whole window on MapLibre. Extract `StationMap.qml`, owning the `MapView`, its keys,
-    the flight and the reports.
-14. **The scale's measuring contract spans two files.** `ScaleBar.qml` publishes its room
-    and row; `Main.qml` measures there. Item 13's `StationMap.qml` would hold both ends.
+13. **Map behavior in `Main.qml`.** Done (G7d): `StationMap.qml` owns the `MapView`, its
+    keys, the flight and the reports.
+14. **The scale's measuring contract spans two files.** Partly done (G7d): `StationMap`
+    measures, but `Main.qml` still passes it the `scaleBar`, whose room and row it reads.
 
 From G11, for the owner (each built the smallest way; replaceable):
 

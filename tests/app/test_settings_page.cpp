@@ -32,6 +32,7 @@
 #include "mov/app/settings_page.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/test/fake_mapbox_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -55,12 +56,13 @@ struct Rig {
   mov::app::SettingsStore settings;
   mov::app::Appearance appearance{settings};
   mov::test::ManualTime time{mov::test::app::mid_november()};
-  mov::app::OfflineMapboxTokenCheck check;
+  mov::test::FakeMapboxCheck check;
   mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   mov::app::MapboxSetting mapbox{secrets, check, time};
   mov::app::NotificationListModel toasts{time};
-  mov::app::MapSettings map{settings, appearance, mapbox, toasts, dir / "map"};
+  mov::app::MapSettings map{settings,  appearance, mapbox,
+                            toasts,    time,       dir / "map"};
   mov::test::FakeTileCacheClearer clearer;
   SettingsPage page{settings, map, zones, clearer};
 

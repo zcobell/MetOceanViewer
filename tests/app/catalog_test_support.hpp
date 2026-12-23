@@ -43,6 +43,7 @@
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/catalogs.hpp"
+#include "mov/test/fake_mapbox_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/manual_time.hpp"
@@ -225,7 +226,7 @@ struct AppStateRig {
   mov::providers::UpdateCheck update_check{*fake.network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
-  mov::app::OfflineMapboxTokenCheck mapbox_check;
+  mov::test::FakeMapboxCheck mapbox_check;
   const std::filesystem::path map_cache_dir = dir / "map";
   const mov::app::SettingsReport report{};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};

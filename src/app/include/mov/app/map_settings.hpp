@@ -8,10 +8,14 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QtCore/QtTypes>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <optional>
 
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/timer.hpp"
 #include "mov/app/toast.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/settings.hpp"
@@ -24,7 +28,6 @@ namespace mov::app {
     const std::filesystem::path& cache_dir);
 
 class Appearance;
-class MapboxSetting;
 class NotificationListModel;
 class SettingsStore;
 
@@ -43,13 +46,15 @@ class SettingsStore;
 ///   type each) and shows the map type `mapTypeIndex`. A change of
 ///   `service`, or of `mapboxToken` while it is Mapbox, makes the map
 ///   again: the plugin's parameters are fixed when the map is made.
-/// - A Mapbox pick makes the token load (MapboxSetting::load). Once it is
-///   known that the token cannot be used (none, refused, unreadable), a
-///   warning toast says so, with "Use OpenFreeMap"; it is taken back when
-///   that is no longer so.
+/// - A Mapbox pick makes the token load (MapboxSetting::load); the map is
+///   made with a stored token at once, while Mapbox is asked (decision
+///   117). Once it is known that the token cannot be used (none, refused,
+///   unreadable, Mapbox unreachable), a warning toast says why, with "Use
+///   OpenFreeMap"; it is replaced when the reason changes and taken back
+///   when there is none.
 /// - The tile cache's directory and size are read once, here: the plugin
 ///   takes them when the map is made, so a new size applies at the next
-///   start (decision 86). Mapbox's map keeps no disk cache.
+///   start (decision 86). Mapbox's map keeps no disk cache (diskCache).
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type
 /// `MapSettings`. Not final: QML's registration derives from it.
@@ -70,6 +75,14 @@ class MapSettings : public ToastSource {
   /// app's QML module ("images/..."), or "" for none.
   Q_PROPERTY(
       QString attributionLogo READ attributionLogo NOTIFY basemapChanged FINAL)
+  /// What the logo shows, for the accessibility tree; "" for none.
+  Q_PROPERTY(QString attributionLogoName READ attributionLogoName NOTIFY
+                 basemapChanged FINAL)
+  /// The basemap is known, so the map may be made. False only from the
+  /// start, while the token of a Mapbox pick is being read, for at most
+  /// map_token_wait: a start makes one map, not OpenFreeMap's first.
+  Q_PROPERTY(bool basemapSettled READ basemapSettled NOTIFY
+                 basemapSettledChanged FINAL)
   /// The user's basemap cannot be shown (a Mapbox pick without a usable
   /// token): the theme's is shown instead.
   Q_PROPERTY(bool fallback READ fallback NOTIFY fallbackChanged FINAL)
@@ -77,6 +90,11 @@ class MapSettings : public ToastSource {
   /// is shown, else "".
   Q_PROPERTY(
       QString mapboxToken READ mapboxToken NOTIFY mapboxTokenChanged FINAL)
+  /// The shown service's tiles may be kept on disk
+  /// (view::BasemapServiceInfo::disk_cache): the map is made with the
+  /// cache directory and size below; otherwise with
+  /// `maplibre.cache.memory`.
+  Q_PROPERTY(bool diskCache READ diskCache NOTIFY basemapChanged FINAL)
   /// The plugin's `maplibre.cache.directory`.
   Q_PROPERTY(QString tileCacheDirectory READ tileCacheDirectory CONSTANT FINAL)
   /// The plugin's `maplibre.cache.size`: bytes, as decimal text
@@ -100,12 +118,16 @@ class MapSettings : public ToastSource {
   /// The fallback toast's action: choose the theme's basemap.
   static constexpr ActionId use_openfreemap_action{1};
 
+  /// The longest the map waits at the start for a Mapbox pick's token to
+  /// be read before it is made with OpenFreeMap (basemapSettled).
+  static constexpr std::chrono::milliseconds map_token_wait{2'000};
+
   /// `cache_dir` holds the tile cache (maplibre/) and the sprites
-  /// (sprites/); neither is created here. Every reference must outlive
-  /// this object; on their thread.
+  /// (sprites/); neither is created here. `timers` bounds the start's
+  /// wait. Every reference must outlive this object; on their thread.
   MapSettings(SettingsStore& settings, const Appearance& appearance,
               MapboxSetting& mapbox, NotificationListModel& toasts,
-              const std::filesystem::path& cache_dir,
+              TimerSource& timers, const std::filesystem::path& cache_dir,
               QObject* parent = nullptr);
   MapSettings(const MapSettings&) = delete;
   MapSettings& operator=(const MapSettings&) = delete;
@@ -121,16 +143,24 @@ class MapSettings : public ToastSource {
   /// choose() for QML: row `index` of basemapNames, or the theme's for -1.
   /// Any other index is ignored.
   Q_INVOKABLE void chooseIndex(int index);
+  /// choose(none): the basemap follows the theme.
+  Q_INVOKABLE void followTheme();
 
-  /// `service`'s styles (view::service_styles), one map type each.
+  /// `service`'s styles (view::service_styles), one map type each. The
+  /// Mapbox plugin appends Mapbox's own default styles to its
+  /// supportedMapTypes after ours, so ours keep their indices
+  /// (mapTypeIndex), but the plugin's list is longer than this one.
   Q_INVOKABLE static QStringList styleUrls(Service service);
   [[nodiscard]] Service service() const noexcept;
   [[nodiscard]] int mapTypeIndex() const noexcept;
   [[nodiscard]] QString attribution() const;
   [[nodiscard]] QVariantList attributionLinks() const;
   [[nodiscard]] QString attributionLogo() const;
+  [[nodiscard]] QString attributionLogoName() const;
+  [[nodiscard]] bool basemapSettled() const noexcept { return settled_; }
   [[nodiscard]] bool fallback() const noexcept;
   [[nodiscard]] QString mapboxToken() const;
+  [[nodiscard]] bool diskCache() const noexcept;
   [[nodiscard]] QString tileCacheDirectory() const { return tile_cache_dir_; }
   [[nodiscard]] QString tileCacheSize() const { return tile_cache_size_; }
   [[nodiscard]] QString spriteDirectory() const { return sprite_dir_; }
@@ -145,6 +175,7 @@ class MapSettings : public ToastSource {
   void choiceChanged();
   void mapboxTokenChanged();
   void fallbackChanged();
+  void basemapSettledChanged();
 
  private:
   /// Resolves the basemap again from the store, the theme and the token.
@@ -153,8 +184,10 @@ class MapSettings : public ToastSource {
   [[nodiscard]] bool needs_token() const noexcept;
   /// Reads the token, when the user's pick needs one not yet read.
   void load_token();
-  /// Posts or takes back the fallback toast.
+  /// Posts or takes back the fallback toast; settles the start's wait.
   void follow_token();
+  /// The start's wait is over (basemapSettled).
+  void settle_basemap();
 
   SettingsStore* settings_;
   const Appearance* appearance_;
@@ -171,7 +204,11 @@ class MapSettings : public ToastSource {
   /// The fallback toast's request: counted, so a toast taken back is not
   /// acted on.
   std::uint64_t generation_ = 0;
-  bool warned_ = false;
+  /// The token's state the fallback toast is up for, or none.
+  std::optional<MapboxSetting::State> warned_;
+  bool settled_ = true;
+  /// Bounds the start's wait.
+  std::unique_ptr<Timer> settle_timer_;
 };
 
 }  // namespace mov::app

@@ -475,7 +475,7 @@ open. Do not guess; ask before proceeding past the phase that needs them.
    absent). Unsigned artifacts do not block Phase 2.
 2. **Linux. Decided: ship an AppImage** (linuxdeploy + Qt plugin).
 3. **Default basemap. Decided: OpenFreeMap** (keyless OSM vector styles). Mapbox
-   (user token) and Esri raster remain selectable in Settings.
+   (user token) remains selectable in Settings; Esri was dropped (decision 111).
 4. **v4 hotfixes.** Should bugs 1–3 in §1.2 be patched on the legacy v4 code for
    current users before v5 lands? **Decided: no v4 changes at all**, including the
    USGS endpoint shutdown on 2027-02-22. v4 is frozen.
@@ -958,6 +958,37 @@ style A). The mockups are not in the repository.
 112. **Provisional calls (decided 2026-12-21).** When a package meets a question only the
      owner can answer while the owner is away, the main session picks the most conservative
      option, records it here marked "provisional, owner to confirm", and continues.
+117. **A Mapbox start uses the stored token at once (decided 2026-12-22, G7d).** With a
+     stored token, the Mapbox map is made at once and the token is checked with Mapbox
+     meanwhile. If Mapbox cannot be reached (no HTTP answer), the map shows OpenFreeMap,
+     whose tiles are cached on disk, with a toast, and asks Mapbox again later (a backoff
+     from 30 s to 10 minutes, and when the network comes back), switching back when it
+     answers. A genuine refusal (Mapbox's own 401 or 403) falls back to OpenFreeMap with
+     its toast. Trade-offs in docs/gui-design.md §5.1.
+     - G7d's provisional calls, owner to confirm (decision 112):
+       - G7d-1. Product Terms 1.13 (no combining a Service Offering with open-source
+         software so that it falls under that license) is read as satisfied: Mapbox's
+         content and services do not become GPL by being fetched with the user's token.
+       - G7d-2. A "Licensed Application" must be "owned or controlled by Customer"
+         (3.31). The user controls their own installation, so for that user it is their
+         Licensed Application.
+       - G7d-3. Station layers over a Mapbox map are allowed: Studio styles are for use on
+         a "Mapbox Map" (2.11), and 3.36 counts any map that includes Mapbox content as
+         one.
+       - G7d-4. The styles are `light-v10` and `dark-v10`, the v10 styles MapLibre
+         Native's Mapbox configuration lists; v11 uses features MapLibre may not render.
+         Neither has been rendered here: no token was available.
+       - G7d-5. The logo SVG comes from mapbox-gl-js v1.13.3 (BSD-3-Clause; the mark is a
+         Mapbox trademark, used as its attribution requires), shipped as
+         `src/ui/qml/images/mapbox-logo.svg`, its license in `packaging/licenses/mapbox/`.
+       - G7d-6. Mapbox's tiles are kept in memory only, for the session
+         (`maplibre.cache.memory`); a session longer than 30 days could still hold a tile
+         past the terms' limit.
+       - G7d-7. The token is checked with Mapbox at each start (in parallel, decision 117)
+         and at each Save: one Styles API request on the user's account each time.
+       - G7d-8. `ui::MapboxProbe` uses its own `QNetworkAccessManager`, in ui, outside
+         `providers::Network` (the exception is recorded in docs/providers-design.md
+         §2.1), as the map's own requests are.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

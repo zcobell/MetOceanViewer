@@ -190,8 +190,16 @@ TEST_CASE("Settings › Map keeps the Mapbox token and offers the way back",
   CHECK(message->property("text").toString() ==
         QStringLiteral("No token is stored."));
 
-  // A token saved: through the SecretStore (here its file), never shown.
+  // A secret token is refused, and stays in the field to be corrected.
   QQuickItem* const field = item_named(rig.harness, "mapboxTokenField");
+  REQUIRE(field->setProperty("text", QStringLiteral("sk.ui-test")));
+  REQUIRE(QMetaObject::invokeMethod(
+      item_named(rig.harness, "saveMapboxTokenButton"), "click"));
+  CHECK(field->property("text").toString() == QStringLiteral("sk.ui-test"));
+  CHECK(message->property("text").toString().startsWith(
+      QStringLiteral("That is a secret token (sk.)")));
+
+  // A token saved: through the SecretStore (here its file), never shown.
   REQUIRE(field->setProperty("text", QStringLiteral("pk.ui-test")));
   REQUIRE(QMetaObject::invokeMethod(
       item_named(rig.harness, "saveMapboxTokenButton"), "click"));

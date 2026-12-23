@@ -33,6 +33,7 @@
 #include "mov/providers/network.hpp"
 #include "mov/providers/qnam_transport.hpp"
 #include "mov/providers/update_check.hpp"
+#include "mov/test/fake_mapbox_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/quick_harness.hpp"
@@ -76,7 +77,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   mov::providers::UpdateCheck update_check{network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
-  mov::app::OfflineMapboxTokenCheck mapbox_check;
+  mov::test::FakeMapboxCheck mapbox_check;
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
   mov::app::NetcdfQueue netcdf;

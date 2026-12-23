@@ -84,7 +84,6 @@ Row {
         sourceSize.height: Tokens.iconSize
         fillMode: Image.PreserveAspectFit
         Accessible.role: Accessible.Graphic
-        // The only logo in the basemap table (view::basemap_table) is Mapbox's.
-        Accessible.name: qsTr("Mapbox logo")
+        Accessible.name: root.mapSettings.attributionLogoName
     }
 }

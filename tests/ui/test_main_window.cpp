@@ -165,7 +165,8 @@ TEST_CASE("The main window renders its map with MapLibre") {
 
   const mov::test::ScratchDir dir;
   mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -173,7 +174,7 @@ TEST_CASE("The main window renders its map with MapLibre") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   QQuickWindow& window = load_main_window(
-      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   // One main window per root.
   const auto again = root.load_main_window();
   REQUIRE_FALSE(again.has_value());
@@ -223,7 +224,7 @@ TEST_CASE("The catalogs start after the main window's first frame",
     *log = transport->log();
     return transport;
   };
-  mov::ui::CompositionRoot root{std::move(options)};
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
   REQUIRE(*log != nullptr);
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
@@ -232,7 +233,7 @@ TEST_CASE("The catalogs start after the main window's first frame",
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const auto loaded = root.load_main_window(
-      {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   REQUIRE(loaded.has_value());
   QQuickWindow& window = **loaded;
   root.start_catalogs_when_shown(window);
@@ -263,7 +264,8 @@ TEST_CASE("The main window's tokens follow the user's theme") {
 
   const mov::test::ScratchDir dir;
   mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -271,7 +273,7 @@ TEST_CASE("The main window's tokens follow the user's theme") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const QQuickWindow* const window = &load_main_window(
-      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   auto* const tokens = root.engine().singletonInstance<QObject*>(
       "MetOceanViewer.Design", "Tokens");
   REQUIRE(tokens != nullptr);
@@ -301,7 +303,8 @@ TEST_CASE("Every text in the main window is plain text") {
 
   const mov::test::ScratchDir dir;
   mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -309,7 +312,7 @@ TEST_CASE("Every text in the main window is plain text") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const QQuickWindow* const window = &load_main_window(
-      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   wait_for_map(*window);
   const QStringList offenders =
       mov::test::non_plain_text_items(*window, *window);
@@ -379,7 +382,8 @@ TEST_CASE("Settings' Clear empties the running map's tile cache",
 
   const mov::test::ScratchDir dir;
   mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -387,7 +391,7 @@ TEST_CASE("Settings' Clear empties the running map's tile cache",
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const QQuickWindow* const window = &load_main_window(
-      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   wait_for_map(*window);
 
   mov::app::SettingsPage& page = *root.state().settingsPage();
@@ -438,7 +442,7 @@ TEST_CASE("Screenshots of the main window with the default basemap",
               .what = mov::fetch::TransportErrc::host_not_found};
         });
   };
-  mov::ui::CompositionRoot root{std::move(options)};
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   QQuickWindow& window = load_main_window(root);
   root.start_catalogs_when_shown(window);
@@ -550,7 +554,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
               .what = mov::fetch::TransportErrc::host_not_found};
         });
   };
-  mov::ui::CompositionRoot root{std::move(options)};
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   QQuickWindow& window = load_main_window(root);
   root.start_catalogs_when_shown(window);
@@ -644,7 +648,7 @@ TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
               .what = mov::fetch::TransportErrc::host_not_found};
         });
   };
-  mov::ui::CompositionRoot root{std::move(options)};
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   QQuickWindow& window = load_main_window(root);
   wait_for_map(window);

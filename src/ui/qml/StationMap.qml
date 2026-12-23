@@ -12,8 +12,9 @@ import MetOceanViewer.Design
 // The map and the stations over it (docs/gui-design.md §5.1, §5.5, §5.6),
 // made with the `plugin` of a basemap service (Main.qml): a map's plugin is
 // set once, so a switch of service makes the map again. It opens where the
-// last one was (MapCamera's openingCenter), and its StationMapStyle adds
-// the station layers again.
+// last one was (`openingCenter`, read by Main.qml from MapCamera), and its
+// StationMapStyle adds the station layers again. A flight under way when
+// the map is made again ends where the map was.
 //
 // An Item around the MapView, as MapView is one around its Map: MapLibre's
 // attached style finds its map only on an item whose class is MapView's or
@@ -27,6 +28,10 @@ Item {
     required property ScaleBar scaleBar
     // The map's plugin, read once, when the map is made.
     required property Plugin plugin
+    // Where the map opens ({lat, lon} and a zoom level), read once, when
+    // the map is made.
+    required property var openingCenter
+    required property real openingZoom
     // The map (QtLocation's Map): MapView's.
     property alias map: view.map
 
@@ -91,13 +96,9 @@ Item {
         map.plugin: mapView.plugin
         // Where the last map was (a switch to or from Mapbox makes the map
         // again, §5.1), at first where it last settled (state/camera), at
-        // first the home view: the US Gulf and Atlantic coasts. Read once,
-        // when the map is made.
-        map.center: {
-            const at = mapView.appState.mapCamera.openingCenter();
-            return QtPositioning.coordinate(at.lat, at.lon);
-        }
-        map.zoomLevel: mapView.appState.mapCamera.openingZoomLevel()
+        // first the home view: the US Gulf and Atlantic coasts.
+        map.center: QtPositioning.coordinate(mapView.openingCenter.lat, mapView.openingCenter.lon)
+        map.zoomLevel: mapView.openingZoom
 
         MapLibre.style: StationMapStyle {
             objectName: "stationMapStyle" // found by the bench
