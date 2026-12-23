@@ -11,8 +11,8 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -21,6 +21,7 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/column_grid.hpp"
 #include "mov/view/min_max_index.hpp"
 
@@ -92,8 +93,10 @@ TEST_CASE("MinMaxIndex keeps the first of equal extremes",
   // All equal: the first index is both extremes, in every window.
   check_every_window(std::vector<double>(100, 2.5));
   // Increasing and decreasing: the ends are the extremes.
-  std::vector<double> up(100);
-  std::iota(up.begin(), up.end(), 0.0);
+  // (std::ranges::iota is below the library floor.)
+  const std::vector<double> up = core::to_vector(
+      std::views::iota(0, 100) |
+      std::views::transform([](int i) { return static_cast<double>(i); }));
   check_every_window(up);
   const std::vector<double> down(up.rbegin(), up.rend());
   check_every_window(down);
