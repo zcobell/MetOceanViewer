@@ -30,6 +30,8 @@ mov_add_module(
         station_payload.cpp
         time_steps.cpp
         usgs_series_menu.cpp
+        value_axis.cpp
         view_scale.cpp
+        viewport.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch
 )
