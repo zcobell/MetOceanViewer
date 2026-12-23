@@ -2,8 +2,8 @@
 
 Status: **revision 3** (2026-12-23). C1, C3, C4, C7, C9 and C11 are built and merged on
 `phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
-D121) and D123. Calls that only the owner can make carry a provisional answer (D112) and are
-marked "provisional" with their question (§11.2).
+D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
+What only a measurement can still answer is in §11.2.
 
 **Reading order.** §0 (overview, then the decisions) → §3 (layers and the renderer boundary)
 → §5 (pipeline) → §6 (app objects) → §7 (UI) → §9 (work packages). §2 (facts), §4 (threads),
@@ -24,7 +24,7 @@ Inputs:
 |---|---|---|
 | `D#` | owner decision | plan §6 |
 | `K#` | this page's own decision | §0.3 |
-| `Q#` | question for the owner, with its provisional answer | §11 |
+| `Q#` | question to the owner, with the decision | §11.1 |
 | `C#`, `C-P`, `C-R` | Phase 5 work package; the conditional pool decimation; the conditional renderer swap | §9 |
 | `P#` | what C1 measured about Qt Graphs | §2.4 |
 | `S#`, `G#`, `GH1` | Phase 4 decisions, work packages, the chart hardware check | GD §0.2, §9 |
@@ -71,10 +71,9 @@ component, overlays, dialogs and the painter.
 | 58 | The expanded chart is an in-window expansion of the Details chart | §7.2 |
 | 59, 88 | Compare up to 6 stations in slots A–F with fixed colors. One query serves the set; each station fetches, cancels and retries alone. Series share an axis only when quantity, unit and datum match; otherwise they stack on one time axis, never on dual y-axes. Overlay and Stacked views. Shift-click adds a station; a plain click shows a candidate row and keeps the set. Selection and Details stay single-station. No set-wide datum switch | §6.3, §7.3 |
 | 60, 70 | Tide predictions are a series on each gauge, drawn as the predicted series; gauge-less prediction stations chart like any station | §5.6, §7.1 |
-| 67 | Qt Graphs draws the lines from our M4-decimated data, refilled with `replace()`. Our overlays draw the date ticks in the display zone, the grid, the crosshair and readout, cursor-anchored zoom and pan, and the overview brush. The fallback replaces only the line renderer. D67 also gave Qt Graphs the value axis; K12 moves it to an overlay (provisional, Q4) | §3.2, §5, §7 |
-| 68 | PDF export is vector, painted from the same chart model; PNG renders the chart (K13 paints it from the same picture, provisional, Q22) | §6.4 |
+| 67 | Qt Graphs draws the lines from our M4-decimated data, refilled with `replace()`. Our overlays draw the date ticks in the display zone, the grid, the crosshair and readout, cursor-anchored zoom and pan, and the overview brush. The fallback replaces only the line renderer. D67 also gave Qt Graphs the value axis; K12 moves it to an overlay (Q4) | §3.2, §5, §7 |
+| 68 | PDF export is vector, painted from the same chart model; PNG renders the chart (K13 paints it from the same picture, Q22) | §6.4 |
 | 69 | GH1 verdict rule: p95 > 36.7 ms at 60/120 Hz on an integrated GPU, with outages | §2.3 |
-| 112 | Provisional calls while the owner is away | §11 |
 | 27, 34, 14, 15 | CSV long format; daily values; station netCDF (CF DSG); IMEDS at fixed precision: the io writers as built | §6.4 |
 | 52 | No automatic datum shift; compare members keep their own datum | §6.3, §6.4 |
 | 56, 96, 97 | Palette slots; contrast fixes move OKLab lightness only as far as the test needs; a control's boundary meets 3:1 | §7.5 |
@@ -85,6 +84,7 @@ component, overlays, dialogs and the painter.
 | 120 | Units and zone are one setting (`DisplaySetting`), edited from the units line and in Settings. There is no Query tab | §6.2, §7.1 |
 | 121 | A range may run past now when the CO-OPS parameter includes predictions | §7.1 |
 | 123 | Qt Graphs stays: its size in the packages (about 16.5 MB of libraries on Linux, plus QML) is acceptable. C-R is only the fallback if GH1 fails | §2.5, §3.3 |
+| 124 | This page's open questions are decided as recommended (2026-12-23) | §11.1 |
 | 107, 110 | Qt's FileDialog; a slow action shows a progress toast after about a second | §6.4, §7.4 |
 
 ### 0.3 This page's decisions
@@ -92,7 +92,7 @@ component, overlays, dialogs and the painter.
 | # | Topic | Decision |
 |---|---|---|
 | K1 | Drawing index | `view::PlotSeries` holds a series' value samples packed into contiguous arrays (times, doubles), its runs and a min/max index: blocks of 16, nodes `{min, max, imin, imax}`, ties going to the earlier sample. A column's first and last points are its end samples. Phase 5 builds no `Bucket` pyramid; Phase 6's statistics use `core::summarize` on the pool (§5.1). |
-| K2 | Gaps | A line breaks at a Missing or Dry sample, and at a step longer than 3 × the step around it (the larger of the medians of the 8 steps on each side, each the lower middle of an even count). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that the narrowest gaps are joined. A one-sample polyline is a marker (§5.2). Provisional (Q2). |
+| K2 | Gaps | A line breaks at a Missing or Dry sample, and at a step longer than 3 × the step around it (the larger of the medians of the 8 steps on each side, each the lower middle of an even count). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that the narrowest gaps are joined. A one-sample polyline is a marker (§5.2). Decided (Q2). |
 | K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: Qt Graphs does not build its shape asynchronously, so a refill shows in the next frame, with the overlays (P5). **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
@@ -102,17 +102,17 @@ component, overlays, dialogs and the painter.
 | K9 | Files | `app::Export` makes every file, data and image alike, by an atomic write (`io::write_file_atomic`). `ui` hands it bytes or a byte producer, never a path it writes itself (§6.4). |
 | K10 | Testable QML | The `qt`-label harness tests use the real `LineLayer`: Qt Graphs loads and draws its lines on Qt Quick's software renderer (P8). There is no stub. If macOS or Windows fails there, the chart cases move to the `gui` label on that OS (§8). |
 | K11 | Measures | In compare, the measure (Observed, Predicted, Residual) is a display choice over each member's displayed series, so changing it fetches nothing. `view::Measure` is a closed enum; Phase 6 turns it into a variant (§6.3). |
-| K12 | Value labels | Our `NumberLabel` overlay draws the value labels from the start, with both Qt Graphs axes hidden, so the plot area is exactly the margins we set (P3). Stacked panes share one label gutter as wide as the widest label (§7.1). Provisional (Q4). |
-| K13 | Images | PNG and PDF are painted by `ui::ChartPainter` from one `ChartPicture`, a pure function computed on the pool. There is no `grabToImage`, no pixel-ratio change and no wait for a render (§6.4). Provisional (Q22). |
+| K12 | Value labels | Our `NumberLabel` overlay draws the value labels from the start, with both Qt Graphs axes hidden, so the plot area is exactly the margins we set (P3). Stacked panes share one label gutter as wide as the widest label (§7.1). Decided (Q4). |
+| K13 | Images | PNG and PDF are painted by `ui::ChartPainter` from one `ChartPicture`, a pure function computed on the pool. There is no `grabToImage`, no pixel-ratio change and no wait for a render (§6.4). Decided (Q22). |
 | K14 | Column grid | Column edges sit at absolute multiples of `q = ceil(span / n)` ms, so a pan at a fixed zoom keeps every column's summary (no shimmer). `ColumnGrid::make` is total (§5.3). |
 | K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`. `view::plan_export` checks a request against the content's metadata in a pinned order and returns an `ExportPlan`, which only it can make. `app::Export` accepts only a plan (§6.4). |
 | K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task (pool; station netCDF on the queue). Export owns its stop flag; every task finishes with a value (a cancel is the `Cancelled` error value). The lock is released in the one continuation. Export's destructor raises the stop (§4, §6.4). |
-| K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (provisional, Q29), and station netCDF refuses mixed datums for one quantity (provisional, Q23). Members not ready are skipped and listed in the done toast (provisional, Q24) (§6.4). |
+| K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members not ready are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display generation. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility; the chips and compare rows read and write it through `Chart`. `Chart::setContent(content, ViewportPolicy)` decides whether the viewport is kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
-| K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Provisional (Q32). |
+| K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
 | K21 | Missing under the cursor | The readout looks up the series' own times, Missing and Dry samples included. A Missing sample under the cursor reads "Missing", never a neighbour's value (§5.7). |
-| K22 | Small windows | In a window under 780 px tall, the map controls and the scale bar move to the left of the open Details card, and the card takes their height. At 960 × 600 the whole chart is then in view (§7.1). Provisional (Q30). |
+| K22 | Small windows | In a window under 780 px tall, the map controls and the scale bar move to the left of the open Details card, and the card takes their height. At 960 × 600 the whole chart is then in view (§7.1). Decided (Q30). |
 
 ### 0.4 Facts taken from the mockups
 
@@ -551,12 +551,12 @@ data takes 7.7 ms when regular and 15.4 ms with jitter and outages.
     no break by step when neither side has one).
 
   Each median of an even count is its lower middle, so one outage among the neighbours cannot
-  raise the limit and hide the next one (provisional, Q2). Steps are taken between all the
+  raise the limit and hide the next one (Q2). Steps are taken between all the
   series' times, Missing and Dry samples included: they mark its cadence.
 
   Taking the larger median keeps a 60 → 15 minute cadence change, as USGS sites make inside
   one request, from breaking the line at the change. Each series has its own steps; nothing
-  uses another series' step. Provisional, owner to confirm: Q2.
+  uses another series' step. Decided: Q2.
 - **Where it lives.** `view::ShownSeries` gains `PlotSeries plot` beside its `TimeSeries`
   (C12). `display_series` builds it on the pool, and `Displayed` owns it once. A
   re-derivation for the zone only (same values) reuses the previous `PlotSeries`; a unit
@@ -579,7 +579,7 @@ summarizing:
    is an approximation, not a pixel-identical one.
 3. **Cap.** If more than 256 polylines remain (a gappy series at a wide zoom), the narrowest
    gaps among them are joined until 256 remain (`nth_element` over their widths). Every gap at
-   least as wide as the 256th widest is drawn. Provisional (Q2).
+   least as wide as the 256th widest is drawn. Decided (Q2).
 4. **Markers.** A polyline of one sample goes to the marker layer (`Tokens.chartPointSize`).
    After the cap there are at most 256 per series, each one item (P6).
 
@@ -732,7 +732,7 @@ only at the QML edge.
 
   So a gauge's observed and predicted series share a pane, and so do wind speed and gust. The
   residual (`difference`, no datum) gets its own pane, as does direction. Two USGS gage
-  heights (STND) at two sites never share one. Provisional, owner to confirm: Q8.
+  heights (STND) at two sites never share one. Decided: Q8.
 - **`view::axis_groups(span<const AxisKey>) -> vector<AxisGroup{AxisKey key; vector<size_t>
   members}>`** is a stable group-by in the order of first appearance: one pane per group, all
   on one time axis (D88: no dual y-axes). `view::member_panes(span<const MemberSeries>)` groups
@@ -920,11 +920,11 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
   `view::start_choice(ref, coops)`. It is called from Details' "Add to compare", Shift-click
   and Shift+Enter in search.
 - `remove(slot)` and `toggle(ref)`. A refused add changes nothing and is announced
-  ("Compare holds 6 stations"). No undo (provisional, owner to confirm: Q10).
+  ("Compare holds 6 stations"). No undo (Q10).
 - `adopt(MemberId, SiteSeries)` applies `view::adopt_series`. A new CO-OPS catalog applies
   `view::relist` to every member.
-- No set-wide datum switch, and no per-member edits in Phase 5 (provisional, owner to
-  confirm: Q9). The set lives for the run (Q11).
+- No set-wide datum switch, and no per-member edits in Phase 5 (Q9). The set lives for the run
+  (Q11).
 - **Candidate.** While the panel is in Compare mode, a selected station that is not a member
   shows as the candidate row (Add, Details), and the set stays. `Selection` and `Details` are
   unchanged.
@@ -970,7 +970,7 @@ and does not throw.
   `Cancelled`, `NotOffered`, `Unlisted`), the projection Details uses.
 
 **Measure (K11).** `view::Measure{observed, predicted, residual}` is a closed enum
-(provisional, owner to confirm: Q7).
+(Q7).
 
 ```cpp
 struct NoObservations {}; struct NoPredictions {};
@@ -1036,9 +1036,9 @@ this order:
 5. `imeds_one_quantity`: IMEDS whose series are not all one quantity (an IMEDS block names
    datum and unit, not the quantity);
 6. `imeds_mixed_datums`: IMEDS whose series are in two datum tokens (an IMEDS file names
-   one datum and one unit, on its header line; provisional, Q29);
+   one datum and one unit, on its header line; Q29);
 7. `netcdf_mixed_datums{quantity}`: station netCDF with one quantity in two datum tokens
-   (provisional, Q23);
+   (Q23);
 8. `netcdf_unit_conflict{quantity}`: station netCDF with one quantity in units that do not
    convert.
 
@@ -1050,7 +1050,7 @@ The plan says, per table, which `(station, series)` pairs go into it:
   file, though they cannot share a pane.
 - **IMEDS and station netCDF** always make one table, so they refuse at checks 6 and 7.
   IMEDS's one table takes the first station's unit; `io::assemble` converts the others or
-  refuses with `UnitConflict` (provisional, Q29).
+  refuses with `UnitConflict` (Q29).
 - Skipped members are in the plan, with their state.
 
 **Shaping and writing** run as one task, from the snapshot:
@@ -1070,7 +1070,7 @@ The plan says, per table, which `(station, series)` pairs go into it:
   CSV writes one header, then each table's rows, and each row carries its own datum; its
   precondition is that no station id is in two tables with one quantity token, unit and datum,
   which the export column key guarantees. IMEDS writes its one table: the header line names
-  the file's one datum and unit, so a per-block datum cannot be written (provisional, Q29).
+  the file's one datum and unit, so a per-block datum cannot be written (Q29).
 - Station netCDF shapes on the pool, then posts the `shared_ptr<const StationTable>` to
   `NetcdfQueue::write(table, path, now, stop)`, new, which runs `write_station_netcdf` on the
   queue. It converts to canonical units itself and reports `unit_converted`.
@@ -1095,8 +1095,8 @@ The plan says, per table, which `(station, series)` pairs go into it:
    - always the light palette.
 
    C23 measures it through `end()`. Above 100 ms, QPrinter (PdfFormat, which may paint off
-   the GUI thread) is an owner question, since it adds QtPrintSupport (provisional: stay on
-   QPdfWriter, Q25).
+   the GUI thread) would be the alternative, but it adds QtPrintSupport. We stay on
+   `QPdfWriter` and report the number (Q25).
 5. The bytes are written on the pool by the same atomic write.
 
 `app` never sees `QImage` or `QPdfWriter`: it runs the producer and receives bytes.
@@ -1108,7 +1108,7 @@ The plan says, per table, which `(station, series)` pairs go into it:
   `TimerSource`). Cancel raises the flag.
 - **The one continuation** releases the lock and turns the toast into the result:
   - done: the file name, with the writer's warnings worded in its details (`rows_omitted`,
-    `value_reads_as_missing`, `unit_converted`; Phase 2 open item 8, provisional: Q19) and the
+    `value_reads_as_missing`, `unit_converted`; Phase 2 open item 8, Q19) and the
     skipped members ("D Shell Beach: still loading; not exported", Q24);
   - cancelled: "Export cancelled", with the target as it was;
   - failed: an error toast.
@@ -1141,7 +1141,7 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
 - **Layout.** One pane per group in a column, sharing x. The first pane is `Tokens.chartHeight`
   (160) tall, each further one `Tokens.chartPaneHeight` (96). Each pane is a `LineLayer`
   instance with the overlays over its `plotArea`.
-- **Value labels (K12, provisional: Q4).**
+- **Value labels (K12, Q4).**
   - `ValueLabels` is a `Repeater` of `NumberLabel`s at the pane's value ticks, in a gutter
     left of the panes.
   - The gutter is as wide as the widest label of every pane, so stacked panes line up.
@@ -1156,7 +1156,7 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
   - the predicted series dashed (`Tokens.predictedDash`, [4, 3]), so it is told from observed
-    without color (P10; provisional: Q5);
+    without color (P10; Q5);
   - a dimmed line is an opaque tint toward the surface.
 - **`ReadoutCard`** is a small `RaisedSurface` beside the crosshair that flips sides at the
   pane's edge: the time in the zone, then a row per shown series (swatch or letter, label,
@@ -1164,7 +1164,7 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
 - **Pointer:**
   - hover moves the crosshair (level 2 only) and a drag pans;
   - Ctrl (⌘ on macOS) with the wheel, or a pinch, zooms about the pointer;
-  - the plain wheel keeps scrolling the Details panel (provisional, owner to confirm: Q3);
+  - the plain wheel keeps scrolling the Details panel (Q3);
   - no gesture ever fetches (D119).
 - **The zoom pill (D119).** While zoomed, a pill at the chart's top right reads "Showing Dec 3
   to Dec 5 · Reset", with the window in the display zone. Pressing it, or the 0 key, returns to
@@ -1172,7 +1172,7 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   never confused.
 - **Header.** Expand and Download are enabled once `Ready` (`DetailsFrame.qml`).
 
-**Now, and a range that runs past it (D121, K20; provisional: Q32).** With "Water level" and a
+**Now, and a range that runs past it (D121, K20; Q32).** With "Water level" and a
 range to next week, Observed stops at the last observation and Predicted runs to the end.
 - A thin vertical line marks now in every pane, labelled "Now" at the top of the first one. It
   is `Tokens.nowLineWidth` (1) in `textSecondary`, solid, so it is not taken for the crosshair
@@ -1194,7 +1194,7 @@ range to next week, Observed stops at the last observation and Predicted runs to
   error, or empty rows. The first two are G18's to accept (D121). Empty rows after now are left
   out of the chart's content.
 
-**The smallest window (K22; provisional: Q30).** The card ends 240 px above the window's bottom
+**The smallest window (K22; Q30).** The card ends 240 px above the window's bottom
 (`Tokens.detailsBottomClearance`), because the map controls and the scale bar sit below it. At
 960 × 600 that leaves 286 px. The header, the bar and the stat tiles use them, and the chart is
 scrolled away (G18's `details-bar-small.png`).
@@ -1231,13 +1231,13 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
   - Dragging the band pans, dragging a handle resizes, and a click outside the band centres
     the window there.
   - The brush is pointer-only; the pane's keys do the same (§7.5).
-  - It is only in the expanded chart (provisional: Q18).
+  - It is only in the expanded chart (Q18).
 - **Table view** (C20): the visible window's samples, one row per time of the merged times (a
   k-way `set_union`, on the pool, latest open wins) and a column per shown series, with cells
   found by `lower_bound`, not a dense table.
   - A virtualized `ListView` of `NumberLabel` rows; one tab stop; ↑ ↓ move a row and announce
     it.
-  - First to cut if Phase 5 runs late (provisional: Q17).
+  - First to cut if Phase 5 runs late (Q17).
 - **Escape** first clears a keyboard crosshair, then closes; focus returns to Expand
   (`ModalHost`).
 
@@ -1250,7 +1250,7 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
     member list, the candidate row, and `ChartView` on `CompareChartFeed`'s chart (Overlay,
     at most 3 panes).
   - The pinned bar shows Range only, which is the set's; Parameter and Datum belong to one
-    station (provisional: Q33).
+    station (Q33).
   - At 5 and 6 members the rows become two-column chips (GM-A4).
 - **Rows.**
   - Each row has a letter badge, the name, provider · datum · interval, the peak value and
@@ -1326,10 +1326,10 @@ painter uses it, so PDF's light colors come from the same source as the screen's
 
 The contrast test (`tests/ui/test_tokens.cpp`) gains every line color at 3:1 against
 `surfaceSolid` (SC 1.4.11), in both themes and in high contrast. A series color that fails
-has its OKLab lightness moved until it passes, by D96's rule (provisional, owner to confirm:
-Q5); the light `predicted` and the light amber of `seriesColors` are the known cases. The
+has its OKLab lightness moved until it passes, by D96's rule (Q5); the light
+`predicted` and the light amber of `seriesColors` are the known cases. The
 compare slots keep D56's palette, and identity rests on the letter beside every line (legend,
-readout, line end), as GM proposed (provisional: Q6).
+readout, line end), as GM proposed (Q6).
 
 ---
 
@@ -1474,21 +1474,16 @@ after C19; it delays C31 by up to 4.5 days if the verdict comes late.
 
 ## 11. Questions for the owner
 
-### 11.1 Settled
+### 11.1 Decided
 
-| # | Question | Answer |
-|---|---|---|
-| Q1 | Build on Qt Graphs before GH1's verdict? | Yes (D123). C-R only if GH1 fails |
-| Q26 | Qt Graphs' size and dependencies in the packages? | Accepted (D123): about 16.5 MB of libraries on Linux, plus QML |
-| Q28 | Start while G13 and G16 are open? | Overtaken: the phase has started and G13 is merged. C31 waits for G16 |
+The owner decided all of these on 2026-12-23: Q1 and Q26 as D123, the rest as D124, each as this
+page recommended. Q28 was overtaken by events.
 
-### 11.2 Open
-
-The quickest to answer come first. Each has the recommended answer, which Phase 5 builds on
-until the owner says otherwise (D112). A different answer changes the named packages only.
-
-| # | Question | Recommended (provisional) answer | Changes |
+| # | Question | Decision | Packages |
 |---|---|---|---|
+| Q1 | Build on Qt Graphs before GH1's verdict? | Yes (D123). C-R only if GH1 fails | C-R |
+| Q26 | Qt Graphs' size and dependencies in the packages? | Accepted (D123): about 16.5 MB of libraries on Linux, plus QML | C2 |
+| Q28 | Start while G13 and G16 are open? | Overtaken: the phase has started and G13 is merged. C31 waits for G16 | C31 |
 | Q15 | Series JSON from the app? | Not offered (the plan lists CSV, IMEDS, netCDF; the CLI has JSON) | C21 |
 | Q20 | Manual y range, log axes | Not in Phase 5; y follows the visible window | — |
 | Q21 | A shortcut for Add to compare or Export? | None beyond Shift-click and Shift+Enter in search | C27 |
@@ -1502,8 +1497,8 @@ until the owner says otherwise (D112). A different answer changes the named pack
 | Q33 | Which fields does the pinned bar show in Compare mode? | Range only, for the whole set; Parameter and Datum come back in Station mode | C27 |
 | Q5 | Series colors under 3:1 (light `predicted`, the amber)? | D96's rule extended to line colors: OKLab lightness moved until 3:1; the predicted series also dashed | C17 |
 | Q3 | Does the plain wheel zoom the panel chart? | No: Ctrl/⌘ + wheel or a pinch zoom; the plain wheel scrolls the panel. In the expanded chart the plain wheel zooms | C18 |
-| Q31 | Should time spent waiting at the request gate count toward a compare member's stall? | Only asked if C25 measures a false stall. No: the clock starts when the request is let through | C25 |
-| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench's `gui` scenario with GH1? | Yes; until then the dev-host numbers decide provisionally, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
+| Q31 | Should time spent waiting at the request gate count toward a compare member's stall? | No: if C25 measures a false stall, the clock starts when the request is let through | C25 |
+| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench's `gui` scenario with GH1? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
 | Q24 | Compare members still loading, failed or sitting out at export | Skipped and listed in the done toast; the export still runs | C21, C29 |
 | Q22 | PNG: painted from the chart's picture rather than grabbed from the screen? | Painted by the same painter as the PDF (K13): no pixel-ratio swap, no wait for a frame, identical in both formats; it is not a pixel copy of the screen | C23 |
 | Q14 | Image themes and page | PNG in the theme as shown, at least 2× pixels; PDF in light colors, landscape, Letter or A4 by locale, with a title block | C23 |
@@ -1517,8 +1512,19 @@ until the owner says otherwise (D112). A different answer changes the named pack
 | Q32 | A range that runs past now (D121): how does the chart show it? | A thin "Now" line. Observed and Residual end at the last observation; the residual is never zero or held. An empty residual pane says "No observations yet" (§7.1) | C13, C18 |
 | Q23 | Compare to station netCDF with mixed datums for one quantity | Refused, worded ("station netCDF holds one datum per quantity; export CSV, or compare stations on one datum"); one file per datum is the alternative | C10, C29 |
 | Q29 | IMEDS of a compare set: an IMEDS file has one datum and unit line, so several tables cannot share one | One table per file; a compare IMEDS export with two datum tokens is refused, worded as Q23 ("IMEDS holds one datum; export CSV, or compare stations on one datum"); one file per datum is the alternative | C10, C29 |
-| Q2 | When does a line break, and how exact is it? | At Missing and Dry samples, and at a step over 3 × the local step (the larger of the 8-step medians either side, each the lower middle of an even count). The break is strict, so two consecutive absent rows draw through: 18 min of 6-minute data, 3 h of hourly data; three break. A gap shorter than one column draws as a vertical stroke (an approximation). At most 256 polylines per series, with the narrowest gaps joined beyond that | C4, C5 |
+| Q2 | When does a line break, and how exact is it? | At Missing and Dry samples, and at a step over 3 × the local step (the larger of the 8-step medians either side, each the lower middle of an even count). The break is strict, so a line breaks at three or more absent readings in a row and two consecutive absent rows draw through: 18 min of 6-minute data, 3 h of hourly data. A gap shorter than one column draws as a vertical stroke (an approximation). At most 256 polylines per series, with the narrowest gaps joined beyond that | C4, C5 |
 | Q30 | At 960 × 600 the chart is scrolled out of Details. What gives way? | The map controls and scale bar: under 780 px of height they move to the left of the open card, and the card grows from 286 to about 486 px, which shows the whole chart. With the side panel open too, they hide (§7.1). The alternatives are a shorter chart above the tiles, one-line tiles, or a taller minimum window | C17 |
+
+### 11.2 Left to measure
+
+No question waits for the owner's opinion. Four wait for a measurement:
+
+| What | Measured by | What it settles |
+|---|---|---|
+| What CO-OPS returns for observations after now | C14 | whether empty rows must be left out of the chart (§7.1) |
+| The GUI-thread frame with a cold cache | C15 | with GH1's `gui` run (Q27), whether C-P is needed (§4) |
+| The stall clock of a member queued at the request gate | C25 | whether the clock must start at admission (§6.3, Q31) |
+| GH1 on real hardware; the owner has agreed to run it (Q27) | the owner | whether C-R is needed (§2.5) |
 
 ---
 
