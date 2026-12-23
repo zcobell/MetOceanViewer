@@ -10,8 +10,10 @@
 // test_graphs_software.cpp (label qt: Qt Quick's software renderer).
 
 #include <QColor>
+#include <QElapsedTimer>
 #include <QImage>
 #include <QList>
+#include <QMetaEnum>
 #include <QMetaObject>
 #include <QObject>
 #include <QPointF>
@@ -25,9 +27,10 @@
 #include <QStringList>
 #include <QVariantMap>
 #include <QtGraphs/QXYSeries>
-#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 
 #include "mov/test/plain_text.hpp"
@@ -67,39 +70,65 @@ inline QQuickItem& load_probe(QuickHarness& harness,
   return *graphs;
 }
 
-/// Counts the window's swapped frames, on the thread that renders them.
+/// Counts the window's swapped frames and when each was swapped, on the GUI
+/// thread. Under the threaded render loop frameSwapped is emitted on the
+/// render thread; connected to `context_`, a GUI-thread object, it is queued
+/// to the GUI thread (which drive_until spins), and destroying `context_`
+/// drops any swap still queued, so nothing touches the counter once it is
+/// gone. The timestamps are when the GUI thread hears of a swap.
 class FrameCounter {
  public:
-  explicit FrameCounter(QQuickWindow& window)
-      : window_{&window},
-        connection_{QObject::connect(
-            &window, &QQuickWindow::frameSwapped, &window,
-            [this] { count_.fetch_add(1); }, Qt::DirectConnection)} {}
+  explicit FrameCounter(QQuickWindow& window) : window_{&window} {
+    clock_.start();
+    QObject::connect(&window, &QQuickWindow::frameSwapped, &context_,
+                     [this] { swapped(); });
+  }
   FrameCounter(const FrameCounter&) = delete;
   FrameCounter& operator=(const FrameCounter&) = delete;
   FrameCounter(FrameCounter&&) = delete;
   FrameCounter& operator=(FrameCounter&&) = delete;
-  ~FrameCounter() { QObject::disconnect(connection_); }
+  ~FrameCounter() = default;
 
-  [[nodiscard]] int count() const { return count_.load(); }
+  [[nodiscard]] int count() const { return count_; }
 
-  /// Runs the event loop (drive_until), asking for frames, until `frames`
-  /// more have been swapped; false after `timeout`.
+  /// Nanoseconds since the counter was made (its clock).
+  [[nodiscard]] std::int64_t now_ns() const { return clock_.nsecsElapsed(); }
+  /// When the last frame counted was swapped, on now_ns()'s clock.
+  [[nodiscard]] std::int64_t last_swap_ns() const { return last_swap_ns_; }
+
+  /// Asks for frames until `frames` more have been swapped, running the
+  /// event loop (drive_until); false after `timeout`. The next frame is
+  /// asked for as each swap is heard of, never once the target is reached.
   [[nodiscard]] bool drive(int frames,
                            std::chrono::milliseconds timeout = 10s) {
-    const int target = count() + frames;
+    target_ = count_ + frames;
     return drive_until(
-        [this, target] {
+        [this] {
+          if (count_ >= target_) {
+            return true;
+          }
           window_->update();
-          return count() >= target;
+          return false;
         },
         timeout);
   }
 
  private:
+  void swapped() {
+    last_swap_ns_ = clock_.nsecsElapsed();
+    ++count_;
+    if (count_ < target_) {
+      window_->update();
+    }
+  }
+
   QQuickWindow* window_;
-  std::atomic<int> count_{0};
-  QMetaObject::Connection connection_;
+  QElapsedTimer clock_;
+  int count_ = 0;
+  int target_ = 0;
+  std::int64_t last_swap_ns_ = 0;
+  // Last: destroyed first, so no queued swap outlives the members above.
+  QObject context_;
 };
 
 /// A line made from the probe's lineComponent in the GraphsView's context,
@@ -156,14 +185,17 @@ inline QList<QPointF> flat_line(double value, qsizetype points = 2) {
          std::abs(actual.blue() - expected.blue()) <= tolerance;
 }
 
-/// Whether `image` (of the GraphsView at `scale` × its size) shows
-/// `color` at or one pixel beside `at` (GraphsView coordinates), in the
-/// row of a horizontal line.
+/// Whether `image` shows `color` at or one logical pixel beside `at`, in the
+/// row of a horizontal line. `at` is in the GraphsView's coordinates and
+/// `scale` is the image's pixels per logical pixel: its devicePixelRatio for
+/// a window grab (2 on a Retina display), the target size over the item's
+/// for grabToImage.
 [[nodiscard]] inline bool shows(const QImage& image, QPointF at, QColor color,
-                                double scale = 1.0) {
+                                double scale) {
   const int x = static_cast<int>(at.x() * scale);
   const int y = static_cast<int>(at.y() * scale);
-  for (int dy = -1; dy <= 1; ++dy) {
+  const int reach = static_cast<int>(std::ceil(scale));
+  for (int dy = -reach; dy <= reach; ++dy) {
     if (y + dy >= 0 and y + dy < image.height() and x >= 0 and
         x < image.width() and near(image.pixelColor(x, y + dy), color)) {
       return true;
@@ -172,22 +204,37 @@ inline QList<QPointF> flat_line(double value, qsizetype points = 2) {
   return false;
 }
 
-/// The text items (mov::test::is_text_item) among `root`'s visual
-/// descendants, one line each: `<C++ class> "<text>" <textFormat>[ hidden]`,
-/// where the class is the item's own (NumberLabel_QMLTYPE_n for ours).
-[[nodiscard]] inline QStringList text_items_under(const QQuickItem& root) {
+/// shows() for a window grab, at the image's devicePixelRatio.
+[[nodiscard]] inline bool shows(const QImage& image, QPointF at, QColor color) {
+  return shows(image, at, color, image.devicePixelRatio());
+}
+
+/// The name `object`'s enum `enum_name` gives its property `property`.
+[[nodiscard]] inline QString enum_key(const QObject& object,
+                                      const char* enum_name,
+                                      const char* property) {
+  const QMetaObject& meta = *object.metaObject();
+  const QMetaEnum values = meta.enumerator(meta.indexOfEnumerator(enum_name));
+  return QString::fromLatin1(
+      values.valueToKey(object.property(property).toULongLong()));
+}
+
+/// Our NumberLabels among `root`'s visible descendants, by their QML type
+/// (NumberLabel_QMLTYPE_n; the plain-text check names the C++ class it
+/// derives from): `"<text>" <textFormat>` each.
+[[nodiscard]] inline QStringList number_labels_under(const QQuickItem& root) {
   QStringList found;
   const auto walk = [&found](const auto& self, const QQuickItem& item) -> void {
     for (QQuickItem* const child : item.childItems()) {
-      if (is_text_item(*child)) {
+      if (child->isVisible() and
+          QString::fromLatin1(child->metaObject()->className())
+              .startsWith(u"NumberLabel_QML")) {
         const char* const format = detail::text_format_key(*child);
-        found.push_back(
-            QString::fromLatin1(child->metaObject()->className()) +
-            QStringLiteral(" \"") + child->property("text").toString() +
-            QStringLiteral("\" ") +
-            (format == nullptr ? QStringLiteral("?")
-                               : QString::fromLatin1(format)) +
-            (child->isVisible() ? QString{} : QStringLiteral(" hidden")));
+        found.push_back(QStringLiteral("\"") +
+                        child->property("text").toString() +
+                        QStringLiteral("\" ") +
+                        (format == nullptr ? QStringLiteral("?")
+                                           : QString::fromLatin1(format)));
       }
       self(self, *child);
     }

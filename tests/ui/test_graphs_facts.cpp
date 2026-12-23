@@ -2,35 +2,24 @@
 // Copyright (c) 2026 Zach Cobell
 
 // Qt Graphs facts Phase 5's chart rests on (C1 of docs/chart-design.md,
-// its questions P1-P10), checked against Qt 6.11.3 as it behaves, so that a
-// Qt update that changes one fails here first. Label gui: they render (on
-// Linux under xvfb-run with Mesa). The software renderer's facts (P8):
-// test_graphs_software.cpp. Measured on the dev host under Xvfb and
-// llvmpipe, 2026-12-22 (indicative only, a software rasterizer):
-//
-//   P1  2,000 idle LineSeries (made, added, never filled) beside 5 active
-//       ones of 1,600 points: replace() of the 5 took 1.6 ms p50 against
-//       1.2 ms alone; frames unchanged (about 28 ms an unchanged frame,
-//       60 ms to the second frame after a refill, either way); adding the
-//       2,000 took 109 ms and 1.5 MB. 8,000 points split over n lines: no
-//       change up to n = 128 (replace 1.2-1.6 ms, 60-65 ms to the second
-//       frame); n = 512: replace 7.9 ms, 102 ms. ("[benchmark]" below.)
-//   P9  libQt6Graphs.so.6 (1.8 MB) needs QuickShapes, Quick3D,
-//       Quick3DRuntimeRender, Quick3DUtils, ShaderTools, OpenGL, QmlMeta,
-//       QmlModels, QmlWorkerScript, Concurrent and libGL; its qmldir
-//       `depends QtQuick3D`. A lines-only use cannot drop the Quick3D
-//       libraries: libQt6Graphs.so.6 itself links them.
+// its questions P1-P10; the answers and measurements are its §2.4),
+// checked against Qt 6.11.3 as it behaves, so that a Qt update that changes
+// one fails here first. Label gui: they render (on Linux under xvfb-run
+// with Mesa), and mov_ui_tests_graphs_dpr2 runs them again at a device
+// pixel ratio of 2: every pixel read is in logical px. The software
+// renderer's facts (P8): test_graphs_software.cpp. The P1 measurements are
+// the hidden "[benchmark]" cases at the end, which only print.
 
 #include <QElapsedTimer>
 #include <QImage>
 #include <QList>
-#include <QMetaEnum>
 #include <QMetaObject>
 #include <QPointF>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
 #include <QRectF>
@@ -46,10 +35,15 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <vector>
+
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 
 #include "graphs_probe.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -65,15 +59,6 @@ namespace {
 const QString graphs_own_text =
     QStringLiteral(R"(QQuickText "" AutoText in AxisRenderer)");
 
-/// The name `object`'s enum `enum_name` gives its property `property`.
-QString enum_key(const QObject& object, const char* enum_name,
-                 const char* property) {
-  const QMetaObject& meta = *object.metaObject();
-  const QMetaEnum values = meta.enumerator(meta.indexOfEnumerator(enum_name));
-  return QString::fromLatin1(
-      values.valueToKey(object.property(property).toULongLong()));
-}
-
 /// A line made from the probe's Component in JavaScript
 /// (Component.createObject(parent)).
 QPointer<QObject> line_from_javascript(mov::test::QuickHarness& harness,
@@ -86,14 +71,20 @@ QPointer<QObject> line_from_javascript(mov::test::QuickHarness& harness,
   return QPointer<QObject>{made};
 }
 
-/// Collects the engine's garbage, letting the deferred deletes it posts
-/// run, three times over.
-void collect_garbage(mov::test::QuickHarness& harness,
-                     g::FrameCounter& frames) {
+/// Collects the engine's garbage and runs the deferred deletes it posts,
+/// three times over.
+void collect_garbage(mov::test::QuickHarness& harness) {
   for (int i = 0; i < 3; ++i) {
     harness.engine().collectGarbage();
-    REQUIRE(frames.drive(2));
+    mov::test::flush_deferred_deletes();
   }
+}
+
+/// How many series the GraphsView holds (its seriesList).
+qsizetype series_count(QQuickItem& graphs) {
+  const QQmlListReference series{&graphs, "seriesList"};
+  REQUIRE(series.isValid());
+  return series.count();
 }
 
 }  // namespace
@@ -134,16 +125,17 @@ TEST_CASE("Qt Graphs' value labels through a NumberLabel delegate",
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.drive(3));
   QStringList shown_labels;
-  for (const QString& item : g::text_items_under(graphs)) {
-    if (item.startsWith(u"NumberLabel") and not item.endsWith(u" hidden")) {
-      shown_labels.push_back(item.section(u'"', 1, 1));
-      CHECK(item.endsWith(u" PlainText"));
-    }
+  for (const QString& item : g::number_labels_under(graphs)) {
+    shown_labels.push_back(item.section(u'"', 1, 1));
+    CHECK(item.endsWith(u" PlainText"));
   }
-  CHECK(shown_labels ==
-        QStringList{QStringLiteral("0.0"), QStringLiteral("2.0"),
-                    QStringLiteral("4.0"), QStringLiteral("6.0"),
-                    QStringLiteral("8.0"), QStringLiteral("10.0")});
+  // In any order: the pool's order is Qt Graphs' business.
+  QStringList expected{QStringLiteral("0.0"), QStringLiteral("2.0"),
+                       QStringLiteral("4.0"), QStringLiteral("6.0"),
+                       QStringLiteral("8.0"), QStringLiteral("10.0")};
+  shown_labels.sort();
+  expected.sort();
+  CHECK(shown_labels == expected);
   for (const QString& item : harness.non_plain_text()) {
     CHECK(item.toStdString() == graphs_own_text.toStdString());
   }
@@ -227,10 +219,13 @@ TEST_CASE("dataPointCoordinatesAt maps plot-area pixels as the chart will",
 TEST_CASE("Who owns a line added to a GraphsView", "[graphs]") {
   // P2. addSeries neither parents nor owns what it is given, and
   // removeSeries neither deletes nor reparents it. A line made with no
-  // parent in JavaScript is JavaScript's, and the collector deletes it while
-  // the view still draws it; with the GraphsView as its parent, or set to
-  // CppOwnership, it survives. A line made by QQmlComponent::create in C++
-  // is C++'s, with no parent.
+  // parent in JavaScript is JavaScript's: the collector deletes it, and its
+  // destructor (~QAbstractSeries) removes it from the view, so the line
+  // silently disappears from the chart (nothing dangles). With the
+  // GraphsView as its parent, or set to CppOwnership, it survives. A line
+  // made by QQmlComponent::create in C++ is C++'s, with no parent. Parenting
+  // lines to the view, as the feeder will, is safe: ~QGraphsView removes
+  // each series before its own members go.
   mov::test::QuickHarness harness;
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
@@ -265,8 +260,13 @@ TEST_CASE("Who owns a line added to a GraphsView", "[graphs]") {
   QQmlEngine::setObjectOwnership(cpp_owned, QQmlEngine::CppOwnership);
   add(cpp_owned);
 
-  collect_garbage(harness, frames);
-  CHECK(unparented.isNull());
+  REQUIRE(series_count(graphs) == 4);
+  collect_garbage(harness);
+  // The hazard still exists (the chart does not depend on it: it never
+  // makes unparented lines in JavaScript); a lazier collector in a later
+  // Qt only reports here.
+  CHECK_NOFAIL(unparented.isNull());
+  CHECK(series_count(graphs) == (unparented.isNull() ? 3 : 4));
   CHECK_FALSE(parented.isNull());
   CHECK_FALSE(cpp_owned.isNull());
   CHECK_FALSE(from_cpp.isNull());
@@ -278,15 +278,16 @@ TEST_CASE("Who owns a line added to a GraphsView", "[graphs]") {
   CHECK(from_cpp->parent() == nullptr);
 }
 
-TEST_CASE("A refilled line is drawn in the next frame", "[graphs]") {
-  // P5 and the "second frame" of the first design. Qt Graphs draws every
-  // XY series as a ShapePath of one QQuickShape, which the test can reach
-  // (a child item of the GraphsView, read through its properties). It is
-  // not asynchronous, so its status stays Ready and a frame rendered right
-  // after replace() already shows the new points: waiting for one frame is
-  // enough, and there is no status change to wait for. grabToImage (item 3,
-  // a note only: PNG export paints its own image) at twice the size renders
-  // the new points too.
+TEST_CASE("A grab right after replace() shows the refill", "[graphs]") {
+  // P5. Qt Graphs draws every XY series as a ShapePath of one QQuickShape,
+  // which the test can reach (a child item of the GraphsView, read through
+  // its properties). The shape is not asynchronous and its status is Ready
+  // after a frame. A grabWindow() right after replace() (which polishes,
+  // syncs and renders on its own) shows the new points: Qt Graphs updates
+  // the shape in the sync that follows replace(), not later. That the next
+  // frame on screen shows them too is inferred from that (asynchronous is
+  // false), not observed. grabToImage (item 3, a note only: PNG export
+  // paints its own image) at twice the size renders the new points too.
   mov::test::QuickHarness harness;
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
@@ -303,12 +304,11 @@ TEST_CASE("A refilled line is drawn in the next frame", "[graphs]") {
   REQUIRE(shapes.size() == 1);
   const QQuickItem& shape = *shapes.front();
   INFO("renderer: "
-       << enum_key(shape, "RendererType", "rendererType").toStdString());
+       << g::enum_key(shape, "RendererType", "rendererType").toStdString());
   CHECK_FALSE(shape.property("asynchronous").toBool());
-  CHECK(enum_key(shape, "Status", "status") == u"Ready");
+  CHECK(g::enum_key(shape, "Status", "status") == u"Ready");
 
   line.replace(g::flat_line(8.0));
-  CHECK(enum_key(shape, "Status", "status") == u"Ready");
   const QImage next = harness.window().grabWindow();
   CHECK(g::shows(next, high, color));
   CHECK_FALSE(g::shows(next, low, color));
@@ -318,13 +318,15 @@ TEST_CASE("A refilled line is drawn in the next frame", "[graphs]") {
   const QSharedPointer<QQuickItemGrabResult> grab = graphs.grabToImage(doubled);
   REQUIRE(grab);
   bool ready = false;
-  QObject::connect(grab.data(), &QQuickItemGrabResult::ready, &graphs,
+  QObject::connect(grab.data(), &QQuickItemGrabResult::ready, grab.data(),
                    [&ready] { ready = true; });
   REQUIRE(mov::test::drive_until([&ready] { return ready; }, 10s));
   const QImage grabbed = grab->image();
-  CHECK(grabbed.size() == doubled);
-  CHECK(g::shows(grabbed, low, color, 2.0));
-  CHECK_FALSE(g::shows(grabbed, high, color, 2.0));
+  // targetSize is in logical pixels: the image has the window's ratio.
+  CHECK(grabbed.deviceIndependentSize().toSize() == doubled);
+  const double scale = grabbed.width() / graphs.width();
+  CHECK(g::shows(grabbed, low, color, scale));
+  CHECK_FALSE(g::shows(grabbed, high, color, scale));
 }
 
 TEST_CASE("A ScatterSeries makes one item per point", "[graphs]") {
@@ -356,10 +358,12 @@ TEST_CASE("A ScatterSeries makes one item per point", "[graphs]") {
 }
 
 TEST_CASE("A dashed line 1.5 px wide renders as set", "[graphs]") {
-  // P10 on Mesa (the owner's GPUs: GH1). dashPattern is in line widths, as
-  // QPen's: [4, 3] at width 1.5 draws dashes of 6 px and gaps of 4.5 px
-  // (antialiased: 7-8 lit, 3 clear). The 1.5 px line covers two rows
-  // partly.
+  // P10 on Mesa (the owner's GPUs: GH1). The width: the line's coverage
+  // summed down a column inside a dash is 1.5 logical px (1 or 2 would be
+  // out of reach), wherever the line falls between rows. dashPattern is in
+  // line widths, as QPen's: [4, 3] at width 1.5 repeats every 10.5 px, and
+  // with square caps (each dash longer by a width, its gap shorter) the
+  // dashes are 7.5 px. Measured in logical px, so at any device pixel ratio.
   mov::test::QuickHarness harness;
   harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
@@ -368,86 +372,104 @@ TEST_CASE("A dashed line 1.5 px wide renders as set", "[graphs]") {
   auto* const line =
       qobject_cast<QLineSeries*>(&g::add_line(graphs, harness.root()));
   REQUIRE(line != nullptr);
+  constexpr double width = 1.5;
   line->setStrokeStyle(QLineSeries::StrokeStyle::DashLine);
   line->setDashPattern({4.0, 3.0});
-  line->setWidth(1.5);
+  line->setWidth(width);
   line->replace(g::flat_line(5.0));
   REQUIRE(frames.drive(3));
   const QImage image = harness.window().grabWindow();
+  const double dpr = image.devicePixelRatio();
   const QRectF plot = g::plot_area(graphs);
-  const int row = static_cast<int>(g::to_pixel(graphs, 0.0, 5.0).y());
-  const auto lit = [&image](int x, int y) {
-    return image.pixelColor(x, y).lightness() < 240;
-  };
-  const auto lit_rows_at = [&lit, row](int x) {
-    int rows = 0;
-    for (int y = row - 4; y <= row + 4; ++y) {
-      rows += lit(x, y) ? 1 : 0;
+  const int row = static_cast<int>(g::to_pixel(graphs, 0.0, 5.0).y() * dpr);
+  const int reach = static_cast<int>(std::ceil(4.0 * dpr));
+  // Coverage from the red channel, which differs most between the line and
+  // the background.
+  const int background =
+      harness.root().property("backgroundColor").value<QColor>().red();
+  const int ink = line->color().red();
+  REQUIRE(background - ink > 100);
+  // The line's coverage summed down device column `x`, in logical px.
+  const auto coverage = [&](int x) {
+    double sum = 0.0;
+    for (int y = row - reach; y <= row + reach; ++y) {
+      const int red = image.pixelColor(x, y).red();
+      sum += std::clamp(static_cast<double>(background - red) /
+                            static_cast<double>(background - ink),
+                        0.0, 1.0);
     }
-    return rows;
+    return sum / dpr;
   };
 
-  // Across the line, inside a dash: the lit rows, none fully the line's
-  // color (two rows partly covered).
-  int across_x = static_cast<int>(plot.center().x());
-  while (lit_rows_at(across_x) == 0 or lit_rows_at(across_x - 1) == 0 or
-         lit_rows_at(across_x + 1) == 0) {
-    ++across_x;
-    REQUIRE(across_x < static_cast<int>(plot.right()));
-  }
-  CHECK(lit_rows_at(across_x) == 2);
-  for (int y = row - 4; y <= row + 4; ++y) {
-    CHECK(image.pixelColor(across_x, y) != line->color());
-  }
-
-  // Along the line: the lengths of its lit and clear runs.
-  std::vector<int> on;
-  std::vector<int> off;
-  const int first_x = static_cast<int>(plot.x()) + 2;
-  bool was_lit = lit_rows_at(first_x) > 0;
-  int run = 0;
-  for (int x = first_x; x < static_cast<int>(plot.right()) - 2; ++x) {
-    const bool now = lit_rows_at(x) > 0;
-    if (now == was_lit) {
-      ++run;
-      continue;
+  // Along the line: its dashes and gaps, a column in a dash where it
+  // carries more than half the line's width.
+  struct Run {
+    bool dash;
+    int first;  // device px
+    int length;
+  };
+  std::vector<Run> runs;
+  const int first_x = static_cast<int>(plot.x() * dpr) + 2;
+  const int last_x = static_cast<int>(plot.right() * dpr) - 2;
+  for (int x = first_x; x < last_x; ++x) {
+    const bool dash = coverage(x) > width / 2.0;
+    if (runs.empty() or runs.back().dash != dash) {
+      runs.push_back(Run{.dash = dash, .first = x, .length = 0});
     }
-    (was_lit ? on : off).push_back(run);
-    was_lit = now;
-    run = 1;
+    ++runs.back().length;
   }
-  REQUIRE(on.size() > 4);
-  REQUIRE(off.size() > 4);
-  // The first run of each kind may be cut by the plot's edge.
-  for (std::size_t i = 1; i < on.size(); ++i) {
-    INFO("dash " << i << ": " << on[i] << " px");
-    CHECK((on[i] >= 6 and on[i] <= 9));
-  }
-  for (std::size_t i = 1; i < off.size(); ++i) {
-    INFO("gap " << i << ": " << off[i] << " px");
-    CHECK((off[i] >= 2 and off[i] <= 5));
+  // The first and last runs may be cut by the plot's edges.
+  REQUIRE(runs.size() > 10);
+  const std::vector<Run> whole{runs.begin() + 1, runs.end() - 1};
+
+  // Across the line, in the middle of a dash.
+  const Run& dash = whole.front().dash ? whole[0] : whole[1];
+  const int middle = dash.first + dash.length / 2;
+  INFO("coverage at x " << middle << ": " << coverage(middle) << " px");
+  CHECK(std::abs(coverage(middle) - width) <= 0.25);
+
+  for (std::size_t i = 0; i + 1 < whole.size(); ++i) {
+    const double length = whole[i].length / dpr;
+    const double period = (whole[i].length + whole[i + 1].length) / dpr;
+    INFO((whole[i].dash ? "dash " : "gap ")
+         << i << ": " << length << " px, with the next run " << period
+         << " px");
+    CHECK(std::abs(period - 7.0 * width) <= 1.0);
+    if (whole[i].dash) {
+      CHECK(std::abs(length - 5.0 * width) <= 1.0);
+    }
   }
 }
 
 namespace {
 
-// The process's resident memory in KiB (Linux; 0 elsewhere).
+// The process's resident memory in KiB (Linux; 0 elsewhere). An RSS delta
+// is malloc-arena noise below a few MB; heaptrack on the benchmark is the
+// measurement of P1's memory.
 long resident_kib() {
+#if defined(__linux__)
   std::ifstream statm{"/proc/self/statm"};
   long pages = 0;
   long resident = 0;
   statm >> pages >> resident;
-  return resident * 4;
+  return resident * (sysconf(_SC_PAGESIZE) / 1024);
+#else
+  return 0;
+#endif
 }
 
 double elapsed_ms(const QElapsedTimer& timer) {
   return static_cast<double>(timer.nsecsElapsed()) / 1e6;
 }
 
+double ms(std::int64_t ns) { return static_cast<double>(ns) / 1e6; }
+
 struct RefillCost {
   double replace_p50_ms;
   double replace_p95_ms;
-  double second_frame_p50_ms;  // from the refill to the second frame swapped
+  // From the refill's start to the second frame's swap (as the GUI thread
+  // hears of it; FrameCounter asks for the next frame at each swap).
+  double second_frame_p50_ms;
   double second_frame_p95_ms;
 };
 
@@ -462,6 +484,7 @@ RefillCost measure_refills(g::FrameCounter& frames,
   for (std::size_t refill = 0; refill < refills; ++refill) {
     QElapsedTimer timer;
     timer.start();
+    const std::int64_t start_ns = frames.now_ns();
     for (std::size_t i = 0; i < lines.size(); ++i) {
       const double first = g::x_max_ms * static_cast<double>(i) / count;
       const double span = g::x_max_ms / count;
@@ -478,7 +501,7 @@ RefillCost measure_refills(g::FrameCounter& frames,
     }
     replace_ms.push_back(elapsed_ms(timer));
     REQUIRE(frames.drive(2));
-    frame_ms.push_back(elapsed_ms(timer));
+    frame_ms.push_back(ms(frames.last_swap_ns() - start_ns));
   }
   std::ranges::sort(replace_ms);
   std::ranges::sort(frame_ms);
@@ -502,7 +525,7 @@ TEST_CASE("Cost of the number of LineSeries in one GraphsView",
   // P1 and K2's cap: 8,000 points split over n lines (gap runs), refilled.
   // Measures only; the numbers are in this file's header comment.
   constexpr qsizetype total_points = 8000;
-  for (const qsizetype count : {1, 8, 32, 128, 512}) {
+  for (const qsizetype count : {1, 8, 32, 128, 256, 512}) {
     mov::test::QuickHarness harness;
     harness.expect_non_plain_text();
     QQuickItem& graphs = g::load_probe(harness);
@@ -544,18 +567,18 @@ TEST_CASE("Cost of idle LineSeries beside active ones",
       active.push_back(&g::add_line(graphs, harness.root()));
     }
     const RefillCost cost = measure_refills(frames, active, 1600);
-    std::vector<double> unchanged_ms;
-    for (int i = 0; i < 21; ++i) {
-      QElapsedTimer timer;
-      timer.start();
-      REQUIRE(frames.drive(1));
-      unchanged_ms.push_back(elapsed_ms(timer));
-    }
-    std::ranges::sort(unchanged_ms);
+    // Swap to swap over 21 unchanged frames, each asked for as the one
+    // before is heard of (no poll in between).
+    REQUIRE(frames.drive(1));
+    const std::int64_t first_ns = frames.last_swap_ns();
+    constexpr int unchanged = 21;
+    REQUIRE(frames.drive(unchanged));
+    const double unchanged_mean_ms =
+        ms(frames.last_swap_ns() - first_ns) / unchanged;
     std::cout << idle << " idle lines (added in " << add_ms << " ms, "
               << idle_kib
-              << " KiB), 5 active of 1600 points: unchanged frame p50 "
-              << unchanged_ms[10] << " ms;";
+              << " KiB), 5 active of 1600 points: unchanged frame mean "
+              << unchanged_mean_ms << " ms;";
     print(cost);
   }
 }

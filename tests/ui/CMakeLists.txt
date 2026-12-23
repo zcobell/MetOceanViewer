@@ -200,6 +200,20 @@ mov_add_test(
 mov_stage_maplibre_runtime(mov_ui_tests)
 # Each map-layer case loads the window and the bundled catalogs again.
 set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT 600)
+# The Qt Graphs facts at a device pixel ratio of 2 (a Retina display; the
+# pixel reads are in logical px).
+add_test(NAME mov_ui_tests_graphs_dpr2 COMMAND mov_ui_tests "[graphs]")
+set_tests_properties(
+    mov_ui_tests_graphs_dpr2
+    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=2"
+)
+if(WIN32)
+    set_property(
+        TEST mov_ui_tests_graphs_dpr2
+        APPEND
+        PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
+    )
+endif()
 target_compile_definitions(mov_ui_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 
 # QML formatting (qmlformat), and the check rejecting what it exists to reject.
