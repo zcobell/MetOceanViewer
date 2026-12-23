@@ -29,6 +29,7 @@
 #include "mov/view/basemap.hpp"
 #include "mov/view/camera_position.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/group_states.hpp"
 #include "mov/view/saved_station.hpp"
 
 namespace mov::view {
@@ -105,6 +106,8 @@ static_assert(SettingCodec<TileCacheSize, TileCacheMiB>);
 constexpr SettingKey<TileCacheMiB, TileCacheSize> tile_cache_key{
     .name = "map/tileCacheMiB", .codec = {}};
 
+constexpr SettingKey<GroupStates, GroupStateList> network_groups_key{
+    .name = "state/networkGroups", .codec = {}};
 constexpr SettingKey<std::vector<SavedStation>, SavedStationList> favorites_key{
     .name = "state/favorites", .codec = {.cap = favorites_cap}};
 constexpr SettingKey<std::vector<SavedStation>, SavedStationList> recents_key{
@@ -286,6 +289,34 @@ std::string SavedStationList::format(
   return text;
 }
 
+LenientRead<GroupStates> GroupStateList::read(std::string_view text) {
+  LenientRead<GroupStates> read;
+  for (const auto part : std::views::split(text, ',')) {
+    const std::string_view entry = core::ascii::trim(std::string_view{part});
+    if (entry.empty()) {
+      continue;
+    }
+    const std::string_view key = entry.substr(1);
+    if ((entry.front() != '+' and entry.front() != '-') or
+        not is_group_key(key)) {
+      read.dropped.emplace_back(entry);
+      continue;
+    }
+    read.value.insert_or_assign(std::string{key}, entry.front() == '+');
+  }
+  return read;
+}
+
+std::string GroupStateList::format(const GroupStates& groups) {
+  std::string text;
+  for (const auto& [key, open] : groups) {
+    text += text.empty() ? "" : ",";
+    text += open ? '+' : '-';
+    text += key;
+  }
+  return text;
+}
+
 ParsedSettings parse_user_settings(const SettingsEntries& entries) {
   SettingsReader reader{entries};
   const UserSettings defaults;
@@ -306,6 +337,8 @@ ParsedSettings parse_user_settings(const SettingsEntries& entries) {
               first_run_dismissed_key, defaults.remembered.first_run_dismissed),
           .side_panel_open = reader.read(side_panel_open_key,
                                          defaults.remembered.side_panel_open),
+          .network_groups = reader.read_each(
+              network_groups_key, defaults.remembered.network_groups),
           .favorites =
               reader.read_each(favorites_key, defaults.remembered.favorites),
           .recents = reader.read_each(recents_key, defaults.remembered.recents),
@@ -329,6 +362,7 @@ SettingsEntries serialize_user_settings(const UserSettings& settings) {
       tile_cache_key.entry(settings.preferences.tile_cache),
       first_run_dismissed_key.entry(settings.remembered.first_run_dismissed),
       side_panel_open_key.entry(settings.remembered.side_panel_open),
+      network_groups_key.entry(settings.remembered.network_groups),
       favorites_key.entry(settings.remembered.favorites),
       recents_key.entry(settings.remembered.recents),
       camera_key.entry(settings.remembered.camera),

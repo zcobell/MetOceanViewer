@@ -37,9 +37,11 @@ menu_book
 database
 tune
 
-# Data tab: provider and type switches, Add data
+# Data tab: the network tree's eyes, Collapse all, International, Add data
 visibility
 visibility_off
+unfold_less
+language
 add
 
 # Details panel: favorite, download, expand, close, Retry

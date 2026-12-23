@@ -5,6 +5,7 @@
 
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QLocale>
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQmlEngine>
@@ -23,6 +24,7 @@
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/locale_country.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/ui/app_identity.hpp"
 #include "mov/ui/color_scheme.hpp"
@@ -52,6 +54,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options)
           .update_check = services_.update_check(),
           .secrets = services_.secrets(),
           .netcdf = services_.netcdf(),
+          .home_country = app::locale_country(QLocale::system()),
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);

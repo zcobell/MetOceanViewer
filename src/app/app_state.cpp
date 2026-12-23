@@ -8,17 +8,22 @@
 
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/map_camera.hpp"
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/settings_file.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/settings_toasts.hpp"
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/core/version.hpp"
+#include "mov/view/group_states.hpp"
+#include "mov/view/settings.hpp"
 
 namespace mov::app {
 
 AppState::AppState(AppStateServices services)
     : appearance_{services.settings_store},
       notifications_{services.timer_source},
+      station_layers_{services.home_country},
       map_camera_{services.timer_source, services.settings_store},
       map_settings_{services.settings_store, appearance_,
                     services.map_cache_dir},
@@ -72,6 +77,19 @@ AppState::AppState(AppStateServices services)
                    &notifications_, [this](const SettingsWriteError& error) {
                      notifications_.post(settings_write_toast(error));
                    });
+  // The Data tab's open groups are the user's, remembered (decision 113).
+  NetworkTreeListModel& tree = *station_layers_.rows();
+  SettingsStore& settings = services.settings_store;
+  tree.set_saved_groups(settings.current().remembered.network_groups);
+  tree.set_groups_editor([&settings](view::GroupStates groups) {
+    settings.update([&groups](view::UserSettings& s) {
+      s.remembered.network_groups = std::move(groups);
+    });
+  });
+  QObject::connect(
+      &settings, &SettingsStore::changed, &tree, [&settings, &tree] {
+        tree.set_saved_groups(settings.current().remembered.network_groups);
+      });
   // A removed project layer's station is no longer selectable.
   QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
                    &selection_, &Selection::forget_layer);

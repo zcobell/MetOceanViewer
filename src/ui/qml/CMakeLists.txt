@@ -47,9 +47,9 @@ qt_add_qml_module(
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
-        NetworkRow.qml
+        NetworkTree.qml
+        NetworkTreeRow.qml
         ProjectRow.qml
-        ProviderRow.qml
         QueryPanel.qml
         ReleaseNotesDialog.qml
         ScaleBar.qml
@@ -64,7 +64,6 @@ qt_add_qml_module(
         StationMapStyle.qml
         ToastArea.qml
         TopRow.qml
-        TypeRow.qml
     RESOURCES images/app-icon.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
     # The QML names of the map glue's types (mov_ui_map), likewise.

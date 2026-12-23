@@ -208,7 +208,8 @@ struct AppStateRig {
                                        .usgs_key_step = std::move(key_step),
                                        .update_check = update_check,
                                        .secrets = secrets,
-                                       .netcdf = netcdf})} {}
+                                       .netcdf = netcdf,
+                                       .home_country = std::nullopt})} {}
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;

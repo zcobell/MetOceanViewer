@@ -970,6 +970,19 @@ style A). The mockups are not in the repository.
 112. **Provisional calls (decided 2026-12-21).** When a package meets a question only the
      owner can answer while the owner is away, the main session picks the most conservative
      option, records it here marked "provisional, owner to confirm", and continues.
+113. **The Data tab's networks are a country › network › type tree (decided 2026-12-22,
+     G17).** Every network, and every country, collapses, so more networks fit later
+     (decision 105). A network's country is that of the agency that runs it; a
+     multi-country or global network sits under International. The country level shows
+     only once a second country's network is installed; until then the tree is network ›
+     type. Countries go the locale's country first, then A–Z by English name, then
+     International; rows never reorder at run time. On first run only the locale's
+     country's networks are on. The open groups are remembered per user
+     (`state/networkGroups`). Network colors may repeat across countries but stay
+     distinct within one. A filter over country, network and type names and a Collapse
+     all button head the list. Projects moves above Observation networks. The design is
+     mockup option A of the G17 design note (outside the repository, decision 79);
+     `docs/gui-design.md` §6.6 states it.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

@@ -17,30 +17,34 @@
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "catalog_test_support.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/geo_point.hpp"
 #include "mov/app/map_camera.hpp"
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/station_facts.hpp"
 #include "mov/app/station_layers.hpp"
-#include "mov/app/station_type_list_model.hpp"
 #include "mov/app/view_box.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/view/group_states.hpp"
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_rows.hpp"
+#include "mov/view/network_tree.hpp"
+#include "mov/view/settings.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace {
 
 using namespace std::chrono_literals;
+using mov::app::NetworkTreeListModel;
 using mov::app::StationLayers;
-using mov::app::StationTypeListModel;
 using mov::test::app::catalog_of;
 using mov::test::app::catalog_text;
 using mov::test::app::Coops;
@@ -78,16 +82,25 @@ mov::view::InViewCounts known_counts(const StationLayers& layers) {
 /// The northern Gulf coast: every station above but New York's.
 core::MercatorBox gulf() { return degrees(-90, -84, 31, 29); }
 
-QVariant cell(const StationTypeListModel& model, int row, int role) {
+QVariant cell(const NetworkTreeListModel& model, int row, int role) {
   return model.data(model.index(row), role);
 }
 
-/// The row of a type, or of a provider.
+QString to_qstring(std::string_view s) {
+  return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
+}
+
+/// The row of a type, or of a provider, in a StationLayers' rows with
+/// every group open (as at first: one country, every network open).
 int row_of(DS source, std::optional<ST> type = std::nullopt) {
-  for (std::size_t i = 0; i < mov::view::network_rows.size(); ++i) {
-    if (mov::view::network_rows[i].source() == source and
-        mov::view::network_rows[i].type == type) {
-      return static_cast<int>(i);
+  StationLayers layers;
+  const NetworkTreeListModel& rows = *layers.rows();
+  const QString provider = to_qstring(core::to_token(source));
+  const QString token = type ? to_qstring(core::to_token(*type)) : QString{};
+  for (int i = 0; i < rows.rowCount(QModelIndex{}); ++i) {
+    if (cell(rows, i, NetworkTreeListModel::ProviderRole) == provider and
+        cell(rows, i, NetworkTreeListModel::TypeRole) == token) {
+      return i;
     }
   }
   FAIL("no such row");
@@ -116,7 +129,7 @@ struct ChangeLog {
 
 TEST_CASE("the rows before anything is installed", "[app][layers]") {
   StationLayers layers;
-  const StationTypeListModel& rows = *layers.rows();
+  const NetworkTreeListModel& rows = *layers.rows();
   REQUIRE(rows.rowCount(QModelIndex{}) == 10);
   CHECK(layers.shown() == mov::view::default_shown_types);
   CHECK(layers.source<Coops>().geoJson().isEmpty());
@@ -124,33 +137,45 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   CHECK(not layers.counts<Coops>().has_value());
 
   const int coops = row_of(DS::noaa_coops);
-  CHECK(cell(rows, coops, StationTypeListModel::ProviderRole) == "noaa_coops");
-  CHECK(cell(rows, coops, StationTypeListModel::TypeRole) == QString{});
-  CHECK(cell(rows, coops, StationTypeListModel::LabelRole) == "NOAA CO-OPS");
-  CHECK(cell(rows, coops, StationTypeListModel::IsProviderRole) == true);
+  CHECK(cell(rows, coops, NetworkTreeListModel::ProviderRole) == "noaa_coops");
+  CHECK(cell(rows, coops, NetworkTreeListModel::TypeRole) == QString{});
+  CHECK(cell(rows, coops, NetworkTreeListModel::LabelRole) == "NOAA CO-OPS");
+  CHECK(cell(rows, coops, NetworkTreeListModel::KindRole) == "network");
+  // One country: no country level, every network open.
+  CHECK(cell(rows, coops, NetworkTreeListModel::DepthRole) == 0);
+  CHECK(cell(rows, coops, NetworkTreeListModel::ExpandableRole) == true);
+  CHECK(cell(rows, coops, NetworkTreeListModel::ExpandedRole) == true);
+  CHECK(cell(rows, coops, NetworkTreeListModel::CaptionRole) == QString{});
+  CHECK(cell(rows, coops, NetworkTreeListModel::BadgeRole) == QString{});
+  CHECK_FALSE(rows.countryLevel());
+  CHECK(rows.networkCount() == 3);
   // The predictions are off by default: CO-OPS is partly shown.
-  CHECK(cell(rows, coops, StationTypeListModel::ShownRole) == false);
-  CHECK(cell(rows, coops, StationTypeListModel::PartlyShownRole) == true);
-  CHECK(cell(rows, coops, StationTypeListModel::CountKnownRole) == false);
-  CHECK(not cell(rows, coops, StationTypeListModel::InViewRole).isValid());
+  CHECK(cell(rows, coops, NetworkTreeListModel::ShownRole) == false);
+  CHECK(cell(rows, coops, NetworkTreeListModel::PartlyShownRole) == true);
+  CHECK(cell(rows, coops, NetworkTreeListModel::CountKnownRole) == false);
+  CHECK(not cell(rows, coops, NetworkTreeListModel::InViewRole).isValid());
 
   const int predictions = row_of(DS::noaa_coops, ST::coops_predictions);
-  CHECK(cell(rows, predictions, StationTypeListModel::TypeRole) ==
+  CHECK(cell(rows, predictions, NetworkTreeListModel::TypeRole) ==
         "predictions");
-  CHECK(cell(rows, predictions, StationTypeListModel::LabelRole) ==
+  CHECK(cell(rows, predictions, NetworkTreeListModel::LabelRole) ==
         "Tide predictions");
-  CHECK(cell(rows, predictions, StationTypeListModel::IsProviderRole) == false);
-  CHECK(cell(rows, predictions, StationTypeListModel::ShownRole) == false);
+  CHECK(cell(rows, predictions, NetworkTreeListModel::KindRole) == "type");
+  CHECK(cell(rows, predictions, NetworkTreeListModel::ProviderRole) ==
+        "noaa_coops");
+  CHECK(cell(rows, predictions, NetworkTreeListModel::DepthRole) == 1);
+  CHECK(cell(rows, predictions, NetworkTreeListModel::ExpandableRole) == false);
+  CHECK(cell(rows, predictions, NetworkTreeListModel::ShownRole) == false);
   const int usgs = row_of(DS::usgs);
-  CHECK(cell(rows, usgs, StationTypeListModel::ShownRole) == true);
-  CHECK(cell(rows, usgs, StationTypeListModel::PartlyShownRole) == false);
+  CHECK(cell(rows, usgs, NetworkTreeListModel::ShownRole) == true);
+  CHECK(cell(rows, usgs, NetworkTreeListModel::PartlyShownRole) == false);
 
   // Not a row, not a role.
   CHECK(
-      not rows.data(rows.index(10), StationTypeListModel::LabelRole).isValid());
+      not rows.data(rows.index(10), NetworkTreeListModel::LabelRole).isValid());
   CHECK(not cell(rows, 0, Qt::DisplayRole).isValid());
   CHECK(rows.rowCount(rows.index(0)) == 0);
-  CHECK(rows.roleNames().value(StationTypeListModel::InViewRole) == "inView");
+  CHECK(rows.roleNames().value(NetworkTreeListModel::InViewRole) == "inView");
 }
 
 TEST_CASE("one map source per catalog provider, in network order",
@@ -233,9 +258,9 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   // USGS has no layer: still unknown.
   CHECK(not layers.counts<Usgs>().has_value());
 
-  const StationTypeListModel& rows = *layers.rows();
+  const NetworkTreeListModel& rows = *layers.rows();
   const auto in_view = [&](DS s, std::optional<ST> t = std::nullopt) {
-    return cell(rows, row_of(s, t), StationTypeListModel::InViewRole);
+    return cell(rows, row_of(s, t), NetworkTreeListModel::InViewRole);
   };
   CHECK(in_view(DS::noaa_coops) == 2);
   CHECK(in_view(DS::noaa_coops, ST::coops_water_level) == 2);
@@ -246,9 +271,9 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   CHECK(in_view(DS::ndbc, ST::ndbc_buoy) == 1);
   CHECK(in_view(DS::ndbc, ST::ndbc_fixed) == 1);
   CHECK(not in_view(DS::usgs).isValid());
-  CHECK(cell(rows, row_of(DS::usgs), StationTypeListModel::CountKnownRole) ==
+  CHECK(cell(rows, row_of(DS::usgs), NetworkTreeListModel::CountKnownRole) ==
         false);
-  CHECK(cell(rows, row_of(DS::ndbc), StationTypeListModel::CountKnownRole) ==
+  CHECK(cell(rows, row_of(DS::ndbc), NetworkTreeListModel::CountKnownRole) ==
         true);
 
   // New York only.
@@ -266,7 +291,7 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   int shown_changes = 0;
   QObject::connect(&layers, &StationLayers::shownChanged, &layers,
                    [&] { ++shown_changes; });
-  StationTypeListModel& rows = *layers.rows();
+  NetworkTreeListModel& rows = *layers.rows();
   const ChangeLog log{rows};
 
   // The user switches the predictions on (QML: rows.setShown(row, true)).
@@ -282,11 +307,11 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   REQUIRE(log.changes.size() == 2);
   CHECK(log.changes[0].row == row_of(DS::noaa_coops));
   CHECK(log.changes[0].roles ==
-        QList<int>{StationTypeListModel::ShownRole,
-                   StationTypeListModel::PartlyShownRole,
-                   StationTypeListModel::InViewRole});
+        QList<int>{NetworkTreeListModel::ShownRole,
+                   NetworkTreeListModel::PartlyShownRole,
+                   NetworkTreeListModel::InViewRole});
   CHECK(log.changes[1].row == row_of(DS::noaa_coops, ST::coops_predictions));
-  CHECK(log.changes[1].roles == QList<int>{StationTypeListModel::ShownRole});
+  CHECK(log.changes[1].roles == QList<int>{NetworkTreeListModel::ShownRole});
 
   // The same again changes nothing.
   rows.setShown(row_of(DS::noaa_coops, ST::coops_predictions), true);
@@ -299,10 +324,10 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   CHECK((layers.shown() & mov::view::types_of(DS::noaa_coops)).empty());
   CHECK(known_counts<Coops>(layers).drawn == 0);
   CHECK(known_counts<Coops>(layers).of(ST::coops_water_level) == 2);
-  CHECK(cell(rows, row_of(DS::noaa_coops), StationTypeListModel::ShownRole) ==
+  CHECK(cell(rows, row_of(DS::noaa_coops), NetworkTreeListModel::ShownRole) ==
         false);
   CHECK(cell(rows, row_of(DS::noaa_coops),
-             StationTypeListModel::PartlyShownRole) == false);
+             NetworkTreeListModel::PartlyShownRole) == false);
 
   // Not a row: ignored.
   rows.setShown(-1, true);
@@ -322,7 +347,7 @@ TEST_CASE("a recount emits only the rows whose count changed",
   layers.set_count_box(degrees(-88, -84, 31, 29));
   std::vector<int> changed_rows;
   for (const auto& c : log.changes) {
-    CHECK(c.roles == QList<int>{StationTypeListModel::InViewRole});
+    CHECK(c.roles == QList<int>{NetworkTreeListModel::InViewRole});
     changed_rows.push_back(c.row);
   }
   CHECK(changed_rows ==
@@ -367,4 +392,21 @@ TEST_CASE("the camera's settled view reaches the counts", "[app][layers]") {
   rig.time.advance(mov::app::MapCamera::settle_delay);
   REQUIRE(layers.counts<Coops>().has_value());
   CHECK(known_counts<Coops>(layers).drawn == 2);
+}
+
+TEST_CASE("the Data tab's open groups are the user's settings",
+          "[app][layers]") {
+  mov::test::app::AppStateRig rig{mov::test::app::active_stations};
+  mov::app::AppState& state = *rig.state;
+  NetworkTreeListModel& rows = *state.stationLayers()->rows();
+  const int ndbc = row_of(DS::ndbc);
+  rows.setExpanded(ndbc, false);
+  CHECK(rig.settings.current().remembered.network_groups ==
+        mov::view::GroupStates{{"network:ndbc", false}});
+  CHECK(cell(rows, ndbc, NetworkTreeListModel::ExpandedRole) == false);
+  // A change of the settings reaches the rows.
+  rig.settings.update([](mov::view::UserSettings& s) {
+    s.remembered.network_groups = {{"network:ndbc", true}};
+  });
+  CHECK(cell(rows, ndbc, NetworkTreeListModel::ExpandedRole) == true);
 }

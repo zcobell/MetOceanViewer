@@ -290,6 +290,7 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"state/camera", "34,-83.5,5.1"},
                         {"state/favorites", ""},
                         {"state/firstRunDismissed", "false"},
+                        {"state/networkGroups", ""},
                         {"state/recents", ""},
                         {"state/sidePanelOpen", "false"},
                         {"state/updates/checked", ""},
@@ -683,6 +684,40 @@ TEST_CASE("the side panel's open state is remembered, closed at first",
   CHECK_FALSE(bad.settings.remembered.side_panel_open);
   CHECK(bad.problems == std::vector{rejected("state/sidePanelOpen", "1",
                                              ValueFault::unreadable)});
+}
+
+TEST_CASE("the Data tab's open groups are remembered, each by its key",
+          "[view][settings]") {
+  CHECK(UserSettings{}.remembered.network_groups.empty());
+  UserSettings some;
+  some.remembered.network_groups = {{"country:US", true},
+                                    {"country:international", false},
+                                    {"network:ndbc", false}};
+  const SettingsEntries entries = serialize_user_settings(some);
+  CHECK(entries.at("state/networkGroups") ==
+        "+country:US,-country:international,-network:ndbc");
+  const ParsedSettings back = parse_user_settings(entries);
+  CHECK(back.settings == some);
+  CHECK(back.problems.empty());
+  // Spaces and empty entries are no problem; a key given twice keeps its
+  // last state.
+  CHECK(parse_user_settings(
+            {{"state/networkGroups", " +network:usgs, ,-network:usgs"}})
+            .settings.remembered.network_groups ==
+        GroupStates{{"network:usgs", false}});
+
+  SECTION("an entry that is no sign and group key is dropped, the rest kept") {
+    const ParsedSettings bad = parse_user_settings(
+        {{"state/networkGroups",
+          "+country:US,country:CA,+country:usa,-network:,*network:ndbc,+"}});
+    CHECK(bad.settings.remembered.network_groups ==
+          GroupStates{{"country:US", true}});
+    CHECK(bad.problems ==
+          std::vector{rejected("state/networkGroups",
+                               "country:CA,+country:usa,-network:,*network:"
+                               "ndbc,+",
+                               ValueFault::unreadable)});
+  }
 }
 
 TEST_CASE("G12's Clear mark is a retired key: ignored, never written",

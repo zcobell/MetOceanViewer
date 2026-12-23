@@ -13,17 +13,23 @@
 #include <tuple>
 #include <utility>
 
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
-#include "mov/app/station_type_list_model.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/country.hpp"
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_rows.hpp"
 
 namespace mov::app {
+
+/// Each catalog provider's counts in view, indexed by view::network_of<P>;
+/// nullopt while not known (no layer installed, or no view settled yet).
+using NetworkCounts =
+    std::array<std::optional<view::InViewCounts>, view::network_table.size()>;
 
 /// One catalog provider's map source (docs/gui-design.md §5.2): the GeoJSON
 /// of its installed layer, empty before the first install. StationLayers
@@ -64,16 +70,19 @@ class LayerSource : public QObject {
 
 /// The catalog station layers (docs/gui-design.md §5.2, §6.6): each
 /// provider's installed layer (catalog, payload, GeoJSON), the station types
-/// the user shows, and the counts in view per type, with the Data tab's rows
-/// (rows()). GUI thread; what it holds is shared read-only, so a layer
-/// handed out stays valid after another replaces it.
+/// the user shows, and the counts in view per type, with the Data tab's
+/// network tree (rows(): its rows, open groups and filter). GUI thread;
+/// what it holds is shared read-only, so a layer handed out stays valid
+/// after another replaces it.
 ///
 /// - install() puts a layer built on a worker (build_layer) in place of the
 ///   provider's, and emits installed(source) for C++ (search, favorites
 ///   and recents rebuild from it) and its LayerSource's geoJsonChanged for
 ///   QML (the map's source).
-/// - The shown types start as view::default_shown_types (a session value,
-///   §4.10) and change through set_shown() or a row's switch.
+/// - The shown types start as view::default_shown_types, but with networks
+///   in two countries or more only the home country's (decision 113;
+///   view::NetworkTree::start_shown); a session value (§4.10). They change
+///   through set_shown() or a row's eye or switch.
 /// - The counts are those of the last box set_count_box() gave
 ///   (MapCamera's settled view): all recomputed then and for new shown
 ///   types, one provider's for its new layer. Each takes O(sqrt(n) + k) on
@@ -83,13 +92,18 @@ class LayerSource : public QObject {
 /// final: QML's registration derives from it.
 class StationLayers : public QObject {
   Q_OBJECT
-  /// The Data tab's network rows.
-  Q_PROPERTY(mov::app::StationTypeListModel* rows READ rows CONSTANT FINAL)
+  /// The Data tab's network tree.
+  Q_PROPERTY(mov::app::NetworkTreeListModel* rows READ rows CONSTANT FINAL)
   /// The tokens of the shown types, for the style layers' filters.
   Q_PROPERTY(QStringList shownTypes READ shownTypes NOTIFY shownChanged FINAL)
 
  public:
+  /// With no home country: the countries A–Z, every network's defaults.
   explicit StationLayers(QObject* parent = nullptr);
+  /// `home`: the system locale's country (locale_country), first in the
+  /// Data tab and the one whose networks a session starts with.
+  explicit StationLayers(std::optional<view::CountryCode> home,
+                         QObject* parent = nullptr);
   StationLayers(const StationLayers&) = delete;
   StationLayers& operator=(const StationLayers&) = delete;
   StationLayers(StationLayers&&) = delete;
@@ -131,7 +145,7 @@ class StationLayers : public QObject {
     return counts_[view::network_of<P>];
   }
 
-  [[nodiscard]] StationTypeListModel* rows() noexcept { return &rows_; }
+  [[nodiscard]] NetworkTreeListModel* rows() noexcept { return &rows_; }
 
   /// The map source of the catalog provider at `network` (its place in
   /// view::network_table, as StationStyle numbers the sources), or null
@@ -159,6 +173,8 @@ class StationLayers : public QObject {
  private:
   /// Recounts every installed layer in the box, and updates the rows.
   void recount();
+  /// Gives the rows the shown types and the counts.
+  void update_rows();
   /// Recounts P's layer in the box (no row update).
   template <io::CatalogProvider P>
   void recount_one();
@@ -178,7 +194,7 @@ class StationLayers : public QObject {
   core::TypeSet shown_;
   std::optional<core::MercatorBox> box_;
   NetworkCounts counts_;
-  StationTypeListModel rows_;
+  NetworkTreeListModel rows_;
 };
 
 }  // namespace mov::app

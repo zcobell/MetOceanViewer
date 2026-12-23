@@ -43,6 +43,7 @@
 #include "mov/view/camera_position.hpp"
 #include "mov/view/color_scheme.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/group_states.hpp"
 #include "mov/view/saved_station.hpp"
 
 namespace mov::view {
@@ -353,6 +354,21 @@ struct SavedStationList {
   [[nodiscard]] std::string format(
       const std::vector<SavedStation>& stations) const;
 };
+/// `state/networkGroups`' codec (decision 113): the Data tab's groups the
+/// user opened or closed, separated by commas, each a group key after "+"
+/// (open) or "-" (closed): "+country:US,-network:ndbc". Reading drops an
+/// entry that is not a sign and a group key (is_group_key) and keeps the
+/// rest; a key given twice keeps its last state.
+struct GroupStateList {
+  [[nodiscard]] static LenientRead<GroupStates> read(std::string_view text);
+  /// read(text)'s states: never fails.
+  [[nodiscard]] static std::expected<GroupStates, ValueFault> parse(
+      std::string_view text) {
+    return read(text).value;
+  }
+  [[nodiscard]] static std::string format(const GroupStates& groups);
+};
+
 /// The tile cache sizes Settings offers, in MiB, smallest first: each one
 /// TileCacheMiB takes.
 inline constexpr std::array<std::int32_t, 6> tile_cache_presets_mib{
@@ -424,6 +440,9 @@ struct Remembered {
   /// when the user last left it (decision 104). Closed at first, so the
   /// map has the space.
   bool side_panel_open = false;
+  /// `state/networkGroups`: the Data tab's groups (countries, networks) the
+  /// user opened or closed (decision 113); the others have their default.
+  GroupStates network_groups = {};
   /// `state/favorites`: the user's favorite stations, in the order they
   /// were added, at most favorites_cap (§4.8). Kept as the user left them,
   /// whether or not a catalog has them.

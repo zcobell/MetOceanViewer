@@ -8,11 +8,14 @@
 // dismissal remembered in the settings file), and the layout in the
 // narrowest window. The commands: test_shell_commands.cpp.
 
+#include <QAccessible>
+#include <QAccessibleInterface>
 #include <QByteArray>
 #include <QColor>
 #include <QGuiApplication>
 #include <QList>
 #include <QMetaObject>
+#include <QModelIndex>
 #include <QObject>
 #include <QPointF>
 #include <QQuickItem>
@@ -26,6 +29,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -33,6 +37,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/message.hpp"
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
@@ -73,29 +78,47 @@ mov::app::SharedLayer<Coops> four_coops_layer() {
   return *std::move(built);
 }
 
-/// The Data tab's row `index` (StationTypeListModel's order).
+/// The Data tab's row `index` (NetworkTreeListModel's order, as shown).
 QQuickItem* network_row(const QuickHarness& harness, int index) {
   return item_named(harness, ("networkRow" + std::to_string(index)).c_str());
 }
 
-/// The index of `source`'s provider row, or with `type` of that type's
-/// row, in view::network_rows (StationTypeListModel's order).
-int row_of(mov::core::DataSource source,
+/// The index of `source`'s network row, or with `type` of that type's
+/// row, among the Data tab's rows now.
+int row_of(const mov::app::NetworkTreeListModel& rows,
+           mov::core::DataSource source,
            std::optional<StationType> type = std::nullopt) {
-  const auto found = std::ranges::find_if(
-      mov::view::network_rows, [source, type](const mov::view::NetworkRow& r) {
-        return r.source() == source and r.type == type;
-      });
-  REQUIRE(found != mov::view::network_rows.end());
-  return static_cast<int>(found - mov::view::network_rows.begin());
+  using M = mov::app::NetworkTreeListModel;
+  const auto text = [](std::string_view s) {
+    return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
+  };
+  const QString provider = text(mov::core::to_token(source));
+  const QString token = type ? text(mov::core::to_token(*type)) : QString{};
+  for (int i = 0; i < rows.rowCount(QModelIndex{}); ++i) {
+    const QModelIndex at = rows.index(i);
+    if (rows.data(at, M::ProviderRole) == provider and
+        rows.data(at, M::TypeRole) == token) {
+      return i;
+    }
+  }
+  FAIL("no such row");
+  return -1;
 }
 
 /// The index of `type`'s row.
-int row_of(StationType type) {
-  return row_of(mov::core::source_of(type), type);
+int row_of(const mov::app::NetworkTreeListModel& rows, StationType type) {
+  return row_of(rows, mov::core::source_of(type), type);
 }
 
-/// The switch of a type row, or the eye of a provider row.
+/// The accessible name of row `index`: what a screen reader hears.
+QString row_name(const QuickHarness& harness, int index) {
+  QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(network_row(harness, index));
+  REQUIRE(node != nullptr);
+  return node->text(QAccessible::Name);
+}
+
+/// The switch of a type row, or the eye of a network or country row.
 QQuickItem* row_control(const QQuickItem& row, const char* name) {
   auto* const control = row.findChild<QQuickItem*>(QString::fromLatin1(name));
   INFO("control " << name);
@@ -131,16 +154,10 @@ const QStringList first_run_order{
     QStringLiteral("Data"),
     // The Data panel.
     QStringLiteral("Hide panel"),
-    QStringLiteral("Show NOAA CO-OPS stations"),
-    QStringLiteral("Water level"),
-    QStringLiteral("Meteorological"),
-    QStringLiteral("Air gap"),
-    QStringLiteral("Tide predictions"),
-    QStringLiteral("Show USGS stations"),
-    QStringLiteral("Stream gauges"),
-    QStringLiteral("Show NDBC stations"),
-    QStringLiteral("Buoys"),
-    QStringLiteral("Fixed stations"),
+    QStringLiteral("Collapse all"),
+    QStringLiteral("Filter networks and types"),
+    // The network tree: one stop, its current row (decision 113).
+    QStringLiteral("NOAA CO-OPS, some types shown, expanded"),
     QStringLiteral("Add data…"),
     // The first-run card.
     QStringLiteral("Update settings"),
@@ -249,21 +266,26 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    PageTab \"Query\"\n"
           "  Pane \"Data\"\n"
           "    Button \"Hide panel\"\n"
-          "    Heading \"Observation networks\"\n"
-          "    Button \"Show NOAA CO-OPS stations\"\n"
-          "    Switch \"Water level\" checked\n"
-          "    Switch \"Meteorological\" checked\n"
-          "    Switch \"Air gap\" checked\n"
-          "    Switch \"Tide predictions\"\n"
-          "    Button \"Show USGS stations\" checked\n"
-          "    Switch \"Stream gauges\" checked\n"
-          "    Button \"Show NDBC stations\" checked\n"
-          "    Switch \"Buoys\" checked\n"
-          "    Switch \"Fixed stations\" checked\n"
           "    Heading \"Projects\"\n"
           "    StaticText \"Bring your own data\"\n"
           "    StaticText \"Station netCDF and IMEDS files. Drop them here or "
           "anywhere on the map.\"\n"
+          "    Heading \"Observation networks\"\n"
+          "    StaticText \"3 networks\"\n"
+          "    Button \"Collapse all\"\n"
+          "    EditableText \"Filter networks and types\"\n"
+          "    Tree \"Observation networks\"\n"
+          "      TreeItem \"NOAA CO-OPS, some types shown, expanded\" mixed "
+          "selected\n"
+          "      TreeItem \"Water level, shown\" checked\n"
+          "      TreeItem \"Meteorological, shown\" checked\n"
+          "      TreeItem \"Air gap, shown\" checked\n"
+          "      TreeItem \"Tide predictions, hidden\"\n"
+          "      TreeItem \"USGS, shown, expanded\" checked\n"
+          "      TreeItem \"Stream gauges, shown\" checked\n"
+          "      TreeItem \"NDBC, shown, expanded\" checked\n"
+          "      TreeItem \"Buoys, shown\" checked\n"
+          "      TreeItem \"Fixed stations, shown\" checked\n"
           "    Button \"Add data…\"\n"
           "  Pane \"Welcome to " +
           app +
@@ -397,10 +419,11 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
   open_drawer(rig);
   QuickHarness& harness = rig.harness;
   mov::app::StationLayers& layers = *rig.state().stationLayers();
+  const mov::app::NetworkTreeListModel& rows = *layers.rows();
   using mov::core::DataSource;
-  const int coops = row_of(DataSource::noaa_coops);
-  const int coops_water_level = row_of(StationType::coops_water_level);
-  const int coops_predictions = row_of(StationType::coops_predictions);
+  const int coops = row_of(rows, DataSource::noaa_coops);
+  const int coops_water_level = row_of(rows, StationType::coops_water_level);
+  const int coops_predictions = row_of(rows, StationType::coops_predictions);
   const auto count_text = [&harness](int row) {
     return network_row(harness, row)->property("countText").toString();
   };
@@ -415,17 +438,17 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
   layers.install<Coops>(four_coops_layer());
   layers.set_count_box(degrees(-90.0, -84.0, 31.0, 29.0));
   CHECK(count_text(coops_water_level) == QStringLiteral("2 in view"));
-  CHECK(count_text(row_of(StationType::coops_met)) ==
+  CHECK(count_text(row_of(rows, StationType::coops_met)) ==
         QStringLiteral("1 in view"));
-  CHECK(count_text(row_of(StationType::coops_air_gap)) ==
+  CHECK(count_text(row_of(rows, StationType::coops_air_gap)) ==
         QStringLiteral("0 in view"));
   // Off by default (decision 70), counted all the same.
   CHECK(count_text(coops_predictions) == QStringLiteral("1 in view"));
   // Drawn: the shown types' stations, each once.
   CHECK(count_text(coops) == QStringLiteral("2 in view"));
   // The others have no layer yet.
-  CHECK(count_text(row_of(DataSource::usgs)).isEmpty());
-  CHECK(count_text(row_of(DataSource::ndbc)).isEmpty());
+  CHECK(count_text(row_of(rows, DataSource::usgs)).isEmpty());
+  CHECK(count_text(row_of(rows, DataSource::ndbc)).isEmpty());
 
   QQuickItem* const coops_eye =
       row_control(*network_row(harness, coops), "eye");
@@ -435,9 +458,12 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
   CHECK_FALSE(coops_eye->property("checked").toBool());
   CHECK(coops_eye->property("glyph") ==
         QVariant{icon_glyph(harness, "visibility")});
-  CHECK(accessible_description(*coops_eye) ==
-        QStringLiteral("2 in view, some types shown"));
-  CHECK(accessible_description(*predictions) == QStringLiteral("1 in view"));
+  CHECK(row_name(harness, coops) ==
+        QStringLiteral("NOAA CO-OPS, some types shown, 2 in view, expanded"));
+  CHECK(row_name(harness, coops_predictions) ==
+        QStringLiteral("Tide predictions, hidden, 1 in view"));
+  CHECK(accessible_description(*network_row(harness, coops_predictions)) ==
+        QStringLiteral("level 2"));
 
   SECTION("a type's switch shows its type") {
     harness.click(*predictions);
@@ -451,7 +477,7 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
     CHECK_FALSE(predictions->property("checked").toBool());
   }
 
-  SECTION("a provider's eye shows all its types, then none") {
+  SECTION("a network's eye shows all its types, then none") {
     harness.click(*coops_eye);
     CHECK((layers.shown() & mov::view::types_of(DataSource::noaa_coops)) ==
           mov::view::types_of(DataSource::noaa_coops));
@@ -467,6 +493,8 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
             ->property("checked")
             .toBool());
     CHECK(count_text(coops) == QStringLiteral("0 in view"));
+    // A click on the eye neither opens nor closes the row.
+    CHECK(network_row(harness, coops)->property("expanded").toBool());
   }
 
   SECTION("a change made elsewhere reaches the rows") {
@@ -477,6 +505,206 @@ TEST_CASE("The Data tab's rows show StationLayers and switch its types",
             .toBool());
     CHECK_FALSE(coops_eye->property("checked").toBool());
   }
+
+  SECTION("a click on a row opens or closes it") {
+    harness.click(*item_in(*network_row(harness, coops), "chevron"));
+    CHECK_FALSE(network_row(harness, coops)->property("expanded").toBool());
+    CHECK(rows.rowCount(QModelIndex{}) == 6);
+    // Closed with a type off: its caption says so (decision 113).
+    CHECK(network_row(harness, coops)->property("caption").toString() ==
+          QStringLiteral("Tide predictions off"));
+    CHECK(item_in(*network_row(harness, coops), "caption")->isVisible());
+    harness.click(*item_in(*network_row(harness, coops), "chevron"));
+    CHECK(rows.rowCount(QModelIndex{}) == 10);
+  }
+}
+
+// Decision 113: the tree is one Tab stop with a tree's keys.
+TEST_CASE("The network tree's keys", "[ui][shell][tree]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  open_drawer(rig);
+  QuickHarness& harness = rig.harness;
+  mov::app::StationLayers& layers = *rig.state().stationLayers();
+  const mov::app::NetworkTreeListModel& rows = *layers.rows();
+  QQuickItem* const tree = item_named(harness, "networkTree");
+  QQuickItem* const filter = item_named(harness, "networkFilter");
+  tab_to(harness, *tree);
+  const auto current = [tree] {
+    return tree->property("currentIndex").toInt();
+  };
+  const auto key = [&harness](Qt::Key k, const char* text = "") {
+    harness.press_key(k, Qt::NoModifier, QString::fromUtf8(text));
+  };
+  REQUIRE(current() == 0);
+  // The current row has the focus, and the ring: Tab brought it.
+  CHECK(network_row(harness, 0)->hasActiveFocus());
+  CHECK(focus_ring_shown(*network_row(harness, 0)));
+
+  SECTION("up and down, home and end") {
+    key(Qt::Key_Down);
+    CHECK(current() == 1);
+    CHECK(focused_name(harness) == QStringLiteral("Water level, shown"));
+    key(Qt::Key_End);
+    CHECK(current() == 9);
+    key(Qt::Key_Down);
+    CHECK(current() == 9);
+    key(Qt::Key_Home);
+    CHECK(current() == 0);
+    key(Qt::Key_Up);
+    CHECK(current() == 0);
+  }
+
+  SECTION("left closes, then goes to the parent; right opens, then goes in") {
+    key(Qt::Key_Down);
+    key(Qt::Key_Left);
+    CHECK(current() == 0);
+    key(Qt::Key_Left);
+    CHECK_FALSE(network_row(harness, 0)->property("expanded").toBool());
+    CHECK(rows.rowCount(QModelIndex{}) == 6);
+    CHECK(focused_name(harness) ==
+          QStringLiteral("NOAA CO-OPS, some types shown, Tide predictions "
+                         "off, collapsed"));
+    // The rows after it moved up; the current row stays on CO-OPS.
+    CHECK(current() == 0);
+    key(Qt::Key_Right);
+    CHECK(rows.rowCount(QModelIndex{}) == 10);
+    key(Qt::Key_Right);
+    CHECK(current() == 1);
+    // Enter closes the group of the row it is on, from the row.
+    key(Qt::Key_Up);
+    key(Qt::Key_Return);
+    CHECK(rows.rowCount(QModelIndex{}) == 6);
+    key(Qt::Key_Enter);
+    CHECK(rows.rowCount(QModelIndex{}) == 10);
+  }
+
+  SECTION("a group closed above the current row keeps it") {
+    key(Qt::Key_End);
+    REQUIRE(current() == 9);  // Fixed stations
+    rig.state().stationLayers()->rows()->setExpanded(0, false);
+    CHECK(current() == 5);
+    CHECK(focused_name(harness) == QStringLiteral("Fixed stations, shown"));
+  }
+
+  SECTION("space shows and hides the row's types") {
+    const int predictions = row_of(rows, StationType::coops_predictions);
+    for (int i = 0; i < predictions; ++i) {
+      key(Qt::Key_Down);
+    }
+    key(Qt::Key_Space, " ");
+    CHECK(layers.shown().contains(StationType::coops_predictions));
+    key(Qt::Key_Space, " ");
+    CHECK_FALSE(layers.shown().contains(StationType::coops_predictions));
+    key(Qt::Key_Home);
+    key(Qt::Key_Space, " ");
+    CHECK((layers.shown() &
+           mov::view::types_of(mov::core::DataSource::noaa_coops)) ==
+          mov::view::types_of(mov::core::DataSource::noaa_coops));
+  }
+
+  SECTION("* opens the row's group and the ones beside it") {
+    rig.state().stationLayers()->rows()->collapseAll();
+    CHECK(rows.rowCount(QModelIndex{}) == 3);
+    key(Qt::Key_Asterisk, "*");
+    CHECK(rows.rowCount(QModelIndex{}) == 10);
+  }
+
+  SECTION("a printable key goes to the filter") {
+    key(Qt::Key_Y, "y");
+    CHECK(filter->hasActiveFocus());
+    CHECK(filter->property("text").toString() == QStringLiteral("y"));
+    CHECK(rows.filter() == QStringLiteral("y"));
+    // Buoys, under NDBC.
+    CHECK(rows.rowCount(QModelIndex{}) == 2);
+    // Down goes into the list, onto the first match.
+    key(Qt::Key_Down);
+    CHECK(tree->hasActiveFocus());
+    CHECK(current() == 1);
+    // Esc in the list clears the filter; every row is back.
+    key(Qt::Key_Escape);
+    CHECK(rows.filter().isEmpty());
+    CHECK(filter->property("text").toString().isEmpty());
+    CHECK(rows.rowCount(QModelIndex{}) == 10);
+    CHECK(item_named(harness, "sidePanel")->isVisible());
+  }
+
+  SECTION("a click makes the row current, without the ring") {
+    harness.click(*item_in(*network_row(harness, 7), "rowArea"));
+    CHECK(current() == 7);
+    CHECK(tree->hasActiveFocus());
+    CHECK_FALSE(focus_ring_shown(*network_row(harness, 7)));
+    // NDBC closed.
+    CHECK(rows.rowCount(QModelIndex{}) == 8);
+  }
+}
+
+TEST_CASE("The network filter, its caption and Collapse all",
+          "[ui][shell][tree]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  open_drawer(rig);
+  QuickHarness& harness = rig.harness;
+  mov::app::NetworkTreeListModel& rows = *rig.state().stationLayers()->rows();
+  QQuickItem* const filter = item_named(harness, "networkFilter");
+  QQuickItem* const caption = item_named(harness, "filterCaption");
+  QQuickItem* const count = item_named(harness, "networkCount");
+  CHECK_FALSE(caption->isVisible());
+  CHECK(count->property("text").toString() == QStringLiteral("3 networks"));
+  // NDBC closed by the user, before filtering.
+  rows.setExpanded(row_of(rows, mov::core::DataSource::ndbc), false);
+  tab_to(harness, *filter);
+  for (const char c : std::string_view{"tide"}) {
+    harness.press_key(static_cast<Qt::Key>(Qt::Key_A + (c - 'a')),
+                      Qt::NoModifier, QString{QLatin1Char{c}});
+  }
+  CHECK(rows.filter() == QStringLiteral("tide"));
+  CHECK(caption->isVisible());
+  CHECK(caption->property("text").toString() ==
+        QString::fromUtf8("1 type matches in 1 network\n↓ moves into the "
+                          "list · Esc clears"));
+  CHECK(count->property("text").toString() == QStringLiteral("filtered"));
+  CHECK(rows.rowCount(QModelIndex{}) == 2);
+  // The match is marked.
+  CHECK(item_in(*network_row(harness, 1), "matchMark")->isVisible());
+
+  SECTION("Esc clears it and gives back the open state") {
+    harness.press_key(Qt::Key_Escape);
+    CHECK(rows.filter().isEmpty());
+    CHECK_FALSE(caption->isVisible());
+    CHECK(rows.rowCount(QModelIndex{}) == 8);
+  }
+
+  SECTION("nothing matches: a Clear button") {
+    harness.press_key(Qt::Key_X, Qt::NoModifier, QStringLiteral("x"));
+    CHECK(rows.rowCount(QModelIndex{}) == 0);
+    CHECK(caption->property("text").toString() ==
+          QString::fromUtf8("No network or type matches “tidex”"));
+    QQuickItem* const clear = item_named(harness, "clearFilterButton");
+    REQUIRE(clear->isVisible());
+    // The tree, empty, is no Tab stop.
+    CHECK_FALSE(item_named(harness, "networkTree")->activeFocusOnTab());
+    harness.click(*clear);
+    CHECK(rows.filter().isEmpty());
+    CHECK(filter->hasActiveFocus());
+  }
+
+  SECTION("Collapse all") {
+    harness.press_key(Qt::Key_Escape);
+    harness.click(*item_named(harness, "collapseAllButton"));
+    CHECK(rows.rowCount(QModelIndex{}) == 3);
+  }
+}
+
+TEST_CASE("The network tree's open groups are remembered by the next start",
+          "[ui][shell][tree]") {
+  const ScratchDir dir;
+  {
+    ShellRig rig{dir.path()};
+    rig.state().stationLayers()->rows()->collapseAll();
+  }
+  ShellRig next{dir.path()};
+  CHECK(next.state().stationLayers()->rows()->rowCount(QModelIndex{}) == 3);
 }
 
 TEST_CASE("The Details frame shows while a station is selected",

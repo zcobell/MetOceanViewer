@@ -132,6 +132,7 @@ mov_add_test(
         test_shell_commands.cpp
         test_add_data_drop.cpp
         test_settings_dialog.cpp
+        test_network_tree.cpp
         test_toggle.cpp
         test_tool_tip.cpp
         test_station_style.cpp
@@ -149,6 +150,8 @@ mov_add_test(
         Qt6::Quick
         Qt6::GuiPrivate
 )
+# The network tree's screenshots (test_network_tree.cpp), for review.
+target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
 # The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
