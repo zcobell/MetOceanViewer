@@ -334,6 +334,18 @@ class MapRig {
     return met;
   }
 
+  // Draws the window `n` times with no event loop between, so at most the
+  // first draws the map: the map's request for its next frame waits in this
+  // thread's queue meanwhile. As an animation elsewhere in the window does
+  // when its frames fall between the map's. The platform's update request is
+  // sent directly; QQuickWindow::update() would merge with the map's.
+  void draw_window(int n) {
+    for (int i = 0; i < n; ++i) {
+      QEvent request{QEvent::UpdateRequest};
+      QCoreApplication::sendEvent(window_, &request);
+    }
+  }
+
   // Waits until the frames have stopped changing for 1.5 s, for at most
   // `timeout`; whether they did.
   bool wait_for_settled_frames(std::chrono::milliseconds timeout) {
@@ -409,9 +421,12 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   MapRig rig;
   rig.layers().set_shown(every_type);
 
-  const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
-  const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
-  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
+  const std::vector<Feature> usgs =
+      features_of(rig.layers().source<mov::core::provider::Usgs>().geoJson());
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
   REQUIRE_FALSE(coops.empty());
   REQUIRE_FALSE(usgs.empty());
   REQUIRE_FALSE(ndbc.empty());
@@ -421,7 +436,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
 
   // A USGS site that is current: no "active": false, so not faded.
   const auto current_stream = [](const Feature& f) {
-    return f.active and f.types == QStringList{QStringLiteral("stream")};
+    return f.active and f.types == QStringList{QStringLiteral("usgs.stream")};
   };
   const auto alone = [&everyone](
                          const std::vector<Feature>& candidates,
@@ -431,8 +446,8 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     REQUIRE(found.has_value());
     return found.value_or(QGeoCoordinate{});
   };
-  const QGeoCoordinate gauge = alone(coops, has("water_level"));
-  const QGeoCoordinate buoy = alone(ndbc, has("buoy"));
+  const QGeoCoordinate gauge = alone(coops, has("noaa_coops.water_level"));
+  const QGeoCoordinate buoy = alone(ndbc, has("ndbc.buoy"));
 
   // A filled marker of `colour` at `where`, on `background`.
   const auto marker_shows =
@@ -454,7 +469,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   const auto witness_for = [&coops](const QGeoCoordinate& where) {
     const auto found = std::ranges::find_if(coops, [&](const Feature& f) {
       const double d = f.where.distanceTo(where);
-      return has("water_level")(f) and d > 25'000 and d < 80'000;
+      return has("noaa_coops.water_level")(f) and d > 25'000 and d < 80'000;
     });
     return found == coops.end() ? std::optional<QGeoCoordinate>{}
                                 : std::optional{found->where};
@@ -488,7 +503,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
         };
       };
   const QGeoCoordinate prediction =
-      alone(coops, with_witness(only("predictions")));
+      alone(coops, with_witness(only("noaa_coops.predictions")));
   const QGeoCoordinate stream = alone(usgs, with_witness(current_stream));
   const QGeoCoordinate prediction_witness =
       witness_for(prediction).value_or(QGeoCoordinate{});
@@ -536,7 +551,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     // zoom, about a pixel apart), and nothing else within 5 km.
     std::optional<std::pair<QGeoCoordinate, QGeoCoordinate>> pair;
     for (const Feature& gauge_feature : coops) {
-      if (not has("water_level")(gauge_feature)) {
+      if (not has("noaa_coops.water_level")(gauge_feature)) {
         continue;
       }
       const auto partner = std::ranges::find_if(usgs, [&](const Feature& site) {
@@ -603,10 +618,7 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   SECTION("from the glyph zoom, the provider's glyph sits on the marker") {
     const QColor fill = rig.token("ndbc");
     rig.look_at(buoy, glyph_zoom);
-    // Known issue (docs/gui-design.md §11 item 4): with the shell in the
-    // window, the glyph sometimes never draws. Reported, not failed, until
-    // the cause is found.
-    CHECK_NOFAIL(rig.wait_for_frame(
+    CHECK(rig.wait_for_frame(
         [&](const QImage& frame) {
           const QPoint centre = rig.pixel_of(buoy);
           // Inside the fill (radius 9): the glyph's light pixels, and the
@@ -649,6 +661,136 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
   }
 }
 
+// MapLibre asks for the next frame of a transition from the scene graph's
+// render thread, which sleeps between frames. Frames of the window that did
+// not draw the map used to leave that request undelivered in the sleeping
+// thread: the markers stayed between two colors, or a glyph at the start of
+// its fade-in, until something else drew the window. The overlay port's
+// portfile.cmake explains the cause and the fix. Here a transition starts,
+// the window draws such frames part-way through it, and then nothing touches
+// the window (no grabWindow() either) until the transition is long over. On
+// a slow renderer the transition may end before the request is lost, so the
+// first section looks for a lost request directly.
+TEST_CASE("A still map finishes its transitions", "[map-layers]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  rig.layers().set_shown(every_type);
+  rig.state().mapSettings()->choose(mov::view::Basemap::liberty);
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
+  std::vector<Feature> everyone = ndbc;
+  for (const QString& other :
+       {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+        rig.layers().source<mov::core::provider::Coops>().geoJson()}) {
+    const std::vector<Feature> features = features_of(other);
+    everyone.insert(everyone.end(), features.begin(), features.end());
+  }
+  const std::optional<QGeoCoordinate> found =
+      isolated(ndbc, has("ndbc.buoy"), everyone, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate buoy = found.value_or(QGeoCoordinate{});
+  const auto rest_at = [&](double zoom_level) {
+    rig.look_at(buoy, zoom_level);
+    REQUIRE(rig.wait_for_frame(
+        [&](const QImage& frame) {
+          return count_near(frame, rig.pixel_of(buoy), dot_half,
+                            rig.token("ndbc")) >= 9;
+        },
+        "still-map-before.png"));
+    REQUIRE(rig.wait_for_settled_frames(20s));
+  };
+  // Runs the event loop for `into_transition`, draws the window three times,
+  // leaves it alone for 3 s (MapLibre's transitions and fades take 300 ms),
+  // and returns what it shows then.
+  const auto after_stillness = [&](std::chrono::milliseconds into_transition) {
+    static_cast<void>(
+        mov::test::drive_until([] { return false; }, into_transition));
+    rig.draw_window(3);
+    static_cast<void>(mov::test::drive_until([] { return false; }, 3s));
+    return rig.window().grabWindow();
+  };
+
+  // The cause itself, whatever the renderer's speed: at rest, a frame of
+  // the window without the map must not bring out a map frame that was
+  // asked for before it. With a request left behind, every try did. One
+  // clean try is enough: something else (a cursor, a slow renderer's late
+  // frame) may add a frame to a try, but cannot take one away.
+  SECTION("no request for a frame is left behind at rest") {
+    rest_at(dot_zoom);
+    int swaps = 0;
+    const QObject counter;
+    QObject::connect(&rig.window(), &QQuickWindow::frameSwapped, &counter,
+                     [&swaps] { ++swaps; });
+    // Runs until no frame has been drawn for 3 s, for at most 60 s.
+    const auto wait_until_quiet = [&swaps] {
+      int seen = swaps;
+      QElapsedTimer quiet;
+      quiet.start();
+      return mov::test::drive_until(
+          [&] {
+            if (std::exchange(seen, swaps) != swaps) quiet.restart();
+            return quiet.durationElapsed() >= 3s;
+          },
+          60s);
+    };
+    std::vector<int> frames;
+    for (int i = 0; i < 6 and not std::ranges::contains(frames, 1); ++i) {
+      rig.layers().set_shown(i % 2 == 0 ? TypeSet{} : every_type);
+      REQUIRE(wait_until_quiet());
+      swaps = 0;
+      rig.draw_window(1);
+      REQUIRE(wait_until_quiet());
+      frames.push_back(swaps);
+    }
+    CAPTURE(frames);
+    CHECK(std::ranges::contains(frames, 1));
+  }
+
+  SECTION("the markers' change of color") {
+    rest_at(dot_zoom);
+    using Theme = mov::app::Appearance::Theme;
+    for (const Theme theme : {Theme::Dark, Theme::Light}) {
+      const QColor before = rig.token("ndbc");
+      rig.state().appearance()->setTheme(theme);
+      const QColor after = rig.token("ndbc");
+      REQUIRE(not near_colour(before, after, 20));
+      const QImage frame = after_stillness(50ms);
+      const QColor drawn = frame.pixelColor(rig.pixel_of(buoy));
+      INFO("saved to "
+           << MapRig::save(frame, "still-map-color.png").toStdString());
+      INFO("the marker is " << drawn.name().toStdString() << ", from "
+                            << before.name().toStdString() << " to "
+                            << after.name().toStdString());
+      CHECK(near_colour(drawn, after));
+    }
+  }
+
+  SECTION("a glyph's fade-in") {
+    const QColor fill = rig.token("ndbc");
+    // The fade starts once the new zoom's tile is laid out, which takes a
+    // varying time: several points, from before the glyph shows at all.
+    for (const auto into : {40ms, 60ms, 80ms, 100ms}) {
+      rest_at(dot_zoom);
+      rig.look_at(buoy, glyph_zoom);
+      const QImage still = after_stillness(into);
+      const auto glyph_pixels = [&](const QImage& frame) {
+        return count_lighter(frame, rig.pixel_of(buoy), glyph_half, fill, 150);
+      };
+      // Drawn again until it settles, it is the same: nothing was left.
+      INFO("saved to "
+           << MapRig::save(still, "still-map-glyph.png").toStdString());
+      for (int i = 0; i < 40; ++i) {
+        rig.window().update();
+        static_cast<void>(mov::test::drive_until([] { return false; }, 20ms));
+      }
+      const int settled = glyph_pixels(rig.window().grabWindow());
+      CAPTURE(into.count(), settled);
+      REQUIRE(settled >= 12);
+      CHECK(glyph_pixels(still) == settled);
+    }
+  }
+}
+
 // A click on a marker, end to end (docs/gui-design.md §4.1, §5.5): the
 // station is selected, the Details frame shows, the selection ring is
 // drawn round the marker and the label names the station; a selection
@@ -658,13 +800,16 @@ TEST_CASE("A click on a marker selects its station and rings it",
   mov::test::require_maplibre_provider();
   MapRig rig;
   rig.layers().set_shown(every_type);
-  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
-  std::vector<Feature> everyone = features_of(rig.layers().coopsGeoJson());
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
+  std::vector<Feature> everyone =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
   everyone.insert(everyone.end(), ndbc.begin(), ndbc.end());
-  const std::vector<Feature> usgs = features_of(rig.layers().usgsGeoJson());
+  const std::vector<Feature> usgs =
+      features_of(rig.layers().source<mov::core::provider::Usgs>().geoJson());
   everyone.insert(everyone.end(), usgs.begin(), usgs.end());
   const std::optional<QGeoCoordinate> found =
-      isolated(ndbc, has("buoy"), everyone, clearance_m);
+      isolated(ndbc, has("ndbc.buoy"), everyone, clearance_m);
   REQUIRE(found.has_value());
   const QGeoCoordinate buoy = found.value_or(QGeoCoordinate{});
   const QColor fill = rig.token("ndbc");
@@ -750,15 +895,17 @@ TEST_CASE("A click on a marker fills the Details panel", "[map-layers]") {
   mov::test::require_maplibre_provider();
   MapRig rig{false, mov::test::providers::answer};
   rig.layers().set_shown(every_type);
-  const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
   std::vector<Feature> everyone = coops;
   for (const QString& other :
-       {rig.layers().usgsGeoJson(), rig.layers().ndbcGeoJson()}) {
+       {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+        rig.layers().source<mov::core::provider::Ndbc>().geoJson()}) {
     const std::vector<Feature> features = features_of(other);
     everyone.insert(everyone.end(), features.begin(), features.end());
   }
   const std::optional<QGeoCoordinate> found =
-      isolated(coops, has("water_level"), everyone, clearance_m);
+      isolated(coops, has("noaa_coops.water_level"), everyone, clearance_m);
   REQUIRE(found.has_value());
   const QGeoCoordinate gauge = found.value_or(QGeoCoordinate{});
   rig.look_at(gauge, dot_zoom);

@@ -59,7 +59,7 @@ using CatalogLoad = std::expected<CatalogLoadReport, fetch::Error>;
 ///    the pool), its layer built on the pool (build_layer_on_pool) and
 ///    installed in StationLayers on the GUI thread. The USGS key step
 ///    starts beside them.
-/// 2. **Gate.** The startup waits for the three loads and the end of the
+/// 2. **Gate.** The startup waits for every provider's load and the end of the
 ///    key step, whichever way each ends. The step bounds itself; a key it
 ///    finds goes to the sink, not here, so a key that arrives after the
 ///    gate is applied all the same (decision 95).
@@ -120,7 +120,7 @@ class CatalogStartup : public QObject {
   UsgsKeyStep usgs_key_step_;
   UsgsKeySink on_usgs_key_;
   QFutureWatcher<void> key_step_;
-  std::array<std::optional<CatalogLoad>, view::network_table.size()> loads_;
+  view::PerNetwork<std::optional<CatalogLoad>> loads_;
   std::size_t gate_pending_ = 0;
   bool started_ = false;
   bool key_step_ended_ = false;

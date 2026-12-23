@@ -204,7 +204,7 @@ struct Rig {
   }
 
   [[nodiscard]] mov::app::FetchProviders providers() {
-    return {.coops = coops, .usgs = usgs, .ndbc = ndbc};
+    return data_providers.refs();
   }
   [[nodiscard]] std::size_t aborted() const {
     return fake.log->count(FakeLog::Kind::aborted);
@@ -217,9 +217,7 @@ struct Rig {
 
   mov::test::ManualTime time{test_now()};
   mov::test::providers::FakeNetwork fake;
-  mov::providers::CoopsProvider coops{*fake.network};
-  mov::providers::UsgsProvider usgs{*fake.network};
-  mov::providers::NdbcProvider ndbc{*fake.network};
+  mov::test::providers::DataProviderSet data_providers{*fake.network};
   std::shared_ptr<const mov::io::CoopsCatalog> catalog = coops_stations();
 };
 

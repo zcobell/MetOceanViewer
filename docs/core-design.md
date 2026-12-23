@@ -840,12 +840,17 @@ What the app's Query tab asks and how each catalog station is typed (`docs/gui-d
     which the predicate `has(Quantity)` holds.
 - **Station types** (D70). `StationType` has one enumerator per type of every provider,
   and `TypeSet = EnumSet<StationType>`. `station_type_table` gives each type's provider
-  and token (`water_level`, `met`, `air_gap`, `predictions`, `stream`, `buoy`, `fixed`).
-  A `static_assert` checks that the table is indexed by enumerator, that each token is
-  unique and an identifier, and that each provider's rows form one run. `source_of` is an
-  exhaustive switch, asserted against the table. `station_types_of<P>()` lists P's types
-  in table order. `parse_station_type<P>(token)` is `unknown` or `other_provider` (for
-  the CLI's `--type` usage error). `station_types(caps)` assigns the types:
+  and token. A token is network-qualified (plan decision 116): the provider's token, `.`,
+  and the type's name (`name_of`): `noaa_coops.water_level`, `noaa_coops.met`,
+  `noaa_coops.air_gap`, `noaa_coops.predictions`, `usgs.stream`, `ndbc.buoy`,
+  `ndbc.fixed`, so two networks may both have a `water_level`. A `static_assert` checks
+  that the table is indexed by enumerator, that it ends at the last enumerator (`is_last`,
+  an exhaustive switch, so a new enumerator breaks the build until it has its row), that
+  each token is unique and of that form, and that each provider's rows form one run.
+  `source_of` is an exhaustive switch, asserted against the table. `station_types_of<P>()`
+  lists P's types in table order. `parse_station_type_token(token)` reads any token;
+  `parse_station_type<P>(text)` takes a token or one of P's names, and is `unknown` or
+  `other_provider` (for the CLI's `--type` usage error). `station_types(caps)` assigns the types:
   - CO-OPS: water level, met and air gap by their sensors. Predictions only when the
     station has none of them and harmonic predictions (`any_interval`). A station that
     serves none of these, such as a subordinate station without sensors, has no type.

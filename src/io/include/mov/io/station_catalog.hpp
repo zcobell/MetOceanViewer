@@ -26,6 +26,7 @@
 #include "mov/core/provider/capabilities.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/read.hpp"
 #include "mov/io/read_limits.hpp"
@@ -41,11 +42,24 @@ inline constexpr std::string_view catalog_format = "metoceanviewer-stations";
 inline constexpr unsigned catalog_major = 1;
 inline constexpr unsigned catalog_minor = 0;
 
-/// The providers a catalog can hold: those with Capabilities.
+/// The providers a catalog can hold (those with Capabilities), in the one
+/// order every per-provider variant, tuple and table follows: the file's
+/// blocks, StationCatalog's alternatives, the app's networks
+/// (view::network_table). The order is free (a new network may go anywhere)
+/// and never shown or stored: files and settings name a provider by its
+/// token, never by its place. A new network is an entry here and in
+/// providers::DataProviders (and core::ProviderRequest), which a static_assert
+/// in mov/providers/data_providers.hpp keeps in step; the rest is the
+/// checklist of docs/adding-a-network.md (decision 105).
+using CatalogProviders =
+    core::TypeList<core::provider::Coops, core::provider::Usgs,
+                   core::provider::Ndbc>;
+static_assert(core::all_unique<CatalogProviders>,
+              "CatalogProviders lists each provider once");
+
+/// A provider a catalog can hold: one of CatalogProviders.
 template <class P>
-concept CatalogProvider = std::same_as<P, core::provider::Coops> or
-                          std::same_as<P, core::provider::Usgs> or
-                          std::same_as<P, core::provider::Ndbc>;
+concept CatalogProvider = core::listed_in<P, CatalogProviders>;
 
 /// One document a catalog was built from.
 struct CatalogSource {
@@ -122,8 +136,10 @@ using CoopsCatalog = Catalog<core::provider::Coops>;
 using UsgsCatalog = Catalog<core::provider::Usgs>;
 using NdbcCatalog = Catalog<core::provider::Ndbc>;
 
-/// A catalog of whichever provider its file names.
-using StationCatalog = std::variant<CoopsCatalog, UsgsCatalog, NdbcCatalog>;
+/// A catalog of whichever provider its file names: one alternative per
+/// CatalogProviders entry, in its order.
+using StationCatalog =
+    core::apply_types<core::map_types<CatalogProviders, Catalog>, std::variant>;
 
 /// The provider of the catalog.
 [[nodiscard]] core::DataSource source_of(const StationCatalog& catalog);
@@ -143,6 +159,10 @@ using StationCatalog = std::variant<CoopsCatalog, UsgsCatalog, NdbcCatalog>;
 /// - `format` absent or another text: FormatError `not_this_format`.
 ///   `version` not "<major>.<minor>": `bad_version`; a major other than 1:
 ///   `unsupported_version` (subject: the version).
+/// - `provider` a token core does not know: FormatError `unknown_provider`
+///   (subject: the token), whatever else the file holds. A new network is a
+///   minor change (decision 115), so its catalog is not malformed, only of a
+///   network this program does not have.
 /// - Then one failure, the first in the text among: the provider, the other
 ///   header members, the stations array, the first failing station (its own
 ///   members in their table order), a station of another provider, and the

@@ -42,9 +42,8 @@ std::vector<ChartFact> chart_facts(const FactInputs& chart) {
       series | std::views::filter(std::not_fn(shown)), out,
       [](std::size_t i) -> ChartFact { return SeriesHidden{.series = i}; });
   facts.emplace_back(WindowFact{.window = chart.window});
-  std::ranges::transform(panes, out, [&](std::size_t p) {
-    return pane_fact(p, chart.panes[p]);
-  });
+  std::ranges::transform(
+      panes, out, [&](std::size_t p) { return pane_fact(p, chart.panes[p]); });
   return facts;
 }
 

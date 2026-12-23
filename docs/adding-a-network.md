@@ -1,0 +1,137 @@
+# Adding a gauge network
+
+What a new observation network (BoM, ECCC, PEGELONLINE, ...) edits, layer by layer, in the
+order a build meets them. Decision 105 made the provider lists the single source of truth:
+the variants, tuples and loops over the providers are derived from them, so most of the app
+follows without an edit. This page lists what does not follow.
+
+Each line says what catches a missing edit:
+
+- **[compile]**: the build fails, with a message that names the fix.
+- **[test]**: a test fails (named).
+- **[unchecked]**: nothing fails. Review it by hand.
+
+The two lists are `io::CatalogProviders` (`src/io/include/mov/io/station_catalog.hpp`) and
+`providers::DataProviders` (`src/providers/include/mov/providers/data_providers.hpp`). Every
+network is in both: it has a catalog and it serves data. A static_assert in
+`data_providers.hpp` keeps them in step. The order of the lists is free: a new network may go
+anywhere. Nothing shows or stores it: files and settings name a provider by its token, never
+by its place.
+
+Research on the candidate networks is in `research/gauge-networks.md`.
+
+## 1. Owner decisions first
+
+- A new provider is a **minor** change to every file format that names providers (plan
+  decision 115): the station catalog (`station-catalog.md` §9), series JSON
+  (`series-json.md` §7) and station netCDF (`station-netcdf.md` §13). Bump the minor of
+  each format the network appears in. Older readers skip the new provider's tokens and
+  blocks; they do not refuse the file.
+- Station-type tokens are network-qualified (plan decision 116): `<network token>.<name>`,
+  so the new network's `water_level` is `bom.water_level`, beside `noaa_coops.water_level`.
+
+## 2. core
+
+1. **[compile]** `core::DataSource`: an enumerator and its row of `data_source_tokens`
+   (`src/core/include/mov/core/station.hpp`), in enumerator order. The token is the station
+   netCDF `station_provider` value and the catalog's `provider` value.
+2. **[compile]** The provider type, `core::provider::<Name>` (`station.hpp`), with its id
+   rule (`StationId<P>`), and its `Capabilities<P>` (`provider/capabilities.hpp`).
+3. **[compile]** `core::ProviderRequest` (`provider/query.hpp`): one alternative, at the
+   place of the network in `DataProviders`.
+4. **[compile]** Station types: `StationType` enumerators, `is_last` and `source_of`
+   (exhaustive switches), the rows of `station_type_table` with tokens
+   `<network token>.<name>` (`provider/station_type.hpp`), and `station_types(caps)` for the
+   new capabilities.
+
+## 3. io
+
+5. **[compile]** `io::CatalogProviders`: the entry.
+6. **[compile]** The catalog block name: a row of `block_names`
+   (`src/io/include/mov/io/detail/station_catalog_text.hpp`).
+7. **[compile]** The catalog's capability read and write: `<name>_of` and its `caps_of`
+   overload (`src/io/json/station_catalog_read.cpp`), and `check_caps` and `append_block`
+   (`src/io/station_catalog_write.cpp`).
+8. **[compile]** The explicit instantiations of `Catalog<P>`, `choose_catalog` and
+   `accept_refresh` (`src/io/station_catalog.cpp`). A missing one is a link error naming
+   the function.
+9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz
+   targets and tests (house rule: every parser gets a test).
+10. **[unchecked]** The format docs and schemas that list provider tokens:
+    `station-catalog.md` §4 and §6 and `schemas/station-catalog-v1.schema.json` (the
+    `provider` enum and the block), `series-json.md` §4 and `schemas/series-v1.schema.json`
+    (`provider`), `station-netcdf.md` §5 (`station_provider`). Bump each minor (§1).
+
+## 4. fetch and providers
+
+11. **[unchecked]** The request plan and its spec (`src/fetch/spec/`), verified against
+    the network's current official documentation (CLAUDE.md).
+12. **[compile]** The provider class (`data_providers.hpp`) with `Station`, `Request` and
+    `Value`, and its entry in `providers::DataProviders`. The static_asserts there check
+    that it is a `Fetcher`, that `ProviderRequest` and `CatalogProviders` follow the list,
+    and that no two providers serve one request type.
+13. **[compile]** The catalog build, a specialization `Build<P>`, and the explicit
+    instantiations of `CatalogBuilder::fetch`, `CatalogStore::load` and
+    `CatalogStore::refresh` (`src/providers/catalog.cpp`). A missing instantiation is a
+    link error.
+14. **[test]** The compiled-in snapshot: `data/stations/<token>.json.gz`, its resource line
+    in `src/providers/CMakeLists.txt`, and the name map of
+    `tools/update_station_snapshot.sh` (`snapshot_name`). A missing snapshot fails the
+    catalog store's tests at run time, not the build.
+15. **[test]** Live tests (`mov_add_test(... LIVE ...)`) and recorded cassettes of the API.
+
+## 5. view
+
+16. **[compile]** A row of `view::network_table` (`src/view/include/mov/view/network_rows.hpp`)
+    at the place of the network in `CatalogProviders`: its label in the Data tab, the
+    toasts and the log.
+17. **[compile]** The map layer: a `CatalogLayer` enumerator, a case of `is_last`, and a row
+    of `catalog_layer_table` (`station_layer.hpp`) with its marker and its types. The
+    static_assert there checks that each row's source is a network and its types are that
+    network's.
+18. **[compile]** The types' rows of `station_type_views` (`type_visibility.hpp`): label and
+    default visibility.
+19. **[compile]** The explicit instantiation of `build_station_payload`
+    (`src/view/station_payload.cpp`).
+20. **[unchecked]** The network's query and display, written per provider because each
+    network's menus differ: `view::StationChoice` and its menu, the value-to-series visit in
+    `app::derive_display`, and the `NotOffered` words (`to_message.cpp`,
+    `details_words.cpp`). Each is a visit with no catch-all, so the build names each place
+    once the network has a request type; what it shows is unchecked.
+
+## 6. app
+
+21. **[compile]** The explicit instantiations of `build_layer`, `build_layer_on_pool`
+    (`provider_layer.cpp`), `StationLayers::install` (`station_layers.cpp`),
+    `CatalogRefresher::refresh` (`catalog_refresher.cpp`), and both functions of
+    `search_fold.cpp` (`search_index_of` and the station's fold). Each missing one is a link
+    error.
+22. **[unchecked]** Provider-specific code under `if constexpr (std::same_as<P, Usgs>)` (the
+    USGS key, its id alias in search, `active` in the payload) is correct by default: a new
+    network takes the general branch. Check that it should.
+
+## 7. ui
+
+23. **[test]** A colour in `Tokens.qml` (`readonly property color <name>`, light and dark)
+    and a row of `Tokens.sourceStyles` keyed by the token, with its glyph.
+    `tests/ui/test_tokens.cpp` fails without the row, and checks every row's colour for
+    contrast on both basemaps (WCAG 3:1).
+24. **[test]** The glyph in `src/ui/qml/design/icons.txt`, then
+    `tools/subset_icons.py` (the font subset and `Icons.qml` are committed; hook
+    `icon-font`).
+25. **[unchecked]** The About text in `SettingsDialog.qml`, which names the networks, and
+    any key setting the network needs.
+
+## 8. CLI
+
+26. **[compile]** `cli::ProviderName` (`src/cli/include/mov/cli/network_command.hpp`, whose
+    spellings, such as `coops`, differ from core's tokens), the `FetchTarget`,
+    `StationsList` and `StationsShow` variants, and their parsing in `network_args.cpp`.
+27. **[compile]** The explicit instantiations in `src/cli/` (`station_list.cpp`,
+    `selection.cpp`, `qt/runner.cpp`).
+28. **[unchecked]** `cli.md`: the provider, its products and `--type` names.
+
+## 9. Docs
+
+29. **[unchecked]** `providers-design.md`: the network's API notes and test rows.
+30. **[unchecked]** The plan's decision for the network, and its phase line.

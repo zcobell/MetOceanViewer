@@ -134,13 +134,16 @@ TEST_CASE("a property name is a lower-case identifier", "[io][geojson]") {
   CHECK(PropertyName::make("water_level")->view() == "water_level");
   CHECK(PropertyName::make("a")->view() == "a");
   CHECK(PropertyName::make("t2_b_")->view() == "t2_b_");
+  // A station-type token: network '.' name (decision 116).
+  CHECK(PropertyName::make("noaa_coops.water_level")->view() ==
+        "noaa_coops.water_level");
   CHECK(PropertyName::make(std::string(PropertyName::max_length, 'x'))
             .has_value());
   CHECK(PropertyName::make("") == std::unexpected{PropertyNameError::empty});
   CHECK(PropertyName::make(std::string(PropertyName::max_length + 1, 'x')) ==
         std::unexpected{PropertyNameError::too_long});
   for (const std::string_view bad :
-       {"Met", "_met", "2met", "met-type", "met type", "m\"et", "m\\et",
+       {"Met", "_met", "2met", ".met", "met-type", "met type", "m\"et", "m\\et",
         "m\xC3\xA9t"}) {
     CAPTURE(bad);
     CHECK(PropertyName::make(bad) ==

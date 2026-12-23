@@ -1,10 +1,10 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **proposed, revision 2** (2026-12-21), revised after five reviews (architecture,
-types, algorithms, threads, failure modes). Nothing here is built. It was written while the
-owner was away, under decision 112: every call that only the owner can make has a provisional
-answer in §11 and is marked "provisional, owner to confirm" where it is used. Wherever the Qt
-Graphs probe (C1) can change a call, the text says **C1 to confirm**. §2.4 lists those places.
+Status: **revision 3.1** (2026-12-23). C1, C3, C4, C7, C9 and C11 are built and merged on
+`phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
+D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
+What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
+drew it at real sizes; the choices it adds are the owner's to confirm (§11.3).
 
 **Reading order.** §0 (overview, then the decisions) → §3 (layers and the renderer boundary)
 → §5 (pipeline) → §6 (app objects) → §7 (UI) → §9 (work packages). §2 (facts), §4 (threads),
@@ -19,14 +19,16 @@ Inputs:
 - two mockups, neither in the repository (D79):
   - **A2**, the whole-app re-mock (`build/mockups/A2`, D49);
   - **GM**, the compare mockup (`build/mockups/out3/`, screens GM-A1 to GM-A4), which the
-    owner has not reviewed. D88 settled its main questions.
+    owner has not reviewed. D88 settled its main questions;
+- the **chart mockups** (CM), §7's visual reference, also outside the repository: §7.0.
 
 | Tag | Meaning | Defined in |
 |---|---|---|
 | `D#` | owner decision | plan §6 |
 | `K#` | this page's own decision | §0.3 |
-| `Q#` | question for the owner, with its provisional answer | §11 |
+| `Q#` | question to the owner, with the decision | §11.1 |
 | `C#`, `C-P`, `C-R` | Phase 5 work package; the conditional pool decimation; the conditional renderer swap | §9 |
+| `P#` | what C1 measured about Qt Graphs | §2.4 |
 | `S#`, `G#`, `GH1` | Phase 4 decisions, work packages, the chart hardware check | GD §0.2, §9 |
 
 ---
@@ -71,15 +73,20 @@ component, overlays, dialogs and the painter.
 | 58 | The expanded chart is an in-window expansion of the Details chart | §7.2 |
 | 59, 88 | Compare up to 6 stations in slots A–F with fixed colors. One query serves the set; each station fetches, cancels and retries alone. Series share an axis only when quantity, unit and datum match; otherwise they stack on one time axis, never on dual y-axes. Overlay and Stacked views. Shift-click adds a station; a plain click shows a candidate row and keeps the set. Selection and Details stay single-station. No set-wide datum switch | §6.3, §7.3 |
 | 60, 70 | Tide predictions are a series on each gauge, drawn as the predicted series; gauge-less prediction stations chart like any station | §5.6, §7.1 |
-| 67 | Qt Graphs draws the lines from our M4-decimated data, refilled with `replace()`. Our overlays draw the date ticks in the display zone, the grid, the crosshair and readout, cursor-anchored zoom and pan, and the overview brush. The fallback replaces only the line renderer. D67 also gave Qt Graphs the value axis; K12 moves it to an overlay (provisional, Q4) | §3.2, §5, §7 |
-| 68 | PDF export is vector, painted from the same chart model; PNG renders the chart (K13 paints it from the same picture, provisional, Q22) | §6.4 |
+| 67 | Qt Graphs draws the lines from our M4-decimated data, refilled with `replace()`. Our overlays draw the date ticks in the display zone, the grid, the crosshair and readout, cursor-anchored zoom and pan, and the overview brush. The fallback replaces only the line renderer. D67 also gave Qt Graphs the value axis; K12 moves it to an overlay (Q4) | §3.2, §5, §7 |
+| 68 | PDF export is vector, painted from the same chart model; PNG renders the chart (K13 paints it from the same picture, Q22) | §6.4 |
 | 69 | GH1 verdict rule: p95 > 36.7 ms at 60/120 Hz on an integrated GPU, with outages | §2.3 |
-| 112 | Provisional calls while the owner is away | §11 |
 | 27, 34, 14, 15 | CSV long format; daily values; station netCDF (CF DSG); IMEDS at fixed precision: the io writers as built | §6.4 |
 | 52 | No automatic datum shift; compare members keep their own datum | §6.3, §6.4 |
 | 56, 96, 97 | Palette slots; contrast fixes move OKLab lightness only as far as the test needs; a control's boundary meets 3:1 | §7.5 |
 | 72, 85 | QML is tested from the C++ harness; screenshot tests check targeted pixels | §8 |
 | 105 | Open provider set: no per-provider switch in chart, compare or export code | §3.1, §6.3 |
+| 118 | Parameter, Datum and Range are pinned under the Details header. Details shows one parameter at a time | §7.1, §7.3 |
+| 119 | Range is the fetch window. Zoom and pan never fetch. A "Showing … · Reset" pill returns to it | §5.4, §7.1 |
+| 120 | Units and zone are one setting (`DisplaySetting`), edited from the units line and in Settings. There is no Query tab | §6.2, §7.1 |
+| 121 | A range may run past now when the CO-OPS parameter includes predictions | §7.1 |
+| 123 | Qt Graphs stays: its size in the packages (about 16.5 MB of libraries on Linux, plus QML) is acceptable. C-R is only the fallback if GH1 fails | §2.5, §3.3 |
+| 124 | This page's open questions are decided as recommended (2026-12-23) | §11.1 |
 | 107, 110 | Qt's FileDialog; a slow action shows a progress toast after about a second | §6.4, §7.4 |
 
 ### 0.3 This page's decisions
@@ -87,24 +94,28 @@ component, overlays, dialogs and the painter.
 | # | Topic | Decision |
 |---|---|---|
 | K1 | Drawing index | `view::PlotSeries` holds a series' value samples packed into contiguous arrays (times, doubles), its runs and a min/max index: blocks of 16, nodes `{min, max, imin, imax}`, ties going to the earlier sample. A column's first and last points are its end samples. Phase 5 builds no `Bucket` pyramid; Phase 6's statistics use `core::summarize` on the pool (§5.1). |
-| K2 | Gaps | A line breaks at a Missing or Dry sample, and at a step longer than 3 × the step around it (the larger of the medians of the 8 steps on each side). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that the narrowest gaps are joined. A one-sample polyline is a marker (§5.2). Provisional (Q2). |
-| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). Qt Graphs shows a refilled line one frame after the overlays whatever thread decimates; so the case for the GUI thread is cost and simplicity (no generation, no mailbox, no stale frame), not frame coherence. **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, at whichever of the two zooms of §4 costs more (zoomed out, so far), moves decimation to the pool (C-P, §4). |
+| K2 | Gaps | A line breaks at a Missing or Dry sample, and at a step longer than 3 × the step around it (the larger of the medians of the 8 steps on each side, each the lower middle of an even count). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that the narrowest gaps are joined. A one-sample polyline is a marker (§5.2). Decided (Q2). |
+| K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: Qt Graphs does not build its shape asynchronously, so a refill shows in the next frame, with the overlays (P5). **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
-| K6 | Line-renderer boundary | `LineLayer.qml` is the only QML that imports `QtGraphs`. It owns everything Qt Graphs does for one pane: the `GraphsView`, the hidden axes, the `LineSeries` pool fed by `GraphsLineFeeder`, and the marker layer. Its written interface is in §3.2. The overview is another instance. It is injected from `Main` down; the tests inject a stub (§3.2). |
+| K6 | Line-renderer boundary | `LineLayer.qml` is the only QML that imports `QtGraphs`. It owns everything Qt Graphs does for one pane: the `GraphsView`, the hidden axes, the `LineSeries` pool fed by `GraphsLineFeeder`, and the marker layer. Its written interface is in §3.2. The overview is another instance. A renderer swap replaces the inside of this one file, so nothing is injected (§3.2). |
 | K7 | Axis compatibility | Series share a pane when `view::axis_key(meta, station)` matches: the axis quantity (`core::axis_quantity`: a prediction is its observed quantity, a gust its wind speed), the unit and an `AxisDatum`. STND and unset datums or units match only within one station (§5.6). |
-| K8 | x extent | A chart spans the requested range joined with `[first sample, last sample + 1 ms)`, so a station that stops reporting shows the empty stretch (§5.4). |
+| K8 | x extent | A chart spans the requested range joined with `[first sample, last sample + 1 ms)`, so a station that stops reporting shows the empty stretch (§5.4). "The fetched range" on screen is this span. |
 | K9 | Files | `app::Export` makes every file, data and image alike, by an atomic write (`io::write_file_atomic`). `ui` hands it bytes or a byte producer, never a path it writes itself (§6.4). |
-| K10 | Testable QML | The `qt`-label harness tests (software renderer, `tests/ui/quick_main.cpp:22`) inject a stub `LineLayer`; the `gui` tests use the Qt Graphs one (§3.2, §8). |
+| K10 | Testable QML | The `qt`-label harness tests use the real `LineLayer`: Qt Graphs loads and draws its lines on Qt Quick's software renderer (P8). There is no stub. If macOS or Windows fails there, the chart cases move to the `gui` label on that OS (§8). |
 | K11 | Measures | In compare, the measure (Observed, Predicted, Residual) is a display choice over each member's displayed series, so changing it fetches nothing. `view::Measure` is a closed enum; Phase 6 turns it into a variant (§6.3). |
-| K12 | Value labels | Our `NumberLabel` overlay draws the value labels from the start, with Qt Graphs' axis labels off. Stacked panes share one label gutter as wide as the widest label (§7.1). Provisional (Q4). |
-| K13 | Images | PNG and PDF are painted by `ui::ChartPainter` from one `ChartPicture`, a pure function computed on the pool. There is no `grabToImage`, no pixel-ratio change and no wait for a render (§6.4). Provisional (Q22). |
+| K12 | Value labels | Our `NumberLabel` overlay draws the value labels from the start, with both Qt Graphs axes hidden, so the plot area is exactly the margins we set (P3). Stacked panes share one label gutter as wide as the widest label (§7.1). Decided (Q4). |
+| K13 | Images | PNG and PDF are painted by `ui::ChartPainter` from one `ChartPicture`, a pure function computed on the pool. There is no `grabToImage`, no pixel-ratio change and no wait for a render (§6.4). Decided (Q22). |
 | K14 | Column grid | Column edges sit at absolute multiples of `q = ceil(span / n)` ms, so a pan at a fixed zoom keeps every column's summary (no shimmer). `ColumnGrid::make` is total (§5.3). |
 | K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`. `view::plan_export` checks a request against the content's metadata in a pinned order and returns an `ExportPlan`, which only it can make. `app::Export` accepts only a plan (§6.4). |
 | K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task (pool; station netCDF on the queue). Export owns its stop flag; every task finishes with a value (a cancel is the `Cancelled` error value). The lock is released in the one continuation. Export's destructor raises the stop (§4, §6.4). |
-| K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (provisional, Q29), and station netCDF refuses mixed datums for one quantity (provisional, Q23). Members not ready are skipped and listed in the done toast (provisional, Q24) (§6.4). |
+| K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members not ready are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display generation. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility; the chips and compare rows read and write it through `Chart`. `Chart::setContent(content, ViewportPolicy)` decides whether the viewport is kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
+| K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
+| K21 | Missing under the cursor | The readout looks up the series' own times, Missing and Dry samples included. A Missing sample under the cursor reads "Missing", never a neighbour's value (§5.7). |
+| K22 | The card and the map controls | When the open Details card needs the height, the map controls and the scale bar stand to its left and the card runs down to the attribution. The rule cannot flicker: it uses the tallest the card has asked to be since Details opened (§7.1). Decided (Q30); the rule replaces a fixed 780 px and is new (N1). |
+| K23 | Free space at the top | The y range leaves free pixels at the top of the first pane while the zoom pill (34) or the "Now" label (16) stands there, so neither covers a line (§5.6, §7.1). |
 
 ### 0.4 Facts taken from the mockups
 
@@ -112,7 +123,7 @@ component, overlays, dialogs and the painter.
 |---|---|
 | Observed line width 2, other lines 1.5; overview 64 px tall; brush band with a 2 px accent border and handles of 8 × 26 | A2, expanded chart |
 | Expanded-chart layout: header (title, station, unit line, view switch, Table, Export, Close), legend column with values at the cursor, panes, overview | A2, expanded chart |
-| Slot letters A–F in fixed colors, which are slots 0–5 of A2's categorical palette; the letter beside every line, legend row, readout row and map ring | GM, notes "Colors" |
+| Slot letters A–F in fixed colors (the colors themselves come from our tokens, §7.5); the letter beside every line, legend row, readout row and map ring | GM, notes "Colors" |
 | A member without the measure stays in the set, dimmed, with the reason ("sits out") | GM-A2, row D |
 | At 5 and 6 members the rows become two-column chips; the candidate row says why Add is off at 6 | GM-A4 |
 | Wind beside water level gets its own pane; past two panes the panel is cramped | GM-A4, notes "Panel space" |
@@ -127,8 +138,11 @@ component, overlays, dialogs and the painter.
 1. **The Details chart:**
    - lines broken at gaps, value labels, time ticks and labels in the display zone, grid;
    - a crosshair with a readout of every shown series;
-   - cursor-anchored zoom (Ctrl-wheel, pinch), drag pan, keyboard control, Reset zoom;
-   - residual and other axis groups as stacked panes (K7).
+   - cursor-anchored zoom (Ctrl-wheel, pinch), drag pan, keyboard control, the "Showing … · Reset"
+     pill (D119);
+   - residual and other axis groups as stacked panes (K7);
+   - a line at now when the range runs past it (K20);
+   - a layout that keeps the chart in view in the smallest window (K22).
 2. **The expanded chart** (D58) in a `ModalHost`: legend with values at the cursor, the
    overview brush, Export, and a Table view of the visible window.
 3. **Compare** (D88):
@@ -165,7 +179,6 @@ component, overlays, dialogs and the painter.
 | Export progress in rows or bytes (the writers have no progress hook) | after parity |
 | Screen-reader passes on each OS | 6 (GD §1.2) |
 | Predictions from a harmonics file on the chart | with H9 (they arrive as a predicted series; nothing here changes) |
-| Project stations' series in the chart | C30, after G13; Phase 6 if G13 slips |
 
 ### 1.3 What Phase 5 leaves ready
 
@@ -177,12 +190,11 @@ component, overlays, dialogs and the painter.
 | `app::Export` | shaping and writing of any `core::StationTable`, and a byte-write entry | Phase 6 model and HWM exports |
 | `view::Measure` | a closed enum of what a member shows | Phase 6 makes it a variant with Model and Model − observed (GM notes Q4) |
 
-### 1.4 Prerequisites and Phase 4
+### 1.4 Phase 4
 
-Phase 5 starts before Phase 4 closes: at `cf9ff503`, G13 (Add data) and G16 (integration) are
-still open (provisional, owner to confirm: Q28). Only C30 needs a Phase 4 package (G13). C31's
-phase-end review runs after G16. The `phase5` branch rebases onto `v5` as Phase 4 lands. No
-Phase 4 package has to land before C1.
+G13 (Add data) is merged. G18 (the Details bar) merges into `v5` soon; C14, C17, C21 and C27
+build on it. G16 (integration) is still open, and C31's phase-end review runs after it. The
+`phase5` branch merges `v5` as Phase 4 lands.
 
 ---
 
@@ -191,20 +203,20 @@ Phase 4 package has to land before C1.
 ### 2.1 Qt 6.11.3 APIs (checked 2026-12-21)
 
 Checked against the installed headers (`~/Qt/6.11.3/gcc_64/include`). No Qt documentation is
-installed there, so behavior a header does not show is listed in §2.4 for C1.
+installed there; what a header does not show, C1 measured (§2.4).
 
 | Fact | Where |
 |---|---|
 | `QXYSeries::replace(const QList<QPointF>&)`, `append(QList)`, `clear()` are `Q_INVOKABLE`; `pointDelegate` makes one item per point | `QtGraphs/qxyseries.h:23, 34, 39, 44` |
 | `LineSeries` has `strokeStyle`, `dashPattern`, `dashOffset`, `lineStyle` and `joinStyle` (6.11), and `dataPointCoordinatesAt(x, y)`, pixel to data (6.10) | `QtGraphs/qlineseries.h:22-26, 70` |
-| `QScatterSeries` exists (the marker layer's first candidate) | `QtGraphs/qscatterseries.h` |
+| `QScatterSeries` exists, but makes one item per point (P6), so it saves nothing over our own markers | `QtGraphs/qscatterseries.h` |
 | `DateTimeAxis` has `timeZone` (6.11), `labelFormat`, `tickInterval`, and `visualMin`/`visualMax`. D67 found that it cannot anchor ticks and ignores the zone; the chart keeps it hidden and uses it only to map x | `QtGraphs/qdatetimeaxis.h:18-32` |
 | `ValueAxis` has `min`, `max`, `tickInterval`, `tickAnchor`, `labelDecimals`, `visualMin`/`visualMax`; every axis has `labelsVisible`, `gridVisible`, `labelDelegate` | `QtGraphs/qvalueaxis.h:20-34`; `qabstractaxis.h:29-56` |
 | The axis renderer formats label text itself (`setLabelTextProperties(QQuickItem*, const QString&, …)`) and sizes the axis privately (`m_axisWidth`), so panes with different labels get different plot areas: one reason for K12 | `QtGraphs/6.11.3/QtGraphs/private/axisrenderer_p.h:116`; `qgraphsview_p.h:329` |
-| `GraphsView` (private header only) has `plotArea` (6.9), `clipPlotArea` (6.10), four margins, `zoomStyle`/`panStyle` (6.9), `zoomAreaEnabled`, and `Q_INVOKABLE addSeries`/`removeSeries`. It is called through QML or `QMetaObject::invokeMethod`, never through the private header | `QtGraphs/6.11.3/QtGraphs/private/qgraphsview_p.h:47-94` |
-| Qt Graphs' point renderer keeps a `QMap` entry and a `QQuickShapePath` per line, so idle lines cost memory and maybe time | `QtGraphs/6.11.3/QtGraphs/private/pointrenderer_p.h:56-75` |
+| `GraphsView` (private header only) has `plotArea` (6.9), `clipPlotArea` (6.10), four margins, `zoomStyle`/`panStyle` (6.9), `zoomAreaEnabled`, and `Q_INVOKABLE addSeries`/`removeSeries`. A visible `ValueAxis` takes a fixed 60 px beside the margin; a hidden one takes nothing (P3). `GraphsView` is called through QML or `QMetaObject::invokeMethod`, never through the private header | `QtGraphs/6.11.3/QtGraphs/private/qgraphsview_p.h:47-94` |
+| Qt Graphs' point renderer keeps a `QMap` entry and a `QQuickShapePath` per line, so idle lines cost a little: 2,000 of them add about 0.7 ms to a refill (P1) | `QtGraphs/6.11.3/QtGraphs/private/pointrenderer_p.h:56-75` |
 | `GraphsTheme` takes `backgroundVisible`, `plotAreaBackgroundVisible`, `gridVisible` and the axis line colors | `QtGraphs/qgraphstheme.h:91-95, 138-178` |
-| Qt Graphs builds a line's shape asynchronously, so a refilled line shows one frame later; `QQuickShape` has a `status` property | `tools/bench/chart_bench/README.md` (`first_frame_ms`); `QtQuickShapes/6.11.3/QtQuickShapes/private/qquickshape_p.h:366` |
+| One `QQuickShape` draws every line of a `GraphsView`, and it is not asynchronous: a refill shows in the next frame (P5). The bench's "one frame later" was its own polling | §2.4; `QtQuickShapes/6.11.3/QtQuickShapes/private/qquickshape_p.h:366` |
 | Linux only: `libQt6Graphs.so.6.11.3` (3.2 MB, as installed, stripped) needs Quick3D, Quick3DRuntimeRender, Quick3DUtils, ShaderTools, QuickShapes, OpenGL, QmlMeta, QmlModels, QmlWorkerScript and Concurrent; its `qmldir` depends on `QtQuick3D`. Sizes are file sizes; C1's first report gave `du` figures, which this host's compressed filesystem shrinks (1.8 MB for the same file) | `readelf -d`; `ls -l ~/Qt/6.11.3/gcc_64/lib`; `qml/QtGraphs/qmldir` |
 | `QPdfWriter(QIODevice*)`, `setResolution`, `setTitle`, `setCreator`, `setPdfVersion` | `QtGui/qpdfwriter.h:26-65` |
 | `QTimeZone::offsetData`, `hasTransitions`, `transitions(from, to)` returning `OffsetData{atUtc, offsetFromUtc, abbreviation, …}` | `QtCore/qtimezone.h:164-200` |
@@ -213,7 +225,9 @@ installed there, so behavior a header does not show is listed in §2.4 for C1.
 | `PathMultiline` draws several polylines in one `ShapePath`; `Shape` has `asynchronous` and `preferredRendererType` (6.6): C-R's first candidate | `qml/QtQuick/plugins.qmltypes:11868-11871`; `qquickshape_p.h:362-365` |
 | Qt's thread page (doc.qt.io `threads-modules.html`, not checked locally) lists `QImage`, `QPrinter` and `QPicture` as paint devices usable off the GUI thread; `QPdfWriter` is not listed | — |
 
-### 2.2 The code Phase 5 starts from (cf9ff503)
+### 2.2 The code Phase 5 started from (cf9ff503)
+
+§2.6 lists what has changed since.
 
 | Fact | Where |
 |---|---|
@@ -259,7 +273,7 @@ At 5 × 525,600 one-minute samples and 2,560 columns, zoomed out:
 
 A `Bucket` fold costs about 38 ns a sample against about 2 ns for a min/max loop. That
 difference is why r1's `Bucket` pyramid (r1's K1) gave way to K1's min/max index. C15
-re-measures on the shipped kernel.
+measures the whole frame.
 
 C3's kernel (the `ColumnGrid`, its sample edges and one `MinMaxIndex` query per column;
 `tests/view/bench_chart_kernel.cpp`), the median and p95 of 5 runs of 101 frames on the same
@@ -273,14 +287,16 @@ host while it ran other jobs:
 | 32 samples a column | 0.24 / 0.28 ms | 0.28 / 0.33 ms |
 
 Zoomed out is the costly zoom, not 32 a column: its edge searches and nodes spread over the
-whole year. Before C3's fix round (an exponential search from the previous answer, with a
-64-bit division per edge), 6 series zoomed out took about 2.1 ms in the first bench and
-2.8 ms median in the A/B, above K3's 2 ms for the kernel alone; cold, 5 series still take
-3.3 ms. C15 starts from these numbers; K3's threshold and C-P are unchanged.
+whole year. K3 is judged at both, warm and cold. Before C3's fix round (an exponential search from
+the previous answer, with a 64-bit division per edge), 6 series zoomed out took about 2.1 ms in
+the first bench and 2.8 ms median in the A/B, above K3's 2 ms for the kernel alone. Cold, 5 series
+still take 3.3 ms here. That is over 2 ms before any drawing, so C15 must report cold frames on
+their own. This host is not the judged hardware (Q27); K3's threshold and C-P are unchanged.
 
 ### 2.4 C1's answers
 
-C1 probed Qt Graphs 6.11.3 before any chart code was written (§9). The tests live in
+C1 probed Qt Graphs 6.11.3 before any chart code was written (§9). The design follows these
+answers. The tests live in
 `tests/ui/test_graphs_facts.cpp` (label `gui`: Xvfb and Mesa llvmpipe on Linux, and again at
 `QT_SCALE_FACTOR=2` as `mov_ui_tests_graphs_dpr2`) and `tests/ui/test_graphs_software.cpp`
 (label `qt`: Qt Quick's software renderer). The timings come from llvmpipe on the dev host
@@ -294,32 +310,17 @@ C1 probed Qt Graphs 6.11.3 before any chart code was written (§9). The tests li
 | P3 | With axis labels off, does every pane's `plotArea` have the same left and right edges for equal margins? | yes, with a caveat | equal for value ranges 0–1 and ±12,500, labels on or off. A visible `ValueAxis` reserves a fixed 60 px beside the margin (labels 40, ticks 15, gap 5: private constants in `qgraphsview_p.h`); one with `visible: false` reserves nothing, so the plot area is the margins | "Stacked GraphsViews share their plot area's edges" | hide both axes and set the margins to the gutter |
 | P4 | Does our x mapping from the window and `plotArea` agree with `dataPointCoordinatesAt` within ±0.5 px? | yes | error 0 at the corners and the centre, given pixels relative to the plot area's top left. `dataPointCoordinatesAt` takes plot-area pixels, not the GraphsView's; given those it is off by the plot area's origin | "dataPointCoordinatesAt maps plot-area pixels as the chart will" | none |
 | P5 | Is the inner `QQuickShape`'s `status` reachable, so a test can wait for shapes to be Ready? | reachable, and nothing to wait for | one `QQuickShape` child of the GraphsView draws every XY series; `asynchronous` is false; status is Ready after a frame. A `grabWindow()` right after `replace()`, which polishes, syncs and renders on its own, shows the new points. That the next frame on screen shows them too is inferred from `asynchronous: false`, not observed | "A grab right after replace() shows the refill" | tests wait for one frame after a refill, not for a status |
-| P6 | Does `QScatterSeries` without a `pointDelegate` draw markers with no item per point? | no | 200 markers add exactly 200 child items | "A ScatterSeries makes one item per point" | markers are a capped `Repeater` overlay in `LineLayer` |
+| P6 | Does `QScatterSeries` without a `pointDelegate` draw markers with no item per point? | no | 200 markers add exactly 200 child items | "A ScatterSeries makes one item per point" | markers are a capped `Repeater` in `LineLayer` |
 | P7 | Does `GraphsView` with labels off and hidden axes leave no non-plain text? | no | the axis renderer still makes `QQuickText` items in AutoText, with the axis visible or hidden: 2 shown, empty (the titles), and a pool of 21 hidden ones. With a `NumberLabel` `labelDelegate` the labels are plain text, but the empty items remain | "Qt Graphs makes text items of its own with every axis label off"; "Qt Graphs' value labels through a NumberLabel delegate" | the check skips Qt Graphs' empty `QQuickText` items in `AxisRenderer` by type, named in the test |
-| P8 | Does `GraphsView` load on Qt Quick's software renderer without a QML warning? | yes, on Linux | no QML warning; renders frames and draws the line (the shape's `SoftwareRenderer`); the axis line, ticks and grid are shader effects and are not drawn, which the chart does not use. Linux's offscreen platform logs two Qt messages, not QML warnings: "QRhiGles2: Failed to create temporary context" and "QRhiGles2: Failed to create context"; the test fails on any other. macOS and Windows: first observed on their CI and the owner's machines | "A GraphsView draws its lines on the software renderer" | the `qt` tests may use Qt Graphs; K10's stub is optional |
-| P9 | Do the runtime dependencies on macOS and Windows match Linux's, and how much does the package grow? | Linux answered; macOS and Windows open for C2 | Linux: §2.1's row. New to the package beside what Qt Quick already needs: Graphs 3.2 MB, ShaderTools 5.7, Quick3DRuntimeRender 4.7, Quick3D 2.0, Quick3DUtils 0.5, QuickShapes 0.4, about 16.5 MB of files; plus `qml/QtGraphs` (0.4 MB) and, if `qt_deploy_qml_imports` follows the `qmldir`, `qml/QtQuick3D` (2.1 MB). A lines-only use cannot drop Quick3D: `libQt6Graphs` links it. The design's "~9.5 MB" matches the same files compressed (the host's filesystem stores them in about 9.6 MB), not the package, which C2 measures | `readelf -d`, `ls -l`, `du` | C2 lists the differences and measures the package |
+| P8 | Does `GraphsView` load on Qt Quick's software renderer without a QML warning? | yes, on Linux | no QML warning; renders frames and draws the line (the shape's `SoftwareRenderer`); the axis line, ticks and grid are shader effects and are not drawn, which the chart does not use. Linux's offscreen platform logs two Qt messages, not QML warnings: "QRhiGles2: Failed to create temporary context" and "QRhiGles2: Failed to create context"; the test fails on any other. macOS and Windows: first observed on their CI and the owner's machines | "A GraphsView draws its lines on the software renderer" | the `qt` tests use Qt Graphs; there is no stub (K10) |
+| P9 | Do the runtime dependencies on macOS and Windows match Linux's, and how much does the package grow? | Linux answered; macOS and Windows open for C2 | Linux: §2.1's row. New to the package beside what Qt Quick already needs: Graphs 3.2 MB, ShaderTools 5.7, Quick3DRuntimeRender 4.7, Quick3D 2.0, Quick3DUtils 0.5, QuickShapes 0.4, about 16.5 MB of files; plus `qml/QtGraphs` (0.4 MB) and, if `qt_deploy_qml_imports` follows the `qmldir`, `qml/QtQuick3D` (2.1 MB). A lines-only use cannot drop Quick3D: `libQt6Graphs` links it. Revision 2's "~9.5 MB" was the compressed size on the host's filesystem. The owner accepted the real size (D123) | `readelf -d`, `ls -l`, `du` | C2 lists the differences and measures the package |
 | P10 | Do `dashPattern` and width 1.5 render as set on Mesa and on the owner's GPUs? | yes, on Mesa at device pixel ratios 1 and 2; the owner's GPUs untested (GH1) | the width: the line's coverage summed down a column inside a dash is 1.58 px at ratio 1 and 1.50 at ratio 2 (the test allows 1.5 ± 0.25, so 1 or 2 px fail). `dashPattern` counts in line widths, as `QPen`'s does: [4, 3] at width 1.5 repeats every 10.5 px (10 and 11 alternating at ratio 1, 10.5 at ratio 2), and with square caps the dashes are 7–8 px against 7.5 expected (width 1 would give 5) | "A dashed line 1.5 px wide renders as set" | none |
-
-#### Consequences for rev 3
-
-For the design agent to fold in; this section does not change the design above.
-- K10: the software-renderer stub is optional (P8), once macOS and Windows CI agree.
-- §2.1's row "a refilled line shows one frame later" is contradicted (P5, P1): the shape is
-  not asynchronous, and the bench's lag was its poll. Tests wait one frame after a refill.
-- Mapping: hit tests pass plot-area-relative pixels to `dataPointCoordinatesAt` (P4).
-- Axes: hide both `GraphsView` axes and set the margins to the gutter, or account for the
-  fixed 60 px a visible `ValueAxis` takes (P3).
-- Markers: no `ScatterSeries`; the capped overlay (P6).
-- The plain-text check skips `AxisRenderer`'s empty `QQuickText` items by type (P7).
-- Lines: parented to the GraphsView, never JavaScript-owned without a parent (P2).
-- Packaging: about 16.5 MB of new libraries on Linux, plus `qml/QtQuick3D` if deployed (P9).
-- K2's cap of 256 stands (P1); no change.
 
 ### 2.5 GH1: not run yet, and what a failure changes
 
-GH1 (D69) has not been run on real hardware; the owner runs it. **Provisional, owner to
-confirm (Q1): Phase 5 builds on Qt Graphs** behind K6's boundary, so a failed GH1 changes only
-`LineLayer.qml` and the feeder. The design does not wait for the verdict.
+GH1 (D69) has not been run on real hardware; the owner runs it. D123 settles the rest: Phase 5
+builds on Qt Graphs, and C-R is only the fallback for a failed GH1. A failure changes only
+`LineLayer.qml` and the feeder (K6). The design does not wait for the verdict.
 
 The prototype is an upper bound for the app: the bench draws every run as a line (GH1's
 llvmpipe hint was ~1,000 `LineSeries` a year with gaps, ~320 ms a frame) and scans without an
@@ -337,6 +338,25 @@ interface:
 Unchanged by a swap: `core`, `view`, `app`, the overlays (value labels included, K12), the
 painter and every test below `ui`.
 
+### 2.6 What has changed since cf9ff503
+
+The D105 row is on `v5` and the G18 rows are on its branch; `phase5` had neither when this was
+written.
+
+| Change | From |
+|---|---|
+| `view::PlotSeries`, `Runs`, `MinMaxIndex`, `ColumnGrid`, `Viewport`, `Cursor`, `autoscale`, `value_ticks` are built. Their headers are the reference; §5 gives the reasons | C3, C4, C7 |
+| `io::assemble`, `in_system` and the conflict errors are in `mov/io/series_table.hpp`; `write_csv` takes several tables | C9 |
+| `app::StationFetch` is split from `SelectionFetch` | C11 |
+| `DisplayedSeries::interval` is `view::median_step`, which cannot overflow | C4 |
+| Project stations show their file's series in Details, through the same display path (`Details::show_project`) | G13 |
+| Parameter, Datum and Range are pinned under the Details header (`QueryBar.qml`), and only the content below scrolls | G18 (D118) |
+| The Query tab and `QueryPanel.qml` are gone. The rail has one tab, Data | G18 (D120) |
+| Units and zone live in `app::DisplaySetting`, not in `Query`. The units line (`UnitsButton.qml`) edits them | G18 (D120) |
+| A CO-OPS range may end after now for a parameter with predictions (`view::includes_predictions`, `day_limits`) | G18 (D121) |
+| A provider's history limit is a table row (`view::history_table`) | G18 (D119) |
+| The networks are tables: a new one is a provider plus rows (`docs/adding-a-network.md`) | D105 |
+
 ---
 
 ## 3. Layering
@@ -351,9 +371,9 @@ core <- io <- fetch <- providers <- view <- app <- ui        cli: core, io, fetc
 |---|---|
 | `core` | `axis_quantity(QuantityId)` beside `datum_applicable`; `comparable_across_stations(VerticalDatum)` |
 | `io` | `assemble`, `in_system` (both overloads), `InstantSeries`, `StationColumns`, `AssembleError` (+ `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`), `UnitConflict`, `UnitRefused`, moved from `cli`; multi-table `write_csv` (§6.4) |
-| `view` | `MinMaxIndex`, `Columns`, `ColumnGrid`, `PlotSeries`, `decimate` (§5.1–5.3); `Viewport`, `Cursor` (§5.4); `ZoneOffsets`, `time_ticks`, `PlotRange`, `autoscale`, `value_ticks` (§5.5–5.6); `AxisDatum`, `axis_key`, `axis_groups`, `member_panes`, `chart_facts`, `nearest` (§5.6–5.7); `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series` (§6.3); `ExportRequest`, `plan_export`, `prepare_export`, `file_stem` (§6.4) |
+| `view` | `MinMaxIndex`, `Columns`, `ColumnGrid`, `PlotSeries`, `decimate` (§5.1–5.3); `Viewport`, `Cursor` (§5.4); `ZoneOffsets`, `time_ticks`, `PlotRange`, `autoscale`, `value_ticks` (§5.5–5.6); `AxisDatum`, `axis_key`, `axis_groups`, `member_panes`, `chart_facts`, `nearest_time` (§5.6–5.7); `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series` (§6.3); `ExportRequest`, `plan_export`, `prepare_export`, `file_stem` (§6.4) |
 | `app` | `Chart`, `ChartSurface` and their list models and gadgets; `chart_picture`; `zone_offsets(QTimeZone, TimeRange)`; `Details::chart`; `StationFetch` (from `SelectionFetch`), `CompareSet`, `CompareFetch`, `CompareChartFeed`; `Export`; `NetcdfQueue::write`; label, readout and error wording with `QLocale` |
-| `ui` | `ChartView`, `LineLayer` and `GraphsLineFeeder`, the overlays (`GridLines`, `TimeAxis`, `ValueLabels`, `Crosshair`, `ReadoutCard`), `ExpandedChart`, `OverviewBrush`, `ChartTable`; compare panel QML and map marks; `ExportDialog`; `ChartPainter` (PNG on a `QImage`, PDF on a `QPdfWriter`); `StubLineLayer` in `tests/ui/qml` |
+| `ui` | `ChartView`, `LineLayer` and `GraphsLineFeeder`, the overlays (`GridLines`, `TimeAxis`, `ValueLabels`, `Crosshair`, `ReadoutCard`), `ExpandedChart`, `OverviewBrush`, `ChartTable`; compare panel QML and map marks; `ExportDialog`; `ChartPainter` (PNG on a `QImage`, PDF on a `QPdfWriter`) |
 
 Rules for review, beyond GD §3.1's:
 - **No provider names or tokens** in chart, compare or export code (D105). A member's default
@@ -364,64 +384,77 @@ Rules for review, beyond GD §3.1's:
   A readout without a value near the cursor is `nullopt`.
 - **Strong types.** Times are `core::Time` and `core::TimeRange` down to `app`, which converts
   them to milliseconds as `double` (exact below 2^53) only for Qt Graphs. Pixel counts are
-  `view::Columns`, slots are `view::CompareSlot`, members are `app::MemberId`. Every
-  double-to-integer conversion goes through `view::checked_count` (§5.3).
+  `view::Columns`, slots are `view::CompareSlot`, members are `app::MemberId`. A
+  double becomes an integer in two places only: `view::checked_count` (unsigned, `nullopt` when
+  out of range; pixel counts) and `view::detail::saturated_int64` (`src/view/saturated.hpp`;
+  signed, stops at ±2^60; tick indices and milliseconds).
 
 ### 3.2 The line-renderer boundary (K6)
 
 ```text
 app::ChartSurface ──linesChanged(pane)──▶ LineLayer.qml ─┬─ GraphsLineFeeder (C++) ─▶ LineSeries pool
-     │  lines(pane, series): QList<QList<QPointF>> (copy)  ├─ marker layer (P6)
+     │  lines(pane, series): QList<QList<QPointF>> (copy)  ├─ marker Repeater (P6)
      │  markers(pane, series): QList<QPointF>               └─ GraphsView, hidden DateTimeAxis
-     │                                                         and ValueAxis (labels off, K12)
+     │                                                         and ValueAxis (both hidden, K12)
      └─ frame gadgets and list models ──▶ overlays (QML, our text) ◀── plotArea (LineLayer output)
 ```
 
-**`LineLayer` interface** (`src/ui/qml/chart/LineLayer.qml`; the stub in `tests/ui/qml/` has
-the same):
+**`LineLayer` interface** (`src/ui/qml/chart/LineLayer.qml`), which C-R must keep:
 
 | Member | Kind | Meaning |
 |---|---|---|
 | `surface: ChartSurface` | required input | the frame to draw |
 | `pane: int` | required input | the pane's index; `-1` draws the surface's overview lines |
 | `lineWidth`, `secondaryLineWidth`, `predictedDash`, `palette` | inputs | from `Tokens`, so the layer reads no token itself |
+| `margins` | input | the four margins: the label gutter on the left (K12), the same for every pane |
 | `plotArea: rect` | output | the drawing rectangle in the layer's coordinates, reported to `ChartSurface::setGeometry` |
 | `drawnLines: int` | output | lines filled in the last frame (tests, the bench) |
 
 - **Feeder.** `GraphsLineFeeder` (`src/ui/chart/graphs_line_feeder.{hpp,cpp}`, registered
   with `QML_NAMED_ELEMENT` in `src/ui/qml_types/chart_types.hpp`) holds a pool of
-  `QXYSeries*` per series. Each line is made by `Component.createObject(graphsView)`, set to
-  `CppOwnership` (P2) and added through `GraphsView.addSeries`. On `linesChanged` it copies the
-  outer list (implicitly shared, so cheap), fills polyline k into line k and clears only the
-  lines the last frame used beyond k. The pool never shrinks while the layer lives and never
-  holds more than K2's cap per series.
+  `QXYSeries*` per series. Each line is made by `Component.createObject(graphsView)` and
+  added through `GraphsView.addSeries`. The view must be its parent: a line without one belongs
+  to JavaScript, and the garbage collector deletes it from the chart (P2). On `linesChanged` it
+  copies the outer list (implicitly shared, so cheap), fills polyline k into line k and clears
+  only the lines the last frame used beyond k. The pool never shrinks while the layer lives and
+  never holds more than K2's cap per series.
+- **Axes.** Both are `visible: false`, so `plotArea` is exactly the margins and stacked panes line
+  up (P3).
+- **Markers** are a `Repeater` of small rectangles, at most K2's 256 per series. `ScatterSeries`
+  makes an item per point too, so it would save nothing (P6).
 - **Interaction.** Qt Graphs' own interaction is off (`zoomStyle`/`panStyle` none,
   `zoomAreaEnabled` false); our handlers move the viewport.
 - **Overlays** never read Qt Graphs: they place themselves from the frame's pixel positions,
-  which `app` computes from `plotArea` and the device pixel ratio.
-- **Injection.** `Main.qml` gains `required property Component lineLayer`. `ui::CompositionRoot`
-  passes `LineLayer`; `Main` passes it to `Shell`, which hands it to `DetailsPanel`,
-  `ExpandedChart` and the compare panel. The `qt` harness tests pass `StubLineLayer`, both when
-  they load a chart component alone and when they load `Main`.
+  which `app` computes from `plotArea` and the device pixel ratio. These
+  positions are relative to the plot area's top left; `ui` adds the plot area's origin. A test
+  that checks them against `dataPointCoordinatesAt` passes pixels relative to the plot area too
+  (P4).
+- **No injection.** Revision 2 passed the layer down from `Main` so that the tests could use a
+  stub. The tests use the real one (K10) and C-R edits this file, so the property is gone.
 
 ### 3.3 CMake, gates, packaging
 
-- `mov_ui_qml` links `Qt6::Graphs` (private). `app` keeps Graphs forbidden; the
+- `mov_ui_qml` links `Qt6::Graphs` (private; done in C1). `app` keeps Graphs forbidden; the
   `app_qt_includes` test already rejects `<QtGraphs/…>` there.
 - New sources fall under the existing gates:
   - `qt_free_sources`, `qml_plain_text` (overlays use `TextLabel` and `NumberLabel`),
     `no_blocking_calls`, `all_qmllint`, clang-tidy;
   - coverage: 90 % on `src/core` and `src/view`, 80 % on `src/app`.
-- **Packaging (C2, right after C1)** puts the following in all three packages:
-  - QML modules: `QtGraphs`, `QtQuick3D` (its `qmldir` dependency) and `QtQuick.Shapes`;
+- **Packaging (C2)** puts the following in all three packages:
+  - QML modules: `QtGraphs`, `QtQuick.Shapes`, and `QtQuick3D` if the deploy tool follows
+    `QtGraphs`' `qmldir`;
   - libraries: Qt6Graphs, Quick3D, Quick3DRuntimeRender, Quick3DUtils, ShaderTools,
-    QuickShapes, OpenGL, QmlMeta, QmlModels, QmlWorkerScript.
+    QuickShapes, OpenGL, QmlMeta, QmlModels, QmlWorkerScript. Quick3D cannot be left out:
+    `libQt6Graphs` links it.
+
+  On Linux that is about 16.5 MB of new libraries, 0.4 MB of `qml/QtGraphs` and 2.1 MB of
+  `qml/QtQuick3D` if deployed, before compression (P9). The owner accepted it (D123). C2
+  measures the packages and lists what macOS and Windows need.
 
   `--self-test=render` gains a bare `GraphsView` with one `LineSeries`, so the smoke test fails
   on a missing module. `tools/fetch_qt_licenses.py`'s `MODULES` gains `qtgraphs`, `qtquick3d`
   and `qtshadertools`. `packaging/licenses` gains ShaderTools' third-party notices (glslang,
-  SPIRV-Cross). The cost: about 9.5 MB more on Linux (P9 for the other two). Provisional,
-  owner to confirm: Q26.
+  SPIRV-Cross).
 
 ---
 
@@ -444,20 +477,25 @@ the same):
     series, and at about 32 samples a column, where the scans at the ends are longest but
     the frame touches little memory. Zoomed out is the costly one: about 5 times the
     32-a-column frame in C3's kernel bench (§2.3);
-  - warm and cold (a buffer larger than the last-level cache streamed before each timed
-    frame), and in a pan sweep (the window moved by a fraction of a column a frame);
+  - with a warm and a cold cache (cold: a buffer larger than the last-level cache streamed
+    before each timed frame), and in a pan sweep (the window moved by a fraction of a column a
+    frame);
   - at 6 series, with the adversaries (alternating Missing, a cadence change) and a
     crosshair sweep;
   - as the median and p95 of a run on an otherwise idle node.
 
   The judged run is the owner's, on GH1 hardware (Q27). **2 ms** is a quarter of a 120 Hz
   frame (8.3 ms); the rest is left for Qt Graphs' shapes, the render and the shell.
+
+  If only a pan is over, the first remedy is cheaper than C-P: the grid is absolute (K14), so a
+  pan at a fixed zoom can keep the summaries of every column it does not push out.
 - **C-P, pool decimation, only if the trigger fires.** It runs one frame task at a time, with
   one pending request in a latest-only mailbox. Its inputs are values: the shown series'
   `shared_ptr<const PlotSeries>`, the viewport and the geometry. It runs on a dedicated
   one-thread pool, so the global pool is not flooded by doomed tasks (60 a second while
   panning). The surface draws the last frame that landed, and the crosshair and ticks follow
-  that frame's window, not the pointer's.
+  that frame's window, not the pointer's. That gives up what the GUI thread has: one frame, one
+  window, no lag.
 - **No chain is cancelled through a pool stage** (S3: a kept future ends in a GUI stage and
   `cancelChain` never crosses a pool stage). Pool results are dropped by generation:
   - `Details`' display generation already does so (`details.cpp:159-176`);
@@ -483,24 +521,17 @@ the same):
 
 ### 5.1 `view::PlotSeries` and the drawing index (K1)
 
-```cpp
-// mov/view/plot_series.hpp
-class PlotSeries {
- public:
-  /// O(n log 8); run on the pool. A series with fewer than two value samples has no step.
-  [[nodiscard]] static PlotSeries make(const core::TimeSeries& s);
-  [[nodiscard]] std::span<const core::Time> times() const& noexcept;   // value samples only
-  [[nodiscard]] std::span<const double> values() const& noexcept;      // finite, same length
-  [[nodiscard]] const Runs& runs() const& noexcept;
-  [[nodiscard]] std::optional<core::Time::duration> step() const noexcept;  // median step
-  [[nodiscard]] const MinMaxIndex& index() const& noexcept;
-  friend bool operator==(const PlotSeries&, const PlotSeries&) = default;
-};
-```
+Built (C3, C4): `mov/view/plot_series.hpp` and `min_max_index.hpp`. `PlotSeries::make(const
+core::TimeSeries&)` runs on the pool. It gives `times()` and `values()` (value samples only),
+`runs()`, `index()`, `step()` (the median step) and `nearest(at, tolerance)`. A year of 1-minute
+data takes 7.7 ms when regular and 15.4 ms with jitter and outages.
 
 - **Packing.** Missing and Dry samples break runs anyway, so only value samples are kept, as
-  two arrays. That costs 16 bytes a sample plus the index's ~3, about 10 MB for a year of
-  1-minute data.
+  two arrays.
+- **Memory.** 16 bytes a sample, about 3 more for the index, and about 40 bytes a run at worst
+  (8 for its end, up to 32 for its place in the gap tree). A year of 1-minute data is about
+  10 MB. If every other sample is Missing, there are 263,000 runs: about 5 MB of samples and
+  up to 10 MB of runs.
 - **`MinMaxIndex`.** Level 0 holds one node per block of 16 values,
   `{double min, max; uint32 imin, imax}` (24 bytes). Each level above joins neighbouring nodes
   in pairs. The join takes the smaller value, the earlier index on a tie, and the same for the
@@ -513,29 +544,32 @@ class PlotSeries {
   - `minmax_element` is never used: it returns the last maximum, against `Bucket`'s
     first-on-tie rule (`series_ops.hpp:126-133`).
 - **`Runs`** is a type with private invariants: maximal index ranges `[lo, hi)` in the packed
-  arrays, sorted, disjoint and non-empty, held as CSR ends. It also holds the gaps between
+  arrays, sorted, disjoint and non-empty, held as their ends. It also holds the gaps between
   consecutive runs, `gap[j] = times[lo(j+1)] − times[hi(j) − 1]`, with a max tree over them,
   so "the next gap of at least d after run j" is O(log r) (§5.3).
 - **Gap rule (K2).** `PlotSeries::make` breaks the line between samples i and i + 1:
   - when either is not a value;
   - or when the step exceeds 3 × the local step: the larger of the medians of the 8 steps
     before and the 8 after (fewer near the ends; the other side alone when one side has none;
-    no break by step with fewer than two value samples).
+    no break by step when neither side has one).
+
+  Each median of an even count is its lower middle, so one outage among the neighbours cannot
+  raise the limit and hide the next one (Q2). Steps are taken between all the
+  series' times, Missing and Dry samples included: they mark its cadence.
 
   Taking the larger median keeps a 60 → 15 minute cadence change, as USGS sites make inside
   one request, from breaking the line at the change. Each series has its own steps; nothing
-  uses another series' step. Provisional, owner to confirm: Q2.
+  uses another series' step. Decided: Q2.
 - **Where it lives.** `view::ShownSeries` gains `PlotSeries plot` beside its `TimeSeries`
   (C12). `display_series` builds it on the pool, and `Displayed` owns it once. A
   re-derivation for the zone only (same values) reuses the previous `PlotSeries`; a unit
   change rebuilds it.
-- **Tests.** `MinMaxIndex::query` against brute force on seeded random data, with ties
-  (first occurrence), and at sizes 0, 1, 15, 16, 17, 31, 32, 33. `make` against hand-made
-  series:
-  - Missing and Dry runs, alternating Missing;
-  - a 60 → 15 → 60 minute cadence change (no break), and a 3 h outage in hourly data (a
-    break);
-  - one sample; equal times cannot reach a PlotSeries (`TimeSeries` refuses them).
+- **Two steps, one shown (C12).** `DisplayedSeries::interval` and `PlotSeries::step()` are both
+  the median of all the times. They differ in one case: with fewer than two value samples
+  `step()` is `nullopt`, because there is no line to step along, while `interval` still gives
+  the cadence. The footer shows `interval`: "6-min" is true of a series with one value among
+  Missing ones. `step()` is never shown. The readout's tolerance and the smallest window use it,
+  and fall back to half a column and to 10 minutes.
 
 ### 5.2 Polylines: joins, cap, markers (K2)
 
@@ -548,9 +582,9 @@ summarizing:
    is an approximation, not a pixel-identical one.
 3. **Cap.** If more than 256 polylines remain (a gappy series at a wide zoom), the narrowest
    gaps among them are joined until 256 remain (`nth_element` over their widths). Every gap at
-   least as wide as the 256th widest is drawn. Provisional (Q2).
+   least as wide as the 256th widest is drawn. Decided (Q2).
 4. **Markers.** A polyline of one sample goes to the marker layer (`Tokens.chartPointSize`).
-   After the cap there are at most 256 per series.
+   After the cap there are at most 256 per series, each one item (P6).
 
 Bound: a gap of at least `q` cannot lie inside one column, so each column's samples belong to
 one polyline. That gives at most n + 1 polylines before the cap and at most 256 after.
@@ -558,8 +592,8 @@ one polyline. That gives at most n + 1 polylines before the cap and at most 256 
 ### 5.3 Column grid and M4 decimation
 
 - **Columns.** `view::Columns` is a strong count, 1 to 65,536.
-  `view::checked_count(double) -> std::optional<std::size_t>` is the one conversion from a
-  floating width, rejecting NaN, infinities and out-of-range values. `ChartSurface` makes
+  `view::checked_count(double) -> std::optional<std::size_t>` turns a floating
+  width into a count, rejecting NaN, infinities and out-of-range values. `ChartSurface` makes
   `Columns` from `ceil(width × dpr)` through it, clamped.
 - **`view::ColumnGrid::make(TimeRange window, Columns n) -> ColumnGrid`** is total (K14):
   - `q = max(1 ms, ceil(span / n))`;
@@ -606,10 +640,17 @@ operation keeps the window inside the span:
 - `zoomed(Time anchor, double factor)`: the anchor keeps its place on screen. The factor is
   clamped to [1e-6, 1e6], and one that is not finite or not positive changes nothing. The new
   width is computed in `double` and clamped to [minimum, span] before it becomes a duration.
-- `panned(Time::duration by)`: keeps the width and stops at the ends.
-- `reset()` gives the whole span; `at_full_span()` asks whether the window is the span.
-- `clamped_into(TimeRange span)`: keeps a narrower window, clamped into a grown span, and
-  follows the span when at full span. A landing compare member uses it (§6.3).
+- `panned(Time::duration by)` and `panned_by_fraction(double)`: keep the width and stop at the
+  ends.
+- `time_at(fraction)` and `fraction_of(Time)` convert between the window and the screen.
+- `reset()` gives the whole span, which is the fetched range (K8, D119); `at_full_span()` asks
+  whether the window is the span.
+- `clamped_into(TimeRange span, optional<Time::duration> smallest_step)`: the viewport over new
+  content. It takes the step because the minimum width depends on it. It keeps a narrower window,
+  clamped into a grown span, and follows the span when at full span. A landing compare member uses
+  it (§6.3).
+
+Zoom and pan never fetch (D119). To see more, the user changes Range.
 
 The wheel factor is `1.0015^(−angleDelta.y)`, as in the bench; a pinch gives its scale; a drag
 pans by its x translation as a share of the pane width. The tests use factors of 1e±300, NaN
@@ -698,7 +739,7 @@ only at the QML edge.
   `core::comparable_across_stations(VerticalDatum)`, an exhaustive switch, tells `CommonDatum`
   from `StationDatum`. So a gauge's observed and predicted series share a pane, and so do wind
   speed and gust. The residual (`difference`, no datum) gets its own pane, as does direction.
-  Two USGS gage heights (STND) at two sites never share one. Provisional, owner to confirm: Q8.
+  Two USGS gage heights (STND) at two sites never share one. Decided: Q8.
   - **Generic quantities.** `datum_applicable` is true of every generic quantity, so one without
     a datum has `UnsetDatum`, and two stations never share its axis. That holds for turbidity
     and every other USGS parameter outside the registry: safe, but Compare gives each site its
@@ -729,6 +770,10 @@ only at the QML edge.
     the order of magnitude of its centre (`std::midpoint`, which keeps a subnormal centre),
     ±1 at 0, and at least 128 subnormal steps. The 64-ulp threshold stays: labels no longer
     depend on it, because the notation below keeps them apart at any width;
+  - headroom (K23): `view::with_headroom(PlotRange, double fraction)` raises the maximum so that
+    the top `fraction` of the pane is free: `max' = min + (max − min) / (1 − fraction)`. The
+    fraction is the free pixels over the pane's height, clamped to [0, 0.5], and the result stays
+    finite. `ChartSurface` applies it to the first pane, before the value ticks (C13);
   - `nullopt` when nothing is visible. The surface keeps the last range
     (`value_or(previous)`), and its first frame with nothing visible uses [0, 1].
 - **`view::value_ticks(PlotRange, TickSpace) -> ValueTicks`**, a class with `step()`,
@@ -774,10 +819,19 @@ only at the QML edge.
 
 ### 5.7 Readout and facts
 
-- `view::nearest(span<const core::Time> times, Time at, Time::duration tolerance) ->
-  optional<size_t>` breaks ties to the earlier sample. It takes the shown `TimeSeries`'
-  times, so a Missing or Dry sample there reads as such. The tolerance is per series: the
-  larger of half a column and half that series' step. No sample within it is `nullopt`.
+- **What is under the cursor (K21).** `PlotSeries::nearest` sees values only: Missing and Dry
+  samples are not packed. Used alone it would show a neighbour's value inside an outage. So the
+  readout works from the shown `TimeSeries`:
+  1. Find the sample nearest the cursor in the series' own times, every sample counted. The
+     tolerance is the larger of half a column and half the series' `step()`; ties go to the
+     earlier sample. The kernel exists as `view::detail::nearest_time`; C13 makes it public as
+     `view::nearest_time`.
+  2. A value: show it, with a dot on the line.
+  3. Missing or Dry: show the word "Missing" or "Dry" and no dot. Do not look further.
+  4. No sample within the tolerance: show "—" and no dot. After now, Observed and Residual
+     always read "—", even if a provider sends empty rows there: nothing is missing yet.
+
+  `PlotSeries::nearest` stays for callers that want the nearest value whatever lies between.
 - The pointer drives the crosshair. From the keyboard it steps the samples of the primary
   series: the first shown series with a value in the window, else the first shown series.
   The window pans by half its width when the crosshair leaves it.
@@ -785,16 +839,20 @@ only at the QML edge.
   digit more: at most 10 fixed decimals (as many as a tick label can have, so the readout never
   shows fewer than its axis) or 17 significant digits. `app` words values in it with `QLocale`
   and the unit symbol.
-- `KeyedAt{sample}` is a bare index into the primary series. A content change or
-  `clamped_into` can leave it past that series' end, and the type cannot prevent it, so `app`
-  re-anchors it by time on every content change (C13).
+- **One count of digits for the card.** All values of one unit on a readout use the finest
+  notation among their panes, so Observed, Predicted and Residual line up: 0.448 − 0.330 = 0.118.
+  Each value is rounded on its own, so where the data has more digits than the card, the last one
+  can still differ by one. The card never adjusts a value to hide that.
+- `KeyedAt{sample}` is a bare index into the primary `TimeSeries`, so the keyboard can stop on a
+  Missing sample and hear it. A content change can leave it past that series' end, and the
+  type cannot prevent it, so `app` re-anchors it by time on every content change (C13).
 - `view::chart_facts(const FactInputs&) -> vector<ChartFact>`, with `FactInputs{vector<bool>
   visible; TimeRange window; vector<optional<ValueRange>> panes}` and `ChartFact =
   variant<SeriesShown{size_t}, SeriesHidden{size_t}, WindowFact{TimeRange}, PaneRange{size_t
   pane, core::ValueRange}, PaneEmpty{size_t pane}>`, in reading order: shown series, hidden
   ones, the window, the panes. A pane's range is that of its data (what `autoscale` is given),
-  not its `PlotRange`, which is padded and outlives the data it was made from. `app` words the
-  facts for `Chart::description` (§7.5).
+  not its `PlotRange`, which has padding and headroom and outlives the data it was made from.
+  `app` words the facts for `Chart::description` (§7.5).
 
 ---
 
@@ -827,7 +885,8 @@ only at the QML edge.
 - **Two levels of invalidation:**
   - level 1, for content, visibility, viewport, geometry or zone: lines, markers, autoscale,
     value ticks, time ticks, then level 2;
-  - level 2, for the cursor: crosshair and readout only. A hover never refills a line.
+  - level 2, for the cursor and the minute tick that moves now: crosshair, readout and now line
+    only. A hover never refills a line.
 - **Coalescing.** An input sets a dirty level and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer recomputes once per turn, while `active`, and notifies once.
   An input that arrives during a recompute (a `plotArea` change from a signal, say) only
@@ -835,6 +894,7 @@ only at the QML edge.
 - **Frame** (read-only, notified):
   - `window` (gadget: start and end in ms, `atFullSpan`);
   - `cursor` (gadget: kind, x, time);
+  - `nowX` (the x of now, when now lies inside the window; §7.1);
   - `ticks` (`TimeTickListModel`: x, label; rows change in place, so delegates stay);
   - `panes` (`PaneListModel`: per pane its value ticks (y, text), its title line and its
     series rows);
@@ -860,15 +920,18 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
 
 - C12 makes `view::display_series` build `PlotSeries`, and `DisplayedSeries` keeps the
   residual's `core::ResidualErrc` instead of dropping it. C14 makes `derive_display` add the
-  `ChartZone` for its inputs' zone (pool).
+  `ChartZone` for its inputs' zone (pool). The units and the zone come from `DisplaySetting`
+  (D120).
 - `Details` gains `chart` (`CONSTANT Chart*`). `install(Ready)` sets its content from the
   `Ready`'s `Displayed` and its inputs' zone and units, which closes GD §11 item 8. The
   policies:
-  - `Reset` for a new station or request;
+  - `Reset` for a new station, parameter, datum or range;
   - `Keep` for a re-display in other units or another zone.
 - `Details` keeps the viewport beside the last `Ready` it installed. A state other than
   `Ready` clears the content. `Cancelled`, which shows the last `Ready` again (GD §4.3),
   installs it with `Restore{viewport}`.
+- A project station takes the same path (`Details::show_project`), so its chart needs nothing
+  more. Its span is its samples' extent, since nothing was requested.
 
 ### 6.3 Compare (D59, D88; K18)
 
@@ -887,35 +950,45 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
   `view::start_choice(ref, coops)`. It is called from Details' "Add to compare", Shift-click
   and Shift+Enter in search.
 - `remove(slot)` and `toggle(ref)`. A refused add changes nothing and is announced
-  ("Compare holds 6 stations"). No undo (provisional, owner to confirm: Q10).
+  ("Compare holds 6 stations"). No undo (Q10).
 - `adopt(MemberId, SiteSeries)` applies `view::adopt_series`. A new CO-OPS catalog applies
   `view::relist` to every member.
-- No set-wide datum switch, and no per-member edits in Phase 5 (provisional, owner to
-  confirm: Q9). The set lives for the run (Q11).
+- No set-wide datum switch, and no per-member edits in Phase 5 (Q9). The set lives for the run
+  (Q11).
 - **Candidate.** While the panel is in Compare mode, a selected station that is not a member
   shows as the candidate row (Add, Details), and the set stays. `Selection` and `Details` are
   unchanged.
 
-**Fetch seam (C11).** `app::StationFetch` is one station, one request and one `KeptChain`, with
-the stall timer, the generation, the USGS two stages and the outcome signals.
-`start(EditedRequest, core::Time now)` takes its request by value. An adopt sink
-`(StationId, SiteSeries, core::Time now) -> EditedRequest` is called synchronously in the USGS
-series stage. StationFetch reads the clock once for it and passes `now` in, so the request the
-sink returns is resolved at the instant recorded with it (`sent().now`). With two arguments the
-sink would read a clock of its own, and a Latest range could resolve at two instants. Then
-`SelectionFetch` would see an edit where there is none and fetch again. The sink adopts (it never
-returns `SeriesFirst`) and does not throw.
+**Fetch seam (C11, built).** `app::StationFetch` is one station, one request and one `KeptChain`,
+with the stall timer, the generation, the USGS two stages and the outcome signals.
+`start(EditedRequest, core::Time now)` takes its request by value. An adopt sink `(StationId,
+SiteSeries, core::Time now) -> EditedRequest` is called synchronously in the USGS series stage.
+StationFetch reads the clock once for it and passes `now` in, so the request the sink returns is
+resolved at the instant recorded with it (`sent().now`). With two arguments the sink would read a
+clock of its own, and a Latest range could resolve at two instants. Then `SelectionFetch` would
+see an edit where there is none and fetch again. The sink adopts (it never returns `SeriesFirst`)
+and does not throw.
 - `SelectionFetch` becomes the `Selection`/`Query` adapter over one `StationFetch`; its sink
-  calls `Query::adopt`. Its tests and `[stress]` cases pass unchanged.
+  calls `Query::adopt`. Its tests pass unchanged.
 - `CompareFetch`'s sink calls `CompareSet::adopt`.
+- Generations count per object: two members' generations can be equal. So compare keys on
+  `MemberId`, never on a generation alone.
 - **A fetch is never destroyed inside its own signals or sink.** Removal stops it at once
   and hands it to `deleteLater`.
 
 **`app::CompareFetch`** holds one `StationFetch` per member:
 - **Range.** The set's range is resolved once to a concrete `TimeRange`, with the `Clock`'s
   now, when the first member is added and on a range edit or a refresh. Members restart only
-  when it changes; a member's Retry reuses it. Units and zone (`displayChanged`) bump the
-  display generation and re-derive only.
+  when it changes; a member's Retry reuses it. A change of `DisplaySetting` (units, zone) bumps
+  the display generation and re-derives only. Zooming the compare chart fetches nothing (D119).
+- **A range past now** (D121) is offered when at least one member's parameter includes
+  predictions. The others keep the range, show what they have, and say "No data after today"
+  in their row.
+- **Stall and the request gate.** A member's stall clock starts with its request, but the gate
+  lets only a few requests per host run at once (one for NDBC, two for CO-OPS). A member that
+  waits behind its siblings makes no progress, so it could end `Stalled` with nothing wrong.
+  This is not measured yet: C25 does so, with six NDBC members whose yearly files take about
+  24 s each. If one stalls, the clock starts when the gate admits the request (Q31).
 - **Seed.** When the member is the selected station and Details holds a `Ready` for it, the
   set takes Details' resolved range. The member then adopts Details' `shared_ptr<const
   Displayed>` instead of fetching.
@@ -927,7 +1000,7 @@ returns `SeriesFirst`) and does not throw.
   `Cancelled`, `NotOffered`, `Unlisted`), the projection Details uses.
 
 **Measure (K11).** `view::Measure{observed, predicted, residual}` is a closed enum
-(provisional, owner to confirm: Q7).
+(Q7).
 
 ```cpp
 struct NoObservations {}; struct NoPredictions {};
@@ -993,9 +1066,9 @@ this order:
 5. `imeds_one_quantity`: IMEDS whose series are not all one quantity (an IMEDS block names
    datum and unit, not the quantity);
 6. `imeds_mixed_datums`: IMEDS whose series are in two datum tokens (an IMEDS file names
-   one datum and one unit, on its header line; provisional, Q29);
+   one datum and one unit, on its header line; Q29);
 7. `netcdf_mixed_datums{quantity}`: station netCDF with one quantity in two datum tokens
-   (provisional, Q23);
+   (Q23);
 8. `netcdf_unit_conflict{quantity}`: station netCDF with one quantity in units that do not
    convert.
 
@@ -1007,7 +1080,7 @@ The plan says, per table, which `(station, series)` pairs go into it:
   file, though they cannot share a pane.
 - **IMEDS and station netCDF** always make one table, so they refuse at checks 6 and 7.
   IMEDS's one table takes the first station's unit; `io::assemble` converts the others or
-  refuses with `UnitConflict` (provisional, Q29).
+  refuses with `UnitConflict` (Q29).
 - Skipped members are in the plan, with their state.
 
 **Shaping and writing** run as one task, from the snapshot:
@@ -1027,7 +1100,7 @@ The plan says, per table, which `(station, series)` pairs go into it:
   CSV writes one header, then each table's rows, and each row carries its own datum; its
   precondition is that no station id is in two tables with one quantity token, unit and datum,
   which the export column key guarantees. IMEDS writes its one table: the header line names
-  the file's one datum and unit, so a per-block datum cannot be written (provisional, Q29).
+  the file's one datum and unit, so a per-block datum cannot be written (Q29).
 - Station netCDF shapes on the pool, then posts the `shared_ptr<const StationTable>` to
   `NetcdfQueue::write(table, path, now, stop)`, new, which runs `write_station_netcdf` on the
   queue. It converts to canonical units itself and reports `unit_converted`.
@@ -1052,8 +1125,8 @@ The plan says, per table, which `(station, series)` pairs go into it:
    - always the light palette.
 
    C23 measures it through `end()`. Above 100 ms, QPrinter (PdfFormat, which may paint off
-   the GUI thread) is an owner question, since it adds QtPrintSupport (provisional: stay on
-   QPdfWriter, Q25).
+   the GUI thread) would be the alternative, but it adds QtPrintSupport. We stay on
+   `QPdfWriter` and report the number (Q25).
 5. The bytes are written on the pool by the same atomic write.
 
 `app` never sees `QImage` or `QPdfWriter`: it runs the producer and receives bytes.
@@ -1065,7 +1138,7 @@ The plan says, per table, which `(station, series)` pairs go into it:
   `TimerSource`). Cancel raises the flag.
 - **The one continuation** releases the lock and turns the toast into the result:
   - done: the file name, with the writer's warnings worded in its details (`rows_omitted`,
-    `value_reads_as_missing`, `unit_converted`; Phase 2 open item 8, provisional: Q19) and the
+    `value_reads_as_missing`, `unit_converted`; Phase 2 open item 8, Q19) and the
     skipped members ("D Shell Beach: still loading; not exported", Q24);
   - cancelled: "Export cancelled", with the target as it was;
   - failed: an error toast.
@@ -1087,14 +1160,46 @@ The plan says, per table, which `(station, series)` pairs go into it:
 
 ## 7. User interface
 
+### 7.0 The drawings
+
+§7's visual reference is `~/.cache/metoceanviewer-dev/tmp/mockups/chart/` on the development host
+(outside the repository, as D79 asks). They are drawn at real size over the built Details card
+(G18), with real CO-OPS data:
+
+| Drawing | Shows |
+|---|---|
+| `details-dark.png`, `details-light-hover.png` | two panes; the readout |
+| `details-missing.png` | the readout on a Missing sample |
+| `details-zoomed.png`, `details-future.png` | the zoom pill; the now line |
+| `details-small.png` | 960 × 600 |
+| `expanded-dark.png`, `compare-dark.png` | §7.2, §7.3 |
+| `as-specified/` | revision 3 as it was written, for comparison |
+
+Where a drawing and this text differ, the text holds. It differs on purpose in three places: the
+Station and Compare switch and the measure's row (§7.3), the zone name's color (§7.5), and "Now"
+while zoomed (§7.1).
+
 ### 7.1 The Details chart
 
 `src/ui/qml/chart/ChartView.qml` replaces `ChartPlaceholder` in `DetailsPanel.qml`'s slot. It
-takes `chart: Chart`, `surface: ChartSurface` and `lineLayer: Component` (K6), all required.
-- **Layout.** One pane per group in a column, sharing x. The first pane is `Tokens.chartHeight`
-  (160) tall, each further one `Tokens.chartPaneHeight` (96). Each pane is a `LineLayer`
-  instance with the overlays over its `plotArea`.
-- **Value labels (K12, provisional: Q4).**
+takes `chart: Chart` and `surface: ChartSurface`, both required. The slot no longer needs the
+placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carries them.
+- **Around it (G18).** The Parameter, Datum and Range bar is pinned above the scrolled content.
+  The title, the units line and the series chips stay directly above the chart. The units line
+  edits `DisplaySetting`; the chart then re-derives and keeps its window (`Keep`).
+- **Layout.** One pane per group in a column, sharing x, with one time axis under the last:
+
+  | Part | Height | Token |
+  |---|---|---|
+  | first pane's plot | 140 | `chartHeight` (was 160) |
+  | each further pane: its title row, then its plot | 34 + 96 | `chartPaneTitleHeight`, `chartPaneHeight` |
+  | time axis | 22 | `chartAxisHeight` |
+
+  One pane is 162 in all, two are 292. Each pane is a `LineLayer` instance with the overlays
+  over its `plotArea`.
+- **Pane titles.** The first pane's title is the units line above it. Each further pane has its
+  own: the name in semibold and its unit, "Residual m". A residual names no datum.
+- **Value labels (K12, Q4).**
   - `ValueLabels` is a `Repeater` of `NumberLabel`s at the pane's value ticks, in a gutter
     left of the panes.
   - The gutter is as wide as the widest label of every pane, so stacked panes line up.
@@ -1105,21 +1210,124 @@ takes `chart: Chart`, `surface: ChartSurface` and `lineLayer: Component` (K6), a
   - `GridLines` in opaque `Tokens.gridLine` (Qt Graphs mis-blends translucent grid colors,
     D67);
   - the crosshair (`Tokens.crosshairWidth`, with dots at each series' value);
-  - under the last pane, `TimeAxis` (ticks, labels, the zone's abbreviation).
+  - under the last pane, `TimeAxis`: ticks and labels, with the labels at midnight ("Dec 21") in
+    semibold, and the zone's abbreviation at the left, under the value labels.
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
   - the predicted series dashed (`Tokens.predictedDash`, [4, 3]), so it is told from observed
-    without color (P10; provisional: Q5);
+    without color (P10; Q5). Its swatch is dashed too, in the chip, the readout and the legend;
   - a dimmed line is an opaque tint toward the surface.
-- **`ReadoutCard`** is a small `RaisedSurface` beside the crosshair that flips sides at the
-  pane's edge: the time in the zone, then a row per shown series (swatch or letter, label,
-  value).
+- **`ReadoutCard`** is a small `RaisedSurface` 12 px beside the crosshair, at the top of the first
+  pane, that flips sides at the pane's edge: the time in the zone, then a row per shown series
+  (swatch or letter, label, value).
+  - It covers about 160 of the plot's 441 px beside the crosshair, and we accept that. It never
+    covers the line at the crosshair, it moves with the pointer, and it goes when the pointer
+    leaves. The other places are worse: the chips row has no width for three values beside the
+    units line, the stat tiles are 160 px away from the pointer and scroll out of view, and a row
+    of its own would cost height that the smallest window does not have. The expanded chart covers
+    nothing (§7.2).
+  - With more than three rows (Compare) it lists letter and value only, in two columns.
 - **Pointer:**
   - hover moves the crosshair (level 2 only) and a drag pans;
   - Ctrl (⌘ on macOS) with the wheel, or a pinch, zooms about the pointer;
-  - the plain wheel keeps scrolling the Details panel (provisional, owner to confirm: Q3);
-  - a "Reset zoom" `IconButton` shows while zoomed.
-- **Header.** Expand and Download are enabled once `Ready` (`DetailsFrame.qml:125-135`).
+  - the plain wheel keeps scrolling the Details panel (Q3);
+  - no gesture ever fetches (D119).
+- **The zoom pill (D119).** While zoomed, a pill at the top right of the first pane reads
+  "Showing Dec 21, 06:00 to Dec 22, 02:00 · Reset", in the display zone. Pressing it, or the 0 key,
+  returns to the fetched range (K8's span).
+  - **Wording.** Within one day: "Showing Dec 21, 06:00 – 14:00". When the window starts and ends
+    at midnight, whole days: "Showing Dec 3 to Dec 4", the last day included. Years show only when
+    the two ends differ in year. If the text is wider than the plot, "Showing" is left out. The
+    accessible name always has the years, the times and the zone.
+  - **Room.** It is about 283 px wide and 26 tall. While it shows, the first pane keeps its top
+    34 px free of lines (K23). In the expanded chart it stands in the first pane's title row and
+    needs no free space.
+  - The Range field keeps naming the fetched range, so the two are never confused.
+- **Header.** Expand and Download are enabled once `Ready` (`DetailsFrame.qml`).
+
+**Now, and a range that runs past it (D121, K20; Q32).** With "Water level" and a
+range to next week, Observed stops at the last observation and Predicted runs to the end.
+- A thin vertical line marks now in every pane. Its label "Now" stands at the top of the first
+  pane, right of the line, or left of it near the right edge; the pane keeps its top 16 px free
+  for it (K23). While zoomed the pill has that place. The label then stands on the time axis under
+  the line, in place of any tick label it would touch, wherever now is, so it does not jump during
+  a pan. The line passes behind the pill. It is
+  `Tokens.nowLineWidth` (1) in `textSecondary`, solid, so it is not taken for the crosshair
+  or for the dashed prediction. It shows only when now lies inside the window.
+- "Now" is the `Clock`'s, moved once a minute by a `TimerSource` while the span contains it.
+  An image carries the time of the export's snapshot. The line is not where the observations
+  end: the space between them is the provider's delay, and it shows truthfully.
+- The end of the observations is an end, not a gap. No line, stroke or marker follows it.
+- **Residual** exists only at times both series have (`core::residual`), so it ends with the
+  observations. It is never drawn as zero, nor held at its last value. Its pane keeps the shared
+  time axis and is empty after now.
+- When the window holds no residual at all (zoomed into the future, or a range wholly after
+  now), the pane says "No observations yet" in its middle. The chips of Observed and Residual are
+  off with the same reason when the whole range has none.
+- The readout after now gives Predicted its value and Observed and Residual "—" (§5.7).
+- The y axis fits what the window shows, predictions included. "Peak predicted" covers the whole
+  fetched range, so it may name a time to come; its tile shows that time.
+- C14 checks what CO-OPS sends for observations after now, with a recorded reply: nothing, an
+  error, or empty rows. The first two are G18's to accept (D121). Empty rows after now are left
+  out of the chart's content.
+
+**The card and the map controls (K22; Q30, N1).** Today the card ends 240 px above the window's
+bottom (`Tokens.detailsBottomClearance`), because the map controls and the scale bar sit below it.
+That is too little room. These are the drawn heights, with the card's top at y = 74:
+
+| Card | Ends at y | Controls can stay below it from a window of |
+|---|---|---|
+| one pane | 602 | 842 |
+| two panes (with Residual) | 731 | 971 |
+
+So at 1280 × 800 the residual pane and the time axis fell out of view, and a limit of 780 did not
+help.
+
+- **Rule.** The Shell keeps `neededHeight`: the tallest `implicitHeight` the card has had since
+  Details opened. The controls stand **aside** while Details is open and
+  `card top + neededHeight > window height − detailsBottomClearance`.
+- **Why it cannot flicker.** `neededHeight` only grows while Details is open. A pane switched off, a
+  new fetch or another station therefore never moves the controls back, and they move aside at
+  most once. Neither side of the test depends on where the controls are. Closing Details resets
+  it. Resizing the window can move them either way, at one height.
+- **Aside** means: the controls 12 px left of the card, the scale bar 12 px left of them, and the
+  card free to end 40 px above the bottom, clear of the attribution. At 1280 × 800 the whole card
+  shows, both panes and the footer. At 960 × 600 the card is 486 px tall: the first pane and its
+  time axis end at y = 533, inside the viewport's 540. The residual pane and the footer scroll.
+- **Too little room beside the card.** The scale bar hides first, below 230 px between the side
+  panel and the card, then the controls below 66 px. At 960 px with the side panel open both are
+  hidden until one of the two closes; the map's keys, wheel and pinch still work.
+- **Toasts.** They stand centered at the bottom, where the moved scale bar would meet them. While
+  the controls are aside, a toast is centered in the space left of the controls and the scale bar
+  hides while it shows. Where the controls are hidden, toasts stay centered in the window.
+- **Flying to a station.** `Main.qml`'s `flyTo` puts the station in the window's center, which at
+  960 px is under the card. It puts it instead in the center of the **free map**: right of the side
+  panel (else the rail), left of the controls' aside place, below the top row and above the
+  attribution.
+  - The aside place counts whenever Details is open or opening, even before the controls move, so
+    a card that grows later cannot cover the station.
+  - At 960 × 600 that is about (225, 317), as drawn.
+  - If the free map is under 120 px wide (960 px with the side panel open), the side panel is
+    ignored: the station is then under the panel, not under the card.
+  - A station picked by a click stays where it was clicked, unless the card or the aside place
+    covers it. Then the map pans by the least that brings it into the free map.
+  - `view::center_for(point, zoom, screen offset)` is the pure part.
+- C32 builds all this. Its tests: the chart's frame and time axis inside the card's viewport at
+  960 × 600; the whole two-pane card at 1280 × 800; Residual switched on and off moves nothing the
+  second time; the station inside the free map after a flight.
+
+**The Range field (a note for G18).** A custom range with times ("Dec 19, 09:00 – Dec 25, 09:00")
+makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at least 120), Datum
+(132) and the gaps leave Range at most 212.
+- `Query::rangeText` gives dates only: "Dec 19 – Dec 25" (174 px as drawn); "Dec 19" within one
+  day; and with years, when either end is not in this year, "Dec 28 – Jan 3, 2026", the year once,
+  at the end.
+- An end at midnight names the day before: Dec 19 00:00 to Dec 26 00:00 is "Dec 19 – Dec 25".
+- The times, both years and the zone stay in `Query::rangeDescription`. It is already the field's
+  accessible description; it must also be in the accessible name and in the tooltip. `FieldButton`
+  shows its tooltip only for a cut-off value or a disabled field, so it needs to show it here too.
+  The popover shows the times as now.
+- The field gets a maximum width of 212 and elides beyond it.
 
 ### 7.2 The expanded chart (D58)
 
@@ -1129,33 +1337,48 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
 - **Header:** the chart's title, the station or set, the unit line; Overlay | Stacked
   (`SegmentedControl`, compare only); Table (a checkable `IconButton`); Export (opens the
   export dialog on this chart); Close.
-- **Legend column:** each series or member with its swatch or letter, label and the value at
-  the cursor; the chips toggle visibility through `Chart`.
-- **Panes** share the height, each at least 120.
+- **Legend column** (272 wide): each series or member with a check box (visibility, through
+  `Chart`), its swatch or letter, its label, and the value at the cursor. The column's head gives
+  the cursor's time. There is no `ReadoutCard` here, so nothing covers a line. A flag on the time axis
+  repeats the time under the crosshair, in place of the tick labels it would touch.
+- **Panes** share the height. When the first pane is followed by others, it gets two parts and each
+  other one part (drawn: 300 and 150). Stacked compare panes are equal. Each is at least 120, and
+  each has its title row, the first one too.
 - **`OverviewBrush`** (`Tokens.overviewHeight`, 64) is a `LineLayer` instance with
   `pane: -1`.
   - The window shows as a band with an accent border of 2 and handles of 8 × 26.
   - Dragging the band pans, dragging a handle resizes, and a click outside the band centres
     the window there.
   - The brush is pointer-only; the pane's keys do the same (§7.5).
-  - It is only in the expanded chart (provisional: Q18).
+  - It is only in the expanded chart (Q18).
 - **Table view** (C20): the visible window's samples, one row per time of the merged times (a
   k-way `set_union`, on the pool, latest open wins) and a column per shown series, with cells
   found by `lower_bound`, not a dense table.
   - A virtualized `ListView` of `NumberLabel` rows; one tab stop; ↑ ↓ move a row and announce
     it.
-  - First to cut if Phase 5 runs late (provisional: Q17).
+  - First to cut if Phase 5 runs late (Q17).
 - **Escape** first clears a keyboard crosshair, then closes; focus returns to Expand
   (`ModalHost`).
 
 ### 7.3 Compare panel and map
 
 - **Panel.**
-  - With one member or more, `DetailsFrame`'s header gains `Station | Compare n`
-    (`SegmentedControl`).
-  - Compare mode shows the measure (`SegmentedControl`: Observed, Predicted, Residual), the
-    member list, the candidate row, and `ChartView` on `CompareChartFeed`'s chart (Overlay,
-    at most 3 panes).
+  - **The switch (N2)** is a checkable `IconButton` "Compare" in the card's header, left of
+    Download, with the member count as its badge. It costs no row in either mode. It is there
+    with an empty set too, so Compare can be found: Compare mode then shows the selected station
+    as the candidate row, with Add. That is Details' "Add to compare".
+    - It fits. The header's row is 480 px: the 40 px badge, 12, the title, 12, and five buttons of
+      34. The title keeps 246 px; the ID and position line needs about 200. A longer station
+      name elides and has a tooltip.
+    - Checked, it reads "Back to <station>" in its tooltip. The star hides in Compare mode.
+    - A `Station | Compare 3` segmented control is 216 px. It fits in the bar only when Parameter
+      and Datum are gone, that is in Compare mode, so Station mode would have no way in.
+  - **In Compare mode** the header reads "Compare · 3 of 6 stations", the measure or quantity, and
+    the members' names. The pinned bar has the measure (`SegmentedControl`: Observed, Predicted,
+    Residual) and Range, the set's; Parameter and Datum belong to one station (Q33). The measure
+    has at least 480 − 8 − 212 = 260 px, 86 a segment.
+  - Below come the member list, the candidate row, and `ChartView` on `CompareChartFeed`'s chart
+    (Overlay, at most 3 panes).
   - At 5 and 6 members the rows become two-column chips (GM-A4).
 - **Rows.**
   - Each row has a letter badge, the name, provider · datum · interval, the peak value and
@@ -1167,6 +1390,16 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
     shown".
 - **Candidate row.** Dashed, with the hollow letter it would take and Add and Details buttons.
   At 6 members Add is disabled with the reason, announced.
+- **Letters at the lines' ends.** Members often end at nearly the same value, so the letters
+  would lie on each other. Compare panes keep 24 px free at the right for a column of 15 px letter
+  discs.
+  - Each letter wants the height of its line's last value in the window. `view::spread_labels`
+    moves them apart to 17 px (less if the pane is too short for all, never under 15), as little
+    as it can, keeps their order and keeps them inside the pane. Equal values go in slot order, so
+    two letters never swap back and forth.
+  - A thin leader in the slot color joins the line's end to its disc. A line that ends more than
+    24 px before the right edge gets no leader, only its disc.
+  - A hidden member, or one with no value in the window, has no letter there.
 - **Map.**
   - `MapPointer::tapAt` gains the modifiers: Shift toggles membership, a plain tap selects as
     now.
@@ -1194,7 +1427,8 @@ export. The dialog closes at once and the toast takes over (§6.4).
 
 **Keys.** A pane column is one tab stop, with the focus ring on its frame:
 - ← → move the crosshair one sample of the primary series; Shift ← → one tick step;
-- + and = zoom in about the crosshair, else the centre; − zooms out; 0 resets;
+- + and = zoom in about the crosshair, else the centre; − zooms out; 0 resets to the fetched
+  range;
 - Page Up and Page Down pan by half the window; Home and End go to the span's ends;
 - Enter in the panel opens the expanded chart; Escape clears the crosshair.
 
@@ -1206,7 +1440,8 @@ export. The dialog closes at once and the toast takes over (§6.4).
 - Each keyboard move of the crosshair announces the readout politely ("Sep 11 19:00 CDT:
   Observed 1.25 m, Predicted 0.98 m"). Hover does not announce.
 - Every text is a `TextLabel` or `NumberLabel` (S10: house text components only, plain text,
-  gated), value labels included. The harness's plain-text check walks the chart (P7).
+  gated), value labels included. The harness's plain-text check walks the chart. It skips by type
+  the empty text items Qt Graphs' `AxisRenderer` makes even with hidden axes (P7).
 - The Table view is the readable alternative to the lines.
 
 **Tokens** (`Tokens.qml`; values from A2, §0.4):
@@ -1217,9 +1452,12 @@ export. The dialog closes at once and the toast takes over (§6.4).
 | `crosshairWidth` | 1 (`textTertiary`) | 2 |
 | `predictedDash` | [4, 3] | [4, 3] |
 | `chartPointSize` | 4 | 5 |
-| `chartPaneHeight`, `overviewHeight` | 96, 64 | |
+| `nowLineWidth` | 1 (`textSecondary`) | 2 |
+| `chartHeight`, `chartPaneHeight`, `overviewHeight` | 140, 96, 64 | |
+| `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |
 | `brushHandleWidth`, `brushHandleHeight` | 8, 26 | |
-| `compareSlots` | `projectPalette` slots 0–5 (GM's hues) | |
+| `compareSlots` | `projectPalette` slots 0–5 as they are in `Tokens.qml`: pink, amber, violet, cyan, orange, green | |
+| `compareSlotText` | the letter on a slot: `surfaceSolid` (white / #1b1e24) | |
 | `gridLine` | as now | `axisLine` |
 
 `Tokens.palette(dark, highContrast)` returns the chart colors for an explicit theme. The
@@ -1227,10 +1465,15 @@ painter uses it, so PDF's light colors come from the same source as the screen's
 
 The contrast test (`tests/ui/test_tokens.cpp`) gains every line color at 3:1 against
 `surfaceSolid` (SC 1.4.11), in both themes and in high contrast. A series color that fails
-has its OKLab lightness moved until it passes, by D96's rule (provisional, owner to confirm:
-Q5); the light `predicted` and the light amber of `seriesColors` are the known cases. The
-compare slots keep D56's palette, and identity rests on the letter beside every line (legend,
-readout, line end), as GM proposed (provisional: Q6).
+has its OKLab lightness moved until it passes, by D96's rule (Q5); the light
+`predicted` and the light amber of `seriesColors` are the known cases. Axis
+labels, pane units and the zone's name are `textSecondary`, which has 4.5:1; pane titles are
+`textPrimary`.
+
+The compare slots use the tokens, not GM's hues: none of them is the CO-OPS blue. As lines they
+have at least 5.1:1 on the light card and 5.5:1 on the dark one, and the letter on its disc has the same,
+since it is the card's color. Identity rests on the letter beside every line (legend,
+readout, line end), as GM proposed (Q6).
 
 ---
 
@@ -1240,18 +1483,19 @@ readout, line end), as GM proposed (provisional: Q6).
 |---|---|---|
 | `core` | `axis_quantity` and `comparable_across_stations` tables; residual unchanged | every preset; 90 % gate |
 | `view`: kernel | `MinMaxIndex` against brute force (ties, block edges); `ColumnGrid` absolute edges, pan stability (same edges after a pan by whole columns), negative times, extreme spans, `Columns` bounds (`STATIC_REQUIRE`); `PlotSeries` packing, runs, the local gap rule across a cadence change, alternating Missing; `decimate` against the `core::summarize` oracle over the grid's edges; join property (every drawn gap ≥ `q`, every joined one < `q`); cap property (the 256 widest gaps drawn); point and polyline bounds on the adversaries; markers | every preset; 90 % gate |
-| `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than `min_spacing`, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the decimals cap; `autoscale` all-Missing and flat; `nearest` ties; `axis_key` table (STND at two stations, unset units), and against `io::assemble`'s conflicts; `axis_groups`, `member_panes`; `chart_facts` | every preset; 90 % gate |
+| `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than `min_spacing`, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the notation (`value_notation`); `autoscale` all-Missing and flat; `nearest_time` ties, and a Missing sample between two values reading Missing; `with_headroom` (±1e308, fraction 0 and past 0.5); `spread_labels` (six equal values, a 96 px pane, order kept, smallest moves against brute force); `center_for`; `axis_key` table (STND at two stations, unset units), and against `io::assemble`'s conflicts; `axis_groups`, `member_panes`; `chart_facts` | every preset; 90 % gate |
 | `view`: compare, export | `as_member`; `member_series` per `SitsOut`; `plan_export` for each problem in the pinned order (a request with two problems reports the first); compare plans grouped by column key; `prepare_export` of a mixed-datum compare set, written by io and read back with each member's datum; `to_io` exhaustive; `file_stem` for every `StationRef` kind | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held | `fuzz` preset |
-| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `linesChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; `ViewportPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` slots, cap, refusals, adopt and relist; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel before and during the write (target unchanged, lock released, toast "cancelled"), Export destroyed mid-write (target unchanged, no temp file left), a read-only target, skipped members listed, warnings and `target_replaced` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
-| QML | `QuickHarness` with `StubLineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; plain text over each | `qt` |
-| GUI | Xvfb and Mesa with Qt Graphs: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over Qt Graphs' items; screenshots saved for review (D85) | `gui` |
+| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `linesChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, and after now; `nowX` in and out of the window, and its minute tick; zoom, pan and reset send no request; `ViewportPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` slots, cap, refusals, adopt and relist; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel before and during the write (target unchanged, lock released, toast "cancelled"), Export destroyed mid-write (target unchanged, no temp file left), a read-only target, skipped members listed, warnings and `target_replaced` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
+| QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1 (C32); the header with five buttons and a long name; the Compare button's badge and both ways; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; plain text over each | `qt` |
+| GUI | Xvfb and Mesa with Qt Graphs: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; the now line, with no observed pixel after it; no line pixel under the zoom pill or "Now"; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over the chart; screenshots saved for review (D85) | `gui` |
 | Bench | `tools/bench/chart_bench` on `PlotSeries` and `view::decimate`; refill and `gui` p50/p95; the adversaries; 6 × 87,600 (a 6-minute year) in overlay and 6 stacked panes; 2,000 idle + 5 active lines (P1); reported, not judged | run by hand, Release |
 
-No test asserts a duration. Qt tests turn the loop only through `drive_until`. A test that
-waits for Qt Graphs' asynchronous shape waits inside `drive_until` for the inner shape's
-`status` (P5), else for the second `frameSwapped`; it never sleeps.
+No test asserts a duration. Qt tests turn the loop only through `drive_until`. After a refill, a
+test waits for one frame inside `drive_until`, or calls `grabWindow()`, which renders the
+refilled line (P5); it never sleeps. The tests of C3, C4, C7, C9 and C11 are
+built, `fuzz_value_ticks` included.
 
 ---
 
@@ -1268,74 +1512,82 @@ days with review and fix rounds, calibrated on Phase 4: G packages took 2.5 to 4
 export (performance claims measured); ben-deane for types; bryce-lelbach for threads;
 architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for readability.
 
-| WP | r1 | What | Files | Tests | Reviewers | Depends | Size |
-|---|---|---|---|---|---|---|---|
-| C1 | C1 | Qt Graphs probe: §2.4's P1–P10; `mov_ui_qml` links Graphs; records the answers in §2.4 | `tests/ui/test_graphs_facts.cpp`, its QML; `src/ui/CMakeLists.txt` | the probe itself (`gui`, `qt`) | neckbeard-nate (lead), architecture-clarity-reviewer | — | S (1.5) |
-| C2 | (C12) | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | C1 | S (1.5) |
-| C3 | (C2, C3) | `MinMaxIndex`, `Columns`, `checked_count`, `ColumnGrid` (§5.1, §5.3) | `mov/view/min_max_index.hpp`, `column_grid.hpp` | brute force, `STATIC_REQUIRE` grid | conor-hoekstra (lead), neckbeard-nate, ben-deane | — | S (1.5) |
-| C4 | (C3, C5) | `PlotSeries::make`: packing, steps, the local gap rule, `Runs` with its gap tree; `nearest` (§5.1, §5.7) | `mov/view/plot_series.hpp` | §8 kernel rows for `PlotSeries` | conor-hoekstra (lead), ben-deane, neckbeard-nate | — | M (2) |
-| C5 | (C3) | `decimate`: joins, cap, markers, `visible_range`; oracle, bounds, adversaries; `fuzz_decimate` (§5.2–5.3) | `mov/view/decimate.hpp` | oracle, properties, fuzz | conor-hoekstra (lead), neckbeard-nate | C3, C4 | M (2) |
-| C6 | (C4) | `ZoneOffsets` (make, instants, merge), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
-| C7 | (C4, C5) | `PlotRange`, `autoscale`, `value_ticks`, `value_decimals`, `TickSpace`; `Viewport`, `Cursor`; `fuzz_value_ticks` (§5.4, §5.6) | `mov/view/value_axis.hpp`, `viewport.hpp` | §8 axis rows | ben-deane (lead), neckbeard-nate, jason-turner | — | M (2) |
-| C8 | (C5, C7) | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
-| C9 | C6 | `io::assemble` and the moved types (§3.1), `DuplicateQuantity`, `QuantityConflict`, `DatumConflict` and `UnitConflict` with what their messages name; multi-table `write_csv` (IMEDS stays one table, provisional Q29); the CLI calls them; `docs/cli.md` wording | `mov/io/series_table.hpp`, `src/io/…`, `src/cli/series_output.*` | moved tests, goldens identical, new goldens | neckbeard-nate (lead), uncle-bob-martin, sean-parent | — | M (2.5) |
-| C10 | C7 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8, C9 | M (2.5) |
-| C11 | C8 | `StationFetch` seam: request and now at `start`, adopt sink `(id, SiteSeries, now)`, deferred destruction, one outcome per generation (`cancel()` with nothing loading does nothing); `SelectionFetch` over it (§6.3) | `mov/app/station_fetch.hpp`, `selection_fetch.*` | moved tests unchanged; the stale drop from a stop inside `keep()`, the `stage_` guard, the stall across the USGS stage switch, one request twice; `[stress]` (jobs, gate-paced, cache hits; `MOV_STRESS_SEED`) `--repeat until-fail:200`; it does not reach QTBUG-151272's path | bryce-lelbach (lead), ben-deane, neckbeard-nate | — | M (2.5) |
-| C12 | (C10) | `ShownSeries` carries `PlotSeries`; `display_series` builds it; `DisplayedSeries` keeps the residual error; zone-only reuse (§5.1, §6.2). `Runs` and `step()` depend only on the times and on which samples are values, not on the values, so a unit change can reuse them and repack the values alone | `mov/view/series_display.hpp`, `src/app/displayed.cpp` | view and app rows for the change | ben-deane (lead), bryce-lelbach | C4 | S (1) |
-| C13 | C9 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C7, C8, C12 | M (3) |
-| C14 | C10 | Details feeds the chart: `Details::chart`, `ChartZone` in `derive_display`, policies, `Cancelled` restore; GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13 | S (1.5) |
-| C15 | C11 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here; the GH1 scenario for the owner | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | C5 | S (1.5) |
-| C16 | (C12) | `LineLayer`, `GraphsLineFeeder`, `StubLineLayer`, the injection from `Main` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*`, `tests/ui/qml/StubLineLayer.qml`, `Main.qml`, `Shell.qml` | harness (stub), GUI (a line, a gap, markers) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C1, C13 | M (2.5) |
-| C17 | (C12) | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; chart tokens and contrast cases; `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16 | M (2.5) |
-| C18 | C13 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), Reset zoom, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
-| C19 | C14 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend at the cursor, Expand enabled, the panel surface inactive while open, focus return | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
-| C20 | C15 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
-| C21 | C16 | `app::Export`: snapshot, plan proof, one task per export, stop flag, the one continuation, `NetcdfQueue::write`, toasts, wording, teardown step 0 | `mov/app/export.hpp`, `export.cpp`, `netcdf_queue.hpp`, `to_message.*`, `app_services.hpp` | §8 `app` rows for Export | bryce-lelbach (lead), architecture-clarity-reviewer, neckbeard-nate | C10, C14 | M (3) |
-| C22 | C17 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
-| C23 | C18 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
-| C24 | C19 | `CompareSet`: slots, `MemberId`, add and refusals, adopt, relist, candidate, the panel's mode state. No network | `mov/app/compare_set.hpp` | §8 `app` rows for the set | ben-deane (lead), architecture-clarity-reviewer, uncle-bob-martin | C10 | M (2) |
-| C25 | C20 | `CompareFetch` over `StationFetch`: range once, seed, member ids and generations, states, deferred destruction, `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; measure the stall clock against the gate. Six NDBC members with yearly files of about 24 s each must not end `Stalled`: the stall clock runs from the request, and a member queued behind its siblings at NDBC's one in flight reports no progress. If they do, exclude gate wait from the stall (the job reports its admission), an owner question | bryce-lelbach (lead), ben-deane, neckbeard-nate | C11, C12, C24 | M (3) |
-| C26 | C21 | `CompareChartFeed`: measure, Overlay and Stacked panes, zone merge, `Keep` on landing, letters in the readout | `mov/app/compare_chart_feed.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
-| C27 | C22 | Compare panel (§7.3): mode switch, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, announcements | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26 | M (3) |
-| C28 | C23 | Compare marks: the compare source, rings and letter sprites, highlight | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
-| C29 | C24 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
-| C30 | C25 | Project stations in the chart: a project station's series (from memory, no fetch) become `Details`' display; a project station can join the set | `src/app/details.cpp`, `compare_set.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, G13 | S (1) |
-| C31 | C26 | Phase integration: screenshots, C15's and C23's numbers recorded, an accessibility sweep, the §12 check, then the phase-end reviews (architecture-clarity-reviewer on the whole diff, documentation-reviewer and prose-editor on `docs/` and public headers) | — | the full gate | (as listed) | all | M (2) |
-| C-P | new | Pool decimation, only if K3's trigger fires (§4) | `chart_surface.*` | app: one task in flight, latest wins, stale frame shown | bryce-lelbach (lead), neckbeard-nate | C18 and the trigger | M (2) |
-| C-R | C-R | Own line renderer, only if GH1 fails (§2.5), in two packages | `LineLayer.qml`'s inside, a `QQuickItem` if `Shape` fails | GUI pixels, bench | neckbeard-nate (lead), bryce-lelbach (render thread), architecture-clarity-reviewer | C16, C19 and the verdict | M (2.5) + M (2) |
+**Built** (merged on `phase5`):
 
-**Schedule** (earliest start and finish in days, unlimited agents):
+| WP | What | Files | Tests |
+|---|---|---|---|
+| C1 | Qt Graphs probe (§2.4); `mov_ui_qml` links Graphs | `src/ui/qml/CMakeLists.txt` | `tests/ui/test_graphs_facts.cpp` (`gui`), `test_graphs_software.cpp` (`qt`), `graphs_probe.hpp` |
+| C3 | `MinMaxIndex`, `Columns`, `checked_count`, `ColumnGrid` | `mov/view/min_max_index.hpp`, `column_grid.hpp` | `tests/view/test_min_max_index.cpp`, `test_column_grid*.cpp`; `bench_chart_kernel.cpp` |
+| C4 | `PlotSeries`, `Runs`, `median_step`, the local gap rule, `nearest` | `mov/view/plot_series.hpp`, `time_steps.hpp` | `tests/view/test_plot_series*.cpp`, `test_time_steps*.cpp` |
+| C7 | `PlotRange`, `autoscale`, `value_ticks`, `value_notation`, `TickSpace`; `Viewport`, `Cursor` | `mov/view/value_axis.hpp`, `tick_space.hpp`, `viewport.hpp`; `src/view/saturated.hpp` | `tests/view/test_value_axis.cpp`, `test_viewport*.cpp`, `test_tick_space_constexpr.cpp`, `fuzz_value_ticks.cpp` |
+| C9 | `io::assemble`, `in_system` and their errors; multi-table `write_csv`; the CLI calls them | `mov/io/series_table.hpp`, `csv_export.hpp` | moved tests, CLI goldens identical, new goldens |
+| C11 | `StationFetch`; `SelectionFetch` over it | `mov/app/station_fetch.hpp`, `selection_fetch.hpp` | `tests/app/test_station_fetch.cpp`, with `[stress]` (`MOV_STRESS_SEED`) |
+
+**To do:**
+
+| WP | What | Files | Tests | Reviewers | Depends | Size |
+|---|---|---|---|---|---|---|
+| C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
+| C5 | `decimate`: joins, cap, markers, `visible_range`; oracle, bounds, adversaries; `fuzz_decimate` (§5.2–5.3) | `mov/view/decimate.hpp` | oracle, properties, fuzz | conor-hoekstra (lead), neckbeard-nate | — (C3, C4 built) | M (2) |
+| C6 | `ZoneOffsets` (make, instants, merge), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
+| C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
+| C10 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
+| C12 | `ShownSeries` carries `PlotSeries`; `display_series` builds it; `DisplayedSeries` keeps the residual error; zone-only reuse (§5.1, §6.2). The footer keeps showing `interval`, never `step()`. `Runs` and `step()` depend only on the times and on which samples are values, so a unit change can reuse them and repack the values alone | `mov/view/series_display.hpp`, `src/app/displayed.cpp` | view and app rows for the change; one value among Missing samples keeps its interval | ben-deane (lead), bryce-lelbach | — (C4 built) | S (1) |
+| C13 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording; the readout by the series' own times (K21, `nearest_time` made public); one digit count per unit; `with_headroom` and the first pane's free pixels; `nowX`; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp`; `mov/view/plot_series.hpp`, `value_axis.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C8, C12 | M (3) |
+| C14 | Details feeds the chart: `Details::chart`, `ChartZone` in `derive_display`, policies, `Cancelled` restore; units and zone from `DisplaySetting`; CO-OPS' reply for observations after now (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13, G18 | S (1.5) |
+| C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | C5 | S (1.5) |
+| C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
+| C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases; `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |
+| C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
+| C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
+| C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
+| C21 | `app::Export`: snapshot, plan proof, one task per export, stop flag, the one continuation, `NetcdfQueue::write`, toasts, wording, teardown step 0 | `mov/app/export.hpp`, `export.cpp`, `netcdf_queue.hpp`, `to_message.*`, `app_services.hpp` | §8 `app` rows for Export | bryce-lelbach (lead), architecture-clarity-reviewer, neckbeard-nate | C10, C14, G18 | M (3) |
+| C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
+| C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
+| C24 | `CompareSet`: slots, `MemberId`, add and refusals, adopt, relist, candidate, the panel's mode state. No network | `mov/app/compare_set.hpp` | §8 `app` rows for the set | ben-deane (lead), architecture-clarity-reviewer, uncle-bob-martin | C10 | M (2) |
+| C25 | `CompareFetch` over `StationFetch`: range once, seed, member ids and generations, states, deferred destruction, `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; the stall clock measured against the request gate (§6.3, Q31) | bryce-lelbach (lead), ben-deane, neckbeard-nate | C12, C24 | M (3) |
+| C26 | `CompareChartFeed`: measure, Overlay and Stacked panes, zone merge, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
+| C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, announcements | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
+| C28 | Compare marks: the compare source, rings and letter sprites, highlight | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
+| C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
+| C30 | A project station can join the compare set, from memory and with no fetch. Details already shows its series (G13), so its own chart comes with C14 | `src/app/compare_set.cpp`, `compare_fetch.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, C25 | S (1) |
+| C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `Shell.qml`, `Main.qml`, `ScaleBar.qml`, `ToastArea.qml`, `mov/view/camera_view.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
+| C31 | Phase integration: screenshots, C15's and C23's numbers recorded, an accessibility sweep, the §12 check, then the phase-end reviews (architecture-clarity-reviewer on the whole diff, documentation-reviewer and prose-editor on `docs/` and public headers) | — | the full gate | (as listed) | all, G16 | M (2) |
+| C-P | Pool decimation, only if K3's trigger fires (§4) | `chart_surface.*` | app: one task in flight, latest wins, stale frame shown | bryce-lelbach (lead), neckbeard-nate | C18 and the trigger | M (2) |
+| C-R | Own line renderer, only if GH1 fails (D123) (§2.5), in two packages | `LineLayer.qml`'s inside, a `QQuickItem` if `Shape` fails | GUI pixels, bench | neckbeard-nate (lead), bryce-lelbach (render thread), architecture-clarity-reviewer | C16, C19 and the verdict | M (2.5) + M (2) |
+
+**Schedule** for what is left (earliest start and finish in days from now, unlimited agents, with
+G18 merged by day 5.5):
 
 | WP | Start–finish | WP | Start–finish | WP | Start–finish |
 |---|---|---|---|---|---|
-| C1 | 0–1.5 | C12 | 2–3 | C23 | 13.5–16.5 |
-| C2 | 1.5–3 | C13 | 4–7 | C24 | 5–7 |
-| C3 | 0–1.5 | C14 | 7–8.5 | C25 | 7–10 |
-| C4 | 0–2 | C15 | 4–5.5 | C26 | 10–12 |
-| C5 | 2–4 | C16 | 7–9.5 | C27 | 12–15 |
-| C6 | 0–2.5 | C17 | 9.5–12 | C28 | 7–9 |
-| C7 | 0–2 | C18 | 12–15 | C29 | 18–20 |
-| C8 | 0–1.5 | C19 | 15–18 | C30 | after G13 |
-| C9 | 0–2.5 | C20 | 18–20 | C31 | 20–22 |
-| C10 | 2.5–5 | C21 | 8.5–11.5 | | |
-| C11 | 0–2.5 | C22 | 11.5–13.5 | | |
+| C2 | 0–1.5 | C16 | 5.5–7.5 | C25 | 6–9 |
+| C5 | 0–2 | C17 | 7.5–10 | C26 | 9–11 |
+| C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
+| C8 | 0–1.5 | C19 | 13–16 | C28 | 6–8 |
+| C10 | 1.5–4 | C20 | 16–18 | C29 | 16–18 |
+| C12 | 0–1 | C21 | 7–10 | C30 | 9–10 |
+| C13 | 2.5–5.5 | C22 | 10–12 | C31 | 18–20 |
+| C14 | 5.5–7 | C23 | 12–15 | C32 | 5.5–7 |
+| C15 | 2–3.5 | C24 | 4–6 | | |
 
-About 67 agent-days, without C-P and C-R.
+About 56 agent-days, without C-P and C-R. C2, C5, C6, C8 and C12 can start now, and C32 as soon as
+G18 is merged.
 
-**Main critical path**, 22 days:
-`C4 → C5 → C13 → C16 → C17 → C18 → C19 → C29 → C31` (2 + 2 + 3 + 2.5 + 2.5 + 3 + 3 + 2 + 2).
+**Main critical path**, 20 days:
+`C6 → C13 → C16 → C17 → C18 → C19 → C29 → C31` (2.5 + 3 + 2 + 2.5 + 3 + 3 + 2 + 2). C20 runs beside
+C29 and ends with it.
 
-**Compare path**, 15 days to the panel:
-`C9 → C10 → C24 → C25 → C26 → C27` (2.5 + 2.5 + 2 + 3 + 2 + 3). It finishes at day 15, against
-C31's start at 20: 5 days of slack (C29 needs only C26, done at 12). Compare no longer waits
-for Details (C25 needs C12's derived type, not C14), so it is no longer co-critical. It
-becomes critical if C25 to C27 run 5 days over together, or if fewer than three agents run at
-once: 67 days over three agents is about the main path's 22.
+**Compare path**, 14 days to the panel: `C8 → C10 → C24 → C25 → C26 → C27`
+(1.5 + 2.5 + 2 + 3 + 2 + 3). C31 starts at 18, so it has 4 days of slack.
 
-**Export path:** `C21 → C22 → C23` finishes at 16.5, 3.5 days before C31; C29 needs only C22 (13.5).
+**Export path:** `C21 → C22 → C23` ends at 15, 3 days before C31.
 
-C-P, if triggered, runs beside C19 (from day 15) and is off the path. C-R starts on the
-verdict; it delays C31 by up to 4.5 days if the verdict comes late.
+56 days over three agents is 18.7, just under the critical path. With fewer than three agents,
+the number of agents sets the length.
+
+C-P, if triggered, starts after C18 (day 13) and is off the path. C-R starts on the verdict,
+after C19; it delays C31 by up to 4.5 days if the verdict comes late.
 
 **Cut order** if the phase runs late: C20 (Table view), then C30 (to Phase 6), then C28
 (members are told apart by the panel only).
@@ -1346,77 +1598,118 @@ verdict; it delays C31 by up to 4.5 days if the verdict comes late.
 
 | Risk | Mitigation |
 |---|---|
+| The controls beside the card crowd the map in a narrow window | they hide where there is no room; C32's tests at 960 × 600 |
 | GH1 fails on a target | §2.5: C-R swaps `LineLayer`'s inside only; the bench is an upper bound for the app |
-| Qt Graphs' internals differ from §2.4's assumptions | C1 first; each P row names its fallback; the stub layer for `qt` tests (K10) |
-| Many `LineSeries` for gappy data | the duration join, the cap of 256 per series, clearing only last frame's lines; C1 measures idle lines (P1), C15 a gappy year |
+| Qt Graphs' internals differ from §2.4's assumptions | C1's probes stay in the suite, so a Qt upgrade that changes an answer fails a test |
+| Many `LineSeries` for gappy data | the duration join, the cap of 256 per series, clearing only last frame's lines; idle lines are cheap (P1); C15 measures a gappy year |
 | GUI-thread frame too slow on a real machine | K3's measured trigger and C-P; the cost hook makes it visible |
-| Qt Graphs shows a refilled line a frame late | accepted for any thread (K3); tests wait for shape status or the second frame |
+| Qt Graphs' software drawing differs on macOS or Windows (P8 saw Linux only) | those chart tests move to the `gui` label there (K10) |
+| An outage reads as a neighbour's value | the readout looks in the series' own times (K21), with a test |
 | The join approximation hides a real short outage | only below one column's duration, and it shows as a vertical stroke; the Table view and the readout show the gap; Q2 |
 | DST and odd offsets in ticks | `view` cases per zone shape (§8), seconds-precision offsets, fuzzed `ZoneOffsets::make` |
-| Floating-point edge cases stall the GUI thread | `PlotRange` invariant, ticks by index, `checked_count`, `fuzz_value_ticks` |
+| Floating-point edge cases stall the GUI thread | `PlotRange` invariant, ticks by index, `checked_count`, `saturated_int64`, `fuzz_value_ticks` |
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
 | An export sticks (lock or toast) after a cancel | K16: no future cancel, one continuation, tests for each path |
 | `QPdfWriter` paint time on the GUI thread | the picture on the pool; only the paint on the GUI thread, measured through `end()` in C23; Q25 |
-| Packages miss a Qt Graphs dependency | C2 right after C1, with the self-test chart and smoke test |
-| Compare is large and touches the fetch | `StationFetch` extracted first with unchanged tests (C11); its own path with slack |
+| Packages miss a Qt Graphs dependency | C2 can start now: the self-test chart and the smoke test |
+| Compare is large and touches the fetch | `StationFetch` is built (C11); its own path with slack |
+| A compare member queued at the request gate ends `Stalled` | C25 measures it; Q31 |
 | Compare colors overlap the provider and project colors | letters everywhere (Q6) |
-| 6.11.3's `cancelChain` hang (QTBUG-151272) | `StationFetch` keeps GD §3.4 rule 2 (a kept chain is the provider head plus one GUI stage); `[stress]` in C11 and C25 |
+| 6.11.3's `cancelChain` hang (QTBUG-151272) | The hang needs a stage attached to a finished head and then cancelled. `StationFetch` never keeps such a chain (GD §3.4 rule 2), and C25 and C21 must hold to the rule. Only review guards it: the `[stress]` tests do not reach that path |
 
 ---
 
 ## 11. Questions for the owner
 
-Each has the provisional answer Phase 5 builds on (D112). An answer that differs changes the
-named package only.
+### 11.1 Decided
 
-| # | Question | Provisional answer | Changes |
+The owner decided all of these on 2026-12-23: Q1 and Q26 as D123, the rest as D124, each as this
+page recommended. Q28 was overtaken by events.
+
+| # | Question | Decision | Packages |
 |---|---|---|---|
-| Q1 | Build the chart on Qt Graphs before GH1's verdict? | Yes, behind `LineLayer` (K6); C-R only if GH1 fails (§2.5) | C-R |
-| Q2 | When does a line break, and how exact is it? | At Missing and Dry samples, and at a step over 3 × the local step (the larger of the 8-step medians either side, each the lower middle of an even count). The break is strict, so two consecutive absent rows draw through: 18 min of 6-minute data, 3 h of hourly data; three break. A gap shorter than one column draws as a vertical stroke (an approximation). At most 256 polylines per series, with the narrowest gaps joined beyond that | C4, C5 |
-| Q3 | Does the plain wheel zoom the panel chart? | No: Ctrl/⌘ + wheel or a pinch zoom; the plain wheel scrolls the panel. In the expanded chart the plain wheel zooms | C18 |
-| Q4 | Value labels: ours, though D67 gave them to Qt Graphs? | Ours (`NumberLabel` overlay) from the start (K12): one gutter for stacked panes, `QLocale` formatting, plain text, no plot-area shift on pan, and C-R shrinks | C17 |
-| Q5 | Series colors under 3:1 (light `predicted`, the amber)? | D96's rule extended to line colors: OKLab lightness moved until 3:1; the predicted series also dashed | C17 |
-| Q6 | Compare slot colors overlap the provider and project hues | Accepted, with letters wherever a color shows; no separate palette | C17, C28 |
-| Q7 | Compare measures | Observed, Predicted, Residual; a member without the measure stays, dimmed, with the reason; changing the measure fetches nothing | C10, C26 |
-| Q8 | Mixed quantities and panes | Allowed, each in its own pane; a prediction shares its observed quantity's axis and a gust its wind speed's; STND series of two stations never share one; the panel shows at most 3 panes, the expanded chart all | C8, C26 |
-| Q9 | Per-member query exceptions | None in Phase 5: a member keeps the choice it had when added (the user's for the selected station, `start_choice` otherwise); range, units and zone are shared | C24 |
-| Q10 | Undo after removing a member | None; removal is explicit and announced | C24 |
-| Q11 | Is the compare set remembered? | For the run only; sessions in Phase 6 | C24 |
-| Q12 | What does a data export hold? | The shown series over the fetched range in display units (netCDF in canonical units, said in the toast), with a visible-window option; IMEDS only with one series per station and one quantity | C21 |
-| Q13 | Compare data export | One table per (quantity, unit, datum) key, every member with its own datum; CSV writes the tables into one file, IMEDS only one table (Q29); no union or resampling | C29 |
-| Q14 | Image themes and page | PNG in the theme as shown, at least 2× pixels; PDF in light colors, landscape, Letter or A4 by locale, with a title block | C23 |
+| Q1 | Build on Qt Graphs before GH1's verdict? | Yes (D123). C-R only if GH1 fails | C-R |
+| Q26 | Qt Graphs' size and dependencies in the packages? | Accepted (D123): about 16.5 MB of libraries on Linux, plus QML | C2 |
+| Q28 | Start while G13 and G16 are open? | Overtaken: the phase has started and G13 is merged. C31 waits for G16 | C31 |
 | Q15 | Series JSON from the app? | Not offered (the plan lists CSV, IMEDS, netCDF; the CLI has JSON) | C21 |
-| Q16 | Cross-station statistics (peak lag, peak difference) | Phase 6, with D53's measures | — |
-| Q17 | Table view in v5.0 | Yes, in the expanded chart; first to cut | C20 |
-| Q18 | Overview brush in the panel? | Expanded chart only | C19 |
-| Q19 | Show IMEDS' `rows_omitted` (Phase 2 open item 8)? | In the done toast's details, with the other writer warnings | C21 |
 | Q20 | Manual y range, log axes | Not in Phase 5; y follows the visible window | — |
 | Q21 | A shortcut for Add to compare or Export? | None beyond Shift-click and Shift+Enter in search | C27 |
-| Q22 | PNG: painted from the chart's picture rather than grabbed from the screen? | Painted by the same painter as the PDF (K13): no pixel-ratio swap, no wait for a frame, identical in both formats; it is not a pixel copy of the screen | C23 |
-| Q23 | Compare to station netCDF with mixed datums for one quantity | Refused, worded ("station netCDF holds one datum per quantity; export CSV, or compare stations on one datum"); one file per datum is the alternative | C10, C29 |
+| Q18 | Overview brush in the panel? | Expanded chart only | C19 |
+| Q10 | Undo after removing a member | None; removal is explicit and announced | C24 |
+| Q11 | Is the compare set remembered? | For the run only; sessions in Phase 6 | C24 |
+| Q16 | Cross-station statistics (peak lag, peak difference) | Phase 6, with D53's measures | — |
+| Q17 | Table view in v5.0 | Yes, in the expanded chart; first to cut | C20 |
+| Q19 | Show IMEDS' `rows_omitted` (Phase 2 open item 8)? | In the done toast's details, with the other writer warnings | C21 |
+| Q6 | Compare slot colors overlap the provider and project hues | Accepted, with letters wherever a color shows; no separate palette | C17, C28 |
+| Q33 | Which fields does the pinned bar show in Compare mode? | Of the three, Range only, for the whole set; Parameter and Datum come back in Station mode. N3 adds the measure beside it | C27 |
+| Q5 | Series colors under 3:1 (light `predicted`, the amber)? | D96's rule extended to line colors: OKLab lightness moved until 3:1; the predicted series also dashed | C17 |
+| Q3 | Does the plain wheel zoom the panel chart? | No: Ctrl/⌘ + wheel or a pinch zoom; the plain wheel scrolls the panel. In the expanded chart the plain wheel zooms | C18 |
+| Q31 | Should time spent waiting at the request gate count toward a compare member's stall? | No: if C25 measures a false stall, the clock starts when the request is let through | C25 |
+| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench's `gui` scenario with GH1? | Yes; until then the dev-host numbers are the guide, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
 | Q24 | Compare members still loading, failed or sitting out at export | Skipped and listed in the done toast; the export still runs | C21, C29 |
+| Q22 | PNG: painted from the chart's picture rather than grabbed from the screen? | Painted by the same painter as the PDF (K13): no pixel-ratio swap, no wait for a frame, identical in both formats; it is not a pixel copy of the screen | C23 |
+| Q14 | Image themes and page | PNG in the theme as shown, at least 2× pixels; PDF in light colors, landscape, Letter or A4 by locale, with a title block | C23 |
+| Q7 | Compare measures | Observed, Predicted, Residual; a member without the measure stays, dimmed, with the reason; changing the measure fetches nothing | C10, C26 |
+| Q9 | Per-member query exceptions | None in Phase 5: a member keeps the choice it had when added (the user's for the selected station, `start_choice` otherwise); range, units and zone are shared | C24 |
 | Q25 | PDF paint over 100 ms on the GUI thread | Stay on `QPdfWriter` and report the number; the alternative is QPrinter (PdfFormat, may paint off the GUI thread), which adds QtPrintSupport | C23 |
-| Q26 | Qt Graphs' dependencies in the packages (Quick3D, Quick3DRuntimeRender, Quick3DUtils, ShaderTools, OpenGL; ~9.5 MB on Linux; ShaderTools' third-party notices) | Accepted: the cost of D67 | C2 |
-| Q27 | K3's trigger is judged on GH1 hardware: will the owner run the bench's `gui` scenario with GH1? | Yes; until then the dev-host numbers decide provisionally, and decimation stays on the GUI thread unless the dev host already exceeds 2 ms | C15, C-P |
-| Q28 | Start Phase 5 while G13 and G16 are open? | Yes; only C30 waits for G13 (§1.4) | C30, C31 |
+| Q12 | What does a data export hold? | The shown series over the fetched range in display units (netCDF in canonical units, said in the toast), with a visible-window option; IMEDS only with one series per station and one quantity | C21 |
+| Q4 | Value labels: ours, though D67 gave them to Qt Graphs? | Ours (`NumberLabel` overlay) from the start (K12): one gutter for stacked panes, `QLocale` formatting, plain text, no plot-area shift on pan, and C-R shrinks | C17 |
+| Q8 | Mixed quantities and panes | Allowed, each in its own pane; a prediction shares its observed quantity's axis and a gust its wind speed's; STND series of two stations never share one; the panel shows at most 3 panes, the expanded chart all | C8, C26 |
+| Q13 | Compare data export | One table per (quantity, unit, datum) key, every member with its own datum; CSV writes the tables into one file, IMEDS only one table (Q29); no union or resampling | C29 |
+| Q32 | A range that runs past now (D121): how does the chart show it? | A thin "Now" line. Observed and Residual end at the last observation; the residual is never zero or held. An empty residual pane says "No observations yet" (§7.1) | C13, C18 |
+| Q23 | Compare to station netCDF with mixed datums for one quantity | Refused, worded ("station netCDF holds one datum per quantity; export CSV, or compare stations on one datum"); one file per datum is the alternative | C10, C29 |
 | Q29 | IMEDS of a compare set: an IMEDS file has one datum and unit line, so several tables cannot share one | One table per file; a compare IMEDS export with two datum tokens is refused, worded as Q23 ("IMEDS holds one datum; export CSV, or compare stations on one datum"); one file per datum is the alternative | C10, C29 |
+| Q2 | When does a line break, and how exact is it? | At Missing and Dry samples, and at a step over 3 × the local step (the larger of the 8-step medians either side, each the lower middle of an even count). The break is strict, so a line breaks at three or more absent readings in a row and two consecutive absent rows draw through: 18 min of 6-minute data, 3 h of hourly data. A gap shorter than one column draws as a vertical stroke (an approximation). At most 256 polylines per series, with the narrowest gaps joined beyond that | C4, C5 |
+| Q30 | At 960 × 600 the chart is scrolled out of Details. What gives way? | The map controls and scale bar move to the left of the open card, and the card grows from 286 to 486 px, which shows the chart (§7.1). With the side panel open too, they hide. The owner decided on a limit of 780 px of window height; the drawings showed it is too low, and N1 replaces it | C32 |
+
+### 11.2 Left to measure
+
+No question waits for the owner's opinion. Four wait for a measurement:
+
+| What | Measured by | What it settles |
+|---|---|---|
+| What CO-OPS returns for observations after now | C14 | whether empty rows must be left out of the chart (§7.1) |
+| The GUI-thread frame with a cold cache | C15 | with GH1's `gui` run (Q27), whether C-P is needed (§4) |
+| The stall clock of a member queued at the request gate | C25 | whether the clock must start at admission (§6.3, Q31) |
+| GH1 on real hardware; the owner has agreed to run it (Q27) | the owner | whether C-R is needed (§2.5) |
+
+### 11.3 New in revision 3.1, for the owner
+
+The drawings raised these after D124. They are provisional (D112) until the owner confirms them.
+
+| # | Question | Recommended | Packages |
+|---|---|---|---|
+| N1 | When do the map controls move beside the card? | Whenever the card needs the height, not below 780 px. At 1280 × 800 that means for nearly every CO-OPS station; they return when Details closes | C32 |
+| N2 | How does one enter and leave Compare? | A Compare button with a count in the card's header, always there. The drawing has a "Station, Compare" switch in the bar, which has no room in Station mode | C27 |
+| N3 | Where does the measure go in Compare? | In the pinned bar beside Range, not in a row of its own as drawn; the chart gains 46 px | C27 |
+| N4 | What does a custom Range show in the bar? | Dates only; times in the tooltip, the accessible name and the popover | G18 |
+| N5 | May the readout cover part of the neighbouring curve? | Yes, in the panel; the expanded chart has the values in its legend | C18, C19 |
+| N6 | May the map move after a click on a station? | Only when the card or the controls would cover that station, and by the least needed | C32 |
+| N7 | Where is "Now" labelled while zoomed? | On the time axis, since the pill has the top of the pane | C18 |
+
+Taken over from the drawings: midnight labels in semibold, the zone's name under the value labels,
+axis text in `textSecondary`, the dashed Predicted swatch, legend values in place of a readout card
+in the expanded chart, and panes there in the ratio 2 to 1. None was rejected; the zone's name is
+`textSecondary`, not the paler tone drawn.
 
 ---
 
 ## 12. Sync items for other documents
 
 The package named applies each item when it lands; C31 checks that every item has been
-applied.
+applied. C9's and C11's are done.
 
 | Document | Change | WP |
 |---|---|---|
 | `docs/core-design.md` §2.10 | The recipe is built as `view`'s min/max index and `decimate`; there is no `Bucket` pyramid; step 4's "a column with `has_gap()` ends the polyline" became runs, duration joins and the cap; step 5 is `visible_range` | C5 |
 | `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17 |
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21 |
-| `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11 |
+| `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
+| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the controls beside the card, the Compare button | C18, C27, C32 |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17 |
-| `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9 |
+| `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
+| `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted | with G18's 118 to 121 |
 | `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68); Qt Graphs linked by `ui` only | C17, C23 |
 | `docs/packaging.md` | Qt Graphs and its dependencies in the packages, their licenses, the self-test chart | C2 |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, `ColumnGrid`, the new scenarios | C15 |
-| `CLAUDE.md` Build | The stub layer for `qt`, Qt Graphs for `gui`; `fuzz_decimate`, `fuzz_time_ticks`, `fuzz_value_ticks` | C5, C6, C7, C16 |
+| `CLAUDE.md` Build | Qt Graphs in both the `qt` and `gui` tests; the fuzz targets `fuzz_decimate`, `fuzz_time_ticks` and `fuzz_value_ticks` (built by C7, not yet named there) | C5, C6, C16 |

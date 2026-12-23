@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "mov/core/station.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/catalog.hpp"
 #include "mov/fetch/steps.hpp"
@@ -455,6 +456,18 @@ TEST_CASE("the compiled-in snapshots list stations (P10)",
   REQUIRE(usgs);
   REQUIRE(*usgs);
   CHECK(not(*usgs)->chosen.catalog.empty());
+
+  // Every catalog provider has one: a new network fails here without its
+  // data/stations/<token>.json.gz and its resource line
+  // (docs/adding-a-network.md).
+  core::for_each_type(io::CatalogProviders{}, [&store]<class P>() {
+    INFO(core::to_token(P::source));
+    const auto loaded = finish(store.load<P>());
+    REQUIRE(loaded);
+    REQUIRE(*loaded);
+    CHECK((*loaded)->chosen.origin == io::CatalogOrigin::snapshot);
+    CHECK(not(*loaded)->chosen.catalog.empty());
+  });
 }
 
 TEST_CASE("a clock behind the snapshot's build still loads it",

@@ -18,6 +18,7 @@
 #include "mov/app/station_layers.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/fetch/steps.hpp"
 #include "mov/io/station_catalog.hpp"
 #include "mov/providers/catalog.hpp"
@@ -217,8 +218,8 @@ class CatalogRefresher : public QObject {
   providers::CatalogStore* store_;
   StationLayers* layers_;
   NotificationListModel* toasts_;
-  std::tuple<Slot<core::provider::Coops>, Slot<core::provider::Usgs>,
-             Slot<core::provider::Ndbc>>
+  /// One per io::CatalogProviders entry.
+  core::apply_types<core::map_types<io::CatalogProviders, Slot>, std::tuple>
       slots_;
 };
 

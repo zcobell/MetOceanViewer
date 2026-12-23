@@ -20,7 +20,8 @@ namespace view = mov::view;
 using view::ChartFact;
 
 core::TimeRange window() {
-  const core::Time start{std::chrono::sys_days{std::chrono::year{2026} / 9 / 1}};
+  const core::Time start{
+      std::chrono::sys_days{std::chrono::year{2026} / 9 / 1}};
   return core::TimeRange::make(start, start + std::chrono::hours{24}).value();
 }
 

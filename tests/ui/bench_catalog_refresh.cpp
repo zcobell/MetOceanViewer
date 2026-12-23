@@ -150,7 +150,8 @@ TEST_CASE("frame hitches during a background USGS catalog refresh",
 
   // The refresh, in the background.
   std::optional<qint64> installed;
-  QObject::connect(&layers, &mov::app::StationLayers::usgsInstalled, &layers,
+  QObject::connect(&layers.source<Usgs>(),
+                   &mov::app::LayerSource::geoJsonChanged, &layers,
                    [&] { installed = log.now(); });
   const qint64 start = log.mark();
   REQUIRE(refresher.refresh<Usgs>(mov::app::RefreshTrigger::background) ==

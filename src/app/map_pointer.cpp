@@ -77,7 +77,8 @@ std::optional<view::StationRef> MapPointer::pick_at(QPointF point) const {
   std::vector<view::PickLayer> layers;
   layers.reserve(view::catalog_layer_table.size() + projects_.layers().size());
   for (const view::CatalogLayerInfo& row : view::catalog_layer_table) {
-    if (const view::StationPayload* payload = layers_.payload(row.source)) {
+    if (const view::StationPayload* payload =
+            layers_.payload(view::layer_network(row.layer))) {
       layers.emplace_back(view::CatalogPickLayer{
           .payload = *payload, .shown = layers_.shown(), .layer = row.layer});
     }

@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <format>
 #include <optional>
@@ -78,6 +79,15 @@ TEST_CASE("an empty catalog is a catalog", "[io][catalog]") {
   const auto c = cat::catalog<Ndbc>({});
   CHECK(c.empty());
   CHECK(c.find(cat::id_of<Ndbc>("41001")) == nullptr);
+}
+
+TEST_CASE("StationCatalog has one alternative per catalog provider",
+          "[io][catalog]") {
+  // The derived type spelled out once, here rather than beside the list.
+  STATIC_REQUIRE(
+      std::same_as<
+          io::StationCatalog,
+          std::variant<io::CoopsCatalog, io::UsgsCatalog, io::NdbcCatalog>>);
 }
 
 TEST_CASE("source_of and catalog_of name the provider", "[io][catalog]") {

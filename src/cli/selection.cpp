@@ -273,7 +273,7 @@ std::string by_type_text(const NotOffered& left_out) {
               [](const auto& row) { return std::get<1>(row) > 0; }),
       ", ", [](std::string& out, const auto& row) {
         std::format_to(std::back_inserter(out), "{} {}",
-                       core::to_token(std::get<0>(row)), std::get<1>(row));
+                       core::name_of(std::get<0>(row)), std::get<1>(row));
       });
 }
 

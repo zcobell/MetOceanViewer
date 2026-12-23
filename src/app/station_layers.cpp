@@ -6,7 +6,6 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <concepts>
 #include <cstddef>
 #include <optional>
 #include <string_view>
@@ -32,15 +31,20 @@ using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
 
-template <io::CatalogProvider P>
-[[nodiscard]] QString geojson_of(const SharedLayer<P>& layer) {
-  return layer ? layer->geojson : QString{};
-}
-
 }  // namespace
+
+LayerSource::LayerSource(QObject* parent) : QObject{parent} {}
+
+LayerSource::~LayerSource() = default;
+
+void LayerSource::set_geojson(QString geojson) {
+  geojson_ = std::move(geojson);
+  Q_EMIT geoJsonChanged();
+}
 
 StationLayers::StationLayers(QObject* parent)
     : QObject{parent},
+      sources_{[this](view::Network /*network*/) { return LayerSource{this}; }},
       shown_{view::default_shown_types},
       rows_{view::default_shown_types,
             [this](core::TypeSet shown) { set_shown(shown); }} {}
@@ -54,13 +58,8 @@ void StationLayers::install(SharedLayer<P> layer) {
   rows_.update(shown_, counts_);
   Q_EMIT countsChanged();
   Q_EMIT installed(P::source);
-  if constexpr (std::same_as<P, Coops>) {
-    Q_EMIT coopsInstalled();
-  } else if constexpr (std::same_as<P, Usgs>) {
-    Q_EMIT usgsInstalled();
-  } else {
-    Q_EMIT ndbcInstalled();
-  }
+  const SharedLayer<P>& now = std::get<SharedLayer<P>>(layers_);
+  sources_[view::network_of<P>].set_geojson(now ? now->geojson : QString{});
 }
 
 template void StationLayers::install(SharedLayer<Coops>);
@@ -68,15 +67,16 @@ template void StationLayers::install(SharedLayer<Usgs>);
 template void StationLayers::install(SharedLayer<Ndbc>);
 
 const view::StationPayload* StationLayers::payload(
-    core::DataSource source) const noexcept {
+    view::Network network) const noexcept {
   const view::StationPayload* found = nullptr;
-  const auto match = [&found, source](const auto& layer) {
-    using Layer = typename std::remove_cvref_t<decltype(layer)>::element_type;
-    if (layer and Layer::Provider::source == source) {
-      found = &layer->payload;
+  std::ignore = core::any_of_types(io::CatalogProviders{}, [&]<class P>() {
+    const SharedLayer<P>& l = this->template layer<P>();
+    if (view::network_of<P> != network) {
+      return false;
     }
-  };
-  std::apply([&match](const auto&... layer) { (match(layer), ...); }, layers_);
+    found = l ? &l->payload : nullptr;
+    return true;
+  });
   return found;
 }
 
@@ -118,11 +118,14 @@ std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {
   return sum;
 }
 
-QString StationLayers::coopsGeoJson() const {
-  return geojson_of(layer<Coops>());
+LayerSource* StationLayers::source(const QString& token) {
+  const std::optional<core::DataSource> source =
+      core::parse_data_source(token.toStdString());
+  const std::optional<view::Network> network =
+      source.and_then(view::network_index);
+  return network.transform([this](view::Network n) { return &sources_[n]; })
+      .value_or(nullptr);
 }
-QString StationLayers::usgsGeoJson() const { return geojson_of(layer<Usgs>()); }
-QString StationLayers::ndbcGeoJson() const { return geojson_of(layer<Ndbc>()); }
 
 QStringList StationLayers::shownTypes() const {
   QStringList tokens;
