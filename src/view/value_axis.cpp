@@ -42,7 +42,8 @@ constexpr double range_ulps = 64.0;
 constexpr double step_ulps = 4.0;
 // |lo / step| and |hi / step| are at most this for a step of at least
 // step_ulps ulps of the magnitude: magnitude / ulp(magnitude) < 2^53.
-constexpr double max_tick_index = 0x1.0p51;
+// Used only by an assert, so unused where NDEBUG is defined.
+[[maybe_unused]] constexpr double max_tick_index = 0x1.0p51;
 // The padding on each side, as a share of the width.
 constexpr double padding_share = 0.05;
 
