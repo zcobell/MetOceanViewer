@@ -914,8 +914,8 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
 
 - `view::display_series` builds each `PlotSeries`, and `DisplayedSeries::residual_error` keeps
   why a pair has no residual (C12, built). C14 makes `app::worded` add the `ChartZone` for its
-  zone (pool), so a zone change makes a new `ChartZone` over the same series. The units and the zone come from `DisplaySetting`
-  (D120).
+  zone (pool), so a zone change makes a new `ChartZone` over the same series. The units and the
+  zone come from `DisplaySetting` (D120).
 - `Details` gains `chart` (`CONSTANT Chart*`). `install(Ready)` sets its content from the
   `Ready`'s `Displayed` and its inputs' zone and units, which closes GD §11 item 8. The
   policies:
