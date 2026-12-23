@@ -17,6 +17,7 @@
 
 #include "mov/core/ascii.hpp"
 #include "mov/core/detail/core_key.hpp"
+#include "mov/core/enum_table.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::core {
@@ -298,51 +299,65 @@ std::string_view token(QuantityId&&) = delete;
   return registry == nullptr or datum_applicable(*registry);
 }
 
+namespace detail {
+
+struct QuantityAxis {
+  Quantity quantity;
+  Quantity axis;
+};
+
+// One row per quantity, in enumerator order (checked below), so a new
+// quantity does not compile until its axis is chosen.
+inline constexpr std::array<QuantityAxis, quantity_registry.size()>
+    quantity_axes{{
+        {.quantity = Quantity::water_level, .axis = Quantity::water_level},
+        {.quantity = Quantity::water_level_prediction,
+         .axis = Quantity::water_level},
+        {.quantity = Quantity::air_temperature,
+         .axis = Quantity::air_temperature},
+        {.quantity = Quantity::water_temperature,
+         .axis = Quantity::water_temperature},
+        {.quantity = Quantity::dew_point, .axis = Quantity::dew_point},
+        {.quantity = Quantity::wind_speed, .axis = Quantity::wind_speed},
+        {.quantity = Quantity::wind_direction,
+         .axis = Quantity::wind_direction},
+        {.quantity = Quantity::wind_gust, .axis = Quantity::wind_speed},
+        {.quantity = Quantity::wind_u, .axis = Quantity::wind_u},
+        {.quantity = Quantity::wind_v, .axis = Quantity::wind_v},
+        {.quantity = Quantity::air_pressure, .axis = Quantity::air_pressure},
+        {.quantity = Quantity::relative_humidity,
+         .axis = Quantity::relative_humidity},
+        {.quantity = Quantity::conductivity, .axis = Quantity::conductivity},
+        {.quantity = Quantity::visibility, .axis = Quantity::visibility},
+        {.quantity = Quantity::current_u, .axis = Quantity::current_u},
+        {.quantity = Quantity::current_v, .axis = Quantity::current_v},
+        {.quantity = Quantity::wave_height, .axis = Quantity::wave_height},
+        {.quantity = Quantity::wave_period_dominant,
+         .axis = Quantity::wave_period_dominant},
+        {.quantity = Quantity::wave_period_average,
+         .axis = Quantity::wave_period_average},
+        {.quantity = Quantity::wave_direction,
+         .axis = Quantity::wave_direction},
+        {.quantity = Quantity::discharge, .axis = Quantity::discharge},
+        {.quantity = Quantity::salinity, .axis = Quantity::salinity},
+        {.quantity = Quantity::difference, .axis = Quantity::difference},
+    }};
+static_assert(indexed_by_enumerator(quantity_axes, &QuantityAxis::quantity),
+              "one quantity_axes row per Quantity, in enumerator order");
+
+}  // namespace detail
+
 /// The quantity whose chart axis `q` is drawn on: a prediction's is its
 /// observed quantity's and a gust's is its wind speed's; every other
 /// quantity has its own. Two quantities with one axis measure the same
 /// thing in the same units, so their values compare on it. That does not
 /// make them a residual pair: core::residual has its own, narrower rule.
-///
-/// The switch names every quantity, so a new one does not compile until
-/// its axis is chosen.
 [[nodiscard]] constexpr Quantity axis_quantity(Quantity q) noexcept {
-  switch (q) {
-    case Quantity::water_level_prediction:
-      return Quantity::water_level;
-    case Quantity::wind_gust:
-      return Quantity::wind_speed;
-    case Quantity::water_level:
-    case Quantity::air_temperature:
-    case Quantity::water_temperature:
-    case Quantity::dew_point:
-    case Quantity::wind_speed:
-    case Quantity::wind_direction:
-    case Quantity::wind_u:
-    case Quantity::wind_v:
-    case Quantity::air_pressure:
-    case Quantity::relative_humidity:
-    case Quantity::conductivity:
-    case Quantity::visibility:
-    case Quantity::current_u:
-    case Quantity::current_v:
-    case Quantity::wave_height:
-    case Quantity::wave_period_dominant:
-    case Quantity::wave_period_average:
-    case Quantity::wave_direction:
-    case Quantity::discharge:
-    case Quantity::salinity:
-    case Quantity::difference:
-      break;
-  }
-  return q;
+  return detail::quantity_axes[static_cast<std::size_t>(q)].axis;
 }
 
 /// The same for either alternative: a generic quantity has its own axis.
-[[nodiscard]] constexpr QuantityId axis_quantity(const QuantityId& q) {
-  const Quantity* registry = std::get_if<Quantity>(&q);
-  return registry != nullptr ? QuantityId{axis_quantity(*registry)} : q;
-}
+[[nodiscard]] QuantityId axis_quantity(const QuantityId& q);
 
 namespace detail {
 

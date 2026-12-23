@@ -718,8 +718,8 @@ only at the QML edge.
 ### 5.6 Axis keys, panes, autoscale, value ticks
 
 - **`core::axis_quantity(QuantityId) -> QuantityId`**: `water_level_prediction` gives
-  `water_level` and `wind_gust` gives `wind_speed`; every other quantity is itself. The switch
-  names every quantity, so a new one does not compile until its axis is chosen, and a
+  `water_level` and `wind_gust` gives `wind_speed`; every other quantity is itself. Its
+  table has a row per quantity, so a new one does not compile until its axis is chosen, and a
   static_assert checks that a quantity and its axis have one canonical unit and one datum rule.
   The residual does not use it: its rule is narrower (observed minus predicted, in that order,
   and no wind speed minus gust), so `core::residual` is unchanged.

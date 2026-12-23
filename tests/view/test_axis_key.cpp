@@ -27,6 +27,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/series_table.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/axis_key.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/station_ref.hpp"
@@ -50,18 +51,17 @@ view::StationRef station(std::uint32_t i) {
 
 core::QuantityId generic(std::string_view token,
                          std::string_view standard_name = "") {
-  return core::GenericQuantity::parse(
-             {.token = token, .standard_name = standard_name})
-      .value();
+  return mov::test::must(core::GenericQuantity::parse(
+      {.token = token, .standard_name = standard_name}));
 }
 
 core::Unit unit(std::string_view text) {
-  return core::parse_unit(text).value();
+  return mov::test::must(core::parse_unit(text));
 }
 
 core::SeriesMeta meta(core::QuantityId quantity, std::optional<core::Unit> u,
                       std::optional<VerticalDatum> datum = std::nullopt) {
-  core::SeriesMeta made = core::SeriesMeta::make(
+  const core::SeriesMeta made = core::SeriesMeta::make(
       {.quantity = std::move(quantity), .label = {}, .unit = std::move(u)});
   return datum ? made.assume_datum(*datum).value() : made;
 }

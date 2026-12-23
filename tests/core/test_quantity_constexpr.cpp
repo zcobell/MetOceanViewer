@@ -202,12 +202,6 @@ TEST_CASE("datum_applicable truth table", "[core][quantity][constexpr]") {
 TEST_CASE("axis_quantity: a prediction and a gust are drawn on another's axis",
           "[core][quantity][constexpr]") {
   STATIC_REQUIRE(axis_quantities_are_as_expected());
-  MOV_STATIC_REQUIRE_VARIANT(
-      mov::core::axis_quantity(QuantityId{Quantity::water_level_prediction}) ==
-      QuantityId{Quantity::water_level});
-  MOV_STATIC_REQUIRE_VARIANT(
-      mov::core::axis_quantity(QuantityId{Quantity::wind_direction}) ==
-      QuantityId{Quantity::wind_direction});
 }
 
 TEST_CASE("token() of a QuantityId rejects temporaries",
