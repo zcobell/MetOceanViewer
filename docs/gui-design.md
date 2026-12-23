@@ -3254,14 +3254,18 @@ of its own. Open, from G7a's reviews:
 3. **Sprites by image, not by file.** The plugin reads and decodes each sprite file on the
    GUI thread (§3.4). Giving it a `QImage` through its C++ API would remove that read, at
    the cost of code outside the declarative `Style`. Not built.
-4. **A glyph that sometimes never draws (open bug).** Since the shell (G9) shares the
-   window with the map, the NDBC glyph at the glyph zoom fails to appear in about half
-   the runs of `test_map_layers.cpp`'s glyph section; the marker under it draws. G7a
-   alone passes it 6 of 6. Ruled out: a style or basemap reload, a second theme
-   assignment, a settings write at startup, an image source the map is not told of.
-   Logging in QML hides it, so it depends on timing. Next suspect: MapLibre not
-   placing a symbol layer whose image arrives after its tiles were placed. The check
-   is `CHECK_NOFAIL` until it is fixed.
+4. **A glyph that sometimes never drew.** *Fixed in G19*, with markers left half-way
+   between two themes' colors: one cause. MapLibre fades a glyph in, and changes a paint
+   property, over 300 ms, and asks for each frame from the scene graph's render thread.
+   Upstream passed that request through the thread's event queue twice. Qt's threaded render
+   loop delivers posted events once per window frame, and events posted meanwhile wait for
+   the next one, so each request lagged a frame. When the window drew a frame without the
+   map (an animation in the shell, which is why G9 brought the bug out), the lag was used
+   up, and the last request stayed in the queue of a sleeping thread: a glyph frozen at the
+   start of its fade, or a marker between colors, until something drew the window. The
+   overlay port now sends the request straight to the GUI thread (port-version 4,
+   `portfile.cmake`). Test: "A still map finishes its transitions"
+   (`tests/ui/test_map_layers.cpp`).
 
 Follow-ups from G7b's review, no decision needed:
 
