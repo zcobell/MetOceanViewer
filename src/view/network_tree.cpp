@@ -5,8 +5,8 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -17,6 +17,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/network_rows.hpp"
@@ -81,8 +82,8 @@ namespace {
 /// The networks' places in the list, in the order their rows show:
 /// by display_rank, then by place.
 [[nodiscard]] std::vector<std::size_t> by_rank(const NetworkList& networks) {
-  std::vector<std::size_t> order(networks.size());
-  std::iota(order.begin(), order.end(), std::size_t{0});
+  std::vector<std::size_t> order =
+      core::to_vector(std::views::iota(std::size_t{0}, networks.size()));
   std::ranges::stable_sort(order, {}, [&networks](std::size_t n) {
     return networks[n].display_rank;
   });
@@ -154,7 +155,7 @@ NetworkTree::NetworkTree(NetworkList networks, std::optional<CountryCode> home,
                                  std::size_t depth,
                                  std::optional<std::size_t> parent) {
     std::string folded = fold(name);
-    nodes_.push_back(Node{.node = std::move(node),
+    nodes_.push_back(Node{.node = node,
                           .name = std::move(name),
                           .folded = std::move(folded),
                           .depth = depth,

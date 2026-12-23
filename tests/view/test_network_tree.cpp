@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "mov/core/provider/station_type.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/network_rows.hpp"
@@ -38,7 +39,7 @@ std::string lower(std::string_view text) {
 }
 
 view::CountryCode code(std::string_view letters) {
-  return *view::CountryCode::make(letters);
+  return mov::test::must(view::CountryCode::make(letters));
 }
 
 /// Seven networks in the list's (identity) order, which is not the rows'.
@@ -151,6 +152,7 @@ TEST_CASE("the tree's order: home first, A to Z, International last",
   REQUIRE(tree.has_country_level());
   CHECK(tree.type_count() == 12);
   std::vector<std::string> names;
+  names.reserve(tree.size());
   for (std::size_t i = 0; i < tree.size(); ++i) {
     names.push_back(std::string(tree.depth(i) * 2, ' ') + tree.name(i));
   }

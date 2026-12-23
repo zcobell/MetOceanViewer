@@ -39,6 +39,7 @@
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/search_fold.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/view/country.hpp"
@@ -63,7 +64,7 @@ std::string fold(std::string_view text) {
 }
 
 view::CountryCode code(std::string_view letters) {
-  return *view::CountryCode::make(letters);
+  return mov::test::must(view::CountryCode::make(letters));
 }
 
 /// Networks in five countries and International, as the design note's

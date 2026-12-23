@@ -27,6 +27,7 @@
 
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/search_fold.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/network_tree.hpp"
@@ -55,14 +56,14 @@ view::NetworkList networks() {
                           .label = "Tide predictions"}}},
       {.token = "chs",
        .name = "CHS IWLS",
-       .country = *view::CountryCode::make("CA"),
+       .country = mov::test::must(view::CountryCode::make("CA")),
        .display_rank = 0,
        .types = {TreeType{.token = "chs_gauge", .label = "Tide gauges"},
                  TreeType{.token = "chs_predictions",
                           .label = "Tide predictions"}}},
       {.token = "hubeau",
        .name = "Hub'Eau Hydrométrie",
-       .country = *view::CountryCode::make("FR"),
+       .country = mov::test::must(view::CountryCode::make("FR")),
        .display_rank = 0,
        .types = {TreeType{.token = "hubeau_level", .label = "Water level"}}},
       {.token = "uhslc",
@@ -92,8 +93,9 @@ struct Rig {
                 ++edits;
                 model.update(shown, counts);
               }} {
-    model.set_groups_editor(
-        [this](view::GroupStates groups) { remembered.push_back(groups); });
+    model.set_groups_editor([this](const view::GroupStates& groups) {
+      remembered.push_back(groups);
+    });
   }
 
   /// Each row as "<depth spaces><label>" and " ▾"/" ▸" for a group.
@@ -169,7 +171,7 @@ const QStringList at_first{QStringLiteral("United States ▾"),
 }  // namespace
 
 TEST_CASE("the tree's rows and their roles", "[app][network_tree]") {
-  Rig rig;
+  const Rig rig;
   CHECK(rig.model.countryLevel());
   CHECK(rig.model.networkCount() == 5);
   CHECK(rig.outline() == at_first);

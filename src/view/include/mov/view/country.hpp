@@ -100,10 +100,16 @@ static_assert(unique_country_codes(), "country_table names each code once");
 /// Whether country_table has a name for `country` (International always
 /// has one).
 [[nodiscard]] constexpr bool has_name(const Country& country) noexcept {
-  const auto* const code = std::get_if<CountryCode>(&country);
-  return code == nullptr or
-         std::ranges::find(country_table, *code, &CountryInfo::code) !=
-             country_table.end();
+  // By reference, not std::get_if: with -fsanitize=undefined GCC 14 takes
+  // no comparison of a table element's address with null as constant.
+  return std::visit(core::Overloaded{[](const CountryCode& code) {
+                                       return std::ranges::find(
+                                                  country_table, code,
+                                                  &CountryInfo::code) !=
+                                              country_table.end();
+                                     },
+                                     [](International) { return true; }},
+                    country);
 }
 
 /// The country's name: its row's in country_table, "International", or
