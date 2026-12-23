@@ -676,10 +676,12 @@ TEST_CASE("A still map finishes its transitions", "[map-layers]") {
   MapRig rig;
   rig.layers().set_shown(every_type);
   rig.state().mapSettings()->choose(mov::view::Basemap::liberty);
-  const std::vector<Feature> ndbc = features_of(rig.layers().ndbcGeoJson());
+  const std::vector<Feature> ndbc =
+      features_of(rig.layers().source<mov::core::provider::Ndbc>().geoJson());
   std::vector<Feature> everyone = ndbc;
   for (const QString& other :
-       {rig.layers().usgsGeoJson(), rig.layers().coopsGeoJson()}) {
+       {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+        rig.layers().source<mov::core::provider::Coops>().geoJson()}) {
     const std::vector<Feature> features = features_of(other);
     everyone.insert(everyone.end(), features.begin(), features.end());
   }
