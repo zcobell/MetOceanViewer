@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstddef>
 #include <format>
-#include <functional>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -24,6 +23,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/time_steps.hpp"
 
 namespace mov::view {
 
@@ -90,19 +90,6 @@ std::vector<StatTile> single_tiles(const ShownSeries& series) {
                    .value = stats->mean,
                    .unit = series.series.meta().unit(),
                    .at = std::nullopt}};
-}
-
-/// The median of the steps between successive times.
-std::optional<core::Time::duration> median_step(std::span<const core::Time> t) {
-  if (t.size() < 2) {
-    return std::nullopt;
-  }
-  std::vector<core::Time::duration> steps(t.size() - 1);
-  std::ranges::transform(t.subspan(1), t, steps.begin(), std::minus{});
-  const auto middle =
-      steps.begin() + static_cast<std::ptrdiff_t>(steps.size() / 2);
-  std::ranges::nth_element(steps, middle);
-  return *middle;
 }
 
 }  // namespace

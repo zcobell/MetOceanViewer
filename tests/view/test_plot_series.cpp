@@ -5,7 +5,7 @@
 // packing, the per-series step, the local gap rule and the runs with their
 // gap tree, on hand-made series and against a brute-force oracle on seeded
 // random ones; and nearest (§5.7) at run time. nearest's compile-time cases
-// are in test_plot_series_constexpr.cpp.
+// are in test_plot_series_constexpr.cpp, the steps' in test_time_steps*.
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -13,9 +13,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <span>
 #include <utility>
 #include <vector>
@@ -31,6 +33,10 @@ namespace core = mov::core;
 namespace view = mov::view;
 using namespace std::chrono_literals;
 using Duration = core::Time::duration;
+using view::RunIndex;
+
+static_assert(std::forward_iterator<view::Runs::Iterator>);
+static_assert(std::ranges::forward_range<const view::Runs>);
 
 namespace {
 
@@ -73,8 +79,8 @@ core::TimeSeries every(Duration step, std::vector<core::Sample> samples) {
   return series(std::move(times), std::move(samples));
 }
 
-/// Offsets of `counts[k]` steps of `steps[k]`, one segment after another,
-/// starting at zero.
+/// The running sum, from zero, of `counts[k]` steps of `steps[k]`, one
+/// segment after another: the offsets of a series with those cadences.
 std::vector<Duration> cadence(const std::vector<Duration>& steps,
                               const std::vector<std::size_t>& counts) {
   std::vector<Duration> offsets{Duration::zero()};
@@ -90,8 +96,7 @@ using Span = std::pair<std::size_t, std::size_t>;
 
 std::vector<Span> runs_of(const view::PlotSeries& p) {
   std::vector<Span> out;
-  for (std::size_t j = 0; j < p.runs().size(); ++j) {
-    const core::Window w = p.runs()[j];
+  for (const core::Window w : p.runs()) {
     out.emplace_back(w.lo, w.hi);
   }
   return out;
@@ -101,10 +106,24 @@ std::vector<Duration> gaps_of(const view::PlotSeries& p) {
   return {p.runs().gaps().begin(), p.runs().gaps().end()};
 }
 
+RunIndex run(std::size_t j) { return RunIndex{j}; }
+
 // ---- The oracle: the gap rule written out plainly ---------------------------
 
-/// The upper-middle median of `steps` by sorting; nullopt when empty.
-std::optional<std::int64_t> sorted_median(std::vector<std::int64_t> steps) {
+/// The lower-middle median of `steps` by sorting (element (count - 1) / 2:
+/// the 1st of 2, the 4th of 8); nullopt when empty.
+std::optional<std::int64_t> lower_sorted_median(
+    std::vector<std::int64_t> steps) {
+  if (steps.empty()) {
+    return std::nullopt;
+  }
+  std::ranges::sort(steps);
+  return steps[(steps.size() - 1) / 2];
+}
+
+/// The upper-middle median by sorting (element count / 2), as step() takes.
+std::optional<std::int64_t> upper_sorted_median(
+    std::vector<std::int64_t> steps) {
   if (steps.empty()) {
     return std::nullopt;
   }
@@ -112,8 +131,8 @@ std::optional<std::int64_t> sorted_median(std::vector<std::int64_t> steps) {
   return steps[steps.size() / 2];
 }
 
-/// What PlotSeries::make should hold for `s`, computed sample by sample
-/// (times within +-2^62 ms, so no step saturates).
+/// What PlotSeries::make should hold for `s` (times within +-2^62 ms, so
+/// no step saturates).
 struct Expected {
   std::vector<core::Time> times;
   std::vector<double> values;
@@ -122,6 +141,9 @@ struct Expected {
   std::optional<Duration> step;
 };
 
+/// The specification: the runs are chunk_by(joined) over the series'
+/// indices, keeping the chunks of values; each gap is from one run's last
+/// time to the next run's first.
 Expected oracle(const core::TimeSeries& s) {
   const auto t = s.times();
   const auto x = s.samples();
@@ -129,56 +151,59 @@ Expected oracle(const core::TimeSeries& s) {
   for (std::size_t k = 0; k + 1 < t.size(); ++k) {
     steps.push_back((t[k + 1] - t[k]).count());
   }
-  const auto breaks = [&](std::size_t k) {
-    if (not x[k].is_value() or not x[k + 1].is_value()) {
-      return true;
-    }
-    const auto at = [&](std::size_t i) {
-      return steps.begin() + static_cast<std::ptrdiff_t>(i);
-    };
-    const std::size_t lo = k >= 8 ? k - 8 : 0;
-    const std::size_t hi = std::min(steps.size(), k + 9);
-    const auto before = sorted_median({at(lo), at(k)});
-    const auto after = sorted_median({at(k + 1), at(hi)});
+  const auto slice = [&](std::size_t lo, std::size_t hi) {
+    return std::vector<std::int64_t>(
+        steps.begin() + static_cast<std::ptrdiff_t>(lo),
+        steps.begin() + static_cast<std::ptrdiff_t>(hi));
+  };
+  // Step k is an outage when it is longer than 3 times the larger of the
+  // lower medians of the (up to) 8 steps before it and the 8 after it.
+  const auto outage = [&](std::size_t k) {
+    const auto before = lower_sorted_median(slice(k >= 8 ? k - 8 : 0, k));
+    const auto after =
+        lower_sorted_median(slice(k + 1, std::min(steps.size(), k + 9)));
     if (not before and not after) {
       return false;
     }
-    const std::int64_t local = std::max(before.value_or(0), after.value_or(0));
-    return steps[k] > 3 * local;
+    return steps[k] > 3 * std::max(before.value_or(0), after.value_or(0));
+  };
+  const auto joined = [&](std::size_t a, std::size_t /*a + 1*/) {
+    return x[a].is_value() and x[a + 1].is_value() and not outage(a);
   };
   Expected e;
-  std::size_t lo = 0;
-  for (std::size_t i = 0; i < x.size(); ++i) {
-    if (not x[i].is_value()) {
+  std::optional<core::Time> previous_last;
+  for (const auto chunk : std::views::iota(std::size_t{0}, x.size()) |
+                              std::views::chunk_by(joined)) {
+    if (not x[chunk.front()].is_value()) {
+      REQUIRE(std::ranges::distance(chunk) == 1);  // a non-value is alone
       continue;
     }
-    if (not e.times.empty() and (i == 0 or breaks(i - 1))) {
-      e.runs.emplace_back(lo, e.times.size());
-      e.gaps.push_back(t[i] - e.times.back());
-      lo = e.times.size();
+    const std::size_t lo = e.times.size();
+    for (const std::size_t i : chunk) {
+      e.times.push_back(t[i]);
+      e.values.push_back(x[i].value().value_or(0.0));
     }
-    e.times.push_back(t[i]);
-    e.values.push_back(x[i].value().value_or(0.0));
-  }
-  if (not e.times.empty()) {
     e.runs.emplace_back(lo, e.times.size());
+    if (previous_last) {
+      e.gaps.push_back(t[chunk.front()] - *previous_last);
+    }
+    previous_last = t[chunk.back()];
   }
   if (e.times.size() >= 2) {
-    const auto median = sorted_median(steps);
-    e.step = median.transform([](std::int64_t ms) { return Duration{ms}; });
+    e.step = upper_sorted_median(steps).transform(
+        [](std::int64_t ms) { return Duration{ms}; });
   }
   return e;
 }
 
-/// The first k >= j with gaps[k] >= d, by a linear scan.
-std::optional<std::size_t> linear_next_gap(std::span<const Duration> gaps,
-                                           std::size_t j, Duration d) {
-  for (std::size_t k = j; k < gaps.size(); ++k) {
-    if (gaps[k] >= d) {
-      return k;
-    }
-  }
-  return std::nullopt;
+/// The run ending the polyline from run j: the first k >= j with gaps[k] >=
+/// d, else the last run (gaps.size()).
+std::size_t linear_polyline_end(std::span<const Duration> gaps, std::size_t j,
+                                Duration d) {
+  const auto rest = gaps.subspan(j);
+  const auto it =
+      std::ranges::find_if(rest, [d](Duration g) { return g >= d; });
+  return j + static_cast<std::size_t>(it - rest.begin());
 }
 
 /// A generator with a fixed seed: a failure must reproduce.
@@ -227,6 +252,20 @@ core::TimeSeries random_series(std::mt19937_64& rng) {
   return series(std::move(times), std::move(samples));
 }
 
+/// Values whose runs are separated by exactly `gaps` (each >= 2 ms): a
+/// Missing sample 1 ms after each value but the last breaks every run.
+core::TimeSeries with_gaps(const std::vector<Duration>& gaps) {
+  core::TimeAxis times{t0};
+  std::vector<core::Sample> samples{val(0)};
+  for (const Duration g : gaps) {
+    times.push_back(times.back() + 1ms);
+    samples.push_back(missing);
+    times.push_back(times.back() + (g - 1ms));
+    samples.push_back(val(0));
+  }
+  return series(std::move(times), std::move(samples));
+}
+
 }  // namespace
 
 TEST_CASE("an empty series has no samples, runs or step",
@@ -238,10 +277,11 @@ TEST_CASE("an empty series has no samples, runs or step",
   CHECK(p.times().empty());
   CHECK(p.values().empty());
   CHECK(p.runs().empty());
+  CHECK(p.runs().begin() == p.runs().end());
   CHECK(p.runs().gaps().empty());
   CHECK_FALSE(p.step());
   CHECK_FALSE(p.runs().run_of(0));
-  CHECK_FALSE(p.runs().next_gap_at_least(0, 1ms));
+  CHECK_FALSE(p.nearest(t0, 1h));
 }
 
 TEST_CASE("one sample is one run of one, with no step", "[view][plot_series]") {
@@ -252,8 +292,9 @@ TEST_CASE("one sample is one run of one, with no step", "[view][plot_series]") {
   CHECK(runs_of(p) == std::vector<Span>{{0, 1}});
   CHECK(p.runs().gaps().empty());
   CHECK_FALSE(p.step());
-  CHECK(p.runs().run_of(0) == 0);
+  CHECK(p.runs().run_of(0) == run(0));
   CHECK_FALSE(p.runs().run_of(1));
+  CHECK(p.runs().polyline_end(run(0), 1h) == run(0));
 }
 
 TEST_CASE("an all-Missing or all-Dry series packs to nothing",
@@ -298,16 +339,16 @@ TEST_CASE("alternating Missing gives one run per value",
   REQUIRE(p.size() == 100);
   REQUIRE(p.runs().size() == 100);
   for (std::size_t j = 0; j < p.runs().size(); ++j) {
-    CHECK(p.runs()[j] == core::Window{.lo = j, .hi = j + 1});
+    CHECK(p.runs()[run(j)] == core::Window{.lo = j, .hi = j + 1});
   }
   CHECK(std::ranges::all_of(p.runs().gaps(),
                             [](Duration g) { return g == 2min; }));
   CHECK(p.step() == 1min);
   // Every gap is 2 min: a column of 2 min or less draws them all, a wider
   // one joins them all into one polyline.
-  CHECK(p.runs().next_gap_at_least(0, 2min) == 0);
-  CHECK(p.runs().next_gap_at_least(37, 2min) == 37);
-  CHECK_FALSE(p.runs().next_gap_at_least(0, 3min));
+  CHECK(p.runs().polyline_end(run(0), 2min) == run(0));
+  CHECK(p.runs().polyline_end(run(37), 2min) == run(37));
+  CHECK(p.runs().polyline_end(run(0), 3min) == run(99));
 }
 
 TEST_CASE("a 60 to 15 to 60 minute cadence change does not break the line",
@@ -362,6 +403,17 @@ TEST_CASE("an outage breaks the line by its step", "[view][plot_series]") {
   }
 }
 
+TEST_CASE("two absent rows draw through, three break (Q2)",
+          "[view][plot_series]") {
+  // The strict 3x rule: 18 min of 6-minute data is exactly 3 steps.
+  const auto two = at_offsets(cadence({6min, 18min, 6min}, {12, 1, 12}));
+  const view::PlotSeries through = view::PlotSeries::make(two);
+  CHECK(through.runs().size() == 1);
+  const auto three = at_offsets(cadence({6min, 24min, 6min}, {12, 1, 12}));
+  const view::PlotSeries broken = view::PlotSeries::make(three);
+  CHECK(broken.runs().size() == 2);
+}
+
 TEST_CASE("the gap rule near the ends uses the side it has",
           "[view][plot_series]") {
   SECTION("a long first step is judged by the steps after it") {
@@ -373,6 +425,21 @@ TEST_CASE("the gap rule near the ends uses the side it has",
     const auto s = at_offsets(cadence({1h, 10h}, {10, 1}));
     CHECK(runs_of(view::PlotSeries::make(s)) ==
           std::vector<Span>{{0, 11}, {11, 12}});
+  }
+  SECTION("one outage near the start does not hide the next (lower middle)") {
+    // Steps 1 h, 5 h, 4 h, then hourly: at the 4 h step the two steps
+    // before are 1 h and 5 h, whose lower middle is 1 h, so it breaks (the
+    // upper middle, 5 h, would draw it through). Review c4-nate N1.
+    const auto s = at_offsets(cadence({1h, 5h, 4h, 1h}, {1, 1, 1, 10}));
+    CHECK(runs_of(view::PlotSeries::make(s)) ==
+          std::vector<Span>{{0, 2}, {2, 3}, {3, 14}});
+  }
+  SECTION("the same near the end") {
+    // Hourly, then 4 h, 5 h, 1 h: the two steps after the 4 h are 5 h and
+    // 1 h.
+    const auto s = at_offsets(cadence({1h, 4h, 5h, 1h}, {10, 1, 1, 1}));
+    CHECK(runs_of(view::PlotSeries::make(s)) ==
+          std::vector<Span>{{0, 11}, {11, 12}, {12, 14}});
   }
   SECTION("two samples have no neighbouring step: no break by step") {
     const auto s = at_offsets({Duration::zero(), 24h * 365});
@@ -411,7 +478,7 @@ TEST_CASE("steps and gaps across the whole time range saturate",
     const auto p = view::PlotSeries::make(
         series({lowest, zero, highest}, {val(1), missing, val(3)}));
     CHECK(gaps_of(p) == std::vector<Duration>{Duration::max()});
-    CHECK(p.runs().next_gap_at_least(0, Duration::max()) == 0);
+    CHECK(p.runs().polyline_end(run(0), Duration::max()) == run(0));
   }
 }
 
@@ -422,28 +489,28 @@ TEST_CASE("runs answer by index", "[view][plot_series]") {
              dry, dry, dry, val(3), val(4), val(5), missing, val(6)});
   const view::PlotSeries p = view::PlotSeries::make(s);
   REQUIRE(runs_of(p) == std::vector<Span>{{0, 2}, {2, 3}, {3, 6}, {6, 7}});
+  CHECK(p.runs()[run(2)] == core::Window{.lo = 3, .hi = 6});
   CHECK(std::vector<std::size_t>(p.runs().ends().begin(),
                                  p.runs().ends().end()) ==
         std::vector<std::size_t>{2, 3, 6, 7});
   CHECK(gaps_of(p) == std::vector<Duration>{3min, 9min, 2min});
-  CHECK(p.runs().run_of(0) == 0);
-  CHECK(p.runs().run_of(1) == 0);
-  CHECK(p.runs().run_of(2) == 1);
-  CHECK(p.runs().run_of(5) == 2);
-  CHECK(p.runs().run_of(6) == 3);
+  CHECK(p.runs().run_of(0) == run(0));
+  CHECK(p.runs().run_of(1) == run(0));
+  CHECK(p.runs().run_of(2) == run(1));
+  CHECK(p.runs().run_of(5) == run(2));
+  CHECK(p.runs().run_of(6) == run(3));
   CHECK_FALSE(p.runs().run_of(7));
   // A polyline from run 0 that joins gaps under 4 min ends at run 1, before
-  // the 9 min gap; one that joins under 10 min runs to the end.
-  CHECK(p.runs().next_gap_at_least(0, 4min) == 1);
-  CHECK(p.runs().next_gap_at_least(0, 3min) == 0);
-  CHECK(p.runs().next_gap_at_least(2, 3min) == std::nullopt);
-  CHECK(p.runs().next_gap_at_least(2, 2min) == 2);
-  CHECK_FALSE(p.runs().next_gap_at_least(0, 10min));
-  CHECK(p.runs().next_gap_at_least(1, Duration::zero()) == 1);
-  CHECK(p.runs().next_gap_at_least(1, -5min) == 1);
-  // The last run has no gap after it.
-  CHECK_FALSE(p.runs().next_gap_at_least(3, Duration::zero()));
-  CHECK_FALSE(p.runs().next_gap_at_least(99, 1min));
+  // the 9 min gap; one that joins under 10 min runs to the last run.
+  CHECK(p.runs().polyline_end(run(0), 4min) == run(1));
+  CHECK(p.runs().polyline_end(run(0), 3min) == run(0));
+  CHECK(p.runs().polyline_end(run(2), 3min) == run(3));
+  CHECK(p.runs().polyline_end(run(2), 2min) == run(2));
+  CHECK(p.runs().polyline_end(run(0), 10min) == run(3));
+  CHECK(p.runs().polyline_end(run(1), Duration::zero()) == run(1));
+  CHECK(p.runs().polyline_end(run(1), -5min) == run(1));
+  // The last run ends its own polyline.
+  CHECK(p.runs().polyline_end(run(3), 1h) == run(3));
 }
 
 TEST_CASE("PlotSeries is a regular value", "[view][plot_series]") {
@@ -470,90 +537,109 @@ TEST_CASE("PlotSeries::make agrees with the gap rule on random series",
     REQUIRE(runs_of(p) == e.runs);
     REQUIRE(gaps_of(p) == e.gaps);
     REQUIRE(p.step() == e.step);
-    // The runs cover the packed arrays, non-empty and in order.
+    // The runs cover the packed arrays, each non-empty, in order.
+    const std::span<const std::size_t> ends = p.runs().ends();
     if (not p.empty()) {
-      REQUIRE(p.runs().ends().back() == p.size());
+      REQUIRE(ends.front() > 0);
+      REQUIRE(ends.back() == p.size());
     }
-    REQUIRE(std::ranges::adjacent_find(p.runs().ends(), std::greater_equal{}) ==
-            p.runs().ends().end());
+    REQUIRE(std::ranges::adjacent_find(ends, std::greater_equal{}) ==
+            ends.end());
     for (std::size_t i = 0; i < p.size(); ++i) {
-      const auto j = p.runs().run_of(i);
+      const std::optional<RunIndex> j = p.runs().run_of(i);
       REQUIRE(j.has_value());
-      const core::Window w = p.runs()[j.value_or(0)];
+      const core::Window w = p.runs()[j.value_or(RunIndex{})];
       REQUIRE((w.lo <= i and i < w.hi));
     }
   }
 }
 
-TEST_CASE("the gap tree agrees with a linear scan",
+TEST_CASE("polyline_end agrees with a linear scan",
           "[view][plot_series][property]") {
   std::mt19937_64 rng = fixed_rng(2);
-  std::uniform_int_distribution<int> percent{0, 99};
-  for (int trial = 0; trial < 200; ++trial) {
-    // Alternating Missing with random gaps: many runs, every gap chosen.
-    std::uniform_int_distribution<std::size_t> size_of{1, 140};
-    const std::size_t n = size_of(rng);
-    core::TimeAxis times;
-    std::vector<core::Sample> samples;
-    core::Time t = t0;
-    for (std::size_t i = 0; i < n; ++i) {
-      t += Duration{1 + percent(rng)};
-      times.push_back(t);
-      samples.push_back(i % 2 == 0 ? val(0) : missing);
+  std::uniform_int_distribution<std::int64_t> gap_ms{2, 200};
+  std::uniform_int_distribution<std::size_t> random_count{1, 70};
+  // The tree's edges (a power of two and either side of it) by name, then
+  // seeded sizes.
+  std::vector<std::size_t> counts{1, 2,  3,  4,  5,  7,  8,
+                                  9, 15, 16, 17, 63, 64, 65};
+  for (int i = 0; i < 40; ++i) {
+    counts.push_back(random_count(rng));
+  }
+  for (const std::size_t count : counts) {
+    std::vector<Duration> gaps;
+    for (std::size_t k = 0; k < count; ++k) {
+      gaps.emplace_back(gap_ms(rng));
     }
-    const view::PlotSeries p =
-        view::PlotSeries::make(series(std::move(times), std::move(samples)));
-    const std::span<const Duration> gaps = p.runs().gaps();
-    INFO("trial " << trial << ", " << gaps.size() << " gaps");
-    for (std::size_t j = 0; j <= gaps.size() + 1; ++j) {
-      for (const Duration d :
-           {Duration{-1}, Duration::zero(), Duration{1}, Duration{50},
-            Duration{100}, Duration{150}, Duration{201}, Duration::max()}) {
-        REQUIRE(p.runs().next_gap_at_least(j, d) ==
-                linear_next_gap(gaps, j, d));
+    const view::PlotSeries p = view::PlotSeries::make(with_gaps(gaps));
+    INFO(count << " gaps");
+    REQUIRE(gaps_of(p) == gaps);
+    for (std::size_t j = 0; j < p.runs().size(); ++j) {
+      for (const Duration d : {Duration{-1}, Duration::zero(), Duration{1},
+                               Duration{2}, Duration{50}, Duration{100},
+                               Duration{150}, Duration{201}, Duration::max()}) {
+        REQUIRE(p.runs().polyline_end(run(j), d) ==
+                run(linear_polyline_end(gaps, j, d)));
       }
       if (j < gaps.size()) {
-        const Duration exact = gaps[j];
-        REQUIRE(p.runs().next_gap_at_least(j, exact) == j);
-        REQUIRE(p.runs().next_gap_at_least(0, exact) ==
-                linear_next_gap(gaps, 0, exact));
+        REQUIRE(p.runs().polyline_end(run(j), gaps[j]) == run(j));
+        REQUIRE(p.runs().polyline_end(run(0), gaps[j]) ==
+                run(linear_polyline_end(gaps, 0, gaps[j])));
       }
     }
   }
 }
 
-TEST_CASE("nearest finds the closest time within the tolerance",
-          "[view][plot_series][nearest]") {
-  const std::vector<core::Time> times{t0, t0 + 10min, t0 + 20min, t0 + 60min};
-  CHECK(view::nearest(times, t0 + 4min, 5min) == 0);
-  CHECK(view::nearest(times, t0 + 6min, 5min) == 1);
-  // A tie goes to the earlier sample.
-  CHECK(view::nearest(times, t0 + 5min, 5min) == 0);
-  CHECK(view::nearest(times, t0 + 40min, 20min) == 2);
-  CHECK_FALSE(view::nearest(times, t0 + 40min, 19min));
-  CHECK(view::nearest(times, t0 + 20min, Duration::zero()) == 2);
-  CHECK_FALSE(view::nearest(times, t0 + 20min, -1ms));
-  CHECK(view::nearest(times, t0 - 1h, 1h) == 0);
-  CHECK(view::nearest(times, t0 + 2h, 1h) == 3);
-  CHECK_FALSE(view::nearest(times, t0 + 2h, 59min));
-  CHECK_FALSE(view::nearest(std::span<const core::Time>{}, t0, 1h));
+TEST_CASE("nearest returns a packed index", "[view][plot_series][nearest]") {
+  // A Missing sample sits between the two values: the TimeSeries index of
+  // the second value is 2, its packed index 1 (review c4-ben 1).
+  const view::PlotSeries p =
+      view::PlotSeries::make(every(10min, {val(1), missing, val(3)}));
+  CHECK(p.nearest(t0 + 15min, 5min) == 1);
+  CHECK(p.values()[p.nearest(t0 + 15min, 5min).value_or(0)] == 3);
+  // At the Missing sample's time both values are 10 min away: the earlier.
+  CHECK(p.nearest(t0 + 10min, 10min) == 0);
+  CHECK_FALSE(p.nearest(t0 + 10min, 9min));
+  CHECK_FALSE(p.nearest(t0, -1ms));
 }
 
-TEST_CASE("nearest is exact for times far apart",
+TEST_CASE("nearest_time finds the closest time within the tolerance",
+          "[view][plot_series][nearest]") {
+  const std::vector<core::Time> times{t0, t0 + 10min, t0 + 20min, t0 + 60min};
+  const auto near = [&](core::Time at, Duration tolerance) {
+    return view::detail::nearest_time(times, at, tolerance);
+  };
+  CHECK(near(t0 + 4min, 5min) == 0);
+  CHECK(near(t0 + 6min, 5min) == 1);
+  CHECK(near(t0 + 5min, 5min) == 0);  // a tie: the earlier sample
+  CHECK(near(t0 + 40min, 20min) == 2);
+  CHECK_FALSE(near(t0 + 40min, 19min));
+  CHECK(near(t0 + 20min, Duration::zero()) == 2);
+  CHECK_FALSE(near(t0 + 20min, -1ms));
+  CHECK(near(t0 - 1h, 1h) == 0);
+  CHECK(near(t0 + 2h, 1h) == 3);
+  CHECK_FALSE(near(t0 + 2h, 59min));
+  CHECK_FALSE(view::detail::nearest_time({}, t0, 1h));
+}
+
+TEST_CASE("nearest_time is exact for times far apart",
           "[view][plot_series][nearest]") {
   using Ms = std::chrono::milliseconds;
   const core::Time lowest{Ms{std::numeric_limits<std::int64_t>::min()}};
   const core::Time highest{Ms{std::numeric_limits<std::int64_t>::max()}};
   const std::vector<core::Time> times{lowest, highest};
+  const auto near = [&](std::int64_t at, Duration tolerance) {
+    return view::detail::nearest_time(times, core::Time{Ms{at}}, tolerance);
+  };
   // From 0 the lowest time is 2^63 ms away, past int64; the highest 2^63 - 1.
-  CHECK(view::nearest(times, core::Time{Ms{0}}, Duration::max()) == 1);
-  CHECK(view::nearest(times, core::Time{Ms{-1}}, Duration::max()) == 0);
-  CHECK_FALSE(view::nearest(times, core::Time{Ms{-1}}, Duration::max() - 1ms));
-  CHECK(view::nearest(times, highest, Duration::zero()) == 1);
-  CHECK(view::nearest(times, lowest, Duration::zero()) == 0);
+  CHECK(near(0, Duration::max()) == 1);
+  CHECK(near(-1, Duration::max()) == 0);
+  CHECK_FALSE(near(-1, Duration::max() - 1ms));
+  CHECK(view::detail::nearest_time(times, highest, Duration::zero()) == 1);
+  CHECK(view::detail::nearest_time(times, lowest, Duration::zero()) == 0);
 }
 
-TEST_CASE("nearest agrees with a linear scan on random times",
+TEST_CASE("nearest_time agrees with a linear scan on random times",
           "[view][plot_series][nearest][property]") {
   std::mt19937_64 rng = fixed_rng(3);
   std::uniform_int_distribution<std::int64_t> step{1, 20};
@@ -568,16 +654,18 @@ TEST_CASE("nearest agrees with a linear scan on random times",
     }
     const core::Time at = t0 + Duration{offset(rng)};
     const Duration tol{tolerance(rng)};
-    std::optional<std::size_t> best;
-    Duration best_distance{};
-    for (std::size_t i = 0; i < times.size(); ++i) {
-      const Duration d = times[i] < at ? at - times[i] : times[i] - at;
-      if (d <= tol and (not best or d < best_distance)) {
-        best = i;
-        best_distance = d;
-      }
-    }
+    // The first closest time (min_element keeps the first of equals, the
+    // earlier), kept if within the tolerance: if it is not, no time is.
+    const auto from_at = [at](core::Time x) {
+      return x < at ? at - x : x - at;
+    };
+    const auto closest = std::ranges::min_element(times, {}, from_at);
+    const std::optional<std::size_t> expected =
+        closest != times.end() and tol >= Duration::zero() and
+                from_at(*closest) <= tol
+            ? std::optional{static_cast<std::size_t>(closest - times.begin())}
+            : std::nullopt;
     INFO("trial " << trial);
-    REQUIRE(view::nearest(times, at, tol) == best);
+    REQUIRE(view::detail::nearest_time(times, at, tol) == expected);
   }
 }
