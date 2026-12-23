@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -272,7 +273,8 @@ static_assert(quantity_registry.size() ==
 }
 
 static_assert(std::variant_size_v<QuantityId> == 2,
-              "token and datum_applicable must handle every alternative");
+              "token, datum_applicable and axis_quantity must handle every "
+              "alternative");
 
 /// The token of either alternative. A GenericQuantity's token is a view into
 /// it, so a temporary QuantityId is rejected.
@@ -288,11 +290,78 @@ std::string_view token(QuantityId&&) = delete;
 /// THE datum predicate: only water_level, water_level_prediction and
 /// generic quantities (legacy files put a datum on `value`) can carry a
 /// vertical datum.
+[[nodiscard]] constexpr bool datum_applicable(Quantity q) noexcept {
+  return q == Quantity::water_level or q == Quantity::water_level_prediction;
+}
 [[nodiscard]] constexpr bool datum_applicable(const QuantityId& q) noexcept {
   const Quantity* registry = std::get_if<Quantity>(&q);
-  return registry == nullptr or *registry == Quantity::water_level or
-         *registry == Quantity::water_level_prediction;
+  return registry == nullptr or datum_applicable(*registry);
 }
+
+/// The quantity whose chart axis `q` is drawn on: a prediction's is its
+/// observed quantity's and a gust's is its wind speed's; every other
+/// quantity has its own. Two quantities with one axis measure the same
+/// thing in the same units, so their values compare on it. That does not
+/// make them a residual pair: core::residual has its own, narrower rule.
+///
+/// The switch names every quantity, so a new one does not compile until
+/// its axis is chosen.
+[[nodiscard]] constexpr Quantity axis_quantity(Quantity q) noexcept {
+  switch (q) {
+    case Quantity::water_level_prediction:
+      return Quantity::water_level;
+    case Quantity::wind_gust:
+      return Quantity::wind_speed;
+    case Quantity::water_level:
+    case Quantity::air_temperature:
+    case Quantity::water_temperature:
+    case Quantity::dew_point:
+    case Quantity::wind_speed:
+    case Quantity::wind_direction:
+    case Quantity::wind_u:
+    case Quantity::wind_v:
+    case Quantity::air_pressure:
+    case Quantity::relative_humidity:
+    case Quantity::conductivity:
+    case Quantity::visibility:
+    case Quantity::current_u:
+    case Quantity::current_v:
+    case Quantity::wave_height:
+    case Quantity::wave_period_dominant:
+    case Quantity::wave_period_average:
+    case Quantity::wave_direction:
+    case Quantity::discharge:
+    case Quantity::salinity:
+    case Quantity::difference:
+      break;
+  }
+  return q;
+}
+
+/// The same for either alternative: a generic quantity has its own axis.
+[[nodiscard]] constexpr QuantityId axis_quantity(const QuantityId& q) {
+  const Quantity* registry = std::get_if<Quantity>(&q);
+  return registry != nullptr ? QuantityId{axis_quantity(*registry)} : q;
+}
+
+namespace detail {
+
+/// An axis is its own axis, and it has the unit and the datum rule of every
+/// quantity drawn on it.
+[[nodiscard]] constexpr bool axis_quantities_agree() noexcept {
+  return std::ranges::all_of(
+      std::views::iota(std::size_t{0}, quantity_registry.size()),
+      [](std::size_t i) {
+        const auto q = static_cast<Quantity>(i);
+        const Quantity axis = axis_quantity(q);
+        return axis_quantity(axis) == axis and
+               info(axis).canonical_unit == info(q).canonical_unit and
+               datum_applicable(axis) == datum_applicable(q);
+      });
+}
+static_assert(axis_quantities_agree());
+
+}  // namespace detail
 
 static_assert(
     std::ranges::none_of(detail::quantity_registry,

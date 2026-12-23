@@ -285,7 +285,8 @@ different values that name the same variable; anything that must be unique per v
 (the `StationTable` schema) keys on `token()`. There is no length cap.
 `quantity_for_standard_name(name, after)` finds the two water levels in registry order
 (observed first). `token(const QuantityId&)` has a deleted `&&` overload (the view points
-into a `GenericQuantity`).
+into a `GenericQuantity`). `axis_quantity` gives the quantity whose chart axis another is
+drawn on (chart-design.md §5.6); it is not the residual's pairing rule (§2.10).
 
 ### 2.6 Series metadata — `meta.hpp` (C3)
 

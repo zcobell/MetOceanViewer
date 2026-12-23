@@ -13,6 +13,8 @@ mov_add_module(
         camera_position.cpp
         camera_view.cpp
         add_data.cpp
+        axis_key.cpp
+        chart_facts.cpp
         coops_choice.cpp
         display.cpp
         in_view.cpp

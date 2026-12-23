@@ -116,6 +116,21 @@ constexpr bool only_water_levels_take_a_datum() {
   });
 }
 
+// Written out independently of the switch: the two quantities drawn on
+// another's axis. Every other one has its own.
+constexpr Quantity expected_axis(Quantity q) {
+  if (q == Quantity::water_level_prediction) {
+    return Quantity::water_level;
+  }
+  return q == Quantity::wind_gust ? Quantity::wind_speed : q;
+}
+
+constexpr bool axis_quantities_are_as_expected() {
+  return std::ranges::all_of(sn_registry, [](const Row& r) {
+    return mov::core::axis_quantity(r.quantity) == expected_axis(r.quantity);
+  });
+}
+
 template <class T>
 concept TokenCallable =
     requires(T&& q) { mov::core::token(std::forward<T>(q)); };
@@ -182,6 +197,17 @@ TEST_CASE("datum_applicable truth table", "[core][quantity][constexpr]") {
       datum_applicable(QuantityId{Quantity::visibility}));
   MOV_STATIC_REQUIRE_FALSE_VARIANT(
       datum_applicable(QuantityId{Quantity::difference}));
+}
+
+TEST_CASE("axis_quantity: a prediction and a gust are drawn on another's axis",
+          "[core][quantity][constexpr]") {
+  STATIC_REQUIRE(axis_quantities_are_as_expected());
+  MOV_STATIC_REQUIRE_VARIANT(
+      mov::core::axis_quantity(QuantityId{Quantity::water_level_prediction}) ==
+      QuantityId{Quantity::water_level});
+  MOV_STATIC_REQUIRE_VARIANT(
+      mov::core::axis_quantity(QuantityId{Quantity::wind_direction}) ==
+      QuantityId{Quantity::wind_direction});
 }
 
 TEST_CASE("token() of a QuantityId rejects temporaries",

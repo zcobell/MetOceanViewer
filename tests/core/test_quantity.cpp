@@ -269,6 +269,15 @@ TEST_CASE("canonical_unit parses the registry's unit", "[core][quantity]") {
         std::optional<Unit>{TemperatureUnit::celsius});
 }
 
+TEST_CASE("a generic quantity has its own axis, standard name included",
+          "[core][quantity]") {
+  using mov::core::axis_quantity;
+  const QuantityId ph{generic("ph", "a")};
+  CHECK(axis_quantity(ph) == ph);
+  CHECK(axis_quantity(QuantityId{Quantity::wind_gust}) ==
+        QuantityId{Quantity::wind_speed});
+}
+
 TEST_CASE("is_canonical_other is derived from the registry",
           "[core][quantity]") {
   // The registry's non-family units, and their aliases, are canonical.
