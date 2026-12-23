@@ -8,7 +8,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import MetOceanViewer.Design
 
-// The Range field's popover (docs/gui-design.md §4.7, decision 114): the
+// The Range field's popover (docs/gui-design.md §4.7, decision 119): the
 // window of data fetched. The presets, each with the span it covers, apply
 // on a click and close it. A Custom range is typed in the From and To
 // fields or picked on the calendar, then fetched with "Fetch range";

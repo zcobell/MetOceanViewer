@@ -24,7 +24,7 @@ import MetOceanViewer.Design
 // The chart slot is a Loader whose item takes `series`, `displayZone` and
 // `unitSystem` as required properties (§1.3): a placeholder until Phase 5's
 // chart. The units line under the chart's title ("m above MLLW") opens the
-// units quick menu (decision 115): Metric or English, and the system's
+// units quick menu (decision 120): Metric or English, and the system's
 // zone, UTC or the zone set; each edits the one units and zone setting, as
 // Settings › Units & time does. Its "All time zones…" row asks for that
 // page (settingsRequested).

@@ -13,10 +13,13 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <QtCore/QtTypes>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 #include "catalog_test_support.hpp"
@@ -136,7 +139,7 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
 
   const int predictions = row_of(DS::noaa_coops, ST::coops_predictions);
   CHECK(cell(rows, predictions, StationTypeListModel::TypeRole) ==
-        "predictions");
+        "noaa_coops.predictions");
   CHECK(cell(rows, predictions, StationTypeListModel::LabelRole) ==
         "Tide predictions");
   CHECK(cell(rows, predictions, StationTypeListModel::IsProviderRole) == false);
@@ -153,25 +156,26 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   CHECK(rows.roleNames().value(StationTypeListModel::InViewRole) == "inView");
 }
 
-TEST_CASE("one map source per catalog provider, in network order",
+TEST_CASE("one map source per catalog provider, by its token",
           "[app][layers]") {
   StationLayers layers;
-  for (std::size_t n = 0; n < mov::view::network_table.size(); ++n) {
-    const mov::app::LayerSource* const source =
-        layers.source(static_cast<int>(n));
+  std::vector<const mov::app::LayerSource*> seen;
+  for (const mov::view::NetworkInfo& row : mov::view::network_table) {
+    const std::string_view token = core::to_token(row.source);
+    const mov::app::LayerSource* const source = layers.source(
+        QString::fromUtf8(token.data(), static_cast<qsizetype>(token.size())));
     REQUIRE(source != nullptr);
-    CHECK(source->source() == mov::view::network_table[n].source);
-    CHECK(source->sourceToken().toStdString() ==
-          core::to_token(mov::view::network_table[n].source));
     CHECK(source->geoJson().isEmpty());
     // Owned by the layers, so QML never takes it.
     CHECK(source->parent() == &layers);
+    CHECK(std::ranges::find(seen, source) == seen.end());
+    seen.push_back(source);
   }
-  CHECK(layers.source(-1) == nullptr);
-  CHECK(layers.source(static_cast<int>(mov::view::network_table.size())) ==
-        nullptr);
-  CHECK(&layers.source<Usgs>() ==
-        layers.source(static_cast<int>(mov::view::network_of<Usgs>)));
+  // A token of no catalog provider, or of none at all.
+  CHECK(layers.source(QStringLiteral("harmonics")) == nullptr);
+  CHECK(layers.source(QStringLiteral("bom")) == nullptr);
+  CHECK(layers.source(QString{}) == nullptr);
+  CHECK(&layers.source<Usgs>() == layers.source(QStringLiteral("usgs")));
 }
 
 TEST_CASE("installing null takes a layer away", "[app][layers]") {
@@ -273,9 +277,10 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   rows.setShown(row_of(DS::noaa_coops, ST::coops_predictions), true);
   CHECK(shown_changes == 1);
   CHECK(layers.shown().contains(ST::coops_predictions));
-  CHECK(layers.shownTypes() == QStringList{"water_level", "met", "air_gap",
-                                           "predictions", "stream", "buoy",
-                                           "fixed"});
+  CHECK(layers.shownTypes() ==
+        QStringList{"noaa_coops.water_level", "noaa_coops.met",
+                    "noaa_coops.air_gap", "noaa_coops.predictions",
+                    "usgs.stream", "ndbc.buoy", "ndbc.fixed"});
   CHECK(known_counts<Coops>(layers).drawn == 3);
   // Only what changed: the predictions' switch, and CO-OPS's switch, mixed
   // state and count. The type counts did not change.

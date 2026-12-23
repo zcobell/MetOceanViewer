@@ -6,14 +6,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
-#include <optional>
-#include <variant>
 
 #include "mov/core/station.hpp"
 #include "mov/view/history_limit.hpp"
+#include "mov/view/network_rows.hpp"
 
 namespace view = mov::view;
-using mov::core::DataSource;
+using mov::core::provider::Coops;
+using mov::core::provider::Ndbc;
+using mov::core::provider::Usgs;
 using std::chrono::days;
 using std::chrono::sys_days;
 using std::chrono::year;
@@ -24,17 +25,15 @@ constexpr sys_days today{year{2026} / std::chrono::December / 22};
 
 }  // namespace
 
-TEST_CASE("each catalog provider has a history limit", "[view][history]") {
-  STATIC_REQUIRE(view::history_limit(DataSource::noaa_coops) ==
+TEST_CASE("each network has a history limit", "[view][history]") {
+  STATIC_REQUIRE(view::history_limit(view::network_of<Coops>) ==
                  view::HistoryLimit{view::FullHistory{}});
-  STATIC_REQUIRE(view::history_limit(DataSource::usgs) ==
+  STATIC_REQUIRE(view::history_limit(view::network_of<Usgs>) ==
                  view::HistoryLimit{view::FullHistory{}});
   STATIC_REQUIRE(
-      view::history_limit(DataSource::ndbc) ==
+      view::history_limit(view::network_of<Ndbc>) ==
       view::HistoryLimit{view::BeginsOn{
           .first = sys_days{year{1970} / std::chrono::January / 1}}});
-  // A project file is no catalog provider.
-  STATIC_REQUIRE(not view::history_limit(DataSource::user).has_value());
 }
 
 TEST_CASE("the first day a range may start on", "[view][history]") {

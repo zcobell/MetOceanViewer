@@ -45,11 +45,17 @@ inline constexpr unsigned catalog_minor = 0;
 /// The providers a catalog can hold (those with Capabilities), in the one
 /// order every per-provider variant, tuple and table follows: the file's
 /// blocks, StationCatalog's alternatives, the app's networks
-/// (view::network_table). A new catalog provider is one more entry here
-/// (decision 105); the types below and view's are derived from the list.
+/// (view::network_table). The order is free (a new network may go anywhere)
+/// and never shown or stored: files and settings name a provider by its
+/// token, never by its place. A new network is an entry here and in
+/// providers::DataProviders (and core::ProviderRequest), which a static_assert
+/// in mov/providers/data_providers.hpp keeps in step; the rest is the
+/// checklist of docs/adding-a-network.md (decision 105).
 using CatalogProviders =
     core::TypeList<core::provider::Coops, core::provider::Usgs,
                    core::provider::Ndbc>;
+static_assert(core::all_unique<CatalogProviders>,
+              "CatalogProviders lists each provider once");
 
 /// A provider a catalog can hold: one of CatalogProviders.
 template <class P>
@@ -134,9 +140,6 @@ using NdbcCatalog = Catalog<core::provider::Ndbc>;
 /// CatalogProviders entry, in its order.
 using StationCatalog =
     core::apply_types<core::map_types<CatalogProviders, Catalog>, std::variant>;
-static_assert(
-    std::same_as<StationCatalog,
-                 std::variant<CoopsCatalog, UsgsCatalog, NdbcCatalog>>);
 
 /// The provider of the catalog.
 [[nodiscard]] core::DataSource source_of(const StationCatalog& catalog);
@@ -156,6 +159,10 @@ static_assert(
 /// - `format` absent or another text: FormatError `not_this_format`.
 ///   `version` not "<major>.<minor>": `bad_version`; a major other than 1:
 ///   `unsupported_version` (subject: the version).
+/// - `provider` a token core does not know: FormatError `unknown_provider`
+///   (subject: the token), whatever else the file holds. A new network is a
+///   minor change (decision 115), so its catalog is not malformed, only of a
+///   network this program does not have.
 /// - Then one failure, the first in the text among: the provider, the other
 ///   header members, the stations array, the first failing station (its own
 ///   members in their table order), a station of another provider, and the

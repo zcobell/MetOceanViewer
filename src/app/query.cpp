@@ -367,12 +367,13 @@ bool Query::rangeApplies() const {
 }
 
 QVariant Query::earliestDay() const {
-  const auto limit =
-      view::source_of(state_.request.station).and_then(&view::history_limit);
-  if (not limit) {
+  const auto network =
+      view::source_of(state_.request.station).and_then(&view::network_index);
+  if (not network) {
     return {};
   }
-  const auto first = view::earliest_day(*limit, utc_today());
+  const auto first =
+      view::earliest_day(view::history_limit(*network), utc_today());
   if (not first) {
     return {};
   }
@@ -380,17 +381,13 @@ QVariant Query::earliestDay() const {
 }
 
 QString Query::historyNote() const {
-  const auto source = view::source_of(state_.request.station);
-  if (not source) {
-    return {};
-  }
-  const auto network = view::network_index(*source);
-  const auto limit = view::history_limit(*source);
-  if (not network or not limit) {
+  const auto network =
+      view::source_of(state_.request.station).and_then(&view::network_index);
+  if (not network) {
     return {};
   }
   return QString::fromStdString(
-      view::history_note(view::network_table[*network].label, *limit));
+      view::history_note(network->label(), view::history_limit(*network)));
 }
 
 QStringList Query::presetSpans() const {

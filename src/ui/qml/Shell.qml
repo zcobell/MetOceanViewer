@@ -16,7 +16,7 @@ import MetOceanViewer.Design
 //   open, the panel (SidePanel) grown out of it, with one page per tab,
 //   declared here in the rail's order; the current tab is joined to the
 //   panel. The rail has one tab, Data, since the Query tab went into
-//   Details and Settings (decision 115): it opens and closes the panel.
+//   Details and Settings (decision 120): it opens and closes the panel.
 //   Choosing a tab opens the drawer on it or swaps its page; choosing the
 //   current tab again, the panel's hide button or Esc inside the drawer
 //   closes it. Never on hover. Open or closed is remembered

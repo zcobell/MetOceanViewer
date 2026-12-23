@@ -175,6 +175,7 @@ Basic.ApplicationWindow {
         MapZoomer {
             id: zoomer
 
+            objectName: "mapZoomer"
             map: mapView.map
         }
 

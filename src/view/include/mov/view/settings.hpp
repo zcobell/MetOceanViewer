@@ -376,7 +376,7 @@ struct Preferences {
   bool updates_enabled = true;
   /// `defaults/units` (`metric`, `english`) and `defaults/displayZone`
   /// (`System`, or a time zone id): the units and display zone, one
-  /// setting applied at once (decision 115; docs/gui-design.md §4.7); the
+  /// setting applied at once (decision 120; docs/gui-design.md §4.7); the
   /// keys keep the names they were written under. Metric, in the system's
   /// zone.
   DisplayChoice display{};

@@ -626,7 +626,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
   shoot(window, "details-star-on.png");
 }
 
-// Saves, beside main-window.png, the Details bar (decisions 113 to 115;
+// Saves, beside main-window.png, the Details bar (decisions 118 to 120;
 // docs/gui-design.md §4.7), light unless named dark:
 // - details-bar-coops.png: Pensacola's data under Parameter, Datum and
 //   Range;

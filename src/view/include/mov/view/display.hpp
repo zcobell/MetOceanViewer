@@ -24,7 +24,7 @@
 /// How a fetched series is shown, apart from what is fetched
 /// (docs/gui-design.md section 4.7): the unit system and the display time
 /// zone. Both are the user's setting (`defaults/units`,
-/// `defaults/displayZone`; decision 115). Changing either shows the series
+/// `defaults/displayZone`; decision 120). Changing either shows the series
 /// held again; nothing is fetched.
 namespace mov::view {
 

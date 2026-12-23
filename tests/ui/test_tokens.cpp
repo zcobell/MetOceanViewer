@@ -148,16 +148,23 @@ constexpr std::array surfaces{"surfaceSolid", "surfaceSunken", "surfaceHover",
 /// Checks that `foreground` (a token) has at least `minimum` contrast on
 /// `background`, `where` naming it. Both must be opaque: the ratio of a
 /// translucent color depends on what is under it.
-void check_at_least(const Tokens& tokens, const char* foreground,
+void check_at_least(const QColor& color, const std::string& foreground,
                     const QColor& background, const std::string& where,
                     double minimum) {
-  const QColor color = tokens.color(foreground);
   INFO(foreground << " on " << where);
   REQUIRE(color.alphaF() == 1.0F);
   REQUIRE(background.alphaF() == 1.0F);
   const double ratio = contrast(color, background);
   INFO(ratio << ":1");
   CHECK(ratio >= minimum);
+}
+
+/// check_at_least of a token's color.
+void check_at_least(const Tokens& tokens, const char* foreground,
+                    const QColor& background, const std::string& where,
+                    double minimum) {
+  check_at_least(tokens.color(foreground), foreground, background, where,
+                 minimum);
 }
 
 /// check_at_least on another token.
@@ -191,13 +198,19 @@ void check_on_fill(const Tokens& tokens, const char* foreground,
                  std::string{fill} + " over " + surface, minimum);
 }
 
-/// check_at_least on the land and on the water of `map`.
+/// check_at_least of `color` on the land and on the water of `map`.
+void check_against_basemap(const QColor& color, const std::string& foreground,
+                           const Basemap& map, double minimum) {
+  check_at_least(color, foreground, map.land, std::string{map.name} + " land",
+                 minimum);
+  check_at_least(color, foreground, map.water, std::string{map.name} + " water",
+                 minimum);
+}
+
+/// The same for a token's color.
 void check_against_basemap(const Tokens& tokens, const char* foreground,
                            const Basemap& map, double minimum) {
-  check_at_least(tokens, foreground, map.land, std::string{map.name} + " land",
-                 minimum);
-  check_at_least(tokens, foreground, map.water,
-                 std::string{map.name} + " water", minimum);
+  check_against_basemap(tokens.color(foreground), foreground, map, minimum);
 }
 
 }  // namespace
@@ -294,9 +307,14 @@ TEST_CASE("Markers and rings stand out from the basemap",
   for (const Theme& theme : themes) {
     INFO("theme " << theme.name);
     tokens.set("dark", theme.dark);
-    for (const char* const marker :
-         {"coops", "usgs", "ndbc", "selectionRing", "hoverRing"}) {
-      check_against_basemap(tokens, marker, *theme.basemap, 3.0);
+    // Every network's marker, by its row of Tokens.sourceStyles.
+    for (const mov::view::NetworkInfo& network : mov::view::network_table) {
+      const std::string_view token = mov::core::to_token(network.source);
+      check_against_basemap(tokens.source_style(token, 0).first,
+                            std::string{token}, *theme.basemap, 3.0);
+    }
+    for (const char* const ring : {"selectionRing", "hoverRing"}) {
+      check_against_basemap(tokens, ring, *theme.basemap, 3.0);
     }
   }
 }

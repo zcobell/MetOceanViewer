@@ -19,7 +19,7 @@ namespace mov::app {
 
 /// The Settings dialog's values that no other view-model owns
 /// (docs/gui-design.md §4.10, §9 G12): the units and display zone (one
-/// setting, applied at once; Query mirrors it, decision 115), the basemap,
+/// setting, applied at once; Query mirrors it, decision 120), the basemap,
 /// the tile cache's size and its Clear. Each is a menu: its rows' names and
 /// the chosen row, chosen with choose*(row). Every change goes to the
 /// settings, which save it.

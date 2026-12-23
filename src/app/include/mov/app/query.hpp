@@ -33,7 +33,7 @@ namespace mov::app {
 /// station and how the answer is shown, as one view::QueryState. The
 /// Details bar's Parameter, Datum and Range fields edit what is asked; the
 /// units and the display zone are the user's setting (Settings › Units &
-/// time, and the quick menu on the chart's units line; decision 115),
+/// time, and the quick menu on the chart's units line; decision 120),
 /// which this object mirrors. The rules are view's
 /// (mov/view/query_state.hpp); this object holds the state, takes QML's
 /// edits by row, and says what changed. The menus are computed from the

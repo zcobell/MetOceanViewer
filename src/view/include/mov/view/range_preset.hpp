@@ -24,7 +24,7 @@ namespace mov::view {
 /// 24 hours, 3, 5 or 30 days, each ending now floored to the minute
 /// (core::range_at). Custom is not a preset: it is a core::Between range.
 /// 30 days because several candidate networks keep about a month of
-/// real-time data (decision 114).
+/// real-time data (decision 119).
 enum class RangePreset : std::uint8_t {
   last_24_hours,
   last_3_days,

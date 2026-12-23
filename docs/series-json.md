@@ -101,7 +101,11 @@ streamed in 64 KiB chunks, so a large export is never held in memory twice.
 
 As the station catalog (`docs/station-catalog.md` §9): a minor version adds optional members
 or tokens, a major version changes the meaning of existing ones. A consumer SHOULD ignore
-members it does not know in a newer minor.
+members it does not know in a newer minor. A new network's `provider` token is a minor
+change (plan decision 115): a consumer SHOULD read a station whose `provider` it does not
+know as a station of unknown provider (as if the member were absent), not refuse the file.
+The 1.0 schema's `provider` enum lists the 1.0 tokens, so a newer file may fail it; that is
+expected.
 
 ---
 

@@ -212,7 +212,7 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
     const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
     CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
-    // Then the Details bar (decision 113): Parameter, then Range (no
+    // Then the Details bar (decision 118): Parameter, then Range (no
     // Datum before the CO-OPS list names the station's products).
     CHECK(names.at(details_at + 2).startsWith(QStringLiteral("Parameter")));
     CHECK(names.at(details_at + 3).startsWith(QStringLiteral("Range")));

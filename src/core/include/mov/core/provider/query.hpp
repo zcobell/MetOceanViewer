@@ -103,7 +103,11 @@ template <class... A>
                     problem);
 }
 
-/// A request of any provider.
+/// A request of any provider: one alternative per data provider, in the
+/// order of providers::DataProviders and io::CatalogProviders, which a
+/// static_assert in mov/providers/data_providers.hpp checks (core cannot see
+/// those lists). A new network is an alternative here and an entry in both
+/// (docs/adding-a-network.md).
 using ProviderRequest =
     std::variant<coops::Request, usgs::Request, ndbc::StdMet>;
 

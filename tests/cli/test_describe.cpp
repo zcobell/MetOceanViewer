@@ -63,7 +63,7 @@ TEST_CASE("describe: every enumerator has its own token", "[cli][describe]") {
                  [](ParseErrc e) { return cli_detail::token(e); });
   check_distinct(NcOp::free_string,
                  [](NcOp e) { return cli_detail::token(e); });
-  check_distinct(FormatErrc::time_not_midnight,
+  check_distinct(FormatErrc::unknown_provider,
                  [](FormatErrc e) { return cli_detail::token(e); });
   // Usage errors have tokens; their text is composed around the subject
   // (the usage test case below covers every code).

@@ -31,14 +31,8 @@ namespace mov::app {
 
 namespace {
 
-/// The catalog providers' count, and the gate's waits: each load and the
-/// key step.
-constexpr std::size_t catalog_provider_count = [] {
-  std::size_t n = 0;
-  view::for_each_catalog_provider([&n]<class>() { ++n; });
-  return n;
-}();
-constexpr std::size_t gate_waits = catalog_provider_count + 1;
+/// The gate's waits: each catalog provider's load and the key step.
+constexpr std::size_t gate_waits = io::CatalogProviders::size + 1;
 
 /// What a load left behind, in the log (Settings › Data sources shows it
 /// from load_report()).

@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstddef>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,8 +17,8 @@
 
 /// How far back each provider's data reach (docs/gui-design.md section
 /// 4.7): the Range field's calendar disables the days before, with the
-/// reason. One row per catalog provider, in network_table's order, so a new
-/// network is one more row (decision 105).
+/// reason. One row per network, looked up by its source: a new network adds
+/// one (docs/adding-a-network.md; the build fails without it).
 namespace mov::view {
 
 /// Everything the provider holds can be asked; nothing is disabled.
@@ -63,24 +62,25 @@ inline constexpr std::array history_table{
 
 namespace detail {
 
-[[nodiscard]] constexpr bool history_table_follows_network_table() noexcept {
-  return std::ranges::equal(history_table, network_table, {},
-                            &HistoryRow::source, &NetworkInfo::source);
+/// Every network has exactly one row, in any order.
+[[nodiscard]] constexpr bool history_table_covers_networks() noexcept {
+  return history_table.size() == every_network.size() and
+         std::ranges::all_of(every_network, [](Network n) {
+           return std::ranges::count(history_table, n.source(),
+                                     &HistoryRow::source) == 1;
+         });
 }
-static_assert(history_table_follows_network_table(),
-              "history_table has a row per network_table row, in its order");
+static_assert(history_table_covers_networks(),
+              "history_table has one row per network of network_table");
 
 }  // namespace detail
 
-/// The history limit of `source`; nullopt for a source that is no catalog
-/// provider (a project file).
-[[nodiscard]] constexpr std::optional<HistoryLimit> history_limit(
-    core::DataSource source) noexcept {
-  const auto index = network_index(source);
-  if (not index) {
-    return std::nullopt;
-  }
-  return history_table[*index].limit;
+/// The history limit of `network`.
+[[nodiscard]] constexpr const HistoryLimit& history_limit(
+    Network network) noexcept {
+  // Never the end: history_table_covers_networks.
+  return std::ranges::find(history_table, network.source(), &HistoryRow::source)
+      ->limit;
 }
 
 /// The first day a range may start on under `limit`, as of `today`;

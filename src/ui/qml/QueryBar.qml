@@ -5,7 +5,7 @@ import QtQuick
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Details bar (docs/gui-design.md §4.7; decisions 113 and 114), pinned
+// The Details bar (docs/gui-design.md §4.7; decisions 118 and 119), pinned
 // under the station's header: what is fetched and shown, in view before,
 // during and after the fetch, and kept when the fetch fails.
 // - Parameter: the station's products, series or columns, grouped and

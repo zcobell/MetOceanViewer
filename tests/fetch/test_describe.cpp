@@ -152,6 +152,8 @@ TEST_CASE("every fetch error has a description", "[fetch][describe]") {
       io::FormatError{.code = io::FormatErrc::unsupported_statistic,
                       .subject = "00008"},
       io::FormatError{.code = io::FormatErrc::time_not_midnight, .subject = ""},
+      io::FormatError{.code = io::FormatErrc::unknown_provider,
+                      .subject = "bom"},
       core::Cancelled{}};
   for (const auto& e : errors) {
     CHECK(not describe(e).empty());
@@ -241,6 +243,6 @@ TEST_CASE("every enumerator has its own phrase", "[fetch][describe]") {
   check_distinct(io::ParseErrc::bad_gzip);
   check_distinct(io::NcOp::free_string);
   check_distinct(io::WrapperFault::unrepresentable_path);
-  check_distinct(io::FormatErrc::time_not_midnight);
+  check_distinct(io::FormatErrc::unknown_provider);
   check_distinct(io::WarningCode::station_lists_disagree);
 }

@@ -3,7 +3,7 @@
 
 // The Details bar in the harness (src/ui/qml/QueryBar.qml, RangePopover.qml
 // and the units quick menu of DetailsPanel.qml; docs/gui-design.md §4.7,
-// decisions 113 to 115): the frame, the bar pinned under its header and the
+// decisions 118 to 120): the frame, the bar pinned under its header and the
 // panel, as the Shell holds them, over a real Query, SelectionFetch and
 // Details whose fetches a FakeTransport answers. Per station: a CO-OPS
 // station's Parameter, Datum and Range; a USGS site's Parameter waiting for
@@ -42,7 +42,6 @@
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
-#include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/catalogs.hpp"
 #include "mov/test/fake_zones.hpp"
@@ -140,17 +139,14 @@ struct Rig {
   mov::test::ManualTime time;
   mov::test::FakeZones zones{{"UTC", "America/Chicago"}, "UTC"};
   mov::test::providers::FakeNetwork fake;
-  mov::providers::CoopsProvider coops{*fake.network};
-  mov::providers::UsgsProvider usgs{*fake.network};
-  mov::providers::NdbcProvider ndbc{*fake.network};
+  mov::test::providers::DataProviderSet providers{*fake.network};
   mov::app::SettingsStore settings{in_utc()};
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
   mov::app::Query query{selection, layers, time, zones, settings};
-  mov::app::SelectionFetch fetch{selection, query,
-                                 mov::app::FetchProviders{coops, usgs, ndbc},
-                                 time, time};
+  mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
+                                 time};
   Details details{selection, query,
                   fetch,     {.catalogs = layers, .projects = projects},
                   time,      time};

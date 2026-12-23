@@ -120,7 +120,7 @@ class CatalogStartup : public QObject {
   UsgsKeyStep usgs_key_step_;
   UsgsKeySink on_usgs_key_;
   QFutureWatcher<void> key_step_;
-  std::array<std::optional<CatalogLoad>, view::network_table.size()> loads_;
+  view::PerNetwork<std::optional<CatalogLoad>> loads_;
   std::size_t gate_pending_ = 0;
   bool started_ = false;
   bool key_step_ended_ = false;
