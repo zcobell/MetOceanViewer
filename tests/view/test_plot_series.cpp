@@ -569,6 +569,7 @@ TEST_CASE("polyline_end agrees with a linear scan",
   }
   for (const std::size_t count : counts) {
     std::vector<Duration> gaps;
+    gaps.reserve(count);
     for (std::size_t k = 0; k < count; ++k) {
       gaps.emplace_back(gap_ms(rng));
     }
@@ -599,6 +600,7 @@ TEST_CASE("index() holds the values and agrees with a scan",
   std::uniform_int_distribution<int> small{-3, 3};
   std::uniform_int_distribution<int> percent{0, 99};
   std::vector<core::TimeSeries> cases;
+  cases.reserve(65);
   for (int trial = 0; trial < 60; ++trial) {
     cases.push_back(random_series(rng));
   }

@@ -196,7 +196,9 @@ namespace {
 core::TimeSeries one_minute_year(bool jittered) {
   using namespace std::chrono_literals;
   constexpr std::size_t n = 525'600;
-  std::mt19937_64 rng{2026};
+  // A fixed seed: every run measures the same series.
+  std::seed_seq seed{2026U, 12U, 22U};
+  std::mt19937_64 rng{seed};
   std::uniform_int_distribution<std::int64_t> jitter{0, 693};
   std::uniform_int_distribution<int> percent{0, 99};
   core::TimeAxis times;
