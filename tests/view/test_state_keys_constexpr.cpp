@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <string>
+#include <string_view>
 
 #include "mov/core/station.hpp"
 #include "mov/view/country.hpp"
@@ -20,6 +21,13 @@
 
 namespace view = mov::view;
 
+namespace {
+
+/// A row's folded path.
+constexpr std::string_view path = "united states noaa co-ops tide predictions";
+
+}  // namespace
+
 TEST_CASE("group keys: this version's, and any version's",
           "[view][network_tree]") {
   STATIC_REQUIRE(view::group_key(view::united_states) == "country:US");
@@ -29,7 +37,10 @@ TEST_CASE("group keys: this version's, and any version's",
   // Every key this version makes can be saved.
   STATIC_REQUIRE(std::ranges::all_of(
       view::network_table, [](const view::NetworkInfo& row) {
-        return view::is_group_key(view::group_key(row.country)) and
+        // A copy: with -fsanitize=undefined GCC 14 takes no address inside
+        // the table as constant.
+        const view::Country country = row.country;
+        return view::is_group_key(view::group_key(country)) and
                view::is_group_key(
                    view::network_group_key(mov::core::to_token(row.source)));
       }));
@@ -60,7 +71,6 @@ TEST_CASE("a station type's key", "[view][network_tree]") {
 }
 
 TEST_CASE("a filter's words match anywhere, in any order", "[view][filter]") {
-  constexpr const char* path = "united states noaa co-ops tide predictions";
   STATIC_REQUIRE(view::matches_words(path, "noaa tide"));
   STATIC_REQUIRE(view::matches_words(path, "tide  noaa "));
   STATIC_REQUIRE(view::matches_words(path, "predict"));

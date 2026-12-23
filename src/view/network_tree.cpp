@@ -302,7 +302,7 @@ TreeFilter NetworkTree::filter(std::string_view typed) const {
   return TreeFilter{std::string{text}, fold_(text)};
 }
 
-bool NetworkTree::matches(const Node& node, const TreeFilter& filter) const {
+bool NetworkTree::matches(const Node& node, const TreeFilter& filter) {
   return matches_words(node.folded_path, filter.folded_) and
          std::ranges::any_of(words_of(filter.folded_),
                              [&node](std::string_view word) {

@@ -665,8 +665,8 @@ TEST_CASE("The network tree's keys", "[ui][shell][tree]") {
       REQUIRE(node->actionInterface() != nullptr);
       return node->actionInterface();
     };
-    const QString toggle = QAccessibleActionInterface::toggleAction();
-    const QString press = QAccessibleActionInterface::pressAction();
+    const QString& toggle = QAccessibleActionInterface::toggleAction();
+    const QString& press = QAccessibleActionInterface::pressAction();
     CHECK(actions(0)->actionNames().contains(toggle));
     CHECK(actions(0)->actionNames().contains(press));
     actions(0)->doAction(toggle);

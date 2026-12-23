@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QString>
 #include <QVariant>
+#include <QtCore/QtGlobal>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -76,7 +77,7 @@ class NetworkTreeListModel : public QAbstractListModel {
 
  public:
   /// What a row is.
-  enum class RowKind : std::uint8_t { Country, Network, Type };
+  enum class RowKind : quint8 { Country, Network, Type };
   Q_ENUM(RowKind)
 
   enum Role : int {
@@ -212,7 +213,7 @@ class NetworkTreeListModel : public QAbstractListModel {
   /// data() for the roles up to DepthRole: what the row's node is.
   [[nodiscard]] QVariant node_data(const view::TreeRow& row, int role) const;
   /// data() for the other roles: the row's state now.
-  [[nodiscard]] QVariant row_data(const Row& row, int role) const;
+  [[nodiscard]] QVariant row_data(const Row& at, int role) const;
   /// MarksRole's value.
   [[nodiscard]] QList<int> marks(view::NodeIndex node) const;
 

@@ -25,6 +25,8 @@ namespace view = mov::view;
 using ST = core::StationType;
 using DS = core::DataSource;
 
+constexpr view::CountryCode canada = *view::CountryCode::make("CA");
+
 /// The provider's network.
 constexpr view::Network network(DS s) {
   return *std::ranges::find(view::every_network, s, &view::Network::source);
@@ -109,7 +111,6 @@ TEST_CASE(
     "networks are listed by country, then rank, whatever the table's order",
     "[view][network]") {
   using Table = std::array<view::NetworkInfo, 5>;
-  constexpr view::CountryCode canada = *view::CountryCode::make("CA");
   constexpr Table table{view::NetworkInfo{.source = DS::usgs,
                                           .label = "global",
                                           .country = view::International{},

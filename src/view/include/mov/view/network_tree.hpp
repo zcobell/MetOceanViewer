@@ -351,7 +351,7 @@ class NetworkTree {
   }
   /// Every node, in row order.
   [[nodiscard]] std::vector<NodeIndex> every_node() const;
-  [[nodiscard]] bool matches(const Node& node, const TreeFilter& filter) const;
+  [[nodiscard]] static bool matches(const Node& node, const TreeFilter& filter);
   /// Per node, for `filter`: whether it matches, and whether it belongs in
   /// the rows (it, an ancestor or a descendant matches; every node while
   /// the filter is empty).
