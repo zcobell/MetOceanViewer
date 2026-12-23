@@ -45,6 +45,7 @@
 #include "mov/view/display.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/saved_station.hpp"
+#include "mov/view/type_states.hpp"
 
 namespace mov::view {
 
@@ -354,19 +355,26 @@ struct SavedStationList {
   [[nodiscard]] std::string format(
       const std::vector<SavedStation>& stations) const;
 };
-/// `state/networkGroups`' codec (decision 113): the Data tab's groups the
-/// user opened or closed, separated by commas, each a group key after "+"
-/// (open) or "-" (closed): "+country:US,-network:ndbc". Reading drops an
-/// entry that is not a sign and a group key (is_group_key) and keeps the
-/// rest; a key given twice keeps its last state.
-struct GroupStateList {
-  [[nodiscard]] static LenientRead<GroupStates> read(std::string_view text);
+/// The codec of `state/networkGroups` (decision 113: the Data tab's groups
+/// the user opened or closed) and `state/networkTypes` (decision 122: the
+/// station types' switches): keys separated by commas, each after "+" (open,
+/// on) or "-" (closed, off): "+country:US,-network:ndbc". Reading drops an
+/// entry that is not a sign and an `is_key`, and those past max_state_keys
+/// different keys (state_key.hpp), and keeps the rest; a key given twice
+/// keeps its last state.
+struct StateList {
+  using States = std::map<std::string, bool, std::less<>>;
+
+  /// Whether a key can be this list's: is_group_key, is_type_key.
+  bool (*is_key)(std::string_view) noexcept;
+
+  [[nodiscard]] LenientRead<States> read(std::string_view text) const;
   /// read(text)'s states: never fails.
-  [[nodiscard]] static std::expected<GroupStates, ValueFault> parse(
-      std::string_view text) {
+  [[nodiscard]] std::expected<States, ValueFault> parse(
+      std::string_view text) const {
     return read(text).value;
   }
-  [[nodiscard]] static std::string format(const GroupStates& groups);
+  [[nodiscard]] static std::string format(const States& states);
 };
 
 /// The tile cache sizes Settings offers, in MiB, smallest first: each one
@@ -443,6 +451,10 @@ struct Remembered {
   /// `state/networkGroups`: the Data tab's groups (countries, networks) the
   /// user opened or closed (decision 113); the others have their default.
   GroupStates network_groups = {};
+  /// `state/networkTypes`: every station type's switch in the Data tab as
+  /// the user last had it (decision 122), written from the first run on;
+  /// empty before it. A type the map lacks has its default.
+  TypeStates network_types = {};
   /// `state/favorites`: the user's favorite stations, in the order they
   /// were added, at most favorites_cap (§4.8). Kept as the user left them,
   /// whether or not a catalog has them.

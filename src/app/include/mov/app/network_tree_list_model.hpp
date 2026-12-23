@@ -6,6 +6,7 @@
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QHash>
+#include <QList>
 #include <QModelIndex>
 #include <QObject>
 #include <QString>
@@ -14,7 +15,6 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
-#include <string>
 #include <vector>
 
 #include "mov/view/group_states.hpp"
@@ -25,10 +25,10 @@ namespace mov::app {
 /// Stations in view, as the Data tab counts them; nullopt while not known
 /// (no layer installed, or no view settled yet).
 struct TreeCounts {
-  /// By type number (view::NetworkList): the type's stations in view,
+  /// By view::TypeNumber: the type's stations in view,
   /// shown or not.
   std::vector<std::optional<std::uint32_t>> by_type;
-  /// By the network's place in the NetworkList: the stations it draws,
+  /// By view::NetworkPlace: the stations it draws,
   /// each once.
   std::vector<std::optional<std::uint32_t>> by_network;
   friend bool operator==(const TreeCounts&, const TreeCounts&) = default;
@@ -65,6 +65,8 @@ class NetworkTreeListModel : public QAbstractListModel {
   /// that nothing does; empty with no filter.
   Q_PROPERTY(
       QString filterCaption READ filterCaption NOTIFY filterChanged FINAL)
+  /// A filter is typed: one with a word in it, not only spaces.
+  Q_PROPERTY(bool filtering READ filtering NOTIFY filterChanged FINAL)
   /// A filter is typed and nothing matches it.
   Q_PROPERTY(bool nothingMatches READ nothingMatches NOTIFY filterChanged FINAL)
   /// How many networks the tree holds ("3 networks" by the heading).
@@ -73,8 +75,12 @@ class NetworkTreeListModel : public QAbstractListModel {
   Q_PROPERTY(bool countryLevel READ countryLevel CONSTANT FINAL)
 
  public:
+  /// What a row is.
+  enum class RowKind : std::uint8_t { Country, Network, Type };
+  Q_ENUM(RowKind)
+
   enum Role : int {
-    /// "country", "network" or "type".
+    /// The row's RowKind.
     KindRole = Qt::UserRole + 1,
     /// The network's provider token: its color and glyph
     /// (Tokens.sourceStyles); empty on a country row.
@@ -105,13 +111,10 @@ class NetworkTreeListModel : public QAbstractListModel {
     InViewRole,
     /// Whether InViewRole is known.
     CountKnownRole,
-    /// The filter matches the row's own name.
-    MatchesRole,
-    /// Where the typed filter is in the name (case ignored), in UTF-16
-    /// units, for its mark; MatchLengthRole is 0 when the name matched
-    /// only after folding (an accent) or not at all.
-    MatchStartRole,
-    MatchLengthRole,
+    /// Where the filter's words are in the name (NetworkTree::marks), as
+    /// start, length, start, length... in UTF-16 units: a QList<int>, empty
+    /// for none.
+    MarksRole,
   };
 
   /// What the user's switch asks: the shown types after the flip.
@@ -120,11 +123,9 @@ class NetworkTreeListModel : public QAbstractListModel {
   using EditGroups = std::function<void(view::GroupStates)>;
 
   /// `tree` with `shown` and no counts; the groups at their defaults until
-  /// set_saved_groups. `fold` folds the filter as the tree folded its
-  /// names (NetworkTree::Fold).
+  /// set_saved_groups.
   NetworkTreeListModel(view::NetworkTree tree, view::ShownTypes shown,
-                       view::NetworkTree::Fold fold, EditShown on_edit,
-                       QObject* parent = nullptr);
+                       EditShown on_edit, QObject* parent = nullptr);
   NetworkTreeListModel(const NetworkTreeListModel&) = delete;
   NetworkTreeListModel& operator=(const NetworkTreeListModel&) = delete;
   NetworkTreeListModel(NetworkTreeListModel&&) = delete;
@@ -146,11 +147,14 @@ class NetworkTreeListModel : public QAbstractListModel {
   }
 
   [[nodiscard]] QString filter() const { return filter_; }
-  /// Filters by `text`, trimmed and folded. Typing opens the matches'
+  /// Filters by `text` (NetworkTree::filter). Typing opens the matches'
   /// groups over the user's (the open state from before is kept); an empty
   /// text brings that open state back.
   void setFilter(const QString& text);
   [[nodiscard]] QString filterCaption() const;
+  [[nodiscard]] bool filtering() const noexcept {
+    return not tree_filter_.empty();
+  }
   [[nodiscard]] bool nothingMatches() const;
   [[nodiscard]] int networkCount() const;
   [[nodiscard]] bool countryLevel() const noexcept {
@@ -167,6 +171,12 @@ class NetworkTreeListModel : public QAbstractListModel {
   Q_INVOKABLE void expandSiblings(int row);
   /// Closes every group (Collapse all).
   Q_INVOKABLE void collapseAll();
+  /// The row of `row`'s parent, or -1 for a row of the top level: where ←
+  /// goes.
+  [[nodiscard]] Q_INVOKABLE int parentRow(int row) const;
+  /// The first row the filter matches, or -1 for none: where ↓ goes from
+  /// the filter field.
+  [[nodiscard]] Q_INVOKABLE int firstMatch() const;
 
   // No default arguments on overrides: a call through the model's own
   // type names them; one through QAbstractItemModel gets Qt's.
@@ -179,6 +189,14 @@ class NetworkTreeListModel : public QAbstractListModel {
   void filterChanged();
 
  private:
+  /// A row, with its count in view beside it.
+  struct Row {
+    view::TreeRow row;
+    std::optional<std::uint32_t> count;
+  };
+
+  /// The rows for the state now.
+  [[nodiscard]] std::vector<Row> rows_now() const;
   /// The groups the rows follow: the filter's working copy while one is
   /// typed, else the user's.
   [[nodiscard]] const view::GroupStates& groups() const noexcept;
@@ -186,32 +204,28 @@ class NetworkTreeListModel : public QAbstractListModel {
   /// typed, else the user's, which go to the editor.
   void set_groups(view::GroupStates groups);
   /// The node at `row`, or nullopt for an index that is not a row.
-  [[nodiscard]] std::optional<std::size_t> node_at(int row) const;
-  [[nodiscard]] std::optional<std::uint32_t> in_view(std::size_t node) const;
+  [[nodiscard]] std::optional<view::NodeIndex> node_at(int row) const;
+  [[nodiscard]] std::optional<std::uint32_t> in_view(
+      view::NodeIndex node) const;
   /// Recomputes the rows: removes, inserts and updates.
   void rebuild();
   /// data() for the roles up to DepthRole: what the row's node is.
   [[nodiscard]] QVariant node_data(const view::TreeRow& row, int role) const;
   /// data() for the other roles: the row's state now.
-  [[nodiscard]] QVariant row_data(std::size_t at, int role) const;
-  /// Where the typed filter is in the row's name, case ignored; -1 when
-  /// the row does not match or the name does not hold the text as typed
-  /// (a folded match, "hydrometrie" in "Hydrométrie").
-  [[nodiscard]] qsizetype match_start(const view::TreeRow& row) const;
+  [[nodiscard]] QVariant row_data(const Row& row, int role) const;
+  /// MarksRole's value.
+  [[nodiscard]] QList<int> marks(view::NodeIndex node) const;
 
   view::NetworkTree tree_;
-  view::NetworkTree::Fold fold_;
   view::ShownTypes shown_;
   TreeCounts counts_;
   view::GroupStates saved_;
   /// While a filter is typed: the groups the rows follow.
   std::optional<view::GroupStates> working_;
   QString filter_;
-  /// filter_, trimmed and folded.
-  std::string folded_;
-  std::vector<view::TreeRow> rows_;
-  /// Each row's count in view, beside rows_.
-  std::vector<std::optional<std::uint32_t>> row_counts_;
+  /// filter_, as the tree matches it.
+  view::TreeFilter tree_filter_;
+  std::vector<Row> rows_;
   EditShown on_edit_;
   EditGroups on_groups_;
 };

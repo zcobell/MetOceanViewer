@@ -80,69 +80,70 @@ view::NetworkList world() {
        .name = "NOAA CO-OPS",
        .country = view::united_states,
        .display_rank = 0,
-       .types = {TreeType{.token = "water_level", .label = "Water level"},
-                 TreeType{.token = "met", .label = "Meteorological"},
-                 TreeType{.token = "air_gap", .label = "Air gap"},
-                 TreeType{.token = "predictions",
+       .types = {TreeType{.token = "noaa_coops.water_level",
+                          .label = "Water level"},
+                 TreeType{.token = "noaa_coops.met", .label = "Meteorological"},
+                 TreeType{.token = "noaa_coops.air_gap", .label = "Air gap"},
+                 TreeType{.token = "noaa_coops.predictions",
                           .label = "Tide predictions"}}},
       {.token = "usgs",
        .name = "USGS",
        .country = view::united_states,
        .display_rank = 1,
-       .types = one("stream", "Stream gauges")},
+       .types = one("usgs.stream", "Stream gauges")},
       {.token = "ndbc",
        .name = "NDBC",
        .country = view::united_states,
        .display_rank = 2,
-       .types = {TreeType{.token = "buoy", .label = "Buoys"},
-                 TreeType{.token = "fixed", .label = "Fixed stations"}}},
+       .types = {TreeType{.token = "ndbc.buoy", .label = "Buoys"},
+                 TreeType{.token = "ndbc.fixed", .label = "Fixed stations"}}},
       {.token = "nwps",
        .name = "NOAA NWPS",
        .country = view::united_states,
        .display_rank = 3,
-       .types = one("nwps_gauge", "River gauges")},
+       .types = one("nwps.gauge", "River gauges")},
       {.token = "bom",
        .name = "BoM Water Data Online",
        .country = code("AU"),
        .display_rank = 0,
-       .types = one("bom_gauge", "Water level")},
+       .types = one("bom.gauge", "Water level")},
       {.token = "eccc",
        .name = "ECCC Hydrometric",
        .country = code("CA"),
        .display_rank = 0,
-       .types = one("eccc_gauge", "Water level")},
+       .types = one("eccc.gauge", "Water level")},
       {.token = "chs",
        .name = "CHS IWLS",
        .country = code("CA"),
        .display_rank = 1,
-       .types = {TreeType{.token = "chs_gauge", .label = "Tide gauges"},
-                 TreeType{.token = "chs_predictions",
+       .types = {TreeType{.token = "chs.gauge", .label = "Tide gauges"},
+                 TreeType{.token = "chs.predictions",
                           .label = "Tide predictions"}}},
       {.token = "hubeau",
        .name = "Hub'Eau Hydrométrie",
        .country = code("FR"),
        .display_rank = 0,
-       .types = one("hubeau_gauge", "River gauges")},
+       .types = one("hubeau.gauge", "River gauges")},
       {.token = "shom",
        .name = "SHOM REFMAR",
        .country = code("FR"),
        .display_rank = 1,
-       .types = one("shom_gauge", "Tide gauges")},
+       .types = one("shom.gauge", "Tide gauges")},
       {.token = "pegelonline",
        .name = "PEGELONLINE",
        .country = code("DE"),
        .display_rank = 0,
-       .types = one("pegel_gauge", "Tide gauges")},
+       .types = one("pegelonline.gauge", "Tide gauges")},
       {.token = "uhslc",
        .name = "UHSLC",
        .country = view::International{},
        .display_rank = 0,
-       .types = one("uhslc_gauge", "Tide gauges")},
+       .types = one("uhslc.gauge", "Tide gauges")},
       {.token = "ioc",
        .name = "IOC SLSMF",
        .country = view::International{},
        .display_rank = 1,
-       .types = one("ioc_gauge", "Tide gauges")},
+       .types = one("ioc.gauge", "Tide gauges")},
   };
 }
 
@@ -171,6 +172,18 @@ Rectangle {
 }
 )";
 
+/// The row labelled `label`, the first.
+int row_labelled(const NetworkTreeListModel& rows, const char* label) {
+  for (int i = 0; i < rows.rowCount(QModelIndex{}); ++i) {
+    if (rows.data(rows.index(i), NetworkTreeListModel::LabelRole) ==
+        QString::fromUtf8(label)) {
+      return i;
+    }
+  }
+  FAIL("no row " << label);
+  return -1;
+}
+
 /// A tree model whose owner applies each switch at once, as StationLayers
 /// does, with counts for the United States.
 struct TreeRig {
@@ -183,21 +196,13 @@ struct TreeRig {
                    std::vector<std::optional<std::uint32_t>>(tree.type_count()),
                .by_network = std::vector<std::optional<std::uint32_t>>(
                    tree.networks().size())},
-        model{tree, shown, fold, [this](view::ShownTypes next) {
+        model{tree, shown, [this](view::ShownTypes next) {
                 shown = std::move(next);
                 model.update(shown, counts);
               }} {}
 
-  /// The row labelled `label`, the first.
   [[nodiscard]] int row(const char* label) const {
-    for (int i = 0; i < model.rowCount(QModelIndex{}); ++i) {
-      if (model.data(model.index(i), NetworkTreeListModel::LabelRole) ==
-          QString::fromUtf8(label)) {
-        return i;
-      }
-    }
-    FAIL("no row " << label);
-    return -1;
+    return row_labelled(model, label);
   }
 
   view::NetworkTree tree;
@@ -290,14 +295,14 @@ TEST_CASE("The country tree's rows", "[ui][tree]") {
     QQuickItem* const eye = item_in(*row_item(harness, canada), "eye");
     harness.click(*eye);
     // ECCC's water level, CHS's gauges and predictions.
-    CHECK(rig.shown.contains(9));
-    CHECK(rig.shown.contains(10));
-    CHECK(rig.shown.contains(11));
+    CHECK(rig.shown.contains(view::TypeNumber{9}));
+    CHECK(rig.shown.contains(view::TypeNumber{10}));
+    CHECK(rig.shown.contains(view::TypeNumber{11}));
     CHECK(row_name(harness, canada) ==
           QString::fromUtf8("Canada, shown, 2 networks · 2 on, collapsed"));
     CHECK(eye->property("checked").toBool());
     harness.click(*eye);
-    CHECK_FALSE(rig.shown.contains(9));
+    CHECK_FALSE(rig.shown.contains(view::TypeNumber{9}));
   }
 
   SECTION("a type off: its country's eye shows 'some'") {
@@ -318,14 +323,15 @@ TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
     require_loaded(harness.load_source(
         panel_in_window,
         {{QStringLiteral("networks"),
-          QVariant::fromValue(static_cast<QObject*>(layers.rows()))},
+          QVariant::fromValue(static_cast<QObject*>(layers.network_tree()))},
          {QStringLiteral("projectLayers"),
           QVariant::fromValue(static_cast<QObject*>(&projects))}}));
     REQUIRE(harness.show());
-    NetworkTreeListModel& rows = *layers.rows();
-    rows.setShown(9, false);     // Fixed stations
-    rows.setExpanded(7, false);  // NDBC
-    CHECK(row_item(harness, 7)->property("caption").toString() ==
+    NetworkTreeListModel& rows = *layers.network_tree();
+    const int ndbc = row_labelled(rows, "NDBC");
+    rows.setShown(row_labelled(rows, "Fixed stations"), false);
+    rows.setExpanded(ndbc, false);
+    CHECK(row_item(harness, ndbc)->property("caption").toString() ==
           QStringLiteral("Fixed stations off"));
     save(harness, "network-tree-us.png");
   }
@@ -362,4 +368,27 @@ TEST_CASE("Screenshots of the network tree", "[ui][tree][screenshot]") {
     REQUIRE(item_named(harness, "networkTree")->hasActiveFocus());
     save(harness, "network-tree-filter-dark.png");
   }
+}
+
+TEST_CASE("A long name's mark stays inside its label", "[ui][tree]") {
+  TreeRig rig{
+      {{.token = "ndbc",
+        .name = "A network whose name is far too long for the side panel, "
+                "tide by tide",
+        .country = view::united_states,
+        .display_rank = 0,
+        .types = {view::TreeType{.token = "ndbc.gauge", .label = "Gauges"}}}},
+      view::united_states};
+  QuickHarness harness;
+  load_panel(harness, rig);
+  const auto mark = [&harness](const char* name) -> QQuickItem& {
+    return *item_in(*row_item(harness, 0), name);
+  };
+  // "network" is in sight, "tide" in the part the label elides.
+  rig.model.setFilter(QStringLiteral("tide network"));
+  REQUIRE(mark("matchMark1").parentItem() != nullptr);
+  CHECK(mark("matchMark0").isVisible());
+  CHECK_FALSE(mark("matchMark1").isVisible());
+  CHECK(mark("matchMark0").x() + mark("matchMark0").width() <=
+        mark("matchMark0").parentItem()->width());
 }

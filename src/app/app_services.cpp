@@ -13,6 +13,7 @@
 #include <tuple>
 #include <utility>
 
+#include "mov/app/locale_country.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
@@ -62,6 +63,7 @@ AppServicesOptions AppServicesOptions::for_user() {
                        "map",
       .transport = make_qnam_transport,
       .secrets = SecretStoreOptions::for_user(),
+      .home_country = system_country(),
   };
   // An empty location (Qt could not name it) gives a relative path.
   for (const std::filesystem::path& path :
@@ -95,6 +97,7 @@ AppServices::AppServices(AppServicesOptions& options, SettingsRead read)
                        settings_report_.clean() ? std::optional{read.settings}
                                                 : std::nullopt},
       map_cache_dir_{std::move(options.map_cache_dir)},
+      home_country_{options.home_country},
       secrets_{std::move(options.secrets)},
       network_{providers::NetworkOptions{.clock_start = clock_.now()},
                make_transport(options)},

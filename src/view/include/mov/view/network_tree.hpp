@@ -3,8 +3,11 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <span>
@@ -25,6 +28,25 @@
 /// Pure: NetworkTree holds the tree's shape, and its rows() are the rows
 /// the list shows for the shown types, the open groups and the filter.
 namespace mov::view {
+
+/// A node of a NetworkTree: 0 to size() - 1, in row order.
+enum class NodeIndex : std::size_t {};
+/// A type's place in the numbering NetworkList describes.
+enum class TypeNumber : std::size_t {};
+/// A network's place in a NetworkList.
+enum class NetworkPlace : std::size_t {};
+
+/// The index itself, for the array it indexes.
+template <class I>
+  requires std::same_as<I, NodeIndex> or std::same_as<I, TypeNumber> or
+           std::same_as<I, NetworkPlace>
+[[nodiscard]] constexpr std::size_t to_index(I i) noexcept {
+  return static_cast<std::size_t>(i);
+}
+
+/// How much of a row's types are shown: its eye or switch reads on for
+/// `all`, off for `none`, and shows a mixed state for `some`.
+enum class Coverage : std::uint8_t { none, some, all };
 
 /// A type row: one of a network's station types.
 struct TreeType {
@@ -47,10 +69,12 @@ struct TreeNetwork {
 };
 
 /// The tree's networks. A network's place in the list is its identity (the
-/// catalog's: network_of<P>), never shown: the tree orders the rows itself
-/// (NetworkTree). The types are numbered across the list, in its order
-/// (network 0's types first): ShownTypes and the counts are indexed by that
-/// number, a "type number".
+/// catalog's: network_of<P>), a NetworkPlace, never shown: the tree orders the
+/// rows itself (NetworkTree). The types are numbered across the list, in its
+/// order (network 0's types first): ShownTypes and the counts are indexed by
+/// that number, a TypeNumber. The app has one list, catalog_networks(); a tree
+/// takes any so that its tests can use one with several countries, which
+/// v5.0's catalog has not.
 using NetworkList = std::vector<TreeNetwork>;
 
 /// The catalog providers (network_table) with their types in core's type
@@ -70,6 +94,12 @@ inline constexpr auto catalog_tree_types = [] {
   }
   return types;
 }();
+static_assert(std::ranges::all_of(core::every_station_type,
+                                  [](core::StationType t) {
+                                    return std::ranges::count(
+                                               catalog_tree_types, t) == 1;
+                                  }),
+              "each station type is a row of one network");
 
 /// Which types a tree shows: one flag per type number.
 class ShownTypes {
@@ -79,12 +109,12 @@ class ShownTypes {
   explicit ShownTypes(std::vector<bool> on) : on_{std::move(on)} {}
 
   /// Whether type number `type` is shown; false past the end.
-  [[nodiscard]] bool contains(std::size_t type) const noexcept {
-    return type < on_.size() and on_[type];
+  [[nodiscard]] bool contains(TypeNumber type) const noexcept {
+    return to_index(type) < on_.size() and on_[to_index(type)];
   }
   /// These with `types` shown, or hidden. A number past the end extends
   /// the flags.
-  [[nodiscard]] ShownTypes with(std::span<const std::size_t> types,
+  [[nodiscard]] ShownTypes with(std::span<const TypeNumber> types,
                                 bool on) const;
 
   friend bool operator==(const ShownTypes&, const ShownTypes&) = default;
@@ -103,15 +133,15 @@ struct CountryNode {
   Country country;
   friend bool operator==(const CountryNode&, const CountryNode&) = default;
 };
-/// A network's row: its place in the NetworkList.
+/// A network's row.
 struct NetworkNode {
-  std::size_t network;
+  NetworkPlace network;
   friend bool operator==(NetworkNode, NetworkNode) = default;
 };
-/// A type's row: its network's place and its type number.
+/// A type's row.
 struct TypeNode {
-  std::size_t network;
-  std::size_t type;
+  NetworkPlace network;
+  TypeNumber type;
   friend bool operator==(TypeNode, TypeNode) = default;
 };
 /// One row of the tree. Countries and networks are groups, which open and
@@ -123,7 +153,7 @@ struct TreeRow {
   /// The row's place in NetworkTree::size()'s order of every node: fixed
   /// for a tree, so the rows of one tree are always in increasing order of
   /// it, whatever is open or filtered.
-  std::size_t node;
+  NodeIndex node;
   /// 0 for the top level: countries, or networks without a country level.
   std::size_t depth;
   /// A group, with an open state.
@@ -134,9 +164,36 @@ struct TreeRow {
   Coverage coverage;
   /// What the row says under its name, or empty (caption_of).
   std::string caption;
-  /// The filter matches the row's own name.
+  /// The filter matches the row (NetworkTree::rows).
   bool matches;
   friend bool operator==(const TreeRow&, const TreeRow&) = default;
+};
+
+/// A part of a name, in bytes of its UTF-8, on character boundaries.
+struct NameRange {
+  std::size_t start;
+  std::size_t length;
+  friend bool operator==(NameRange, NameRange) = default;
+};
+
+/// What the user typed to filter a tree, ready to match its names:
+/// NetworkTree::filter makes one, folded as the tree's names are. Empty by
+/// default, and for a text of spaces only.
+class TreeFilter {
+ public:
+  TreeFilter() = default;
+
+  [[nodiscard]] bool empty() const noexcept { return folded_.empty(); }
+  /// The text as typed, without the spaces around it.
+  [[nodiscard]] const std::string& typed() const noexcept { return typed_; }
+
+ private:
+  friend class NetworkTree;
+  TreeFilter(std::string typed, std::string folded);
+
+  std::string typed_;
+  /// Words separated by spaces (matches_words); empty when there is none.
+  std::string folded_;
 };
 
 /// What a filter matched, by kind of row.
@@ -159,15 +216,18 @@ struct FilterSummary {
 /// by display_rank (then by their place in the list). It never changes
 /// while the app runs.
 ///
-/// Names match a filter after the caller's fold, the one search uses
-/// (app::fold_for_search): the filter given to rows() must be folded alike.
+/// A filter is words, each of which must be somewhere on a row's path (its
+/// country, network and type), in any order (matches_words): "noaa tide"
+/// finds CO-OPS' tide predictions. Names and filters are compared after the
+/// tree's fold, the one search uses (app::fold_for_search).
 class NetworkTree {
  public:
-  /// Folds a name as the filter is folded.
+  /// Folds a name or a filter for comparison: case, accents. The fold of a
+  /// text's beginning is the beginning of its fold (else marks() marks
+  /// nothing).
   using Fold = std::function<std::string(std::string_view)>;
 
-  NetworkTree(NetworkList networks, std::optional<CountryCode> home,
-              const Fold& fold);
+  NetworkTree(NetworkList networks, std::optional<CountryCode> home, Fold fold);
 
   [[nodiscard]] const NetworkList& networks() const noexcept {
     return networks_;
@@ -179,48 +239,54 @@ class NetworkTree {
     return country_level_;
   }
 
-  /// The number of nodes; nodes are numbered 0 to size() - 1 in row order.
+  /// The number of nodes.
   [[nodiscard]] std::size_t size() const noexcept { return nodes_.size(); }
-  [[nodiscard]] const TreeNode& node(std::size_t node) const {
-    return nodes_.at(node).node;
+  [[nodiscard]] const TreeNode& node(NodeIndex node) const {
+    return at(node).node;
   }
   /// The node's name: its country's, network's or type's.
-  [[nodiscard]] const std::string& name(std::size_t node) const {
-    return nodes_.at(node).name;
+  [[nodiscard]] const std::string& name(NodeIndex node) const {
+    return at(node).name;
   }
-  [[nodiscard]] std::size_t depth(std::size_t node) const {
-    return nodes_.at(node).depth;
+  [[nodiscard]] std::size_t depth(NodeIndex node) const {
+    return at(node).depth;
   }
-  [[nodiscard]] std::optional<std::size_t> parent(std::size_t node) const {
-    return nodes_.at(node).parent;
+  [[nodiscard]] std::optional<NodeIndex> parent(NodeIndex node) const {
+    return at(node).parent;
   }
   /// A type node's type.
   [[nodiscard]] const TreeType& type_of(const TypeNode& type) const {
-    return networks_.at(type.network)
-        .types.at(type.type - first_type_.at(type.network));
+    return network(type.network)
+        .types.at(to_index(type.type) - first_type_.at(to_index(type.network)));
+  }
+  [[nodiscard]] const TreeNetwork& network(NetworkPlace place) const {
+    return networks_.at(to_index(place));
   }
   /// The node's children, in row order.
-  [[nodiscard]] std::vector<std::size_t> children(std::size_t node) const;
+  [[nodiscard]] std::vector<NodeIndex> children(NodeIndex node) const;
   /// The type numbers under the node (its own, for a type): what its eye
   /// or switch shows and hides.
-  [[nodiscard]] std::span<const std::size_t> types_under(
-      std::size_t node) const {
-    return nodes_.at(node).types;
+  [[nodiscard]] std::span<const TypeNumber> types_under(NodeIndex node) const {
+    return at(node).types;
   }
   /// The group key of a country's or network's node (group_states.hpp);
   /// nullopt for a type's.
-  [[nodiscard]] std::optional<std::string> group_key(std::size_t node) const;
+  [[nodiscard]] std::optional<std::string> group_key(NodeIndex node) const;
   /// Whether a group is open until the user says otherwise: a network is;
   /// a country is when it is the home country (decision 113).
-  [[nodiscard]] bool default_open(std::size_t node) const;
+  [[nodiscard]] bool default_open(NodeIndex node) const;
   /// Whether a group is open: `groups`' state for it, else its default.
   /// False for a type.
-  [[nodiscard]] bool is_open(std::size_t node, const GroupStates& groups) const;
+  [[nodiscard]] bool is_open(NodeIndex node, const GroupStates& groups) const;
+
+  /// `typed` as a filter of this tree.
+  [[nodiscard]] TreeFilter filter(std::string_view typed) const;
 
   /// The rows the list shows, in node order.
   ///
-  /// With no filter: each node whose ancestors are all open. With a folded
-  /// filter: only the nodes whose own name contains it (they "match"),
+  /// With no filter: each node whose ancestors are all open. With one: only
+  /// the nodes that match (every word is on the node's path, and at least
+  /// one in its own name, so a network's types do not all match with it),
   /// their ancestors, and their descendants, each again only when its
   /// ancestors are open; opened_for gives the groups that opens. A
   /// collapsed row never hides something switched off without a word:
@@ -228,40 +294,43 @@ class NetworkTree {
   /// network_tree.cpp's caption_of).
   [[nodiscard]] std::vector<TreeRow> rows(const ShownTypes& shown,
                                           const GroupStates& groups,
-                                          std::string_view filter) const;
+                                          const TreeFilter& filter) const;
+  /// Where the filter's words are in the node's name, the first place of
+  /// each, in order and not overlapping: what the row marks.
+  [[nodiscard]] std::vector<NameRange> marks(NodeIndex node,
+                                             const TreeFilter& filter) const;
 
   /// `groups` with the ancestors of every node `filter` matches open: what
   /// the list shows while the filter is typed. The groups the user had
   /// open stay so.
-  [[nodiscard]] GroupStates opened_for(std::string_view filter,
+  [[nodiscard]] GroupStates opened_for(const TreeFilter& filter,
                                        GroupStates groups) const;
   /// `groups` with every group closed (Collapse all).
   [[nodiscard]] GroupStates all_closed(GroupStates groups) const;
   /// `groups` with `node` and every group beside it (the same parent)
   /// open; a type's node opens nothing.
-  [[nodiscard]] GroupStates siblings_opened(std::size_t node,
+  [[nodiscard]] GroupStates siblings_opened(NodeIndex node,
                                             GroupStates groups) const;
   /// `groups` with the group `node` open or closed; a type's node changes
   /// nothing.
-  [[nodiscard]] GroupStates with_open(std::size_t node, bool open,
+  [[nodiscard]] GroupStates with_open(NodeIndex node, bool open,
                                       GroupStates groups) const;
 
-  /// What a folded filter matches; all zero for an empty one.
-  [[nodiscard]] FilterSummary summary(std::string_view filter) const;
+  /// What `filter` matches; all zero for an empty one.
+  [[nodiscard]] FilterSummary summary(const TreeFilter& filter) const;
   /// The line under the filter field: "8 types match in 7 networks", or
-  /// "No network or type matches “xyz”" with `typed` as the user typed
-  /// it. Empty for an empty filter.
-  [[nodiscard]] std::string filter_caption(std::string_view filter,
-                                           std::string_view typed) const;
+  /// "No network or type matches “xyz”" with the text as typed. Empty for
+  /// an empty filter.
+  [[nodiscard]] std::string filter_caption(const TreeFilter& filter) const;
 
-  /// The shown types a session starts with: `defaults`, but with a country
-  /// level, only the home country's networks' (decision 113: the locale's
-  /// country's networks are on). With no network in the home country, or
-  /// no home, `defaults`.
+  /// The shown types a first run starts with (decision 122): `defaults`, but
+  /// with a country level, only the home country's networks' (decision 113: the
+  /// locale's country's networks are on). With no network in the home country,
+  /// or no home, `defaults`.
   [[nodiscard]] ShownTypes start_shown(const ShownTypes& defaults) const;
   /// `shown` after the user flips the eye or switch of `node` to `on`:
   /// every type under it on, or off.
-  [[nodiscard]] ShownTypes with_node(const ShownTypes& shown, std::size_t node,
+  [[nodiscard]] ShownTypes with_node(const ShownTypes& shown, NodeIndex node,
                                      bool on) const;
 
  private:
@@ -269,28 +338,36 @@ class NetworkTree {
     TreeNode node;
     std::string name;
     std::string folded;
+    /// The folded names from the top level down to this one's, separated
+    /// by spaces.
+    std::string folded_path;
     std::size_t depth;
-    std::optional<std::size_t> parent;
-    std::vector<std::size_t> types;
+    std::optional<NodeIndex> parent;
+    std::vector<TypeNumber> types;
   };
 
-  [[nodiscard]] bool matches(std::size_t node, std::string_view filter) const;
+  [[nodiscard]] const Node& at(NodeIndex node) const {
+    return nodes_.at(to_index(node));
+  }
+  /// Every node, in row order.
+  [[nodiscard]] std::vector<NodeIndex> every_node() const;
+  [[nodiscard]] bool matches(const Node& node, const TreeFilter& filter) const;
   /// Per node, for `filter`: whether it matches, and whether it belongs in
   /// the rows (it, an ancestor or a descendant matches; every node while
   /// the filter is empty).
-  struct FilterMarks {
+  struct Relevance {
     std::vector<bool> match;
     std::vector<bool> relevant;
   };
-  [[nodiscard]] FilterMarks marks_for(std::string_view filter) const;
-  [[nodiscard]] Coverage coverage_of(std::size_t node,
+  [[nodiscard]] Relevance relevance_for(const TreeFilter& filter) const;
+  [[nodiscard]] Coverage coverage_of(NodeIndex node,
                                      const ShownTypes& shown) const;
-  [[nodiscard]] std::string caption_of(std::size_t node,
-                                       const ShownTypes& shown,
+  [[nodiscard]] std::string caption_of(NodeIndex node, const ShownTypes& shown,
                                        bool expanded) const;
 
   NetworkList networks_;
   std::optional<CountryCode> home_;
+  Fold fold_;
   /// Each network's first type number.
   std::vector<std::size_t> first_type_;
   std::size_t types_ = 0;

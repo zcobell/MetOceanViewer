@@ -15,7 +15,6 @@ mov_add_module(
         add_data.cpp
         coops_choice.cpp
         display.cpp
-        group_states.cpp
         in_view.cpp
         map_description.cpp
         network_tree.cpp
@@ -29,6 +28,7 @@ mov_add_module(
         series_display.cpp
         settings.cpp
         station_payload.cpp
+        type_states.cpp
         usgs_series_menu.cpp
         view_scale.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,8 +27,11 @@ namespace {
 namespace core = mov::core;
 namespace view = mov::view;
 using view::Coverage;
+using view::NetworkPlace;
 using view::NetworkTree;
+using view::NodeIndex;
 using view::ShownTypes;
+using view::TypeNumber;
 
 /// ASCII lower case: the fold, for these names.
 std::string lower(std::string_view text) {
@@ -52,44 +56,46 @@ view::NetworkList world() {
        .name = "NOAA CO-OPS",
        .country = view::united_states,
        .display_rank = 0,
-       .types = {TreeType{.token = "water_level", .label = "Water level"},
-                 TreeType{.token = "met", .label = "Meteorological"},
-                 TreeType{.token = "air_gap", .label = "Air gap"},
-                 TreeType{.token = "predictions",
+       .types = {TreeType{.token = "noaa_coops.water_level",
+                          .label = "Water level"},
+                 TreeType{.token = "noaa_coops.met", .label = "Meteorological"},
+                 TreeType{.token = "noaa_coops.air_gap", .label = "Air gap"},
+                 TreeType{.token = "noaa_coops.predictions",
                           .label = "Tide predictions"}}},
       {.token = "usgs",
        .name = "USGS",
        .country = view::united_states,
        .display_rank = 1,
-       .types = {TreeType{.token = "stream", .label = "Stream gauges"}}},
+       .types = {TreeType{.token = "usgs.stream", .label = "Stream gauges"}}},
       {.token = "chs",
        .name = "CHS IWLS",
        .country = code("CA"),
        .display_rank = 1,
-       .types = {TreeType{.token = "chs_gauge", .label = "Tide gauges"},
-                 TreeType{.token = "chs_predictions",
+       .types = {TreeType{.token = "chs.gauge", .label = "Tide gauges"},
+                 TreeType{.token = "chs.predictions",
                           .label = "Tide predictions"}}},
       {.token = "pegelonline",
        .name = "PEGELONLINE",
        .country = code("DE"),
        .display_rank = 0,
-       .types = {TreeType{.token = "pegel_gauge", .label = "Tide gauges"}}},
+       .types = {TreeType{.token = "pegelonline.gauge",
+                          .label = "Tide gauges"}}},
       {.token = "eccc",
        .name = "ECCC Hydrometric",
        .country = code("CA"),
        .display_rank = 0,
-       .types = {TreeType{.token = "eccc_level", .label = "Water level"}}},
+       .types = {TreeType{.token = "eccc.level", .label = "Water level"}}},
       {.token = "uhslc",
        .name = "UHSLC",
        .country = view::International{},
        .display_rank = 0,
-       .types = {TreeType{.token = "uhslc_gauge", .label = "Tide gauges"}}},
+       .types = {TreeType{.token = "uhslc.gauge", .label = "Tide gauges"}}},
       {.token = "ndbc",
        .name = "NDBC",
        .country = view::united_states,
        .display_rank = 2,
-       .types = {TreeType{.token = "buoy", .label = "Buoys"},
-                 TreeType{.token = "fixed", .label = "Fixed stations"}}},
+       .types = {TreeType{.token = "ndbc.buoy", .label = "Buoys"},
+                 TreeType{.token = "ndbc.fixed", .label = "Fixed stations"}}},
   };
 }
 
@@ -103,14 +109,34 @@ ShownTypes all_shown(const NetworkTree& tree) {
 }
 
 /// The node named `name`, the first in row order.
-std::size_t named(const NetworkTree& tree, std::string_view name) {
+NodeIndex named(const NetworkTree& tree, std::string_view name) {
   for (std::size_t i = 0; i < tree.size(); ++i) {
-    if (tree.name(i) == name) {
-      return i;
+    if (tree.name(NodeIndex{i}) == name) {
+      return NodeIndex{i};
     }
   }
   FAIL("no node named " << name);
-  return 0;
+  return NodeIndex{0};
+}
+
+/// Type numbers.
+std::vector<TypeNumber> types(std::initializer_list<std::size_t> numbers) {
+  std::vector<TypeNumber> out;
+  out.reserve(numbers.size());
+  for (const std::size_t n : numbers) {
+    out.push_back(TypeNumber{n});
+  }
+  return out;
+}
+
+/// The parts of the node's name the filter marks.
+std::vector<std::string> marked(const NetworkTree& tree, NodeIndex node,
+                                std::string_view typed) {
+  std::vector<std::string> out;
+  for (const view::NameRange r : tree.marks(node, tree.filter(typed))) {
+    out.push_back(tree.name(node).substr(r.start, r.length));
+  }
+  return out;
 }
 
 /// Each row as "<depth spaces><name>", with " ▾" for an open group and
@@ -154,7 +180,8 @@ TEST_CASE("the tree's order: home first, A to Z, International last",
   std::vector<std::string> names;
   names.reserve(tree.size());
   for (std::size_t i = 0; i < tree.size(); ++i) {
-    names.push_back(std::string(tree.depth(i) * 2, ' ') + tree.name(i));
+    names.push_back(std::string(tree.depth(NodeIndex{i}) * 2, ' ') +
+                    tree.name(NodeIndex{i}));
   }
   CHECK(names == std::vector<std::string>{"United States",
                                           "  NOAA CO-OPS",
@@ -182,18 +209,19 @@ TEST_CASE("the tree's order: home first, A to Z, International last",
   // Identity stays the list's: a node names its network's place and its
   // type number.
   CHECK(tree.node(named(tree, "CHS IWLS")) ==
-        view::TreeNode{view::NetworkNode{.network = 2}});
+        view::TreeNode{view::NetworkNode{.network = NetworkPlace{2}}});
   CHECK(tree.node(named(tree, "Fixed stations")) ==
-        view::TreeNode{view::TypeNode{.network = 6, .type = 11}});
+        view::TreeNode{view::TypeNode{.network = NetworkPlace{6},
+                                      .type = TypeNumber{11}}});
   CHECK(tree.parent(named(tree, "Buoys")) == named(tree, "NDBC"));
-  CHECK_FALSE(tree.parent(0).has_value());
-  const auto us = tree.types_under(0);
-  CHECK(std::vector<std::size_t>(us.begin(), us.end()) ==
-        std::vector<std::size_t>{0, 1, 2, 3, 4, 10, 11});
+  CHECK_FALSE(tree.parent(NodeIndex{0}).has_value());
+  const auto us = tree.types_under(NodeIndex{0});
+  CHECK(std::vector<TypeNumber>(us.begin(), us.end()) ==
+        types({0, 1, 2, 3, 4, 10, 11}));
 
   SECTION("with no home, the countries are A to Z") {
     const NetworkTree none = world_tree(std::nullopt);
-    CHECK(none.name(0) == "Canada");
+    CHECK(none.name(NodeIndex{0}) == "Canada");
     CHECK(none.name(named(none, "Germany")) == "Germany");
     CHECK(named(none, "Germany") < named(none, "United States"));
     CHECK(named(none, "United States") < named(none, "International"));
@@ -201,8 +229,8 @@ TEST_CASE("the tree's order: home first, A to Z, International last",
 
   SECTION("another home comes first") {
     const NetworkTree germany = world_tree(code("DE"));
-    CHECK(germany.name(0) == "Germany");
-    CHECK(germany.name(3) == "Canada");
+    CHECK(germany.name(NodeIndex{0}) == "Germany");
+    CHECK(germany.name(NodeIndex{3}) == "Canada");
   }
 }
 
@@ -211,7 +239,7 @@ TEST_CASE("one country: no country level, the networks on top",
   const NetworkTree tree{view::catalog_networks(), view::united_states, lower};
   CHECK_FALSE(tree.has_country_level());
   const ShownTypes shown = view::catalog_shown(view::default_shown_types);
-  CHECK(outline(tree, tree.rows(shown, {}, "")) ==
+  CHECK(outline(tree, tree.rows(shown, {}, {})) ==
         std::vector<std::string>{
             "NOAA CO-OPS ▾", "  Water level", "  Meteorological", "  Air gap",
             "  Tide predictions", "USGS ▾", "  Stream gauges", "NDBC ▾",
@@ -225,23 +253,23 @@ TEST_CASE("one country: no country level, the networks on top",
     const auto ndbc = named(tree, "NDBC");
     const ShownTypes fixed_off =
         tree.with_node(shown, named(tree, "Fixed stations"), false);
-    const auto rows = tree.rows(fixed_off, tree.with_open(ndbc, false, {}), "");
+    const auto rows = tree.rows(fixed_off, tree.with_open(ndbc, false, {}), {});
     CHECK(outline(tree, rows).back() == "NDBC ▸ (Fixed stations off)");
     CHECK(rows.back().coverage == Coverage::some);
     // Every type off: "Off".
     const auto none = tree.rows(tree.with_node(shown, ndbc, false),
-                                tree.with_open(ndbc, false, {}), "");
+                                tree.with_open(ndbc, false, {}), {});
     CHECK(outline(tree, none).back() == "NDBC ▸ (Off)");
     CHECK(none.back().coverage == Coverage::none);
     // Every type on: nothing to say.
     const auto all = tree.rows(tree.with_node(shown, ndbc, true),
-                               tree.with_open(ndbc, false, {}), "");
+                               tree.with_open(ndbc, false, {}), {});
     CHECK(outline(tree, all).back() == "NDBC ▸");
     CHECK(all.back().coverage == Coverage::all);
   }
 
   SECTION("an open network says nothing: its switches are in sight") {
-    const auto rows = tree.rows(shown, {}, "");
+    const auto rows = tree.rows(shown, {}, {});
     CHECK(row_named(tree, rows, "NOAA CO-OPS").caption.empty());
     CHECK(row_named(tree, rows, "NOAA CO-OPS").coverage == Coverage::some);
     CHECK(row_named(tree, rows, "Tide predictions").coverage == Coverage::none);
@@ -254,7 +282,7 @@ TEST_CASE("which groups are open", "[view][network_tree]") {
   const ShownTypes shown = all_shown(tree);
 
   SECTION("at first: the home country and every network") {
-    CHECK(outline(tree, tree.rows(shown, {}, "")) ==
+    CHECK(outline(tree, tree.rows(shown, {}, {})) ==
           std::vector<std::string>{
               "United States ▾ (3 networks · 3 on)", "  NOAA CO-OPS ▾",
               "    Water level", "    Meteorological", "    Air gap",
@@ -278,7 +306,7 @@ TEST_CASE("which groups are open", "[view][network_tree]") {
                                    {"country:CA", true},
                                    {"network:chs", false},
                                    {"network:gone", true}};
-    CHECK(outline(tree, tree.rows(shown, groups, "")) ==
+    CHECK(outline(tree, tree.rows(shown, groups, {})) ==
           std::vector<std::string>{"United States ▸ (3 networks · 3 on)",
                                    "Canada ▾ (2 networks · 2 on)",
                                    "  ECCC Hydrometric ▾", "    Water level",
@@ -291,7 +319,7 @@ TEST_CASE("which groups are open", "[view][network_tree]") {
     const view::GroupStates closed = tree.all_closed({{"country:CA", true}});
     CHECK(closed.size() == 11);
     CHECK(std::ranges::none_of(closed, [](const auto& g) { return g.second; }));
-    CHECK(outline(tree, tree.rows(shown, closed, "")) ==
+    CHECK(outline(tree, tree.rows(shown, closed, {})) ==
           std::vector<std::string>{"United States ▸ (3 networks · 3 on)",
                                    "Canada ▸ (2 networks · 2 on)",
                                    "Germany ▸ (PEGELONLINE)",
@@ -315,7 +343,7 @@ TEST_CASE("the captions and the eyes", "[view][network_tree]") {
   const NetworkTree tree = world_tree();
   // A first run at home in the United States: only its networks are on.
   const ShownTypes shown = tree.start_shown(all_shown(tree));
-  const auto rows = tree.rows(shown, {}, "");
+  const auto rows = tree.rows(shown, {}, {});
   CHECK(row_named(tree, rows, "Canada").caption ==
         "Off · ECCC Hydrometric, CHS IWLS");
   CHECK(row_named(tree, rows, "Canada").coverage == Coverage::none);
@@ -325,7 +353,7 @@ TEST_CASE("the captions and the eyes", "[view][network_tree]") {
   SECTION("a country with some networks on counts them") {
     const ShownTypes chs_on =
         tree.with_node(shown, named(tree, "CHS IWLS"), true);
-    const auto now = tree.rows(chs_on, {}, "");
+    const auto now = tree.rows(chs_on, {}, {});
     CHECK(row_named(tree, now, "Canada").caption == "2 networks · 1 on");
     CHECK(row_named(tree, now, "Canada").coverage == Coverage::some);
   }
@@ -333,7 +361,7 @@ TEST_CASE("the captions and the eyes", "[view][network_tree]") {
   SECTION("a type off makes its country's eye 'some'") {
     const ShownTypes buoys_off =
         tree.with_node(shown, named(tree, "Buoys"), false);
-    const auto now = tree.rows(buoys_off, {}, "");
+    const auto now = tree.rows(buoys_off, {}, {});
     CHECK(row_named(tree, now, "United States").coverage == Coverage::some);
     CHECK(row_named(tree, now, "United States").caption == "3 networks · 3 on");
   }
@@ -341,13 +369,13 @@ TEST_CASE("the captions and the eyes", "[view][network_tree]") {
   SECTION("a country's eye flips all its networks") {
     const ShownTypes canada_on =
         tree.with_node(shown, named(tree, "Canada"), true);
-    for (const std::size_t t : {5U, 6U, 8U}) {
+    for (const TypeNumber t : types({5, 6, 8})) {
       CHECK(canada_on.contains(t));
     }
-    CHECK_FALSE(canada_on.contains(7));
+    CHECK_FALSE(canada_on.contains(TypeNumber{7}));
     const ShownTypes us_off =
         tree.with_node(shown, named(tree, "United States"), false);
-    CHECK(row_named(tree, tree.rows(us_off, {}, ""), "United States").caption ==
+    CHECK(row_named(tree, tree.rows(us_off, {}, {}), "United States").caption ==
           "Off · NOAA CO-OPS, USGS, NDBC");
   }
 }
@@ -357,7 +385,8 @@ TEST_CASE("the filter", "[view][network_tree]") {
   const ShownTypes shown = all_shown(tree);
 
   SECTION("matches open their groups while it is there") {
-    const auto rows = tree.rows(shown, tree.opened_for("tide", {}), "tide");
+    const auto rows = tree.rows(shown, tree.opened_for(tree.filter("tide"), {}),
+                                tree.filter("tide"));
     CHECK(outline(tree, rows) ==
           std::vector<std::string>{
               "United States ▾ (3 networks · 3 on)", "  NOAA CO-OPS ▾",
@@ -365,21 +394,21 @@ TEST_CASE("the filter", "[view][network_tree]") {
               "  CHS IWLS ▾", "    Tide gauges *", "    Tide predictions *",
               "Germany ▾ (PEGELONLINE)", "  PEGELONLINE ▾", "    Tide gauges *",
               "International ▾ (UHSLC)", "  UHSLC ▾", "    Tide gauges *"});
-    CHECK(tree.filter_caption("tide", "Tide") == "5 types match in 4 networks");
-    CHECK(tree.summary("tide") ==
+    CHECK(tree.filter_caption(tree.filter("Tide")) ==
+          "5 types match in 4 networks");
+    CHECK(tree.summary(tree.filter("tide")) ==
           view::FilterSummary{.countries = 0,
                               .networks = 0,
                               .types = 5,
                               .networks_with_types = 4});
     // The groups the user had open stay so; only the matches' ancestors
     // are added.
-    CHECK(
-        tree.opened_for("tide", {{"network:usgs", false}}).at("network:usgs") ==
-        false);
+    CHECK(tree.opened_for(tree.filter("tide"), {{"network:usgs", false}})
+              .at("network:usgs") == false);
   }
 
   SECTION("without the opened groups, the closed ones stay closed") {
-    CHECK(outline(tree, tree.rows(shown, {}, "tide")) ==
+    CHECK(outline(tree, tree.rows(shown, {}, tree.filter("tide"))) ==
           std::vector<std::string>{
               "United States ▾ (3 networks · 3 on)", "  NOAA CO-OPS ▾",
               "    Tide predictions *", "Canada ▸ (2 networks · 2 on)",
@@ -387,50 +416,91 @@ TEST_CASE("the filter", "[view][network_tree]") {
   }
 
   SECTION("a network that matches keeps its types, as its state says") {
-    CHECK(outline(tree, tree.rows(shown, {}, "usgs")) ==
+    CHECK(outline(tree, tree.rows(shown, {}, tree.filter("usgs"))) ==
           std::vector<std::string>{"United States ▾ (3 networks · 3 on)",
                                    "  USGS ▾ *", "    Stream gauges"});
     const auto usgs = named(tree, "USGS");
-    CHECK(outline(tree,
-                  tree.rows(shown, tree.with_open(usgs, false, {}), "usgs")) ==
+    CHECK(outline(tree, tree.rows(shown, tree.with_open(usgs, false, {}),
+                                  tree.filter("usgs"))) ==
           std::vector<std::string>{"United States ▾ (3 networks · 3 on)",
                                    "  USGS ▸ *"});
-    CHECK(tree.filter_caption("usgs", "USGS") == "1 network matches");
+    CHECK(tree.filter_caption(tree.filter("USGS")) == "1 network matches");
   }
 
   SECTION("the caption counts each kind") {
     // "at": United States, International; Water level twice, Fixed
     // stations.
-    CHECK(tree.filter_caption("at", "at") == "2 countries and 3 types match");
-    CHECK(tree.filter_caption("ger", "Ger") == "1 country matches");
-    CHECK(tree.filter_caption("buoys", "buoys") ==
+    CHECK(tree.filter_caption(tree.filter("at")) ==
+          "2 countries and 3 types match");
+    CHECK(tree.filter_caption(tree.filter("Ger")) == "1 country matches");
+    CHECK(tree.filter_caption(tree.filter("buoys")) ==
           "1 type matches in 1 network");
-    CHECK(tree.filter_caption("", "").empty());
+    CHECK(tree.filter_caption(tree.filter("")).empty());
   }
 
   SECTION("nothing matches") {
-    CHECK(tree.rows(shown, {}, "xyz").empty());
-    CHECK(tree.filter_caption("xyz", "XYZ") ==
+    CHECK(tree.rows(shown, {}, tree.filter("xyz")).empty());
+    CHECK(tree.filter_caption(tree.filter("XYZ")) ==
           "No country, network or type matches “XYZ”");
     const NetworkTree us{view::catalog_networks(), view::united_states, lower};
-    CHECK(us.filter_caption("xyz", "xyz") ==
+    CHECK(us.filter_caption(us.filter("xyz")) ==
           "No network or type matches “xyz”");
+  }
+
+  SECTION("every word is somewhere on the row's path, in any order") {
+    for (const char* const typed :
+         {"noaa tide", "tide noaa", "  Tide   united pred"}) {
+      INFO(typed);
+      const view::TreeFilter filter = tree.filter(typed);
+      CHECK(outline(tree, tree.rows(shown, {}, filter)) ==
+            std::vector<std::string>{"United States ▾ (3 networks · 3 on)",
+                                     "  NOAA CO-OPS ▾",
+                                     "    Tide predictions *"});
+      CHECK(tree.filter_caption(filter) == "1 type matches in 1 network");
+    }
+    // Both words, on no one path.
+    CHECK(tree.rows(shown, {}, tree.filter("usgs tide")).empty());
+    // A network that matches does not make its types match with it.
+    CHECK(tree.summary(tree.filter("united noaa")) ==
+          view::FilterSummary{.networks = 1});
+  }
+
+  SECTION("a text of spaces is no filter") {
+    CHECK(tree.filter("  ").empty());
+    CHECK(view::TreeFilter{}.empty());
+    CHECK(tree.filter_caption(tree.filter(" ")).empty());
+    CHECK(tree.rows(shown, {}, tree.filter(" ")) == tree.rows(shown, {}, {}));
+    CHECK(tree.filter(" Tide ").typed() == "Tide");
+  }
+
+  SECTION("each word is marked where it is in the name") {
+    const NodeIndex predictions = named(tree, "Tide predictions");
+    CHECK(marked(tree, predictions, "noaa TIDE") ==
+          std::vector<std::string>{"Tide"});
+    CHECK(marked(tree, predictions, "pred tide") ==
+          std::vector<std::string>{"Tide", "pred"});
+    // Overlapping words make one mark.
+    CHECK(marked(tree, predictions, "tide ide") ==
+          std::vector<std::string>{"Tide"});
+    CHECK(marked(tree, named(tree, "NOAA CO-OPS"), "noaa tide") ==
+          std::vector<std::string>{"NOAA"});
+    CHECK(marked(tree, predictions, "").empty());
+    CHECK(marked(tree, predictions, "usgs").empty());
   }
 }
 
-TEST_CASE("the shown types a session starts with", "[view][network_tree]") {
+TEST_CASE("the shown types a first run starts with", "[view][network_tree]") {
   const NetworkTree tree = world_tree();
   const ShownTypes all = all_shown(tree);
   const ShownTypes at_home = tree.start_shown(all);
   for (std::size_t t = 0; t < tree.type_count(); ++t) {
     INFO("type " << t);
     const bool us = t <= 4 or t >= 10;
-    CHECK(at_home.contains(t) == us);
+    CHECK(at_home.contains(TypeNumber{t}) == us);
   }
   // A type off by default stays off.
-  const ShownTypes no_predictions =
-      all.with(std::vector<std::size_t>{3}, false);
-  CHECK_FALSE(tree.start_shown(no_predictions).contains(3));
+  const ShownTypes no_predictions = all.with(types({3}), false);
+  CHECK_FALSE(tree.start_shown(no_predictions).contains(TypeNumber{3}));
   // A home with no network, or none: every network's defaults.
   CHECK(world_tree(code("GB")).start_shown(all) == all);
   CHECK(world_tree(std::nullopt).start_shown(all) == all);
@@ -441,11 +511,11 @@ TEST_CASE("the shown types a session starts with", "[view][network_tree]") {
 
 TEST_CASE("shown types by number, and the catalog's by station type",
           "[view][network_tree]") {
-  CHECK_FALSE(ShownTypes{}.contains(0));
-  const ShownTypes some = ShownTypes{}.with(std::vector<std::size_t>{2}, true);
-  CHECK(some.contains(2));
-  CHECK_FALSE(some.contains(1));
-  CHECK(some.with(std::vector<std::size_t>{2}, false) ==
+  CHECK_FALSE(ShownTypes{}.contains(TypeNumber{0}));
+  const ShownTypes some = ShownTypes{}.with(types({2}), true);
+  CHECK(some.contains(TypeNumber{2}));
+  CHECK_FALSE(some.contains(TypeNumber{1}));
+  CHECK(some.with(types({2}), false) ==
         ShownTypes{std::vector<bool>{false, false, false}});
 
   using ST = core::StationType;
@@ -453,9 +523,9 @@ TEST_CASE("shown types by number, and the catalog's by station type",
   STATIC_REQUIRE(view::catalog_tree_types.back() == ST::ndbc_fixed);
   const core::TypeSet set{ST::coops_met, ST::ndbc_buoy};
   const ShownTypes shown = view::catalog_shown(set);
-  CHECK(shown.contains(1));
-  CHECK(shown.contains(5));
-  CHECK_FALSE(shown.contains(0));
+  CHECK(shown.contains(TypeNumber{1}));
+  CHECK(shown.contains(TypeNumber{5}));
+  CHECK_FALSE(shown.contains(TypeNumber{0}));
   CHECK(view::catalog_type_set(shown) == set);
   CHECK(view::catalog_type_set(view::catalog_shown(
             view::default_shown_types)) == view::default_shown_types);
@@ -466,18 +536,4 @@ TEST_CASE("shown types by number, and the catalog's by station type",
   CHECK(networks[0].types.size() == 4);
   CHECK(networks[0].types[3].label == "Tide predictions");
   CHECK(networks[2].types[1].token == "ndbc.fixed");
-}
-
-TEST_CASE("a group key", "[view][network_tree]") {
-  CHECK(view::is_group_key("country:US"));
-  CHECK(view::is_group_key("country:international"));
-  CHECK(view::is_group_key("network:noaa_coops"));
-  CHECK(view::is_group_key("network:x2"));
-  CHECK_FALSE(view::is_group_key("country:us"));
-  CHECK_FALSE(view::is_group_key("country:"));
-  CHECK_FALSE(view::is_group_key("network:"));
-  CHECK_FALSE(view::is_group_key("network:2x"));
-  CHECK_FALSE(view::is_group_key("network:NOAA"));
-  CHECK_FALSE(view::is_group_key("usgs"));
-  CHECK_FALSE(view::is_group_key(""));
 }

@@ -38,3 +38,14 @@ TEST_CASE("a country's name", "[view][country]") {
   STATIC_REQUIRE(view::has_name(view::International{}));
   STATIC_REQUIRE(not view::has_name(unnamed));
 }
+
+TEST_CASE("countries are listed A to Z, International last",
+          "[view][country]") {
+  STATIC_REQUIRE(view::country_before(canada, germany));
+  STATIC_REQUIRE(view::country_before(germany, view::united_states));
+  STATIC_REQUIRE(not view::country_before(view::united_states, germany));
+  STATIC_REQUIRE(view::country_before(unnamed, view::International{}));
+  STATIC_REQUIRE(not view::country_before(view::International{}, canada));
+  STATIC_REQUIRE(
+      not view::country_before(view::International{}, view::International{}));
+}

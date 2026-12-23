@@ -35,11 +35,13 @@
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/test/type_sets.hpp"
 #include "mov/view/group_states.hpp"
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_rows.hpp"
 #include "mov/view/network_tree.hpp"
 #include "mov/view/settings.hpp"
+#include "mov/view/type_states.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace {
@@ -96,7 +98,7 @@ QString to_qstring(std::string_view s) {
 /// every group open (as at first: one country, every network open).
 int row_of(DS source, std::optional<ST> type = std::nullopt) {
   StationLayers layers;
-  const NetworkTreeListModel& rows = *layers.rows();
+  const NetworkTreeListModel& rows = *layers.network_tree();
   const QString provider = to_qstring(core::to_token(source));
   const QString token = type ? to_qstring(core::to_token(*type)) : QString{};
   for (int i = 0; i < rows.rowCount(QModelIndex{}); ++i) {
@@ -131,7 +133,7 @@ struct ChangeLog {
 
 TEST_CASE("the rows before anything is installed", "[app][layers]") {
   StationLayers layers;
-  const NetworkTreeListModel& rows = *layers.rows();
+  const NetworkTreeListModel& rows = *layers.network_tree();
   REQUIRE(rows.rowCount(QModelIndex{}) == 10);
   CHECK(layers.shown() == mov::view::default_shown_types);
   CHECK(layers.source<Coops>().geoJson().isEmpty());
@@ -142,7 +144,9 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
   CHECK(cell(rows, coops, NetworkTreeListModel::ProviderRole) == "noaa_coops");
   CHECK(cell(rows, coops, NetworkTreeListModel::TypeRole) == QString{});
   CHECK(cell(rows, coops, NetworkTreeListModel::LabelRole) == "NOAA CO-OPS");
-  CHECK(cell(rows, coops, NetworkTreeListModel::KindRole) == "network");
+  CHECK(cell(rows, coops, NetworkTreeListModel::KindRole)
+            .value<NetworkTreeListModel::RowKind>() ==
+        NetworkTreeListModel::RowKind::Network);
   // One country: no country level, every network open.
   CHECK(cell(rows, coops, NetworkTreeListModel::DepthRole) == 0);
   CHECK(cell(rows, coops, NetworkTreeListModel::ExpandableRole) == true);
@@ -162,7 +166,9 @@ TEST_CASE("the rows before anything is installed", "[app][layers]") {
         "noaa_coops.predictions");
   CHECK(cell(rows, predictions, NetworkTreeListModel::LabelRole) ==
         "Tide predictions");
-  CHECK(cell(rows, predictions, NetworkTreeListModel::KindRole) == "type");
+  CHECK(cell(rows, predictions, NetworkTreeListModel::KindRole)
+            .value<NetworkTreeListModel::RowKind>() ==
+        NetworkTreeListModel::RowKind::Type);
   CHECK(cell(rows, predictions, NetworkTreeListModel::ProviderRole) ==
         "noaa_coops");
   CHECK(cell(rows, predictions, NetworkTreeListModel::DepthRole) == 1);
@@ -261,7 +267,7 @@ TEST_CASE("counts per type in the view", "[app][layers]") {
   // USGS has no layer: still unknown.
   CHECK(not layers.counts<Usgs>().has_value());
 
-  const NetworkTreeListModel& rows = *layers.rows();
+  const NetworkTreeListModel& rows = *layers.network_tree();
   const auto in_view = [&](DS s, std::optional<ST> t = std::nullopt) {
     return cell(rows, row_of(s, t), NetworkTreeListModel::InViewRole);
   };
@@ -294,7 +300,7 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   int shown_changes = 0;
   QObject::connect(&layers, &StationLayers::shownChanged, &layers,
                    [&] { ++shown_changes; });
-  NetworkTreeListModel& rows = *layers.rows();
+  NetworkTreeListModel& rows = *layers.network_tree();
   const ChangeLog log{rows};
 
   // The user switches the predictions on (QML: rows.setShown(row, true)).
@@ -325,7 +331,7 @@ TEST_CASE("a switch shows and hides types, and the counts follow",
   // CO-OPS's switch off: all its types.
   rows.setShown(row_of(DS::noaa_coops), false);
   CHECK(shown_changes == 2);
-  CHECK((layers.shown() & mov::view::types_of(DS::noaa_coops)).empty());
+  CHECK((layers.shown() & mov::test::types_of(DS::noaa_coops)).empty());
   CHECK(known_counts<Coops>(layers).drawn == 0);
   CHECK(known_counts<Coops>(layers).of(ST::coops_water_level) == 2);
   CHECK(cell(rows, row_of(DS::noaa_coops), NetworkTreeListModel::ShownRole) ==
@@ -345,7 +351,7 @@ TEST_CASE("a recount emits only the rows whose count changed",
   layers.install<Coops>(coops_layer());
   layers.install<Ndbc>(ndbc_layer());
   layers.set_count_box(gulf());
-  const ChangeLog log{*layers.rows()};
+  const ChangeLog log{*layers.network_tree()};
   // A view east of Pensacola: Dauphin Island and the NDBC buoy leave it;
   // Pensacola, Panama City and SGOF1 stay.
   layers.set_count_box(degrees(-88, -84, 31, 29));
@@ -402,7 +408,7 @@ TEST_CASE("the Data tab's open groups are the user's settings",
           "[app][layers]") {
   mov::test::app::AppStateRig rig{mov::test::app::active_stations};
   mov::app::AppState& state = *rig.state;
-  NetworkTreeListModel& rows = *state.stationLayers()->rows();
+  NetworkTreeListModel& rows = *state.stationLayers()->network_tree();
   const int ndbc = row_of(DS::ndbc);
   rows.setExpanded(ndbc, false);
   CHECK(rig.settings.current().remembered.network_groups ==
@@ -413,4 +419,28 @@ TEST_CASE("the Data tab's open groups are the user's settings",
     s.remembered.network_groups = {{"network:ndbc", true}};
   });
   CHECK(cell(rows, ndbc, NetworkTreeListModel::ExpandedRole) == true);
+}
+
+// Decision 122: which types are on stays with the user.
+TEST_CASE("the shown types are the user's, remembered", "[app][layers]") {
+  mov::test::app::AppStateRig rig{mov::test::app::active_stations};
+  // A first run: the defaults, saved at once.
+  CHECK(rig.state->stationLayers()->shown() == mov::view::default_shown_types);
+  const mov::view::TypeStates first =
+      rig.settings.current().remembered.network_types;
+  CHECK(first.size() == mov::core::every_station_type.size());
+  CHECK(first.at("ndbc.fixed"));
+  CHECK_FALSE(first.at("noaa_coops.predictions"));
+
+  // A switch is saved, and a token this version does not know stays.
+  rig.settings.update([](mov::view::UserSettings& s) {
+    s.remembered.network_types.emplace("uk-ea.tide", false);
+  });
+  rig.state->stationLayers()->network_tree()->setShown(
+      row_of(DS::ndbc, ST::ndbc_fixed), false);
+  const mov::view::TypeStates& now =
+      rig.settings.current().remembered.network_types;
+  CHECK_FALSE(now.at("ndbc.fixed"));
+  CHECK(now.at("ndbc.buoy"));
+  CHECK_FALSE(now.at("uk-ea.tide"));
 }

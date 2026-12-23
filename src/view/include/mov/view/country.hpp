@@ -127,4 +127,13 @@ static_assert(unique_country_codes(), "country_table names each code once");
       country);
 }
 
+/// The order countries are listed in, everywhere: A to Z by name,
+/// International last. (The Data tab puts the home country before them.)
+[[nodiscard]] constexpr bool country_before(const Country& a,
+                                            const Country& b) {
+  const bool a_last = std::holds_alternative<International>(a);
+  const bool b_last = std::holds_alternative<International>(b);
+  return a_last != b_last ? b_last : country_name(a) < country_name(b);
+}
+
 }  // namespace mov::view

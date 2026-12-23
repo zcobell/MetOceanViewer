@@ -22,7 +22,6 @@ ColumnLayout {
     required property ProjectLayerListModel projectLayers
 
     readonly property bool hasProjects: panel.projectLayers.count > 0
-    readonly property bool filtering: panel.networks.filter.trim() !== ""
 
     spacing: Tokens.space3
 
@@ -110,7 +109,7 @@ ColumnLayout {
 
         TextLabel {
             objectName: "networkCount"
-            text: panel.filtering ? qsTr("filtered") : panel.networks.networkCount === 1 ? qsTr("1 network") : qsTr("%1 networks").arg(panel.networks.networkCount)
+            text: panel.networks.filtering ? qsTr("filtered") : panel.networks.networkCount === 1 ? qsTr("1 network") : qsTr("%1 networks").arg(panel.networks.networkCount)
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
         }
@@ -128,6 +127,8 @@ ColumnLayout {
 
         objectName: "networkFilter"
         Layout.fillWidth: true
+        // Far more than any name; a paste cannot be a book.
+        maximumLength: 100
         placeholderText: panel.networks.countryLevel ? qsTr("Filter countries, networks and types") : qsTr("Filter networks and types")
         onTextChanged: {
             if (filter.text !== panel.networks.filter)
@@ -146,7 +147,7 @@ ColumnLayout {
     TextLabel {
         objectName: "filterCaption"
         Layout.fillWidth: true
-        visible: panel.filtering
+        visible: panel.networks.filtering
         text: panel.networks.nothingMatches ? panel.networks.filterCaption : panel.networks.filterCaption + "\n" + qsTr("↓ moves into the list · Esc clears")
         color: Tokens.textSecondary
         font.pixelSize: Tokens.captionSize

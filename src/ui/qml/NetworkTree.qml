@@ -32,14 +32,9 @@ FocusScope {
     // Moves the focus into the tree, on the first row the filter matches
     // while there is one; the ring shows.
     function enter() {
-        if (tree.rows.filter.trim() !== "") {
-            for (let i = 0; i < repeater.count; ++i) {
-                if ((repeater.itemAt(i) as NetworkTreeRow)?.matches) {
-                    tree.currentIndex = i;
-                    break;
-                }
-            }
-        }
+        const match = tree.rows.firstMatch();
+        if (match >= 0)
+            tree.currentIndex = match;
         tree.forceActiveFocus(Qt.TabFocusReason);
     }
 
@@ -51,14 +46,14 @@ FocusScope {
         tree.currentIndex = Math.max(0, Math.min(index, repeater.count - 1));
     }
 
-    // The row's parent: the nearest row above it one level up.
-    function parentOf(index: int): int {
-        const row = repeater.itemAt(index) as NetworkTreeRow;
-        for (let i = index - 1; row && i >= 0; --i) {
-            if ((repeater.itemAt(i) as NetworkTreeRow).depth < row.depth)
-                return i;
-        }
-        return index;
+    // The text of a key press that types a character, not a control
+    // character (Delete's is U+007F) nor a shortcut. AltGr types too:
+    // Windows reports it as Ctrl+Alt.
+    function typedText(event: KeyEvent): string {
+        const ctrl = (event.modifiers & Qt.ControlModifier) !== 0;
+        const alt = (event.modifiers & Qt.AltModifier) !== 0;
+        const shortcut = ctrl !== alt || (event.modifiers & Qt.MetaModifier) !== 0;
+        return !shortcut && /^[^\x00-\x20\x7f-\x9f]$/u.test(event.text) ? event.text : "";
     }
 
     implicitHeight: column.implicitHeight
@@ -100,10 +95,13 @@ FocusScope {
                 tree.moveTo(tree.currentIndex + 1);
             break;
         case Qt.Key_Left:
-            if (row.expanded)
+            if (row.expanded) {
                 row.open(false);
-            else
-                tree.moveTo(tree.parentOf(tree.currentIndex));
+            } else {
+                const parentRow = tree.rows.parentRow(tree.currentIndex);
+                if (parentRow >= 0)
+                    tree.moveTo(parentRow);
+            }
             break;
         case Qt.Key_Return:
         case Qt.Key_Enter:
@@ -123,7 +121,7 @@ FocusScope {
                 event.accepted = false;
             break;
         default:
-            if (event.text.length === 1 && event.text > " " && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)))
+            if (tree.typedText(event) !== "")
                 tree.typed(event.text);
             else
                 event.accepted = false;
@@ -132,13 +130,16 @@ FocusScope {
 
     // The current row follows the rows that come and go above it; when it
     // goes, the row before it (its parent, when a group closes) takes its
-    // place.
+    // place. In a tree that was empty, the first row is current.
     Connections {
         target: tree.rows
 
         function onRowsInserted(parent: var, first: int, last: int) {
-            if (tree.currentIndex >= first)
-                tree.currentIndex += last - first + 1;
+            const added = last - first + 1;
+            if (tree.rows.rowCount() === added)
+                tree.currentIndex = 0;
+            else if (tree.currentIndex >= first)
+                tree.currentIndex += added;
         }
 
         function onRowsRemoved(parent: var, first: int, last: int) {

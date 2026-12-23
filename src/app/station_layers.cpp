@@ -81,14 +81,17 @@ StationLayers::StationLayers(QObject* parent)
 
 StationLayers::StationLayers(std::optional<view::CountryCode> home,
                              QObject* parent)
+    : StationLayers{catalog_tree(home), parent} {}
+
+StationLayers::StationLayers(view::NetworkTree tree, QObject* parent)
     : QObject{parent},
       sources_{[this](view::Network /*network*/) { return LayerSource{this}; }},
-      shown_{view::catalog_type_set(catalog_tree(home).start_shown(
-          view::catalog_shown(view::default_shown_types)))},
-      rows_{catalog_tree(home), view::catalog_shown(shown_), fold,
-            [this](const view::ShownTypes& shown) {
-              set_shown(view::catalog_type_set(shown));
-            }} {}
+      shown_{view::catalog_type_set(
+          tree.start_shown(view::catalog_shown(view::default_shown_types)))},
+      network_tree_{std::move(tree), view::catalog_shown(shown_),
+                    [this](const view::ShownTypes& shown) {
+                      set_shown(view::catalog_type_set(shown));
+                    }} {}
 
 StationLayers::~StationLayers() = default;
 
@@ -150,7 +153,7 @@ void StationLayers::recount() {
 }
 
 void StationLayers::update_rows() {
-  rows_.update(view::catalog_shown(shown_), tree_counts(counts_));
+  network_tree_.update(view::catalog_shown(shown_), tree_counts(counts_));
 }
 
 std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {

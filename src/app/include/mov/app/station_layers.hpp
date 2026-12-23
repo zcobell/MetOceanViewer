@@ -22,6 +22,7 @@
 #include "mov/view/country.hpp"
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_rows.hpp"
+#include "mov/view/network_tree.hpp"
 
 namespace mov::app {
 
@@ -65,7 +66,7 @@ class LayerSource : public QObject {
 /// The catalog station layers (docs/gui-design.md §5.2, §6.6): each
 /// provider's installed layer (catalog, payload, GeoJSON), the station types
 /// the user shows, and the counts in view per type, with the Data tab's
-/// network tree (rows(): its rows, open groups and filter). GUI thread;
+/// network tree (network_tree(): its rows, open groups and filter). GUI thread;
 /// what it holds is shared read-only, so a layer handed out stays valid
 /// after another replaces it.
 ///
@@ -73,9 +74,10 @@ class LayerSource : public QObject {
 ///   provider's, and emits installed(source) for C++ (search, favorites
 ///   and recents rebuild from it) and its LayerSource's geoJsonChanged for
 ///   QML (the map's source).
-/// - The shown types start as view::default_shown_types, but with networks
-///   in two countries or more only the home country's (decision 113;
-///   view::NetworkTree::start_shown); a session value (§4.10). They change
+/// - The shown types start as a first run's: view::default_shown_types, but
+///   with networks in two countries or more only the home country's
+///   (view::NetworkTree::start_shown). A later start sets the ones the user
+///   left (AppState, `state/networkTypes`, decision 122). They change
 ///   through set_shown() or a row's eye or switch.
 /// - The counts are those of the last box set_count_box() gave
 ///   (MapCamera's settled view): all recomputed then and for new shown
@@ -87,7 +89,8 @@ class LayerSource : public QObject {
 class StationLayers : public QObject {
   Q_OBJECT
   /// The Data tab's network tree.
-  Q_PROPERTY(mov::app::NetworkTreeListModel* rows READ rows CONSTANT FINAL)
+  Q_PROPERTY(mov::app::NetworkTreeListModel* networkTree READ network_tree
+                 CONSTANT FINAL)
   /// The tokens of the shown types, for the style layers' filters.
   Q_PROPERTY(QStringList shownTypes READ shownTypes NOTIFY shownChanged FINAL)
 
@@ -95,7 +98,7 @@ class StationLayers : public QObject {
   /// With no home country: the countries A–Z, every network's defaults.
   explicit StationLayers(QObject* parent = nullptr);
   /// `home`: the system locale's country (locale_country), first in the
-  /// Data tab and the one whose networks a session starts with.
+  /// Data tab and the one whose networks a first run shows.
   explicit StationLayers(std::optional<view::CountryCode> home,
                          QObject* parent = nullptr);
   StationLayers(const StationLayers&) = delete;
@@ -139,7 +142,9 @@ class StationLayers : public QObject {
     return counts_[view::network_of<P>];
   }
 
-  [[nodiscard]] NetworkTreeListModel* rows() noexcept { return &rows_; }
+  [[nodiscard]] NetworkTreeListModel* network_tree() noexcept {
+    return &network_tree_;
+  }
 
   /// The map source of the catalog provider whose token (core::to_token)
   /// is `token`, as StationStyle's sources name them, or null for a token
@@ -165,6 +170,8 @@ class StationLayers : public QObject {
   void countsChanged();
 
  private:
+  explicit StationLayers(view::NetworkTree tree, QObject* parent);
+
   /// Recounts every installed layer in the box, and updates the rows.
   void recount();
   /// Gives the rows the shown types and the counts.
@@ -181,7 +188,7 @@ class StationLayers : public QObject {
   core::TypeSet shown_;
   std::optional<core::MercatorBox> box_;
   NetworkCounts counts_;
-  NetworkTreeListModel rows_;
+  NetworkTreeListModel network_tree_;
 };
 
 }  // namespace mov::app

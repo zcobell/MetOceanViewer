@@ -8,6 +8,8 @@
 // state it gives back, Collapse all, the switches and the counts.
 
 #include <QAbstractItemModel>
+#include <QByteArray>
+#include <QHash>
 #include <QList>
 #include <QMetaObject>
 #include <QModelIndex>
@@ -51,32 +53,33 @@ view::NetworkList networks() {
        .name = "NOAA CO-OPS",
        .country = view::united_states,
        .display_rank = 0,
-       .types = {TreeType{.token = "water_level", .label = "Water level"},
-                 TreeType{.token = "predictions",
+       .types = {TreeType{.token = "noaa_coops.water_level",
+                          .label = "Water level"},
+                 TreeType{.token = "noaa_coops.predictions",
                           .label = "Tide predictions"}}},
       {.token = "chs",
        .name = "CHS IWLS",
        .country = mov::test::must(view::CountryCode::make("CA")),
        .display_rank = 0,
-       .types = {TreeType{.token = "chs_gauge", .label = "Tide gauges"},
-                 TreeType{.token = "chs_predictions",
+       .types = {TreeType{.token = "chs.gauge", .label = "Tide gauges"},
+                 TreeType{.token = "chs.predictions",
                           .label = "Tide predictions"}}},
       {.token = "hubeau",
        .name = "Hub'Eau Hydrométrie",
        .country = mov::test::must(view::CountryCode::make("FR")),
        .display_rank = 0,
-       .types = {TreeType{.token = "hubeau_level", .label = "Water level"}}},
+       .types = {TreeType{.token = "hubeau.level", .label = "Water level"}}},
       {.token = "uhslc",
        .name = "UHSLC",
        .country = view::International{},
        .display_rank = 0,
-       .types = {TreeType{.token = "uhslc_gauge", .label = "Tide gauges"}}},
+       .types = {TreeType{.token = "uhslc.gauge", .label = "Tide gauges"}}},
       {.token = "ndbc",
        .name = "NDBC",
        .country = view::united_states,
        .display_rank = 1,
-       .types = {TreeType{.token = "buoy", .label = "Buoys"},
-                 TreeType{.token = "fixed", .label = "Fixed stations"}}},
+       .types = {TreeType{.token = "ndbc.buoy", .label = "Buoys"},
+                 TreeType{.token = "ndbc.fixed", .label = "Fixed stations"}}},
   };
 }
 
@@ -88,7 +91,7 @@ struct Rig {
       : tree{networks(), view::united_states, fold},
         shown{tree.start_shown(
             view::ShownTypes{std::vector<bool>(tree.type_count(), true)})},
-        model{tree, shown, fold, [this](view::ShownTypes next) {
+        model{tree, shown, [this](view::ShownTypes next) {
                 shown = std::move(next);
                 ++edits;
                 model.update(shown, counts);
@@ -116,6 +119,21 @@ struct Rig {
   }
   [[nodiscard]] QVariant at(int row, int role) const {
     return model.data(model.index(row), role);
+  }
+  [[nodiscard]] NetworkTreeListModel::RowKind kind(int row) const {
+    return at(row, NetworkTreeListModel::KindRole)
+        .value<NetworkTreeListModel::RowKind>();
+  }
+  /// The parts of the row's name the filter marks.
+  [[nodiscard]] QStringList marked(int row) const {
+    const auto marks =
+        at(row, NetworkTreeListModel::MarksRole).value<QList<int>>();
+    const QString label = at(row, NetworkTreeListModel::LabelRole).toString();
+    QStringList out;
+    for (qsizetype i = 0; i + 1 < marks.size(); i += 2) {
+      out.push_back(label.mid(marks[i], marks[i + 1]));
+    }
+    return out;
   }
   /// The row labelled `label`, the first.
   [[nodiscard]] int row(const QString& label) const {
@@ -157,6 +175,67 @@ struct RowLog {
   bool reset = false;
 };
 
+/// A view's copy of the rows, kept only from the model's signals, as a
+/// Repeater keeps its delegates: a signal with a wrong range, or a change
+/// without one, makes it differ from the model.
+struct Mirror {
+  explicit Mirror(const QAbstractItemModel& source) : model{&source} {
+    for (int i = 0; i < model->rowCount(); ++i) {
+      rows.push_back(read(i));
+    }
+    QObject::connect(model, &QAbstractItemModel::rowsInserted, model,
+                     [this](const QModelIndex&, int first, int last) {
+                       REQUIRE(first >= 0);
+                       REQUIRE(first <= rows.size());
+                       for (int i = first; i <= last; ++i) {
+                         rows.insert(i, read(i));
+                       }
+                       REQUIRE(rows.size() == model->rowCount());
+                     });
+    QObject::connect(model, &QAbstractItemModel::rowsRemoved, model,
+                     [this](const QModelIndex&, int first, int last) {
+                       REQUIRE(first >= 0);
+                       REQUIRE(last < rows.size());
+                       rows.remove(first, last - first + 1);
+                       REQUIRE(rows.size() == model->rowCount());
+                     });
+    QObject::connect(model, &QAbstractItemModel::dataChanged, model,
+                     [this](const QModelIndex& first, const QModelIndex& last,
+                            const QList<int>& roles) {
+                       for (int i = first.row(); i <= last.row(); ++i) {
+                         for (const int role : roles) {
+                           rows[i].insert(role, model->index(i, 0).data(role));
+                         }
+                       }
+                     });
+  }
+
+  /// Every role of row `i`, from the model.
+  [[nodiscard]] QHash<int, QVariant> read(int i) const {
+    QHash<int, QVariant> out;
+    const QHash<int, QByteArray> names = model->roleNames();
+    for (auto role = names.keyBegin(); role != names.keyEnd(); ++role) {
+      out.insert(*role, model->index(i, 0).data(*role));
+    }
+    return out;
+  }
+  /// Whether the copy is the model's rows, every role.
+  [[nodiscard]] bool faithful() const {
+    if (rows.size() != model->rowCount()) {
+      return false;
+    }
+    for (int i = 0; i < model->rowCount(); ++i) {
+      if (rows[i] != read(i)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  const QAbstractItemModel* model;
+  QList<QHash<int, QVariant>> rows;
+};
+
 const QStringList at_first{QStringLiteral("United States ▾"),
                            QStringLiteral("  NOAA CO-OPS ▾"),
                            QStringLiteral("    Water level"),
@@ -177,7 +256,7 @@ TEST_CASE("the tree's rows and their roles", "[app][network_tree]") {
   CHECK(rig.outline() == at_first);
   using M = NetworkTreeListModel;
   const int us = 0;
-  CHECK(rig.at(us, M::KindRole) == "country");
+  CHECK(rig.kind(us) == M::RowKind::Country);
   CHECK(rig.at(us, M::BadgeRole) == "US");
   CHECK(rig.at(us, M::ProviderRole) == QString{});
   CHECK(rig.at(us, M::CaptionRole) == "2 networks · 2 on");
@@ -189,20 +268,19 @@ TEST_CASE("the tree's rows and their roles", "[app][network_tree]") {
   CHECK(rig.at(rig.row(QStringLiteral("International")), M::BadgeRole) ==
         QString{});
   const int coops = rig.row(QStringLiteral("NOAA CO-OPS"));
-  CHECK(rig.at(coops, M::KindRole) == "network");
+  CHECK(rig.kind(coops) == M::RowKind::Network);
   CHECK(rig.at(coops, M::ProviderRole) == "noaa_coops");
   CHECK(rig.at(coops, M::DepthRole) == 1);
   const int buoys = rig.row(QStringLiteral("Buoys"));
-  CHECK(rig.at(buoys, M::KindRole) == "type");
+  CHECK(rig.kind(buoys) == M::RowKind::Type);
   CHECK(rig.at(buoys, M::ProviderRole) == "ndbc");
-  CHECK(rig.at(buoys, M::TypeRole) == "buoy");
+  CHECK(rig.at(buoys, M::TypeRole) == "ndbc.buoy");
   CHECK(rig.at(buoys, M::DepthRole) == 2);
-  CHECK(rig.at(buoys, M::MatchesRole) == false);
-  CHECK(rig.at(buoys, M::MatchLengthRole) == 0);
+  CHECK(rig.marked(buoys).isEmpty());
   CHECK_FALSE(rig.at(99, M::LabelRole).isValid());
   CHECK_FALSE(rig.at(0, Qt::DisplayRole).isValid());
   CHECK(rig.model.rowCount(rig.model.index(0)) == 0);
-  CHECK(rig.model.roleNames().value(M::MatchStartRole) == "matchStart");
+  CHECK(rig.model.roleNames().value(M::MarksRole) == "marks");
 }
 
 TEST_CASE("opening and closing inserts and removes rows, never resets",
@@ -281,9 +359,9 @@ TEST_CASE("the filter opens its matches and gives the open state back",
             QStringLiteral("International ▾"), QStringLiteral("  UHSLC ▾"),
             QStringLiteral("    Tide gauges")});
   const int predictions = 2;
-  CHECK(rig.at(predictions, NetworkTreeListModel::MatchesRole) == true);
-  CHECK(rig.at(predictions, NetworkTreeListModel::MatchStartRole) == 0);
-  CHECK(rig.at(predictions, NetworkTreeListModel::MatchLengthRole) == 4);
+  CHECK(rig.model.filtering());
+  CHECK(rig.model.firstMatch() == predictions);
+  CHECK(rig.marked(predictions) == QStringList{QStringLiteral("Tide")});
   CHECK_FALSE(log.reset);
 
   SECTION("closing a group while filtering is not remembered") {
@@ -292,14 +370,25 @@ TEST_CASE("the filter opens its matches and gives the open state back",
     CHECK(rig.remembered.size() == remembered);
   }
 
-  SECTION("a match after folding has no mark") {
-    rig.model.setFilter(QStringLiteral("hydrometrie"));
+  SECTION("a match after folding is marked as it is written") {
+    rig.model.setFilter(QStringLiteral("hydrometrie HUB"));
     const int hubeau = rig.row(QString::fromUtf8("Hub'Eau Hydrométrie"));
-    CHECK(rig.at(hubeau, NetworkTreeListModel::MatchesRole) == true);
-    CHECK(rig.at(hubeau, NetworkTreeListModel::MatchLengthRole) == 0);
-    rig.model.setFilter(QStringLiteral("eau"));
-    CHECK(rig.at(rig.row(QString::fromUtf8("Hub'Eau Hydrométrie")),
-                 NetworkTreeListModel::MatchStartRole) == 4);
+    CHECK(rig.model.firstMatch() == hubeau);
+    CHECK(rig.marked(hubeau) ==
+          QStringList{QStringLiteral("Hub"), QString::fromUtf8("Hydrométrie")});
+    rig.model.setFilter(QStringLiteral("met"));
+    CHECK(rig.marked(rig.row(QString::fromUtf8("Hub'Eau Hydrométrie"))) ==
+          QStringList{QString::fromUtf8("mét")});
+  }
+
+  SECTION("only spaces, of any kind, are no filter") {
+    for (const char* const typed : {"  ", "\u00a0"}) {
+      rig.model.setFilter(QString::fromUtf8(typed));
+      CHECK_FALSE(rig.model.filtering());
+      CHECK_FALSE(rig.model.nothingMatches());
+      CHECK(rig.model.filterCaption().isEmpty());
+      CHECK(rig.model.firstMatch() == -1);
+    }
   }
 
   SECTION("the mark follows the text, the rows staying") {
@@ -309,14 +398,14 @@ TEST_CASE("the filter opens its matches and gives the open state back",
         &rig.model, &QAbstractItemModel::dataChanged, &rig.model,
         [&marked](const QModelIndex& first, const QModelIndex& last,
                   const QList<int>& roles) {
-          if (roles.contains(NetworkTreeListModel::MatchLengthRole)) {
+          if (roles.contains(NetworkTreeListModel::MarksRole)) {
             for (int i = first.row(); i <= last.row(); ++i) {
               marked.push_back(i);
             }
           }
         });
     rig.model.setFilter(QStringLiteral("Tide"));
-    CHECK(rig.at(predictions, NetworkTreeListModel::MatchLengthRole) == 4);
+    CHECK(rig.marked(predictions) == QStringList{QStringLiteral("Tide")});
     CHECK(std::ranges::find(marked, predictions) != marked.end());
     // `marked` goes with the section; the rest of the case filters again.
     QObject::disconnect(watch);
@@ -356,8 +445,8 @@ TEST_CASE("a switch asks the owner; the rows follow its answer",
   const int canada = rig.row(QStringLiteral("Canada"));
   rig.model.setShown(canada, true);
   CHECK(rig.edits == 1);
-  CHECK(rig.shown.contains(2));
-  CHECK(rig.shown.contains(3));
+  CHECK(rig.shown.contains(view::TypeNumber{2}));
+  CHECK(rig.shown.contains(view::TypeNumber{3}));
   CHECK(rig.at(canada, M::ShownRole) == true);
   CHECK(rig.at(canada, M::CaptionRole) == "CHS IWLS");
   rig.model.setShown(rig.row(QStringLiteral("Fixed stations")), false);
@@ -388,4 +477,50 @@ TEST_CASE("the counts: a type's, a network's, a country's sum",
         1);
   CHECK(rig.at(rig.row(QStringLiteral("Fixed stations")), M::InViewRole) == 0);
   CHECK(rig.at(rig.row(QStringLiteral("Canada")), M::CountKnownRole) == false);
+}
+
+TEST_CASE("a view that follows the signals has the model's rows",
+          "[app][network_tree]") {
+  Rig rig;
+  const Mirror mirror{rig.model};
+  const RowLog log{rig.model};
+  const auto filtered = [&](const char* typed) {
+    INFO("filter " << typed);
+    rig.model.setFilter(QString::fromUtf8(typed));
+    CHECK(mirror.faithful());
+  };
+  filtered("tide");
+  filtered("water noaa");
+  filtered("fixed");
+  filtered("tide");
+  filtered("xyz");
+  filtered("gauges");
+  filtered("");
+  rig.model.collapseAll();
+  CHECK(mirror.faithful());
+  rig.model.expandSiblings(rig.row(QStringLiteral("Canada")));
+  CHECK(mirror.faithful());
+  rig.model.setShown(rig.row(QStringLiteral("Canada")), true);
+  CHECK(mirror.faithful());
+  rig.counts.by_type = {1, 2, 3, 4, 5, 6, 7, 8};
+  rig.counts.by_network = {3, 7, 5, 6, 15};
+  rig.model.update(rig.shown, rig.counts);
+  CHECK(mirror.faithful());
+  rig.model.set_saved_groups({});
+  CHECK(mirror.faithful());
+  CHECK(rig.outline() == at_first);
+  CHECK_FALSE(log.reset);
+}
+
+TEST_CASE("a row's parent row", "[app][network_tree]") {
+  const Rig rig;
+  const int coops = rig.row(QStringLiteral("NOAA CO-OPS"));
+  CHECK(rig.model.parentRow(rig.row(QStringLiteral("Tide predictions"))) ==
+        coops);
+  CHECK(rig.model.parentRow(coops) == 0);
+  CHECK(rig.model.parentRow(0) == -1);
+  CHECK(rig.model.parentRow(rig.row(QStringLiteral("Canada"))) == -1);
+  CHECK(rig.model.parentRow(-1) == -1);
+  CHECK(rig.model.parentRow(99) == -1);
+  CHECK(rig.model.firstMatch() == -1);
 }

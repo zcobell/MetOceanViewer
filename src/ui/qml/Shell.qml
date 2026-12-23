@@ -321,7 +321,7 @@ Item {
                 // One page per rail tab, in the rail's order.
                 DataPanel {
                     objectName: "dataPanel"
-                    networks: shell.appState.stationLayers.rows
+                    networks: shell.appState.stationLayers.networkTree
                     projectLayers: shell.appState.projectLayers
                 }
 

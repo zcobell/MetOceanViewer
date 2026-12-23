@@ -976,8 +976,8 @@ style A). The mockups are not in the repository.
      multi-country or global network sits under International. The country level shows
      only once a second country's network is installed; until then the tree is network ›
      type. Countries go the locale's country first, then A–Z by English name, then
-     International; rows never reorder at run time. On first run only the locale's
-     country's networks are on. The open groups are remembered per user
+     International; rows never reorder at run time. On the first run, and only then,
+     the locale's country's networks alone are on (decision 122). The open groups are remembered per user
      (`state/networkGroups`). Network colors may repeat across countries but stay
      distinct within one. A filter over country, network and type names and a Collapse
      all button head the list. Projects moves above Observation networks. The design is
@@ -1000,6 +1000,15 @@ style A). The mockups are not in the repository.
      The CLI's `--type` takes a token or, for the provider given, a bare name. No settings
      key stored the old tokens, so nothing is migrated. Core-design §2 (station types),
      gui-design §5.2, CLI §4.
+122. **The networks and types switched on are remembered (decided 2026-12-23, G17).** Which
+     station types the Data tab shows is remembered per user between starts
+     (`state/networkTypes`), by the types' tokens (decision 116). The defaults, and
+     decision 113's rule that only the home country's networks are on, apply on the first
+     run only. The switch of every type is saved, on or off, so a type or network a later
+     version adds starts at its own default, and a user from before the setting keeps the
+     defaults of that time. Tokens this version does not know are kept. A session file
+     (decision 73) will still carry the shown types and override these when it is opened.
+     `docs/gui-design.md` §4.10, §6.6.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

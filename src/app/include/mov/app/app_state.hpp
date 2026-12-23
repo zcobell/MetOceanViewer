@@ -79,9 +79,9 @@ struct AppStateServices {
   const SecretStore& secrets;
   /// Add data's detections and netCDF reads (§3.4).
   NetcdfQueue& netcdf;
-  /// The system locale's country (locale_country): first in the Data tab,
-  /// and the one whose networks a session starts with (decision 113).
-  std::optional<view::CountryCode> home_country = std::nullopt;
+  /// The home country (system_country): first in the Data tab (decision
+  /// 113), and the one whose networks a first run shows (decision 122).
+  std::optional<view::CountryCode> home_country;
 };
 
 /// What the QML window sees (docs/gui-design.md §4.1): the root window takes

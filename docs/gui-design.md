@@ -55,6 +55,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | 86 | Storage setting covers the map tile cache only | §5.1 |
 | 87 | Settings file read synchronously once in `main()`, the one allowed exception; the final save goes through the background writer | §4.10 |
 | 113 | The Data tab's networks are a country › network › type tree, each level collapsible, with a filter and Collapse all; the country level only once a second country's network is installed; Projects above the networks | §4.10, §6.6 |
+| 122 | The networks and station types switched on are remembered per user; the defaults and the home-country rule are for the first run only | §4.10, §6.6 |
 
 ### 0.2 This page's decisions
 
@@ -1270,13 +1271,15 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
 | `state/updates/checked`, `…/etag`, `…/latest`, `…/url` | the last answer's time (RFC 3339), ETag, release version and page; each empty for none | none | remembered | user | G12 |
 | `state/sidePanelOpen` | bool: the rail's drawer open (D104) | false | remembered | user | G13a |
-| `state/networkGroups` | list: the Data tab's groups the user opened or closed (D113), `+country:US,-network:ndbc`; a group not in it takes its default | empty | remembered | user | G17 |
+| `state/networkGroups` | list: the Data tab's groups the user opened or closed (D113), `+country:US,-network:ndbc`; a group not in it takes its default, an unknown key is kept; at most 1000 keys, each of at most 80 characters | empty | remembered | user | G17 |
+| `state/networkTypes` | list: every station type's switch (D122), by its token (D116), `+ndbc.buoy,-ndbc.fixed`; a type not in it takes its default, an unknown token is kept; bounded as `state/networkGroups` | empty: a first run, or a file from before the key | remembered | user | G17 |
 | `state/firstRunDismissed` | bool | false | remembered | user | G9 |
 | USGS key, Mapbox token | secrets | none | — | keychain, else app-local data (D35) | W-K |
 
 Values that belong to a session (D73, D78), each seeded from a user default where one
 exists:
-- layer and type visibility;
+- layer and type visibility: a session file carries it and, once opened, overrides
+  `state/networkTypes` (D122), which is what a start without a session file shows;
 - project layers and their colors;
 - the selection and the query;
 - units and display zone;
@@ -2707,34 +2710,50 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     rows with depth, open state, coverage (all, some, none) and caption.
   - *Captions.* A country: "Off · BoM, …" with none shown, its one network's name, or
     "4 networks · 3 on". A closed network: "Off", or the types that are off ("Fixed
-    stations off"), or nothing. An open row has none.
+    stations off"), or nothing. An open network has none.
   - *Open state.* A network starts open, a country closed except the home country. The
     user's openings and closings are `view::GroupStates` (`country:US`,
     `country:international`, `network:ndbc`), kept in `state/networkGroups`; a group
     not in it takes its default, an unknown key is kept.
-  - *The filter* matches country, network and type names, folded as search folds
-    (`app::fold_for_search`). While there is text, a row shows if it, an ancestor or a
-    descendant matches, and the groups above each match are open; the user may still
-    close one, but that is not saved. Clearing the text gives back the saved state. The
-    caption reads "4 types match in 3 networks", or with no match "No network or type
+  - *The filter* is words, folded as search folds (`app::fold_for_search`). A row matches
+    when every word is somewhere on its path (country, network and type), in any order,
+    and at least one is in its own name: "noaa tide" and "tide noaa" both find CO-OPS'
+    tide predictions, and "noaa" finds the network, not each of its types. This is the
+    app's one filter rule (`view::matches_words`, `word_match.hpp`). Each word is marked
+    where it is in a name, accents or not ("hydrometrie" marks "Hydrométrie").
+    While there is text, a row shows if it, an ancestor or a descendant matches, and the
+    groups above each match are open; the user may still close one, but that is not
+    saved. Clearing the text gives back the saved state. The caption reads "4 types match in 3 networks", or with no match "No network or type
     matches “xyz”" and a Clear button.
-  - *On first run* only the home country's networks are on, when the tree has a country
-    level and the home country has a network; the home country is the system locale's
-    territory (`app::locale_country`).
-  - *The model.* `app::NetworkTreeListModel` (`StationLayers.rows`) holds the tree, the
+  - *Which types are on* is remembered (`state/networkTypes`, D122; `view::TypeStates`).
+    A first run, one whose settings are all at their defaults, starts with the default
+    types, but only the home country's networks when the tree has a country level and the
+    home country has a network. What it starts with is saved at once, so later starts
+    show what the user left on. A settings file from before the key gets every type's
+    default.
+  - *The home country* is what the system says (`app::system_country`): on macOS the
+    Region and on Windows the regional format (`QLocale::territory()`); on Linux the
+    country of the first language of `QLocale::uiLanguages()`, since `territory()`
+    replaces a pair Qt has no data for (de_CA gives Germany), then `territory()`. The
+    United States' territories count as the United States (provisional, owner to
+    confirm).
+  - *The model.* `app::NetworkTreeListModel` (`StationLayers.networkTree`) holds the tree, the
     shown types and the counts; it inserts and removes the rows a group's opening or
     closing changes (never a reset), so the delegates and their focus stay.
   - *QML.* `NetworkTree.qml` is one Tab stop, `Accessible.Tree`: ↑ ↓ move, → opens or
     moves in, ← closes or moves to the parent, Enter opens or closes, Space shows or
     hides, Home and End, `*` opens the row's group and those beside it, Esc clears the
-    filter, a printable key goes to the filter. The current row holds the focus, so the
+    filter, a printable key goes to the filter (at most 100 characters). The
+    current row holds the focus, so the
     panel scrolls to it; the ring shows while the keyboard brought it. Each
     `NetworkTreeRow.qml` is a `TreeItem` named "NOAA CO-OPS, some types shown, 2 in
     view, expanded" and described "level 1", checked or mixed with its coverage: Qt
     Quick's `Accessible` has no expanded state or level, so the name and description
-    carry them. Its eye and switch take no focus. ↓ in the filter moves into the tree,
+    carry them. Its eye and switch take no focus; a screen reader's
+    toggle action flips them, and its press opens or closes a group. ↓ in the filter moves into the tree,
     onto the first match.
-  - Tests: `tests/view/test_network_tree.cpp`, `tests/app/test_network_tree_list_model.cpp`,
+  - Tests: `tests/view/test_network_tree.cpp`, `tests/view/test_type_states.cpp`,
+    `tests/app/test_locale_country.cpp`, `tests/app/test_network_tree_list_model.cpp`,
     `tests/ui/test_network_tree.cpp` (the country tree on made-up networks, and the
     screenshots `network-tree-*.png`), the Data tab cases of `tests/ui/test_shell.cpp`.
 - **Query and Details.** `QueryPanel` is a placeholder. `DetailsFrame` is a frame with its
@@ -3124,6 +3143,10 @@ G8.
 | G13 | G7b, G9, G10c, G11 | 4.5 | 8 |
 | G16 | all | 2.5 | 9 |
 
+**G17, added after the graph was drawn: the network tree.** After G13. The Data tab's
+country › network › type tree with its filter and Collapse all (D113), and the remembered
+switches (D122). Done; as built: §6.6.
+
 G14 (session seam) of revision 1 is removed (D78).
 
 Each wave depends only on earlier waves. The total is about 82 days of work. The critical
@@ -3284,7 +3307,9 @@ From the decision 105 cleanup (2026-12-21), no decision needed:
     (`view::network_table`, `catalog_layer_table`, `station_type_views`,
     `Tokens.sourceStyles`). A network's row in `network_table` names its country and its
     place among that country's networks (`country`, `display_rank`, D113); a second
-    country's network brings the Data tab's country level with it. The rest is the
+    country's network brings the Data tab's country level with it. The search's chips and
+    Settings' Data sources list the networks in the same order (`view::display_order`),
+    without the home country first. The rest is the
     checklist in `adding-a-network.md`, each line
     marked compile-checked, test-checked or unchecked. What stays as it is, and why:
     - **Explicit instantiations** stay one line per provider. An explicit instantiation

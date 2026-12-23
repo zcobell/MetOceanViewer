@@ -34,6 +34,7 @@
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/view/country.hpp"
 
 namespace mov::test {
 
@@ -116,6 +117,8 @@ using ShellAnswers =
   options.transport = [answers = std::move(answers)] {
     return std::make_unique<providers::FakeTransport>(answers);
   };
+  // Not the machine's.
+  options.home_country = view::united_states;
   return options;
 }
 

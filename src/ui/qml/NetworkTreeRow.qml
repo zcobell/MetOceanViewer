@@ -13,8 +13,8 @@ import MetOceanViewer.Design
 // A country or network has a chevron that opens and closes it, a caption
 // under its name, and an eye for every type under it: on while all are
 // shown, an open eye while some are, a struck one while none is. A type has
-// a switch. Each row counts its stations in view. A name the filter matches
-// is marked where the typed text is. The model holds every value: a click
+// a switch. Each row counts its stations in view. The filter's
+// words are marked where they are in the name. The model holds every value: a click
 // asks it (show, toggle), and the row shows what it then says.
 //
 // The tree is one Tab stop: neither the eye nor the switch takes the focus,
@@ -24,7 +24,7 @@ Item {
 
     // NetworkTreeListModel's roles.
     required property int index
-    required property string kind
+    required property int kind
     required property string provider
     required property string badge
     required property string label
@@ -36,15 +36,17 @@ Item {
     required property string caption
     required property var inView
     required property bool countKnown
-    required property bool matches
-    required property int matchStart
-    required property int matchLength
+    // Start and length, by turns, of each part of the label the filter
+    // matches.
+    required property list<int> marks
     // The model, which shows, hides, opens and closes.
     required property NetworkTreeListModel rows
     // The keyboard's current row, and whether the tree shows its ring.
     property bool current: false
     property bool ringShown: false
 
+    readonly property bool isCountry: row.kind === NetworkTreeListModel.Country
+    readonly property bool isType: row.kind === NetworkTreeListModel.Type
     // Some or all of the row's types are shown.
     readonly property bool anyShown: row.shown || row.partlyShown
     // "1,234 in view", in the user's locale; empty while not known.
@@ -74,6 +76,10 @@ Item {
     Accessible.checked: row.shown
     Accessible.checkStateMixed: row.partlyShown
     Accessible.selected: row.current
+    // A screen reader's toggle flips the eye or switch, its press does what a
+    // click on the row does; a type has only the switch.
+    Accessible.onToggleAction: row.show(!row.shown)
+    Accessible.onPressAction: row.expandable ? row.open(!row.expanded) : row.show(!row.shown)
 
     Rectangle {
         anchors.fill: parent
@@ -122,7 +128,7 @@ Item {
 
         // A country's code, or International's globe.
         Rectangle {
-            visible: row.kind === "country" && row.badge !== ""
+            visible: row.isCountry && row.badge !== ""
             implicitWidth: code.implicitWidth + 2 * Tokens.space1
             implicitHeight: code.implicitHeight + 2
             radius: Tokens.radiusSmall / 2
@@ -143,7 +149,7 @@ Item {
         }
 
         Icon {
-            visible: row.kind === "country" && row.badge === ""
+            visible: row.isCountry && row.badge === ""
             glyph: Icons.language
             size: Tokens.iconSize - 2
             color: Tokens.textSecondary
@@ -151,7 +157,7 @@ Item {
 
         // A network's color.
         Rectangle {
-            visible: row.kind === "network"
+            visible: !row.isCountry && !row.isType
             implicitWidth: Tokens.providerDotSize
             implicitHeight: Tokens.providerDotSize
             radius: height / 2
@@ -168,35 +174,45 @@ Item {
                 Layout.fillWidth: true
                 text: row.label
                 color: row.anyShown ? Tokens.textPrimary : Tokens.textSecondary
-                font.weight: row.kind === "type" ? Tokens.weightRegular : row.kind === "country" ? Tokens.weightSemiBold : Tokens.weightMedium
+                font.weight: row.isType ? Tokens.weightRegular : row.isCountry ? Tokens.weightSemiBold : Tokens.weightMedium
                 // The row carries the name.
                 Accessible.ignored: true
 
-                // The filter's mark, behind the typed text.
-                Rectangle {
-                    objectName: "matchMark"
-                    visible: row.matchLength > 0
-                    x: before.advanceWidth - 1
-                    y: (parent.height - height) / 2
-                    z: -1
-                    width: marked.advanceWidth + 2
-                    height: name.font.pixelSize + Tokens.space1
-                    radius: 2
-                    color: Tokens.warningSoft
-                }
+                // The filter's marks, behind the words it matches.
+                Repeater {
+                    model: row.marks.length / 2
 
-                TextMetrics {
-                    id: before
+                    delegate: Rectangle {
+                        id: mark
 
-                    font: name.font
-                    text: row.label.substring(0, row.matchStart)
-                }
+                        required property int index
+                        readonly property int start: row.marks[2 * mark.index]
 
-                TextMetrics {
-                    id: marked
+                        objectName: `matchMark${mark.index}`
+                        visible: mark.width > 0
+                        x: before.advanceWidth - 1
+                        y: (name.height - mark.height) / 2
+                        z: -1
+                        // Not past the label, which elides a long name.
+                        width: Math.max(0, Math.min(marked.advanceWidth + 2, name.width - mark.x))
+                        height: name.font.pixelSize + Tokens.space1
+                        radius: 2
+                        color: Tokens.warningSoft
 
-                    font: name.font
-                    text: row.label.substr(row.matchStart, row.matchLength)
+                        TextMetrics {
+                            id: before
+
+                            font: name.font
+                            text: row.label.substring(0, mark.start)
+                        }
+
+                        TextMetrics {
+                            id: marked
+
+                            font: name.font
+                            text: row.label.substr(mark.start, row.marks[2 * mark.index + 1])
+                        }
+                    }
                 }
             }
 
@@ -222,11 +238,11 @@ Item {
             id: eye
 
             objectName: "eye"
-            visible: row.kind !== "type"
+            visible: !row.isType
             checkable: true
             focusPolicy: Qt.NoFocus
             glyph: row.anyShown ? Icons.visibility : Icons.visibility_off
-            text: row.kind === "country" ? qsTr("Show the networks of %1").arg(row.label) : qsTr("Show %1 stations").arg(row.label)
+            text: row.isCountry ? qsTr("Show the networks of %1").arg(row.label) : qsTr("Show %1 stations").arg(row.label)
             Accessible.ignored: true
             onToggled: row.show(eye.checked)
 
@@ -240,7 +256,7 @@ Item {
             id: typeSwitch
 
             objectName: "typeSwitch"
-            visible: row.kind === "type"
+            visible: row.isType
             focusPolicy: Qt.NoFocus
             Accessible.ignored: true
             onToggled: row.show(typeSwitch.checked)

@@ -102,7 +102,7 @@ struct LayerSourceForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The Data tab's network tree, a list model (StationLayers::rows).
+/// The Data tab's network tree, a list model (StationLayers::network_tree).
 struct NetworkTreeListModelForeign {
   Q_GADGET
   QML_FOREIGN(mov::app::NetworkTreeListModel)

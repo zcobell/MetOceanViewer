@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Data tab's network rows and their switches
-// (mov/view/network_rows.hpp).
+// The Data tab's network rows and the order networks are
+// listed in (mov/view/network_rows.hpp).
 
 #include <algorithm>
 #include <array>
@@ -14,6 +14,7 @@
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
+#include "mov/view/country.hpp"
 #include "mov/view/network_rows.hpp"
 #include "mov/view/type_visibility.hpp"
 
@@ -34,6 +35,14 @@ constexpr std::array<DS, 3> visit_order() {
   std::array<DS, 3> out{};
   std::size_t i = 0;
   view::for_each_catalog_provider([&]<class P>() { out[i++] = P::source; });
+  return out;
+}
+
+/// The same, in for_each_listed_provider's.
+constexpr std::array<DS, 3> listed_order_of_providers() {
+  std::array<DS, 3> out{};
+  std::size_t i = 0;
+  view::for_each_listed_provider([&]<class P>() { out[i++] = P::source; });
   return out;
 }
 
@@ -96,30 +105,40 @@ TEST_CASE("the rows' labels", "[view][network]") {
   STATIC_REQUIRE(view::label(ST::ndbc_fixed) == "Fixed stations"sv);
 }
 
-TEST_CASE("a provider's types", "[view][network]") {
-  STATIC_REQUIRE(view::types_of(DS::noaa_coops) ==
-                 core::TypeSet{ST::coops_water_level, ST::coops_met,
-                               ST::coops_air_gap, ST::coops_predictions});
-  STATIC_REQUIRE(view::types_of(DS::usgs) == core::TypeSet{ST::usgs_stream});
-  STATIC_REQUIRE(view::types_of(DS::ndbc) ==
-                 core::TypeSet{ST::ndbc_buoy, ST::ndbc_fixed});
-  STATIC_REQUIRE(view::types_of(DS::user).empty());
-}
-
-TEST_CASE("a switch turns types on or off", "[view][network]") {
-  constexpr core::TypeSet shown = view::default_shown_types;
-  STATIC_REQUIRE(
-      view::with_types(shown, view::types_of(DS::noaa_coops), true) ==
-      (shown | core::TypeSet{ST::coops_predictions}));
-  STATIC_REQUIRE(view::with_types(shown, view::types_of(DS::ndbc), false) ==
-                 core::TypeSet{ST::coops_water_level, ST::coops_met,
-                               ST::coops_air_gap, ST::usgs_stream});
-  // Off twice is off; on twice is on.
-  STATIC_REQUIRE(
-      view::with_types(shown, core::TypeSet{ST::usgs_stream}, true) == shown);
-  STATIC_REQUIRE(
-      view::with_types(core::TypeSet{}, core::TypeSet{ST::usgs_stream}, false)
-          .empty());
+TEST_CASE(
+    "networks are listed by country, then rank, whatever the table's order",
+    "[view][network]") {
+  using Table = std::array<view::NetworkInfo, 5>;
+  constexpr view::CountryCode canada = *view::CountryCode::make("CA");
+  constexpr Table table{view::NetworkInfo{.source = DS::usgs,
+                                          .label = "global",
+                                          .country = view::International{},
+                                          .display_rank = 0},
+                        view::NetworkInfo{.source = DS::usgs,
+                                          .label = "us second",
+                                          .country = view::united_states,
+                                          .display_rank = 1},
+                        view::NetworkInfo{.source = DS::usgs,
+                                          .label = "canada second",
+                                          .country = canada,
+                                          .display_rank = 7},
+                        view::NetworkInfo{.source = DS::usgs,
+                                          .label = "us first",
+                                          .country = view::united_states,
+                                          .display_rank = 0},
+                        view::NetworkInfo{.source = DS::usgs,
+                                          .label = "canada first",
+                                          .country = canada,
+                                          .display_rank = 2}};
+  STATIC_REQUIRE(view::listed_order(table) ==
+                 std::array<std::size_t, 5>{4, 2, 3, 1, 0});
+  // Today's: CO-OPS, USGS, NDBC.
+  STATIC_REQUIRE(view::display_order ==
+                 std::array{view::network_of<core::provider::Coops>,
+                            view::network_of<core::provider::Usgs>,
+                            view::network_of<core::provider::Ndbc>});
+  STATIC_REQUIRE(listed_order_of_providers() ==
+                 std::array<DS, 3>{DS::noaa_coops, DS::usgs, DS::ndbc});
 }
 
 TEST_CASE("one value per network, indexed by network only", "[view][network]") {

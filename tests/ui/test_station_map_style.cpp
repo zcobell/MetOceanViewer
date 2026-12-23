@@ -16,6 +16,7 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <utility>
@@ -99,7 +100,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
                             .usgs_key_step = mov::app::no_usgs_key,
                             .update_check = update_check,
                             .secrets = secrets,
-                            .netcdf = netcdf}};
+                            .netcdf = netcdf,
+                            .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
   // the object lives in the harness, not in load()'s result.
@@ -224,7 +226,8 @@ TEST_CASE("StationMapStyle binds each catalog source to its provider's layer",
                             .usgs_key_step = mov::app::no_usgs_key,
                             .update_check = update_check,
                             .secrets = secrets,
-                            .netcdf = netcdf}};
+                            .netcdf = netcdf,
+                            .home_country = std::nullopt}};
   mov::test::QuickHarness harness;
   const QObject* const style = &mov::test::require_loaded(harness.load(
       QStringLiteral("MetOceanViewer"), QStringLiteral("StationMapStyle"),
