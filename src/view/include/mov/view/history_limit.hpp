@@ -12,14 +12,16 @@
 #include <string_view>
 #include <variant>
 
+#include "mov/core/provider/coops.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/plan/ndbc.hpp"
 #include "mov/view/network_rows.hpp"
 
-/// How far back each provider's data reach (docs/gui-design.md section
-/// 4.7): the Range field's calendar disables the days before, with the
-/// reason. One row per network, looked up by its source: a new network adds
-/// one (docs/adding-a-network.md; the build fails without it).
+/// How far back each provider's data reach, and which go past today
+/// (docs/gui-design.md section 4.7): the Range field's calendar disables the
+/// days before, with the reason. One row per network, looked up by its source:
+/// a new network adds one (docs/adding-a-network.md; the build fails without
+/// it).
 namespace mov::view {
 
 /// Everything the provider holds can be asked; nothing is disabled.
@@ -97,20 +99,34 @@ static_assert(history_table_covers_networks(),
   return std::nullopt;
 }
 
+/// Whether the CO-OPS product has values after now: tide predictions, alone
+/// or beside the observations. Nothing else any network serves does
+/// (decision 121).
+[[nodiscard]] constexpr bool includes_predictions(
+    const core::coops::ProductChoice& choice) noexcept {
+  return std::holds_alternative<core::coops::PredictedLevel>(choice) or
+         std::holds_alternative<core::coops::ObservedVsPredicted>(choice);
+}
+
 /// The calendar days a range may touch at a station: from `earliest`
-/// (nullopt: from any day) to `latest`, today. The Range field's calendar
-/// disables the others, and a typed or carried-over day outside them is a
-/// DayProblem, so one rule holds for all three.
+/// (nullopt: from any day) to `latest` (nullopt: to any day). The Range
+/// field's calendar disables the others, and a typed or carried-over day
+/// outside them is a DayProblem, so one rule holds for all three. `latest`
+/// is today, or nullopt for a product that includes_predictions: the CO-OPS
+/// API's documentation (https://api.tidesandcurrents.noaa.gov/api/prod/)
+/// limits a predictions request's length to a year, which the fetch's
+/// windows keep to, and says nothing of how far ahead one may reach.
+/// (Tried 2026-12-23: 2100 was answered; 2200 was "no data".)
 struct DayLimits {
   std::optional<std::chrono::sys_days> earliest;
-  std::chrono::sys_days latest;
+  std::optional<std::chrono::sys_days> latest;
   friend constexpr bool operator==(const DayLimits&,
                                    const DayLimits&) = default;
 };
 
 enum class DayProblem : std::uint8_t {
   before_history,  ///< before the provider's data (history_note says why)
-  after_today,
+  after_today,     ///< after today, and the product has no predictions
 };
 
 /// What is wrong with a range that touches `day`; nullopt for nothing.
@@ -119,7 +135,7 @@ enum class DayProblem : std::uint8_t {
   if (limits.earliest and day < *limits.earliest) {
     return DayProblem::before_history;
   }
-  if (day > limits.latest) {
+  if (limits.latest and day > *limits.latest) {
     return DayProblem::after_today;
   }
   return std::nullopt;

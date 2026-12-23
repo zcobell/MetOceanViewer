@@ -95,6 +95,15 @@ std::shared_ptr<const mov::io::CoopsCatalog> coops_stations() {
  "coops": {"predictions": "any_interval"}})"));
 }
 
+/// A gauge that offers every kind of water level, and wind.
+std::shared_ptr<const mov::io::CoopsCatalog> all_products() {
+  return catalog_of<Coops>(catalog_text("noaa_coops", R"(
+{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
+ "coops": {"observed": ["six_minute", "hourly"], "met": ["wind"],
+           "predictions": "any_interval",
+           "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}}})"));
+}
+
 /// The zones the tests' platform knows; its system zone is America/Chicago.
 std::vector<std::string> known_zones() {
   return {"UTC", "America/Chicago", "Etc/GMT+5"};
@@ -408,18 +417,28 @@ TEST_CASE("the range menu", "[app][query]") {
     };
     REQUIRE(q.setCustomRange(ms("2005-08-25"), ms("2005-09-01")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Aug 25, 2005 00:00 – Sep 1, 2005 00:00");
+    CHECK(q.rangeText() == "Aug 25 – Aug 31, 2005");
     CHECK(q.rangeDescription() ==
           "Custom range, Aug 25, 2005 00:00 to Sep 1, 2005 00:00 UTC");
     REQUIRE(q.setCustomRange(ms("2024-12-19"), ms("2026-11-12")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Dec 19, 2024 00:00 – Nov 12, 2026 00:00");
-    // This year's: no year on the field, but always for screen readers.
+    CHECK(q.rangeText() == "Dec 19, 2024 – Nov 11, 2026");
+    REQUIRE(q.setCustomRange(ms("2005-08-25 10:00"), ms("2005-08-25 11:00")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Aug 25, 2005");
+    // This year's: no year on the field, but always in the description.
     REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-12")) ==
             Query::RangeOutcome::Accepted);
-    CHECK(q.rangeText() == "Nov 10, 00:00 – Nov 12, 00:00");
+    CHECK(q.rangeText() == "Nov 10 – Nov 11");
     CHECK(q.rangeDescription() ==
           "Custom range, Nov 10, 2026 00:00 to Nov 12, 2026 00:00 UTC");
+    // A minute into a day is that day; midnight is the day before.
+    REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-12 00:01")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Nov 10 – Nov 12");
+    REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-11")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Nov 10");
   }
   SECTION("a row that is no row: nothing") {
     const Signals s{q};
@@ -456,6 +475,60 @@ TEST_CASE("the date fields and the calendar's days, in the display zone",
   // The whole of a day.
   CHECK(q.formatInstant(q.startOfDay(day)) == "Nov 14, 2026 00:00");
   CHECK(q.formatInstant(q.endOfDay(day)) == "Nov 14, 2026 23:59");
+}
+
+TEST_CASE("a range goes past today only with predictions", "[app][query]") {
+  // Decision 121. 2026-11-15 00:00 UTC, in UTC.
+  Rig rig{{.zone = zone("UTC")}};
+  Query& q = rig.query;
+  rig.layers.install<Coops>(layer_of<Coops>(all_products()));
+  rig.selection.select(ref<Coops>("8729840"));
+  constexpr qint64 day = 86'400'000;
+  const qint64 now = end_ms(q);
+
+  for (const char* const label :
+       {"Water level", "Water level, hourly", "Predicted only, 6 min",
+        "Predicted only, hourly"}) {
+    INFO(label);
+    q.chooseProduct(row_of(*q.productMenu(), label));
+    CHECK_FALSE(q.latestDay().isValid());
+    CHECK(q.boundProblem(now + 400 * day).isEmpty());
+    // Before now, straddling it, and wholly after it.
+    CHECK(q.setCustomRange(now - 2 * day, now - day) ==
+          Query::RangeOutcome::Accepted);
+    CHECK(q.setCustomRange(now - day, now + 9 * day) ==
+          Query::RangeOutcome::Accepted);
+    CHECK(q.setCustomRange(now + 8 * day, now + 9 * day) ==
+          Query::RangeOutcome::Accepted);
+    CHECK(q.rangeLimitNote().isEmpty());
+  }
+  for (const char* const label :
+       {"Observed only, 6 min", "Observed only, hourly", "Wind"}) {
+    INFO(label);
+    q.chooseProduct(row_of(*q.productMenu(), "Water level"));
+    REQUIRE(q.setCustomRange(now - day, now + 9 * day) ==
+            Query::RangeOutcome::Accepted);
+    // The range carried over is kept, with the reason.
+    const Signals s{q};
+    int noted = 0;
+    QObject::connect(&q, &Query::rangeLimitNoteChanged, [&noted] { ++noted; });
+    q.chooseProduct(row_of(*q.productMenu(), label));
+    CHECK(noted > 0);
+    CHECK(s.range == 0);
+    CHECK(end_ms(q) == now + 9 * day);
+    CHECK(q.rangeLimitNote() == "No data after today");
+    CHECK(q.latestDay() == QVariant{q.today()});
+    CHECK(q.boundProblem(now + day) == "After today");
+    CHECK(q.setCustomRange(now - day, now + day) ==
+          Query::RangeOutcome::AfterToday);
+    CHECK(q.setCustomRange(now - 2 * day, now - day) ==
+          Query::RangeOutcome::Accepted);
+    CHECK(q.rangeLimitNote().isEmpty());
+  }
+  // Tomorrow is today a day later.
+  rig.time.advance(24h);
+  CHECK(q.setCustomRange(now - day, now + day) ==
+        Query::RangeOutcome::Accepted);
 }
 
 TEST_CASE("the times the clocks repeat and skip", "[app][query]") {
@@ -609,7 +682,7 @@ TEST_CASE("another zone: the range's texts again, no request", "[app][query]") {
   const qint64 end = end_ms(q);
   REQUIRE(q.setCustomRange(end - 86'400'000, end) ==
           Query::RangeOutcome::Accepted);
-  CHECK(q.rangeText() == "Nov 14, 00:00 – Nov 15, 00:00");
+  CHECK(q.rangeText() == "Nov 14");
   const Signals s{q};
   rig.display.chooseQuickZone(0);  // the system's
   CHECK(s.range == 1);

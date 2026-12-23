@@ -1012,12 +1012,14 @@ style A). The mockups are not in the repository.
      3 days, 5 days and 30 days, each showing the span it covers, applied on a click. Custom:
      From and To, typed or picked on a month calendar built on `QtQuick.Templates`, fetched
      only with an explicit "Fetch range", which also fetches the same range again after a
-     failure. Days after today are off; days before what the provider keeps are off with the
+     failure. Days after today are off (decision 121: unless the
+     parameter includes predictions); days before what the provider keeps are off with the
      reason, from a per-provider history-limit table beside D105's (`view::history_table`).
      The same limits hold for typed dates: one outside them is refused with the reason, not
      moved. The range carries over to the next station; if it starts before that station's
-     data, the bar says why. Chart zoom
-     and pan never fetch; the "Showing … · Reset" pill is Phase 5's.
+     data, the bar says why. The field shows a Custom range's days only, at most 212 px wide;
+     its times, years and zone are in the tooltip and the accessible name. Chart zoom and pan
+     never fetch; the "Showing … · Reset" pill is Phase 5's.
 120. **No Query tab; units and zone are one setting (decided 2026-12-22, G18).** Units and
      display zone live in Settings › Units & time, applied at once and remembered: one
      setting, no default-versus-session split. A quick menu on the Details chart's units
@@ -1026,6 +1028,16 @@ style A). The mockups are not in the repository.
      keeps one tab, Data, which opens and closes the side panel. `app::Query` keeps what is
      asked (`view::RequestState`), its menus sectioned list models (`MenuListModel`);
      `app::DisplaySetting` owns the units and zone (gui-design §4.7).
+121. **A range may go past today with predictions (decided 2026-12-23, owner; amends 119).**
+     When the chosen CO-OPS parameter includes predictions ("Water level", "Water level,
+     hourly", "Predicted only, 6 min", "Predicted only, hourly"), a range may end after
+     today or lie wholly after it: observations up to now, predictions to the end, and no
+     error for the observations that do not exist yet. Every other parameter and network
+     stops at today, with the reason; a range carried to one is kept, and the bar says "No
+     data after today". The rule belongs to the parameter (`view::includes_predictions`,
+     through `view::day_limits`), not the network. No later limit is set: NOAA's API
+     documentation limits a predictions request's length (a year, which the fetch splits
+     at), not how far ahead it reaches (provider-apis §2.2).
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

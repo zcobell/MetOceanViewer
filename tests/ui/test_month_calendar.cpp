@@ -119,6 +119,13 @@ TEST_CASE("MonthCalendar's days off: after today, before the earliest",
   rig.harness.click(*rig.day(19));
   CHECK(rig.picks() == 1);
   CHECK(rig.picked() == december(19));
+  // With no last day, days after today can be too.
+  REQUIRE(item_named(rig.harness, "calendar")
+              ->setProperty("latestDay", QVariant{}));
+  CHECK(accessible_description(*rig.day(24)).isEmpty());
+  rig.harness.click(*rig.day(24));
+  CHECK(rig.picks() == 2);
+  CHECK(rig.picked() == december(24));
 }
 
 TEST_CASE("MonthCalendar: the month buttons, then the grid, one tab stop",

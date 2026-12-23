@@ -148,6 +148,8 @@ Query::Query(const Selection& selection, const StationLayers& layers,
                    &Query::rangeLimitNoteChanged);
   QObject::connect(this, &Query::menusChanged, this,
                    &Query::rangeLimitNoteChanged);
+  QObject::connect(this, &Query::choiceChanged, this,
+                   &Query::rangeLimitNoteChanged);
 }
 
 Query::~Query() = default;
@@ -284,11 +286,7 @@ std::optional<view::Network> Query::network() const {
 }
 
 view::DayLimits Query::day_limits() const {
-  const std::chrono::sys_days today = day_at(ms_of(clock_->now()));
-  return {.earliest = network().and_then([today](view::Network n) {
-            return view::earliest_day(view::history_limit(n), today);
-          }),
-          .latest = today};
+  return view::day_limits(request_.station, day_at(ms_of(clock_->now())));
 }
 
 QStringList Query::rangeNames() {
@@ -311,15 +309,20 @@ QString Query::rangeText() const {
   if (not range) {
     return text_of(view::custom_range_label);
   }
-  // Without years only when neither is needed: both this one.
-  const auto year = [this](core::Time t) {
-    return zoned(ms_of(t)).date().year();
-  };
-  const int current = year(clock_->now());
-  const bool years =
-      year(range->begin()) != current or year(range->end()) != current;
-  return QStringLiteral("%1 – %2").arg(bound_text(range->begin(), years),
-                                       bound_text(range->end(), years));
+  // The days the range touches: one that ends at midnight does not touch
+  // the day that begins there.
+  const QDate first = zoned(ms_of(range->begin())).date();
+  const QDate last = zoned(ms_of(range->end()) - 1).date();
+  const int current = zoned(ms_of(clock_->now())).date().year();
+  const bool years = first.year() != current or last.year() != current;
+  const QString day = QStringLiteral("MMM d");
+  const QString day_and_year = QStringLiteral("MMM d, yyyy");
+  QString end = last.toString(years ? day_and_year : day);
+  if (first == last) {
+    return end;
+  }
+  return QStringLiteral("%1 – %2").arg(
+      first.toString(first.year() == last.year() ? day : day_and_year), end);
 }
 
 QString Query::rangeDescription() const {
@@ -358,16 +361,32 @@ QString Query::rangeNote() const {
 
 QString Query::rangeLimitNote() const {
   const auto range = covered();
-  const bool cut = range and view::day_problem(day_at(ms_of(range->begin())),
-                                               day_limits()) ==
-                                 view::DayProblem::before_history;
-  return cut ? historyNote() : QString{};
+  if (not range) {
+    return {};
+  }
+  const view::DayLimits limits = day_limits();
+  const auto problem = [&](core::Time t) {
+    return view::day_problem(day_at(ms_of(t)), limits);
+  };
+  // One reason, the start's first.
+  if (problem(range->begin()) == view::DayProblem::before_history) {
+    return historyNote();
+  }
+  return problem(range->end()) == view::DayProblem::after_today
+             ? QStringLiteral("No data after today")
+             : QString{};
 }
 
 QVariant Query::earliestDay() const {
   const auto first = day_limits().earliest;
   return first ? QVariant{static_cast<int>(first->time_since_epoch().count())}
                : QVariant{};
+}
+
+QVariant Query::latestDay() const {
+  const auto last = day_limits().latest;
+  return last ? QVariant{static_cast<int>(last->time_since_epoch().count())}
+              : QVariant{};
 }
 
 QString Query::historyNote() const {

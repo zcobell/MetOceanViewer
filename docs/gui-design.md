@@ -33,6 +33,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | D | In short | Where |
 |---|---|---|
 | 49, 80 | House design system: tokens, Inter, Material Symbols, controls on Qt Quick Templates (Basic is the fallback style), map controls at the window edge, system color scheme with Unknown as light, user override | §6 |
+| 121 | A range may go past today when the CO-OPS parameter includes predictions | §4.7 |
 | 50, 120 | Left rail; its Query tab went into Details and Settings (120), so it has one tab, Data | §4.7, §6.6 |
 | 51, 71 | Pairing by spherical great-circle distance, default tolerance 100 m (pairing itself is Phase 6) | §5.3 |
 | 55, 74 | Add data adds silently when nothing needs asking; Phase 4 loads station netCDF (three dialects) and IMEDS only | §4.9 |
@@ -1021,7 +1022,7 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   station: "Every series of the file"); filterable past eight rows; an NDBC buoy with no
   column chosen reads "Automatic". Datum: shown when the station has datums, off with
   `datumNote` ("Wind takes no datum") while the product takes none. Range: `rangeText`,
-  `rangeDescription` for screen readers; off for a project station. A field that is off
+  `rangeDescription` in its tooltip and accessible name, 212 px at most; off for a project station. A field that is off
   keeps its tab stop and gives its reason in its tooltip and description.
 - **Range popover.** The four presets with `presetSpans()` ("Dec 21, 21:12 – now"), applied
   on a click; From and To `DateField`s ("Dec 19, 2026 21:12" or ISO, a year of four digits,
@@ -1033,20 +1034,31 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     change shows the same instants in the new zone. A typed time that comes twice (the hour
     repeated in autumn) is the first of the two, also when the field held the second: only
     the untouched field keeps that. A time the clocks skip is an error, in words.
-  - **Limits.** `view::day_problem` refuses a day after today, and one before the provider's
-    first (`view::history_table`: CO-OPS and USGS keep their whole record, NDBC begins in
-    1970), in the display zone. The calendar draws those days off; a typed one gets the same
-    reason under its field, and `setCustomRange` refuses it. A range carried over from
-    another station is kept, with the reason under the bar (`rangeLimitNote`). Today and the
-    first day are read each time the popover opens and on a zone change.
+  - **Limits.** `view::day_problem` refuses the days outside `view::day_limits`, in the
+    display zone: before the provider's first (`view::history_table`: CO-OPS and USGS keep
+    their whole record, NDBC begins in 1970), and after today unless the parameter includes
+    predictions (`view::includes_predictions`, decision 121: the CO-OPS "Water level" and
+    "Predicted only" rows; then there is no last day). The calendar draws those days off; a
+    typed one gets the same reason under its field, and `setCustomRange` refuses it. A range
+    carried over from another station or parameter is kept, with the reason under the bar
+    (`rangeLimitNote`). Today and the limits are read each time the popover opens and on a
+    zone change.
+  - **Past now.** A "Water level" range past now shows the observations so far and the
+    predictions to its end; one wholly after now the predictions alone. CO-OPS answers the
+    observed half with "no data" (HTTP 200), which the pair takes as an absent half. "Peak
+    predicted" is over the whole range, the residual only where both halves have a value.
   - **"Fetch range" always asks** (`Query::fetchAsked`): on the range set already,
     `SelectionFetch` fetches again unless its data are here or on their way, so it is a way
-    out of a failure or a cancel.
+    out of a failure or a cancel. A range that ended after the time it was fetched is
+    fetched again too: there may be new observations. The cache keeps none of those
+    (`fresh_data`).
 - **Another station closes the bar's popups** (`Query::stationChanged`); a USGS site's series
   arriving do not.
-- **Texts.** `rangeText` has years only when an end is not in the current one;
-  `rangeDescription`, for screen readers, always has them for a Custom range and none of a
-  preset's bounds, which move with the clock.
+- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Dec 19 – Dec 25",
+  "Dec 19"), an end at midnight naming the day before; the year comes once, at the end, when
+  either is not in the current one, and on both when they differ. `rangeDescription` has a
+  Custom range's times, years and zone, and none of a preset's bounds, which move with the
+  clock.
 - **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
   and datum never elide, the zone shows as `zoneAbbreviation` and elides first; screen
   readers hear the zone's full name) opening a `Menu`: Metric, English, the quick zones, and

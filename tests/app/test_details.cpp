@@ -7,11 +7,15 @@
 // a refetch, Cancel showing the last data again, and the projection QML
 // reads (kind, header, messages, progress, the two list models).
 
+#include <QDateTime>
 #include <QModelIndex>
 #include <QString>
 #include <QStringList>
 #include <QTimeZone>
+#include <QUrl>
+#include <QUrlQuery>
 #include <QVariant>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
@@ -217,6 +221,81 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK(rig.details.fetchAge() == QStringLiteral("Updated 2 h ago"));
   rig.time.advance(std::chrono::days{3});
   CHECK(rig.details.fetchAge() == QStringLiteral("Updated 3 days ago"));
+}
+
+TEST_CASE("a water level range past now is predictions past the observations",
+          "[app][details]") {
+  // Decision 121. As the API answers: predictions for the whole range, the
+  // observations up to now, or "no data" (HTTP 200) for a range after it.
+  const auto script = [](const HttpRequest& r) {
+    const QUrlQuery query{r.url};
+    const auto time_of = [&query](const char* name) {
+      QDateTime t = QDateTime::fromString(
+          query.queryItemValue(QString::fromLatin1(name), QUrl::FullyDecoded),
+          QStringLiteral("yyyyMMdd HH:mm"));
+      t.setTimeZone(QTimeZone::utc());
+      return t;
+    };
+    const bool predictions = query.queryItemValue(QStringLiteral("product")) ==
+                             QStringLiteral("predictions");
+    const QDateTime now = QDateTime::fromMSecsSinceEpoch(
+        test_now().time_since_epoch().count(), QTimeZone::utc());
+    const QDateTime end =
+        predictions ? time_of("end_date") : std::min(time_of("end_date"), now);
+    QStringList rows;
+    for (QDateTime t = time_of("begin_date"); t <= end; t = t.addSecs(3600)) {
+      // The predictions rise all along: their peak is the last.
+      rows.push_back(
+          QStringLiteral(R"({"t":"%1","v":"%2"%3})")
+              .arg(t.toString(QStringLiteral("yyyy-MM-dd HH:mm")))
+              .arg(static_cast<double>(rows.size()) / 10.0)
+              .arg(predictions
+                       ? QString{}
+                       : QStringLiteral(R"(,"s":"0","f":"0,0,0,0","q":"p")")));
+    }
+    if (rows.isEmpty()) {
+      return json(bytes_of("io/coops/error_no_data.json"));
+    }
+    const QString body =
+        predictions
+            ? QStringLiteral(R"({"predictions":[%1]})")
+            : QStringLiteral(R"({"metadata":{"id":"8729840"},"data":[%1]})");
+    return json(body.arg(rows.join(QLatin1Char(','))).toUtf8());
+  };
+  Rig rig{script};
+  rig.set_zone("UTC");
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  const qint64 now = test_now().time_since_epoch().count();
+  constexpr qint64 hour = 3'600'000;
+  const auto fetch = [&](qint64 begin, qint64 end) {
+    REQUIRE(rig.query.setCustomRange(begin, end) ==
+            mov::app::Query::RangeOutcome::Accepted);
+    rig.time.advance(0ms);
+    REQUIRE(rig.settle());
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  };
+
+  SECTION("straddling now") {
+    fetch(now - 2 * hour, now + 10 * hour);
+    REQUIRE(rig.details.series()->rowCount({}) == 3);
+    // Hourly, the end not included: three observed up to now, twelve
+    // predicted, the residual only where both are.
+    CHECK(rig.stat_values() == QStringList{QStringLiteral("0.20 m"),
+                                           QStringLiteral("1.10 m"),
+                                           QStringLiteral("0.00 m")});
+    const auto& series = rig.details.series()->series();
+    CHECK(series[0].series.size() == 3);
+    CHECK(series[1].series.size() == 12);
+    CHECK(series[2].series.size() == 3);
+  }
+  SECTION("wholly after now: predictions, and no error") {
+    fetch(now + 24 * hour, now + 30 * hour);
+    REQUIRE(rig.details.series()->rowCount({}) == 1);
+    CHECK(rig.series_role(0, Role::LabelRole) == QStringLiteral("Predicted"));
+    CHECK(rig.details.messageTitle().isEmpty());
+    CHECK(rig.stat_values().first() == QStringLiteral("0.50 m"));
+  }
 }
 
 TEST_CASE("NDBC and USGS data are displayed", "[app][details]") {

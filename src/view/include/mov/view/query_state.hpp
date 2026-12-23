@@ -174,6 +174,11 @@ EditEffect choose_datum(RequestState& request, std::size_t row);
 [[nodiscard]] std::optional<core::DataSource> source_of(
     const StationChoice& station);
 
+/// The days a range may touch at the station, as of `today`: its network's
+/// history_limit, and today unless its chosen product includes_predictions.
+[[nodiscard]] DayLimits day_limits(const StationChoice& station,
+                                   std::chrono::sys_days today);
+
 /// Whether the menu waits for the USGS site's series (no adopt_series
 /// yet).
 [[nodiscard]] bool series_pending(const StationChoice& station);

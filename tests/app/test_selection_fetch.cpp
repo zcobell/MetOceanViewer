@@ -446,6 +446,21 @@ TEST_CASE("an edit fetches only when its request differs from the one sent",
     rig.turn();
     CHECK(rig.record.started == started);
   }
+  SECTION("Fetch range on a range past now fetches the newer observations") {
+    const qint64 now = rig.query.rangeEndMs().toLongLong();
+    constexpr qint64 day = 86'400'000;
+    const auto fetch_range = [&] {
+      REQUIRE(rig.query.setCustomRange(now - day, now + day) ==
+              mov::app::Query::RangeOutcome::Accepted);
+      rig.turn();
+      REQUIRE(rig.settle());
+    };
+    fetch_range();
+    const auto started = rig.record.started;
+    rig.time.advance(1h);
+    fetch_range();
+    CHECK(rig.record.started == started + 1);
+  }
   SECTION("units and zone fetch nothing") {
     rig.display.chooseUnits(1);
     rig.display.chooseQuickZone(1);  // UTC

@@ -19,9 +19,10 @@ import MetOceanViewer.Design
 // The two instants are what is edited: a field shows its instant in the
 // display zone, and only typing in it makes a new one, so a range left
 // alone stays as it is, whatever its text cannot say (which of an autumn
-// night's two 01:30s). Days after today are off, and so are days before
-// what the provider keeps, on the calendar and typed alike, with the reason
-// under the field.
+// night's two 01:30s). Days after today are off, unless the parameter
+// includes predictions (decision 121), and so are days before what the
+// provider keeps, on the calendar and typed alike, with the reason under
+// the field.
 Popover {
     id: popover
 
@@ -43,6 +44,7 @@ Popover {
     property list<string> spans: []
     property int today: 0
     property var earliestDay: undefined
+    property var latestDay: undefined
 
     // The day of `ms`, or undefined.
     function dayOf(ms: var): var {
@@ -68,6 +70,7 @@ Popover {
         popover.spans = popover.query.presetSpans();
         popover.today = popover.query.today();
         popover.earliestDay = popover.query.earliestDay();
+        popover.latestDay = popover.query.latestDay();
         if (popover.fromMs !== undefined)
             fromField.text = popover.query.formatInstant(popover.fromMs);
         if (popover.toMs !== undefined)
@@ -335,6 +338,7 @@ Popover {
             Layout.alignment: Qt.AlignHCenter
             today: popover.today
             earliestDay: popover.earliestDay
+            latestDay: popover.latestDay
             earliestReason: popover.query.historyNote
             rangeStart: popover.dayOf(popover.fromMs)
             rangeEnd: popover.dayOf(popover.toMs)

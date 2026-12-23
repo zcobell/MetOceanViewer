@@ -28,6 +28,7 @@
 #include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/range_preset.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/usgs_series_menu.hpp"
@@ -248,6 +249,19 @@ std::optional<core::DataSource> source_of(const StationChoice& station) {
             return std::nullopt;
           }},
       station);
+}
+
+DayLimits day_limits(const StationChoice& station,
+                     std::chrono::sys_days today) {
+  const auto* coops = std::get_if<CoopsChoice>(&station);
+  const bool predicted =
+      coops != nullptr and includes_predictions(coops->product().choice);
+  return {.earliest = source_of(station)
+                          .and_then(&network_index)
+                          .and_then([today](Network n) {
+                            return earliest_day(history_limit(n), today);
+                          }),
+          .latest = predicted ? std::nullopt : std::optional{today}};
 }
 
 bool series_pending(const StationChoice& station) {

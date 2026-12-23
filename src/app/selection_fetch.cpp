@@ -71,10 +71,18 @@ void SelectionFetch::on_request_edited() {
 }
 
 void SelectionFetch::on_fetch_asked() {
-  if (restart_timer_->active() or loading_ or fetched_) {
-    return;  // on its way, or here
+  if (restart_timer_->active() or loading_) {
+    return;  // on its way
+  }
+  if (fetched_ and sent_ and not reached_past(sent_->now)) {
+    return;  // here
   }
   schedule_restart();
+}
+
+bool SelectionFetch::reached_past(core::Time now) const {
+  const auto range = core::range_at(query_->request().range, now);
+  return range and range->end() > now;
 }
 
 void SelectionFetch::schedule_restart() {

@@ -21,7 +21,9 @@ import QtQuick.Templates as T
 // its tab stop: a click or a key shows the reason in its tooltip, which
 // screen readers hear as its description, instead of asking for the
 // popup. Screen readers hear "<label>: <value>", a combo box (it has a
-// popup); a long value elides, and the tooltip shows it whole.
+// popup); a long value elides, and the tooltip shows it whole. A field
+// whose value is a short form gives the whole in `fullText`: screen readers
+// hear it for the value, and the tooltip always shows it.
 T.AbstractButton {
     id: control
 
@@ -38,11 +40,18 @@ T.AbstractButton {
     property string unavailableReason: ""
     // The value's own description (its unit, what it stands for).
     property string detail: ""
+    // The value in full, when `text` is a short form of it.
+    property string fullText: ""
+    // What the field says of itself, aloud and in its tooltip.
+    readonly property string spoken: {
+        const whole = control.fullText || control.text;
+        return whole === "" ? control.label : qsTr("%1: %2").arg(control.label).arg(whole);
+    }
 
     readonly property bool available: control.unavailableReason === ""
     // Hovered or focused from the keyboard with something to say: the
-    // value cut short, or why the field is off.
-    readonly property bool toolTipWanted: (control.hovered || control.visualFocus) && (!control.available || value.truncated)
+    // value in full, or why the field is off.
+    readonly property bool toolTipWanted: (control.hovered || control.visualFocus) && (!control.available || control.fullText !== "" || value.truncated)
 
     // The popup is wanted.
     signal openRequested
@@ -57,14 +66,17 @@ T.AbstractButton {
     focusPolicy: Qt.StrongFocus
 
     Accessible.role: Accessible.ComboBox
-    Accessible.name: control.text === "" ? control.label : qsTr("%1: %2").arg(control.label).arg(control.text)
+    Accessible.name: control.spoken
     Accessible.description: control.available ? control.detail : control.unavailableReason
 
     function request() {
-        if (control.available)
+        if (control.available) {
+            // Not over the popup.
+            toolTip.close();
             control.openRequested();
-        else
+        } else {
             toolTip.visible = true;
+        }
     }
 
     onClicked: control.request()
@@ -169,6 +181,6 @@ T.AbstractButton {
     ToolTip {
         id: toolTip
 
-        text: control.available ? qsTr("%1: %2").arg(control.label).arg(control.text) : control.unavailableReason
+        text: control.available ? control.spoken : control.unavailableReason
     }
 }

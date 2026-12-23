@@ -88,12 +88,15 @@ ColumnLayout {
             id: range
 
             objectName: "rangeField"
-            Layout.minimumWidth: implicitWidth
-            Layout.maximumWidth: implicitWidth
+            // Its dates only, and no wider than this: Parameter needs the
+            // room. The tooltip has the times.
+            readonly property real shownWidth: Math.min(implicitWidth, 212)
+            Layout.minimumWidth: shownWidth
+            Layout.maximumWidth: shownWidth
             label: qsTr("Range")
             glyph: Icons.calendar_today
             text: bar.query.rangeText
-            detail: bar.query.rangeDescription
+            fullText: bar.query.rangeDescription
             unavailableReason: bar.query.rangeNote
             onOpenRequested: popover.open()
 

@@ -64,13 +64,15 @@ class Query : public QObject {
   Q_PROPERTY(QStringList rangeNames READ rangeNames CONSTANT FINAL)
   /// The range's row; Custom's is the last.
   Q_PROPERTY(int rangeIndex READ rangeIndex NOTIFY rangeChanged FINAL)
-  /// The Range field's text: the preset's name, or a Custom range's
-  /// bounds ("Dec 19, 21:12 – Dec 22, 21:12"), with their years unless both
-  /// are in the current one ("Aug 25, 2005 00:00 – Sep 1, 2005 00:00").
+  /// The Range field's text: the preset's name, or the days a Custom
+  /// range touches ("Dec 19 – Dec 25", "Dec 19"; one that ends at midnight
+  /// ends the day before). Unless both are in the current year, the last
+  /// has its year, and the first too when they differ ("Aug 25 – Sep 1,
+  /// 2005", "Dec 19, 2025 – Jan 25, 2026"). rangeDescription has the times.
   Q_PROPERTY(QString rangeText READ rangeText NOTIFY rangeChanged FINAL)
-  /// What screen readers hear after the field's name: a preset's name and
-  /// that it ends now, or a Custom range's bounds with their years and the
-  /// zone.
+  /// The range in full, for the field's tooltip and screen readers: a
+  /// preset's name and that it ends now, or a Custom range's bounds with
+  /// their times, years and zone.
   Q_PROPERTY(
       QString rangeDescription READ rangeDescription NOTIFY rangeChanged FINAL)
   /// The instants the range covers when read, in milliseconds since the
@@ -85,9 +87,10 @@ class Query : public QObject {
   /// Why the Range field is off for a project station; empty while it is
   /// not.
   Q_PROPERTY(QString rangeNote READ rangeNote NOTIFY menusChanged FINAL)
-  /// Why the first days of the range (one carried over from another
-  /// station, say) have no data here: the provider's history limit
-  /// ("NDBC data begin in 1970"). Empty when the range is within it.
+  /// Why some days of the range, one carried over from another station or
+  /// parameter, have no data here: the provider's history limit ("NDBC data
+  /// begin in 1970"), or "No data after today" when the parameter has no
+  /// predictions. Empty when the range is within both.
   Q_PROPERTY(QString rangeLimitNote READ rangeLimitNote NOTIFY
                  rangeLimitNoteChanged FINAL)
   /// Why the days before earliestDay() are off ("NDBC data begin in 1970").
@@ -119,7 +122,7 @@ class Query : public QObject {
     OutOfBounds,      ///< a bound is beyond the times a range can hold
     EmptyOrInverted,  ///< the start is not before the end
     BeforeHistory,    ///< the start is before the provider's data
-    AfterToday,       ///< the end is after today
+    AfterToday,       ///< the end is after today, with no predictions
   };
   Q_ENUM(RangeOutcome)
 
@@ -177,6 +180,10 @@ class Query : public QObject {
   /// history limit (view::history_table); undefined when every day is. As
   /// today(), never in a binding.
   Q_INVOKABLE [[nodiscard]] QVariant earliestDay() const;
+  /// The last day the calendar offers: today, or undefined when the
+  /// parameter includes predictions (decision 121). As today(), never in a
+  /// binding.
+  Q_INVOKABLE [[nodiscard]] QVariant latestDay() const;
 
   /// What is asked: SelectionFetch makes view::edited_request of it;
   /// Details reads the NDBC column.

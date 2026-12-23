@@ -4,11 +4,15 @@
 // How far back each provider's data reach (mov/view/history_limit.hpp):
 // the calendar's first day and the reason for the days before it.
 
+#include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <optional>
+#include <string_view>
 
 #include "mov/core/station.hpp"
+#include "mov/view/coops_menus.hpp"
 #include "mov/view/history_limit.hpp"
 #include "mov/view/network_rows.hpp"
 
@@ -57,6 +61,24 @@ TEST_CASE("a day outside a station's days", "[view][history]") {
                  view::DayProblem::after_today);
   constexpr view::DayLimits whole{.earliest = std::nullopt, .latest = today};
   STATIC_REQUIRE(not view::day_problem(first - days{36'500}, whole));
+}
+
+TEST_CASE("a product with predictions has days after today",
+          "[view][history]") {
+  // Decision 121: these four rows of the CO-OPS menu, and no other.
+  constexpr std::array predicted{std::string_view{"Water level"},
+                                 std::string_view{"Water level, hourly"},
+                                 std::string_view{"Predicted only, 6 min"},
+                                 std::string_view{"Predicted only, hourly"}};
+  STATIC_REQUIRE(std::ranges::all_of(
+      view::coops_product_menu, [&](const view::CoopsProductRow& row) {
+        return view::includes_predictions(row.choice) ==
+               std::ranges::contains(predicted, row.label);
+      }));
+  constexpr view::DayLimits open{.earliest = std::nullopt,
+                                 .latest = std::nullopt};
+  STATIC_REQUIRE(not view::day_problem(today + days{1}, open));
+  STATIC_REQUIRE(not view::day_problem(today + days{36'500}, open));
 }
 
 TEST_CASE("why the earlier days are disabled", "[view][history]") {

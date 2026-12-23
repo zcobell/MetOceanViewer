@@ -17,12 +17,13 @@ import QtQuick.Templates as T
 //     MonthCalendar {
 //         today: popover.today   // read again each time it is shown
 //         earliestDay: popover.earliestDay
+//         latestDay: popover.latestDay
 //         earliestReason: query.historyNote
 //         rangeStart: fromDay; rangeEnd: toDay
 //         onPicked: day => ...
 //     }
 //
-// Days after `today` are disabled, and so are days before `earliestDay`
+// Days after `latestDay` are disabled, and so are days before `earliestDay`
 // (unless it is undefined), each with its reason, which screen readers hear
 // as the day's description and which shows under the grid while such a
 // day is hovered or has the keyboard's highlight. The days from
@@ -37,13 +38,15 @@ import QtQuick.Templates as T
 T.Control {
     id: control
 
-    // Today, the last day that can be picked.
+    // Today, marked.
     required property int today
+    // The last day that can be picked, today unless set; undefined for none.
+    property var latestDay: control.today
     // The first day that can be picked, or undefined for none.
     property var earliestDay: undefined
     // Why the days before earliestDay are off.
     property string earliestReason: ""
-    // Why the days after today are off.
+    // Why the days after latestDay are off.
     property string futureReason: qsTr("After today")
     // The first and last day of the range shaded; undefined for none.
     property var rangeStart: undefined
@@ -84,7 +87,7 @@ T.Control {
     }
     // Why `day` cannot be picked; empty when it can.
     function reasonOff(day: int): string {
-        if (day > control.today)
+        if (control.latestDay !== undefined && day > control.latestDay)
             return control.futureReason;
         if (control.earliestDay !== undefined && day < control.earliestDay)
             return control.earliestReason;

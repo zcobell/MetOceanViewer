@@ -520,6 +520,39 @@ TEST_CASE("a Custom range stays within the days a station has",
         std::unexpected{view::CustomRangeError::after_today});
 }
 
+TEST_CASE("the days a range may touch follow the chosen parameter",
+          "[view][query][history]") {
+  constexpr std::chrono::sys_days today{std::chrono::year{2026} / 12 / 18};
+  const io::CoopsCatalog catalog = coops_catalog();
+  view::RequestState state{
+      .station = view::start_choice(ref<Coops>("8729840"), &catalog)};
+  const auto latest_with = [&](std::string_view label) {
+    static_cast<void>(view::choose_product(
+        state, row_of(view::product_menu(state.station), label)));
+    return view::day_limits(state.station, today).latest;
+  };
+  CHECK(latest_with("Water level") == std::nullopt);
+  CHECK(latest_with("Observed only, 6 min") == today);
+  CHECK(latest_with("Water level, hourly") == std::nullopt);
+  CHECK(latest_with("Air temperature") == today);
+  CHECK(latest_with("Predicted only, 6 min") == std::nullopt);
+  CHECK(latest_with("Observed only, hourly") == today);
+  CHECK(latest_with("Predicted only, hourly") == std::nullopt);
+  // The other networks', no station's, and an unlisted CO-OPS station's.
+  CHECK(view::day_limits(view::start_choice(ref<Ndbc>("42040"), nullptr),
+                         today) ==
+        view::DayLimits{
+            .earliest = std::chrono::sys_days{std::chrono::year{1970} / 1 / 1},
+            .latest = today});
+  CHECK(view::day_limits(
+            view::start_choice(ref<Usgs>("USGS-07374000"), nullptr), today)
+            .latest == today);
+  CHECK(view::day_limits(view::NoStation{}, today).latest == today);
+  CHECK(view::day_limits(view::start_choice(ref<Coops>("8729840"), nullptr),
+                         today)
+            .latest == today);
+}
+
 TEST_CASE("the request the state makes", "[view][query]") {
   const io::CoopsCatalog catalog = coops_catalog();
   const core::TimeRange day = last(std::chrono::hours{24});

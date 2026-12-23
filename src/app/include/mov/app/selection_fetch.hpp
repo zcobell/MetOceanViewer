@@ -139,7 +139,8 @@ using FetchProviders = providers::DataProviderRefs;
 ///   query edit in one turn cost one fetch.
 /// - Query::fetchAsked ("Fetch range") restarts it too when the last one
 ///   ended without data (failed, stalled, cancelled), though the request is
-///   the one sent.
+///   the one sent, and when its range reached past the time it was sent:
+///   there may be new observations.
 /// - restart() makes the request: Idle, Unlisted or NotOffered are
 ///   outcomes at once; a request starts loading (started, progressed, then
 ///   one outcome). A USGS site whose series are not adopted yet fetches
@@ -221,6 +222,9 @@ class SelectionFetch : public QObject {
   void on_selection_changed();
   void on_request_edited();
   void on_fetch_asked();
+  /// Whether the query's range ends after `now`, when it was sent: its
+  /// observations were still to come.
+  [[nodiscard]] bool reached_past(core::Time now) const;
   /// Stops the fetch now and restarts it on the zero-delay timer.
   void schedule_restart();
   /// Cancels the chain and the stall timer and moves to a new generation.

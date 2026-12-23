@@ -139,6 +139,46 @@ TEST_CASE("A FieldButton off keeps its tab stop and says why",
       drive_until([tip] { return not tip->property("visible").toBool(); }, 5s));
 }
 
+TEST_CASE("A FieldButton with a short value gives the whole in its tooltip",
+          "[ui][controls]") {
+  QuickHarness harness;
+  QObject* const root = load_controls(harness, R"(
+  FieldButton {
+    objectName: "first"
+    width: 220
+    label: "Range"
+    text: "Dec 19"
+    fullText: "Dec 19, 2026 10:00 to 11:00 UTC"
+    onOpenRequested: parent.clicks += 1
+  }
+  FieldButton {
+    objectName: "second"
+    x: 240
+    width: 220
+    label: "Datum"
+    text: "MLLW"
+  }
+)");
+  QQuickItem* const first = item_named(harness, "first");
+  CHECK(harness.accessibility_tree().contains(
+      QStringLiteral("\"Range: Dec 19, 2026 10:00 to 11:00 UTC\"")));
+  const QObject* const tip = tool_tip_popup(*first);
+  tab(harness);
+  REQUIRE(first->hasActiveFocus());
+  CHECK(drive_until([tip] { return tip->property("visible").toBool(); }, 5s));
+  CHECK(tip->property("text").toString() ==
+        QStringLiteral("Range: Dec 19, 2026 10:00 to 11:00 UTC"));
+  // It makes way for the popup.
+  harness.press_key(Qt::Key_Space, Qt::NoModifier, QStringLiteral(" "));
+  CHECK(clicks(*root) == 1);
+  CHECK(
+      drive_until([tip] { return not tip->property("visible").toBool(); }, 5s));
+  // A value that is whole already needs none.
+  tab(harness);
+  CHECK_FALSE(
+      item_named(harness, "second")->property("toolTipWanted").toBool());
+}
+
 TEST_CASE("A busy FieldButton turns a mark for its chevron", "[ui][controls]") {
   QuickHarness harness;
   static_cast<void>(load_controls(harness, R"(
