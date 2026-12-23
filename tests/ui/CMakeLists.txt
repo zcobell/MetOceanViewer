@@ -190,15 +190,7 @@ mov_add_test(
         bench_catalog_refresh.cpp
         bench_map_layers.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
-    LIBRARIES
-        mov::ui
-        mov_ui_map
-        mov::test_providers
-        Qt6::Quick
-        Qt6::Location
-        Qt6::Network
-        Qt6::Sql
-        Qt6::GuiPrivate
+    LIBRARIES mov::ui mov_ui_map mov::test_providers Qt6::Quick Qt6::Location Qt6::Network Qt6::Sql Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
 # Each map-layer case loads the window and the bundled catalogs again.

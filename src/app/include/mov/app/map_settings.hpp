@@ -31,6 +31,18 @@ class Appearance;
 class NotificationListModel;
 class SettingsStore;
 
+/// What MapSettings reads and tells. Every reference must outlive it; on
+/// its thread.
+struct MapSettingsServices {
+  SettingsStore& settings;
+  const Appearance& appearance;
+  MapboxSetting& mapbox;
+  /// The fallback toast goes here.
+  NotificationListModel& toasts;
+  /// Bounds the start's wait for the token (map_token_wait).
+  TimerSource& timers;
+};
+
 /// What the map is made with and shows over (docs/gui-design.md §5.1,
 /// §5.5): the basemap, its service's plugin parameters, the tile cache's
 /// place and size, and where the station sprites are kept.
@@ -123,11 +135,9 @@ class MapSettings : public ToastSource {
   static constexpr std::chrono::milliseconds map_token_wait{2'000};
 
   /// `cache_dir` holds the tile cache (maplibre/) and the sprites
-  /// (sprites/); neither is created here. `timers` bounds the start's
-  /// wait. Every reference must outlive this object; on their thread.
-  MapSettings(SettingsStore& settings, const Appearance& appearance,
-              MapboxSetting& mapbox, NotificationListModel& toasts,
-              TimerSource& timers, const std::filesystem::path& cache_dir,
+  /// (sprites/); neither is created here.
+  MapSettings(const MapSettingsServices& services,
+              const std::filesystem::path& cache_dir,
               QObject* parent = nullptr);
   MapSettings(const MapSettings&) = delete;
   MapSettings& operator=(const MapSettings&) = delete;

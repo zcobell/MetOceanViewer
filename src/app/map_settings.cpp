@@ -116,26 +116,24 @@ std::filesystem::path tile_cache_dir(const std::filesystem::path& cache_dir) {
   return cache_dir / "maplibre";
 }
 
-MapSettings::MapSettings(SettingsStore& settings, const Appearance& appearance,
-                         MapboxSetting& mapbox, NotificationListModel& toasts,
-                         TimerSource& timers,
+MapSettings::MapSettings(const MapSettingsServices& services,
                          const std::filesystem::path& cache_dir,
                          QObject* parent)
     : ToastSource{parent},
-      settings_{&settings},
-      appearance_{&appearance},
-      mapbox_{&mapbox},
-      toasts_{&toasts},
-      shown_{resolve(settings, appearance, mapbox)},
-      map_type_{
-          static_cast<int>(view::map_type_index(shown_, appearance.dark()))},
-      chosen_{settings.current().preferences.basemap},
+      settings_{&services.settings},
+      appearance_{&services.appearance},
+      mapbox_{&services.mapbox},
+      toasts_{&services.toasts},
+      shown_{resolve(services.settings, services.appearance, services.mapbox)},
+      map_type_{static_cast<int>(
+          view::map_type_index(shown_, services.appearance.dark()))},
+      chosen_{services.settings.current().preferences.basemap},
       mapbox_token_{mapboxToken()},
       tile_cache_dir_{qt_path(tile_cache_dir(cache_dir))},
-      tile_cache_size_{
-          QString::number(settings.current().preferences.tile_cache.bytes())},
+      tile_cache_size_{QString::number(
+          services.settings.current().preferences.tile_cache.bytes())},
       sprite_dir_{qt_path(cache_dir / "sprites")},
-      settle_timer_{timers.make_timer([this] { settle_basemap(); })} {
+      settle_timer_{services.timers.make_timer([this] { settle_basemap(); })} {
   QObject::connect(settings_, &SettingsStore::changed, this,
                    &MapSettings::on_inputs_changed);
   QObject::connect(appearance_, &Appearance::darkChanged, this,
@@ -260,7 +258,8 @@ bool MapSettings::diskCache() const noexcept {
 }
 
 bool MapSettings::needs_token() const noexcept {
-  return chosen_ and view::info(view::info(*chosen_).service).needs_access_token;
+  return chosen_ and
+         view::info(view::info(*chosen_).service).needs_access_token;
 }
 
 void MapSettings::load_token() {
@@ -273,7 +272,8 @@ void MapSettings::load_token() {
 }
 
 void MapSettings::follow_token() {
-  if (not mapbox_->busy() or mapbox_->state() != MapboxSetting::State::Unknown) {
+  if (not mapbox_->busy() or
+      mapbox_->state() != MapboxSetting::State::Unknown) {
     settle_basemap();
   }
   const std::optional<MapboxSetting::State> warn =

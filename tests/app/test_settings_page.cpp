@@ -61,8 +61,12 @@ struct Rig {
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   mov::app::MapboxSetting mapbox{secrets, check, time};
   mov::app::NotificationListModel toasts{time};
-  mov::app::MapSettings map{settings,  appearance, mapbox,
-                            toasts,    time,       dir / "map"};
+  mov::app::MapSettings map{{.settings = settings,
+                             .appearance = appearance,
+                             .mapbox = mapbox,
+                             .toasts = toasts,
+                             .timers = time},
+                            dir / "map"};
   mov::test::FakeTileCacheClearer clearer;
   SettingsPage page{settings, map, zones, clearer};
 

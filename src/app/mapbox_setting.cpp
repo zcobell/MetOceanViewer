@@ -223,13 +223,13 @@ void MapboxSetting::stored_check() {
   }
   const std::uint64_t checking = ++checking_;
   asking_ = true;
-  check_->check(*stored_, [self = QPointer{this}, checking](
-                              MapboxVerdict verdict) {
-    if (self and checking == self->checking_) {
-      self->asking_ = false;
-      self->settle_verdict(verdict);
-    }
-  });
+  check_->check(*stored_,
+                [self = QPointer{this}, checking](MapboxVerdict verdict) {
+                  if (self and checking == self->checking_) {
+                    self->asking_ = false;
+                    self->settle_verdict(verdict);
+                  }
+                });
 }
 
 void MapboxSetting::recheck() {

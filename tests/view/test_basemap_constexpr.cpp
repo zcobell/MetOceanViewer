@@ -19,35 +19,59 @@ using view::Basemap;
 TEST_CASE("the basemap follows the theme unless the user picked one",
           "[view][basemap]") {
   // Decision 61: positron when light, dark when dark.
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = std::nullopt, .dark = false, .access_token_usable = false}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = std::nullopt,
+                                        .dark = false,
+                                        .access_token_usable = false}) ==
                  Basemap::positron);
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = std::nullopt, .dark = true, .access_token_usable = false}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = std::nullopt,
+                                        .dark = true,
+                                        .access_token_usable = false}) ==
                  Basemap::dark);
   // The user's pick holds in both themes.
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::liberty, .dark = false, .access_token_usable = false}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::liberty,
+                                        .dark = false,
+                                        .access_token_usable = false}) ==
                  Basemap::liberty);
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::liberty, .dark = true, .access_token_usable = false}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::liberty,
+                                        .dark = true,
+                                        .access_token_usable = false}) ==
                  Basemap::liberty);
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::dark, .dark = false, .access_token_usable = false}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::dark,
+                                        .dark = false,
+                                        .access_token_usable = false}) ==
                  Basemap::dark);
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::positron, .dark = true, .access_token_usable = false}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::positron,
+                                        .dark = true,
+                                        .access_token_usable = false}) ==
                  Basemap::positron);
 }
 
 TEST_CASE("Mapbox is shown only with a usable access token, else the theme's",
           "[view][basemap]") {
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::mapbox, .dark = false, .access_token_usable = true}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::mapbox,
+                                        .dark = false,
+                                        .access_token_usable = true}) ==
                  Basemap::mapbox);
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::mapbox, .dark = true, .access_token_usable = true}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::mapbox,
+                                        .dark = true,
+                                        .access_token_usable = true}) ==
                  Basemap::mapbox);
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::mapbox, .dark = false, .access_token_usable = false}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::mapbox,
+                                        .dark = false,
+                                        .access_token_usable = false}) ==
                  Basemap::positron);
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::mapbox, .dark = true, .access_token_usable = false}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::mapbox,
+                                        .dark = true,
+                                        .access_token_usable = false}) ==
                  Basemap::dark);
   // A keyless basemap ignores the token.
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::liberty, .dark = true, .access_token_usable = true}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = Basemap::liberty,
+                                        .dark = true,
+                                        .access_token_usable = true}) ==
                  Basemap::liberty);
-  STATIC_REQUIRE(view::resolve_basemap({.chosen = std::nullopt, .dark = true, .access_token_usable = true}) ==
+  STATIC_REQUIRE(view::resolve_basemap({.chosen = std::nullopt,
+                                        .dark = true,
+                                        .access_token_usable = true}) ==
                  Basemap::dark);
 }
 
@@ -87,15 +111,17 @@ TEST_CASE("a basemap's map type is its style's place in its service's list",
   }));
 }
 
-TEST_CASE("every basemap has a setting value, a style and an attribution with links",
-          "[view][basemap]") {
+TEST_CASE(
+    "every basemap has a setting value, a style and an attribution with links",
+    "[view][basemap]") {
   STATIC_REQUIRE(std::ranges::all_of(
       view::basemap_table, [](const view::BasemapInfo& row) {
         const bool styled = row.light_style.starts_with("https://") or
                             (row.service == view::BasemapService::mapbox and
                              row.light_style.starts_with("mapbox://"));
-        return not row.setting_value.empty() and not row.name.empty() and styled and
-               not row.dark_style.empty() and not row.attribution.empty() and
+        return not row.setting_value.empty() and not row.name.empty() and
+               styled and not row.dark_style.empty() and
+               not row.attribution.empty() and
                std::ranges::all_of(row.attribution,
                                    [](const view::AttributionLink& link) {
                                      return not link.text.empty() and
@@ -115,9 +141,9 @@ TEST_CASE("Mapbox's attribution is what its terms require", "[view][basemap]") {
   // Mapbox Product Terms (2026-10-20) 1.4.1, 1.4.2: the logo, "© Mapbox",
   // "© OpenStreetMap" and "Improve this map", each linked as the terms say.
   constexpr const view::BasemapInfo& row = view::info(Basemap::mapbox);
-  STATIC_REQUIRE(row.logo == std::optional{view::BasemapLogo{
-                                 .file = "mapbox-logo.svg",
-                                 .name = "Mapbox logo"}});
+  STATIC_REQUIRE(row.logo ==
+                 std::optional{view::BasemapLogo{.file = "mapbox-logo.svg",
+                                                 .name = "Mapbox logo"}});
   STATIC_REQUIRE(row.attribution.size() == 3);
   STATIC_REQUIRE(row.attribution[0].text == "© Mapbox");
   STATIC_REQUIRE(row.attribution[0].url == "https://www.mapbox.com/about/maps");

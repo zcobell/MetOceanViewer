@@ -82,7 +82,12 @@ struct Rig {
   mov::app::NotificationListModel toasts{time};
   SettingsStore store;
   Appearance appearance{store};
-  MapSettings map{store, appearance, mapbox, toasts, time, cache_dir};
+  MapSettings map{{.settings = store,
+                   .appearance = appearance,
+                   .mapbox = mapbox,
+                   .toasts = toasts,
+                   .timers = time},
+                  cache_dir};
   int changes = 0;
   int token_changes = 0;
 };
@@ -348,7 +353,12 @@ TEST_CASE("a stored Mapbox pick with a stored token: Mapbox from the start",
   mov::app::NotificationListModel toasts{time};
   SettingsStore store{settings};
   Appearance appearance{store};
-  MapSettings map{store, appearance, mapbox, toasts, time, cache_dir};
+  MapSettings map{{.settings = store,
+                   .appearance = appearance,
+                   .mapbox = mapbox,
+                   .toasts = toasts,
+                   .timers = time},
+                  cache_dir};
   // Not settled while the token is read: the map waits.
   CHECK_FALSE(map.basemapSettled());
   REQUIRE(mov::test::drive_until([&map] { return map.basemapSettled(); }, 10s));
@@ -374,7 +384,12 @@ TEST_CASE("the start waits for the token's read only so long",
   mov::app::NotificationListModel toasts{time};
   SettingsStore store{settings};
   Appearance appearance{store};
-  MapSettings map{store, appearance, mapbox, toasts, time, cache_dir};
+  MapSettings map{{.settings = store,
+                   .appearance = appearance,
+                   .mapbox = mapbox,
+                   .toasts = toasts,
+                   .timers = time},
+                  cache_dir};
   CHECK_FALSE(map.basemapSettled());
   time.advance(MapSettings::map_token_wait - 1ms);
   CHECK_FALSE(map.basemapSettled());
@@ -386,8 +401,7 @@ TEST_CASE("the start waits for the token's read only so long",
   REQUIRE(mov::test::drive_until([&] { return keychain->held() == 1; }, 10s));
   keychain->answer_held(
       {.status = mov::test::FakeKeychainState::KeychainStatus::not_found});
-  REQUIRE(
-      mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
+  REQUIRE(mov::test::drive_until([&mapbox] { return not mapbox.busy(); }, 10s));
 }
 
 TEST_CASE("the start does not wait for a basemap without a token",

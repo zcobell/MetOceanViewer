@@ -50,7 +50,7 @@ class MapboxProbe final : public QObject, public app::MapboxTokenCheck {
   explicit MapboxProbe(QUrl base = mapbox_api_base(),
                        std::chrono::milliseconds check_deadline =
                            app::MapboxTokenCheck::deadline,
-      QObject* parent = nullptr);
+                       QObject* parent = nullptr);
   MapboxProbe(const MapboxProbe&) = delete;
   MapboxProbe& operator=(const MapboxProbe&) = delete;
   MapboxProbe(MapboxProbe&&) = delete;

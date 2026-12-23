@@ -155,14 +155,14 @@ void recheck_mapbox_when_online(app::MapboxSetting& mapbox) {
           QNetworkInformation::Feature::Reachability)) {
     return;
   }
-  QObject::connect(QNetworkInformation::instance(),
-                   &QNetworkInformation::reachabilityChanged, &mapbox,
-                   [&mapbox](QNetworkInformation::Reachability reachability) {
-                     if (reachability ==
-                         QNetworkInformation::Reachability::Online) {
-                       mapbox.recheck();
-                     }
-                   });
+  QObject::connect(
+      QNetworkInformation::instance(),
+      &QNetworkInformation::reachabilityChanged, &mapbox,
+      [&mapbox](QNetworkInformation::Reachability reachability) {
+        if (reachability == QNetworkInformation::Reachability::Online) {
+          mapbox.recheck();
+        }
+      });
 }
 
 [[nodiscard]] int run_main_window() {

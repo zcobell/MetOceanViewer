@@ -325,9 +325,7 @@ class MapRig {
   }
 
   // The rig's directory: settings, secrets, the map's caches (map/).
-  [[nodiscard]] const std::filesystem::path& dir() const {
-    return dir_.path();
-  }
+  [[nodiscard]] const std::filesystem::path& dir() const { return dir_.path(); }
   // The maps the window has made so far.
   [[nodiscard]] int maps_made() const { return maps_made_; }
 
@@ -475,8 +473,7 @@ class MapRig {
       std::filesystem::create_directories(dir.path() / "secrets");
       REQUIRE(mov::io::write_key_file(dir.path() / "secrets" / "mapbox-token",
                                       *rig.stored_mapbox_token));
-      std::ofstream{dir.path() / "settings.ini"}
-          << "[map]\nbasemap=mapbox\n";
+      std::ofstream{dir.path() / "settings.ini"} << "[map]\nbasemap=mapbox\n";
     }
     return options;
   }
@@ -769,11 +766,10 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     // What the new map must keep: a project layer (G13), a selected
     // station and its label, and the keyboard focus.
     mov::app::ProjectLayerListModel& projects = *rig.state().projectLayers();
-    rig.state().addData()->addFiles({QUrl::fromLocalFile(
-        QString::fromStdU16String(
+    rig.state().addData()->addFiles(
+        {QUrl::fromLocalFile(QString::fromStdU16String(
             mov::test::fixture("io/imeds/msl_small.imeds").u16string()))});
-    REQUIRE(
-        mov::test::drive_until([&] { return projects.count() == 1; }, 30s));
+    REQUIRE(mov::test::drive_until([&] { return projects.count() == 1; }, 30s));
     const QGeoCoordinate project_station{39.355, -74.4183};
     const QColor project_ring{QStringLiteral("#c82a70")};  // projectPalette[0]
     const auto project_draws = [&](const char* name) {
@@ -793,8 +789,8 @@ TEST_CASE("The catalogs' markers are drawn in the tokens' colors",
     REQUIRE(rig.state().selection()->active());
     // The label beside the selected station, on whichever map shows.
     const auto label_beside = [&rig, &buoy] {
-      auto* const label = rig.window().findChild<QQuickItem*>(
-          QStringLiteral("selectionLabel"));
+      auto* const label =
+          rig.window().findChild<QQuickItem*>(QStringLiteral("selectionLabel"));
       if (label == nullptr or not label->isVisible()) {
         return false;
       }
@@ -884,13 +880,12 @@ ServerReply refuses(const ReceivedRequest& /*request*/) {
       .status = 401,
       .headers = {{QByteArrayLiteral("Content-Type"),
                    QByteArrayLiteral("application/json; charset=utf-8")}},
-      .body = QByteArrayLiteral(R"({"message":"Not Authorized - Invalid Token"})")};
+      .body =
+          QByteArrayLiteral(R"({"message":"Not Authorized - Invalid Token"})")};
 }
 
 // A port nobody listens on (yet).
-quint16 closed_port() {
-  return LocalHttpServer{accepts}.port();
-}
+quint16 closed_port() { return LocalHttpServer{accepts}.port(); }
 
 mov::ui::MapboxApi api_at(quint16 port) {
   return mov::ui::MapboxApi{
@@ -937,7 +932,9 @@ TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
               .stored_mapbox_token = startup::stored_token}};
   mov::app::MapboxSetting& setting = *rig.state().mapbox();
   const bool answered = mov::test::drive_until(
-      [&] { return setting.state() == mov::app::MapboxSetting::State::Accepted; },
+      [&] {
+        return setting.state() == mov::app::MapboxSetting::State::Accepted;
+      },
       30s);
   INFO(startup::said(setting));
   REQUIRE(answered);
@@ -987,7 +984,9 @@ TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
   const startup::LocalHttpServer mapbox{startup::accepts, port};
   setting.recheck();
   REQUIRE(mov::test::drive_until(
-      [&] { return setting.state() == mov::app::MapboxSetting::State::Accepted; },
+      [&] {
+        return setting.state() == mov::app::MapboxSetting::State::Accepted;
+      },
       30s));
   REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 3; }, 30s));
   CHECK(settings.service() == mov::app::MapSettings::Service::Mapbox);
@@ -1004,7 +1003,9 @@ TEST_CASE("A start with a refused token falls back to OpenFreeMap",
               .stored_mapbox_token = startup::stored_token}};
   mov::app::MapboxSetting& setting = *rig.state().mapbox();
   const bool answered = mov::test::drive_until(
-      [&] { return setting.state() == mov::app::MapboxSetting::State::Rejected; },
+      [&] {
+        return setting.state() == mov::app::MapboxSetting::State::Rejected;
+      },
       30s);
   INFO(startup::said(setting));
   REQUIRE(answered);
@@ -1034,7 +1035,8 @@ TEST_CASE("A basemap style that loads late still shows the stations",
         .arg(port)
         .arg(QString::fromUtf8(name));
   };
-  MapRig rig{{.mapbox_styles = {style_at("light.json"), style_at("dark.json")}}};
+  MapRig rig{
+      {.mapbox_styles = {style_at("light.json"), style_at("dark.json")}}};
   rig.layers().set_shown(every_type);
   const std::vector<Feature> coops = features_of(rig.layers().coopsGeoJson());
   const std::optional<QGeoCoordinate> found =

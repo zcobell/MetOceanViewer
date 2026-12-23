@@ -108,10 +108,9 @@ TEST_CASE("a refusal is Mapbox's when it is its JSON error",
   CHECK_FALSE(mapbox_error_body("application/json", R"({"message":1})"));
   CHECK_FALSE(mapbox_error_body("application/json", R"({"error":"x"})"));
   CHECK_FALSE(mapbox_error_body("application/json", ""));
-  const QByteArray padded =
-      QByteArrayLiteral(R"({"message":")") +
-      QByteArray(mov::app::mapbox_error_body_limit, 'x') +
-      QByteArrayLiteral(R"("})");
+  const QByteArray padded = QByteArrayLiteral(R"({"message":")") +
+                            QByteArray(mov::app::mapbox_error_body_limit, 'x') +
+                            QByteArrayLiteral(R"("})");
   CHECK_FALSE(mapbox_error_body("application/json", padded));
 }
 
@@ -518,8 +517,8 @@ TEST_CASE("the token reaches no log", "[app][mapbox_setting]") {
     REQUIRE(rig.check.answer(MapboxVerdict::accepted));
     MapboxSetting again{rig.store, rig.check, rig.time};
     again.load();
-    REQUIRE(mov::test::drive_until(
-        [&rig] { return rig.check.waiting() == 1; }, 10s));
+    REQUIRE(mov::test::drive_until([&rig] { return rig.check.waiting() == 1; },
+                                   10s));
     REQUIRE(rig.check.answer(MapboxVerdict::rejected));
     rig.setting.remove();
     REQUIRE(rig.settle());

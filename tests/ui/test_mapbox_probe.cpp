@@ -43,7 +43,8 @@ constexpr const char* token_text = "pk.abc-123";
       .status = status,
       .headers = {{QByteArrayLiteral("Content-Type"),
                    QByteArrayLiteral("application/json; charset=utf-8")}},
-      .body = QByteArrayLiteral(R"({"message":"Not Authorized - Invalid Token"})")};
+      .body =
+          QByteArrayLiteral(R"({"message":"Not Authorized - Invalid Token"})")};
 }
 
 /// The server's root, as the probe's base.
@@ -96,11 +97,11 @@ TEST_CASE("each answer says what Mapbox thinks of the token",
   CHECK(answered(mapbox_refusal(403)) == MapboxVerdict::rejected);
   // A refusal not in Mapbox's words (a proxy's page, a filter's) says
   // nothing of the token.
-  CHECK(answered(ServerReply{.status = 403,
-                             .headers = {{QByteArrayLiteral("Content-Type"),
-                                          QByteArrayLiteral("text/html")}},
-                             .body = QByteArrayLiteral(
-                                 "<html>Blocked by policy</html>")}) ==
+  CHECK(answered(ServerReply{
+            .status = 403,
+            .headers = {{QByteArrayLiteral("Content-Type"),
+                         QByteArrayLiteral("text/html")}},
+            .body = QByteArrayLiteral("<html>Blocked by policy</html>")}) ==
         MapboxVerdict::unverified);
   CHECK(answered(ServerReply{.status = 401}) == MapboxVerdict::unverified);
   ServerReply not_an_error = mapbox_refusal(401);
@@ -114,8 +115,7 @@ TEST_CASE("each answer says what Mapbox thinks of the token",
   CHECK(answered(too_long) == MapboxVerdict::unverified);
   for (const int status : {302, 404, 429, 500}) {
     INFO(status);
-    CHECK(answered(ServerReply{.status = status}) ==
-          MapboxVerdict::unverified);
+    CHECK(answered(ServerReply{.status = status}) == MapboxVerdict::unverified);
   }
   // No log line holds the token.
   CHECK_FALSE(messages.any_contains(token_text));
@@ -155,8 +155,8 @@ TEST_CASE("a server that never answers: unreachable at the deadline",
   std::optional<MapboxVerdict> verdict;
   probe.check(token(), [&verdict](MapboxVerdict v) { verdict = v; });
   // Not before the deadline.
-  CHECK_FALSE(
-      mov::test::drive_until([&verdict] { return verdict.has_value(); }, 100ms));
+  CHECK_FALSE(mov::test::drive_until([&verdict] { return verdict.has_value(); },
+                                     100ms));
   REQUIRE(
       mov::test::drive_until([&verdict] { return verdict.has_value(); }, 10s));
   CHECK(verdict == MapboxVerdict::unreachable);
@@ -199,6 +199,6 @@ TEST_CASE("the check that asks nobody answers unverified, later",
   verdict.reset();
   offline.check(token(), [&verdict](MapboxVerdict v) { verdict = v; });
   offline.cancel();
-  CHECK_FALSE(
-      mov::test::drive_until([&verdict] { return verdict.has_value(); }, 200ms));
+  CHECK_FALSE(mov::test::drive_until([&verdict] { return verdict.has_value(); },
+                                     200ms));
 }
