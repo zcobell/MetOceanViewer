@@ -10,6 +10,7 @@
 
 #include "mov/core/enum_table.hpp"
 #include "mov/core/provider/station_type.hpp"
+#include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
 
 /// The map's station layers in draw order (docs/gui-design.md section 5.2):
@@ -35,6 +36,9 @@ inline constexpr std::array every_catalog_layer{
 /// One row of the layer table.
 struct CatalogLayerInfo {
   CatalogLayer layer;
+  /// The provider whose catalog's source the layer draws: several layers
+  /// may share one (CO-OPS gauges and predictions).
+  core::DataSource source;
   MarkerKind marker;
   /// The types whose stations the layer may draw. It draws a station when
   /// the station's types meet these and the types the user shows.
@@ -45,18 +49,22 @@ struct CatalogLayerInfo {
 /// station type is drawn by exactly one layer.
 inline constexpr std::array catalog_layer_table{
     CatalogLayerInfo{.layer = CatalogLayer::coops_gauges,
+                     .source = core::DataSource::noaa_coops,
                      .marker = MarkerKind::gauge,
                      .types = {core::StationType::coops_water_level,
                                core::StationType::coops_met,
                                core::StationType::coops_air_gap}},
     CatalogLayerInfo{
         .layer = CatalogLayer::ndbc,
+        .source = core::DataSource::ndbc,
         .marker = MarkerKind::gauge,
         .types = {core::StationType::ndbc_buoy, core::StationType::ndbc_fixed}},
     CatalogLayerInfo{.layer = CatalogLayer::usgs,
+                     .source = core::DataSource::usgs,
                      .marker = MarkerKind::gauge,
                      .types = {core::StationType::usgs_stream}},
     CatalogLayerInfo{.layer = CatalogLayer::coops_predictions,
+                     .source = core::DataSource::noaa_coops,
                      .marker = MarkerKind::prediction,
                      .types = {core::StationType::coops_predictions}},
 };
@@ -67,16 +75,19 @@ inline constexpr std::array catalog_layer_table{
   return catalog_layer_table[static_cast<std::size_t>(layer)];
 }
 
-/// Where a layer sits in the stack, counted from the top: 0 is drawn above
-/// every other layer, and pick tries the lower ranks first.
-[[nodiscard]] constexpr std::size_t rank_of(CatalogLayer layer) noexcept {
-  return static_cast<std::size_t>(layer);
-}
+/// The rank every project layer shares: above every catalog layer, as
+/// project stations are drawn at the top of the stack (section 5.2,
+/// decision 108: a user's own stations are never hidden under the
+/// catalogs). Among themselves, project layers keep the order they are
+/// given to pick.
+inline constexpr std::size_t project_layer_rank = 0;
 
-/// The rank every project layer shares: below every catalog layer, as
-/// project stations are drawn at the bottom of the stack (section 5.2).
-/// Among themselves, project layers keep the order they are given to pick.
-inline constexpr std::size_t project_layer_rank = catalog_layer_table.size();
+/// Where a layer sits in the stack, counted from the top: 0 is drawn above
+/// every other layer, and pick tries the lower ranks first. The catalog
+/// layers follow the project layers, in the table's order.
+[[nodiscard]] constexpr std::size_t rank_of(CatalogLayer layer) noexcept {
+  return project_layer_rank + 1 + static_cast<std::size_t>(layer);
+}
 
 namespace detail {
 

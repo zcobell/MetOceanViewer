@@ -20,6 +20,7 @@
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/geo_point.hpp"
+#include "mov/app/netcdf_queue.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
@@ -72,6 +73,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   const mov::test::FakeZones zones{{"UTC"}};
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
+  mov::app::NetcdfQueue netcdf;
   mov::app::AppState state{
       {.clock = time,
        .timer_source = time,
@@ -86,7 +88,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
        .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
        .usgs_key_step = mov::app::no_usgs_key,
        .update_check = update_check,
-       .secrets = secrets}};
+       .secrets = secrets,
+       .netcdf = netcdf}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(

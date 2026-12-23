@@ -15,6 +15,7 @@
 namespace mov::app {
 
 class MapPointer;
+class ProjectLayerListModel;
 class Selection;
 class StationLayers;
 
@@ -49,14 +50,16 @@ struct StationMark {
   friend bool operator==(const StationMark&, const StationMark&) = default;
 };
 
-/// The mark of `ref` in `layers`' installed catalogs; not shown for a
-/// station in none of them (a project station: G13).
+/// The mark of `ref` (facts_of): not shown for a station that neither
+/// `layers`' installed catalogs nor `projects` hold.
 [[nodiscard]] StationMark mark_of(const StationLayers& layers,
+                                  const ProjectLayerListModel& projects,
                                   const view::StationRef& ref);
 
 /// The selected and hovered stations' marks (docs/gui-design.md §5.5): the
 /// two ring sources and the two labels. They follow the selection, the
-/// pointer and each catalog install (a station may leave or come back).
+/// pointer, each catalog install (a station may leave or come back) and
+/// each change of the project layers.
 /// The hovered mark is not shown while the hovered station is the selected
 /// one, so a station has at most one label. When the selection asks to be
 /// revealed (Selection::revealRequested), flyRequested() carries the
@@ -79,9 +82,10 @@ class MapMarks : public QObject {
                  mapDescriptionChanged FINAL)
 
  public:
-  /// The three must outlive the marks.
+  /// The four must outlive the marks.
   MapMarks(const Selection& selection, const MapPointer& pointer,
-           const StationLayers& layers, QObject* parent = nullptr);
+           const StationLayers& layers, const ProjectLayerListModel& projects,
+           QObject* parent = nullptr);
   MapMarks(const MapMarks&) = delete;
   MapMarks& operator=(const MapMarks&) = delete;
   MapMarks(MapMarks&&) = delete;
@@ -113,6 +117,7 @@ class MapMarks : public QObject {
   const Selection& selection_;
   const MapPointer& pointer_;
   const StationLayers& layers_;
+  const ProjectLayerListModel& projects_;
   StationMark selected_;
   StationMark hovered_;
   /// The provider whose install a reveal of the selection waits for.

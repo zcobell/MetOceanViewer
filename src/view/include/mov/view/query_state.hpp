@@ -216,9 +216,16 @@ enum class CustomRangeError : std::uint8_t {
 
 // ---- The edited request ----
 
-/// No station is selected, or a project station: nothing to fetch.
+/// No station is selected: nothing to fetch.
 struct NothingToFetch {
   friend constexpr bool operator==(NothingToFetch, NothingToFetch) = default;
+};
+
+/// A project station: its series are in memory, read from its file;
+/// nothing is fetched, and they are shown as they are.
+struct InMemory {
+  ProjectStationRef station;
+  friend constexpr bool operator==(const InMemory&, const InMemory&) = default;
 };
 
 /// A USGS site whose series are not known yet: the fetch asks for them
@@ -230,12 +237,14 @@ struct SeriesFirst {
   friend bool operator==(const SeriesFirst&, const SeriesFirst&) = default;
 };
 
-/// What the request state asks: nothing, nothing yet of a CO-OPS station
+/// What the request state asks: nothing, a project station's series from
+/// memory, nothing yet of a CO-OPS station
 /// without menus (CoopsUnlisted says why), the USGS series first, a
 /// request to send, or why there is none (a QueryProblem: shown, never
 /// sent).
-using EditedRequest = std::variant<NothingToFetch, CoopsUnlisted, SeriesFirst,
-                                   core::ProviderRequest, core::QueryProblem>;
+using EditedRequest =
+    std::variant<NothingToFetch, InMemory, CoopsUnlisted, SeriesFirst,
+                 core::ProviderRequest, core::QueryProblem>;
 
 /// The request `request` makes at `now`: make_request of the station's
 /// query. A USGS site with known series asks its chosen series directly

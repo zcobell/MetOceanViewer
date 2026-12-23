@@ -14,6 +14,7 @@
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
+#include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
@@ -59,9 +60,10 @@ struct PointerRig {
   mov::app::SettingsStore settings{view::UserSettings{}};
   mov::app::MapCamera camera{time, settings};
   mov::app::StationLayers layers;
+  mov::app::ProjectLayerListModel projects;
   mov::app::Selection selection;
-  mov::app::MapPointer pointer{camera, layers, selection};
-  mov::app::MapMarks marks{selection, pointer, layers};
+  mov::app::MapPointer pointer{camera, layers, projects, selection};
+  mov::app::MapMarks marks{selection, pointer, layers, projects};
 };
 
 }  // namespace mov::test::app

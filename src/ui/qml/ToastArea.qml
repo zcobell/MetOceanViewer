@@ -52,6 +52,7 @@ Column {
             required body
             required details
             required actions
+            required progress
 
             // Centered. Not anchored: the Repeater unparents a leaving
             // Toast before it is destroyed.

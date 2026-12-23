@@ -95,6 +95,7 @@ TEST_CASE("a search keystroke at 40000 keys with 500 favorites",
   mov::app::Favorites favorites{settings, map.selection, notifications};
   mov::app::StationSearch search{
       mov::app::StationSearchServices{.layers = map.layers,
+                                      .projects = map.projects,
                                       .selection = map.selection,
                                       .camera = map.camera,
                                       .query = query,

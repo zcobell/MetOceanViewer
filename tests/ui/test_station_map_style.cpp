@@ -22,6 +22,7 @@
 
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/netcdf_queue.hpp"
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_file.hpp"
 #include "mov/app/settings_store.hpp"
@@ -76,6 +77,7 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
   const std::filesystem::path map_cache_dir = dir / "map";
   mov::ui::MapLibreTileCacheClearer clearer;
+  mov::app::NetcdfQueue netcdf;
   mov::app::AppState state{
       {.clock = time,
        .timer_source = time,
@@ -90,7 +92,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
        .providers = {.coops = coops, .usgs = usgs, .ndbc = ndbc},
        .usgs_key_step = mov::app::no_usgs_key,
        .update_check = update_check,
-       .secrets = secrets}};
+       .secrets = secrets,
+       .netcdf = netcdf}};
   mov::test::QuickHarness harness;
   // A pointer, not a reference: GCC's -Wdangling-reference cannot see that
   // the object lives in the harness, not in load()'s result.
@@ -102,6 +105,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
         QVariant::fromValue(static_cast<QObject*>(state.mapSettings()))},
        {QStringLiteral("mapMarks"),
         QVariant::fromValue(static_cast<QObject*>(state.mapMarks()))},
+       {QStringLiteral("projectLayers"),
+        QVariant::fromValue(static_cast<QObject*>(state.projectLayers()))},
        {QStringLiteral("devicePixelRatio"), 1.0}}));
 
   std::vector<Layer> declared;
@@ -114,7 +119,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
   }
 
   // Bottom to top: the catalog table reversed, each circle layer followed
-  // by its glyph layer, if it has one.
+  // by its glyph layer, if it has one, then the project layers (above
+  // every catalog layer, view::project_layer_rank, decision 108).
   std::vector<Layer> expected;
   for (const mov::view::CatalogLayer layer :
        mov::view::every_catalog_layer | std::views::reverse) {
@@ -124,6 +130,8 @@ TEST_CASE("StationMapStyle stacks the layers in view's draw order",
       expected.push_back({.id = std::string{ids.glyph}, .type = "symbol"});
     }
   }
+  expected.push_back(
+      {.id = std::string{mov::ui::project_style_ids.layer}, .type = "circle"});
   // Then the rings, the selection's on top (docs/gui-design.md §5.2,
   // layers 6 and 7).
   for (const mov::ui::Ring ring :
