@@ -136,7 +136,8 @@ struct DisplayedSeries {
   std::vector<StatTile> tiles;
   /// The values of the first series (Missing and Dry samples excluded).
   std::size_t values = 0;
-  /// The first series' median time step; none with fewer than two times.
+  /// The first series' median time step (view::median_step, saturated);
+  /// none with fewer than two times.
   std::optional<core::Time::duration> interval;
   friend bool operator==(const DisplayedSeries&,
                          const DisplayedSeries&) = default;
