@@ -234,11 +234,13 @@ constexpr void for_each_catalog_provider(F&& f) {
 /// display_order.
 template <class F>
 constexpr void for_each_listed_provider(F&& f) {
-  [&f]<std::size_t... I>(std::index_sequence<I...> /*networks*/) {
-    (f.template operator()<
-         core::type_at<io::CatalogProviders, display_order[I].index()>>(),
-     ...);
-  }(std::make_index_sequence<display_order.size()>{});
+  for (const Network network : display_order) {
+    core::for_each_type(io::CatalogProviders{}, [&f, network]<class P>() {
+      if (network_of<P> == network) {
+        f.template operator()<P>();
+      }
+    });
+  }
 }
 
 /// A station type's name as its Data tab row shows it (station_type_views).
