@@ -8,6 +8,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <utility>
@@ -151,6 +153,25 @@ TEST_CASE("a pair whose residual is not defined has no residual tile",
   REQUIRE(shown.tiles.size() == 1);
   CHECK(shown.tiles[0].kind == TileKind::peak_observed);
   CHECK_FALSE(shown.interval.has_value());
+}
+
+TEST_CASE("the interval of times 2^63 ms apart saturates",
+          "[view][series_display]") {
+  // TimeSeries admits any increasing times; the step between the lowest
+  // and the highest does not fit a duration. Subtracting them overflowed
+  // (undefined behavior, a negative interval in practice); the step
+  // saturates instead (view::median_step).
+  using Ms = std::chrono::milliseconds;
+  auto made = core::TimeSeries::make(
+      {core::Time{Ms{std::numeric_limits<std::int64_t>::min()}},
+       core::Time{Ms{std::numeric_limits<std::int64_t>::max()}}},
+      {core::Sample{core::Missing{}}, core::Sample{core::Missing{}}},
+      core::SeriesMeta{});
+  REQUIRE(made.has_value());
+  const view::DisplayedSeries shown = view::display_series(
+      {{.series = *std::move(made), .role = SeriesRole::other}},
+      core::UnitSystem::metric);
+  CHECK(shown.interval == core::Time::duration::max());
 }
 
 TEST_CASE("nothing to show", "[view][series_display]") {

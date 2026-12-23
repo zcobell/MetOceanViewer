@@ -18,6 +18,7 @@ mov_add_module(
         in_view.cpp
         map_description.cpp
         pick.cpp
+        plot_series.cpp
         project_payload.cpp
         project_summary.cpp
         query_state.cpp
@@ -27,6 +28,7 @@ mov_add_module(
         series_display.cpp
         settings.cpp
         station_payload.cpp
+        time_steps.cpp
         usgs_series_menu.cpp
         view_scale.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch

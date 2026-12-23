@@ -1,0 +1,267 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <algorithm>
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <initializer_list>
+#include <iterator>
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "mov/core/series_ops.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/view/min_max_index.hpp"
+#include "mov/view/time_steps.hpp"
+
+/// A series as the chart draws it (docs/chart-design.md §5.1, K1, K2): its
+/// value samples packed into contiguous arrays, the runs a line is drawn
+/// through, and the gaps between them. Built once per displayed series on
+/// the pool; decimation reads it on the GUI thread every frame.
+namespace mov::view {
+
+/// The gap rule (K2, provisional: Q2): a step longer than
+/// `gap_step_factor` times the local step breaks the line, and the local
+/// step is the larger of the medians of the `gap_step_neighbours` steps on
+/// each side.
+inline constexpr std::int64_t gap_step_factor = 3;
+inline constexpr std::size_t gap_step_neighbours = 8;
+
+/// A run's position among the runs of a PlotSeries: run 0, 1, ... Not an
+/// index into the packed arrays, which stay std::size_t (and core::Window),
+/// so the two cannot be swapped.
+enum class RunIndex : std::size_t {};
+
+/// The runs of a PlotSeries: maximal index ranges [lo, hi) of its packed
+/// arrays through which one line is drawn, with the time gaps between
+/// consecutive runs. Invariants (only PlotSeries::make builds one, and the
+/// constructor asserts them): the runs are non-empty, sorted and disjoint,
+/// and they cover the packed arrays, so run j is [ends()[j - 1], ends()[j])
+/// with ends()[-1] taken as 0; there are size() - 1 gaps, each at least
+/// 1 ms. A forward range of core::Window, one per run.
+class Runs {
+ public:
+  /// Walks the runs in order, each as its core::Window.
+  class Iterator {
+   public:
+    using value_type = core::Window;
+    using difference_type = std::ptrdiff_t;
+
+    Iterator() = default;
+    [[nodiscard]] core::Window operator*() const noexcept {
+      return {.lo = j_ == 0 ? 0 : ends_[j_ - 1], .hi = ends_[j_]};
+    }
+    Iterator& operator++() noexcept {
+      ++j_;
+      return *this;
+    }
+    Iterator operator++(int) noexcept {
+      Iterator before = *this;
+      ++j_;
+      return before;
+    }
+    friend bool operator==(const Iterator& a, const Iterator& b) noexcept {
+      return a.ends_.data() == b.ends_.data() and a.j_ == b.j_;
+    }
+
+   private:
+    friend class Runs;
+    Iterator(std::span<const std::size_t> ends, std::size_t j) noexcept
+        : ends_{ends}, j_{j} {}
+
+    std::span<const std::size_t> ends_;
+    std::size_t j_ = 0;
+  };
+
+  /// No runs: the runs of a series without a value.
+  Runs() = default;
+
+  [[nodiscard]] std::size_t size() const noexcept { return ends_.size(); }
+  [[nodiscard]] bool empty() const noexcept { return ends_.empty(); }
+
+  [[nodiscard]] Iterator begin() const noexcept { return {ends_, 0}; }
+  [[nodiscard]] Iterator end() const noexcept { return {ends_, size()}; }
+
+  /// Run j as a window of packed indices. Precondition: j < size() (as for
+  /// std::span; the hardened standard library checks it).
+  [[nodiscard]] core::Window operator[](RunIndex j) const noexcept {
+    return *Iterator{ends_, std::to_underlying(j)};
+  }
+
+  /// The runs' ends in CSR form: run j ends (exclusive) at ends()[j]. The
+  /// last end is the number of packed samples.
+  [[nodiscard]] std::span<const std::size_t> ends() const& noexcept {
+    return ends_;
+  }
+  std::span<const std::size_t> ends() const&& = delete;
+
+  /// gaps()[j] is the time from run j's last sample to run j + 1's first,
+  /// saturated (step_between). The leaves of the gap tree; no second copy.
+  [[nodiscard]] std::span<const core::Time::duration> gaps() const& noexcept {
+    if (tree_.empty()) {
+      return {};
+    }
+    return std::span{tree_}.subspan(leaves(), size() - 1);
+  }
+  std::span<const core::Time::duration> gaps() const&& = delete;
+
+  /// The run that holds packed index i; nullopt when i is past the last
+  /// sample. O(log size()).
+  [[nodiscard]] std::optional<RunIndex> run_of(std::size_t i) const noexcept;
+
+  /// The run that ends the polyline starting at run `first` when every gap
+  /// shorter than `join_below` is joined (§5.2): the first run k >= first
+  /// whose following gap is at least join_below, else the last run. The
+  /// next polyline starts at the run after it. Precondition: first <
+  /// size(). O(log size()), over a max tree of the gaps.
+  [[nodiscard]] RunIndex polyline_end(
+      RunIndex first, core::Time::duration join_below) const noexcept;
+
+  friend bool operator==(const Runs&, const Runs&) = default;
+
+ private:
+  friend class PlotSeries;
+  Runs(std::vector<std::size_t> ends,
+       std::span<const core::Time::duration> gaps);
+
+  [[nodiscard]] std::size_t leaves() const noexcept { return tree_.size() / 2; }
+
+  std::vector<std::size_t> ends_;
+  /// A max tree over the gaps, empty without one: tree_[leaves() + k] is
+  /// gap k, every inner node i the larger of nodes 2i and 2i + 1, tree_[0]
+  /// unused. Leaves past the last gap hold zero, max's identity over gaps
+  /// of at least 1 ms, so every node is the largest of its real gaps.
+  std::vector<core::Time::duration> tree_;
+};
+
+namespace detail {
+
+/// The index of the time nearest `at` within `tolerance` (|times[i] - at|
+/// <= tolerance), the earlier one on a tie; nullopt when none is within it,
+/// and for a negative tolerance. Precondition: `times` is strictly
+/// increasing. Exact for every pair of times (detail::distance). The
+/// kernel of PlotSeries::nearest, apart for its compile-time tests.
+[[nodiscard]] constexpr std::optional<std::size_t> nearest_time(
+    std::span<const core::Time> times, core::Time at,
+    core::Time::duration tolerance) noexcept {
+  if (times.empty() or tolerance < core::Time::duration::zero()) {
+    return std::nullopt;
+  }
+  // The one or two times around `at`, and the closer of them: ranges::min
+  // returns the first of equals, the earlier.
+  const auto after = std::ranges::lower_bound(times, at);
+  const auto before = after == times.begin() ? after : std::ranges::prev(after);
+  const auto later = after == times.end() ? before : after;
+  const auto from_at = [at](auto it) { return distance(*it, at); };
+  const auto closest = std::ranges::min({before, later}, {}, from_at);
+  if (from_at(closest) > static_cast<std::uint64_t>(tolerance.count())) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(closest - times.begin());
+}
+
+}  // namespace detail
+
+/// A series' value samples, packed for drawing: times() and values() hold
+/// the value samples in order (Missing and Dry samples dropped; both break
+/// the line anyway), runs() the line's runs and index() the extremes of any
+/// range of the values (K1), which own them. A regular value: the default
+/// is the PlotSeries of an empty series.
+///
+/// Gap rule (K2): the line breaks between the series' samples i and i + 1
+/// when either is not a value, or when their step is longer than
+/// gap_step_factor times the local step. The local step is the larger of
+/// the medians of the gap_step_neighbours steps before step i and the ones
+/// after it (fewer near the ends; one side alone when the other has none;
+/// no break by step when neither side has one). Each median of an even
+/// count is its lower middle (the 1st of 2, the 4th of 8), so one outage
+/// among the neighbours cannot raise the threshold and hide the next.
+/// Steps are taken between the series' own times, Missing and Dry samples
+/// included, since they mark its cadence; nothing uses another series'
+/// step. The larger of the two medians keeps a 60 to 15 minute cadence
+/// change inside one series (USGS sites make them) from breaking the line
+/// at every step of the minority cadence: one side of a change is pure.
+class PlotSeries {
+ public:
+  PlotSeries() = default;
+
+  /// Total below MinMaxIndex::max_size (2^32 - 1) value samples; past it
+  /// MinMaxIndex::make throws std::length_error. O(n) for n samples: the steps
+  /// are computed once; a step within gap_step_factor times the smallest step
+  /// on either side passes without a median, so medians of 8 are taken only
+  /// near outages and cadence changes; one O(n) selection gives step().
+  /// Measured over
+  /// 525,600 one-minute samples with the index included (Release, GCC 14,
+  /// Xeon E5-2696 v4; the hidden benchmark in tests/view/bench_view.cpp):
+  /// 7.7 ms regular (15 ns a sample), 15.4 ms with 0-693 ms jitter and 3 %
+  /// ten-minute outages. Taking both medians at every step cost 44 and
+  /// 115 ms before the index was added.
+  [[nodiscard]] static PlotSeries make(const core::TimeSeries& s);
+
+  /// The value samples' times, strictly increasing.
+  [[nodiscard]] std::span<const core::Time> times() const& noexcept {
+    return times_;
+  }
+  std::span<const core::Time> times() const&& = delete;
+
+  /// The value samples' values, finite, as long as times().
+  [[nodiscard]] std::span<const double> values() const& noexcept {
+    return index_.values();
+  }
+  std::span<const double> values() const&& = delete;
+
+  /// The extremes of any window of the packed values (MinMaxIndex::query),
+  /// the decimation's index (§5.3).
+  [[nodiscard]] const MinMaxIndex& index() const& noexcept { return index_; }
+  const MinMaxIndex& index() const&& = delete;
+
+  [[nodiscard]] const Runs& runs() const& noexcept { return runs_; }
+  const Runs& runs() const&& = delete;
+
+  /// The median step between the series' times (every sample counted, as
+  /// for the gap rule; the upper middle of an even count, as
+  /// median_step); nullopt when the series has fewer than two value
+  /// samples, so there is no line to step along. The readout's tolerance
+  /// and the viewport's minimum span use it (§5.4, §5.7).
+  [[nodiscard]] std::optional<core::Time::duration> step() const noexcept {
+    return step_;
+  }
+
+  /// The packed index of the value sample nearest `at` within `tolerance`,
+  /// the earlier on a tie; nullopt when none is within it, and for a
+  /// negative tolerance (§5.7). An index into times() and values(), the
+  /// only arrays it may index: Missing and Dry samples are not packed, so a
+  /// time at one finds the nearest value, if that is within the tolerance.
+  [[nodiscard]] std::optional<std::size_t> nearest(
+      core::Time at, core::Time::duration tolerance) const noexcept {
+    return detail::nearest_time(times_, at, tolerance);
+  }
+
+  /// The number of value samples.
+  [[nodiscard]] std::size_t size() const noexcept { return times_.size(); }
+  [[nodiscard]] bool empty() const noexcept { return times_.empty(); }
+
+  friend bool operator==(const PlotSeries&, const PlotSeries&) = default;
+
+ private:
+  PlotSeries(std::vector<core::Time> times, MinMaxIndex index, Runs runs,
+             std::optional<core::Time::duration> step) noexcept
+      : times_{std::move(times)},
+        index_{std::move(index)},
+        runs_{std::move(runs)},
+        step_{step} {}
+
+  std::vector<core::Time> times_;
+  /// Holds the values: values() is index_.values(), as long as times_.
+  MinMaxIndex index_;
+  Runs runs_;
+  std::optional<core::Time::duration> step_;
+};
+
+}  // namespace mov::view

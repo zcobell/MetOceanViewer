@@ -22,6 +22,7 @@ mov_add_test(
         test_map_description.cpp
         test_min_max_index.cpp
         test_pick.cpp
+        test_plot_series.cpp
         test_project_payload.cpp
         test_project_summary.cpp
         test_query_state.cpp
@@ -32,6 +33,7 @@ mov_add_test(
         test_settings.cpp
         test_station_payload.cpp
         test_station_ref.cpp
+        test_time_steps.cpp
         test_usgs_series_menu.cpp
         test_view_scale.cpp
         bench_view.cpp
@@ -47,10 +49,12 @@ mov_add_test(
         test_marker_constexpr.cpp
         test_network_rows_constexpr.cpp
         test_palette_constexpr.cpp
+        test_plot_series_constexpr.cpp
         test_query_menus_constexpr.cpp
         test_range_preset_constexpr.cpp
         test_search_scope_constexpr.cpp
         test_station_layer_constexpr.cpp
+        test_time_steps_constexpr.cpp
         test_type_visibility_constexpr.cpp
         test_view_scale_constexpr.cpp
     LIBRARIES mov::view nlohmann_json::nlohmann_json
