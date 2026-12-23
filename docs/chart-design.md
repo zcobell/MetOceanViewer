@@ -4,7 +4,7 @@ Status: **revision 3.1** (2026-12-23). C1, C3, C4, C7, C9 and C11 are built and 
 `phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
-drew it at real sizes; the choices it adds are the owner's to confirm (§11.3).
+drew it at real sizes; the owner approved the drawings and the choices it adds (D125, §11.3).
 
 **Reading order.** §0 (overview, then the decisions) → §3 (layers and the renderer boundary)
 → §5 (pipeline) → §6 (app objects) → §7 (UI) → §9 (work packages). §2 (facts), §4 (threads),
@@ -87,6 +87,7 @@ component, overlays, dialogs and the painter.
 | 121 | A range may run past now when the CO-OPS parameter includes predictions | §7.1 |
 | 123 | Qt Graphs stays: its size in the packages (about 16.5 MB of libraries on Linux, plus QML) is acceptable. C-R is only the fallback if GH1 fails | §2.5, §3.3 |
 | 124 | This page's open questions are decided as recommended (2026-12-23) | §11.1 |
+| 125 | The chart is built as drawn (§7.0), with revision 3.1's choices N1 to N7 (2026-12-23) | §7, §11.3 |
 | 107, 110 | Qt's FileDialog; a slow action shows a progress toast after about a second | §6.4, §7.4 |
 
 ### 0.3 This page's decisions
@@ -1673,11 +1674,12 @@ No question waits for the owner's opinion. Four wait for a measurement:
 | The stall clock of a member queued at the request gate | C25 | whether the clock must start at admission (§6.3, Q31) |
 | GH1 on real hardware; the owner has agreed to run it (Q27) | the owner | whether C-R is needed (§2.5) |
 
-### 11.3 New in revision 3.1, for the owner
+### 11.3 New in revision 3.1
 
-The drawings raised these after D124. They are provisional (D112) until the owner confirms them.
+The drawings raised these after D124. The owner approved them, and the drawings (§7.0) with them,
+on 2026-12-23 (D125).
 
-| # | Question | Recommended | Packages |
+| # | Question | Decided | Packages |
 |---|---|---|---|
 | N1 | When do the map controls move beside the card? | Whenever the card needs the height, not below 780 px. At 1280 × 800 that means for nearly every CO-OPS station; they return when Details closes | C32 |
 | N2 | How does one enter and leave Compare? | A Compare button with a count in the card's header, always there. The drawing has a "Station, Compare" switch in the bar, which has no room in Station mode | C27 |
