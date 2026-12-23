@@ -1000,6 +1000,10 @@ style A). The mockups are not in the repository.
        group, and its `parameter_group_code` groups water-quality codes for reports). Each
        row shows its code, unit and sublocation (D37). USGS series with no value in 30 days
        (D92) go last, hidden behind a "Show N more: No data in 30 days" row.
+       The CO-OPS water level rows read "Water level" (observed against predicted, 6 min),
+       "Water level, hourly", "Observed only, 6 min", "Observed only, hourly", "Observed only,
+       1 min", "Predicted only, 6 min", "Predicted only, hourly" and "Air gap" (labels
+       approved by the owner 2026-12-23).
      - **Datum** is CO-OPS only; NDBC and project stations have none.
      - **Range** opens a popover (decision 119).
      One parameter at a time in Details. A project station's file shows every series, so its
