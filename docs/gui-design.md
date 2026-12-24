@@ -1762,6 +1762,11 @@ KWallet, and a keychain that prompts.
       (`cmake/vcpkg-ports/maplibre-native-qt/portfile.cmake`, port-version 5). The
       map-layers case "A basemap style that loads late still shows the stations" fails on
       the unpatched plugin: the style draws, the stations do not.
+    - A view that shows only the style's background stays drawn (port-version 6). MapLibre
+      took its shader program for still set after Qt Quick had set its own, so on the
+      unpatched plugin OpenFreeMap's empty land went blank (#e6e6e6, in the dark theme too)
+      from about zoom 13. Test: "The main window renders its map with MapLibre"
+      (`tests/ui/test_main_window.cpp`).
     - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
       them, on the map.
     - Tests: `tests/view/test_basemap_constexpr.cpp`, `tests/app/test_mapbox_setting.cpp`,
