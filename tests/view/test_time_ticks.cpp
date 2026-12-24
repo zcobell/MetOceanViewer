@@ -502,7 +502,7 @@ TEST_CASE("ticks keep their places under a pan", "[view][time_ticks]") {
       const core::Time begin = utc(2024, 4, 2, 3, 17);
       const TimeTicks before =
           checked_ticks(range(begin, begin + width), room_for(intervals), zone);
-      REQUIRE_FALSE(before.ticks().empty());
+      REQUIRE(not before.ticks().empty());
       for (int i = 1; i <= 50; ++i) {
         const core::Time moved = begin + (i * width / 50);
         const TimeTicks after = checked_ticks(range(moved, moved + width),
