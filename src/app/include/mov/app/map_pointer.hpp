@@ -49,7 +49,7 @@ class MapPointer : public QObject {
   ~MapPointer() override;
 
   /// A tap at `point`: selects the station there, if any (in place: it is
-  /// in view already).
+  /// in view already), then stationTapped().
   Q_INVOKABLE void tapAt(QPointF point);
   /// The pointer moved to `point` with no button down: the station there,
   /// if any, is hovered().
@@ -74,6 +74,9 @@ class MapPointer : public QObject {
  Q_SIGNALS:
   /// hovered() is another station, or none.
   void hoveredChanged();
+  /// A tap selected a station, or found the one selected already. After
+  /// Selection::changed(), so MapMarks::selected() is its mark.
+  void stationTapped();
 
  private:
   [[nodiscard]] std::optional<view::StationRef> pick_at(QPointF point) const;

@@ -1517,10 +1517,10 @@ help.
 - **Toasts.** They stand centered at the bottom, where the moved scale bar would meet them. While
   the controls are aside, a toast is centered in the space left of the controls and the scale bar
   hides while it shows. Where the controls are hidden, toasts stay centered in the window.
-- **Flying to a station.** `Main.qml`'s `flyTo` puts the station in the window's center, which at
-  960 px is under the card. It puts it instead in the center of the **free map**: right of the side
-  panel (else the rail), left of the controls' aside place, below the top row and above the
-  attribution.
+- **Flying to a station.** `flyTo` put the station in the window's center, which at
+  960 px is under the card. A flight puts it instead in the center of the **free map**: right of
+  the side panel (else the rail), left of the controls' aside place, below the top row and above
+  the attribution.
   - The aside place counts whenever Details is open or opening, even before the controls move, so
     a card that grows later cannot cover the station.
   - At 960 × 600 that is about (225, 317), as drawn.
@@ -1528,10 +1528,30 @@ help.
     ignored: the station is then under the panel, not under the card.
   - A station picked by a click stays where it was clicked, unless the card or the aside place
     covers it. Then the map pans by the least that brings it into the free map.
-  - `view::center_for(point, zoom, screen offset)` is the pure part.
-- C32 builds all this. Its tests: the chart's frame and time axis inside the card's viewport at
-  960 × 600; the whole two-pane card at 1280 × 800; Residual switched on and off moves nothing the
-  second time; the station inside the free map after a flight.
+- **As built (C32).** `MapLayout.qml` holds every number of this section, the Shell makes it, and
+  the Shell, `Main.qml` and `StationMap.qml` place their items by it.
+  - `neededHeight` is there, fed by the card's `implicitHeight` alone. The card's own height is
+    the smaller of what it asks for now and what ends 8 px above the room the attribution takes
+    (38 to 40 px above the bottom, by the font); it need not know where the controls are.
+  - The controls jump aside with no motion, as the way leads through the card. The Tab order does
+    not change (controls after the toasts), a focused button keeps the focus, and when the
+    controls hide the focus goes to the map and the basemap menu closes.
+  - **Clicks.** "Covers" is judged with the station's whole mark (`Tokens.mapMarkRadius`, 16 px),
+    against the card as tall as it is, and the controls' place aside whether they are there or not.
+    A card that grows with its data is judged again, so a station lower down is uncovered when
+    the card reaches it, not in advance: a tall window whose card never does keeps still. Once the
+    user has moved the map, or another station is selected, the growing card moves nothing.
+  - `view::center_for` (flights) and `view::nearest_center_for` (clicks) are the pure parts, and
+    `MapCamera` hands them to QML. Near a pole the center stops at the world's edge.
+  - **Toasts.** Beside the controls a toast has 342 px at 960 × 600, too little for a title and
+    four buttons on one line, so `Toast` is stacked when its text does not fit on one line.
+    With the side panel open it stands between the panel and the controls if that leaves
+    `Tokens.toastRoomMinWidth` (330), else over the panel.
+  - The first-run card waits for Details to close also where it would meet the controls aside.
+  - Tests: `tests/view/test_camera_view.cpp`, `tests/ui/test_map_layout.cpp` (every number here),
+    `test_shell.cpp`, and on a map `test_map_keys.cpp` and `test_map_layers.cpp` ("[aside]"). C17
+    and C18 still have to test the real chart's time axis inside the card's viewport at 960 × 600,
+    and that Residual switched on and off moves nothing the second time.
 
 **The Range field (a note for G18).** A custom range with times ("Dec 19, 09:00 – Dec 25, 09:00")
 makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at least 120), Datum
@@ -1931,7 +1951,8 @@ applied. C5's, C9's and C11's are done.
 | `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17 |
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21 |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
-| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the controls beside the card, the Compare button | C18, C27, C32 |
+| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 |
+| `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17 |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted | with G18's 118 to 121 |

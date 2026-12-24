@@ -328,10 +328,82 @@ TEST_CASE("The map's controls zoom and reset it; a click focuses the map",
   rig.press(Qt::Key_Equal);
   CHECK(rig.wait_for_zoom(home_zoom + 1));
 
-  // The controls stay below what Details may cover (§5.6).
+  // The controls keep to the corner a short Details card leaves them.
   const QQuickItem& controls = rig.item("mapControls");
   const double top = controls.mapToScene({0, 0}).y();
   CHECK(top >= rig.window().height() - 240.0);  // Tokens.detailsBottomClearance
+}
+
+// docs/chart-design.md §7.1 on the real window: a card that needs the
+// corner sends the controls and the scale bar beside it, the focus with
+// them; with no room there they hide and the map has the focus.
+TEST_CASE("The map's controls stand beside a tall Details card",
+          "[map-keys][aside]") {
+  mov::test::require_maplibre_provider();
+  const mov::test::ScratchDir dir;
+  KeysRig rig{dir.path()};
+  const mov::app::MapScale& scale = *rig.state().mapScale();
+  REQUIRE(mov::test::drive_until([&scale] { return scale.shown(); }, 5s));
+  const auto rect_of = [&rig](const char* name) {
+    const QQuickItem& item = rig.item(name);
+    return item.mapRectToScene(QRectF{0, 0, item.width(), item.height()});
+  };
+  const QRectF corner = rect_of("mapControls");
+  CHECK(corner.right() == rig.window().width() - 16);
+
+  QQuickItem& zoom_in = rig.item("zoomInButton");
+  zoom_in.forceActiveFocus(Qt::TabFocusReason);
+  REQUIRE(zoom_in.hasActiveFocus());
+  const auto battery =
+      mov::core::StationId<mov::core::provider::Coops>::make("8518750");
+  REQUIRE(battery.has_value());
+  rig.state().selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
+  // The two-pane chart's height.
+  constexpr double two_panes = 657;
+  REQUIRE(rig.item("detailsFrame").setProperty("implicitHeight", two_panes));
+  const auto beside_the_card = [&] {
+    const QRectF card = rect_of("detailsFrame");
+    const QRectF controls = rect_of("mapControls");
+    const QRectF bar = rect_of("scaleBar");
+    CHECK(controls.right() == card.left() - 12);
+    CHECK(bar.right() == controls.left() - 12);
+    CHECK(controls.bottom() == bar.bottom());
+    CHECK(controls.bottom() < rect_of("attribution").top());
+    CHECK(card.bottom() < rect_of("attribution").top());
+    CHECK(rig.item("mapControls").isVisible());
+    CHECK(rig.item("scaleBar").isVisible());
+  };
+  beside_the_card();
+  CHECK(rect_of("detailsFrame").height() == two_panes);
+  // The focus stays on the button that moved, and works.
+  CHECK(zoom_in.hasActiveFocus());
+  rig.press(Qt::Key_Space);
+  CHECK(rig.wait_for_zoom(home_zoom + 1));
+
+  // The least window: the card ends space2 above what the attribution
+  // keeps, its height and space1 twice.
+  rig.window().resize(960, 600);
+  REQUIRE(mov::test::drive_until(
+      [&] { return rect_of("detailsFrame").right() == 960 - 16; }, 5s));
+  beside_the_card();
+  CHECK(rect_of("detailsFrame").bottom() ==
+        600 - rect_of("attribution").height() - 16);
+  CHECK(zoom_in.hasActiveFocus());
+
+  // The side panel takes the last room.
+  rig.state().sidePanel()->setOpen(true);
+  REQUIRE(mov::test::drive_until(
+      [&] { return not rig.item("mapControls").isVisible(); }, 5s));
+  CHECK_FALSE(rig.item("scaleBar").isVisible());
+  CHECK(rig.map_view().hasActiveFocus());
+  // The keyboard had it: the ring shows where it went.
+  CHECK(rig.item("mapFocusRing").isVisible());
+  // Details closed: back in the corner.
+  rig.state().selection()->clear();
+  CHECK(rig.item("mapControls").isVisible());
+  CHECK(rig.item("scaleBar").isVisible());
+  CHECK(rect_of("mapControls").right() == 960 - 16);
 }
 
 // The owner's macOS report: closing a station's Details with a click drew

@@ -26,6 +26,9 @@ Item {
     required property AppState appState
     // The window's scale bar, whose room the map measures (§5.6).
     required property ScaleBar scaleBar
+    // The part of the map the shell's cards leave free (docs/chart-design.md
+    // §7.1), where a station is shown.
+    required property MapLayout mapLayout
     // The map's plugin, read once, when the map is made.
     required property Plugin plugin
     // Where the map opens ({lat, lon} and a zoom level), read once, when
@@ -203,23 +206,25 @@ Item {
     }
 
     // A selection made away from the map flies to the station (§5.5),
-    // in to at least the zoom where the markers show their glyphs.
+    // in to at least the zoom where the markers show their glyphs. The zoom
+    // comes first: at each step the map holds the center to what the zoom
+    // before allows.
     ParallelAnimation {
         id: flight
 
-        CoordinateAnimation {
-            id: flightCenter
-
-            target: mapView.map
-            property: "center"
-            duration: Tokens.durationLong
-            easing.type: Easing.InOutQuad
-        }
         NumberAnimation {
             id: flightZoom
 
             target: mapView.map
             property: "zoomLevel"
+            duration: Tokens.durationLong
+            easing.type: Easing.InOutQuad
+        }
+        CoordinateAnimation {
+            id: flightCenter
+
+            target: mapView.map
+            property: "center"
             duration: Tokens.durationLong
             easing.type: Easing.InOutQuad
         }
@@ -233,7 +238,54 @@ Item {
         target: mapView.appState.mapMarks
 
         function onFlyRequested(to: geoPoint) {
-            mapView.flyTo(to, Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel));
+            const zoom = Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel);
+            mapView.flyTo(mapView.appState.mapCamera.centerFor(to, mapView.mapLayout.freeMap, zoom - mapView.map.zoomLevel), zoom);
+        }
+    }
+
+    // A station picked on the map stays where it is (§5.5), unless the
+    // Details card it opens or the controls beside that cover it: then the
+    // map pans by the least that shows it (decision N6 of
+    // docs/chart-design.md §11.3). The card may cover it later, when it
+    // grows with the station's data: `tappedAt` is the station until the map
+    // moves or another is selected.
+    property var tappedAt: null
+
+    function uncoverTapped() {
+        const at = mapView.tappedAt;
+        if (at === null)
+            return;
+        const place = mapView.map.fromCoordinate(QtPositioning.coordinate(at.lat, at.lon), false);
+        if (mapView.mapLayout.covers(place))
+            mapView.flyTo(mapView.appState.mapCamera.nearestCenterFor(at, mapView.mapLayout.markRoom), mapView.map.zoomLevel);
+    }
+
+    Connections {
+        target: mapView.appState.mapPointer
+
+        function onStationTapped() {
+            const at = mapView.appState.mapMarks.selected.at;
+            mapView.tappedAt = {
+                lat: at.lat,
+                lon: at.lon
+            };
+            mapView.uncoverTapped();
+        }
+    }
+
+    Connections {
+        target: mapView.appState.selection
+
+        function onChanged() {
+            mapView.tappedAt = null;
+        }
+    }
+
+    Connections {
+        target: mapView.mapLayout
+
+        function onDetailsHeightChanged() {
+            mapView.uncoverTapped();
         }
     }
 
@@ -372,9 +424,11 @@ Item {
                 mapView.reportView();
         }
         function onCenterChanged() {
+            mapView.tappedAt = null;
             mapView.reportView();
         }
         function onZoomLevelChanged() {
+            mapView.tappedAt = null;
             mapView.reportView();
         }
         function onWidthChanged() {

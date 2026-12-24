@@ -45,6 +45,7 @@ MapPointer::~MapPointer() = default;
 void MapPointer::tapAt(QPointF point) {
   if (auto picked = pick_at(point)) {
     selection_.select(*picked);
+    Q_EMIT stationTapped();
   }
 }
 

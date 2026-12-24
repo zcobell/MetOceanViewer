@@ -13,6 +13,28 @@
 
 namespace mov::view {
 
+namespace {
+
+/// `x` of the unwrapped Mercator plane in [0, 1), the world it repeats.
+[[nodiscard]] double wrapped_x(double x) noexcept {
+  // x - floor(x) may round to 1.0 (x just below an integer): x = 0 again.
+  const double reduced = x - std::floor(x);
+  return reduced >= 1.0 ? 0.0 : reduced;
+}
+
+/// The center (x, y) of a view `height` world widths high, y held where the
+/// view meets the world's edge; nullopt where the sums overflowed (a scale
+/// that shows the world smaller than a pixel).
+[[nodiscard]] std::optional<core::Location> held_center(
+    double x, double y, double height) noexcept {
+  const double half = std::min(height / 2.0, 0.5);
+  const auto p = core::MercatorPoint::make(
+      {.x = wrapped_x(x), .y = std::clamp(y, half, 1.0 - half)});
+  return p ? std::optional{core::from_mercator(*p)} : std::nullopt;
+}
+
+}  // namespace
+
 std::expected<CameraView, CameraViewError> camera_view(
     const ViewCorners& corners) noexcept {
   if (corners.width.value() == 0.0 or corners.height.value() == 0.0) {
@@ -51,14 +73,44 @@ std::optional<core::MercatorPoint> mercator_at(const CameraView& view,
       view.view.center_x - (view.view.width / 2.0) + (point.x * per_pixel);
   const double y =
       view.view.center_y - (view.view.height / 2.0) + (point.y * per_pixel);
-  // x - floor(x) may round to 1.0 (x just below an integer): x = 0 again.
-  const double reduced = x - std::floor(x);
-  const auto p =
-      core::MercatorPoint::make({.x = reduced >= 1.0 ? 0.0 : reduced, .y = y});
+  const auto p = core::MercatorPoint::make({.x = wrapped_x(x), .y = y});
   if (not p) {
     return std::nullopt;  // not finite, or beyond a pole
   }
   return *p;
+}
+
+core::Location center_for(core::Location station,
+                          const std::optional<ScreenRect>& free,
+                          const CameraView& camera, ViewScale scale) noexcept {
+  const double now = camera.scale.world_widths_per_pixel();
+  const ScreenPoint map_middle{.x = camera.view.width / now / 2.0,
+                               .y = camera.view.height / now / 2.0};
+  const ScreenPoint place = free ? free->middle() : map_middle;
+  const core::MercatorPoint at = core::to_mercator(station);
+  const double then = scale.world_widths_per_pixel();
+  return held_center(at.x() + ((map_middle.x - place.x) * then),
+                     at.y() + ((map_middle.y - place.y) * then),
+                     camera.view.height / now * then)
+      .value_or(station);
+}
+
+core::Location nearest_center_for(core::Location station,
+                                  const std::optional<ScreenRect>& free,
+                                  const CameraView& camera) noexcept {
+  const core::MercatorView& view = camera.view;
+  const double per_pixel = camera.scale.world_widths_per_pixel();
+  const core::MercatorPoint at = core::to_mercator(station);
+  // From the center to the station's nearest copy, in world widths.
+  const double east = std::remainder(at.x() - view.center_x, 1.0);
+  const double south = at.y() - view.center_y;
+  const ScreenPoint place{.x = ((view.width / 2.0) + east) / per_pixel,
+                          .y = ((view.height / 2.0) + south) / per_pixel};
+  const ScreenPoint wanted = free ? free->nearest_to(place) : place;
+  return held_center(view.center_x + ((place.x - wanted.x) * per_pixel),
+                     view.center_y + ((place.y - wanted.y) * per_pixel),
+                     view.height)
+      .value_or(station);
 }
 
 }  // namespace mov::view

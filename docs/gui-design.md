@@ -2239,7 +2239,9 @@ every change, so the first frame has a view (and counts) without a pan.
   at most two of them. The station layers therefore never depend on the basemap's glyph
   server.
 - **Fly-to.** A search, favorite or recent selection flies to the station over 300 ms:
-  `CoordinateAnimation` on `center`, and zoom to at least 9.
+  `CoordinateAnimation` on `center`, and zoom to at least 9. The station lands in the middle of
+  the free map beside Details, and a clicked station is panned out from under the card
+  (`docs/chart-design.md` §7.1).
 - **As built (G7b).**
   - `app::MapPointer` (`tapAt`, `hoverAt`, `hoverExited`, `hovered()`, `overStation`) places
     the pointer with `view::mercator_at` (the camera's current view; x wrapped, nothing
@@ -2265,9 +2267,11 @@ every change, so the first frame has a view (and counts) without a pan.
     mockup's pill (A2): `surfaceSolid`, `outline` border, `labelSize` semibold, its left edge
     24 px right of the station.
   - **Fly-to:** `Selection::select(ref, Reveal::fly_to)` emits `revealRequested()`, even for
-    the station already selected; `MapMarks::flyRequested(to)` reaches `Main.qml`, which
-    animates `center` and `zoomLevel` together over `Tokens.durationLong` (300 ms,
-    `InOutQuad`). "Zoom 9" is read as the style zoom where the glyphs start (D99):
+    the station already selected; `MapMarks::flyRequested(to)` reaches `StationMap.qml`, which
+    animates `zoomLevel` and `center` together over `Tokens.durationLong` (300 ms,
+    `InOutQuad`), the center from `MapCamera::centerFor`. A tap on a station
+    (`MapPointer::stationTapped`) moves the map only when Details or the controls beside it
+    cover the station (`MapCamera::nearestCenterFor`). "Zoom 9" is read as the style zoom where the glyphs start (D99):
     `StationStyle.glyphMinZoomLevel`, Qt Location's `zoomLevel` 10 (`zoom_level_of`).
     A station of an installed catalog is flown to at once. A catalog station whose
     provider has no layer yet (a recent chosen during the startup) waits: that provider's
@@ -2317,7 +2321,8 @@ every change, so the first frame has a view (and counts) without a pan.
   - The scale bar sits to their left. Its length comes from two `toCoordinate` points and
     `distanceTo`, rounded to 1, 2 or 5 × 10ⁿ in km, or in mi for English units.
   - The attribution sits below.
-  - The Details panel's height is capped so it never covers them.
+  - When the Details card needs their corner, they stand left of the card, and hide where there
+    is no room for them (`MapLayout.qml`; `docs/chart-design.md` §7.1).
 - **Keyboard.** The map takes focus: the arrows pan by a quarter of the view, + and − zoom,
   and Home resets the view.
 - **Accessibility.** The map's role is `Graphic`, its name "Map", and its description gives
@@ -2365,7 +2370,8 @@ every change, so the first frame has a view (and counts) without a pan.
     until one is known. The plural is spelled out in C++: `qsTr`'s `%n` plural needs a
     loaded translation, and the app ships none.
   - **Toasts** are capped clear of the controls and the scale bar on both sides
-    (`Tokens.mapScaleWidth`, the bar's 144 px room padded by `space1`).
+    (`Tokens.mapScaleWidth`, the bar's 144 px room padded by `space1`). While the controls stand
+    beside Details, a toast has the room left of them, and the scale bar hides while it shows.
 
 ---
 
@@ -2772,8 +2778,9 @@ As built (G4c; `src/ui/qml/design/`, tests `tests/ui/test_modal_host.cpp`,
   property, `dismissRequested` to `dismiss(index)` and `actionRequested` to
   `act(index, action)`, and gives the focus back when a toast holding it leaves. Its
   owner may cap a toast's width (`maximumWidth`, decision 100): the body gives up width
-  first and wraps, down to `Tokens.toastBodyMinWidth`, then the title elides; the
-  buttons always show.
+  first and wraps, down to `Tokens.toastBodyMinWidth`. Then the toast is
+  stacked: the body goes under the title, and the buttons of a toast with actions under
+  both. The title elides only past that; the buttons always show.
 - **Shared pieces.** `RaisedSurface` (internal) is the face, outline and shadow of `Card`,
   `Toast` and `ModalHost`. Tokens added: `toastHeight` (48; the pill's ends are half
   circles of it) and `toastTextMaxWidth` (360; the title elides, the body wraps past
@@ -3001,20 +3008,20 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
     screenshots `network-tree-*.png`), the Data tab cases of `tests/ui/test_shell.cpp`.
 - **Query and Details.** `DetailsFrame` is a frame with its
   title, Close (which clears the selection) and a default content slot, which G10c fills;
-  it shows while `Selection.active`, its height capped at the shell's height less
-  `Tokens.detailsBottomClearance`.
+  it shows while `Selection.active`, its height capped above the attribution (`MapLayout`).
 - **First-run card.** `FirstRun` (app) shows it until `dismiss()`, which stores
   `state/firstRunDismissed` (§4.10) and does nothing once dismissed; `updateCheckOn`
   follows the update setting, and the update note shows only while the check is on (D76).
   Its "Update settings" button opens Settings at `updates`. It sits right of the side
-  panel, narrower in a narrow window, and hides (not dismissed) while Details leaves it no
-  room, returning when Details closes.
+  panel, narrower in a narrow window, and hides (not dismissed) while Details, or the map's
+  controls beside it, leave it no room, returning when Details closes.
 - **Toast area.** A `Column` over a `Repeater`, not a `ListView`: a row that comes or goes
   never remakes the delegates on screen, so a toast is announced once. Each `Toast` binds
   its row's roles as `required` properties and dismisses and acts through
   `NotificationListModel`. The Shell caps each toast clear of the map's controls column
-  (`Tokens.mapControlsWidth`) on both sides and keeps the area above the attribution
-  (`mapBottomInset`, measured by `Main.qml`).
+  (`Tokens.mapControlsWidth`) on both sides, or centers it left of the controls beside Details
+  (`MapLayout`), and keeps the area above the attribution (`mapBottomInset`, measured by
+  `Main.qml`).
 - **Focus** (one rule, stated in `Shell.qml`; `FocusReturn`). When the toast that holds
   the focus leaves (dismissed, acted on, expired or withdrawn), the focus goes back to the
   last item outside the area that had it, or, if that item is destroyed or hidden, to the
