@@ -657,6 +657,14 @@ TEST_CASE("residual needs the same quantity or an observed and its prediction",
                          level_meta(metre, VerticalDatum::msl, "w",
                                     Quantity::water_level))) ==
         std::unexpected{ResidualErrc::quantities_differ});
+  // A generic pair needs its datum, unless the quantity has none.
+  const auto no_datum = [&generic](const char* token) {
+    return level_meta(metre, std::nullopt, "g", generic(token, ""));
+  };
+  CHECK(residual(pair_of(no_datum("usgs_63160"), no_datum("usgs_63160"))) ==
+        std::unexpected{ResidualErrc::datum_unknown});
+  CHECK(residual(pair_of(no_datum("usgs_63680"), no_datum("usgs_63680")))
+            .has_value());
 }
 
 TEST_CASE("residual checks quantities, then units, temperatures, datums",

@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -287,15 +288,79 @@ static_assert(std::variant_size_v<QuantityId> == 2,
 }
 std::string_view token(QuantityId&&) = delete;
 
-/// THE datum predicate: only water_level, water_level_prediction and
-/// generic quantities (legacy files put a datum on `value`) can carry a
-/// vertical datum.
+namespace detail {
+
+// The generic quantities that have no vertical datum: USGS parameters
+// (usgs::quantity_of, "usgs_<code>") whose official description says they
+// measure something other than a height. Each description below is the
+// `parameter_description` of the USGS Water Data API's parameter-codes
+// collection, read 2026-12-23:
+// https://api.waterdata.usgs.gov/ogcapi/v0/collections/parameter-codes
+//
+// Add a parameter only from its description there, never from its unit, its
+// name or its group, and leave out any that could be a height, a stage, an
+// elevation, a level or a depth: one missing here costs a chart pane, a
+// height listed here would put two datums on one axis. usgs.hpp checks that
+// each is a parameter code outside the registry; in increasing order.
+inline constexpr auto datum_free_tokens = std::to_array<std::string_view>({
+    // Temperature, water, degrees Fahrenheit
+    "usgs_00011",
+    // Temperature, air, degrees Fahrenheit
+    "usgs_00021",
+    // Barometric pressure, millimeters of mercury
+    "usgs_00025",
+    // Relative humidity, percent
+    "usgs_00052",
+    // Stream velocity, feet per second
+    "usgs_00055",
+    // Specific conductance, water, unfiltered, microsiemens per centimeter at
+    // 25 degrees Celsius
+    "usgs_00095",
+    // Dissolved oxygen, water, unfiltered, milligrams per liter
+    "usgs_00300",
+    // Dissolved oxygen, water, unfiltered, percent of saturation
+    "usgs_00301",
+    // pH, water, unfiltered, field, standard units
+    "usgs_00400",
+    // Salinity, water, unfiltered, parts per thousand
+    "usgs_00480",
+    // Dissolved organic matter fluorescence (fDOM), water, in situ, ...
+    "usgs_32295",
+    // Chlorophyll fluorescence (fChl), water, in situ, ...
+    "usgs_32316",
+    // Chlorophylls, water, in situ, fluorometric method, ...
+    "usgs_32318",
+    // Turbidity, water, unfiltered, ..., formazin nephelometric units (FNU)
+    "usgs_63680",
+    // Discharge, tidally filtered, cubic feet per second
+    "usgs_72137",
+    // Mean water velocity for discharge computation, feet per second
+    "usgs_72255",
+    // Suspended sediment concentration, milligrams per liter
+    "usgs_80154",
+    // Nitrate plus nitrite, water, in situ, milligrams per liter as nitrogen
+    "usgs_99133",
+});
+static_assert(std::ranges::is_sorted(datum_free_tokens,
+                                     std::ranges::less_equal{}),
+              "each token once, in increasing order");
+
+}  // namespace detail
+
+/// THE datum predicate: whether a quantity can carry a vertical datum. Of
+/// the registry only water_level and water_level_prediction can; of the
+/// generic quantities (legacy files put a datum on `value`) all but
+/// detail::datum_free_tokens, since nothing else says what one measures. By
+/// token alone, so two quantities of one token always agree.
 [[nodiscard]] constexpr bool datum_applicable(Quantity q) noexcept {
   return q == Quantity::water_level or q == Quantity::water_level_prediction;
 }
 [[nodiscard]] constexpr bool datum_applicable(const QuantityId& q) noexcept {
-  const Quantity* registry = std::get_if<Quantity>(&q);
-  return registry == nullptr or datum_applicable(*registry);
+  if (const Quantity* registry = std::get_if<Quantity>(&q)) {
+    return datum_applicable(*registry);
+  }
+  return std::ranges::find(detail::datum_free_tokens, token(q)) ==
+         detail::datum_free_tokens.end();
 }
 
 namespace detail {

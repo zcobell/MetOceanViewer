@@ -25,7 +25,7 @@
 /// rule and no caller tests for a special case.
 namespace mov::view {
 
-/// The quantity has no datum: wind, a temperature, a residual.
+/// The quantity has no datum: wind, a residual, a USGS turbidity.
 struct NoDatum {
   friend constexpr bool operator==(NoDatum, NoDatum) = default;
 };
@@ -44,8 +44,7 @@ struct StationDatum {
 };
 
 /// The quantity can carry a datum (core::datum_applicable) and the series
-/// names none. Nothing says a generic quantity needs no datum, so one
-/// without a datum has this too.
+/// names none. A generic quantity can, unless it is known to have none.
 struct UnsetDatum {
   StationRef station;
   friend bool operator==(const UnsetDatum&, const UnsetDatum&) = default;

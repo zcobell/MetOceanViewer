@@ -67,6 +67,13 @@ TEST_CASE("a datum is accepted exactly where datum_applicable holds",
   CHECK(SeriesMeta::make({.quantity = Quantity::wind_speed})
             .assume_datum(VerticalDatum::msl) ==
         std::unexpected{AssumeDatumError::not_applicable});
+  // A generic quantity known to be no height: USGS turbidity.
+  const auto turbidity =
+      GenericQuantity::parse({.token = "usgs_63680", .standard_name = ""});
+  REQUIRE(turbidity.has_value());
+  CHECK(SeriesMeta::make({.quantity = *turbidity})
+            .assume_datum(VerticalDatum::mllw) ==
+        std::unexpected{AssumeDatumError::not_applicable});
   CHECK(SeriesMeta::make({.quantity = Quantity::current_u})
             .assume_datum(VerticalDatum::mllw) ==
         std::unexpected{AssumeDatumError::not_applicable});

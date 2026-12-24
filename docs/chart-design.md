@@ -741,10 +741,12 @@ only at the QML edge.
   from `StationDatum`. So a gauge's observed and predicted series share a pane, and so do wind
   speed and gust. The residual (`difference`, no datum) gets its own pane, as does direction.
   Two USGS gage heights (STND) at two sites never share one. Decided: Q8.
-  - **Generic quantities.** `datum_applicable` is true of every generic quantity, so one without
-    a datum has `UnsetDatum`, and two stations never share its axis. That holds for turbidity
-    and every other USGS parameter outside the registry: safe, but Compare gives each site its
-    own pane.
+  - **Generic quantities.** `datum_applicable` is true of a generic quantity unless
+    `core::detail::datum_free_tokens` lists it: USGS parameters whose official description
+    measures something other than a height (turbidity, pH, dissolved oxygen). Those have
+    `NoDatum`, and two sites share their axis. Any other generic quantity without a datum has
+    `UnsetDatum`, and each site gets its own pane: safe, and the reason an entry needs its
+    description checked.
   - **The unknown quantity.** The generic `value`, which IMEDS and v4 netCDF files give every
     series, is one quantity: two stations share its axis when the unit and the datum are named
     and equal. So two IMEDS water levels overlay, and so would a wave height and a water level
