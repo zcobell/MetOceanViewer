@@ -62,13 +62,16 @@ AppState::AppState(AppStateServices services)
                      .toasts = notifications_,
                      .timers = services.timer_source},
                     services.map_cache_dir},
-      map_pointer_{map_camera_, station_layers_, project_layers_, selection_},
-      map_marks_{selection_, map_pointer_, station_layers_, project_layers_},
       display_setting_{services.settings_store, services.zones, services.clock},
       query_{selection_, station_layers_, services.clock, display_setting_},
-      compare_set_{selection_,
-                   query_,
+      compare_set_{query_,
                    {.catalogs = station_layers_, .projects = project_layers_}},
+      compare_panel_{
+          compare_set_,
+          selection_,
+          {.catalogs = station_layers_, .projects = project_layers_}},
+      map_pointer_{map_camera_, station_layers_, project_layers_, selection_},
+      map_marks_{selection_, map_pointer_, station_layers_, project_layers_},
       map_scale_{display_setting_},
       selection_fetch_{selection_, query_, services.providers, services.clock,
                        services.timer_source},
@@ -130,11 +133,9 @@ AppState::AppState(AppStateServices services)
         tree.set_saved_groups(settings.current().remembered.network_groups);
       });
   remember_shown_types(station_layers_, settings);
-  // A removed project layer's station is no longer selectable.
+  // A removed project layer's stations can be neither selected nor compared.
   QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
                    &selection_, &Selection::forget_layer);
-  // After the selection: were the set first, the station it lets go of would
-  // be the candidate until the selection does too.
   QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
                    &compare_set_, &CompareSet::forget_layer);
   // The in-view counts follow the camera once it settles (§5.4).

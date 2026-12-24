@@ -33,7 +33,7 @@
 #include "mov/app/app_state.hpp"
 #include "mov/app/appearance.hpp"
 #include "mov/app/catalog_refresher.hpp"
-#include "mov/app/compare_set.hpp"
+#include "mov/app/compare_panel.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/first_run.hpp"
@@ -189,12 +189,12 @@ struct QueryForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The compare set, a list model of its members, with the panel's mode and the
-/// candidate row (AppState::compareSet).
-struct CompareSetForeign {
+/// The Details card in Compare mode: a row per compared station, the mode and
+/// the candidate row (AppState::comparePanel).
+struct ComparePanelForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::CompareSet)
-  QML_NAMED_ELEMENT(CompareSet)
+  QML_FOREIGN(mov::app::ComparePanel)
+  QML_NAMED_ELEMENT(ComparePanel)
   QML_UNCREATABLE("Created by the composition")
 };
 

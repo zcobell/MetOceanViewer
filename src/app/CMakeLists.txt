@@ -41,6 +41,8 @@ mov_add_module(
         chart_surface.cpp
         chart_words.cpp
         clock.cpp
+        choice_catalog.cpp
+        compare_panel.cpp
         compare_set.cpp
         details.cpp
         details_chart.cpp
@@ -58,7 +60,6 @@ mov_add_module(
         mapbox_setting.cpp
         mapbox_token.cpp
         mapbox_token_check.cpp
-        member_choice.cpp
         menu_list_model.cpp
         netcdf_queue.cpp
         network_tree_list_model.cpp
@@ -106,6 +107,7 @@ mov_add_module(
         include/mov/app/chart_models.hpp
         include/mov/app/chart_surface.hpp
         include/mov/app/chart_values.hpp
+        include/mov/app/compare_panel.hpp
         include/mov/app/compare_set.hpp
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
