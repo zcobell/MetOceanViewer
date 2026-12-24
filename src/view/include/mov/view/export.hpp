@@ -306,9 +306,11 @@ struct ExportPlanner;
 /// A station of a planned table and its columns there: never empty, never
 /// null, no quantity token twice, each with a sample to write (NoSamples).
 ///
-/// The station is named as the file is to name it: IMEDS writes no id, so
-/// where two names would read alike there (io::imeds_name), as those of a
-/// model point named after its gauge do, each is `<name>_<id>`.
+/// The station is named as the file is to name it. IMEDS writes no id, so
+/// there a station without a name is named by its id, and where two names
+/// would read alike (io::imeds_name), as those of a model point named after
+/// its gauge do, each is `<name>_<id>`; every station is, where one of those
+/// is still another's name.
 struct PlannedStation {
   NamedStation station;
   /// Engaged unless the format writes no position (CSV).

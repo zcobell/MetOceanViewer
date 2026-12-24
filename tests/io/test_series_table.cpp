@@ -36,7 +36,9 @@
 #include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/series_table.hpp"
+#include "mov/io/station_netcdf.hpp"
 #include "mov/test/must.hpp"
+#include "mov/test/scratch_dir.hpp"
 
 namespace {
 
@@ -495,6 +497,9 @@ TEST_CASE("assemble: a variable has the label all its series have",
   // a label is no claim about a series that has none.
   CHECK(label_of(sensor, "Salinity", "Salinity") == "Salinity");
   CHECK(label_of(sensor, "Salinity", "").empty());
+  // The token as a label says no more than the token does.
+  CHECK(label_of(sensor, "Salinity", "sensor1").empty());
+  CHECK(label_of(sensor, "sensor1", "Salinity").empty());
   const io::AssembleError two{io::QuantityConflict{
       .station = key("B"), .token = "sensor1", .first_station = key("A")}};
   const auto out =
@@ -509,6 +514,42 @@ TEST_CASE("assemble: a variable has the label all its series have",
                              {"B", {labelled(sensor, "Turbidity")}}}));
   REQUIRE(not third.has_value());
   CHECK(third.error() == two);
+}
+
+TEST_CASE("assemble: a series without a label joins others after a round trip",
+          "[io][series_table]") {
+  const core::QuantityId sensor{mov::test::must(
+      core::GenericQuantity::parse({.token = "sensor1", .standard_name = ""}))};
+  const core::TimeSeries bare = series(sensor, unit("m"), {1.0});
+  const auto salinity =
+      core::TimeSeries::make({bare.times().begin(), bare.times().end()},
+                             {bare.samples().begin(), bare.samples().end()},
+                             bare.meta().with_label("Salinity"))
+          .value();
+  const mov::test::ScratchDir dir;
+  const auto path = dir / "bare.nc";
+  const auto written = io::assemble(stations({{"A", {bare}}}));
+  REQUIRE(written.has_value());
+  REQUIRE(io::write_station_netcdf(path, written->table, {},
+                                   std::chrono::sys_seconds{})
+              .has_value());
+  const auto read = io::read_station_netcdf(path, io::AllStations{}, {});
+  REQUIRE(read.has_value());
+  const core::StationTable& table = read->value.table;
+  REQUIRE(table.size() == 1);
+  // The writer names the variable by its token, and that is what is read.
+  CHECK(table.schema()[0].label() == "sensor1");
+  const auto times = table.times(core::StationIndex{0});
+  const auto samples =
+      table.column(core::StationIndex{0}, core::ColumnIndex{0});
+  const auto reloaded = core::TimeSeries::make({times.begin(), times.end()},
+                                               {samples.begin(), samples.end()},
+                                               table.schema()[0])
+                            .value();
+  CHECK(io::assemble(stations({{"A", {reloaded}}, {"B", {salinity}}}))
+            .has_value());
+  CHECK(io::assemble(stations({{"B", {salinity}}, {"A", {reloaded}}}))
+            .has_value());
 }
 
 TEST_CASE("assemble: what the table refuses is TableError",

@@ -56,8 +56,9 @@ struct DuplicateQuantity {
 /// station's (`first_station`, the first it disagrees with) but is another
 /// quantity: two generic quantities that differ in standard name
 /// (core::GenericQuantity), or that both have a label and differ in it, which
-/// is all that says what a generic quantity is. A schema keys on the token,
-/// so the table would label one as the other.
+/// is all that says what a generic quantity is; a label that only repeats the
+/// token counts as none. A schema keys on the token, so the table would label
+/// one as the other.
 struct QuantityConflict {
   core::StationKey station;
   std::string token;

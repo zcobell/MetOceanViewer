@@ -1468,7 +1468,8 @@ The checks run in this order, which is that of `ExportProblem`'s alternatives:
 6. `ImedsOneQuantity{station, found, first_station, expected}`: IMEDS whose series are not all one
    quantity (an IMEDS block names datum and unit, not the quantity);
 7. `io::QuantityConflict`: a format of one table with two generic quantities of one token. They
-   are two when they differ in standard name, or when both have a label and the labels differ;
+   are two when they differ in standard name, or when both have a label and the labels differ (a
+   label that only repeats the token, as a netCDF round trip gives, counts as none);
 8. `io::DatumConflict`: a format of one table with one quantity in two datum tokens (Q23; for
    IMEDS, one datum for the file: Q29);
 9. `io::UnitConflict`: a format of one table with one quantity in units that do not convert;
@@ -1493,8 +1494,9 @@ members from a pool that breaks each rule.
 
 **Names in IMEDS.** An IMEDS block has its station's name and position but not its id, and a model
 point is often named after its gauge and lies on it. Where two names would read alike as written
-(`io::imeds_name`), each of those stations is written as `<name>_<id>`. Names that are still equal
-are refused (check 10).
+(`io::imeds_name`), each of those stations is written as `<name>_<id>`. Where that makes another
+station's name ("Bay" of id 1 beside "Bay_1"), every station gets its id. Names that are still equal
+are refused (check 10). A station without a name is always written as its id.
 
 **Labels.** A netCDF variable's `long_name` describes every station's data, so `table_schema` keeps
 a label only when all its series have it; otherwise the writer uses the registry's name, or the

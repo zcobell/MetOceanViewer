@@ -940,23 +940,32 @@ TEST_CASE("IMEDS stations of one name are told apart by their ids",
                              level_of(project_station("a_b", "X"), 2.0)}))) ==
           view::ImedsOneName{
               .name = "X_a_b", .first = key("a b"), .second = key("a_b")});
-    // The id makes B's name that of A.
-    CHECK(problem_of<view::ImedsOneName>(view::plan_export(
-              imeds,
-              compare_chart({level_of(project_station("a", "X_2"), 1.0),
-                             level_of(project_station("2", "X"), 2.0),
-                             level_of(project_station("3", "X"), 3.0)}))) ==
-          view::ImedsOneName{
-              .name = "X_2", .first = key("a"), .second = key("2")});
   }
-  SECTION("a station without a name is its id") {
-    // The writer would call it station_1, as the first is called.
+  SECTION("an id that makes another's name puts the ids on every station") {
     const auto planned = view::plan_export(
-        imeds, compare_chart({level_of(project_station("p", "station 1"), 1.0),
-                              level_of(project_station("q", ""), 2.0)}));
+        imeds, compare_chart({level_of(project_station("1", "Bay"), 1.0),
+                              level_of(project_station("2", "Bay"), 2.0),
+                              level_of(project_station("9", "Bay_1"), 9.0),
+                              level_of(project_station("q", ""), 4.0)}));
     CHECK(written_imeds(planned) ==
           std::vector<std::pair<std::string, std::vector<double>>>{
-              {"station_1_p", {1.0}}, {"q", {2.0}}});
+              {"Bay_1", {1.0}},
+              {"Bay_2", {2.0}},
+              {"Bay_1_9", {9.0}},
+              {"q", {4.0}}});
+  }
+  SECTION("a station without a name is its id") {
+    CHECK(
+        written_imeds(view::plan_export(
+            imeds, compare_chart({level_of(project_station("q", ""), 2.0)}))) ==
+        std::vector<std::pair<std::string, std::vector<double>>>{{"q", {2.0}}});
+    // Also where that is another's name, which then gets its own id.
+    CHECK(
+        written_imeds(view::plan_export(
+            imeds, compare_chart({level_of(project_station("p", "q"), 1.0),
+                                  level_of(project_station("q", ""), 2.0)}))) ==
+        std::vector<std::pair<std::string, std::vector<double>>>{{"q_p", {1.0}},
+                                                                 {"q", {2.0}}});
   }
 }
 

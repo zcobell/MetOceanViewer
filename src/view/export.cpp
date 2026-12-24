@@ -377,25 +377,49 @@ std::vector<std::string> written_in_imeds(
   return written;
 }
 
+/// The stations that share their written name with another.
+std::vector<bool> clashing(std::span<const core::StationText> names) {
+  const std::vector<std::string> written = written_in_imeds(names);
+  return core::to_vector(
+      written | std::views::transform([&written](const std::string& name) {
+        return std::ranges::count(written, name) > 1;
+      }));
+}
+
+/// A station's name for an IMEDS file. Without a name it is its id: the
+/// writer would only number it.
+core::StationText imeds_name_of(const Contributor& c, bool with_id) {
+  const NamedStation& station = c.station.named();
+  const std::string_view id = station.id.view();
+  if (station.name.empty() or with_id) {
+    // Two texts of a station file make another.
+    return core::StationText::make(
+               station.name.empty()
+                   ? std::string{id}
+                   : std::format("{}_{}", station.name.view(), id))
+        .value();
+  }
+  return station.name;
+}
+
 /// The stations' names for an IMEDS file: with the id where two of them
-/// would read alike.
+/// would read alike, and with it at every station where that makes a name
+/// that another has ("Bay" of id 1 beside "Bay_1").
 std::vector<core::StationText> imeds_names(
     std::span<const Contributor> contributors) {
-  std::vector<core::StationText> names = core::to_vector(
-      contributors | std::views::transform([](const Contributor& c) {
-        return c.station.named().name;
-      }));
-  const std::vector<std::string> written = written_in_imeds(names);
-  for (std::size_t i = 0; i < names.size(); ++i) {
-    if (std::ranges::count(written, written[i]) > 1) {
-      const std::string_view id = id_of(contributors[i]).view();
-      // Two texts of a station file make another.
-      names[i] =
-          core::StationText::make(
-              names[i].empty() ? std::string{id}
-                               : std::format("{}_{}", names[i].view(), id))
-              .value();
+  const auto named = [&contributors](const std::vector<bool>& with_id) {
+    std::vector<core::StationText> names;
+    names.reserve(contributors.size());
+    for (const Contributor& c : contributors) {
+      names.push_back(imeds_name_of(c, with_id[names.size()]));
     }
+    return names;
+  };
+  const std::size_t n = contributors.size();
+  std::vector<core::StationText> names =
+      named(clashing(named(std::vector<bool>(n, false))));
+  if (std::ranges::contains(clashing(names), true)) {
+    return named(std::vector<bool>(n, true));
   }
   return names;
 }
@@ -776,7 +800,8 @@ std::expected<ExportPlan, ExportProblem> plan_export(
 namespace {
 
 core::FileStation file_station(const PlannedStation& planned) {
-  // Only CSV, which writes no position, plans a station without one.
+  // Only CSV, which writes no position, plans a station without one
+  // (prepare_export asserts it).
   static constexpr core::Location unwritten =
       core::Location::make({.lat = 0.0, .lon = 0.0}).value();
   const StationPlace place = planned.place.value_or(
@@ -807,6 +832,11 @@ core::StationTable assembled(const PlannedTable& planned, const Window& only) {
 }  // namespace
 
 PreparedExport prepare_export(const DataPlan& plan) {
+  // plan_export refuses these with NoPosition: no file gets the stand-in.
+  [[maybe_unused]] const auto placed = [](const PlannedTable& planned) {
+    return std::ranges::all_of(
+        planned, [](const PlannedStation& p) { return p.place.has_value(); });
+  };
   const auto prepared = [&plan](const PlannedTable& planned) {
     return assembled(planned, plan.only());
   };
@@ -817,9 +847,11 @@ PreparedExport prepare_export(const DataPlan& plan) {
                              csv.tables | std::views::transform(prepared))};
                        },
                        [&](const ImedsPlan& imeds) -> PreparedExport {
+                         assert(placed(imeds.table));
                          return ImedsTable{prepared(imeds.table)};
                        },
                        [&](const StationNetcdfPlan& netcdf) -> PreparedExport {
+                         assert(placed(netcdf.table));
                          return StationNetcdfTable{prepared(netcdf.table)};
                        }},
       plan.tables());

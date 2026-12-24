@@ -74,12 +74,18 @@ const TableColumn* first_alike(std::span<const TableColumn> earlier,
   return it == earlier.end() ? nullptr : &*it;
 }
 
+/// Whether the label says more than the token. The netCDF writer names an
+/// unlabelled variable by its token, which then reads back as its label.
+bool tells_more(const core::SeriesMeta& m) {
+  return not m.label().empty() and m.label() != core::token(m.quantity());
+}
+
 /// Whether two series of one token measure one quantity (QuantityConflict).
 bool same_quantity(const core::SeriesMeta& a, const core::SeriesMeta& b) {
   const bool generic =
       std::holds_alternative<core::GenericQuantity>(a.quantity());
   return a.quantity() == b.quantity() and
-         (not generic or a.label().empty() or b.label().empty() or
+         (not generic or not tells_more(a) or not tells_more(b) or
           a.label() == b.label());
 }
 
