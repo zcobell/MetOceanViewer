@@ -175,7 +175,7 @@ EditEffect choose_datum(RequestState& request, std::size_t row);
     const StationChoice& station);
 
 /// The days a range may touch at the station, as of `today`: its network's
-/// history_limit, and today unless its chosen product includes_predictions.
+/// history_limit, and the Horizon of its chosen product.
 [[nodiscard]] DayLimits day_limits(const StationChoice& station,
                                    std::chrono::sys_days today);
 
@@ -202,6 +202,7 @@ enum class CustomRangeError : std::uint8_t {
   empty_or_inverted,  ///< the start is not before the end
   before_history,     ///< a bound's day is DayProblem::before_history
   after_today,        ///< a bound's day is DayProblem::after_today
+  after_predictions,  ///< a bound's day is DayProblem::after_predictions
 };
 
 /// One end of a Custom range: its instant, in milliseconds since the epoch,

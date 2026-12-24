@@ -476,7 +476,8 @@ TEST_CASE("the Custom range from the date fields", "[view][query]") {
         .ms = ms, .day = std::chrono::sys_days{std::chrono::days{day}}};
   };
   const view::DayLimits none{.earliest = std::nullopt,
-                             .latest = std::chrono::sys_days::max()};
+                             .today = std::chrono::sys_days::max(),
+                             .horizon = view::Horizon::today};
   const auto range = view::custom_range(on(1'000, 0), on(61'000, 0), none);
   REQUIRE(range.has_value());
   CHECK(range->range.begin().time_since_epoch().count() == 1'000);
@@ -507,7 +508,8 @@ TEST_CASE("a Custom range stays within the days a station has",
     return view::custom_range(
         on(first), view::RangeBound{.ms = on(last).ms + 1, .day = on(last).day},
         view::DayLimits{.earliest = epoch,
-                        .latest = epoch + std::chrono::days{100}});
+                        .today = epoch + std::chrono::days{100},
+                        .horizon = view::Horizon::today});
   };
   CHECK(from_to(0, 100).has_value());  // both limits are days it has
   CHECK(from_to(-1, 5) ==
@@ -520,36 +522,62 @@ TEST_CASE("a Custom range stays within the days a station has",
         std::unexpected{view::CustomRangeError::after_today});
 }
 
+TEST_CASE("a Custom range of predictions ends within two years",
+          "[view][query][history]") {
+  constexpr std::chrono::sys_days today{std::chrono::year{2026} / 12 / 18};
+  const auto until = [&](std::chrono::sys_days end) {
+    const auto on = [](std::chrono::sys_days day) {
+      return view::RangeBound{
+          .ms = std::chrono::milliseconds{day.time_since_epoch()}.count() + 1,
+          .day = day};
+    };
+    return view::custom_range(
+        on(today), on(end),
+        view::DayLimits{.earliest = std::nullopt,
+                        .today = today,
+                        .horizon = view::Horizon::predictions});
+  };
+  CHECK(until(std::chrono::year{2028} / 12 / 18).has_value());
+  CHECK(until(std::chrono::year{2028} / 12 / 19) ==
+        std::unexpected{view::CustomRangeError::after_predictions});
+  CHECK(until(std::chrono::year{2062} / 12 / 19) ==
+        std::unexpected{view::CustomRangeError::after_predictions});
+}
+
 TEST_CASE("the days a range may touch follow the chosen parameter",
           "[view][query][history]") {
   const io::CoopsCatalog catalog = coops_catalog();
   view::RequestState state{
       .station = view::start_choice(ref<Coops>("8729840"), &catalog)};
+  constexpr std::chrono::sys_days two_years_on{std::chrono::year{2028} / 12 /
+                                               18};
   const auto latest_with = [&](std::string_view label) {
     static_cast<void>(view::choose_product(
         state, row_of(view::product_menu(state.station), label)));
-    return view::day_limits(state.station, today).latest;
+    return view::latest_day(view::day_limits(state.station, today));
   };
-  CHECK(latest_with("Water level") == std::nullopt);
+  CHECK(latest_with("Water level") == two_years_on);
   CHECK(latest_with("Observed only, 6 min") == today);
-  CHECK(latest_with("Water level, hourly") == std::nullopt);
+  CHECK(latest_with("Water level, hourly") == two_years_on);
   CHECK(latest_with("Air temperature") == today);
-  CHECK(latest_with("Predicted only, 6 min") == std::nullopt);
+  CHECK(latest_with("Predicted only, 6 min") == two_years_on);
   CHECK(latest_with("Observed only, hourly") == today);
-  CHECK(latest_with("Predicted only, hourly") == std::nullopt);
+  CHECK(latest_with("Predicted only, hourly") == two_years_on);
   // The other networks', no station's, and an unlisted CO-OPS station's.
   CHECK(view::day_limits(view::start_choice(ref<Ndbc>("42040"), nullptr),
                          today) ==
         view::DayLimits{
             .earliest = std::chrono::sys_days{std::chrono::year{1970} / 1 / 1},
-            .latest = today});
+            .today = today,
+            .horizon = view::Horizon::today});
   CHECK(view::day_limits(
             view::start_choice(ref<Usgs>("USGS-07374000"), nullptr), today)
-            .latest == today);
-  CHECK(view::day_limits(view::NoStation{}, today).latest == today);
+            .horizon == view::Horizon::today);
+  CHECK(view::day_limits(view::NoStation{}, today).horizon ==
+        view::Horizon::today);
   CHECK(view::day_limits(view::start_choice(ref<Coops>("8729840"), nullptr),
                          today)
-            .latest == today);
+            .horizon == view::Horizon::today);
 }
 
 TEST_CASE("the request the state makes", "[view][query]") {

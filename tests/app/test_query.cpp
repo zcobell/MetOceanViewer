@@ -491,8 +491,13 @@ TEST_CASE("a range goes past today only with predictions", "[app][query]") {
         "Predicted only, hourly"}) {
     INFO(label);
     q.chooseProduct(row_of(*q.productMenu(), label));
-    CHECK_FALSE(q.latestDay().isValid());
-    CHECK(q.boundProblem(now + 400 * day).isEmpty());
+    // Two years on: 2028-11-15, 731 days with the leap day.
+    CHECK(q.latestDay() == q.today() + 731);
+    CHECK(q.futureNote() == "Predictions reach 2 years ahead");
+    CHECK(q.boundProblem(now + 731 * day).isEmpty());
+    CHECK(q.boundProblem(now + 732 * day) == "Predictions reach 2 years ahead");
+    CHECK(q.setCustomRange(now, now + 732 * day) ==
+          Query::RangeOutcome::AfterPredictions);
     // Before now, straddling it, and wholly after it.
     CHECK(q.setCustomRange(now - 2 * day, now - day) ==
           Query::RangeOutcome::Accepted);
@@ -517,7 +522,8 @@ TEST_CASE("a range goes past today only with predictions", "[app][query]") {
     CHECK(s.range == 0);
     CHECK(end_ms(q) == now + 9 * day);
     CHECK(q.rangeLimitNote() == "No data after today");
-    CHECK(q.latestDay() == QVariant{q.today()});
+    CHECK(q.latestDay() == q.today());
+    CHECK(q.futureNote() == "After today");
     CHECK(q.boundProblem(now + day) == "After today");
     CHECK(q.setCustomRange(now - day, now + day) ==
           Query::RangeOutcome::AfterToday);

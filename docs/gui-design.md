@@ -1012,7 +1012,8 @@ one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
   QML picks every row by index. The range menu is the four presets, which `chooseRange`
   takes, then Custom, which only `setCustomRange` makes. `rangeStartMs` and `rangeEndMs` are
   undefined only at a clock no range fits. `setCustomRange` returns a `Query::RangeOutcome`
-  (`Accepted`, `OutOfBounds`, `EmptyOrInverted`, `BeforeHistory`, `AfterToday`), from
+  (`Accepted`, `OutOfBounds`, `EmptyOrInverted`, `BeforeHistory`, `AfterToday`,
+  `AfterPredictions`), from
   `view::custom_range`.
 - **Signals.** The NDBC column emits `displayChanged`, not `requestEdited`: every column
   comes in one request. A CO-OPS datum chosen while the product takes none
@@ -1082,7 +1083,7 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     display zone: before the provider's first (`view::history_table`: CO-OPS and USGS keep
     their whole record, NDBC begins in 1970), and after today unless the parameter includes
     predictions (`view::includes_predictions`, decision 121: the CO-OPS "Water level" and
-    "Predicted only" rows; then there is no last day). The calendar draws those days off; a
+    "Predicted only" rows; these stop two years after it, `view::prediction_reach`). The calendar draws those days off; a
     typed one gets the same reason under its field, and `setCustomRange` refuses it. A range
     carried over from another station or parameter is kept, with the reason under the bar
     (`rangeLimitNote`). Today and the limits are read each time the popover opens and on a
