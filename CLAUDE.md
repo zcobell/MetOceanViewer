@@ -160,6 +160,7 @@ tools/dev/run.sh pre-commit run --all-files
   `_relaxed_constexpr` runtime twin). Fixtures: `tests/fixtures/<module>/`, via
   `mov::test::fixture("<module>/...")`. Parsers get a libFuzzer target with
   `mov_add_fuzz_test(<name> SOURCES ... LIBRARIES ... CORPUS <module>/<dir>)`.
+  So do the chart's kernels in `tests/view/` (`fuzz_decimate`, `fuzz_value_ticks`).
   Tests of the real provider APIs use `mov_add_test(<name> LIVE ...)` (label
   `live`) and start each case with `mov::test::require_live_api()`: they skip
   unless `MOV_LIVE_API=1`. Qt tests run the event loop only through

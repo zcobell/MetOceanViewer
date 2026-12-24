@@ -431,22 +431,18 @@ three (pinned with 2, 3, 6 → 7) with its own `VerticalErrc`.
   returns the series unchanged (equal `OtherUnit`s too); the table overload takes a
   `ColumnIndex` and skips `transform_column` for the identity.
 
-**Phase 5 decimation recipe (not implemented here).** What the above provides for M4
-decimation (first, min, max, last per pixel column) of a long series to W columns over
-`[t0, t1)`:
+**Chart decimation** is `view`'s, not core's: `view::decimate` over `view::ColumnGrid` and a
+min/max index of the packed values (`docs/chart-design.md` §5.1 to §5.3). It replaced the recipe
+that stood here:
 
-1. Column edges: edge k is `t0 + q·k + (r·k)/W` with `span = t1 − t0`, `q = span / W`,
-   `r = span % W` (integer division, k from 0 to W); every product stays below `span` or
-   `W²`, so nothing overflows (`span·k` would).
-2. Edge indices: one pass of `lower_bound` per edge (the `lo` of `index_window`), since
-   the edges increase; column k is `[edge_k, edge_{k+1})`.
-3. Segmented `summarize` of the sub-spans, no copy; an empty column is the identity
-   `Bucket{}`.
-4. Emit per column from `summary()`: `first`, then `min` and `max` ordered by time (one
-   point if they are the same sample), then `last`; drop consecutive duplicates. A column
-   with `has_gap()` (or an empty column between two non-empty ones) ends the polyline.
-5. Autoscale the y axis with one `std::accumulate` of the buckets (or `extent` of the
-   visible window); no second pass over the samples.
+- The columns' edges are absolute multiples of the column duration, not divisions of the
+  window, so a pan keeps every column.
+- There is no `Bucket` per column. A `Bucket` fold costs about 38 ns a sample against 2 ns for
+  a min/max loop, so `summarize` and `index_window` are the oracle of the tests instead.
+- A column with `has_gap()` no longer ends the line. The line breaks at the runs' ends, a gap
+  shorter than a column is joined, and a series draws at most 256 polylines.
+- Autoscale takes `view::visible_range`, one index query over the window, not a fold of the
+  columns.
 
 ### 2.11 Datums — `datum.hpp`, `datum_shift.hpp` (D18)
 

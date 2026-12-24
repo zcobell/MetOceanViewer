@@ -1093,6 +1093,23 @@ style A). The mockups are not in the repository.
      (decision 73) will still carry the shown types and override these when it is opened.
      `docs/gui-design.md` §4.10, §6.6.
 
+123. **Qt Graphs' size is accepted (decided 2026-12-23, owner).** About 16.5 MB of new
+     libraries on Linux, plus its QML. Qt Graphs stays; an own line renderer (C-R in
+     chart-design §9) is only the fallback if GH1 fails.
+124. **Phase 5's open questions are decided as recommended (decided 2026-12-23, owner).**
+     `docs/chart-design.md` §11.1 lists them. The owner answered three singly: a line breaks
+     at three or more missing readings, the map buttons move left of the card in short
+     windows, and Ctrl/Cmd with the wheel, or a pinch, zooms the chart.
+125. **The chart's drawings are approved (decided 2026-12-23, owner),** with the choices N1
+     to N7 they add (`docs/chart-design.md` §11.3).
+126. **The offline tide track waits (decided 2026-12-23, owner)** until after the owner's
+     first full end-to-end test. NOAA's online predictions cover tides until then.
+127. **A reading marked missing breaks the line by the values' own cadence (provisional,
+     2026-12-24; amends 124).** NDBC buoys report waves every 30 minutes in 10-minute rows,
+     which the strict rule drew as dots. A line now breaks across Missing readings only
+     where the step between the values is longer than their usual one. Some outages near a
+     change of cadence, or repeated ones, are drawn through (`docs/chart-design.md` §5.1).
+
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
 What the Phase 2 work packages left for the owner. None is decided; ask before

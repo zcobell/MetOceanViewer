@@ -255,6 +255,9 @@ struct MapRigOptions {
   // A token stored, with Mapbox picked, before the window opens: a start
   // of a Mapbox user.
   std::optional<std::string> stored_mapbox_token = std::nullopt;
+  // The bundled catalogs, loaded before the rig is ready: about 20 s in the
+  // coverage build, so a test of the basemap alone does without.
+  bool catalogs = true;
 };
 
 // The main window over the bundled catalogs, with local basemaps and no
@@ -265,6 +268,7 @@ class MapRig {
       : dir_{},
         root_{root_options(dir_, options), options.mapbox_check},
         warnings_{root_.engine()} {
+    record_toasts();
     root_.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
     const QStringList styles{fixture_url("basemap-light-style.json"),
                              fixture_url("basemap-dark-style.json"),
@@ -295,7 +299,9 @@ class MapRig {
     count_new_maps();
     QObject::connect(loader_, &QQuickItem::childrenChanged, window_,
                      [this] { count_new_maps(); });
-    root_.start_catalogs_when_shown(*window_);
+    if (options.catalogs) {
+      root_.start_catalogs_when_shown(*window_);
+    }
     REQUIRE(
         mov::test::drive_until([this] { return window_->isExposed(); }, 5s));
     // The probes look at the map's centre: clear it of the first-run card
@@ -313,10 +319,10 @@ class MapRig {
     REQUIRE(find_map());
     mov::app::StationLayers& layers = this->layers();
     REQUIRE(mov::test::drive_until(
-        [&layers] {
-          return layers.layer<mov::core::provider::Coops>() and
-                 layers.layer<mov::core::provider::Usgs>() and
-                 layers.layer<mov::core::provider::Ndbc>();
+        [&layers, wanted = options.catalogs] {
+          return not wanted or (layers.layer<mov::core::provider::Coops>() and
+                                layers.layer<mov::core::provider::Usgs>() and
+                                layers.layer<mov::core::provider::Ndbc>());
         },
         60s));
     tokens_ = root_.engine().singletonInstance<QObject*>(
@@ -328,6 +334,15 @@ class MapRig {
   [[nodiscard]] const std::filesystem::path& dir() const { return dir_.path(); }
   // The maps the window has made so far.
   [[nodiscard]] int maps_made() const { return maps_made_; }
+  // Whether a toast whose body starts with `text` has been shown, now or
+  // earlier: a warning leaves after 6 s (NotificationListModel::lifetime),
+  // which a slow build can spend before the test looks.
+  [[nodiscard]] bool toast_said(const char* text) const {
+    return std::ranges::any_of(
+        toast_bodies_, [start = QString::fromUtf8(text)](const QString& body) {
+          return body.startsWith(start);
+        });
+  }
 
   [[nodiscard]] mov::app::AppState& state() { return root_.state(); }
   [[nodiscard]] mov::ui::CompositionRoot& root() { return root_; }
@@ -452,6 +467,22 @@ class MapRig {
   }
 
  private:
+  void record_toasts() {
+    const mov::app::NotificationListModel* const toasts =
+        root_.state().notifications();
+    QObject::connect(
+        toasts, &QAbstractItemModel::rowsInserted, toasts,
+        [this, toasts](const QModelIndex& /*parent*/, int first, int last) {
+          for (int row = first; row <= last; ++row) {
+            toast_bodies_.push_back(
+                toasts
+                    ->data(toasts->index(row, 0),
+                           mov::app::NotificationListModel::BodyRole)
+                    .toString());
+          }
+        });
+  }
+
   void count_new_maps() {
     for (QQuickItem* const child : loader_->childItems()) {
       if (not child->property("movCounted").toBool()) {
@@ -491,6 +522,8 @@ class MapRig {
   }
 
   mov::test::ScratchDir dir_;
+  // Before root_: its toasts are recorded here until it is gone.
+  std::vector<QString> toast_bodies_;
   mov::ui::CompositionRoot root_;
   mov::test::QmlWarnings warnings_;
   QQuickWindow* window_ = nullptr;
@@ -916,20 +949,6 @@ std::string said(const mov::app::MapboxSetting& setting) {
                      setting.busy(), setting.message().toStdString());
 }
 
-bool toast_says(MapRig& rig, const char* text) {
-  const mov::app::NotificationListModel& toasts = *rig.state().notifications();
-  for (int row = 0; row < toasts.rowCount({}); ++row) {
-    if (toasts
-            .data(toasts.index(row, 0),
-                  mov::app::NotificationListModel::BodyRole)
-            .toString()
-            .startsWith(QString::fromUtf8(text))) {
-      return true;
-    }
-  }
-  return false;
-}
-
 }  // namespace startup
 }  // namespace
 
@@ -953,16 +972,24 @@ TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
   CHECK(rig.state().mapSettings()->service() ==
         mov::app::MapSettings::Service::Mapbox);
   REQUIRE(mapbox.requests().size() == 1);
-  // Panned and drawn: still the one map, and nothing in the disk cache.
-  // Open water, away from every station.
-  rig.look_at(QGeoCoordinate{24.0, -88.0}, dot_zoom);
-  CHECK(rig.wait_for_frame(
-      [&](const QImage& frame) {
-        return near_colour(
-            frame.pixelColor(rig.pixel_of(QGeoCoordinate{24.0, -88.0})),
-            mapbox_light_background);
-      },
-      "mapbox-start.png"));
+  // Panned and drawn: still the one map, and nothing in the disk cache. At a
+  // station: MapLibre leaves the map blank (Map's #e6e6e6) once it is idle
+  // when the fixture's background is all there is to draw.
+  rig.layers().set_shown(every_type);
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
+  const std::optional<QGeoCoordinate> found =
+      isolated(coops, has("noaa_coops.water_level"), coops, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate gauge = found.value_or(QGeoCoordinate{});
+  rig.look_at(gauge, dot_zoom);
+  const auto drawn = [&](const QImage& frame) {
+    const QPoint centre = rig.pixel_of(gauge);
+    return near_colour(frame.pixelColor(centre), rig.token("coops")) and
+           near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                       mapbox_light_background);
+  };
+  CHECK(rig.wait_for_frame(drawn, "mapbox-start.png"));
   CHECK(rig.maps_made() == 1);
   CHECK_FALSE(std::filesystem::exists(startup::tile_db(rig)));
   CHECK_FALSE(messages.any_contains(startup::stored_token));
@@ -976,7 +1003,8 @@ TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
   const mov::test::MessageCapture messages;
   const quint16 port = startup::closed_port();
   MapRig rig{{.mapbox_check = startup::api_at(port),
-              .stored_mapbox_token = startup::stored_token}};
+              .stored_mapbox_token = startup::stored_token,
+              .catalogs = false}};
   mov::app::MapboxSetting& setting = *rig.state().mapbox();
   const mov::app::MapSettings& settings = *rig.state().mapSettings();
   const bool answered = mov::test::drive_until(
@@ -990,7 +1018,7 @@ TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
   REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 2; }, 30s));
   CHECK(settings.service() == mov::app::MapSettings::Service::OpenFreeMap);
   CHECK(settings.fallback());
-  CHECK(startup::toast_says(rig, "Mapbox cannot be reached."));
+  CHECK(rig.toast_said("Mapbox cannot be reached."));
 
   // Mapbox answers again; the network's return (or the retry) asks it.
   const startup::LocalHttpServer mapbox{startup::accepts, port};
@@ -1002,7 +1030,6 @@ TEST_CASE("A start offline shows OpenFreeMap, then Mapbox when it answers",
       30s));
   REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 3; }, 30s));
   CHECK(settings.service() == mov::app::MapSettings::Service::Mapbox);
-  CHECK_FALSE(startup::toast_says(rig, "Mapbox cannot be reached."));
   CHECK_FALSE(messages.any_contains(startup::stored_token));
 }
 
@@ -1012,7 +1039,8 @@ TEST_CASE("A start with a refused token falls back to OpenFreeMap",
   mov::test::require_maplibre_provider();
   const startup::LocalHttpServer mapbox{startup::refuses};
   MapRig rig{{.mapbox_check = startup::api_at(mapbox.port()),
-              .stored_mapbox_token = startup::stored_token}};
+              .stored_mapbox_token = startup::stored_token,
+              .catalogs = false}};
   mov::app::MapboxSetting& setting = *rig.state().mapbox();
   const bool answered = mov::test::drive_until(
       [&] {
@@ -1028,7 +1056,7 @@ TEST_CASE("A start with a refused token falls back to OpenFreeMap",
       },
       10s));
   REQUIRE(mov::test::drive_until([&] { return rig.maps_made() == 2; }, 30s));
-  CHECK(startup::toast_says(rig, "Mapbox refused your access token."));
+  CHECK(rig.toast_said("Mapbox refused your access token."));
 }
 
 // A Mapbox map made while its style cannot load (offline at start: the

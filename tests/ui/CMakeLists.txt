@@ -219,8 +219,13 @@ mov_add_test(
         Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
-# Each map-layer case loads the window and the bundled catalogs again.
-set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT 600)
+# Each map-layer case loads the window and the bundled catalogs again: about
+# 20 s a case in the coverage build, whose run takes some 500 s.
+set(ui_tests_timeout 600)
+if(MOV_ENABLE_COVERAGE)
+    set(ui_tests_timeout 1200)
+endif()
+set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT ${ui_tests_timeout})
 # The Qt Graphs facts at a device pixel ratio of 2 (a Retina display; the
 # pixel reads are in logical px).
 add_test(NAME mov_ui_tests_graphs_dpr2 COMMAND mov_ui_tests "[graphs]")
