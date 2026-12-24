@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -306,8 +305,9 @@ struct QuantityAxis {
   Quantity axis;
 };
 
-// One row per quantity, in enumerator order (checked below), so a new
-// quantity does not compile until its axis is chosen.
+// One row per quantity, in enumerator order (checked below). is_last in
+// tests/core/test_quantity_constexpr.cpp stops the build for a quantity
+// appended after the last row, here and in quantity_registry.
 inline constexpr std::array<QuantityAxis, quantity_registry.size()>
     quantity_axes{{
         {.quantity = Quantity::water_level, .axis = Quantity::water_level},
@@ -359,24 +359,17 @@ static_assert(indexed_by_enumerator(quantity_axes, &QuantityAxis::quantity),
 /// The same for either alternative: a generic quantity has its own axis.
 [[nodiscard]] QuantityId axis_quantity(const QuantityId& q);
 
-namespace detail {
-
-/// An axis is its own axis, and it has the unit and the datum rule of every
-/// quantity drawn on it.
-[[nodiscard]] constexpr bool axis_quantities_agree() noexcept {
-  return std::ranges::all_of(
-      std::views::iota(std::size_t{0}, quantity_registry.size()),
-      [](std::size_t i) {
-        const auto q = static_cast<Quantity>(i);
-        const Quantity axis = axis_quantity(q);
-        return axis_quantity(axis) == axis and
-               info(axis).canonical_unit == info(q).canonical_unit and
-               datum_applicable(axis) == datum_applicable(q);
-      });
-}
-static_assert(axis_quantities_agree());
-
-}  // namespace detail
+static_assert(
+    std::ranges::all_of(detail::quantity_axes,
+                        [](const detail::QuantityAxis& row) {
+                          return axis_quantity(row.axis) == row.axis and
+                                 info(row.axis).canonical_unit ==
+                                     info(row.quantity).canonical_unit and
+                                 datum_applicable(row.axis) ==
+                                     datum_applicable(row.quantity);
+                        }),
+    "an axis is its own axis, with the unit and the datum rule of "
+    "its quantities");
 
 static_assert(
     std::ranges::none_of(detail::quantity_registry,

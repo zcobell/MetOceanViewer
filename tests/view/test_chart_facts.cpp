@@ -18,6 +18,8 @@ namespace {
 namespace core = mov::core;
 namespace view = mov::view;
 using view::ChartFact;
+using view::Hidden;
+using view::Shown;
 
 core::TimeRange window() {
   const core::Time start{
@@ -29,23 +31,45 @@ core::TimeRange window() {
 
 TEST_CASE("chart_facts: shown series, hidden ones, the window, then the panes",
           "[view][chart_facts]") {
-  const core::ValueRange levels{.min = -0.12, .max = 1.25};
+  const core::ValueRange observed{.min = -0.12, .max = 1.25};
+  const core::ValueRange predicted{.min = 0.05, .max = 1.40};
   const std::vector<ChartFact> expected{
-      view::SeriesShown{.series = 0},
-      view::SeriesShown{.series = 2},
+      view::SeriesShown{.series = 0, .values = observed},
+      view::SeriesShown{.series = 2, .values = predicted},
+      view::SeriesShown{.series = 3, .values = std::nullopt},
       view::SeriesHidden{.series = 1},
-      view::SeriesHidden{.series = 3},
       view::WindowFact{.window = window()},
-      view::PaneRange{.pane = 0, .values = levels},
+      // The join of its shown series.
+      view::PaneRange{.pane = 0, .values = {.min = -0.12, .max = 1.40}},
       view::PaneEmpty{.pane = 1},
   };
-  CHECK(view::chart_facts({.visible = {true, false, true, false},
+  CHECK(view::chart_facts({.series = {Shown{.values = observed}, Hidden{},
+                                      Shown{.values = predicted},
+                                      Shown{.values = std::nullopt}},
                            .window = window(),
-                           .panes = {levels, std::nullopt}}) == expected);
+                           .panes = {{0, 1, 2}, {3}}}) == expected);
 }
 
-TEST_CASE("chart_facts of an empty chart is its window",
+TEST_CASE("chart_facts: a pane counts its shown series only",
           "[view][chart_facts]") {
-  CHECK(view::chart_facts({.visible = {}, .window = window(), .panes = {}}) ==
-        std::vector<ChartFact>{view::WindowFact{.window = window()}});
+  const core::ValueRange values{.min = 1.0, .max = 2.0};
+  // Pane 0 is all hidden, which is not "no value in the window": it gives no
+  // fact. Pane 1 has a value in one of its two shown series.
+  const std::vector<ChartFact> expected{
+      view::SeriesShown{.series = 1, .values = std::nullopt},
+      view::SeriesShown{.series = 2, .values = values},
+      view::SeriesHidden{.series = 0},
+      view::WindowFact{.window = window()},
+      view::PaneRange{.pane = 1, .values = values},
+  };
+  CHECK(view::chart_facts({.series = {Hidden{}, Shown{.values = std::nullopt},
+                                      Shown{.values = values}},
+                           .window = window(),
+                           .panes = {{0}, {1, 2}}}) == expected);
+}
+
+TEST_CASE("chart_facts of a chart without series are none",
+          "[view][chart_facts]") {
+  CHECK(view::chart_facts({.series = {}, .window = window(), .panes = {}})
+            .empty());
 }

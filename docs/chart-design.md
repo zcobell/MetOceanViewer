@@ -372,7 +372,7 @@ core <- io <- fetch <- providers <- view <- app <- ui        cli: core, io, fetc
 |---|---|
 | `core` | `axis_quantity(QuantityId)` beside `datum_applicable`; `comparable_across_stations(VerticalDatum)` |
 | `io` | `assemble`, `in_system` (both overloads), `InstantSeries`, `StationColumns`, `AssembleError` (+ `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`), `UnitConflict`, `UnitRefused`, moved from `cli`; multi-table `write_csv` (§6.4) |
-| `view` | `MinMaxIndex`, `Columns`, `ColumnGrid`, `PlotSeries`, `decimate` (§5.1–5.3); `Viewport`, `Cursor` (§5.4); `ZoneOffsets`, `time_ticks`, `PlotRange`, `autoscale`, `value_ticks` (§5.5–5.6); `AxisDatum`, `axis_key`, `axis_groups`, `member_panes`, `chart_facts`, `nearest_time` (§5.6–5.7); `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series` (§6.3); `ExportRequest`, `plan_export`, `prepare_export`, `file_stem` (§6.4) |
+| `view` | `MinMaxIndex`, `Columns`, `ColumnGrid`, `PlotSeries`, `decimate` (§5.1–5.3); `Viewport`, `Cursor` (§5.4); `ZoneOffsets`, `time_ticks`, `PlotRange`, `autoscale`, `value_ticks` (§5.5–5.6); `AxisDatum`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`, `chart_facts`, `nearest_time` (§5.6–5.7); `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series` (§6.3); `ExportRequest`, `plan_export`, `prepare_export`, `file_stem` (§6.4) |
 | `app` | `Chart`, `ChartSurface` and their list models and gadgets; `chart_picture`; `zone_offsets(QTimeZone, TimeRange)`; `Details::chart`; `StationFetch` (from `SelectionFetch`), `CompareSet`, `CompareFetch`, `CompareChartFeed`; `Export`; `NetcdfQueue::write`; label, readout and error wording with `QLocale` |
 | `ui` | `ChartView`, `LineLayer` and `GraphsLineFeeder`, the overlays (`GridLines`, `TimeAxis`, `ValueLabels`, `Crosshair`, `ReadoutCard`), `ExpandedChart`, `OverviewBrush`, `ChartTable`; compare panel QML and map marks; `ExportDialog`; `ChartPainter` (PNG on a `QImage`, PDF on a `QPdfWriter`) |
 
@@ -720,8 +720,8 @@ only at the QML edge.
 
 - **`core::axis_quantity(QuantityId) -> QuantityId`**: `water_level_prediction` gives
   `water_level` and `wind_gust` gives `wind_speed`; every other quantity is itself. Its
-  table has a row per quantity, so a new one does not compile until its axis is chosen, and a
-  static_assert checks that a quantity and its axis have one canonical unit and one datum rule.
+  table has a row per quantity (a test's exhaustive switch stops the build for a new one without
+  a row), and a static_assert checks that a quantity and its axis have one canonical unit and one datum rule.
   The residual does not use it: its rule is narrower (observed minus predicted, in that order,
   and no wind speed minus gust), so `core::residual` is unchanged.
 - **`view::axis_key(const SeriesMeta&, const StationRef& owner) -> AxisKey`**, a class with
@@ -745,18 +745,31 @@ only at the QML edge.
     a datum has `UnsetDatum`, and two stations never share its axis. That holds for turbidity
     and every other USGS parameter outside the registry: safe, but Compare gives each site its
     own pane.
+  - **The unknown quantity.** The generic `value`, which IMEDS and v4 netCDF files give every
+    series, is one quantity: two stations share its axis when the unit and the datum are named
+    and equal. So two IMEDS water levels overlay, and so would a wave height and a water level
+    that both say metres above MSL. Provisional, owner to confirm: Q34 (§11.4).
   - **Against the export.** The key is at least as strict as `io::assemble`: what a table
     refuses (`QuantityConflict`, `DatumConflict`, `UnitConflict`) never shares an axis, and a
-    test checks it over every pair of the key table. A table is looser: its columns are
+    test checks it over every pair of the key table's series, with each conflict among them. A table is looser: its columns are
     labelled per station, so STND, an unset datum or an unset unit may repeat in it, and it
     converts units.
 - **`view::axis_groups(span<const AxisKey>) -> vector<AxisGroup{AxisKey key; vector<size_t>
   series}>`** is a stable group-by in the order of first appearance: one pane per group, all
-  on one time axis (D88: no dual y-axes). `view::member_panes(span<const MemberSeries>)`, with
-  `MemberSeries{StationRef member; AxisKey key}`, is the same within each member, for Stacked
-  (§6.3): a pane per member, or one per axis for a member whose series need several, since a
-  pane has one value axis. The panel shows at most 3 panes, with a line naming the rest; the
-  expanded chart shows all (Q8).
+  on one time axis (D88: no dual y-axes). `view::member_panes(span<const MemberAxis>)` is
+  `axis_groups` within each member, for Stacked (§6.3): the members in the order they first
+  appear, each with a pane, or one per axis when its series need several, since a pane has one
+  value axis. A member's panes are adjacent even when its series are not. `MemberAxis` is made
+  only from `(meta, owner)`, so its member and its key cannot name two stations.
+- **Hidden series.** The groups are made from the chart's whole content, hidden series included,
+  so `AxisGroup::series` always holds content indices.
+  `view::shown_groups(vector<AxisGroup>, const vector<bool>& visible) -> vector<AxisGroup>` then
+  drops the groups with no shown series; one that stays keeps its hidden series. C13 uses it for
+  the panes it draws. It never groups the shown series alone, whose indices would be another
+  list's. The panel shows at most 3 panes, with a line naming the rest; the expanded chart shows
+  all (Q8).
+- **Pane titles.** A registry quantity names its pane. A generic one's token (`usgs_63680`) does
+  not, so that pane is titled from its first series' label.
 - **`view::PlotRange`** is finite, with `min < max` and `max − min > 64 × ulp(max(|min|,
   |max|))`. Only `autoscale` makes one. The width alone does not keep ticks apart (64 ulps
   over up to 1,000 intervals is a step below an ulp), so `value_ticks` also takes a step of
@@ -847,13 +860,22 @@ only at the QML edge.
 - `KeyedAt{sample}` is a bare index into the primary `TimeSeries`, so the keyboard can stop on a
   Missing sample and hear it. A content change can leave it past that series' end, and the
   type cannot prevent it, so `app` re-anchors it by time on every content change (C13).
-- `view::chart_facts(const FactInputs&) -> vector<ChartFact>`, with `FactInputs{vector<bool>
-  visible; TimeRange window; vector<optional<ValueRange>> panes}` and `ChartFact =
-  variant<SeriesShown{size_t}, SeriesHidden{size_t}, WindowFact{TimeRange}, PaneRange{size_t
-  pane, core::ValueRange}, PaneEmpty{size_t pane}>`, in reading order: shown series, hidden
-  ones, the window, the panes. A pane's range is that of its data (what `autoscale` is given),
-  not its `PlotRange`, which has padding and headroom and outlives the data it was made from.
-  `app` words the facts for `Chart::description` (§7.5).
+- `view::chart_facts(const FactInputs&) -> vector<ChartFact>`, with
+  `FactInputs{vector<SeriesDrawn> series; TimeRange window; vector<vector<size_t>> panes}`, where
+  `SeriesDrawn = variant<Hidden, Shown{optional<core::ValueRange> values}>` and a pane is its
+  series' indices (`AxisGroup::series`). In reading order, `ChartFact` is
+  `variant<SeriesShown{size_t series, optional<ValueRange>}, SeriesHidden{size_t series},
+  WindowFact{TimeRange}, PaneRange{size_t pane, ValueRange}, PaneEmpty{size_t pane}>`: the shown
+  series, the hidden ones, the window, the panes.
+  - A series has its own range in the window (`visible_range`), so `app` can word §7.5's
+    "Observed from −0.12 m to 1.25 m".
+  - A pane's range is the join of its shown series' (`core::join`), which is what `autoscale`
+    is given: not its `PlotRange`, which has padding and headroom and outlives the data it was
+    made from. `PaneEmpty` means shown series without a value; a pane whose series are all
+    hidden gives no fact.
+  - A chart without series gives no facts, not even its window.
+
+  `app` words them for `Chart::description` (§7.5).
 
 ---
 
@@ -1436,7 +1458,7 @@ export. The dialog closes at once and the toast takes over (§6.4).
 **Accessibility.**
 - The pane column is `Accessible.Chart`, named "<title> chart, <station or set>".
 - It is described by `Chart::description`: the series (and the hidden ones), the window in
-  the zone, and each pane's range ("Observed from −0.12 m to 1.25 m"). These are
+  the zone, and each shown series' range in it ("Observed from −0.12 m to 1.25 m"). These are
   `chart_facts` worded in `app`.
 - Each keyboard move of the crosshair announces the readout politely ("Sep 11 19:00 CDT:
   Observed 1.25 m, Predicted 0.98 m"). Hover does not announce.
@@ -1484,7 +1506,7 @@ readout, line end), as GM proposed (Q6).
 |---|---|---|
 | `core` | `axis_quantity` and `comparable_across_stations` tables; residual unchanged | every preset; 90 % gate |
 | `view`: kernel | `MinMaxIndex` against brute force (ties, block edges); `ColumnGrid` absolute edges, pan stability (same edges after a pan by whole columns), negative times, extreme spans, `Columns` bounds (`STATIC_REQUIRE`); `PlotSeries` packing, runs, the local gap rule across a cadence change, alternating Missing; `decimate` against the `core::summarize` oracle over the grid's edges; join property (every drawn gap ≥ `q`, every joined one < `q`); cap property (the 256 widest gaps drawn); point and polyline bounds on the adversaries; markers | every preset; 90 % gate |
-| `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than `min_spacing`, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the notation (`value_notation`); `autoscale` all-Missing and flat; `nearest_time` ties, and a Missing sample between two values reading Missing; `with_headroom` (±1e308, fraction 0 and past 0.5); `spread_labels` (six equal values, a 96 px pane, order kept, smallest moves against brute force); `center_for`; `axis_key` table (STND at two stations, unset units), and against `io::assemble`'s conflicts; `axis_groups`, `member_panes`; `chart_facts` | every preset; 90 % gate |
+| `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than `min_spacing`, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the notation (`value_notation`); `autoscale` all-Missing and flat; `nearest_time` ties, and a Missing sample between two values reading Missing; `with_headroom` (±1e308, fraction 0 and past 0.5); `spread_labels` (six equal values, a 96 px pane, order kept, smallest moves against brute force); `center_for`; `axis_key` table (STND at two stations, unset units), and against each of `io::assemble`'s conflicts; the laws of `axis_groups` and `member_panes` over every short sequence; `shown_groups` with the first series hidden; `chart_facts` | every preset; 90 % gate |
 | `view`: compare, export | `as_member`; `member_series` per `SitsOut`; `plan_export` for each problem in the pinned order (a request with two problems reports the first); compare plans grouped by column key; `prepare_export` of a mixed-datum compare set, written by io and read back with each member's datum; `to_io` exhaustive; `file_stem` for every `StationRef` kind | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held | `fuzz` preset |
@@ -1531,7 +1553,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C5 | `decimate`: joins, cap, markers, `visible_range`; oracle, bounds, adversaries; `fuzz_decimate` (§5.2–5.3) | `mov/view/decimate.hpp` | oracle, properties, fuzz | conor-hoekstra (lead), neckbeard-nate | — (C3, C4 built) | M (2) |
 | C6 | `ZoneOffsets` (make, instants, merge), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
-| C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
+| C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
 | C10 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
 | C12 | `ShownSeries` carries `PlotSeries`; `display_series` builds it; `DisplayedSeries` keeps the residual error; zone-only reuse (§5.1, §6.2). The footer keeps showing `interval`, never `step()`. `Runs` and `step()` depend only on the times and on which samples are values, so a unit change can reuse them and repack the values alone | `mov/view/series_display.hpp`, `src/app/displayed.cpp` | view and app rows for the change; one value among Missing samples keeps its interval | ben-deane (lead), bryce-lelbach | — (C4 built) | S (1) |
 | C13 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording; the readout by the series' own times (K21, `nearest_time` made public); one digit count per unit; `with_headroom` and the first pane's free pixels; `nowX`; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp`; `mov/view/plot_series.hpp`, `value_axis.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C8, C12 | M (3) |
@@ -1693,6 +1715,14 @@ Taken over from the drawings: midnight labels in semibold, the zone's name under
 axis text in `textSecondary`, the dashed Predicted swatch, legend values in place of a readout card
 in the expanded chart, and panes there in the ratio 2 to 1. None was rejected; the zone's name is
 `textSecondary`, not the paler tone drawn.
+
+### 11.4 Provisional
+
+Decided by the main session under D112 on 2026-12-23; the owner is to confirm.
+
+| # | Question | Provisional answer | Packages |
+|---|---|---|---|
+| Q34 | Do two series of the unknown quantity (`value`, from IMEDS and v4 netCDF files) share an axis at two stations? | Yes, when the unit and the datum are named and equal (§5.6). No would keep a wave height off a water level's axis, and also give every IMEDS station its own pane | C8, C26 |
 
 ---
 

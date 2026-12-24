@@ -99,7 +99,7 @@ class AxisKey {
 /// The axis of a series of `owner`. Total.
 ///
 /// It is at least as strict as io::assemble, which puts an export's series
-/// in one variable: series of one quantity with equal keys never give a
+/// in one variable: series of one token with equal keys never give a
 /// QuantityConflict, DatumConflict or UnitConflict. The converse does not
 /// hold. A table lets two stations share STND, an unset datum or an unset
 /// unit, because each column is labelled with its own station, and it
@@ -107,31 +107,55 @@ class AxisKey {
 [[nodiscard]] AxisKey axis_key(const core::SeriesMeta& meta,
                                const StationRef& owner);
 
-/// One pane: its value axis, and the series drawn on it as indices into the
-/// grouped span, increasing and never empty.
+/// One pane: its value axis, and the series drawn on it.
 struct AxisGroup {
+  /// It names a registry quantity; a generic one ("usgs_63680") says little
+  /// to a reader, so its pane takes its title from its first series' label.
   AxisKey key;
+  /// Indices into the grouped span (the chart's whole content, hidden series
+  /// included: see shown_groups), increasing and never empty.
   std::vector<std::size_t> series;
   friend bool operator==(const AxisGroup&, const AxisGroup&) = default;
 };
 
 /// A stable group-by: one group per distinct key, in the order the keys
-/// first appear, holding every index once (the Overlay panes). O(n g) for n
-/// keys in g groups; a chart has tens of series at most, and a Unit and a
-/// generic quantity have no order or hash to do better with.
+/// first appear, holding every index once (the Overlay panes). O(n g)
+/// comparisons for n keys in g groups; a chart has tens of series at most.
 [[nodiscard]] std::vector<AxisGroup> axis_groups(std::span<const AxisKey> keys);
 
-/// A series of a compare member: whose it is and the axis it is drawn on.
-struct MemberSeries {
-  StationRef member;
-  AxisKey key;
-  friend bool operator==(const MemberSeries&, const MemberSeries&) = default;
+/// A compare member's series: whose it is and the axis it is drawn on, both
+/// from one owner, so a series is never put on another station's axis.
+class MemberAxis {
+ public:
+  MemberAxis(const core::SeriesMeta& meta, StationRef member)
+      : key_{axis_key(meta, member)}, member_{std::move(member)} {}
+
+  [[nodiscard]] const StationRef& member() const& noexcept { return member_; }
+  const StationRef& member() const&& = delete;
+  [[nodiscard]] const AxisKey& key() const& noexcept { return key_; }
+  const AxisKey& key() const&& = delete;
+
+  friend bool operator==(const MemberAxis&, const MemberAxis&) = default;
+
+ private:
+  AxisKey key_;
+  StationRef member_;
 };
 
-/// The Stacked panes: axis_groups within each member, so two members never
-/// share a pane. A member with one series, as every compare measure gives,
-/// has one pane; one whose series need several axes has a pane for each.
+/// The Stacked panes: axis_groups within each member, the members in the
+/// order they first appear. Two members never share a pane, and a member's
+/// panes are adjacent even when its series are not. A member with one
+/// series, as every compare measure gives, has one pane; one whose series
+/// need several axes has a pane for each.
 [[nodiscard]] std::vector<AxisGroup> member_panes(
-    std::span<const MemberSeries> series);
+    std::span<const MemberAxis> series);
+
+/// The groups with a shown series, in their order; a group that stays keeps
+/// its hidden series. Group the chart's whole content and drop panes here,
+/// never the other way round: the indices of a group made from the shown
+/// series alone would not be the content's. Precondition: `visible` has an
+/// element for every index in `groups`.
+[[nodiscard]] std::vector<AxisGroup> shown_groups(
+    std::vector<AxisGroup> groups, const std::vector<bool>& visible);
 
 }  // namespace mov::view
