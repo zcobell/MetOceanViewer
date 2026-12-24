@@ -606,6 +606,47 @@ TEST_CASE("The Range popover: presets, a Custom range, the calendar",
   }
 }
 
+TEST_CASE("Hourly water levels not published yet: the panel says why",
+          "[ui][details][query-bar]") {
+  // As CO-OPS answers for recent weeks: hourly_height has no data yet.
+  Rig rig{[](const HttpRequest& r) {
+    return r.url.toString().contains(QStringLiteral("product=hourly_height"))
+               ? mov::test::providers::json(mov::test::providers::bytes_of(
+                     "io/coops/error_no_data.json"))
+               : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  rig.select_pensacola();
+  REQUIRE(rig.settle());
+  const QString why = QStringLiteral(
+      "NOAA publishes hourly water levels only once they are verified, some "
+      "weeks later.");
+  const QQuickItem* const note = item_named(harness, "detailsObservedNote");
+  CHECK_FALSE(note->isVisible());
+
+  // Beside predictions: a note under them.
+  choose_parameter(rig, "Water level, hourly");
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(note->isVisible());
+  CHECK(note->property("text").toString() == why);
+  // A range after now has no observations to publish.
+  const qint64 end = rig.query.rangeEndMs().toLongLong();
+  constexpr qint64 day = 86'400'000;
+  REQUIRE(rig.query.setCustomRange(end + day, end + 2 * day) ==
+          mov::app::Query::RangeOutcome::Accepted);
+  rig.time.advance(0ms);
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK_FALSE(note->isVisible());
+  rig.query.chooseRange(0);
+  // Alone: the empty state's sentence.
+  choose_parameter(rig, "Observed only, hourly");
+  CHECK(rig.details.kind() == Details::Kind::Failed);
+  CHECK(rig.details.messageTitle() == why);
+  CHECK_FALSE(note->isVisible());
+}
+
 TEST_CASE("Days after today are for a parameter with predictions",
           "[ui][details][query-bar]") {
   // Decision 121.

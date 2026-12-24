@@ -42,6 +42,7 @@ mov_add_module(
         chart_words.cpp
         clock.cpp
         details.cpp
+        details_chart.cpp
         details_words.cpp
         display_setting.cpp
         displayed.cpp

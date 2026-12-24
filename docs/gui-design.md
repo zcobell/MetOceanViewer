@@ -1012,7 +1012,8 @@ one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
   QML picks every row by index. The range menu is the four presets, which `chooseRange`
   takes, then Custom, which only `setCustomRange` makes. `rangeStartMs` and `rangeEndMs` are
   undefined only at a clock no range fits. `setCustomRange` returns a `Query::RangeOutcome`
-  (`Accepted`, `OutOfBounds`, `EmptyOrInverted`, `BeforeHistory`, `AfterToday`), from
+  (`Accepted`, `OutOfBounds`, `EmptyOrInverted`, `BeforeHistory`, `AfterToday`,
+  `AfterPredictions`), from
   `view::custom_range`.
 - **Signals.** The NDBC column emits `displayChanged`, not `requestEdited`: every column
   comes in one request. A CO-OPS datum chosen while the product takes none
@@ -1082,7 +1083,7 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     display zone: before the provider's first (`view::history_table`: CO-OPS and USGS keep
     their whole record, NDBC begins in 1970), and after today unless the parameter includes
     predictions (`view::includes_predictions`, decision 121: the CO-OPS "Water level" and
-    "Predicted only" rows; then there is no last day). The calendar draws those days off; a
+    "Predicted only" rows; these stop two years after it, `view::prediction_reach`). The calendar draws those days off; a
     typed one gets the same reason under its field, and `setCustomRange` refuses it. A range
     carried over from another station or parameter is kept, with the reason under the bar
     (`rangeLimitNote`). Today and the limits are read each time the popover opens and on a
@@ -1091,6 +1092,11 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     predictions to its end; one wholly after now the predictions alone. CO-OPS answers the
     observed half with "no data" (HTTP 200), which the pair takes as an absent half. "Peak
     predicted" is over the whole range, the residual only where both halves have a value.
+  - **Hourly water levels** are published only once verified (provider-apis §2.2). The two
+    product rows with hourly observations say so (`view::Published::once_verified` in
+    `coops_product_menu`). With no data, "Observed only, hourly" shows that sentence as its
+    empty state, and "Water level, hourly" shows its predictions with it below
+    (`Details.observedNote`).
   - **"Fetch range" always asks** (`Query::fetchAsked`): on the range set already,
     `SelectionFetch` fetches again unless its data are here or on their way, so it is a way
     out of a failure or a cancel. A range that ended after the time it was fetched is
@@ -1121,13 +1127,13 @@ Project stations select the same way. Their Details come from memory, with no fe
 `mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile`,
 `ChartPlaceholder`.
 - **State.** `DetailsState` is `Empty`, `Loading{FetchStep, optional<Progress>}`, `Ready{shown,
-  raw, station, request, inputs, fetched}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
+  Arrival{raw, station, request, requested, fetched}, inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
   `NotOffered`, `Failed` (the `fetch::Failure`, worded at the projection), `Stalled`,
   `Cancelled`. `Ready` keeps the raw series to display again and the time it arrived (the
   footer's "Updated 2 min ago", re-worded every 30 s from the `TimerSource`). A selection
   change makes the state `Loading` at once, which also drops a display under way, so the
   previous station's data never shows under the new header. Cancel shows the last `Ready`
-  again, with its rows' visibility, when `view::edited_request` makes the same request of
+  again, with its chart as it was left (`docs/chart-design.md` §6.2), when `view::edited_request` makes the same request of
   it and of the current query (the NDBC column is not part of a request).
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
@@ -1147,8 +1153,10 @@ Project stations select the same way. Their Details come from memory, with no fe
   `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
   `progressTotal`, the message's title, body and details, `canRetry`, the header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
-  (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`;
-  `setVisible(row)`) and `stats` (`StatListModel`).
+  (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`,
+  `predicted`;
+  `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
+  and, since C14, `chart` (`Chart`).
 - **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download
   and Expand disabled until Phase 5); its content scrolls under it when the Shell's cap is shorter. The
   panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
@@ -3498,7 +3506,8 @@ Follow-ups from G10c's review, no decision needed:
 8. **The chart's display inputs** (before Phase 5). `DetailsPanel` gives the chart slot
    `unitSystem` and `displayZone` from `Query`: a menu row and a menu label, and during a
    re-display the new choice beside the old series. Expose the unit system and zone of the
-   `Ready` display from `Details` instead.
+   `Ready` display from `Details` instead. *Done in C14:* `Details::chart`'s content carries
+   the units and zone of the display it is of; the slot takes it with C17's `ChartView`.
 9. **Provider colors and glyphs written twice.** `DetailsFrame` copies `ProviderRow`'s
    provider → color switch and adds a provider → glyph ternary. Add
    `Tokens.providerColor(token)` and a glyph sibling, and use them in both. *Done in G13:*

@@ -28,7 +28,7 @@
 #include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/range_preset.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/usgs_series_menu.hpp"
@@ -261,7 +261,13 @@ DayLimits day_limits(const StationChoice& station,
                           .and_then([today](Network n) {
                             return earliest_day(history_limit(n), today);
                           }),
-          .latest = predicted ? std::nullopt : std::optional{today}};
+          .today = today,
+          .horizon = predicted ? Horizon::predictions : Horizon::today};
+}
+
+Published published(const StationChoice& station) {
+  const auto* coops = std::get_if<CoopsChoice>(&station);
+  return coops != nullptr ? coops->product().published : Published::at_once;
 }
 
 bool series_pending(const StationChoice& station) {
@@ -282,12 +288,19 @@ std::expected<core::Between, CustomRangeError> custom_range(
     return std::unexpected{CustomRangeError::empty_or_inverted};
   }
   // In a range the start is the earlier day: only it can be before the
-  // history alone, and only the end after today alone.
+  // history alone, and only the end after the last day alone.
   if (day_problem(begin.day, limits) == DayProblem::before_history) {
     return std::unexpected{CustomRangeError::before_history};
   }
-  if (day_problem(end.day, limits) == DayProblem::after_today) {
-    return std::unexpected{CustomRangeError::after_today};
+  if (const auto problem = day_problem(end.day, limits)) {
+    switch (*problem) {
+      case DayProblem::before_history:
+        break;  // not here: the start is before it then, too
+      case DayProblem::after_today:
+        return std::unexpected{CustomRangeError::after_today};
+      case DayProblem::after_predictions:
+        return std::unexpected{CustomRangeError::after_predictions};
+    }
   }
   return core::Between{.range = *range};
 }

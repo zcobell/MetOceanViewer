@@ -65,6 +65,26 @@ QString letter_of(const ChartColor& color) {
   return slot == nullptr ? QString{} : QString{QLatin1Char{slot->letter()}};
 }
 
+bool same_series(const ChartSeries& a, const ChartSeries& b) {
+  return a.owner == b.owner and a.label == b.label and
+         a.series->role() == b.series->role() and
+         a.series->series().meta().quantity() ==
+             b.series->series().meta().quantity();
+}
+
+std::vector<bool> kept_visibility(std::span<const ChartSeries> next,
+                                  std::span<const ChartSeries> before,
+                                  const std::vector<bool>& visible) {
+  return core::to_vector(
+      next | std::views::transform([&](const ChartSeries& s) -> bool {
+        const auto was = std::ranges::find_if(
+            before, [&](const ChartSeries& b) { return same_series(b, s); });
+        return was == before.end()
+                   ? s.starts_visible
+                   : visible[static_cast<std::size_t>(was - before.begin())];
+      }));
+}
+
 std::expected<ChartContent, ZoneDoesNotCover> ChartContent::make(Fields f) {
   assert(std::ranges::all_of(
       f.series, [](const ChartSeries& s) { return s.series != nullptr; }));

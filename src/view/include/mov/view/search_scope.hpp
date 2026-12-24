@@ -11,7 +11,7 @@
 
 #include "mov/core/overloaded.hpp"
 #include "mov/io/station_catalog.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/station_ref.hpp"
 
 /// The search's source filter (docs/gui-design.md section 4.8; decisions

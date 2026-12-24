@@ -42,28 +42,38 @@ namespace mov::app {
 
 class ChartSurface;
 
-/// What of a chart outlives its content: the window shown and which series
-/// are visible. Details keeps it beside the display it installed, to show a
-/// cancelled fetch's predecessor as the user left it.
+/// Where the keyboard's crosshair stands on each surface; nullopt for none.
+/// The pointer's is a place on the screen, not a part of what is shown.
+struct KeyedCrosshairs {
+  std::optional<core::Time> panel;
+  std::optional<core::Time> expanded;
+  friend bool operator==(const KeyedCrosshairs&,
+                         const KeyedCrosshairs&) = default;
+};
+
+/// What of a chart outlives its content: the window shown, which series are
+/// visible and the keyboard's crosshair. Details takes it before a fetch
+/// clears the chart, to show the next display as the user left the last.
 struct ChartState {
   view::Viewport viewport;
   std::vector<bool> visible;
+  KeyedCrosshairs keyed{};
   friend bool operator==(const ChartState&, const ChartState&) = default;
 };
 
 /// The same series in other units or another zone, or a compare member that
 /// landed or left: the window stays, clamped into the new span, and each
-/// series the chart already had keeps its visibility. A series is the same
-/// when its station, its role, its quantity and its label are. Over an empty
-/// chart it is Reset, since there is nothing to keep: a feed that clears the
-/// chart in between takes its state() first and uses Restore.
+/// series the chart already had (same_series) keeps its visibility. Over an
+/// empty chart it is Reset, since there is nothing to keep: a feed that clears
+/// the chart in between takes its state() first and uses Restore.
 struct Keep {};
 /// Something else to look at: the whole span, each series at its first
 /// visibility.
 struct Reset {};
 /// Content shown before, as it was left: `state`'s window, clamped into the
-/// span, and its visibility (each series' first one if their number
-/// differs).
+/// span, its visibility (each series' first one if their number differs) and
+/// its keyboard's crosshairs, at the nearest sample, unless the pointer has
+/// taken one meanwhile.
 struct Restore {
   ChartState state;
 };
@@ -128,7 +138,8 @@ class Chart : public QObject {
   [[nodiscard]] const std::optional<view::Viewport>& viewport() const noexcept {
     return viewport_;
   }
-  /// The window and the visibility, for Restore; nullopt without a window.
+  /// The window, the visibility and the keyboard's crosshairs, for Restore;
+  /// nullopt without a window.
   [[nodiscard]] std::optional<ChartState> state() const;
   /// The clock's reading.
   [[nodiscard]] core::Time now() const { return clock_->now(); }
@@ -167,6 +178,10 @@ class Chart : public QObject {
   Q_INVOKABLE void describeNow();
 
  Q_SIGNALS:
+  /// set_content was called and nothing has changed yet: the content, the
+  /// visibility and the window are still the old ones. For list models,
+  /// whose reset must begin before their rows change.
+  void contentAboutToChange();
   /// Another content, and with it the visibility and the window.
   void contentChanged();
   /// A series was shown or hidden. Which one is not said: a slot before may

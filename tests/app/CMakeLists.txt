@@ -29,7 +29,9 @@ mov_add_test(
         test_chart_surface.cpp
         test_chart_words.cpp
         test_clock.cpp
+        test_content_policy.cpp
         test_details.cpp
+        test_details_chart.cpp
         test_details_words.cpp
         test_display_setting.cpp
         test_first_run.cpp

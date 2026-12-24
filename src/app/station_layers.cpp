@@ -23,7 +23,7 @@
 #include "mov/io/station_catalog.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/in_view.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 #include "mov/view/type_visibility.hpp"
 

@@ -339,7 +339,8 @@ request that ends after now gives the observations so far; one wholly after now 
 data was found" (HTTP 200).
 
 **`hourly_height` is verified data only**: on 2026-12-23 its last value at Pensacola was
-2026-11-30 23:00, and a request for December alone gave "No data was found".
+2026-11-30 23:00, and a request for December alone gave "No data was found". The app says so when these are
+missing (`view::Published`).
 
 Chunking rule for v5: split `[begin, end]` into windows of at most 31 days (v4 used 30,
 which is safe but the next window began at the previous end, producing a duplicate

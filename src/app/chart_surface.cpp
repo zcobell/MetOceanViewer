@@ -140,7 +140,7 @@ void ChartSurface::setActive(bool active) {
     return;
   }
   active_ = active;
-  if (active_) {
+  if (has_work()) {
     arm();
   } else {
     next_turn_->stop();
@@ -201,6 +201,17 @@ void ChartSurface::stepCursorByTick(int ticks) {
   }
 }
 
+std::optional<Time> ChartSurface::keyed() const {
+  const auto* const keyed = std::get_if<view::KeyedAt>(&cursor_);
+  return keyed != nullptr ? std::optional{keyed->at} : std::nullopt;
+}
+
+void ChartSurface::restore_keyed(std::optional<Time> at) {
+  if (at and not std::holds_alternative<view::PointerAt>(cursor_)) {
+    cursor_ = view::KeyedAt{.at = *at};
+  }
+}
+
 void ChartSurface::step(const KeyStep& step) {
   const auto& viewport = chart_->viewport();
   if (not viewport) {
@@ -243,8 +254,13 @@ void ChartSurface::invalidate(Stale what) {
   arm();
 }
 
+bool ChartSurface::has_work() const {
+  const bool cleared = drawing_ and not chart_->viewport();
+  return frame_due_ and (active_ or cleared);
+}
+
 void ChartSurface::arm() {
-  if (active_ and frame_due_ and not next_turn_->active()) {
+  if (has_work() and not next_turn_->active()) {
     next_turn_->start(std::chrono::milliseconds{0});
   }
 }
@@ -278,6 +294,9 @@ ChartSurface::Next::Redrawn ChartSurface::redraw(Time now) {
 }
 
 void ChartSurface::run_turn() {
+  if (not has_work()) {  // cleared, and filled again before this turn
+    return;
+  }
   Stale stale = std::exchange(stale_, {});
   frame_due_ = false;
   const Time now = chart_->now();

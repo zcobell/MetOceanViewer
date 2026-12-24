@@ -134,6 +134,17 @@ their names, positions and dates agreed in every one):
   stations_met_overlap.json  M stations.json?type=met&expand=details,sensors:
                              8444069 (met only), 8518750, 8729840, 9063020
 
+Recorded 2026-12-24 12:33Z, without &application (a range past now, decision
+121; docs/chart-design.md section 7.1), both HTTP 200:
+  water_level_past_now.json
+                          D product=water_level&station=8729840&datum=MLLW
+                          &begin_date=20261224 12:00&end_date=20261224 15:00:
+                          the rows so far, to 12:24, and none after them
+  water_level_after_now.json
+                          the same with &begin_date=20261225 00:00
+                          &end_date=20261225 06:00: byte-identical to
+                          error_no_data.json
+
 Statuses of the refusals, re-recorded 2026-12-13 03:20Z (P8) with the same
 requests: every body above is byte-identical, but the refusals now come with
 HTTP 400 (provider-apis.md section 2.2 and providers-design section 4.3 had
