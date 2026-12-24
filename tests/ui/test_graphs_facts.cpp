@@ -101,7 +101,7 @@ TEST_CASE("Qt Graphs makes text items of its own with every axis label off",
         {{QStringLiteral("labelsShown"), false},
          {QStringLiteral("delegated"), false},
          {QStringLiteral("valueAxisVisible"), axis_visible}})));
-    g::show_exposed(harness);
+    REQUIRE(harness.expose());
     g::FrameCounter frames{harness.window()};
     REQUIRE(frames.drive(3));
     INFO("value axis visible: " << axis_visible);
@@ -165,7 +165,7 @@ TEST_CASE("Stacked GraphsViews share their plot area's edges", "[graphs]") {
                        QStringLiteral("GraphsStackProbe"),
                        {{QStringLiteral("labelsShown"), labels_shown},
                         {QStringLiteral("valueAxisVisible"), axis_visible}}));
-      g::show_exposed(harness);
+      REQUIRE(harness.expose());
       g::FrameCounter frames{harness.window()};
       REQUIRE(frames.drive(3));
       INFO("value axis visible: " << axis_visible

@@ -23,7 +23,7 @@ import QtQuick
 // the WCAG ratios of §6.1 in both themes): docs/gui-design.md §6.1 lists
 // each change. Change a color, run that test.
 //
-// A token written as another (`observed: tokens.coops`) is an alias: the
+// A token written as another (`selectionRing: tokens.focusRing`) is an alias: the
 // two roles change together. Two tokens that only happen to share a value
 // are written apart, with a comment where that is not obvious.
 QtObject {
@@ -267,10 +267,14 @@ QtObject {
     readonly property int chartPaneHeight: 96
     readonly property int chartPaneTitleHeight: 34
     readonly property int chartAxisHeight: 22
-    // The least distance between two value labels. A plot's room is counted
-    // in whole intervals: at 24 the first pane could be left with two labels.
-    readonly property int chartValueSpacing: 20
-    readonly property int chartRuleWidth: 1 // a gridline, the axis line
+    // The least distance between two value labels, and between the labels left
+    // of the plots and the plots.
+    readonly property int chartValueSpacing: 24
+    readonly property int chartLabelGap: tokens.space2
+    // The two names of a zone whose clocks change in the window: "AEDT/AEST"
+    // fits. A name alone has the room it needs.
+    readonly property int chartZoneMaxWidth: 64
+    readonly property int chartRuleWidth: 1 // a gridline, the axis line, a tick
     readonly property int chartTickLength: 4
     // The observed series' line, then the others', the predicted one dashed
     // (dash and gap in line widths).

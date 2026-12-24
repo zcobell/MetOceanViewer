@@ -30,9 +30,9 @@ Item {
 
             Rectangle {
                 objectName: "gridLine"
-                y: Math.round((tick.y - height / 2) * Screen.devicePixelRatio) / Screen.devicePixelRatio - tick.y
+                y: DevicePixels.edge(tick.y, height, Screen.devicePixelRatio) - tick.y
                 width: parent.width
-                height: Tokens.chartRuleWidth
+                height: DevicePixels.thickness(Tokens.chartRuleWidth, Screen.devicePixelRatio)
                 color: tick.zeroLine ? Tokens.axisLine : Tokens.gridLine
             }
         }

@@ -14,30 +14,25 @@ Item {
     id: axis
 
     required property ChartSurface surface
-    // Where the plots begin.
+    // Where the plots begin, and their width.
     required property real gutter
+    required property real plotWidth
 
-    readonly property real plotWidth: axis.width - axis.gutter
-    // What the zone's name asks of the gutter.
-    readonly property real zoneWidth: Math.min(zone.implicitWidth, axis.zoneMaxWidth)
-    // "CST/CDT" fits; the rare "UTC−05:00/UTC−04:00" is cut off.
-    readonly property real zoneMaxWidth: 60
+    // What the zone's name asks of the gutter. The names on both sides of a
+    // clock change may be cut off ("UTC−05:00/UTC−04:00"), one name never: it
+    // would read as another zone's.
+    readonly property real zoneWidth: zone.text.includes("/") ? Math.min(zone.implicitWidth, Tokens.chartZoneMaxWidth) : zone.implicitWidth
+    // The labels' bottom, 1 px clear of what stands under the axis.
+    readonly property real labelBottom: axis.height - 1
 
-    // A label keeps inside the plot's ends. One that has to move for that, and
-    // would then touch the next one, is left out: the next one stands on its
-    // tick.
+    // The surface knows where the labels may stand, and QML how wide they are.
     function placeLabels() {
-        for (let i = 0; i < ticks.count; ++i) {
-            const tick = ticks.itemAt(i) as TimeLabel;
-            const half = tick.labelWidth / 2;
-            tick.shift = Math.max(half, Math.min(axis.plotWidth - half, tick.x)) - tick.x;
-        }
-        for (let i = 0; i < ticks.count; ++i) {
-            const tick = ticks.itemAt(i) as TimeLabel;
-            const next = ticks.itemAt(tick.shift > 0 ? i + 1 : i - 1) as TimeLabel;
-            const apart = next === null ? Infinity : Math.abs(next.x + next.shift - tick.x - tick.shift);
-            tick.fits = tick.shift === 0 || apart >= (tick.labelWidth + (next?.labelWidth ?? 0)) / 2 + Tokens.space2;
-        }
+        const widths = [];
+        for (let i = 0; i < ticks.count; ++i)
+            widths.push((ticks.itemAt(i) as TimeLabel).labelWidth);
+        const places = axis.surface.placeTimeLabels(widths, Tokens.space2);
+        for (let i = 0; i < ticks.count; ++i)
+            (ticks.itemAt(i) as TimeLabel).place = places[i];
     }
 
     component TimeLabel: Item {
@@ -47,13 +42,12 @@ Item {
         required property string label
         required property bool namesDate
         readonly property real labelWidth: text.implicitWidth
-        property real shift: 0
-        property bool fits: true
+        property timeLabelPlace place
 
         Rectangle {
             objectName: "timeMark"
-            x: Math.round((tick.x - width / 2) * Screen.devicePixelRatio) / Screen.devicePixelRatio - tick.x
-            width: Tokens.chartRuleWidth
+            x: DevicePixels.edge(tick.x, width, Screen.devicePixelRatio) - tick.x
+            width: DevicePixels.thickness(Tokens.chartRuleWidth, Screen.devicePixelRatio)
             height: Tokens.chartTickLength
             color: Tokens.axisLine
         }
@@ -62,9 +56,9 @@ Item {
             id: text
 
             objectName: "timeLabel"
-            x: Math.round(tick.x + tick.shift - width / 2) - tick.x
-            y: tick.height - height - 1
-            visible: tick.fits
+            x: Math.round(tick.x + tick.place.shiftPx - width / 2) - tick.x
+            y: axis.labelBottom - height
+            visible: tick.place.shown
             text: tick.label
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
@@ -90,7 +84,7 @@ Item {
         id: zone
 
         objectName: "zoneLabel"
-        y: axis.height - height - 1
+        y: axis.labelBottom - height
         width: axis.zoneWidth
         text: axis.surface.zoneText
         color: Tokens.textSecondary
@@ -109,7 +103,7 @@ Item {
         Rectangle {
             objectName: "axisLine"
             width: parent.width
-            height: Tokens.chartRuleWidth
+            height: DevicePixels.thickness(Tokens.chartRuleWidth, Screen.devicePixelRatio)
             color: Tokens.axisLine
         }
 

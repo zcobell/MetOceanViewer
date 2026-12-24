@@ -375,20 +375,35 @@ TEST_CASE("The chart's sizes are the approved drawings'", "[ui][tokens]") {
   tokens.set("highContrast", true);
   CHECK(size("crosshairWidth") == 2.0);
   CHECK(size("nowLineWidth") == 2.0);
+}
+
+TEST_CASE("Gridlines are as strong as the axis in high contrast",
+          "[ui][tokens]") {
+  Tokens tokens;
+  CHECK(tokens.color("gridLine") != tokens.color("axisLine"));
+  tokens.set("highContrast", true);
   CHECK(tokens.color("gridLine") == tokens.color("axisLine"));
 }
 
-// Three days at Pensacola, -0.25 m to 0.78 m: with 24 px between labels
-// value_ticks' rule (docs/chart-design.md §5.6) left two of them.
-TEST_CASE("A plot has room for three value labels", "[ui][tokens]") {
+TEST_CASE("Pensacola's plots have three value labels or more", "[ui][tokens]") {
+  // Its water level and residual over three days, at the drawings' spacing.
   Tokens tokens;
-  const auto range =
-      mov::view::autoscale(mov::core::ValueRange{.min = -0.25, .max = 0.78});
-  REQUIRE(range.has_value());
-  const auto ticks = mov::view::value_ticks(
-      *range, {.extent_px = tokens.value("chartHeight").toDouble(),
-               .min_spacing_px = tokens.value("chartValueSpacing").toDouble()});
-  CHECK(ticks.count() >= 3);
+  CHECK(tokens.value("chartValueSpacing").toDouble() == 24.0);
+  const std::array panes{
+      std::pair{"chartHeight",
+                mov::core::ValueRange{.min = -0.25, .max = 0.78}},
+      std::pair{"chartPaneHeight",
+                mov::core::ValueRange{.min = -0.12, .max = 0.17}}};
+  for (const auto& [height, values] : panes) {
+    INFO(height);
+    const auto range = mov::view::autoscale(values);
+    REQUIRE(range.has_value());
+    const auto ticks = mov::view::value_ticks(
+        *range,
+        {.extent_px = tokens.value(height).toDouble(),
+         .min_spacing_px = tokens.value("chartValueSpacing").toDouble()});
+    CHECK(ticks.count() >= 3);
+  }
 }
 
 // WCAG 2.2 SC 1.4.11: a line has to be seen against the card.
@@ -405,12 +420,22 @@ TEST_CASE("Every line color stands out from the card",
         for (qsizetype i = 0; i < colors.size(); ++i) {
           check_at_least(colors[i], std::string{list} + std::to_string(i),
                          tokens.color("surfaceSolid"), "surfaceSolid", 3.0);
-          if (list == std::string_view{"compareSlots"}) {
-            check_at_least(tokens.color("compareSlotText"), "compareSlotText",
-                           colors[i], "slot " + std::to_string(i), 4.5);
-          }
         }
       }
+    }
+  }
+}
+
+TEST_CASE("A station's letter can be read on its slot's color",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QList<QColor> slots = tokens.colors("compareSlots");
+    for (qsizetype i = 0; i < slots.size(); ++i) {
+      check_at_least(tokens.color("compareSlotText"), "compareSlotText",
+                     slots[i], "slot " + std::to_string(i), 4.5);
     }
   }
 }
@@ -435,28 +460,52 @@ Item {
     REQUIRE(found != nullptr);
     return found;
   };
-  const std::array shown{std::tuple{"light", false, false},
-                         std::tuple{"dark", true, false},
-                         std::tuple{"lightContrast", false, true},
-                         std::tuple{"darkContrast", true, true}};
-  for (const auto& [name, dark, high_contrast] : shown) {
-    INFO(name);
-    REQUIRE(tokens.setProperty("dark", dark));
-    REQUIRE(tokens.setProperty("highContrast", high_contrast));
-    const QObject* const its = palette(name);
-    CHECK(its->property("surface") == tokens.property("surfaceSolid"));
+  struct Look {
+    const char* name;
+    bool dark;
+    bool high_contrast;
+  };
+  constexpr std::array looks{
+      Look{.name = "light", .dark = false, .high_contrast = false},
+      Look{.name = "dark", .dark = true, .high_contrast = false},
+      Look{.name = "lightContrast", .dark = false, .high_contrast = true},
+      Look{.name = "darkContrast", .dark = true, .high_contrast = true}};
+  const auto colors_of = [](const QObject& source) {
+    QList<QColor> out;
     for (const char* const color :
          {"textPrimary", "textSecondary", "textTertiary", "gridLine",
           "axisLine", "observed", "predicted", "residual", "compareSlotText"}) {
       INFO(color);
-      REQUIRE(its->property(color).isValid());
-      CHECK(its->property(color) == tokens.property(color));
+      REQUIRE(source.property(color).isValid());
+      out << source.property(color).value<QColor>();
     }
     for (const char* const list : {"seriesColors", "compareSlots"}) {
       INFO(list);
-      REQUIRE(its->property(list).isValid());
-      CHECK(its->property(list).value<QList<QColor>>() ==
-            tokens.property(list).value<QList<QColor>>());
+      REQUIRE(source.property(list).isValid());
+      out << source.property(list).value<QList<QColor>>();
+    }
+    return out;
+  };
+
+  // Each is the look that was asked for, and stays it under any theme.
+  std::vector<QList<QColor>> at_first;
+  for (const Look& look : looks) {
+    INFO(look.name);
+    const QObject& its = *palette(look.name);
+    CHECK(its.property("dark").toBool() == look.dark);
+    CHECK(its.property("highContrast").toBool() == look.high_contrast);
+    at_first.push_back(colors_of(its));
+  }
+  for (std::size_t i = 0; i < looks.size(); ++i) {
+    INFO("shown: " << looks[i].name);
+    REQUIRE(tokens.setProperty("dark", looks[i].dark));
+    REQUIRE(tokens.setProperty("highContrast", looks[i].high_contrast));
+    CHECK(colors_of(tokens) == at_first[i]);
+    CHECK(tokens.property("surfaceSolid") ==
+          palette(looks[i].name)->property("surface"));
+    for (std::size_t other = 0; other < looks.size(); ++other) {
+      INFO("palette: " << looks[other].name);
+      CHECK(colors_of(*palette(looks[other].name)) == at_first[other]);
     }
   }
 }

@@ -100,11 +100,12 @@ struct Rig {
     layers.install<Coops>(*std::move(layer));
   }
 
-  void select_pensacola() {
+  void select(const char* gauge) {
     selection.select(mov::view::CatalogRef<Coops>{
-        .id = mov::test::providers::station<Coops>("8729840")});
+        .id = mov::test::providers::station<Coops>(gauge)});
     time.advance(0ms);
   }
+  void select_pensacola() { select("8729840"); }
 
   mov::test::ManualTime time;
   mov::test::FakeZones zones{{"UTC"}, "UTC"};
@@ -167,6 +168,24 @@ void load(QuickHarness& harness, Rig& rig) {
   return mov::test::item_named(harness, name)->isVisible();
 }
 
+/// The chip of series `index` in the card.
+[[nodiscard]] QQuickItem& series_chip(const QuickHarness& harness, int index) {
+  const QString name = QStringLiteral("seriesChip%1").arg(index);
+  return *mov::test::item_in(*mov::test::item_named(harness, "detailsPanel"),
+                             name.toLatin1());
+}
+
+/// The bars that a chip's swatch shows: two for a dashed line.
+[[nodiscard]] int swatch_bars(const QQuickItem& item) {
+  int bars = 0;
+  for (const QQuickItem* const child : item.childItems()) {
+    const bool bar = child->objectName() == QStringLiteral("swatchBar");
+    bars += bar and child->isVisible() ? 1 : 0;
+    bars += swatch_bars(*child);
+  }
+  return bars;
+}
+
 }  // namespace
 
 TEST_CASE("Details shows a station's data", "[ui][details]") {
@@ -222,27 +241,79 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
   CHECK(node->role() == QAccessible::Chart);
   CHECK(node->text(QAccessible::Name) ==
         QStringLiteral("Water level chart, Pensacola"));
-  CHECK(node->text(QAccessible::Description) ==
+  CHECK(mov::test::accessible_description(*chart) ==
         rig.details.chart()->description());
 
   // The series chip hides its series.
-  QQuickItem* chip = nullptr;
-  for (QQuickItem* const child :
-       mov::test::item_named(harness, "detailsSeriesTitle")
-           ->parentItem()
-           ->parentItem()
-           ->childItems()) {
-    if (child->property("checkable").toBool()) {
-      chip = child;
-    }
-  }
-  REQUIRE(chip != nullptr);
+  QQuickItem* const chip = &series_chip(harness, 0);
   CHECK(chip->property("text").toString() == QStringLiteral("Observed"));
   harness.click(*chip);
   const mov::app::SeriesListModel& series = *rig.details.series();
   CHECK_FALSE(
       series.data(series.index(0), mov::app::SeriesListModel::VisibleRole)
           .toBool());
+}
+
+TEST_CASE("A chip dashes its swatch as the chart dashes the line",
+          "[ui][details]") {
+  Rig rig{[](const HttpRequest& r) {
+    return mov::test::providers::is_coops(r)
+               ? mov::test::providers::coops_answer_until(r, now)
+               : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  // The only chip of a gauge that has just observations or just predictions.
+  const auto chip_of = [&](const char* gauge) -> QQuickItem& {
+    rig.select(gauge);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.details.kind() == Details::Kind::Ready; }, 30s));
+    return series_chip(harness, 0);
+  };
+  const QQuickItem& observed = chip_of("8729840");
+  REQUIRE(observed.property("text").toString() == QStringLiteral("Observed"));
+  CHECK(swatch_bars(observed) == 1);
+  const QQuickItem& predicted = chip_of("8729108");
+  REQUIRE(predicted.property("text").toString() == QStringLiteral("Predicted"));
+  CHECK(swatch_bars(predicted) == 2);
+}
+
+TEST_CASE("Without a value Details has no tiles and no room for them",
+          "[ui][details]") {
+  bool out = false;
+  Rig rig{[&out](const HttpRequest& r) {
+    return out and mov::test::providers::is_coops(r)
+               ? mov::test::providers::json(R"({"metadata": {"id": "8729840"},
+"data": [{"t": "2026-09-30 00:00", "v": "", "s": "", "f": "1,1,1,1", "q": "p"},
+{"t": "2026-09-30 00:06", "v": "", "s": "", "f": "1,1,1,1", "q": "p"}]})")
+               : mov::test::providers::answer(r);
+  }};
+  QuickHarness harness;
+  load(harness, rig);
+  const auto fetch = [&](int preset) {
+    bool loading = false;
+    const auto watch = QObject::connect(
+        &rig.details, &Details::stateChanged, &rig.details, [&] {
+          loading = loading or rig.details.kind() == Details::Kind::Loading;
+        });
+    rig.query.chooseRange(preset);
+    rig.select_pensacola();
+    REQUIRE(mov::test::drive_until(
+        [&] { return loading and rig.details.kind() == Details::Kind::Ready; },
+        30s));
+    QObject::disconnect(watch);
+  };
+  fetch(0);
+  REQUIRE(shown(harness, "detailsStats"));
+  const double with_tiles =
+      mov::test::item_named(harness, "detailsPanel")->implicitHeight();
+  // The gauge was out: every row of the next answer is empty.
+  out = true;
+  fetch(1);
+  REQUIRE(rig.details.stats()->rowCount({}) == 0);
+  CHECK_FALSE(shown(harness, "detailsStats"));
+  CHECK(mov::test::item_named(harness, "detailsPanel")->implicitHeight() <=
+        with_tiles - 76.0);
 }
 
 TEST_CASE("Details while loading: progress and Cancel, then Retry",

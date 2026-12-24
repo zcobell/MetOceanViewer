@@ -337,7 +337,7 @@ TEST_CASE("the keyboard's crosshair outlives all but another range or station",
        .device_pixel_ratio = 1.0,
        .pane_heights_px = {140.0, 96.0, 96.0},
        .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
-       .min_value_spacing_px = 28.0,
+       .min_value_spacing_px = 24.0,
        .zoom_pill_px = 34.0,
        .now_label_px = 16.0});
   panel.setActive(true);

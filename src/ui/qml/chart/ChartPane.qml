@@ -23,15 +23,15 @@ Item {
     required property string emptyText
     required property ValueTickListModel valueTicks
 
-    // The first pane of the Details panel has its title in the card's units
-    // line.
+    // Not where a heading over the chart already names the pane.
     required property bool titled
-    // Left of the plot, the same for every pane.
+    // Left of the plot, and the plot's width: the same for every pane.
     required property real gutter
+    required property real plotWidth
     required property real plotHeight
 
     // Where the plot is, in the pane.
-    readonly property rect plotArea: Qt.rect(pane.gutter, pane.height - pane.plotHeight, pane.width - pane.gutter, pane.plotHeight)
+    readonly property rect plotArea: Qt.rect(pane.gutter, pane.height - pane.plotHeight, pane.plotWidth, pane.plotHeight)
 
     // What the value labels ask of the gutter (ValueLabels.widest).
     function widestLabel(): real {
@@ -47,12 +47,14 @@ Item {
         visible: pane.titled
         // The texts stand near their plot, not midway to the pane above.
         y: pane.plotArea.y - height - Tokens.space2
-        spacing: Tokens.space1 + 1
+        spacing: Tokens.space1
 
         Accessible.role: Accessible.StaticText
         Accessible.name: pane.unit === "" ? pane.title : qsTr("%1, %2").arg(pane.title).arg(pane.unit)
 
+        // A file's name for a series can be of any length: the unit stays.
         TextLabel {
+            width: Math.min(implicitWidth, pane.width - unitText.implicitWidth - heading.spacing)
             text: pane.title
             font.pixelSize: Tokens.captionSize
             font.weight: Tokens.weightSemiBold
@@ -60,6 +62,8 @@ Item {
         }
 
         TextLabel {
+            id: unitText
+
             text: pane.unit
             color: Tokens.textSecondary
             font.pixelSize: Tokens.captionSize
@@ -71,7 +75,7 @@ Item {
         id: labels
 
         y: pane.plotArea.y
-        width: pane.gutter - Tokens.space2
+        width: pane.gutter - Tokens.chartLabelGap
         height: pane.plotHeight
         valueTicks: pane.valueTicks
     }

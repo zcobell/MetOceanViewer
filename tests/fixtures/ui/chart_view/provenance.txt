@@ -13,3 +13,10 @@ work, public domain, recorded with curl on 2026-12-24, gzipped (gzip -9n).
                                      cut: its header lines and its rows from
                                      2026-12-18 on. The buoy left out hours
                                      here and there.
+  usgs_01646500_series.json.gz       the site's list of continuous and daily
+                                     series (68), from the same API's
+                                     combined-metadata/items, with the
+                                     application's own query
+                                     (io::usgs::site_series_target); byte for
+                                     byte. Its gage height ends at 2026-12-23
+                                     17:50 UTC: the list lags the values.

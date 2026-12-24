@@ -3,18 +3,23 @@
 
 // That the chart's parts agree on the screen (src/ui/qml/chart/ChartView.qml,
 // on the GPU renderer that the application uses): at one value the label, the
-// gridline and the data line meet, and the last column of a line is over its
-// time tick. The labels and gridlines are items of ours, the lines Qt Graphs'.
+// gridline and the data line meet, and a line steps over its time tick. The
+// labels, gridlines and marks are items of ours, the lines Qt Graphs'. A
+// wrong scale shows most near the ends of the axes, so both tests look there.
 // Label gui; tagged [graphs], so mov_ui_tests_graphs_dpr2 runs it again at a
-// device pixel ratio of 2. All lengths are logical px.
+// device pixel ratio of 2, and mov_ui_tests_chart_view_dpr1_5 at 1.5. All
+// lengths are logical px.
 
 #include <QColor>
 #include <QImage>
+#include <QList>
 #include <QQuickItem>
 #include <QRectF>
 #include <QString>
 #include <algorithm>
+#include <array>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <cmath>
 #include <cstddef>
 
@@ -26,6 +31,7 @@
 namespace chart = mov::test::chart;
 namespace core = mov::core;
 namespace lines = mov::test::lines;
+using Catch::Matchers::WithinAbs;
 using mov::test::chart_view::ChartViewRig;
 
 namespace {
@@ -37,14 +43,44 @@ struct Look {
   double line_width;
 };
 
+/// A rule of 1 px in the device's: whole pixels, one at least.
+[[nodiscard]] double rule_width(double ratio) {
+  return std::max(1.0, std::round(ratio)) / ratio;
+}
+
+/// The shown item named `name` whose text is `text`.
+[[nodiscard]] QQuickItem& with_text(ChartViewRig& rig, const char* name,
+                                    const char* text) {
+  const QList<QQuickItem*> items = rig.all(name);
+  const auto found = std::ranges::find_if(items, [&](const QQuickItem* item) {
+    return item->property("text").toString() == QLatin1String{text};
+  });
+  INFO(name << " " << text);
+  REQUIRE(found != items.end());
+  return **found;
+}
+
 }  // namespace
 
 TEST_CASE("A value's label, its gridline and the line at it meet",
           "[ui][chart_view][graphs]") {
-  // A day each at 0 m, 0.4 m and 1 m.
+  // A day each at the values of the lowest, a middle and the highest gridline.
+  struct Day {
+    const char* label;
+    double value;
+    // Where the line runs, and where the gridline has no line over it: as
+    // shares of the plot's width.
+    double line_at;
+    double rule_at;
+  };
+  constexpr std::array days{
+      Day{.label = "0.0", .value = 0.0, .line_at = 0.2, .rule_at = 0.5},
+      Day{.label = "0.4", .value = 0.4, .line_at = 0.5, .rule_at = 0.8},
+      Day{.label = "1.0", .value = 1.0, .line_at = 0.8, .rule_at = 0.2}};
   chart::SeriesSpec spec = chart::gauge_specs()[0];
-  spec.sample = [](std::size_t i) {
-    return core::finite_or_missing(i < 240 ? 0.0 : i < 480 ? 0.4 : 1.0);
+  spec.sample = [&days](std::size_t i) {
+    return core::finite_or_missing(
+        days.at(std::min<std::size_t>(i / 240, 2)).value);
   };
   ChartViewRig rig{chart::content_from({spec})};
   for (const Look& look : {Look{.name = "light",
@@ -70,74 +106,77 @@ TEST_CASE("A value's label, its gridline and the line at it meet",
     const auto token = [&rig](const char* name) {
       return mov::test::token_color(rig.harness(), name);
     };
-    QQuickItem* label = nullptr;
-    for (QQuickItem* const item : rig.all("valueLabel")) {
-      if (item->property("text").toString().toDouble() == 0.4) {
-        label = item;
-      }
-    }
-    REQUIRE(label != nullptr);
     const QRectF plot = rig.plot(0);
     const QImage image = rig.grab();
     const lines::PlotShot shot{image, plot, token("surfaceSolid")};
+    for (const Day& day : days) {
+      const QRectF box = rig.place(with_text(rig, "valueLabel", day.label));
+      const double near_y = box.center().y() - plot.y();
+      // Short of the axis line under the plot.
+      constexpr double reach = 5.0;
+      const lines::Stroke rule = shot.near({plot.width() * day.rule_at, near_y},
+                                           token("gridLine"), reach);
+      const lines::Stroke line = shot.near({plot.width() * day.line_at, near_y},
+                                           token("observed"), reach);
+      CAPTURE(day.label, near_y, rule.centre, rule.width, line.centre,
+              line.width);
+      CHECK_THAT(rule.width,
+                 WithinAbs(rule_width(image.devicePixelRatio()), 0.1));
+      // Most of the line covers the gridline, which it lies on.
+      CHECK_THAT(line.width, WithinAbs(look.line_width, 0.6));
+      CHECK_THAT(rule.centre, WithinAbs(line.centre, 0.51));
 
-    // The gridline alone, on the first day; the line on the second.
-    const double near_y = rig.place(*label).center().y() - plot.y();
-    const lines::Stroke rule =
-        shot.near({plot.width() / 6.0, near_y}, token("gridLine"));
-    const lines::Stroke line =
-        shot.near({plot.width() / 2.0, near_y}, token("observed"));
-    CAPTURE(near_y, rule.centre, rule.width, line.centre, line.width);
-    CHECK(std::abs(rule.width - 1.0) <= 0.1);
-    // Most of the line covers the gridline, which it lies on.
-    CHECK(std::abs(line.width - look.line_width) <= 0.6);
-    CHECK(std::abs(rule.centre - line.centre) <= 0.51);
-
-    // The digits: the first and last row of pixels with ink.
-    const QRectF box = rig.place(*label);
-    const lines::PlotShot text{image, box, token("surfaceSolid")};
-    double top = box.height();
-    double bottom = 0.0;
-    for (double y = 0.5 * text.step(); y < box.height(); y += text.step()) {
-      for (double x = 0.5 * text.step(); x < box.width(); x += text.step()) {
-        if (text.share({x, y}, token("textSecondary")) > 0.4) {
-          top = std::min(top, y - (0.5 * text.step()));
-          bottom = std::max(bottom, y + (0.5 * text.step()));
-        }
-      }
+      const auto digits =
+          lines::PlotShot{image, box, token("surfaceSolid")}.rows_of(
+              token("textSecondary"));
+      REQUIRE(digits.has_value());
+      CHECK_THAT(box.y() + ((digits->first + digits->second) / 2.0) - plot.y(),
+                 WithinAbs(line.centre, 1.01));
     }
-    CAPTURE(top, bottom, box.y());
-    REQUIRE(bottom > top);
-    CHECK(std::abs(box.y() + ((top + bottom) / 2.0) - plot.y() - line.centre) <=
-          1.01);
   }
 }
 
-TEST_CASE("The day a line steps on is over its time tick",
+TEST_CASE("A line steps over its time ticks, near both ends of the window",
           "[ui][chart_view][graphs]") {
+  // Up at noon of the first day, down at noon of the third.
   chart::SeriesSpec spec = chart::gauge_specs()[0];
   spec.sample = [](std::size_t i) {
-    return core::finite_or_missing(i < 240 ? 0.1 : 0.9);
+    return core::finite_or_missing(i >= 120 and i < 600 ? 0.9 : 0.1);
   };
   ChartViewRig rig{chart::content_from({spec})};
   const QRectF plot = rig.plot(0);
   const lines::PlotShot shot{
       rig.grab(), plot, mov::test::token_color(rig.harness(), "surfaceSolid")};
-  // The step is between 23:54 and midnight of 20 December.
-  const auto marks = rig.all("timeMark");
-  const auto labels = rig.all("timeLabel");
-  REQUIRE(marks.size() == labels.size());
-  double midnight = -1.0;
-  for (qsizetype i = 0; i < labels.size(); ++i) {
-    if (labels[i]->property("text").toString() == QStringLiteral("Dec 20")) {
-      midnight = rig.place(*marks[i]).center().x() - plot.x();
+  const QColor mark_ink = mov::test::token_color(rig.harness(), "axisLine");
+  const QColor line_ink = mov::test::token_color(rig.harness(), "observed");
+
+  int noons = 0;
+  for (QQuickItem* const label : rig.all("timeLabel")) {
+    const QString text = label->property("text").toString();
+    const QRectF mark =
+        rig.place(*mov::test::item_in(*label->parentItem(), "timeMark"));
+    const double x = mark.center().x() - plot.x();
+    CAPTURE(text.toStdString(), noons, x);
+    if (x > 8.0 and x < plot.width() - 8.0) {
+      // The mark is painted, under the axis' own line.
+      const lines::Stroke painted =
+          shot.along(plot.height() + 3.0, x - 6.0, x + 6.0, mark_ink);
+      CHECK_THAT(painted.centre, WithinAbs(x, 0.51));
+      CHECK_THAT(painted.width, WithinAbs(rule_width(1.0 / shot.step()), 0.1));
     }
+    if (text != QStringLiteral("12:00")) {
+      continue;
+    }
+    ++noons;
+    if (noons == 2) {
+      continue;
+    }
+    // Midway up, between two gridlines.
+    const lines::Stroke riser =
+        shot.along((plot.height() / 2.0) + 6.0, x - 8.0, x + 8.0, line_ink);
+    CAPTURE(riser.centre, riser.width);
+    CHECK(riser.width > 1.0);
+    CHECK_THAT(riser.centre, WithinAbs(x, 1.01));
   }
-  REQUIRE(midnight > 0.0);
-  // Midway up, between two gridlines.
-  const lines::Stroke riser =
-      shot.along((plot.height() / 2.0) + 6.0, midnight - 8.0, midnight + 8.0,
-                 mov::test::token_color(rig.harness(), "observed"));
-  CAPTURE(midnight, riser.centre, riser.width);
-  CHECK(std::abs(riser.centre - midnight) <= 1.01);
+  CHECK(noons == 3);
 }

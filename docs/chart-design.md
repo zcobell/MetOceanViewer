@@ -457,7 +457,7 @@ app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ 
      │  lines(series), overview_lines(series)              ├─ marker Repeater (P6), fed by the feeder
      │  markers(series), overviewMarkers(series)           └─ GraphsView, two hidden ValueAxis, 0 to 1
      │  window(), the panes' ranges
-     └─ frame gadgets and list models ──▶ overlays (QML, our text) ◀── plotArea (LineLayer output)
+     └─ frame gadgets and list models ──▶ overlays (QML, our text) ◀── the plot (ChartView, ChartPane)
 ```
 
 **`LineLayer` interface** (`src/ui/qml/chart/LineLayer.qml`), which C-R must keep:
@@ -467,8 +467,8 @@ app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ 
 | `surface: ChartSurface` | required input | the frame to draw |
 | `pane: int` | required input | the pane's row in `panes`, read anew on `drawingChanged`; `-1` draws the surface's overview lines, read anew on `overviewChanged` |
 | `lineWidth`, `secondaryLineWidth`, `predictedDash`, `pointSize`, `seriesColors`, `slotColors` | required inputs | from `Tokens`, so the layer reads no token itself; a change applies at once, without a new frame. (`palette` is taken: every Qt Quick `Item` has one) |
-| `leftMargin`, `topMargin`, `rightMargin`, `bottomMargin` | inputs, 0 | the margins: the label gutter on the left (K12), the same for every pane |
-| `plotArea: rect` | output | the drawing rectangle in the layer's coordinates, reported to `ChartSurface::setGeometry` |
+| `leftMargin`, `topMargin`, `rightMargin`, `bottomMargin` | inputs, 0 | the margins. The application sets none: `ChartPane` gives the layer the plot itself, right of the gutter |
+| `plotArea: rect` | output | the drawing rectangle in the layer's coordinates, which without margins is the layer. The tests read it; the surface's width is `ChartView.plotWidth` (§7.1) |
 | `drawnLines: int` | output | lines drawn now (tests, the bench) |
 
 - **Library.** The feeder is in `src/ui/chart/` (`mov_ui_chart`, the only library that links Qt
@@ -506,7 +506,7 @@ app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ 
 - **Interaction.** The `GraphsView` is disabled, since an enabled one takes the left button and
   hovers whatever its `zoomStyle` and `panStyle`; our handlers move the viewport.
 - **Overlays** never read Qt Graphs: they place themselves from the frame's pixel positions,
-  which `app` computes from `plotArea` and the device pixel ratio. These
+  which `app` computes from the plot's size and the device pixel ratio. These
   positions are relative to the plot area's top left; `ui` adds the plot area's origin. A test
   that checks them against `dataPointCoordinatesAt` passes pixels relative to the plot area too
   (P4).
@@ -1034,20 +1034,22 @@ index could point past the new series' end. `view::CursorPath` moves it.
     (`value_or(previous)`), and its first frame with nothing visible uses [0, 1].
 - **`view::value_ticks(PlotRange, TickSpace) -> ValueTicks`**, a class with `step()`,
   `first()`, `count()`, `notation()` and `values()`:
-  - the step is the smallest of 1, 2, 2.5, 5 × 10^k of at least 4 ulps with
-    `(ceil(max/s) − floor(min/s)) × min_spacing ≤ extent`, found by multiplying powers of ten
-    (no `log10`) and searched linearly: the rule is not monotone in the step. Where the rule
-    is met, adjacent ticks are at least `min_spacing` apart on screen, less the rounding of
+  - the step is the smallest of 1, 2, 2.5, 5 × 10^k of at least 4 ulps that is `min_spacing`
+    long on screen, `s / (max − min) × extent ≥ min_spacing`, found by multiplying powers of ten
+    (no `log10`). So adjacent ticks are at least `min_spacing` apart, less the rounding of
     each tick to a double: two ulps of the range's magnitude, which is 8 % of a gap only for
-    steps of a dozen ulps (a near-flat range at −1e308). The intervals the ends cut count as
-    whole ones, so a step can be left out whose ticks would be `min_spacing` apart (§7.1 sets
-    the spacing with that in mind). `tick_intervals` is the exact
-    floor of extent / spacing, computed in integers: the rounded quotient can count an
-    interval that does not fit, by one at ordinary lengths and by hundreds at subnormal ones;
-  - no step meets it in a pane too short for two labels: then the first step past the
-    range's magnitude, at most one tick (three at ±1e308). When the rule's step has no
-    multiple in the range but there is room for one label (`tick_intervals ≥ 1`), the step is
-    the widest candidate with a multiple in it: [0.23, 2.23] with one interval shows "2";
+    steps of a dozen ulps (a near-flat range at −1e308). The rule first counted intervals,
+    `(ceil(max/s) − floor(min/s)) × min_spacing ≤ extent`, the ones that the ends cut as whole
+    ones, and so left out steps whose ticks had their room: −0.25 m to 0.78 m on 140 px, 24 px a
+    label, got two labels where a step of 0.2 gives six, 24.7 px apart. `tick_intervals`, which
+    bounds the ticks, is the exact floor of extent / spacing, computed in integers: the rounded
+    quotient can count an interval that does not fit, by one at ordinary lengths and by hundreds
+    at subnormal ones;
+  - where no step up to the range's magnitude is that long, or a pane has no room for a label, the
+    step is the first one past the magnitude: at most one tick (three at ±1e308). When the rule's
+    step has no multiple in the range but there is room for one label (`tick_intervals ≥ 1`), the
+    step is the widest candidate with a multiple in it: [1.104, 1.896] on 22 px, 20 px a label,
+    shows "1.5";
   - tick i is `m × step` for `m` in `views::iota(first, first + count)`, so there is no
     `+= step` loop to stall. `first` and `count` come from a saturating conversion local to
     `view` (`detail::saturated_int64`, ±2^60, shared with the viewport's millisecond
@@ -1072,7 +1074,7 @@ index could point past the new series' end. `view::CursorPath` moves it.
     1e-300; an aiming block makes near-flat ranges and mid-range interval counts common. It
     checks the properties, not the formula: the ladder form of the step, the count bound,
     ticks increasing, inside the range and in [0, 1] on it, every multiple present, the
-    on-screen spacing where the rule is met, and all labels distinct. The unit tests also
+    on-screen spacing (but for the widest step there is, 1e308), and all labels distinct. The unit tests also
     compare the step with a brute-force search at ordinary magnitudes.
 
 ### 5.7 Readout and facts
@@ -1189,12 +1191,14 @@ index could point past the new series' end. `view::CursorPath` moves it.
     the panel overlays whatever the expanded chart does;
   - `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
     timeLabelSpacingPx, dayLabelSpacingPx, monthLabelSpacingPx, minValueSpacingPx, zoomPillPx,
-    nowLabelPx, overviewWidthPx})`, with the width taken from `LineLayer.plotArea`. The three label
+    nowLabelPx, overviewWidthPx})`, with the plots' width, `ChartView.plotWidth`. The three label
     spacings are one `view::TimeLabelSpacing` in C++ (§5.5): for each kind, the widest of
     `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
     where the pill and the label stand elsewhere;
   - `setHover(double fraction)`, `clearHover()`, `stepCursor(int)`, `stepCursorByTick(int)`,
-    `clearCursor()`.
+    `clearCursor()`;
+  - `placeTimeLabels(widths, gap)`, which changes nothing: where the drawing's time labels stand,
+    given how wide QML draws them (§7.1).
 - **Two levels of invalidation:**
   - level 1, for content, visibility, window, layout and geometry: lines, markers, autoscale, value
     ticks, time ticks, then level 2;
@@ -1205,7 +1209,7 @@ index could point past the new series' end. `view::CursorPath` moves it.
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
   once. A surface that is not active computes one frame only: the empty one, when its chart is
-  cleared, so that it does not hold the last station's lines or show them again for a frame. An input from a slot of that frame (a `plotArea` change, say) goes into the next turn.
+  cleared, so that it does not hold the last station's lines or show them again for a frame. An input from a slot of that frame (a wider gutter, say) goes into the next turn.
 - **Publishing.** The frame is computed whole before the first signal. The models then take their
   new rows in three steps over all of them (`ChartListModel`): each announces what it is about to
   insert or remove, while the old frame can still be read; all swap, without a signal; each
@@ -1233,7 +1237,8 @@ index could point past the new series' end. `view::CursorPath` moves it.
   - `ticks` (`TimeTickListModel`: x, label, `namesDate`) and per pane a `ValueTickListModel` (y,
     label, `zeroLine`); rows change in place, so delegates stay. A time tick's row is known by its
     time, so a pan changes x alone, also when a tick leaves at the left;
-  - `panes` (`PaneListModel`: title, unit, the value axis' ends, value ticks, the series drawn,
+  - `panes` (`PaneListModel`: title, unit, `leadsContent` (whether it is the content's first pane,
+    which a heading over the chart names), the value axis' ends, value ticks, the series drawn,
     the words of an empty pane). A pane's value tick model lasts as long as the pane;
   - `readout` (`ReadoutListModel`), a row per series of the content, hidden ones too, so the
     legend and the card read one model: label, letter, swatch, whether it is visible and drawn,
@@ -1591,28 +1596,35 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   | each further pane: its title row, then its plot | 34 + 96 | `chartPaneTitleHeight`, `chartPaneHeight` |
   | time axis | 22 | `chartAxisHeight` |
 
-  One pane is 162 in all, two are 292. Each pane is a `LineLayer` instance with the overlays
-  over its `plotArea`.
-- **Pane titles.** The first pane's title is the units line above it. Each further pane has its
-  own: the name in semibold and its unit, "Residual m". A residual names no datum.
+  One pane is 162 in all, two are 292. Each pane is a `LineLayer` instance in the plot's place,
+  with the overlays over it. `ChartView.plotWidth`, the view's width less the gutter, is the one
+  width of the plots: the panes, the time axis and the surface all have it from there.
+- **Pane titles.** The heading above the chart names the content's first series, shown or not, so
+  only the pane of that series (`leadsContent`) goes without a title. Every other pane has its
+  own: the name in semibold and its unit, "Residual m". A residual names no datum. Hide the
+  observed and the predicted level and the residual's pane is the only one, at the top, with its
+  title over it. A title too long for the pane is cut off, never its unit.
 - **Nothing to draw.** With every series hidden the first pane's place says "Every series is
   hidden" and the card keeps its height. Under the chart, "Not shown here:" names the panes
   past the third (Q8).
 - **Value labels (K12, Q4).**
   - `ValueLabels` is a `Repeater` of `NumberLabel`s at the pane's value ticks, in a gutter
     left of the panes.
-  - The surface passes `Tokens.chartValueSpacing`, 20 px, to `value_ticks` as the least distance
-    between two labels. It was 24, as in the drawings: the rule (§5.6) counts the partly visible
-    intervals at both ends as whole ones, so a 140 px plot had room for five and Pensacola's
-    −0.25 m to 0.78 m got two labels. With 20 it gets six, 24.7 px apart. (Main session,
-    2026-12-24, provisional.)
-  - The gutter is as wide as the widest label of every pane, so stacked panes line up.
-  - While zoomed the width only grows, so a pan never shifts the plot area; other content
-    measures it again.
-  - No cycle: value ticks depend on the pane heights and the window, not on the width.
-  - The zone's abbreviation counts too, up to 60 px. At the full span the width is measured
-    on every frame, so hiding a series with wide labels narrows it; while zoomed it only
-    grows.
+  - The view gives the surface `Tokens.chartValueSpacing`, 24 px as in the drawings, as the least
+    distance between two labels (§5.6). Three days at Pensacola have six labels on the first
+    pane's 140 px. That plot has three labels or more for all but a few ranges in a thousand; a
+    further pane's 96 px has only two for about three in ten.
+  - The gutter is as wide as the widest label of every pane, or as the zone's name, so stacked
+    panes line up. At the full span it is measured on every frame, so hiding a series with wide
+    labels narrows it. While zoomed it only grows: a pan shifts the plots for a wider label and
+    never back; other content measures it again. It ends on a whole device pixel, from which
+    `DevicePixels` counts the places of the thin lines.
+  - No cycle: value ticks and the zone's name depend on the pane heights and the window, not on the
+    width. A frame whose labels need another gutter is followed by one more, and the plots show
+    once the first gutter is known.
+  - The names on both sides of a clock change are cut off past `Tokens.chartZoneMaxWidth`, 64 px
+    ("AEDT/AEST" fits, "UTC−05:00/UTC−04:00" does not). One name is never cut off: "UTC+05:3"
+    would be another zone.
 - **Overlays:**
   - `GridLines` in opaque `Tokens.gridLine` (Qt Graphs mis-blends translucent grid colors,
     D67);
@@ -1620,8 +1632,9 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   - under the last pane, `TimeAxis`: ticks and labels, with the labels at midnight ("Dec 21") in
     semibold, and the zone's abbreviation at the left, under the value labels. `ChartView` gives
     the surface the room for each kind of label: the widest of `tickSamples`' texts in the
-    label's font, plus `space4`. A label that would leave the plot moves inside it, and is left
-    out where it would then touch the next one.
+    label's font, plus `space4`. `view::place_tick_labels` says where each stands: a label that
+    would leave the plot moves inside it, and of two that would then touch, a date stays before a
+    time of day, as among the ticks (§5.5).
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
   - the predicted series dashed (`Tokens.predictedDash`, [4, 3]), so it is told from observed
@@ -1876,18 +1889,21 @@ export. The dialog closes at once and the toast takes over (§6.4).
 | `nowLineWidth` | 1 (`textSecondary`) | 2 |
 | `chartHeight`, `chartPaneHeight`, `overviewHeight` | 140, 96, 64 | |
 | `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |
+| `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
+| `chartRuleWidth`, `chartTickLength` | 1, 4 | |
+| `swatchWidth`, `swatchHeight` | 12, 3 | |
 | `brushHandleWidth`, `brushHandleHeight` | 8, 26 | |
-| `compareSlots` | `projectPalette` slots 0–5 as they are in `Tokens.qml`: pink, amber, violet, cyan, orange, green | |
+| `compareSlots` | pink, amber, violet, cyan, orange, green; `projectPalette` begins with them | |
 | `compareSlotText` | the letter on a slot: `surfaceSolid` (white / #1b1e24) | |
 | `gridLine` | as now | `axisLine` |
 
 `Tokens.palette(dark, highContrast)` returns the chart colors for an explicit theme. The
 painter uses it, so PDF's light colors come from the same source as the screen's.
 
-The contrast test (`tests/ui/test_tokens.cpp`) gains every line color at 3:1 against
-`surfaceSolid` (SC 1.4.11), in both themes and in high contrast. A series color that fails
-has its OKLab lightness moved until it passes, by D96's rule (Q5); the light
-`predicted` and the light amber of `seriesColors` are the known cases. Axis
+The contrast test (`tests/ui/test_tokens.cpp`) holds every line color to 3:1 against
+`surfaceSolid` (SC 1.4.11), in both themes and in high contrast. A series color that failed
+had its OKLab lightness moved until it passed, by D96's rule (Q5): the light
+`predicted` and the light amber of `seriesColors`. Axis
 labels, pane units and the zone's name are `textSecondary`, which has 4.5:1; pane titles are
 `textPrimary`.
 

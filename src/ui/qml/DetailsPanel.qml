@@ -194,11 +194,14 @@ ColumnLayout {
 
     RowLayout {
         objectName: "detailsStats"
-        visible: panel.ready
+        // A row that empties keeps its height.
+        visible: panel.ready && tiles.count > 0
         Layout.fillWidth: true
         spacing: Tokens.space2
 
         Repeater {
+            id: tiles
+
             model: panel.details.stats
 
             delegate: StatTile {
@@ -336,6 +339,7 @@ ColumnLayout {
                 required property bool predicted
                 required property bool shown
 
+                objectName: `seriesChip${chip.index}`
                 text: chip.label
                 checkable: true
                 checked: chip.shown

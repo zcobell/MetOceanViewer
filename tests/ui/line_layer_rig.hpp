@@ -59,11 +59,7 @@ class LineView {
     static_cast<void>(
         require_loaded(harness_.load(QStringLiteral("MetOceanViewerTests"),
                                      QStringLiteral("LineLayerProbe"), all)));
-    // Exposed, not active, which Xvfb without a window manager may never
-    // report.
-    QQuickWindow& window = harness_.window();
-    window.show();
-    REQUIRE(drive_until([&window] { return window.isExposed(); }, 5s));
+    REQUIRE(harness_.expose());
   }
 
   [[nodiscard]] QuickHarness& harness() noexcept { return harness_; }
@@ -196,11 +192,11 @@ class PlotShot {
     return walk(plot_.height(), ink, [&](double y) { return pixel(x, y); });
   }
 
-  /// down(), only within 8 px of `at.y()`.
-  [[nodiscard]] Stroke near(QPointF at, QColor ink) const {
-    const double top = at.y() - 8.0;
-    Stroke s =
-        walk(16.0, ink, [&](double y) { return pixel(at.x(), top + y); });
+  /// down(), only within `reach` px of `at.y()`.
+  [[nodiscard]] Stroke near(QPointF at, QColor ink, double reach = 8.0) const {
+    const double top = at.y() - reach;
+    Stroke s = walk(2.0 * reach, ink,
+                    [&](double y) { return pixel(at.x(), top + y); });
     s.centre += top;
     return s;
   }
@@ -219,11 +215,28 @@ class PlotShot {
     return s;
   }
 
-  /// The pixel that holds this point of the plot.
+  /// From the top of the first row of pixels with some of `ink` to the bottom
+  /// of the last; nullopt without any. What digits are high.
+  [[nodiscard]] std::optional<std::pair<double, double>> rows_of(
+      QColor ink) const {
+    std::optional<std::pair<double, double>> rows;
+    for (double y = 0.5 * step(); y < plot_.height(); y += step()) {
+      for (double x = 0.5 * step(); x < plot_.width(); x += step()) {
+        if (share({x, y}, ink) > 0.4) {
+          const double top = y - (0.5 * step());
+          rows = {rows ? rows->first : top, top + step()};
+          break;
+        }
+      }
+    }
+    return rows;
+  }
+
+  /// The pixel that holds this point of the plot; paper past the picture.
   [[nodiscard]] QColor pixel(double x, double y) const {
-    return image_.pixelColor(
-        static_cast<int>(std::floor((plot_.x() + x) * ratio_)),
-        static_cast<int>(std::floor((plot_.y() + y) * ratio_)));
+    const QPoint at{static_cast<int>(std::floor((plot_.x() + x) * ratio_)),
+                    static_cast<int>(std::floor((plot_.y() + y) * ratio_))};
+    return image_.valid(at) ? image_.pixelColor(at) : paper_;
   }
 
   /// Logical px per pixel.

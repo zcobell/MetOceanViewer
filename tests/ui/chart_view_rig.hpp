@@ -12,7 +12,6 @@
 #include <QImage>
 #include <QList>
 #include <QObject>
-#include <QPointF>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRectF>
@@ -20,8 +19,9 @@
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
-#include <optional>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 #include "../app/chart_test_support.hpp"
 #include "control_checklist.hpp"
@@ -31,7 +31,6 @@
 #include "mov/core/time.hpp"
 #include "mov/test/design.hpp"
 #include "mov/test/manual_time.hpp"
-#include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 
 namespace mov::test::chart_view {
@@ -68,11 +67,7 @@ class ChartViewRig {
     static_cast<void>(require_loaded(harness_.load_source(
         card, {{QStringLiteral("chart"),
                 QVariant::fromValue(static_cast<QObject*>(&chart_))}})));
-    // Exposed, not active, which Xvfb without a window manager may never
-    // report.
-    QQuickWindow& window = harness_.window();
-    window.show();
-    REQUIRE(drive_until([&window] { return window.isExposed(); }, 5s));
+    REQUIRE(harness_.expose());
     settle();
   }
 
@@ -85,13 +80,28 @@ class ChartViewRig {
     return *item_named(harness_, "chartView");
   }
 
-  /// Runs the surface's turns until view and surface have nothing more to
-  /// tell each other: a frame, then one for the gutter that its labels need.
-  void settle() {
-    for (int turn = 0; turn < 3; ++turn) {
-      time_.advance(0ms);
-      static_cast<void>(grab());  // lays the columns out
+  /// One turn of the surface, and the view laid out over its frame. Returns
+  /// how many frames were drawn: 0 when there was nothing to do.
+  std::uint32_t turn() {
+    time_.advance(0ms);
+    static_cast<void>(grab());
+    return surface().take_costs().drawings;
+  }
+
+  /// Turns until view and surface have nothing more to tell each other.
+  /// Returns the frames that took: one, and one more for another gutter.
+  std::uint32_t settle() {
+    constexpr int most_turns = 6;
+    std::uint32_t drawings = 0;
+    for (int i = 0; i < most_turns; ++i) {
+      const std::uint32_t drawn = turn();
+      if (drawn == 0) {
+        return drawings;
+      }
+      drawings += drawn;
     }
+    FAIL("The chart asks for a frame on every turn");
+    return drawings;
   }
 
   [[nodiscard]] QImage grab() { return harness_.window().grabWindow(); }
@@ -144,14 +154,20 @@ class ChartViewRig {
   QuickHarness harness_;
 };
 
-/// The gauge's three days with all three series shown: two panes.
-[[nodiscard]] inline app::ChartContent whole_gauge() {
+/// Content of `specs` with every series shown.
+[[nodiscard]] inline app::ChartContent all_shown(
+    const std::vector<chart::SeriesSpec>& specs) {
   std::vector<app::ChartSeries> series;
-  for (const chart::SeriesSpec& spec : chart::gauge_specs()) {
+  for (const chart::SeriesSpec& spec : specs) {
     series.push_back(chart::chart_series(spec, chart::station("8729840")));
     series.back().starts_visible = true;
   }
   return chart::content_of(std::move(series));
+}
+
+/// The gauge's three days with all three series shown: two panes.
+[[nodiscard]] inline app::ChartContent whole_gauge() {
+  return all_shown(chart::gauge_specs());
 }
 
 }  // namespace mov::test::chart_view

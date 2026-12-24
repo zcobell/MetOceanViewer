@@ -64,6 +64,9 @@ struct PaneDrawing {
   /// The pane's identity among the panes of its content: its first series'
   /// index, hidden or not. It stays when another pane goes.
   std::size_t key;
+  /// The content's first pane, whatever is hidden: a heading over the chart
+  /// that names the content's first series is this pane's title too.
+  [[nodiscard]] bool leads_content() const noexcept { return key == 0; }
   /// The series drawn in it, as indices into the content: the shown ones.
   std::vector<std::size_t> series;
   double height_px;

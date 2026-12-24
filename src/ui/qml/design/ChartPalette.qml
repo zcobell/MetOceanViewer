@@ -4,10 +4,10 @@
 import QtQuick
 
 // The colors a chart is drawn with, for one theme (docs/chart-design.md
-// §7.5). Tokens takes its own colors of these
-// names from the theme shown; Tokens.palette gives the ones of any theme, for
-// a chart drawn for paper while the window is dark. Each line color has 3:1
-// against `surface` (test_tokens).
+// §7.5). Tokens takes its own colors of these names from the theme shown;
+// Tokens.palette gives the ones of any theme, for a chart drawn for paper
+// while the window is dark. Each line color has 3:1 against `surface`
+// (test_tokens).
 QtObject {
     id: palette
 

@@ -118,6 +118,24 @@ TEST_CASE("AppServices hands out its services", "[app][services]") {
         &mov::providers::provider<mov::providers::NdbcProvider>(again));
 }
 
+TEST_CASE("AppServices' clocks start where they are told to",
+          "[app][services]") {
+  const mov::test::ScratchDir dir;
+  std::shared_ptr<FakeLog> log;
+  AppServicesOptions options = hanging_options(dir, log);
+  CHECK_FALSE(options.clock_start.has_value());
+  const core::Time start =
+      mov::test::providers::at(std::chrono::year{2020} / 2 / 29, 12h);
+  options.clock_start = start;
+  AppServices services{std::move(options)};
+  CHECK(services.clock().now() >= start);
+  CHECK(services.clock().now() < start + 1h);
+  const auto network = services.network().options().clock_start;
+  REQUIRE(network.has_value());
+  CHECK(*network >= start);
+  CHECK(*network < start + 1h);
+}
+
 TEST_CASE("the user's options name an INI file, a cache and a transport",
           "[app][services]") {
   const AppServicesOptions user = AppServicesOptions::for_user();

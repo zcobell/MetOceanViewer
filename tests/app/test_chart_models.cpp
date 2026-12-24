@@ -159,6 +159,7 @@ TEST_CASE("the chart models' role names", "[app][chart][chart_models]") {
   using Panes = app::PaneListModel;
   CHECK(Panes{}.roleNames() == Names{{Panes::TitleRole, "title"},
                                      {Panes::UnitRole, "unit"},
+                                     {Panes::LeadsContentRole, "leadsContent"},
                                      {Panes::MinValueRole, "minValue"},
                                      {Panes::MaxValueRole, "maxValue"},
                                      {Panes::ValueTicksRole, "valueTicks"},

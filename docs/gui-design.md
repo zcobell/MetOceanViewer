@@ -483,16 +483,17 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 - **Destruction order:** first the engine, then `AppState` (the view-models), then
   `AppServices`, whose teardown is §3.4's list.
 - **The injection seam** is `CompositionRoot(AppServicesOptions, MapboxCheckChoice)` (G5,
-  G7d): the settings file, the catalog cache directory and the transport factory, as
-  `cli::qt::RunnerConfig` does for the CLI, and how the Mapbox token is checked, which has
-  no default (`MapboxApi` for the application, `NoMapboxCheck` for the self-test and most
+  G7d): the settings file, the catalog cache directory, the transport factory and what the
+  application's clock starts at (`clock_start`: the computer's time, or the day of the recorded
+  data that a test shows), as `cli::qt::RunnerConfig` does for the CLI, and how the Mapbox token
+  is checked, which has no default (`MapboxApi` for the application, `NoMapboxCheck` for the self-test and most
   tests; §5.1). `AppServicesOptions::for_user()` is the application's (`settings.ini` in
   `QStandardPaths::AppConfigLocation`, `CatalogStore::default_cache_dir()`,
   `QnamTransport`). It reads no file: constructing a user-scope `QSettings` only to ask its
   file name would read the INI files; `in_directory(dir)` puts both
   files in a scratch directory, for the render self-test and the tests, which must not touch
-  the user's. The clock and timer source are not injected yet: the first test that needs a
-  `ManualTime` behind the real window adds them.
+  the user's. The clock itself and the timer source are not injected yet: the first test that
+  needs a `ManualTime` behind the real window adds them.
 - **Cancellation on destruction:** a view-model's destructor does not need `cancelChain()`.
   Destroying the context drops its continuations, and the `Network`'s destruction cancels
   the jobs.

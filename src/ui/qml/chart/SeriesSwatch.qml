@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import MetOceanViewer.Design
 
@@ -13,23 +15,25 @@ Item {
     required property color color
     required property bool dashed
 
+    // Two dashes leave 2 px between them.
+    readonly property real barWidth: swatch.dashed ? swatch.width / 2 - 1 : swatch.width
+
     implicitWidth: Tokens.swatchWidth
     implicitHeight: Tokens.swatchHeight
     Accessible.ignored: true
 
-    Rectangle {
-        width: swatch.dashed ? Tokens.swatchWidth / 2 - 1 : swatch.width
+    component Bar: Rectangle {
+        objectName: "swatchBar"
+        width: swatch.barWidth
         height: swatch.height
         radius: 1
         color: swatch.color
     }
 
-    Rectangle {
+    Bar {}
+
+    Bar {
         anchors.right: parent.right
         visible: swatch.dashed
-        width: Tokens.swatchWidth / 2 - 1
-        height: swatch.height
-        radius: 1
-        color: swatch.color
     }
 }

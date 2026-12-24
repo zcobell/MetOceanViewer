@@ -240,15 +240,22 @@ if(MOV_ENABLE_COVERAGE)
 endif()
 set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT ${ui_tests_timeout})
 # The Qt Graphs facts and the chart's lines ("[graphs]") at a device pixel
-# ratio of 2 (a Retina display; the pixel reads are in logical px).
+# ratio of 2 (a Retina display), and the chart's axes with its lines
+# ("[chart_view]") at 1.5 (Windows at 150 %), where a logical pixel is not a
+# whole number of the device's. The pixel reads are in logical px.
 add_test(NAME mov_ui_tests_graphs_dpr2 COMMAND mov_ui_tests "[graphs]")
 set_tests_properties(
     mov_ui_tests_graphs_dpr2
     PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=2"
 )
+add_test(NAME mov_ui_tests_chart_view_dpr1_5 COMMAND mov_ui_tests "[chart_view]")
+set_tests_properties(
+    mov_ui_tests_chart_view_dpr1_5
+    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=1.5"
+)
 if(WIN32)
     set_property(
-        TEST mov_ui_tests_graphs_dpr2
+        TEST mov_ui_tests_graphs_dpr2 mov_ui_tests_chart_view_dpr1_5
         APPEND
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )

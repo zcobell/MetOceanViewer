@@ -20,6 +20,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/list_row.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
@@ -289,8 +290,7 @@ int NetworkTreeListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant NetworkTreeListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const Row& row = rows_[static_cast<std::size_t>(index.row())];

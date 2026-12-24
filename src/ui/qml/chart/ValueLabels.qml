@@ -16,11 +16,12 @@ Item {
     required property ValueTickListModel valueTicks
 
     // The width of the widest label. A function, because a binding cannot
-    // follow every label of a Repeater: ask on each frame of the surface.
+    // follow every label of a Repeater: ask on each frame of the surface, when
+    // every row has its label.
     function widest(): real {
         let width = 0;
         for (let i = 0; i < ticks.count; ++i)
-            width = Math.max(width, (ticks.itemAt(i) as ValueLabel)?.labelWidth ?? 0);
+            width = Math.max(width, (ticks.itemAt(i) as ValueLabel).labelWidth);
         return width;
     }
 
