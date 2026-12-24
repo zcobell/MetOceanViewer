@@ -664,57 +664,87 @@ only at the QML edge.
 
 ### 5.5 Zones and time ticks (K4)
 
-- **`view::ZoneOffsets`.**
-  - Construction: `make(std::chrono::seconds initial, span<const Transition> transitions)
-    -> expected<ZoneOffsets, ZoneError>` with `Transition{Time at; seconds offset;
-    std::string abbreviation}`. `ZoneError` is `unsorted`, `offset_out_of_range` (beyond
-    ±26 h) or `too_many` (over 100,000). The fuzzer builds it from bytes.
-  - Offsets are in seconds: Africa/Monrovia was −0:44:30 until 1972, Europe/Amsterdam
-    +0:19:32 until 1937, and Chicago's LMT is −5:50:36.
+- **`view::ZoneOffsets`.** One zone's clock settings over a span of time.
+  - Construction: `make(TimeRange covered, ClockSetting initial, vector<Transition>)
+    -> expected<ZoneOffsets, ZoneError>` with `ClockSetting{seconds offset; std::string
+    abbreviation}` and `Transition{Time at; ClockSetting clock}`, so the first period has an
+    abbreviation too. `ZoneError` is `unsorted`, `outside_span`, `offset_out_of_range` (beyond
+    ±26 h) or `too_many` (over 10,000). A transition at the span's start replaces `initial`,
+    one at its end is dropped (Qt's `transitions(from, to)` returns both), and one that changes
+    nothing is dropped, so equal tables compare equal. The fuzzer builds tables from bytes.
+  - Offsets are in seconds: Africa/Monrovia was −0:44:30 until 1972, and Chicago's LMT is
+    −5:50:36.
   - `local(Time)` adds the offset. `instants(LocalTime) -> LocalInstants =
-    variant<Unique{Time}, Nonexistent{Time next_valid}, Ambiguous{Time earlier, later}>`.
-  - `merge(const ZoneOffsets&) -> expected<ZoneOffsets, ZoneError>` joins two tables of one
-    zone over different spans, for compare members.
+    variant<Unique{Time at}, Nonexistent{Time next_valid}, Ambiguous{Time earlier, later}>`.
+    `first_instant(local_days) -> optional<Time>` is the day's start, `nullopt` for a day that
+    was skipped whole. `clock_at(Time)` gives the offset and the abbreviation.
+  - `names_tell_apart(LocalTime)` is the rule for wording a repeated time: by the abbreviation
+    when its readings have different ones and none is empty ("01:00 CDT"), else by the offset
+    ("01:00 UTC+04:00"). Moscow in 2014 and Pyongyang in 2015 kept one abbreviation across a
+    fall-back.
+  - Tables are not merged. A chart has one display zone, so the compare feed builds one table
+    from it over the hull of its members' spans (§6.3), which cannot fail.
+  - `covers()` is the chart's span ± 1 day. Without that day, a chart that ends at 01:30 before
+    a fall-back would label its last hour "01:00" without saying which one. Outside `covers()`
+    the nearest setting holds, a guess, so the chart's content refuses a zone whose `covers()`
+    does not contain its span (C13).
 - **`app::zone_offsets(QTimeZone, TimeRange)`** runs on the pool with the derivation. It takes
   the offset at the start from `offsetData` and the `transitions(from, to)` over the span ± 1
   day. When `hasTransitions()` is false, it builds one entry. Each period's abbreviation comes
   from Qt; when Qt gives none, or a numeric one, it is `UTC−05:00`, since Windows may not give
   "CDT". `app::ChartZone{QTimeZone zone; view::ZoneOffsets offsets}` is built for the chart's
-  K8 span.
+  K8 span, and `covers()` is that span ± 1 day.
 - **`view::time_ticks(TimeRange window, TickSpace space, const ZoneOffsets&) -> TimeTicks`**,
-  with `TickSpace{double extent_px; double min_spacing_px}`. Each tick is
-  `TimeTick{Time at; double x; TickLabel label; std::optional<seconds> offset}`.
+  a class with `step()` and `ticks()`. Each tick is
+  `TimeTick{Time at; double x; TickLabel label; std::optional<seconds> offset}`, with `x` in
+  pixels from the window's start.
   - **Steps:** 1, 5, 15, 30 minutes; 1, 3, 6, 12 hours; 1, 2, 7, 14 days; 1, 3, 6 months; 1,
-    2, 5, 10, 20, 50, 100 years (a USGS daily record runs 146 years).
-  - **Choosing a step:** take the smallest step whose shortest real instance is at least
-    `min_spacing_px` wide. The shortest instance is the step minus the window's largest offset
-    change for minutes and hours (a 3 h step across spring forward is 2 h), 23 h for a day,
-    28 days for a month, 365 days for a year. `ui` measures `min_spacing_px` from a sample
-    label's width plus `space4`.
+    2, 5 × 10^k years up to 10,000 (a USGS daily record runs 146 years). None is below a
+    minute, as the `time` label is `HH:mm`: a window of seconds may have no tick.
+  - **Choosing a step:** take the smallest step at least `min_spacing_px` long, counting 28 days
+    for a month, 90 for three, 181 for six and 365 for a year; if none is long enough, the
+    longest. A skipped hour does not change the step: the spacing rule drops a label that comes
+    too close to the skip, and the axis keeps its step while panning over a clock change.
+    `ui` measures `min_spacing_px` from a sample label's width plus `space4`.
+  - **Narrow axes:** with room for fewer than five labels, that step can be longer than the
+    window, which would then have a label or not depending on the pan. The step is then the
+    least multiple of the next smaller one that is long enough, 4 days instead of 7. So the
+    step follows from the window's width alone. If it still has no tick in the window (room for
+    one label or two, or a skipped day), the longest smaller step that has one is taken;
+    there, labels can move under a pan. `step()` is `nullopt` when there are no ticks.
   - **Anchoring** is absolute, never on the window's start:
     - minutes and hours on the local time of day (every step divides 24 h);
     - multi-day steps on the civil day number since 1970-01-01, mod k;
     - months on `year × 12 + month`, mod k; years on the year, mod k.
-  - **The walk is in local civil time** (`std::chrono::year_month_day`, `hh_mm_ss`; no tz
-    database). Each tick maps back through `instants`:
-    - a `Nonexistent` time-of-day tick is skipped;
-    - both instants of an `Ambiguous` one are drawn, each with its `offset` set, so `app`
-      labels them "01:00 CDT" and "01:00 CST";
+  - **The walk is in local civil time**, one stretch of constant offset after another
+    (`std::chrono::year_month_day`; no tz database), so the ticks come out in the order of time:
+    - a skipped time of day is in no stretch and gets no tick;
+    - a repeated one is in two and gets two ticks, each with its `offset` set, so `app`
+      labels them "01:00 CDT" and "01:00 CST", or by the offset (`names_tell_apart`);
     - a day, month or year tick is at the day's first instant, which is local midnight or the
-      first existing time after it (America/Santiago);
+      first existing time after it (America/Santiago). Where midnight happens twice
+      (America/Havana), the second is a `time` tick with its offset;
     - a day with no instant at all gets no tick (Pacific/Apia, 2011-12-30), and does not take
       the next day's.
-  - **Labels.** `TickLabel` is `time`, `day`, `month` or `year`: within an hourly step a tick
-    on a day boundary is a `day`, so every day change is named.
-  - **Spacing.** After the walk, a tick closer than `min_spacing_px` to the last one kept is
-    dropped, unless it outranks it (year > month > day > time), in which case the other one
-    goes.
-  - **Bounds.** At most `checked_count(extent / min_spacing) + 2` ticks, and the walk stops
-    after a fixed number of steps whatever the input.
+  - **Labels.** `TickLabel` is `time`, `day`, `month` or `year`. The step decides it: a month
+    step gives `month` on January too, and a day step `day` on the 1st. Within a step of
+    minutes or hours the first instant of every day is a `day`, so every day change is named.
+  - **Spacing.** During the walk, a tick closer than `min_spacing_px` to the last one kept is
+    dropped, unless it outranks it (day > time), in which case the other one goes (Toronto
+    1919: March 31 started at 00:30, so "Mar 31" stands and 23:00 goes).
+  - **Distinct labels.** Two adjacent labels never read the same in a real zone. The fuzzer found
+    the one table that breaks it: clocks set back into the day before, then forward again past
+    midnight, so the day has had its tick already.
+  - **Bounds.** At most `tick_intervals(space) + 1` ticks, and none when that is 0. The walk
+    costs the ticks plus the transitions in the window (their square, if a table packs them
+    around one midnight). Outside the years ±32767 of `std::chrono::year` there are no ticks.
+  - `fuzz_time_ticks` builds a table, a window and a space from bytes. It checks `make`'s
+    verdict and settings, `instants`, `names_tell_apart` and `first_instant` against a scan of
+    every period, and the step, the ticks and their x against a scan of the calendar.
 - **Wording.** `app` words each label with `QLocale` by kind (`HH:mm`, `MMM d`, `MMM yyyy`,
-  `yyyy`). The zone's abbreviation for the window's right end is precomputed in
-  `ZoneOffsets` ("CDT"; "CST/CDT" when the window crosses a transition), so no `QTimeZone`
-  call runs per frame.
+  `yyyy`), from `ZoneOffsets::local`. The zone's abbreviation for the window ("CDT";
+  "CST/CDT" when the window crosses a transition) comes from `clock_at` and `changes_inside`,
+  so no `QTimeZone` call runs per frame.
 
 ### 5.6 Axis keys, panes, autoscale, value ticks
 
@@ -1043,7 +1073,8 @@ member_series(Measure, const DisplayedSeries&);
 
 **`app::CompareChartFeed`** owns a `Chart` and sets its content from the ready members'
 measure series, colored by slot:
-- the content's zone is the merge of the members' `ZoneOffsets`;
+- the content's zone is one `ZoneOffsets` built from the display zone over the hull of the
+  members' spans, and built again when a member lands that reaches past it;
 - Overlay makes one pane per axis group, and Stacked one pane per member (`member_panes`);
 - a member that lands or leaves uses `Keep`, so a zoomed window stays, clamped;
 - the readout names each value's letter and datum.
@@ -1554,11 +1585,11 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 |---|---|---|---|---|---|---|
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C5 | `decimate`: joins, cap, markers, `visible_range`; oracle, bounds, adversaries; `fuzz_decimate` (§5.2–5.3) | `mov/view/decimate.hpp` | oracle, properties, fuzz | conor-hoekstra (lead), neckbeard-nate | — (C3, C4 built) | M (2) |
-| C6 | `ZoneOffsets` (make, instants, merge), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
+| C6 | `ZoneOffsets` (make, instants, names_tell_apart, first_instant), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
 | C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
 | C10 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
 | C12 | `ShownSeries` carries `PlotSeries`; `display_series` builds it; `DisplayedSeries` keeps the residual error; zone-only reuse (§5.1, §6.2). The footer keeps showing `interval`, never `step()`. `Runs` and `step()` depend only on the times and on which samples are values, so a unit change can reuse them and repack the values alone | `mov/view/series_display.hpp`, `src/app/displayed.cpp` | view and app rows for the change; one value among Missing samples keeps its interval | ben-deane (lead), bryce-lelbach | — (C4 built) | S (1) |
-| C13 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording; the readout by the series' own times (K21, `nearest_time` made public); one digit count per unit; `with_headroom` and the first pane's free pixels; `nowX`; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp`; `mov/view/plot_series.hpp`, `value_axis.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C8, C12 | M (3) |
+| C13 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording (a repeated time by `names_tell_apart`); the content refuses a zone whose `covers()` does not contain its span; the readout by the series' own times (K21, `nearest_time` made public); one digit count per unit; `with_headroom` and the first pane's free pixels; `nowX`; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp`; `mov/view/plot_series.hpp`, `value_axis.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C8, C12 | M (3) |
 | C14 | Details feeds the chart: `Details::chart`, `ChartZone` in `derive_display`, policies, `Cancelled` restore; units and zone from `DisplaySetting`; CO-OPS' reply for observations after now (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13, G18 | S (1.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | C5 | S (1.5) |
 | C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
@@ -1571,7 +1602,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, adopt, relist, candidate, the panel's mode state. No network | `mov/app/compare_set.hpp` | §8 `app` rows for the set | ben-deane (lead), architecture-clarity-reviewer, uncle-bob-martin | C10 | M (2) |
 | C25 | `CompareFetch` over `StationFetch`: range once, seed, member ids and generations, states, deferred destruction, `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; the stall clock measured against the request gate (§6.3, Q31) | bryce-lelbach (lead), ben-deane, neckbeard-nate | C12, C24 | M (3) |
-| C26 | `CompareChartFeed`: measure, Overlay and Stacked panes, zone merge, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
+| C26 | `CompareChartFeed`: measure, Overlay and Stacked panes, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, announcements | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
 | C28 | Compare marks: the compare source, rings and letter sprites, highlight | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
 | C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |

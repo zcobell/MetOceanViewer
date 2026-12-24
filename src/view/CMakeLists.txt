@@ -31,9 +31,11 @@ mov_add_module(
         settings.cpp
         station_payload.cpp
         time_steps.cpp
+        time_ticks.cpp
         usgs_series_menu.cpp
         value_axis.cpp
         view_scale.cpp
         viewport.cpp
+        zone_offsets.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch
 )
