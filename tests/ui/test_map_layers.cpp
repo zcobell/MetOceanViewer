@@ -960,8 +960,7 @@ TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
   const mov::test::MessageCapture messages;
   const startup::LocalHttpServer mapbox{startup::accepts};
   MapRig rig{{.mapbox_check = startup::api_at(mapbox.port()),
-              .stored_mapbox_token = startup::stored_token,
-              .catalogs = false}};
+              .stored_mapbox_token = startup::stored_token}};
   mov::app::MapboxSetting& setting = *rig.state().mapbox();
   const bool answered = mov::test::drive_until(
       [&] {
@@ -973,16 +972,24 @@ TEST_CASE("A start with a stored Mapbox token makes one map, Mapbox's",
   CHECK(rig.state().mapSettings()->service() ==
         mov::app::MapSettings::Service::Mapbox);
   REQUIRE(mapbox.requests().size() == 1);
-  // Panned and drawn: still the one map, and nothing in the disk cache.
-  // Open water, away from every station.
-  rig.look_at(QGeoCoordinate{24.0, -88.0}, dot_zoom);
-  CHECK(rig.wait_for_frame(
-      [&](const QImage& frame) {
-        return near_colour(
-            frame.pixelColor(rig.pixel_of(QGeoCoordinate{24.0, -88.0})),
-            mapbox_light_background);
-      },
-      "mapbox-start.png"));
+  // Panned and drawn: still the one map, and nothing in the disk cache. At a
+  // station: MapLibre leaves the map blank (Map's #e6e6e6) once it is idle
+  // when the fixture's background is all there is to draw.
+  rig.layers().set_shown(every_type);
+  const std::vector<Feature> coops =
+      features_of(rig.layers().source<mov::core::provider::Coops>().geoJson());
+  const std::optional<QGeoCoordinate> found =
+      isolated(coops, has("noaa_coops.water_level"), coops, clearance_m);
+  REQUIRE(found.has_value());
+  const QGeoCoordinate gauge = found.value_or(QGeoCoordinate{});
+  rig.look_at(gauge, dot_zoom);
+  const auto drawn = [&](const QImage& frame) {
+    const QPoint centre = rig.pixel_of(gauge);
+    return near_colour(frame.pixelColor(centre), rig.token("coops")) and
+           near_colour(frame.pixelColor(centre + QPoint{12, 0}),
+                       mapbox_light_background);
+  };
+  CHECK(rig.wait_for_frame(drawn, "mapbox-start.png"));
   CHECK(rig.maps_made() == 1);
   CHECK_FALSE(std::filesystem::exists(startup::tile_db(rig)));
   CHECK_FALSE(messages.any_contains(startup::stored_token));
