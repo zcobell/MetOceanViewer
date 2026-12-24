@@ -11,9 +11,10 @@
 #include <memory>
 #include <optional>
 #include <variant>
-#include <vector>
 
+#include "mov/app/chart.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/details_chart.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/message.hpp"
@@ -48,20 +49,28 @@ struct Loading {
   friend constexpr bool operator==(const Loading&, const Loading&) = default;
 };
 
-/// A fetch's series, displayed: what was fetched (`raw`, kept to display
-/// again in other units), for which station and request, when, and the
-/// display inputs `shown` is in.
-struct Ready {
-  std::shared_ptr<const Displayed> shown;
+/// Series as they arrived: what they are, of which station, for which
+/// request, and when. Every display of them, in whatever units and zone,
+/// starts from this.
+struct Arrival {
   /// The fetch's series, or a project station's (from memory).
   SeriesSource raw;
   view::StationRef station;
   /// The request state at the outcome. Compare fetches with
   /// view::edited_request, which ignores the NDBC column.
   view::RequestState request;
-  DisplayInputs inputs;
+  /// The instants `request`'s range was when it was sent; nullopt for a
+  /// project station, which is asked nothing.
+  std::optional<core::TimeRange> requested;
   /// When the series arrived.
   core::Time fetched;
+};
+
+/// An arrival, displayed: `shown` is in the display `inputs`.
+struct Ready {
+  std::shared_ptr<const Displayed> shown;
+  Arrival arrival;
+  DisplayInputs inputs;
 };
 
 using DetailsState = std::variant<Empty, Unlisted, NotOffered, Loading, Ready,
@@ -76,9 +85,17 @@ struct DetailsSubject {
 };
 
 /// The Details panel (docs/gui-design.md §4.7): the selected
-/// station's header, its fetch's state and, once fetched, its series
-/// (series()), stat tiles (stats()) and footer. The chart is Phase 5's.
+/// station's header, its fetch's state and, once fetched, its chart
+/// (chart()), the chart's series as rows (series()), stat tiles (stats()) and
+/// footer.
 ///
+/// - Chart, rows, tiles and footer are of one Displayed and change in one
+///   turn: state() first, then the chart (and with it the rows), the tiles,
+///   and stateChanged last. The chart has content exactly while the state is
+///   Ready, so with the panel closed it holds none and runs no timer.
+///   content_policy decides what the chart keeps of the user's window and
+///   hidden series from one display to the next, a fetch between them
+///   included; a cleared selection (the panel closed) forgets them.
 /// - SelectionFetch's started and progressed make the state Loading (the
 ///   progress of the fetch whose started came last); its outcome ends it.
 /// - A Fetched outcome is displayed off the GUI thread: derive_display
@@ -96,8 +113,8 @@ struct DetailsSubject {
 ///   The same series are never derived twice (series_plan): a new zone
 ///   alone words the series shown again, or those of the display under way
 ///   when they land.
-/// - Cancelled shows the last Ready again, with its rows' visibility, when
-///   it is of the selected station and the current request (the same
+/// - Cancelled shows the last Ready again, its chart as the user left it,
+///   when it is of the selected station and the current request (the same
 ///   view::edited_request); otherwise the state is Cancelled.
 /// - A selection change makes the state Loading at once, so a Ready of
 ///   the previous station is never shown under the new one's header.
@@ -154,6 +171,9 @@ class Details : public QObject {
   Q_PROPERTY(QString summary READ summary NOTIFY stateChanged FINAL)
   /// "Updated 2 min ago", refreshed every age_refresh.
   Q_PROPERTY(QString fetchAge READ fetchAge NOTIFY fetchAgeChanged FINAL)
+  /// The chart of the series. The panel draws Chart::panel, the expanded
+  /// chart Chart::expanded.
+  Q_PROPERTY(mov::app::Chart* chart READ chart CONSTANT FINAL)
   Q_PROPERTY(mov::app::SeriesListModel* series READ series CONSTANT FINAL)
   Q_PROPERTY(mov::app::StatListModel* stats READ stats CONSTANT FINAL)
 
@@ -215,11 +235,13 @@ class Details : public QObject {
   [[nodiscard]] std::uint64_t series_derived() const noexcept {
     return series_derived_;
   }
+  [[nodiscard]] Chart* chart() noexcept { return &chart_; }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }
 
  Q_SIGNALS:
-  /// state() changed (and with it the models).
+  /// state() changed, and with it the models and the chart, which have
+  /// already told of it.
   void stateChanged();
   /// The selected station, or its catalog entry, changed.
   void headerChanged();
@@ -244,18 +266,24 @@ class Details : public QObject {
 
   /// The display inputs now.
   [[nodiscard]] DisplayInputs inputs_now() const;
-  /// Displays `raw` on the pool in the current display inputs and
+  /// Displays `arrival` on the pool in the current display inputs and
   /// installs it as Ready, sharing the series `held` when they are its
   /// (series_plan). The pool may be done before the continuation is
-  /// attached: then install() and stateChanged run inside this call, so
-  /// also inside Query::displayChanged or DisplaySetting::changed, and the
-  /// Ready that `raw` was a part of is gone when it returns.
-  void display(const SeriesSource& raw, view::StationRef station,
-               view::RequestState request, core::Time fetched,
-               const std::optional<DerivedSeries>& held);
+  /// attached: then install() and its signals run inside this call, so
+  /// also inside Query::displayChanged or DisplaySetting::changed.
+  void display(Arrival arrival, const std::optional<DerivedSeries>& held);
   /// Any state but a display's: drops a display under way.
   void set_state(DetailsState state);
   void install(Ready ready);
+  /// Puts state_ on the chart and the models, then emits stateChanged.
+  /// Nothing may follow it that takes the state for the one put on: a slot
+  /// may have changed it.
+  void show_state(const ContentPolicy& policy);
+  /// The last Ready and how the user left its chart; nullopt without one, or
+  /// when its chart had no time to show.
+  [[nodiscard]] std::optional<LastChart> last_chart() const;
+  /// Frees the last Ready: the panel closed.
+  void forget_last();
   /// The message of a state that has one.
   [[nodiscard]] std::optional<Message> message() const;
   [[nodiscard]] const Ready* ready() const noexcept {
@@ -270,10 +298,10 @@ class Details : public QObject {
   const ProjectLayerListModel* projects_;
   const Clock* clock_;
   DetailsState state_;
-  /// The last Ready installed, for Cancel to show again, and its rows'
-  /// visibility when it was last shown.
+  /// The last Ready installed since the panel opened, for Cancel to show
+  /// again, and its chart as the user left it, once it has left the screen.
   std::optional<Ready> last_ready_;
-  std::vector<bool> last_visible_;
+  std::optional<ChartState> left_;
   /// The fetch whose started came last, until its outcome.
   std::optional<FetchGeneration> fetching_;
   /// Counts displays and state changes: a display installs only if
@@ -283,6 +311,11 @@ class Details : public QObject {
   /// have; none without a display under way.
   std::optional<Derivation> under_way_;
   std::uint64_t series_derived_ = 0;
+  /// Counts show_state: an outer one stops when a slot of its signals has
+  /// shown a later state.
+  std::uint64_t shows_ = 0;
+  Chart chart_;
+  /// chart_'s series.
   SeriesListModel series_;
   StatListModel stats_;
   std::unique_ptr<Timer> age_timer_;

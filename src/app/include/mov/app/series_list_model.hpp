@@ -10,21 +10,21 @@
 #include <QObject>
 #include <QVariant>
 #include <memory>
-#include <span>
-#include <vector>
 
 #include "mov/app/displayed.hpp"
-#include "mov/view/series_display.hpp"
 
 namespace mov::app {
 
-/// The selected station's series as values (docs/gui-design.md §1.3): one
-/// row each, with its label, quantity, unit, datum, color and
-/// visibility. The Details panel lists them; Phase 5's chart and export
-/// read the series themselves through series(). Empty until a fetch's
-/// series are displayed. Registered for QML by ui as the uncreatable type
-/// `SeriesListModel`. GUI thread. Not final: QML's registration derives
-/// from it.
+class Chart;
+
+/// A chart's series as rows (docs/gui-design.md §1.3): one each, in the
+/// content's order, with its label, quantity, unit, datum, color and
+/// visibility. The Details panel lists them as chips. It holds nothing: the
+/// chart owns the series and their visibility (docs/chart-design.md K19), so
+/// a chip, the legend and the lines cannot disagree. It is reset with every
+/// new content. Registered for QML by ui as the uncreatable type
+/// `SeriesListModel`. GUI thread. Not final: QML's registration derives from
+/// it.
 class SeriesListModel : public QAbstractListModel {
   Q_OBJECT
 
@@ -46,27 +46,16 @@ class SeriesListModel : public QAbstractListModel {
     VisibleRole,
   };
 
-  explicit SeriesListModel(QObject* parent = nullptr);
+  /// `chart` must outlive this object.
+  explicit SeriesListModel(Chart& chart, QObject* parent = nullptr);
   SeriesListModel(const SeriesListModel&) = delete;
   SeriesListModel& operator=(const SeriesListModel&) = delete;
   SeriesListModel(SeriesListModel&&) = delete;
   SeriesListModel& operator=(SeriesListModel&&) = delete;
   ~SeriesListModel() override;
 
-  /// Shows `shown`'s series (none when null) with `visible` as their
-  /// visibility when it has one flag per series (Details passes the rows'
-  /// visibility of the same fetch shown before), else each at its first.
-  void set(std::shared_ptr<const Displayed> shown,
-           std::vector<bool> visible = {});
-
-  /// The rows' visibility, in row order.
-  [[nodiscard]] const std::vector<bool>& visibility() const noexcept;
-
-  /// The series of the rows, in row order.
-  [[nodiscard]] std::span<const view::ShownSeries> series() const noexcept;
-
-  /// Shows or hides the series of `row`; an index that is not a row is
-  /// ignored.
+  /// Chart::setVisible: shows or hides the series of `row`; an index that is
+  /// not a row is ignored.
   Q_INVOKABLE void setVisible(int row, bool visible);
 
   [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
@@ -75,9 +64,7 @@ class SeriesListModel : public QAbstractListModel {
   [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
 
  private:
-  std::shared_ptr<const Displayed> shown_;
-  /// One per row.
-  std::vector<bool> visible_;
+  Chart* chart_;
 };
 
 /// The Details panel's stat tiles (DisplayText::tiles): label, value, when

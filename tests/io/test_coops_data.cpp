@@ -17,6 +17,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
@@ -590,6 +591,29 @@ TEST_CASE("a time is exactly yyyy-MM-dd HH:mm", "[io][wire][coops]") {
       data_body(R"({"t":"2026-10-01 00:00:00", "v":"1"})");
   CHECK(parse_error_in(parse(longer, observed())).column() ==
         longer.find(":00\""));
+}
+
+TEST_CASE("a range past now: the rows so far, or no data at all",
+          "[io][wire][coops]") {
+  // Recorded at 2026-12-24 12:33 (decision 121).
+  const auto read = [](std::string_view fixture) {
+    return wc::read_data(coops_fixture(fixture), "application/json", observed(),
+                         ReadContext{});
+  };
+  // 12:00 to 15:00: up to 12:24, and no empty row after it.
+  const auto across = read("water_level_past_now.json");
+  REQUIRE(across.has_value());
+  const auto* part = std::get_if<Read<mov::io::Part>>(&*across);
+  REQUIRE(part != nullptr);
+  const auto& levels =
+      part->value.columns().at(
+          mov::io::ColumnKey{.quantity = Quantity::water_level});
+  CHECK(levels.size() == 5);
+  CHECK(std::ranges::all_of(levels.samples(), &mov::core::Sample::is_value));
+  // Wholly after now.
+  const auto after = read("water_level_after_now.json");
+  REQUIRE(after.has_value());
+  CHECK(std::holds_alternative<mov::io::wire::NoData>(*after));
 }
 
 TEST_CASE("read_data classifies before it parses", "[io][wire][coops]") {

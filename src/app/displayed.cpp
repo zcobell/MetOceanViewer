@@ -11,25 +11,31 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
 
+#include "mov/app/chart_content.hpp"
+#include "mov/app/zone_offsets.hpp"
 #include "mov/core/daily_series.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/provider/query_defaults.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/spec/coops.hpp"
 #include "mov/io/part.hpp"
 #include "mov/providers/data_providers.hpp"
+#include "mov/view/chart_span.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
 
@@ -199,6 +205,32 @@ namespace {
   return series;
 }
 
+/// The chart of `series`, of which each ChartSeries is a part.
+[[nodiscard]] ChartContent chart_of(
+    const std::shared_ptr<const view::DisplayedSeries>& series,
+    const DisplayFrame& frame) {
+  const auto span = view::chart_span(frame.requested, series->series);
+  auto made = ChartContent::make(
+      {.series = core::to_vector(
+           series->series |
+           std::views::transform([&](const view::ShownSeries& shown) {
+             return ChartSeries{
+                 .series = std::shared_ptr<const view::ShownSeries>{series,
+                                                                    &shown},
+                 .owner = frame.owner,
+                 .color = shown.color(),
+                 .label = to_qstring(view::series_label(shown)),
+                 .starts_visible = shown.visible()};
+           })),
+       .zone =
+           span ? zone_offsets(frame.zone, *span) : view::ZoneOffsets::utc(),
+       .requested = frame.requested});
+  // zone_offsets covers the span it is given. Were that ever broken, this
+  // throws and the display ends Failed (fetch::guarded): better than times
+  // in a zone the table only guesses.
+  return std::move(made).value();
+}
+
 }  // namespace
 
 std::shared_ptr<const view::DisplayedSeries> derive_series(
@@ -215,7 +247,7 @@ std::shared_ptr<const view::DisplayedSeries> derive_series(
 }
 
 Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
-                 const QTimeZone& zone) {
+                 const DisplayFrame& frame) {
   assert(series != nullptr);
   const QLocale locale;
   DisplayText text;
@@ -224,7 +256,7 @@ Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
     text.tiles.push_back(StatText{
         .label = to_qstring(view::label(tile.kind)),
         .value = value_text(locale, tile.value, tile.unit),
-        .when = tile.at ? time_text(locale, *tile.at, zone) : QString{},
+        .when = tile.at ? time_text(locale, *tile.at, frame.zone) : QString{},
         .swatch = int{tile.swatch.index}});
   }
   if (not series->series.empty()) {
@@ -233,11 +265,12 @@ Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
     text.unit_line = to_qstring(view::unit_line(meta));
   }
   text.summary = summary_text(locale, *series);
-  return Displayed{std::move(series), std::move(text)};
+  ChartContent chart = chart_of(series, frame);
+  return Displayed{std::move(series), std::move(text), std::move(chart)};
 }
 
-Displayed derive_display(const Derivation& of, const QTimeZone& zone) {
-  return worded(derive_series(of), zone);
+Displayed derive_display(const Derivation& of, const DisplayFrame& frame) {
+  return worded(derive_series(of), frame);
 }
 
 }  // namespace mov::app

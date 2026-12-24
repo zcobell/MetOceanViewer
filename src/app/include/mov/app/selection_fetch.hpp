@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 
 #include "mov/app/clock.hpp"
 #include "mov/app/query.hpp"
@@ -79,6 +80,11 @@ class SelectionFetch : public QObject {
   }
   /// Between started and the outcome.
   [[nodiscard]] bool loading() const noexcept { return station_.loading(); }
+  /// The request last made and when; nullopt before the first. At a Fetched
+  /// outcome, the one it answers.
+  [[nodiscard]] const std::optional<SentRequest>& sent() const noexcept {
+    return station_.sent();
+  }
   /// Stage results dropped because their generation was not current.
   [[nodiscard]] std::size_t stale_dropped() const noexcept {
     return station_.stale_dropped();

@@ -12,13 +12,16 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/chart_content.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/selection_fetch.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/view/display.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/station_ref.hpp"
 
 namespace mov::app {
 
@@ -49,10 +52,20 @@ struct DisplayText {
   QString summary;
 };
 
+/// What a display is of besides its series: whose they are, what was asked
+/// for, and the zone its times are in.
+struct DisplayFrame {
+  view::StationRef owner;
+  /// The range that was fetched (ChartContent::Fields::requested); nullopt
+  /// for a project station.
+  std::optional<core::TimeRange> requested;
+  QTimeZone zone;
+};
+
 /// What the Details panel shows of a fetched station's series
-/// (docs/gui-design.md §4.4): view::display_series' result and its text.
-/// Only worded makes one, on the pool, so it always has its series. Shared
-/// read-only.
+/// (docs/gui-design.md §4.4): view::display_series' result, its text and its
+/// chart, so that all three are of one derivation in one zone. Only worded
+/// makes one, on the pool, so it always has its series. Shared read-only.
 class Displayed {
  public:
   /// The series, their drawings and the tiles as values.
@@ -69,16 +82,23 @@ class Displayed {
   const std::shared_ptr<const view::DisplayedSeries>& shared() const&& = delete;
   [[nodiscard]] const DisplayText& text() const& noexcept { return text_; }
   const DisplayText& text() const&& = delete;
+  /// The chart of the same series, which it shares: to copy it copies no
+  /// sample.
+  [[nodiscard]] const ChartContent& chart() const& noexcept { return chart_; }
+  const ChartContent& chart() const&& = delete;
 
  private:
   friend Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
-                          const QTimeZone& zone);
+                          const DisplayFrame& frame);
   Displayed(std::shared_ptr<const view::DisplayedSeries> series,
-            DisplayText text) noexcept
-      : series_{std::move(series)}, text_{std::move(text)} {}
+            DisplayText text, ChartContent chart) noexcept
+      : series_{std::move(series)},
+        text_{std::move(text)},
+        chart_{std::move(chart)} {}
 
   std::shared_ptr<const view::DisplayedSeries> series_;
   DisplayText text_;
+  ChartContent chart_;
 };
 
 /// A project station's series, in memory (docs/gui-design.md §4.7: a
@@ -175,13 +195,17 @@ using SeriesPlan = std::variant<ShareSeries, AwaitSeries, DeriveSeries>;
 [[nodiscard]] std::shared_ptr<const view::DisplayedSeries> derive_series(
     const Derivation& of);
 
-/// The display of `series` (never null), which it shares, with times in
-/// `zone`. It reads the tiles and the counts, not the samples.
+/// The display of `series` (never null), which it shares, in `frame`. It
+/// reads the tiles, the counts and each series' ends, not the samples, and
+/// the platform's zone rules (zone_offsets), once: the chart's zone table
+/// covers its whole span, so it lasts as long as the display. Run it on the
+/// pool.
 [[nodiscard]] Displayed worded(
-    std::shared_ptr<const view::DisplayedSeries> series, const QTimeZone& zone);
+    std::shared_ptr<const view::DisplayedSeries> series,
+    const DisplayFrame& frame);
 
 /// derive_series, then worded. Run it on the pool.
 [[nodiscard]] Displayed derive_display(const Derivation& of,
-                                       const QTimeZone& zone);
+                                       const DisplayFrame& frame);
 
 }  // namespace mov::app

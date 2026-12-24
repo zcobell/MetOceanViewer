@@ -627,7 +627,7 @@ benchmarks on a shared node).
 - **A zone change shares the series.** The zone only words the tiles, so a `Displayed` holds a
   `shared_ptr<const view::DisplayedSeries>` (`shared()`), and displays that differ in the zone
   alone share it whole. `app::derive_series(Derivation)` makes it, and `app::worded(series,
-  zone)` adds the text; only `worded` makes a `Displayed`. A `Derivation` is all that the
+  frame)` adds the text and the chart's content; only `worded` makes a `Displayed`. A `Derivation` is all that the
   series depend on: the source, compared by identity, and `DerivationInputs` (units, NDBC
   column).
 - **The same series are never derived twice.** `app::series_plan(wanted, held, under_way)` is
@@ -1062,8 +1062,8 @@ index could point past the new series' end. `view::step_samples` and `view::step
   | `Reset` | the whole span | each series' first one |
   | `Restore` | the state's, `clamped_into` the span | the state's |
 - **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
-  `visibilityChanged(i)`. `SeriesListModel` still has its own; C14, which gives Details its
-  chart, makes it and compare's rows read and write through `Chart`.
+  `visibilityChanged(i)`. `SeriesListModel` (the chips) is a view of a `Chart`: it holds nothing,
+  and compare's rows do the same.
 - **Window:** one `view::Viewport`, shared by the surfaces. `Q_INVOKABLE`
   `zoomAt(fraction, factor)`, `panBy(fraction)`, `panToStart()`, `panToEnd()`, `resetZoom()`.
   The window's gadget, with `atFullSpan`, is each surface's: a surface shows the window its lines
@@ -1139,22 +1139,50 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
 
 ### 6.2 Details
 
-- `view::display_series` builds each `PlotSeries`, and `DisplayedSeries::residual_error` keeps
-  why a pair has no residual (C12, built). C14 makes `app::worded` add the `ZoneOffsets` of its
-  zone (`zone_offsets`, on the pool), so a zone change makes a new table over the same series. The units and the
-  zone come from `DisplaySetting` (D120).
-- `Details` gains `chart` (`CONSTANT Chart*`). `install(Ready)` sets its content from the
-  `Ready`'s `Displayed` and its inputs' zone and units, which closes GD §11 item 8.
+Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
+
+- **One result.** `app::worded(series, DisplayFrame{owner, requested, zone})` runs on the pool and
+  makes a `Displayed` of three parts: the series, the text and the `ChartContent`. The chart, the
+  tiles and the footer therefore never show two units or two zones, and the GUI thread copies
+  pointers only. This closes GD §11 item 8: the content carries its own units and zone.
+- **The zone table** (`zone_offsets`) is made there too, over the content's span, so it lasts as
+  long as the content: a new zone, new units or a new fetch makes a new one, a minute's tick or a
+  pan never.
+- **The requested range** is the query's, resolved at the time the request was sent
+  (`SelectionFetch::sent()`), not at the time the answer came.
+- **`Details::chart`** (`CONSTANT Chart*`) has content exactly while the state is `Ready`. A
+  change of state sets the state first, then the chart (and with it the chips), the tiles, and
+  emits `stateChanged` last, all in one turn. A slot on the way may change the state again: then
+  the outer change stops, and the inner one has shown everything.
   `install` can run inside `Query::displayChanged` or `DisplaySetting::changed`, so inside
   `chooseZone()`: `.then(this, …)` runs at once when the pool has already finished.
-  `Chart::set_content` assumes no later
-  turn of the event loop. The policies:
-  - `Reset` for a new station, parameter, datum or range;
-  - `Keep` for a re-display in other units or another zone.
-- `Details` keeps the chart's `state()`, its window and visibility, beside the last `Ready` it
-  installed. A state other than
-  `Ready` clears the content. `Cancelled`, which shows the last `Ready` again (GD §4.3),
-  installs it with `Restore{state}`.
+- **What each change keeps.** `app::content_policy(last, next, series)`, a pure function,
+  compares the `ChartSubject` (station, parameter, range) of the last display with the next
+  one's:
+
+  | Cause | Window | Hidden series | The keyboard's crosshair | Policy |
+  |---|---|---|---|---|
+  | Units, zone | kept | kept | kept | `Restore` |
+  | Datum | kept | kept | gone: the fetch cleared the chart | `Restore` |
+  | Retry or refresh, also after an error or a stall | kept, clamped into the new span | kept | gone | `Restore` |
+  | Cancel | as left | as left | gone | `Restore` |
+  | Another range | the whole new span | kept | gone | `Restore`, with the window reset |
+  | Another station or parameter | the whole span | each series' first state | gone; an NDBC column needs no fetch and moves it to the nearest sample | `Reset` |
+  | Loading, an error, a cancel with nothing to go back to | no content; what the last display had is remembered | as the window | gone | — |
+  | Closing (the selection cleared) | no content, no timer; what was remembered is freed | as the window | gone | — |
+
+  - The pointer's crosshair is a place on the screen, so it stays under the pointer throughout.
+  - A window at its full span follows the new span ("Last 24 hours", fetched an hour later, is
+    whole again).
+  - Hidden series are matched by role, quantity and label, not by place: an Observed that is
+    hidden does not hide the Predicted that stands alone in a range after now.
+  - The range is the Range field's setting, not its instants. The NDBC parameter is the column
+    shown, so choosing the default column by name changes nothing. A project station has no range.
+  - `Keep` would do for units and zone, where the content is still on the chart, with the same
+    result. `Restore` also holds across a fetch, which clears the chart (and `Keep` over an empty
+    chart is a `Reset`), so Details needs one rule only. `Keep` is for compare.
+- `Cancelled` shows the last `Ready` again (GD §4.3), in its old units or zone if these changed
+  meanwhile, and displays it anew at once.
 - A project station takes the same path (`Details::show_project`), so its chart needs nothing
   more. Its span is its samples' extent, since nothing was requested.
 
@@ -1501,8 +1529,10 @@ range to next week, Observed stops at the last observation and Predicted runs to
 - **What CO-OPS sends for observations after now** (tried 2026-12-23, provider-apis §2.2): for a
   range that runs past now, the observations so far and no rows after them; for one wholly after
   now, HTTP 200 with "No data was found". G18 takes both: the pair keeps its predictions alone
-  (`fetch::coops::PartialPair`), and nothing fails. C14 keeps a recorded reply of each. Should
-  empty rows ever come after now, they are left out of the chart's content.
+  (`fetch::coops::PartialPair`), and nothing fails. C14 recorded a reply of each
+  (`tests/fixtures/io/coops/water_level_past_now.json`, `water_level_after_now.json`). Should
+  empty rows ever come after now, they would show as nothing too: a Missing sample draws no line,
+  and after now the readout says "—" for it (§5.7).
 - **Where the range's end is not now.** A Custom range may end before or after now, a preset at
   the now of its fetch. The time axis therefore takes its end from the range (K8), and only
   `nowX` from the clock.
@@ -1762,7 +1792,8 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C6 | `ZoneOffsets` (make, instants, names_tell_apart, first_instant), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows |
 | C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | `tests/view/test_axis_key*.cpp`, `test_chart_facts*.cpp` |
 | C12 | `ShownSeries` carries its `PlotSeries`; `DisplayedSeries::residual_error`; a zone-only change shares the series, also while they are derived (`series_plan`); a unit change rebuilds the drawing (§5.1) | `mov/view/series_display.hpp`, `mov/app/displayed.hpp`, `src/app/details.cpp` | `tests/view/test_series_display.cpp`, `tests/app/test_details.cpp`; `bench_view.cpp` |
-| C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `cursor_steps`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. `SeriesListModel` reads visibility through `Chart` with C14, which gives Details its chart | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_steps.cpp`, `test_compare_slot_constexpr.cpp` |
+| C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `cursor_steps`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_steps.cpp`, `test_compare_slot_constexpr.cpp` |
+| C14 | Details feeds the chart: `Details::chart`; the `ChartContent` in `Displayed`, made by `worded` with its zone table; `content_policy` (§6.2); `SeriesListModel` a view of the `Chart`; a closed panel's chart empty; CO-OPS' two replies past now recorded (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`, `series_list_model.hpp`, `selection_fetch.hpp` | `tests/app/test_details_chart.cpp`, `test_content_policy.cpp`, `test_details.cpp`; `tests/io/test_coops_data.cpp` |
 
 **To do:**
 
@@ -1770,7 +1801,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 |---|---|---|---|---|---|---|
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C10 | `MemberChoice` over `CompareSlot` (built, C13), `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
-| C14 | Details feeds the chart: `Details::chart`, `ZoneOffsets` in `worded`, policies, `SeriesListModel` reads visibility through `Chart`, `Cancelled` restore; units and zone from `DisplaySetting`; CO-OPS' reply for observations after now (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13, G18 | S (1.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
 | C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`; the lines end flat, `capStyle: Qt.FlatCap`, since a square or round cap grows each end of the 2 px line by a pixel and can cover a drawn gap: a gap of one column shows at DPR 1 and 2) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
 | C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases; `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |
@@ -1904,7 +1934,7 @@ No question waits for the owner's opinion. Four wait for a measurement:
 
 | What | Measured by | What it settles |
 |---|---|---|
-| What CO-OPS returns for observations after now: answered 2026-12-23, the rows so far or "no data" (§7.1) | C14 keeps recorded replies | no empty rows seen |
+| What CO-OPS returns for observations after now: answered 2026-12-23, the rows so far or "no data" (§7.1) | C14 recorded both replies on 2026-12-24 | no empty rows seen |
 | The GUI-thread frame with a cold cache | C15 | with GH1's `gui` run (Q27), whether C-P is needed (§4) |
 | The stall clock of a member queued at the request gate | C25 | whether the clock must start at admission (§6.3, Q31) |
 | GH1 on real hardware; the owner has agreed to run it (Q27) | the owner | whether C-R is needed (§2.5) |
