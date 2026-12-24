@@ -26,12 +26,19 @@
 /// the pool; decimation reads it on the GUI thread every frame.
 namespace mov::view {
 
-/// The gap rule (K2, provisional: Q2): a step longer than
-/// `gap_step_factor` times the local step breaks the line, and the local
-/// step is the larger of the medians of the `gap_step_neighbours` steps on
-/// each side.
+/// The gap rule (K2; PlotSeries states it in full) compares a step with the
+/// local step, the larger of the medians of the `gap_step_neighbours` steps
+/// on each side. Between two neighbouring samples, both values, a step
+/// longer than `gap_step_factor` times the local step breaks the line.
 inline constexpr std::int64_t gap_step_factor = 3;
 inline constexpr std::size_t gap_step_neighbours = 8;
+/// With Missing samples between two values, a step longer than the local
+/// step between values breaks the line, but for a 1 / `value_step_jitter`
+/// part of it. A lost reading makes the step at least twice the local one,
+/// so a quarter leaves room for uneven times without hiding a loss; it is
+/// also under one row for a cadence of up to four rows, so that a value one
+/// row late there breaks the line.
+inline constexpr std::int64_t value_step_jitter = 4;
 
 /// A run's position among the runs of a PlotSeries: run 0, 1, ... Not an
 /// index into the packed arrays, which stay std::size_t (and core::Window),
@@ -168,31 +175,44 @@ class Runs {
 }
 
 /// A series' value samples, packed for drawing: times() and values() hold
-/// the value samples in order (Missing and Dry samples dropped; both break
-/// the line anyway), runs() the line's runs and index() the extremes of any
-/// range of the values (K1), which own them. A regular value: the default
-/// is the PlotSeries of an empty series.
+/// the value samples in order (Missing and Dry samples dropped), runs() the
+/// line's runs and index() the extremes of any range of the values (K1),
+/// which own them. A regular value: the default is the PlotSeries of an
+/// empty series.
 ///
-/// Gap rule (K2): the line breaks between the series' samples i and i + 1
-/// when either is not a value, or when their step is longer than
-/// gap_step_factor times the local step. The local step is the larger of
-/// the medians of the gap_step_neighbours steps before step i and the ones
-/// after it (fewer near the ends; one side alone when the other has none;
-/// no break by step when neither side has one). Each median of an even
-/// count is its lower middle (the 1st of 2, the 4th of 8), so one outage
-/// among the neighbours cannot raise the threshold and hide the next.
-/// Steps are taken between the series' own times, Missing and Dry samples
-/// included, since they mark its cadence; nothing uses another series'
-/// step. The larger of the two medians keeps a 60 to 15 minute cadence
-/// change inside one series (USGS sites make them) from breaking the line
-/// at every step of the minority cadence: one side of a change is pure.
+/// Gap rule (K2). Between two successive values:
+/// - a Dry sample always breaks the line;
+/// - with only Missing samples between them, the line breaks when the step
+///   from value to value is longer than the local step between values, by
+///   more than 1 / value_step_jitter of it. So a buoy that reports waves
+///   every 30 minutes in 10-minute rows draws a line, and one Missing
+///   reading in a 6-minute water level breaks it;
+/// - with no sample between them, the line breaks when the step is longer
+///   than gap_step_factor times the local step of all the samples, Missing
+///   and Dry included.
+///
+/// The local step at a step is the larger of the medians of the
+/// gap_step_neighbours steps before it and after it (fewer near the ends;
+/// one side alone when the other has none). With no other step to judge by,
+/// neighbouring samples are joined and values around Missing ones are not.
+/// Each median of an even count is its lower middle (the 1st of 2, the 4th
+/// of 8), so one outage among the neighbours cannot raise the threshold and
+/// hide the next. Nothing uses another series' step. The larger of the two
+/// medians keeps a 60 to 15 minute cadence change inside one series (USGS
+/// sites make them) from breaking the line at every step of the minority
+/// cadence: one side of a change is pure.
+///
+/// What it cannot tell: where five or more of the eight steps on one side
+/// span lost readings, their median is taken for the cadence, and gaps up
+/// to it are drawn through (section 5.1).
 class PlotSeries {
  public:
   PlotSeries() = default;
 
   /// Total below MinMaxIndex::max_size (2^32 - 1) value samples; past it
   /// MinMaxIndex::make throws std::length_error. O(n) for n samples: the steps
-  /// are computed once; a step within gap_step_factor times the smallest step
+  /// are computed once, and once more between the values when some samples
+  /// are not; a step within gap_step_factor times the smallest step
   /// on either side passes without a median, so medians of 8 are taken only
   /// near outages and cadence changes; one O(n) selection gives step().
   /// Measured over

@@ -71,19 +71,19 @@ std::vector<Cut> cuts_in(const Runs& runs, core::Window shown,
   return cuts;
 }
 
-/// Leaves the max_polylines - 1 widest cuts, the earlier of equal ones, in
-/// time order: a selection, then a sort of what it kept.
-void keep_widest(std::vector<Cut>& cuts) {
-  constexpr std::size_t most = max_polylines - 1;
-  if (cuts.size() <= most) {
-    return;
+/// Gaps shorter than this are joined once the cap has acted: `join_below`,
+/// or with max_polylines cuts or more, just above the width of the
+/// max_polylines-th widest, so that fewer than max_polylines are wider.
+Duration capped_limit(std::span<const Cut> cuts, Duration join_below) {
+  if (cuts.size() < max_polylines) {
+    return join_below;
   }
-  const auto past = cuts.begin() + static_cast<std::ptrdiff_t>(most);
-  std::ranges::nth_element(cuts, past, [](const Cut& a, const Cut& b) {
-    return a.width != b.width ? a.width > b.width : a.at < b.at;
-  });
-  cuts.erase(past, cuts.end());
-  std::ranges::sort(cuts, {}, &Cut::at);
+  std::vector<Duration> widths(cuts.size());
+  std::ranges::transform(cuts, widths.begin(), &Cut::width);
+  const auto last = widths.begin() + std::ptrdiff_t{max_polylines - 1};
+  std::ranges::nth_element(widths, last, std::ranges::greater{});
+  // No overflow: max_polylines gaps at least this wide fit in Time.
+  return *last + Duration{1};
 }
 
 /// Collects a series' points polyline by polyline.
@@ -150,11 +150,14 @@ Decimated decimate(const PlotSeries& series, const ColumnGrid& grid) {
   const Runs& runs = series.runs();
   const Duration q = grid.column_duration();
   std::vector<Cut> cuts = cuts_in(runs, shown, q, grid.size());
-  keep_widest(cuts);
+  const Duration limit = capped_limit(cuts, q);
+  if (limit > q) {
+    std::erase_if(cuts, [limit](const Cut& c) { return c.width < limit; });
+  }
 
   Pen pen{series, std::min(4 * grid.size(), shown.hi - shown.lo) + 2,
           cuts.size() + 1};
-  if (joined_before(runs, shown.lo, q)) {
+  if (joined_before(runs, shown.lo, limit)) {
     pen.sample(shown.lo - 1);
   }
   // Two sorted sequences of boundaries, the columns' edges and the cuts,
@@ -170,7 +173,7 @@ Decimated decimate(const PlotSeries& series, const ColumnGrid& grid) {
     pen.column(from, edge);
     from = edge;
   }
-  if (joined_before(runs, shown.hi, q)) {
+  if (joined_before(runs, shown.hi, limit)) {
     pen.sample(shown.hi);
   }
   pen.lift();

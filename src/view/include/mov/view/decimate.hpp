@@ -56,17 +56,24 @@ struct Decimated {
 /// the grid lie on one polyline when they are in one run or the gap between
 /// their runs is shorter than q. So a gap of a column or more is drawn, and
 /// a shorter one is a stroke within a column or between two neighbouring
-/// ones. When that leaves more than max_polylines, only the
-/// max_polylines - 1 widest gaps are drawn (the earlier of equal ones) and
-/// the narrower ones are joined.
+/// ones.
+///
+/// The cap. When that leaves more than max_polylines, only the gaps wider
+/// than the max_polylines-th widest are drawn. Equal gaps are then all drawn
+/// or all joined, wherever the window starts, so fewer than max_polylines
+/// polylines may remain (one, when all gaps are equal). A gap joined by the
+/// cap can be wider than a column: up to grid.size() / max_polylines
+/// columns, since max_polylines gaps at least as wide lie in the grid. That
+/// is 10 columns of 2,560.
 ///
 /// Points. A reduction by key over the packed samples, the key being
 /// (polyline, column): each group gives its first sample, its first
 /// smallest, its first largest and its last, each once, in time order. A
 /// polyline that goes on past the grid also gets the sample just outside,
 /// however far that is, so its line reaches the edge; when no sample lies in
-/// the grid but a line crosses it, that is one line of two points. A gap of
-/// q or more across an end of the grid is drawn and not counted by the cap.
+/// the grid but a line crosses it, that is one line of two points. A gap
+/// across an end of the grid is held to the same width as those inside, but
+/// the cap does not count it.
 ///
 /// The grid's end columns may reach up to a column beyond the window it was
 /// made from, and so may the points: the caller clips to its plot area.
@@ -75,9 +82,9 @@ struct Decimated {
 /// (ends.size() + markers.size()) for every input. For N samples, r runs and
 /// p polylines before the cap, p being at most grid.size() (3 for a window
 /// of more than 2^63 ms): O(grid.size() (block_size + log N) + p log r)
-/// after sample_edges. It allocates at most five vectors, each reserved once
-/// at a size bounded by the grid's: the sample edges, the gaps when there
-/// are any, and the three it returns.
+/// after sample_edges. It allocates at most six vectors, each once and at a
+/// size bounded by the grid's: the sample edges, the gaps when more than one
+/// run is in view, their widths when the cap acts, and the three it returns.
 [[nodiscard]] Decimated decimate(const PlotSeries& series,
                                  const ColumnGrid& grid);
 
