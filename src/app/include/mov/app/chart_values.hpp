@@ -84,8 +84,9 @@ struct ChartCursor {
   Q_GADGET
   /// Whether there is one, inside the window. The rest means nothing if not.
   Q_PROPERTY(bool shown MEMBER shown FINAL)
-  /// It was moved from the keyboard: its readout is announced, and Escape
-  /// clears it.
+  /// It was moved from the keyboard: Escape clears it, and a change of
+  /// `description` while it is keyed is announced. Not every change of the
+  /// cursor: a pan moves `x` alone.
   Q_PROPERTY(bool keyed MEMBER keyed FINAL)
   Q_PROPERTY(double x MEMBER x FINAL)
   /// Its time in the zone: "Dec 21, 20:54 CST".

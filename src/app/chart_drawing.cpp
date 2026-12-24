@@ -210,7 +210,7 @@ Drawing make_drawing(const DrawingInputs& in) {
   const NowAndWindow now = now_and_window(window, in.now);
   const double width = in.geometry.width_px;
   const std::vector<view::AxisGroup> groups =
-      view::shown_groups(in.content.panes(), in.visible);
+      view::shown_groups(in.content.panes(in.layout), in.visible);
   const std::size_t drawn =
       std::min(groups.size(), in.max_panes.value_or(groups.size()));
   const view::ColumnGrid grid = view::ColumnGrid::make(
@@ -257,7 +257,7 @@ Overview make_overview(const ChartContent& content,
                        double device_pixel_ratio) {
   Overview overview;
   const std::vector<view::AxisGroup> groups =
-      view::shown_groups(content.panes(), visible);
+      view::shown_groups(content.panes(PaneLayout::overlay), visible);
   if (not content.span() or groups.empty() or not(width_px > 0.0)) {
     return overview;
   }

@@ -49,7 +49,8 @@ struct ChartSeries {
   bool starts_visible = true;
 };
 
-/// How the series share panes.
+/// How the series share panes: a way of drawing a content, each drawing's own
+/// (ChartSurface::stacked, PictureInputs::layout), and no part of it.
 enum class PaneLayout : std::uint8_t {
   overlay,  ///< one pane per value axis (view::axis_groups)
   stacked,  ///< one pane per station and value axis (view::member_panes)
@@ -64,8 +65,8 @@ struct ZoneDoesNotCover {
 };
 
 /// The series of a chart, the zone it shows times in and the time it spans.
-/// Invariants, kept by make: the zone covers the span, and the panes are
-/// those of the series under the layout. The default has no series and no
+/// Invariants, kept by make: the zone covers the span, no series is null, and
+/// the panes are those of the series. The default has no series and no
 /// span: nothing to draw. Copying it shares the series.
 class ChartContent {
  public:
@@ -75,13 +76,13 @@ class ChartContent {
     /// The range that was fetched; nullopt for a project station, whose
     /// series were not asked for.
     std::optional<core::TimeRange> requested;
-    PaneLayout layout = PaneLayout::overlay;
   };
 
   ChartContent() = default;
 
   /// `f.zone` must cover view::chart_span(f.requested, the series):
-  /// app::zone_offsets over that span does.
+  /// app::zone_offsets over that span does. A refusal is a mistake of the
+  /// caller, never of the user's data. Precondition: no series is null.
   [[nodiscard]] static std::expected<ChartContent, ZoneDoesNotCover> make(
       Fields f);
 
@@ -103,12 +104,13 @@ class ChartContent {
     return span_;
   }
 
-  /// The panes of all the series, hidden ones included
+  /// The panes of all the series in a layout, hidden ones included
   /// (view::shown_groups drops those with nothing shown).
-  [[nodiscard]] const std::vector<view::AxisGroup>& panes() const& noexcept {
-    return panes_;
+  [[nodiscard]] const std::vector<view::AxisGroup>& panes(
+      PaneLayout layout) const& noexcept {
+    return layout == PaneLayout::overlay ? overlay_ : stacked_;
   }
-  const std::vector<view::AxisGroup>& panes() const&& = delete;
+  const std::vector<view::AxisGroup>& panes(PaneLayout layout) const&& = delete;
 
   /// The smallest median step of the series (PlotSeries::step), hidden ones
   /// included, so that hiding one never moves the window; nullopt when none
@@ -119,7 +121,8 @@ class ChartContent {
   std::vector<ChartSeries> series_;
   view::ZoneOffsets zone_ = view::ZoneOffsets::utc();
   std::optional<core::TimeRange> span_;
-  std::vector<view::AxisGroup> panes_;
+  std::vector<view::AxisGroup> overlay_;
+  std::vector<view::AxisGroup> stacked_;
 };
 
 }  // namespace mov::app

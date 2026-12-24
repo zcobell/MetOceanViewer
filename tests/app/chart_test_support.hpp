@@ -139,7 +139,6 @@ struct SeriesSpec {
 [[nodiscard]] inline app::ChartContent content_of(
     std::vector<app::ChartSeries> series,
     std::optional<core::TimeRange> requested = std::nullopt,
-    app::PaneLayout layout = app::PaneLayout::overlay,
     const QTimeZone& zone = chicago()) {
   std::optional<core::TimeRange> span = requested;
   for (const app::ChartSeries& s : series) {
@@ -154,8 +153,7 @@ struct SeriesSpec {
   auto made = app::ChartContent::make(
       {.series = std::move(series),
        .zone = span ? app::zone_offsets(zone, *span) : view::ZoneOffsets::utc(),
-       .requested = requested,
-       .layout = layout});
+       .requested = requested});
   REQUIRE(made.has_value());
   return *std::move(made);
 }
@@ -344,8 +342,8 @@ class FrameWatch : public QObject {
   explicit FrameWatch(app::ChartSurface& surface)
       : surface_{&surface}, before_{frame_text(surface)} {
     const auto look = [this] { seen_.push_back(frame_text(*surface_)); };
-    connect(surface_, &app::ChartSurface::frameChanged, this, look);
-    connect(surface_, &app::ChartSurface::linesChanged, this, look);
+    connect(surface_, &app::ChartSurface::drawingChanged, this, look);
+    connect(surface_, &app::ChartSurface::nowChanged, this, look);
     connect(surface_, &app::ChartSurface::cursorChanged, this, look);
     connect(surface_, &app::ChartSurface::overviewChanged, this, look);
     for (QAbstractItemModel* m : std::initializer_list<QAbstractItemModel*>{

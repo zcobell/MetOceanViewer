@@ -6,6 +6,7 @@
 #include <QChar>
 #include <QString>
 #include <algorithm>
+#include <cassert>
 #include <expected>
 #include <optional>
 #include <ranges>
@@ -28,17 +29,16 @@ namespace {
   return *s.series;
 }
 
-[[nodiscard]] std::vector<view::AxisGroup> panes_of(
-    const std::vector<ChartSeries>& series, PaneLayout layout) {
-  switch (layout) {
-    case PaneLayout::overlay:
-      return view::axis_groups(core::to_vector(
-          series | std::views::transform([](const ChartSeries& s) {
-            return view::axis_key(shown(s).series().meta(), s.owner);
-          })));
-    case PaneLayout::stacked:
-      break;
-  }
+[[nodiscard]] std::vector<view::AxisGroup> overlay_panes(
+    const std::vector<ChartSeries>& series) {
+  return view::axis_groups(core::to_vector(
+      series | std::views::transform([](const ChartSeries& s) {
+        return view::axis_key(shown(s).series().meta(), s.owner);
+      })));
+}
+
+[[nodiscard]] std::vector<view::AxisGroup> stacked_panes(
+    const std::vector<ChartSeries>& series) {
   return view::member_panes(core::to_vector(
       series | std::views::transform([](const ChartSeries& s) {
         return view::MemberAxis{shown(s).series().meta(), s.owner};
@@ -66,13 +66,16 @@ QString letter_of(const ChartColor& color) {
 }
 
 std::expected<ChartContent, ZoneDoesNotCover> ChartContent::make(Fields f) {
+  assert(std::ranges::all_of(
+      f.series, [](const ChartSeries& s) { return s.series != nullptr; }));
   const std::optional<core::TimeRange> span =
       view::chart_span(f.requested, f.series | std::views::transform(shown));
   if (span and not holds(f.zone.covers(), *span)) {
     return std::unexpected{ZoneDoesNotCover{.span = *span}};
   }
   ChartContent content;
-  content.panes_ = panes_of(f.series, f.layout);
+  content.overlay_ = overlay_panes(f.series);
+  content.stacked_ = stacked_panes(f.series);
   content.series_ = std::move(f.series);
   content.zone_ = std::move(f.zone);
   content.span_ = span;

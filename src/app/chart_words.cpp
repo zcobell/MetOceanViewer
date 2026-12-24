@@ -130,7 +130,7 @@ struct WallClock {
       in.series.emplace_back(view::Hidden{});
     }
   }
-  for (const view::AxisGroup& pane : content.panes()) {
+  for (const view::AxisGroup& pane : content.panes(PaneLayout::overlay)) {
     in.panes.push_back(pane.series);
   }
   return in;

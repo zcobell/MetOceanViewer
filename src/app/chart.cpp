@@ -138,7 +138,7 @@ void Chart::setVisible(int index, bool visible) {
   }
   visible_[static_cast<std::size_t>(index)] = visible;
   const bool described = refresh_description();
-  Q_EMIT visibilityChanged(index);
+  Q_EMIT visibilityChanged();
   if (described) {
     Q_EMIT descriptionChanged();
   }

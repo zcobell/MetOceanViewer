@@ -40,6 +40,7 @@ namespace {
       view::Viewport::make(*content.span(), content.smallest_step());
   return {.content = std::move(content),
           .visible = std::move(visible),
+          .layout = app::PaneLayout::overlay,
           .viewport = viewport,
           .now = t0 + 96h,
           .size = QSizeF{1000.0 * scale, 700.0 * scale},
@@ -190,6 +191,23 @@ TEST_CASE("a picture scales with its resolution",
   CHECK(four.panes[0].plot.width() == Approx(4.0 * one.panes[0].plot.width()));
   REQUIRE(four.texts.size() == one.texts.size());
   CHECK(four.texts.back().at.x() == Approx(4.0 * one.texts.back().at.x()));
+}
+
+TEST_CASE("a picture's stacked panes are equally tall",
+          "[app][chart][chart_picture]") {
+  auto in =
+      inputs(content_of({chart_series(gauge_specs()[0], station("8729840")),
+                         chart_series(gauge_specs()[0], station("8735180")),
+                         chart_series(gauge_specs()[0], station("8770475"))}),
+             {true, true, true});
+  CHECK(app::chart_picture(in).panes.size() == 1);
+  in.layout = app::PaneLayout::stacked;
+  const auto picture = app::chart_picture(in);
+  REQUIRE(picture.panes.size() == 3);
+  CHECK(picture.panes[1].plot.height() ==
+        Approx(picture.panes[0].plot.height()));
+  CHECK(picture.panes[2].plot.height() ==
+        Approx(picture.panes[0].plot.height()));
 }
 
 TEST_CASE("a picture is total", "[app][chart][chart_picture]") {

@@ -11,12 +11,14 @@
 #include <QString>
 #include <QStringList>
 #include <QVariant>
+#include <algorithm>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -113,8 +115,7 @@ TEST_CASE("any number of inputs in one turn gives one frame",
   Rig rig;
   rig.turn();
   static_cast<void>(rig.panel().take_costs());
-  const SignalCount frames{rig.panel(), &app::ChartSurface::frameChanged};
-  const SignalCount lines{rig.panel(), &app::ChartSurface::linesChanged};
+  const SignalCount frames{rig.panel(), &app::ChartSurface::drawingChanged};
   const SignalCount cursors{rig.panel(), &app::ChartSurface::cursorChanged};
 
   rig.chart.set_content(content_from(gauge_specs()), app::Reset{});
@@ -130,7 +131,6 @@ TEST_CASE("any number of inputs in one turn gives one frame",
 
   rig.turn();
   CHECK(frames.count == 1);
-  CHECK(lines.count == 1);
   CHECK(cursors.count == 1);
   const app::SurfaceCosts costs = rig.panel().take_costs();
   CHECK(costs.drawings == 1);
@@ -150,7 +150,7 @@ TEST_CASE("the application's timers compute one frame a turn too",
   chart.panel()->setGeometry(panel_geometry());
   chart.panel()->setActive(true);
   chart.set_content(content_from(gauge_specs()), app::Reset{});
-  const SignalCount frames{*chart.panel(), &app::ChartSurface::frameChanged};
+  const SignalCount frames{*chart.panel(), &app::ChartSurface::drawingChanged};
   for (int i = 0; i < 50; ++i) {
     chart.zoomAt(0.5, 0.99);
     chart.panel()->setHover(0.5);
@@ -165,8 +165,7 @@ TEST_CASE("a hover reads the crosshair and never refills a line",
           "[app][chart][chart_surface]") {
   Rig rig;
   rig.show(content_from(gauge_specs()));
-  const SignalCount frames{rig.panel(), &app::ChartSurface::frameChanged};
-  const SignalCount lines{rig.panel(), &app::ChartSurface::linesChanged};
+  const SignalCount frames{rig.panel(), &app::ChartSurface::drawingChanged};
   const SignalCount cursors{rig.panel(), &app::ChartSurface::cursorChanged};
   for (int i = 1; i <= 10; ++i) {
     rig.panel().setHover(0.05 * i);
@@ -174,7 +173,6 @@ TEST_CASE("a hover reads the crosshair and never refills a line",
   }
   CHECK(cursors.count == 10);
   CHECK(frames.count == 0);
-  CHECK(lines.count == 0);
   const app::SurfaceCosts costs = rig.panel().take_costs();
   CHECK(costs.drawings == 0);
   CHECK(costs.readouts == 10);
@@ -293,6 +291,55 @@ TEST_CASE("a slot never sees half a frame", "[app][chart][chart_surface]") {
   }
 }
 
+TEST_CASE("a view made inside the panes' signals follows every model",
+          "[app][chart][chart_surface]") {
+  // As QML makes a pane's delegate: inside rowsInserted, with views of the
+  // time ticks, the readout and the pane's own value ticks in it.
+  Rig rig;
+  rig.show(content_from(gauge_specs()));
+  std::vector<std::unique_ptr<ModelMirror>> views;
+  QObject::connect(
+      rig.panel().panes(), &QAbstractItemModel::rowsInserted, &rig.panel(),
+      [&](const QModelIndex&, int first, int last) {
+        views.push_back(std::make_unique<ModelMirror>(*rig.panel().ticks()));
+        views.push_back(std::make_unique<ModelMirror>(*rig.panel().readout()));
+        for (int pane = first; pane <= last; ++pane) {
+          views.push_back(std::make_unique<ModelMirror>(rig.value_ticks(pane)));
+        }
+      });
+  const auto all_match = [&views] {
+    return std::ranges::all_of(views, &ModelMirror::matches);
+  };
+  const auto made = [&views] { return std::exchange(views, {}).size(); };
+
+  SECTION("another station: the chart was empty in between") {
+    rig.show({});
+    CHECK(views.empty());
+    rig.show(content_from(gauge_specs()));
+    CHECK(all_match());
+    CHECK(made() == 3);
+  }
+  SECTION("a pane comes while the ticks thin out") {
+    rig.chart.setVisible(2, true);
+    auto narrow = panel_geometry();
+    narrow.width_px = 150.0;
+    rig.panel().setGeometry(narrow);
+    rig.turn();
+    CHECK(all_match());
+    CHECK(made() == 3);
+  }
+  SECTION("content with more series and more panes") {
+    auto specs = gauge_specs();
+    specs.push_back({.role = view::SeriesRole::other,
+                     .quantity = core::Quantity::air_temperature,
+                     .unit = core::TemperatureUnit::celsius});
+    rig.chart.zoomAt(0.5, 0.3);
+    rig.show(content_from(specs), app::Keep{});
+    CHECK(all_match());
+    CHECK(made() == 3);
+  }
+}
+
 TEST_CASE("lines, ticks and crosshair of a frame share its window",
           "[app][chart][chart_surface]") {
   Rig rig;
@@ -336,8 +383,8 @@ TEST_CASE("an input from a slot goes into the turn after",
                      geometry.pane_heights_px = {100.0, 60.0};
                      rig.panel().setGeometry(geometry);
                    });
-  QObject::connect(&rig.panel(), &app::ChartSurface::frameChanged, &rig.panel(),
-                   [&] {
+  QObject::connect(&rig.panel(), &app::ChartSurface::drawingChanged,
+                   &rig.panel(), [&] {
                      deepest = std::max(deepest, ++publishing);
                      if (rig.chart.viewport()->at_full_span()) {
                        rig.chart.zoomAt(0.5, 0.5);
@@ -472,6 +519,42 @@ TEST_CASE("the panel shows three panes and names the rest",
 
   CHECK(rig.chart.expanded()->panes()->rowCount({}) == 4);
   CHECK(rig.chart.expanded()->omittedPanes().isEmpty());
+}
+
+TEST_CASE("each surface has its own layout of the panes",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  app::ChartSurface& expanded = *rig.chart.expanded();
+  auto geometry = panel_geometry();
+  geometry.overview_width_px = 400.0;
+  expanded.setGeometry(geometry);
+  expanded.setActive(true);
+  // Two stations' water levels and one's prediction.
+  rig.show(content_of({chart_series(gauge_specs()[0], station("8729840")),
+                       chart_series(gauge_specs()[0], station("8735180")),
+                       chart_series(gauge_specs()[1], station("8735180"))}));
+  static_cast<void>(expanded.take_costs());
+  CHECK_FALSE(expanded.stacked());
+  CHECK(expanded.panes()->rowCount({}) == 1);
+
+  const SignalCount stacked{expanded, &app::ChartSurface::stackedChanged};
+  ModelMirror mirror{*expanded.panes()};
+  expanded.setStacked(true);
+  expanded.setStacked(true);
+  rig.turn();
+  CHECK(stacked.count == 1);
+  CHECK(expanded.panes()->rowCount({}) == 2);
+  CHECK(mirror.matches());
+  CHECK(rig.panel().panes()->rowCount({}) == 1);
+  // The overview keeps every station, and is not computed again.
+  CHECK(expanded.overview_lines(0).size() == 1);
+  CHECK(expanded.overview_lines(1).size() == 1);
+  CHECK(expanded.take_costs().overviews == 0);
+
+  expanded.setStacked(false);
+  rig.turn();
+  CHECK(expanded.panes()->rowCount({}) == 1);
+  CHECK(mirror.matches());
 }
 
 TEST_CASE("panes come before the first geometry, lines after it",
@@ -797,10 +880,9 @@ TEST_CASE("the keyboard steps by days and months where the axis does",
     const double from = rig.panel().cursor().x;
     rig.panel().stepCursorByTick(1);
     rig.turn();
-    return std::pair{
-        rig.panel().drawing()->step.value(),
-        std::lround((rig.panel().cursor().x - from) / 440.0 *
-                    static_cast<double>(days - 1))};
+    return std::pair{rig.panel().drawing()->step.value(),
+                     std::lround((rig.panel().cursor().x - from) / 440.0 *
+                                 static_cast<double>(days - 1))};
   };
   const auto [by_days, moved_days] = days_a_tick(41);
   REQUIRE(std::holds_alternative<view::DayStep>(by_days));
@@ -904,10 +986,19 @@ TEST_CASE("the line at now moves with the minutes, inside the window only",
   rig.show(content_from(gauge_specs(), range(t0, t0 + 96h)));
   CHECK(rig.panel().now().shown);
   CHECK(rig.panel().now().x == Approx(55.0));
-  const SignalCount lines{rig.panel(), &app::ChartSurface::linesChanged};
+  const SignalCount drawings{rig.panel(), &app::ChartSurface::drawingChanged};
+  const SignalCount cursors{rig.panel(), &app::ChartSurface::cursorChanged};
+  const SignalCount nows{rig.panel(), &app::ChartSurface::nowChanged};
+  rig.panel().stepCursor(1);
+  rig.turn();
+  CHECK(cursors.count == 1);
+  CHECK(nows.count == 0);
   rig.time.advance(24h);
   CHECK(rig.panel().now().x == Approx(165.0));
-  CHECK(lines.count == 0);  // level 2
+  CHECK(drawings.count == 0);  // level 2
+  CHECK(nows.count > 0);
+  // The crosshair is where it was: nothing to announce again.
+  CHECK(cursors.count == 1);
   CHECK(rig.panel().take_costs().drawings == 0);
 
   // Zoomed away from it.

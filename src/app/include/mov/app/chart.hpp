@@ -143,8 +143,9 @@ class Chart : public QObject {
  Q_SIGNALS:
   /// Another content, and with it the visibility and the window.
   void contentChanged();
-  /// Series `index` was shown or hidden.
-  void visibilityChanged(int index);
+  /// A series was shown or hidden. Which one is not said: a slot before may
+  /// have set other content, where its index would be another series or none.
+  void visibilityChanged();
   /// Another window over the same content.
   void viewportChanged();
   void descriptionChanged();

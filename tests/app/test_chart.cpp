@@ -156,15 +156,13 @@ TEST_CASE("visibility has one owner", "[app][chart]") {
   ManualTime time{after_the_data};
   app::Chart chart{time, time};
   chart.set_content(content_from(gauge_specs()), app::Reset{});
-  std::vector<int> changed;
-  QObject::connect(&chart, &app::Chart::visibilityChanged, &chart,
-                   [&](int index) { changed.push_back(index); });
+  const SignalCount changed{chart, &app::Chart::visibilityChanged};
   chart.setVisible(2, true);
   CHECK(chart.visibility() == Flags{true, true, true});
   chart.setVisible(2, true);  // no change, no signal
   chart.setVisible(-1, true);
   chart.setVisible(3, true);
-  CHECK(changed == std::vector{2});
+  CHECK(changed.count == 1);
 }
 
 TEST_CASE("zoom, pan and reset stay inside the span", "[app][chart]") {
@@ -276,6 +274,22 @@ TEST_CASE("nowChanged comes once a minute until the span ends",
   chart.set_content(app::ChartContent{}, app::Reset{});
   time.advance(1h);
   CHECK(ticked.count == 56);
+}
+
+TEST_CASE("a slot after one that sets other content sees that content",
+          "[app][chart]") {
+  ManualTime time{after_the_data};
+  app::Chart chart{time, time};
+  chart.set_content(content_from(gauge_specs()), app::Reset{});
+  QObject::connect(&chart, &app::Chart::visibilityChanged, &chart, [&] {
+    chart.set_content(content_from({gauge_specs()[0]}), app::Reset{});
+  });
+  // A list of the series, as Details' chips: it reads every flag there is.
+  Flags listed;
+  QObject::connect(&chart, &app::Chart::visibilityChanged, &chart,
+                   [&] { listed = chart.visibility(); });
+  chart.setVisible(2, true);
+  CHECK(listed == Flags{true});
 }
 
 TEST_CASE("a slot sees a whole chart and may change it", "[app][chart]") {

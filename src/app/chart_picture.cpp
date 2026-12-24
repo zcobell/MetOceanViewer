@@ -143,7 +143,8 @@ class Layout {
     return (line_height(PictureFont::label) / 2.0) + px(gap);
   }
 
-  /// The first of several plots is twice as tall as each other one.
+  /// Stacked plots are equal; else the first of several is twice as tall as
+  /// each other one.
   [[nodiscard]] QList<double> plot_heights(std::size_t count) const {
     if (count == 0) {
       return {};
@@ -152,15 +153,18 @@ class Layout {
     const double axis = line_height(PictureFont::label) + px(page_margin);
     const double room =
         in_.size.height() - y_ - axis - (n * (above_plot() + below_plot()));
-    const double part = room / (count == 1 ? 1.0 : n + 1.0);
+    const double first =
+        count == 1 or in_.layout == PaneLayout::stacked ? 1.0 : 2.0;
+    const double part = room / (first + n - 1.0);
     QList<double> heights(static_cast<qsizetype>(count), part);
-    heights.front() = count == 1 ? part : 2.0 * part;
+    heights.front() = first * part;
     return heights;
   }
 
   [[nodiscard]] Drawing draw(const SurfaceGeometry& geometry) const {
     return make_drawing({.content = in_.content,
                          .visible = in_.visible,
+                         .layout = in_.layout,
                          .viewport = in_.viewport,
                          .geometry = geometry,
                          .now = in_.now,
@@ -183,7 +187,7 @@ class Layout {
 
   void panes() {
     const std::size_t count =
-        view::shown_groups(in_.content.panes(), in_.visible).size();
+        view::shown_groups(in_.content.panes(in_.layout), in_.visible).size();
     const double label_height = line_height(PictureFont::label);
     // Free of lines at the first pane's top, whether zoomed or not: "Now".
     const double now_room =
