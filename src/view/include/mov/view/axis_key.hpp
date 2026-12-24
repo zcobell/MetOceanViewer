@@ -68,6 +68,16 @@ using AxisUnit = std::variant<core::Unit, UnsetUnit>;
 /// never STND, and a quantity that cannot carry a datum has NoDatum.
 class AxisKey {
  public:
+  // Copied out of line (axis_key.cpp): inlined into the copy of a vector of
+  // panes, GCC 14 loses track of which alternative of the nested variants is
+  // alive when a string's copy throws, and reports a read of the one that is
+  // not (-Wmaybe-uninitialized, a false alarm, at -O3).
+  AxisKey(const AxisKey& other);
+  AxisKey& operator=(const AxisKey& other);
+  AxisKey(AxisKey&&) noexcept = default;
+  AxisKey& operator=(AxisKey&&) noexcept = default;
+  ~AxisKey() = default;
+
   [[nodiscard]] const core::QuantityId& quantity() const& noexcept {
     return f_.quantity;
   }

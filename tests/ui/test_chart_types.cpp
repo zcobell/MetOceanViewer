@@ -19,6 +19,7 @@
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/meta.hpp"
@@ -29,6 +30,7 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
@@ -100,24 +102,23 @@ TEST_CASE("QML reads a chart through its registered types",
   chart.panel()->setHover(0.5);
   time.advance(0ms);
 
-  const auto& drawing = chart.panel()->drawing();
-  REQUIRE(drawing.has_value());
-  CHECK(drawing->width_px == 440.0);
-  CHECK(drawing->panes.front().height_px == 140.0);  // the JavaScript array
+  const app::Drawing drawing = mov::test::must(chart.panel()->drawing());
+  CHECK(drawing.width_px == 440.0);
+  CHECK(drawing.panes.front().height_px == 140.0);  // the JavaScript array
 
   REQUIRE(QMetaObject::invokeMethod(&probe, "readFrame"));
   CHECK(probe.property("markerCount").toInt() == 0);
   CHECK(probe.property("paneText") ==
         QStringLiteral("Water level|m above MLLW|"));
   CHECK(probe.property("valueLabels").toInt() ==
-        static_cast<int>(drawing->panes.front().ticks.size()));
+        static_cast<int>(drawing.panes.front().ticks.size()));
   CHECK(probe.property("drawnSeries").toInt() == 0);
   // The pane's delegate was made while the frame was published: its nested
   // views have each row once.
   CHECK(probe.property("nestedTicks").toInt() ==
-        static_cast<int>(drawing->ticks.size()));
+        static_cast<int>(drawing.ticks.size()));
   CHECK(probe.property("nestedValues").toInt() ==
-        static_cast<int>(drawing->panes.front().ticks.size()));
+        static_cast<int>(drawing.panes.front().ticks.size()));
   CHECK(probe.property("nestedReadout").toInt() == 1);
   CHECK(probe.property("timeLabels")
             .toString()
@@ -125,6 +126,8 @@ TEST_CASE("QML reads a chart through its registered types",
   CHECK(probe.property("readoutText") ==
         QStringLiteral("Observed|1.2 m|true|true"));
   CHECK(probe.property("timeText") == QStringLiteral("Dec 19, 12:00 UTC"));
+  CHECK(probe.property("sampleText") ==
+        QStringLiteral("00:00|Jan 28|Jan 2000"));
   CHECK(probe.property("nowShown").toBool());
   CHECK(probe.property("atFullSpan").toBool());
   CHECK(probe.property("zoneText") == QStringLiteral("UTC"));

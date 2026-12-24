@@ -80,9 +80,10 @@ struct PaneDrawing {
   QString title;
   /// "m above MLLW", "m", or empty.
   QString unit;
-  /// "No observations yet" when the pane has no value in a window that
-  /// reaches past now, and nothing it could have observed by now, not even a
-  /// Missing sample; else empty.
+  /// What a pane with nothing drawn in the window says; else empty. "No
+  /// observations yet" when the window reaches past now and nothing could have
+  /// been observed by now, not even a Missing sample; else "No values in this
+  /// range", or while zoomed "No values here".
   QString empty_text;
 
   /// Where `value` stands, in pixels from the pane's top: the one formula for
@@ -146,8 +147,9 @@ struct DrawingSize {
   double device_pixel_ratio;
   /// Top to bottom. A pane past its end has no height.
   QList<double> pane_heights_px;
-  /// The least distance between two time ticks, and between two value ticks.
-  double min_tick_spacing_px;
+  /// The least distance between two time labels of each kind, and between two
+  /// value ticks.
+  view::TimeLabelSpacing time_labels;
   double min_value_spacing_px;
   /// Kept free of lines at the top of the first pane, for what stands there
   /// (K23).

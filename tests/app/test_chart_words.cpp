@@ -7,8 +7,10 @@
 #include <QLocale>
 #include <QString>
 #include <QStringList>
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -55,7 +57,10 @@ const core::Time fall_back{
                                 const view::ZoneOffsets& zone, double room) {
   QStringList out;
   const auto made = view::time_ticks(
-      window, {.extent_px = room, .min_spacing_px = 60.0}, zone);
+      window,
+      {.extent_px = room,
+       .spacing = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0}},
+      zone);
   for (const view::TimeTick& tick : made.ticks()) {
     out << words::tick(english(), tick, zone);
   }
@@ -125,26 +130,51 @@ TEST_CASE("a repeated hour says which it is", "[app][chart][chart_words]") {
         QStringLiteral("Nov 1, 2026, 01:30 CST"));
 }
 
-TEST_CASE("the widest tick is as wide as any", "[app][chart][chart_words]") {
+TEST_CASE("the widest ticks, by kind", "[app][chart][chart_words]") {
+  const auto samples =
+      words::widest_ticks(english(), range(t0, t0 + 24h * 100), cst());
+  CHECK(samples.times == QStringList{QStringLiteral("00:00")});
+  REQUIRE(samples.days.size() == 12);
+  CHECK(samples.days.front() == QStringLiteral("Jan 28"));
+  REQUIRE(samples.months.size() == 12);
+  CHECK(samples.months.back() == QStringLiteral("Dec 2000"));
+  // Without a span, an empty chart's, the same.
+  CHECK(words::widest_ticks(english(), std::nullopt, cst()) == samples);
+  // French months differ in length: "févr. 2027" and "mars 2027".
+  CHECK(words::widest_ticks(QLocale{QLocale::French}, std::nullopt, cst())
+            .months.contains(QStringLiteral("févr. 2000")));
+}
+
+TEST_CASE("a repeated hour is a time label's widest, while the span holds it",
+          "[app][chart][chart_words]") {
   const auto longest = [](const QStringList& texts) {
     return std::ranges::max(texts, {}, &QString::size).size();
   };
-  for (const auto& [before, after] :
-       {std::pair{"CDT", "CST"}, std::pair{"XST", "XST"}}) {
-    const auto zone = clocks_back(before, after);
-    const auto window = range(fall_back - 3h, fall_back + 2h);
-    CHECK(longest(words::widest_ticks(english(), window, zone)) >=
-          longest(ticks(window, zone, 400.0)));
-    // The change just outside the window: its hour is repeated all the same.
-    const auto after_it = range(fall_back, fall_back + 6h);
-    CHECK(longest(words::widest_ticks(english(), after_it, zone)) >=
-          longest(ticks(after_it, zone, 400.0)));
+  const auto plain = QStringList{QStringLiteral("00:00")};
+  const auto times = [](core::TimeRange span, const view::ZoneOffsets& zone) {
+    return words::widest_ticks(english(), span, zone).times;
+  };
+  const auto by_name = clocks_back("CDT", "CST");
+  const auto around = range(fall_back - 3h, fall_back + 2h);
+  CHECK(times(around, by_name) ==
+        QStringList{QStringLiteral("01:59 CDT"), QStringLiteral("01:00 CST")});
+  CHECK(times(around, clocks_back("XST", "XST")) ==
+        QStringList{QStringLiteral("01:59 UTC−05:00"),
+                    QStringLiteral("01:00 UTC−06:00")});
+  // Its second half alone, and its first instant at the span's very end.
+  for (const auto& span : {range(fall_back + 59min, fall_back + 6h),
+                           range(fall_back - 9h, fall_back - 1h)}) {
+    CHECK(times(span, by_name).size() == 2);
+    CHECK(longest(times(span, by_name)) >= longest(ticks(span, by_name, 400)));
   }
-  // French months differ in length: "févr. 2027" and "mars 2027".
-  const auto french = words::widest_ticks(QLocale{QLocale::French},
-                                          range(t0, t0 + 24h * 100), cst());
-  CHECK(french.size() == 12);
-  CHECK(french.contains(QStringLiteral("févr. 2000")));
+  // Just outside it on either side, and clocks set forward.
+  CHECK(times(range(fall_back + 1h, fall_back + 6h), by_name) == plain);
+  CHECK(times(range(fall_back - 9h, fall_back - 61min), by_name) == plain);
+  const auto forward = view::ZoneOffsets::make(
+      range(t0 - 240h, t0 + 240h), {.offset = -6h, .abbreviation = "CST"},
+      {{.at = t0, .clock = {.offset = -5h, .abbreviation = "CDT"}}});
+  REQUIRE(forward.has_value());
+  CHECK(times(range(t0 - 9h, t0 + 9h), *forward) == plain);
 }
 
 TEST_CASE("a value read from the line says when it was",

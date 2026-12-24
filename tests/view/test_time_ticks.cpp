@@ -23,7 +23,6 @@
 
 #include "mov/core/time.hpp"
 #include "mov/core/to_vector.hpp"
-#include "mov/view/tick_space.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/zone_offsets.hpp"
 #include "time_ticks_support.hpp"
@@ -43,23 +42,32 @@ using mov::test::view::utc;
 using view::ClockStep;
 using view::DayStep;
 using view::MonthStep;
-using view::TickSpace;
+using view::TimeAxisSpace;
 using view::TimeStep;
 using view::TimeTick;
 using view::TimeTicks;
 using view::ZoneOffsets;
 using Labels = std::vector<std::string>;
 
+// Labels of every kind as wide as each other.
+TimeAxisSpace pixels(double extent, double spacing) {
+  return {
+      .extent_px = extent,
+      .spacing = {.time_px = spacing, .day_px = spacing, .month_px = spacing}};
+}
+
 // Room for exactly `n` intervals: ticks at least 1/n of the window apart.
-TickSpace room_for(int n) {
-  return TickSpace{.extent_px = 100.0 * n, .min_spacing_px = 100.0};
+TimeAxisSpace room_for(int n) { return pixels(100.0 * n, 100.0); }
+
+// Details' plot in the approved drawings, 441 px wide. The spacings are about
+// those of "00:00", "Dec 22" and "Dec 2026" in its font, with a gap of 8.
+constexpr view::TimeLabelSpacing plain_labels{
+    .time_px = 41.0, .day_px = 46.0, .month_px = 64.0};
+TimeAxisSpace panel(view::TimeLabelSpacing spacing = plain_labels) {
+  return {.extent_px = 441.0, .spacing = spacing};
 }
 
-TickSpace pixels(double extent, double spacing) {
-  return TickSpace{.extent_px = extent, .min_spacing_px = spacing};
-}
-
-TimeTicks checked_ticks(core::TimeRange window, TickSpace space,
+TimeTicks checked_ticks(core::TimeRange window, const TimeAxisSpace& space,
                         const ZoneOffsets& zone) {
   TimeTicks ticks = view::time_ticks(window, space, zone);
   CHECK(mov::test::view::ticks_violation(window, space, zone, answer_of(ticks))
@@ -151,6 +159,87 @@ TEST_CASE("the step is the smallest that keeps the spacing",
   }
   CHECK(step_for(ladder.back().first + 1ms) ==
         TimeStep{MonthStep{10'000 * 12}});
+}
+
+TEST_CASE("the panel's time axis is as drawn", "[view][time_ticks]") {
+  // Chicago in December: midnight is 06:00 UTC.
+  const ZoneOffsets zone =
+      table(range(utc(2024, 1, 1), utc(2029, 1, 1)), clock(-6h, "CST"), {});
+  const auto axis = [&zone](core::Time begin, std::chrono::hours width) {
+    const TimeTicks ticks =
+        checked_ticks(range(begin, begin + width), panel(), zone);
+    return std::pair{ticks.step(), labels_of(ticks, zone)};
+  };
+  SECTION("three days: every twelve hours") {
+    const auto [step, seen] = axis(utc(2026, 12, 19, 15), 72h);
+    CHECK(step == TimeStep{ClockStep{12h}});
+    CHECK(seen ==
+          Labels{"12:00", "Dec 20", "12:00", "Dec 21", "12:00", "Dec 22"});
+  }
+  SECTION("zoomed to twenty hours: every three") {
+    const auto [step, seen] = axis(utc(2026, 12, 21, 12), 20h);
+    CHECK(step == TimeStep{ClockStep{3h}});
+    CHECK(seen == Labels{"06:00", "09:00", "12:00", "15:00", "18:00", "21:00",
+                         "Dec 22"});
+  }
+  SECTION("seven days: every day") {
+    const auto [step, seen] = axis(utc(2026, 12, 15, 15), 7 * 24h);
+    CHECK(step == TimeStep{DayStep{1}});
+    CHECK(seen == Labels{"Dec 16", "Dec 17", "Dec 18", "Dec 19", "Dec 20",
+                         "Dec 21", "Dec 22"});
+  }
+  SECTION("thirty days: every week") {
+    const auto [step, seen] = axis(utc(2026, 11, 22, 15), 30 * 24h);
+    CHECK(step == TimeStep{DayStep{7}});
+    CHECK(seen == Labels{"Nov 26", "Dec 3", "Dec 10", "Dec 17"});
+  }
+  SECTION("two years: every half year") {
+    const auto [step, seen] = axis(utc(2024, 12, 22, 15), 730 * 24h);
+    CHECK(step == TimeStep{MonthStep{6}});
+    CHECK(seen == Labels{"Jan 2025", "Jul 2025", "Jan 2026", "Jul 2026"});
+  }
+}
+
+TEST_CASE("a step needs room for its own labels alone", "[view][time_ticks]") {
+  const auto step_in = [](std::chrono::hours width,
+                          view::TimeLabelSpacing spacing) {
+    const core::Time begin = utc(2026, 12, 19, 15);
+    return checked_ticks(range(begin, begin + width), panel(spacing),
+                         ZoneOffsets::utc())
+        .step();
+  };
+  constexpr double wide = 113.0;
+  // A repeated hour told by its name fits 12 h; by its offset it needs a day.
+  CHECK(step_in(72h, {.time_px = 70.0, .day_px = 46.0, .month_px = 64.0}) ==
+        TimeStep{ClockStep{12h}});
+  CHECK(step_in(72h, {.time_px = wide, .day_px = 46.0, .month_px = 64.0}) ==
+        TimeStep{DayStep{1}});
+  // Midnight carries the day, so the clock's steps need its room too.
+  CHECK(step_in(72h, {.time_px = 41.0, .day_px = wide, .month_px = 64.0}) ==
+        TimeStep{DayStep{1}});
+  // Days do not care for times and months, nor months for the others.
+  CHECK(step_in(7 * 24h, {.time_px = wide, .day_px = 46.0, .month_px = wide}) ==
+        TimeStep{DayStep{1}});
+  CHECK(step_in(730 * 24h, {.time_px = wide, .day_px = wide, .month_px = 54}) ==
+        TimeStep{MonthStep{3}});
+}
+
+TEST_CASE("a day's label wider than a month's step", "[view][time_ticks]") {
+  // Thirty days with room for a day's label every 29.3: twice fourteen days is
+  // too short, and three times longer than the month whose label fits.
+  const auto ticks_from = [](core::Time begin) {
+    return checked_ticks(
+        range(begin, begin + (30 * 24h)),
+        panel({.time_px = 41.0, .day_px = 430.0, .month_px = 64.0}),
+        ZoneOffsets::utc());
+  };
+  const TimeTicks with_a_first = ticks_from(utc(2026, 11, 20));
+  CHECK(with_a_first.step() == TimeStep{MonthStep{1}});
+  CHECK(labels_of(with_a_first, ZoneOffsets::utc()) == Labels{"Dec 2026"});
+  // No month starts here: the days are spaced for their own label.
+  const TimeTicks without = ticks_from(utc(2026, 12, 1, 1));
+  CHECK(without.step() == TimeStep{DayStep{14}});
+  CHECK(without.ticks().size() == 1);
 }
 
 TEST_CASE("each step's labels name its unit", "[view][time_ticks]") {
@@ -387,17 +476,26 @@ TEST_CASE("an axis with no room has no ticks and no step",
   constexpr double infinity = std::numeric_limits<double>::infinity();
   constexpr double nan = std::numeric_limits<double>::quiet_NaN();
   const auto window = range(utc(2024, 1, 1), utc(2024, 1, 2));
-  const auto ticks_in = [&window](TickSpace space) {
+  const auto ticks_in = [&window](const TimeAxisSpace& space) {
     return checked_ticks(window, space, ZoneOffsets::utc());
   };
   CHECK_FALSE(ticks_in(pixels(1200.0, 50.0)).ticks().empty());
   CHECK_FALSE(ticks_in(pixels(50.0, 50.0)).ticks().empty());
-  for (const TickSpace space :
+  for (const TimeAxisSpace& space :
        {pixels(0.0, 50.0), pixels(1200.0, 0.0), pixels(-5.0, 50.0),
         pixels(40.0, 50.0), pixels(nan, 50.0), pixels(1200.0, nan),
         pixels(infinity, 50.0), pixels(1200.0, infinity)}) {
     CHECK(ticks_in(space).ticks().empty());
     CHECK_FALSE(ticks_in(space).step());
+  }
+  // One kind that is not measured, or too wide, is enough.
+  for (const double px : {0.0, nan, 442.0}) {
+    CHECK_FALSE(
+        ticks_in(panel({.time_px = px, .day_px = 46, .month_px = 64})).step());
+    CHECK_FALSE(
+        ticks_in(panel({.time_px = 41, .day_px = px, .month_px = 64})).step());
+    CHECK_FALSE(
+        ticks_in(panel({.time_px = 41, .day_px = 46, .month_px = px})).step());
   }
 }
 
@@ -537,6 +635,7 @@ TEST_CASE("ticks agree with a scan of the calendar", "[view][time_ticks]") {
   std::uniform_int_distribution<std::size_t> name{0, 2};
   std::uniform_int_distribution<int> start_minutes{0, 200 * 24 * 60};
   std::uniform_real_distribution<double> log_minutes{0.0, 6.0};
+  std::uniform_real_distribution<double> label_px{20.0, 400.0};
   // Shared by several settings, and empty.
   constexpr std::array names{"", "X", "Y"};
   for (int round = 0; round < 400; ++round) {
@@ -556,7 +655,14 @@ TEST_CASE("ticks agree with a scan of the calendar", "[view][time_ticks]") {
     const auto width = std::chrono::minutes{
         static_cast<int>(std::pow(10.0, log_minutes(random)))};
     CAPTURE(round, begin.time_since_epoch().count(), width.count());
-    static_cast<void>(checked_ticks(range(begin, begin + width),
-                                    room_for(intervals(random)), zone));
+    const auto window = range(begin, begin + width);
+    const double extent = 100.0 * intervals(random);
+    static_cast<void>(checked_ticks(window, pixels(extent, 100.0), zone));
+    static_cast<void>(checked_ticks(window,
+                                    {.extent_px = extent,
+                                     .spacing = {.time_px = label_px(random),
+                                                 .day_px = label_px(random),
+                                                 .month_px = label_px(random)}},
+                                    zone));
   }
 }

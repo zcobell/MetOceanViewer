@@ -255,21 +255,71 @@ Duration least_gap(core::TimeRange window, TickSpace space,
                                 static_cast<std::int64_t>(intervals) + 1))};
 }
 
-// The step for ticks at least `gap` apart in a window of `width`, by their
-// lengths alone, so that a pan keeps it.
-TimeStep step_for(Duration gap, Duration width) {
-  const auto fits = std::ranges::find_if(
-      ladder, [gap](const Rung& rung) { return rung.shortest >= gap; });
+// The least time between two ticks of a step, by what its ticks are called.
+struct Gaps {
+  Duration clock;
+  Duration day;
+  Duration month;
+
+  [[nodiscard]] Duration of(TimeStep step) const {
+    return std::visit(core::Overloaded{
+                          [this](ClockStep) { return clock; },
+                          [this](DayStep) { return day; },
+                          [this](MonthStep) { return month; },
+                      },
+                      step);
+  }
+};
+
+// nullopt when the axis has no room for a label of some kind, or one is not
+// measured.
+std::optional<Gaps> gaps_of(core::TimeRange window,
+                            const TimeAxisSpace& space) noexcept {
+  const auto gap = [&](double spacing_px) -> std::optional<Duration> {
+    const TickSpace own{.extent_px = space.extent_px,
+                        .min_spacing_px = spacing_px};
+    const std::size_t intervals = tick_intervals(own);
+    return intervals == 0 ? std::nullopt
+                          : std::optional{least_gap(window, own, intervals)};
+  };
+  const auto time = gap(space.spacing.time_px);
+  const auto day = gap(space.spacing.day_px);
+  const auto month = gap(space.spacing.month_px);
+  if (not time or not day or not month) {
+    return std::nullopt;
+  }
+  // A step of the clock names the days too.
+  return Gaps{.clock = std::max(*time, *day), .day = *day, .month = *month};
+}
+
+struct ChosenStep {
+  TimeStep step;
+  // The ladder's steps before it.
+  std::span<const Rung> shorter;
+};
+
+// The step whose labels fit in a window of `width`, by lengths alone, so that
+// a pan keeps it.
+ChosenStep step_for(const Gaps& gaps, Duration width) {
+  const auto fits = std::ranges::find_if(ladder, [&gaps](const Rung& rung) {
+    return rung.shortest >= gaps.of(rung.step);
+  });
+  const std::span<const Rung> shorter{ladder.begin(), fits};
   if (fits == ladder.end()) {
-    return ladder.back().step;
+    return {.step = ladder.back().step, .shorter = shorter};
   }
   if (fits == ladder.begin() or fits->longest <= width) {
-    return fits->step;
+    return {.step = fits->step, .shorter = shorter};
   }
   // It could miss the window. The multiple is under two gaps long, so with
-  // room for two labels it hardly can.
-  const Rung& below = *std::prev(fits);
-  return multiple_of(below.step, count_in(gap, below));
+  // room for two labels it hardly can. A day's label may need more room than a
+  // month has days, and then the multiple would be the longer of the two.
+  const Rung& below = shorter.back();
+  const int multiple = count_in(gaps.of(below.step), below);
+  return {.step = multiple <= count_in(fits->shortest, below)
+                      ? multiple_of(below.step, multiple)
+                      : fits->step,
+          .shorter = shorter};
 }
 
 // A part of the window with one offset: clocks run from `from` to `to`.
@@ -367,26 +417,25 @@ struct SteppedLabels {
   std::vector<PlacedLabel> placed;
 };
 
-// The ticks of `step`, or of the longest rung under `gap` that has any;
+// The ticks of the chosen step, or of the longest shorter one that has any;
 // nullopt when none has.
-std::optional<SteppedLabels> labels_from(TimeStep step,
+std::optional<SteppedLabels> labels_from(const ChosenStep& chosen,
                                          std::span<const Stretch> stretches,
-                                         Duration gap,
+                                         const Gaps& gaps,
                                          const ZoneOffsets& zone) {
   const auto labels = [&](TimeStep s) -> std::optional<SteppedLabels> {
-    std::vector<PlacedLabel> placed = spaced_ticks(stretches, s, gap, zone);
+    std::vector<PlacedLabel> placed =
+        spaced_ticks(stretches, s, gaps.of(s), zone);
     return placed.empty() ? std::nullopt
                           : std::optional{SteppedLabels{
                                 .step = s, .placed = std::move(placed)}};
   };
-  if (auto wanted = labels(step)) {
+  if (auto wanted = labels(chosen.step)) {
     return wanted;
   }
-  for (const Rung& rung : ladder | std::views::reverse) {
-    if (rung.shortest < gap) {
-      if (auto smaller = labels(rung.step)) {
-        return smaller;
-      }
+  for (const Rung& rung : chosen.shorter | std::views::reverse) {
+    if (auto smaller = labels(rung.step)) {
+      return smaller;
     }
   }
   return std::nullopt;
@@ -403,17 +452,17 @@ std::optional<std::chrono::seconds> offset_of(PlacedLabel tick,
 
 }  // namespace
 
-TimeTicks time_ticks(core::TimeRange window, TickSpace space,
+TimeTicks time_ticks(core::TimeRange window, const TimeAxisSpace& space,
                      const ZoneOffsets& zone) {
-  const std::size_t intervals = tick_intervals(space);
+  const auto gaps = gaps_of(window, space);
   const auto part = calendar_part(window);
-  if (intervals == 0 or not part) {
+  if (not gaps or not part) {
     return TimeTicks{};
   }
-  const Duration gap = least_gap(window, space, intervals);
-  const TimeStep step =
-      step_for(gap, step_between(window.begin(), window.end()));
-  const auto labels = labels_from(step, stretches_of(*part, zone), gap, zone);
+  const ChosenStep chosen =
+      step_for(*gaps, step_between(window.begin(), window.end()));
+  const auto labels =
+      labels_from(chosen, stretches_of(*part, zone), *gaps, zone);
   if (not labels) {
     return TimeTicks{};
   }

@@ -83,6 +83,9 @@ std::vector<AxisGroup> groups_of(std::span<const std::size_t> of,
 
 }  // namespace
 
+AxisKey::AxisKey(const AxisKey& other) = default;
+AxisKey& AxisKey::operator=(const AxisKey& other) = default;
+
 AxisKey axis_key(const core::SeriesMeta& meta, const StationRef& owner) {
   return AxisKey{{.quantity = core::axis_quantity(meta.quantity()),
                   .unit = axis_unit(meta, owner),

@@ -35,6 +35,7 @@
 #include "mov/core/time.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/viewport.hpp"
+#include "mov/view/zone_offsets.hpp"
 
 namespace mov::app {
 namespace {
@@ -67,7 +68,8 @@ using core::Time;
 /// such a pixel ratio as 1.
 [[nodiscard]] SurfaceGeometry sanitized(SurfaceGeometry geometry) {
   for (double* const px :
-       {&geometry.width_px, &geometry.min_tick_spacing_px,
+       {&geometry.width_px, &geometry.time_labels.time_px,
+        &geometry.time_labels.day_px, &geometry.time_labels.month_px,
         &geometry.min_value_spacing_px, &geometry.zoom_pill_px,
         &geometry.now_label_px, &geometry.overview_width_px}) {
     *px = length_or_zero(*px);
@@ -92,7 +94,7 @@ using core::Time;
       .width_px = geometry.width_px,
       .device_pixel_ratio = geometry.device_pixel_ratio,
       .pane_heights_px = geometry.pane_heights_px,
-      .min_tick_spacing_px = geometry.min_tick_spacing_px,
+      .time_labels = geometry.time_labels,
       .min_value_spacing_px = geometry.min_value_spacing_px,
       .free_top_px = viewport.at_full_span() ? now_px : geometry.zoom_pill_px};
 }
@@ -119,7 +121,9 @@ ChartSurface::ChartSurface(Chart& chart, TimerSource& timers,
                            std::optional<std::size_t> max_panes)
     : chart_{&chart},
       max_panes_{max_panes},
-      next_turn_{timers.make_timer([this] { run_turn(); })} {
+      next_turn_{timers.make_timer([this] { run_turn(); })},
+      tick_samples_{chart_words::widest_ticks(QLocale{}, std::nullopt,
+                                              view::ZoneOffsets::utc())} {
   connect(chart_, &Chart::contentChanged, this, [this] {
     panes_are_new_ = true;
     on_series_changed({.drawing = true, .overview = true});
@@ -277,9 +281,14 @@ PaneChoice ChartSurface::panes_drawn() const {
 ChartSurface::Next::Redrawn ChartSurface::redraw(Time now) {
   const ChartContent& content = chart_->content();
   const bool keep_ranges = drawing_ and not panes_are_new_;
+  const QLocale locale;
   Next::Redrawn out;
+  // Of the content, and too many texts to make for every frame of a pan.
+  out.tick_samples =
+      panes_are_new_
+          ? chart_words::widest_ticks(locale, content.span(), content.zone())
+          : tick_samples_;
   if (const auto& viewport = chart_->viewport()) {
-    const QLocale locale;
     out.drawing = make_drawing({.panes = panes_drawn(),
                                 .viewport = *viewport,
                                 .size = drawing_size(geometry_, *viewport, now),
@@ -344,6 +353,8 @@ void ChartSurface::publish(Next next) {
   const bool new_overview = next.overview.has_value();
   const bool cursor_moved = next.readout.cursor != readout_.cursor;
   const bool now_moved = next.readout.now != readout_.now;
+  const bool new_samples =
+      redrawn and next.redrawn->tick_samples != tick_samples_;
 
   // The whole old frame can be read until here...
   models_.stage(
@@ -354,6 +365,7 @@ void ChartSurface::publish(Next next) {
   if (redrawn) {
     drawing_ = std::move(next.redrawn->drawing);
     window_ = std::move(next.redrawn->window);
+    tick_samples_ = std::move(next.redrawn->tick_samples);
   }
   if (new_overview) {
     overview_ = *std::move(next.overview);
@@ -366,6 +378,9 @@ void ChartSurface::publish(Next next) {
   }
   if (new_overview) {
     Q_EMIT overviewChanged();
+  }
+  if (new_samples) {
+    Q_EMIT tickSamplesChanged();
   }
   if (cursor_moved) {
     Q_EMIT cursorChanged();

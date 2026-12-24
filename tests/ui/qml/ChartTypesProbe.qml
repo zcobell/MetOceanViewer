@@ -22,6 +22,8 @@ Item {
     readonly property string timeText: probe.cursor.timeText
     readonly property nowMark now: probe.surface.now
     readonly property bool nowShown: probe.now.shown
+    readonly property timeLabelSamples tickSamples: probe.surface.tickSamples
+    readonly property string sampleText: probe.tickSamples.times[0] + "|" + probe.tickSamples.days[0] + "|" + probe.tickSamples.months[0]
     readonly property overviewAxis overview: probe.surface.overview
     readonly property real overviewMax: probe.overview.maxValue
     readonly property list<string> omittedPanes: probe.surface.omittedPanes
@@ -43,7 +45,9 @@ Item {
             widthPx: plotWidth,
             devicePixelRatio: 2,
             paneHeightsPx: [plotHeight, 96],
-            minTickSpacingPx: 60,
+            timeLabelSpacingPx: 60,
+            dayLabelSpacingPx: 60,
+            monthLabelSpacingPx: 60,
             minValueSpacingPx: 28
         });
         probe.surface.stacked = false;
