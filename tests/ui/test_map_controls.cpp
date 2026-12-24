@@ -46,6 +46,8 @@ Item {
     property int zoomIns: 0
     property int zoomOuts: 0
     property alias canZoomIn: controls.canZoomIn
+    property alias controlsFit: controls.visible
+    property alias barHasPlace: bar.hasPlace
     width: 800
     height: 600
     MapControls {
@@ -55,15 +57,21 @@ Item {
         anchors.bottom: parent.bottom
         anchors.margins: Tokens.space4
         mapSettings: root.appState.mapSettings
+        focusFallback: map
         onResetRequested: root.resets += 1
         onZoomInRequested: root.zoomIns += 1
         onZoomOutRequested: root.zoomOuts += 1
     }
     ScaleBar {
+        id: bar
         objectName: "scaleBar"
         anchors.right: controls.left
         anchors.bottom: controls.bottom
         mapScale: root.appState.mapScale
+    }
+    Item {
+        id: map
+        objectName: "map"
     }
 }
 )";
@@ -219,4 +227,61 @@ TEST_CASE("The scale bar shows MapScale's distance and length",
   rig.root.state().displaySetting()->chooseUnits(1);
   CHECK(item_named(rig.harness, "scaleLabel")->property("text").toString() ==
         QStringLiteral("200 mi"));
+}
+
+// docs/chart-design.md §7.1: with no room beside the Details card the
+// column hides, whatever it was doing.
+TEST_CASE("The controls hide: the focus goes to the map, the menu closes",
+          "[ui][map_controls]") {
+  const ScratchDir dir;
+  ControlsRig rig{dir.path()};
+  QuickHarness& harness = rig.harness;
+  QObject& root = harness.root();
+
+  SECTION("with the focus on a button") {
+    QQuickItem* const zoom = item_named(harness, "zoomInButton");
+    zoom->forceActiveFocus(Qt::TabFocusReason);
+    REQUIRE(zoom->hasActiveFocus());
+    REQUIRE(root.setProperty("controlsFit", false));
+    CHECK(item_named(harness, "map")->hasActiveFocus());
+    // Shown again, they do not take it back.
+    REQUIRE(root.setProperty("controlsFit", true));
+    CHECK(item_named(harness, "map")->hasActiveFocus());
+  }
+  SECTION("with the basemap menu open") {
+    QObject& menu = open_picker(rig);
+    REQUIRE(root.setProperty("controlsFit", false));
+    CHECK(wait_until_closed(menu));
+    CHECK(item_named(harness, "map")->hasActiveFocus());
+  }
+  SECTION("with the basemap menu open from the keyboard") {
+    QQuickItem* const button = item_named(harness, "basemapButton");
+    button->forceActiveFocus(Qt::TabFocusReason);
+    harness.press_key(Qt::Key_Space);
+    QObject* const menu = popup_named(harness, "basemapMenu");
+    REQUIRE(wait_until_opened(*menu));
+    REQUIRE_FALSE(button->hasActiveFocus());
+    REQUIRE(root.setProperty("controlsFit", false));
+    CHECK(wait_until_closed(*menu));
+    CHECK(item_named(harness, "map")->hasActiveFocus());
+  }
+  SECTION("with the focus elsewhere: it stays") {
+    QQuickItem* const map = item_named(harness, "map");
+    map->forceActiveFocus();
+    REQUIRE(root.setProperty("controlsFit", false));
+    CHECK(map->hasActiveFocus());
+  }
+}
+
+TEST_CASE("The scale bar hides where it has no place", "[ui][map_controls]") {
+  const ScratchDir dir;
+  ControlsRig rig{dir.path()};
+  const QQuickItem* const bar = item_named(rig.harness, "scaleBar");
+  rig.root.state().mapScale()->measure(378'403.36,
+                                       bar->property("room").toInt());
+  REQUIRE(bar->isVisible());
+  REQUIRE(rig.harness.root().setProperty("barHasPlace", false));
+  CHECK_FALSE(bar->isVisible());
+  REQUIRE(rig.harness.root().setProperty("barHasPlace", true));
+  CHECK(bar->isVisible());
 }

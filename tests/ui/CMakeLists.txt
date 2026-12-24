@@ -158,6 +158,7 @@ mov_add_test(
         test_glyph_sprite.cpp
         test_map_pointer_area.cpp
         test_map_controls.cpp
+        test_map_layout.cpp
         test_graphs_software.cpp
         test_chart_view.cpp
         test_line_geometry.cpp

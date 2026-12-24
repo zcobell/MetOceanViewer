@@ -356,7 +356,7 @@ triangles:
 C1 probed Qt Graphs 6.11.3 before any chart code was written (§9). The design follows these
 answers. The tests live in
 `tests/ui/test_graphs_facts.cpp` (label `gui`: Xvfb and Mesa llvmpipe on Linux, and again at
-`QT_SCALE_FACTOR=2` as `mov_ui_tests_graphs_dpr2`) and `tests/ui/test_graphs_software.cpp`
+`QT_SCALE_FACTOR=2` as `mov_ui_tests_graphs_dpr2`; `ChartView`'s cases also with 1.5) and `tests/ui/test_graphs_software.cpp`
 (label `qt`: Qt Quick's software renderer). The timings come from llvmpipe on the dev host
 (2026-12-22) and are only a guide. The eight `[graphs]` cases take about 1.8 s together in
 `dev-qt` (Catch2 `--durations`, either ratio); under `coverage-qt` they are unmeasured.
@@ -1716,7 +1716,7 @@ That is too little room. These are the drawn heights, with the card's top at y =
 So at 1280 × 800 the residual pane and the time axis fell out of view, and a limit of 780 did not
 help.
 
-- **Rule.** The Shell keeps `neededHeight`: the tallest `implicitHeight` the card has had since
+- **Rule.** `neededHeight` is the tallest `implicitHeight` the card has had since
   Details opened. The controls stand **aside** while Details is open and
   `card top + neededHeight > window height − detailsBottomClearance`.
 - **Why it cannot flicker.** `neededHeight` only grows while Details is open. A pane switched off, a
@@ -1724,7 +1724,7 @@ help.
   most once. Neither side of the test depends on where the controls are. Closing Details resets
   it. Resizing the window can move them either way, at one height.
 - **Aside** means: the controls 12 px left of the card, the scale bar 12 px left of them, and the
-  card free to end 40 px above the bottom, clear of the attribution. At 1280 × 800 the whole card
+  card free to end about 40 px above the bottom, clear of the attribution. At 1280 × 800 the whole card
   shows, both panes and the footer. At 960 × 600 the card is 486 px tall: the first pane and its
   time axis end at y = 533, inside the viewport's 540. The residual pane and the footer scroll.
 - **Too little room beside the card.** The scale bar hides first, below 230 px between the side
@@ -1733,10 +1733,9 @@ help.
 - **Toasts.** They stand centered at the bottom, where the moved scale bar would meet them. While
   the controls are aside, a toast is centered in the space left of the controls and the scale bar
   hides while it shows. Where the controls are hidden, toasts stay centered in the window.
-- **Flying to a station.** `Main.qml`'s `flyTo` puts the station in the window's center, which at
-  960 px is under the card. It puts it instead in the center of the **free map**: right of the side
-  panel (else the rail), left of the controls' aside place, below the top row and above the
-  attribution.
+- **Flying to a station.** The window's center is under the card at 960 px. A flight therefore
+  puts the station in the center of the **free map**: right of the side panel (else the rail),
+  left of the controls' aside place, below the top row and above the attribution.
   - The aside place counts whenever Details is open or opening, even before the controls move, so
     a card that grows later cannot cover the station.
   - At 960 × 600 that is about (225, 317), as drawn.
@@ -1744,10 +1743,34 @@ help.
     ignored: the station is then under the panel, not under the card.
   - A station picked by a click stays where it was clicked, unless the card or the aside place
     covers it. Then the map pans by the least that brings it into the free map.
-  - `view::center_for(point, zoom, screen offset)` is the pure part.
-- C32 builds all this. Its tests: the chart's frame and time axis inside the card's viewport at
-  960 × 600; the whole two-pane card at 1280 × 800; Residual switched on and off moves nothing the
-  second time; the station inside the free map after a flight.
+- **As built (C32).** `MapLayout.qml` decides who stands aside, every horizontal place, the card's
+  height and the free map. The Shell makes it; the Shell and `Main.qml` place their items by it,
+  and `StationMap.qml` moves the map by it.
+  - `neededHeight` is there, fed by the card's `implicitHeight` alone. The card's own height is
+    the smaller of what it asks for now and what ends 8 px above the room the attribution takes
+    (38 to 40 px above the bottom, by the font); it need not know where the controls are.
+  - The controls jump aside with no motion, as the way leads through the card. The Tab order does
+    not change (controls after the toasts), a focused button keeps the focus, and when the
+    controls hide the focus goes to the map and the basemap menu closes.
+  - **Clicks.** "Covers" is judged with the station's whole mark (`Tokens.mapMarkRadius`, 16 px),
+    against the card as tall as it is, and the controls' place aside whether they are there or not.
+    It is judged in the frame after the click, when the card has its new height, and again as the
+    card grows with its data. A station lower down is thus uncovered when the card reaches it, not
+    in advance: a tall window whose card never does keeps still. The map pans once per click. Once
+    the user has moved the map, or another station is selected, the growing card moves nothing. A
+    click on a station stops a flight or a glide under way.
+  - `view::center_for` (flights) and `view::nearest_center_for` (clicks) are the pure parts, and
+    `MapCamera` hands them to QML. Near a pole the center stops at the world's edge.
+  - **Toasts.** Beside the controls a toast has 342 px at 960 × 600, too little for a title and
+    four buttons on one line, so `Toast` is stacked when its text does not fit on one line.
+    With the side panel open it stands between the panel and the controls if that leaves
+    `Tokens.toastRoomMinWidth` (330), else over the panel.
+  - The first-run card waits for Details to close also where it would meet the controls or the
+    scale bar aside.
+  - Tests: `tests/view/test_camera_view.cpp`, `tests/ui/test_map_layout.cpp` (every number here),
+    `test_shell.cpp` (with the real chart: its time axis inside the card's viewport at 960 × 600,
+    and that Residual switched on a second time moves nothing), and on a map `test_map_keys.cpp`
+    and `test_map_layers.cpp` ("[aside]").
 
 **The Range field (a note for G18).** A custom range with times ("Dec 19, 09:00 – Dec 25, 09:00")
 makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at least 120), Datum
@@ -1988,7 +2011,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C28 | Compare marks: the compare source, rings and letter sprites, highlight | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
 | C29 | Compare in the expanded chart (Overlay \| Stacked) and compare-scope export (grouped tables, skipped members) | `ExpandedChart.qml`, `ExportDialog.qml`, `export.cpp` | harness, app (mixed-datum compare export read back) | architecture-clarity-reviewer (lead), neckbeard-nate | C19, C22, C26 | M (2) |
 | C30 | A project station can join the compare set, from memory and with no fetch. Details already shows its series (G13), so its own chart comes with C14 | `src/app/compare_set.cpp`, `compare_fetch.cpp` | app | architecture-clarity-reviewer (lead), ben-deane | C14, C25 | S (1) |
-| C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `Shell.qml`, `Main.qml`, `ScaleBar.qml`, `ToastArea.qml`, `mov/view/camera_view.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
+| C32 | The map beside Details (§7.1): the controls aside, `neededHeight`, the scale bar and toasts, flights into the free map | `MapLayout.qml`, `Shell.qml`, `Main.qml`, `StationMap.qml`, `MapControls.qml`, `ScaleBar.qml`, `ToastArea.qml`, `design/Toast.qml`, `mov/view/camera_view.hpp`, `mov/app/map_camera.hpp`, `map_pointer.hpp` | harness (heights, no second move), view (`center_for`), GUI at both window sizes | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | G18 | S (1.5) |
 | C31 | Phase integration: screenshots, C15's and C23's numbers recorded, an accessibility sweep, the §12 check, then the phase-end reviews (architecture-clarity-reviewer on the whole diff, documentation-reviewer and prose-editor on `docs/` and public headers) | — | the full gate | (as listed) | all, G16 | M (2) |
 | C-P | Pool decimation, only if K3's trigger fires (§4) | `chart_surface.*` | app: one task in flight, latest wins, stale frame shown | bryce-lelbach (lead), neckbeard-nate | C18 and the trigger | M (2) |
 | C-R | Own line renderer, only if GH1 fails (D123) (§2.5), in two packages | `LineLayer.qml`'s inside, a `QQuickItem` if `Shape` fails | GUI pixels, bench | neckbeard-nate (lead), bryce-lelbach (render thread), architecture-clarity-reviewer | C16, C19 and the verdict | M (2.5) + M (2) |
@@ -2151,7 +2174,8 @@ applied. C5's, C9's and C11's are done.
 | `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17, done |
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21 |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
-| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the controls beside the card, the Compare button | C18, C27, C32 |
+| `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 |
+| `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
 | `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted | with G18's 118 to 121 |

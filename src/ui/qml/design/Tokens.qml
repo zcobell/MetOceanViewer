@@ -232,8 +232,9 @@ QtObject {
     // The left panel beside the rail, and the Details panel.
     readonly property int sidePanelWidth: 320
     readonly property int detailsPanelWidth: 520
-    // Kept free under the Details panel for the map controls, scale bar
-    // and attribution at the bottom right (§5.6).
+    // The room at the window's bottom right corner for the map controls,
+    // the scale bar and the attribution (§5.6): a Details card that needs
+    // some of it sends the controls aside (MapLayout.qml).
     readonly property int detailsBottomClearance: 240
     // The Details panel: the provider's badge, a stat tile's least height and
     // the loading bar.
@@ -250,6 +251,15 @@ QtObject {
     // The scale bar left of the controls (ScaleBar.qml): a 144 px room for
     // the bar, padded by space1. The toasts stay clear of it too.
     readonly property int mapScaleWidth: 144 + 2 * tokens.space1
+    // A selected station's mark at its largest, its ring included: a gauge's
+    // disc of 11 px, the ring's gap of 2 and its 3 (§5.5).
+    readonly property int mapMarkRadius: 16
+    // The least width of the free map beside Details for which the open side
+    // panel counts (docs/chart-design.md §7.1).
+    readonly property int freeMapMinWidth: 120
+    // The same of the toasts' room there: a toast's two actions, Details
+    // and Close fit in it.
+    readonly property int toastRoomMinWidth: 330
     // The station search field at its widest.
     readonly property int searchFieldMaxWidth: 440
     // The first-run card.

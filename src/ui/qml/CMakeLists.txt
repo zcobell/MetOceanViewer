@@ -44,6 +44,7 @@ qt_add_qml_module(
         Main.qml
         MapAttribution.qml
         MapControls.qml
+        MapLayout.qml
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml

@@ -26,6 +26,9 @@ Item {
     required property AppState appState
     // The window's scale bar, whose room the map measures (§5.6).
     required property ScaleBar scaleBar
+    // What the shell's cards cover of the map and leave free
+    // (docs/chart-design.md §7.1), where a station is shown.
+    required property MapLayout mapLayout
     // The map's plugin, read once, when the map is made.
     required property Plugin plugin
     // Where the map opens ({lat, lon} and a zoom level), read once, when
@@ -203,23 +206,25 @@ Item {
     }
 
     // A selection made away from the map flies to the station (§5.5),
-    // in to at least the zoom where the markers show their glyphs.
+    // in to at least the zoom where the markers show their glyphs. The zoom
+    // comes first: at each step the map holds the center to what the zoom
+    // before allows.
     ParallelAnimation {
         id: flight
 
-        CoordinateAnimation {
-            id: flightCenter
-
-            target: mapView.map
-            property: "center"
-            duration: Tokens.durationLong
-            easing.type: Easing.InOutQuad
-        }
         NumberAnimation {
             id: flightZoom
 
             target: mapView.map
             property: "zoomLevel"
+            duration: Tokens.durationLong
+            easing.type: Easing.InOutQuad
+        }
+        CoordinateAnimation {
+            id: flightCenter
+
+            target: mapView.map
+            property: "center"
             duration: Tokens.durationLong
             easing.type: Easing.InOutQuad
         }
@@ -233,7 +238,75 @@ Item {
         target: mapView.appState.mapMarks
 
         function onFlyRequested(to: geoPoint) {
-            mapView.flyTo(to, Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel));
+            const zoom = Math.max(mapView.map.zoomLevel, flightStyle.glyphMinZoomLevel);
+            mapView.flyTo(mapView.appState.mapCamera.centerFor(to, mapView.mapLayout.freeMap, zoom - mapView.map.zoomLevel), zoom);
+        }
+    }
+
+    // A station picked on the map stays where it is (§5.5), unless the
+    // Details card it opens or the controls beside that cover it: then the
+    // map pans once, by the least that shows it (decision N6 of
+    // docs/chart-design.md §11.3). The card may cover it later, when it
+    // grows with the station's data.
+    //
+    // Whether the selected station was tapped and stands where it was: until
+    // the map moves, by the user or by that pan, or another is selected.
+    property bool tapStands: false
+    // The card changed, or its station: to be judged in the next frame, when
+    // the card has its new content's height (a Layout's follows the content
+    // only then) and the map its new size.
+    property bool judgeTap: false
+
+    function uncoverTapped() {
+        const selected = mapView.appState.mapMarks.selected;
+        if (!mapView.tapStands || !selected.shown)
+            return;
+        const place = mapView.map.fromCoordinate(QtPositioning.coordinate(selected.at.lat, selected.at.lon), false);
+        if (!mapView.mapLayout.covers(place))
+            return;
+        mapView.tapStands = false;
+        mapView.flyTo(mapView.appState.mapCamera.nearestCenterFor(selected.at, mapView.mapLayout.markRoom), mapView.map.zoomLevel);
+    }
+
+    Connections {
+        target: mapView.appState.mapPointer
+
+        // The user has the map: a flight or a glide under way stops.
+        function onStationTapped() {
+            zoomer.stop();
+            flight.stop();
+            mapView.tapStands = true;
+            mapView.judgeTap = true;
+            // A tap on the station selected already may change nothing else.
+            mapView.Window.window.requestUpdate();
+        }
+    }
+
+    // Before stationTapped, for a tap (MapPointer).
+    Connections {
+        target: mapView.appState.selection
+
+        function onChanged() {
+            mapView.tapStands = false;
+        }
+    }
+
+    Connections {
+        target: mapView.mapLayout
+
+        function onDetailsHeightChanged() {
+            mapView.judgeTap = mapView.tapStands;
+        }
+    }
+
+    // After the frame's layouts, before it is drawn.
+    Connections {
+        target: mapView.Window.window
+        enabled: mapView.judgeTap
+
+        function onAfterAnimating() {
+            mapView.judgeTap = false;
+            mapView.uncoverTapped();
         }
     }
 
@@ -371,10 +444,13 @@ Item {
             if (mapView.map.mapReady)
                 mapView.reportView();
         }
+        // The map moved: the tapped station is no longer where it was.
         function onCenterChanged() {
+            mapView.tapStands = false;
             mapView.reportView();
         }
         function onZoomLevelChanged() {
+            mapView.tapStands = false;
             mapView.reportView();
         }
         function onWidthChanged() {
