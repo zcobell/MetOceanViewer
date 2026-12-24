@@ -51,8 +51,6 @@ TEST_CASE("A GraphsView draws its lines on the software renderer", "[graphs]") {
   // only so far: macOS and Windows first answer it in their CI.
   const mov::test::MessageCapture messages;
   mov::test::QuickHarness harness;
-  // Qt Graphs' own text items (test_graphs_facts.cpp, P7).
-  harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   REQUIRE(harness.window().rendererInterface()->graphicsApi() ==
           QSGRendererInterface::Software);

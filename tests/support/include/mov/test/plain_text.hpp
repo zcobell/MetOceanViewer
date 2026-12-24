@@ -21,6 +21,9 @@
 //     item made in JavaScript) and wherever the popup shows (the overlay,
 //     a window of its own), so only a popup whose QObject parent is no
 //     item it reaches is missed.
+//   - The empty text items Qt Graphs' axis renderer makes for every
+//     GraphsView, its axes hidden or not (docs/chart-design.md §2.4, P7).
+//     With a text in one, it is reported like any other.
 //   - Anything outside a test: QuickHarness runs it when it is destroyed,
 //     and the main window's GUI test runs it once; the shipped application
 //     does not.
@@ -121,6 +124,15 @@ inline void collect_shared_tool_tip(const QObject& root,
   }
 }
 
+/// Whether `item` is one of the texts of Qt Graphs' axis renderer (titles and
+/// a pool of labels), with nothing in it, as hidden axes leave them.
+inline bool is_empty_graphs_text(const QQuickItem& item) {
+  const QQuickItem* const parent = item.parentItem();
+  return parent != nullptr and
+         qstrcmp(parent->metaObject()->className(), "AxisRenderer") == 0 and
+         item.property("text").toString().isEmpty();
+}
+
 /// The name `item`'s TextFormat enum gives its textFormat, or null if it
 /// has no such enum or the value is none of the enum's.
 inline const char* text_format_key(const QQuickItem& item) {
@@ -188,7 +200,7 @@ inline QString origin(const QQuickItem& item) {
   detail::collect_popups_of(seen, items);
   QStringList found;
   for (QQuickItem* const item : std::as_const(items)) {
-    if (not is_text_item(*item)) {
+    if (not is_text_item(*item) or detail::is_empty_graphs_text(*item)) {
       continue;
     }
     const char* const format = detail::text_format_key(*item);

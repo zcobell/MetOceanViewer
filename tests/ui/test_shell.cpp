@@ -36,6 +36,9 @@
 #include "control_checklist.hpp"
 #include "map_beside_details.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_models.hpp"
+#include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/message.hpp"
@@ -43,6 +46,7 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/series_list_model.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
@@ -68,10 +72,11 @@ using mov::core::provider::Coops;
 
 namespace {
 
-/// The four CO-OPS stations of mov/test/catalogs.hpp as an installed layer.
-mov::app::SharedLayer<Coops> four_coops_layer() {
+/// A CO-OPS layer of `stations`, by default the four of mov/test/catalogs.hpp.
+mov::app::SharedLayer<Coops> four_coops_layer(
+    std::string_view stations = four_coops_stations) {
   auto read = mov::io::parse_station_catalog(
-      catalog_text("noaa_coops", four_coops_stations),
+      catalog_text("noaa_coops", stations),
       mov::core::Time{std::chrono::sys_days{std::chrono::year{2030} / 1 / 1}},
       {});
   REQUIRE(read.has_value());
@@ -131,9 +136,10 @@ QQuickItem* row_control(const QQuickItem& row, const char* name) {
   return control;
 }
 
-/// Selects the CO-OPS station 8729840 (Pensacola), which shows Details.
-void select_a_station(ShellRig& rig) {
-  const auto id = mov::core::StationId<Coops>::make("8729840");
+/// Selects a CO-OPS station, by default 8729840 (Pensacola), which shows
+/// Details.
+void select_a_station(ShellRig& rig, const char* station = "8729840") {
+  const auto id = mov::core::StationId<Coops>::make(station);
   REQUIRE(id.has_value());
   rig.state().selection()->select(mov::view::CatalogRef<Coops>{.id = *id});
 }
@@ -202,6 +208,34 @@ void open_drawer(mov::test::ShellRig& rig) {
                scene_rect(*drawer).contains(scene_rect(*panel));
       },
       std::chrono::seconds{5}));
+}
+
+/// Selects a gauge and waits until its chart is drawn and the card, which has
+/// been no taller since it opened, is laid out.
+void open_chart(ShellRig& rig, const char* station) {
+  select_a_station(rig, station);
+  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
+  REQUIRE(drive_until(
+      [&] {
+        const auto* const chart = rig.harness.find("detailsChart");
+        return rig.state().details()->kind() ==
+                   mov::app::Details::Kind::Ready and
+               chart != nullptr and
+               rig.state().details()->chart()->panel()->panes()->rowCount({}) >
+                   0 and
+               chart->height() == chart->implicitHeight() and
+               frame->implicitHeight() == layout_number(rig, "neededHeight");
+      },
+      std::chrono::seconds{30}));
+}
+
+/// Closes Details and waits until the card, a few frames later, is back to its
+/// empty height: the next opening does not start with this station's.
+void close_details(ShellRig& rig) {
+  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
+  rig.state().selection()->clear();
+  REQUIRE(drive_until([&] { return frame->implicitHeight() < short_card; },
+                      std::chrono::seconds{5}));
 }
 
 }  // namespace
@@ -987,34 +1021,71 @@ TEST_CASE("With real data the controls move once per opening", "[ui][shell]") {
   ShellRig rig{dir.path(), ShellWindow::narrowest,
                mov::test::providers::answer};
   rig.state().stationLayers()->install<Coops>(four_coops_layer());
-  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
-  const mov::app::Details& details = *rig.state().details();
   for (int opening = 1; opening <= 2; ++opening) {
     INFO("opening " << opening);
-    select_a_station(rig);
-    double tallest = 0;
-    REQUIRE(drive_until(
-        [&] {
-          tallest = std::max(tallest, frame->implicitHeight());
-          return details.kind() == mov::app::Details::Kind::Ready and
-                 item_named(rig.harness, "detailsStats")->height() > 0;
-        },
-        std::chrono::seconds{30}));
-    // A few frames more: the card is laid out.
-    REQUIRE(drive_until(
-        [&] {
-          return frame->implicitHeight() == layout_number(rig, "neededHeight");
-        },
-        std::chrono::seconds{5}));
-    CHECK(tallest <= frame->implicitHeight());
+    open_chart(rig, "8729840");
     CHECK(rig.counter("asideMoves") == (2 * opening) - 1);
-    rig.state().selection()->clear();
+    close_details(rig);
     CHECK(rig.counter("asideMoves") == 2 * opening);
-    // Closed, the card goes back to its empty height: the next opening does
-    // not start with this station's.
-    REQUIRE(drive_until([&] { return frame->implicitHeight() < tallest - 200; },
-                        std::chrono::seconds{5}));
   }
+}
+
+// docs/chart-design.md §7.1: the card without scrolling, with the real chart.
+TEST_CASE("The chart's time axis is inside the card in the narrowest window",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::narrowest,
+               mov::test::providers::answer};
+  rig.state().stationLayers()->install<Coops>(four_coops_layer());
+  open_chart(rig, "8729840");
+  const auto* const viewport = item_named(rig.harness, "detailsFrame")
+                                   ->property("contentItem")
+                                   .value<QQuickItem*>();
+  REQUIRE(viewport != nullptr);
+  const QRectF axis = scene_rect(*item_named(rig.harness, "timeAxis"));
+  CHECK(axis.height() > 0);
+  CHECK(axis.bottom() <= scene_rect(*viewport).bottom());
+}
+
+// In a window with room for the card with one pane over the controls, but not
+// with two.
+TEST_CASE("Residual moves the map's controls once", "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path(), ShellWindow::usual, mov::test::providers::answer};
+  REQUIRE(rig.shell().setProperty("height", 900));
+  rig.state().stationLayers()->install<Coops>(four_coops_layer(
+      R"({"id":"8729840","name":"Pensacola","lon":-87.2112,"lat":30.4044,"coops":{"observed":["six_minute"],"predictions":"any_interval"}},
+{"id":"8729108","name":"Panama City","lon":-85.6669,"lat":30.1523,"coops":{"predictions":"any_interval"}})"));
+  open_chart(rig, "8729840");
+  const QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
+  const double one_pane = frame->implicitHeight();
+  CHECK(rig.counter("asideMoves") == 0);
+
+  mov::app::SeriesListModel& series = *rig.state().details()->series();
+  REQUIRE(series.rowCount({}) == 3);
+  const auto show_residual = [&](bool shown) {
+    series.setVisible(2, shown);
+    REQUIRE(drive_until(
+        [&] { return (frame->implicitHeight() > one_pane) == shown; },
+        std::chrono::seconds{5}));
+  };
+  show_residual(true);
+  const double two_panes = frame->implicitHeight();
+  CHECK(rig.counter("asideMoves") == 1);
+  const double controls = layout_number(rig, "controlsLeft");
+  show_residual(false);
+  show_residual(true);
+  CHECK(frame->implicitHeight() == two_panes);
+  CHECK(layout_number(rig, "neededHeight") == two_panes);
+  CHECK(layout_number(rig, "controlsLeft") == controls);
+  CHECK(rig.counter("asideMoves") == 1);
+
+  // The next station's card does not start with this one's two panes.
+  close_details(rig);
+  CHECK(rig.counter("asideMoves") == 2);
+  open_chart(rig, "8729108");
+  CHECK(layout_number(rig, "neededHeight") <= one_pane);
+  CHECK(rig.counter("asideMoves") == 2);
 }
 
 // The controls stay aside after the card has shrunk under them: the
@@ -1056,7 +1127,7 @@ TEST_CASE("The first-run card waits for the controls beside Details",
 TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
-  QuickHarness& harness = rig.harness;
+  const QuickHarness& harness = rig.harness;
   QQuickItem* const frame = item_named(harness, "detailsFrame");
   select_a_station(rig);
   REQUIRE(frame->setProperty("implicitHeight", two_pane_card));

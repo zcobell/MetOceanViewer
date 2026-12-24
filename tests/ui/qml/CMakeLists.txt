@@ -4,7 +4,8 @@
 # QML module "MetOceanViewerTests": the probes of the QML harness's self-test
 # (tests/ui/test_quick_harness.cpp), of the QML registration of app's
 # types, with PointSink, a C++ type that takes app's value type from QML,
-# and of Qt Graphs (GraphsProbe, GraphsStackProbe; tests/ui/test_graphs_*.cpp).
+# of Qt Graphs (GraphsProbe, GraphsStackProbe; tests/ui/test_graphs_*.cpp)
+# and of the chart's lines (LineLayerProbe; tests/ui/line_layer_rig.hpp).
 # Linted with the application's QML (all_qmllint, .qmllint.ini here), so a
 # registration qmllint cannot see fails the build's lint, not only a test.
 
@@ -24,6 +25,7 @@ qt_add_qml_module(
         GraphsProbe.qml
         GraphsStackProbe.qml
         HarnessProbe.qml
+        LineLayerProbe.qml
         ProbeCounter.qml
     SOURCES point_sink.hpp
     DEPENDENCIES MetOceanViewer MetOceanViewer.Design

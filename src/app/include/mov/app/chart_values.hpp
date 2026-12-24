@@ -22,7 +22,8 @@ namespace mov::app {
 /// a surface has panes but no lines and no ticks. Such a pixel ratio is 1.
 struct SurfaceGeometry {
   Q_GADGET
-  /// The plot area's width, the same for every pane (LineLayer.plotArea).
+  /// The plot area's width, the same for every pane: ChartView's, less the
+  /// gutter that it keeps for the value labels.
   Q_PROPERTY(double widthPx MEMBER width_px FINAL)
   Q_PROPERTY(double devicePixelRatio MEMBER device_pixel_ratio FINAL)
   /// Each pane's plot height, top to bottom. A pane past its end has none
@@ -98,6 +99,22 @@ struct TimeLabelSamples {
 
   friend bool operator==(const TimeLabelSamples&,
                          const TimeLabelSamples&) = default;
+};
+
+/// Where a time label stands (ChartSurface::placeTimeLabels).
+struct TimeLabelPlace {
+  Q_GADGET
+  /// Whether it has a place. shiftPx means nothing if not.
+  Q_PROPERTY(bool shown MEMBER shown FINAL)
+  /// From its tick to its centre: 0, but for a label that would leave the plot.
+  Q_PROPERTY(double shiftPx MEMBER shift_px FINAL)
+
+ public:
+  bool shown = false;
+  double shift_px = 0.0;
+
+  friend bool operator==(const TimeLabelPlace&,
+                         const TimeLabelPlace&) = default;
 };
 
 /// The window a surface's lines are drawn in, in milliseconds since the
@@ -187,8 +204,7 @@ struct PaneSeries {
   /// Its index in the content: what ChartSurface::lines takes.
   Q_PROPERTY(int index MEMBER index FINAL)
   /// Its color: in Tokens.compareSlots when it has a letter, else in
-  /// Tokens.seriesColors. The lines, the card and the legend all choose so:
-  /// C17 gives Tokens one function for it.
+  /// Tokens.seriesColors (Tokens.seriesColor).
   Q_PROPERTY(int swatch MEMBER swatch FINAL)
   /// Its station's letter in compare, else empty.
   Q_PROPERTY(QString letter MEMBER letter FINAL)

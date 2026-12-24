@@ -105,8 +105,8 @@ endif()
 # QML, the design system (tokens and their contrast, the text controls, the
 # house controls of docs/gui-design.md §6.4, one file each), the About
 # dialog and Qt Graphs on the software renderer (test_graphs_software.cpp,
-# docs/chart-design.md C1). On Qt Quick's software renderer
-# (quick_main.cpp), so no GL; no map is loaded. The harness's key path is
+# docs/chart-design.md C1), and the chart's line layer and view on it. On
+# Qt Quick's software renderer (quick_main.cpp), so no GL; no map is loaded. The harness's key path is
 # Qt's platform input API (Qt6::GuiPrivate).
 mov_add_test(
     mov_ui_quick_tests
@@ -160,8 +160,12 @@ mov_add_test(
         test_map_controls.cpp
         test_map_layout.cpp
         test_graphs_software.cpp
+        test_chart_view.cpp
+        test_line_geometry.cpp
+        test_line_layer.cpp
     LIBRARIES
         mov::ui
+        mov_ui_chart
         mov_ui_map
         mov_ui_test_qml
         mov_ui_test_qmlplugin
@@ -175,6 +179,9 @@ mov_add_test(
 target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
+# 70 s on four free cores; the default 120 s leaves too little for a loaded
+# machine or an instrumented build.
+set_tests_properties(mov_ui_quick_tests PROPERTIES TIMEOUT 400)
 # The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
 # cases again, with Qt scaling the offscreen screen by 2.
 add_test(NAME mov_ui_quick_tests_dpr2 COMMAND mov_ui_quick_tests "[sprite]")
@@ -192,8 +199,11 @@ endif()
 
 # Label gui: rendering, the screenshot for humans, and the Qt Graphs facts
 # the chart rests on (test_graphs_facts.cpp, in the QML harness, with the
-# test QML module's probes). bench_catalog_refresh.cpp,
-# bench_map_layers.cpp and test_graphs_facts.cpp's "[benchmark]" cases are
+# test QML module's probes), the pixels of the chart's lines
+# (test_line_layer_pixels.cpp) and of its axes with them
+# (test_chart_view_pixels.cpp). bench_catalog_refresh.cpp,
+# bench_map_layers.cpp, bench_line_layer.cpp and test_graphs_facts.cpp's
+# "[benchmark]" cases are
 # hidden benchmarks ("[.][benchmark]"), run by name.
 mov_add_test(
     mov_ui_tests
@@ -204,14 +214,19 @@ mov_add_test(
         test_map_layers.cpp
         test_map_keys.cpp
         test_graphs_facts.cpp
+        test_chart_view_pixels.cpp
+        test_line_layer_pixels.cpp
+        bench_line_layer.cpp
         bench_catalog_refresh.cpp
         bench_map_layers.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
     LIBRARIES
         mov::ui
+        mov_ui_chart
         mov_ui_map
         mov_ui_test_qml
         mov_ui_test_qmlplugin
+        mov::test_manual_time
         mov::test_providers
         Qt6::Quick
         Qt6::Location
@@ -228,16 +243,23 @@ if(MOV_ENABLE_COVERAGE)
     set(ui_tests_timeout 1200)
 endif()
 set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT ${ui_tests_timeout})
-# The Qt Graphs facts at a device pixel ratio of 2 (a Retina display; the
-# pixel reads are in logical px).
+# The Qt Graphs facts and the chart's lines ("[graphs]") at a device pixel
+# ratio of 2 (a Retina display), and the chart's axes with its lines
+# ("[chart_view]") at 1.5 (Windows at 150 %), where a logical pixel is not a
+# whole number of the device's. The pixel reads are in logical px.
 add_test(NAME mov_ui_tests_graphs_dpr2 COMMAND mov_ui_tests "[graphs]")
 set_tests_properties(
     mov_ui_tests_graphs_dpr2
     PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=2"
 )
+add_test(NAME mov_ui_tests_chart_view_dpr1_5 COMMAND mov_ui_tests "[chart_view]")
+set_tests_properties(
+    mov_ui_tests_chart_view_dpr1_5
+    PROPERTIES LABELS gui RESOURCE_LOCK xvfb TIMEOUT 300 ENVIRONMENT "QT_SCALE_FACTOR=1.5"
+)
 if(WIN32)
     set_property(
-        TEST mov_ui_tests_graphs_dpr2
+        TEST mov_ui_tests_graphs_dpr2 mov_ui_tests_chart_view_dpr1_5
         APPEND
         PROPERTY ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>"
     )

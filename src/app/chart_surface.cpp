@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -33,6 +34,7 @@
 #include "mov/app/timer.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
+#include "mov/view/tick_label_places.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/viewport.hpp"
 #include "mov/view/zone_offsets.hpp"
@@ -171,6 +173,33 @@ void ChartSurface::setGeometry(const SurfaceGeometry& geometry) {
       {.drawing = true,
        .overview = geometry_.overview_width_px != before.overview_width_px or
                    geometry_.device_pixel_ratio != before.device_pixel_ratio});
+}
+
+QList<TimeLabelPlace> ChartSurface::placeTimeLabels(
+    const QList<double>& widthsPx, double gapPx) const {
+  if (not drawing_) {
+    return {};
+  }
+  const std::vector<TimeTickMark>& ticks = drawing_->ticks;
+  std::vector<view::TickLabelBox> labels;
+  labels.reserve(ticks.size());
+  for (std::size_t i = 0; i < ticks.size(); ++i) {
+    const bool measured = std::cmp_less(i, widthsPx.size());
+    labels.push_back({.center_px = ticks[i].x,
+                      .width_px = measured
+                                      ? widthsPx[static_cast<qsizetype>(i)]
+                                      : std::numeric_limits<double>::infinity(),
+                      .names_date = ticks[i].names_date});
+  }
+  const std::vector<std::optional<double>> centers =
+      view::place_tick_labels(labels, drawing_->width_px, gapPx);
+  QList<TimeLabelPlace> out;
+  out.reserve(static_cast<qsizetype>(centers.size()));
+  for (std::size_t i = 0; i < centers.size(); ++i) {
+    out.push_back({.shown = centers[i].has_value(),
+                   .shift_px = centers[i].value_or(ticks[i].x) - ticks[i].x});
+  }
+  return out;
 }
 
 void ChartSurface::setHover(double fraction) {
