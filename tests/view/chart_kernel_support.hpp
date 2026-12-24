@@ -16,6 +16,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/test/time_range_strings.hpp"
 
 // Seeded inputs for the chart kernel's tests and benchmark
 // (test_min_max_index.cpp, test_column_grid*.cpp, bench_chart_kernel.cpp),
@@ -113,15 +114,3 @@ struct SeriesShape {
 }
 
 }  // namespace mov::test::view
-
-// TimeRange has begin() and end(), so Catch2 mistakes it for a range of
-// iterators and fails to compile its stringification (as in
-// tests/core/test_helpers.hpp).
-template <>
-struct Catch::StringMaker<mov::core::TimeRange> {
-  static std::string convert(const mov::core::TimeRange& range) {
-    return "[" + std::to_string(range.begin().time_since_epoch().count()) +
-           ", " + std::to_string(range.end().time_since_epoch().count()) +
-           ") ms";
-  }
-};

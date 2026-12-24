@@ -27,6 +27,9 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
+#include "details_rig.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
@@ -69,17 +72,13 @@ using Catch::Approx;
 using mov::app::Details;
 using mov::app::Ready;
 using mov::test::GlobalPool;
-using mov::test::app::Coops;
-using mov::test::app::coops_stations;
-using mov::test::app::layer_of;
-using mov::test::app::Ndbc;
-using mov::test::app::ref;
+using mov::test::app::buoy;
+using mov::test::app::pensacola;
+using mov::test::app::river;
 using mov::test::app::test_now;
-using mov::test::app::Usgs;
 using mov::test::providers::answer;
 using mov::test::providers::bytes_of;
 using mov::test::providers::FakeResponse;
-using mov::test::providers::FakeTransport;
 using mov::test::providers::Hang;
 using mov::test::providers::HttpRequest;
 using mov::test::providers::json;
@@ -87,81 +86,7 @@ using mov::test::providers::usgs_answer;
 namespace view = mov::view;
 using namespace std::chrono_literals;
 
-const auto pensacola = [] { return ref<Coops>("8729840"); };
-const auto buoy = [] { return ref<Ndbc>("41002"); };
-const auto river = [] { return ref<Usgs>("USGS-01646500"); };
-
-/// Details over a SelectionFetch, a FakeTransport and a ManualTime, with
-/// Pensacola's catalog installed unless `coops_catalog` is false.
-struct Rig {
-  explicit Rig(FakeTransport::Script script, bool coops_catalog = true)
-      : time{test_now()},
-        fake{mov::test::providers::fake_network(
-            std::move(script),
-            mov::providers::NetworkOptions{.clock_start = test_now()})} {
-    if (coops_catalog) {
-      layers.install<Coops>(layer_of<Coops>(coops_stations()));
-    }
-  }
-
-  /// Selects `station` and runs the zero-delay restart.
-  void select(const view::StationRef& station) {
-    selection.select(station);
-    time.advance(0ms);
-  }
-  /// Runs the loop until Details leaves Loading.
-  [[nodiscard]] bool settle() {
-    return mov::test::drive_until(
-        [this] { return details.kind() != Details::Kind::Loading; }, 30s);
-  }
-  [[nodiscard]] std::size_t sent() const { return fake.log->requests.size(); }
-
-  [[nodiscard]] QString series_role(int row, int role) {
-    const mov::app::SeriesListModel& model = *details.series();
-    return model.data(model.index(row), role).toString();
-  }
-  [[nodiscard]] QStringList stat_values() {
-    const mov::app::StatListModel& model = *details.stats();
-    QStringList values;
-    for (int row = 0; row < model.rowCount({}); ++row) {
-      values.push_back(
-          model.data(model.index(row), mov::app::StatListModel::ValueRole)
-              .toString());
-    }
-    return values;
-  }
-
-  mov::test::ManualTime time;
-  mov::test::FakeZones zones{{"UTC", "America/Chicago"}};
-  mov::test::providers::FakeNetwork fake;
-  mov::test::providers::DataProviderSet providers{*fake.network};
-  mov::app::Selection selection;
-  mov::app::StationLayers layers;
-  mov::app::ProjectLayerListModel projects;
-  mov::app::SettingsStore settings{view::UserSettings{}};
-  mov::app::DisplaySetting display{settings, zones, time};
-  mov::app::Query query{selection, layers, time, display};
-
-  /// The display inputs now.
-  [[nodiscard]] mov::app::DisplayInputs inputs() const {
-    return mov::app::display_inputs(display.choice(), query.request().station);
-  }
-
-  /// Sets the display zone setting to `id`.
-  void set_zone(std::string_view id) {
-    settings.update([zone = *view::ZoneId::make(id)](view::UserSettings& s) {
-      s.preferences.display.zone = zone;
-    });
-  }
-  mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
-                                 time};
-  Details details{{.selection = selection, .query = query, .display = display},
-                  fetch,
-                  {.catalogs = layers, .projects = projects},
-                  time,
-                  time};
-};
-
+using Rig = mov::test::app::DetailsRig;
 using Role = mov::app::SeriesListModel::Role;
 
 }  // namespace
@@ -177,8 +102,8 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   REQUIRE(rig.settle());
   const auto* ready = std::get_if<Ready>(&rig.details.state());
   REQUIRE(ready != nullptr);
-  CHECK(ready->station == pensacola());
-  CHECK(ready->request == rig.query.request());
+  CHECK(ready->arrival.station == pensacola());
+  CHECK(ready->arrival.request == rig.query.request());
   CHECK(ready->inputs == rig.inputs());
 
   // The header.
@@ -203,13 +128,16 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   // Tokens.seriesColors: observed, predicted, residual.
   CHECK(series.data(series.index(1), Role::ColorRole).toInt() == 1);
   CHECK(series.data(series.index(2), Role::ColorRole).toInt() == 2);
+  CHECK_FALSE(series.data(series.index(0), Role::PredictedRole).toBool());
+  CHECK(series.data(series.index(1), Role::PredictedRole).toBool());
+  CHECK_FALSE(series.data(series.index(2), Role::PredictedRole).toBool());
   const mov::app::StatListModel& tiles = *rig.details.stats();
   CHECK(
       tiles.data(tiles.index(2), mov::app::StatListModel::SwatchRole).toInt() ==
       2);
   CHECK(series.data(series.index(0), Role::VisibleRole).toBool());
   CHECK_FALSE(series.data(series.index(2), Role::VisibleRole).toBool());
-  CHECK(series.series().size() == 3);
+  CHECK(rig.details.chart()->content().series().size() == 3);
 
   CHECK(rig.stat_values() == QStringList{QStringLiteral("0.30 m"),
                                          QStringLiteral("0.30 m"),
@@ -260,10 +188,10 @@ TEST_CASE("a water level range past now is predictions past the observations",
     CHECK(rig.stat_values() == QStringList{QStringLiteral("0.20 m"),
                                            QStringLiteral("1.10 m"),
                                            QStringLiteral("0.00 m")});
-    const auto& series = rig.details.series()->series();
-    CHECK(series[0].series().size() == 3);
-    CHECK(series[1].series().size() == 12);
-    CHECK(series[2].series().size() == 3);
+    const auto series = rig.details.chart()->content().series();
+    CHECK(series[0].series->series().size() == 3);
+    CHECK(series[1].series->series().size() == 12);
+    CHECK(series[2].series->series().size() == 3);
   }
   SECTION("wholly after now: predictions, and no error") {
     fetch(now + 24 * hour, now + 30 * hour);
@@ -304,7 +232,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   const std::size_t sent = rig.sent();
-  const auto raw = std::get<Ready>(rig.details.state()).raw;
+  const auto raw = std::get<Ready>(rig.details.state()).arrival.raw;
   // The residual shown: a visibility kept across the units change.
   rig.details.series()->setVisible(2, true);
 
@@ -317,7 +245,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
   CHECK(rig.details.kind() == Details::Kind::Ready);
   CHECK(rig.stat_values().front() == QStringLiteral("0.98 ft"));
   CHECK(rig.details.unitLine() == QStringLiteral("ft above MLLW"));
-  CHECK(std::get<Ready>(rig.details.state()).raw == raw);
+  CHECK(std::get<Ready>(rig.details.state()).arrival.raw == raw);
   const mov::app::SeriesListModel& series = *rig.details.series();
   CHECK(series.data(series.index(2), Role::VisibleRole).toBool());
 
@@ -364,7 +292,7 @@ TEST_CASE("a zone change keeps the series shown; a unit change makes new ones",
     CHECK(shown()->text().tiles.front().when !=
           in_utc->text().tiles.front().when);
     CHECK(shown()->text().summary == in_utc->text().summary);
-    CHECK(rig.details.series()->series().data() ==
+    CHECK(rig.details.chart()->content().series().front().series.get() ==
           in_utc->series().series.data());
   }
   SECTION("the units: new series, each with the drawing of its values") {
@@ -479,9 +407,11 @@ TEST_CASE("Details' pool work: series derived once, freed off this thread",
   // What the display says and holds, made anew in the inputs now.
   const auto check_shown = [&] {
     const mov::app::Displayed anew = mov::app::derive_display(
-        {.source = ready()->raw,
+        {.source = ready()->arrival.raw,
          .inputs = mov::app::derivation_inputs(ready()->inputs)},
-        rig.display.time_zone());
+        {.owner = ready()->arrival.station,
+         .requested = ready()->arrival.requested,
+         .zone = rig.display.time_zone()});
     CHECK(ready()->shown->series() == anew.series());
     CHECK(ready()->shown->text().tiles == anew.text().tiles);
   };
@@ -552,7 +482,9 @@ TEST_CASE("the footer words the interval of the times, not the line's step",
           {{.series = *std::move(made), .role = view::InputRole::other}},
           mov::core::UnitSystem::metric));
   REQUIRE_FALSE(series->series.front().plot().step().has_value());
-  const mov::app::Displayed shown = mov::app::worded(series, QTimeZone::utc());
+  const mov::app::Displayed shown = mov::app::worded(
+      series,
+      {.owner = pensacola(), .requested = {}, .zone = QTimeZone::utc()});
   CHECK(shown.text().summary == QStringLiteral("1 value · 6-min interval"));
   CHECK(shown.shared() == series);
 }
@@ -763,7 +695,7 @@ TEST_CASE("a new selection never shows the previous station's data",
   CHECK(rig.details.stats()->rowCount({}) == 0);
   rig.time.advance(0ms);
   REQUIRE(rig.settle());
-  CHECK(std::get<Ready>(rig.details.state()).station == buoy());
+  CHECK(std::get<Ready>(rig.details.state()).arrival.station == buoy());
 }
 
 TEST_CASE("a selection change while the series are displayed drops them",
@@ -791,8 +723,8 @@ TEST_CASE("a selection change while the series are displayed drops them",
   bool mismatch = false;
   QObject::connect(&rig.details, &Details::stateChanged, [&] {
     const auto* ready = std::get_if<Ready>(&rig.details.state());
-    mismatch = mismatch or
-               (ready != nullptr and rig.selection.current() != ready->station);
+    mismatch = mismatch or (ready != nullptr and
+                            rig.selection.current() != ready->arrival.station);
   });
   rig.select(pensacola());
   // The pool's display finishes in this time; ManualTime does not move,
@@ -806,7 +738,7 @@ TEST_CASE("a selection change while the series are displayed drops them",
   if (clear) {
     CHECK(rig.details.kind() == Details::Kind::Empty);
   } else {
-    CHECK(std::get<Ready>(rig.details.state()).station == buoy());
+    CHECK(std::get<Ready>(rig.details.state()).arrival.station == buoy());
   }
 }
 
@@ -844,7 +776,8 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   CHECK(changed == 1);
   CHECK_FALSE(series.data(series.index(9), Role::LabelRole).isValid());
   CHECK_FALSE(series.data(series.index(0), Qt::DisplayRole).isValid());
-  CHECK(series.roleNames().size() == 6);
+  CHECK(series.roleNames().size() == 7);
+  CHECK(series.roleNames().value(Role::PredictedRole) == "predicted");
   CHECK(rig.details.stats()->roleNames().size() == 4);
   const mov::app::StatListModel& stats = *rig.details.stats();
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::LabelRole) ==
@@ -903,7 +836,9 @@ TEST_CASE("a project station's display is each column of its table",
       {.source = mov::app::ProjectSeries{.layer = *built, .station = 0},
        .inputs = {.units = mov::core::UnitSystem::metric,
                   .column = std::nullopt}},
-      QTimeZone::utc());
+      {.owner = view::ProjectStationRef{.layer = id, .station = 0},
+       .requested = {},
+       .zone = QTimeZone::utc()});
   REQUIRE(shown.series().series.size() == 1);
   CHECK(shown.text().title.toStdString() ==
         "Values");  // IMEDS names no quantity

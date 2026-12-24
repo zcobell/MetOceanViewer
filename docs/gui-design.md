@@ -1121,13 +1121,13 @@ Project stations select the same way. Their Details come from memory, with no fe
 `mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile`,
 `ChartPlaceholder`.
 - **State.** `DetailsState` is `Empty`, `Loading{FetchStep, optional<Progress>}`, `Ready{shown,
-  raw, station, request, inputs, fetched}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
+  Arrival{raw, station, request, requested, fetched}, inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
   `NotOffered`, `Failed` (the `fetch::Failure`, worded at the projection), `Stalled`,
   `Cancelled`. `Ready` keeps the raw series to display again and the time it arrived (the
   footer's "Updated 2 min ago", re-worded every 30 s from the `TimerSource`). A selection
   change makes the state `Loading` at once, which also drops a display under way, so the
   previous station's data never shows under the new header. Cancel shows the last `Ready`
-  again, with its rows' visibility, when `view::edited_request` makes the same request of
+  again, with its chart as it was left (`docs/chart-design.md` §6.2), when `view::edited_request` makes the same request of
   it and of the current query (the NDBC column is not part of a request).
 - **Display.** `view::display_series` (Qt-free) converts each series to the unit system
   (one that does not convert stays in its own unit), adds the residual of an observed and
@@ -1147,8 +1147,10 @@ Project stations select the same way. Their Details come from memory, with no fe
   `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
   `progressTotal`, the message's title, body and details, `canRetry`, the header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
-  (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`;
-  `setVisible(row)`) and `stats` (`StatListModel`).
+  (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`,
+  `predicted`;
+  `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
+  and, since C14, `chart` (`Chart`).
 - **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download
   and Expand disabled until Phase 5); its content scrolls under it when the Shell's cap is shorter. The
   panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
@@ -3498,7 +3500,8 @@ Follow-ups from G10c's review, no decision needed:
 8. **The chart's display inputs** (before Phase 5). `DetailsPanel` gives the chart slot
    `unitSystem` and `displayZone` from `Query`: a menu row and a menu label, and during a
    re-display the new choice beside the old series. Expose the unit system and zone of the
-   `Ready` display from `Details` instead.
+   `Ready` display from `Details` instead. *Done in C14:* `Details::chart`'s content carries
+   the units and zone of the display it is of; the slot takes it with C17's `ChartView`.
 9. **Provider colors and glyphs written twice.** `DetailsFrame` copies `ProviderRow`'s
    provider → color switch and adds a provider → glyph ternary. Add
    `Tokens.providerColor(token)` and a glyph sibling, and use them in both. *Done in G13:*

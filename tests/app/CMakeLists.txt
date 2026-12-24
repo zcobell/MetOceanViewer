@@ -19,8 +19,19 @@ mov_add_test(
         test_appearance.cpp
         test_catalog_refresher.cpp
         test_catalog_startup.cpp
+        test_chart.cpp
+        test_chart_content.cpp
+        test_chart_drawing.cpp
+        test_chart_keys.cpp
+        test_chart_models.cpp
+        test_chart_picture.cpp
+        test_chart_readout.cpp
+        test_chart_surface.cpp
+        test_chart_words.cpp
         test_clock.cpp
+        test_content_policy.cpp
         test_details.cpp
+        test_details_chart.cpp
         test_details_words.cpp
         test_display_setting.cpp
         test_first_run.cpp
@@ -52,6 +63,7 @@ mov_add_test(
         test_station_search.cpp
         test_timer.cpp
         test_usgs_key_setting.cpp
+        test_zone_offsets.cpp
     # mov_nc_fixtures: Add data's netCDF files of the kinds not read.
     LIBRARIES mov::app mov::test_manual_time mov::test_providers mov_nc_fixtures Qt6::Core
 )

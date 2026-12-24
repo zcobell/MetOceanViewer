@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// nearest's kernel, detail::nearest_time (mov/view/plot_series.hpp;
+// nearest's kernel, nearest_time (mov/view/plot_series.hpp;
 // docs/chart-design.md §5.7), at compile time: the tolerance, the tie rule
 // and the ends. PlotSeries itself is in test_plot_series.cpp (TimeSeries is
 // built at run time).
@@ -32,7 +32,7 @@ constexpr std::array<core::Time, 4> times{at(0), at(10), at(20), at(60)};
 
 constexpr std::optional<std::size_t> near(std::int64_t minutes,
                                           core::Time::duration tolerance) {
-  return view::detail::nearest_time(times, at(minutes), tolerance);
+  return view::nearest_time(times, at(minutes), tolerance);
 }
 
 }  // namespace
@@ -50,11 +50,11 @@ TEST_CASE("nearest at compile time", "[view][plot_series][nearest]") {
   STATIC_REQUIRE(not near(-61, 60min));
   STATIC_REQUIRE(near(120, 60min) == 3);
   STATIC_REQUIRE(
-      not view::detail::nearest_time(std::span<const core::Time>{}, at(0), 1h));
+      not view::nearest_time(std::span<const core::Time>{}, at(0), 1h));
   constexpr std::array<core::Time, 1> one{at(0)};
-  STATIC_REQUIRE(view::detail::nearest_time(one, at(0), 0ms) == 0);
-  STATIC_REQUIRE(
-      view::detail::nearest_time(one, at(0), core::Time::duration::max()) == 0);
+  STATIC_REQUIRE(view::nearest_time(one, at(0), 0ms) == 0);
+  STATIC_REQUIRE(view::nearest_time(one, at(0), core::Time::duration::max()) ==
+                 0);
 }
 
 TEST_CASE("nearest does not overflow between far times",
@@ -64,8 +64,7 @@ TEST_CASE("nearest does not overflow between far times",
       core::Time{Ms{std::numeric_limits<std::int64_t>::min()}},
       core::Time{Ms{std::numeric_limits<std::int64_t>::max()}}};
   constexpr auto max = core::Time::duration::max();
-  STATIC_REQUIRE(view::detail::nearest_time(far, core::Time{Ms{0}}, max) == 1);
-  STATIC_REQUIRE(view::detail::nearest_time(far, core::Time{Ms{-1}}, max) == 0);
-  STATIC_REQUIRE(
-      not view::detail::nearest_time(far, core::Time{Ms{-1}}, max - 1ms));
+  STATIC_REQUIRE(view::nearest_time(far, core::Time{Ms{0}}, max) == 1);
+  STATIC_REQUIRE(view::nearest_time(far, core::Time{Ms{-1}}, max) == 0);
+  STATIC_REQUIRE(not view::nearest_time(far, core::Time{Ms{-1}}, max - 1ms));
 }

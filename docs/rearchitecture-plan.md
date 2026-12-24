@@ -1110,6 +1110,9 @@ style A). The mockups are not in the repository.
      values is longer than the interval, by more than a quarter. The numbers are ours: the
      usual interval is the median step of the series, from 10 steps on, and another interval
      counts where 12 steps in a row hold it (`docs/chart-design.md` §5.1).
+     The readout follows the line: where it is unbroken it shows the nearest value with that
+     value's time ("1.25 m at 12:40"), and "Missing" only where it is broken. The outages
+     that are drawn through read this way too.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

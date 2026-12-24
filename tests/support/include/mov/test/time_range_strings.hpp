@@ -9,8 +9,8 @@
 #include "mov/core/time.hpp"
 
 // TimeRange has begin() and end(), so Catch2 mistakes it for a range of
-// iterators and fails to compile its stringification (as in
-// tests/core/test_helpers.hpp).
+// iterators and fails to compile its stringification. Include this wherever a
+// test compares two.
 template <>
 struct Catch::StringMaker<mov::core::TimeRange> {
   static std::string convert(const mov::core::TimeRange& range) {
