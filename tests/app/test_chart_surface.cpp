@@ -87,7 +87,7 @@ struct Rig {
     }
     return out;
   }
-  [[nodiscard]] app::ValueTickListModel& value_ticks(int row) {
+  [[nodiscard]] app::ValueTickListModel& value_ticks(int row) const {
     auto* const model =
         pane(row, Pane::ValueTicksRole).value<app::ValueTickListModel*>();
     REQUIRE(model != nullptr);
