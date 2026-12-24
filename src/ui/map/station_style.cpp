@@ -26,7 +26,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/project_payload.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"

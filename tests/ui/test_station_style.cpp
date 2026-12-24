@@ -28,7 +28,7 @@
 #include "mov/core/station.hpp"
 #include "mov/ui/map/station_style.hpp"
 #include "mov/view/marker.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/station_layer.hpp"
 #include "mov/view/view_scale.hpp"
 

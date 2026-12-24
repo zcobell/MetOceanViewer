@@ -13,7 +13,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/ndbc.hpp"
 #include "mov/core/provider/usgs.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/search_scope.hpp"
 
 namespace view = mov::view;

@@ -14,7 +14,7 @@
 #include "mov/core/station.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/history_limit.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 namespace view = mov::view;
 using mov::core::provider::Coops;

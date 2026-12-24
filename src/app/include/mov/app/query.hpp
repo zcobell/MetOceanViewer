@@ -22,7 +22,7 @@
 #include "mov/core/time.hpp"
 #include "mov/view/edit_effect.hpp"
 #include "mov/view/history_limit.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace mov::app {

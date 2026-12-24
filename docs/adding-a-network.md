@@ -85,7 +85,7 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 ## 5. view
 
-16. **[compile]** A row of `view::network_table` (`src/view/include/mov/view/network_rows.hpp`)
+16. **[compile]** A row of `view::network_table` (`src/view/include/mov/view/network_table.hpp`)
     at the place of the network in `CatalogProviders`: its label in the Data tab, the
     toasts and the log; its `country` (of the agency that runs it, or `International{}`;
     plan decision 113), with a row of `country_table` (`country.hpp`) for a country's first

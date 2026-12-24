@@ -15,7 +15,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/plan/ndbc.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 /// How far back each provider's data reach, and which go past today
 /// (docs/gui-design.md section 4.7): the Range field's calendar disables the

@@ -60,7 +60,7 @@ mov_add_test(
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp
         test_marker_constexpr.cpp
-        test_network_rows_constexpr.cpp
+        test_network_table_constexpr.cpp
         test_palette_constexpr.cpp
         test_plot_series_constexpr.cpp
         test_query_menus_constexpr.cpp
