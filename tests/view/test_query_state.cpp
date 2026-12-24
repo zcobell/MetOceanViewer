@@ -522,7 +522,6 @@ TEST_CASE("a Custom range stays within the days a station has",
 
 TEST_CASE("the days a range may touch follow the chosen parameter",
           "[view][query][history]") {
-  constexpr std::chrono::sys_days today{std::chrono::year{2026} / 12 / 18};
   const io::CoopsCatalog catalog = coops_catalog();
   view::RequestState state{
       .station = view::start_choice(ref<Coops>("8729840"), &catalog)};
