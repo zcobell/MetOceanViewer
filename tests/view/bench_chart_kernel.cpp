@@ -38,6 +38,7 @@
 #include <functional>
 #include <iostream>
 #include <numeric>
+#include <ranges>
 #include <span>
 #include <string>
 #include <utility>
@@ -47,6 +48,7 @@
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/view/column_grid.hpp"
 #include "mov/view/decimate.hpp"
 #include "mov/view/min_max_index.hpp"
@@ -234,8 +236,8 @@ void time_interleaved(const std::string& title, std::vector<Scenario> scenarios,
   std::vector<std::uint64_t> evict(cold ? 8U << 20U : 0, 1);
   std::uint64_t sink = 0;
   mov::test::view::SplitMix rng{505};
-  std::vector<std::size_t> order(scenarios.size());
-  std::iota(order.begin(), order.end(), std::size_t{0});
+  std::vector<std::size_t> order =
+      core::to_vector(std::views::iota(std::size_t{0}, scenarios.size()));
   for (std::int64_t round = 0; round < rounds; ++round) {
     for (std::size_t k = order.size(); k > 1; --k) {  // Fisher-Yates
       std::swap(order[k - 1], order[rng.below(k)]);

@@ -111,7 +111,7 @@ core::TimeSeries series_of(Bytes header, Bytes records) {
   std::int64_t t = near_1970 ? start % 1'000'000 : start;
   for (std::size_t i = 0; i < count; ++i) {
     const Bytes record = records.subspan((i % each) * record_size, record_size);
-    times.push_back(core::Time{std::chrono::milliseconds{t}});
+    times.emplace_back(std::chrono::milliseconds{t});
     samples.push_back(sample_of(record[0]));
     if (t == int64_max) {
       break;

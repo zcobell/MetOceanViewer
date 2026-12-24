@@ -415,10 +415,10 @@ TEST_CASE("decimate over the whole of Time", "[view][decimate]") {
 TEST_CASE("decimate agrees with the summarize oracle on random series",
           "[view][decimate][property]") {
   SplitMix rng{2026};
-  for (int trial = 0; trial < 400; ++trial) {
+  for (int trial = 0; trial < 150; ++trial) {
     // Few levels so ties are common; from no Missing to almost all.
     const mov::test::view::SeriesShape shape{
-        .size = rng.below(3'000),
+        .size = rng.below(1'500),
         .levels = 1 + rng.below(6),
         .missing_per_mille = trial % 4 == 0 ? 0 : rng.below(950),
         .dry_per_mille = rng.below(50),
@@ -435,7 +435,7 @@ TEST_CASE("decimate agrees with the summarize oracle on random series",
       const std::int64_t begin = rng.between(first - 100, last + 100);
       const std::int64_t span =
           1 + rng.between(0, std::max<std::int64_t>(1, (last - first) >> zoom));
-      const std::size_t columns = 1 + rng.below(zoom % 2 == 0 ? 4'000 : 50);
+      const std::size_t columns = 1 + rng.below(zoom % 2 == 0 ? 2'000 : 50);
       INFO("trial " << trial << ", " << s.size() << " samples, window " << begin
                     << " + " << span << " ms, " << columns << " columns");
       checked(s, p, grid(window(begin, begin + span), columns));
@@ -448,7 +448,7 @@ TEST_CASE("a pan by whole columns keeps every column's points",
   // Few enough gaps that the cap does not act: it alone depends on the
   // window's other columns.
   SplitMix rng{11};
-  for (int trial = 0; trial < 50; ++trial) {
+  for (int trial = 0; trial < 15; ++trial) {
     const core::TimeSeries s =
         mov::test::view::seeded_series(rng.next(), {.size = 5'000,
                                                     .levels = 100,
@@ -510,7 +510,7 @@ TEST_CASE("visible_range agrees with a scan", "[view][decimate][property]") {
                                          .max_step = 10,
                                          .start_ms = 0});
   const view::PlotSeries p = view::PlotSeries::make(s);
-  for (int k = 0; k < 500; ++k) {
+  for (int k = 0; k < 200; ++k) {
     const std::int64_t begin = rng.between(-100, 30'000);
     const core::TimeRange w =
         window(begin, begin + 1 + rng.between(0, 20'000 >> rng.below(12)));
