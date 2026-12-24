@@ -19,6 +19,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_readout.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
@@ -26,6 +27,7 @@ namespace core = mov::core;
 namespace view = mov::view;
 using app::ReadoutState;
 using Catch::Approx;
+using mov::test::must;
 using namespace mov::test::chart;
 
 namespace {
@@ -66,8 +68,7 @@ TEST_CASE("the readout says what is under the crosshair",
   CHECK(value.rows[0].text == QStringLiteral("0.25 m"));
   CHECK(value.rows[0].state == ReadoutState::value);
   // The dot stands on the sample, not under the crosshair.
-  REQUIRE(value.rows[0].dot.has_value());
-  CHECK(value.rows[0].dot->x == 0.0);
+  CHECK(must(value.rows[0].dot).x == 0.0);
   CHECK(value.cursor.x == Approx(440.0 / 60.0));
   CHECK(value.cursor.time_text == QStringLiteral("Dec 19, 00:10 CST"));
 
@@ -104,8 +105,7 @@ TEST_CASE("over an unbroken line the readout is the line's nearest value",
   const app::Readout across = scene.read_at(t0 + 40min);
   CHECK(across.rows[0].text == QStringLiteral("1.10 m at 00:30"));
   CHECK(across.rows[0].state == ReadoutState::value);
-  REQUIRE(across.rows[0].dot.has_value());
-  CHECK(across.rows[0].dot->x == Approx(scene.draw().x_of(t0 + 30min)));
+  CHECK(must(across.rows[0].dot).x == Approx(scene.draw().x_of(t0 + 30min)));
   CHECK(across.cursor.description ==
         QStringLiteral("Dec 19, 00:40 CST: Observed 1.10 m at 00:30"));
   CHECK(text_at(scene, t0 + 50min) == QStringLiteral("1.20 m at 01:00"));
@@ -242,14 +242,14 @@ TEST_CASE("a dot stands on the line, higher for a higher value",
   const auto low = scene.read_at(t0);
   const auto high = scene.read_at(t0 + 12h);
   for (const std::size_t i : {0U, 1U, 2U}) {
-    REQUIRE((low.rows[i].dot and high.rows[i].dot));
-    CHECK(high.rows[i].dot->y < low.rows[i].dot->y);
-    CHECK(high.rows[i].dot->pane == (i == 2 ? 1 : 0));
+    const auto higher = must(high.rows[i].dot);
+    CHECK(higher.y < must(low.rows[i].dot).y);
+    CHECK(higher.pane == (i == 2 ? 1U : 0U));
   }
   const auto& line = drawing.series[0].lines.front();
   const QPointF first = drawing.place(drawing.panes[0], line.front());
-  CHECK(low.rows[0].dot->x == first.x());
-  CHECK(low.rows[0].dot->y == first.y());
+  CHECK(must(low.rows[0].dot).x == first.x());
+  CHECK(must(low.rows[0].dot).y == first.y());
 }
 
 TEST_CASE("the crosshair is drawn inside the window only",

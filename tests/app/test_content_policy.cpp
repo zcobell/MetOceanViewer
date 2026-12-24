@@ -19,6 +19,8 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/range_preset.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/viewport.hpp"
@@ -36,6 +38,7 @@ using mov::app::ContentPolicy;
 using mov::app::LastChart;
 using mov::app::Reset;
 using mov::app::Restore;
+using mov::test::must;
 using mov::test::chart::content_from;
 using mov::test::chart::gauge_specs;
 using mov::test::chart::station;
@@ -63,7 +66,7 @@ TEST_CASE("content_policy: what each change keeps of the chart",
   const view::StationRef gauge = station("8729840");
   const core::coops::ProductChoice level = core::coops::ObservedVsPredicted{};
   const ChartContent content = content_from(gauge_specs());
-  REQUIRE(content.span().has_value());
+  const core::TimeRange span = must(content.span());
   const ChartSubject subject{.station = gauge,
                              .parameter = level,
                              .range = preset(view::RangePreset::last_3_days)};
@@ -76,10 +79,10 @@ TEST_CASE("content_policy: what each change keeps of the chart",
   const LastChart last{
       .subject = subject,
       .content = content,
-      .state = {.viewport = view::Viewport::make(*content.span(), 6min)
-                                .zoomed(t0 + 24h, 0.25),
-                .visible = {false, true, true},
-                .keyed = {.panel = t0 + 24h, .expanded = std::nullopt}}};
+      .state = {
+          .viewport = view::Viewport::make(span, 6min).zoomed(t0 + 24h, 0.25),
+          .visible = {false, true, true},
+          .keyed = {.panel = t0 + 24h, .expanded = std::nullopt}}};
 
   SECTION("nothing shown since the panel opened: a new chart") {
     CHECK(resets(content_policy(std::nullopt, subject, content.series())));
@@ -91,15 +94,13 @@ TEST_CASE("content_policy: what each change keeps of the chart",
   SECTION("another range: its whole span, the same series hidden") {
     for (const auto& range :
          {std::optional{preset(view::RangePreset::last_24_hours)},
-          std::optional{
-              core::QueryRange{core::Between{.range = *content.span()}}}}) {
-      const auto state = restored(
+          std::optional{core::QueryRange{core::Between{.range = span}}}}) {
+      const ChartState state = must(restored(
           content_policy(last, with([&](ChartSubject& s) { s.range = range; }),
-                         content.series()));
-      REQUIRE(state.has_value());
-      CHECK(state->viewport.at_full_span());
-      CHECK(state->visible == last.state.visible);
-      CHECK(state->keyed == mov::app::KeyedCrosshairs{});
+                         content.series())));
+      CHECK(state.viewport.at_full_span());
+      CHECK(state.visible == last.state.visible);
+      CHECK(state.keyed == mov::app::KeyedCrosshairs{});
     }
   }
   SECTION("another station: a new chart") {
@@ -112,13 +113,12 @@ TEST_CASE("content_policy: what each change keeps of the chart",
          {ChartParameter{core::coops::ProductChoice{core::coops::AirGap{}}},
           ChartParameter{core::QuantityId{core::Quantity::wave_height}},
           ChartParameter{}}) {
-      const auto state = restored(content_policy(
+      const ChartState state = must(restored(content_policy(
           last, with([&](ChartSubject& s) { s.parameter = other; }),
-          content.series()));
-      REQUIRE(state.has_value());
-      CHECK(state->viewport == last.state.viewport);
-      CHECK(state->keyed == last.state.keyed);
-      CHECK(state->visible == std::vector<bool>{true, true, false});
+          content.series())));
+      CHECK(state.viewport == last.state.viewport);
+      CHECK(state.keyed == last.state.keyed);
+      CHECK(state.visible == std::vector<bool>{true, true, false});
     }
   }
   SECTION("another parameter and another range: a new chart") {
@@ -141,14 +141,13 @@ TEST_CASE("content_policy matches the series, not their places",
   const auto visible_after = [&](const ChartContent& before,
                                  std::vector<bool> visible,
                                  const ChartContent& next) {
-    const auto state = restored(content_policy(
+    const ChartState state = must(restored(content_policy(
         LastChart{.subject = subject,
                   .content = before,
                   .state = {.viewport = view::Viewport::make(*all.span(), 6min),
                             .visible = std::move(visible)}},
-        subject, next.series()));
-    REQUIRE(state.has_value());
-    return state->visible;
+        subject, next.series())));
+    return state.visible;
   };
   using Flags = std::vector<bool>;
   const ChartContent observed = content_from({specs[0]});

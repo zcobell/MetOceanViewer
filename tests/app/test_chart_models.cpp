@@ -42,7 +42,7 @@ TEST_CASE("a chart list model says the least there is to say",
           "[app][chart][chart_models]") {
   app::TimeTickListModel model;
   show(model, {row(1, 10), row(2, 20), row(3, 30), row(4, 40)});
-  ModelMirror mirror{model};
+  const ModelMirror mirror{model};
 
   SECTION("the same rows: nothing") {
     show(model, {row(1, 10), row(2, 20), row(3, 30), row(4, 40)});
@@ -81,7 +81,7 @@ TEST_CASE("a view can follow any change of a chart list model",
     return std::size_t{random() % n};
   };
   app::TimeTickListModel model;
-  ModelMirror mirror{model};
+  const ModelMirror mirror{model};
   for (int step = 0; step < 25; ++step) {
     Rows next;
     std::size_t key = 0;

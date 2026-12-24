@@ -195,10 +195,10 @@ void Chart::show_window(const view::Viewport& next) {
 
 bool Chart::refresh_description() {
   settled_->stop();
-  QString next = viewport_
-                     ? chart_words::description(QLocale{}, content_, visible_,
-                                                viewport_->window())
-                     : QString{};
+  const QString next =
+      viewport_ ? chart_words::description(QLocale{}, content_, visible_,
+                                           viewport_->window())
+                : QString{};
   return std::exchange(description_, next) != next;
 }
 

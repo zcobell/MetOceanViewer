@@ -23,12 +23,14 @@
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
 namespace core = mov::core;
 namespace view = mov::view;
 using mov::test::ManualTime;
+using mov::test::must;
 using namespace mov::test::chart;
 using Flags = std::vector<bool>;
 
@@ -38,8 +40,7 @@ namespace {
 const core::Time after_the_data = t0 + 96h;
 
 core::TimeRange window_of(const app::Chart& chart) {
-  REQUIRE(chart.viewport().has_value());
-  return chart.viewport()->window();
+  return must(chart.viewport()).window();
 }
 
 }  // namespace
@@ -150,29 +151,28 @@ TEST_CASE("Restore shows content as it was left", "[app][chart]") {
   chart.set_content(content, app::Reset{});
   chart.zoomAt(0.25, 0.25);
   chart.setVisible(gauge::residual, true);
-  const auto left = chart.state();
-  REQUIRE(left.has_value());
+  const app::ChartState left = must(chart.state());
 
   // Loading: the content goes, and with it all the chart holds.
   chart.set_content(app::ChartContent{}, app::Reset{});
-  chart.set_content(content, app::Restore{*left});
+  chart.set_content(content, app::Restore{left});
   CHECK(chart.state() == left);
 
   // Over another span the window is held to it.
   chart.set_content(content_from(gauge_specs(), std::nullopt, "8735180"),
-                    app::Restore{*left});
-  CHECK(window_of(chart) == left->viewport.window());
+                    app::Restore{left});
+  CHECK(window_of(chart) == left.viewport.window());
   auto later = gauge_specs();
   for (auto& spec : later) {
     spec.begin += 2400h;
   }
-  chart.set_content(content_from(later), app::Restore{*left});
+  chart.set_content(content_from(later), app::Restore{left});
   CHECK(window_of(chart).begin() == t0 + 2400h);
-  CHECK(window_of(chart).end() <= chart.content().span()->end());
+  CHECK(window_of(chart).end() <= must(chart.content().span()).end());
 
   // Flags of another content say nothing about this one.
   chart.set_content(content_from({gauge_specs()[gauge::residual]}),
-                    app::Restore{*left});
+                    app::Restore{left});
   CHECK(chart.visibility() == Flags{false});
 }
 
