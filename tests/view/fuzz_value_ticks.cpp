@@ -15,8 +15,8 @@
 // must give a finite positive step of the form {1, 2,
 // 2.5, 5} x 10^k; at most max(intervals + 1, 3) ticks, strictly
 // increasing, inside the range and in [0, 1] on it, with every multiple of
-// the step in it; adjacent ticks at least min_spacing apart on screen
-// where the spacing rule is met; and labels that are all distinct. Under
+// the step in it; adjacent ticks at least min_spacing apart on screen,
+// but for the widest step there is; and labels that are all distinct. Under
 // the fuzz preset's UBSan this also covers every double-to-integer
 // conversion.
 
@@ -110,8 +110,7 @@ void check_notation(const view::ValueTicks& ticks) {
 // Whether adjacent ticks are at least min_spacing_px apart on screen,
 // compared as fractions of the axis: those stay normal doubles where a
 // subnormal extent would round pixel positions to whole units. A tick is
-// its multiple of the step rounded to a double, and the rule's quotients
-// max / step and min / step are rounded too, so a gap may fall short by
+// its multiple of the step rounded to a double, so a gap may fall short by
 // two ulps of the range's magnitude (8 % of a 12-ulp step near -1e308; a
 // few 1e-16 of a gap at ordinary magnitudes), plus fraction_of's own
 // rounding.
@@ -156,9 +155,9 @@ void check_ticks(const view::PlotRange& r, view::TickSpace space) {
       step;
   require(before < r.min() and after > r.max());
 
-  // Where the spacing rule is met, the labels have their room on screen.
-  const double spanned = std::ceil(r.max() / step) - std::floor(r.min() / step);
-  if (intervals >= 1 and spanned <= static_cast<double>(intervals)) {
+  // The labels have their room on screen, but for the widest step there is,
+  // 1e308, where a wider one was wanted.
+  if (intervals >= 1 and step < 0.9e308) {
     require(gaps_leave_room(r, space, values));
   }
 

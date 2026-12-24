@@ -92,6 +92,7 @@ Item {
         required property ChartSurface surface
         required property string title
         required property string unit
+        required property bool leadsContent
         required property real minValue
         required property real maxValue
         required property ValueTickListModel valueTicks

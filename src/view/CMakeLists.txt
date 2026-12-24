@@ -37,6 +37,7 @@ mov_add_module(
         series_display.cpp
         settings.cpp
         station_payload.cpp
+        tick_label_places.cpp
         type_states.cpp
         time_steps.cpp
         time_ticks.cpp

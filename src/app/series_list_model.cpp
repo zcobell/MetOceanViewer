@@ -18,6 +18,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/displayed.hpp"
+#include "mov/app/list_row.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/units.hpp"
@@ -71,8 +72,7 @@ int SeriesListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const auto row = static_cast<std::size_t>(index.row());
@@ -128,8 +128,7 @@ int StatListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant StatListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const StatText& tile =

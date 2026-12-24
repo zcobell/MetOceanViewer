@@ -153,6 +153,11 @@ class PaneListModel : public ChartListModel {
     TitleRole = first_role,
     /// "m above MLLW", "m"; empty without a unit.
     UnitRole,
+    /// Whether it is the content's first pane, which a heading of the content's
+    /// first series names (PaneDrawing::leads_content). Not the row: hidden
+    /// series can leave another pane at the top. QML's name is
+    /// `leadsContent`.
+    LeadsContentRole,
     /// The value axis' ends, in the unit. QML's names are `minValue` and
     /// `maxValue`.
     MinValueRole,

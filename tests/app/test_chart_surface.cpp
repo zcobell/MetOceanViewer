@@ -601,6 +601,8 @@ TEST_CASE("a pane's row stays while it has a series, and goes alone",
   CHECK(mirror.cells == 0);
   CHECK(mirror.matches());
   CHECK(rig.pane(1, Pane::TitleRole) == QStringLiteral("Residual"));
+  CHECK(rig.pane(0, Pane::LeadsContentRole) == true);
+  CHECK(rig.pane(1, Pane::LeadsContentRole) == false);
 
   // Hiding one of two series keeps its pane, which draws the other.
   mirror.forget();
@@ -620,6 +622,36 @@ TEST_CASE("a pane's row stays while it has a series, and goes alone",
   CHECK(mirror.matches());
   CHECK(rig.pane(0, Pane::TitleRole) == QStringLiteral("Residual"));
   CHECK(&rig.value_ticks(0) == residual_ticks);
+  // At the top now, and still not what the content's first series is.
+  CHECK(rig.pane(0, Pane::LeadsContentRole) == false);
+}
+
+// ---- Time labels ----
+
+TEST_CASE("a surface places the time labels of its drawing",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  CHECK(rig.panel().placeTimeLabels({}, 8.0).isEmpty());
+  // Three days, the last sample on the last midnight.
+  auto specs = gauge_specs();
+  specs.resize(1);
+  specs[0].count = 721;
+  rig.show(content_from(specs));
+  const qsizetype count = rig.panel().ticks()->rowCount({});
+  REQUIRE(count >= 4);
+  const auto places =
+      rig.panel().placeTimeLabels(QList<double>(count, 40.0), 8.0);
+  REQUIRE(places.size() == count);
+  CHECK(places.front() == app::TimeLabelPlace{.shown = true, .shift_px = 20.0});
+  CHECK(places.at(1) == app::TimeLabelPlace{.shown = true, .shift_px = 0.0});
+  // The window ends a moment after its last sample.
+  CHECK(places.back().shown);
+  CHECK(places.back().shift_px == Approx(-20.0).margin(0.001));
+  // A label that was not measured has no place.
+  const auto fewer = rig.panel().placeTimeLabels({40.0}, 8.0);
+  REQUIRE(fewer.size() == count);
+  CHECK(fewer.front().shown);
+  CHECK_FALSE(fewer.at(1).shown);
 }
 
 TEST_CASE("the panel shows three panes and names the rest",

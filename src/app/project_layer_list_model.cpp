@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/app/list_row.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/to_vector.hpp"
@@ -88,8 +89,7 @@ int ProjectLayerListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant ProjectLayerListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const ProjectLayer& layer = layers_[static_cast<std::size_t>(index.row())];

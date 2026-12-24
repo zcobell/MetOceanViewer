@@ -82,12 +82,6 @@ bool is_plot_range(const view::PlotRange& r) {
          r.min() < r.max() and r.max() - r.min() > 64.0 * ulp_of(size);
 }
 
-// The number of intervals the step's ticks would span, edges included:
-// what the spacing rule bounds.
-double spanned(const view::PlotRange& r, double step) {
-  return std::ceil(r.max() / step) - std::floor(r.min() / step);
-}
-
 // m x 10^k for m in {1, 2, 2.5, 5}, to within the rounding of a computed
 // power (checked where powers of ten are normal doubles).
 bool is_ladder_step(double step) {
@@ -104,8 +98,7 @@ bool is_ladder_step(double step) {
 // Whether adjacent ticks are at least min_spacing_px apart on screen,
 // compared as fractions of the axis: those stay normal doubles where a
 // subnormal extent would round pixel positions to whole units. A tick is
-// its multiple of the step rounded to a double, and the rule's quotients
-// max / step and min / step are rounded too, so a gap may fall short by
+// its multiple of the step rounded to a double, so a gap may fall short by
 // two ulps of the range's magnitude (8 % of a 12-ulp step near -1e308; a
 // few 1e-16 of a gap at ordinary magnitudes), plus fraction_of's own
 // rounding.
@@ -147,9 +140,9 @@ void check_ticks(const view::PlotRange& range, view::TickSpace s) {
       ticks.step();
   CHECK(before < range.min());
   CHECK(after > range.max());
-  // Where the spacing rule is met, adjacent ticks have their room on screen.
-  if (intervals >= 1 and
-      spanned(range, ticks.step()) <= static_cast<double>(intervals)) {
+  // Two ticks have their room on screen, but for the widest step there is,
+  // 1e308, where a wider one was wanted.
+  if (intervals >= 1 and ticks.step() < 0.9e308) {
     CHECK(gaps_leave_room(range, s, values));
   }
   // No two labels read the same.
@@ -158,14 +151,14 @@ void check_ticks(const view::PlotRange& range, view::TickSpace s) {
 }
 
 // value_ticks' step, found apart from the code under test: the ladder
-// enumerated with std::pow, the first candidate of at least 4 ulps that
-// meets the rule or passes the magnitude; then, where that has no multiple
-// inside and there is room for a label, the widest with one. For ordinary
-// magnitudes, where std::pow's powers are within an ulp of the code's.
-double brute_force_step(const view::PlotRange& r, std::size_t intervals) {
+// enumerated with std::pow, the first candidate of at least 4 ulps that is
+// min_spacing wide on screen or passes the magnitude; then, where that has no
+// multiple inside and there is room for a label, the widest with one. For
+// ordinary magnitudes, where std::pow's powers are within an ulp of the code's.
+double brute_force_step(const view::PlotRange& r, view::TickSpace space) {
   const double size = std::max(std::abs(r.min()), std::abs(r.max()));
   const double least = 4.0 * ulp_of(size);
-  const auto allowed = static_cast<double>(std::max<std::size_t>(intervals, 1));
+  const bool room = view::tick_intervals(space) >= 1;
   std::vector<double> ladder;
   for (int k = -40; k <= 40; ++k) {
     for (const double m : {1.0, 2.0, 2.5, 5.0}) {
@@ -179,10 +172,12 @@ double brute_force_step(const view::PlotRange& r, std::size_t intervals) {
     return std::ranges::any_of(std::array{e - 1.0, e, e + 1.0},
                                [&](double i) { return r.contains(i * s); });
   };
-  const auto rule = std::ranges::find_if(
-      ladder, [&](double s) { return spanned(r, s) <= allowed or s > size; });
+  const auto rule = std::ranges::find_if(ladder, [&](double s) {
+    const double on_screen = s / (r.max() - r.min()) * space.extent_px;
+    return (room and on_screen >= space.min_spacing_px) or s > size;
+  });
   REQUIRE(rule != ladder.end());
-  if (has_multiple_inside(*rule) or intervals == 0) {
+  if (has_multiple_inside(*rule) or not room) {
     return *rule;
   }
   const auto widest =
@@ -414,8 +409,8 @@ TEST_CASE("value_ticks takes the smallest step that leaves room",
           "[view][value_axis]") {
   const view::PlotRange r = range_of(0.0, 10.0);  // [-0.5, 10.5]
 
-  // 11 intervals: a step of 1 spans 12, 2 spans 7.
-  const view::ValueTicks twos = view::value_ticks(r, space(110.0, 10.0));
+  // 11 wide: at 100 px a step of 1 is 9.1 px, one of 2 is 18.2 px.
+  const view::ValueTicks twos = view::value_ticks(r, space(100.0, 10.0));
   CHECK(twos.step() == 2.0);
   CHECK(twos.first() == 0);
   CHECK(twos.count() == 6);
@@ -424,18 +419,18 @@ TEST_CASE("value_ticks takes the smallest step that leaves room",
   CHECK(labels_of(twos) ==
         std::vector<std::string>{"0", "2", "4", "6", "8", "10"});
 
-  // 6 intervals: 2 spans 7, 2.5 spans 6.
-  const view::ValueTicks quarters = view::value_ticks(r, space(60.0, 10.0));
+  // At 50 px 2 is 9.1 px, 2.5 is 11.4 px.
+  const view::ValueTicks quarters = view::value_ticks(r, space(50.0, 10.0));
   CHECK(quarters.step() == 2.5);
   CHECK(quarters.notation() == fixed(1));
   CHECK(values_of(quarters) == std::vector{0.0, 2.5, 5.0, 7.5, 10.0});
 
-  // 5 intervals: 2.5 spans 6, 5 spans 4.
-  const view::ValueTicks fives = view::value_ticks(r, space(50.0, 10.0));
+  // At 40 px 2.5 is 9.1 px, 5 is 18.2 px.
+  const view::ValueTicks fives = view::value_ticks(r, space(40.0, 10.0));
   CHECK(fives.step() == 5.0);
   CHECK(values_of(fives) == std::vector{0.0, 5.0, 10.0});
 
-  for (const double extent : {50.0, 60.0, 110.0, 1000.0, 10000.0}) {
+  for (const double extent : {40.0, 50.0, 100.0, 110.0, 1000.0, 10000.0}) {
     check_ticks(r, space(extent, 10.0));
   }
 }
@@ -443,7 +438,7 @@ TEST_CASE("value_ticks takes the smallest step that leaves room",
 TEST_CASE("value_ticks below one take decimals from the step",
           "[view][value_axis]") {
   const view::PlotRange r = range_of(0.0, 1.0);  // [-0.05, 1.05]
-  const view::ValueTicks tenths = view::value_ticks(r, space(110.0, 10.0));
+  const view::ValueTicks tenths = view::value_ticks(r, space(100.0, 10.0));
   CHECK_THAT(tenths.step(), WithinRel(0.2, 1e-15));
   CHECK(tenths.notation() == fixed(1));
   CHECK(tenths.count() == 6);
@@ -451,19 +446,19 @@ TEST_CASE("value_ticks below one take decimals from the step",
         std::vector<std::string>{"0.0", "0.2", "0.4", "0.6", "0.8", "1.0"});
   CHECK(view::value_notation(tenths) == fixed(2));
 
-  const view::ValueTicks quarters = view::value_ticks(r, space(60.0, 10.0));
+  const view::ValueTicks quarters = view::value_ticks(r, space(50.0, 10.0));
   CHECK_THAT(quarters.step(), WithinRel(0.25, 1e-15));
   CHECK(quarters.notation() == fixed(2));
   CHECK(view::value_notation(quarters) == fixed(3));
 
   const view::PlotRange milli = range_of(0.0, 0.01);
-  const view::ValueTicks fine = view::value_ticks(milli, space(110.0, 10.0));
+  const view::ValueTicks fine = view::value_ticks(milli, space(100.0, 10.0));
   CHECK_THAT(fine.step(), WithinRel(0.002, 1e-15));
   CHECK(fine.notation() == fixed(3));
 
   // 2.5 x 10 is 25: no extra decimal above one.
   const view::PlotRange hundred = range_of(0.0, 100.0);
-  const view::ValueTicks big = view::value_ticks(hundred, space(60.0, 10.0));
+  const view::ValueTicks big = view::value_ticks(hundred, space(50.0, 10.0));
   CHECK(big.step() == 25.0);
   CHECK(big.notation() == fixed(0));
   CHECK(view::value_notation(big) == fixed(1));
@@ -582,8 +577,7 @@ TEST_CASE("value_ticks with no room gives at most a tick or two",
 
 TEST_CASE("value_ticks show one tick where there is room for one label",
           "[view][value_axis]") {
-  // [0.23, 2.23] with one interval: the rule's step, 2.5, has no multiple
-  // inside; the widest candidate with one is 2.
+  // [0.23, 2.23]: the step that is 20 of 30 px wide has one multiple inside.
   const view::PlotRange level = range_of(1.23, 1.23);
   const view::TickSpace one_label = space(30.0, 20.0);
   REQUIRE(view::tick_intervals(one_label) == 1);
@@ -593,12 +587,14 @@ TEST_CASE("value_ticks show one tick where there is room for one label",
   CHECK(labels_of(ticks) == std::vector<std::string>{"2"});
   check_ticks(level, one_label);
 
-  // [4.6, 5.4]: the rule's 2 has none; 5 is the widest with one.
-  const view::PlotRange five = range_of(4.6 + 0.04, 5.4 - 0.04);
-  const view::ValueTicks centred = view::value_ticks(five, one_label);
-  CHECK(centred.step() == 5.0);
-  CHECK(values_of(centred) == std::vector{5.0});
-  check_ticks(five, one_label);
+  // [1.104, 1.896]: the rule's step, 1, has none; the widest candidate with
+  // one is 0.5.
+  const view::PlotRange between = range_of(1.14, 1.86);
+  const view::TickSpace barely = space(22.0, 20.0);
+  const view::ValueTicks half = view::value_ticks(between, barely);
+  CHECK(half.step() == 0.5);
+  CHECK(values_of(half) == std::vector{1.5});
+  check_ticks(between, barely);
 }
 
 TEST_CASE("value_ticks leave room on a subnormal axis", "[view][value_axis]") {
@@ -629,6 +625,22 @@ TEST_CASE("value_ticks a few ulps apart keep their room",
       view::value_ticks(range.value_or(view::PlotRange::initial()), s);
   CHECK(ticks.step() < 16.0 * ulp_of(1e308));
   check_ticks(range.value_or(view::PlotRange::initial()), s);
+}
+
+TEST_CASE("value_ticks do not count the intervals that the ends cut",
+          "[view][value_axis]") {
+  // Three days at Pensacola: [-0.3015, 0.8315] on 140 px. A step of 0.2 is
+  // 24.7 px wide, though the range touches seven of its intervals and has
+  // room for five.
+  const view::PlotRange level = range_of(-0.25, 0.78);
+  const view::ValueTicks ticks = view::value_ticks(level, space(140.0, 24.0));
+  CHECK_THAT(ticks.step(), WithinRel(0.2, 1e-15));
+  CHECK(ticks.count() == 6);
+  // Its residual on 96 px.
+  const view::ValueTicks residual =
+      view::value_ticks(range_of(-0.12, 0.17), space(96.0, 24.0));
+  CHECK_THAT(residual.step(), WithinRel(0.1, 1e-15));
+  CHECK(residual.count() == 3);
 }
 
 TEST_CASE("value_ticks meet the spacing rule when they can",
@@ -714,7 +726,7 @@ TEST_CASE("value_ticks take the smallest step, by brute force",
     REQUIRE(view::tick_intervals(s) == n);
     CAPTURE(a, b, n);
     CHECK_THAT(view::value_ticks(range, s).step(),
-               WithinRel(brute_force_step(range, n), 1e-12));
+               WithinRel(brute_force_step(range, s), 1e-12));
     check_ticks(range, s);
   }
 }

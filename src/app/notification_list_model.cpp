@@ -20,6 +20,7 @@
 #include <optional>
 #include <utility>
 
+#include "mov/app/list_row.hpp"
 #include "mov/app/toast.hpp"
 
 namespace mov::app {
@@ -107,8 +108,7 @@ int NotificationListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant NotificationListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const Toast& toast = shown_[static_cast<std::size_t>(index.row())].toast;

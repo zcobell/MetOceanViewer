@@ -99,7 +99,7 @@ component, overlays, dialogs and the painter.
 | K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: Qt Graphs does not build its shape asynchronously, so a refill shows in the next frame, with the overlays (P5). **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). **Decided 2026-12-23 (main session):** C5's numbers (§2.3) are over 2 ms on the dev host, which is Q27's condition for leaving the GUI thread, but they come from a shared, loaded VM. Decimation stays on the GUI thread for now, C15 measures it in the application's shape, and the owner's GH1 run decides. |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
-| K6 | Line-renderer boundary | `LineLayer.qml` is the only QML that imports `QtGraphs`. It owns everything Qt Graphs does for one pane: the `GraphsView`, the hidden axes, the `LineSeries` pool fed by `GraphsLineFeeder`, and the marker layer. Its written interface is in §3.2. The overview is another instance. A renderer swap replaces the inside of this one file, so nothing is injected (§3.2). |
+| K6 | Line-renderer boundary | `LineLayer.qml` is the only QML that imports `QtGraphs`. It owns everything Qt Graphs does for one pane: the `GraphsView`, the hidden axes, the line pool of `GraphsLineFeeder`, and the marker layer. Its written interface is in §3.2. The overview is another instance. A renderer swap replaces the inside of this one file, so nothing is injected (§3.2). |
 | K7 | Axis compatibility | Series share a pane when `view::axis_key(meta, station)` matches: the axis quantity (`core::axis_quantity`: a prediction is its observed quantity, a gust its wind speed), the unit and an `AxisDatum`. STND and unset datums or units match only within one station (§5.6). |
 | K8 | x extent | A chart spans the requested range joined with `[first sample, last sample + 1 ms)`, so a station that stops reporting shows the empty stretch (§5.4). "The fetched range" on screen is this span. |
 | K9 | Files | `app::Export` makes every file, data and image alike, by an atomic write (`io::write_file_atomic`). `ui` hands it bytes or a byte producer, never a path it writes itself (§6.4). |
@@ -211,7 +211,7 @@ installed there; what a header does not show, C1 measured (§2.4).
 | `QXYSeries::replace(const QList<QPointF>&)`, `append(QList)`, `clear()` are `Q_INVOKABLE`; `pointDelegate` makes one item per point | `QtGraphs/qxyseries.h:23, 34, 39, 44` |
 | `LineSeries` has `strokeStyle`, `dashPattern`, `dashOffset`, `lineStyle` and `joinStyle` (6.11), and `dataPointCoordinatesAt(x, y)`, pixel to data (6.10) | `QtGraphs/qlineseries.h:22-26, 70` |
 | `QScatterSeries` exists, but makes one item per point (P6), so it saves nothing over our own markers | `QtGraphs/qscatterseries.h` |
-| `DateTimeAxis` has `timeZone` (6.11), `labelFormat`, `tickInterval`, and `visualMin`/`visualMax`. D67 found that it cannot anchor ticks and ignores the zone; the chart keeps it hidden and uses it only to map x | `QtGraphs/qdatetimeaxis.h:18-32` |
+| `DateTimeAxis` has `timeZone` (6.11), `labelFormat`, `tickInterval`, and `visualMin`/`visualMax`. D67 found that it cannot anchor ticks and ignores the zone; the chart does not use it: a hidden `ValueAxis` maps x as fractions of the window (§3.2) | `QtGraphs/qdatetimeaxis.h:18-32` |
 | `ValueAxis` has `min`, `max`, `tickInterval`, `tickAnchor`, `labelDecimals`, `visualMin`/`visualMax`; every axis has `labelsVisible`, `gridVisible`, `labelDelegate` | `QtGraphs/qvalueaxis.h:20-34`; `qabstractaxis.h:29-56` |
 | The axis renderer formats label text itself (`setLabelTextProperties(QQuickItem*, const QString&, …)`) and sizes the axis privately (`m_axisWidth`), so panes with different labels get different plot areas: one reason for K12 | `QtGraphs/6.11.3/QtGraphs/private/axisrenderer_p.h:116`; `qgraphsview_p.h:329` |
 | `GraphsView` (private header only) has `plotArea` (6.9), `clipPlotArea` (6.10), four margins, `zoomStyle`/`panStyle` (6.9), `zoomAreaEnabled`, and `Q_INVOKABLE addSeries`/`removeSeries`. A visible `ValueAxis` takes a fixed 60 px beside the margin; a hidden one takes nothing (P3). `GraphsView` is called through QML or `QMetaObject::invokeMethod`, never through the private header | `QtGraphs/6.11.3/QtGraphs/private/qgraphsview_p.h:47-94` |
@@ -327,12 +327,36 @@ What holds in every run:
   file GCC 14 stopped inlining it, and `decimate` was 2 to 17 % slower. So `visible_range` has a
   file of its own; C15 checks this again.
 
+C16's line layer, six series at 2,560 columns: `xvfb-run -a mov_ui_tests "[lines-cost]"`, Release,
+GCC 14, the same host with 12 to 16 of its cores busy. Two runs of 51 pans each; each cell is
+the two medians / the higher p95, in ms, all on the GUI thread. "Feeding" is
+`SurfaceCosts::publishing`: every slot of the frame, of which the feeder is the largest. The last
+two columns are Qt Graphs' own polish and its `QQuickShape`'s, which cuts the lines into
+triangles:
+
+| 6 series | Lines, points | Drawing (`make_drawing`) | Feeding | The same frame again | Qt Graphs' polish | Its shape's polish |
+|---|---|---|---|---|---|---|
+| A year of minutes | 6, 51,762 | 6.4, 6.6 / 7.3 | 0.55, 0.58 / 0.74 | 1.2, 1.2 / 1.4 | 4.8, 5.1 / 5.7 | 62, 59 / 92 |
+| 5 days of it | 6, 40,884 | 0.8, 0.8 / 1.0 | 0.48, 0.48 / 0.61 | 0.9, 1.0 / 1.1 | 4.0, 4.2 / 4.4 | 38, 39 / 52 |
+| 30 days, 30 min lost every 6 h | 726, 47,178 | 2.3, 2.3 / 2.5 | 16.5, 16.7 / 22.6 | 2.3, 2.2 / 2.5 | 203, 200 / 216 | 50, 51 / 54 |
+| A year of hourly predictions, dashed | 6, 34,110 | 0.8, 0.8 / 1.0 | 0.43, 0.41 / 0.53 | 0.8, 0.8 / 1.0 | 3.5, 3.4 / 3.9 | 36, 35 / 60 |
+
+- The feeder is not the cost; Qt Graphs is. With dense lines its shape takes 35 to 62 ms of the
+  GUI thread in every frame of a pan. That is CPU work, so a GPU does not take it away. GH1
+  decides (§2.5).
+- Many lines cost more than many points: 726 lines take 200 ms to polish. K2's cap is 256 a
+  series, so six series may have 1,536. C15 measures the count, and whether the cap should be
+  per pane.
+- The same frame again costs more than a new one, because the comparison goes through every
+  point. It makes no Qt Graphs call, so nothing is polished or rendered.
+- Dashes add nothing that shows here.
+
 ### 2.4 C1's answers
 
 C1 probed Qt Graphs 6.11.3 before any chart code was written (§9). The design follows these
 answers. The tests live in
 `tests/ui/test_graphs_facts.cpp` (label `gui`: Xvfb and Mesa llvmpipe on Linux, and again at
-`QT_SCALE_FACTOR=2` as `mov_ui_tests_graphs_dpr2`) and `tests/ui/test_graphs_software.cpp`
+`QT_SCALE_FACTOR=2` as `mov_ui_tests_graphs_dpr2`; `ChartView`'s cases also with 1.5) and `tests/ui/test_graphs_software.cpp`
 (label `qt`: Qt Quick's software renderer). The timings come from llvmpipe on the dev host
 (2026-12-22) and are only a guide. The eight `[graphs]` cases take about 1.8 s together in
 `dev-qt` (Catch2 `--durations`, either ratio); under `coverage-qt` they are unmeasured.
@@ -341,14 +365,16 @@ answers. The tests live in
 |---|---|---|---|---|---|
 | P1 | Idle-line cost: 2,000 `LineSeries` beside 5 active ones, frame time and memory; does K2's cap of 256 hold? | small; the cap of 256 holds, below the jump between 256 and 512 | two runs on a shared Slurm node; times to a swap are taken as the GUI thread hears of it, each next frame asked for at the swap. 2,000 idle lines (added, never filled) beside 5 refilled ones of 1,600 points: `replace()` p50 1.9 ms against 1.2 ms alone; an unchanged frame 34–36 ms against 34 ms; refill to second swap 76–79 ms against 78–80 ms; adding the 2,000 took 110–118 ms; resident memory +0.3–1.0 MB (noise at this size; heaptrack would measure it). 8,000 points over n lines, `replace()` p50 / refill to second swap p50: n = 1: 1.2 / 74–79 ms; 128: 1.8–1.9 / 89–93 ms; 256: 3.1 / 91–94 ms; 512: 8.4–8.8 / 115–123 ms. Refill to second swap is about two unchanged frames plus the sync at every n, so the bench's "one frame later" (§2.1) was its poll, not a lag | hidden benchmarks `[graphs-cost][.][benchmark]`: "Cost of idle LineSeries beside active ones", "Cost of the number of LineSeries in one GraphsView" (they only print) | none: K2 keeps 256 |
 | P2 | Do lines made by `Component.createObject(graphsView)` or set to `CppOwnership` survive `gc()`? | yes | `addSeries` neither parents nor owns; `removeSeries` neither deletes nor reparents. A line from `createObject(null)` is JavaScript's: `gc()` deletes it, and `~QAbstractSeries` removes it from the view, so it silently disappears from the chart. `~QGraphsView` removes each series before its members go, so lines parented to the view are safe | "Who owns a line added to a GraphsView" | none needed: parent every line to the view; never make one unparented in JavaScript |
-| P3 | With axis labels off, does every pane's `plotArea` have the same left and right edges for equal margins? | yes, with a caveat | equal for value ranges 0–1 and ±12,500, labels on or off. A visible `ValueAxis` reserves a fixed 60 px beside the margin (labels 40, ticks 15, gap 5: private constants in `qgraphsview_p.h`); one with `visible: false` reserves nothing, so the plot area is the margins | "Stacked GraphsViews share their plot area's edges" | hide both axes and set the margins to the gutter |
+| P3 | With axis labels off, does every pane's `plotArea` have the same left and right edges for equal margins? | yes, with a caveat | equal for value ranges 0–1 and ±12,500, labels on or off. A visible `ValueAxis` reserves a fixed 60 px beside the margin (labels 40, ticks 15, gap 5: private constants in `qgraphsview_p.h`); one with `visible: false` reserves nothing, so the plot area is the margins, but still draws its axis line unless `lineVisible` is false too (found in C16's pictures) | "Stacked GraphsViews share their plot area's edges" | hide both axes and set the margins to the gutter |
 | P4 | Does our x mapping from the window and `plotArea` agree with `dataPointCoordinatesAt` within ±0.5 px? | yes | error 0 at the corners and the centre, given pixels relative to the plot area's top left. `dataPointCoordinatesAt` takes plot-area pixels, not the GraphsView's; given those it is off by the plot area's origin | "dataPointCoordinatesAt maps plot-area pixels as the chart will" | none |
 | P5 | Is the inner `QQuickShape`'s `status` reachable, so a test can wait for shapes to be Ready? | reachable, and nothing to wait for | one `QQuickShape` child of the GraphsView draws every XY series; `asynchronous` is false; status is Ready after a frame. A `grabWindow()` right after `replace()`, which polishes, syncs and renders on its own, shows the new points. That the next frame on screen shows them too is inferred from `asynchronous: false`, not observed | "A grab right after replace() shows the refill" | tests wait for one frame after a refill, not for a status |
 | P6 | Does `QScatterSeries` without a `pointDelegate` draw markers with no item per point? | no | 200 markers add exactly 200 child items | "A ScatterSeries makes one item per point" | markers are a capped `Repeater` in `LineLayer` |
-| P7 | Does `GraphsView` with labels off and hidden axes leave no non-plain text? | no | the axis renderer still makes `QQuickText` items in AutoText, with the axis visible or hidden: 2 shown, empty (the titles), and a pool of 21 hidden ones. With a `NumberLabel` `labelDelegate` the labels are plain text, but the empty items remain | "Qt Graphs makes text items of its own with every axis label off"; "Qt Graphs' value labels through a NumberLabel delegate" | the check skips Qt Graphs' empty `QQuickText` items in `AxisRenderer` by type, named in the test |
+| P7 | Does `GraphsView` with labels off and hidden axes leave no non-plain text? | no | the axis renderer still makes `QQuickText` items in AutoText, with the axis visible or hidden: 2 shown, empty (the titles), and a pool of 21 hidden ones. With a `NumberLabel` `labelDelegate` the labels are plain text, but the empty items remain | "Qt Graphs makes text items of its own with every axis label off"; "Qt Graphs' value labels through a NumberLabel delegate" | the check (`mov/test/plain_text.hpp`) skips the text items whose parent is an `AxisRenderer`, while they are empty |
 | P8 | Does `GraphsView` load on Qt Quick's software renderer without a QML warning? | yes, on Linux | no QML warning; renders frames and draws the line (the shape's `SoftwareRenderer`); the axis line, ticks and grid are shader effects and are not drawn, which the chart does not use. Linux's offscreen platform logs two Qt messages, not QML warnings: "QRhiGles2: Failed to create temporary context" and "QRhiGles2: Failed to create context"; the test fails on any other. macOS and Windows: first observed on their CI and the owner's machines | "A GraphsView draws its lines on the software renderer" | the `qt` tests use Qt Graphs; there is no stub (K10) |
 | P9 | Do the runtime dependencies on macOS and Windows match Linux's, and how much does the package grow? | Linux answered; macOS and Windows open for C2 | Linux: §2.1's row. New to the package beside what Qt Quick already needs: Graphs 3.2 MB, ShaderTools 5.7, Quick3DRuntimeRender 4.7, Quick3D 2.0, Quick3DUtils 0.5, QuickShapes 0.4, about 16.5 MB of files; plus `qml/QtGraphs` (0.4 MB) and, if `qt_deploy_qml_imports` follows the `qmldir`, `qml/QtQuick3D` (2.1 MB). A lines-only use cannot drop Quick3D: `libQt6Graphs` links it. Revision 2's "~9.5 MB" was the compressed size on the host's filesystem. The owner accepted the real size (D123) | `readelf -d`, `ls -l`, `du` | C2 lists the differences and measures the package |
 | P10 | Do `dashPattern` and width 1.5 render as set on Mesa and on the owner's GPUs? | yes, on Mesa at device pixel ratios 1 and 2; the owner's GPUs untested (GH1) | the width: the line's coverage summed down a column inside a dash is 1.58 px at ratio 1 and 1.50 at ratio 2 (the test allows 1.5 ± 0.25, so 1 or 2 px fail). `dashPattern` counts in line widths, as `QPen`'s does: [4, 3] at width 1.5 repeats every 10.5 px (10 and 11 alternating at ratio 1, 10.5 at ratio 2), and with square caps the dashes are 7–8 px against 7.5 expected (width 1 would give 5) | "A dashed line 1.5 px wide renders as set" | none |
+| P11 | What happens to the screen when a line is emptied? (found in C16) | it can leave a ghost | `PointRenderer::handlePolish` gives the k-th line that has points the k-th `ShapePath`, and empties the path a pointless line had last. Empty a line before the last, and the last path keeps what it drew. `QGraphsView::updatePolish` also sorts the lines by `zValue` with `std::sort` on every polish, so lines with equal ones may swap | "An emptied line leaves a ghost" | the feeder fills a prefix of its pool and numbers the lines' `zValue` (§3.2) |
+| P12 | Does a new color redraw a line? (found in C16) | no | `setColor` is the one setter of `QLineSeries` that does not emit `QAbstractSeries::update`, which the view redraws on: after a theme change the lines kept their old colors until the next pan | "A line's new color waits for another change" | the feeder emits `update()` after a new pen |
 
 ### 2.5 GH1: not run yet, and what a failure changes
 
@@ -427,11 +453,11 @@ Rules for review, beyond GD §3.1's:
 ### 3.2 The line-renderer boundary (K6)
 
 ```text
-app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ GraphsLineFeeder (C++) ─▶ LineSeries pool
-     │  lines(series): QList<QList<QPointF>> (copy)        ├─ marker Repeater (P6)
-     │  markers(series): QList<QPointF>                     └─ GraphsView, hidden DateTimeAxis
-     │                                                         and ValueAxis (both hidden, K12)
-     └─ frame gadgets and list models ──▶ overlays (QML, our text) ◀── plotArea (LineLayer output)
+app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ GraphsLineFeeder (C++) ─▶ QLineSeries pool
+     │  lines(series), overview_lines(series)              ├─ marker Repeater (P6), fed by the feeder
+     │  markers(series), overviewMarkers(series)           └─ GraphsView, two hidden ValueAxis, 0 to 1
+     │  window(), the panes' ranges
+     └─ frame gadgets and list models ──▶ overlays (QML, our text) ◀── the plot (ChartView, ChartPane)
 ```
 
 **`LineLayer` interface** (`src/ui/qml/chart/LineLayer.qml`), which C-R must keep:
@@ -439,33 +465,48 @@ app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ 
 | Member | Kind | Meaning |
 |---|---|---|
 | `surface: ChartSurface` | required input | the frame to draw |
-| `pane: int` | required input | the pane's row in `panes`, refilled on `drawingChanged`; `-1` draws the surface's overview lines, refilled on `overviewChanged` |
-| `lineWidth`, `secondaryLineWidth`, `predictedDash`, `palette` | inputs | from `Tokens`, so the layer reads no token itself |
-| `margins` | input | the four margins: the label gutter on the left (K12), the same for every pane |
-| `plotArea: rect` | output | the drawing rectangle in the layer's coordinates, reported to `ChartSurface::setGeometry` |
-| `drawnLines: int` | output | lines filled in the last frame (tests, the bench) |
+| `pane: int` | required input | the pane's row in `panes`, read anew on `drawingChanged`; `-1` draws the surface's overview lines, read anew on `overviewChanged` |
+| `lineWidth`, `secondaryLineWidth`, `predictedDash`, `pointSize`, `seriesColors`, `slotColors` | required inputs | from `Tokens`, so the layer reads no token itself; a change applies at once, without a new frame. (`palette` is taken: every Qt Quick `Item` has one) |
+| `leftMargin`, `topMargin`, `rightMargin`, `bottomMargin` | inputs, 0 | the margins. The application sets none: `ChartPane` gives the layer the plot itself, right of the gutter |
+| `plotArea: rect` | output | the drawing rectangle in the layer's coordinates, which without margins is the layer. The tests read it; the surface's width is `ChartView.plotWidth` (§7.1) |
+| `drawnLines: int` | output | lines drawn now (tests, the bench) |
 
-- **Feeder.** `GraphsLineFeeder` (`src/ui/chart/graphs_line_feeder.{hpp,cpp}`, registered
-  with `QML_NAMED_ELEMENT` in `src/ui/qml_types/chart_types.hpp`) holds a pool of
-  `QXYSeries*` per series. Each line is made by `Component.createObject(graphsView)` and
-  added through `GraphsView.addSeries`. The view must be its parent: a line without one belongs
-  to JavaScript, and the garbage collector deletes it from the chart (P2). On `drawingChanged`
-  (`overviewChanged` for the overview) it copies the outer list (implicitly shared, so cheap), fills polyline k into line k and clears
-  only the lines the last frame used beyond k. The pool never shrinks while the layer lives and
-  never holds more than K2's cap per series.
+- **Library.** The feeder is in `src/ui/chart/` (`mov_ui_chart`, the only library that links Qt
+  Graphs beside the QML module), registered in `src/ui/qml_types/line_types.hpp`. No other file
+  names Qt Graphs.
+- **Feeder.** On `drawingChanged` (`overviewChanged` for the overview, which a pan or a zoom does
+  not send) it reads the lines, the window and the pane's range, which come from one drawing, and
+  compares: a line whose points and pen are what its `QLineSeries` holds gets no call. So a frame
+  that changed only the ticks costs a comparison. `take_costs()` counts the calls for the tests.
+- **Pool.** One per layer, not one per series, made in C++ with the `GraphsView` as parent (P2) and
+  never shrunk. The filled lines are always the first ones, each with a `zValue` of its own. Both
+  are needed (P11): Qt Graphs hands out its shape paths by counting the lines that have points, so
+  an empty line before a filled one leaves the last line's old points on the screen, and it sorts
+  the lines by `zValue` with a sort that does not keep the order of equal ones. The observed
+  series comes last, so it is drawn over the others.
+- **Axes.** Both are `ValueAxis` from 0 to 1 with `visible` and `lineVisible` false, so
+  `plotArea` is exactly the margins and stacked panes line up (P3). The feeder places each sample
+  as a fraction of the window and of the pane's range, in doubles, as `ChartSurface` places the ticks and the
+  crosshair. The axes never change, so a pan does not set off Qt Graphs' tick layout, and no
+  epoch milliseconds reach its float vertices.
+- **Clipping.** A sample just outside the window can be thousands of plot widths away (§5.3). The
+  feeder cuts the segment that enters or leaves the window 1/16 of the plot outside it
+  (`visible_part`, `line_geometry.hpp`), so no vertex is far from the plot. `clipPlotArea` cuts
+  the rest.
+- **Ends.** Lines have flat caps and round joins: a square or round cap would reach 1 px into a
+  gap at each side and cover one of a column's width.
+- **Dashes** start at the line's first point. During a pan that point is the cut or a sample near
+  it, so the dashes shift along the line.
 - **Series** are named by their index in the chart's content, everywhere: `lines(series)`, the
-  legend's rows, `setVisible`. A pane's `series` role lists those it draws. `drawingChanged()` comes
-  once a frame for all panes: they share the window, so a new one refills every line.
-  `overviewChanged()` is a signal of its own because a pan or a zoom sends the first in every frame
-  and leaves the overview as it is.
-- **Axes.** Both are `visible: false`, so `plotArea` is exactly the margins and stacked panes line
-  up (P3).
-- **Markers** are a `Repeater` of small rectangles, at most K2's 256 per series. `ScatterSeries`
-  makes an item per point too, so it would save nothing (P6).
-- **Interaction.** Qt Graphs' own interaction is off (`zoomStyle`/`panStyle` none,
-  `zoomAreaEnabled` false); our handlers move the viewport.
+  legend's rows, `setVisible`. A pane's `series` role lists those it draws. The overview draws
+  every series that has overview lines: in the stacked layout they are spread over several panes.
+- **Markers** are a `Repeater` of small round rectangles, at most K2's 256 per series and only
+  those inside the window. `ScatterSeries` makes an item per point too, so it would save nothing
+  (P6).
+- **Interaction.** The `GraphsView` is disabled, since an enabled one takes the left button and
+  hovers whatever its `zoomStyle` and `panStyle`; our handlers move the viewport.
 - **Overlays** never read Qt Graphs: they place themselves from the frame's pixel positions,
-  which `app` computes from `plotArea` and the device pixel ratio. These
+  which `app` computes from the plot's size and the device pixel ratio. These
   positions are relative to the plot area's top left; `ui` adds the plot area's origin. A test
   that checks them against `dataPointCoordinatesAt` passes pixels relative to the plot area too
   (P4).
@@ -474,8 +515,8 @@ app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ 
 
 ### 3.3 CMake, gates, packaging
 
-- `mov_ui_qml` links `Qt6::Graphs` (private; done in C1). `app` keeps Graphs forbidden; the
-  `app_qt_includes` test already rejects `<QtGraphs/…>` there.
+- `mov_ui_qml` and `mov_ui_chart` link `Qt6::Graphs` (private; done in C1 and C16). `app`
+  keeps Graphs forbidden; the `app_qt_includes` test already rejects `<QtGraphs/…>` there.
 - New sources fall under the existing gates:
   - `qt_free_sources`, `qml_plain_text` (overlays use `TextLabel` and `NumberLabel`),
     `no_blocking_calls`, `all_qmllint`, clang-tidy;
@@ -760,7 +801,7 @@ column can then hold a drawn gap, and there are at most 3 polylines.
   emitted in index order. The groups come from one merge of two sorted sequences, the columns'
   sample edges and the drawn gaps. A polyline cut by the view's edge also gets the sample just
   outside, so the line reaches the edge. That sample can be far away: in a sparse series, many
-  widths of the plot area, which the renderer must clip.
+  widths of the plot area; the renderer clips it (§3.2).
 
   ```cpp
   struct PlotPoint { core::Time t; double v; };
@@ -993,18 +1034,22 @@ index could point past the new series' end. `view::CursorPath` moves it.
     (`value_or(previous)`), and its first frame with nothing visible uses [0, 1].
 - **`view::value_ticks(PlotRange, TickSpace) -> ValueTicks`**, a class with `step()`,
   `first()`, `count()`, `notation()` and `values()`:
-  - the step is the smallest of 1, 2, 2.5, 5 × 10^k of at least 4 ulps with
-    `(ceil(max/s) − floor(min/s)) × min_spacing ≤ extent`, found by multiplying powers of ten
-    (no `log10`) and searched linearly: the rule is not monotone in the step. Where the rule
-    is met, adjacent ticks are at least `min_spacing` apart on screen, less the rounding of
+  - the step is the smallest of 1, 2, 2.5, 5 × 10^k of at least 4 ulps that is `min_spacing`
+    long on screen, `s / (max − min) × extent ≥ min_spacing`, found by multiplying powers of ten
+    (no `log10`). So adjacent ticks are at least `min_spacing` apart, less the rounding of
     each tick to a double: two ulps of the range's magnitude, which is 8 % of a gap only for
-    steps of a dozen ulps (a near-flat range at −1e308). `tick_intervals` is the exact
-    floor of extent / spacing, computed in integers: the rounded quotient can count an
-    interval that does not fit, by one at ordinary lengths and by hundreds at subnormal ones;
-  - no step meets it in a pane too short for two labels: then the first step past the
-    range's magnitude, at most one tick (three at ±1e308). When the rule's step has no
-    multiple in the range but there is room for one label (`tick_intervals ≥ 1`), the step is
-    the widest candidate with a multiple in it: [0.23, 2.23] with one interval shows "2";
+    steps of a dozen ulps (a near-flat range at −1e308). The rule first counted intervals,
+    `(ceil(max/s) − floor(min/s)) × min_spacing ≤ extent`, the ones that the ends cut as whole
+    ones, and so left out steps whose ticks had their room: −0.25 m to 0.78 m on 140 px, 24 px a
+    label, got two labels where a step of 0.2 gives six, 24.7 px apart. `tick_intervals`, which
+    bounds the ticks, is the exact floor of extent / spacing, computed in integers: the rounded
+    quotient can count an interval that does not fit, by one at ordinary lengths and by hundreds
+    at subnormal ones;
+  - where no step up to the range's magnitude is that long, or a pane has no room for a label, the
+    step is the first one past the magnitude: at most one tick (three at ±1e308). When the rule's
+    step has no multiple in the range but there is room for one label (`tick_intervals ≥ 1`), the
+    step is the widest candidate with a multiple in it: [1.104, 1.896] on 22 px, 20 px a label,
+    shows "1.5";
   - tick i is `m × step` for `m` in `views::iota(first, first + count)`, so there is no
     `+= step` loop to stall. `first` and `count` come from a saturating conversion local to
     `view` (`detail::saturated_int64`, ±2^60, shared with the viewport's millisecond
@@ -1029,7 +1074,7 @@ index could point past the new series' end. `view::CursorPath` moves it.
     1e-300; an aiming block makes near-flat ranges and mid-range interval counts common. It
     checks the properties, not the formula: the ladder form of the step, the count bound,
     ticks increasing, inside the range and in [0, 1] on it, every multiple present, the
-    on-screen spacing where the rule is met, and all labels distinct. The unit tests also
+    on-screen spacing (but for the widest step there is, 1e308), and all labels distinct. The unit tests also
     compare the step with a brute-force search at ordinary magnitudes.
 
 ### 5.7 Readout and facts
@@ -1146,12 +1191,14 @@ index could point past the new series' end. `view::CursorPath` moves it.
     the panel overlays whatever the expanded chart does;
   - `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
     timeLabelSpacingPx, dayLabelSpacingPx, monthLabelSpacingPx, minValueSpacingPx, zoomPillPx,
-    nowLabelPx, overviewWidthPx})`, with the width taken from `LineLayer.plotArea`. The three label
+    nowLabelPx, overviewWidthPx})`, with the plots' width, `ChartView.plotWidth`. The three label
     spacings are one `view::TimeLabelSpacing` in C++ (§5.5): for each kind, the widest of
     `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
     where the pill and the label stand elsewhere;
   - `setHover(double fraction)`, `clearHover()`, `stepCursor(int)`, `stepCursorByTick(int)`,
-    `clearCursor()`.
+    `clearCursor()`;
+  - `placeTimeLabels(widths, gap)`, which changes nothing: where the drawing's time labels stand,
+    given how wide QML draws them (§7.1).
 - **Two levels of invalidation:**
   - level 1, for content, visibility, window, layout and geometry: lines, markers, autoscale, value
     ticks, time ticks, then level 2;
@@ -1162,7 +1209,7 @@ index could point past the new series' end. `view::CursorPath` moves it.
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
   once. A surface that is not active computes one frame only: the empty one, when its chart is
-  cleared, so that it does not hold the last station's lines or show them again for a frame. An input from a slot of that frame (a `plotArea` change, say) goes into the next turn.
+  cleared, so that it does not hold the last station's lines or show them again for a frame. An input from a slot of that frame (a wider gutter, say) goes into the next turn.
 - **Publishing.** The frame is computed whole before the first signal. The models then take their
   new rows in three steps over all of them (`ChartListModel`): each announces what it is about to
   insert or remove, while the old frame can still be read; all swap, without a signal; each
@@ -1190,7 +1237,8 @@ index could point past the new series' end. `view::CursorPath` moves it.
   - `ticks` (`TimeTickListModel`: x, label, `namesDate`) and per pane a `ValueTickListModel` (y,
     label, `zeroLine`); rows change in place, so delegates stay. A time tick's row is known by its
     time, so a pan changes x alone, also when a tick leaves at the left;
-  - `panes` (`PaneListModel`: title, unit, the value axis' ends, value ticks, the series drawn,
+  - `panes` (`PaneListModel`: title, unit, `leadsContent` (whether it is the content's first pane,
+    which a heading over the chart names), the value axis' ends, value ticks, the series drawn,
     the words of an empty pane). A pane's value tick model lasts as long as the pane;
   - `readout` (`ReadoutListModel`), a row per series of the content, hidden ones too, so the
     legend and the card read one model: label, letter, swatch, whether it is visible and drawn,
@@ -1639,23 +1687,45 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   | each further pane: its title row, then its plot | 34 + 96 | `chartPaneTitleHeight`, `chartPaneHeight` |
   | time axis | 22 | `chartAxisHeight` |
 
-  One pane is 162 in all, two are 292. Each pane is a `LineLayer` instance with the overlays
-  over its `plotArea`.
-- **Pane titles.** The first pane's title is the units line above it. Each further pane has its
-  own: the name in semibold and its unit, "Residual m". A residual names no datum.
+  One pane is 162 in all, two are 292. Each pane is a `LineLayer` instance in the plot's place,
+  with the overlays over it. `ChartView.plotWidth`, the view's width less the gutter, is the one
+  width of the plots: the panes, the time axis and the surface all have it from there.
+- **Pane titles.** The heading above the chart names the content's first series, shown or not, so
+  only the pane of that series (`leadsContent`) goes without a title. Every other pane has its
+  own: the name in semibold and its unit, "Residual m". A residual names no datum. Hide the
+  observed and the predicted level and the residual's pane is the only one, at the top, with its
+  title over it. A title too long for the pane is cut off, never its unit.
+- **Nothing to draw.** With every series hidden the first pane's place says "Every series is
+  hidden" and the card keeps its height. Under the chart, "Not shown here:" names the panes
+  past the third (Q8).
 - **Value labels (K12, Q4).**
   - `ValueLabels` is a `Repeater` of `NumberLabel`s at the pane's value ticks, in a gutter
     left of the panes.
-  - The gutter is as wide as the widest label of every pane, so stacked panes line up.
-  - Within one content the width only grows, so a pan never shifts the plot area; it is
-    measured again on `Reset`.
-  - No cycle: value ticks depend on the pane heights and the window, not on the width.
+  - The view gives the surface `Tokens.chartValueSpacing`, 24 px as in the drawings, as the least
+    distance between two labels (§5.6). Three days at Pensacola have six labels on the first
+    pane's 140 px. That plot has three labels or more for all but a few ranges in a thousand; a
+    further pane's 96 px has only two for about three in ten.
+  - The gutter is as wide as the widest label of every pane, or as the zone's name, so stacked
+    panes line up. At the full span it is measured on every frame, so hiding a series with wide
+    labels narrows it. While zoomed it only grows: a pan shifts the plots for a wider label and
+    never back; other content measures it again. It ends on a whole device pixel, from which
+    `DevicePixels` counts the places of the thin lines.
+  - No cycle: value ticks and the zone's name depend on the pane heights and the window, not on the
+    width. A frame whose labels need another gutter is followed by one more, and the plots show
+    once the first gutter is known.
+  - The names on both sides of a clock change are cut off past `Tokens.chartZoneMaxWidth`, 64 px
+    ("AEDT/AEST" fits, "UTC−05:00/UTC−04:00" does not). One name is never cut off: "UTC+05:3"
+    would be another zone.
 - **Overlays:**
   - `GridLines` in opaque `Tokens.gridLine` (Qt Graphs mis-blends translucent grid colors,
     D67);
   - the crosshair (`Tokens.crosshairWidth`, with dots at each series' value);
   - under the last pane, `TimeAxis`: ticks and labels, with the labels at midnight ("Dec 21") in
-    semibold, and the zone's abbreviation at the left, under the value labels.
+    semibold, and the zone's abbreviation at the left, under the value labels. `ChartView` gives
+    the surface the room for each kind of label: the widest of `tickSamples`' texts in the
+    label's font, plus `space4`. `view::place_tick_labels` says where each stands: a label that
+    would leave the plot moves inside it, and of two that would then touch, a date stays before a
+    time of day, as among the ticks (§5.5).
 - **Lines:**
   - observed `chartLineWidth` (2), others `chartSecondaryLineWidth` (1.5);
   - the predicted series dashed (`Tokens.predictedDash`, [4, 3]), so it is told from observed
@@ -1789,9 +1859,9 @@ help.
   - The first-run card waits for Details to close also where it would meet the controls or the
     scale bar aside.
   - Tests: `tests/view/test_camera_view.cpp`, `tests/ui/test_map_layout.cpp` (every number here),
-    `test_shell.cpp`, and on a map `test_map_keys.cpp` and `test_map_layers.cpp` ("[aside]"). C17
-    and C18 still have to test the real chart's time axis inside the card's viewport at 960 × 600,
-    and that Residual switched on and off moves nothing the second time.
+    `test_shell.cpp` (with the real chart: its time axis inside the card's viewport at 960 × 600,
+    and that Residual switched on a second time moves nothing), and on a map `test_map_keys.cpp`
+    and `test_map_layers.cpp` ("[aside]").
 
 **The Range field (a note for G18).** A custom range with times ("Dec 19, 09:00 – Dec 25, 09:00")
 makes the field about 264 px wide, and the bar 532 of its 480 px. Parameter (at least 120), Datum
@@ -1933,18 +2003,21 @@ export. The dialog closes at once and the toast takes over (§6.4).
 | `nowLineWidth` | 1 (`textSecondary`) | 2 |
 | `chartHeight`, `chartPaneHeight`, `overviewHeight` | 140, 96, 64 | |
 | `chartPaneTitleHeight`, `chartAxisHeight` | 34, 22 | |
+| `chartValueSpacing`, `chartLabelGap`, `chartZoneMaxWidth` | 24, 8, 64 | |
+| `chartRuleWidth`, `chartTickLength` | 1, 4 | |
+| `swatchWidth`, `swatchHeight` | 12, 3 | |
 | `brushHandleWidth`, `brushHandleHeight` | 8, 26 | |
-| `compareSlots` | `projectPalette` slots 0–5 as they are in `Tokens.qml`: pink, amber, violet, cyan, orange, green | |
+| `compareSlots` | pink, amber, violet, cyan, orange, green; `projectPalette` begins with them | |
 | `compareSlotText` | the letter on a slot: `surfaceSolid` (white / #1b1e24) | |
 | `gridLine` | as now | `axisLine` |
 
 `Tokens.palette(dark, highContrast)` returns the chart colors for an explicit theme. The
 painter uses it, so PDF's light colors come from the same source as the screen's.
 
-The contrast test (`tests/ui/test_tokens.cpp`) gains every line color at 3:1 against
-`surfaceSolid` (SC 1.4.11), in both themes and in high contrast. A series color that fails
-has its OKLab lightness moved until it passes, by D96's rule (Q5); the light
-`predicted` and the light amber of `seriesColors` are the known cases. Axis
+The contrast test (`tests/ui/test_tokens.cpp`) holds every line color to 3:1 against
+`surfaceSolid` (SC 1.4.11), in both themes and in high contrast. A series color that failed
+had its OKLab lightness moved until it passed, by D96's rule (Q5): the light
+`predicted` and the light amber of `seriesColors`. Axis
 labels, pane units and the zone's name are `textSecondary`, which has 4.5:1; pane titles are
 `textPrimary`.
 
@@ -2001,12 +2074,14 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C7 | `PlotRange`, `autoscale`, `value_ticks`, `value_notation`, `TickSpace`; `Viewport`, `Cursor` | `mov/view/value_axis.hpp`, `tick_space.hpp`, `viewport.hpp`; `src/view/saturated.hpp` | `tests/view/test_value_axis.cpp`, `test_viewport*.cpp`, `test_tick_space_constexpr.cpp`, `fuzz_value_ticks.cpp` |
 | C9 | `io::assemble`, `in_system` and their errors; multi-table `write_csv`; the CLI calls them | `mov/io/series_table.hpp`, `csv_export.hpp` | moved tests, CLI goldens identical, new goldens |
 | C11 | `StationFetch`; `SelectionFetch` over it | `mov/app/station_fetch.hpp`, `selection_fetch.hpp` | `tests/app/test_station_fetch.cpp`, with `[stress]` (`MOV_STRESS_SEED`) |
+| C16 | `LineLayer`, `GraphsLineFeeder`, `visible_part` (§3.2); the line tokens and `compareSlots` | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/`, `src/ui/qml_types/line_types.hpp`, `Tokens.qml` | `tests/ui/test_line_geometry.cpp`, `test_line_layer.cpp` (`qt`), `test_line_layer_pixels.cpp` (`gui`, both ratios), `bench_line_layer.cpp` (`[lines-cost]`, §2.3), `test_graphs_facts.cpp` (P11, P12) |
 | C6 | `ZoneOffsets` (make, instants, names_tell_apart, first_instant), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows |
 | C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | `tests/view/test_axis_key*.cpp`, `test_chart_facts*.cpp` |
 | C12 | `ShownSeries` carries its `PlotSeries`; `DisplayedSeries::residual_error`; a zone-only change shares the series, also while they are derived (`series_plan`); a unit change rebuilds the drawing (§5.1) | `mov/view/series_display.hpp`, `mov/app/displayed.hpp`, `src/app/details.cpp` | `tests/view/test_series_display.cpp`, `tests/app/test_details.cpp`; `bench_view.cpp` |
 | C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `CursorPath`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_frame_models.hpp`, `chart_panes.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_keys.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_path.cpp`, `test_compare_slot_constexpr.cpp` |
 | C14 | Details feeds the chart: `Details::chart`; the `ChartContent` in `Displayed`, made by `worded` with its zone table; `content_policy` (§6.2); `SeriesListModel` a view of the `Chart`; a closed panel's chart empty; CO-OPS' two replies past now recorded (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`, `series_list_model.hpp`, `selection_fetch.hpp` | `tests/app/test_details_chart.cpp`, `test_content_policy.cpp`, `test_details.cpp`; `tests/io/test_coops_data.cpp` |
 | C10 | `MemberChoice`, `Measure`, `SitsOut`, `member_series`; the export types, `ExportSnapshot`, `plan_export` (pinned order), `ExportPlan` with its `file_name`, `prepare_export`, `file_stem`; `fuzz_file_stem` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | `tests/view/test_compare.cpp`, `test_export*.cpp`, `fuzz_file_stem.cpp` |
+| C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(swatch, letter)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 
 **To do:**
 
@@ -2014,8 +2089,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 |---|---|---|---|---|---|---|
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner; `take_costs().drawings` per rendered frame in a pan with a real pointer: above 1, `ui` gives the surface a `TimerSource` whose zero delay ends before the next frame; whether a drawing after a change of height alone, which decimates again for the same lines, is worth keeping the lines for | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
-| C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`; the lines end flat, `capStyle: Qt.FlatCap`, since a square or round cap grows each end of the 2 px line by a pixel and can cover a drawn gap: a gap of one column shows at DPR 1 and 2) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
-| C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases, with one `Tokens` function from a swatch to its color; the label spacings it reports are measured on `tickSamples`, again on its signal (§6.1); `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
@@ -2189,15 +2262,15 @@ applied. C5's, C9's and C11's are done.
 | Document | Change | WP |
 |---|---|---|
 | `docs/core-design.md` §2.10 | The recipe is built as `view`'s min/max index and `decimate`; there is no `Bucket` pyramid; step 4's "a column with `has_gap()` ends the polyline" became runs, duration joins and the cap; step 5 is `visible_range` | C5, done |
-| `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17 |
+| `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17, done |
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21 |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
 | `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
-| `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17 |
+| `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted | with G18's 118 to 121 |
-| `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68); Qt Graphs linked by `ui` only | C17, C23 |
+| `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68); Qt Graphs linked by `ui` only | C17 (done but for the picture), C23 |
 | `docs/packaging.md` | Qt Graphs and its dependencies in the packages, their licenses, the self-test chart | C2 |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, `ColumnGrid`, the new scenarios | C15 |
 | `CLAUDE.md` Build | Qt Graphs in both the `qt` and `gui` tests; the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6, C16 |
