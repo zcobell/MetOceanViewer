@@ -1105,12 +1105,12 @@ TEST_CASE("nearest_on_line reads the line, never across a break",
           "[view][plot_series][nearest]") {
   // Waves every 30 minutes in 10-minute rows; the report at 90 is lost.
   std::vector<core::Sample> samples;
-  for (int row = 0; row <= 18; ++row) {
+  for (int row = 0; row <= 36; ++row) {
     samples.push_back(row % 3 == 0 and row != 9 ? val(row)
                                                 : core::Sample{missing});
   }
   const view::PlotSeries p = view::PlotSeries::make(every(10min, samples));
-  REQUIRE(p.runs().size() == 2);  // values 0 to 2, and 3 to 5
+  REQUIRE(p.runs().size() == 2);  // values 0 to 2, and 3 to 11
   CHECK(p.nearest_on_line(t0) == 0);
   CHECK(p.nearest_on_line(t0 + 10min) == 0);
   CHECK(p.nearest_on_line(t0 + 15min) == 0);  // a tie: the earlier
@@ -1119,9 +1119,9 @@ TEST_CASE("nearest_on_line reads the line, never across a break",
   CHECK_FALSE(p.nearest_on_line(t0 + 61min));
   CHECK_FALSE(p.nearest_on_line(t0 + 119min));
   CHECK(p.nearest_on_line(t0 + 120min) == 3);
-  CHECK(p.nearest_on_line(t0 + 180min) == 5);
+  CHECK(p.nearest_on_line(t0 + 360min) == 11);
   // Outside the line, and without one.
   CHECK_FALSE(p.nearest_on_line(t0 - 1ms));
-  CHECK_FALSE(p.nearest_on_line(t0 + 180min + 1ms));
+  CHECK_FALSE(p.nearest_on_line(t0 + 360min + 1ms));
   CHECK_FALSE(view::PlotSeries{}.nearest_on_line(t0));
 }
