@@ -325,7 +325,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
 |---|---|
 | GUI thread | all `app` state, every view-model, the `Network` and every provider `fetch` (PD §6.4), QML |
 | global pool | payload builds, display derivation of fetched series, search (if G11's measurement says so), sprite encoding and writes, catalog reads and settles inside providers |
-| netCDF queue (`SerialQueue`) | `io::detect_file` and every netCDF read; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
+| netCDF queue (`SerialQueue`) | `io::detect_file`, every netCDF read and an export's netCDF write; netCDF-C is not thread-safe (`src/io/include/mov/io/netcdf/file.hpp:8`) |
 | settings queue (`SerialQueue`) | `QSettings` writes and `sync()` |
 | keychain thread (a `QThread` with its own event loop, one per process) | every QtKeychain job and the plain-text fallback's file I/O (§4.12) |
 | render thread | MapLibre (style changes applied during sync), shaders, watchdog timestamps (§6.5) |
@@ -402,6 +402,9 @@ still has (PD §6.4).
 **Teardown order** (after `exec()` returns; the engine, then `AppState`, then
 `AppServices`, §4.1). `AppServices`' header (`src/app/include/mov/app/app_services.hpp`)
 states the order; this is the same list:
+0. **Export raises its stop** (`AppState`'s, in its destructor), and waits for nothing: a file
+   being written on the pool or the netCDF queue stops at the writer's next poll, and the file it
+   was to replace stays as it was (`docs/chart-design.md` §4).
 1. **Both queues' shutdowns start, in the destructor's body,** so neither waits behind the
    other's join. The netCDF queue cancels every task (`NetcdfQueue::cancel_all()`); the
    running read stops at its next poll. The settings writer (`SettingsWriter::shut_down()`)
@@ -464,7 +467,7 @@ AppServices  (owner; seen only by run_application)
 MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, MapPointer,
-  MapMarks, Query, SelectionFetch, Details, StationSearch, Favorites, Recents,
+  MapMarks, Query, SelectionFetch, Details, Export, StationSearch, Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -925,8 +928,8 @@ measures on a GPU. Moving the inflate off the GUI thread is a follow-up (§10).
 Errors stay values up to `app`. `app::to_message` (`mov/app/to_message.hpp`) builds
 `Message{title, body, details}` (`mov/app/message.hpp`) from `fetch::describe` (PD §6.9),
 `io::Error`, a netCDF queue's `ReadError`, `RefreshProblem`, `QueryProblem` and the settings
-file's errors. For a span of rejected settings it returns `optional<Message>`: none when the
-span is empty. QML shows messages as plain text only.
+file's errors. An export's words are `mov/app/export_words.hpp`'s. For a span of rejected
+settings it returns `optional<Message>`: none when the span is empty. QML shows messages as plain text only.
 
 `NotificationListModel` holds toasts, shown bottom center. Its rows are the visible toasts
 (roles `kind`, `title`, `body`, `details`, `actions`); QML calls `dismiss(row)` and

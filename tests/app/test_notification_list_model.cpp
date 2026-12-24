@@ -392,3 +392,18 @@ TEST_CASE("an update replaces a toast shown or waiting, never a closed one",
   model.dismiss(1);
   CHECK(titles(model).contains(QStringLiteral("Two again")));
 }
+
+TEST_CASE("a toast of work whose extent is unknown stays, without a fraction",
+          "[app][toasts]") {
+  mov::test::ManualTime time{start};
+  NotificationListModel model{time};
+  RecordingSource source;
+  Toast exporting = toast_from(source, 1, Kind::info,
+                               QStringLiteral("Exporting"), retry_action());
+  exporting.progress = mov::app::ToastProgress{.done = 0, .total = 0};
+  model.post(exporting);
+  time.advance(NotificationListModel::lifetime * 3);
+  REQUIRE(rows(model) == 1);
+  CHECK_FALSE(model.data(model.index(0), NotificationListModel::ProgressRole)
+                  .isValid());
+}

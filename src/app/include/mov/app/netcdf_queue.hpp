@@ -8,14 +8,18 @@
 // (mov/io/netcdf/file.hpp). File detection goes ahead of reads (Add data,
 // §4.9). A SerialQueue that cancels what is left when it is destroyed.
 
+#include <chrono>
 #include <concepts>
 #include <expected>
 #include <filesystem>
+#include <memory>
 #include <type_traits>
 #include <utility>
 #include <variant>
 
 #include "mov/app/read_error.hpp"
+#include "mov/app/write_error.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
@@ -44,6 +48,9 @@ concept QueuedReader = std::invocable<R&, const io::ReadContext&> and requires {
   typename detail::ReaderValue<
       std::invoke_result_t<R&, const io::ReadContext&>>::type;
 };
+
+static_assert(std::is_same_v<ReadError, WriteError>,
+              "NetcdfQueue::post gives a read's and a write's error alike");
 
 /// The netCDF queue (AppServices owns the one). post-like calls return a
 /// providers::Posted: consume its future with then(context, f), and stop one
@@ -76,6 +83,17 @@ class NetcdfQueue {
               io::ReadContext{.limits = limits, .stop = std::move(stop)});
         });
   }
+
+  /// io::write_station_netcdf of `table` (never null) to `file` on the queue,
+  /// in turn with the reads; `now` is the file's creation time. Its stop is
+  /// `stop` or the task's own. A write that saw `stop` ends in a value,
+  /// io::Cancelled; one stopped by its TaskStop or by cancel_all finishes
+  /// cancelled, without one, though it may have replaced the file by then. So a
+  /// caller that must know what became of the file stops it with `stop`.
+  [[nodiscard]] providers::Posted<Written> write(
+      std::shared_ptr<const core::StationTable> table,
+      std::filesystem::path file, std::chrono::sys_seconds now,
+      core::StopToken stop);
 
   /// Cancels every task, the running one at its next stop poll, without
   /// waiting: the first step of the teardown, so that the join that

@@ -46,6 +46,8 @@ mov_add_module(
         details_words.cpp
         display_setting.cpp
         displayed.cpp
+        export.cpp
+        export_words.cpp
         first_run.cpp
         keychain_thread.cpp
         locale_country.cpp
@@ -106,6 +108,7 @@ mov_add_module(
         include/mov/app/chart_values.hpp
         include/mov/app/details.hpp
         include/mov/app/display_setting.hpp
+        include/mov/app/export.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp

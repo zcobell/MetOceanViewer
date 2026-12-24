@@ -14,6 +14,7 @@
 #include "mov/app/clock.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
+#include "mov/app/export.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
@@ -83,7 +84,8 @@ struct AppStateServices {
   const SecretStore& secrets;
   /// Whether Mapbox takes the token (MapboxSetting).
   MapboxTokenCheck& mapbox_check;
-  /// Add data's detections and netCDF reads (§3.4).
+  /// Add data's detections and netCDF reads, and an export's netCDF write
+  /// (§3.4).
   NetcdfQueue& netcdf;
   /// The home country (system_country): first in the Data tab (decision
   /// 113), and the one whose networks a first run shows (decision 122).
@@ -118,6 +120,8 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapScale* mapScale READ mapScale CONSTANT FINAL)
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
+  /// `export` is a word of QML's language.
+  Q_PROPERTY(mov::app::Export* exporter READ exporter CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::FirstRun* firstRun READ firstRun CONSTANT FINAL)
@@ -161,6 +165,7 @@ class AppState : public QObject {
   [[nodiscard]] Query* query() noexcept { return &query_; }
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
+  [[nodiscard]] Export* exporter() noexcept { return &export_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
     return &catalog_refresher_;
   }
@@ -209,6 +214,7 @@ class AppState : public QObject {
   MapScale map_scale_;
   SelectionFetch selection_fetch_;
   Details details_;
+  Export export_;
   CatalogRefresher catalog_refresher_;
   CatalogStartup catalog_startup_;
   FirstRun first_run_;

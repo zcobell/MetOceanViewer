@@ -57,6 +57,8 @@
 namespace mov::test::chart {
 
 using namespace std::chrono_literals;
+// mov::test::app hides it where a test includes that namespace's helpers too.
+namespace app = mov::app;
 
 /// Midnight of Saturday 19 December 2026 in Chicago (CST, UTC-6).
 inline constexpr core::Time t0{

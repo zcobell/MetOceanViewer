@@ -80,8 +80,9 @@ struct ToastOrigin {
   std::vector<ToastAction> actions;
 };
 
-/// How far the work a toast is about has come: `done` of `total` (a total
-/// of 0 is not started).
+/// How far the work a toast is about has come: `done` of `total`. A total of
+/// 0 is work that cannot say: the toast stays as for any other, without a
+/// bar.
 struct ToastProgress {
   std::size_t done;
   std::size_t total;
@@ -105,7 +106,7 @@ struct Toast {
   /// toasts); a toast with an origin may have no actions and still be
   /// withdrawn.
   std::optional<ToastOrigin> origin;
-  /// Work under way, with a bar: the toast stays until its source updates
+  /// Work under way: the toast stays until its source updates
   /// it (NotificationListModel::update) or withdraws it. None for the
   /// rest.
   std::optional<ToastProgress> progress = std::nullopt;

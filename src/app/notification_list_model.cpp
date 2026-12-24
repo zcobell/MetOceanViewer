@@ -132,13 +132,11 @@ QVariant NotificationListModel::data(const QModelIndex& index, int role) const {
       return labels;
     }
     case ProgressRole:
-      if (not toast.progress) {
+      if (not toast.progress or toast.progress->total == 0) {
         return {};
       }
-      return toast.progress->total == 0
-                 ? 0.0
-                 : static_cast<double>(toast.progress->done) /
-                       static_cast<double>(toast.progress->total);
+      return static_cast<double>(toast.progress->done) /
+             static_cast<double>(toast.progress->total);
     default:
       return {};
   }

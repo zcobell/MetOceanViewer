@@ -24,6 +24,16 @@
 #include "mov/io/text_file.hpp"
 #include "mov/test/scratch_dir.hpp"
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace {
 
 using namespace std::string_literals;
@@ -620,4 +630,43 @@ TEST_CASE(
                                      })
               .has_value());
   CHECK(read_bytes(target) == "abc\n42 1.5\n");
+}
+
+#if defined(_WIN32)
+TEST_CASE("a target another program has open is in use, and stays",
+          "[io][atomic][windows]") {
+  const ScratchDir dir;
+  const auto target = dir / "open.csv";
+  write_bytes(target, "old");
+  // As a spreadsheet opens it: others may read it, not replace it.
+  const HANDLE open_elsewhere =
+      ::CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(open_elsewhere != INVALID_HANDLE_VALUE);
+  const auto result = mov::io::write_file_atomic(target, writing("new"));
+  REQUIRE(::CloseHandle(open_elsewhere) != 0);
+  REQUIRE(not result.has_value());
+  CHECK(file_error_of(result.error()).op == FileOp::rename);
+  CHECK(mov::io::target_in_use(result.error()));
+  CHECK(read_bytes(target) == "old");
+  CHECK(entry_names(dir.path()) == std::vector<std::string>{"open.csv"});
+}
+#endif
+
+TEST_CASE("only a refused rename is a target in use", "[io][atomic]") {
+  const auto error = [](FileOp op, std::errc code) {
+    return Error{
+        FileError{.op = op, .path = "a.csv", .ec = std::make_error_code(code)}};
+  };
+  // A read-only target is told apart before anything is written.
+  CHECK_FALSE(mov::io::target_in_use(
+      error(FileOp::open, std::errc::permission_denied)));
+  CHECK_FALSE(
+      mov::io::target_in_use(error(FileOp::rename, std::errc::is_a_directory)));
+  CHECK_FALSE(mov::io::target_in_use(Error{mov::io::Cancelled{}}));
+#if !defined(_WIN32)
+  // Elsewhere an open file can be replaced: the refusal has another cause.
+  CHECK_FALSE(mov::io::target_in_use(
+      error(FileOp::rename, std::errc::permission_denied)));
+#endif
 }

@@ -17,14 +17,21 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <thread>
+#include <utility>
 #include <variant>
+#include <vector>
 
 #include "mov/app/netcdf_queue.hpp"
+#include "mov/core/station_table.hpp"
+#include "mov/core/stop_token.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
+#include "mov/io/imeds.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/io/station_netcdf.hpp"
 #include "mov/providers/take_finished.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -225,4 +232,68 @@ TEST_CASE("destroying the queue stops the running read and drops the rest",
   CHECK(running->isCanceled());
   CHECK(queued->isFinished());
   CHECK(queued->isCanceled());
+}
+
+namespace {
+
+/// One station's three values.
+[[nodiscard]] std::shared_ptr<const mov::core::StationTable> small_table() {
+  auto read = io::read_imeds(mov::test::fixture("io/imeds/msl_small.imeds"),
+                             io::ReadContext{});
+  REQUIRE(read);
+  return std::make_shared<const mov::core::StationTable>(
+      std::move(read->value.table));
+}
+
+constexpr std::chrono::sys_seconds made_at{
+    std::chrono::sys_days{std::chrono::year{2026} / 12 / 24}};
+
+}  // namespace
+
+TEST_CASE("the netCDF queue writes a station file", "[app][netcdf_queue]") {
+  const mov::test::ScratchDir dir;
+  NetcdfQueue queue;
+  const auto written =
+      finished(queue.write(small_table(), dir / "a.nc", made_at, {}).result);
+  REQUIRE(written.has_value());
+  const auto read =
+      io::read_station_netcdf(dir / "a.nc", io::AllStations{}, {});
+  REQUIRE(read.has_value());
+  CHECK(read->value.table.total_samples() == small_table()->total_samples());
+
+  const auto failed = finished(
+      queue.write(small_table(), dir.path() / "gone" / "a.nc", made_at, {})
+          .result);
+  REQUIRE(not failed.has_value());
+  CHECK(std::holds_alternative<io::Error>(failed.error()));
+}
+
+TEST_CASE("a write on the queue hears its caller's stop and its own",
+          "[app][netcdf_queue]") {
+  const mov::test::ScratchDir dir;
+  mov::test::write_bytes(dir / "a.nc", "old");
+  NetcdfQueue queue;
+  // The caller's: a value, so its continuation runs.
+  const auto stopped =
+      finished(queue
+                   .write(small_table(), dir / "a.nc", made_at,
+                          mov::core::StopToken{[] { return true; }})
+                   .result);
+  REQUIRE(not stopped.has_value());
+  CHECK(stopped.error() == ReadError{io::Error{io::Cancelled{}}});
+
+  // The queue's, at its first poll of the caller's: before the rename.
+  auto cancel = std::make_shared<std::atomic<bool>>(false);
+  const auto dropped = queue.write(small_table(), dir / "a.nc", made_at,
+                                   mov::core::StopToken{[&queue, cancel] {
+                                     if (not cancel->exchange(true)) {
+                                       queue.cancel_all();
+                                     }
+                                     return false;
+                                   }});
+  REQUIRE(
+      mov::test::drive_until([&] { return dropped.result.isFinished(); }, 30s));
+  CHECK(dropped.result.isCanceled());
+  CHECK(mov::test::read_bytes(dir / "a.nc") == "old");
+  CHECK(mov::test::entry_names(dir.path()) == std::vector<std::string>{"a.nc"});
 }

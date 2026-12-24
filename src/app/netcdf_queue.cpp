@@ -4,12 +4,21 @@
 #include "mov/app/netcdf_queue.hpp"
 
 #include <QString>
+#include <chrono>
+#include <expected>
 #include <filesystem>
+#include <memory>
 #include <utility>
+#include <vector>
 
+#include "mov/app/write_error.hpp"
+#include "mov/core/station_table.hpp"
 #include "mov/core/stop_token.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/io/read_limits.hpp"
+#include "mov/io/station_netcdf.hpp"
+#include "mov/io/warning.hpp"
 #include "mov/providers/serial_queue.hpp"
 
 namespace mov::app {
@@ -24,6 +33,20 @@ providers::Posted<QueuedRead<io::FileDetection>> NetcdfQueue::detect(
       providers::SerialQueue::Priority::high,
       [file = std::move(file), limits](const core::StopToken& /*stop*/) {
         return io::detect_file(file, limits);
+      });
+}
+
+providers::Posted<Written> NetcdfQueue::write(
+    std::shared_ptr<const core::StationTable> table, std::filesystem::path file,
+    std::chrono::sys_seconds now, core::StopToken stop) {
+  return post<std::vector<io::Warning>>(
+      providers::SerialQueue::Priority::normal,
+      [table = std::move(table), file = std::move(file), now,
+       stop = std::move(stop)](const core::StopToken& task_stop) {
+        return io::write_station_netcdf(
+            file, *table, {}, now, core::StopToken{[&stop, &task_stop] {
+              return stop.stop_requested() or task_stop.stop_requested();
+            }});
       });
 }
 

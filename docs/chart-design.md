@@ -109,7 +109,7 @@ component, overlays, dialogs and the painter.
 | K13 | Images | PNG and PDF are painted by `ui::ChartPainter` from one `ChartPicture`, a pure function computed on the pool. There is no `grabToImage`, no pixel-ratio change and no wait for a render (§6.4). Decided (Q22). |
 | K14 | Column grid | Column edges sit at absolute multiples of `q = ceil(span / n)` ms, so a pan at a fixed zoom keeps every column's summary (no shimmer). `ColumnGrid::make` is total (§5.3). |
 | K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`; what it is asked of is an `ExportSnapshot`, a variant of the Details chart and the compare chart. `view::plan_export` checks the request in a pinned order, without reading a sample, and returns an `ExportPlan`, which only it can make and which holds the series it chose. `app::Export` accepts only a plan (§6.4). |
-| K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task (pool; station netCDF on the queue). Export owns its stop flag; every task finishes with a value (a cancel is the `Cancelled` error value). The lock is released in the one continuation. Export's destructor raises the stop (§4, §6.4). |
+| K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task (pool; station netCDF on the queue). Export owns its stop flag; every task finishes with a value (a cancel is the `Cancelled` error value). The lock is released in one place, `Export::finish`. Export's destructor raises the stop (§4, §6.4). |
 | K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members that are not ready, sit out or have no samples are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display generation. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility; the chips and compare rows read and write it through `Chart`. `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
@@ -543,12 +543,15 @@ app::ChartSurface ──drawingChanged()────▶ LineLayer.qml ─┬─ 
   - the Table view by its open count.
 - **Exports never use `future.cancel()` or `TaskStop` for a user cancel** (K16). Export's stop
   flag is read by the writers between chunks and before the rename, so a cancel leaves the
-  target as it was. The task then finishes with `Cancelled`, and its continuation runs and
-  releases the lock. The station netCDF writer polls only between variables, so one variable
-  of 6 × 525,600 values cannot be cancelled until it ends.
+  target as it was. The task then finishes with `Cancelled`, and the lock is released. The
+  queue's own `cancel_all` can still cancel the task's future, and a continuation of a cancelled
+  future does not run, so Export hears the queue's task through a `QFutureWatcher`. The
+  station netCDF writer polls only between variables, so one variable of 6 × 525,600 values
+  cannot be cancelled until it ends. A cancelled netCDF export that waits on the queue ends at
+  its turn, so a read that hangs before it keeps Export locked.
 - **Teardown.** Export's destructor raises its stop flag. Tasks capture values and the flag's
-  `shared_ptr`, never `this`. GD §3.4's teardown list gains, as step 0, "Export raises its
-  stop". A write blocked on a hung network mount is accepted, as the queue's read is (step 3).
+  `shared_ptr`, never `this`. In GD §3.4's teardown list this is step 0. A write blocked on a
+  hung network mount is accepted, as the queue's read is (step 3).
 - **No wait anywhere.** The file chooser is the asynchronous `FileDialog` (D107), a progress
   toast's Cancel raises the flag, and no test sleeps.
 - **Values cross by move.** Shared immutable data crosses as `shared_ptr<const T>`:
@@ -1537,7 +1540,9 @@ The tables:
   `NetcdfQueue::write(table, path, now, stop)`, new, which runs `write_station_netcdf` on the
   queue. It converts to canonical units itself and reports `unit_converted`.
 - The stop token reads both Export's flag and, on the queue, the task's own stop. Every task
-  returns `expected<vector<io::Warning>, ExportError>`.
+  returns `Written`, `expected<vector<io::Warning>, WriteError>` with
+  `WriteError = variant<io::Error, fetch::Thrown>` (`mov/app/write_error.hpp`). C23 adds
+  `ImageExportError` where an image can fail.
 
 **Images (K13).**
 1. At press, `ui` snapshots the chart's `PictureInputs` (§6.1) and its palette. The palette
@@ -1566,21 +1571,25 @@ The tables:
 
 **Lifecycle.** Export goes through these steps:
 - **One at a time.** While an export runs, Export is disabled.
-- **Progress.** After about 1 s a toast shows "Exporting…" with Cancel (D110's pattern,
-  `TimerSource`). Cancel raises the flag.
-- **The one continuation** releases the lock and turns the toast into the result:
-  - done: the file name, with the writer's warnings worded in its details (`rows_omitted`,
+- **At the press,** `propose()` takes the snapshot and the plan and gives the URL for the save
+  dialog, in the folder of this session's last export (first the documents folder). `saveTo()`
+  writes that plan, `dropProposal()` lets go of it.
+- **Progress.** After 1 s a toast shows "Exporting…" with Cancel (D110's pattern,
+  `TimerSource`). It has no bar, since the writers do not say how far they are. Cancel raises the
+  flag; one that comes after the rename changes nothing, and the toast says the file is written.
+- **The one end** (`finish`) releases the lock and turns the toast into the result:
+  - done: the file name and folder, with the writer's warnings worded in its details (`rows_omitted`,
     `value_reads_as_missing`, `unit_converted`; Phase 2 open item 8, Q19) and the
     skipped members ("D Shell Beach: still loading; not exported", Q24);
   - cancelled: "Export cancelled", with the target as it was;
   - failed: an error toast.
-- **Wording.** `app::to_message` words every error: `io::Error`, `ImageExportError` and
-  `ExportProblem`, with the request's format. Two cases get their own sentence:
-  - `io::target_replaced(error)`: "Saved <file>; the system could not confirm it reached the
-    disk";
-  - a rename refused on Windows because the target is open (a sharing violation, which C21
-    checks under the xwin cross-check): "<file> is open in another program; close it and
-    export again".
+- **Wording.** `mov/app/export_words.hpp` words an `ExportProblem` with the request's format, a
+  skipped member and the toast of each end; an `io::Error` has `to_message`'s words. Two cases get
+  their own sentence:
+  - `io::target_replaced(error)`: "Saved <file>; the system could not confirm that it reached the
+    disk.", a warning;
+  - `io::target_in_use(error)`, a rename refused on Windows because the target is open: "The file
+    <file> is open in another program. Close it there and export again."
 - **Paths.** The chooser's `QUrl` becomes a path through `toLocalFile().toStdU16String()`.
 - **File names.** `ExportPlan::file_name()` proposes `<stem>-<YYYYMMDD>-<YYYYMMDD>.<ext>`
   (compare: `compare-<n>-stations-…`, with the number exported, and `compare-1-station-…` for one).
@@ -1894,11 +1903,12 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
 from the brand menu's Export (enabled in Phase 5). It offers:
 - scope (this station, or the compare set when Compare is shown), which decides the snapshot taken;
 - format (CSV, IMEDS, station netCDF, PNG, PDF), with a refused format disabled and worded
-  through `plan_export`;
+  through `Export::refusal()`, asked again when the chart's content, visibility or window changes;
 - for data formats, series (shown or all) and range (fetched or visible window).
 
-Export opens `FileDialog` in save mode with the plan's `file_name()`, and its `accepted` starts the
-export. The dialog closes at once and the toast takes over (§6.4).
+Export calls `Export::propose()` and opens `FileDialog` in save mode with the file it gives;
+`accepted` calls `saveTo()`, `rejected` `dropProposal()`. The dialog closes at once and the toast
+takes over (§6.4).
 
 ### 7.5 Keyboard, accessibility, tokens
 
@@ -2007,6 +2017,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `CursorPath`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_frame_models.hpp`, `chart_panes.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_keys.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_path.cpp`, `test_compare_slot_constexpr.cpp` |
 | C14 | Details feeds the chart: `Details::chart`; the `ChartContent` in `Displayed`, made by `worded` with its zone table; `content_policy` (§6.2); `SeriesListModel` a view of the `Chart`; a closed panel's chart empty; CO-OPS' two replies past now recorded (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`, `series_list_model.hpp`, `selection_fetch.hpp` | `tests/app/test_details_chart.cpp`, `test_content_policy.cpp`, `test_details.cpp`; `tests/io/test_coops_data.cpp` |
 | C10 | `MemberChoice`, `Measure`, `SitsOut`, `member_series`; the export types, `ExportSnapshot`, `plan_export` (pinned order), `ExportPlan` with its `file_name`, `prepare_export`, `file_stem`; `fuzz_file_stem` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | `tests/view/test_compare.cpp`, `test_export*.cpp`, `fuzz_file_stem.cpp` |
+| C21 | `app::Export` for data: `station_snapshot`, a plan taken at the press, one export at a time, the stop flag, the one end; `NetcdfQueue::write`; `export_words` (refusals, skipped members, the toast of each end); `io::target_in_use`; a progress toast without a bar; teardown step 0 (§6.4). A compare snapshot is C29's, images are C23's | `mov/app/export.hpp`, `export_words.hpp`, `write_error.hpp`, `netcdf_queue.hpp`, `app_state.hpp`; `mov/io/error.hpp` | `tests/app/test_export.cpp`, `test_export_words.cpp`, `test_netcdf_queue.cpp`; `tests/io/test_atomic_file.cpp` |
 
 **To do:**
 
@@ -2019,7 +2030,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
-| C21 | `app::Export`: snapshot, plan proof, one task per export, stop flag, the one continuation, `NetcdfQueue::write`, toasts, wording, teardown step 0 | `mov/app/export.hpp`, `export.cpp`, `netcdf_queue.hpp`, `to_message.*`, `app_services.hpp` | §8 `app` rows for Export | bryce-lelbach (lead), architecture-clarity-reviewer, neckbeard-nate | C10, C14, G18 | M (3) |
 | C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, adopt, relist, candidate, the panel's mode state. No network | `mov/app/compare_set.hpp` | §8 `app` rows for the set | ben-deane (lead), architecture-clarity-reviewer, uncle-bob-martin | C10 | M (2) |
@@ -2184,13 +2194,13 @@ Decided by the main session under D112 on 2026-12-23; the owner is to confirm.
 ## 12. Sync items for other documents
 
 The package named applies each item when it lands; C31 checks that every item has been
-applied. C5's, C9's and C11's are done.
+applied. C5's, C9's, C11's and C21's are done.
 
 | Document | Change | WP |
 |---|---|---|
 | `docs/core-design.md` §2.10 | The recipe is built as `view`'s min/max index and `decimate`; there is no `Bucket` pyramid; step 4's "a column with `has_gap()` ends the polyline" became runs, duration joins and the cap; step 5 is `visible_range` | C5, done |
 | `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17 |
-| `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21 |
+| `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21, done |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
 | `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the Compare button | C18, C27 |
 | `docs/gui-design.md` §5.5, §5.6, §6.4, §6.6 | The controls beside the card, flights into the free map, a stacked toast | C32, done |
