@@ -48,29 +48,6 @@ namespace {
       choice);
 }
 
-/// Whether two displays of one station have the same series here (Chart's
-/// rule for Keep, the station aside).
-[[nodiscard]] bool same_series(const ChartSeries& a, const ChartSeries& b) {
-  return a.label == b.label and a.series->role() == b.series->role() and
-         a.series->series().meta().quantity() ==
-             b.series->series().meta().quantity();
-}
-
-/// Each of `series` as visible as it was on `last`, a new one as it starts.
-[[nodiscard]] std::vector<bool> visibility_after(
-    const LastChart& last, std::span<const ChartSeries> series) {
-  const std::span<const ChartSeries> before = last.content.series();
-  return core::to_vector(
-      series | std::views::transform([&](const ChartSeries& s) -> bool {
-        const auto was = std::ranges::find_if(
-            before, [&s](const ChartSeries& b) { return same_series(b, s); });
-        return was != before.end()
-                   ? bool{last.state.visible.at(
-                         static_cast<std::size_t>(was - before.begin()))}
-                   : s.starts_visible;
-      }));
-}
-
 }  // namespace
 
 ChartSubject chart_subject(const view::StationRef& station,
@@ -86,15 +63,23 @@ ChartSubject chart_subject(const view::StationRef& station,
 ContentPolicy content_policy(const std::optional<LastChart>& last,
                              const ChartSubject& next,
                              std::span<const ChartSeries> series) {
-  if (not last or last->subject.station != next.station or
-      last->subject.parameter != next.parameter) {
+  if (not last or last->subject.station != next.station) {
     return Reset{};
   }
-  const view::Viewport& window = last->state.viewport;
-  return Restore{.state = {.viewport = last->subject.range == next.range
-                                           ? window
-                                           : window.reset(),
-                           .visible = visibility_after(*last, series)}};
+  const bool same_range = last->subject.range == next.range;
+  const bool same_parameter = last->subject.parameter == next.parameter;
+  if (not same_range and not same_parameter) {
+    return Reset{};
+  }
+  // Another parameter's series are none of the last one's, whatever their
+  // names: each starts as it does on a new chart.
+  const std::span<const ChartSeries> before =
+      same_parameter ? last->content.series() : std::span<const ChartSeries>{};
+  const ChartState& left = last->state;
+  return Restore{
+      .state = {.viewport = same_range ? left.viewport : left.viewport.reset(),
+                .visible = kept_visibility(series, before, left.visible),
+                .keyed = same_range ? left.keyed : KeyedCrosshairs{}}};
 }
 
 }  // namespace mov::app

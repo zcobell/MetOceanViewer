@@ -21,6 +21,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/units.hpp"
+#include "mov/view/series_display.hpp"
 
 namespace mov::app {
 
@@ -36,8 +37,17 @@ namespace {
 
 SeriesListModel::SeriesListModel(Chart& chart, QObject* parent)
     : QAbstractListModel{parent}, chart_{&chart} {
-  connect(chart_, &Chart::contentChanged, this, [this] {
-    beginResetModel();
+  // One reset a content, also when another slot sets content between the two
+  // signals or before this one hears of the second.
+  const auto begin = [this] {
+    if (not std::exchange(resetting_, true)) {
+      beginResetModel();
+    }
+  };
+  connect(chart_, &Chart::contentAboutToChange, this, begin);
+  connect(chart_, &Chart::contentChanged, this, [this, begin] {
+    begin();
+    resetting_ = false;
     endResetModel();
   });
   // Every row: which one changed may be of a content replaced since, by
@@ -82,15 +92,18 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
       return swatch_of(shown.color);
     case VisibleRole:
       return bool{chart_->visibility()[row]};
+    case PredictedRole:
+      return shown.series->role() == view::SeriesRole::predicted;
     default:
       return {};
   }
 }
 
 QHash<int, QByteArray> SeriesListModel::roleNames() const {
-  return {{LabelRole, "label"},  {QuantityRole, "quantity"},
-          {UnitRole, "unit"},    {DatumRole, "datum"},
-          {ColorRole, "swatch"}, {VisibleRole, "shown"}};
+  return {{LabelRole, "label"},        {QuantityRole, "quantity"},
+          {UnitRole, "unit"},          {DatumRole, "datum"},
+          {ColorRole, "swatch"},       {VisibleRole, "shown"},
+          {PredictedRole, "predicted"}};
 }
 
 // ---- StatListModel ----

@@ -19,7 +19,6 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/quantity.hpp"
-#include "mov/test/manual_time.hpp"
 #include "mov/view/range_preset.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/viewport.hpp"
@@ -79,7 +78,8 @@ TEST_CASE("content_policy: what each change keeps of the chart",
       .content = content,
       .state = {.viewport = view::Viewport::make(*content.span(), 6min)
                                 .zoomed(t0 + 24h, 0.25),
-                .visible = {false, true, true}}};
+                .visible = {false, true, true},
+                .keyed = {.panel = t0 + 24h, .expanded = std::nullopt}}};
 
   SECTION("nothing shown since the panel opened: a new chart") {
     CHECK(resets(content_policy(std::nullopt, subject, content.series())));
@@ -99,6 +99,7 @@ TEST_CASE("content_policy: what each change keeps of the chart",
       REQUIRE(state.has_value());
       CHECK(state->viewport.at_full_span());
       CHECK(state->visible == last.state.visible);
+      CHECK(state->keyed == mov::app::KeyedCrosshairs{});
     }
   }
   SECTION("another station: a new chart") {
@@ -106,15 +107,27 @@ TEST_CASE("content_policy: what each change keeps of the chart",
         last, with([](ChartSubject& s) { s.station = station("8771450"); }),
         content.series())));
   }
-  SECTION("another parameter: a new chart") {
+  SECTION("another parameter over the same range: its window alone") {
     for (const ChartParameter& other :
          {ChartParameter{core::coops::ProductChoice{core::coops::AirGap{}}},
           ChartParameter{core::QuantityId{core::Quantity::wave_height}},
           ChartParameter{}}) {
-      CHECK(resets(content_policy(
+      const auto state = restored(content_policy(
           last, with([&](ChartSubject& s) { s.parameter = other; }),
-          content.series())));
+          content.series()));
+      REQUIRE(state.has_value());
+      CHECK(state->viewport == last.state.viewport);
+      CHECK(state->keyed == last.state.keyed);
+      CHECK(state->visible == std::vector<bool>{true, true, false});
     }
+  }
+  SECTION("another parameter and another range: a new chart") {
+    CHECK(resets(content_policy(last, with([](ChartSubject& s) {
+                                  s.parameter = {};
+                                  s.range =
+                                      preset(view::RangePreset::last_24_hours);
+                                }),
+                                content.series())));
   }
 }
 
@@ -152,36 +165,4 @@ TEST_CASE("content_policy matches the series, not their places",
   gust.datum = std::nullopt;
   CHECK(visible_after(observed, {false}, content_from({gust})) == Flags{true});
   CHECK(visible_after(all, {true, true, true}, ChartContent{}).empty());
-}
-
-TEST_CASE("content_policy knows a series as Chart's Keep does",
-          "[app][details][chart]") {
-  // Two copies of one rule (chart.cpp's same_series is private): what
-  // Restore is given here is what Keep would do.
-  const ChartSubject subject{
-      .station = station("8729840"), .parameter = {}, .range = std::nullopt};
-  const auto specs = gauge_specs();
-  auto relabeled = specs[1];
-  relabeled.label = "Modelled";
-  const ChartContent before = content_from(specs);
-  for (const auto& next :
-       {content_from(specs), content_from({specs[1]}),
-        content_from({specs[2], specs[0]}), content_from({relabeled})}) {
-    mov::test::ManualTime time{t0};
-    mov::app::Chart chart{time, time};
-    chart.set_content(before, Reset{});
-    for (int i = 0; i < 3; ++i) {
-      chart.setVisible(i, i == 2);
-    }
-    const auto state = chart.state();
-    REQUIRE(state.has_value());
-    const auto policy = content_policy(
-        LastChart{.subject = subject, .content = before, .state = *state},
-        subject, next.series());
-    chart.set_content(next, mov::app::Keep{});
-    const auto kept = chart.state();
-    chart.set_content(before, Reset{});
-    chart.set_content(next, policy);
-    CHECK(chart.state() == kept);
-  }
 }

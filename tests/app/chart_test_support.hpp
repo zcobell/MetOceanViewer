@@ -234,6 +234,8 @@ class ModelMirror : public QObject {
             whole_old_model);
     connect(model_, &QAbstractItemModel::rowsAboutToBeRemoved, this,
             whole_old_model);
+    connect(model_, &QAbstractItemModel::modelAboutToBeReset, this,
+            whole_old_model);
     connect(model_, &QAbstractItemModel::rowsInserted, this,
             [this](const QModelIndex&, int first, int last) {
               for (int row = first; row <= last; ++row) {

@@ -38,29 +38,6 @@ using core::Time;
                          std::views::transform(&ChartSeries::starts_visible));
 }
 
-/// Keep's rule: whether two contents' series are the same one.
-[[nodiscard]] bool same_series(const ChartSeries& a, const ChartSeries& b) {
-  return a.owner == b.owner and a.label == b.label and
-         a.series->role() == b.series->role() and
-         a.series->series().meta().quantity() ==
-             b.series->series().meta().quantity();
-}
-
-/// Each series of `next` as visible as it was among `before`, a new one as it
-/// starts.
-[[nodiscard]] std::vector<bool> kept_visibility(
-    std::span<const ChartSeries> next, std::span<const ChartSeries> before,
-    const std::vector<bool>& visible) {
-  return core::to_vector(
-      next | std::views::transform([&](const ChartSeries& s) -> bool {
-        const auto was = std::ranges::find_if(
-            before, [&](const ChartSeries& b) { return same_series(b, s); });
-        return was == before.end()
-                   ? s.starts_visible
-                   : visible[static_cast<std::size_t>(was - before.begin())];
-      }));
-}
-
 /// `viewport` moved into the content's span; the whole span without one.
 [[nodiscard]] std::optional<view::Viewport> viewport_over(
     const ChartContent& content,
@@ -90,6 +67,8 @@ Chart::Chart(const Clock& clock, TimerSource& timers, QObject* parent)
 Chart::~Chart() = default;
 
 void Chart::set_content(ChartContent content, const ContentPolicy& policy) {
+  Q_EMIT contentAboutToChange();
+  // Only from here on is the old state read: a slot may have changed it.
   struct View {
     std::vector<bool> visible;
     std::optional<view::Viewport> viewport;
@@ -116,6 +95,12 @@ void Chart::set_content(ChartContent content, const ContentPolicy& policy) {
   content_ = std::move(content);
   visible_ = std::move(next.visible);
   viewport_ = next.viewport;
+  if (const auto* const left = std::get_if<Restore>(&policy)) {
+    // The surfaces are contentChanged's first listeners and move these to a
+    // sample of the new content.
+    panel_->restore_keyed(left->state.keyed.panel);
+    expanded_->restore_keyed(left->state.keyed.expanded);
+  }
   follow_now();
   const bool described = refresh_description();
   Q_EMIT contentChanged();
@@ -128,7 +113,10 @@ std::optional<ChartState> Chart::state() const {
   if (not viewport_) {
     return std::nullopt;
   }
-  return ChartState{.viewport = *viewport_, .visible = visible_};
+  return ChartState{
+      .viewport = *viewport_,
+      .visible = visible_,
+      .keyed = {.panel = panel_->keyed(), .expanded = expanded_->keyed()}};
 }
 
 void Chart::setVisible(int index, bool visible) {

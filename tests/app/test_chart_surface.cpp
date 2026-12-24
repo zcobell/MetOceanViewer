@@ -233,6 +233,49 @@ TEST_CASE("an inactive surface computes nothing and catches up when shown",
 
 // ---- One frame, one window ----
 
+TEST_CASE("a surface hidden as its chart is cleared lets go of its frame",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from(gauge_specs()));
+  REQUIRE(rig.panel().panes()->rowCount({}) > 0);
+
+  SECTION("cleared, then hidden in the same turn") {
+    rig.chart.set_content({}, app::Reset{});
+    rig.panel().setActive(false);
+  }
+  SECTION("hidden, then cleared") {
+    rig.panel().setActive(false);
+    rig.turn();
+    REQUIRE(rig.panel().drawing().has_value());  // for when it is shown again
+    rig.chart.set_content({}, app::Reset{});
+  }
+  rig.turn();
+  CHECK_FALSE(rig.panel().drawing().has_value());
+  CHECK(rig.panel().panes()->rowCount({}) == 0);
+  CHECK(rig.panel().lines(0).isEmpty());
+  CHECK(rig.panel().take_costs().drawings == 1);
+
+  // Hidden and empty, it computes nothing for the next content.
+  rig.chart.set_content(content_from(gauge_specs()), app::Reset{});
+  rig.turn();
+  CHECK(rig.panel().take_costs().readouts == 0);
+}
+
+TEST_CASE("a hidden surface cleared and filled again in one turn waits",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from(gauge_specs()));
+  rig.panel().setActive(false);
+  rig.chart.set_content({}, app::Reset{});
+  rig.chart.set_content(content_from({gauge_specs()[0]}), app::Reset{});
+  rig.turn();
+  CHECK(rig.panel().take_costs().readouts == 0);
+  rig.panel().setActive(true);
+  rig.turn();
+  CHECK(rig.panel().take_costs().drawings == 1);
+  CHECK(rig.panel().readout()->rowCount({}) == 1);
+}
+
 TEST_CASE("a slot never sees half a frame", "[app][chart][chart_surface]") {
   // The expanded chart, which has an overview too.
   Rig rig{t0 + 24h};
@@ -836,6 +879,42 @@ TEST_CASE("content replaced under a keyboard crosshair",
     CHECK_FALSE(rig.panel().cursor().shown);
     rig.show(content_from({{.count = 241}}));
     CHECK_FALSE(rig.panel().cursor().shown);
+  }
+}
+
+TEST_CASE("Restore brings the keyboard's crosshair back to a sample",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from({{.count = 241}}));  // a day of 6 minutes
+  rig.panel().stepCursor(1);
+  rig.panel().stepCursor(100);  // Dec 19, 22:00 CST
+  rig.turn();
+  const auto left = rig.chart.state();
+  REQUIRE(left.has_value());
+  REQUIRE(left->keyed.panel.has_value());
+  CHECK_FALSE(left->keyed.expanded.has_value());
+  rig.show({});
+  REQUIRE_FALSE(rig.panel().cursor().shown);
+
+  SECTION("its own content: where it was") {
+    rig.show(content_from({{.count = 241}}), app::Restore{*left});
+    CHECK(rig.panel().cursor().keyed);
+    CHECK(rig.panel().cursor().time_text ==
+          QStringLiteral("Dec 19, 22:00 CST"));
+    CHECK(rig.chart.state() == left);
+  }
+  SECTION("other samples: at the nearest one") {
+    rig.show(content_from({{.step = 1h, .count = 5}}, range(t0, t0 + 24h)),
+             app::Restore{*left});
+    CHECK(rig.panel().cursor().time_text ==
+          QStringLiteral("Dec 19, 04:00 CST"));
+    CHECK(rig.row(0, Row::StateRole) == Row::Value);
+  }
+  SECTION("the pointer has come meanwhile: its own") {
+    rig.panel().setHover(0.25);
+    rig.show(content_from({{.count = 241}}), app::Restore{*left});
+    CHECK(rig.panel().cursor().shown);
+    CHECK_FALSE(rig.panel().cursor().keyed);
   }
 }
 

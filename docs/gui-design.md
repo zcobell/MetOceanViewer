@@ -1147,7 +1147,8 @@ Project stations select the same way. Their Details come from memory, with no fe
   `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
   `progressTotal`, the message's title, body and details, `canRetry`, the header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
-  (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`;
+  (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`,
+  `predicted`;
   `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
   and, since C14, `chart` (`Chart`).
 - **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download

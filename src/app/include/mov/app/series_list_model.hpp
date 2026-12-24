@@ -19,7 +19,7 @@ class Chart;
 
 /// A chart's series as rows (docs/gui-design.md §1.3): one each, in the
 /// content's order, with its label, quantity, unit, datum, color and
-/// visibility. The Details panel lists them as chips. It holds nothing: the
+/// visibility. The Details panel lists them as chips. It holds none of it: the
 /// chart owns the series and their visibility (docs/chart-design.md K19), so
 /// a chip, the legend and the lines cannot disagree. It is reset with every
 /// new content. Registered for QML by ui as the uncreatable type
@@ -44,6 +44,9 @@ class SeriesListModel : public QAbstractListModel {
     /// Whether the chart draws the series (the residual starts hidden);
     /// QML's role name is `shown`.
     VisibleRole,
+    /// Whether it is the predicted series, whose line and swatch are dashed
+    /// (docs/chart-design.md §7.1); QML's role name is `predicted`.
+    PredictedRole,
   };
 
   /// `chart` must outlive this object.
@@ -65,6 +68,8 @@ class SeriesListModel : public QAbstractListModel {
 
  private:
   Chart* chart_;
+  /// Between modelAboutToBeReset and modelReset.
+  bool resetting_ = false;
 };
 
 /// The Details panel's stat tiles (DisplayText::tiles): label, value, when
