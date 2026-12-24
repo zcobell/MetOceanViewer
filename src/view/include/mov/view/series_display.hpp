@@ -69,10 +69,26 @@ inline constexpr std::uint8_t series_color_count = 7;
       own + (other_index % (series_color_count - own)))};
 }
 
+/// A fetched series' part. Not a residual: display_series alone makes that,
+/// so a list holds at most one, and none beside a residual_error.
+enum class InputRole : std::uint8_t { observed, predicted, other };
+
+[[nodiscard]] constexpr SeriesRole series_role(InputRole role) noexcept {
+  switch (role) {
+    case InputRole::observed:
+      return SeriesRole::observed;
+    case InputRole::predicted:
+      return SeriesRole::predicted;
+    case InputRole::other:
+      break;
+  }
+  return SeriesRole::other;
+}
+
 /// A fetched series and its part, as the provider's result gives it.
 struct SeriesInput {
   core::TimeSeries series;
-  SeriesRole role;
+  InputRole role;
 };
 
 /// A series as the panel shows it, with its drawing: the series, in the
@@ -80,12 +96,26 @@ struct SeriesInput {
 /// (its metadata always names the unit its values are in), and the
 /// PlotSeries the chart draws. Only make builds one, from the series alone,
 /// so plot() is always PlotSeries::make(series()): the line drawn cannot be
-/// another series', nor in other units.
+/// another series', nor in other units. Its color and its first visibility
+/// follow from its role.
 class ShownSeries {
  public:
-  /// `input` as it is, in `color`. O(n), 8 to 15 ms for a year of minutes
+  /// `series` as it is; `other_index` counts the other series before it
+  /// (series_color). O(n), up to about 15 ms for a year of minutes
   /// (PlotSeries::make): run it on the pool.
-  [[nodiscard]] static ShownSeries make(SeriesInput input, SeriesColor color);
+  [[nodiscard]] static ShownSeries make(core::TimeSeries series,
+                                        SeriesRole role,
+                                        std::size_t other_index);
+
+  ShownSeries(const ShownSeries&) = default;
+  ShownSeries(ShownSeries&&) = default;
+  /// Copies, then moves: a copy that throws leaves the old series with its
+  /// own drawing.
+  ShownSeries& operator=(const ShownSeries& other) {
+    return *this = ShownSeries{other};
+  }
+  ShownSeries& operator=(ShownSeries&&) = default;
+  ~ShownSeries() = default;
 
   /// Every sample, Missing and Dry ones included.
   [[nodiscard]] const core::TimeSeries& series() const& noexcept {

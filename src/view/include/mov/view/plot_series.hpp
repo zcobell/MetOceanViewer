@@ -230,7 +230,9 @@ class PlotSeries {
   /// samples, so there is no line to step along. The readout's tolerance
   /// and the viewport's minimum span use it (§5.4, §5.7).
   [[nodiscard]] std::optional<core::Time::duration> step() const noexcept {
-    return step_;
+    // Asked of the samples, not of step_ alone: a moved-from PlotSeries has
+    // lost its samples but still holds its step.
+    return size() >= 2 ? step_ : std::nullopt;
   }
 
   /// The packed index of the value sample nearest `at` within `tolerance`,

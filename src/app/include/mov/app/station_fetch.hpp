@@ -189,9 +189,10 @@ using AdoptSeries = std::function<view::EditedRequest(
 /// - A stage of an older generation drops its result and counts it
 ///   (stale_dropped, staleDropped). A cancelled chain never runs its
 ///   stage, but a head that has already finished at keep() (a job that
-///   ends in its first steps, such as a plan of no units) runs its stage
-///   inside keep(), before pending_ holds the chain: a stop made from the
-///   progress told there drops that stage's result as stale.
+///   ends in its first steps, such as a plan of no units, or a cache hit
+///   whose copy the pool finished first) runs its stage inside keep(),
+///   before pending_ holds the chain: a stop made from the progress told
+///   there drops that stage's result as stale.
 ///
 /// **Never destroyed from inside its own signals or its sink**: a stage
 /// goes on using the object after it emits or calls the sink. To drop a
@@ -269,7 +270,9 @@ class StationFetch : public QObject {
   /// have no started; after a USGS series stage, the sink's request can end
   /// NotOffered, Idle or InMemory with the series' started. Not emitted
   /// when stop() or start() stops the fetch. It can be emitted inside
-  /// another of the object's emissions (class comment).
+  /// another of the object's emissions (class comment), and inside start()
+  /// also for a request that was sent (a cache hit): an owner registers the
+  /// fetch before it starts it.
   void outcome(mov::app::FetchGeneration generation,
                const mov::app::FetchOutcome& outcome);
   /// A stage result of an older generation was dropped.

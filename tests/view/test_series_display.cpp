@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -33,6 +34,7 @@ namespace core = mov::core;
 namespace view = mov::view;
 using namespace std::chrono_literals;
 using Catch::Approx;
+using view::InputRole;
 using view::SeriesRole;
 using view::TileKind;
 
@@ -78,8 +80,8 @@ TEST_CASE("a gauge: observed, predicted, the residual and the pair's tiles",
   const auto predicted = at_mllw(
       series(core::Quantity::water_level_prediction, {0.5, 1.0, 1.0, 1.5}));
   const view::DisplayedSeries shown = view::display_series(
-      {{.series = observed, .role = SeriesRole::observed},
-       {.series = predicted, .role = SeriesRole::predicted}},
+      {{.series = observed, .role = InputRole::observed},
+       {.series = predicted, .role = InputRole::predicted}},
       core::UnitSystem::metric);
 
   REQUIRE(shown.series.size() == 3);
@@ -114,7 +116,7 @@ TEST_CASE("English units convert the series and their tiles",
   const auto observed =
       at_mllw(series(core::Quantity::water_level, {0.3048, 0.6096}));
   const view::DisplayedSeries shown =
-      view::display_series({{.series = observed, .role = SeriesRole::observed}},
+      view::display_series({{.series = observed, .role = InputRole::observed}},
                            core::UnitSystem::english);
   REQUIRE(shown.series.size() == 1);
   CHECK(shown.series[0].series().meta().unit() ==
@@ -130,13 +132,33 @@ TEST_CASE("English units convert the series and their tiles",
   CHECK_FALSE(shown.tiles[2].at.has_value());
 }
 
+TEST_CASE("a value too large in feet is no value there",
+          "[view][series_display][chart]") {
+  // 1e308 m overflows a double in feet and converts to Missing, so a unit
+  // change can change which samples the drawing holds, and its runs.
+  const auto level =
+      series(core::Quantity::water_level, {1.0, 2.0, 1e308, 3.0, 4.0});
+  const auto drawn = [&level](core::UnitSystem units) {
+    return view::display_series(
+               {{.series = level, .role = InputRole::observed}}, units)
+        .series.front()
+        .plot();
+  };
+  const view::PlotSeries metres = drawn(core::UnitSystem::metric);
+  CHECK(metres.size() == 5);
+  CHECK(metres.runs().size() == 1);
+  const view::PlotSeries feet = drawn(core::UnitSystem::english);
+  CHECK(feet.size() == 4);
+  CHECK(feet.runs().size() == 2);
+}
+
 TEST_CASE("a series that does not convert is shown in its own unit",
           "[view][series_display]") {
   // A water level in degrees Celsius: IncompatibleUnits.
   const auto odd = series(core::Quantity::water_level, {1.0, 2.0},
                           core::TemperatureUnit::celsius);
   const view::DisplayedSeries shown = view::display_series(
-      {{.series = odd, .role = SeriesRole::other}}, core::UnitSystem::english);
+      {{.series = odd, .role = InputRole::other}}, core::UnitSystem::english);
   REQUIRE(shown.series.size() == 1);
   CHECK(shown.series[0].series() == odd);
   CHECK(view::unit_line(odd.meta()) == "°C");
@@ -149,8 +171,8 @@ TEST_CASE("a pair whose residual is not defined has no residual tile",
   const auto predicted =
       at_mllw(series(core::Quantity::water_level_prediction, {std::nullopt}));
   const view::DisplayedSeries shown = view::display_series(
-      {{.series = observed, .role = SeriesRole::observed},
-       {.series = predicted, .role = SeriesRole::predicted}},
+      {{.series = observed, .role = InputRole::observed},
+       {.series = predicted, .role = InputRole::predicted}},
       core::UnitSystem::metric);
   CHECK(shown.series.size() == 2);
   // The predictions have no value: no tile.
@@ -167,8 +189,8 @@ TEST_CASE("the reason a pair has no residual is kept",
       series(core::Quantity::water_level_prediction, {1.0, 1.0});
   const auto error_of = [](const core::TimeSeries& o,
                            const core::TimeSeries& p) {
-    return view::display_series({{.series = o, .role = SeriesRole::observed},
-                                 {.series = p, .role = SeriesRole::predicted}},
+    return view::display_series({{.series = o, .role = InputRole::observed},
+                                 {.series = p, .role = InputRole::predicted}},
                                 core::UnitSystem::metric)
         .residual_error;
   };
@@ -183,7 +205,7 @@ TEST_CASE("the reason a pair has no residual is kept",
   CHECK_FALSE(error_of(at_mllw(observed), at_mllw(predicted)).has_value());
   // No pair: no residual to miss.
   CHECK_FALSE(
-      view::display_series({{.series = observed, .role = SeriesRole::observed}},
+      view::display_series({{.series = observed, .role = InputRole::observed}},
                            core::UnitSystem::metric)
           .residual_error.has_value());
 }
@@ -197,8 +219,8 @@ TEST_CASE("each series carries the drawing of the values shown",
   const core::UnitSystem units =
       GENERATE(core::UnitSystem::metric, core::UnitSystem::english);
   const view::DisplayedSeries shown = view::display_series(
-      {{.series = observed, .role = SeriesRole::observed},
-       {.series = predicted, .role = SeriesRole::predicted}},
+      {{.series = observed, .role = InputRole::observed},
+       {.series = predicted, .role = InputRole::predicted}},
       units);
   REQUIRE(shown.series.size() == 3);  // the residual too
   for (const view::ShownSeries& s : shown.series) {
@@ -220,12 +242,33 @@ TEST_CASE("each series carries the drawing of the values shown",
                               view::PlotSeries, SeriesRole, view::SeriesColor>);
 }
 
+TEST_CASE("a shown series' color follows its role", "[view][series_display]") {
+  const auto level = series(core::Quantity::water_level, {1.0});
+  const auto color = [&level](SeriesRole role, std::size_t others) {
+    return view::ShownSeries::make(level, role, others).color();
+  };
+  CHECK(color(SeriesRole::observed, 5) == view::SeriesColor{0});
+  CHECK(color(SeriesRole::residual, 5) == view::SeriesColor{2});
+  CHECK(color(SeriesRole::other, 1) == view::SeriesColor{4});
+}
+
+TEST_CASE("an assigned shown series has its own drawing",
+          "[view][series_display][chart]") {
+  const view::ShownSeries one = view::ShownSeries::make(
+      series(core::Quantity::water_level, {1.0, 2.0}), SeriesRole::observed, 0);
+  view::ShownSeries assigned = view::ShownSeries::make(
+      series(core::Quantity::wind_speed, {std::nullopt}), SeriesRole::other, 0);
+  assigned = one;
+  CHECK(assigned == one);
+  CHECK(assigned.plot() == view::PlotSeries::make(assigned.series()));
+}
+
 TEST_CASE("one value among Missing samples keeps its interval",
           "[view][series_display][chart]") {
   const view::DisplayedSeries shown = view::display_series(
       {{.series = series(core::Quantity::water_level,
                          {std::nullopt, 1.0, std::nullopt, std::nullopt}),
-        .role = SeriesRole::observed}},
+        .role = InputRole::observed}},
       core::UnitSystem::metric);
   CHECK(shown.values == 1);
   CHECK(shown.interval == core::Time::duration{6min});
@@ -248,7 +291,7 @@ TEST_CASE("the interval of times 2^63 ms apart saturates",
       core::SeriesMeta{});
   REQUIRE(made.has_value());
   const view::DisplayedSeries shown = view::display_series(
-      {{.series = *std::move(made), .role = SeriesRole::other}},
+      {{.series = *std::move(made), .role = InputRole::other}},
       core::UnitSystem::metric);
   CHECK(shown.interval == core::Time::duration::max());
 }
@@ -260,7 +303,7 @@ TEST_CASE("nothing to show", "[view][series_display]") {
   const view::DisplayedSeries empty = view::display_series(
       {{.series = series(core::Quantity::wind_speed, {std::nullopt},
                          core::SpeedUnit::meter_per_second),
-        .role = SeriesRole::other}},
+        .role = InputRole::other}},
       core::UnitSystem::metric);
   CHECK(empty.values == 0);
   CHECK(empty.tiles.empty());
@@ -272,12 +315,12 @@ TEST_CASE("each series has its color; the others differ",
   const view::DisplayedSeries wind = view::display_series(
       {{.series = series(core::Quantity::wind_speed, {1.0},
                          core::SpeedUnit::meter_per_second),
-        .role = SeriesRole::other},
+        .role = InputRole::other},
        {.series = series(core::Quantity::wind_gust, {2.0},
                          core::SpeedUnit::meter_per_second),
-        .role = SeriesRole::other},
+        .role = InputRole::other},
        {.series = series(core::Quantity::wind_direction, {3.0}, std::nullopt),
-        .role = SeriesRole::other}},
+        .role = InputRole::other}},
       core::UnitSystem::metric);
   REQUIRE(wind.series.size() == 3);
   CHECK(wind.series[0].color() == view::SeriesColor{3});
@@ -298,16 +341,14 @@ TEST_CASE("labels and titles", "[view][series_display]") {
   const auto speed = series(core::Quantity::wind_speed, {1.0},
                             core::SpeedUnit::meter_per_second, "Wind speed");
   const auto shown = [&speed](SeriesRole role) {
-    return view::ShownSeries::make({.series = speed, .role = role},
-                                   view::series_color(role, 0));
+    return view::ShownSeries::make(speed, role, 0);
   };
   CHECK(view::series_label(shown(SeriesRole::other)) == "Wind speed");
   CHECK(view::series_label(shown(SeriesRole::observed)) == "Observed");
   CHECK(view::series_label(shown(SeriesRole::predicted)) == "Predicted");
   const view::ShownSeries unlabelled = view::ShownSeries::make(
-      {.series = series(core::Quantity::air_pressure, {1.0}, std::nullopt),
-       .role = SeriesRole::other},
-      {3});
+      series(core::Quantity::air_pressure, {1.0}, std::nullopt),
+      SeriesRole::other, 0);
   CHECK(view::series_label(unlabelled) ==
         core::info(core::Quantity::air_pressure).long_name);
   CHECK(view::unit_line(unlabelled.series().meta()).empty());

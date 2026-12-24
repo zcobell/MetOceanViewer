@@ -29,14 +29,16 @@ namespace mov::view {
 
 namespace {
 
-/// `input` shown in `units`, converted when its unit converts, in `color`.
+/// `input` shown in `units`, converted when its unit converts;
+/// `other_index` counts the other series before it. The conversion takes a
+/// copy, so that the input is there when it fails: moving it in after asking
+/// whether it converts was not measurably faster (bench_view.cpp).
 ShownSeries shown(SeriesInput input, core::UnitSystem units,
-                  SeriesColor color) {
+                  std::size_t other_index) {
   auto converted = core::convert(input.series, units);
-  if (converted) {
-    input.series = *std::move(converted);
-  }
-  return ShownSeries::make(std::move(input), color);
+  return ShownSeries::make(
+      converted ? *std::move(converted) : std::move(input.series),
+      series_role(input.role), other_index);
 }
 
 const ShownSeries* find_role(std::span<const ShownSeries> series,
@@ -93,8 +95,9 @@ std::vector<StatTile> single_tiles(const ShownSeries& series) {
 
 }  // namespace
 
-ShownSeries ShownSeries::make(SeriesInput input, SeriesColor color) {
-  return ShownSeries{std::move(input.series), input.role, color};
+ShownSeries ShownSeries::make(core::TimeSeries series, SeriesRole role,
+                              std::size_t other_index) {
+  return ShownSeries{std::move(series), role, series_color(role, other_index)};
 }
 
 DisplayedSeries display_series(std::vector<SeriesInput> inputs,
@@ -103,9 +106,9 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   out.series.reserve(inputs.size() + 1);
   std::size_t others = 0;
   for (SeriesInput& input : inputs) {
-    const SeriesColor color = series_color(input.role, others);
-    others += input.role == SeriesRole::other ? 1 : 0;
-    out.series.push_back(shown(std::move(input), units, color));
+    const bool other = input.role == InputRole::other;
+    out.series.push_back(shown(std::move(input), units, others));
+    others += other ? 1 : 0;
   }
   if (out.series.empty()) {
     return out;
@@ -128,9 +131,8 @@ DisplayedSeries display_series(std::vector<SeriesInput> inputs,
   const std::ptrdiff_t observed_at = observed - out.series.data();
   const std::ptrdiff_t predicted_at = predicted - out.series.data();
   if (residual) {
-    out.series.push_back(ShownSeries::make(
-        {.series = *std::move(residual), .role = SeriesRole::residual},
-        series_color(SeriesRole::residual, 0)));
+    out.series.push_back(
+        ShownSeries::make(*std::move(residual), SeriesRole::residual, 0));
   } else {
     out.residual_error = residual.error();
   }

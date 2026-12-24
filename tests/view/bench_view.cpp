@@ -296,8 +296,8 @@ TEST_CASE("display_series over a one-minute year", "[.][benchmark][view]") {
     REQUIRE(core::residual({.observed = observed, .predicted = predicted}));
     BENCHMARK("display_series, a pair and its residual, English, " + kind) {
       return view::display_series(
-          {{.series = observed, .role = view::SeriesRole::observed},
-           {.series = predicted, .role = view::SeriesRole::predicted}},
+          {{.series = observed, .role = view::InputRole::observed},
+           {.series = predicted, .role = view::InputRole::predicted}},
           core::UnitSystem::english);
     };
     const view::PlotSeries drawn = view::PlotSeries::make(observed);

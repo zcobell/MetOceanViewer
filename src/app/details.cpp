@@ -26,7 +26,6 @@
 #include "mov/fetch/thrown.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
-#include "mov/view/series_display.hpp"
 
 namespace mov::app {
 
@@ -39,6 +38,15 @@ namespace {
       .arg(at.lat() < 0 ? QLatin1Char('S') : QLatin1Char('N'))
       .arg(std::abs(at.lon()), 0, 'f', 3)
       .arg(at.lon() < 0 ? QLatin1Char('W') : QLatin1Char('E'));
+}
+
+/// Drops `old`, usually the last owner of a display, on the pool: freeing a
+/// year of minutes takes up to 4.5 ms (docs/chart-design.md §5.1). Call it once
+/// nothing on this thread still shares what `old` holds.
+template <class T>
+void drop_on_pool(T old) {
+  QThreadPool::globalInstance()->start(
+      [old = std::move(old)]() mutable { const T gone = std::move(old); });
 }
 
 }  // namespace
@@ -107,7 +115,7 @@ void Details::on_outcome(FetchGeneration /*generation*/,
               return;
             }
             display(SeriesSource{fetched.shared()}, *station,
-                    query_->state().request, clock_->now());
+                    query_->state().request, clock_->now(), std::nullopt);
           },
           [this](const Cancelled&) { on_cancelled(); },
           [this](const auto& shown_as_is) { set_state(shown_as_is); }},
@@ -130,12 +138,15 @@ void Details::show_project(const view::ProjectStationRef& ref) {
     return;
   }
   display(ProjectSeries{.layer = layer->data, .station = ref.station}, ref,
-          query_->state().request, clock_->now());
+          query_->state().request, clock_->now(), std::nullopt);
 }
 
 void Details::on_display_changed() {
   if (const Ready* shown = ready()) {
-    display(shown->raw, shown->station, shown->request, shown->fetched);
+    display(shown->raw, shown->station, shown->request, shown->fetched,
+            DerivedSeries{.of = {.source = shown->raw,
+                                 .inputs = derivation_inputs(shown->inputs)},
+                          .series = shown->shown->shared()});
   }
 }
 
@@ -152,6 +163,7 @@ void Details::on_cancelled() {
   }
   const Ready again = *last_ready_;
   ++display_generation_;
+  under_way_.reset();
   install(again);
   if (again.inputs != display_inputs(query_->state())) {
     on_display_changed();
@@ -161,38 +173,50 @@ void Details::on_cancelled() {
 // ---- The state ----
 
 void Details::display(const SeriesSource& raw, view::StationRef station,
-                      view::RequestState request, core::Time fetched) {
-  const auto key = ++display_generation_;
+                      view::RequestState request, core::Time fetched,
+                      const std::optional<DerivedSeries>& held) {
   const DisplayInputs inputs = display_inputs(query_->state());
-  // The zone alone changed: the series shown, worded again.
-  std::shared_ptr<const view::DisplayedSeries> same_series;
-  if (const Ready* shown = ready();
-      shown != nullptr and shown->raw == raw and
-      series_choice(shown->inputs) == series_choice(inputs)) {
-    same_series = shown->shown->derived;
+  Derivation wanted{.source = raw, .inputs = derivation_inputs(inputs)};
+  SeriesPlan plan = series_plan(wanted, held, under_way_);
+  if (std::holds_alternative<AwaitSeries>(plan)) {
+    return;  // its landing sees the new zone
+  }
+  const auto key = ++display_generation_;
+  under_way_ = wanted;
+  if (std::holds_alternative<DeriveSeries>(plan)) {
+    ++series_derived_;
   }
   using Result = std::expected<Displayed, fetch::Thrown>;
+  // Nothing may follow the then(): see the declaration.
   providers::run_guarded(
       *QThreadPool::globalInstance(),
-      [raw, inputs, same_series = std::move(same_series),
+      [wanted, plan = std::move(plan),
        zone = query_->display_zone()]() -> Result {
-        return same_series ? worded(same_series, zone)
-                           : derive_display(raw, inputs, zone);
+        const auto* share = std::get_if<ShareSeries>(&plan);
+        return share != nullptr ? worded(share->series, zone)
+                                : derive_display(wanted, zone);
       },
       [](fetch::Thrown thrown) noexcept -> Result {
         return std::unexpected{thrown};
       })
-      .then(this, [this, key, raw, station = std::move(station),
+      .then(this, [this, key, wanted, station = std::move(station),
                    request = std::move(request), inputs,
-                   fetched](QFuture<Result> f) {
+                   fetched](QFuture<Result> f) mutable {
         Result shown = providers::take_finished(f);
-        if (key != display_generation_) {
-          return;  // superseded
+        if (key != display_generation_) {  // superseded
+          drop_on_pool(std::pair{std::move(wanted), std::move(shown)});
+          return;
         }
-        // The units, zone or column changed while it was made (before
-        // Ready, so on_display_changed did not start another).
+        under_way_.reset();
+        // The units, zone or column changed while it was made: made again,
+        // from these series when the zone alone did.
         if (inputs != display_inputs(query_->state())) {
-          display(raw, station, request, fetched);
+          std::optional<DerivedSeries> landed;
+          if (shown) {
+            landed = DerivedSeries{.of = wanted, .series = shown->shared()};
+          }
+          display(wanted.source, station, request, fetched, landed);
+          drop_on_pool(std::pair{std::move(landed), std::move(shown)});
           return;
         }
         if (not shown) {
@@ -202,7 +226,7 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
         }
         install(
             Ready{.shown = std::make_shared<const Displayed>(*std::move(shown)),
-                  .raw = raw,
+                  .raw = wanted.source,
                   .station = station,
                   .request = request,
                   .inputs = inputs,
@@ -212,6 +236,7 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
 
 void Details::set_state(DetailsState state) {
   ++display_generation_;
+  under_way_.reset();
   if (ready() != nullptr) {
     last_visible_ = series_.visibility();
   }
@@ -231,8 +256,9 @@ void Details::install(Ready ready) {
   const bool same_fetch = last_ready_ and last_ready_->raw == ready.raw;
   series_.set(ready.shown, same_fetch ? last_visible_ : std::vector<bool>{});
   stats_.set(ready.shown);
-  last_ready_ = ready;
+  std::optional<Ready> replaced = std::exchange(last_ready_, ready);
   state_ = std::move(ready);
+  drop_on_pool(std::move(replaced));
   age_timer_->start(age_refresh);
   Q_EMIT stateChanged();
   Q_EMIT fetchAgeChanged();
@@ -387,17 +413,17 @@ QString Details::position() const {
 
 QString Details::seriesTitle() const {
   const Ready* shown = ready();
-  return shown ? shown->shown->title : QString{};
+  return shown ? shown->shown->text().title : QString{};
 }
 
 QString Details::unitLine() const {
   const Ready* shown = ready();
-  return shown ? shown->shown->unit_line : QString{};
+  return shown ? shown->shown->text().unit_line : QString{};
 }
 
 QString Details::summary() const {
   const Ready* shown = ready();
-  return shown ? shown->shown->summary : QString{};
+  return shown ? shown->shown->text().summary : QString{};
 }
 
 QString Details::fetchAge() const {

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -35,21 +36,49 @@ struct StatText {
   friend bool operator==(const StatText&, const StatText&) = default;
 };
 
-/// What the Details panel shows of a fetched station's series
-/// (docs/gui-design.md §4.4): view::display_series' result and its text.
-/// Made on the pool by derive_display or worded and shared read-only.
-struct Displayed {
-  /// The series, their drawings and the tiles as values; never null. Shared
-  /// by the displays that differ in the zone only.
-  std::shared_ptr<const view::DisplayedSeries> derived;
-  /// derived->tiles as text, with times in the display zone.
-  std::vector<StatText> tile_texts;
+/// A display's text: the tiles, and what the chart's header and the footer
+/// say.
+struct DisplayText {
+  /// DisplayedSeries::tiles, with times in the display zone.
+  std::vector<StatText> tiles;
   /// The chart's title, the first series' quantity: "Water level".
   QString title;
   /// Its unit line: "m above MLLW".
   QString unit_line;
   /// The footer's count and interval: "721 values · 6-min interval".
   QString summary;
+};
+
+/// What the Details panel shows of a fetched station's series
+/// (docs/gui-design.md §4.4): view::display_series' result and its text.
+/// Only worded makes one, on the pool, so it always has its series. Shared
+/// read-only.
+class Displayed {
+ public:
+  /// The series, their drawings and the tiles as values.
+  [[nodiscard]] const view::DisplayedSeries& series() const& noexcept {
+    return *series_;
+  }
+  const view::DisplayedSeries& series() const&& = delete;
+  /// The same, to share (never null): displays that differ in the zone only
+  /// share one.
+  [[nodiscard]] const std::shared_ptr<const view::DisplayedSeries>& shared()
+      const& noexcept {
+    return series_;
+  }
+  const std::shared_ptr<const view::DisplayedSeries>& shared() const&& = delete;
+  [[nodiscard]] const DisplayText& text() const& noexcept { return text_; }
+  const DisplayText& text() const&& = delete;
+
+ private:
+  friend Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
+                          const QTimeZone& zone);
+  Displayed(std::shared_ptr<const view::DisplayedSeries> series,
+            DisplayText text) noexcept
+      : series_{std::move(series)}, text_{std::move(text)} {}
+
+  std::shared_ptr<const view::DisplayedSeries> series_;
+  DisplayText text_;
 };
 
 /// A project station's series, in memory (docs/gui-design.md §4.7: a
@@ -82,22 +111,56 @@ struct DisplayInputs {
 [[nodiscard]] DisplayInputs display_inputs(const view::QueryState& query);
 
 /// The part of DisplayInputs that the series depend on: all but the zone,
-/// which only words them. All that derive_series is given besides the
-/// source, so displays of one source with equal choices have equal
-/// series and may share them.
-struct SeriesChoice {
+/// which only words them.
+struct DerivationInputs {
   core::UnitSystem units;
   std::optional<view::NdbcColumn> column;
-  friend bool operator==(const SeriesChoice&, const SeriesChoice&) = default;
+  friend bool operator==(const DerivationInputs&,
+                         const DerivationInputs&) = default;
 };
 
-/// `inputs`' series choice.
-[[nodiscard]] SeriesChoice series_choice(const DisplayInputs& inputs);
+[[nodiscard]] DerivationInputs derivation_inputs(const DisplayInputs& inputs);
 
-/// The series of `source` (never a null fetch) in `choice`'s unit system
-/// and, for NDBC, its column (view::shown_column); never null. CPU work on
-/// the series, their drawings (view::PlotSeries) included: run it on the
-/// pool (§3.4 rule 1). It may throw only bad_alloc.
+/// All that derive_series reads. A source compares by identity and is
+/// immutable, so equal derivations give equal series, which displays may
+/// share.
+struct Derivation {
+  /// Never a null fetch.
+  SeriesSource source;
+  DerivationInputs inputs;
+  friend bool operator==(const Derivation&, const Derivation&) = default;
+};
+
+/// Series at hand, and the derivation that gave them.
+struct DerivedSeries {
+  Derivation of;
+  /// Never null.
+  std::shared_ptr<const view::DisplayedSeries> series;
+};
+
+/// The series at hand are the display's: word them.
+struct ShareSeries {
+  std::shared_ptr<const view::DisplayedSeries> series;
+};
+/// The display under way will have them: start nothing. When it lands, it
+/// is worded in the zone of that moment.
+struct AwaitSeries {};
+/// Nobody has them: derive_series.
+struct DeriveSeries {};
+/// Where a display gets its series.
+using SeriesPlan = std::variant<ShareSeries, AwaitSeries, DeriveSeries>;
+
+/// How to get `wanted`'s series, given those `held` (shown, or just landed),
+/// if any, and the derivation whose series the display under way will have,
+/// if one is. The one place that decides that series are not derived twice.
+[[nodiscard]] SeriesPlan series_plan(
+    const Derivation& wanted, const std::optional<DerivedSeries>& held,
+    const std::optional<Derivation>& under_way);
+
+/// The series of `of`'s source in its unit system and, for NDBC, its column
+/// (view::shown_column); never null. CPU work on the series, their drawings
+/// (view::PlotSeries) included: run it on the pool (§3.4 rule 1). It may
+/// throw only bad_alloc.
 ///
 /// - CO-OPS: a series, an observed and predicted pair (with its residual),
 ///   the half of a pair that has data, or wind (speed, gust, direction).
@@ -109,17 +172,15 @@ struct SeriesChoice {
 ///   and its prediction as predicted (so a pair gets its residual), the
 ///   others as they are.
 [[nodiscard]] std::shared_ptr<const view::DisplayedSeries> derive_series(
-    const SeriesSource& source, const SeriesChoice& choice);
+    const Derivation& of);
 
 /// The display of `series` (never null), which it shares, with times in
 /// `zone`. It reads the tiles and the counts, not the samples.
 [[nodiscard]] Displayed worded(
     std::shared_ptr<const view::DisplayedSeries> series, const QTimeZone& zone);
 
-/// The display of `source` in `inputs`, whose zone is `zone`: derive_series,
-/// then worded. Run it on the pool.
-[[nodiscard]] Displayed derive_display(const SeriesSource& source,
-                                       const DisplayInputs& inputs,
+/// derive_series, then worded. Run it on the pool.
+[[nodiscard]] Displayed derive_display(const Derivation& of,
                                        const QTimeZone& zone);
 
 }  // namespace mov::app

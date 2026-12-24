@@ -28,6 +28,7 @@ mov_add_test(
         test_query_state.cpp
         test_saved_station.cpp
         test_search.cpp
+        test_search_scope.cpp
         test_scale_bar.cpp
         test_series_display.cpp
         test_settings.cpp

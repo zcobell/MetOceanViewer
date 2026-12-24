@@ -32,10 +32,10 @@
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
-#include "mov/view/settings.hpp"
 
 namespace {
 
@@ -77,12 +77,12 @@ void write_imeds(const std::filesystem::path& path, int seed) {
   const auto asked = Clock::now();
   const QFuture<std::size_t> shown =
       QtConcurrent::run(QThreadPool::globalInstance(), [data = layer.data] {
-        return mov::app::derive_display(
-                   mov::app::ProjectSeries{.layer = data, .station = 0},
-                   mov::app::DisplayInputs{.choice = mov::view::DisplayChoice{},
-                                           .column = std::nullopt},
-                   QTimeZone::utc())
-            .derived->series.size();
+        const mov::app::Displayed made = mov::app::derive_display(
+            {.source = mov::app::ProjectSeries{.layer = data, .station = 0},
+             .inputs = {.units = mov::core::UnitSystem::metric,
+                        .column = std::nullopt}},
+            QTimeZone::utc());
+        return made.series().series.size();
       });
   // Stamped when the result reaches this thread's loop, not when the
   // drive's 10 ms check sees it.
