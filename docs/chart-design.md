@@ -1,6 +1,6 @@
 # MetOceanViewer v5 — Phase 5 design: charts and export
 
-Status: **revision 3.1** (2026-12-23). C1, C3, C4, C5, C7, C9 and C11 are built and merged on
+Status: **revision 3.1** (2026-12-23). C1, C3, C4, C5, C7, C9, C10 and C11 are built and merged on
 `phase5`; §9 marks them. This revision takes in what they found, G18's Details bar (D118 to
 D121) and D123. The owner decided every question of §11 on 2026-12-23, as recommended (D124).
 What only a measurement can still answer is in §11.2. Revision 3.1 corrects §7 after a designer
@@ -55,7 +55,7 @@ Fetched ──▶ derive_display ──▶ shared_ptr<const Displayed> ──▶
       GraphsView, hidden axes,   ReadoutCard (TextLabel / NumberLabel only)
       LineSeries pool, markers)
 
-Export: press ─▶ snapshot of values ─▶ plan_export (GUI, metadata only) ─▶ FileDialog ─▶ app::Export
+Export: press ─▶ ExportSnapshot ─▶ plan_export (GUI, no sample read) ─▶ FileDialog ─▶ app::Export
   data:  pool: prepare_export + write (station netCDF: NetcdfQueue::write) ─▶ GUI: toast, unlock
   image: pool: chart_picture ─▶ PNG: pool paints and encodes │ PDF: GUI paints QPdfWriter
          ─▶ pool: atomic write ─▶ GUI: toast, unlock
@@ -108,9 +108,9 @@ component, overlays, dialogs and the painter.
 | K12 | Value labels | Our `NumberLabel` overlay draws the value labels from the start, with both Qt Graphs axes hidden, so the plot area is exactly the margins we set (P3). Stacked panes share one label gutter as wide as the widest label (§7.1). Decided (Q4). |
 | K13 | Images | PNG and PDF are painted by `ui::ChartPainter` from one `ChartPicture`, a pure function computed on the pool. There is no `grabToImage`, no pixel-ratio change and no wait for a render (§6.4). Decided (Q22). |
 | K14 | Column grid | Column edges sit at absolute multiples of `q = ceil(span / n)` ms, so a pan at a fixed zoom keeps every column's summary (no shimmer). `ColumnGrid::make` is total (§5.3). |
-| K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`. `view::plan_export` checks a request against the content's metadata in a pinned order and returns an `ExportPlan`, which only it can make. `app::Export` accepts only a plan (§6.4). |
+| K15 | Export types | `view::ExportRequest` is a variant of `DataExport` and `ImageExport`; what it is asked of is an `ExportSnapshot`, a variant of the Details chart and the compare chart. `view::plan_export` checks the request in a pinned order, without reading a sample, and returns an `ExportPlan`, which only it can make and which holds the series it chose. `app::Export` accepts only a plan (§6.4). |
 | K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task (pool; station netCDF on the queue). Export owns its stop flag; every task finishes with a value (a cancel is the `Cancelled` error value). The lock is released in the one continuation. Export's destructor raises the stop (§4, §6.4). |
-| K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members not ready are skipped and listed in the done toast (Q24) (§6.4). |
+| K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members that are not ready, sit out or have no samples are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display generation. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
 | K19 | One owner each | `Chart` owns the visibility; the chips and compare rows read and write it through `Chart`. `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
 | K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
@@ -406,7 +406,7 @@ core <- io <- fetch <- providers <- view <- app <- ui        cli: core, io, fetc
 |---|---|
 | `core` | `axis_quantity(QuantityId)` beside `datum_applicable`; `comparable_across_stations(VerticalDatum)` |
 | `io` | `assemble`, `in_system` (both overloads), `InstantSeries`, `StationColumns`, `AssembleError` (+ `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`), `UnitConflict`, `UnitRefused`, moved from `cli`; multi-table `write_csv` (§6.4) |
-| `view` | `MinMaxIndex`, `Columns`, `ColumnGrid`, `PlotSeries`, `decimate` (§5.1–5.3); `Viewport`, `Cursor` (§5.4); `ZoneOffsets`, `time_ticks`, `PlotRange`, `autoscale`, `value_ticks` (§5.5–5.6); `AxisDatum`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`, `chart_facts`, `nearest_time` (§5.6–5.7); `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series` (§6.3); `ExportRequest`, `plan_export`, `prepare_export`, `file_stem` (§6.4) |
+| `view` | `MinMaxIndex`, `Columns`, `ColumnGrid`, `PlotSeries`, `decimate` (§5.1–5.3); `Viewport`, `Cursor` (§5.4); `ZoneOffsets`, `time_ticks`, `PlotRange`, `autoscale`, `value_ticks` (§5.5–5.6); `AxisDatum`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`, `chart_facts`, `nearest_time` (§5.6–5.7); `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series` (§6.3); `ExportRequest`, `ExportSnapshot`, `plan_export`, `ExportPlan`, `prepare_export`, `file_stem` (§6.4) |
 | `app` | `Chart`, `ChartSurface` and their list models and gadgets; `chart_picture`; `zone_offsets(QTimeZone, TimeRange)`; `Details::chart`; `StationFetch` (from `SelectionFetch`), `CompareSet`, `CompareFetch`, `CompareChartFeed`; `Export`; `NetcdfQueue::write`; label, readout and error wording with `QLocale` |
 | `ui` | `ChartView`, `LineLayer` and `GraphsLineFeeder`, the overlays (`GridLines`, `TimeAxis`, `ValueLabels`, `Crosshair`, `ReadoutCard`), `ExpandedChart`, `OverviewBrush`, `ChartTable`; compare panel QML and map marks; `ExportDialog`; `ChartPainter` (PNG on a `QImage`, PDF on a `QPdfWriter`) |
 
@@ -950,11 +950,11 @@ index could point past the new series' end. `view::CursorPath` moves it.
     series, is one quantity: two stations share its axis when the unit and the datum are named
     and equal. So two IMEDS water levels overlay, and so would a wave height and a water level
     that both say metres above MSL. Provisional, owner to confirm: Q34 (§11.4).
-  - **Against the export.** The key is at least as strict as `io::assemble`: what a table
-    refuses (`QuantityConflict`, `DatumConflict`, `UnitConflict`) never shares an axis, and a
-    test checks it over every pair of the key table's series, with each conflict among them. A table is looser: its columns are
-    labelled per station, so STND, an unset datum or an unset unit may repeat in it, and it
-    converts units.
+  - **Against the export.** The key is at least as strict as `io::assemble`: what a table refuses
+    (`QuantityConflict`, `DatumConflict`, `UnitConflict`) never shares an axis, but for two generic
+    series that differ in their labels alone (§6.4), and a test checks it over every pair of the key
+    table's series, with each conflict among them. A table is looser: its columns are labelled per
+    station, so STND, an unset datum or an unset unit may repeat in it, and it converts units.
 - **`view::axis_groups(span<const AxisKey>) -> vector<AxisGroup{AxisKey key; vector<size_t>
   series}>`** is a stable group-by in the order of first appearance: one pane per group, all
   on one time axis (D88: no dual y-axes). `view::member_panes(span<const MemberAxis>)` is
@@ -1283,21 +1283,28 @@ Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
 **Set.** `app::CompareSet` (`QAbstractListModel`) holds
 `std::array<std::optional<Member>, 6>`, indexed by `view::CompareSlot`, with
 `Member{MemberId id; view::MemberChoice choice}`.
-- `view::MemberChoice` is `StationChoice`'s alternatives without `NoStation`
-  (`view::as_member(StationChoice) -> optional<MemberChoice>`). The member's `StationRef` is
-  derived from its choice, so there is no second copy to disagree.
+- `view::MemberChoice` (`query_state.hpp`) is `StationChoice`'s alternatives without `NoStation`.
+  The type is derived from `StationChoice`, so a new network's choice needs no edit. Its
+  operations stay in the type: `start_member`, `relist_member` and `station_of` are total, and
+  `adopt_member` is `nullopt` only when the member is not that site. `as_member` takes over the
+  `Query`'s choice, and `station_choice` puts a member's in a `RequestState`. The member's
+  `StationRef` is derived from its choice, so there is no second copy to disagree.
 - `MemberId` is a per-set counter that is never reused.
 - `view::CompareSlot` is a strong 0–5 with `letter()` A–F. A member keeps its slot until it
   leaves, so a color follows its station, never its rank.
 - `add(StationRef) -> expected<CompareSlot, AddRefused>`, with `AddRefused{full,
   already_member}`. It takes the lowest free slot. The choice is the `Query`'s current choice
   when the member is the selected station (the user's product and datum), else
-  `view::start_choice(ref, coops)`. It is called from Details' "Add to compare", Shift-click
+  `view::start_member(ref, coops)`. It is called from Details' "Add to compare", Shift-click
   and Shift+Enter in search.
 - `remove(slot)` and `toggle(ref)`. A refused add changes nothing and is announced
   ("Compare holds 6 stations"). No undo (Q10).
-- `adopt(MemberId, SiteSeries)` applies `view::adopt_series`. A new CO-OPS catalog applies
-  `view::relist` to every member.
+- `adopt(MemberId, SiteSeries)` applies `view::adopt_member`. A new CO-OPS catalog applies
+  `view::relist_member` to every member.
+- **Hidden.** Whether a row is shown is the member's, not its line's: it can be hidden while it
+  loads or sits out, when `Chart` has no line to keep the flag for, and stays hidden when its
+  series land. C24 keeps the flag with the member, C26 gives it to `Chart` for the members that
+  have a line, and the export's `CompareMember::shown` reads it.
 - No set-wide datum switch, and no per-member edits in Phase 5 (Q9). The set lives for the run
   (Q11).
 - **Candidate.** While the panel is in Compare mode, a selected station that is not a member
@@ -1360,9 +1367,15 @@ using SitsOut = std::variant<NoObservations, NoPredictions, ResidualUndefined>;
 member_series(Measure, const DisplayedSeries&);
 ```
 
-- Observed is the member's first observed series, else its first other series: a gauge-less
-  prediction station shows its prediction.
-- Predicted and Residual need the pair.
+- Observed is the member's first observed series, else its first other series, else its
+  prediction, which is all that a gauge-less prediction station has. The drawn series' role then
+  says `predicted`, and its row must say so: a gauge whose observations did not come looks the
+  same to `DisplayedSeries`.
+- Predicted is the prediction, with or without observations beside it: a prediction station does
+  not sit out of its own prediction.
+- Residual needs the pair. Without one, a member with a prediction, or with no series at all, has
+  `NoObservations`; any other has `NoPredictions`.
+- It goes by roles, never by values: an empty or all-Missing series is still the measure's.
 - A member that sits out stays in the set, dimmed, with its reason worded.
 - Mixed quantities are allowed and fall into their own panes (Q8).
 
@@ -1381,78 +1394,144 @@ The compare panel shows this chart. Expand in Compare mode opens the same chart 
 
 ### 6.4 Export (K9, K13, K15–K17)
 
-**Types** (`mov/view/export.hpp`):
+**Types** (`mov/view/export.hpp`, built):
 
 ```cpp
 enum class DataFormat : std::uint8_t { csv, imeds, station_netcdf };
 enum class ImageFormat : std::uint8_t { png, pdf };
-[[nodiscard]] constexpr io::ExportFormat to_io(DataFormat) noexcept;  // exhaustive switch
 enum class SeriesChoice : std::uint8_t { shown, all };
 enum class RangeChoice : std::uint8_t { fetched, window };
-struct StationScope {}; struct CompareScope {};
-using ExportScope = std::variant<StationScope, CompareScope>;
-struct DataExport { DataFormat format; SeriesChoice series; RangeChoice range; ExportScope scope; };
-struct ImageExport { ImageFormat format; ExportScope scope; };
+struct DataExport { DataFormat format; SeriesChoice series; RangeChoice range; };
+struct ImageExport { ImageFormat format; };
 using ExportRequest = std::variant<DataExport, ImageExport>;
+using ExportSnapshot = std::variant<StationSnapshot, CompareSnapshot>;
 ```
 
 `io::ExportFormat::series_json` has no `DataFormat` (Q15).
 
-**The summary and the plan.** At press, `app` takes an `ExportSnapshot`, all values:
-- per station, the `core::FileStation` (id, name, position, provider token from the catalog)
-  and the `shared_ptr<const DisplayedSeries>` (`Displayed::shared()`);
-- the visibility bits, the window and `now` from the `Clock`;
-- the compare members that are not ready, with their state.
+**The snapshot.** At press, `app` takes an `ExportSnapshot`. Its alternative is the scope: a
+request has none of its own, so it cannot name the other one. All values and shared series:
+- `StationSnapshot`: the `ExportStation`, each of the chart's series with whether it is shown,
+  and the window;
+- `CompareSnapshot`: the measure, the window, and by slot the members, each with whether its row
+  is shown and either its `ExportStation` with its `DisplayedSeries` (`Displayed::shared()`), or
+  its id and name with why it is `NotReady` (loading, failed, stalled, cancelled, not offered,
+  unlisted).
 
-A change of selection or compare set during the export does not touch the snapshot.
+An `ExportStation` is made from one source, so its identity and what the file says of it cannot be
+of two stations: a catalog's `core::GaugeStation`, a `ProjectStationRef` with its file's
+`core::FileStation`, or a `CatalogRef` alone. The last is a station that its catalog does not hold,
+such as a USGS favorite that a refresh dropped: it can have series, but has no name and no
+position, and none is made up.
 
-`view::plan_export(const ExportRequest&, const ExportSummary&) -> expected<ExportPlan,
-ExportProblem>` runs on the GUI thread over metadata only (`ExportSummary` is the snapshot's
-metas, roles, daily flags and station refs; O(series)). The export dialog calls it to disable
-a format and word why, and Export calls it again on the snapshot at press. `ExportPlan` has a
-private constructor, so `app::Export` cannot be handed an unchecked request. The checks run in
-this order:
-1. `nothing_to_export`: no ready station has a series under `series`;
-2. `daily_not_accepted`: daily values to a format without a daily writer (`accepts_daily`);
-3. `duplicate_quantity{station, quantity}`: one station would put a quantity in two columns;
-4. `imeds_one_series_per_station`: IMEDS with a station contributing more than one series;
-5. `imeds_one_quantity`: IMEDS whose series are not all one quantity (an IMEDS block names
-   datum and unit, not the quantity);
-6. `imeds_mixed_datums`: IMEDS whose series are in two datum tokens (an IMEDS file names
-   one datum and one unit, on its header line; Q29);
-7. `netcdf_mixed_datums{quantity}`: station netCDF with one quantity in two datum tokens
-   (Q23);
-8. `netcdf_unit_conflict{quantity}`: station netCDF with one quantity in units that do not
-   convert.
+`now` is not in it: only the station netCDF writer takes it. A change of selection or compare set
+during the export does not touch the snapshot.
 
-The plan says, per table, which `(station, series)` pairs go into it:
-- **Station scope** makes one table, the CLI's shape, so the CLI goldens hold.
-- **Compare scope** makes one table per export column key, in the members' order (K17). The
-  key is `ExportColumnKey{QuantityId; optional<Unit>; optional<VerticalDatum>}`. It compares
-  datum tokens, not `AxisDatum`: STND rows at two stations are each labelled truthfully in a
-  file, though they cannot share a pane.
-- **IMEDS and station netCDF** always make one table, so they refuse at checks 6 and 7.
-  IMEDS's one table takes the first station's unit; `io::assemble` converts the others or
-  refuses with `UnitConflict` (Q29).
-- Skipped members are in the plan, with their state.
+**The plan.** `view::plan_export(const ExportRequest&, const ExportSnapshot&) ->
+expected<ExportPlan, ExportProblem>` runs on the GUI thread. It reads metadata and the ends of the
+time axes, never a sample, so there is no separate summary type. The export dialog calls it for
+each format to disable one and word why, and Export calls it again on the snapshot at press.
+`ExportPlan` has a private constructor, so `app::Export` cannot be handed an unchecked request. It
+holds:
+- `task()`, a `variant<DataPlan, ImagePlan>`. A `DataPlan` has the format, its tables with the
+  chosen series in them, and the range to keep. It shares the series, so nothing goes back to the
+  snapshot by index;
+- `skipped()`, the compare members that the request asks for and that give nothing, each with its
+  slot and a `SkipReason`: `NotReady`, `SitsOut` (under Shown) or `NoSamples` in the range. Under
+  Shown a hidden member is not asked for;
+- `file_name()`, below.
 
-**Shaping and writing** run as one task, from the snapshot:
-- `view::prepare_export(ExportPlan, ExportSnapshot) -> expected<PreparedExport,
-  io::AssembleError>` makes, per table, `io::StationColumns` from the chosen series (display
-  units, as the user sees them), then runs `io::assemble`. `RangeChoice::window` slices with
-  `core::slice`.
+A `DataPlan` holds its tables by format, `variant<CsvPlan, ImedsPlan, StationNetcdfPlan>`: several
+for CSV, one for the others.
+
+Under Shown a compare member gives its measure's series, if its row is shown; under All, every
+series it has, whatever the measure and the row.
+
+**Series without samples.** A series without a sample in the range is left out before anything is
+checked: it adds no rows, and it cannot make a format refuse the others (IMEDS of a gauge that is
+down holds its tide). A sample is one the format writes. For CSV and station netCDF a Missing one
+is, so an all-Missing series stays in: the gauge did report. IMEDS writes values only, so there a
+series without a value is left out, and the days in the file's name are those of values.
+
+The checks run in this order, which is that of `ExportProblem`'s alternatives:
+1. `NothingToExport{why, skipped}`: nothing there, all hidden, a member that is not ready or sits
+   out (`skipped` says which), no window though the window is asked for, or no sample in the range
+   (an image needs only a shown series);
+2. `DuplicateStation{station, first, second}`: two members (by slot) have one station id, such as
+   a gauge and the same gauge from a file. For CSV only when they also share an `io::CsvRowKey`
+   (quantity token, unit, datum): otherwise its rows are told apart (`io::format_csv`'s
+   precondition);
+3. `NoPosition{station}`: IMEDS or station netCDF, which write each station's position, with a
+   station that has none. CSV writes none and goes on;
+4. `io::DuplicateQuantity{station, quantity}`: one station would put a quantity in two columns;
+5. `ImedsOneSeriesPerStation{station}`: IMEDS with a station contributing more than one series;
+6. `ImedsOneQuantity{station, found, first_station, expected}`: IMEDS whose series are not all one
+   quantity (an IMEDS block names datum and unit, not the quantity);
+7. `io::QuantityConflict`: a format of one table with two generic quantities of one token. They
+   are two when they differ in standard name, or when both have a label and the labels differ (a
+   label that only repeats the token, as a netCDF round trip gives, counts as none);
+8. `io::DatumConflict`: a format of one table with one quantity in two datum tokens (Q23; for
+   IMEDS, one datum for the file: Q29);
+9. `io::UnitConflict`: a format of one table with one quantity in units that do not convert;
+10. `ImedsOneName{name, first, second}`: IMEDS with two stations of one name, below;
+11. `io::FormatError`: what the writer would say of the columns or the times: a registry quantity
+    without a unit or a reserved variable name in station netCDF, a unit named "unknown" or a year
+    outside 0000–9999 in IMEDS, a time that no file holds.
+
+The conflicts are `io`'s own values, so they name both stations. Their words can depend on the
+format, which the caller knows from its request. There is no check for daily values: a `ShownSeries`
+is a series of instants, so none can get here. Whoever shows daily values gives them a type of their
+own and a check against `io::accepts_daily`.
+
+**One set of rules.** The rules are `io`'s functions, without samples: `duplicate_quantity`,
+`quantity_conflict`, `datum_conflict`, `unit_conflict` and `table_schema`, which `io::assemble` uses
+too; `csv_row_key`, which `format_csv`'s assert uses; and `check_imeds_schema`, `imeds_holds` and
+`check_station_netcdf_schema`, which the writers use. `assemble` asks them column by column and
+`plan_export` rule by rule, so the CLI and the app can name another conflict first. A plan always
+gives its tables, and its writer takes them: only the disk can still fail. A test compares each
+plan with `io::assemble` and the writers, table by table, over every compare set of up to three
+members from a pool that breaks each rule.
+
+**Names in IMEDS.** An IMEDS block has its station's name and position but not its id, and a model
+point is often named after its gauge and lies on it. Where two names would read alike as written
+(`io::imeds_name`), each of those stations is written as `<name>_<id>`. Where that makes another
+station's name ("Bay" of id 1 beside "Bay_1"), every station gets its id. Names that are still equal
+are refused (check 10). A station without a name is always written as its id.
+
+**Labels.** A netCDF variable's `long_name` describes every station's data, so `table_schema` keeps
+a label only when all its series have it; otherwise the writer uses the registry's name, or the
+token.
+
+The tables:
+- **A station** makes one table, the CLI's shape, so the CLI goldens hold.
+- **A compare set** makes one CSV table per export column key, in the order the keys are met,
+  member by member (K17). The key is `ExportColumnKey{QuantityId; optional<Unit>;
+  optional<VerticalDatum>}` and a generic quantity's label. It compares datum tokens, not
+  `AxisDatum`: STND rows at two stations are each labelled truthfully in a file, though they cannot
+  share a pane.
+- **IMEDS and station netCDF** always make one table, so they refuse at checks 3 and 5 to 11. A
+  table takes the first station's unit; `io::assemble` converts the others.
+
+**Shaping and writing** run as one task, from the plan:
+- `view::prepare_export(const DataPlan&) -> PreparedExport`, which cannot fail, makes, per
+  table, `io::StationColumns` from the chosen series (display units, as the user sees them), then
+  runs `io::assemble`. `RangeChoice::window` slices with `core::slice`. `PreparedExport` is
+  `variant<CsvTables, ImedsTable, StationNetcdfTable>`: several tables for CSV, one for the others,
+  so its type says which writer takes it. A station without a position is at 0, 0 in a CSV's
+  table, since `core::FileStation` needs one; the CSV does not write it. It cannot be cancelled
+  (about half a second for six members with two years of minutes); the result of a cancelled
+  export is dropped, never written.
 - `io::assemble` gains `DuplicateQuantity{station, quantity}` in place of the `assert`,
-  `QuantityConflict{station, token, first_station}` (two generic quantities with one token),
+  `QuantityConflict{station, token, first_station}` (two generic quantities with one token: two
+  standard names, or two labels),
   and `DatumConflict{station, quantity, found, first_station, expected}` (one quantity in two
   datum tokens across a table); `UnitConflict` carries the two units and the first station the
-  same way. The CLI words them all (`docs/cli.md`). `core::TableError` stays reachable:
-  `DuplicateStationId` when one station id is in two members, so `plan_export` checks it and
-  the app words it as the user's input, not as an internal error.
+  same way. The CLI words them all (`docs/cli.md`). The app meets none of them after a plan.
 - CSV and IMEDS run on the pool (`run_guarded`): shape, then
   `io::write_csv(path, span<const StationTable>, stop)` or `io::write_imeds(path, table, …)`.
   CSV writes one header, then each table's rows, and each row carries its own datum; its
-  precondition is that no station id is in two tables with one quantity token, unit and datum,
-  which the export column key guarantees. IMEDS writes its one table: the header line names
+  precondition is that no two columns of its tables have one `io::CsvRowKey`, which check 2
+  guarantees. IMEDS writes its one table: the header line names
   the file's one datum and unit, so a per-block datum cannot be written (Q29).
 - Station netCDF shapes on the pool, then posts the `shared_ptr<const StationTable>` to
   `NetcdfQueue::write(table, path, now, stop)`, new, which runs `write_station_netcdf` on the
@@ -1495,19 +1574,31 @@ The plan says, per table, which `(station, series)` pairs go into it:
     skipped members ("D Shell Beach: still loading; not exported", Q24);
   - cancelled: "Export cancelled", with the target as it was;
   - failed: an error toast.
-- **Wording.** `app::to_message` words every error: `io::Error`, `ImageExportError`,
-  `io::AssembleError` (`TableError`, `UnitConflict`, `DatumConflict`, `DuplicateQuantity`) and
-  `ExportProblem`. Two cases get their own sentence:
+- **Wording.** `app::to_message` words every error: `io::Error`, `ImageExportError` and
+  `ExportProblem`, with the request's format. Two cases get their own sentence:
   - `io::target_replaced(error)`: "Saved <file>; the system could not confirm it reached the
     disk";
   - a rename refused on Windows because the target is open (a sharing violation, which C21
     checks under the xwin cross-check): "<file> is open in another program; close it and
     export again".
 - **Paths.** The chooser's `QUrl` becomes a path through `toLocalFile().toStdU16String()`.
-- **File names.** `view::file_stem(const StationRef&)` is one total function for file names
-  and the PDF title (a project station, which has no provider, gives `project-<name>`).
-  `export_file_name` proposes `<stem>-<YYYYMMDD>-<YYYYMMDD>.<ext>` (compare:
-  `compare-<n>-stations-…`), with characters unsafe in a file name replaced.
+- **File names.** `ExportPlan::file_name()` proposes `<stem>-<YYYYMMDD>-<YYYYMMDD>.<ext>`
+  (compare: `compare-<n>-stations-…`, with the number exported, and `compare-1-station-…` for one).
+  The days are the UTC days of the first and last sample written, as the files' times are UTC; an
+  image has its window's. They are left out when there are none or a year is outside 0000–9999.
+  Only a plan has a name, so a refused format has none.
+- **The stem.** `view::file_stem(const ExportStation&)` is one total function for file names and
+  the PDF title. A catalog station gives `<provider token>-<id>`. A project station gives
+  `project-<name>`, with `-<id>` when the id is not the name; a `ProjectStationRef` alone has no
+  name, so the function takes the `ExportStation`. Characters that a file system refuses, that a
+  URL reads as syntax (`#`, `%`: the dialog takes a URL) or that cannot be seen (controls,
+  bidirectional overrides, a no-break space) become `_`; each part is cut at 64 bytes, between
+  characters, and loses spaces and dots at its ends. Where that changed something `-n<k>` follows,
+  the station's number in its layer from 1, so "A/B" and "A:B" of one file get two names. Two layers
+  can still give one name, and the save dialog asks before it overwrites. A catalog id has no number
+  to add: a new network must be added to `file_stem`'s list, which asks whether its ids stay as they
+  are. The prefix keeps every stem off Windows' reserved names
+  (CON, NUL).
 
 ---
 
@@ -1801,12 +1892,12 @@ open, and the viewport carries both ways. The layout comes from A2 (§0.4):
 
 `ExportDialog.qml` (`DialogFrame`) opens from Download, from the expanded chart's Export and
 from the brand menu's Export (enabled in Phase 5). It offers:
-- scope (this station, or the compare set when Compare is shown);
+- scope (this station, or the compare set when Compare is shown), which decides the snapshot taken;
 - format (CSV, IMEDS, station netCDF, PNG, PDF), with a refused format disabled and worded
   through `plan_export`;
 - for data formats, series (shown or all) and range (fetched or visible window).
 
-Export opens `FileDialog` in save mode with `export_file_name`, and its `accepted` starts the
+Export opens `FileDialog` in save mode with the plan's `file_name()`, and its `accepted` starts the
 export. The dialog closes at once and the toast takes over (§6.4).
 
 ### 7.5 Keyboard, accessibility, tokens
@@ -1871,9 +1962,9 @@ readout, line end), as GM proposed (Q6).
 | `core` | `axis_quantity` and `comparable_across_stations` tables; residual unchanged | every preset; 90 % gate |
 | `view`: kernel | `MinMaxIndex` against brute force (ties, block edges); `ColumnGrid` absolute edges, pan stability (same edges after a pan by whole columns), negative times, extreme spans, `Columns` bounds (`STATIC_REQUIRE`); `PlotSeries` packing, runs, the local gap rule across a cadence change; Missing samples as an interval (41002's waves; 07374000's four changes) and as an outage; `joined_before` against `polyline_end`; `decimate` against the `core::summarize` oracle over the grid's edges; join property (every drawn gap ≥ `q`, every joined one < `q`); cap property (only gaps wider than the 256th widest drawn); the window's ends inside a run, a joined and a drawn gap; the same points in every shared column after a pan by any time; point and polyline bounds on the adversaries; markers | every preset; 90 % gate |
 | `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than their kind of label needs, the drawings' five windows, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the notation (`value_notation`); `autoscale` all-Missing and flat; `nearest_time` ties, and a Missing sample between two values reading Missing; `CursorPath` over an unbroken line, a broken one and several series; `with_headroom` (±1e308, fraction 0 and past 0.5); `spread_labels` (six equal values, a 96 px pane, order kept, smallest moves against brute force); `center_for`; `axis_key` table (STND at two stations, unset units), and against each of `io::assemble`'s conflicts; the laws of `axis_groups` and `member_panes` over every short sequence; `shown_groups` with the first series hidden; `chart_facts` | every preset; 90 % gate |
-| `view`: compare, export | `as_member`; `member_series` per `SitsOut`; `plan_export` for each problem in the pinned order (a request with two problems reports the first); compare plans grouped by column key; `prepare_export` of a mixed-datum compare set, written by io and read back with each member's datum; `to_io` exhaustive; `file_stem` for every `StationRef` kind | every preset; 90 % gate |
+| `view`: compare, export (built, C10) | `as_member`, `station_of`, `start_member`, `relist_member` and `adopt_member` over every choice; `member_series` per measure and `SitsOut`; `plan_export` for each problem, and the pinned order (a request with two problems reports the first); over every set of up to three members, refused exactly when `io::assemble`, the writer or the CSV's precondition would, else the same table, sample by sample; compare tables grouped by column key; a mixed-datum compare CSV as whole text, station netCDF and IMEDS samples read back; two stations of one name in IMEDS; two labels of one token; skipped members with their reasons; `file_stem` for every `StationRef` kind and over hostile names; the names' days | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
-| Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: equal to the oracle, bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held | `fuzz` preset |
+| Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: equal to the oracle, bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held; `fuzz_file_stem` (bytes → a project station's id and name): a legal, short, valid UTF-8 name | `fuzz` preset |
 | `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `drawingChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, on a Missing row inside an unbroken line, and after now; the keyboard past the last observation, into the prediction and back; the now line in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` slots, cap, refusals, adopt and relist; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel before and during the write (target unchanged, lock released, toast "cancelled"), Export destroyed mid-write (target unchanged, no temp file left), a read-only target, skipped members listed, warnings and `target_replaced` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
 | QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1 (C32); the header with five buttons and a long name; the Compare button's badge and both ways; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; plain text over each | `qt` |
 | GUI | Xvfb and Mesa with Qt Graphs: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; the now line, with no observed pixel after it; no line pixel under the zoom pill or "Now"; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over the chart; screenshots saved for review (D85) | `gui` |
@@ -1881,8 +1972,8 @@ readout, line end), as GM proposed (Q6).
 
 No test asserts a duration. Qt tests turn the loop only through `drive_until`. After a refill, a
 test waits for one frame inside `drive_until`, or calls `grabWindow()`, which renders the
-refilled line (P5); it never sleeps. The tests of C3, C4, C5, C7, C9 and C11
-are built, `fuzz_decimate` and `fuzz_value_ticks` included.
+refilled line (P5); it never sleeps. The tests of C3, C4, C5, C7, C9, C10 and
+C11 are built, `fuzz_decimate` and `fuzz_value_ticks` included.
 
 ---
 
@@ -1915,13 +2006,13 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C12 | `ShownSeries` carries its `PlotSeries`; `DisplayedSeries::residual_error`; a zone-only change shares the series, also while they are derived (`series_plan`); a unit change rebuilds the drawing (§5.1) | `mov/view/series_display.hpp`, `mov/app/displayed.hpp`, `src/app/details.cpp` | `tests/view/test_series_display.cpp`, `tests/app/test_details.cpp`; `bench_view.cpp` |
 | C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `CursorPath`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_frame_models.hpp`, `chart_panes.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_keys.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_path.cpp`, `test_compare_slot_constexpr.cpp` |
 | C14 | Details feeds the chart: `Details::chart`; the `ChartContent` in `Displayed`, made by `worded` with its zone table; `content_policy` (§6.2); `SeriesListModel` a view of the `Chart`; a closed panel's chart empty; CO-OPS' two replies past now recorded (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`, `series_list_model.hpp`, `selection_fetch.hpp` | `tests/app/test_details_chart.cpp`, `test_content_policy.cpp`, `test_details.cpp`; `tests/io/test_coops_data.cpp` |
+| C10 | `MemberChoice`, `Measure`, `SitsOut`, `member_series`; the export types, `ExportSnapshot`, `plan_export` (pinned order), `ExportPlan` with its `file_name`, `prepare_export`, `file_stem`; `fuzz_file_stem` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | `tests/view/test_compare.cpp`, `test_export*.cpp`, `fuzz_file_stem.cpp` |
 
 **To do:**
 
 | WP | What | Files | Tests | Reviewers | Depends | Size |
 |---|---|---|---|---|---|---|
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
-| C10 | `MemberChoice` over `CompareSlot` (built, C13), `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner; `take_costs().drawings` per rendered frame in a pan with a real pointer: above 1, `ui` gives the surface a `TimerSource` whose zero delay ends before the next frame; whether a drawing after a change of height alone, which decimates again for the same lines, is worth keeping the lines for | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
 | C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`; the lines end flat, `capStyle: Qt.FlatCap`, since a square or round cap grows each end of the 2 px line by a pixel and can cover a drawn gap: a gap of one column shows at DPR 1 and 2) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
 | C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases, with one `Tokens` function from a swatch to its color; the label spacings it reports are measured on `tickSamples`, again on its signal (§6.1); `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |

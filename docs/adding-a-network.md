@@ -102,7 +102,8 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 18. **[compile]** The types' rows of `station_type_views` (`type_visibility.hpp`): label and
     default visibility.
 19. **[compile]** The explicit instantiation of `build_station_payload`
-    (`src/view/station_payload.cpp`).
+    (`src/view/station_payload.cpp`); and the list in `catalog_stem` (`src/view/export.cpp`),
+    after a check that a file name can hold the network's ids as they are.
 20. **[unchecked]** The network's query and display, written per provider because each
     network's menus differ: `view::StationChoice` and its menu, the value-to-series visit in
     `app::derive_display`, what counts as another parameter for its chart

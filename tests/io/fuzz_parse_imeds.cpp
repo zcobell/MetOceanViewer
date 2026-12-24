@@ -156,8 +156,7 @@ void check_second_parse(const io::ImedsFile& file, const io::ImedsFile& second,
   require(second.table.size() == table.size());
   std::vector<std::string> names;
   for (const core::StationIndex i : table.stations()) {
-    names.push_back(
-        io::detail::imeds_name(table.station(i).name.view(), i.value()));
+    names.push_back(io::imeds_name(table.station(i).name.view(), i.value()));
   }
   const io::detail::UniqueIds expected = io::detail::uniquify_ids(names);
   for (const core::StationIndex i : table.stations()) {

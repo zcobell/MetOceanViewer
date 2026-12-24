@@ -374,6 +374,21 @@ TEST_CASE("several tables: none is the header, one is format_csv(table)",
         std::string{header} + row_of(table) + "\r\n" + row_of(other) + "\r\n");
 }
 
+TEST_CASE("csv_row_key: what tells one series' rows from another's",
+          "[io][csv]") {
+  const auto a = core::StationKey::make("A").value();
+  const auto b = core::StationKey::make("B").value();
+  const auto key = io::csv_row_key(a, feet_mllw());
+  CHECK(key == io::CsvRowKey{.station = "A",
+                             .quantity = "value",
+                             .unit = "ft",
+                             .datum = core::VerticalDatum::mllw});
+  CHECK(io::csv_row_key(a, feet_mllw().with_label("Other words")) == key);
+  CHECK(io::csv_row_key(b, feet_mllw()) != key);
+  CHECK(io::csv_row_key(a, plain()) != key);
+  CHECK(io::csv_row_key(a, plain()).unit.empty());
+}
+
 TEST_CASE("several tables: write_csv streams what format_csv returns",
           "[io][csv]") {
   // Long enough that the chunks straddle the tables.

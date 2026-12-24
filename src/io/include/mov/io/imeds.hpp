@@ -13,7 +13,9 @@
 #include <vector>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/station_table.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
@@ -150,11 +152,24 @@ std::expected<std::vector<Warning>, Error> write_imeds(
     const std::filesystem::path& path, std::span<const DailyAtStation> stations,
     std::string_view source = "MetOceanViewer") = delete;
 
-namespace detail {
+// ---- What a file can hold, without its samples ----
+//
+// For view::plan_export, which says why before the user names a file.
 
-/// The name as the writer prints it: each run of white space or `,` becomes
-/// one `_`; an empty name is `station_{index}`.
+/// The name as the writer prints it, all that a file says of which station a
+/// block is: each run of white space or `,` becomes one `_`; an empty name is
+/// `station_{index}`, by the station's place in the file.
 [[nodiscard]] std::string imeds_name(std::string_view name, std::size_t index);
+
+/// The writer's check of its one column's metadata: a unit named "unknown"
+/// would read back as none (noncanonical_unit).
+[[nodiscard]] std::expected<void, FormatError> check_imeds_schema(
+    const core::SeriesMeta& column);
+
+/// Whether a row can have the time: the years 0000-9999.
+[[nodiscard]] bool imeds_holds(core::Time t) noexcept;
+
+namespace detail {
 
 /// Whether the writer's text for `value` (`{:.6f}`) is one a reader masks:
 /// -9999.000000, -99999.000000, or -DBL_MAX exactly.

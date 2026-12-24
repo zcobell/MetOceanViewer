@@ -19,10 +19,12 @@ mov_add_test(
         test_chart_facts.cpp
         test_chart_span.cpp
         test_column_grid.cpp
+        test_compare.cpp
         test_coops_choice.cpp
         test_cursor_path.cpp
         test_decimate.cpp
         test_display.cpp
+        test_export.cpp
         test_frosting.cpp
         test_history_limit.cpp
         test_menu_rows.cpp
@@ -61,6 +63,7 @@ mov_add_test(
         test_column_grid_constexpr.cpp
         test_compare_slot_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
+        test_export_constexpr.cpp
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp
         test_marker_constexpr.cpp
@@ -94,3 +97,7 @@ mov_add_fuzz_test(fuzz_decimate SOURCES fuzz_decimate.cpp LIBRARIES mov::view CO
 # ZoneOffsets and the time ticks over any table of transitions, window and
 # space (docs/chart-design.md section 5.5).
 mov_add_fuzz_test(fuzz_time_ticks SOURCES fuzz_time_ticks.cpp LIBRARIES mov::view CORPUS view/time_ticks)
+
+# File names from station names of any file: every one is legal, short and
+# valid UTF-8.
+mov_add_fuzz_test(fuzz_file_stem SOURCES fuzz_file_stem.cpp LIBRARIES mov::view CORPUS view/file_stem)
