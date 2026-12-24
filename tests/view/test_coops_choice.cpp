@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Query tab's CO-OPS choice (mov/view/coops_choice.hpp): the defaults
+// The query's CO-OPS choice (mov/view/coops_choice.hpp): the defaults
 // per station type (docs/gui-design.md section 4.7), the datum menu, edits
 // by row, and a refreshed catalog's capabilities.
 
@@ -105,7 +105,7 @@ TEST_CASE("a gauge starts at observed against predicted, at MLLW",
   const CoopsChoice q = started(gauge());
   CHECK(q.station() == station());
   CHECK(q.caps() == gauge());
-  CHECK(q.product().label == "Observed vs predicted, 6 min");
+  CHECK(q.product().label == "Water level");
   CHECK(q.datum().datum == cc::Datum::mllw);
   CHECK(q.datum().detail == "Mean lower low water");
   CHECK(q.datum_applies());
@@ -133,9 +133,9 @@ TEST_CASE("a gauge without predictions starts at its observed level",
           "[view][query][coops]") {
   Caps caps = gauge();
   caps.predictions = cc::Predictions::none;
-  CHECK(started_product(caps) == "Observed water level, 6 min");
+  CHECK(started_product(caps) == "Observed only, 6 min");
   caps.observed = cc::ObservedSet{cc::Observed::hourly};
-  CHECK(started_product(caps) == "Observed water level, hourly");
+  CHECK(started_product(caps) == "Observed only, hourly");
 }
 
 TEST_CASE("a met station starts at its first met product",
@@ -167,7 +167,7 @@ TEST_CASE("a prediction-only station starts at its predictions",
   caps.predictions = cc::Predictions::any_interval;
   // No table: MSL only.
   CoopsChoice q = started(caps);
-  CHECK(q.product().label == "Predicted water level, 6 min");
+  CHECK(q.product().label == "Predicted only, 6 min");
   CHECK(q.datum().datum == cc::Datum::msl);
   CHECK(datum_labels(q) == std::vector<std::string_view>{"MSL"});
   // With a table listing MLLW: MLLW, as for a gauge; every listed datum.
@@ -191,9 +191,9 @@ TEST_CASE("a station that offers nothing has no choice",
 TEST_CASE("the CO-OPS choice is edited by row", "[view][query][coops]") {
   CoopsChoice q = started(gauge());
   const std::size_t hourly_predictions =
-      product_row(q, "Predicted water level, hourly");
+      product_row(q, "Predicted only, hourly");
   CHECK(q.choose_product(hourly_predictions) == EditEffect::request_edited);
-  CHECK(q.product().label == "Predicted water level, hourly");
+  CHECK(q.product().label == "Predicted only, hourly");
   CHECK(q.product_index() == hourly_predictions);
   CHECK(q.choose_product(hourly_predictions) == EditEffect::unchanged);
   CHECK(q.choose_product(q.product_rows().size()) == EditEffect::no_such_row);
@@ -230,7 +230,7 @@ TEST_CASE("a met product keeps the datum for when water level comes back",
   // A datum chosen meanwhile is the choice's, not the request's.
   CHECK(q.choose_datum(datum_row(q, cc::Datum::navd88)) ==
         EditEffect::choice_changed);
-  REQUIRE(q.choose_product(product_row(q, "Observed water level, 6 min")) ==
+  REQUIRE(q.choose_product(product_row(q, "Observed only, 6 min")) ==
           EditEffect::request_edited);
   CHECK(q.datum_applies());
   CHECK(q.datum().datum == cc::Datum::navd88);
@@ -239,7 +239,7 @@ TEST_CASE("a met product keeps the datum for when water level comes back",
 TEST_CASE("a refreshed catalog keeps the choice where it is still offered",
           "[view][query][coops]") {
   CoopsChoice q = started(gauge());
-  REQUIRE(q.choose_product(product_row(q, "Observed water level, hourly")) ==
+  REQUIRE(q.choose_product(product_row(q, "Observed only, hourly")) ==
           EditEffect::request_edited);
   REQUIRE(q.choose_datum(datum_row(q, cc::Datum::navd88)) ==
           EditEffect::request_edited);
@@ -251,7 +251,7 @@ TEST_CASE("a refreshed catalog keeps the choice where it is still offered",
     Caps caps = gauge();
     caps.datums_offered = cc::DatumSet{cc::Datum::mllw};
     const CoopsChoice relisted = mov::test::must(q.relisted(caps));
-    CHECK(relisted.product().label == "Observed water level, hourly");
+    CHECK(relisted.product().label == "Observed only, hourly");
     CHECK(relisted.datum().datum == cc::Datum::mllw);
     CHECK(relisted.caps() == caps);
     CHECK(relisted.station() == station());
@@ -260,7 +260,7 @@ TEST_CASE("a refreshed catalog keeps the choice where it is still offered",
     Caps caps = gauge();
     caps.observed = cc::ObservedSet{cc::Observed::six_minute};
     const CoopsChoice relisted = mov::test::must(q.relisted(caps));
-    CHECK(relisted.product().label == "Observed vs predicted, 6 min");
+    CHECK(relisted.product().label == "Water level");
     CHECK(relisted.datum().datum == cc::Datum::navd88);
   }
   SECTION("nothing offered any more") {

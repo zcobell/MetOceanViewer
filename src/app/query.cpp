@@ -3,36 +3,40 @@
 
 #include "mov/app/query.hpp"
 
-#include <QFuture>
+#include <QDate>
+#include <QDateTime>
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QTime>
 #include <QTimeZone>
+#include <QVariant>
 #include <QtCore/QtLogging>
 #include <QtCore/QtTypes>
 #include <chrono>
 #include <cstddef>
-#include <iterator>
+#include <cstdint>
+#include <expected>
 #include <optional>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <variant>
-#include <vector>
 
 #include "mov/app/clock.hpp"
+#include "mov/app/display_setting.hpp"
+#include "mov/app/menu_list_model.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
-#include "mov/app/zone_source.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/station_catalog.hpp"
-#include "mov/providers/take_finished.hpp"
-#include "mov/view/display.hpp"
+#include "mov/view/civil_time.hpp"
 #include "mov/view/edit_effect.hpp"
+#include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
+#include "mov/view/network_rows.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
 
@@ -42,29 +46,6 @@ namespace {
 
 [[nodiscard]] QString text_of(std::string_view s) {
   return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size()));
-}
-
-[[nodiscard]] QStringList labels_of(const view::Menu& menu) {
-  QStringList out;
-  out.reserve(static_cast<qsizetype>(menu.rows.size()));
-  for (const view::MenuRow& row : menu.rows) {
-    out.push_back(text_of(row.label));
-  }
-  return out;
-}
-
-[[nodiscard]] QStringList details_of(const view::Menu& menu) {
-  QStringList out;
-  out.reserve(static_cast<qsizetype>(menu.rows.size()));
-  for (const view::MenuRow& row : menu.rows) {
-    out.push_back(text_of(row.detail));
-  }
-  return out;
-}
-
-/// A chosen row as QML's index: -1 for none.
-[[nodiscard]] int qml_index_of(const std::optional<std::size_t>& row) {
-  return row ? static_cast<int>(*row) : -1;
 }
 
 /// A QML index as a row; nullopt for a negative one.
@@ -79,34 +60,16 @@ void warn_no_such_row(const char* what) {
   qWarning("query: no such %s row; nothing changed", what);
 }
 
-/// `menu` (the system zone first) with `zone` in it: inserted after the
-/// system zone when missing (a zone the platform knows by an id it does
-/// not list). Built afresh rather than by insert(): GCC 14 at -O2 inlines
-/// the insert into the one-element menu of the constructor and reports a
-/// false -Warray-bounds on the element shift (it cannot see the
-/// reallocation).
-[[nodiscard]] std::vector<view::DisplayZone> with_zone(
-    std::vector<view::DisplayZone> menu, const view::DisplayZone& zone) {
-  if (view::zone_row(menu, zone)) {
-    return menu;
-  }
-  const auto rest = menu.empty() ? menu.begin() : std::next(menu.begin());
-  std::vector<view::DisplayZone> out;
-  out.reserve(menu.size() + 1);
-  out.insert(out.end(), std::make_move_iterator(menu.begin()),
-             std::make_move_iterator(rest));
-  out.push_back(zone);
-  out.insert(out.end(), std::make_move_iterator(rest),
-             std::make_move_iterator(menu.end()));
-  return out;
-}
-
 [[nodiscard]] Query::RangeOutcome outcome_of(view::CustomRangeError error) {
   switch (error) {
     case view::CustomRangeError::out_of_bounds:
-      return Query::RangeOutcome::out_of_bounds;
+      return Query::RangeOutcome::OutOfBounds;
     case view::CustomRangeError::empty_or_inverted:
-      return Query::RangeOutcome::empty_or_inverted;
+      return Query::RangeOutcome::EmptyOrInverted;
+    case view::CustomRangeError::before_history:
+      return Query::RangeOutcome::BeforeHistory;
+    case view::CustomRangeError::after_today:
+      return Query::RangeOutcome::AfterToday;
   }
   std::unreachable();  // the switch is total
 }
@@ -118,61 +81,87 @@ void warn_no_such_row(const char* what) {
           .count());
 }
 
+/// The calendar's day 0.
+[[nodiscard]] QDate epoch_day() { return QDate{1970, 1, 1}; }
+
+/// Why a date field's text gives no instant.
+enum class TextProblem : std::uint8_t {
+  not_a_time,
+  skipped,  ///< the clocks skip it: the hour lost in spring
+};
+
+/// The instant `text` names in `zone`, in milliseconds since the epoch. Of a
+/// time that comes twice (the hour repeated in autumn) it is the first: Qt
+/// reads a doubtful time as one from before the change.
+[[nodiscard]] std::expected<qint64, TextProblem> read_instant(
+    const QString& text, const QTimeZone& zone) {
+  const auto wall = view::parse_civil_time(text.toStdString());
+  if (not wall) {
+    return std::unexpected{TextProblem::not_a_time};
+  }
+  const auto minutes = wall->time_of_day.count();
+  constexpr int minutes_per_hour = 60;
+  const QDate date{static_cast<int>(wall->date.year()),
+                   static_cast<int>(static_cast<unsigned>(wall->date.month())),
+                   static_cast<int>(static_cast<unsigned>(wall->date.day()))};
+  const QTime time{static_cast<int>(minutes / minutes_per_hour),
+                   static_cast<int>(minutes % minutes_per_hour)};
+  const QDateTime t{date, time, zone};
+  // Qt moves a time in the gap past it.
+  if (not t.isValid() or t.date() != date or t.time() != time) {
+    return std::unexpected{TextProblem::skipped};
+  }
+  return t.toMSecsSinceEpoch();
+}
+
+/// Why a CO-OPS station has no menus, as the Parameter field says it.
+[[nodiscard]] QString unlisted_note(view::UnlistedReason reason) {
+  switch (reason) {
+    case view::UnlistedReason::no_catalog:
+      return QStringLiteral("Waiting for the CO-OPS station list");
+    case view::UnlistedReason::not_in_catalog:
+      return QStringLiteral("Not in the CO-OPS station list");
+    case view::UnlistedReason::offers_nothing:
+      return QStringLiteral("No products offered");
+  }
+  std::unreachable();  // the switch is total
+}
+
 }  // namespace
 
 Query::Query(const Selection& selection, const StationLayers& layers,
-             const Clock& clock, const ZoneSource& zones,
-             const view::DisplayChoice& defaults, QObject* parent)
+             const Clock& clock, const DisplaySetting& display, QObject* parent)
     : QObject{parent},
       selection_{&selection},
       layers_{&layers},
       clock_{&clock},
-      zones_{&zones},
-      state_{.request = {}, .display = resolve_default_zone(defaults, zones)},
-      zone_menu_{with_zone({view::SystemZone{}}, state_.display.zone)} {
+      display_{&display} {
   on_selection_changed();
   QObject::connect(selection_, &Selection::changed, this,
                    &Query::on_selection_changed);
   QObject::connect(layers_, &StationLayers::installed, this,
                    &Query::on_catalog_installed);
-  request_zone_menu();
+  // The range's texts are in the zone.
+  QObject::connect(display_, &DisplaySetting::zoneChanged, this,
+                   &Query::rangeChanged);
+  QObject::connect(this, &Query::rangeChanged, this,
+                   &Query::rangeLimitNoteChanged);
+  QObject::connect(this, &Query::menusChanged, this,
+                   &Query::rangeLimitNoteChanged);
+  QObject::connect(this, &Query::choiceChanged, this,
+                   &Query::rangeLimitNoteChanged);
 }
 
 Query::~Query() = default;
 
-view::DisplayChoice Query::resolve_default_zone(view::DisplayChoice defaults,
-                                                const ZoneSource& zones) {
-  const auto* id = std::get_if<view::ZoneId>(&defaults.zone);
-  if (id != nullptr and not zones.time_zone(*id)) {
-    qWarning(
-        "query: the default display zone %s is not a zone here; using "
-        "the system's",
-        std::string{id->view()}.c_str());
-    defaults.zone = view::SystemZone{};
-  }
-  return defaults;
-}
-
-void Query::request_zone_menu() {
-  // Never cancelled: if the Query goes first, the context's destruction
-  // drops the continuation (§3.4 rules 1-3).
-  zones_->zone_menu().then(
-      this, [this](QFuture<std::vector<view::DisplayZone>> menu) {
-        install_zones(providers::take_finished(menu));
-      });
-}
-
-void Query::install_zones(std::vector<view::DisplayZone> zones) {
-  if (zones.empty()) {
-    qWarning("query: the zone list was not built; the system's zone only");
-    zones.emplace_back(view::SystemZone{});
-  }
-  zone_menu_ = with_zone(std::move(zones), state_.display.zone);
-  Q_EMIT zonesChanged();
+void Query::refresh_menus() {
+  products_.set_menu(view::product_menu(request_.station));
+  datums_.set_menu(view::datum_menu(request_.station));
 }
 
 void Query::set_station(view::StationChoice station) {
-  state_.request.station = std::move(station);
+  request_.station = std::move(station);
+  refresh_menus();
   Q_EMIT menusChanged();
   Q_EMIT choiceChanged();
 }
@@ -183,6 +172,7 @@ void Query::on_selection_changed() {
     coops = layer->catalog.get();
   }
   set_station(view::start_choice(selection_->current(), coops));
+  Q_EMIT stationChanged();
 }
 
 void Query::on_catalog_installed(core::DataSource source) {
@@ -194,8 +184,8 @@ void Query::on_catalog_installed(core::DataSource source) {
     return;  // installed() follows an install; nothing to relist without it
   }
   view::StationChoice relisted =
-      view::relist(state_.request.station, *layer->catalog);
-  if (relisted == state_.request.station) {
+      view::relist(request_.station, *layer->catalog);
+  if (relisted == request_.station) {
     return;
   }
   set_station(std::move(relisted));
@@ -204,8 +194,9 @@ void Query::on_catalog_installed(core::DataSource source) {
 
 void Query::adopt(const core::StationId<core::provider::Usgs>& station,
                   core::usgs::SiteSeries site) {
-  if (auto adopted = view::adopt_series(state_.request.station, station,
-                                        std::move(site))) {
+  const auto today = std::chrono::floor<std::chrono::days>(clock_->now());
+  if (auto adopted = view::adopt_series(request_.station, station,
+                                        std::move(site), today)) {
     set_station(*std::move(adopted));
   }
 }
@@ -214,21 +205,21 @@ void Query::announce(view::EditEffect effect, void (Query::*notify)(),
                      const char* what) {
   switch (effect) {
     case view::EditEffect::request_edited:
+      refresh_menus();
       Q_EMIT(this->*notify)();
       Q_EMIT requestEdited();
       return;
     case view::EditEffect::display_changed:
+      refresh_menus();
       Q_EMIT(this->*notify)();
       Q_EMIT displayChanged();
       return;
     case view::EditEffect::choice_changed:
+      refresh_menus();
       Q_EMIT(this->*notify)();
       return;
     case view::EditEffect::no_such_row:
       warn_no_such_row(what);
-      return;
-    case view::EditEffect::range_does_not_fit:
-      qWarning("query: the range does not fit at this time; nothing changed");
       return;
     case view::EditEffect::unchanged:
       return;
@@ -237,71 +228,65 @@ void Query::announce(view::EditEffect effect, void (Query::*notify)(),
 
 void Query::chooseRange(int row) {
   const auto r = row_from_qml_index(row);
-  announce(r ? view::choose_range_row(state_.request, *r, clock_->now())
-             : view::EditEffect::no_such_row,
-           &Query::rangeChanged, "range");
+  announce(
+      r and *r < view::range_preset_table.size()
+          ? view::set_range(request_,
+                            view::range_of(view::range_preset_table[*r].preset))
+          : view::EditEffect::no_such_row,
+      &Query::rangeChanged, "range");
 }
 
 Query::RangeOutcome Query::setCustomRange(qint64 startMs, qint64 endMs) {
-  const auto range = view::custom_range(startMs, endMs);
+  const auto range =
+      view::custom_range({.ms = startMs, .day = day_at(startMs)},
+                         {.ms = endMs, .day = day_at(endMs)}, day_limits());
   if (not range) {
     return outcome_of(range.error());
   }
-  announce(view::set_range(state_.request, *range), &Query::rangeChanged,
-           "range");
-  return RangeOutcome::accepted;
+  announce(view::set_range(request_, *range), &Query::rangeChanged, "range");
+  Q_EMIT fetchAsked();
+  return RangeOutcome::Accepted;
 }
 
 void Query::chooseProduct(int row) {
   const auto r = row_from_qml_index(row);
-  announce(r ? view::choose_product(state_.request, *r)
-             : view::EditEffect::no_such_row,
-           &Query::choiceChanged, "product");
+  announce(
+      r ? view::choose_product(request_, *r) : view::EditEffect::no_such_row,
+      &Query::choiceChanged, "product");
 }
 
 void Query::chooseDatum(int row) {
   const auto r = row_from_qml_index(row);
-  announce(r ? view::choose_datum(state_.request, *r)
-             : view::EditEffect::no_such_row,
+  announce(r ? view::choose_datum(request_, *r) : view::EditEffect::no_such_row,
            &Query::choiceChanged, "datum");
 }
 
-void Query::chooseUnits(int row) {
-  const auto r = row_from_qml_index(row);
-  announce(r ? view::choose_units(state_.display, *r)
-             : view::EditEffect::no_such_row,
-           &Query::unitsChanged, "units");
-}
-
-void Query::chooseZone(int row) {
-  const auto r = row_from_qml_index(row);
-  if (not r or *r >= zone_menu_.size()) {
-    warn_no_such_row("zone");
-    return;
-  }
-  const view::DisplayZone& zone = zone_menu_[*r];
-  if (const auto* id = std::get_if<view::ZoneId>(&zone);
-      id != nullptr and not zones_->time_zone(*id)) {
-    // Listed by the platform yet not a zone: the change is refused.
-    qWarning("query: %s is not a zone here; nothing changed",
-             std::string{id->view()}.c_str());
-    return;
-  }
-  announce(view::set_zone(state_.display, zone), &Query::zonesChanged, "zone");
-}
-
-QTimeZone Query::display_zone() const {
-  if (const auto* id = std::get_if<view::ZoneId>(&state_.display.zone)) {
-    if (auto zone = zones_->time_zone(*id)) {
-      return *std::move(zone);
-    }
-  }
-  return QTimeZone{QTimeZone::LocalTime};
-}
-
 std::optional<core::TimeRange> Query::covered() const {
-  const auto range = core::range_at(state_.request.range, clock_->now());
+  const auto range = core::range_at(request_.range, clock_->now());
   return range ? std::optional{*range} : std::nullopt;
+}
+
+QDateTime Query::zoned(qint64 ms) const {
+  return QDateTime::fromMSecsSinceEpoch(ms, display_->time_zone());
+}
+
+std::chrono::sys_days Query::day_at(qint64 ms) const {
+  return std::chrono::sys_days{
+      std::chrono::days{epoch_day().daysTo(zoned(ms).date())}};
+}
+
+QString Query::bound_text(core::Time t, bool with_year) const {
+  return zoned(ms_of(t)).toString(with_year
+                                      ? QStringLiteral("MMM d, yyyy HH:mm")
+                                      : QStringLiteral("MMM d, HH:mm"));
+}
+
+std::optional<view::Network> Query::network() const {
+  return view::source_of(request_.station).and_then(&view::network_index);
+}
+
+view::DayLimits Query::day_limits() const {
+  return view::day_limits(request_.station, day_at(ms_of(clock_->now())));
 }
 
 QStringList Query::rangeNames() {
@@ -313,72 +298,214 @@ QStringList Query::rangeNames() {
 }
 
 int Query::rangeIndex() const {
-  return static_cast<int>(view::range_row(state_.request.range));
+  return static_cast<int>(view::range_row(request_.range));
 }
 
-bool Query::rangeFits() const { return covered().has_value(); }
-
-qint64 Query::rangeStartMs() const {
-  return covered()
-      .transform([](const core::TimeRange& r) { return ms_of(r.begin()); })
-      .value_or(0);
+QString Query::rangeText() const {
+  if (const auto preset = view::preset_of(request_.range)) {
+    return text_of(view::info(*preset).label);
+  }
+  const auto range = covered();
+  if (not range) {
+    return text_of(view::custom_range_label);
+  }
+  // The days the range touches: one that ends at midnight does not touch
+  // the day that begins there.
+  const QDate first = zoned(ms_of(range->begin())).date();
+  const QDate last = zoned(ms_of(range->end()) - 1).date();
+  const int current = zoned(ms_of(clock_->now())).date().year();
+  const bool years = first.year() != current or last.year() != current;
+  const QString day = QStringLiteral("MMM d");
+  const QString day_and_year = QStringLiteral("MMM d, yyyy");
+  QString end = last.toString(years ? day_and_year : day);
+  if (first == last) {
+    return end;
+  }
+  return QStringLiteral("%1 – %2").arg(
+      first.toString(first.year() == last.year() ? day : day_and_year), end);
 }
 
-qint64 Query::rangeEndMs() const {
-  return covered()
-      .transform([](const core::TimeRange& r) { return ms_of(r.end()); })
-      .value_or(0);
+QString Query::rangeDescription() const {
+  QString name = rangeNames().at(rangeIndex());
+  if (view::preset_of(request_.range)) {
+    // No bounds: they move with the clock, and this text does not.
+    return QStringLiteral("%1, up to now").arg(name);
+  }
+  const auto range = covered();
+  if (not range) {
+    return name;
+  }
+  return QStringLiteral("%1, %2 to %3 %4")
+      .arg(name, bound_text(range->begin(), true),
+           bound_text(range->end(), true),
+           zoned(ms_of(range->end())).timeZoneAbbreviation());
 }
 
-QStringList Query::productNames() const {
-  return labels_of(view::product_menu(state_.request.station));
+QVariant Query::rangeStartMs() const {
+  const auto range = covered();
+  return range ? QVariant{ms_of(range->begin())} : QVariant{};
 }
-QStringList Query::productDetails() const {
-  return details_of(view::product_menu(state_.request.station));
+
+QVariant Query::rangeEndMs() const {
+  const auto range = covered();
+  return range ? QVariant{ms_of(range->end())} : QVariant{};
 }
-int Query::productIndex() const {
-  return qml_index_of(view::product_menu(state_.request.station).chosen);
+
+bool Query::rangeApplies() const { return network().has_value(); }
+
+QString Query::rangeNote() const {
+  return std::holds_alternative<view::ProjectStation>(request_.station)
+             ? QStringLiteral("A file's series cover their own times")
+             : QString{};
 }
+
+QString Query::rangeLimitNote() const {
+  const auto range = covered();
+  if (not range) {
+    return {};
+  }
+  const view::DayLimits limits = day_limits();
+  const auto problem = [&](core::Time t) {
+    return view::day_problem(day_at(ms_of(t)), limits);
+  };
+  // One reason, the start's first.
+  if (problem(range->begin()) == view::DayProblem::before_history) {
+    return historyNote();
+  }
+  return problem(range->end()) == view::DayProblem::after_today
+             ? QStringLiteral("No data after today")
+             : QString{};
+}
+
+QVariant Query::earliestDay() const {
+  const auto first = day_limits().earliest;
+  return first ? QVariant{static_cast<int>(first->time_since_epoch().count())}
+               : QVariant{};
+}
+
+QVariant Query::latestDay() const {
+  const auto last = day_limits().latest;
+  return last ? QVariant{static_cast<int>(last->time_since_epoch().count())}
+              : QVariant{};
+}
+
+QString Query::historyNote() const {
+  const auto n = network();
+  return n ? QString::fromStdString(
+                 view::history_note(n->label(), view::history_limit(*n)))
+           : QString{};
+}
+
+QStringList Query::presetSpans() const {
+  const core::Time now = clock_->now();
+  QStringList spans;
+  for (const view::RangePresetInfo& row : view::range_preset_table) {
+    const auto range = core::range_at(view::range_of(row.preset), now);
+    spans.push_back(
+        range
+            ? QStringLiteral("%1 – now").arg(bound_text(range->begin(), false))
+            : QString{});
+  }
+  return spans;
+}
+
+QVariant Query::parseInstant(const QString& text) const {
+  const auto ms = read_instant(text, display_->time_zone());
+  return ms ? QVariant{*ms} : QVariant{};
+}
+
+QString Query::textProblem(const QString& text) const {
+  const auto ms = read_instant(text, display_->time_zone());
+  if (ms) {
+    return {};
+  }
+  switch (ms.error()) {
+    case TextProblem::not_a_time:
+      return QStringLiteral("Not a date and time");
+    case TextProblem::skipped:
+      return QStringLiteral("The clocks skip that time");
+  }
+  std::unreachable();  // the switch is total
+}
+
+QString Query::boundProblem(qint64 ms) const {
+  const auto problem = view::day_problem(day_at(ms), day_limits());
+  if (not problem) {
+    return {};
+  }
+  switch (*problem) {
+    case view::DayProblem::before_history:
+      return historyNote();
+    case view::DayProblem::after_today:
+      return QStringLiteral("After today");
+  }
+  std::unreachable();  // the switch is total
+}
+
+QString Query::formatInstant(qint64 ms) const {
+  const QDateTime t = zoned(ms);
+  const QDate d = t.date();
+  const QTime time = t.time();
+  return QString::fromStdString(view::format_civil_time(
+      {.date = std::chrono::year{d.year()} /
+               std::chrono::month{static_cast<unsigned>(d.month())} /
+               std::chrono::day{static_cast<unsigned>(d.day())},
+       .time_of_day = std::chrono::hours{time.hour()} +
+                      std::chrono::minutes{time.minute()}}));
+}
+
+int Query::dayOfInstant(qint64 ms) const {
+  return static_cast<int>(day_at(ms).time_since_epoch().count());
+}
+
+qint64 Query::instantOnDay(int day, qint64 like) const {
+  return QDateTime{epoch_day().addDays(day), zoned(like).time(),
+                   display_->time_zone()}
+      .toMSecsSinceEpoch();
+}
+
+qint64 Query::startOfDay(int day) const {
+  return epoch_day()
+      .addDays(day)
+      .startOfDay(display_->time_zone())
+      .toMSecsSinceEpoch();
+}
+
+qint64 Query::endOfDay(int day) const {
+  const QTime last_minute{23, 59};
+  return QDateTime{epoch_day().addDays(day), last_minute, display_->time_zone()}
+      .toMSecsSinceEpoch();
+}
+
+int Query::today() const { return dayOfInstant(ms_of(clock_->now())); }
+
 bool Query::seriesPending() const {
-  return view::series_pending(state_.request.station);
+  return view::series_pending(request_.station);
 }
-QStringList Query::datumNames() const {
-  return labels_of(view::datum_menu(state_.request.station));
+
+QString Query::parameterNote() const {
+  const view::StationChoice& station = request_.station;
+  if (view::series_pending(station)) {
+    return QStringLiteral("Loading the site's series…");
+  }
+  if (const auto* unlisted = std::get_if<view::CoopsUnlisted>(&station)) {
+    return unlisted_note(unlisted->reason);
+  }
+  if (std::holds_alternative<view::ProjectStation>(station)) {
+    return QStringLiteral("Every series of the file");
+  }
+  return {};
 }
-QStringList Query::datumDetails() const {
-  return details_of(view::datum_menu(state_.request.station));
-}
-int Query::datumIndex() const {
-  return qml_index_of(view::datum_menu(state_.request.station).chosen);
-}
+
 bool Query::datumApplies() const {
-  return view::datum_applies(state_.request.station);
+  return view::datum_applies(request_.station);
 }
 
-QStringList Query::unitNames() {
-  QStringList names;
-  for (const view::UnitSystemRow& row : view::unit_system_menu) {
-    names.push_back(text_of(row.label));
+QString Query::datumNote() const {
+  if (datums_.total() == 0 or datumApplies()) {
+    return {};
   }
-  return names;
-}
-
-int Query::unitIndex() const {
-  return static_cast<int>(view::unit_row(state_.display.units));
-}
-
-QStringList Query::zoneNames() const {
-  const std::string system_id = zones_->system_zone_id();
-  QStringList names;
-  names.reserve(static_cast<qsizetype>(zone_menu_.size()));
-  for (const view::DisplayZone& zone : zone_menu_) {
-    names.push_back(QString::fromStdString(view::zone_label(zone, system_id)));
-  }
-  return names;
-}
-
-int Query::zoneIndex() const {
-  return qml_index_of(view::zone_row(zone_menu_, state_.display.zone));
+  return QStringLiteral("%1 takes no datum").arg(products_.chosenLabel());
 }
 
 }  // namespace mov::app

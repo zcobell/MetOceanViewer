@@ -14,9 +14,12 @@ mov_add_test(
         test_add_data.cpp
         test_camera_position.cpp
         test_camera_view.cpp
+        test_civil_time.cpp
         test_coops_choice.cpp
         test_display.cpp
         test_frosting.cpp
+        test_history_limit.cpp
+        test_menu_rows.cpp
         test_in_view.cpp
         test_map_description.cpp
         test_network_tree.cpp
@@ -56,3 +59,4 @@ mov_add_test(
     LIBRARIES mov::view nlohmann_json::nlohmann_json
 )
 target_compile_definitions(mov_view_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
+mov_add_fuzz_test(fuzz_civil_time SOURCES fuzz_civil_time.cpp LIBRARIES mov::view CORPUS view/civil_time)

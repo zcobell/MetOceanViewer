@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Query tab's static menus at compile time: the CO-OPS datum menu
-// against core::serves, the NDBC columns against core's default order,
-// the units, and the range menu's rows (docs/gui-design.md section 4.7).
+// The Details bar's static menus at compile time: the CO-OPS datum menu
+// against core::serves and in its groups, the NDBC columns in theirs with
+// core's default order, the units, and the range menu's rows
+// (docs/gui-design.md section 4.7).
 
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -70,6 +71,11 @@ TEST_CASE("the datum menu names every CO-OPS datum by its core token",
   STATIC_REQUIRE(std::ranges::none_of(
       view::coops_datum_menu,
       [](const view::CoopsDatumRow& r) { return r.detail.empty(); }));
+  // Tidal, high to low; then geodetic and station.
+  STATIC_REQUIRE(view::coops_datum_menu[5].group == "Tidal");
+  STATIC_REQUIRE(view::coops_datum_menu[6].group == "Geodetic and station");
+  STATIC_REQUIRE(view::groups_contiguous(view::coops_datum_menu,
+                                         &view::CoopsDatumRow::group));
 }
 
 TEST_CASE("the datum menu lists exactly the datums the station serves",
@@ -97,16 +103,25 @@ TEST_CASE("the datum menu lists exactly the datums the station serves",
       }));
 }
 
-TEST_CASE("the NDBC columns start with core's default order",
+TEST_CASE("the NDBC columns: wind, waves, air and water",
           "[view][query][ndbc]") {
-  constexpr auto& order = core::ndbc::default_column_order;
-  STATIC_REQUIRE(std::ranges::equal(
-      order, view::ndbc_column_menu | std::views::take(order.size()), {}, {},
-      &view::NdbcColumnRow::quantity));
+  // Each of core's default columns has a row.
+  STATIC_REQUIRE(std::ranges::all_of(
+      core::ndbc::default_column_order, [](core::Quantity q) {
+        return std::ranges::contains(view::ndbc_column_menu, q,
+                                     &view::NdbcColumnRow::quantity);
+      }));
   STATIC_REQUIRE(view::quantity_of(view::NdbcColumn::water_level) ==
                  mov::core::Quantity::water_level);
   STATIC_REQUIRE(view::ndbc_column_menu[0].label == "Wind speed");
+  STATIC_REQUIRE(view::ndbc_column_menu[0].group == "Wind");
+  STATIC_REQUIRE(view::ndbc_column_menu[3].label == "Wave height");
+  STATIC_REQUIRE(view::ndbc_column_menu[3].group == "Waves");
+  STATIC_REQUIRE(view::ndbc_column_menu[7].group == "Air");
+  STATIC_REQUIRE(view::ndbc_column_menu[12].group == "Water");
   STATIC_REQUIRE(view::ndbc_column_menu.size() == 13);
+  STATIC_REQUIRE(view::groups_contiguous(view::ndbc_column_menu,
+                                         &view::NdbcColumnRow::group));
 }
 
 TEST_CASE("the units menu is metric, then English", "[view][query]") {
@@ -117,12 +132,14 @@ TEST_CASE("the units menu is metric, then English", "[view][query]") {
 }
 
 TEST_CASE("the range menu: the presets, then Custom", "[view][query]") {
-  STATIC_REQUIRE(view::custom_range_row == 3);
-  STATIC_REQUIRE(view::custom_range_label == "Custom");
+  STATIC_REQUIRE(view::custom_range_row == 4);
+  STATIC_REQUIRE(view::custom_range_label == "Custom range");
   STATIC_REQUIRE(
       view::range_row(view::range_of(view::RangePreset::last_24_hours)) == 0);
   STATIC_REQUIRE(
       view::range_row(view::range_of(view::RangePreset::last_5_days)) == 2);
+  STATIC_REQUIRE(
+      view::range_row(view::range_of(view::RangePreset::last_30_days)) == 3);
   // Another span is no preset.
   STATIC_REQUIRE(view::range_row(core::Latest{
                      .span = core::WindowSpan::of<2, std::chrono::days>()}) ==

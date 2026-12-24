@@ -90,7 +90,7 @@ using view::SeriesRole;
   if (const auto* series = std::get_if<core::TimeSeries>(&value)) {
     return {input(*series)};
   }
-  return {};  // a daily series: not offered by the Query tab (§4.7)
+  return {};  // a daily series: not offered by the Parameter field (§4.7)
 }
 
 [[nodiscard]] std::vector<SeriesInput> inputs_of(
@@ -146,9 +146,10 @@ using view::SeriesRole;
 
 }  // namespace
 
-DisplayInputs display_inputs(const view::QueryState& query) {
-  const auto* ndbc = std::get_if<view::NdbcChoice>(&query.request.station);
-  return DisplayInputs{.choice = query.display,
+DisplayInputs display_inputs(const view::DisplayChoice& choice,
+                             const view::StationChoice& station) {
+  const auto* ndbc = std::get_if<view::NdbcChoice>(&station);
+  return DisplayInputs{.choice = choice,
                        .column = ndbc != nullptr ? ndbc->column : std::nullopt};
 }
 

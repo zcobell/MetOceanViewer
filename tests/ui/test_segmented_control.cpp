@@ -234,3 +234,30 @@ TEST_CASE("SegmentedControl is a control's height; segments share its width",
   CHECK(all[0]->mapToScene({}).x() < all[1]->mapToScene({}).x());
   CHECK(all[1]->mapToScene({}).x() < all[2]->mapToScene({}).x());
 }
+
+TEST_CASE("SegmentedControl at its own width elides no label",
+          "[ui][controls]") {
+  // Labels of unequal length, the short one chosen: the long one's equal
+  // share still holds it, in either weight.
+  QuickHarness harness;
+  static_cast<void>(load_controls(harness, R"(
+  SegmentedControl {
+    objectName: "units"
+    Accessible.name: "Units"
+    model: ["Metric", "English", "Nautical miles"]
+  }
+)"));
+  QQuickItem* const group = item_named(harness, "units");
+  const auto none_elided = [&group] {
+    for (const QQuickItem* const segment : container_items(*group)) {
+      const auto* const label =
+          segment->property("contentItem").value<QQuickItem*>();
+      REQUIRE(label != nullptr);
+      INFO(label->property("text").toString().toStdString());
+      CHECK_FALSE(label->property("truncated").toBool());
+    }
+  };
+  none_elided();
+  group->setProperty("currentIndex", 2);
+  none_elided();
+}

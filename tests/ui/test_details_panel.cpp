@@ -24,12 +24,14 @@
 
 #include "control_checklist.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
@@ -44,7 +46,9 @@
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
+#include "mov/view/display.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -74,6 +78,14 @@ std::shared_ptr<const mov::io::CoopsCatalog> coops_catalog() {
   return std::make_shared<const mov::io::CoopsCatalog>(std::move(*catalog));
 }
 
+/// The settings: metric, in UTC.
+mov::view::UserSettings in_utc() {
+  mov::view::UserSettings settings;
+  settings.preferences.display.zone =
+      mov::view::DisplayZone{*mov::view::ZoneId::make("UTC")};
+  return settings;
+}
+
 /// Pensacola selected over a FakeTransport that answers with `script`.
 struct Rig {
   explicit Rig(FakeTransport::Script script)
@@ -101,15 +113,16 @@ struct Rig {
   mov::app::ProjectLayerListModel projects;
   // UTC, not the system zone: the tiles' times are compared as text, and
   // the system zone is the machine's (UTC in CI, US Central on a desk).
-  mov::app::Query query{
-      selection, layers, time, zones,
-      mov::view::DisplayChoice{
-          .zone = mov::view::DisplayZone{*mov::view::ZoneId::make("UTC")}}};
+  mov::app::SettingsStore settings{in_utc()};
+  mov::app::DisplaySetting display{settings, zones, time};
+  mov::app::Query query{selection, layers, time, display};
   mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
                                  time};
-  Details details{selection, query,
-                  fetch,     {.catalogs = layers, .projects = projects},
-                  time,      time};
+  Details details{{.selection = selection, .query = query, .display = display},
+                  fetch,
+                  {.catalogs = layers, .projects = projects},
+                  time,
+                  time};
 };
 
 /// The frame and the panel, as the Shell places them.
@@ -119,14 +132,14 @@ import QtQuick.Layouts
 import MetOceanViewer
 DetailsFrame {
     id: frame
-    required property Query query
+    required property DisplaySetting display
     width: 520
     height: 900
     DetailsPanel {
         objectName: "detailsPanel"
         Layout.fillWidth: true
         details: frame.details
-        query: frame.query
+        display: frame.display
     }
 }
 )";
@@ -139,8 +152,8 @@ void load(QuickHarness& harness, Rig& rig) {
         QVariant::fromValue(static_cast<QObject*>(&rig.selection))},
        {QStringLiteral("details"),
         QVariant::fromValue(static_cast<QObject*>(&rig.details))},
-       {QStringLiteral("query"),
-        QVariant::fromValue(static_cast<QObject*>(&rig.query))}})));
+       {QStringLiteral("display"),
+        QVariant::fromValue(static_cast<QObject*>(&rig.display))}})));
   REQUIRE(harness.show());
 }
 

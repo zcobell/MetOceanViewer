@@ -31,15 +31,12 @@
 #include "mov/app/secret_store.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/settings_store.hpp"
-#include "mov/core/unit_system.hpp"
 #include "mov/test/fake_mapbox_check.hpp"
-#include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/view/basemap.hpp"
-#include "mov/view/display.hpp"
 #include "mov/view/settings.hpp"
 
 namespace {
@@ -52,7 +49,6 @@ struct Rig {
   explicit Rig(const view::UserSettings& initial = {}) : settings{initial} {}
 
   const mov::test::ScratchDir dir;
-  mov::test::FakeZones zones{{"UTC", "America/Chicago"}};
   mov::app::SettingsStore settings;
   mov::app::Appearance appearance{settings};
   mov::test::ManualTime time{mov::test::app::mid_november()};
@@ -68,7 +64,7 @@ struct Rig {
                              .timers = time},
                             dir / "map"};
   mov::test::FakeTileCacheClearer clearer;
-  SettingsPage page{settings, map, zones, clearer};
+  SettingsPage page{settings, map, clearer};
 
   [[nodiscard]] const view::Preferences& preferences() const {
     return settings.current().preferences;
@@ -85,61 +81,6 @@ std::filesystem::path fill_tile_cache(const std::filesystem::path& map_dir) {
 }
 
 }  // namespace
-
-TEST_CASE("the default units are chosen from the menu",
-          "[app][settings_page]") {
-  Rig rig;
-  CHECK(rig.page.unitNames() ==
-        QStringList{QStringLiteral("Metric"), QStringLiteral("English")});
-  CHECK(rig.page.unitIndex() == 0);
-  rig.page.chooseUnits(1);
-  CHECK(rig.preferences().display.units == mov::core::UnitSystem::english);
-  CHECK(rig.page.unitIndex() == 1);
-  rig.page.chooseUnits(2);  // no such row
-  CHECK(rig.preferences().display.units == mov::core::UnitSystem::english);
-}
-
-TEST_CASE("the default display zone is chosen from the platform's zones",
-          "[app][settings_page]") {
-  Rig rig;
-  CHECK(rig.page.zoneIndex() == 0);  // the system's, alone at first
-  rig.zones.release();
-  REQUIRE(mov::test::drive_until(
-      [&rig] { return rig.page.zoneNames().size() > 1; }, 10s));
-  const QStringList names = rig.page.zoneNames();
-  const auto chicago = names.indexOf(QStringLiteral("America/Chicago"));
-  REQUIRE(chicago > 0);
-  rig.page.chooseZone(static_cast<int>(chicago));
-  CHECK(rig.preferences().display.zone ==
-        view::DisplayZone{*view::ZoneId::make("America/Chicago")});
-  CHECK(rig.page.zoneIndex() == chicago);
-  rig.page.chooseZone(-1);
-  CHECK(rig.page.zoneIndex() == chicago);
-}
-
-TEST_CASE("the zone menu is rebuilt only when it lacks the stored zone",
-          "[app][settings_page]") {
-  Rig rig;
-  rig.zones.release();
-  REQUIRE(mov::test::drive_until(
-      [&rig] { return rig.page.zoneNames().size() > 1; }, 10s));
-  int rebuilt = 0;
-  QObject::connect(&rig.page, &SettingsPage::zonesChanged,
-                   [&rebuilt] { ++rebuilt; });
-  // Another setting: the menu stays.
-  rig.settings.update(
-      [](view::UserSettings& s) { s.preferences.updates_enabled = false; });
-  CHECK(rebuilt == 0);
-  // A zone the platform does not list (written elsewhere): added.
-  const view::DisplayZone elsewhere{*view::ZoneId::make("Asia/Tokyo")};
-  rig.settings.update([&elsewhere](view::UserSettings& s) {
-    s.preferences.display.zone = elsewhere;
-  });
-  CHECK(rebuilt == 1);
-  CHECK(rig.page.zoneNames().contains(QStringLiteral("Asia/Tokyo")));
-  CHECK(rig.page.zoneNames().at(rig.page.zoneIndex()) ==
-        QStringLiteral("Asia/Tokyo"));
-}
 
 TEST_CASE("the basemap follows the theme or is one of the table's",
           "[app][settings_page]") {

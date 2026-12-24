@@ -225,12 +225,16 @@ TEST_CASE("Tab goes through the shell in reading order", "[ui][shell]") {
 
   SECTION("the Details frame comes after the panel") {
     select_a_station(rig);
-    const QStringList names = tab_through(rig.harness, count + 1);
+    const QStringList names = tab_through(rig.harness, count + 4);
     // Its header: the favorite star, then Close (Download and Expand are
     // disabled until Phase 5).
     const auto details_at = order.indexOf(QStringLiteral("Add data…")) + 1;
     CHECK(names.at(details_at) == QStringLiteral("Favorite"));
     CHECK(names.at(details_at + 1) == QStringLiteral("Close details"));
+    // Then the Details bar (decision 118): Parameter, then Range (no
+    // Datum before the CO-OPS list names the station's products).
+    CHECK(names.at(details_at + 2).startsWith(QStringLiteral("Parameter")));
+    CHECK(names.at(details_at + 3).startsWith(QStringLiteral("Range")));
   }
 
   SECTION("the toasts come last") {
@@ -265,7 +269,6 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "  Button \"Settings\"\n"
           "  PageTabList \"Panels\"\n"
           "    PageTab \"Data\" checked selected\n"
-          "    PageTab \"Query\"\n"
           "  Pane \"Data\"\n"
           "    Button \"Hide panel\"\n"
           "    Heading \"Projects\"\n"
@@ -307,26 +310,27 @@ TEST_CASE("The shell's accessibility tree", "[ui][shell]") {
           "    Button \"Dismiss\"\n");
 }
 
-// Decision 104: the panel is a drawer on the rail's current tab.
-TEST_CASE("The drawer opens on a tab, swaps pages and closes",
-          "[ui][shell][drawer]") {
+// Decision 104: the panel is a drawer on the rail's current tab. Decision
+// 120: the rail has one tab, Data, which opens and closes it.
+TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
   const ScratchDir dir;
   ShellRig rig{dir.path()};
   QuickHarness& harness = rig.harness;
   const mov::app::SidePanelState& state = *rig.state().sidePanel();
   QObject* const rail = item_named(harness, "rail");
   QQuickItem* const data = container_item(*rail, 0);
-  QQuickItem* const query = container_item(*rail, 1);
   const QQuickItem* const drawer = item_named(harness, "drawer");
   const QQuickItem* const panel = item_named(harness, "sidePanel");
   const QQuickItem* const data_page = item_named(harness, "dataPanel");
-  const QQuickItem* const query_page = item_named(harness, "queryPanel");
   // Closed at first: the map has the space.
   REQUIRE_FALSE(panel->isVisible());
   const double closed_width = drawer->width();
 
+  // One tab, Data.
+  CHECK(rail->property("count").toInt() == 1);
+  CHECK(harness.find_object(QStringLiteral("queryPanel")) == nullptr);
+
   SECTION("never on hover") {
-    harness.hover(*query);
     harness.hover(*data);
     CHECK_FALSE(panel->isVisible());
   }
@@ -357,17 +361,6 @@ TEST_CASE("The drawer opens on a tab, swaps pages and closes",
         data->findChild<QQuickItem*>(QStringLiteral("railTabBackground"));
     REQUIRE(tint != nullptr);
     CHECK(tint->property("color").value<QColor>().alpha() == 0);
-  }
-
-  SECTION("another tab swaps the page; the join follows it") {
-    harness.click(*data);
-    harness.click(*query);
-    CHECK(panel->isVisible());
-    CHECK(panel->property("title").toString() == QStringLiteral("Query"));
-    CHECK(query_page->isVisible());
-    CHECK_FALSE(data_page->isVisible());
-    CHECK(window_rect(*item_named(harness, "drawerJoin")).top() ==
-          window_rect(*query).top());
   }
 
   SECTION("the current tab closes it") {
@@ -969,7 +962,8 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
   const QRectF window{0.0, 0.0, width, height};
   select_a_station(rig);
   for (const char* const name :
-       {"drawer", "sidePanel", "detailsFrame", "firstRunCard", "searchField"}) {
+       {"drawer", "sidePanel", "detailsFrame", "queryBar", "parameterField",
+        "rangeField", "firstRunCard", "searchField"}) {
     INFO("item " << name);
     CHECK(window.contains(window_rect(*item_named(harness, name))));
   }

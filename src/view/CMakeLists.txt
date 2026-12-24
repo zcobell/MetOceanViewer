@@ -12,9 +12,11 @@ mov_add_module(
     SOURCES
         camera_position.cpp
         camera_view.cpp
+        civil_time.cpp
         add_data.cpp
         coops_choice.cpp
         display.cpp
+        history_limit.cpp
         in_view.cpp
         map_description.cpp
         network_tree.cpp

@@ -773,7 +773,7 @@ degrees-to-radians constant.
 
 ### 2.16 Queries and station types — `provider/query.hpp`, `provider/query_defaults.hpp`, `provider/station_type.hpp` (Phase 4 G2)
 
-What the app's Query tab asks and how each catalog station is typed (`docs/gui-design.md`
+What the app's query (the Details bar) asks and how each catalog station is typed (`docs/gui-design.md`
 §4.2, §4.3, §4.7, §5.2). Both are in core so the CLI can use them (D70, D77).
 
 - **Query.** One struct per provider holds what a request needs, and `Query<P>` names it

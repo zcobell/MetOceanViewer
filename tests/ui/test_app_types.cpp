@@ -125,8 +125,12 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("selection").value<QObject*>() == state.selection());
   CHECK(probe.property("query").value<QObject*>() == state.query());
   CHECK(probe.property("rangeNames").toStringList() ==
-        QStringList{QStringLiteral("24 h"), QStringLiteral("3 d"),
-                    QStringLiteral("5 d"), QStringLiteral("Custom")});
+        QStringList{
+            QStringLiteral("Last 24 hours"), QStringLiteral("Last 3 days"),
+            QStringLiteral("Last 5 days"), QStringLiteral("Last 30 days"),
+            QStringLiteral("Custom range")});
+  // The menus are list models QML sees as MenuListModel.
+  CHECK(probe.property("productMenuTotal").toInt() == 0);
   CHECK(probe.property("details").value<QObject*>() == state.details());
   // Nothing is selected: Empty.
   CHECK(probe.property("detailsEmpty").toBool());

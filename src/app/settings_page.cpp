@@ -3,7 +3,6 @@
 
 #include "mov/app/settings_page.hpp"
 
-#include <QFuture>
 #include <QString>
 #include <QStringList>
 #include <QtCore/QtLogging>
@@ -16,9 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
-#include "mov/providers/take_finished.hpp"
 #include "mov/view/basemap.hpp"
 
 namespace mov::app {
@@ -50,87 +47,18 @@ namespace {
   return static_cast<std::size_t>(row);
 }
 
-[[nodiscard]] int qml_index_of(const std::optional<std::size_t>& row) {
-  return row ? static_cast<int>(*row) : -1;
-}
-
-/// `menu` with `zone` in it, after the system zone when missing.
-[[nodiscard]] std::vector<view::DisplayZone> with_zone(
-    std::vector<view::DisplayZone> menu, const view::DisplayZone& zone) {
-  if (not view::zone_row(menu, zone)) {
-    menu.insert(std::next(menu.begin()), zone);
-  }
-  return menu;
-}
-
 }  // namespace
 
 SettingsPage::SettingsPage(SettingsStore& settings, MapSettings& map,
-                           const ZoneSource& zones, TileCacheClearer& clearer,
-                           QObject* parent)
-    : QObject{parent},
-      settings_{&settings},
-      map_{&map},
-      zones_{&zones},
-      clearer_{&clearer},
-      zone_menu_{with_zone({view::SystemZone{}}, preferences().display.zone)} {
-  connect(settings_, &SettingsStore::changed, this,
-          &SettingsPage::on_settings_changed);
-  zones_->zone_menu().then(
-      this, [this](QFuture<std::vector<view::DisplayZone>> menu) {
-        install_zones(providers::take_finished(menu));
-      });
+                           TileCacheClearer& clearer, QObject* parent)
+    : QObject{parent}, settings_{&settings}, map_{&map}, clearer_{&clearer} {
+  connect(settings_, &SettingsStore::changed, this, &SettingsPage::changed);
 }
 
 SettingsPage::~SettingsPage() = default;
 
 const view::Preferences& SettingsPage::preferences() const {
   return settings_->current().preferences;
-}
-
-void SettingsPage::install_zones(std::vector<view::DisplayZone> zones) {
-  if (zones.empty()) {
-    qWarning("settings: the zone list was not built; the system's zone only");
-    zones.emplace_back(view::SystemZone{});
-  }
-  zone_menu_ = with_zone(std::move(zones), preferences().display.zone);
-  Q_EMIT zonesChanged();
-  Q_EMIT changed();  // the stored zone's row moved
-}
-
-void SettingsPage::on_settings_changed() {
-  const view::DisplayZone& zone = preferences().display.zone;
-  if (not view::zone_row(zone_menu_, zone)) {
-    zone_menu_ = with_zone(std::move(zone_menu_), zone);
-    Q_EMIT zonesChanged();
-  }
-  Q_EMIT changed();
-}
-
-QStringList SettingsPage::unitNames() {
-  QStringList names;
-  for (const view::UnitSystemRow& row : view::unit_system_menu) {
-    names.push_back(to_qstring(row.label));
-  }
-  return names;
-}
-
-int SettingsPage::unitIndex() const {
-  return static_cast<int>(view::unit_row(preferences().display.units));
-}
-
-QStringList SettingsPage::zoneNames() const {
-  const std::string system_id = zones_->system_zone_id();
-  QStringList names;
-  names.reserve(static_cast<qsizetype>(zone_menu_.size()));
-  for (const view::DisplayZone& zone : zone_menu_) {
-    names.push_back(QString::fromStdString(view::zone_label(zone, system_id)));
-  }
-  return names;
-}
-
-int SettingsPage::zoneIndex() const {
-  return qml_index_of(view::zone_row(zone_menu_, preferences().display.zone));
 }
 
 QStringList SettingsPage::basemapNames() {
@@ -159,27 +87,6 @@ int SettingsPage::tileCacheIndex() const {
   const auto menu = view::tile_cache_menu(preferences().tile_cache);
   const auto at = std::ranges::find(menu, preferences().tile_cache);
   return static_cast<int>(std::distance(menu.begin(), at));
-}
-
-void SettingsPage::chooseUnits(int row) {
-  const auto r = checked_row(row, view::unit_system_menu.size(), "units");
-  if (not r) {
-    return;
-  }
-  settings_->update(
-      [units = view::unit_system_menu[*r].system](view::UserSettings& s) {
-        s.preferences.display.units = units;
-      });
-}
-
-void SettingsPage::chooseZone(int row) {
-  const auto r = checked_row(row, zone_menu_.size(), "zone");
-  if (not r) {
-    return;
-  }
-  settings_->update([&zone = zone_menu_[*r]](view::UserSettings& s) {
-    s.preferences.display.zone = zone;
-  });
 }
 
 void SettingsPage::chooseBasemap(int row) {

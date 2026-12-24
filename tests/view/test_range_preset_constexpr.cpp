@@ -19,7 +19,7 @@ namespace view = mov::view;
 
 }  // namespace
 
-TEST_CASE("the presets are the latest 24 hours, 3 days and 5 days",
+TEST_CASE("the presets are the latest 24 hours, 3, 5 and 30 days",
           "[view][presets]") {
   using std::chrono::hours;
   constexpr auto span_of = [](view::RangePreset p) {
@@ -28,7 +28,11 @@ TEST_CASE("the presets are the latest 24 hours, 3 days and 5 days",
   STATIC_REQUIRE(span_of(view::RangePreset::last_24_hours) == hours{24});
   STATIC_REQUIRE(span_of(view::RangePreset::last_3_days) == hours{72});
   STATIC_REQUIRE(span_of(view::RangePreset::last_5_days) == hours{120});
-  STATIC_REQUIRE(view::info(view::RangePreset::last_3_days).label == "3 d");
+  STATIC_REQUIRE(span_of(view::RangePreset::last_30_days) == hours{720});
+  STATIC_REQUIRE(view::info(view::RangePreset::last_3_days).label ==
+                 "Last 3 days");
+  STATIC_REQUIRE(view::info(view::RangePreset::last_30_days).label ==
+                 "Last 30 days");
   STATIC_REQUIRE(view::range_of(view::RangePreset::last_24_hours) ==
                  core::QueryRange{
                      core::Latest{.span = core::WindowSpan::of<24, hours>()}});

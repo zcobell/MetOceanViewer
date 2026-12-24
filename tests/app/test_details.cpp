@@ -18,11 +18,13 @@
 #include <cstddef>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
 #include "catalog_test_support.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -30,6 +32,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/time.hpp"
 #include "mov/io/file_type.hpp"
@@ -44,6 +47,7 @@
 #include "mov/view/layer_id.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
@@ -120,12 +124,28 @@ struct Rig {
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   mov::app::ProjectLayerListModel projects;
-  mov::app::Query query{selection, layers, time, zones, view::DisplayChoice{}};
+  mov::app::SettingsStore settings{view::UserSettings{}};
+  mov::app::DisplaySetting display{settings, zones, time};
+  mov::app::Query query{selection, layers, time, display};
+
+  /// The display inputs now.
+  [[nodiscard]] mov::app::DisplayInputs inputs() const {
+    return mov::app::display_inputs(display.choice(), query.request().station);
+  }
+
+  /// Sets the display zone setting to `id`.
+  void set_zone(std::string_view id) {
+    settings.update([zone = *view::ZoneId::make(id)](view::UserSettings& s) {
+      s.preferences.display.zone = zone;
+    });
+  }
   mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
                                  time};
-  Details details{selection, query,
-                  fetch,     {.catalogs = layers, .projects = projects},
-                  time,      time};
+  Details details{{.selection = selection, .query = query, .display = display},
+                  fetch,
+                  {.catalogs = layers, .projects = projects},
+                  time,
+                  time};
 };
 
 using Role = mov::app::SeriesListModel::Role;
@@ -144,8 +164,8 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   const auto* ready = std::get_if<Ready>(&rig.details.state());
   REQUIRE(ready != nullptr);
   CHECK(ready->station == pensacola());
-  CHECK(ready->request == rig.query.state().request);
-  CHECK(ready->inputs == mov::app::display_inputs(rig.query.state()));
+  CHECK(ready->request == rig.query.request());
+  CHECK(ready->inputs == rig.inputs());
 
   // The header.
   CHECK(rig.details.sourceName() == QStringLiteral("NOAA CO-OPS"));
@@ -199,6 +219,47 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   CHECK(rig.details.fetchAge() == QStringLiteral("Updated 3 days ago"));
 }
 
+TEST_CASE("a water level range past now is predictions past the observations",
+          "[app][details]") {
+  // Decision 121.
+  Rig rig{[](const HttpRequest& r) {
+    return mov::test::providers::coops_answer_until(r, test_now());
+  }};
+  rig.set_zone("UTC");
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  const qint64 now = test_now().time_since_epoch().count();
+  constexpr qint64 hour = 3'600'000;
+  const auto fetch = [&](qint64 begin, qint64 end) {
+    REQUIRE(rig.query.setCustomRange(begin, end) ==
+            mov::app::Query::RangeOutcome::Accepted);
+    rig.time.advance(0ms);
+    REQUIRE(rig.settle());
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  };
+
+  SECTION("straddling now") {
+    fetch(now - 2 * hour, now + 10 * hour);
+    REQUIRE(rig.details.series()->rowCount({}) == 3);
+    // Hourly, the end not included: three observed up to now, twelve
+    // predicted, the residual only where both are.
+    CHECK(rig.stat_values() == QStringList{QStringLiteral("0.20 m"),
+                                           QStringLiteral("1.10 m"),
+                                           QStringLiteral("0.00 m")});
+    const auto& series = rig.details.series()->series();
+    CHECK(series[0].series.size() == 3);
+    CHECK(series[1].series.size() == 12);
+    CHECK(series[2].series.size() == 3);
+  }
+  SECTION("wholly after now: predictions, and no error") {
+    fetch(now + 24 * hour, now + 30 * hour);
+    REQUIRE(rig.details.series()->rowCount({}) == 1);
+    CHECK(rig.series_role(0, Role::LabelRole) == QStringLiteral("Predicted"));
+    CHECK(rig.details.messageTitle().isEmpty());
+    CHECK(rig.stat_values().first() == QStringLiteral("0.50 m"));
+  }
+}
+
 TEST_CASE("NDBC and USGS data are displayed", "[app][details]") {
   Rig rig{answer};
   SECTION("a buoy: its shown column, with highest, lowest and mean") {
@@ -233,7 +294,7 @@ TEST_CASE("units and zone are displayed again without a refetch",
   // The residual shown: a visibility kept across the units change.
   rig.details.series()->setVisible(2, true);
 
-  rig.query.chooseUnits(1);  // English
+  rig.display.chooseUnits(1);  // English
   REQUIRE(mov::test::drive_until(
       [&] {
         return rig.series_role(0, Role::UnitRole) == QStringLiteral("ft");
@@ -251,18 +312,14 @@ TEST_CASE("units and zone are displayed again without a refetch",
     return stats.data(stats.index(0), mov::app::StatListModel::WhenRole)
         .toString();
   };
-  rig.zones.release();
-  REQUIRE(mov::test::drive_until(
-      [&] { return rig.query.zoneNames().size() == 3; }, 10s));
-  rig.query.chooseZone(1);  // UTC
+  rig.set_zone("UTC");
   REQUIRE(mov::test::drive_until(
       [&] {
-        return std::get<Ready>(rig.details.state()).inputs ==
-               mov::app::display_inputs(rig.query.state());
+        return std::get<Ready>(rig.details.state()).inputs == rig.inputs();
       },
       10s));
   const QString in_utc = when();
-  rig.query.chooseZone(2);  // America/Chicago, five hours behind in October
+  rig.set_zone("America/Chicago");  // five hours behind in October
   REQUIRE(mov::test::drive_until([&] { return when() != in_utc; }, 10s));
   CHECK(rig.sent() == sent);
 }
@@ -276,15 +333,14 @@ TEST_CASE("units changed while the series are displayed: shown in them",
       &rig.fetch, &mov::app::SelectionFetch::outcome,
       [&rig](mov::app::FetchGeneration, const mov::app::FetchOutcome& outcome) {
         if (std::holds_alternative<mov::app::Fetched>(outcome)) {
-          rig.query.chooseUnits(1);
+          rig.display.chooseUnits(1);
         }
       });
   rig.select(pensacola());
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("ft"));
-  CHECK(std::get<Ready>(rig.details.state()).inputs ==
-        mov::app::display_inputs(rig.query.state()));
+  CHECK(std::get<Ready>(rig.details.state()).inputs == rig.inputs());
 }
 
 TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
@@ -292,8 +348,8 @@ TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
     return rig.series_role(0, Role::QuantityRole);
   };
   const auto choose_pressure = [](Rig& rig) {
-    rig.query.chooseProduct(static_cast<int>(
-        rig.query.productNames().indexOf(QStringLiteral("Air pressure"))));
+    rig.query.chooseProduct(
+        static_cast<int>(mov::view::NdbcColumn::air_pressure));
   };
   SECTION("at Ready") {
     Rig rig{answer};
@@ -441,7 +497,7 @@ TEST_CASE("Cancel shows the last data again when they are the query's",
   }
   SECTION("in other units since: the data again, displayed anew") {
     rig.details.retry();
-    rig.query.chooseUnits(1);
+    rig.display.chooseUnits(1);
     rig.details.cancel();
     CHECK(rig.details.kind() == Details::Kind::Ready);
     REQUIRE(mov::test::drive_until(

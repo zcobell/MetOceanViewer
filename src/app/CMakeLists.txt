@@ -32,6 +32,7 @@ mov_add_module(
         clock.cpp
         details.cpp
         details_words.cpp
+        display_setting.cpp
         displayed.cpp
         first_run.cpp
         keychain_thread.cpp
@@ -44,6 +45,7 @@ mov_add_module(
         mapbox_setting.cpp
         mapbox_token.cpp
         mapbox_token_check.cpp
+        menu_list_model.cpp
         netcdf_queue.cpp
         network_tree_list_model.cpp
         no_keychain.cpp
@@ -85,6 +87,7 @@ mov_add_module(
         include/mov/app/catalog_refresher.hpp
         include/mov/app/catalog_startup.hpp
         include/mov/app/details.hpp
+        include/mov/app/display_setting.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp
@@ -93,6 +96,7 @@ mov_add_module(
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
         include/mov/app/mapbox_setting.hpp
+        include/mov/app/menu_list_model.hpp
         include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/project_layer_list_model.hpp

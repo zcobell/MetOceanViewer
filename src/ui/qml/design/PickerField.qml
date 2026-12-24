@@ -7,21 +7,19 @@ import QtQuick
 import QtQuick.Templates as T
 
 // A field that picks one of a list of values (docs/gui-design.md §6.4): a
-// combo box on a sunken fill, its value after an optional icon, a detail
-// after the value, and a chevron. Its list opens below it on the popup
+// combo box on a sunken fill, its value and a chevron. Its list opens below it on the popup
 // surface of a Menu, the current value checked.
 //
 //     PickerField {
-//         Accessible.name: qsTr("Vertical datum")
-//         glyph: Icons.straighten
-//         model: datums
-//         currentIndex: query.datumIndex
-//         detail: query.datumName
-//         onActivated: index => query.setDatum(index)
+//         Accessible.name: qsTr("Time zone")
+//         model: display.zoneNames
+//         currentIndex: display.zoneIndex
+//         onActivated: index => display.chooseZone(index)
 //     }
 //
 // Name it by the label it sits under (Accessible.name); screen readers
-// then hear the value and the detail as its description. `activated` is
+// then hear the value as its description. For a list with groups, details
+// or a filter, use MenuField. `activated` is
 // the user's choice. Space and Enter open the list; there Up and Down
 // highlight, Space and Enter choose, Escape closes. Closed, Up and Down
 // choose the previous or next value at once (Qt's ComboBox). The outline
@@ -31,11 +29,6 @@ import QtQuick.Templates as T
 T.ComboBox {
     id: control
 
-    // An Icons codepoint drawn before the value; none when empty.
-    property string glyph: ""
-    // Text after the value, lighter, elided first: what the value means.
-    property string detail: ""
-
     implicitWidth: Math.max(control.implicitBackgroundWidth + control.leftInset + control.rightInset, control.implicitContentWidth + control.leftPadding + control.rightPadding)
     implicitHeight: Math.max(control.implicitBackgroundHeight + control.topInset + control.bottomInset, control.implicitContentHeight + control.topPadding + control.bottomPadding, control.implicitIndicatorHeight + control.topPadding + control.bottomPadding)
     leftPadding: Tokens.space3
@@ -44,17 +37,9 @@ T.ComboBox {
     spacing: Tokens.space2
     opacity: control.enabled ? 1 : Tokens.disabledOpacity
 
-    // The label names it; the value and the detail are the description.
-    // Unnamed, Qt names it by its value, and the description leaves the
-    // value out.
-    Accessible.description: {
-        const parts = [];
-        if (control.Accessible.name !== control.displayText)
-            parts.push(control.displayText);
-        if (control.detail !== "")
-            parts.push(control.detail);
-        return parts.join(", ");
-    }
+    // The label names it; the value is the description. Unnamed, Qt names
+    // it by its value, and there is nothing to add.
+    Accessible.description: control.Accessible.name === control.displayText ? "" : control.displayText
 
     // Enter opens the list, as Space does. Qt's ComboBox takes Enter only
     // while the list is open, to choose, and closes the list on Enter's
@@ -123,42 +108,18 @@ T.ComboBox {
     }
 
     contentItem: Item {
-        implicitWidth: (leading.visible ? leading.implicitWidth + control.spacing : 0) + value.implicitWidth + (detailText.visible ? control.spacing + detailText.implicitWidth : 0)
-        implicitHeight: Math.max(leading.implicitHeight, value.implicitHeight)
-
-        Icon {
-            id: leading
-
-            anchors.left: parent.left
-            anchors.verticalCenter: parent.verticalCenter
-            visible: control.glyph !== ""
-            glyph: control.glyph
-        }
+        implicitWidth: value.implicitWidth
+        implicitHeight: value.implicitHeight
 
         TextLabel {
             id: value
 
-            anchors.left: leading.visible ? leading.right : parent.left
-            anchors.leftMargin: leading.visible ? control.spacing : 0
+            anchors.left: parent.left
+            anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(value.implicitWidth, parent.width - x)
             text: control.displayText
             font.weight: Tokens.weightMedium
             // The field carries the name.
-            Accessible.ignored: true
-        }
-
-        TextLabel {
-            id: detailText
-
-            anchors.left: value.right
-            anchors.leftMargin: control.spacing
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            visible: control.detail !== ""
-            text: control.detail
-            color: Tokens.textTertiary
-            font.pixelSize: Tokens.labelSize
             Accessible.ignored: true
         }
     }

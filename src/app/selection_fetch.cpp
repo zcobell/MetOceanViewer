@@ -34,6 +34,8 @@ SelectionFetch::SelectionFetch(const Selection& selection, Query& query,
                    &SelectionFetch::on_selection_changed);
   QObject::connect(&query, &Query::requestEdited, this,
                    &SelectionFetch::on_request_edited);
+  QObject::connect(&query, &Query::fetchAsked, this,
+                   &SelectionFetch::on_fetch_asked);
 }
 
 SelectionFetch::~SelectionFetch() { pending_.cancel(); }
@@ -61,11 +63,26 @@ void SelectionFetch::on_request_edited() {
     return;  // the restart due this turn reads the query then
   }
   // A Latest range resolves at `now`: compare at the sent request's (§4.2).
-  if (sent_ and view::edited_request(query_->state().request, sent_->now) ==
-                    sent_->request) {
+  if (sent_ and
+      view::edited_request(query_->request(), sent_->now) == sent_->request) {
     return;
   }
   schedule_restart();
+}
+
+void SelectionFetch::on_fetch_asked() {
+  if (restart_timer_->active() or loading_) {
+    return;  // on its way
+  }
+  if (fetched_ and sent_ and not reached_past(sent_->now)) {
+    return;  // here
+  }
+  schedule_restart();
+}
+
+bool SelectionFetch::reached_past(core::Time now) const {
+  const auto range = core::range_at(query_->request().range, now);
+  return range and range->end() > now;
 }
 
 void SelectionFetch::schedule_restart() {
@@ -77,6 +94,7 @@ void SelectionFetch::stop() {
   pending_.cancel();
   stall_timer_->stop();
   loading_ = false;
+  fetched_ = false;
   ++generation_.value;
 }
 
@@ -84,7 +102,7 @@ void SelectionFetch::restart() {
   restart_timer_->stop();
   stop();
   const core::Time now = clock_->now();
-  dispatch(view::edited_request(query_->state().request, now), now);
+  dispatch(view::edited_request(query_->request(), now), now);
 }
 
 void SelectionFetch::dispatch(view::EditedRequest request, core::Time now) {
@@ -147,11 +165,10 @@ void SelectionFetch::on_series(
     finish(generation_, Failed{.failure = std::move(fetched).error()});
     return;
   }
-  // Emits neither requestEdited nor displayChanged (§4.1 ★).
+  // Emits nothing that comes back here (§4.1 ★).
   query_->adopt(fetched->station, std::move(fetched->series));
   const core::Time now = clock_->now();
-  view::EditedRequest request =
-      view::edited_request(query_->state().request, now);
+  view::EditedRequest request = view::edited_request(query_->request(), now);
   if (std::holds_alternative<view::SeriesFirst>(request)) {
     // Unreachable: this stage is the current generation's, so the site is
     // still the one selected and adopt took. Asking again would loop.
@@ -237,6 +254,7 @@ void SelectionFetch::on_stall() {
 void SelectionFetch::finish(FetchGeneration generation,
                             const FetchOutcome& result) {
   loading_ = false;
+  fetched_ = std::holds_alternative<Fetched>(result);
   stall_timer_->stop();
   Q_EMIT outcome(generation, result);
 }

@@ -21,9 +21,9 @@
 #include "control_checklist.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
-#include "mov/app/query.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
@@ -216,7 +216,7 @@ TEST_CASE("The scale bar shows MapScale's distance and length",
         Catch::Approx(room * 200'000 / 378'403.36));
 
   // English units: miles.
-  rig.root.state().query()->chooseUnits(1);
+  rig.root.state().displaySetting()->chooseUnits(1);
   CHECK(item_named(rig.harness, "scaleLabel")->property("text").toString() ==
         QStringLiteral("200 mi"));
 }

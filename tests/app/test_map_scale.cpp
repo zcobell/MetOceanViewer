@@ -12,15 +12,15 @@
 #include <chrono>
 #include <limits>
 
+#include "mov/app/display_setting.hpp"
 #include "mov/app/map_scale.hpp"
-#include "mov/app/query.hpp"
-#include "mov/app/selection.hpp"
-#include "mov/app/station_layers.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/view/display.hpp"
+#include "mov/view/settings.hpp"
 
 namespace {
 
@@ -30,11 +30,9 @@ struct Rig {
   mov::test::ManualTime time{mov::core::Time{std::chrono::sys_days{
       std::chrono::year{2026} / std::chrono::December / 15}}};
   mov::test::FakeZones zones{{"UTC"}};
-  mov::app::Selection selection;
-  mov::app::StationLayers layers;
-  mov::app::Query query{selection, layers, time, zones,
-                        mov::view::DisplayChoice{}};
-  MapScale scale{query};
+  mov::app::SettingsStore settings{mov::view::UserSettings{}};
+  mov::app::DisplaySetting display{settings, zones, time};
+  MapScale scale{display};
   int changes = 0;
 
   Rig() {
@@ -42,7 +40,7 @@ struct Rig {
   }
 
   void choose(mov::core::UnitSystem units) {
-    query.chooseUnits(static_cast<int>(mov::view::unit_row(units)));
+    display.chooseUnits(static_cast<int>(mov::view::unit_row(units)));
   }
 };
 

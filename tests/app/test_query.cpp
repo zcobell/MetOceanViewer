@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// The Query tab's view-model (mov/app/query.hpp; docs/gui-design.md §4.7):
-// its menus and defaults per provider and station type as the selection
-// changes, requestEdited for the range, product, datum and series,
-// displayChanged for the units, zone and NDBC column, adopt emitting
-// neither, the zone menu from the ZoneSource, and the user's defaults.
+// The query's view-model (mov/app/query.hpp; docs/gui-design.md §4.7): its
+// menus (sectioned list models) and defaults per provider and station type
+// as the selection changes, requestEdited for the range, product, datum
+// and series, fetchAsked for "Fetch range", displayChanged for the NDBC
+// column, adopt emitting none, the range's limits, its texts in the display
+// zone, and the calendar's days.
 
 #include <QObject>
 #include <QString>
 #include <QStringList>
-#include <QTimeZone>
+#include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <memory>
@@ -20,11 +21,13 @@
 #include <vector>
 
 #include "catalog_test_support.hpp"
+#include "mov/app/display_setting.hpp"
+#include "mov/app/menu_list_model.hpp"
 #include "mov/app/query.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/settings_store.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/core/time.hpp"
-#include "mov/core/unit_system.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -32,6 +35,7 @@
 #include "mov/view/display.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/settings.hpp"
 #include "mov/view/station_ref.hpp"
 
 namespace {
@@ -61,16 +65,16 @@ struct Signals {
     QObject::connect(&query, &Query::rangeChanged, [this] { ++range; });
     QObject::connect(&query, &Query::menusChanged, [this] { ++menus; });
     QObject::connect(&query, &Query::choiceChanged, [this] { ++choice; });
-    QObject::connect(&query, &Query::unitsChanged, [this] { ++units; });
-    QObject::connect(&query, &Query::zonesChanged, [this] { ++zones; });
+    QObject::connect(&query, &Query::fetchAsked, [this] { ++fetch; });
+    QObject::connect(&query, &Query::stationChanged, [this] { ++station; });
   }
   int request = 0;
   int display = 0;
   int range = 0;
   int menus = 0;
   int choice = 0;
-  int units = 0;
-  int zones = 0;
+  int fetch = 0;
+  int station = 0;
 };
 
 /// A gauge with predictions and tidal datums, a met station, an air-gap
@@ -91,43 +95,83 @@ std::shared_ptr<const mov::io::CoopsCatalog> coops_stations() {
  "coops": {"predictions": "any_interval"}})"));
 }
 
+/// A gauge that offers every kind of water level, and wind.
+std::shared_ptr<const mov::io::CoopsCatalog> all_products() {
+  return catalog_of<Coops>(catalog_text("noaa_coops", R"(
+{"id": "8729840", "name": "Pensacola", "lon": -87.2112, "lat": 30.4044,
+ "coops": {"observed": ["six_minute", "hourly"], "met": ["wind"],
+           "predictions": "any_interval",
+           "datums_offered": ["MLLW"], "datums": {"MLLW": -0.188}}})"));
+}
+
 /// The zones the tests' platform knows; its system zone is America/Chicago.
 std::vector<std::string> known_zones() {
   return {"UTC", "America/Chicago", "Etc/GMT+5"};
 }
 
-/// The parts a Query listens to, and the Query, seeded with `defaults`.
+/// The settings with `display` as the units and zone setting.
+mov::view::UserSettings settings_with(const mov::view::DisplayChoice& display) {
+  mov::view::UserSettings settings;
+  settings.preferences.display = display;
+  return settings;
+}
+
+/// The parts a Query listens to, and the Query, with `choice` as the units and
+/// zone setting.
 struct Rig {
-  explicit Rig(const mov::view::DisplayChoice& defaults = {},
+  explicit Rig(const mov::view::DisplayChoice& choice = {},
                mov::core::Time now = mov::test::app::mid_november())
-      : time{now}, query{selection, layers, time, zones, defaults} {}
+      : time{now},
+        settings{settings_with(choice)},
+        display{settings, zones, time},
+        query{selection, layers, time, display} {}
 
   mov::test::ManualTime time;
   mov::test::FakeZones zones{known_zones()};
+  mov::app::SettingsStore settings;
+  mov::app::DisplaySetting display;
   mov::app::Selection selection;
   mov::app::StationLayers layers;
   Query query;
 };
 
-QString chosen(const QStringList& names, int index) {
-  return index < 0 ? QString{} : names.at(index);
+/// The labels a menu shows.
+QStringList names(const mov::app::MenuListModel& menu) {
+  QStringList out;
+  for (int i = 0; i < menu.rowCount({}); ++i) {
+    out.push_back(menu.data(menu.index(i), mov::app::MenuListModel::LabelRole)
+                      .toString());
+  }
+  return out;
 }
 
-int row_of(const QStringList& names, std::string_view name) {
-  const auto row = names.indexOf(qs(name));
-  REQUIRE(row >= 0);
-  return static_cast<int>(row);
-}
-
-/// Waits for the zone menu the test released to arrive.
-void arrive(const Signals& s) {
-  REQUIRE(mov::test::drive_until([&] { return s.zones == 1; }, 1s));
+/// The whole-menu row of the shown row labelled `name`.
+int row_of(const mov::app::MenuListModel& menu, std::string_view name) {
+  const auto shown = names(menu).indexOf(qs(name));
+  REQUIRE(shown >= 0);
+  return menu
+      .data(menu.index(static_cast<int>(shown)),
+            mov::app::MenuListModel::RowRole)
+      .toInt();
 }
 
 mov::view::ZoneId zone(std::string_view id) {
   auto z = mov::view::ZoneId::make(id);
   REQUIRE(z.has_value());
   return *z;
+}
+
+qint64 end_ms(const Query& q) {
+  const QVariant end = q.rangeEndMs();
+  REQUIRE(end.isValid());
+  return end.toLongLong();
+}
+
+/// How long the range is, in milliseconds.
+qint64 span(const Query& q) {
+  const QVariant start = q.rangeStartMs();
+  REQUIRE(start.isValid());
+  return end_ms(q) - start.toLongLong();
 }
 
 /// What a CO-OPS station starts at.
@@ -143,63 +187,156 @@ TEST_CASE("the CO-OPS menus and defaults follow the selected station type",
           "[app][query]") {
   Rig rig;
   rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
-  const Query& q = rig.query;
+  Query& q = rig.query;
   const auto starts_at = [&](std::string_view id, const Start& start) {
     INFO(id);
     rig.selection.select(ref<Coops>(id));
-    CHECK(chosen(q.productNames(), q.productIndex()) == qs(start.product));
-    CHECK(chosen(q.datumNames(), q.datumIndex()) == qs(start.datum));
+    CHECK(q.productMenu()->chosenLabel() == qs(start.product));
+    CHECK(q.datumMenu()->chosenLabel() == qs(start.datum));
     CHECK(q.datumApplies() == start.datum_applies);
+    CHECK(q.datumNote().isEmpty() == start.datum_applies);
     CHECK_FALSE(q.seriesPending());
+    CHECK(q.parameterNote().isEmpty());
   };
-  starts_at("8729840", {.product = "Observed vs predicted, 6 min",
-                        .datum = "MLLW",
-                        .datum_applies = true});
+  starts_at("8729840",
+            {.product = "Water level", .datum = "MLLW", .datum_applies = true});
   starts_at(
       "8735180",
       {.product = "Air pressure", .datum = "MSL", .datum_applies = false});
+  CHECK(q.datumNote() == "Air pressure takes no datum");
   starts_at("8517986",
             {.product = "Air gap", .datum = "MSL", .datum_applies = false});
-  starts_at("8729108", {.product = "Predicted water level, 6 min",
+  starts_at("8729108", {.product = "Predicted only, 6 min",
                         .datum = "MSL",
                         .datum_applies = true});
 
   rig.selection.select(ref<Coops>("8729840"));
-  CHECK(q.datumNames() == QStringList{"MHHW", "MSL", "MLLW", "NAVD88", "STND"});
-  CHECK(q.datumDetails().at(2) == "Mean lower low water");
-  CHECK(q.productNames().size() == q.productDetails().size());
+  const mov::app::MenuListModel& datums = *q.datumMenu();
+  CHECK(names(datums) == QStringList{"MHHW", "MSL", "MLLW", "NAVD88", "STND"});
+  CHECK(datums.data(datums.index(2), mov::app::MenuListModel::DetailRole) ==
+        "Mean lower low water");
+  CHECK(datums.data(datums.index(2), mov::app::MenuListModel::GroupRole) ==
+        "Tidal");
+  CHECK(datums.data(datums.index(3), mov::app::MenuListModel::GroupRole) ==
+        "Geodetic and station");
+  CHECK(datums.data(datums.index(2), mov::app::MenuListModel::ChosenRole)
+            .toBool());
+  CHECK(datums.chosenIndex() == 2);
+  const mov::app::MenuListModel& products = *q.productMenu();
+  CHECK(products.data(products.index(0), mov::app::MenuListModel::GroupRole) ==
+        "Water level");
+  CHECK(names(products).last() == "Wind");
+  CHECK(products.data(products.index(products.count() - 1),
+                      mov::app::MenuListModel::GroupRole) == "Meteorological");
+  CHECK(q.rangeApplies());
+  CHECK_FALSE(q.earliestDay().isValid());  // CO-OPS keeps each record whole
+  CHECK(q.historyNote().isEmpty());
 }
 
 TEST_CASE("USGS, NDBC and project stations have their own menus",
           "[app][query]") {
   Rig rig;
-  const Query& q = rig.query;
+  Query& q = rig.query;
   SECTION("nothing selected: no menus") {
-    CHECK(q.productNames().isEmpty());
-    CHECK(q.datumNames().isEmpty());
-    CHECK(q.productIndex() == -1);
-    CHECK(q.datumIndex() == -1);
+    CHECK(q.productMenu()->total() == 0);
+    CHECK(q.datumMenu()->total() == 0);
+    CHECK(q.productMenu()->chosenIndex() == -1);
+    CHECK(q.datumMenu()->chosenIndex() == -1);
+    CHECK(q.parameterNote().isEmpty());
+    CHECK_FALSE(q.rangeApplies());
   }
   SECTION("a USGS site: the series menu is loading") {
     rig.selection.select(ref<Usgs>("USGS-07374000"));
     CHECK(q.seriesPending());
-    CHECK(q.productNames().isEmpty());
+    CHECK(q.productMenu()->total() == 0);
+    CHECK(q.parameterNote() == "Loading the site's series…");
+    CHECK(q.rangeApplies());
+    CHECK(q.rangeNote().isEmpty());
   }
-  SECTION("an NDBC station: the columns, none chosen") {
+  SECTION("an NDBC station: the columns, none chosen; data since 1970") {
     rig.selection.select(ref<Ndbc>("42040"));
     CHECK_FALSE(q.seriesPending());
-    CHECK(q.productNames().first() == "Wind speed");
-    CHECK(q.productIndex() == -1);  // the result's default column
-    CHECK(q.datumNames().isEmpty());
+    CHECK(names(*q.productMenu()).first() == "Wind speed");
+    CHECK(q.productMenu()->chosenIndex() == -1);  // the result's default column
+    CHECK(q.productMenu()->chosenLabel().isEmpty());
+    CHECK(q.datumMenu()->total() == 0);
     CHECK_FALSE(q.datumApplies());
+    CHECK(q.datumNote().isEmpty());
+    CHECK(q.earliestDay() == QVariant{0});  // 1970-01-01
+    CHECK(q.historyNote() == "NDBC data begin in 1970");
   }
-  SECTION("a project station: no menus") {
+  SECTION("a project station: no menus, no range") {
     rig.selection.select(mov::view::ProjectStationRef{
         .layer = mov::view::LayerId{1}, .station = 0});
-    CHECK(q.productNames().isEmpty());
-    CHECK(std::holds_alternative<mov::view::ProjectStation>(
-        q.state().request.station));
+    CHECK(q.productMenu()->total() == 0);
+    CHECK(
+        std::holds_alternative<mov::view::ProjectStation>(q.request().station));
+    CHECK(q.parameterNote() == "Every series of the file");
+    CHECK_FALSE(q.rangeApplies());
+    CHECK(q.rangeNote() == "A file's series cover their own times");
+    CHECK(q.historyNote().isEmpty());
   }
+  SECTION("a CO-OPS station before its list: says why") {
+    rig.selection.select(ref<Coops>("8729840"));
+    CHECK(q.parameterNote() == "Waiting for the CO-OPS station list");
+  }
+}
+
+TEST_CASE("a menu's filter", "[app][query]") {
+  Rig rig;
+  rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+  rig.selection.select(ref<Coops>("8729840"));
+  mov::app::MenuListModel& products = *rig.query.productMenu();
+  const int all = products.count();
+  REQUIRE(all > 2);
+  products.setFilter(QStringLiteral("  OBSERVED  hourly"));
+  CHECK(names(products) == QStringList{"Observed only, hourly"});
+  CHECK(products.chosenIndex() == -1);  // the chosen row is filtered out
+  // A row picked through the filter is its whole-menu row.
+  rig.query.chooseProduct(row_of(products, "Observed only, hourly"));
+  CHECK(products.chosenLabel() == "Observed only, hourly");
+  CHECK(products.chosenIndex() == 0);
+  // The group is searched too.
+  products.setFilter(QStringLiteral("meteorological"));
+  CHECK(names(products) == QStringList{"Wind"});
+  products.setFilter(QStringLiteral("xyz"));
+  CHECK(products.count() == 0);
+  products.setFilter({});
+  CHECK(products.count() == all);
+  // A new station's menu starts unfiltered.
+  products.setFilter(QStringLiteral("wind"));
+  rig.selection.select(ref<Coops>("8735180"));
+  CHECK(products.filter().isEmpty());
+}
+
+TEST_CASE("a USGS series with no recent data is hidden until asked",
+          "[app][query]") {
+  Rig rig;
+  Query& q = rig.query;
+  rig.selection.select(ref<Usgs>("USGS-07374000"));
+  const auto today =
+      std::chrono::floor<std::chrono::days>(mov::test::app::mid_november());
+  q.adopt(site_id("USGS-07374000"),
+          site({{.id = 'a', .code = "00060"},
+                {.id = 'b',
+                 .code = "00010",
+                 .last = today - std::chrono::days{60}}}));
+  mov::app::MenuListModel& products = *q.productMenu();
+  CHECK(products.total() == 2);
+  CHECK(names(products) == QStringList{"name of 00060"});
+  CHECK(products.hiddenCount() == 1);
+  products.setShowDormant(true);
+  CHECK(names(products) == QStringList{"name of 00060", "name of 00010"});
+  CHECK(products.data(products.index(1), mov::app::MenuListModel::GroupRole) ==
+        "No data in 30 days");
+  CHECK(products.data(products.index(1), mov::app::MenuListModel::DormantRole)
+            .toBool());
+  CHECK(products.hiddenCount() == 0);
+  products.setShowDormant(false);
+  // Typing finds it too.
+  products.setFilter(QStringLiteral("00010"));
+  CHECK(names(products) == QStringList{"name of 00010"});
+  CHECK(products.hiddenCount() == 0);
 }
 
 TEST_CASE("a selection changes the menus, not the request", "[app][query]") {
@@ -211,22 +348,29 @@ TEST_CASE("a selection changes the menus, not the request", "[app][query]") {
   rig.selection.clear();
   CHECK(s.menus == 3);
   CHECK(s.choice == 3);
+  CHECK(s.station == 3);
   // SelectionFetch hears Selection::changed itself.
   CHECK(s.request == 0);
   CHECK(s.display == 0);
 }
 
 TEST_CASE("the range menu", "[app][query]") {
-  Rig rig;
+  Rig rig{{.zone = zone("UTC")}};
   Query& q = rig.query;
-  CHECK(Query::rangeNames() == QStringList{"24 h", "3 d", "5 d", "Custom"});
+  CHECK(Query::rangeNames() == QStringList{"Last 24 hours", "Last 3 days",
+                                           "Last 5 days", "Last 30 days",
+                                           "Custom range"});
   CHECK(q.rangeIndex() == 0);
-  CHECK(q.rangeFits());
   const qint64 november = std::chrono::duration_cast<std::chrono::milliseconds>(
                               mov::test::app::mid_november().time_since_epoch())
                               .count();
-  CHECK(q.rangeEndMs() == november);
-  CHECK(q.rangeEndMs() - q.rangeStartMs() == 86'400'000);
+  CHECK(end_ms(q) == november);
+  CHECK(span(q) == 86'400'000);
+  CHECK(q.rangeText() == "Last 24 hours");
+  CHECK(q.rangeDescription() == "Last 24 hours, up to now");
+  CHECK(q.presetSpans() ==
+        QStringList{"Nov 14, 00:00 – now", "Nov 12, 00:00 – now",
+                    "Nov 10, 00:00 – now", "Oct 16, 00:00 – now"});
 
   SECTION("a preset is a request edit") {
     const Signals s{q};
@@ -234,6 +378,8 @@ TEST_CASE("the range menu", "[app][query]") {
     CHECK(q.rangeIndex() == 1);
     CHECK(s.request == 1);
     CHECK(s.range == 1);
+    q.chooseRange(3);
+    CHECK(span(q) == 30 * 86'400'000LL);
   }
   SECTION("the preset chosen already: nothing") {
     const Signals s{q};
@@ -241,52 +387,239 @@ TEST_CASE("the range menu", "[app][query]") {
     CHECK(s.request == 0);
     CHECK(s.range == 0);
   }
-  SECTION("Custom fixes the range as it stands, then stays put") {
-    q.chooseRange(1);
-    const Signals s{q};
-    q.chooseRange(3);
-    CHECK(q.rangeIndex() == 3);
-    CHECK(q.rangeEndMs() - q.rangeStartMs() == 3 * 86'400'000);
-    CHECK(s.request == 1);
-    const qint64 start = q.rangeStartMs();
-    rig.time.advance(1h);
-    CHECK(q.rangeStartMs() == start);
-  }
   SECTION("the Custom range from the date fields") {
     const Signals s{q};
-    CHECK(q.setCustomRange(1'000, 61'000) == Query::RangeOutcome::accepted);
+    CHECK(q.setCustomRange(1'000, 61'000) == Query::RangeOutcome::Accepted);
     CHECK(q.rangeStartMs() == 1'000);
     CHECK(q.rangeEndMs() == 61'000);
     CHECK(s.request == 1);
-    CHECK(q.setCustomRange(1'000, 61'000) == Query::RangeOutcome::accepted);
-    CHECK(s.request == 1);  // the same range: no edit
+    CHECK(s.fetch == 1);
+    CHECK(q.rangeIndex() == 4);
+    CHECK(q.setCustomRange(1'000, 61'000) == Query::RangeOutcome::Accepted);
+    CHECK(s.request == 1);  // the same range: no edit, but asked for again
+    CHECK(s.fetch == 2);
     CHECK(q.setCustomRange(61'000, 1'000) ==
-          Query::RangeOutcome::empty_or_inverted);
+          Query::RangeOutcome::EmptyOrInverted);
     CHECK(q.setCustomRange(0, mov::core::max_abs_time_ms + 1) ==
-          Query::RangeOutcome::out_of_bounds);
+          Query::RangeOutcome::OutOfBounds);
     CHECK(s.request == 1);
+    CHECK(s.fetch == 2);
+    // It stays put as the clock moves.
+    rig.time.advance(1h);
+    CHECK(q.rangeStartMs() == 1'000);
+  }
+  SECTION("a Custom range of another year shows its years") {
+    // Hurricane Katrina, then a range over New Year.
+    const auto ms = [&q](const char* text) {
+      const QVariant t = q.parseInstant(QString::fromLatin1(text));
+      REQUIRE(t.isValid());
+      return t.toLongLong();
+    };
+    REQUIRE(q.setCustomRange(ms("2005-08-25"), ms("2005-09-01")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Aug 25 – Aug 31, 2005");
+    CHECK(q.rangeDescription() ==
+          "Custom range, Aug 25, 2005 00:00 to Sep 1, 2005 00:00 UTC");
+    REQUIRE(q.setCustomRange(ms("2024-12-19"), ms("2026-11-12")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Dec 19, 2024 – Nov 11, 2026");
+    REQUIRE(q.setCustomRange(ms("2005-08-25 10:00"), ms("2005-08-25 11:00")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Aug 25, 2005");
+    // This year's: no year on the field, but always in the description.
+    REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-12")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Nov 10 – Nov 11");
+    CHECK(q.rangeDescription() ==
+          "Custom range, Nov 10, 2026 00:00 to Nov 12, 2026 00:00 UTC");
+    // A minute into a day is that day; midnight is the day before.
+    REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-12 00:01")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Nov 10 – Nov 12");
+    REQUIRE(q.setCustomRange(ms("2026-11-10"), ms("2026-11-11")) ==
+            Query::RangeOutcome::Accepted);
+    CHECK(q.rangeText() == "Nov 10");
   }
   SECTION("a row that is no row: nothing") {
     const Signals s{q};
     q.chooseRange(-1);
-    q.chooseRange(4);
+    q.chooseRange(4);  // Custom: only setCustomRange makes one
+    q.chooseRange(5);
     CHECK(s.request == 0);
     CHECK(s.range == 0);
+  }
+}
+
+TEST_CASE("the date fields and the calendar's days, in the display zone",
+          "[app][query]") {
+  // 2026-11-15 00:00 UTC is 2026-11-14 18:00 in Chicago.
+  const Rig rig{{.zone = zone("America/Chicago")}};
+  const Query& q = rig.query;
+  const QVariant evening = q.parseInstant(QStringLiteral("Nov 14, 2026 18:00"));
+  REQUIRE(evening.isValid());
+  CHECK(evening == q.rangeEndMs());
+  CHECK(q.parseInstant(QStringLiteral("2026-11-14 18:00")) == evening);
+  CHECK_FALSE(q.parseInstant(QStringLiteral("tomorrow")).isValid());
+  CHECK(q.formatInstant(end_ms(q)) == "Nov 14, 2026 18:00");
+
+  // Day numbers count from 1970-01-01 on the zone's calendar.
+  const int day = q.today();
+  CHECK(day == q.dayOfInstant(end_ms(q)));
+  const auto utc_day =
+      std::chrono::floor<std::chrono::days>(mov::test::app::mid_november())
+          .time_since_epoch()
+          .count();
+  CHECK(day == utc_day - 1);
+  // The same time of day, three days earlier.
+  CHECK(q.instantOnDay(day - 3, end_ms(q)) == end_ms(q) - 3 * 86'400'000LL);
+  // The whole of a day.
+  CHECK(q.formatInstant(q.startOfDay(day)) == "Nov 14, 2026 00:00");
+  CHECK(q.formatInstant(q.endOfDay(day)) == "Nov 14, 2026 23:59");
+}
+
+TEST_CASE("a range goes past today only with predictions", "[app][query]") {
+  // Decision 121. 2026-11-15 00:00 UTC, in UTC.
+  Rig rig{{.zone = zone("UTC")}};
+  Query& q = rig.query;
+  rig.layers.install<Coops>(layer_of<Coops>(all_products()));
+  rig.selection.select(ref<Coops>("8729840"));
+  constexpr qint64 day = 86'400'000;
+  const qint64 now = end_ms(q);
+
+  for (const char* const label :
+       {"Water level", "Water level, hourly", "Predicted only, 6 min",
+        "Predicted only, hourly"}) {
+    INFO(label);
+    q.chooseProduct(row_of(*q.productMenu(), label));
+    CHECK_FALSE(q.latestDay().isValid());
+    CHECK(q.boundProblem(now + 400 * day).isEmpty());
+    // Before now, straddling it, and wholly after it.
+    CHECK(q.setCustomRange(now - 2 * day, now - day) ==
+          Query::RangeOutcome::Accepted);
+    CHECK(q.setCustomRange(now - day, now + 9 * day) ==
+          Query::RangeOutcome::Accepted);
+    CHECK(q.setCustomRange(now + 8 * day, now + 9 * day) ==
+          Query::RangeOutcome::Accepted);
+    CHECK(q.rangeLimitNote().isEmpty());
+  }
+  for (const char* const label :
+       {"Observed only, 6 min", "Observed only, hourly", "Wind"}) {
+    INFO(label);
+    q.chooseProduct(row_of(*q.productMenu(), "Water level"));
+    REQUIRE(q.setCustomRange(now - day, now + 9 * day) ==
+            Query::RangeOutcome::Accepted);
+    // The range carried over is kept, with the reason.
+    const Signals s{q};
+    int noted = 0;
+    QObject::connect(&q, &Query::rangeLimitNoteChanged, [&noted] { ++noted; });
+    q.chooseProduct(row_of(*q.productMenu(), label));
+    CHECK(noted > 0);
+    CHECK(s.range == 0);
+    CHECK(end_ms(q) == now + 9 * day);
+    CHECK(q.rangeLimitNote() == "No data after today");
+    CHECK(q.latestDay() == QVariant{q.today()});
+    CHECK(q.boundProblem(now + day) == "After today");
+    CHECK(q.setCustomRange(now - day, now + day) ==
+          Query::RangeOutcome::AfterToday);
+    CHECK(q.setCustomRange(now - 2 * day, now - day) ==
+          Query::RangeOutcome::Accepted);
+    CHECK(q.rangeLimitNote().isEmpty());
+  }
+  // Tomorrow is today a day later.
+  rig.time.advance(24h);
+  CHECK(q.setCustomRange(now - day, now + day) ==
+        Query::RangeOutcome::Accepted);
+}
+
+TEST_CASE("the times the clocks repeat and skip", "[app][query]") {
+  const Rig rig{{.zone = zone("America/Chicago")}};
+  const Query& q = rig.query;
+  const auto utc_ms = [](std::chrono::year_month_day day,
+                         std::chrono::minutes time) {
+    return static_cast<qint64>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            (std::chrono::sys_days{day} + time).time_since_epoch())
+            .count());
+  };
+  SECTION("autumn: a typed 01:30 is the first; both read 01:30") {
+    // 2026-11-01: 06:30Z is 01:30 CDT, 07:30Z is 01:30 CST.
+    const auto night = std::chrono::November / 1 / 2026;
+    CHECK(q.parseInstant(QStringLiteral("Nov 1, 2026 01:30")) ==
+          QVariant{utc_ms(night, 6h + 30min)});
+    CHECK(q.formatInstant(utc_ms(night, 6h + 30min)) == "Nov 1, 2026 01:30");
+    CHECK(q.formatInstant(utc_ms(night, 7h + 30min)) == "Nov 1, 2026 01:30");
+  }
+  SECTION("spring: 02:30 is no time, and the field says so") {
+    const auto skipped = QStringLiteral("Mar 8, 2026 02:30");
+    CHECK_FALSE(q.parseInstant(skipped).isValid());
+    CHECK(q.textProblem(skipped) == "The clocks skip that time");
+    CHECK(q.parseInstant(QStringLiteral("Mar 8, 2026 03:00")) ==
+          QVariant{utc_ms(std::chrono::March / 8 / 2026, 8h)});
+  }
+  SECTION("no date at all") {
+    CHECK(q.textProblem(QStringLiteral("soon")) == "Not a date and time");
+    CHECK(q.textProblem(QStringLiteral("Mar 8, 2026")).isEmpty());
+  }
+}
+
+TEST_CASE("a range outside what the provider has is refused, or said",
+          "[app][query]") {
+  // 2026-11-15 00:00 UTC, in UTC. NDBC's data begin in 1970.
+  Rig rig{{.zone = zone("UTC")}};
+  Query& q = rig.query;
+  constexpr qint64 day = 86'400'000;
+  const qint64 today = q.today() * day;
+  rig.selection.select(ref<Ndbc>("42040"));
+
+  SECTION("a start before the first day") {
+    CHECK(q.boundProblem(-1) == "NDBC data begin in 1970");
+    CHECK(q.boundProblem(0).isEmpty());
+    const Signals s{q};
+    CHECK(q.setCustomRange(-1, day) == Query::RangeOutcome::BeforeHistory);
+    CHECK(s.request == 0);
+    CHECK(s.fetch == 0);
+    CHECK(q.rangeIndex() == 0);
+    CHECK(q.setCustomRange(0, day) == Query::RangeOutcome::Accepted);
+    CHECK(q.rangeLimitNote().isEmpty());
+  }
+  SECTION("an end after today; today's last minute is no such") {
+    CHECK(q.boundProblem(today + day) == "After today");
+    CHECK(q.setCustomRange(0, today + day) == Query::RangeOutcome::AfterToday);
+    CHECK(q.boundProblem(today + day - 60'000).isEmpty());
+    CHECK(q.setCustomRange(0, today + day - 60'000) ==
+          Query::RangeOutcome::Accepted);
+  }
+  SECTION("a range carried from a station with older data: the reason") {
+    rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
+    rig.selection.select(ref<Coops>("8729840"));
+    REQUIRE(q.setCustomRange(-400 * day, day) == Query::RangeOutcome::Accepted);
+    CHECK(q.rangeLimitNote().isEmpty());
+    int notified = 0;
+    QObject::connect(&q, &Query::rangeLimitNoteChanged,
+                     [&notified] { ++notified; });
+    rig.selection.select(ref<Ndbc>("42040"));
+    CHECK(q.rangeLimitNote() == "NDBC data begin in 1970");
+    CHECK(notified > 0);
+    q.chooseRange(0);
+    CHECK(q.rangeLimitNote().isEmpty());
+  }
+  SECTION("no station: no limit but today") {
+    rig.selection.clear();
+    CHECK(q.boundProblem(-400 * day).isEmpty());
+    CHECK(q.boundProblem(today + day) == "After today");
   }
 }
 
 TEST_CASE("a range that does not fit at the clock's now", "[app][query]") {
   const mov::core::Time far{
       std::chrono::milliseconds{mov::core::max_abs_time_ms}};
-  Rig rig{{}, far + 2min};
-  Query& q = rig.query;
-  const Signals s{q};
-  CHECK_FALSE(q.rangeFits());
-  CHECK(q.rangeStartMs() == 0);
-  CHECK(q.rangeEndMs() == 0);
-  q.chooseRange(3);  // Custom: nothing to fix
-  CHECK(q.rangeIndex() == 0);
-  CHECK(s.range == 0);
+  const Rig rig{{}, far + 2min};
+  const Query& q = rig.query;
+  CHECK_FALSE(q.rangeStartMs().isValid());
+  CHECK_FALSE(q.rangeEndMs().isValid());
+  CHECK(q.rangeDescription() == "Last 24 hours, up to now");
+  CHECK(q.presetSpans().first().isEmpty());
+  CHECK(q.rangeLimitNote().isEmpty());
 }
 
 TEST_CASE("the product and datum emit requestEdited", "[app][query]") {
@@ -297,32 +630,33 @@ TEST_CASE("the product and datum emit requestEdited", "[app][query]") {
 
   SECTION("a product") {
     const Signals s{q};
-    q.chooseProduct(row_of(q.productNames(), "Wind"));
+    q.chooseProduct(row_of(*q.productMenu(), "Wind"));
     CHECK(s.request == 1);
     CHECK(s.choice == 1);
     CHECK_FALSE(q.datumApplies());
+    CHECK(q.productMenu()->chosenLabel() == "Wind");
   }
   SECTION("a datum the product takes") {
     const Signals s{q};
-    q.chooseDatum(row_of(q.datumNames(), "NAVD88"));
+    q.chooseDatum(row_of(*q.datumMenu(), "NAVD88"));
     CHECK(s.request == 1);
     CHECK(s.choice == 1);
-    CHECK(chosen(q.datumNames(), q.datumIndex()) == "NAVD88");
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
   }
   SECTION("a datum while the product takes none: the choice only") {
-    q.chooseProduct(row_of(q.productNames(), "Wind"));
+    q.chooseProduct(row_of(*q.productMenu(), "Wind"));
     const Signals s{q};
-    q.chooseDatum(row_of(q.datumNames(), "NAVD88"));
+    q.chooseDatum(row_of(*q.datumMenu(), "NAVD88"));
     CHECK(s.request == 0);
     CHECK(s.choice == 1);
-    CHECK(chosen(q.datumNames(), q.datumIndex()) == "NAVD88");
+    CHECK(q.datumMenu()->chosenLabel() == "NAVD88");
   }
   SECTION("what is chosen, or no row: nothing") {
     const Signals s{q};
-    q.chooseDatum(q.datumIndex());
-    q.chooseProduct(q.productIndex());
+    q.chooseDatum(q.datumMenu()->chosenIndex());
+    q.chooseProduct(q.productMenu()->chosenIndex());
     q.chooseProduct(-1);
-    q.chooseProduct(static_cast<int>(q.productNames().size()));
+    q.chooseProduct(q.productMenu()->total());
     q.chooseDatum(99);
     CHECK(s.request == 0);
     CHECK(s.choice == 0);
@@ -330,117 +664,33 @@ TEST_CASE("the product and datum emit requestEdited", "[app][query]") {
   }
 }
 
-TEST_CASE("units, zone and the NDBC column emit displayChanged",
-          "[app][query]") {
+TEST_CASE("the NDBC column emits displayChanged", "[app][query]") {
   Rig rig;
   Query& q = rig.query;
   rig.selection.select(ref<Ndbc>("42040"));
-
-  SECTION("units") {
-    const Signals s{q};
-    CHECK(Query::unitNames() == QStringList{"Metric", "English"});
-    CHECK(q.unitIndex() == 0);
-    q.chooseUnits(1);
-    CHECK(q.unitIndex() == 1);
-    CHECK(q.unit_system() == mov::core::UnitSystem::english);
-    CHECK(s.display == 1);
-    CHECK(s.units == 1);
-    q.chooseUnits(1);
-    q.chooseUnits(2);
-    q.chooseUnits(-1);
-    CHECK(s.display == 1);
-  }
-  SECTION("the NDBC column") {
-    const Signals s{q};
-    q.chooseProduct(row_of(q.productNames(), "Wave height"));
-    CHECK(q.productIndex() == 1);
-    CHECK(s.display == 1);
-    CHECK(s.choice == 1);
-    CHECK(s.request == 0);
-  }
-  SECTION("the zone") {
-    const Signals s{q};
-    rig.zones.release();
-    arrive(s);
-    q.chooseZone(row_of(q.zoneNames(), "UTC"));
-    CHECK(chosen(q.zoneNames(), q.zoneIndex()) == "UTC");
-    CHECK(q.display_zone().id() == "UTC");
-    CHECK(s.display == 1);
-    q.chooseZone(q.zoneIndex());
-    q.chooseZone(static_cast<int>(q.zoneNames().size()));
-    CHECK(s.display == 1);
-    q.chooseZone(0);  // the system's again
-    CHECK(q.display_zone() == QTimeZone{QTimeZone::LocalTime});
-    CHECK(s.display == 2);
-    CHECK(s.request == 0);
-  }
+  const Signals s{q};
+  q.chooseProduct(row_of(*q.productMenu(), "Wave height"));
+  CHECK(q.productMenu()->chosenIndex() == 3);
+  CHECK(s.display == 1);
+  CHECK(s.choice == 1);
+  CHECK(s.request == 0);
 }
 
-TEST_CASE("the zone menu from the zone source", "[app][query]") {
-  SECTION("before it arrives: the system zone alone") {
-    const Rig rig;
-    CHECK(rig.query.zoneNames() == QStringList{"System (America/Chicago)"});
-    CHECK(rig.query.zoneIndex() == 0);
-    CHECK(rig.query.display_zone() == QTimeZone{QTimeZone::LocalTime});
-  }
-  SECTION("then the system zone, UTC, and the ids in order, once") {
-    Rig rig;
-    const Signals s{rig.query};
-    rig.zones.release();
-    arrive(s);
-    CHECK(rig.query.zoneNames() == QStringList{"System (America/Chicago)",
-                                               "UTC", "America/Chicago",
-                                               "Etc/GMT+5"});
-    CHECK(rig.query.zoneIndex() == 0);
-    CHECK(s.zones == 1);
-    CHECK(s.display == 0);
-  }
-  SECTION("a menu that could not be built: the system zone alone") {
-    Rig rig;
-    const Signals s{rig.query};
-    rig.zones.release({});
-    arrive(s);
-    CHECK(rig.query.zoneNames() == QStringList{"System (America/Chicago)"});
-  }
-  SECTION("a zone listed but not known here is refused") {
-    Rig rig;
-    const Signals s{rig.query};
-    rig.zones.release({mov::view::SystemZone{}, zone("Nowhere/Land")});
-    arrive(s);
-    rig.query.chooseZone(1);
-    CHECK(rig.query.zoneIndex() == 0);
-    CHECK(s.display == 0);
-  }
-}
-
-TEST_CASE("the user's defaults seed the units and the zone", "[app][query]") {
-  SECTION("English in UTC") {
-    const Rig rig{
-        {.units = mov::core::UnitSystem::english, .zone = zone("UTC")}};
-    CHECK(rig.query.unitIndex() == 1);
-    CHECK(rig.query.display_zone().id() == "UTC");
-    // Before the menu: the system zone and the user's.
-    CHECK(rig.query.zoneNames() ==
-          QStringList{"System (America/Chicago)", "UTC"});
-    CHECK(rig.query.zoneIndex() == 1);
-  }
-  SECTION("a zone the menu lacks is put after the system zone") {
-    Rig rig{{.units = mov::core::UnitSystem::metric, .zone = zone("UTC")}};
-    const Signals s{rig.query};
-    rig.zones.release({mov::view::SystemZone{}, zone("America/Chicago")});
-    arrive(s);
-    CHECK(rig.query.zoneNames() ==
-          QStringList{"System (America/Chicago)", "UTC", "America/Chicago"});
-    CHECK(rig.query.zoneIndex() == 1);
-  }
-  SECTION("a zone the platform does not know: the system's") {
-    const Rig rig{
-        {.units = mov::core::UnitSystem::metric, .zone = zone("Nowhere/Land")}};
-    CHECK(rig.query.state().display.zone ==
-          mov::view::DisplayZone{mov::view::SystemZone{}});
-    CHECK(rig.query.display_zone() == QTimeZone{QTimeZone::LocalTime});
-    CHECK(rig.query.zoneIndex() == 0);
-  }
+TEST_CASE("another zone: the range's texts again, no request", "[app][query]") {
+  Rig rig{{.zone = zone("UTC")}};
+  Query& q = rig.query;
+  const qint64 end = end_ms(q);
+  REQUIRE(q.setCustomRange(end - 86'400'000, end) ==
+          Query::RangeOutcome::Accepted);
+  CHECK(q.rangeText() == "Nov 14");
+  const Signals s{q};
+  rig.display.chooseQuickZone(0);  // the system's
+  CHECK(s.range == 1);
+  CHECK(s.request == 0);
+  CHECK(s.display == 0);  // Details hears DisplaySetting itself
+  CHECK(q.rangeEndMs() == end);
+  rig.display.chooseUnits(1);
+  CHECK(s.range == 1);
 }
 
 TEST_CASE("adopt installs the USGS series and emits neither signal",
@@ -461,8 +711,11 @@ TEST_CASE("adopt installs the USGS series and emits neither signal",
     const Signals s{q};
     q.adopt(site_id("USGS-07374000"), river);
     CHECK_FALSE(q.seriesPending());
-    CHECK(q.productNames() == QStringList{"name of 00065", "name of 00060"});
-    CHECK(q.productIndex() == 0);
+    CHECK(q.parameterNote().isEmpty());
+    CHECK(names(*q.productMenu()) ==
+          QStringList{"name of 00065", "name of 00060"});
+    CHECK(q.productMenu()->chosenIndex() == 0);
+    CHECK(q.productMenu()->chosenDetail() == "00065");
     CHECK(s.menus == 1);
     CHECK(s.choice == 1);
     // No edge back to SelectionFetch (§4.1 ★).
@@ -474,8 +727,7 @@ TEST_CASE("adopt installs the USGS series and emits neither signal",
     const Signals s{q};
     q.chooseProduct(1);
     CHECK(s.request == 1);
-    const auto& usgs =
-        std::get<mov::view::UsgsChoice>(q.state().request.station);
+    const auto& usgs = std::get<mov::view::UsgsChoice>(q.request().station);
     CHECK(usgs.series.and_then(&mov::view::UsgsSeriesMenu::chosen_series) ==
           by("00060"));
   }
@@ -484,10 +736,10 @@ TEST_CASE("adopt installs the USGS series and emits neither signal",
 TEST_CASE("a CO-OPS catalog installed later lists the selected station",
           "[app][query]") {
   Rig rig;
-  const Query& q = rig.query;
+  Query& q = rig.query;
   rig.selection.select(ref<Coops>("8729840"));
-  CHECK(q.productNames().isEmpty());
-  CHECK(q.state().request.station ==
+  CHECK(q.productMenu()->total() == 0);
+  CHECK(q.request().station ==
         mov::view::StationChoice{mov::view::CoopsUnlisted{
             .station = mov::test::providers::station<Coops>("8729840"),
             .reason = mov::view::UnlistedReason::no_catalog}});
@@ -501,8 +753,7 @@ TEST_CASE("a CO-OPS catalog installed later lists the selected station",
   SECTION("the CO-OPS catalog: menus, and a request to make") {
     const Signals s{q};
     rig.layers.install<Coops>(layer_of<Coops>(coops_stations()));
-    CHECK(chosen(q.productNames(), q.productIndex()) ==
-          "Observed vs predicted, 6 min");
+    CHECK(q.productMenu()->chosenLabel() == "Water level");
     CHECK(s.menus == 1);
     CHECK(s.request == 1);
     // The same catalog again: nothing changes.
