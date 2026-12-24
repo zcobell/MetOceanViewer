@@ -16,6 +16,7 @@ mov_add_module(
         axis_key.cpp
         chart_facts.cpp
         coops_choice.cpp
+        cursor_steps.cpp
         decimate.cpp
         display.cpp
         in_view.cpp

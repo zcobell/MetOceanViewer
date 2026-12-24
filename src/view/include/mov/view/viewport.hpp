@@ -4,7 +4,6 @@
 #pragma once
 
 #include <chrono>
-#include <cstddef>
 #include <optional>
 #include <variant>
 
@@ -112,21 +111,23 @@ struct NoCursor {
   friend constexpr bool operator==(NoCursor, NoCursor) = default;
 };
 
-/// The crosshair follows the pointer, at this time.
+/// The crosshair follows the pointer, at this fraction of the window's width
+/// (0 its start, 1 its end). A place on the screen, not a time: a pan or new
+/// content under a resting pointer leaves the crosshair under it.
 struct PointerAt {
-  core::Time at;
+  double fraction;
   friend constexpr bool operator==(PointerAt, PointerAt) = default;
 };
 
-/// The crosshair was moved from the keyboard, to this sample of the
-/// primary series (docs/chart-design.md section 5.7).
+/// The crosshair was moved from the keyboard, to the sample of the primary
+/// series at this time (docs/chart-design.md section 5.7). A time and not an
+/// index: new content cannot leave it out of range.
 struct KeyedAt {
-  std::size_t sample;
+  core::Time at;
   friend constexpr bool operator==(KeyedAt, KeyedAt) = default;
 };
 
-/// Where a surface's crosshair is. Hovering and the crosshair's x exist
-/// only at the QML edge.
+/// Where a surface's crosshair is.
 using Cursor = std::variant<NoCursor, PointerAt, KeyedAt>;
 
 }  // namespace mov::view

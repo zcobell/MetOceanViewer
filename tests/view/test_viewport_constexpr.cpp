@@ -30,12 +30,13 @@ TEST_CASE("a cursor starts as no cursor", "[view][viewport]") {
 }
 
 TEST_CASE("cursors compare by kind and place", "[view][viewport]") {
-  constexpr view::Cursor pointer{view::PointerAt{.at = at_ms(5)}};
-  constexpr view::Cursor keyed{view::KeyedAt{.sample = 5}};
-  STATIC_REQUIRE(pointer == view::Cursor{view::PointerAt{.at = at_ms(5)}});
-  STATIC_REQUIRE(not(pointer == view::Cursor{view::PointerAt{.at = at_ms(6)}}));
-  STATIC_REQUIRE(keyed == view::Cursor{view::KeyedAt{.sample = 5}});
-  STATIC_REQUIRE(not(keyed == view::Cursor{view::KeyedAt{.sample = 4}}));
+  constexpr view::Cursor pointer{view::PointerAt{.fraction = 0.5}};
+  constexpr view::Cursor keyed{view::KeyedAt{.at = at_ms(5)}};
+  STATIC_REQUIRE(pointer == view::Cursor{view::PointerAt{.fraction = 0.5}});
+  STATIC_REQUIRE(
+      not(pointer == view::Cursor{view::PointerAt{.fraction = 0.6}}));
+  STATIC_REQUIRE(keyed == view::Cursor{view::KeyedAt{.at = at_ms(5)}});
+  STATIC_REQUIRE(not(keyed == view::Cursor{view::KeyedAt{.at = at_ms(4)}}));
   STATIC_REQUIRE(not(pointer == keyed));
   STATIC_REQUIRE(not(keyed == view::Cursor{}));
 }

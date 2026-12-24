@@ -206,6 +206,62 @@ TEST_CASE("autoscale pads the visible range by 5 % a side",
   CHECK(is_plot_range(negative));
 }
 
+TEST_CASE("with_headroom frees the top of the pane",
+          "[view][value_axis][chart]") {
+  const view::PlotRange range = range_of(-1.0, 1.0);
+  // 34 of 136 px: what filled the pane fills its lower three quarters.
+  const view::PlotRange raised = view::with_headroom(range, 34.0 / 136.0);
+  CHECK(raised.min() == range.min());
+  CHECK_THAT(raised.fraction_of(range.max()), WithinRel(0.75, 1e-12));
+
+  // No room asked for, or a pane without a height yet.
+  CHECK(view::with_headroom(range, 0.0) == range);
+  CHECK(view::with_headroom(range, -0.2) == range);
+  CHECK(view::with_headroom(range, infinity) == range);
+  CHECK(view::with_headroom(range, not_a_number) == range);
+  // At most half of it.
+  CHECK_THAT(view::with_headroom(range, 3.0).fraction_of(range.max()),
+             WithinRel(0.5, 1e-12));
+}
+
+TEST_CASE("with_headroom keeps a PlotRange a PlotRange at the extremes",
+          "[view][value_axis][chart]") {
+  const view::PlotRange widest = range_of(lowest, largest);
+  CHECK(view::with_headroom(widest, 0.5).max() == largest);
+  const view::PlotRange high = range_of(0.0, 1e308);
+  const view::PlotRange raised = view::with_headroom(high, 0.5);
+  CHECK(raised.max() == largest);
+  CHECK(raised.fraction_of(largest) == 1.0);
+
+  // Just below 2^53 the doubles are 1 apart and just above it 2: a range 70
+  // wide raised by 2 % would be 36 of the coarser steps, under the 64 a
+  // PlotRange has.
+  const view::PlotRange narrow = range_of(0x1.0p53 - 69.0, 0x1.0p53 - 4.0);
+  REQUIRE(narrow.max() < 0x1.0p53);
+  CHECK(view::with_headroom(narrow, 0.05) == narrow);
+}
+
+TEST_CASE("refined takes the finer of two notations of one kind",
+          "[view][value_axis][chart]") {
+  using view::FixedNotation;
+  using view::LabelNotation;
+  using view::ScientificNotation;
+  const LabelNotation coarse{FixedNotation{.decimals = 2}};
+  const LabelNotation fine{FixedNotation{.decimals = 3}};
+  CHECK(view::refined(coarse, fine) == fine);
+  CHECK(view::refined(fine, coarse) == fine);
+
+  const LabelNotation tiny{
+      ScientificNotation{.exponent = -13, .significant = 3}};
+  const LabelNotation huge{
+      ScientificNotation{.exponent = 16, .significant = 5}};
+  CHECK(view::refined(tiny, huge) ==
+        LabelNotation{ScientificNotation{.exponent = -13, .significant = 5}});
+  // Of different kinds they do not line up: each keeps its own digits.
+  CHECK(view::refined(fine, tiny) == fine);
+  CHECK(view::refined(tiny, fine) == tiny);
+}
+
 TEST_CASE("autoscale has nothing to show for nothing visible",
           "[view][value_axis]") {
   // An all-Missing window: the surface keeps its last range.

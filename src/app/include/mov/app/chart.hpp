@@ -1,0 +1,170 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QObject>
+#include <QString>
+#include <chrono>
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <variant>
+#include <vector>
+
+#include "mov/app/chart_content.hpp"
+#include "mov/app/clock.hpp"
+#include "mov/app/timer.hpp"
+#include "mov/core/time.hpp"
+#include "mov/view/viewport.hpp"
+
+namespace mov::app {
+
+class ChartSurface;
+
+/// What of a chart outlives its content: the window shown and which series
+/// are visible. Details keeps it beside the display it installed, to show a
+/// cancelled fetch's predecessor as the user left it.
+struct ChartState {
+  view::Viewport viewport;
+  std::vector<bool> visible;
+  friend bool operator==(const ChartState&, const ChartState&) = default;
+};
+
+/// The same series in other units or another zone, or a compare member that
+/// landed or left: the window stays, clamped into the new span, and each
+/// series the chart already had keeps its visibility. A series is the same
+/// when its station, its role, its quantity and its label are.
+struct Keep {};
+/// Something else to look at: the whole span, each series at its first
+/// visibility.
+struct Reset {};
+/// Content shown before, as it was left: `state`'s window, clamped into the
+/// span, and its visibility (each series' first one if their number
+/// differs).
+struct Restore {
+  ChartState state;
+};
+/// What set_content does with the window and the visibility.
+using ContentPolicy = std::variant<Keep, Reset, Restore>;
+
+/// A chart (docs/chart-design.md §6.1, K5, K19): the one owner of its
+/// content, of the visibility of its series and of the window shown. Its two
+/// surfaces, the panel's and the expanded chart's, draw it; whoever lists
+/// its series (the Details chips, the compare rows) reads and writes their
+/// visibility here.
+///
+/// Every setter changes all of its state first and then emits, so a slot
+/// always sees a whole chart and may call any setter. Nothing is computed for
+/// drawing here: the surfaces do that on their next turn of the event loop.
+/// set_content may run at any time, also inside a signal, and assumes no
+/// later turn.
+///
+/// GUI thread. Registered for QML by ui as the uncreatable type `Chart`. Not
+/// final: QML's registration derives from it.
+class Chart : public QObject {
+  Q_OBJECT
+  Q_MOC_INCLUDE("mov/app/chart_surface.hpp")
+  /// The Details panel's drawing: at most ChartSurface::max_panel_panes panes.
+  Q_PROPERTY(mov::app::ChartSurface* panel READ panel CONSTANT FINAL)
+  /// The expanded chart's: every pane, and the overview.
+  Q_PROPERTY(mov::app::ChartSurface* expanded READ expanded CONSTANT FINAL)
+  /// The chart in words, for its accessible description: the shown series
+  /// and their range in the window, the hidden ones, the window with its
+  /// zone. It follows the window once that has been still for settle_time, so
+  /// a pan is not read out frame by frame; anything else changes it at once.
+  Q_PROPERTY(
+      QString description READ description NOTIFY descriptionChanged FINAL)
+
+ public:
+  /// How long the window must be still before the description follows it.
+  static constexpr std::chrono::milliseconds settle_time{500};
+  /// How often nowChanged() comes while now is before the span's end.
+  static constexpr std::chrono::minutes now_step{1};
+
+  /// `clock` and `timers` must outlive this object.
+  Chart(const Clock& clock, TimerSource& timers, QObject* parent = nullptr);
+  Chart(const Chart&) = delete;
+  Chart& operator=(const Chart&) = delete;
+  Chart(Chart&&) = delete;
+  Chart& operator=(Chart&&) = delete;
+  ~Chart() override;
+
+  /// Shows `content`. An empty ChartContent clears the chart.
+  void set_content(ChartContent content, const ContentPolicy& policy);
+
+  [[nodiscard]] const ChartContent& content() const noexcept {
+    return content_;
+  }
+  /// One flag per series of the content.
+  [[nodiscard]] const std::vector<bool>& visibility() const noexcept {
+    return visible_;
+  }
+  /// The window shown; nullopt exactly when the content has no span.
+  [[nodiscard]] const std::optional<view::Viewport>& viewport() const noexcept {
+    return viewport_;
+  }
+  /// The window and the visibility, for Restore; nullopt without a window.
+  [[nodiscard]] std::optional<ChartState> state() const;
+  /// The clock's reading.
+  [[nodiscard]] core::Time now() const { return clock_->now(); }
+
+  [[nodiscard]] ChartSurface* panel() const noexcept { return panel_.get(); }
+  [[nodiscard]] ChartSurface* expanded() const noexcept {
+    return expanded_.get();
+  }
+  [[nodiscard]] const QString& description() const noexcept {
+    return description_;
+  }
+
+  /// Shows or hides series `index` of the content; one that is not there is
+  /// ignored.
+  Q_INVOKABLE void setVisible(int index, bool visible);
+
+  /// The window `factor` times as wide (below 1 zooms in) about the point at
+  /// `fraction` of its width: a wheel turn or a pinch at the pointer.
+  Q_INVOKABLE void zoomAt(double fraction, double factor);
+  /// The window moved by `fraction` of its width: a drag's translation as a
+  /// share of the pane, or half a window for Page Down.
+  Q_INVOKABLE void panBy(double fraction);
+  /// The window at the span's start, or its end, as wide as it is.
+  Q_INVOKABLE void panToStart();
+  Q_INVOKABLE void panToEnd();
+  /// The whole span again.
+  Q_INVOKABLE void resetZoom();
+  /// Brings `at` into the window: half a window its way, or centred on it
+  /// where that is not enough. Nothing when it is inside already.
+  void bring_into_window(core::Time at);
+
+  /// Words the description now, without waiting for the window to settle:
+  /// after a zoom or a pan from the keyboard.
+  Q_INVOKABLE void describeNow();
+
+ Q_SIGNALS:
+  /// Another content, and with it the visibility and the window.
+  void contentChanged();
+  /// Series `index` was shown or hidden.
+  void visibilityChanged(int index);
+  /// Another window over the same content.
+  void viewportChanged();
+  void descriptionChanged();
+  /// A minute passed while the span was not all in the past.
+  void nowChanged();
+
+ private:
+  void show_window(const view::Viewport& next);
+  void follow_now();
+
+  const Clock* clock_;
+  ChartContent content_;
+  std::vector<bool> visible_;
+  std::optional<view::Viewport> viewport_;
+  QString description_;
+  std::unique_ptr<Timer> settled_;
+  std::unique_ptr<Timer> minute_;
+  /// Last, so that they go first: they read this chart.
+  std::unique_ptr<ChartSurface> panel_;
+  std::unique_ptr<ChartSurface> expanded_;
+};
+
+}  // namespace mov::app

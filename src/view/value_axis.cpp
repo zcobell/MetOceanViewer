@@ -165,6 +165,24 @@ std::optional<PlotRange> autoscale(
   return visible.and_then(&PlotRange::holding);
 }
 
+PlotRange with_headroom(PlotRange range, double fraction) noexcept {
+  constexpr double most = 0.5;
+  if (not core::is_finite(fraction) or not(fraction > 0.0)) {
+    return range;
+  }
+  const double share = std::min(fraction, most);
+  // max + (max - min) share / (1 - share), the addition split in two halves
+  // of the width, which may exceed the largest double.
+  const double half_width = (range.max_ / 2.0) - (range.min_ / 2.0);
+  const double half_raise = finite_or_limit(half_width * share / (1.0 - share));
+  const double raised =
+      finite_or_limit(finite_or_limit(range.max_ + half_raise) + half_raise);
+  // A near-flat range raised across a power of two could be too narrow for
+  // the coarser doubles there: it stays as it is.
+  return wide_enough(range.min_, raised) ? PlotRange{range.min_, raised}
+                                         : range;
+}
+
 namespace {
 
 // The mantissas of a tick step, smallest first, with the decimals each

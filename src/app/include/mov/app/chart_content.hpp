@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#pragma once
+
+#include <QString>
+#include <chrono>
+#include <cstdint>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <span>
+#include <variant>
+#include <vector>
+
+#include "mov/core/time.hpp"
+#include "mov/view/axis_key.hpp"
+#include "mov/view/compare_slot.hpp"
+#include "mov/view/series_display.hpp"
+#include "mov/view/station_ref.hpp"
+#include "mov/view/zone_offsets.hpp"
+
+/// What a chart shows, as a value (docs/chart-design.md §6.1): Details makes
+/// one from the display it installs, the compare feed one from its members,
+/// and Chart::set_content takes it. Nothing here copies a sample: the series
+/// are shared.
+namespace mov::app {
+
+/// A series' color: its own part's in Details, its station's in compare.
+using ChartColor = std::variant<view::SeriesColor, view::CompareSlot>;
+
+/// The color's index in its own list of Tokens: compareSlots when it has a
+/// letter, else seriesColors.
+[[nodiscard]] int swatch_of(const ChartColor& color);
+/// A compare station's letter, "A" to "F"; else empty.
+[[nodiscard]] QString letter_of(const ChartColor& color);
+
+/// One series of a chart.
+struct ChartSeries {
+  /// Never null. It aliases into its owner's Displayed::shared().
+  std::shared_ptr<const view::ShownSeries> series;
+  view::StationRef owner;
+  ChartColor color;
+  /// Its name in the readout, the legend and the description: "Observed", or
+  /// the station's name in compare.
+  QString label;
+  /// Whether it is drawn before the user says otherwise: in Details every
+  /// series but the residual (ShownSeries::visible), in compare every one.
+  bool starts_visible = true;
+};
+
+/// How the series share panes.
+enum class PaneLayout : std::uint8_t {
+  overlay,  ///< one pane per value axis (view::axis_groups)
+  stacked,  ///< one pane per station and value axis (view::member_panes)
+};
+
+/// ChartContent::make refused a zone table: it does not cover the chart's
+/// span, so ticks and times beyond it would be guesses (view::ZoneOffsets).
+struct ZoneDoesNotCover {
+  core::TimeRange span;
+  friend constexpr bool operator==(const ZoneDoesNotCover&,
+                                   const ZoneDoesNotCover&) = default;
+};
+
+/// The series of a chart, the zone it shows times in and the time it spans.
+/// Invariants, kept by make: the zone covers the span, and the panes are
+/// those of the series under the layout. The default has no series and no
+/// span: nothing to draw. Copying it shares the series.
+class ChartContent {
+ public:
+  struct Fields {
+    std::vector<ChartSeries> series;
+    view::ZoneOffsets zone;
+    /// The range that was fetched; nullopt for a project station, whose
+    /// series were not asked for.
+    std::optional<core::TimeRange> requested;
+    PaneLayout layout = PaneLayout::overlay;
+  };
+
+  ChartContent() = default;
+
+  /// `f.zone` must cover view::chart_span(f.requested, the series):
+  /// app::zone_offsets over that span does.
+  [[nodiscard]] static std::expected<ChartContent, ZoneDoesNotCover> make(
+      Fields f);
+
+  /// A series' index here is its identity everywhere in the chart:
+  /// visibility, panes, lines and readout.
+  [[nodiscard]] std::span<const ChartSeries> series() const& noexcept {
+    return series_;
+  }
+  std::span<const ChartSeries> series() const&& = delete;
+
+  [[nodiscard]] const view::ZoneOffsets& zone() const& noexcept {
+    return zone_;
+  }
+  const view::ZoneOffsets& zone() const&& = delete;
+
+  /// The time the chart spans (view::chart_span, K8); nullopt when nothing
+  /// was requested and no series has a sample.
+  [[nodiscard]] const std::optional<core::TimeRange>& span() const noexcept {
+    return span_;
+  }
+
+  /// The panes of all the series, hidden ones included
+  /// (view::shown_groups drops those with nothing shown).
+  [[nodiscard]] const std::vector<view::AxisGroup>& panes() const& noexcept {
+    return panes_;
+  }
+  const std::vector<view::AxisGroup>& panes() const&& = delete;
+
+  /// The smallest median step of the series (PlotSeries::step), hidden ones
+  /// included, so that hiding one never moves the window; nullopt when none
+  /// has one.
+  [[nodiscard]] std::optional<core::Time::duration> smallest_step() const;
+
+ private:
+  std::vector<ChartSeries> series_;
+  view::ZoneOffsets zone_ = view::ZoneOffsets::utc();
+  std::optional<core::TimeRange> span_;
+  std::vector<view::AxisGroup> panes_;
+};
+
+}  // namespace mov::app

@@ -29,6 +29,14 @@ mov_add_module(
         appearance.cpp
         catalog_refresher.cpp
         catalog_startup.cpp
+        chart.cpp
+        chart_content.cpp
+        chart_drawing.cpp
+        chart_models.cpp
+        chart_picture.cpp
+        chart_readout.cpp
+        chart_surface.cpp
+        chart_words.cpp
         clock.cpp
         details.cpp
         details_words.cpp
@@ -73,6 +81,7 @@ mov_add_module(
         usgs_key.cpp
         usgs_key_setting.cpp
         view_box.cpp
+        zone_offsets.cpp
         zone_source.cpp
         # AUTOMOC finds a header only beside its source file or listed here:
         # every public header with Q_OBJECT or Q_GADGET.
@@ -81,6 +90,10 @@ mov_add_module(
         include/mov/app/appearance.hpp
         include/mov/app/catalog_refresher.hpp
         include/mov/app/catalog_startup.hpp
+        include/mov/app/chart.hpp
+        include/mov/app/chart_models.hpp
+        include/mov/app/chart_surface.hpp
+        include/mov/app/chart_values.hpp
         include/mov/app/details.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
