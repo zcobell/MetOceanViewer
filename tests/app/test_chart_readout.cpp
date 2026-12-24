@@ -39,7 +39,7 @@ namespace {
 /// and so on; the report at 01:30 is lost.
 [[nodiscard]] Scene waves() {
   return Scene{
-      content_from({{.step = 10min, .count = 25, .sample = [](std::size_t row) {
+      content_from({{.step = 10min, .count = 40, .sample = [](std::size_t row) {
                        return row % 3 == 0 and row != 9
                                   ? core::finite_or_missing(
                                         1.0 + (static_cast<double>(row) / 30.0))
@@ -99,23 +99,23 @@ TEST_CASE("the readout says what is under the crosshair",
 TEST_CASE("over an unbroken line the readout is the line's nearest value",
           "[app][chart][chart_readout]") {
   const Scene scene = waves();
-  CHECK(text_at(scene, t0 + 30min) == QStringLiteral("1.100 m"));
+  CHECK(text_at(scene, t0 + 30min) == QStringLiteral("1.10 m"));
   // At a Missing row that the line runs across: the value, and when it was.
   const app::Readout across = scene.read_at(t0 + 40min);
-  CHECK(across.rows[0].text == QStringLiteral("1.100 m at 00:30"));
+  CHECK(across.rows[0].text == QStringLiteral("1.10 m at 00:30"));
   CHECK(across.rows[0].state == ReadoutState::value);
   REQUIRE(across.rows[0].dot.has_value());
   CHECK(across.rows[0].dot->x == Approx(scene.draw().x_of(t0 + 30min)));
   CHECK(across.cursor.description ==
-        QStringLiteral("Dec 19, 00:40 CST: Observed 1.100 m at 00:30"));
-  CHECK(text_at(scene, t0 + 50min) == QStringLiteral("1.200 m at 01:00"));
+        QStringLiteral("Dec 19, 00:40 CST: Observed 1.10 m at 00:30"));
+  CHECK(text_at(scene, t0 + 50min) == QStringLiteral("1.20 m at 01:00"));
 
   // The lost report breaks the line: from value to value it is missing.
   for (const auto at : {70min, 80min, 90min, 100min, 110min}) {
     CHECK(text_at(scene, t0 + at) == QStringLiteral("Missing"));
   }
-  CHECK(text_at(scene, t0 + 60min) == QStringLiteral("1.200 m"));
-  CHECK(text_at(scene, t0 + 2h) == QStringLiteral("1.400 m"));
+  CHECK(text_at(scene, t0 + 60min) == QStringLiteral("1.20 m"));
+  CHECK(text_at(scene, t0 + 2h) == QStringLiteral("1.40 m"));
 }
 
 TEST_CASE("where rows are absent but the line runs on, it is read too",

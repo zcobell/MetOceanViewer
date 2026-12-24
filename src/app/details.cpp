@@ -498,7 +498,7 @@ QString Details::summary() const {
 
 QString Details::observedNote() const {
   const Ready* shown = ready();
-  if (shown == nullptr or view::published(shown->request.station) !=
+  if (shown == nullptr or view::published(shown->arrival.request.station) !=
                               view::Published::once_verified) {
     return {};
   }
@@ -506,8 +506,9 @@ QString Details::observedNote() const {
                                               view::SeriesRole::observed,
                                               &view::ShownSeries::role);
   // A range wholly after its fetch has none to publish.
-  const auto range = core::range_at(shown->request.range, shown->fetched);
-  const bool past = range and range->begin() < shown->fetched;
+  const auto range =
+      core::range_at(shown->arrival.request.range, shown->arrival.fetched);
+  const bool past = range and range->begin() < shown->arrival.fetched;
   const bool predicted = std::ranges::contains(shown->shown->series().series,
                                                view::SeriesRole::predicted,
                                                &view::ShownSeries::role);
