@@ -42,6 +42,7 @@
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
 #include "mov/app/mapbox_setting.hpp"
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/query.hpp"
@@ -53,7 +54,6 @@
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
-#include "mov/app/station_type_list_model.hpp"
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/app/view_box.hpp"
 
@@ -103,11 +103,11 @@ struct LayerSourceForeign {
   QML_UNCREATABLE("Created by the composition")
 };
 
-/// The Data tab's network rows, a list model (StationLayers::rows).
-struct StationTypeListModelForeign {
+/// The Data tab's network tree, a list model (StationLayers::network_tree).
+struct NetworkTreeListModelForeign {
   Q_GADGET
-  QML_FOREIGN(mov::app::StationTypeListModel)
-  QML_NAMED_ELEMENT(StationTypeListModel)
+  QML_FOREIGN(mov::app::NetworkTreeListModel)
+  QML_NAMED_ELEMENT(NetworkTreeListModel)
   QML_UNCREATABLE("Created by the composition")
 };
 

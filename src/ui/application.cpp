@@ -59,6 +59,7 @@ CompositionRoot::CompositionRoot(app::AppServicesOptions options,
           .secrets = services_.secrets(),
           .mapbox_check = *mapbox_check_,
           .netcdf = services_.netcdf(),
+          .home_country = services_.home_country(),
       }} {
   // QML refers to the state; it never owns it.
   QQmlEngine::setObjectOwnership(&state_, QQmlEngine::CppOwnership);

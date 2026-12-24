@@ -19,6 +19,8 @@ mov_add_test(
         test_frosting.cpp
         test_in_view.cpp
         test_map_description.cpp
+        test_network_tree.cpp
+        test_type_states.cpp
         test_pick.cpp
         test_project_payload.cpp
         test_project_summary.cpp
@@ -37,6 +39,7 @@ mov_add_test(
         test_add_data_constexpr.cpp
         test_basemap_constexpr.cpp
         test_color_scheme_constexpr.cpp
+        test_country_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp
@@ -46,6 +49,7 @@ mov_add_test(
         test_query_menus_constexpr.cpp
         test_range_preset_constexpr.cpp
         test_search_scope_constexpr.cpp
+        test_state_keys_constexpr.cpp
         test_station_layer_constexpr.cpp
         test_type_visibility_constexpr.cpp
         test_view_scale_constexpr.cpp

@@ -23,6 +23,7 @@ mov_add_test(
         test_details_words.cpp
         test_first_run.cpp
         test_geo_point.cpp
+        test_locale_country.cpp
         test_map_camera.cpp
         test_map_marks.cpp
         test_map_pointer.cpp
@@ -31,6 +32,7 @@ mov_add_test(
         test_mapbox_setting.cpp
         test_message.cpp
         test_netcdf_queue.cpp
+        test_network_tree_list_model.cpp
         test_notification_list_model.cpp
         test_project_layers.cpp
         test_query.cpp

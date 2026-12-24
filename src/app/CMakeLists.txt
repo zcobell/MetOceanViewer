@@ -35,6 +35,7 @@ mov_add_module(
         displayed.cpp
         first_run.cpp
         keychain_thread.cpp
+        locale_country.cpp
         map_camera.cpp
         map_marks.cpp
         map_pointer.cpp
@@ -44,6 +45,7 @@ mov_add_module(
         mapbox_token.cpp
         mapbox_token_check.cpp
         netcdf_queue.cpp
+        network_tree_list_model.cpp
         no_keychain.cpp
         notification_list_model.cpp
         project_layer.cpp
@@ -69,7 +71,6 @@ mov_add_module(
         station_facts.cpp
         station_layers.cpp
         station_search.cpp
-        station_type_list_model.cpp
         timer.cpp
         to_message.cpp
         usgs_key.cpp
@@ -92,6 +93,7 @@ mov_add_module(
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
         include/mov/app/mapbox_setting.hpp
+        include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
@@ -106,7 +108,6 @@ mov_add_module(
         include/mov/app/side_panel_state.hpp
         include/mov/app/station_layers.hpp
         include/mov/app/station_search.hpp
-        include/mov/app/station_type_list_model.hpp
         include/mov/app/toast.hpp
         include/mov/app/usgs_key_setting.hpp
         include/mov/app/view_box.hpp
