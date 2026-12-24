@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "mov/view/menu_rows.hpp"
+#include "mov/view/word_match.hpp"
 
 namespace view = mov::view;
 

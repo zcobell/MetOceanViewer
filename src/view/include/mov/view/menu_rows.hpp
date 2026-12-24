@@ -107,19 +107,4 @@ inline constexpr auto no_detail = [](const auto& /*row*/) {
   return std::string{};
 };
 
-/// Whether `text` holds every word of `query` (split at spaces), each
-/// anywhere in it: how the menus' filter matches a row. Both are folded
-/// by the caller (the app folds case and accents); an empty query, or one
-/// of spaces only, matches every row.
-[[nodiscard]] constexpr bool matches_words(std::string_view text,
-                                           std::string_view query) noexcept {
-  for (const auto word : query | std::views::split(' ')) {
-    const std::string_view w{word.begin(), word.end()};
-    if (not w.empty() and not text.contains(w)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 }  // namespace mov::view

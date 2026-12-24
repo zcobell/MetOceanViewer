@@ -14,6 +14,7 @@
 #include <chrono>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "mov/app/app_state.hpp"
@@ -92,7 +93,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
                             .update_check = update_check,
                             .secrets = secrets,
                             .mapbox_check = mapbox_check,
-                            .netcdf = netcdf}};
+                            .netcdf = netcdf,
+                            .home_country = std::nullopt}};
   mov::test::PointSink sink;
   QuickHarness harness;
   QObject& probe = require_loaded(
@@ -109,7 +111,7 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
   CHECK(probe.property("stationLayers").value<QObject*>() ==
         state.stationLayers());
   CHECK(probe.property("networkRows").value<QObject*>() ==
-        state.stationLayers()->rows());
+        state.stationLayers()->network_tree());
   CHECK(probe.property("usgsSource").value<QObject*>() ==
         &state.stationLayers()->source<mov::core::provider::Usgs>());
   CHECK(probe.property("noSuchSource").toBool());

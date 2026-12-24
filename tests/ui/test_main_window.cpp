@@ -642,13 +642,19 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
 //   Range;
 // - details-bar-dark.png: the same in the dark theme;
 // - details-range.png: the Range popover, its presets and calendar;
+// - details-bar-custom.png, details-bar-future.png: a Custom range before
+//   now and one past it (decision 121), and details-range-future.png: the
+//   popover on that one;
+// - details-data-tab.png, details-data-tab-dark.png: the Data tab open
+//   beside the card;
 // - details-units-menu.png: the units quick menu on the chart's units line;
 // - details-parameter-usgs.png: a USGS site's Parameter menu, filtered;
 // - settings-units.png: Settings at Units & time;
 // - details-bar-small.png: the smallest window (Tokens.windowMinimum*).
-// The providers' data requests are answered by the test answers (three
-// values each); the station lists and the release check are refused, so the
-// lists are the compiled-in ones.
+// The providers' data requests are answered by the test answers (CO-OPS
+// hourly, as the API does past now; three values from the others); the station
+// lists and the release check are refused, so the lists are the compiled-in
+// ones.
 TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
   const mov::test::ScratchDir dir;
   auto options = mov::app::AppServicesOptions::in_directory(dir.path());
@@ -663,7 +669,11 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
                   .what = mov::fetch::TransportErrc::host_not_found};
             }
           }
-          return mov::test::providers::answer(r);
+          return mov::test::providers::is_coops(r)
+                     ? mov::test::providers::coops_answer_until(
+                           r, std::chrono::floor<std::chrono::milliseconds>(
+                                  std::chrono::system_clock::now()))
+                     : mov::test::providers::answer(r);
         });
   };
   mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
@@ -709,6 +719,37 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
   QObject* const range = open("rangeField", "rangePopover");
   shoot(window, "details-range.png");
   close(range);
+
+  // A Custom range before now, then one past it: both a week.
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  constexpr qint64 day = 86'400'000;
+  const auto fetch = [&](qint64 begin, qint64 end) {
+    REQUIRE(state.query()->setCustomRange(begin, end) ==
+            mov::app::Query::RangeOutcome::Accepted);
+    REQUIRE(mov::test::drive_until(
+        [&state] {
+          return state.details()->kind() == mov::app::Details::Kind::Loading;
+        },
+        5s));
+    REQUIRE(ready());
+  };
+  fetch(now - 10 * day, now - 3 * day);
+  shoot(window, "details-bar-custom.png");
+  fetch(now - 2 * day, now + 5 * day);
+  shoot(window, "details-bar-future.png");
+  REQUIRE(open("rangeField", "rangePopover") == range);
+  shoot(window, "details-range-future.png");
+  close(range);
+  state.query()->chooseRange(0);
+  REQUIRE(ready());
+
+  // The Data tab beside the card.
+  state.sidePanel()->setOpen(true);
+  shoot(window, "details-data-tab.png");
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
+  shoot(window, "details-data-tab-dark.png");
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  state.sidePanel()->setOpen(false);
 
   QObject* const units = open("unitsButton", "unitsMenu");
   shoot(window, "details-units-menu.png");

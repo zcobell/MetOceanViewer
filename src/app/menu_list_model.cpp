@@ -23,6 +23,7 @@
 #include "mov/app/search_fold.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/menu_rows.hpp"
+#include "mov/view/word_match.hpp"
 
 namespace mov::app {
 

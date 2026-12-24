@@ -19,6 +19,7 @@ mov_add_module(
         history_limit.cpp
         in_view.cpp
         map_description.cpp
+        network_tree.cpp
         pick.cpp
         project_payload.cpp
         project_summary.cpp
@@ -29,6 +30,7 @@ mov_add_module(
         series_display.cpp
         settings.cpp
         station_payload.cpp
+        type_states.cpp
         usgs_series_menu.cpp
         view_scale.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch

@@ -410,6 +410,24 @@ TEST_CASE("Each engine starts with fresh token inputs", "[ui][tokens]") {
   CHECK_FALSE(fresh.value("frosted").toBool());
 }
 
+TEST_CASE("Two networks of one country have different colors", "[ui][tokens]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const auto color = [&tokens](const mov::view::NetworkInfo& network) {
+      return tokens.source_style(mov::core::to_token(network.source), 0).first;
+    };
+    for (const mov::view::NetworkInfo& a : mov::view::network_table) {
+      for (const mov::view::NetworkInfo& b : mov::view::network_table) {
+        INFO(a.label << " and " << b.label);
+        CHECK((a.source == b.source or a.country != b.country or
+               color(a) != color(b)));
+      }
+    }
+  }
+}
+
 TEST_CASE("Every source has a style: each provider's and the projects'",
           "[ui][tokens]") {
   Tokens tokens;

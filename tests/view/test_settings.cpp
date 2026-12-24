@@ -29,6 +29,8 @@
 #include "mov/view/display.hpp"
 #include "mov/view/saved_station.hpp"
 #include "mov/view/settings.hpp"
+#include "mov/view/state_key.hpp"
+#include "mov/view/type_states.hpp"
 
 namespace {
 
@@ -291,6 +293,8 @@ TEST_CASE("the user's settings as the file's text", "[view][settings]") {
                         {"state/camera", "34,-83.5,5.1"},
                         {"state/favorites", ""},
                         {"state/firstRunDismissed", "false"},
+                        {"state/networkGroups", ""},
+                        {"state/networkTypes", ""},
                         {"state/recents", ""},
                         {"state/sidePanelOpen", "false"},
                         {"state/updates/checked", ""},
@@ -684,6 +688,90 @@ TEST_CASE("the side panel's open state is remembered, closed at first",
   CHECK_FALSE(bad.settings.remembered.side_panel_open);
   CHECK(bad.problems == std::vector{rejected("state/sidePanelOpen", "1",
                                              ValueFault::unreadable)});
+}
+
+TEST_CASE("the Data tab's open groups are remembered, each by its key",
+          "[view][settings]") {
+  CHECK(UserSettings{}.remembered.network_groups.empty());
+  UserSettings some;
+  some.remembered.network_groups = {{"country:US", true},
+                                    {"country:international", false},
+                                    {"network:ndbc", false}};
+  const SettingsEntries entries = serialize_user_settings(some);
+  CHECK(entries.at("state/networkGroups") ==
+        "+country:US,-country:international,-network:ndbc");
+  const ParsedSettings back = parse_user_settings(entries);
+  CHECK(back.settings == some);
+  CHECK(back.problems.empty());
+  // Spaces and empty entries are no problem; a key given twice keeps its
+  // last state.
+  CHECK(parse_user_settings(
+            {{"state/networkGroups", " +network:usgs, ,-network:usgs"}})
+            .settings.remembered.network_groups ==
+        GroupStates{{"network:usgs", false}});
+
+  SECTION("an entry that is no sign and group key is dropped, the rest kept") {
+    const ParsedSettings bad = parse_user_settings(
+        {{"state/networkGroups",
+          "+country:US,country:CA,+country:U S,-network:,*network:ndbc,+"}});
+    CHECK(bad.settings.remembered.network_groups ==
+          GroupStates{{"country:US", true}});
+    CHECK(bad.problems ==
+          std::vector{rejected("state/networkGroups",
+                               "country:CA,+country:U S,-network:,*network:"
+                               "ndbc,+",
+                               ValueFault::unreadable)});
+  }
+}
+
+TEST_CASE("a later version's kind of group is kept, quietly",
+          "[view][settings]") {
+  const SettingsEntries later{
+      {"state/networkGroups", "+country:US,-region:europe,+network:uk-ea"}};
+  const ParsedSettings read = parse_user_settings(later);
+  CHECK(read.problems.empty());
+  CHECK(serialize_user_settings(read.settings).at("state/networkGroups") ==
+        "+country:US,+network:uk-ea,-region:europe");
+}
+
+TEST_CASE("the station types' switches are remembered, each by its token",
+          "[view][settings]") {
+  CHECK(UserSettings{}.remembered.network_types.empty());
+  UserSettings some;
+  some.remembered.network_types = {
+      {"ndbc.buoy", false}, {"uk-ea.tide", false}, {"usgs.stream", true}};
+  const SettingsEntries entries = serialize_user_settings(some);
+  CHECK(entries.at("state/networkTypes") ==
+        "-ndbc.buoy,-uk-ea.tide,+usgs.stream");
+  const ParsedSettings back = parse_user_settings(entries);
+  CHECK(back.settings == some);
+  CHECK(back.problems.empty());
+
+  SECTION("a corrupt entry is dropped and reported, the rest kept") {
+    const ParsedSettings bad = parse_user_settings(
+        {{"state/networkTypes", "+usgs.stream,ndbc.buoy,-buoy,+,-a.b c"}});
+    CHECK(bad.settings.remembered.network_types ==
+          mov::view::TypeStates{{"usgs.stream", true}});
+    CHECK(bad.problems ==
+          std::vector{rejected("state/networkTypes", "ndbc.buoy,-buoy,+,-a.b c",
+                               ValueFault::unreadable)});
+  }
+
+  SECTION("a list past the cap keeps its first keys and says so") {
+    std::string text;
+    for (std::size_t i = 0; i <= mov::view::max_state_keys; ++i) {
+      text += (i == 0 ? "+n.t" : ",+n.t") + std::to_string(i);
+    }
+    const ParsedSettings huge =
+        parse_user_settings({{"state/networkTypes", text + ",-n.t0"}});
+    CHECK(huge.settings.remembered.network_types.size() ==
+          mov::view::max_state_keys);
+    // A key it has may still change.
+    CHECK_FALSE(huge.settings.remembered.network_types.at("n.t0"));
+    CHECK(huge.problems ==
+          std::vector{rejected("state/networkTypes", "+n.t1000",
+                               ValueFault::unreadable)});
+  }
 }
 
 TEST_CASE("G12's Clear mark is a retired key: ignored, never written",

@@ -211,7 +211,8 @@ struct AppStateRig {
                                        .update_check = update_check,
                                        .secrets = secrets,
                                        .mapbox_check = mapbox_check,
-                                       .netcdf = netcdf})} {}
+                                       .netcdf = netcdf,
+                                       .home_country = std::nullopt})} {}
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;

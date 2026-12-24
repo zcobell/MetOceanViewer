@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <filesystem>
+#include <optional>
 
 #include "mov/app/add_data.hpp"
 #include "mov/app/appearance.hpp"
@@ -45,6 +46,7 @@
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/update_check.hpp"
+#include "mov/view/country.hpp"
 
 namespace mov::app {
 
@@ -83,6 +85,9 @@ struct AppStateServices {
   MapboxTokenCheck& mapbox_check;
   /// Add data's detections and netCDF reads (§3.4).
   NetcdfQueue& netcdf;
+  /// The home country (system_country): first in the Data tab (decision
+  /// 113), and the one whose networks a first run shows (decision 122).
+  std::optional<view::CountryCode> home_country;
 };
 
 /// What the QML window sees (docs/gui-design.md §4.1): the root window takes

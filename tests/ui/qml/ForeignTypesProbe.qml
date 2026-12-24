@@ -17,7 +17,7 @@ Item {
     required property PointSink sink
     readonly property NotificationListModel notifications: probe.appState.notifications
     readonly property StationLayers stationLayers: probe.appState.stationLayers
-    readonly property StationTypeListModel networkRows: probe.stationLayers.rows
+    readonly property NetworkTreeListModel networkRows: probe.stationLayers.networkTree
     readonly property LayerSource usgsSource: probe.stationLayers.source("usgs")
     readonly property bool noSuchSource: probe.stationLayers.source("bom") === null
     readonly property MapCamera mapCamera: probe.appState.mapCamera

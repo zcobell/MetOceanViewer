@@ -11,34 +11,70 @@
 #include <optional>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/country.hpp"
 #include "mov/view/type_visibility.hpp"
 
-/// The Data tab's "Observation networks" (docs/gui-design.md sections 5.2
-/// and 6.6): one row per catalog provider with a switch for all its types,
-/// and under it one row per station type with its own switch. The rows,
-/// their labels and what a switch does to the shown types.
+/// The catalog providers as the Data tab's "Observation networks" show
+/// them (docs/gui-design.md sections 5.2 and 6.6): each provider's name and
+/// country, the order networks are listed in, and the station types' names.
+/// The tree of rows itself is network_tree.hpp's.
 namespace mov::view {
 
-/// A catalog provider and its name as the Data tab shows it.
+/// A catalog provider, its name as the Data tab shows it, and where it
+/// sits there: under the country of the agency that runs it, or
+/// International (decision 113), at its rank among that country's networks.
 struct NetworkInfo {
   core::DataSource source;
   std::string_view label;
+  Country country;
+  /// Its place among its country's networks wherever networks are listed
+  /// (display_order), lower first: unique within a country (checked below).
+  /// The table's own order is identity, never shown (Network).
+  std::size_t display_rank;
 };
 
-/// The catalog providers, in the order the Data tab lists them: row n is
-/// io::CatalogProviders' entry n (checked below), so a new provider is one
-/// more entry there and one more row here (docs/adding-a-network.md).
+/// The catalog providers: row n is io::CatalogProviders' entry n (checked
+/// below), so a new provider is one more entry there and one more row here,
+/// at the same place (docs/adding-a-network.md). That order numbers
+/// per-provider state (Network) and is never shown: every list of networks
+/// the user sees is in display_order's, or the Data tab's, which puts the
+/// home country first (network_tree.hpp).
 inline constexpr std::array network_table{
-    NetworkInfo{.source = core::DataSource::noaa_coops, .label = "NOAA CO-OPS"},
-    NetworkInfo{.source = core::DataSource::usgs, .label = "USGS"},
-    NetworkInfo{.source = core::DataSource::ndbc, .label = "NDBC"},
+    NetworkInfo{.source = core::DataSource::noaa_coops,
+                .label = "NOAA CO-OPS",
+                .country = united_states,
+                .display_rank = 0},
+    NetworkInfo{.source = core::DataSource::usgs,
+                .label = "USGS",
+                .country = united_states,
+                .display_rank = 1},
+    NetworkInfo{.source = core::DataSource::ndbc,
+                .label = "NDBC",
+                .country = united_states,
+                .display_rank = 2},
 };
+static_assert(std::ranges::all_of(network_table,
+                                  [](const NetworkInfo& a) {
+                                    return std::ranges::count_if(
+                                               network_table,
+                                               [&a](const NetworkInfo& b) {
+                                                 return b.country ==
+                                                            a.country and
+                                                        b.display_rank ==
+                                                            a.display_rank;
+                                               }) == 1;
+                                  }),
+              "display_rank is unique within a country");
+static_assert(std::ranges::all_of(network_table,
+                                  [](const NetworkInfo& row) {
+                                    return has_name(row.country);
+                                  }),
+              "every network's country has a row in country_table");
 
 /// A catalog provider's place in network_table and io::CatalogProviders:
 /// what per-provider state in app (a layer, a refresh, a load report, a map
@@ -105,6 +141,32 @@ inline constexpr Network network_of = Network::of<P>();
 /// Every network, in network_table's order.
 inline constexpr auto every_network = Network::every();
 
+/// The order networks are listed in, `rows` being a network table: by
+/// country (country_before), then by display_rank. Each entry is a row's
+/// place in `rows`.
+template <std::size_t N>
+[[nodiscard]] constexpr std::array<std::size_t, N> listed_order(
+    const std::array<NetworkInfo, N>& rows) {
+  std::array<std::size_t, N> order{};
+  for (std::size_t i = 0; i < N; ++i) {
+    order[i] = i;
+  }
+  std::ranges::sort(order, [&rows](std::size_t a, std::size_t b) {
+    return rows[a].country == rows[b].country
+               ? rows[a].display_rank < rows[b].display_rank
+               : country_before(rows[a].country, rows[b].country);
+  });
+  return order;
+}
+
+/// Every network in the order the user sees them listed: the search's
+/// source chips, Settings' Data sources, and the Data tab within a country.
+inline constexpr auto display_order =
+    []<std::size_t... I>(std::index_sequence<I...> /*networks*/) {
+      constexpr auto order = listed_order(network_table);
+      return std::array<Network, sizeof...(I)>{every_network[order[I]]...};
+    }(std::make_index_sequence<network_table.size()>{});
+
 /// One value per network, indexed by Network only: the per-provider state
 /// of app (counts, load reports, map sources).
 template <class T>
@@ -161,116 +223,29 @@ template <io::CatalogProvider P>
 inline constexpr std::string_view network_label = network_of<P>.label();
 
 /// Calls `f.template operator()<P>()` for each catalog provider, in
-/// network_table's order.
+/// network_table's order: for state, not for a list the user sees
+/// (for_each_listed_provider).
 template <class F>
 constexpr void for_each_catalog_provider(F&& f) {
   core::for_each_type(io::CatalogProviders{}, std::forward<F>(f));
+}
+
+/// Calls `f.template operator()<P>()` for each catalog provider, in
+/// display_order.
+template <class F>
+constexpr void for_each_listed_provider(F&& f) {
+  for (const Network network : display_order) {
+    core::for_each_type(io::CatalogProviders{}, [&f, network]<class P>() {
+      if (network_of<P> == network) {
+        f.template operator()<P>();
+      }
+    });
+  }
 }
 
 /// A station type's name as its Data tab row shows it (station_type_views).
 [[nodiscard]] constexpr std::string_view label(core::StationType t) noexcept {
   return view_of(t).label;
 }
-
-/// One row: a provider's (`type` empty) or one of its types'.
-struct NetworkRow {
-  Network network;
-  std::optional<core::StationType> type;
-
-  [[nodiscard]] constexpr core::DataSource source() const noexcept {
-    return network.source();
-  }
-  friend constexpr bool operator==(const NetworkRow&,
-                                   const NetworkRow&) = default;
-};
-
-/// Every row, top to bottom: each provider of network_table, then its
-/// types in the order of core's type table.
-inline constexpr auto network_rows = [] {
-  // Built in a vector, as a Network has no default to fill an array with.
-  const auto rows = [] {
-    std::vector<NetworkRow> out;
-    for (const Network n : every_network) {
-      out.push_back(NetworkRow{.network = n, .type = std::nullopt});
-      for (const core::StationTypeInfo& row : core::station_type_table) {
-        if (row.source == n.source()) {
-          out.push_back(NetworkRow{.network = n, .type = row.type});
-        }
-      }
-    }
-    return out;
-  };
-  return [&rows]<std::size_t... I>(std::index_sequence<I...> /*rows*/) {
-    const std::vector<NetworkRow> built = rows();
-    return std::array<NetworkRow, sizeof...(I)>{built[I]...};
-  }(std::make_index_sequence<network_table.size() +
-                             core::every_station_type.size()>{});
-}();
-
-/// The row's label: its type's, or its provider's.
-[[nodiscard]] constexpr std::string_view label(const NetworkRow& row) noexcept {
-  return row.type ? label(*row.type) : row.network.label();
-}
-
-/// The provider's types, as a set.
-[[nodiscard]] constexpr core::TypeSet types_of(core::DataSource s) noexcept {
-  return std::ranges::fold_left(
-      core::every_station_type, core::TypeSet{},
-      [s](core::TypeSet set, core::StationType t) {
-        return core::source_of(t) == s ? set | core::TypeSet{t} : set;
-      });
-}
-
-/// `shown` with `types` on, or off.
-[[nodiscard]] constexpr core::TypeSet with_types(core::TypeSet shown,
-                                                 core::TypeSet types,
-                                                 bool on) noexcept {
-  return on ? shown | types : shown - types;
-}
-
-/// How much of a provider the shown types cover: its switch reads on for
-/// `all`, off for `none`, and shows a mixed state for `some`.
-enum class Coverage : std::uint8_t { none, some, all };
-
-[[nodiscard]] constexpr Coverage coverage(core::TypeSet shown,
-                                          core::DataSource s) noexcept {
-  const core::TypeSet own = types_of(s);
-  const core::TypeSet on = shown & own;
-  if (on.empty()) {
-    return Coverage::none;
-  }
-  return on == own ? Coverage::all : Coverage::some;
-}
-
-/// The shown types after the user flips a row's switch to `on`: a type row
-/// turns its type on or off; a provider row turns all its types on or off.
-[[nodiscard]] constexpr core::TypeSet with_row(core::TypeSet shown,
-                                               const NetworkRow& row,
-                                               bool on) noexcept {
-  return with_types(
-      shown, row.type ? core::TypeSet{*row.type} : types_of(row.source()), on);
-}
-
-namespace detail {
-
-[[nodiscard]] constexpr bool valid_network_rows() noexcept {
-  // Each type once, under its own provider's row.
-  std::optional<Network> current;
-  std::size_t types = 0;
-  for (const NetworkRow& row : network_rows) {
-    if (not row.type) {
-      current = row.network;
-      continue;
-    }
-    if (current != row.network or core::source_of(*row.type) != row.source()) {
-      return false;
-    }
-    ++types;
-  }
-  return types == core::every_station_type.size();
-}
-static_assert(valid_network_rows());
-
-}  // namespace detail
 
 }  // namespace mov::view

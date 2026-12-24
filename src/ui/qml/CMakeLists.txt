@@ -48,9 +48,9 @@ qt_add_qml_module(
         MapPointerArea.qml
         MapStationLabel.qml
         MapZoomer.qml
-        NetworkRow.qml
+        NetworkTree.qml
+        NetworkTreeRow.qml
         ProjectRow.qml
-        ProviderRow.qml
         QueryBar.qml
         RangePopover.qml
         ReleaseNotesDialog.qml
@@ -67,7 +67,6 @@ qt_add_qml_module(
         StationMapStyle.qml
         ToastArea.qml
         TopRow.qml
-        TypeRow.qml
         UnitsButton.qml
     RESOURCES images/app-icon.svg images/mapbox-logo.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).

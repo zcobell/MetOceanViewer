@@ -973,6 +973,19 @@ style A). The mockups are not in the repository.
 112. **Provisional calls (decided 2026-12-21).** When a package meets a question only the
      owner can answer while the owner is away, the main session picks the most conservative
      option, records it here marked "provisional, owner to confirm", and continues.
+113. **The Data tab's networks are a country › network › type tree (decided 2026-12-22,
+     G17).** Every network, and every country, collapses, so more networks fit later
+     (decision 105). A network's country is that of the agency that runs it; a
+     multi-country or global network sits under International. The country level shows
+     only once a second country's network is installed; until then the tree is network ›
+     type. Countries go the locale's country first, then A–Z by English name, then
+     International; rows never reorder at run time. On the first run, and only then,
+     the locale's country's networks alone are on (decision 122). The open groups are remembered per user
+     (`state/networkGroups`). Network colors may repeat across countries but stay
+     distinct within one. A filter over country, network and type names and a Collapse
+     all button head the list. Projects moves above Observation networks. The design is
+     mockup option A of the G17 design note (outside the repository, decision 79);
+     `docs/gui-design.md` §6.6 states it.
 115. **A new provider is a minor file-format change (decided 2026-12-22).** Adding a network
      to the station catalog, series JSON or station netCDF bumps the format's minor, not its
      major, so no network needs a format 2.0 or a migration. A reader skips what it does not
@@ -1069,6 +1082,15 @@ style A). The mockups are not in the repository.
      through `view::day_limits`), not the network. No later limit is set: NOAA's API
      documentation limits a predictions request's length (a year, which the fetch splits
      at), not how far ahead it reaches (provider-apis §2.2).
+122. **The networks and types switched on are remembered (decided 2026-12-23, G17).** Which
+     station types the Data tab shows is remembered per user between starts
+     (`state/networkTypes`), by the types' tokens (decision 116). The defaults, and
+     decision 113's rule that only the home country's networks are on, apply on the first
+     run only. The switch of every type is saved, on or off, so a type or network a later
+     version adds starts at its own default, and a user from before the setting keeps the
+     defaults of that time. Tokens this version does not know are kept. A session file
+     (decision 73) will still carry the shown types and override these when it is opened.
+     `docs/gui-design.md` §4.10, §6.6.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
