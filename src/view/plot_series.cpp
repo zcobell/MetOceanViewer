@@ -292,6 +292,24 @@ bool Runs::joined_before(std::size_t i, Duration join_below) const noexcept {
          gaps()[std::to_underlying(*run) - 1] < join_below;
 }
 
+std::optional<std::size_t> PlotSeries::nearest_on_line(
+    core::Time at) const noexcept {
+  const auto it = std::ranges::lower_bound(times_, at);
+  const auto after = static_cast<std::size_t>(it - times_.begin());
+  if (it != times_.end() and *it == at) {
+    return after;
+  }
+  // Joined with nothing: only samples of one run are on one line.
+  if (it == times_.end() or not runs_.joined_before(after, Duration::zero())) {
+    return std::nullopt;
+  }
+  const std::size_t before = after - 1;
+  return detail::distance(times_[after], at) <
+                 detail::distance(times_[before], at)
+             ? after
+             : before;
+}
+
 PlotSeries PlotSeries::make(const core::TimeSeries& s) {
   std::vector<Duration> row_steps = steps_of(s.times());
   Packed p = pack(s);

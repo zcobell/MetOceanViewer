@@ -1020,7 +1020,7 @@ TEST_CASE("nearest_time finds the closest time within the tolerance",
           "[view][plot_series][nearest]") {
   const std::vector<core::Time> times{t0, t0 + 10min, t0 + 20min, t0 + 60min};
   const auto near = [&](core::Time at, Duration tolerance) {
-    return view::detail::nearest_time(times, at, tolerance);
+    return view::nearest_time(times, at, tolerance);
   };
   CHECK(near(t0 + 4min, 5min) == 0);
   CHECK(near(t0 + 6min, 5min) == 1);
@@ -1032,7 +1032,7 @@ TEST_CASE("nearest_time finds the closest time within the tolerance",
   CHECK(near(t0 - 1h, 1h) == 0);
   CHECK(near(t0 + 2h, 1h) == 3);
   CHECK_FALSE(near(t0 + 2h, 59min));
-  CHECK_FALSE(view::detail::nearest_time({}, t0, 1h));
+  CHECK_FALSE(view::nearest_time({}, t0, 1h));
 }
 
 TEST_CASE("nearest_time is exact for times far apart",
@@ -1042,14 +1042,14 @@ TEST_CASE("nearest_time is exact for times far apart",
   const core::Time highest{Ms{std::numeric_limits<std::int64_t>::max()}};
   const std::vector<core::Time> times{lowest, highest};
   const auto near = [&](std::int64_t at, Duration tolerance) {
-    return view::detail::nearest_time(times, core::Time{Ms{at}}, tolerance);
+    return view::nearest_time(times, core::Time{Ms{at}}, tolerance);
   };
   // From 0 the lowest time is 2^63 ms away, past int64; the highest 2^63 - 1.
   CHECK(near(0, Duration::max()) == 1);
   CHECK(near(-1, Duration::max()) == 0);
   CHECK_FALSE(near(-1, Duration::max() - 1ms));
-  CHECK(view::detail::nearest_time(times, highest, Duration::zero()) == 1);
-  CHECK(view::detail::nearest_time(times, lowest, Duration::zero()) == 0);
+  CHECK(view::nearest_time(times, highest, Duration::zero()) == 1);
+  CHECK(view::nearest_time(times, lowest, Duration::zero()) == 0);
 }
 
 TEST_CASE("nearest_time agrees with a linear scan on random times",
@@ -1079,7 +1079,7 @@ TEST_CASE("nearest_time agrees with a linear scan on random times",
             ? std::optional{static_cast<std::size_t>(closest - times.begin())}
             : std::nullopt;
     INFO("trial " << trial);
-    REQUIRE(view::detail::nearest_time(times, at, tol) == expected);
+    REQUIRE(view::nearest_time(times, at, tol) == expected);
   }
 }
 
@@ -1099,4 +1099,29 @@ TEST_CASE("a moved-from PlotSeries has no step left over",
   CHECK(from.empty());
   CHECK_FALSE(from.step().has_value());
   // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+}
+
+TEST_CASE("nearest_on_line reads the line, never across a break",
+          "[view][plot_series][nearest]") {
+  // Waves every 30 minutes in 10-minute rows; the report at 90 is lost.
+  std::vector<core::Sample> samples;
+  for (int row = 0; row <= 18; ++row) {
+    samples.push_back(row % 3 == 0 and row != 9 ? val(row)
+                                                : core::Sample{missing});
+  }
+  const view::PlotSeries p = view::PlotSeries::make(every(10min, samples));
+  REQUIRE(p.runs().size() == 2);  // values 0 to 2, and 3 to 5
+  CHECK(p.nearest_on_line(t0) == 0);
+  CHECK(p.nearest_on_line(t0 + 10min) == 0);
+  CHECK(p.nearest_on_line(t0 + 15min) == 0);  // a tie: the earlier
+  CHECK(p.nearest_on_line(t0 + 20min) == 1);
+  CHECK(p.nearest_on_line(t0 + 60min) == 2);
+  CHECK_FALSE(p.nearest_on_line(t0 + 61min));
+  CHECK_FALSE(p.nearest_on_line(t0 + 119min));
+  CHECK(p.nearest_on_line(t0 + 120min) == 3);
+  CHECK(p.nearest_on_line(t0 + 180min) == 5);
+  // Outside the line, and without one.
+  CHECK_FALSE(p.nearest_on_line(t0 - 1ms));
+  CHECK_FALSE(p.nearest_on_line(t0 + 180min + 1ms));
+  CHECK_FALSE(view::PlotSeries{}.nearest_on_line(t0));
 }

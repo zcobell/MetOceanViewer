@@ -161,13 +161,14 @@ class Runs {
   std::vector<core::Time::duration> tree_;
 };
 
-namespace detail {
-
 /// The index of the time nearest `at` within `tolerance` (|times[i] - at|
 /// <= tolerance), the earlier one on a tie; nullopt when none is within it,
 /// and for a negative tolerance. Precondition: `times` is strictly
-/// increasing. Exact for every pair of times (detail::distance). The
-/// kernel of PlotSeries::nearest, apart for its compile-time tests.
+/// increasing. Exact for every pair of times (detail::distance).
+///
+/// Given a TimeSeries' own times it finds Missing and Dry samples too, as the
+/// chart's readout must (K21): PlotSeries::nearest, over the value samples
+/// alone, would give a neighbour's value inside an outage.
 [[nodiscard]] constexpr std::optional<std::size_t> nearest_time(
     std::span<const core::Time> times, core::Time at,
     core::Time::duration tolerance) noexcept {
@@ -179,15 +180,13 @@ namespace detail {
   const auto after = std::ranges::lower_bound(times, at);
   const auto before = after == times.begin() ? after : std::ranges::prev(after);
   const auto later = after == times.end() ? before : after;
-  const auto from_at = [at](auto it) { return distance(*it, at); };
+  const auto from_at = [at](auto it) { return detail::distance(*it, at); };
   const auto closest = std::ranges::min({before, later}, {}, from_at);
   if (from_at(closest) > static_cast<std::uint64_t>(tolerance.count())) {
     return std::nullopt;
   }
   return static_cast<std::size_t>(closest - times.begin());
 }
-
-}  // namespace detail
 
 /// A series' value samples, packed for drawing: times() and values() hold
 /// the value samples in order (Missing and Dry samples dropped), runs() the
@@ -280,8 +279,17 @@ class PlotSeries {
   /// time at one finds the nearest value, if that is within the tolerance.
   [[nodiscard]] std::optional<std::size_t> nearest(
       core::Time at, core::Time::duration tolerance) const noexcept {
-    return detail::nearest_time(times_, at, tolerance);
+    return nearest_time(times_, at, tolerance);
   }
+
+  /// The packed index of the value sample nearest `at`, the earlier on a tie,
+  /// when the line runs through `at`: at a value, or between two values of one
+  /// run. nullopt in a gap, and before the first value and after the last.
+  /// By the gap rule alone, so the answer is the same at every zoom: a gap
+  /// that decimate joins because it is narrower than a column is still a gap.
+  /// O(log size()).
+  [[nodiscard]] std::optional<std::size_t> nearest_on_line(
+      core::Time at) const noexcept;
 
   /// The number of value samples.
   [[nodiscard]] std::size_t size() const noexcept { return times_.size(); }

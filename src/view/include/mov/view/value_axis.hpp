@@ -39,11 +39,20 @@ class PlotRange;
 [[nodiscard]] std::optional<PlotRange> autoscale(
     std::optional<core::ValueRange> visible) noexcept;
 
+/// `range` with its maximum raised so that the top `fraction` of the pane is
+/// free of what the range was made from (K23: room for the zoom pill or the
+/// "Now" label): max' = min + (max - min) / (1 - fraction). The fraction is
+/// the free pixels over the pane's height, clamped to [0, 0.5]; one that is
+/// not finite (a pane not laid out yet) changes nothing. The maximum stops at
+/// the largest double.
+[[nodiscard]] PlotRange with_headroom(PlotRange range,
+                                      double fraction) noexcept;
+
 /// A finite value range with min < max and max - min more than 64 ulps of
 /// max(|min|, |max|), so it holds many multiples of any step of at least 4
 /// ulps (value_ticks' floor, which is what keeps ticks distinct). Only
-/// autoscale and initial make one; max - min may exceed the largest double
-/// (from the lowest double to the largest).
+/// autoscale, with_headroom and initial make one; max - min may exceed the
+/// largest double (from the lowest double to the largest).
 class PlotRange {
  public:
   /// [0, 1]: the range of a pane that has never shown a value.
@@ -77,6 +86,7 @@ class PlotRange {
 
   friend std::optional<PlotRange> autoscale(
       std::optional<core::ValueRange> visible) noexcept;
+  friend PlotRange with_headroom(PlotRange range, double fraction) noexcept;
 
   double min_;
   double max_;
@@ -200,6 +210,27 @@ class ValueTicks {
   std::size_t count_;
   LabelNotation notation_;
 };
+
+/// `own` with at least the digits of `other`: the larger of two counts of
+/// decimals, or of significant digits. A readout folds it over its panes of
+/// one unit, so that their values line up (section 5.7). Two notations of
+/// different kinds do not line up at any count, and `own` stays as it is, so
+/// a value never shows fewer digits than its axis.
+[[nodiscard]] constexpr LabelNotation refined(LabelNotation own,
+                                              LabelNotation other) noexcept {
+  auto* const fixed = std::get_if<FixedNotation>(&own);
+  const auto* const other_fixed = std::get_if<FixedNotation>(&other);
+  if (fixed != nullptr and other_fixed != nullptr) {
+    fixed->decimals = std::max(fixed->decimals, other_fixed->decimals);
+  }
+  auto* const scientific = std::get_if<ScientificNotation>(&own);
+  const auto* const other_scientific = std::get_if<ScientificNotation>(&other);
+  if (scientific != nullptr and other_scientific != nullptr) {
+    scientific->significant =
+        std::max(scientific->significant, other_scientific->significant);
+  }
+  return own;
+}
 
 /// The notation of a readout value on a pane with these ticks: the ticks'
 /// with one digit more, at most max_value_decimals fixed decimals or
