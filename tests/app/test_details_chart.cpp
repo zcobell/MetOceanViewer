@@ -48,6 +48,7 @@
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/global_pool.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/providers/station_answers.hpp"
@@ -123,10 +124,9 @@ ChartState leave_changed(Rig& rig) {
   chart.zoomAt(0.5, 0.25);
   chart.setVisible(0, false);
   chart.setVisible(2, true);
-  const auto state = chart.state();
-  REQUIRE(state.has_value());
-  REQUIRE_FALSE(state->viewport.at_full_span());
-  return *state;
+  const ChartState state = mov::test::must(chart.state());
+  REQUIRE_FALSE(state.viewport.at_full_span());
+  return state;
 }
 
 /// Whether the chart is as on a new selection.
@@ -259,7 +259,7 @@ TEST_CASE("the chart, the rows, the tiles and the footer are one display",
          mov::test::providers::span(test_now() - 24h, test_now())));
   CHECK(chart.content().zone() ==
         mov::app::zone_offsets(QTimeZone{QByteArrayLiteral("America/Chicago")},
-                               *chart.content().span()));
+                               mov::test::must(chart.content().span())));
   CHECK(at_first_sight(rig, chart));
 
   // Other units: one new content, one new state.
@@ -284,7 +284,7 @@ TEST_CASE("a change that does not concern the window or the series keeps them",
   }};
   rig.set_zone("UTC");
   show(rig, pensacola());
-  Chart& chart = *rig.details.chart();
+  const Chart& chart = *rig.details.chart();
   const ChartState left = leave_changed(rig);
 
   SECTION("the units") {
@@ -332,13 +332,14 @@ TEST_CASE("the keyboard's crosshair outlives all but another range or station",
   rig.set_zone("UTC");
   show(rig, pensacola());
   mov::app::ChartSurface& panel = *rig.details.chart()->panel();
-  panel.setGeometry({.width_px = 440.0,
-                     .device_pixel_ratio = 1.0,
-                     .pane_heights_px = {140.0, 96.0, 96.0},
-                     .min_tick_spacing_px = 60.0,
-                     .min_value_spacing_px = 28.0,
-                     .zoom_pill_px = 34.0,
-                     .now_label_px = 16.0});
+  panel.setGeometry(
+      {.width_px = 440.0,
+       .device_pixel_ratio = 1.0,
+       .pane_heights_px = {140.0, 96.0, 96.0},
+       .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
+       .min_value_spacing_px = 28.0,
+       .zoom_pill_px = 34.0,
+       .now_label_px = 16.0});
   panel.setActive(true);
   rig.time.advance(0ms);
   panel.stepCursor(1);
@@ -409,7 +410,7 @@ TEST_CASE("a later refresh moves the span and its zone table, not the window",
   if (zoomed) {
     chart.zoomAt(0.5, 0.25);
   }
-  const auto window = chart.viewport()->window();
+  const auto window = mov::test::must(chart.viewport()).window();
   const auto table = chart.content().zone().covers();
   rig.time.advance(2h);
   rig.details.retry();
@@ -420,20 +421,21 @@ TEST_CASE("a later refresh moves the span and its zone table, not the window",
   CHECK((chart.content().span() == span));
   CHECK(chart.content().zone().covers().end() > table.end());
   // Zoomed, the same hours; else the whole of the new span.
-  CHECK((chart.viewport()->window() == (zoomed ? window : span)));
+  CHECK(
+      (mov::test::must(chart.viewport()).window() == (zoomed ? window : span)));
 }
 
 TEST_CASE("another range is shown whole, with the same series hidden",
           "[app][details][chart]") {
   Rig rig{answer};
   show(rig, pensacola());
-  Chart& chart = *rig.details.chart();
+  const Chart& chart = *rig.details.chart();
   const ChartState left = leave_changed(rig);
   rig.query.chooseRange(1);  // 3 d
   rig.time.advance(0ms);
   REQUIRE(rig.settle());
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
-  CHECK(chart.viewport()->at_full_span());
+  CHECK(mov::test::must(chart.viewport()).at_full_span());
   CHECK((chart.content().span() ==
          mov::test::providers::span(test_now() - 72h, test_now())));
   CHECK(chart.visibility() == left.visible);
@@ -479,14 +481,13 @@ TEST_CASE("another parameter shows the same hours, each series at its first",
     show(rig, buoy());
     chart.zoomAt(0.5, 0.25);
     chart.setVisible(0, false);
-    window = chart.viewport()->window();
+    window = mov::test::must(chart.viewport()).window();
     rig.query.chooseProduct(static_cast<int>(view::NdbcColumn::air_pressure));
     REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
   }
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
-  REQUIRE(chart.viewport().has_value());
-  CHECK((chart.viewport()->window() == window));
-  CHECK_FALSE(chart.viewport()->at_full_span());
+  CHECK((mov::test::must(chart.viewport()).window() == window));
+  CHECK_FALSE(mov::test::must(chart.viewport()).at_full_span());
   CHECK(std::ranges::equal(ready(rig).shown->series().series,
                            chart.visibility(), {}, &view::ShownSeries::visible,
                            std::identity{}));
@@ -582,7 +583,7 @@ TEST_CASE("the minute moves now and remakes nothing", "[app][details][chart]") {
   REQUIRE(rig.query.setCustomRange(now - 2 * hour, now + 10 * hour) ==
           mov::app::Query::RangeOutcome::Accepted);
   show(rig, pensacola());
-  Chart& chart = *rig.details.chart();
+  const Chart& chart = *rig.details.chart();
   const auto contents = count(chart, &Chart::contentChanged);
   const auto minutes = count(chart, &Chart::nowChanged);
   const auto* const table = chart.content().zone().transitions().data();

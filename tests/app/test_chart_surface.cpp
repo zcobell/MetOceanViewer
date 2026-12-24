@@ -28,11 +28,13 @@
 #include "chart_test_support.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/view/time_ticks.hpp"
 
@@ -56,7 +58,11 @@ struct Rig {
     panel().setActive(true);
   }
 
-  [[nodiscard]] app::ChartSurface& panel() { return *chart.panel(); }
+  [[nodiscard]] app::ChartSurface& panel() const { return *chart.panel(); }
+  /// What the panel shows: there is something.
+  [[nodiscard]] app::Drawing drawing() const {
+    return mov::test::must(panel().drawing());
+  }
   /// Turns of the event loop until nothing is due: two when a slot on the
   /// first one's frame gives an input.
   void turn() { time.advance(0ms); }
@@ -68,20 +74,20 @@ struct Rig {
     static_cast<void>(panel().take_costs());
   }
 
-  [[nodiscard]] QVariant pane(int row, int role) {
+  [[nodiscard]] QVariant pane(int row, int role) const {
     return panel().panes()->data(panel().panes()->index(row), role);
   }
-  [[nodiscard]] QVariant row(int series, int role) {
+  [[nodiscard]] QVariant row(int series, int role) const {
     return panel().readout()->data(panel().readout()->index(series), role);
   }
-  [[nodiscard]] QStringList values() {
+  [[nodiscard]] QStringList values() const {
     QStringList out;
     for (int i = 0; i < panel().readout()->rowCount({}); ++i) {
       out << row(i, Row::TextRole).toString();
     }
     return out;
   }
-  [[nodiscard]] app::ValueTickListModel& value_ticks(int row) {
+  [[nodiscard]] app::ValueTickListModel& value_ticks(int row) const {
     auto* const model =
         pane(row, Pane::ValueTicksRole).value<app::ValueTickListModel*>();
     REQUIRE(model != nullptr);
@@ -242,6 +248,8 @@ TEST_CASE("a surface hidden as its chart is cleared lets go of its frame",
   SECTION("cleared, then hidden in the same turn") {
     rig.chart.set_content({}, app::Reset{});
     rig.panel().setActive(false);
+    // The old frame still, until the turn.
+    REQUIRE(rig.panel().drawing().has_value());
   }
   SECTION("hidden, then cleared") {
     rig.panel().setActive(false);
@@ -334,6 +342,14 @@ TEST_CASE("a slot never sees half a frame", "[app][chart][chart_surface]") {
       surface.setGeometry(geometry);
     });
   }
+  SECTION("content with a repeated hour") {
+    // Chicago's clocks go back on 1 November, 48 days before.
+    check_turn([&] {
+      rig.chart.set_content(content_from({{.begin = t0 - (49 * 24h)}}),
+                            app::Reset{});
+    });
+    CHECK(surface.tickSamples().times.size() == 2);
+  }
   SECTION("no content") {
     check_turn([&] { rig.chart.set_content({}, app::Reset{}); });
   }
@@ -413,8 +429,8 @@ TEST_CASE("lines, ticks and crosshair of a frame share its window",
   // The line runs on to the sample past the edge.
   CHECK(line.front().back().x() >= window.end_ms);
   CHECK(line.front().back().x() < window.end_ms + 3'600'000.0);
-  const auto half = static_cast<double>(
-      (rig.panel().drawing()->viewport.time_at(0.5) - t0).count());
+  const auto half =
+      static_cast<double>((rig.drawing().viewport.time_at(0.5) - t0).count());
   CHECK(rig.panel().cursor().x ==
         Approx(440.0 * half / (window.end_ms - window.start_ms)));
   // 18 hours over 440 px with 60 px a label: every 3 hours, on local times.
@@ -443,16 +459,16 @@ TEST_CASE("an input from a slot goes into the turn after",
                      turn_between->start(0ms);
                      rig.panel().setGeometry(geometry);
                    });
-  QObject::connect(
-      &rig.panel(), &app::ChartSurface::drawingChanged, &rig.panel(), [&] {
-        deepest = std::max(deepest, ++publishing);
-        heights.push_back(rig.panel().drawing()->panes.at(1).height_px);
-        if (rig.chart.viewport()->at_full_span()) {
-          rig.chart.zoomAt(0.5, 0.5);
-          rig.panel().setHover(0.25);
-        }
-        --publishing;
-      });
+  QObject::connect(&rig.panel(), &app::ChartSurface::drawingChanged,
+                   &rig.panel(), [&] {
+                     deepest = std::max(deepest, ++publishing);
+                     heights.push_back(rig.drawing().panes.at(1).height_px);
+                     if (rig.chart.viewport()->at_full_span()) {
+                       rig.chart.zoomAt(0.5, 0.5);
+                       rig.panel().setHover(0.25);
+                     }
+                     --publishing;
+                   });
   rig.chart.setVisible(gauge::residual, true);
   rig.turn();
   CHECK(deepest == 1);
@@ -489,11 +505,12 @@ TEST_CASE("content replaced from a slot shows whole in the next turn",
   };
   using Model = QAbstractItemModel;
   SECTION("while the old frame stands") {
-    QObject::connect(panel.panes(), &Model::rowsAboutToBeInserted, &panel,
-                     replace);
+    REQUIRE(static_cast<bool>(QObject::connect(
+        panel.panes(), &Model::rowsAboutToBeInserted, &panel, replace)));
   }
   SECTION("while the new one does") {
-    QObject::connect(panel.readout(), &Model::dataChanged, &panel, replace);
+    REQUIRE(static_cast<bool>(QObject::connect(
+        panel.readout(), &Model::dataChanged, &panel, replace)));
   }
   QObject::connect(panel.panes(), &Model::rowsInserted, &panel, look);
   QObject::connect(&panel, &app::ChartSurface::drawingChanged, &panel, look);
@@ -609,8 +626,9 @@ TEST_CASE("the panel shows three panes and names the rest",
           "[app][chart][chart_surface]") {
   using core::Quantity;
   const auto other = [](Quantity q, core::Unit unit) {
-    return SeriesSpec{
-        .role = view::SeriesRole::other, .quantity = q, .unit = unit};
+    return SeriesSpec{.role = view::SeriesRole::other,
+                      .quantity = q,
+                      .unit = std::move(unit)};
   };
   Rig rig;
   rig.chart.expanded()->setActive(true);
@@ -648,7 +666,7 @@ TEST_CASE("each surface has its own layout of the panes",
   CHECK(expanded.panes()->rowCount({}) == 1);
 
   const SignalCount stacked{expanded, &app::ChartSurface::stackedChanged};
-  ModelMirror mirror{*expanded.panes()};
+  const ModelMirror mirror{*expanded.panes()};
   expanded.setStacked(true);
   expanded.setStacked(true);
   rig.turn();
@@ -675,8 +693,8 @@ TEST_CASE("a pan moves the ticks and rewrites none",
   rig.chart.zoomAt(0.5, 0.22);
   rig.turn();
   ModelMirror ticks{*rig.panel().ticks()};
-  ModelMirror values{rig.value_ticks(0)};
-  ModelMirror panes{*rig.panel().panes()};
+  const ModelMirror values{rig.value_ticks(0)};
+  const ModelMirror panes{*rig.panel().panes()};
   int came_or_went = 0;
   for (int i = 0; i < 30; ++i) {
     ticks.forget();
@@ -695,6 +713,64 @@ TEST_CASE("a pan moves the ticks and rewrites none",
   CHECK(panes.inserted + panes.removed == 0);
 }
 
+TEST_CASE("the time labels to measure follow the content, not the window",
+          "[app][chart][chart_surface]") {
+  // Clocks go back at 07:00 UTC on 1 November 2026.
+  const core::Time change{
+      std::chrono::sys_days{std::chrono::year{2026} / 11 / 1} + 7h};
+  Rig rig;
+  CHECK(rig.panel().tickSamples().times ==
+        QStringList{QStringLiteral("00:00")});
+  CHECK(rig.panel().tickSamples().days.size() == 12);
+  const SignalCount changes{rig.panel(),
+                            &app::ChartSurface::tickSamplesChanged};
+  rig.show(content_from(gauge_specs()));
+  CHECK(changes.count == 0);  // no repeated hour here either
+
+  rig.show(content_from({{.begin = change - 36h}}));
+  CHECK(changes.count == 1);
+  const QStringList repeated{QStringLiteral("01:59 CDT"),
+                             QStringLiteral("01:00 CST")};
+  CHECK(rig.panel().tickSamples().times == repeated);
+
+  // A pan across the change keeps them, and so the step.
+  rig.chart.zoomAt(0.0, 0.25);
+  rig.turn();
+  const auto step = rig.drawing().step;
+  REQUIRE(step.has_value());
+  for (int i = 0; i < 12; ++i) {
+    rig.chart.panBy(0.25);
+    rig.turn();
+    CHECK(rig.drawing().step == step);
+  }
+  CHECK(rig.panel().tickSamples().times == repeated);
+  CHECK(changes.count == 1);
+
+  rig.show({});
+  CHECK(changes.count == 2);
+  CHECK(rig.panel().tickSamples().times ==
+        QStringList{QStringLiteral("00:00")});
+}
+
+TEST_CASE("each kind of time label has its own room",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  rig.show(content_from(gauge_specs()));  // three days
+  auto geometry = panel_geometry();
+  geometry.time_labels = {.time_px = 41.0, .day_px = 46.0, .month_px = 100.0};
+  rig.panel().setGeometry(geometry);
+  rig.turn();
+  CHECK(rig.drawing().step == view::TimeStep{view::ClockStep{12h}});
+  geometry.time_labels.time_px = 113.0;  // "01:00 UTC-05:00"
+  rig.panel().setGeometry(geometry);
+  rig.turn();
+  CHECK(rig.drawing().step == view::TimeStep{view::DayStep{1}});
+  geometry.time_labels.month_px = -1.0;  // not measured
+  rig.panel().setGeometry(geometry);
+  rig.turn();
+  CHECK_FALSE(rig.drawing().step.has_value());
+}
+
 TEST_CASE("an empty pane keeps its last range", "[app][chart][chart_surface]") {
   // Observed for an hour, then nothing to the end of the day.
   Rig rig;
@@ -707,7 +783,7 @@ TEST_CASE("an empty pane keeps its last range", "[app][chart][chart_surface]") {
   rig.turn();
   // The zoom pill's room raises the maximum; the range is the last one.
   CHECK(rig.pane(0, Pane::MinValueRole).toDouble() == Approx(4.75));
-  CHECK(rig.panel().drawing()->panes.front().fitted.max() == Approx(10.25));
+  CHECK(rig.drawing().panes.front().fitted.max() == Approx(10.25));
 
   // Not another content's: that starts at [0, 1].
   rig.show(content_from({{.count = 1, .sample = values({missing})}},
@@ -718,7 +794,7 @@ TEST_CASE("an empty pane keeps its last range", "[app][chart][chart_surface]") {
 TEST_CASE("the first pane leaves room for the pill and for Now",
           "[app][chart][chart_surface]") {
   const auto free_px = [](Rig& rig, std::size_t pane) {
-    const app::PaneDrawing& p = rig.panel().drawing()->panes.at(pane);
+    const app::PaneDrawing p = rig.drawing().panes.at(pane);
     return (1.0 - p.range.fraction_of(p.fitted.max())) * p.height_px;
   };
   auto specs = gauge_specs();
@@ -781,7 +857,7 @@ TEST_CASE("the keyboard's crosshair", "[app][chart][chart_surface]") {
   CHECK(time_text() == QStringLiteral("Dec 19, 04:00 CST"));
   CHECK(rig.values() == QStringList{QStringLiteral("Missing")});
   // By a tick of the axis, three hours.
-  REQUIRE(rig.panel().drawing()->step == view::TimeStep{view::ClockStep{3h}});
+  REQUIRE(rig.drawing().step == view::TimeStep{view::ClockStep{3h}});
   rig.panel().stepCursorByTick(1);
   CHECK(time_text() == QStringLiteral("Dec 19, 07:00 CST"));
   rig.panel().stepCursorByTick(-2);
@@ -889,15 +965,14 @@ TEST_CASE("Restore brings the keyboard's crosshair back to a sample",
   rig.panel().stepCursor(1);
   rig.panel().stepCursor(100);  // Dec 19, 22:00 CST
   rig.turn();
-  const auto left = rig.chart.state();
-  REQUIRE(left.has_value());
-  REQUIRE(left->keyed.panel.has_value());
-  CHECK_FALSE(left->keyed.expanded.has_value());
+  const app::ChartState left = mov::test::must(rig.chart.state());
+  REQUIRE(left.keyed.panel.has_value());
+  CHECK_FALSE(left.keyed.expanded.has_value());
   rig.show({});
   REQUIRE_FALSE(rig.panel().cursor().shown);
 
   SECTION("its own content: where it was") {
-    rig.show(content_from({{.count = 241}}), app::Restore{*left});
+    rig.show(content_from({{.count = 241}}), app::Restore{left});
     CHECK(rig.panel().cursor().keyed);
     CHECK(rig.panel().cursor().time_text ==
           QStringLiteral("Dec 19, 22:00 CST"));
@@ -905,14 +980,14 @@ TEST_CASE("Restore brings the keyboard's crosshair back to a sample",
   }
   SECTION("other samples: at the nearest one") {
     rig.show(content_from({{.step = 1h, .count = 5}}, range(t0, t0 + 24h)),
-             app::Restore{*left});
+             app::Restore{left});
     CHECK(rig.panel().cursor().time_text ==
           QStringLiteral("Dec 19, 04:00 CST"));
     CHECK(rig.row(0, Row::StateRole) == Row::Value);
   }
   SECTION("the pointer has come meanwhile: its own") {
     rig.panel().setHover(0.25);
-    rig.show(content_from({{.count = 241}}), app::Restore{*left});
+    rig.show(content_from({{.count = 241}}), app::Restore{left});
     CHECK(rig.panel().cursor().shown);
     CHECK_FALSE(rig.panel().cursor().keyed);
   }
@@ -1037,13 +1112,13 @@ TEST_CASE("now leaving the window gives its room back",
           "[app][chart][chart_surface]") {
   Rig rig{t0 + 71h};
   rig.show(content_from(gauge_specs(), range(t0, t0 + 72h)));
-  const app::PaneDrawing& pane = rig.panel().drawing()->panes.front();
+  const app::PaneDrawing pane = rig.drawing().panes.front();
   CHECK(pane.range != pane.fitted);
   rig.time.advance(61min);
   CHECK_FALSE(rig.panel().now().shown);
   CHECK(rig.panel().take_costs().drawings == 1);
-  CHECK(rig.panel().drawing()->panes.front().range ==
-        rig.panel().drawing()->panes.front().fitted);
+  CHECK(rig.drawing().panes.front().range ==
+        rig.drawing().panes.front().fitted);
 }
 
 TEST_CASE("now entering the window takes its room",
@@ -1052,13 +1127,13 @@ TEST_CASE("now entering the window takes its room",
   Rig rig{t0 - 1h};
   rig.show(content_from(gauge_specs(), range(t0, t0 + 72h)));
   CHECK_FALSE(rig.panel().now().shown);
-  CHECK(rig.panel().drawing()->panes.front().range ==
-        rig.panel().drawing()->panes.front().fitted);
+  CHECK(rig.drawing().panes.front().range ==
+        rig.drawing().panes.front().fitted);
   rig.time.advance(61min);
   CHECK(rig.panel().now().shown);
   CHECK(rig.panel().take_costs().drawings == 1);
-  CHECK(rig.panel().drawing()->panes.front().range !=
-        rig.panel().drawing()->panes.front().fitted);
+  CHECK(rig.drawing().panes.front().range !=
+        rig.drawing().panes.front().fitted);
 }
 
 // ---- The overview ----

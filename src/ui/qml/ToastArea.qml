@@ -8,7 +8,7 @@ import MetOceanViewer.Design
 
 // The toast area (docs/gui-design.md §4.6, §6.6): a NotificationListModel's
 // rows as house Toasts, oldest at the top, each centered. The Shell puts it
-// at the bottom center of the window.
+// at the bottom of the window (MapLayout).
 //
 // - Each row is one Toast, made when its row is inserted and destroyed when
 //   its row is removed; a Repeater never remakes the others. A Toast
@@ -31,6 +31,8 @@ Column {
     property Item focusFallback: null
     // The widest a toast may be.
     property real maximumToastWidth: Number.POSITIVE_INFINITY
+    // The toasts on screen.
+    readonly property int count: toasts.count
 
     spacing: Tokens.space2
 
@@ -41,6 +43,8 @@ Column {
     }
 
     Repeater {
+        id: toasts
+
         model: area.notifications
 
         Toast {

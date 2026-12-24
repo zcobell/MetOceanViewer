@@ -40,6 +40,13 @@ TEST_CASE("a tap selects the station under it", "[app][pointer]") {
   int changes = 0;
   QObject::connect(&rig.selection, &mov::app::Selection::changed,
                    &rig.selection, [&] { ++changes; });
+  // Each tap on a station says so, once it is selected.
+  int taps = 0;
+  QObject::connect(&rig.pointer, &mov::app::MapPointer::stationTapped,
+                   &rig.pointer, [&] {
+                     ++taps;
+                     CHECK(rig.selection.active());
+                   });
 
   // On the buoy's far side, outside the gauge's disc: the buoy.
   rig.pointer.tapAt(beside(buoy, 3));
@@ -54,12 +61,14 @@ TEST_CASE("a tap selects the station under it", "[app][pointer]") {
   rig.pointer.tapAt(beside(pensacola, -7));
   CHECK(rig.selection.current() == ref<Coops>("8729840"));
   CHECK(changes == 2);
+  CHECK(taps == 3);
 
   // Empty map keeps the selection.
   rig.pointer.tapAt(beside(pensacola, -12));
   rig.pointer.tapAt({1, 1});
   CHECK(rig.selection.current() == ref<Coops>("8729840"));
   CHECK(changes == 2);
+  CHECK(taps == 3);
 }
 
 TEST_CASE("a tap picks only among the shown types", "[app][pointer]") {

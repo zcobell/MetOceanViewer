@@ -4,8 +4,14 @@
 #include "mov/view/view_scale.hpp"
 
 #include <cmath>
+#include <expected>
 
 namespace mov::view {
+
+std::expected<ViewScale, ViewScaleError> ViewScale::zoomed_in(
+    double levels) const noexcept {
+  return make(value_ * std::exp2(-levels));
+}
 
 StyleZoom ViewScale::zoom() const noexcept {
   // A sum of logarithms, not the log of a product, which can overflow:

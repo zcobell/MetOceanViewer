@@ -135,10 +135,11 @@ void UsgsKeySetting::load() {
       // The keychain cancelled the read; a read this setting superseded
       // (begin) or a setting being destroyed (the guard) is dropped.
       .onCanceled(this, [self = QPointer{this}, operation] {
-        if (self and operation == self->operation_) {
-          self->settle(State::Failed,
-                       QStringLiteral("The key could not be read: the "
-                                      "keychain cancelled the read."));
+        if (auto* const setting = self.data();
+            setting != nullptr and operation == setting->operation_) {
+          setting->settle(State::Failed,
+                          QStringLiteral("The key could not be read: the "
+                                         "keychain cancelled the read."));
         }
       });
 }
@@ -181,10 +182,12 @@ bool UsgsKeySetting::save(const QString& text) {
               settle(State::Stored, kept_in(written->storage));
             })
       .onCanceled(this, [self = QPointer{this}, operation] {
-        if (self and operation == self->operation_) {
-          self->settle(self->state_,
-                       QStringLiteral("The key was not saved: the keychain "
-                                      "cancelled the operation; try again."));
+        if (auto* const setting = self.data();
+            setting != nullptr and operation == setting->operation_) {
+          setting->settle(
+              setting->state_,
+              QStringLiteral("The key was not saved: the keychain "
+                             "cancelled the operation; try again."));
         }
       });
   return true;
@@ -224,11 +227,13 @@ void UsgsKeySetting::remove() {
               settle(State::Absent, QStringLiteral("No key is stored."));
             })
       .onCanceled(this, [self = QPointer{this}, operation] {
-        if (self and operation == self->operation_) {
-          self->network_->set_usgs_key(std::nullopt);
-          self->settle(State::Unknown,
-                       QStringLiteral("The key was not removed: the keychain "
-                                      "cancelled the operation; try again."));
+        if (auto* const setting = self.data();
+            setting != nullptr and operation == setting->operation_) {
+          setting->network_->set_usgs_key(std::nullopt);
+          setting->settle(
+              State::Unknown,
+              QStringLiteral("The key was not removed: the keychain "
+                             "cancelled the operation; try again."));
         }
       });
 }

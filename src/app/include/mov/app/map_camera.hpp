@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QObject>
+#include <QRectF>
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -31,6 +32,9 @@ class SettingsStore;
 /// is stored in the settings each time the view settles, and once more by
 /// the destructor (a move just before quit). Reset returns to
 /// `homeCenter` and `homeZoomLevel` (view::home_camera).
+///
+/// It says where a move that shows a station takes the map, clear of the
+/// cards over it (centerFor, nearestCenterFor; docs/chart-design.md §7.1).
 ///
 /// Registered for QML by ui as the uncreatable type `MapCamera`. GUI
 /// thread. Not final: QML's registration derives from it.
@@ -76,6 +80,21 @@ class MapCamera : public QObject {
   /// where the last one was.
   Q_INVOKABLE mov::app::GeoPoint openingCenter() const noexcept;
   Q_INVOKABLE double openingZoomLevel() const noexcept;
+
+  /// The center of a flight to `station` that zooms the map in by
+  /// `levelsIn` (out when negative) and shows the station in the middle
+  /// of `freeMap`, the part of the map no card covers, in its pixels
+  /// (view::center_for). `station` itself, the middle of the map, before
+  /// the first view, for no position and for a zoom no map has.
+  Q_INVOKABLE mov::app::GeoPoint centerFor(const mov::app::GeoPoint& station,
+                                           const QRectF& freeMap,
+                                           double levelsIn) const;
+  /// The center the least pan that brings `station` into `freeMap` gives
+  /// the map (view::nearest_center_for): the present one when the station
+  /// is there already or nothing is free. The opening one before the first
+  /// view and for no position.
+  Q_INVOKABLE mov::app::GeoPoint nearestCenterFor(
+      const mov::app::GeoPoint& station, const QRectF& freeMap) const;
 
   [[nodiscard]] GeoPoint startCenter() const noexcept;
   [[nodiscard]] double startZoomLevel() const noexcept {

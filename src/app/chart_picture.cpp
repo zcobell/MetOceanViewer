@@ -9,6 +9,7 @@
 #include <QRectF>
 #include <QSizeF>
 #include <QString>
+#include <QStringList>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -20,8 +21,10 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_panes.hpp"
+#include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/time_ticks.hpp"
 
 namespace mov::app {
 namespace {
@@ -176,14 +179,23 @@ class Layout {
                          .locale = in_.locale});
   }
 
-  /// The room of the widest time label there can be.
-  [[nodiscard]] double tick_label_width() const {
-    double widest = 0.0;
-    for (const QString& text : chart_words::widest_ticks(
-             in_.locale, in_.viewport.window(), in_.content.zone())) {
-      widest = std::max(widest, size_of(text, PictureFont::strong).width());
+  [[nodiscard]] double widest(const QStringList& texts,
+                              PictureFont font) const {
+    double width = 0.0;
+    for (const QString& text : texts) {
+      width = std::max(width, size_of(text, font).width());
     }
-    return widest;
+    return width;
+  }
+
+  /// The room of the widest time label of each kind, as a surface has it: over
+  /// the whole span, so the image has the steps of the chart it is of.
+  [[nodiscard]] view::TimeLabelSpacing time_labels() const {
+    const TimeLabelSamples samples = chart_words::widest_ticks(
+        in_.locale, in_.content.span(), in_.content.zone());
+    return {.time_px = widest(samples.times, PictureFont::label),
+            .day_px = widest(samples.days, PictureFont::strong),
+            .month_px = widest(samples.months, PictureFont::strong)};
   }
 
   void panes() {
@@ -197,7 +209,7 @@ class Layout {
     DrawingSize size{.width_px = 0.0,
                      .device_pixel_ratio = 1.0,
                      .pane_heights_px = plot_heights(count),
-                     .min_tick_spacing_px = 0.0,
+                     .time_labels = {},
                      .min_value_spacing_px = 2.0 * label_height,
                      .free_top_px = now_room};
     if (count == 0 or size.pane_heights_px.back() < px(least_plot)) {
@@ -206,7 +218,9 @@ class Layout {
     // The value ticks do not depend on the width, and the width depends on
     // their labels: one drawing to measure them, and then the one to show.
     const Drawing measured = draw(size);
-    const double tick_label = tick_label_width();
+    const view::TimeLabelSpacing labels = time_labels();
+    const double tick_label =
+        std::max({labels.time_px, labels.day_px, labels.month_px});
     const double from = left_ + gutter_width(measured, tick_label);
     const double width =
         in_.size.width() - from - std::max(px(page_margin), tick_label / 2.0);
@@ -214,7 +228,9 @@ class Layout {
       return;
     }
     size.width_px = width;
-    size.min_tick_spacing_px = tick_label + px(label_gap);
+    size.time_labels = {.time_px = labels.time_px + px(label_gap),
+                        .day_px = labels.day_px + px(label_gap),
+                        .month_px = labels.month_px + px(label_gap)};
     const Drawing drawing = draw(size);
     for (const PaneDrawing& pane : drawing.panes) {
       place(drawing, pane, from);
