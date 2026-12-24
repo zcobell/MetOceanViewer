@@ -179,6 +179,10 @@ EditEffect choose_datum(RequestState& request, std::size_t row);
 [[nodiscard]] DayLimits day_limits(const StationChoice& station,
                                    std::chrono::sys_days today);
 
+/// When the observations of the chosen product are published: at once, but
+/// for the CO-OPS rows that say otherwise.
+[[nodiscard]] Published published(const StationChoice& station);
+
 /// Whether the menu waits for the USGS site's series (no adopt_series
 /// yet).
 [[nodiscard]] bool series_pending(const StationChoice& station);

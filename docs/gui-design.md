@@ -1092,6 +1092,11 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
     predictions to its end; one wholly after now the predictions alone. CO-OPS answers the
     observed half with "no data" (HTTP 200), which the pair takes as an absent half. "Peak
     predicted" is over the whole range, the residual only where both halves have a value.
+  - **Hourly water levels** are published only once verified (provider-apis §2.2). The two
+    product rows with hourly observations say so (`view::Published::once_verified` in
+    `coops_product_menu`). With no data, "Observed only, hourly" shows that sentence as its
+    empty state, and "Water level, hourly" shows its predictions with it below
+    (`Details.observedNote`).
   - **"Fetch range" always asks** (`Query::fetchAsked`): on the range set already,
     `SelectionFetch` fetches again unless its data are here or on their way, so it is a way
     out of a failure or a cancel. A range that ended after the time it was fetched is

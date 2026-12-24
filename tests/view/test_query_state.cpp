@@ -522,6 +522,24 @@ TEST_CASE("a Custom range stays within the days a station has",
         std::unexpected{view::CustomRangeError::after_today});
 }
 
+TEST_CASE("hourly observations are published once verified", "[view][query]") {
+  const io::CoopsCatalog catalog = coops_catalog();
+  view::RequestState state{
+      .station = view::start_choice(ref<Coops>("8729840"), &catalog)};
+  const auto with = [&](std::string_view label) {
+    static_cast<void>(view::choose_product(
+        state, row_of(view::product_menu(state.station), label)));
+    return view::published(state.station);
+  };
+  CHECK(with("Water level, hourly") == view::Published::once_verified);
+  CHECK(with("Observed only, hourly") == view::Published::once_verified);
+  CHECK(with("Water level") == view::Published::at_once);
+  CHECK(with("Observed only, 6 min") == view::Published::at_once);
+  CHECK(with("Predicted only, hourly") == view::Published::at_once);
+  CHECK(view::published(view::start_choice(ref<Ndbc>("42040"), nullptr)) ==
+        view::Published::at_once);
+}
+
 TEST_CASE("a Custom range of predictions ends within two years",
           "[view][query][history]") {
   constexpr std::chrono::sys_days today{std::chrono::year{2026} / 12 / 18};

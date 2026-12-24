@@ -265,6 +265,11 @@ DayLimits day_limits(const StationChoice& station,
           .horizon = predicted ? Horizon::predictions : Horizon::today};
 }
 
+Published published(const StationChoice& station) {
+  const auto* coops = std::get_if<CoopsChoice>(&station);
+  return coops != nullptr ? coops->product().published : Published::at_once;
+}
+
 bool series_pending(const StationChoice& station) {
   const auto* usgs = std::get_if<UsgsChoice>(&station);
   return usgs != nullptr and not usgs->series;
