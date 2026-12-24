@@ -249,7 +249,7 @@ TEST_CASE("The controls hide: the focus goes to the map, the menu closes",
     CHECK(item_named(harness, "map")->hasActiveFocus());
   }
   SECTION("with the basemap menu open") {
-    QObject& menu = open_picker(rig);
+    const QObject& menu = open_picker(rig);
     REQUIRE(root.setProperty("controlsFit", false));
     CHECK(wait_until_closed(menu));
     CHECK(item_named(harness, "map")->hasActiveFocus());
