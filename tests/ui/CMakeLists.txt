@@ -105,7 +105,7 @@ endif()
 # QML, the design system (tokens and their contrast, the text controls, the
 # house controls of docs/gui-design.md §6.4, one file each), the About
 # dialog and Qt Graphs on the software renderer (test_graphs_software.cpp,
-# docs/chart-design.md C1). On Qt Quick's software renderer
+# docs/chart-design.md C1), and the chart's line layer on it. On Qt Quick's software renderer
 # (quick_main.cpp), so no GL; no map is loaded. The harness's key path is
 # Qt's platform input API (Qt6::GuiPrivate).
 mov_add_test(
@@ -159,8 +159,11 @@ mov_add_test(
         test_map_pointer_area.cpp
         test_map_controls.cpp
         test_graphs_software.cpp
+        test_line_geometry.cpp
+        test_line_layer.cpp
     LIBRARIES
         mov::ui
+        mov_ui_chart
         mov_ui_map
         mov_ui_test_qml
         mov_ui_test_qmlplugin
@@ -191,8 +194,10 @@ endif()
 
 # Label gui: rendering, the screenshot for humans, and the Qt Graphs facts
 # the chart rests on (test_graphs_facts.cpp, in the QML harness, with the
-# test QML module's probes). bench_catalog_refresh.cpp,
-# bench_map_layers.cpp and test_graphs_facts.cpp's "[benchmark]" cases are
+# test QML module's probes), and the pixels of the chart's lines
+# (test_line_layer_pixels.cpp). bench_catalog_refresh.cpp,
+# bench_map_layers.cpp, bench_line_layer.cpp and test_graphs_facts.cpp's
+# "[benchmark]" cases are
 # hidden benchmarks ("[.][benchmark]"), run by name.
 mov_add_test(
     mov_ui_tests
@@ -203,14 +208,18 @@ mov_add_test(
         test_map_layers.cpp
         test_map_keys.cpp
         test_graphs_facts.cpp
+        test_line_layer_pixels.cpp
+        bench_line_layer.cpp
         bench_catalog_refresh.cpp
         bench_map_layers.cpp
         ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
     LIBRARIES
         mov::ui
+        mov_ui_chart
         mov_ui_map
         mov_ui_test_qml
         mov_ui_test_qmlplugin
+        mov::test_manual_time
         mov::test_providers
         Qt6::Quick
         Qt6::Location
@@ -227,8 +236,8 @@ if(MOV_ENABLE_COVERAGE)
     set(ui_tests_timeout 1200)
 endif()
 set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT ${ui_tests_timeout})
-# The Qt Graphs facts at a device pixel ratio of 2 (a Retina display; the
-# pixel reads are in logical px).
+# The Qt Graphs facts and the chart's lines ("[graphs]") at a device pixel
+# ratio of 2 (a Retina display; the pixel reads are in logical px).
 add_test(NAME mov_ui_tests_graphs_dpr2 COMMAND mov_ui_tests "[graphs]")
 set_tests_properties(
     mov_ui_tests_graphs_dpr2

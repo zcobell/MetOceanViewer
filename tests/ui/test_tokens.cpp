@@ -31,6 +31,7 @@
 #include "mov/test/message_capture.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/fonts.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/network_rows.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
@@ -330,6 +331,31 @@ TEST_CASE("The project palette has a color for each palette slot",
     CHECK(std::ranges::all_of(palette,
                               [](const QColor& c) { return c.isValid(); }));
   }
+}
+
+TEST_CASE("The compare slots are the project palette's first colors",
+          "[ui][tokens]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QList<QColor> colors = tokens.colors("compareSlots");
+    CHECK(colors ==
+          tokens.colors("projectPalette").first(mov::view::CompareSlot::count));
+  }
+}
+
+TEST_CASE("The chart's lines are wider in high contrast", "[ui][tokens]") {
+  Tokens tokens;
+  CHECK(tokens.value("chartLineWidth").toDouble() == 2.0);
+  CHECK(tokens.value("chartSecondaryLineWidth").toDouble() == 1.5);
+  CHECK(tokens.value("chartPointSize").toInt() == 4);
+  tokens.set("highContrast", true);
+  CHECK(tokens.value("chartLineWidth").toDouble() == 3.0);
+  CHECK(tokens.value("chartSecondaryLineWidth").toDouble() == 2.5);
+  CHECK(tokens.value("chartPointSize").toInt() == 5);
+  CHECK(tokens.value("predictedDash").value<QList<double>>() ==
+        QList<double>{4.0, 3.0});
 }
 
 TEST_CASE("The series colors: one for each view::SeriesColor", "[ui][tokens]") {

@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Zach Cobell
 
 // Qt Graphs facts Phase 5's chart rests on (C1 of docs/chart-design.md,
-// its questions P1-P10; the answers and measurements are its §2.4),
-// checked against Qt 6.11.3 as it behaves, so that a Qt update that changes
-// one fails here first. Label gui: they render (on Linux under xvfb-run
-// with Mesa), and mov_ui_tests_graphs_dpr2 runs them again at a device
+// its questions P1-P10, and P11 and P12 of C16; the answers and measurements
+// are its §2.4), checked against Qt 6.11.3 as it behaves, so that a Qt update
+// that changes one fails here first. Label gui: they render (on Linux under
+// xvfb-run with Mesa), and mov_ui_tests_graphs_dpr2 runs them again at a device
 // pixel ratio of 2: every pixel read is in logical px. The software
 // renderer's facts (P8): test_graphs_software.cpp. The P1 measurements are
 // the hidden "[benchmark]" cases at the end, which only print.
@@ -23,6 +23,7 @@
 #include <QQuickItem>
 #include <QQuickItemGrabResult>
 #include <QRectF>
+#include <QSet>
 #include <QSharedPointer>
 #include <QSize>
 #include <QString>
@@ -39,6 +40,7 @@
 #include <fstream>
 #include <iostream>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #if defined(__linux__)
@@ -46,6 +48,7 @@
 #endif
 
 #include "graphs_probe.hpp"
+#include "mov/test/plain_text.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 
@@ -53,11 +56,6 @@ using namespace std::chrono_literals;
 namespace g = mov::test::graphs;
 
 namespace {
-
-// What the plain-text check reports for each text item Qt Graphs' axis
-// renderer makes on its own: an empty QQuickText in AutoText.
-const QString graphs_own_text =
-    QStringLiteral(R"(QQuickText "" AutoText in AxisRenderer)");
 
 /// A line made from the probe's Component in JavaScript
 /// (Component.createObject(parent)).
@@ -93,11 +91,11 @@ TEST_CASE("Qt Graphs makes text items of its own with every axis label off",
           "[graphs]") {
   // P7. Labels off (the plan: our NumberLabel overlay draws them) or the
   // value axis hidden, the axis renderer still makes QQuickText items in
-  // AutoText (two shown, empty: the axis titles; a pool of hidden ones):
-  // the plain-text check must skip them by type.
+  // AutoText (two shown, empty: the axis titles; a pool of hidden ones). The
+  // plain-text check, which each harness here ends with, skips them by their
+  // parent's type while they are empty (mov/test/plain_text.hpp).
   for (const bool axis_visible : {true, false}) {
     mov::test::QuickHarness harness;
-    harness.expect_non_plain_text();
     static_cast<void>(mov::test::require_loaded(harness.load(
         QStringLiteral("MetOceanViewerTests"), QStringLiteral("GraphsProbe"),
         {{QStringLiteral("labelsShown"), false},
@@ -107,11 +105,20 @@ TEST_CASE("Qt Graphs makes text items of its own with every axis label off",
     g::FrameCounter frames{harness.window()};
     REQUIRE(frames.drive(3));
     INFO("value axis visible: " << axis_visible);
-    const QStringList found = harness.non_plain_text();
-    REQUIRE_FALSE(found.isEmpty());
-    for (const QString& item : found) {
-      CHECK(item.toStdString() == graphs_own_text.toStdString());
+    QSet<QQuickItem*> seen;
+    QList<QQuickItem*> items;
+    mov::test::detail::collect_items(*harness.window().contentItem(), seen,
+                                     items);
+    int texts = 0;
+    for (const QQuickItem* const item : std::as_const(items)) {
+      if (mov::test::is_text_item(*item)) {
+        ++texts;
+        CHECK(item->property("text").toString().isEmpty());
+        CHECK(item->property("textFormat").toInt() == Qt::AutoText);
+      }
     }
+    CHECK(texts > 0);
+    CHECK(harness.non_plain_text().isEmpty());
   }
 }
 
@@ -120,7 +127,6 @@ TEST_CASE("Qt Graphs' value labels through a NumberLabel delegate",
   // The alternative to our overlay: the labels themselves are NumberLabels
   // in plain text, but the axis renderer's own empty items remain.
   mov::test::QuickHarness harness;
-  harness.expect_non_plain_text();
   const QQuickItem& graphs = g::load_probe(harness, g::Labels::number_label);
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.drive(3));
@@ -136,9 +142,6 @@ TEST_CASE("Qt Graphs' value labels through a NumberLabel delegate",
   shown_labels.sort();
   expected.sort();
   CHECK(shown_labels == expected);
-  for (const QString& item : harness.non_plain_text()) {
-    CHECK(item.toStdString() == graphs_own_text.toStdString());
-  }
 }
 
 TEST_CASE("Stacked GraphsViews share their plot area's edges", "[graphs]") {
@@ -155,7 +158,7 @@ TEST_CASE("Stacked GraphsViews share their plot area's edges", "[graphs]") {
   for (const bool axis_visible : {true, false}) {
     for (const bool labels_shown : {false, true}) {
       mov::test::QuickHarness harness;
-      harness.expect_non_plain_text();
+      harness.expect_non_plain_text();  // the labels, when shown
       // A pointer, not a reference: GCC 14's -Wdangling-reference.
       const QObject* const probe = &mov::test::require_loaded(
           harness.load(QStringLiteral("MetOceanViewerTests"),
@@ -187,7 +190,6 @@ TEST_CASE("dataPointCoordinatesAt maps plot-area pixels as the chart will",
   // from the window and the plot area agrees with it at the corners and
   // the centre within 0.5 px.
   mov::test::QuickHarness harness;
-  harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.drive(2));
@@ -227,7 +229,6 @@ TEST_CASE("Who owns a line added to a GraphsView", "[graphs]") {
   // lines to the view, as the feeder will, is safe: ~QGraphsView removes
   // each series before its own members go.
   mov::test::QuickHarness harness;
-  harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.drive(2));
@@ -289,7 +290,6 @@ TEST_CASE("A grab right after replace() shows the refill", "[graphs]") {
   // false), not observed. grabToImage (item 3, a note only: PNG export
   // paints its own image) at twice the size renders the new points too.
   mov::test::QuickHarness harness;
-  harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.drive(2));
@@ -329,11 +329,76 @@ TEST_CASE("A grab right after replace() shows the refill", "[graphs]") {
   CHECK_FALSE(g::shows(grabbed, high, color, scale));
 }
 
+TEST_CASE("An emptied line leaves a ghost", "[graphs]") {
+  // P11 (found in C16; a Qt Graphs defect). Each polish hands out the shape
+  // paths by counting the lines that have points, and empties the path a
+  // pointless line had last. So when a line before the last is emptied, those
+  // after it move up a path, and the last path keeps what it drew. The feeder
+  // keeps its empty lines behind the filled ones, where they empty their own
+  // path. It also gives each line a zValue of its own: the view sorts its
+  // lines by it on every polish, with std::sort, which does not keep the
+  // order of equal ones.
+  mov::test::QuickHarness harness;
+  QQuickItem& graphs = g::load_probe(harness);
+  g::FrameCounter frames{harness.window()};
+  REQUIRE(frames.drive(2));
+  QXYSeries& first = g::add_line(graphs, harness.root());
+  QXYSeries& last = g::add_line(graphs, harness.root());
+  first.replace(g::flat_line(2.0));
+  last.replace(g::flat_line(8.0));
+  REQUIRE(frames.drive(2));
+  const auto color = harness.root().property("lineColor").value<QColor>();
+  const auto drawn_at = [&](double value) {
+    return g::shows(harness.window().grabWindow(),
+                    g::to_pixel(graphs, 500.0, value), color);
+  };
+
+  SECTION("before a filled one") {
+    first.clear();
+    last.replace(g::flat_line(5.0));
+    REQUIRE(frames.drive(2));
+    CHECK(drawn_at(5.0));
+    CHECK_FALSE(drawn_at(2.0));
+    CHECK(drawn_at(8.0));  // where the last line was
+  }
+  SECTION("not behind the filled ones") {
+    last.clear();
+    first.replace(g::flat_line(5.0));
+    REQUIRE(frames.drive(2));
+    CHECK(drawn_at(5.0));
+    CHECK_FALSE(drawn_at(2.0));
+    CHECK_FALSE(drawn_at(8.0));
+  }
+}
+
+TEST_CASE("A line's new color waits for another change", "[graphs]") {
+  // P12 (found in C16; a Qt Graphs defect). setColor() is the one setter of a
+  // line that does not emit QAbstractSeries::update, which the view redraws
+  // on. The feeder emits it itself, or a new theme would leave the old colors.
+  mov::test::QuickHarness harness;
+  QQuickItem& graphs = g::load_probe(harness);
+  g::FrameCounter frames{harness.window()};
+  REQUIRE(frames.drive(2));
+  QXYSeries& line = g::add_line(graphs, harness.root());
+  line.replace(g::flat_line(5.0));
+  REQUIRE(frames.drive(2));
+  const auto drawn_in = [&](const QColor& color) {
+    return g::shows(harness.window().grabWindow(),
+                    g::to_pixel(graphs, 500.0, 5.0), color);
+  };
+  const QColor before = line.color();
+  const QColor after{Qt::magenta};
+  REQUIRE(drawn_in(before));
+  line.setColor(after);
+  CHECK(drawn_in(before));
+  Q_EMIT line.update();
+  CHECK(drawn_in(after));
+}
+
 TEST_CASE("A ScatterSeries makes one item per point", "[graphs]") {
   // P6. Without a pointDelegate, each marker is still a QQuickItem: markers
   // cannot be a ScatterSeries over many points.
   mov::test::QuickHarness harness;
-  harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.drive(2));
@@ -365,7 +430,6 @@ TEST_CASE("A dashed line 1.5 px wide renders as set", "[graphs]") {
   // with square caps (each dash longer by a width, its gap shorter) the
   // dashes are 7.5 px. Measured in logical px, so at any device pixel ratio.
   mov::test::QuickHarness harness;
-  harness.expect_non_plain_text();
   QQuickItem& graphs = g::load_probe(harness);
   g::FrameCounter frames{harness.window()};
   REQUIRE(frames.drive(2));
@@ -527,7 +591,6 @@ TEST_CASE("Cost of the number of LineSeries in one GraphsView",
   constexpr qsizetype total_points = 8000;
   for (const qsizetype count : {1, 8, 32, 128, 256, 512}) {
     mov::test::QuickHarness harness;
-    harness.expect_non_plain_text();
     QQuickItem& graphs = g::load_probe(harness);
     g::FrameCounter frames{harness.window()};
     REQUIRE(frames.drive(2));
@@ -548,7 +611,6 @@ TEST_CASE("Cost of idle LineSeries beside active ones",
   // points, against the 5 alone. Measures only.
   for (const int idle : {0, 2000}) {
     mov::test::QuickHarness harness;
-    harness.expect_non_plain_text();
     QQuickItem& graphs = g::load_probe(harness);
     g::FrameCounter frames{harness.window()};
     REQUIRE(frames.drive(2));

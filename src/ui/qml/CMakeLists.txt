@@ -68,10 +68,16 @@ qt_add_qml_module(
         ToastArea.qml
         TopRow.qml
         UnitsButton.qml
+        chart/LineLayer.qml
     RESOURCES images/app-icon.svg images/mapbox-logo.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
-    # The QML names of the map glue's types (mov_ui_map), likewise.
-    SOURCES ../qml_types/app_types.hpp ../qml_types/chart_types.hpp ../qml_types/map_types.hpp
+    # The QML names of the map glue's types (mov_ui_map) and of the line
+    # renderer's (mov_ui_chart), likewise.
+    SOURCES
+        ../qml_types/app_types.hpp
+        ../qml_types/chart_types.hpp
+        ../qml_types/line_types.hpp
+        ../qml_types/map_types.hpp
 )
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")
@@ -85,6 +91,7 @@ target_link_libraries(
     mov_ui_qml
     PRIVATE
         mov::app
+        mov_ui_chart
         mov_ui_map
         mov_ui_design
         Qt6::QmlModels
