@@ -37,6 +37,7 @@
 #include <optional>
 #include <string>
 
+#include "map_beside_details.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/app_services.hpp"
 #include "mov/app/app_state.hpp"
@@ -345,8 +346,7 @@ TEST_CASE("The map's controls stand beside a tall Details card",
   const mov::app::MapScale& scale = *rig.state().mapScale();
   REQUIRE(mov::test::drive_until([&scale] { return scale.shown(); }, 5s));
   const auto rect_of = [&rig](const char* name) {
-    const QQuickItem& item = rig.item(name);
-    return item.mapRectToScene(QRectF{0, 0, item.width(), item.height()});
+    return mov::test::scene_rect(rig.item(name));
   };
   const QRectF corner = rect_of("mapControls");
   CHECK(corner.right() == rig.window().width() - 16);
@@ -359,9 +359,8 @@ TEST_CASE("The map's controls stand beside a tall Details card",
   REQUIRE(battery.has_value());
   rig.state().selection()->select(
       mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
-  // The two-pane chart's height.
-  constexpr double two_panes = 657;
-  REQUIRE(rig.item("detailsFrame").setProperty("implicitHeight", two_panes));
+  REQUIRE(rig.item("detailsFrame")
+              .setProperty("implicitHeight", mov::test::two_pane_card));
   const auto beside_the_card = [&] {
     const QRectF card = rect_of("detailsFrame");
     const QRectF controls = rect_of("mapControls");
@@ -375,7 +374,7 @@ TEST_CASE("The map's controls stand beside a tall Details card",
     CHECK(rig.item("scaleBar").isVisible());
   };
   beside_the_card();
-  CHECK(rect_of("detailsFrame").height() == two_panes);
+  CHECK(rect_of("detailsFrame").height() == mov::test::two_pane_card);
   // The focus stays on the button that moved, and works.
   CHECK(zoom_in.hasActiveFocus());
   rig.press(Qt::Key_Space);
@@ -562,15 +561,6 @@ TEST_CASE("The map opens where it last settled", "[map-keys]") {
   CHECK(next.state().mapCamera()->startZoomLevel() == 9.0);
 }
 
-namespace {
-
-/// `item`'s rectangle in the window.
-[[nodiscard]] QRectF scene_rect(const QQuickItem& item) {
-  return item.mapRectToScene(QRectF{0, 0, item.width(), item.height()});
-}
-
-}  // namespace
-
 // The owner's macOS report: a drag on the Settings dialog panned the map
 // under it. Every surface laid over the map takes the press, the drag and
 // the wheel in its empty parts; a drag or a wheel there leaves the camera.
@@ -600,7 +590,7 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     const QQuickItem& drawer = rig.item("drawer");
     REQUIRE(mov::test::drive_until(
         [&] { return rig.item("sidePanel").isVisible(); }, 5s));
-    unmoved(scene_rect(drawer));
+    unmoved(mov::test::scene_rect(drawer));
   }
   SECTION("Details") {
     const auto battery =
@@ -612,7 +602,7 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     REQUIRE(mov::test::drive_until([&] { return frame.isVisible(); }, 5s));
     // Let the selection's flight end before measuring.
     static_cast<void>(mov::test::drive_until([] { return false; }, 1500ms));
-    unmoved(scene_rect(frame));
+    unmoved(mov::test::scene_rect(frame));
   }
   SECTION("the Range popover") {
     const auto battery =
@@ -634,7 +624,7 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
     const auto* const content = qobject_cast<QQuickItem*>(
         popover->property("contentItem").value<QObject*>());
     REQUIRE(content != nullptr);
-    unmoved(scene_rect(*content->parentItem()));
+    unmoved(mov::test::scene_rect(*content->parentItem()));
   }
   SECTION("the search panel") {
     const QQuickItem& field = rig.item("searchField");
@@ -642,7 +632,7 @@ TEST_CASE("A drag or a wheel on an overlay leaves the map's camera",
         field.mapToScene(QPointF{field.width() / 2, field.height() / 2}));
     const QQuickItem& panel = rig.item("searchPanel");
     REQUIRE(mov::test::drive_until([&] { return panel.isVisible(); }, 5s));
-    unmoved(scene_rect(panel));
+    unmoved(mov::test::scene_rect(panel));
   }
   SECTION("the Settings dialog") {
     auto* const dialog =

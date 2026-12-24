@@ -26,8 +26,8 @@ Item {
     required property AppState appState
     // The window's scale bar, whose room the map measures (§5.6).
     required property ScaleBar scaleBar
-    // The part of the map the shell's cards leave free (docs/chart-design.md
-    // §7.1), where a station is shown.
+    // What the shell's cards cover of the map and leave free
+    // (docs/chart-design.md §7.1), where a station is shown.
     required property MapLayout mapLayout
     // The map's plugin, read once, when the map is made.
     required property Plugin plugin
@@ -245,39 +245,49 @@ Item {
 
     // A station picked on the map stays where it is (§5.5), unless the
     // Details card it opens or the controls beside that cover it: then the
-    // map pans by the least that shows it (decision N6 of
+    // map pans once, by the least that shows it (decision N6 of
     // docs/chart-design.md §11.3). The card may cover it later, when it
-    // grows with the station's data: `tappedAt` is the station until the map
-    // moves or another is selected.
-    property var tappedAt: null
+    // grows with the station's data.
+    //
+    // Whether the selected station was tapped and stands where it was: until
+    // the map moves, by the user or by that pan, or another is selected.
+    property bool tapStands: false
+    // The card changed, or its station: to be judged in the next frame, when
+    // the card has its new content's height (a Layout's follows the content
+    // only then) and the map its new size.
+    property bool judgeTap: false
 
     function uncoverTapped() {
-        const at = mapView.tappedAt;
-        if (at === null)
+        const selected = mapView.appState.mapMarks.selected;
+        if (!mapView.tapStands || !selected.shown)
             return;
-        const place = mapView.map.fromCoordinate(QtPositioning.coordinate(at.lat, at.lon), false);
-        if (mapView.mapLayout.covers(place))
-            mapView.flyTo(mapView.appState.mapCamera.nearestCenterFor(at, mapView.mapLayout.markRoom), mapView.map.zoomLevel);
+        const place = mapView.map.fromCoordinate(QtPositioning.coordinate(selected.at.lat, selected.at.lon), false);
+        if (!mapView.mapLayout.covers(place))
+            return;
+        mapView.tapStands = false;
+        mapView.flyTo(mapView.appState.mapCamera.nearestCenterFor(selected.at, mapView.mapLayout.markRoom), mapView.map.zoomLevel);
     }
 
     Connections {
         target: mapView.appState.mapPointer
 
+        // The user has the map: a flight or a glide under way stops.
         function onStationTapped() {
-            const at = mapView.appState.mapMarks.selected.at;
-            mapView.tappedAt = {
-                lat: at.lat,
-                lon: at.lon
-            };
-            mapView.uncoverTapped();
+            zoomer.stop();
+            flight.stop();
+            mapView.tapStands = true;
+            mapView.judgeTap = true;
+            // A tap on the station selected already may change nothing else.
+            mapView.Window.window.requestUpdate();
         }
     }
 
+    // Before stationTapped, for a tap (MapPointer).
     Connections {
         target: mapView.appState.selection
 
         function onChanged() {
-            mapView.tappedAt = null;
+            mapView.tapStands = false;
         }
     }
 
@@ -285,6 +295,17 @@ Item {
         target: mapView.mapLayout
 
         function onDetailsHeightChanged() {
+            mapView.judgeTap = mapView.tapStands;
+        }
+    }
+
+    // After the frame's layouts, before it is drawn.
+    Connections {
+        target: mapView.Window.window
+        enabled: mapView.judgeTap
+
+        function onAfterAnimating() {
+            mapView.judgeTap = false;
             mapView.uncoverTapped();
         }
     }
@@ -423,12 +444,13 @@ Item {
             if (mapView.map.mapReady)
                 mapView.reportView();
         }
+        // The map moved: the tapped station is no longer where it was.
         function onCenterChanged() {
-            mapView.tappedAt = null;
+            mapView.tapStands = false;
             mapView.reportView();
         }
         function onZoomLevelChanged() {
-            mapView.tappedAt = null;
+            mapView.tapStands = false;
             mapView.reportView();
         }
         function onWidthChanged() {

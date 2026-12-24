@@ -83,15 +83,16 @@ std::optional<core::MercatorPoint> mercator_at(const CameraView& view,
 core::Location center_for(core::Location station,
                           const std::optional<ScreenRect>& free,
                           const CameraView& camera, ViewScale scale) noexcept {
-  const double now = camera.scale.world_widths_per_pixel();
-  const ScreenPoint map_middle{.x = camera.view.width / now / 2.0,
-                               .y = camera.view.height / now / 2.0};
+  const double per_pixel_now = camera.scale.world_widths_per_pixel();
+  const double map_height = camera.view.height / per_pixel_now;
+  const ScreenPoint map_middle{.x = camera.view.width / per_pixel_now / 2.0,
+                               .y = map_height / 2.0};
   const ScreenPoint place = free ? free->middle() : map_middle;
   const core::MercatorPoint at = core::to_mercator(station);
-  const double then = scale.world_widths_per_pixel();
-  return held_center(at.x() + ((map_middle.x - place.x) * then),
-                     at.y() + ((map_middle.y - place.y) * then),
-                     camera.view.height / now * then)
+  const double per_pixel = scale.world_widths_per_pixel();
+  return held_center(at.x() + ((map_middle.x - place.x) * per_pixel),
+                     at.y() + ((map_middle.y - place.y) * per_pixel),
+                     map_height * per_pixel)
       .value_or(station);
 }
 

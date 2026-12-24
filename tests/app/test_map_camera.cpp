@@ -279,36 +279,42 @@ TEST_CASE("the camera's centers for a station", "[app][camera]") {
   // Beside a card: the left half of the map.
   const QRectF left_half{0, 0, 800, 1000};
 
-  // Before the first view: the station itself, and no pan.
-  CHECK(camera.centerFor(pensacola, left_half, 2) == pensacola);
-  CHECK(camera.nearestCenterFor(pensacola, left_half) ==
-        camera.openingCenter());
-
+  SECTION("before the first view: the station itself, and no pan") {
+    CHECK(camera.centerFor(pensacola, left_half, 2) == pensacola);
+    CHECK(camera.nearestCenterFor(pensacola, left_half) ==
+          camera.openingCenter());
+    return;
+  }
   camera.setView(gulf());
   REQUIRE(camera.current());
-  // 1600 px are 20 degrees: the free half's middle is 400 px, 5 degrees,
-  // west of the map's; two levels in, a quarter of that.
-  const GeoPoint level = camera.centerFor(pensacola, left_half, 0);
-  CHECK(std::abs(level.lon - (pensacola.lon + 5)) < 1e-9);
-  const GeoPoint nearer = camera.centerFor(pensacola, left_half, 2);
-  CHECK(std::abs(nearer.lon - (pensacola.lon + 1.25)) < 1e-9);
+  const auto check_lon = [](const GeoPoint& center, double lon) {
+    INFO("lon " << center.lon);
+    CHECK(std::abs(center.lon - lon) < 1e-9);
+  };
 
-  // It stands 0.789 degrees east of the map's middle, the free half's
-  // edge: the least pan is that much east.
-  const GeoPoint panned = camera.nearestCenterFor(pensacola, left_half);
-  CHECK(std::abs(panned.lon - (-88 + 0.789)) < 1e-9);
-  // In the free part, or nothing free: no pan.
-  const GeoPoint galveston{.lat = 29.3, .lon = -94.8};
-  CHECK(std::abs(camera.nearestCenterFor(galveston, left_half).lon + 88) <
-        1e-9);
-  CHECK(std::abs(camera.nearestCenterFor(pensacola, QRectF{}).lon + 88) < 1e-9);
-  // Nothing free: the station in the middle of the map.
-  CHECK(std::abs(camera.centerFor(pensacola, QRectF{}, 0).lon - pensacola.lon) <
-        1e-9);
-
-  // Not a position, or a zoom no map has: as given.
-  const GeoPoint nowhere{.lat = 95, .lon = 0};
-  CHECK(camera.centerFor(nowhere, left_half, 0) == nowhere);
-  CHECK(camera.nearestCenterFor(nowhere, left_half) == camera.openingCenter());
-  CHECK(camera.centerFor(pensacola, left_half, 1e6) == pensacola);
+  SECTION("a flight shows it in the free part's middle") {
+    // 1600 px are 20 degrees: the free half's middle is 400 px, 5 degrees,
+    // west of the map's; two levels in, a quarter of that.
+    check_lon(camera.centerFor(pensacola, left_half, 0), pensacola.lon + 5);
+    check_lon(camera.centerFor(pensacola, left_half, 2), pensacola.lon + 1.25);
+  }
+  SECTION("a flight with nothing free: in the map's middle") {
+    check_lon(camera.centerFor(pensacola, QRectF{}, 0), pensacola.lon);
+  }
+  SECTION("the least pan brings it to the free part's edge") {
+    // It stands 0.789 degrees east of the map's middle, that edge.
+    check_lon(camera.nearestCenterFor(pensacola, left_half), -88 + 0.789);
+  }
+  SECTION("no pan for one in the free part, nor with nothing free") {
+    const GeoPoint galveston{.lat = 29.3, .lon = -94.8};
+    check_lon(camera.nearestCenterFor(galveston, left_half), -88);
+    check_lon(camera.nearestCenterFor(pensacola, QRectF{}), -88);
+  }
+  SECTION("no position, or a zoom no map has") {
+    const GeoPoint nowhere{.lat = 95, .lon = 0};
+    CHECK(camera.centerFor(nowhere, left_half, 0) == nowhere);
+    CHECK(camera.nearestCenterFor(nowhere, left_half) ==
+          camera.openingCenter());
+    CHECK(camera.centerFor(pensacola, left_half, 1e6) == pensacola);
+  }
 }

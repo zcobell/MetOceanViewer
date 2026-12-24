@@ -226,9 +226,10 @@ QtObject {
     // disc of 11 px, the ring's gap of 2 and its 3 (§5.5).
     readonly property int mapMarkRadius: 16
     // The least width of the free map beside Details for which the open side
-    // panel counts, and of the toasts' room there (docs/chart-design.md
-    // §7.1): a toast's two actions, Details and Close fit in it.
+    // panel counts (docs/chart-design.md §7.1).
     readonly property int freeMapMinWidth: 120
+    // The same of the toasts' room there: a toast's two actions, Details
+    // and Close fit in it.
     readonly property int toastRoomMinWidth: 330
     // The station search field at its widest.
     readonly property int searchFieldMaxWidth: 440

@@ -139,6 +139,8 @@ class ScreenRect {
 /// The map never shows past the world's north or south edge, so near a pole
 /// the center stops where the view meets the edge, and the station shows as
 /// near to that middle as it can. The longitude is wrapped, as the map's is.
+/// `station` for a scale that shows the world smaller than a pixel, whose
+/// pixels overflow the plane.
 [[nodiscard]] core::Location center_for(core::Location station,
                                         const std::optional<ScreenRect>& free,
                                         const CameraView& camera,

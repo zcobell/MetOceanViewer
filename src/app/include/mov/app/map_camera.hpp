@@ -82,17 +82,17 @@ class MapCamera : public QObject {
   Q_INVOKABLE double openingZoomLevel() const noexcept;
 
   /// The center of a flight to `station` that zooms the map in by
-  /// `zoomLevels` (out when negative) and shows the station in the middle
+  /// `levelsIn` (out when negative) and shows the station in the middle
   /// of `freeMap`, the part of the map no card covers, in its pixels
   /// (view::center_for). `station` itself, the middle of the map, before
-  /// the first view.
+  /// the first view, for no position and for a zoom no map has.
   Q_INVOKABLE mov::app::GeoPoint centerFor(const mov::app::GeoPoint& station,
                                            const QRectF& freeMap,
-                                           double zoomLevels) const;
+                                           double levelsIn) const;
   /// The center the least pan that brings `station` into `freeMap` gives
   /// the map (view::nearest_center_for): the present one when the station
   /// is there already or nothing is free. The opening one before the first
-  /// view.
+  /// view and for no position.
   Q_INVOKABLE mov::app::GeoPoint nearestCenterFor(
       const mov::app::GeoPoint& station, const QRectF& freeMap) const;
 

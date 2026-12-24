@@ -13,10 +13,12 @@
 #include <QObject>
 #include <QPointF>
 #include <QRectF>
+#include <QSizeF>
 #include <QVariant>
 #include <catch2/catch_test_macros.hpp>
 
 #include "control_checklist.hpp"
+#include "map_beside_details.hpp"
 #include "mov/test/quick_harness.hpp"
 
 using namespace mov::test;
@@ -39,6 +41,7 @@ Item {
     property real drawerRight: root.panelOpen ? 408 : 80
     property bool open: false
     property real asks: 0
+    property bool toastShown: false
     property int moves: 0
     property MapLayout layout: MapLayout {
         windowWidth: root.windowWidth
@@ -51,6 +54,7 @@ Item {
         detailsX: root.windowWidth - Tokens.space4 - Tokens.detailsPanelWidth
         detailsY: 74
         detailsImplicitHeight: root.asks
+        toastShown: root.toastShown
         onControlsAsideChanged: root.moves += 1
     }
     function covers(x: real, y: real): bool {
@@ -58,11 +62,6 @@ Item {
     }
 }
 )";
-
-/// The card's heights with one pane and with two (§7.1: it ends at y 602
-/// and 731).
-constexpr double one_pane = 528;
-constexpr double two_panes = 657;
 
 class LayoutRig {
  public:
@@ -117,8 +116,8 @@ TEST_CASE("The controls stand aside when the card needs their corner",
     double card;
     double least_window;
   };
-  for (const Case& c : {Case{.card = one_pane, .least_window = 842},
-                        Case{.card = two_panes, .least_window = 971}}) {
+  for (const Case& c : {Case{.card = one_pane_card, .least_window = 842},
+                        Case{.card = two_pane_card, .least_window = 971}}) {
     INFO("card " << c.card);
     rig.open(c.card);
     rig.window(1280, c.least_window);
@@ -136,20 +135,20 @@ TEST_CASE("The controls stand aside when the card needs their corner",
 TEST_CASE("The controls move once while Details is open", "[ui][map_layout]") {
   LayoutRig rig;
   // Loading: a short card.
-  rig.open(320);
+  rig.open(short_card);
   CHECK(rig.moves() == 0);
   // The data, the residual's pane, that pane off and on, another station.
-  for (const double height : {one_pane, two_panes, one_pane, two_panes, 320.0,
-                              one_pane, two_panes + 130}) {
+  for (const double height : {one_pane_card, two_pane_card, one_pane_card, two_pane_card, short_card,
+                              one_pane_card, two_pane_card + 130}) {
     rig.set("asks", height);
     CHECK(rig.flag("controlsAside"));
   }
   CHECK(rig.moves() == 1);
   // The card itself keeps to what it asks for, and clear of the
   // attribution.
-  rig.set("asks", 320);
-  CHECK(rig.number("detailsHeight") == 320);
-  CHECK(rig.number("neededHeight") == two_panes + 130);
+  rig.set("asks", short_card);
+  CHECK(rig.number("detailsHeight") == short_card);
+  CHECK(rig.number("neededHeight") == two_pane_card + 130);
 
   // Closed, they return; the next opening starts anew.
   rig.set("open", false);
@@ -163,7 +162,7 @@ TEST_CASE("The controls move once while Details is open", "[ui][map_layout]") {
 TEST_CASE("Resizing the window moves the controls at one height",
           "[ui][map_layout]") {
   LayoutRig rig;
-  rig.open(one_pane);
+  rig.open(one_pane_card);
   REQUIRE(rig.flag("controlsAside"));
   REQUIRE(rig.moves() == 1);
   rig.window(1280, 1000);
@@ -179,19 +178,19 @@ TEST_CASE("The smallest window: the card, the controls and the scale bar",
           "[ui][map_layout]") {
   LayoutRig rig;
   rig.window(960, 600);
-  rig.open(two_panes);
+  rig.open(two_pane_card);
   // As drawn: the card is 486 px and ends 40 px above the bottom.
   CHECK(rig.number("detailsHeight") == 486);
   CHECK(rig.flag("controlsAside"));
   CHECK(rig.flag("controlsFit"));
   CHECK(rig.flag("scaleBarFits"));
   CHECK(rig.number("controlsLeft") == 370);
-  CHECK(rig.number("cornerLeft") == 370 - 12 - 152);
+  CHECK(rig.number("detailsGroupLeft") == 370 - 12 - 152);
   // With the side panel open, 16 px are left: neither shows.
   rig.set("panelOpen", true);
   CHECK_FALSE(rig.flag("controlsFit"));
   CHECK_FALSE(rig.flag("scaleBarFits"));
-  CHECK(rig.number("cornerLeft") == 424);
+  CHECK(rig.number("detailsGroupLeft") == 424);
   // Until Details closes.
   rig.set("open", false);
   CHECK(rig.flag("controlsFit"));
@@ -201,7 +200,7 @@ TEST_CASE("The smallest window: the card, the controls and the scale bar",
 TEST_CASE("Beside the card the scale bar hides first, then the controls",
           "[ui][map_layout]") {
   LayoutRig rig;
-  rig.open(two_panes);
+  rig.open(two_pane_card);
   const double card = 744;
   struct Case {
     double room;
@@ -225,7 +224,7 @@ TEST_CASE("A toast stands in the room beside the controls aside",
   // In the corner: centered in the window, clear of the corner both sides.
   CHECK(rig.number("toastsCenter") == 640);
   CHECK(rig.number("toastsMaximumWidth") == 1280 - 2 * 230);
-  rig.open(two_panes);
+  rig.open(two_pane_card);
   // Right of the rail, left of the controls at 690.
   CHECK(rig.flag("toastsAside"));
   CHECK(rig.number("toastsCenter") == (92 + 678) / 2.0);
@@ -235,8 +234,18 @@ TEST_CASE("A toast stands in the room beside the controls aside",
   CHECK(rig.number("toastsCenter") == (16 + 678) / 2.0);
   CHECK(rig.number("toastsMaximumWidth") == 678 - 16);
 
-  // The smallest window, and with the controls hidden there.
+  // The scale bar aside gives it its place; in the corner both show.
   rig.set("panelOpen", false);
+  CHECK(rig.flag("scaleBarHasPlace"));
+  rig.set("toastShown", true);
+  CHECK_FALSE(rig.flag("scaleBarHasPlace"));
+  // Its place is still kept clear: a toast moves nothing else.
+  CHECK(rig.number("detailsGroupLeft") == 690 - 12 - 152);
+  rig.set("open", false);
+  CHECK(rig.flag("scaleBarHasPlace"));
+  rig.set("open", true);
+
+  // The smallest window, and with the controls hidden there.
   rig.window(960, 600);
   CHECK(rig.number("toastsCenter") == (16 + 358) / 2.0);
   CHECK(rig.number("toastsMaximumWidth") == 342);
@@ -253,9 +262,9 @@ TEST_CASE("The free map is what the card and the controls' place leave",
   const QRectF free{80, 66, 290, 502};
   CHECK(rig.rect("freeMap") == free);
   CHECK(free.center() == QPointF{225, 317});
-  rig.open(320);
+  rig.open(short_card);
   CHECK(rig.rect("freeMap") == free);
-  rig.set("asks", two_panes);
+  rig.set("asks", two_pane_card);
   CHECK(rig.rect("freeMap") == free);
   CHECK(rig.rect("markRoom") == free.adjusted(16, 16, -16, -16));
   // The open panel would leave nothing: it does not count.
@@ -275,7 +284,7 @@ TEST_CASE("What the card and the controls' place cover", "[ui][map_layout]") {
   LayoutRig rig;
   // Nothing while Details is closed.
   CHECK_FALSE(rig.covers(1000, 300));
-  rig.open(320);  // to y 394
+  rig.open(short_card);  // to y 394
   CHECK(rig.covers(1000, 300));
   CHECK_FALSE(rig.covers(1000, 450));
   // Any of the mark: 16 px from the card's left edge at 744.
@@ -290,10 +299,25 @@ TEST_CASE("What the card and the controls' place cover", "[ui][map_layout]") {
   CHECK_FALSE(rig.covers(674, 700));
   CHECK_FALSE(rig.covers(700, 500));
   // As the card grows.
-  rig.set("asks", two_panes);
+  rig.set("asks", two_pane_card);
   CHECK(rig.covers(1000, 450));
-  // What the free map holds whole is never covered.
-  const QRectF room = rig.rect("markRoom");
-  CHECK_FALSE(rig.covers(room.right(), room.top()));
-  CHECK_FALSE(rig.covers(room.right(), room.bottom()));
+}
+
+// So the one pan that brings a station there is the last.
+TEST_CASE("Nothing covers a station in the free map", "[ui][map_layout]") {
+  LayoutRig rig;
+  rig.open(two_pane_card + 1000);
+  for (const bool panel : {false, true}) {
+    for (const QSizeF size : {QSizeF{1280, 800}, QSizeF{960, 600}}) {
+      INFO("panel " << panel << ", window " << size.width());
+      rig.set("panelOpen", panel);
+      rig.window(size.width(), size.height());
+      const QRectF room = rig.rect("markRoom");
+      CHECK(rig.covers(room.right() + 1, room.bottom()));
+      for (const QPointF& at : {room.topLeft(), room.topRight(),
+                                room.bottomLeft(), room.bottomRight()}) {
+        CHECK_FALSE(rig.covers(at.x(), at.y()));
+      }
+    }
+  }
 }

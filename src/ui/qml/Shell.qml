@@ -66,9 +66,7 @@ Item {
     // The height the map keeps at the bottom right for its own items (the
     // attribution): Main.qml measures it. The toasts sit above it.
     property real mapBottomInset: 0
-    // Whether a toast shows, which the scale bar aside gives way to.
-    readonly property bool toastShown: toasts.count > 0
-    // Who stands where beside Details: here and in Main.qml.
+    // Who stands where beside Details: here, in Main.qml and on the map.
     readonly property MapLayout mapLayout: MapLayout {
         windowWidth: shell.width
         windowHeight: shell.height
@@ -80,6 +78,7 @@ Item {
         detailsX: details.x
         detailsY: details.y
         detailsImplicitHeight: details.implicitHeight
+        toastShown: toasts.count > 0
     }
     // The popups' overlay of the shell's window, for the drop target: the
     // shell's own attached property, which follows the shell into its
@@ -414,9 +413,10 @@ Item {
         anchors.bottom: toasts.top
         anchors.bottomMargin: Tokens.space3
         // Not over Details, nor over the controls and scale bar beside it:
-        // where they would meet, the card waits.
-        readonly property bool clearOfDetails: !details.visible || firstRunCard.x + firstRunCard.width <= shell.mapLayout.cornerLeft || firstRunCard.y >= details.y + details.height
-        visible: (shell.appState.firstRun.shown || shell.firstRunCardRequested) && firstRunCard.clearOfDetails
+        // where they would meet, the card waits. Under a short Details it
+        // has room only while the controls are not beside that.
+        readonly property bool clearOfDetailsGroup: !details.visible || firstRunCard.x + firstRunCard.width <= shell.mapLayout.detailsGroupLeft || (!shell.mapLayout.toastsAside && firstRunCard.y >= details.y + details.height)
+        visible: (shell.appState.firstRun.shown || shell.firstRunCardRequested) && firstRunCard.clearOfDetailsGroup
         updateCheckOn: shell.appState.firstRun.updateCheckOn
         searchKeys: shell.actions.search.keysText
         // The focus was on the Dismiss button: it goes to the map. A card

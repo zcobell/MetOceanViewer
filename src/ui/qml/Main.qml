@@ -297,8 +297,7 @@ Basic.ApplicationWindow {
         anchors.rightMargin: Tokens.space3
         anchors.bottom: mapControls.bottom
         mapScale: window.appState.mapScale
-        // Aside, a toast has its place.
-        hasPlace: shell.mapLayout.scaleBarFits && !(shell.mapLayout.toastsAside && shell.toastShown)
+        hasPlace: shell.mapLayout.scaleBarHasPlace
         // Measured again when the bar moves (a resized window, Details).
         onXChanged: window.mapView?.measureScale()
         onYChanged: window.mapView?.measureScale()

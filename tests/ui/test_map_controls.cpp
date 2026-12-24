@@ -254,6 +254,17 @@ TEST_CASE("The controls hide: the focus goes to the map, the menu closes",
     CHECK(wait_until_closed(menu));
     CHECK(item_named(harness, "map")->hasActiveFocus());
   }
+  SECTION("with the basemap menu open from the keyboard") {
+    QQuickItem* const button = item_named(harness, "basemapButton");
+    button->forceActiveFocus(Qt::TabFocusReason);
+    harness.press_key(Qt::Key_Space);
+    QObject* const menu = popup_named(harness, "basemapMenu");
+    REQUIRE(wait_until_opened(*menu));
+    REQUIRE_FALSE(button->hasActiveFocus());
+    REQUIRE(root.setProperty("controlsFit", false));
+    CHECK(wait_until_closed(*menu));
+    CHECK(item_named(harness, "map")->hasActiveFocus());
+  }
   SECTION("with the focus elsewhere: it stays") {
     QQuickItem* const map = item_named(harness, "map");
     map->forceActiveFocus();

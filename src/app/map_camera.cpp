@@ -28,6 +28,13 @@ namespace {
   return point_of(position.center());
 }
 
+[[nodiscard]] std::optional<core::Location> location_of(
+    const GeoPoint& point) noexcept {
+  const auto location =
+      core::Location::make({.lat = point.lat, .lon = point.lon});
+  return location ? std::optional{*location} : std::nullopt;
+}
+
 /// nullopt when `rect` has no inside: nothing of the map is free.
 [[nodiscard]] std::optional<view::ScreenRect> screen_rect_of(
     const QRectF& rect) noexcept {
@@ -76,13 +83,12 @@ void MapCamera::setPosition(const GeoPoint& center, double zoomLevel) {
 }
 
 GeoPoint MapCamera::centerFor(const GeoPoint& station, const QRectF& freeMap,
-                              double zoomLevels) const {
-  const auto at =
-      core::Location::make({.lat = station.lat, .lon = station.lon});
+                              double levelsIn) const {
+  const auto at = location_of(station);
   if (not at or not current_) {
     return station;
   }
-  const auto scale = current_->scale.zoomed_in(zoomLevels);
+  const auto scale = current_->scale.zoomed_in(levelsIn);
   if (not scale) {
     return station;
   }
@@ -92,8 +98,7 @@ GeoPoint MapCamera::centerFor(const GeoPoint& station, const QRectF& freeMap,
 
 GeoPoint MapCamera::nearestCenterFor(const GeoPoint& station,
                                      const QRectF& freeMap) const {
-  const auto at =
-      core::Location::make({.lat = station.lat, .lon = station.lon});
+  const auto at = location_of(station);
   if (not at or not current_) {
     return openingCenter();
   }

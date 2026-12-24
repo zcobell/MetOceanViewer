@@ -34,6 +34,7 @@
 #include <variant>
 
 #include "control_checklist.hpp"
+#include "map_beside_details.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
@@ -168,13 +169,6 @@ const QStringList first_run_order{
     QStringLiteral("Dismiss"),
 };
 
-/// A source of toasts with actions, which acts on none.
-class IdleSource final : public mov::app::ToastSource {
- public:
-  void act(mov::app::ActionId /*id*/,
-           mov::app::RequestGeneration /*generation*/) override {}
-};
-
 /// The delegate of row `index` of `list` (a ListView).
 QQuickItem* row_at(QQuickItem& list, int index) {
   QQuickItem* row = nullptr;
@@ -182,11 +176,6 @@ QQuickItem* row_at(QQuickItem& list, int index) {
       &list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, row), Q_ARG(int, index)));
   REQUIRE(row != nullptr);
   return row;
-}
-
-/// The geometry of `item` in the window's coordinates.
-QRectF window_rect(const QQuickItem& item) {
-  return item.mapRectToScene(QRectF{0.0, 0.0, item.width(), item.height()});
 }
 
 /// A number of the shell's MapLayout.
@@ -210,7 +199,7 @@ void open_drawer(mov::test::ShellRig& rig) {
   REQUIRE(drive_until(
       [&] {
         return panel->isVisible() and
-               window_rect(*drawer).contains(window_rect(*panel));
+               scene_rect(*drawer).contains(scene_rect(*panel));
       },
       std::chrono::seconds{5}));
 }
@@ -358,16 +347,16 @@ TEST_CASE("The drawer opens on its tab and closes", "[ui][shell][drawer]") {
     // inside it.
     CHECK(drive_until([&] { return drawer->width() > closed_width; },
                       std::chrono::seconds{5}));
-    const QRectF surface = window_rect(*drawer);
-    CHECK(surface.contains(window_rect(*panel)));
-    CHECK(surface.contains(window_rect(*data)));
+    const QRectF surface = scene_rect(*drawer);
+    CHECK(surface.contains(scene_rect(*panel)));
+    CHECK(surface.contains(scene_rect(*data)));
     // The join runs from under the current tab to the panel, at its height.
-    const QRectF join = window_rect(*item_named(harness, "drawerJoin"));
-    const QRectF tab = window_rect(*data);
+    const QRectF join = scene_rect(*item_named(harness, "drawerJoin"));
+    const QRectF tab = scene_rect(*data);
     CHECK(join.top() == tab.top());
     CHECK(join.bottom() == tab.bottom());
     CHECK(join.left() == tab.left());
-    CHECK(join.right() >= window_rect(*panel).left());
+    CHECK(join.right() >= scene_rect(*panel).left());
     // One tint: the joined tab draws none of its own, which would darken
     // where the two translucent tints overlap.
     const auto* const tint =
@@ -877,7 +866,7 @@ TEST_CASE("The first-run card shows on a first run, clear of the side panel",
   CHECK(item_named(rig.harness, "updateNote")->isVisible());
   const QQuickItem* const panel = item_named(rig.harness, "sidePanel");
   REQUIRE(panel->isVisible());
-  CHECK(window_rect(*card).left() >= window_rect(*panel).right());
+  CHECK(scene_rect(*card).left() >= scene_rect(*panel).right());
 }
 
 TEST_CASE("The first-run card's update link opens Settings at updates",
@@ -970,23 +959,22 @@ TEST_CASE("A tall Details card takes the map controls' corner", "[ui][shell]") {
   QQuickItem* const frame = item_named(harness, "detailsFrame");
   select_a_station(rig);
   REQUIRE(frame->isVisible());
-  constexpr double two_panes = 657;
-  REQUIRE(frame->setProperty("implicitHeight", two_panes));
+  REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
   const double height = rig.shell().property("height").toDouble();
   const double inset = rig.shell().property("mapBottomInset").toDouble();
   const double gap = token(harness, "space2").toDouble();
-  const QRectF card = window_rect(*frame);
+  const QRectF card = scene_rect(*frame);
   CHECK(card.bottom() == height - inset - gap);
   const auto* const content =
       frame->property("contentItem").value<QQuickItem*>();
   REQUIRE(content != nullptr);
   REQUIRE(drive_until(
       [&] {
-        return window_rect(*content).bottom() ==
+        return scene_rect(*content).bottom() ==
                card.bottom() - token(harness, "space5").toDouble();
       },
       std::chrono::seconds{5}));
-  CHECK(window_rect(*content).bottom() - card.top() > 459);
+  CHECK(scene_rect(*content).bottom() - card.top() > 459);
   CHECK(layout_number(rig, "controlsLeft") <
         card.left() - token(harness, "mapControlsWidth").toDouble());
 }
@@ -994,7 +982,7 @@ TEST_CASE("A tall Details card takes the map controls' corner", "[ui][shell]") {
 // The controls beside the card move at most once per opening: with real
 // data the card grows from its loading part to the chart, and nothing asks
 // for more than it ends with.
-TEST_CASE("The card's needed height is what its data ask for", "[ui][shell]") {
+TEST_CASE("With real data the controls move once per opening", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest,
                mov::test::providers::answer};
@@ -1022,7 +1010,45 @@ TEST_CASE("The card's needed height is what its data ask for", "[ui][shell]") {
     CHECK(rig.counter("asideMoves") == (2 * opening) - 1);
     rig.state().selection()->clear();
     CHECK(rig.counter("asideMoves") == 2 * opening);
+    // Closed, the card goes back to its empty height: the next opening does
+    // not start with this station's.
+    REQUIRE(drive_until([&] { return frame->implicitHeight() < tallest - 200; },
+                        std::chrono::seconds{5}));
   }
+}
+
+// The controls stay aside after the card has shrunk under them: the
+// first-run card has no room there, which it had while they were in the
+// corner. In a wide window it also keeps clear of the scale bar.
+TEST_CASE("The first-run card waits for the controls beside Details",
+          "[ui][shell]") {
+  const ScratchDir dir;
+  ShellRig rig{dir.path()};
+  const QQuickItem* const card = item_named(rig.harness, "firstRunCard");
+  QQuickItem* const frame = item_named(rig.harness, "detailsFrame");
+  REQUIRE(frame->setProperty("implicitHeight", short_card));
+  select_a_station(rig);
+  SECTION("under a short Details") {
+    REQUIRE(scene_rect(*card).top() >= scene_rect(*frame).bottom());
+    CHECK(card->isVisible());
+    REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
+    REQUIRE(frame->setProperty("implicitHeight", short_card));
+    REQUIRE(scene_rect(*card).top() >= scene_rect(*frame).bottom());
+    CHECK_FALSE(card->isVisible());
+  }
+  SECTION("left of a tall one") {
+    REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
+    // Clear of Details at 1264, but not of the scale bar at 1046.
+    REQUIRE(rig.shell().setProperty("width", 1800));
+    REQUIRE(scene_rect(*card).right() == 1180);
+    CHECK_FALSE(card->isVisible());
+    // Details at 1564, the scale bar at 1346.
+    REQUIRE(rig.shell().setProperty("width", 2100));
+    REQUIRE(scene_rect(*card).right() == 1330);
+    CHECK(card->isVisible());
+  }
+  rig.state().selection()->clear();
+  CHECK(card->isVisible());
 }
 
 // Beside the controls aside, a toast has the room left of them: clear of
@@ -1033,25 +1059,11 @@ TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   QuickHarness& harness = rig.harness;
   QQuickItem* const frame = item_named(harness, "detailsFrame");
   select_a_station(rig);
-  REQUIRE(frame->setProperty("implicitHeight", 657.0));
-  IdleSource source;
-  rig.state().notifications()->post(mov::app::Toast{
-      .kind = mov::app::Toast::Kind::error,
-      .message = {.title = QStringLiteral("The station list is not new"),
-                  .body = QStringLiteral(
-                      "The server answered with a page that is not a station "
-                      "list. The list you have is kept."),
-                  .details = QStringLiteral("HTTP 502 Bad Gateway")},
-      .origin = mov::app::ToastOrigin{
-          .source = &source,
-          .generation = mov::app::RequestGeneration{1},
-          .actions = {{.label = QStringLiteral("Try again"),
-                       .id = mov::app::ActionId{1}},
-                      {.label = QStringLiteral("Open settings"),
-                       .id = mov::app::ActionId{2}}}}});
+  REQUIRE(frame->setProperty("implicitHeight", two_pane_card));
+  IdleToasts source;
+  rig.state().notifications()->post(toast_with_two_actions(source));
   const QQuickItem* const area = item_named(harness, "toastArea");
   REQUIRE(area->property("count").toInt() == 1);
-  CHECK(rig.shell().property("toastShown").toBool());
   const QList<QQuickItem*> children = area->childItems();
   const auto toast = std::ranges::find_if(children, [](const QQuickItem* item) {
     return item->property("title").isValid();
@@ -1059,22 +1071,22 @@ TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   REQUIRE(toast != children.end());
   const QQuickItem* const close = item_in(**toast, "closeButton");
   const double controls = layout_number(rig, "controlsLeft");
-  CHECK(controls < window_rect(*frame).left());
+  CHECK(controls < scene_rect(*frame).left());
   const double bottom = rig.shell().property("height").toDouble() -
                         rig.shell().property("mapBottomInset").toDouble();
   REQUIRE(drive_until(
       [&] {
-        const QRectF box = window_rect(**toast);
+        const QRectF box = scene_rect(**toast);
         return box.width() > 0 and box.bottom() <= bottom;
       },
       std::chrono::seconds{5}));
-  CHECK(window_rect(**toast).left() >= 0);
-  CHECK(window_rect(**toast).right() < controls);
-  CHECK(window_rect(*close).right() < controls);
+  CHECK(scene_rect(**toast).left() >= 0);
+  CHECK(scene_rect(**toast).right() < controls);
+  CHECK(scene_rect(*close).right() < controls);
   const QQuickItem* const title =
       text_item(**toast, QStringLiteral("The station list is not new"));
   CHECK_FALSE(title->property("truncated").toBool());
-  CHECK(window_rect(*title).right() < controls);
+  CHECK(scene_rect(*title).right() < controls);
 }
 
 // Decision 100: in the narrowest window the shell's cards stay inside it,
@@ -1095,10 +1107,10 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
        {"drawer", "sidePanel", "detailsFrame", "queryBar", "parameterField",
         "rangeField", "firstRunCard", "searchField"}) {
     INFO("item " << name);
-    CHECK(window.contains(window_rect(*item_named(harness, name))));
+    CHECK(window.contains(scene_rect(*item_named(harness, name))));
   }
 
-  IdleSource source;
+  IdleToasts source;
   rig.state().notifications()->post(mov::app::Toast{
       .kind = mov::app::Toast::Kind::error,
       .message =
@@ -1126,9 +1138,9 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
       height - rig.shell().property("mapBottomInset").toDouble();
   // The area lays its toast out at the next polish.
   CHECK(drive_until(
-      [&] { return window_rect(**toasts).bottom() <= bottom_limit; },
+      [&] { return scene_rect(**toasts).bottom() <= bottom_limit; },
       std::chrono::seconds{5}));
-  const QRectF toast = window_rect(**toasts);
+  const QRectF toast = scene_rect(**toasts);
   // Clear of the controls and the scale bar beside them.
   const double corner = token(harness, "space4").toDouble() +
                         token(harness, "mapControlsWidth").toDouble() +
@@ -1137,7 +1149,7 @@ TEST_CASE("The shell in the narrowest window", "[ui][shell]") {
   INFO("toast " << toast.left() << " to " << toast.right());
   CHECK(toast.right() <= width - corner);
   CHECK(toast.bottom() <= bottom_limit);
-  const QRectF close = window_rect(*item_in(*area, "closeButton"));
+  const QRectF close = scene_rect(*item_in(*area, "closeButton"));
   CHECK(close.right() <= toast.right());
 }
 
@@ -1279,22 +1291,22 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
     const auto click_star = [&](int index) {
       REQUIRE(drive_until(
           [&] {
-            return window_rect(*panel).contains(
-                window_rect(*star_at(index)).center());
+            return scene_rect(*panel).contains(
+                scene_rect(*star_at(index)).center());
           },
           std::chrono::seconds{5}));
       harness.click(*star_at(index));
     };
     // One column of stars at the rows' right edge, each id left of its
     // star (G11 put each star left of an id of its own width).
-    const QRectF star0 = window_rect(*star_at(0));
-    const QRectF star1 = window_rect(*star_at(1));
+    const QRectF star0 = scene_rect(*star_at(0));
+    const QRectF star1 = scene_rect(*star_at(1));
     CHECK(star0.left() == star1.left());
     CHECK(star0.right() == star1.right());
     const auto* const id0 =
         row_at(*list, 0)->findChild<QQuickItem*>(QStringLiteral("rowId"));
     REQUIRE(id0 != nullptr);
-    CHECK(window_rect(*id0).right() <= star0.left());
+    CHECK(scene_rect(*id0).right() <= star0.left());
     // Outlines: neither is a favorite.
     CHECK_FALSE(filled(0));
     CHECK_FALSE(filled(1));
@@ -1356,7 +1368,7 @@ TEST_CASE("Search: type, move, choose, favorite and close from the keys",
     // The pointer moves onto the second row: it is current. (The first
     // hover the panel sees is only where the pointer is: it may be a still
     // pointer the panel appeared under.)
-    const QPointF second = window_rect(*row_at(*list, 1)).center();
+    const QPointF second = scene_rect(*row_at(*list, 1)).center();
     harness.hover(second - QPointF{4.0, 0.0});
     CHECK(list->property("currentIndex").toInt() == 0);
     harness.hover(second);
