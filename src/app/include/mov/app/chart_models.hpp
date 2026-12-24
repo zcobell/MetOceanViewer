@@ -189,6 +189,7 @@ class ReadoutListModel : public ChartListModel {
     /// Not hidden by the user. QML's name is `seriesVisible`.
     VisibleRole,
     DrawnRole,
+    /// A State. QML's name is `valueState`: an Item has a `state` of its own.
     StateRole,
     /// "0.589 m", "Missing", "Dry", "—"; empty without a crosshair. QML's
     /// name is `valueText`.

@@ -41,8 +41,8 @@ Inputs:
                  pool                                       GUI thread
 Fetched ──▶ derive_display ──▶ shared_ptr<const Displayed> ──▶ Details::install ──────┐
             ShownSeries + PlotSeries (§5.1)                    CompareChartFeed (§6.3) ┤
-            ChartZone (§5.5)                                                           │
-                                                   Chart::setContent(content, policy)  ▼
+            ZoneOffsets (§5.5)                                                         │
+                                                   Chart::set_content(content, policy) ▼
                                     app::Chart: content, visibility, viewport (one owner each)
                                                           │
                               ChartSurface (panel | expanded): panes, dirty flags,
@@ -112,7 +112,7 @@ component, overlays, dialogs and the painter.
 | K16 | Export threads and cancel | A snapshot of values is taken at press. Shaping and writing run as one task (pool; station netCDF on the queue). Export owns its stop flag; every task finishes with a value (a cancel is the `Cancelled` error value). The lock is released in the one continuation. Export's destructor raises the stop (§4, §6.4). |
 | K17 | Compare export | Members are grouped by export column key (quantity, unit, datum token); each group is one `StationTable`, and every member keeps its own datum. CSV writes several tables into one file. IMEDS and station netCDF write one table: an IMEDS file has one datum and unit line, so IMEDS refuses mixed datums (Q29), and station netCDF refuses mixed datums for one quantity (Q23). Members not ready are skipped and listed in the done toast (Q24) (§6.4). |
 | K18 | Compare fetch | One `StationFetch` per member behind a seam with an adopt sink. Results are keyed by a never-reused `MemberId` and a display generation. The set's range is resolved once. The selected station's member is seeded from Details. A fetch is never destroyed inside its own signals (§6.3). |
-| K19 | One owner each | `Chart` owns the visibility; the chips and compare rows read and write it through `Chart`. `Chart::setContent(content, ViewportPolicy)` decides whether the viewport is kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
+| K19 | One owner each | `Chart` owns the visibility; the chips and compare rows read and write it through `Chart`. `Chart::set_content(content, ContentPolicy)` decides whether the window and the visibility are kept, reset or restored; Details and the compare feed choose the policy (§6.1). |
 | K20 | Now | When now lies inside the window, a thin vertical line marks it. Observed and Residual end at the last observation; Predicted goes on (§7.1). Decided (Q32). |
 | K21 | Missing under the cursor | The readout looks up the series' own times, Missing and Dry samples included. A Missing sample under the cursor reads "Missing", never a neighbour's value (§5.7). |
 | K22 | The card and the map controls | When the open Details card needs the height, the map controls and the scale bar stand to its left and the card runs down to the attribution. The rule cannot flicker: it uses the tallest the card has asked to be since Details opened (§7.1). Decided (Q30); the rule replaces a fixed 780 px and is new (N1). |
@@ -415,9 +415,9 @@ Rules for review, beyond GD §3.1's:
 ### 3.2 The line-renderer boundary (K6)
 
 ```text
-app::ChartSurface ──linesChanged(pane)──▶ LineLayer.qml ─┬─ GraphsLineFeeder (C++) ─▶ LineSeries pool
-     │  lines(pane, series): QList<QList<QPointF>> (copy)  ├─ marker Repeater (P6)
-     │  markers(pane, series): QList<QPointF>               └─ GraphsView, hidden DateTimeAxis
+app::ChartSurface ──linesChanged()──────▶ LineLayer.qml ─┬─ GraphsLineFeeder (C++) ─▶ LineSeries pool
+     │  lines(series): QList<QList<QPointF>> (copy)        ├─ marker Repeater (P6)
+     │  markers(series): QList<QPointF>                     └─ GraphsView, hidden DateTimeAxis
      │                                                         and ValueAxis (both hidden, K12)
      └─ frame gadgets and list models ──▶ overlays (QML, our text) ◀── plotArea (LineLayer output)
 ```
@@ -427,7 +427,7 @@ app::ChartSurface ──linesChanged(pane)──▶ LineLayer.qml ─┬─ Grap
 | Member | Kind | Meaning |
 |---|---|---|
 | `surface: ChartSurface` | required input | the frame to draw |
-| `pane: int` | required input | the pane's index; `-1` draws the surface's overview lines |
+| `pane: int` | required input | the pane's row in `panes`; `-1` draws the surface's overview lines |
 | `lineWidth`, `secondaryLineWidth`, `predictedDash`, `palette` | inputs | from `Tokens`, so the layer reads no token itself |
 | `margins` | input | the four margins: the label gutter on the left (K12), the same for every pane |
 | `plotArea: rect` | output | the drawing rectangle in the layer's coordinates, reported to `ChartSurface::setGeometry` |
@@ -441,6 +441,9 @@ app::ChartSurface ──linesChanged(pane)──▶ LineLayer.qml ─┬─ Grap
   copies the outer list (implicitly shared, so cheap), fills polyline k into line k and clears
   only the lines the last frame used beyond k. The pool never shrinks while the layer lives and
   never holds more than K2's cap per series.
+- **Series** are named by their index in the chart's content, everywhere: `lines(series)`, the
+  legend's rows, `setVisible`. A pane's `series` role lists those it draws. `linesChanged()` comes
+  once a frame for all panes: they share the window, so a new one refills every line.
 - **Axes.** Both are `visible: false`, so `plotArea` is exactly the margins and stacked panes line
   up (P3).
 - **Markers** are a `Repeater` of small rectangles, at most K2's 256 per series. `ScatterSeries`
@@ -738,9 +741,11 @@ pans by its x translation as a share of the pane width. The tests use factors of
 and 0, and a zero-width span. They are runtime tests: `floor`, `ceil` and `llround` are not
 `constexpr` in MSVC's STL or libc++ (P0533).
 
-`view::Cursor = std::variant<NoCursor, PointerAt{Time}, KeyedAt{std::size_t sample}>`. A
-keyed cursor steps the primary series' samples (§5.7). `hovering` and the crosshair's x exist
-only at the QML edge.
+`view::Cursor = std::variant<NoCursor, PointerAt{double fraction}, KeyedAt{Time at}>`. The
+pointer's cursor is a place on the plot, a fraction of the window's width, so a pan or new content
+under a resting pointer leaves the crosshair under it. The keyboard's is the time of a sample of
+the primary series (§5.7): a time stays meaningful when the content changes, where a bare sample
+index could point past the new series' end. `view::step_samples` and `view::step_duration` move it.
 
 ### 5.5 Zones and time ticks (K4)
 
@@ -767,13 +772,15 @@ only at the QML edge.
   - `covers()` is the chart's span ± 1 day. Without that day, a chart that ends at 01:30 before
     a fall-back would label its last hour "01:00" without saying which one. Outside `covers()`
     the nearest setting holds, a guess, so the chart's content refuses a zone whose `covers()`
-    does not contain its span (C13).
+    does not contain its span (`ChartContent::make`).
 - **`app::zone_offsets(QTimeZone, TimeRange)`** runs on the pool with the derivation. It takes
   the offset at the start from `offsetData` and the `transitions(from, to)` over the span ± 1
   day. When `hasTransitions()` is false, it builds one entry. Each period's abbreviation comes
   from Qt; when Qt gives none, or a numeric one, it is `UTC−05:00`, since Windows may not give
-  "CDT". `app::ChartZone{QTimeZone zone; view::ZoneOffsets offsets}` is built for the chart's
-  K8 span, and `covers()` is that span ± 1 day.
+  "CDT". It is built for the chart's K8 span (`view::chart_span`), and `covers()` is that span
+  ± 1 day. It is total: an invalid zone is UTC, and a span longer than 5,000 years, whose changes
+  no table holds, has the setting at its start throughout. The content takes the table alone: the
+  chart asks nothing else of the zone.
 - **`view::time_ticks(TimeRange window, TickSpace space, const ZoneOffsets&) -> TimeTicks`**,
   a class with `step()` and `ticks()`. Each tick is
   `TimeTick{Time at; double x; TickLabel label; std::optional<seconds> offset}`, with `x` in
@@ -876,14 +883,14 @@ only at the QML edge.
 - **Hidden series.** The groups are made from the chart's whole content, hidden series included,
   so `AxisGroup::series` always holds content indices.
   `view::shown_groups(vector<AxisGroup>, const vector<bool>& visible) -> vector<AxisGroup>` then
-  drops the groups with no shown series; one that stays keeps its hidden series. C13 uses it for
-  the panes it draws. It never groups the shown series alone, whose indices would be another
+  drops the groups with no shown series; one that stays keeps its hidden series. `make_drawing` uses it
+  for the panes it draws. It never groups the shown series alone, whose indices would be another
   list's. The panel shows at most 3 panes, with a line naming the rest; the expanded chart shows
   all (Q8).
 - **Pane titles.** A registry quantity names its pane. A generic one's token (`usgs_63680`) does
   not, so that pane is titled from its first series' label.
 - **`view::PlotRange`** is finite, with `min < max` and `max − min > 64 × ulp(max(|min|,
-  |max|))`. Only `autoscale` makes one. The width alone does not keep ticks apart (64 ulps
+  |max|))`. Only `autoscale` and `with_headroom` make one. The width alone does not keep ticks apart (64 ulps
   over up to 1,000 intervals is a step below an ulp), so `value_ticks` also takes a step of
   at least 4 ulps of `max(|min|, |max|)`; with both, every tick is distinct.
   `fraction_of(value)` is exactly 0 at `min` and 1 at `max`; a difference that would pass the
@@ -899,7 +906,7 @@ only at the QML edge.
   - headroom (K23): `view::with_headroom(PlotRange, double fraction)` raises the maximum so that
     the top `fraction` of the pane is free: `max' = min + (max − min) / (1 − fraction)`. The
     fraction is the free pixels over the pane's height, clamped to [0, 0.5], and the result stays
-    finite. `ChartSurface` applies it to the first pane, before the value ticks (C13);
+    finite. `ChartSurface` applies it to the first pane, before the value ticks;
   - `nullopt` when nothing is visible. The surface keeps the last range
     (`value_or(previous)`), and its first frame with nothing visible uses [0, 1].
 - **`view::value_ticks(PlotRange, TickSpace) -> ValueTicks`**, a class with `step()`,
@@ -950,12 +957,14 @@ only at the QML edge.
   readout works from the shown `TimeSeries`:
   1. Find the sample nearest the cursor in the series' own times, every sample counted. The
      tolerance is the larger of half a column and half the series' `step()`; ties go to the
-     earlier sample. The kernel exists as `view::detail::nearest_time`; C13 makes it public as
-     `view::nearest_time`.
+     earlier sample (`view::nearest_time`). A series with fewer than two values has no
+     `step()`, and its mean step stands in, so a gauge that was out for the whole range still
+     reads "Missing" between two samples.
   2. A value: show it, with a dot on the line.
   3. Missing or Dry: show the word "Missing" or "Dry" and no dot. Do not look further.
-  4. No sample within the tolerance: show "—" and no dot. After now, Observed and Residual
-     always read "—", even if a provider sends empty rows there: nothing is missing yet.
+  4. No sample within the tolerance: show "—" and no dot. After now, a Missing or Dry sample
+     of any series but a prediction reads "—" too, since a provider may send empty rows there:
+     nothing is missing yet. A value there is shown: hiding it would hide a wrong clock.
 
   `PlotSeries::nearest` stays for callers that want the nearest value whatever lies between.
 - The pointer drives the crosshair. From the keyboard it steps the samples of the primary
@@ -966,12 +975,13 @@ only at the QML edge.
   shows fewer than its axis) or 17 significant digits. `app` words values in it with `QLocale`
   and the unit symbol.
 - **One count of digits for the card.** All values of one unit on a readout use the finest
-  notation among their panes, so Observed, Predicted and Residual line up: 0.448 − 0.330 = 0.118.
+  notation among their panes (`view::refined`), so Observed, Predicted and Residual line up: 0.448 − 0.330 = 0.118.
   Each value is rounded on its own, so where the data has more digits than the card, the last one
   can still differ by one. The card never adjusts a value to hide that.
-- `KeyedAt{sample}` is a bare index into the primary `TimeSeries`, so the keyboard can stop on a
-  Missing sample and hear it. A content change can leave it past that series' end, and the
-  type cannot prevent it, so `app` re-anchors it by time on every content change (C13).
+- `KeyedAt` is the time of a sample of the primary series' own times, so the keyboard can stop on
+  a Missing sample and hear it. New content may not have that sample: the surface then moves the
+  crosshair to the nearest one, or clears it when no series is shown. The first key press
+  without a crosshair puts it at the sample nearest the window's middle.
 - `view::chart_facts(const FactInputs&) -> vector<ChartFact>`, with
   `FactInputs{vector<SeriesDrawn> series; TimeRange window; vector<vector<size_t>> panes}`, where
   `SeriesDrawn = variant<Hidden, Shown{optional<core::ValueRange> values}>` and a pane is its
@@ -995,78 +1005,115 @@ only at the QML edge.
 
 ### 6.1 `Chart` and `ChartSurface` (K5, K19)
 
-**`app::Chart`** (QObject, GUI thread):
-- **Content:** `ChartContent{vector<ChartSeries>; ChartZone zone; TimeRange requested}`, with
+**`app::Chart`** (QObject, GUI thread; built):
+- **Content:** `ChartContent` is a value with a checked factory, `make(Fields{vector<ChartSeries>
+  series; view::ZoneOffsets zone; optional<TimeRange> requested; PaneLayout layout}) ->
+  expected<ChartContent, ZoneDoesNotCover>`. It holds the panes of all its series (`axis_groups`,
+  or `member_panes` when stacked) and its span (K8). A project station has no requested range.
   `ChartSeries{shared_ptr<const view::ShownSeries> series; StationRef owner;
-  variant<view::SeriesColor, view::CompareSlot> color; QString label}`. The series pointer
-  aliases into its owner's `Displayed::shared()`, so nothing is copied.
-  `setContent(ChartContent, ViewportPolicy)` takes a `ViewportPolicy = variant<Keep, Reset,
-  Restore{view::Viewport}>`. `Keep` applies `clamped_into` the new span.
-- **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
-  `visibilityChanged`. `SeriesListModel` drops its own `visible_` and reads and writes through
-  `Chart`; so do compare rows.
-- **Viewport:** one `view::Viewport`, shared by the surfaces. `Q_INVOKABLE`
-  `zoomAt(fraction, factor)`, `panBy(fraction)`, `resetZoom()`. `atFullSpan` and `description`
-  are properties. The description is updated when the viewport has been still for 500 ms
-  (`TimerSource`), or at once on a keyboard move, never on every pan frame.
-- **Surfaces:** `panel` and `expanded`, `CONSTANT` `ChartSurface*` members.
+  variant<view::SeriesColor, view::CompareSlot> color; QString label; bool starts_visible}`: the
+  pointer aliases into its owner's `Displayed::shared()`, so nothing is copied, and
+  `starts_visible` is the feed's choice, since the residual starts hidden in Details and shown in
+  compare's Residual measure. `set_content(ChartContent, ContentPolicy)` takes a `ContentPolicy
+  = variant<Keep, Reset, Restore{ChartState}>`, with `ChartState{view::Viewport; vector<bool>
+  visible}` from `Chart::state()`. The policy decides the window and the visibility together:
 
-**`app::ChartSurface`** (QObject), one drawing:
+  | Policy | Window | Visibility |
+  |---|---|---|
+  | `Keep` | `clamped_into` the new span | as it was, for each series of the same station, role, quantity and label; else its first one |
+  | `Reset` | the whole span | each series' first one |
+  | `Restore` | the state's, `clamped_into` the span | the state's |
+- **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
+  `visibilityChanged(i)`. `SeriesListModel` still has its own; C14, which gives Details its
+  chart, makes it and compare's rows read and write through `Chart`.
+- **Window:** one `view::Viewport`, shared by the surfaces. `Q_INVOKABLE`
+  `zoomAt(fraction, factor)`, `panBy(fraction)`, `panToStart()`, `panToEnd()`, `resetZoom()`.
+  The window's gadget, with `atFullSpan`, is each surface's: a surface shows the window its lines
+  are drawn in, which until its next turn may be the one before.
+- **`description`** (a property) follows the window when that has been still for 500 ms
+  (`TimerSource`), never on every pan frame, and at once for everything else. After a zoom or a
+  pan from the keyboard, QML calls `describeNow()`.
+- **Now:** `nowChanged()` comes once a minute while now is before the span's end. The clock is read
+  once per frame.
+- **Surfaces:** `panel` and `expanded`, `CONSTANT` `ChartSurface*` members.
+- A setter changes all of its state, then emits, so a slot may call any setter.
+
+**`app::ChartSurface`** (QObject), one drawing (built):
 - **Inputs:**
-  - `active`; `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, minTickSpacingPx,
-    paneHeightsPx})`, with the width taken from `LineLayer.plotArea`;
+  - `active`; `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
+    minTickSpacingPx, minValueSpacingPx, zoomPillPx, nowLabelPx, overviewWidthPx})`, with the width
+    taken from `LineLayer.plotArea`. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
+    where the pill and the label stand elsewhere;
   - `setHover(double fraction)`, `clearHover()`, `stepCursor(int)`, `stepCursorByTick(int)`,
     `clearCursor()`.
 - **Two levels of invalidation:**
-  - level 1, for content, visibility, viewport, geometry or zone: lines, markers, autoscale,
-    value ticks, time ticks, then level 2;
-  - level 2, for the cursor and the minute tick that moves now: crosshair, readout and now line
-    only. A hover never refills a line.
-- **Coalescing.** An input sets a dirty level and, if none is pending, arms a zero-delay
-  `TimerSource` timer. The timer recomputes once per turn, while `active`, and notifies once.
-  An input that arrives during a recompute (a `plotArea` change from a signal, say) only
-  marks the next turn dirty.
+  - level 1, for content, visibility, window and geometry: lines, markers, autoscale, value
+    ticks, time ticks, then level 2;
+  - level 2, for the cursor and the minute: crosshair, readout and now line only. A hover never
+    refills a line. The minute that takes now across an end of the window is level 1: the first
+    pane's room for "Now" and "No observations yet" depend on it;
+  - the overview has its own mark: content, visibility and its width.
+- **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
+  `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
+  once. An input from a slot of that frame (a `plotArea` change, say) goes into the next turn.
+- **Publishing.** The frame is computed whole before the first signal. The models then take their
+  new rows in three steps over all of them (`ChartListModel`): each announces what it is about to
+  insert or remove, while the old frame can still be read; all swap, without a signal; each
+  announces what changed, and the surface's own signals follow. So a slot on any signal reads
+  the old frame or the new one, never a mix. `test_chart_surface.cpp` reads the whole frame in a
+  slot of every signal.
 - **Frame** (read-only, notified):
-  - `window` (gadget: start and end in ms, `atFullSpan`);
-  - `cursor` (gadget: kind, x, time);
-  - `nowX` (the x of now, when now lies inside the window; §7.1);
-  - `ticks` (`TimeTickListModel`: x, label; rows change in place, so delegates stay);
-  - `panes` (`PaneListModel`: per pane its value ticks (y, text), its title line and its
-    series rows);
-  - `readout` (`ReadoutListModel`: label, letter, color index, value text, state);
-  - `linesChanged(pane)`, with `lines(pane, series)` and `markers(pane, series)` returning by
-    value (§3.2);
-  - for `expanded`, `overviewLines(series)`, decimated over the whole span at the overview's
-    width, recomputed on content and width only.
-- **Costs** are recorded per stage (refill, ticks, readout) behind a test hook, as
-  `ChartData::take_costs` does, so C15 and the tests can read them without timing in tests.
+  - `window` (gadget: start and end in ms, the span's, `atFullSpan`, and the zoom pill's text,
+    short and in full), `zoneText` and `omittedPanes` (the titles of the panes past the panel's
+    three);
+  - `cursor` (gadget: whether it shows and whether the keyboard moved it, x, its time, and the
+    readout as a sentence for the announcement);
+  - `now` (gadget: whether it lies inside the window, x; §7.1);
+  - `ticks` (`TimeTickListModel`: x, label, `namesDate`) and per pane a `ValueTickListModel` (y,
+    label, `zeroLine`); rows change in place, so delegates stay;
+  - `panes` (`PaneListModel`: title, unit, the value axis' ends, value ticks, the series drawn,
+    the words of an empty pane). A pane's value tick model lasts as long as the pane;
+  - `readout` (`ReadoutListModel`), a row per series of the content, hidden ones too, so the
+    legend and the card read one model: label, letter, swatch, whether it is visible and drawn,
+    value text and state, and the dot's pane, x and y;
+  - `linesChanged()`, with `lines(series)` and `markers(series)` returning by value (§3.2);
+  - `overviewLines(series)`, `overviewMarkers(series)` and `overview` (its value axis): the
+    first pane's shown series over the whole span. Only one value axis fits a strip 64 px high.
+- **Pure parts.** `make_drawing` (`chart_drawing.hpp`, level 1), `make_readout`
+  (`chart_readout.hpp`, level 2) and `chart_words` are functions over values. The surface decides
+  when they run.
+- **Costs** are counted and timed per stage (drawing, overview, readout, publishing) behind
+  `take_costs()`, so C15 can read the times, and the tests the counts.
 
 **`app::chart_picture(PictureInputs) -> ChartPicture`** is a pure function, run on the pool.
-`PictureInputs` holds the content snapshot, the viewport, the page or image geometry in
-device units, the DPI and the locale. `ChartPicture` is plain Qt Core values: panes with
-rectangles, polylines and markers in page coordinates (decimated at the page's resolution),
-tick and value labels with positions, legend rows and the title block. Colors are roles and
-slots, never colors: `ui`'s painter maps them (§6.4).
+`PictureInputs` holds the content (which shares its series), the visibility, the window, now, the
+image's size in device units, the DPI, the title block's lines, the locale, and a function that
+measures a text: `app` has no fonts, so `ui` passes one over its `QFontMetricsF`. `ChartPicture`
+is plain Qt Core values: panes with rectangles, polylines and markers in page coordinates
+(decimated at the page's resolution by the same `make_drawing`), rules, and every text with its
+place, legend and title block included. Colors are inks and slots, never colors: `ui`'s painter
+maps them (§6.4).
 
-Registration: `Chart`, `ChartSurface`, the list models and gadgets get `QML_FOREIGN` entries
+Registration: `Chart`, `ChartSurface`, the list models and gadgets have `QML_FOREIGN` entries
 in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
 
 ### 6.2 Details
 
 - `view::display_series` builds each `PlotSeries`, and `DisplayedSeries::residual_error` keeps
-  why a pair has no residual (C12, built). C14 makes `app::worded` add the `ChartZone` for its
-  zone (pool), so a zone change makes a new `ChartZone` over the same series. The units and the
+  why a pair has no residual (C12, built). C14 makes `app::worded` add the `ZoneOffsets` of its
+  zone (`zone_offsets`, on the pool), so a zone change makes a new table over the same series. The units and the
   zone come from `DisplaySetting` (D120).
 - `Details` gains `chart` (`CONSTANT Chart*`). `install(Ready)` sets its content from the
   `Ready`'s `Displayed` and its inputs' zone and units, which closes GD §11 item 8.
   `install` can run inside `Query::displayChanged`, so inside `chooseZone()`: `.then(this, …)`
-  runs at once when the pool has already finished. `Chart::setContent` must not assume a later
+  runs at once when the pool has already finished. `Chart::set_content` assumes no later
   turn of the event loop. The policies:
   - `Reset` for a new station, parameter, datum or range;
   - `Keep` for a re-display in other units or another zone.
-- `Details` keeps the viewport beside the last `Ready` it installed. A state other than
+- `Details` keeps the chart's `state()`, its window and visibility, beside the last `Ready` it
+  installed. A state other than
   `Ready` clears the content. `Cancelled`, which shows the last `Ready` again (GD §4.3),
-  installs it with `Restore{viewport}`.
+  installs it with `Restore{state}`.
 - A project station takes the same path (`Details::show_project`), so its chart needs nothing
   more. Its span is its samples' extent, since nothing was requested.
 
@@ -1630,7 +1677,7 @@ readout, line end), as GM proposed (Q6).
 | `view`: compare, export | `as_member`; `member_series` per `SitsOut`; `plan_export` for each problem in the pinned order (a request with two problems reports the first); compare plans grouped by column key; `prepare_export` of a mixed-datum compare set, written by io and read back with each member's datum; `to_io` exhaustive; `file_stem` for every `StationRef` kind | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: equal to the oracle, bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held | `fuzz` preset |
-| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `linesChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, and after now; `nowX` in and out of the window, and its minute tick; zoom, pan and reset send no request; `ViewportPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` slots, cap, refusals, adopt and relist; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel before and during the write (target unchanged, lock released, toast "cancelled"), Export destroyed mid-write (target unchanged, no temp file left), a read-only target, skipped members listed, warnings and `target_replaced` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
+| `app` | `zone_offsets` against `QTimeZone` for the zones above, with the abbreviation fallback; `ChartSurface`: `setHover` leaves the `linesChanged` count alone, n inputs in one turn give one recompute, a re-entrant geometry change is deferred, an inactive surface does nothing; the readout on a Missing, a Dry and an absent sample, and after now; `nowX` in and out of the window, and its minute tick; zoom, pan and reset send no request; `ContentPolicy` cases; visibility through `Chart` only; `Details::chart` per state, `Cancelled` restore; `StationFetch` (the moved tests, unchanged); `CompareSet` slots, cap, refusals, adopt and relist; `CompareFetch` with `FakeTransport` and `ManualTime`: members independent, a failure isolated, the range resolved once, units refetch nothing, removal cancels (`live_jobs() == 0`), remove and re-add into the same slot mid-derivation (no stale landing), seed from Details (no request sent), seven multi-unit CO-OPS jobs at `max_in_flight` 2 with no spurious Stalled at 120 s, `[stress]` with members added and removed at random, a member removed from its outcome slot; `Export`: every format into scratch directories, each `plan_export` refusal, cancel before and during the write (target unchanged, lock released, toast "cancelled"), Export destroyed mid-write (target unchanged, no temp file left), a read-only target, skipped members listed, warnings and `target_replaced` worded, the 1 s toast | `qt`, every CI OS; 80 % gate |
 | QML | `QuickHarness` with the real `LineLayer` (K10): keys of §7.5, focus ring, tab order, the accessibility tree (role Chart, name, description), announcements; gutter width shared across panes and stable under pan; the zoom pill's text and Reset; the pill's wording per case (one day, whole days, two years); the layout and flight cases of §7.1 (C32); the header with five buttons and a long name; the Compare button's badge and both ways; expanded chart open, Escape twice, focus return; brush drag; compare list keys and names; candidate row; export dialog and its disabled formats; plain text over each | `qt` |
 | GUI | Xvfb and Mesa with Qt Graphs: a line's color at a sample; the background at a gap wider than a column; a stroke through one narrower; markers; the crosshair pixel; the now line, with no observed pixel after it; no line pixel under the zoom pill or "Now"; dark theme; high-contrast width; residual pane stacked; Overlay and Stacked; compare rings and letters on the map; PNG export decoded (size, a line pixel); PDF export: the plot is paths (no image object in the file), page size by locale, the title's text present; the plain-text check over the chart; screenshots saved for review (D85) | `gui` |
 | Bench | `tools/bench/chart_bench` on `PlotSeries` and `view::decimate`; refill and `gui` p50/p95; the adversaries; 6 × 87,600 (a 6-minute year) in overlay and 6 stacked panes; 2,000 idle + 5 active lines (P1); reported, not judged | run by hand, Release |
@@ -1667,6 +1714,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C9 | `io::assemble`, `in_system` and their errors; multi-table `write_csv`; the CLI calls them | `mov/io/series_table.hpp`, `csv_export.hpp` | moved tests, CLI goldens identical, new goldens |
 | C11 | `StationFetch`; `SelectionFetch` over it | `mov/app/station_fetch.hpp`, `selection_fetch.hpp` | `tests/app/test_station_fetch.cpp`, with `[stress]` (`MOV_STRESS_SEED`) |
 | C12 | `ShownSeries` carries its `PlotSeries`; `DisplayedSeries::residual_error`; a zone-only change shares the series, also while they are derived (`series_plan`); a unit change rebuilds the drawing (§5.1) | `mov/view/series_display.hpp`, `mov/app/displayed.hpp`, `src/app/details.cpp` | `tests/view/test_series_display.cpp`, `tests/app/test_details.cpp`; `bench_view.cpp` |
+| C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `cursor_steps`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. `SeriesListModel` reads visibility through `Chart` with C14, which gives Details its chart | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_steps.cpp`, `test_compare_slot_constexpr.cpp` |
 
 **To do:**
 
@@ -1675,9 +1723,8 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C6 | `ZoneOffsets` (make, instants, names_tell_apart, first_instant), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
 | C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
-| C10 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
-| C13 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording (a repeated time by `names_tell_apart`); the content refuses a zone whose `covers()` does not contain its span; the readout by the series' own times (K21, `nearest_time` made public); one digit count per unit; `with_headroom` and the first pane's free pixels; `nowX`; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp`; `mov/view/plot_series.hpp`, `value_axis.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C6, C8, C12 (C5 built) | M (3) |
-| C14 | Details feeds the chart: `Details::chart`, `ChartZone` in `worded`, policies, `Cancelled` restore; units and zone from `DisplaySetting`; CO-OPS' reply for observations after now (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13, G18 | S (1.5) |
+| C10 | `MemberChoice` over `CompareSlot` (built, C13), `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
+| C14 | Details feeds the chart: `Details::chart`, `ZoneOffsets` in `worded`, policies, `SeriesListModel` reads visibility through `Chart`, `Cancelled` restore; units and zone from `DisplaySetting`; CO-OPS' reply for observations after now (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13, G18 | S (1.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
 | C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
 | C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases; `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |

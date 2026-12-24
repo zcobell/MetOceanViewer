@@ -152,7 +152,11 @@ class Chart : public QObject {
   void nowChanged();
 
  private:
+  /// The window shown is `next`, if that is another one.
   void show_window(const view::Viewport& next);
+  /// Words the description anew, without a signal: whether it changed.
+  [[nodiscard]] bool refresh_description();
+  /// Has the minute timer run on while now is before the span's end.
   void follow_now();
 
   const Clock* clock_;

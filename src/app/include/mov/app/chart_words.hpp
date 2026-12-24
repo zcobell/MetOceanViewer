@@ -55,9 +55,10 @@ enum class Year : bool { left_out, named };
                                      core::TimeRange window,
                                      const view::ZoneOffsets& zone);
 
-/// Whether two instants fall in different years of the zone.
-[[nodiscard]] bool years_differ(core::TimeRange range,
-                                const view::ZoneOffsets& zone);
+/// Whether a moment in `range` needs its year: when the range's ends fall in
+/// different ones.
+[[nodiscard]] Year year_for(core::TimeRange range,
+                            const view::ZoneOffsets& zone);
 
 /// The zone's names in the window, each once: "CST", "CST/CDT".
 [[nodiscard]] QString zone_names(core::TimeRange window,

@@ -75,7 +75,7 @@ class Viewport {
   /// This viewport over new content: its span and smallest step, as make.
   /// At full span it follows the new span; otherwise it keeps its window,
   /// its width clamped to the new minimum and span width, and moved
-  /// inside the new span. A landing compare member and ViewportPolicy's
+  /// inside the new span. A landing compare member and Chart's
   /// Keep use it.
   [[nodiscard]] Viewport clamped_into(
       core::TimeRange span,

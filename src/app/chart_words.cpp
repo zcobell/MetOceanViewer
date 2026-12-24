@@ -3,34 +3,276 @@
 
 #include "mov/app/chart_words.hpp"
 
-namespace mov::app {
+#include <QChar>
+#include <QDate>
+#include <QLocale>
+#include <QString>
+#include <QStringList>
+#include <QTime>
+#include <QtCore/QtTypes>
+#include <chrono>
+#include <cstddef>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <variant>
+#include <vector>
 
-namespace chart_words {
-QString number(const QLocale&, double, view::LabelNotation) { return {}; }
-QString quantity(const QLocale&, double, view::LabelNotation,
-                 const std::optional<core::Unit>&) {
-  return {};
-}
-QString tick(const QLocale&, const view::TimeTick&, const view::ZoneOffsets&) {
-  return {};
-}
-QString moment(const QLocale&, core::Time, const view::ZoneOffsets&, Year) {
-  return {};
-}
-QString window(const QLocale&, core::TimeRange, const view::ZoneOffsets&) {
-  return {};
-}
-QString window_in_full(const QLocale&, core::TimeRange,
-                       const view::ZoneOffsets&) {
-  return {};
-}
-bool years_differ(core::TimeRange, const view::ZoneOffsets&) { return false; }
-QString zone_names(core::TimeRange, const view::ZoneOffsets&) { return {}; }
-QString description(const QLocale&, const ChartContent&,
-                    const std::vector<bool>&, core::TimeRange) {
-  return {};
-}
-QString from_utf8(std::string_view) { return {}; }
-}  // namespace chart_words
+#include "mov/app/chart_content.hpp"
+#include "mov/app/zone_offsets.hpp"
+#include "mov/core/overloaded.hpp"
+#include "mov/core/series_ops.hpp"
+#include "mov/core/time.hpp"
+#include "mov/core/units.hpp"
+#include "mov/view/axis_key.hpp"
+#include "mov/view/chart_facts.hpp"
+#include "mov/view/decimate.hpp"
+#include "mov/view/tick_space.hpp"
+#include "mov/view/time_ticks.hpp"
+#include "mov/view/value_axis.hpp"
+#include "mov/view/zone_offsets.hpp"
 
-}  // namespace mov::app
+namespace mov::app::chart_words {
+namespace {
+
+/// What clocks in the zone read, as Qt's date and time.
+struct WallClock {
+  QDate date;
+  QTime time;
+};
+
+[[nodiscard]] WallClock wall_clock(core::Time at,
+                                   const view::ZoneOffsets& zone) {
+  const view::LocalTime local = zone.local(at);
+  const auto day = std::chrono::floor<std::chrono::days>(local);
+  return {.date = QDate{1970, 1, 1}.addDays(day.time_since_epoch().count()),
+          .time = QTime::fromMSecsSinceStartOfDay(
+              static_cast<int>((local - day).count()))};
+}
+
+[[nodiscard]] QString name_of(const view::ClockSetting& clock) {
+  return clock.abbreviation.empty()
+             ? QString::fromStdString(offset_name(clock.offset))
+             : QString::fromStdString(clock.abbreviation);
+}
+
+/// How the zone's clocks are set at `at`, for a time read by itself.
+[[nodiscard]] QString clock_name(core::Time at, const view::ZoneOffsets& zone) {
+  const view::ClockSetting& clock = zone.clock_at(at);
+  return zone.names_tell_apart(zone.local(at))
+             ? QString::fromStdString(clock.abbreviation)
+             : QString::fromStdString(offset_name(clock.offset));
+}
+
+[[nodiscard]] QString hours_minutes(const QLocale& locale, QTime time) {
+  return locale.toString(time, QStringLiteral("HH:mm"));
+}
+
+/// "14:00", and "01:00 CDT" for one that occurs twice.
+[[nodiscard]] QString time_of_day(const QLocale& locale, core::Time at,
+                                  const view::ZoneOffsets& zone) {
+  QString text = hours_minutes(locale, wall_clock(at, zone).time);
+  if (std::holds_alternative<view::Ambiguous>(zone.instants(zone.local(at)))) {
+    text += QLatin1Char(' ') + clock_name(at, zone);
+  }
+  return text;
+}
+
+[[nodiscard]] QString date_text(const QLocale& locale, QDate date, Year year) {
+  return locale.toString(date, year == Year::named
+                                   ? QStringLiteral("MMM d, yyyy")
+                                   : QStringLiteral("MMM d"));
+}
+
+[[nodiscard]] Year year_unless_same(QDate a, QDate b) {
+  return a.year() == b.year() ? Year::left_out : Year::named;
+}
+
+/// Whether, to the minute, `at` is when its day begins: midnight, or the
+/// first time after it where clocks skip it.
+[[nodiscard]] bool begins_day(core::Time at, const view::ZoneOffsets& zone) {
+  const auto day = std::chrono::floor<std::chrono::days>(zone.local(at));
+  const std::optional<core::Time> first = zone.first_instant(day);
+  return first and at - *first < std::chrono::minutes{1};
+}
+
+/// The digits of a value in the description: those of a pane of the Details
+/// panel's height that shows just this range.
+[[nodiscard]] view::LabelNotation described_notation(core::ValueRange values) {
+  constexpr view::TickSpace panel{.extent_px = 140.0, .min_spacing_px = 28.0};
+  return view::value_notation(view::value_ticks(
+      view::autoscale(values).value_or(view::PlotRange::initial()), panel));
+}
+
+[[nodiscard]] QString shown_text(
+    const QLocale& locale, const ChartSeries& s,
+    const std::optional<core::ValueRange>& values) {
+  if (not values) {
+    return QStringLiteral("%1 has no value here.").arg(s.label);
+  }
+  const view::LabelNotation notation = described_notation(*values);
+  const std::optional<core::Unit> unit = s.series->series().meta().unit();
+  return QStringLiteral("%1 from %2 to %3.")
+      .arg(s.label, quantity(locale, values->min, notation, unit),
+           quantity(locale, values->max, notation, unit));
+}
+
+[[nodiscard]] view::FactInputs fact_inputs(const ChartContent& content,
+                                           const std::vector<bool>& visible,
+                                           core::TimeRange window) {
+  view::FactInputs in{.series = {}, .window = window, .panes = {}};
+  for (std::size_t i = 0; i < content.series().size(); ++i) {
+    if (visible[i]) {
+      in.series.emplace_back(
+          view::Shown{.values = view::visible_range(
+                          content.series()[i].series->plot(), window)});
+    } else {
+      in.series.emplace_back(view::Hidden{});
+    }
+  }
+  for (const view::AxisGroup& pane : content.panes()) {
+    in.panes.push_back(pane.series);
+  }
+  return in;
+}
+
+}  // namespace
+
+QString number(const QLocale& locale, double value,
+               view::LabelNotation notation) {
+  return std::visit(
+      core::Overloaded{
+          [&](view::FixedNotation f) {
+            const QString text = locale.toString(value, 'f', f.decimals);
+            const QString zero = locale.toString(0.0, 'f', f.decimals);
+            // A value that rounds to zero loses its minus sign.
+            return value < 0.0 and
+                           locale.toString(-value, 'f', f.decimals) == zero
+                       ? zero
+                       : text;
+          },
+          [&](view::ScientificNotation s) {
+            return locale.toString(value, 'e', s.significant - 1);
+          }},
+      notation);
+}
+
+QString quantity(const QLocale& locale, double value,
+                 view::LabelNotation notation,
+                 const std::optional<core::Unit>& unit) {
+  QString text = number(locale, value, notation);
+  if (unit) {
+    text += QLatin1Char(' ') + from_utf8(core::symbol(*unit));
+  }
+  return text;
+}
+
+QString tick(const QLocale& locale, const view::TimeTick& tick,
+             const view::ZoneOffsets& zone) {
+  const QDate date = wall_clock(tick.at, zone).date;
+  switch (tick.label) {
+    case view::TickLabel::time:
+      return time_of_day(locale, tick.at, zone);
+    case view::TickLabel::day:
+      return locale.toString(date, QStringLiteral("MMM d"));
+    case view::TickLabel::month:
+      return locale.toString(date, QStringLiteral("MMM yyyy"));
+    case view::TickLabel::year:
+      break;
+  }
+  return locale.toString(date, QStringLiteral("yyyy"));
+}
+
+QString moment(const QLocale& locale, core::Time at,
+               const view::ZoneOffsets& zone, Year year) {
+  const WallClock clock = wall_clock(at, zone);
+  return QStringLiteral("%1, %2 %3")
+      .arg(date_text(locale, clock.date, year),
+           hours_minutes(locale, clock.time), clock_name(at, zone));
+}
+
+QString window(const QLocale& locale, core::TimeRange window,
+               const view::ZoneOffsets& zone) {
+  const QDate first = wall_clock(window.begin(), zone).date;
+  const QDate end = wall_clock(window.end(), zone).date;
+  if (first < end and begins_day(window.begin(), zone) and
+      begins_day(window.end(), zone)) {
+    const QDate last = end.addDays(-1);
+    const Year year = year_unless_same(first, last);
+    return first == last ? date_text(locale, first, year)
+                         : QStringLiteral("%1 to %2")
+                               .arg(date_text(locale, first, year),
+                                    date_text(locale, last, year));
+  }
+  const QString from = time_of_day(locale, window.begin(), zone);
+  const QString to = time_of_day(locale, window.end(), zone);
+  if (first == end) {
+    return QStringLiteral("%1, %2 – %3")
+        .arg(date_text(locale, first, Year::left_out), from, to);
+  }
+  const Year year = year_unless_same(first, end);
+  return QStringLiteral("%1, %2 to %3, %4")
+      .arg(date_text(locale, first, year), from, date_text(locale, end, year),
+           to);
+}
+
+QString window_in_full(const QLocale& locale, core::TimeRange window,
+                       const view::ZoneOffsets& zone) {
+  return QStringLiteral("%1 to %2")
+      .arg(moment(locale, window.begin(), zone, Year::named),
+           moment(locale, window.end(), zone, Year::named));
+}
+
+Year year_for(core::TimeRange range, const view::ZoneOffsets& zone) {
+  return year_unless_same(wall_clock(range.begin(), zone).date,
+                          wall_clock(range.end(), zone).date);
+}
+
+QString zone_names(core::TimeRange window, const view::ZoneOffsets& zone) {
+  QStringList names{name_of(zone.clock_at(window.begin()))};
+  for (const view::Transition& change : zone.changes_inside(window)) {
+    names << name_of(change.clock);
+  }
+  names.removeDuplicates();
+  return names.join(QLatin1Char('/'));
+}
+
+QString description(const QLocale& locale, const ChartContent& content,
+                    const std::vector<bool>& visible, core::TimeRange window) {
+  QStringList sentences;
+  QStringList hidden;
+  QString shown_window;
+  for (const view::ChartFact& fact :
+       view::chart_facts(fact_inputs(content, visible, window))) {
+    std::visit(
+        core::Overloaded{[&](const view::SeriesShown& s) {
+                           sentences << shown_text(
+                               locale, content.series()[s.series], s.values);
+                         },
+                         [&](view::SeriesHidden s) {
+                           hidden << content.series()[s.series].label;
+                         },
+                         [&](const view::WindowFact& w) {
+                           shown_window = window_in_full(locale, w.window,
+                                                         content.zone()) +
+                                          QLatin1Char('.');
+                         },
+                         // Each series' own range says as much.
+                         [](view::PaneRange) {}, [](view::PaneEmpty) {}},
+        fact);
+  }
+  if (not hidden.isEmpty()) {
+    sentences
+        << QStringLiteral("Hidden: %1.").arg(hidden.join(QStringLiteral(", ")));
+  }
+  if (not shown_window.isEmpty()) {
+    sentences << shown_window;
+  }
+  return sentences.join(QLatin1Char(' '));
+}
+
+QString from_utf8(std::string_view text) {
+  return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
+}
+
+}  // namespace mov::app::chart_words

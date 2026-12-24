@@ -626,6 +626,10 @@ TEST_CASE("a series all Missing has a pane, no line, and says Missing",
   rig.panel().stepCursor(0);
   rig.turn();
   CHECK(rig.values() == QStringList{QStringLiteral("Missing")});
+  // Between two samples as well: they have a step, though no line has.
+  rig.panel().setHover(0.35);
+  rig.turn();
+  CHECK(rig.values() == QStringList{QStringLiteral("Missing")});
 }
 
 // ---- The readout ----

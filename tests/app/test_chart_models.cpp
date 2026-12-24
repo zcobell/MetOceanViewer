@@ -154,7 +154,7 @@ TEST_CASE("the chart models' role names", "[app][chart][chart_models]") {
   CHECK(panes.roleNames().size() == 7);
   const app::ReadoutListModel readout;
   CHECK(name(readout, app::ReadoutListModel::VisibleRole) == "seriesVisible");
-  CHECK(name(readout, app::ReadoutListModel::StateRole) == "state");
+  CHECK(name(readout, app::ReadoutListModel::StateRole) == "valueState");
   CHECK(name(readout, app::ReadoutListModel::TextRole) == "valueText");
   CHECK(name(readout, app::ReadoutListModel::DotYRole) == "dotY");
   CHECK(readout.roleNames().size() == 12);

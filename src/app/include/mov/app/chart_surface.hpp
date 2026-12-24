@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "mov/app/chart_drawing.hpp"
@@ -19,6 +20,7 @@
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/timer.hpp"
+#include "mov/core/time.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace mov::app {
@@ -182,19 +184,38 @@ class ChartSurface : public QObject {
     }
   };
 
+  /// A frame computed and not shown yet.
+  struct Next {
+    /// Whether `drawing` and `window` replace the shown ones; else they are
+    /// empty and those stay.
+    bool redrawn = false;
+    std::optional<Drawing> drawing;
+    ChartWindow window;
+    /// nullopt when the shown one stays.
+    std::optional<Overview> overview;
+    Readout readout;
+  };
+
   void on_content_changed();
   void invalidate(Stale what);
+  /// Has the next turn compute what is stale, if this surface is active.
   void arm();
+
   void compute_frame();
-  void publish(std::optional<Drawing> drawing, bool new_drawing,
-               std::optional<Overview> overview, Readout readout);
-  /// Moves the crosshair with `step`, from where it is to a sample of the
-  /// primary series.
-  template <class Step>
-  void move_cursor(Step step);
+  /// The chart drawn anew; nullopt when it has no window.
+  [[nodiscard]] std::optional<Drawing> draw(core::Time now) const;
+  void publish(Next next);
+  /// The model of the value ticks of the pane with this key.
+  [[nodiscard]] ValueTickListModel& value_ticks_of(std::size_t key);
+
+  void set_cursor(const view::Cursor& cursor);
   /// The crosshair's time; nullopt without one.
   [[nodiscard]] std::optional<core::Time> cursor_time() const;
-  void set_cursor(const view::Cursor& cursor);
+  /// The times of the primary series, which the keyboard steps along; none
+  /// when no series is shown. Read them before anything changes the chart.
+  [[nodiscard]] std::span<const core::Time> keyboard_times() const;
+  /// Puts the keyboard's crosshair at `at` and the window around it.
+  void key_cursor_to(core::Time at);
 
   Chart* chart_;
   std::optional<std::size_t> max_panes_;
@@ -203,8 +224,8 @@ class ChartSurface : public QObject {
   view::Cursor cursor_;
 
   Stale stale_{.drawing = true, .overview = true, .readout = true};
-  /// The content changed after drawing_ was made: its panes' ranges are
-  /// another content's.
+  /// The content changed after drawing_ was made: its panes are another
+  /// content's, and their ranges are not kept.
   bool content_is_new_ = true;
   std::unique_ptr<Timer> next_turn_;
   SurfaceCosts costs_;
@@ -217,8 +238,9 @@ class ChartSurface : public QObject {
   TimeTickListModel ticks_;
   PaneListModel panes_;
   ReadoutListModel readout_rows_;
-  /// By pane key; children of this object. They never go while it lives, so a
-  /// delegate that outlives its pane by a moment still has its model.
+  /// By pane key, made when a pane first shows; children of this object. They
+  /// never go while it lives, so a delegate that outlives its pane by a moment
+  /// still has its model.
   std::vector<ValueTickListModel*> value_ticks_;
 };
 

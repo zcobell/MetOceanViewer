@@ -105,6 +105,7 @@ mov_add_test(
         quick_main.cpp
         test_quick_harness.cpp
         test_app_types.cpp
+        test_chart_types.cpp
         test_color_scheme.cpp
         test_composition_root.cpp
         test_default_font.cpp
