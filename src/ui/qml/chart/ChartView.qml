@@ -93,6 +93,7 @@ Item {
     Timer {
         id: announcer
 
+        objectName: "chartAnnouncer"
         interval: Tokens.announceDelay
         onTriggered: {
             if (view.activeFocus && own.keyedReadout !== "")

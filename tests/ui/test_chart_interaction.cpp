@@ -20,6 +20,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -124,6 +125,13 @@ void run_out(ChartViewRig& rig) {
   INFO(name);
   REQUIRE(found.size() == 1);
   return *found.front();
+}
+
+[[nodiscard]] std::unique_ptr<QPointingDevice> test_touchpad() {
+  return std::make_unique<QPointingDevice>(
+      QStringLiteral("test touchpad"), 1, QInputDevice::DeviceType::TouchPad,
+      QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position,
+      5, 0);
 }
 
 /// The gauge's three days asked for with `after` more to come, now at the end
@@ -342,20 +350,37 @@ TEST_CASE("The wheel alone is not the chart's", "[ui][chart_view]") {
 }
 
 TEST_CASE("A pinch zooms about its place, at once", "[ui][chart_view]") {
-  const QPointingDevice touchpad{QStringLiteral("test touchpad"),
-                                 1,
-                                 QInputDevice::DeviceType::TouchPad,
-                                 QPointingDevice::PointerType::Finger,
-                                 QInputDevice::Capability::Position,
-                                 5,
-                                 0};
+  const std::unique_ptr<QPointingDevice> touchpad = test_touchpad();
   ChartViewRig rig{whole_gauge()};
   const double whole = length_ms(rig);
   const double under = time_at(rig, 0.75);
-  rig.harness().pinch(at(rig, 0.75), 2.0, touchpad);
+  rig.harness().pinch(at(rig, 0.75), 2.0, *touchpad);
   rig.settle();
   CHECK_THAT(length_ms(rig), WithinRel(whole / 2.0, 1e-3));
   CHECK_THAT(time_at(rig, 0.75), WithinAbs(under, 1000.0));
+}
+
+TEST_CASE("A pinch that moves takes the data along", "[ui][chart_view]") {
+  const std::unique_ptr<QPointingDevice> touchpad = test_touchpad();
+  ChartViewRig rig{whole_gauge()};
+  rig.chart().zoomAt(0.5, 0.5);
+  rig.settle();
+  const double length = length_ms(rig);
+  const double under = time_at(rig, 0.6);
+  rig.harness().pinch(at(rig, 0.6), at(rig, 0.4), 2.0, *touchpad);
+  rig.settle();
+  CHECK_THAT(length_ms(rig), WithinRel(length / 2.0, 1e-3));
+  CHECK_THAT(time_at(rig, 0.4), WithinAbs(under, 1000.0));
+}
+
+TEST_CASE("New content stops a window in motion", "[ui][chart_view]") {
+  ChartViewRig rig{whole_gauge()};
+  QObject* const motion = rig.harness().find_object("chartMotion");
+  REQUIRE(motion != nullptr);
+  rig.harness().wheel(at(rig, 0.25), 120, Qt::ControlModifier);
+  REQUIRE(motion->property("moving").toBool());
+  rig.chart().set_content(whole_gauge(), app::Reset{});
+  CHECK_FALSE(motion->property("moving").toBool());
 }
 
 // ---- Keys ----
@@ -451,8 +476,12 @@ TEST_CASE("The keys zoom and pan, and the description follows at once",
   REQUIRE(rig.surface().cursor().shown);
   const double x = rig.surface().cursor().x;
   REQUIRE(x < rig.plot(0).width() / 4.0);
+  const double across = x / rig.plot(0).width();
+  const double under = time_at(rig, across);
   press_key(rig, Qt::Key_Plus);
+  CHECK(rig.surface().cursor().shown);
   CHECK_THAT(rig.surface().cursor().x, WithinAbs(x, 0.01));
+  CHECK_THAT(time_at(rig, across), WithinAbs(under, 1000.0));
 }
 
 TEST_CASE("The keyboard's readout is announced once, where it settles",
@@ -481,6 +510,22 @@ TEST_CASE("The keyboard's readout is announced once, where it settles",
       [&] { return announcements.heard().size() == 2; }, 5s));
   CHECK(announcements.heard().back().message ==
         rig.surface().cursor().description);
+}
+
+TEST_CASE("A chart that lost the focus announces nothing more",
+          "[ui][chart_view]") {
+  ChartViewRig rig{whole_gauge()};
+  focus_view(rig);
+  const Announcements announcements;
+  press_key(rig, Qt::Key_Right);
+  rig.view().setFocus(false);
+  REQUIRE_FALSE(rig.view().hasActiveFocus());
+  const QObject* const announcer = rig.harness().find_object("chartAnnouncer");
+  REQUIRE(announcer != nullptr);
+  REQUIRE(announcer->property("running").toBool());
+  REQUIRE(mov::test::drive_until(
+      [&] { return not announcer->property("running").toBool(); }, 5s));
+  CHECK(announcements.heard().empty());
 }
 
 // ---- The pill ----

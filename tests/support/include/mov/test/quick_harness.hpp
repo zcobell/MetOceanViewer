@@ -284,16 +284,22 @@ class QuickHarness {
   /// Two fingers on `touchpad` spread to `scale` times their distance over
   /// `position`, as macOS and Wayland report it.
   void pinch(QPointF position, double scale, const QPointingDevice& touchpad) {
+    pinch(position, position, scale, touchpad);
+  }
+  /// The same with the fingers' middle going from `from` to `to`, which only
+  /// a touch screen's does.
+  void pinch(QPointF from, QPointF to, double scale,
+             const QPointingDevice& touchpad) {
     QQuickWindow& target = window();
-    const auto send = [&](Qt::NativeGestureType type, double value) {
+    const auto send = [&](Qt::NativeGestureType type, QPointF at,
+                          double value) {
       QNativeGestureEvent event{
-          type,  &touchpad, 2, position, position, target.mapToGlobal(position),
-          value, QPointF{}};
+          type, &touchpad, 2, at, at, target.mapToGlobal(at), value, QPointF{}};
       QCoreApplication::sendEvent(&target, &event);
     };
-    send(Qt::BeginNativeGesture, 0.0);
-    send(Qt::ZoomNativeGesture, scale - 1.0);
-    send(Qt::EndNativeGesture, 0.0);
+    send(Qt::BeginNativeGesture, from, 0.0);
+    send(Qt::ZoomNativeGesture, to, scale - 1.0);
+    send(Qt::EndNativeGesture, to, 0.0);
   }
 
   /// The loaded component's text items that are not plain text, one line

@@ -206,6 +206,8 @@ TEST_CASE("small steps in and as many out end at the whole span",
     v = v.zoomed(anchor, 1.0 / 0.97);
   }
   CHECK(v.at_full_span());
+  // Half in, and out to 0.99995 of the span.
+  CHECK(month().zoomed(anchor, 0.5).zoomed(anchor, 1.9999).at_full_span());
   // The first of a pinch's steps in is taken, small as it is.
   CHECK_FALSE(month().zoomed(anchor, 0.99995).at_full_span());
 }
