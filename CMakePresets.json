@@ -9,12 +9,14 @@
     {
       "name": "base",
       "hidden": true,
-      "description": "Ninja, vcpkg manifest mode (VCPKG_ROOT must be set), strict warnings, standard-library hardening and tests. One build tree per preset under build/. The presets, not CC/CXX, choose the compiler. VCPKG_KEEP_ENV_VARS passes QT_ROOT_DIR to vcpkg's port builds (the maplibre-native-qt port), which Windows otherwise runs in a sanitized environment.",
+      "description": "Ninja, vcpkg manifest mode (VCPKG_ROOT must be set), strict warnings, standard-library hardening and tests. One build tree per preset under build/. The presets, not CC/CXX, choose the compiler. VCPKG_KEEP_ENV_VARS passes QT_ROOT_DIR to vcpkg's port builds (the maplibre-native-qt port), which Windows otherwise runs in a sanitized environment. At most four links run at once (a Ninja job pool; other generators ignore it): one per core ran out of memory in a clean dev-qt build.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
       "cacheVariables": {
         "BUILD_TESTING": "ON",
+        "CMAKE_JOB_POOLS": "link=4",
+        "CMAKE_JOB_POOL_LINK": "link",
         "MOV_WARNINGS_AS_ERRORS": "ON",
         "MOV_ENABLE_HARDENING": "ON",
         "MOV_REQUIRE_LOCALES": "ON"

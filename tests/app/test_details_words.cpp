@@ -20,11 +20,13 @@
 #include "mov/fetch/error.hpp"
 #include "mov/fetch/policy.hpp"
 #include "mov/io/wire/origin.hpp"
+#include "mov/view/coops_menus.hpp"
 #include "mov/view/query_state.hpp"
 
 namespace {
 
 namespace fetch = mov::fetch;
+namespace view = mov::view;
 using mov::app::failure_words;
 using mov::app::Message;
 
@@ -111,7 +113,7 @@ TEST_CASE("a failure reads as the user would say it, with a next step",
   };
   for (const Row& row : rows) {
     const fetch::Failure f = failure(row.error);
-    const Message m = failure_words(f, coops);
+    const Message m = failure_words(f, coops, view::Published::at_once);
     INFO(fetch::describe(f));
     CHECK(m.title == row.title);
     CHECK(m.body == row.body);
@@ -119,6 +121,23 @@ TEST_CASE("a failure reads as the user would say it, with a next step",
     CHECK(m.details == QString::fromStdString(fetch::describe(f)));
     CHECK(m.details.contains(QStringLiteral("2026-12-18")));
   }
+}
+
+TEST_CASE("no hourly observations: they are published once verified",
+          "[app][details][words]") {
+  const QString why = QStringLiteral(
+      "NOAA publishes hourly water levels only once they are verified, some "
+      "weeks later.");
+  const auto words = [](fetch::Error error) {
+    return failure_words(failure(std::move(error)), coops,
+                         view::Published::once_verified);
+  };
+  CHECK(words(fetch::NoData{}).title == why);
+  CHECK(words(fetch::NoData{}).body ==
+        QStringLiteral("Choose an earlier range in the Range field above."));
+  // Any other failure is its own.
+  CHECK(words(fetch::OutOfMemory{}).title ==
+        QStringLiteral("The data are too large to load."));
 }
 
 TEST_CASE("a stall, a query not offered and an unlisted station",

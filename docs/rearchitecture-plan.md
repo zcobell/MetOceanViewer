@@ -1079,9 +1079,10 @@ style A). The mockups are not in the repository.
      error for the observations that do not exist yet. Every other parameter and network
      stops at today, with the reason; a range carried to one is kept, and the bar says "No
      data after today". The rule belongs to the parameter (`view::includes_predictions`,
-     through `view::day_limits`), not the network. No later limit is set: NOAA's API
-     documentation limits a predictions request's length (a year, which the fetch splits
-     at), not how far ahead it reaches (provider-apis §2.2).
+     through `view::day_limits`), not the network. Predictions stop two years after today
+     (`view::prediction_reach`), so that a mistyped year does not send hundreds of requests.
+     That limit is ours: NOAA's API documentation limits a predictions request's length (a
+     year, which the fetch splits at), not how far ahead it reaches (provider-apis §2.2).
 122. **The networks and types switched on are remembered (decided 2026-12-23, G17).** Which
      station types the Data tab shows is remembered per user between starts
      (`state/networkTypes`), by the types' tokens (decision 116). The defaults, and

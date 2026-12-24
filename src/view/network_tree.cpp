@@ -22,7 +22,7 @@
 #include "mov/core/to_vector.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/word_match.hpp"
 
 namespace mov::view {

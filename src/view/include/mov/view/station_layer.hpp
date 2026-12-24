@@ -14,7 +14,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/marker.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 /// The map's station layers in draw order (docs/gui-design.md section 5.2):
 /// which marker each draws, which station types it may show, and where it

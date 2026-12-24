@@ -86,7 +86,7 @@
 #include "mov/test/scratch_dir.hpp"
 #include "mov/ui/application.hpp"
 #include "mov/ui/map/station_style.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/station_layer.hpp"
 #include "timed_application.hpp"
 
