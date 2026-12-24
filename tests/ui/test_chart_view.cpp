@@ -1,0 +1,347 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// The Details panel's chart in the harness (src/ui/qml/chart/ChartView.qml;
+// docs/chart-design.md §7.1): its panes and their heights, the gutter that
+// they share, the axes' labels, what it says when there is nothing to draw,
+// and what a screen reader hears. Where its pixels are:
+// test_chart_view_pixels.cpp (label gui).
+
+#include <QAccessible>
+#include <QAccessibleInterface>
+#include <QColor>
+#include <QFont>
+#include <QList>
+#include <QQuickItem>
+#include <QRectF>
+#include <QString>
+#include <QStringList>
+#include <algorithm>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+#include "chart_view_rig.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_surface.hpp"
+#include "mov/app/chart_values.hpp"
+#include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
+#include "mov/core/units.hpp"
+#include "mov/test/design.hpp"
+#include "mov/view/series_display.hpp"
+
+namespace app = mov::app;
+namespace chart = mov::test::chart;
+namespace core = mov::core;
+using mov::test::chart_view::ChartViewRig;
+using mov::test::chart_view::whole_gauge;
+using namespace std::chrono_literals;
+
+namespace {
+
+[[nodiscard]] QString text_of(const QQuickItem& item) {
+  return item.property("text").toString();
+}
+
+[[nodiscard]] QStringList texts(const QList<QQuickItem*>& items) {
+  QStringList out;
+  for (const QQuickItem* const item : items) {
+    out << text_of(*item);
+  }
+  return out;
+}
+
+[[nodiscard]] bool about(double a, double b, double within = 0.51) {
+  return std::abs(a - b) <= within;
+}
+
+/// The one shown item of a name.
+[[nodiscard]] QQuickItem& only(ChartViewRig& rig, const char* name) {
+  const auto found = rig.all(name);
+  INFO(name);
+  REQUIRE(found.size() == 1);
+  return *found.front();
+}
+
+/// `value` everywhere.
+[[nodiscard]] chart::SampleAt constant(double value) {
+  return [value](std::size_t) { return core::finite_or_missing(value); };
+}
+
+}  // namespace
+
+TEST_CASE("One pane is 162 px high, each further one adds 130",
+          "[ui][chart_view]") {
+  ChartViewRig rig{chart::content_from(chart::gauge_specs())};
+  CHECK(rig.view().implicitHeight() == 140.0 + 22.0);
+  CHECK(rig.plot(0).top() == 0.0);
+  CHECK(rig.plot(0).height() == 140.0);
+  CHECK(rig.all("paneTitle").isEmpty());
+
+  rig.chart().setVisible(chart::gauge::residual, true);
+  rig.settle();
+  CHECK(rig.view().implicitHeight() == 140.0 + 130.0 + 22.0);
+  CHECK(rig.plot(1).top() == 140.0 + 34.0);
+  CHECK(rig.plot(1).height() == 96.0);
+  // The plots stand in line.
+  CHECK(rig.plot(1).left() == rig.plot(0).left());
+  CHECK(rig.plot(1).width() == rig.plot(0).width());
+  CHECK(rig.plot(0).right() == rig.view().width());
+
+  // Only the further pane is titled: the first one's title is the card's.
+  const QRectF title = rig.place(only(rig, "paneTitle"));
+  CHECK(title.left() == 0.0);
+  CHECK(title.top() > rig.plot(0).bottom());
+  CHECK(title.bottom() < rig.plot(1).top());
+}
+
+TEST_CASE("The value labels end 8 px left of the plots, on their gridlines",
+          "[ui][chart_view]") {
+  ChartViewRig rig{whole_gauge()};
+  double widest = 0.0;
+  for (const int row : {0, 1}) {
+    INFO("pane " << row);
+    const QRectF plot = rig.plot(row);
+    const auto labels = ChartViewRig::all(rig.pane(row), "valueLabel");
+    const auto rules = ChartViewRig::all(rig.pane(row), "gridLine");
+    REQUIRE(labels.size() >= 3);
+    REQUIRE(rules.size() == labels.size());
+    for (qsizetype i = 0; i < labels.size(); ++i) {
+      const QRectF label = rig.place(*labels[i]);
+      const QRectF rule = rig.place(*rules[i]);
+      CAPTURE(i, text_of(*labels[i]).toStdString(), label.left(), label.top(),
+              rule.top());
+      CHECK(label.left() >= 0.0);
+      CHECK(about(label.right(), plot.left() - 8.0, 0.01));
+      CHECK(about(label.center().y(), rule.center().y(), 1.0));
+      CHECK(rule.left() == plot.left());
+      CHECK(rule.right() == plot.right());
+      widest = std::max(widest, label.width());
+    }
+  }
+  // No wider than its labels need: the zone's name is not wider here.
+  widest = std::max(widest, rig.place(only(rig, "zoneLabel")).width());
+  CHECK(rig.plot(0).left() == std::ceil(widest) + 8.0);
+}
+
+TEST_CASE("The zero line of a pane of differences stands out",
+          "[ui][chart_view]") {
+  auto specs = chart::gauge_specs();
+  specs[chart::gauge::residual].sample = [](std::size_t i) {
+    return core::finite_or_missing(i % 2 == 0 ? -0.1 : 0.1);
+  };
+  ChartViewRig rig{chart::content_from(specs)};
+  rig.chart().setVisible(chart::gauge::residual, true);
+  rig.settle();
+  const auto labels = ChartViewRig::all(rig.pane(1), "valueLabel");
+  const auto rules = ChartViewRig::all(rig.pane(1), "gridLine");
+  REQUIRE(rules.size() == labels.size());
+  int zeros = 0;
+  for (qsizetype i = 0; i < rules.size(); ++i) {
+    const bool zero = text_of(*labels[i]).toDouble() == 0.0 and
+                      not text_of(*labels[i]).contains(QChar{0x2212});
+    zeros += zero ? 1 : 0;
+    INFO(text_of(*labels[i]).toStdString());
+    CHECK(
+        rules[i]->property("color").value<QColor>() ==
+        mov::test::token_color(rig.harness(), zero ? "axisLine" : "gridLine"));
+  }
+  CHECK(zeros == 1);
+}
+
+TEST_CASE("The gutter only grows while zoomed, and starts anew after",
+          "[ui][chart_view]") {
+  // 0 to 1 m but for one hour at a thousand.
+  auto spec = chart::gauge_specs()[0];
+  spec.sample = [](std::size_t i) {
+    return core::finite_or_missing(
+        i / 10 == 36 ? 1000.0 + (static_cast<double>(i % 10) / 100.0)
+                     : static_cast<double>(i % 100) / 100.0);
+  };
+  ChartViewRig rig{chart::content_from({spec})};
+  const double whole = rig.plot(0).left();
+  // Its first day, without that hour: labels such as 0.25.
+  rig.chart().zoomAt(0.0, 0.1);
+  rig.settle();
+  const double day = rig.plot(0).left();
+  CHECK(day >= whole);
+  // That hour: 1,000.02.
+  rig.chart().resetZoom();
+  rig.settle();
+  rig.chart().zoomAt(365.0 / 720.0, 0.01);
+  rig.settle();
+  const double hour = rig.plot(0).left();
+  CHECK(hour > whole);
+  // Panned away from it, the plots stay where they are.
+  rig.chart().panBy(-10.0);
+  rig.settle();
+  CHECK(rig.plot(0).left() == hour);
+  rig.chart().resetZoom();
+  rig.settle();
+  CHECK(rig.plot(0).left() == whole);
+
+  // Other data over a zoomed window start anew too.
+  rig.chart().zoomAt(365.0 / 720.0, 0.01);
+  rig.settle();
+  REQUIRE(rig.plot(0).left() == hour);
+  const auto state = rig.chart().state();
+  REQUIRE(state.has_value());
+  rig.chart().set_content(chart::content_from({chart::gauge_specs()[0]}),
+                          app::Restore{.state = *state});
+  rig.settle();
+  CHECK(rig.plot(0).left() < hour);
+}
+
+TEST_CASE("The time axis names the days in semibold, inside the plot",
+          "[ui][chart_view]") {
+  ChartViewRig rig{chart::content_from(chart::gauge_specs())};
+  const QRectF plot = rig.plot(0);
+  const auto labels = rig.all("timeLabel");
+  // Three days from midnight in Chicago.
+  const QStringList named = texts(labels);
+  INFO(named.join(u'|').toStdString());
+  for (const char* const day : {"Dec 19", "Dec 20", "Dec 21"}) {
+    CHECK(named.contains(QString::fromLatin1(day)));
+  }
+  CHECK(text_of(only(rig, "zoneLabel")) == QStringLiteral("CST"));
+  double last_end = plot.left() - 8.0;
+  for (const QQuickItem* const label : labels) {
+    const QRectF at = rig.place(*label);
+    CAPTURE(text_of(*label).toStdString(), at.left(), at.right());
+    CHECK(at.left() >= plot.left());
+    CHECK(at.right() <= plot.right() + 0.01);
+    CHECK(at.left() >= last_end + 8.0 - 0.51);
+    CHECK(at.top() >= plot.bottom());
+    CHECK(at.bottom() <= rig.view().implicitHeight());
+    last_end = at.right();
+    const bool is_day = text_of(*label).startsWith(QStringLiteral("Dec"));
+    CHECK((label->property("font").value<QFont>().weight() ==
+           QFont::DemiBold) == is_day);
+  }
+  // The zone's name stands in the gutter, on the labels' line.
+  const QRectF zone = rig.place(only(rig, "zoneLabel"));
+  CHECK(zone.right() <= plot.left());
+  CHECK(about(zone.bottom(), rig.place(*labels.front()).bottom(), 1.0));
+}
+
+TEST_CASE("The time labels do not touch at any zoom", "[ui][chart_view]") {
+  ChartViewRig rig{chart::content_from(chart::gauge_specs())};
+  for (int step = 0; step < 30; ++step) {
+    const auto labels = rig.all("timeLabel");
+    INFO("step " << step << ": " << texts(labels).join(u'|').toStdString());
+    CHECK(labels.size() >= 1);
+    for (qsizetype i = 1; i < labels.size(); ++i) {
+      CHECK(rig.place(*labels[i - 1]).right() + 4.0 <=
+            rig.place(*labels[i]).left());
+    }
+    rig.chart().zoomAt(0.4, 0.85);
+    rig.settle();
+  }
+}
+
+TEST_CASE("The surface draws only while its view shows", "[ui][chart_view]") {
+  ChartViewRig rig{chart::content_from(chart::gauge_specs())};
+  CHECK(rig.surface().active());
+  rig.view().setVisible(false);
+  CHECK_FALSE(rig.surface().active());
+  rig.view().setVisible(true);
+  CHECK(rig.surface().active());
+}
+
+TEST_CASE("The surface stops drawing when its view goes", "[ui][chart_view]") {
+  const mov::test::ManualTime time{chart::t0 + 72h};
+  mov::test::ManualTime timers{chart::t0 + 72h};
+  app::Chart shown{time, timers};
+  shown.set_content(chart::content_from(chart::gauge_specs()), app::Reset{});
+  {
+    mov::test::QuickHarness harness;
+    static_cast<void>(mov::test::require_loaded(harness.load_source(
+        mov::test::chart_view::card,
+        {{QStringLiteral("chart"),
+          QVariant::fromValue(static_cast<QObject*>(&shown))}})));
+    REQUIRE(harness.show());
+    CHECK(shown.panel()->active());
+  }
+  CHECK_FALSE(shown.panel()->active());
+}
+
+TEST_CASE("With every series hidden the chart says so and keeps its height",
+          "[ui][chart_view]") {
+  ChartViewRig rig{chart::content_from(chart::gauge_specs())};
+  CHECK(rig.all("chartNothingShown").isEmpty());
+  rig.chart().setVisible(chart::gauge::observed, false);
+  rig.chart().setVisible(chart::gauge::predicted, false);
+  rig.settle();
+  CHECK(text_of(only(rig, "chartNothingShown")) ==
+        QStringLiteral("Every series is hidden"));
+  CHECK(rig.view().implicitHeight() == 140.0 + 22.0);
+}
+
+TEST_CASE("A pane without observations yet says so", "[ui][chart_view]") {
+  // The window begins at now: only the prediction reaches into it.
+  auto specs = chart::gauge_specs();
+  specs[chart::gauge::observed].sample = chart::all_missing();
+  specs.erase(specs.begin() + chart::gauge::predicted);
+  ChartViewRig rig{
+      chart::content_from(specs, chart::range(chart::t0, chart::t0 + 72h)),
+      chart::t0 - 1h};
+  CHECK(text_of(only(rig, "paneEmptyText")) ==
+        QStringLiteral("No observations yet"));
+  const QRectF said = rig.place(only(rig, "paneEmptyText"));
+  CHECK(about(said.center().x(), rig.plot(0).center().x()));
+  CHECK(about(said.center().y(), rig.plot(0).center().y()));
+}
+
+TEST_CASE("Panes past the third are named under the chart",
+          "[ui][chart_view]") {
+  std::vector<chart::SeriesSpec> specs;
+  for (const auto& [quantity, unit] :
+       {std::pair{core::Quantity::water_level,
+                  core::Unit{core::LengthUnit::meter}},
+        std::pair{core::Quantity::air_temperature,
+                  core::Unit{core::TemperatureUnit::celsius}},
+        std::pair{core::Quantity::air_pressure,
+                  core::Unit{core::PressureUnit::hectopascal}},
+        std::pair{core::Quantity::wind_speed,
+                  core::Unit{core::SpeedUnit::meter_per_second}}}) {
+    specs.push_back(
+        {.role = specs.empty() ? mov::view::SeriesRole::observed
+                               : mov::view::SeriesRole::other,
+         .quantity = quantity,
+         .sample = constant(1.0 + static_cast<double>(specs.size())),
+         .other_index = specs.empty() ? 0 : specs.size() - 1,
+         .unit = unit});
+  }
+  std::vector<app::ChartSeries> series;
+  for (const chart::SeriesSpec& spec : specs) {
+    series.push_back(chart::chart_series(spec, chart::station("8729840")));
+    series.back().starts_visible = true;
+  }
+  ChartViewRig rig{chart::content_of(std::move(series))};
+  REQUIRE(rig.surface().omittedPanes().size() == 1);
+  CHECK(rig.all("lines").size() == 3);
+  const QQuickItem& said = only(rig, "omittedPanes");
+  CHECK(text_of(said) == QStringLiteral("Not shown here: ") +
+                             rig.surface().omittedPanes().front());
+  CHECK(rig.place(said).top() >= rig.place(only(rig, "zoneLabel")).bottom());
+}
+
+TEST_CASE("A screen reader hears one chart, its panes' titles and no ticks",
+          "[ui][chart_view]") {
+  ChartViewRig rig{whole_gauge()};
+  const QString tree = rig.harness().accessibility_tree();
+  INFO(tree.toStdString());
+  CHECK(
+      tree.contains(QStringLiteral("  Chart \"Water level chart, Pensacola\"\n"
+                                   "    StaticText \"Residual, m\"\n")));
+  CHECK_FALSE(tree.contains(QStringLiteral("Dec 20")));
+  CHECK_FALSE(tree.contains(QStringLiteral("CST")));
+  QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(&rig.view());
+  REQUIRE(node != nullptr);
+  CHECK_FALSE(rig.chart().description().isEmpty());
+  CHECK(node->text(QAccessible::Description) == rig.chart().description());
+}

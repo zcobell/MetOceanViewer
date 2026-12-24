@@ -14,20 +14,19 @@ import MetOceanViewer.Design
 // - Loading: what is fetched, its progress and Cancel, over the tiles'
 //   places;
 // - Ready: the stat tiles, the chart's title and the series (each a chip
-//   that shows or hides it), the chart slot and the footer (count,
+//   that shows or hides it), the chart and the footer (count,
 //   interval, fetch age);
 // - any other kind: its message, with Retry after a failure, a stall or a
 //   cancel.
 // The parts are shown and hidden in one column, not stacked, so the panel
 // is as tall as the part it shows.
 //
-// The chart slot is a Loader whose item takes `series`, `displayZone` and
-// `unitSystem` as required properties (§1.3): a placeholder until Phase 5's
-// chart. The units line under the chart's title ("m above MLLW") opens the
-// units quick menu (decision 120): Metric or English, and the system's
-// zone, UTC or the named zone set last; each edits the one units and zone
-// setting (DisplaySetting), as Settings › Units & time does. Its "All time zones…" row asks for that
-// page (settingsRequested).
+// The chart (ChartView) is made with the data and goes with them, so it
+// never shows without a content. The units line under the chart's title
+// ("m above MLLW") opens the units quick menu (decision 120): Metric or
+// English, and the system's zone, UTC or the named zone set last; each edits
+// the one units and zone setting (DisplaySetting), as Settings › Units & time
+// does. Its "All time zones…" row asks for that page (settingsRequested).
 ColumnLayout {
     id: panel
 
@@ -215,7 +214,7 @@ ColumnLayout {
                 title: tile.label
                 number: tile.value
                 time: tile.when
-                swatchColor: Tokens.seriesColor(tile.swatch)
+                swatchColor: Tokens.seriesColor(tile.swatch, "")
             }
         }
     }
@@ -334,6 +333,7 @@ ColumnLayout {
                 required property int index
                 required property string label
                 required property int swatch
+                required property bool predicted
                 required property bool shown
 
                 text: chip.label
@@ -342,13 +342,11 @@ ColumnLayout {
                 leftPadding: Tokens.space3 + Tokens.space4
                 onToggled: panel.details.series.setVisible(chip.index, chip.checked)
 
-                Rectangle {
+                SeriesSwatch {
                     x: Tokens.space3
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Tokens.space3
-                    height: 3
-                    radius: 1
-                    color: Tokens.seriesColor(chip.swatch)
+                    color: Tokens.seriesColor(chip.swatch, "")
+                    dashed: chip.predicted
                 }
             }
         }
@@ -359,10 +357,11 @@ ColumnLayout {
         visible: panel.ready
         active: panel.ready
         Layout.fillWidth: true
-        sourceComponent: ChartPlaceholder {
-            series: panel.details.series
-            displayZone: panel.display.zoneName
-            unitSystem: panel.display.unitIndex
+        sourceComponent: ChartView {
+            objectName: "detailsChart"
+            chart: panel.details.chart
+            surface: panel.details.chart.panel
+            Accessible.name: qsTr("%1 chart, %2").arg(panel.details.seriesTitle).arg(panel.details.stationName)
         }
     }
 

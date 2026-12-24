@@ -358,6 +358,117 @@ TEST_CASE("The chart's lines are wider in high contrast", "[ui][tokens]") {
         QList<double>{4.0, 3.0});
 }
 
+TEST_CASE("The chart's sizes are the approved drawings'", "[ui][tokens]") {
+  Tokens tokens;
+  const auto size = [&tokens](const char* name) {
+    return tokens.value(name).toDouble();
+  };
+  CHECK(size("chartHeight") == 140.0);
+  CHECK(size("chartPaneHeight") == 96.0);
+  CHECK(size("chartPaneTitleHeight") == 34.0);
+  CHECK(size("chartAxisHeight") == 22.0);
+  CHECK(size("overviewHeight") == 64.0);
+  CHECK(size("crosshairWidth") == 1.0);
+  CHECK(size("nowLineWidth") == 1.0);
+  tokens.set("highContrast", true);
+  CHECK(size("crosshairWidth") == 2.0);
+  CHECK(size("nowLineWidth") == 2.0);
+  CHECK(tokens.color("gridLine") == tokens.color("axisLine"));
+}
+
+// WCAG 2.2 SC 1.4.11: a line has to be seen against the card.
+TEST_CASE("Every line color stands out from the card",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    for (const bool high_contrast : {false, true}) {
+      INFO("theme " << theme.name << ", high contrast " << high_contrast);
+      tokens.set("dark", theme.dark);
+      tokens.set("highContrast", high_contrast);
+      for (const char* const list : {"seriesColors", "compareSlots"}) {
+        const QList<QColor> colors = tokens.colors(list);
+        for (qsizetype i = 0; i < colors.size(); ++i) {
+          check_at_least(colors[i], std::string{list} + std::to_string(i),
+                         tokens.color("surfaceSolid"), "surfaceSolid", 3.0);
+          if (list == std::string_view{"compareSlots"}) {
+            check_at_least(tokens.color("compareSlotText"), "compareSlotText",
+                           colors[i], "slot " + std::to_string(i), 4.5);
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("Tokens.palette has a theme's chart colors, whichever is shown",
+          "[ui][tokens]") {
+  QuickHarness harness;
+  static_cast<void>(mov::test::require_loaded(harness.load_source(R"(
+import QtQuick
+import MetOceanViewer.Design
+Item {
+    readonly property QtObject light: Tokens.palette(false, false)
+    readonly property QtObject dark: Tokens.palette(true, false)
+    readonly property QtObject lightContrast: Tokens.palette(false, true)
+    readonly property QtObject darkContrast: Tokens.palette(true, true)
+}
+)")));
+  const QObject& probe = harness.root();
+  QObject& tokens = mov::test::design_tokens(harness);
+  const auto palette = [&probe](const char* name) {
+    auto* const found = probe.property(name).value<QObject*>();
+    REQUIRE(found != nullptr);
+    return found;
+  };
+  const std::array shown{std::tuple{"light", false, false},
+                         std::tuple{"dark", true, false},
+                         std::tuple{"lightContrast", false, true},
+                         std::tuple{"darkContrast", true, true}};
+  for (const auto& [name, dark, high_contrast] : shown) {
+    INFO(name);
+    REQUIRE(tokens.setProperty("dark", dark));
+    REQUIRE(tokens.setProperty("highContrast", high_contrast));
+    const QObject* const its = palette(name);
+    CHECK(its->property("surface") == tokens.property("surfaceSolid"));
+    for (const char* const color :
+         {"textPrimary", "textSecondary", "textTertiary", "gridLine",
+          "axisLine", "observed", "predicted", "residual", "compareSlotText"}) {
+      INFO(color);
+      REQUIRE(its->property(color).isValid());
+      CHECK(its->property(color) == tokens.property(color));
+    }
+    for (const char* const list : {"seriesColors", "compareSlots"}) {
+      INFO(list);
+      REQUIRE(its->property(list).isValid());
+      CHECK(its->property(list).value<QList<QColor>>() ==
+            tokens.property(list).value<QList<QColor>>());
+    }
+  }
+}
+
+TEST_CASE("A series' swatch is a series color, or its station's slot's",
+          "[ui][tokens]") {
+  QuickHarness harness;
+  static_cast<void>(mov::test::require_loaded(harness.load_source(R"(
+import QtQuick
+import MetOceanViewer.Design
+Item {
+    readonly property color alone: Tokens.seriesColor(1, "")
+    readonly property color slotB: Tokens.seriesColor(1, "B")
+    readonly property color beyond: Tokens.seriesColor(99, "")
+}
+)")));
+  const QObject& probe = harness.root();
+  QObject& tokens = mov::test::design_tokens(harness);
+  const auto color = [&probe](const char* name) {
+    return probe.property(name).value<QColor>();
+  };
+  CHECK(color("alone") == tokens.property("predicted").value<QColor>());
+  CHECK(color("slotB") ==
+        tokens.property("compareSlots").value<QList<QColor>>().at(1));
+  CHECK(color("beyond") == tokens.property("observed").value<QColor>());
+}
+
 TEST_CASE("The series colors: one for each view::SeriesColor", "[ui][tokens]") {
   Tokens tokens;
   for (const Theme& theme : themes) {

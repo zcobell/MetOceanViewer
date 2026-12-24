@@ -40,13 +40,42 @@ QtObject {
     property bool highContrast: false
     property bool frosted: false
 
+    // ---- the chart's colors ------------------------------------------------
+    // The one source of the colors a chart is drawn with, some of which the
+    // rest of the window shares (the card, the texts).
+
+    // Those of a theme, whichever is shown: an image of the chart is painted
+    // with the light ones (docs/chart-design.md §7.5).
+    function palette(dark: bool, highContrast: bool): ChartPalette {
+        return tokens._palettes[(dark ? 1 : 0) + (highContrast ? 2 : 0)];
+    }
+    readonly property list<ChartPalette> _palettes: [
+        ChartPalette {
+            dark: false
+            highContrast: false
+        },
+        ChartPalette {
+            dark: true
+            highContrast: false
+        },
+        ChartPalette {
+            dark: false
+            highContrast: true
+        },
+        ChartPalette {
+            dark: true
+            highContrast: true
+        }
+    ]
+    readonly property ChartPalette _shown: tokens.palette(tokens.dark, tokens.highContrast)
+
     // ---- surfaces ----------------------------------------------------------
 
     // A card's fill: surfaceSolid, or surfaceSolid at frostOpacity over the
     // blurred map when frosted.
     readonly property color surface: tokens.frosted ? Qt.alpha(tokens.surfaceSolid, tokens.frostOpacity) : tokens.surfaceSolid
     readonly property real frostOpacity: tokens.dark ? 0.80 : 0.78
-    readonly property color surfaceSolid: tokens.dark ? "#1b1e24" : "#ffffff"
+    readonly property color surfaceSolid: tokens._shown.surface
     // Fields and segmented tracks; the window behind the map.
     readonly property color surfaceSunken: tokens.dark ? "#24282f" : "#f2f4f7"
     readonly property color surfaceHover: tokens.dark ? "#2c313a" : "#e9ecf1"
@@ -74,10 +103,10 @@ QtObject {
 
     // ---- text --------------------------------------------------------------
 
-    readonly property color textPrimary: tokens.dark ? "#e8ebf0" : "#0f172a"
-    readonly property color textSecondary: tokens.dark ? "#9ba4b3" : "#5b6475"
+    readonly property color textPrimary: tokens._shown.textPrimary
+    readonly property color textSecondary: tokens._shown.textSecondary
     // Non-essential text only: it meets 3:1, not 4.5:1.
-    readonly property color textTertiary: tokens.dark ? "#7a8494" : "#808898"
+    readonly property color textTertiary: tokens._shown.textTertiary
     readonly property color textOnAccent: "#ffffff"
     // Text and icons in the accent color: a secondary button's label on
     // accentSoft, a checked icon button's icon. Not `accent`, on which
@@ -98,32 +127,30 @@ QtObject {
 
     // ---- providers (marker fills; 3:1 against the theme's basemap) ---------
 
-    readonly property color coops: tokens.dark ? "#338ced" : "#0d6dcf"
+    // The observed series' blue: the two change together.
+    readonly property color coops: tokens._shown.observed
     readonly property color usgs: tokens.dark ? "#00a888" : "#007d5d"
     readonly property color ndbc: tokens.dark ? "#e76624" : "#c24400"
 
-    // ---- series (Phase 5) --------------------------------------------------
+    // ---- series (ChartPalette) ---------------------------------------------
 
-    readonly property color observed: tokens.coops
-    readonly property color predicted: tokens.dark ? "#7d8797" : "#98a1b0"
+    readonly property color observed: tokens._shown.observed
+    readonly property color predicted: tokens._shown.predicted
     // Not ndbc: a residual series and a provider's markers are recolored
     // for different reasons.
-    readonly property color residual: tokens.dark ? "#ff8f4a" : "#b5480f"
-    // view::SeriesColor indexes this list (SeriesListModel's and
-    // StatListModel's `swatch`): observed, predicted, residual, then the
-    // other series' colors, which view::series_color takes in turn.
-    readonly property list<color> seriesColors: tokens.dark ? [tokens.observed, tokens.predicted, tokens.residual, "#9887ef", "#4fd1d9", "#d28e05", "#4cc27c"] : [tokens.observed, tokens.predicted, tokens.residual, "#6a4ce2", "#0f7f87", "#d99400", "#1d7a45"]
-    // view::CompareSlot indexes this list: the stations A to F of a
-    // comparison. projectPalette's first six.
-    readonly property list<color> compareSlots: tokens.projectPalette.slice(0, 6)
-    readonly property color gridLine: tokens.dark ? "#30353f" : "#dde1e7"
-    readonly property color axisLine: tokens.dark ? "#3d434e" : "#c9ced6"
+    readonly property color residual: tokens._shown.residual
+    readonly property list<color> seriesColors: tokens._shown.seriesColors
+    readonly property list<color> compareSlots: tokens._shown.compareSlots
+    readonly property color compareSlotText: tokens._shown.compareSlotText
+    readonly property color gridLine: tokens._shown.gridLine
+    readonly property color axisLine: tokens._shown.axisLine
 
     // ---- projects (decision 56): view::PaletteSlot indexes this list -------
     // A project station is a ring with no halo: each color has 3:1 on its
     // theme's basemap, land and water (test_tokens).
 
-    readonly property list<color> projectPalette: tokens.dark ? ["#e86a9e", "#d28e05", "#9887ef", "#4fd1d9", "#ff8f4a", "#4cc27c", "#b0b8c4", "#6aa9ff"] : ["#c82a70", "#926300", "#6a4ce2", "#0e7980", "#af5110", "#1d7a45", "#4b5361", "#1257c4"]
+    // The first ones are the compare slots'.
+    readonly property list<color> projectPalette: [...tokens.compareSlots, ...(tokens.dark ? ["#b0b8c4", "#6aa9ff"] : ["#4b5361", "#1257c4"])]
 
     // ---- high-water marks (Phase 6): one per class of core::ErrorClasses,
     // lowest first, blue through gray to red (decision 54) -------------------
@@ -208,8 +235,8 @@ QtObject {
     // Kept free under the Details panel for the map controls, scale bar
     // and attribution at the bottom right (§5.6).
     readonly property int detailsBottomClearance: 240
-    // The Details panel: the provider's badge, a stat tile's least height,
-    // the loading bar and the chart (its placeholder until Phase 5).
+    // The Details panel: the provider's badge, a stat tile's least height and
+    // the loading bar.
     readonly property int detailsBadgeSize: 40
     readonly property int statTileHeight: 76
     readonly property int progressBarHeight: 6
@@ -217,14 +244,6 @@ QtObject {
     readonly property int scrollIndicatorWidth: 4
     // A ProgressBar's width when nothing lays it out.
     readonly property int progressBarWidth: 160
-    readonly property int chartHeight: 160
-    // A chart's lines (LineLayer.qml): the observed series, then the others,
-    // the predicted one dashed (dash and gap in line widths).
-    readonly property real chartLineWidth: tokens.highContrast ? 3 : 2
-    readonly property real chartSecondaryLineWidth: tokens.highContrast ? 2.5 : 1.5
-    readonly property list<real> predictedDash: [4, 3]
-    // The dot of a sample with a gap on both sides.
-    readonly property int chartPointSize: tokens.highContrast ? 5 : 4
     // The map controls' column at the right edge (MapControls.qml): an
     // icon button on a card padded by space1. The toasts stay clear of it.
     readonly property int mapControlsWidth: tokens.controlHeight + 2 * tokens.space1
@@ -239,6 +258,36 @@ QtObject {
     readonly property int providerDotSize: 12
     // The Data tab's network tree (decision 113): the indent of each level.
     readonly property int treeIndent: 16
+
+    // ---- the chart (docs/chart-design.md §7.1, §7.5) -----------------------
+
+    // Of the plots in the Details panel: the first pane's, then each further
+    // pane's under a title row. The time axis is under the last.
+    readonly property int chartHeight: 140
+    readonly property int chartPaneHeight: 96
+    readonly property int chartPaneTitleHeight: 34
+    readonly property int chartAxisHeight: 22
+    // The least distance between two value labels, a caption's height and as
+    // much again, less a little.
+    readonly property int chartValueSpacing: 24
+    readonly property int chartRuleWidth: 1 // a gridline, the axis line
+    readonly property int chartTickLength: 4
+    // The observed series' line, then the others', the predicted one dashed
+    // (dash and gap in line widths).
+    readonly property real chartLineWidth: tokens.highContrast ? 3 : 2
+    readonly property real chartSecondaryLineWidth: tokens.highContrast ? 2.5 : 1.5
+    readonly property list<real> predictedDash: [4, 3]
+    // The dot of a sample with a gap on both sides.
+    readonly property int chartPointSize: tokens.highContrast ? 5 : 4
+    readonly property int crosshairWidth: tokens.highContrast ? 2 : 1
+    readonly property int nowLineWidth: tokens.highContrast ? 2 : 1
+    // The expanded chart's overview strip and the handles of its window.
+    readonly property int overviewHeight: 64
+    readonly property int brushHandleWidth: 8
+    readonly property int brushHandleHeight: 26
+    // A series' swatch beside its name.
+    readonly property int swatchWidth: 12
+    readonly property int swatchHeight: 3
 
     // ---- elevation (MultiEffect shadows) -----------------------------------
 
@@ -274,9 +323,12 @@ QtObject {
     // Hovering this long shows a tooltip.
     readonly property int toolTipDelay: 600
 
-    // A series' color: view::SeriesColor's index into seriesColors.
-    function seriesColor(index: int): color {
-        return tokens.seriesColors[index] ?? tokens.observed;
+    // A series' color, wherever it shows (line, chip, tile, readout, legend):
+    // `swatch` is its station's slot in compare, where the series has its
+    // station's `letter` ("A"), else its view::SeriesColor.
+    function seriesColor(swatch: int, letter: string): color {
+        const colors = letter === "" ? tokens.seriesColors : tokens.compareSlots;
+        return colors[swatch] ?? tokens.observed;
     }
 
     // ---- sources (decision 105) --------------------------------------------

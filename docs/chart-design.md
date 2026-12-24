@@ -1544,13 +1544,19 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
   over its `plotArea`.
 - **Pane titles.** The first pane's title is the units line above it. Each further pane has its
   own: the name in semibold and its unit, "Residual m". A residual names no datum.
+- **Nothing to draw.** With every series hidden the first pane's place says "Every series is
+  hidden" and the card keeps its height. Under the chart, "Not shown here:" names the panes
+  past the third (Q8).
 - **Value labels (K12, Q4).**
   - `ValueLabels` is a `Repeater` of `NumberLabel`s at the pane's value ticks, in a gutter
     left of the panes.
   - The gutter is as wide as the widest label of every pane, so stacked panes line up.
-  - Within one content the width only grows, so a pan never shifts the plot area; it is
-    measured again on `Reset`.
+  - While zoomed the width only grows, so a pan never shifts the plot area; other content
+    measures it again.
   - No cycle: value ticks depend on the pane heights and the window, not on the width.
+  - The zone's abbreviation counts too, up to 60 px. At the full span the width is measured
+    on every frame, so hiding a series with wide labels narrows it; while zoomed it only
+    grows.
 - **Overlays:**
   - `GridLines` in opaque `Tokens.gridLine` (Qt Graphs mis-blends translucent grid colors,
     D67);
@@ -1882,6 +1888,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C12 | `ShownSeries` carries its `PlotSeries`; `DisplayedSeries::residual_error`; a zone-only change shares the series, also while they are derived (`series_plan`); a unit change rebuilds the drawing (§5.1) | `mov/view/series_display.hpp`, `mov/app/displayed.hpp`, `src/app/details.cpp` | `tests/view/test_series_display.cpp`, `tests/app/test_details.cpp`; `bench_view.cpp` |
 | C13 | `Chart`, `ChartSurface` (two levels, one frame a turn, whole frames, costs), the list models and gadgets, `make_drawing`, `make_readout`, `chart_words`, `chart_picture`, `zone_offsets`; the content refuses a zone whose `covers()` does not contain its span; in `view`, `with_headroom`, `refined`, `nearest_time`, `chart_span`, `CursorPath`, `CompareSlot`, and a `Cursor` that new content cannot leave out of range. | `mov/app/chart.hpp`, `chart_content.hpp`, `chart_surface.hpp`, `chart_values.hpp`, `chart_models.hpp`, `chart_frame_models.hpp`, `chart_panes.hpp`, `chart_drawing.hpp`, `chart_readout.hpp`, `chart_keys.hpp`, `chart_words.hpp`, `chart_picture.hpp`, `zone_offsets.hpp`; `src/ui/qml_types/chart_types.hpp` | `tests/app/test_chart*.cpp`, `test_zone_offsets.cpp`; `tests/ui/test_chart_types.cpp`; `tests/view/test_chart_span.cpp`, `test_cursor_path.cpp`, `test_compare_slot_constexpr.cpp` |
 | C14 | Details feeds the chart: `Details::chart`; the `ChartContent` in `Displayed`, made by `worded` with its zone table; `content_policy` (§6.2); `SeriesListModel` a view of the `Chart`; a closed panel's chart empty; CO-OPS' two replies past now recorded (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`, `series_list_model.hpp`, `selection_fetch.hpp` | `tests/app/test_details_chart.cpp`, `test_content_policy.cpp`, `test_details.cpp`; `tests/io/test_coops_data.cpp` |
+| C17 | `ChartView` in Details: `ChartPane` (title, `ValueLabels`, `GridLines`, `LineLayer`), `TimeAxis`, one gutter; `SeriesSwatch`; `ChartPalette` behind `Tokens.palette`, `Tokens.seriesColor(swatch, letter)`, the chart's sizes, line colors at 3:1 | `src/ui/qml/chart/*.qml`, `src/ui/qml/design/ChartPalette.qml`, `Tokens.qml`, `DetailsPanel.qml` | `tests/ui/test_chart_view.cpp`, `test_tokens.cpp`, `test_details_panel.cpp`; GUI `test_chart_view_pixels.cpp`, `test_main_window.cpp` (`[chart_window]`, pictures over recorded data) |
 
 **To do:**
 
@@ -1890,7 +1897,6 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C2 | Qt Graphs in the packages (§3.3): modules, libraries, licenses, `--self-test=render` bare chart; measures the packages against §3.3 | `packaging/`, `tools/fetch_qt_licenses.py`, `src/ui/self_test.cpp` | package smoke on Linux (macOS and Windows in CI) | neckbeard-nate (lead), jason-turner | — (C1 built) | S (1.5) |
 | C10 | `MemberChoice` over `CompareSlot` (built, C13), `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner; `take_costs().drawings` per rendered frame in a pan with a real pointer: above 1, `ui` gives the surface a `TimerSource` whose zero delay ends before the next frame; whether a drawing after a change of height alone, which decimates again for the same lines, is worth keeping the lines for | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
-| C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases, with one `Tokens` function from a swatch to its color; the tick spacing it reports must hold the widest label there can be, a repeated hour with its offset ("01:00 UTC−05:00"); `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |
@@ -2064,14 +2070,14 @@ applied. C5's, C9's and C11's are done.
 | Document | Change | WP |
 |---|---|---|
 | `docs/core-design.md` §2.10 | The recipe is built as `view`'s min/max index and `decimate`; there is no `Bucket` pyramid; step 4's "a column with `has_gap()` ends the polyline" became runs, duration joins and the cap; step 5 is `visible_range` | C5, done |
-| `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17 |
+| `docs/gui-design.md` §1.3, §11 item 8 | The chart slot is `ChartView`; the chart's zone and units come from `Ready` | C14, C17, done |
 | `docs/gui-design.md` §3.4 | The teardown list's step 0: Export raises its stop | C21 |
 | `docs/gui-design.md` §4.3 | `SelectionFetch` over `StationFetch` (as built) | C11, done |
 | `docs/gui-design.md` §4.7 | The chart in Details: the zoom pill, the now line, the controls beside the card, the Compare button | C18, C27, C32 |
-| `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17 |
+| `docs/gui-design.md` §6.1 | Chart tokens, `Tokens.palette`, the line-color contrast cases | C17, done |
 | `docs/cli.md`, `src/cli/include/mov/cli/series_output.hpp` | `assemble` and `in_system` are io's; `DatumConflict` and `DuplicateQuantity` worded | C9, done |
 | `docs/rearchitecture-plan.md` §6 | Decision 123: Qt Graphs' size is accepted | with G18's 118 to 121 |
-| `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68); Qt Graphs linked by `ui` only | C17, C23 |
+| `docs/rearchitecture-plan.md` §2.5 | M4 over a min/max index; value labels ours; PDF and PNG painted from one picture (D68); Qt Graphs linked by `ui` only | C17 (done but for the picture), C23 |
 | `docs/packaging.md` | Qt Graphs and its dependencies in the packages, their licenses, the self-test chart | C2 |
 | `tools/bench/chart_bench/README.md` | The shipped kernel, `ColumnGrid`, the new scenarios | C15 |
 | `CLAUDE.md` Build | Qt Graphs in both the `qt` and `gui` tests; the fuzz targets `fuzz_decimate` and `fuzz_value_ticks` (named there by C5) and `fuzz_time_ticks` | C5 (done), C6, C16 |

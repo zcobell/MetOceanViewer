@@ -45,6 +45,7 @@
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/saved_stations.hpp"
 #include "mov/app/selection.hpp"
+#include "mov/app/series_list_model.hpp"
 #include "mov/app/settings_page.hpp"
 #include "mov/app/side_panel_state.hpp"
 #include "mov/app/station_layers.hpp"
@@ -63,6 +64,7 @@
 #include "mov/ui/maplibre_tile_cache.hpp"
 #include "mov/view/basemap.hpp"
 #include "mov/view/station_ref.hpp"
+#include "recorded_answers.hpp"
 
 using namespace std::chrono_literals;
 
@@ -784,6 +786,122 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
   REQUIRE(ready());
   window.resize(960, 600);
   shoot(window, "details-bar-small.png");
+}
+
+// Saves the Details panel's chart in the whole window over recorded data
+// (recorded_answers.hpp; docs/chart-design.md §7.0's drawings), beside
+// main-window.png:
+// - chart-gauge-{light,dark,contrast,contrast-dark}.png: Pensacola's water
+//   level with its prediction, three days;
+// - chart-residual-{light,dark}.png: its residual shown too, in a window high
+//   enough for both panes;
+// - chart-future-{light,dark}.png: a week that ends after now;
+// - chart-waves.png: a buoy's wave heights with gaps; chart-river.png: a USGS
+//   gage height;
+// - chart-small.png, chart-small-scrolled.png: the smallest window.
+TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
+  const mov::test::ScratchDir dir;
+  // The recorded observations end at the machine's now.
+  constexpr qint64 step = 360;
+  const qint64 last = QDateTime::currentSecsSinceEpoch() / step * step;
+  const mov::test::ui::RecordedAnswers answers{
+      last -
+      mov::test::ui::RecordedAnswers::observed_until().toSecsSinceEpoch()};
+  auto options = mov::app::AppServicesOptions::in_directory(dir.path());
+  options.transport = [&answers] {
+    return std::make_unique<mov::test::providers::FakeTransport>(answers);
+  };
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  QQuickWindow& window = load_main_window(root);
+  root.start_catalogs_when_shown(window);
+  wait_for_map(window);
+  mov::app::AppState& state = root.state();
+  using Theme = mov::app::Appearance::Theme;
+  state.appearance()->setTheme(Theme::Light);
+  state.firstRun()->dismiss();
+  const mov::app::StationLayers& layers = *state.stationLayers();
+  REQUIRE(mov::test::drive_until(
+      [&layers] {
+        return layers.layer<Coops>() and
+               layers.layer<mov::core::provider::Usgs>() and
+               layers.layer<mov::core::provider::Ndbc>();
+      },
+      60s));
+  auto* const tokens = root.engine().singletonInstance<QObject*>(
+      "MetOceanViewer.Design", "Tokens");
+  REQUIRE(tokens != nullptr);
+  const auto ready = [&state] {
+    INFO(state.details()->messageTitle().toStdString());
+    REQUIRE(mov::test::drive_until(
+        [&state] {
+          return state.details()->kind() == mov::app::Details::Kind::Ready;
+        },
+        30s));
+  };
+  const auto select = [&](const mov::view::StationRef& station) {
+    state.selection()->select(station);
+    ready();
+  };
+
+  select(coops("8729840"));
+  shoot(window, "chart-gauge-light.png");
+  state.appearance()->setTheme(Theme::Dark);
+  shoot(window, "chart-gauge-dark.png");
+  REQUIRE(tokens->setProperty("highContrast", true));
+  shoot(window, "chart-gauge-contrast-dark.png");
+  state.appearance()->setTheme(Theme::Light);
+  shoot(window, "chart-gauge-contrast.png");
+  REQUIRE(tokens->setProperty("highContrast", false));
+
+  window.resize(960, 600);
+  shoot(window, "chart-small.png");
+  QQuickItem* scrolled =
+      qobject_cast<QQuickItem*>(named(window, "detailsChart"));
+  while (scrolled != nullptr and not scrolled->inherits("QQuickFlickable")) {
+    scrolled = scrolled->parentItem();
+  }
+  REQUIRE(scrolled != nullptr);
+  REQUIRE(scrolled->setProperty(
+      "contentY",
+      scrolled->property("contentHeight").toDouble() - scrolled->height()));
+  shoot(window, "chart-small-scrolled.png");
+
+  window.resize(1280, 1000);
+  mov::app::SeriesListModel& series = *state.details()->series();
+  REQUIRE(series.rowCount({}) == 3);
+  series.setVisible(2, true);
+  shoot(window, "chart-residual-light.png");
+  state.appearance()->setTheme(Theme::Dark);
+  shoot(window, "chart-residual-dark.png");
+
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  constexpr qint64 day = 86'400'000;
+  REQUIRE(state.query()->setCustomRange(now - 3 * day, now + 4 * day) ==
+          mov::app::Query::RangeOutcome::Accepted);
+  REQUIRE(mov::test::drive_until(
+      [&state] {
+        return state.details()->kind() == mov::app::Details::Kind::Loading;
+      },
+      5s));
+  ready();
+  shoot(window, "chart-future-dark.png");
+  state.appearance()->setTheme(Theme::Light);
+  shoot(window, "chart-future-light.png");
+  state.query()->chooseRange(0);
+  ready();
+
+  window.resize(1280, 800);
+  const auto buoy =
+      mov::core::StationId<mov::core::provider::Ndbc>::make("44025");
+  REQUIRE(buoy.has_value());
+  select(mov::view::CatalogRef<mov::core::provider::Ndbc>{.id = *buoy});
+  shoot(window, "chart-waves.png");
+  const auto river =
+      mov::core::StationId<mov::core::provider::Usgs>::make("USGS-01646500");
+  REQUIRE(river.has_value());
+  select(mov::view::CatalogRef<mov::core::provider::Usgs>{.id = *river});
+  shoot(window, "chart-river.png");
 }
 
 // Saves settings-mapbox.png beside main-window.png: Settings › Map after a

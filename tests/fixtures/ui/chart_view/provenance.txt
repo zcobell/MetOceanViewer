@@ -1,0 +1,15 @@
+Data for the pictures of the chart in the main window
+(tests/ui/test_chart_window.cpp), beside CO-OPS' in ../chart: US Government
+work, public domain, recorded with curl on 2026-12-24, gzipped (gzip -9n).
+
+  usgs_01646500_gage_height.json.gz  the continuous gage height (00065) of
+                                     USGS-01646500 in feet, 2026-12-20 00:00
+                                     to 2026-12-24 12:00 UTC, every five
+                                     minutes (1,293 values), from
+                                     api.waterdata.usgs.gov/ogcapi/v1/
+                                     collections/continuous/items; byte for
+                                     byte.
+  ndbc_44025_realtime2.txt.gz        ndbc.noaa.gov/data/realtime2/44025.txt,
+                                     cut: its header lines and its rows from
+                                     2026-12-18 on. The buoy left out hours
+                                     here and there.

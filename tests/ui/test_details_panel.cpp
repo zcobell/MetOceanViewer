@@ -23,6 +23,8 @@
 #include <variant>
 
 #include "control_checklist.hpp"
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_surface.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -204,11 +206,24 @@ TEST_CASE("Details shows a station's data", "[ui][details]") {
   CHECK(text_of(harness, "detailsSummary") ==
         QStringLiteral("3 values · 6-min interval"));
 
-  // The chart slot holds the placeholder, given the series.
-  QQuickItem* const slot = mov::test::item_named(harness, "detailsChartSlot");
-  auto* const chart = slot->property("item").value<QQuickItem*>();
-  REQUIRE(chart != nullptr);
-  CHECK(chart->property("series").value<QObject*>() == rig.details.series());
+  // The chart draws the panel's surface of the station's chart, and says
+  // whose it is.
+  QQuickItem* const chart = mov::test::item_named(harness, "detailsChart");
+  CHECK(chart->property("surface").value<QObject*>() ==
+        rig.details.chart()->panel());
+  CHECK(rig.details.chart()->panel()->active());
+  rig.time.advance(0ms);
+  CHECK(chart->implicitHeight() == 162.0);
+  CHECK(mov::test::item_in(*chart, "lines")->property("drawnLines").toInt() ==
+        1);
+  QAccessibleInterface* const node =
+      QAccessible::queryAccessibleInterface(chart);
+  REQUIRE(node != nullptr);
+  CHECK(node->role() == QAccessible::Chart);
+  CHECK(node->text(QAccessible::Name) ==
+        QStringLiteral("Water level chart, Pensacola"));
+  CHECK(node->text(QAccessible::Description) ==
+        rig.details.chart()->description());
 
   // The series chip hides its series.
   QQuickItem* chip = nullptr;
@@ -239,11 +254,14 @@ TEST_CASE("Details while loading: progress and Cancel, then Retry",
   REQUIRE(rig.details.kind() == Details::Kind::Loading);
   CHECK(shown(harness, "detailsLoading"));
   CHECK_FALSE(shown(harness, "detailsStats"));
+  // No chart without data to draw.
+  CHECK(harness.find(QStringLiteral("detailsChart")) == nullptr);
   CHECK(text_of(harness, "detailsProgressText") == QStringLiteral("Starting"));
 
   harness.click(*mov::test::item_named(harness, "detailsCancelButton"));
   CHECK(rig.details.kind() == Details::Kind::Cancelled);
   CHECK(shown(harness, "detailsMessage"));
+  CHECK(harness.find(QStringLiteral("detailsChart")) == nullptr);
   CHECK(text_of(harness, "detailsMessageTitle") ==
         QStringLiteral("Download stopped."));
   REQUIRE(shown(harness, "detailsRetryButton"));

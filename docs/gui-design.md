@@ -120,7 +120,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | Seam | Phase 4 provides | Used by |
 |---|---|---|
 | `app::SeriesListModel` | the selection's series as values, each with label, quantity, unit, datum, color role and visibility | Phase 5 chart model, export |
-| Details chart slot | a `Loader` whose item takes `series`, `displayZone` and `unitSystem` as required properties; Phase 4 loads a placeholder | Phase 5 `ChartView` |
+| Details chart slot | a `Loader`, active while there are data, of a placeholder; since Phase 5 (C17) of `ChartView`, which takes the `Chart` and its panel surface, whose content carries the units and the zone | `docs/chart-design.md` §7.1 |
 | `ModalHost` | an in-window modal with a scrim, Escape and focus return | expanded chart (D58) |
 | `view::StationRef` | the identity of anything selectable on the map | D59 compare, Phase 6 layers |
 | `app::ProjectLayerListModel` | project layers with kind, palette slot, visibility and payload | Phase 6 model and HWM layers |
@@ -1113,13 +1113,13 @@ frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `Me
   outline, filled for a favorite; §4.8), and a close button. Download and expand are disabled until Phase 5.
 - **Stat tiles:** for a gauge, peak observed, peak predicted and largest residual.
 - **Footer:** count, interval and fetch age.
-- **Chart slot:** a placeholder (§1.3).
+- **Chart:** the series over time (`docs/chart-design.md` §7.1).
 
 Project stations select the same way. Their Details come from memory, with no fetch.
 
 **As built (G10c).** `mov/app/details.hpp`, `displayed.hpp`, `series_list_model.hpp`;
-`mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile`,
-`ChartPlaceholder`.
+`mov/view/series_display.hpp`; QML `DetailsFrame`, `DetailsPanel`, `StatTile` and, since
+C17, `chart/ChartView`.
 - **State.** `DetailsState` is `Empty`, `Loading{FetchStep, optional<Progress>}`, `Ready{shown,
   Arrival{raw, station, request, requested, fetched}, inputs}`, or one of `SelectionFetch`'s outcomes as it is: `Unlisted`,
   `NotOffered`, `Failed` (the `fetch::Failure`, worded at the projection), `Stalled`,
@@ -1154,8 +1154,9 @@ Project stations select the same way. Their Details come from memory, with no fe
 - **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download
   and Expand disabled until Phase 5); its content scrolls under it when the Shell's cap is shorter. The
   panel shows one part per kind in one column rather than a `StackLayout`, so it is as tall
-  as the part shown. The chart slot is a `Loader` of `ChartPlaceholder`, which takes
-  `series`, `displayZone` and `unitSystem` (§1.3).
+  as the part shown. The chart slot is a `Loader` of `ChartView`, made with the data and
+  gone with them: loading, errors and "no data" are the panel's other parts, never the
+  chart's. A chip's swatch (`SeriesSwatch`) is dashed where the chart dashes the line.
 
 ### 4.8 Search, favorites, recents
 
@@ -2385,7 +2386,7 @@ the next.
 | Text | `textPrimary`, `textSecondary`, `textTertiary`, `textOnAccent` |
 | Accent and state | `accent`, `accentSoft`, `focusRing`, `positive`, `warning`, `danger` and their `…Soft` fills |
 | Providers | `coops`, `usgs`, `ndbc` |
-| Series (Phase 5) | `observed`, `predicted`, `residual`, `gridLine`, `axisLine` |
+| Series and chart | `observed`, `predicted`, `residual`, `seriesColors`, `compareSlots`, `gridLine`, `axisLine`; `palette(dark, highContrast)` gives them for either theme; sizes in `docs/chart-design.md` §7.5 |
 | Projects | `projectPalette`, 8 colors; `view` assigns the slots in order (D56) |
 | HWM (Phase 6) | `hwmClasses`, 8 colors from blue through gray to red, one per class of `core::ErrorClasses` (7 breaks, D54) |
 | Map | `markerStroke`, `selectionRing`, `hoverRing` |
@@ -2400,6 +2401,7 @@ the next.
 - The focus ring against surfaces and against both basemaps' land and water colors: at least
   3:1.
 - Markers against both basemaps: at least 3:1.
+- Line colors against the card, in high contrast too: at least 3:1.
 
 As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
 - **Names.** The type scale is `overlineSize`, `captionSize`, `labelSize`, `bodySize`,
@@ -2421,6 +2423,8 @@ As built (G3a; `src/ui/qml/design/Tokens.qml`, `tests/ui/test_tokens.cpp`):
   | light | `coops` | `#257de0` | `#0d6dcf` | on `positron` water | 2.44 → 3.02 |
   | light | `usgs` | `#00b894` | `#007d5d` | on `positron` water | 1.50 → 3.03 |
   | light | `ndbc` | `#f47230` | `#c24400` | on `positron` water | 1.70 → 3.01 |
+  | light | `predicted` | `#98a1b0` | `#8c95a4` | on `surfaceSolid` | 2.61 → 3.02 |
+  | light | `seriesColors[5]` (amber) | `#d99400` | `#cb8600` | on `surfaceSolid` | 2.57 → 3.02 |
   | dark | `textSecondary` | `#9aa3b2` | `#9ba4b3` | on `surfaceSelected` | 4.49 → 4.55 |
   | dark | `textTertiary` | `#6f7888` | `#7a8494` | on `surfaceSelected` | 2.57 → 3.02 |
   | dark | `accent` | `#4c9aff` | `#2676d8` | `textOnAccent` (`#ffffff`) on it | 2.85 → 4.50 |
@@ -3496,7 +3500,7 @@ Follow-ups from G10c's review, no decision needed:
    `unitSystem` and `displayZone` from `Query`: a menu row and a menu label, and during a
    re-display the new choice beside the old series. Expose the unit system and zone of the
    `Ready` display from `Details` instead. *Done in C14:* `Details::chart`'s content carries
-   the units and zone of the display it is of; the slot takes it with C17's `ChartView`.
+   the units and zone of the display it is of; C17's `ChartView` draws it.
 9. **Provider colors and glyphs written twice.** `DetailsFrame` copies `ProviderRow`'s
    provider → color switch and adds a provider → glyph ternary. Add
    `Tokens.providerColor(token)` and a glyph sibling, and use them in both. *Done in G13:*

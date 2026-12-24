@@ -43,6 +43,7 @@ qt_add_qml_module(
     QML_FILES
         Button.qml
         Card.qml
+        ChartPalette.qml
         CheckBox.qml
         ChoiceBar.qml
         ChoiceButton.qml

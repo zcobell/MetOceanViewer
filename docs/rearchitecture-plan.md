@@ -264,11 +264,12 @@ legacy dialects; the writer emits only the new one.
 
 ### 2.5 Charts
 
-- Use **Qt Graphs** (`GraphsView`, `LineSeries`, `DateTimeAxis`). Qt Charts is being
+- Use **Qt Graphs** (`GraphsView`, `LineSeries`) for the lines alone, linked by `ui` only.
+  Gridlines, value labels and the time axis are our own QML items. Qt Charts is being
   phased out in favor of Qt Graphs.
 - Add C++-side **M4 decimation** (first/min/max/last per pixel column, which is
   pixel-exact for line rasterization; refined from min/max on 2026-10-07; the
-  recipe is in `docs/core-design.md` §2.10), so multi-year USGS or NDBC
+  recipe is in `docs/core-design.md` §2.10), over a min/max index, so multi-year USGS or NDBC
   series stay smooth when zooming.
 - Hide the chart behind a thin `ChartModel` boundary. If Qt Graphs is inadequate for
   crosshair, tooltip or performance, a custom `QQuickItem` line renderer
