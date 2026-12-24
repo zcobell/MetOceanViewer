@@ -573,6 +573,19 @@ static_assert(std::ranges::none_of(core::detail::quantity_registry,
                                      return row.token.starts_with("usgs_");
                                    }));
 
+// The datum-free generic tokens (quantity.hpp) are "usgs_" and a parameter
+// code that quantity_of keeps generic.
+static_assert(std::ranges::all_of(core::detail::datum_free_tokens,
+                                  [](std::string_view token) {
+                                    if (not token.starts_with("usgs_")) {
+                                      return false;
+                                    }
+                                    const auto parameter =
+                                        ParameterCode::make(token.substr(5));
+                                    return parameter.has_value() and
+                                           not registry_quantity(*parameter);
+                                  }));
+
 /// The quantity of a parameter's series: the registry quantity, or else the
 /// generic quantity "usgs_<code>" (no standard name).
 [[nodiscard]] QuantityId quantity_of(const ParameterCode& parameter);

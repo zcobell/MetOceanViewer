@@ -81,6 +81,32 @@ inline constexpr std::array datum_aliases{
   return detail::datum_tokens[static_cast<std::size_t>(d)];
 }
 
+/// Whether heights against `d` at two stations are heights against the same
+/// kind of surface, so that they may be compared: every datum but STND, a
+/// station's own zero. The switch names every datum, so a new one does not
+/// compile until this is decided.
+[[nodiscard]] constexpr bool comparable_across_stations(
+    VerticalDatum d) noexcept {
+  switch (d) {
+    case VerticalDatum::stnd:
+      return false;
+    case VerticalDatum::mhhw:
+    case VerticalDatum::mhw:
+    case VerticalDatum::mtl:
+    case VerticalDatum::msl:
+    case VerticalDatum::mlw:
+    case VerticalDatum::mllw:
+    case VerticalDatum::navd88:
+    case VerticalDatum::ngvd29:
+    case VerticalDatum::igld85:
+    case VerticalDatum::hat:
+    case VerticalDatum::lat:
+    case VerticalDatum::dtl:
+      break;
+  }
+  return true;
+}
+
 /// Text that is neither a datum nor "no datum". `text` is the trimmed input
 /// and views the argument of parse_vertical_datum, so it lives only as long
 /// as that does.

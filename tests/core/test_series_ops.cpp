@@ -417,6 +417,19 @@ TEST_CASE("join of extents is a semilattice with the empty extent as unit",
   }
 }
 
+TEST_CASE("join of value ranges is the smallest range holding both",
+          "[core][series_ops][extent]") {
+  using Range = std::optional<ValueRange>;
+  const Range low = ValueRange{.min = -1.0, .max = 2.0};
+  const Range high = ValueRange{.min = 0.0, .max = 3.0};
+  CHECK(join(low, high) == Range{ValueRange{.min = -1.0, .max = 3.0}});
+  CHECK(join(high, low) == join(low, high));
+  CHECK(join(low, low) == low);
+  CHECK(join(low, Range{}) == low);
+  CHECK(join(Range{}, low) == low);
+  CHECK(join(Range{}, Range{}) == Range{});
+}
+
 // ---- quick_stats ----
 
 TEST_CASE("quick_stats is total", "[core][series_ops][quick_stats]") {
@@ -644,6 +657,14 @@ TEST_CASE("residual needs the same quantity or an observed and its prediction",
                          level_meta(metre, VerticalDatum::msl, "w",
                                     Quantity::water_level))) ==
         std::unexpected{ResidualErrc::quantities_differ});
+  // A generic pair needs its datum, unless the quantity has none.
+  const auto no_datum = [&generic](const char* token) {
+    return level_meta(metre, std::nullopt, "g", generic(token, ""));
+  };
+  CHECK(residual(pair_of(no_datum("usgs_63160"), no_datum("usgs_63160"))) ==
+        std::unexpected{ResidualErrc::datum_unknown});
+  CHECK(residual(pair_of(no_datum("usgs_63680"), no_datum("usgs_63680")))
+            .has_value());
 }
 
 TEST_CASE("residual checks quantities, then units, temperatures, datums",

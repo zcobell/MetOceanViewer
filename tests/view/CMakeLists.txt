@@ -12,8 +12,10 @@ mov_add_test(
     mov_view_tests
     SOURCES
         test_add_data.cpp
+        test_axis_key.cpp
         test_camera_position.cpp
         test_camera_view.cpp
+        test_chart_facts.cpp
         test_column_grid.cpp
         test_coops_choice.cpp
         test_display.cpp
