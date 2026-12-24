@@ -295,25 +295,37 @@ still take 3.3 ms here. That is over 2 ms before any drawing, so C15 must report
 their own. This host is not the judged hardware (Q27); K3's threshold and C-P are unchanged.
 
 C5's `decimate`, which adds the polylines and writes the points, over 6 series of a year of
-minutes and 2,560 columns (`mov_view_tests "[decimate][benchmark]"`, Release, GCC 14, the same
-host at a load of about 11 on 20 CPUs; median / p95 of 505 frames, every scenario once a round
-in shuffled order):
+minutes and 2,560 columns: `mov_view_tests "[decimate][benchmark]"`, Release, GCC 14, on the same
+host with the Slurm node to itself. Three runs of the process; each cell is the range of their
+medians / the highest p95. A warm frame follows the frame before it, a cold one 224 MiB streamed
+(four times the last-level cache); every scenario runs once a round, in shuffled order, for 101
+rounds (31 cold):
 
-| 6 series | No gaps | Every second sample Missing | Outages of 1 to 600 minutes |
-|---|---|---|---|
-| Zoomed out: edges and queries alone | 1.96 / 2.30 ms | 1.50 / 1.80 ms | 2.31 / 2.76 ms |
-| Zoomed out: `decimate` | 2.27 / 2.67 ms | 1.86 / 2.18 ms | 2.58 / 2.96 ms |
-| Zoomed out, cold cache: `decimate` | 5.08 / 5.35 ms | 4.25 / 4.48 ms | 4.70 / 4.98 ms |
-| Zoomed out, pan sweep: `decimate` | 2.18 / 3.15 ms | 1.80 / 2.34 ms | 2.47 / 3.01 ms |
-| 32 samples a column: `decimate` | 0.46 / 0.52 ms | 0.73 / 0.80 ms | 0.67 / 0.74 ms |
-| 32 samples a column, cold cache: `decimate` | 1.30 / 1.41 ms | 1.05 / 1.14 ms | 1.05 / 1.16 ms |
-| 1 sample a column: `decimate` | 0.20 / 0.23 ms | 0.22 / 0.25 ms (capped) | 0.16 / 0.19 ms |
+| 6 series, ms | No gaps | Every second sample Dry | Outages of 1 to 600 min | 1- and 6-min steps | Times up to 20 s late |
+|---|---|---|---|---|---|
+| Zoomed out: edges and queries alone | 1.59–2.20 / 2.70 | 1.26–1.56 / 1.96 | 1.94–2.41 / 2.97 | 1.25–1.53 / 1.86 | 1.60–2.23 / 2.86 |
+| Zoomed out | 1.84–2.77 / 3.42 | 1.49–2.01 / 2.50 | 2.09–2.63 / 3.18 | 1.44–1.82 / 2.34 | 1.83–2.72 / 3.64 |
+| Zoomed out, pan sweep | 1.79–2.61 / 3.14 | 1.53–1.96 / 2.45 | 2.11–2.65 / 3.08 | 1.42–1.77 / 2.19 | 1.83–2.64 / 3.08 |
+| Zoomed out, cold cache | 4.79–5.03 / 5.85 | 3.99–4.19 / 4.58 | 4.27–4.57 / 5.26 | 3.50–3.75 / 4.32 | 4.77–5.09 / 5.62 |
+| 32 samples a column | 0.41–0.45 / 0.56 | 0.58–0.63 / 0.75 | 0.58–0.61 / 0.74 | 0.45–0.49 / 0.59 | 0.42–0.46 / 0.57 |
+| 32 samples a column, cold cache | 1.32–1.41 / 1.69 | 1.00–1.09 / 1.31 | 0.97–1.08 / 1.40 | 0.91–1.05 / 1.21 | 1.28–1.43 / 1.65 |
+| 2 samples a column (most gaps) | 0.24–0.30 / 0.38 | 0.25–0.29 / 0.37 | 0.16–0.20 / 0.25 | 0.24–0.30 / 0.38 | 0.24–0.31 / 0.38 |
+| 1 sample a column | 0.16–0.19 / 0.23 | 0.17–0.21 / 0.25 | 0.13–0.16 / 0.18 | 0.16–0.19 / 0.22 | 0.16–0.19 / 0.21 |
 
-So on this host 6 series zoomed out take more than K3's 2 ms in decimation alone, warm as well as
-cold; at 32 samples a column they take less. Most of that is C3's part, the edges and the queries:
-`decimate` adds about 0.3 ms, cap and all. The zoomed-out numbers move with what the other jobs
-leave of the shared cache: an earlier run of the same code gave a median of 4.5 ms without gaps.
-Outages make the edge searches slower (0.9 ms against 0.2).
+**These numbers are indicative, not a verdict on K3.** The host is a shared VM: the load average
+was still 3.7 at the end of the runs, and the third run's zoomed-out medians are about a third
+lower than the first's. Earlier runs, taken under load, gave zoomed-out medians without gaps of 2.3
+and 4.5 ms. C15 measures again.
+
+What holds in every run:
+- Zoomed out, a frame without gaps takes 1.8 to 2.8 ms, and about 5 ms cold. At 32 samples a
+  column every shape takes less than 2 ms, warm or cold.
+- Most of it is C3's part, the edges and the queries. `decimate` adds 0.15 to 0.6 ms zoomed out.
+- Outages make the edge searches slower (0.8 to 0.9 ms against 0.2). A cadence change and uneven
+  times do not.
+- `MinMaxIndex::query` must be inlined in the column loop. With a second caller in the same source
+  file GCC 14 stopped inlining it, and `decimate` was 2 to 17 % slower. So `visible_range` has a
+  file of its own; C15 checks this again.
 
 ### 2.4 C1's answers
 
@@ -667,7 +679,8 @@ may reach up to a column past the window at each end.
 3. **Cap.** If more than 256 polylines remain (a gappy series at a wide zoom), only the gaps
    strictly wider than the 256th widest are drawn (`nth_element` over their widths). Equal gaps
    are then all drawn or all joined: a pan cannot make one of them come and go by its place on
-   the screen. Fewer than 256 polylines may remain. When every gap has one width (every second
+   the screen (the limit itself still moves as wider gaps enter or leave the view). Fewer than
+   256 polylines may remain. When every gap has one width (every second
    sample Dry), they are all joined. Decided (Q2).
 
    The cap can draw through a gap wider than a column. The 256th widest gap is at most
@@ -675,8 +688,9 @@ may reach up to a column past the window at each end.
    3 of 800.
 4. **The window's ends.** The line goes on to the sample just outside the view when that sample
    is on the same polyline: in the same run, or across a gap that would be joined inside the
-   view, at `q` or at the cap's width. The cap does not count a gap across an end. With no sample in view, the
-   two neighbours make a line if one polyline crosses the view; otherwise nothing is drawn.
+   view, at `q` or at the cap's width. The cap does not count a gap across an end. With no
+   sample in view, the two neighbours make a line if one polyline crosses the view; otherwise
+   nothing is drawn.
 5. **Markers.** A polyline of one sample, neighbours included, goes to the marker layer
    (`Tokens.chartPointSize`). After the cap there are at most 256 per series, each one item
    (P6).
