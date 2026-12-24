@@ -1424,9 +1424,7 @@ class ClickRig {
   }
 
   // Gives the card `height`, in place of what its content asks for.
-  void set_card_height(double height) {
-    REQUIRE(card_->setProperty("implicitHeight", height));
-  }
+  void set_card_height(double height) { held_.emplace(*card_, height); }
 
   [[nodiscard]] QPointF gauge_place() { return rig_.scene_of(gauge_); }
   [[nodiscard]] bool shows_at(QPointF at) {
@@ -1455,6 +1453,7 @@ class ClickRig {
   MapRig& rig_;
   QGeoCoordinate gauge_;
   QQuickItem* card_ = nullptr;
+  std::optional<mov::test::HeldHeight> held_;
 };
 
 // In the usual window the controls' place aside is at x 690, and a mark is
