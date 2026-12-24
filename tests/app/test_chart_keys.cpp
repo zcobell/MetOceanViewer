@@ -126,7 +126,7 @@ TEST_CASE("the keys stop at an outage's rows, not at the rows a line crosses",
           "[app][chart][chart_keys]") {
   // Waves every 30 minutes in 10-minute rows; the report at 90 is lost.
   const Scene scene{content_from(
-      {{.step = 10min, .count = 25, .sample = [](std::size_t row) {
+      {{.step = 10min, .count = 40, .sample = [](std::size_t row) {
           return row % 3 == 0 and row != 9 ? core::finite_or_missing(1.0)
                                            : core::Sample{core::Missing{}};
         }}})};
