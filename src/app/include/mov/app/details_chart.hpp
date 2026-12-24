@@ -54,6 +54,7 @@ struct LastChart {
   ChartSubject subject;
   /// Its series. Shares them.
   ChartContent content;
+  /// One flag of `visible` for each of the content's series.
   ChartState state;
 };
 
@@ -68,6 +69,8 @@ struct LastChart {
 /// | the station or the parameter         | the whole span | each series' |
 /// |                                      |                | first        |
 ///
+/// This is the function's truth table; docs/chart-design.md §6.2 lists the
+/// causes a user knows, and the crosshair, which the chart's surfaces keep.
 /// "As it was" is per series, by role, quantity and label: one that was not
 /// there before starts as it does on a new chart. A window at its full span
 /// stays at the full span of the new content.
@@ -75,8 +78,8 @@ struct LastChart {
 /// It gives Restore where Keep would do as well (a new zone over a content
 /// still shown), so the rule does not depend on whether a fetch has cleared
 /// the chart meanwhile.
-[[nodiscard]] ContentPolicy content_policy(
-    const std::optional<LastChart>& last, const ChartSubject& next,
-    std::span<const ChartSeries> series);
+[[nodiscard]] ContentPolicy content_policy(const std::optional<LastChart>& last,
+                                           const ChartSubject& next,
+                                           std::span<const ChartSeries> series);
 
 }  // namespace mov::app

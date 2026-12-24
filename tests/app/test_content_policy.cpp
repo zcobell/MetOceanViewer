@@ -19,6 +19,7 @@
 #include "mov/core/provider/coops.hpp"
 #include "mov/core/provider/query.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/test/manual_time.hpp"
 #include "mov/view/range_preset.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/viewport.hpp"
@@ -64,10 +65,9 @@ TEST_CASE("content_policy: what each change keeps of the chart",
   const core::coops::ProductChoice level = core::coops::ObservedVsPredicted{};
   const ChartContent content = content_from(gauge_specs());
   REQUIRE(content.span().has_value());
-  const ChartSubject subject{
-      .station = gauge,
-      .parameter = level,
-      .range = preset(view::RangePreset::last_3_days)};
+  const ChartSubject subject{.station = gauge,
+                             .parameter = level,
+                             .range = preset(view::RangePreset::last_3_days)};
   const auto with = [&subject](auto change) {
     ChartSubject s = subject;
     change(s);
@@ -91,11 +91,11 @@ TEST_CASE("content_policy: what each change keeps of the chart",
   SECTION("another range: its whole span, the same series hidden") {
     for (const auto& range :
          {std::optional{preset(view::RangePreset::last_24_hours)},
-          std::optional{core::QueryRange{
-              core::Between{.range = *content.span()}}}}) {
-      const auto state = restored(content_policy(
-          last, with([&](ChartSubject& s) { s.range = range; }),
-          content.series()));
+          std::optional{
+              core::QueryRange{core::Between{.range = *content.span()}}}}) {
+      const auto state = restored(
+          content_policy(last, with([&](ChartSubject& s) { s.range = range; }),
+                         content.series()));
       REQUIRE(state.has_value());
       CHECK(state->viewport.at_full_span());
       CHECK(state->visible == last.state.visible);
@@ -120,9 +120,8 @@ TEST_CASE("content_policy: what each change keeps of the chart",
 
 TEST_CASE("content_policy matches the series, not their places",
           "[app][details][chart]") {
-  const ChartSubject subject{.station = station("8729840"),
-                             .parameter = {},
-                             .range = std::nullopt};
+  const ChartSubject subject{
+      .station = station("8729840"), .parameter = {}, .range = std::nullopt};
   const auto specs = gauge_specs();
   const ChartContent all = content_from(specs);
   REQUIRE(all.span().has_value());
@@ -153,4 +152,36 @@ TEST_CASE("content_policy matches the series, not their places",
   gust.datum = std::nullopt;
   CHECK(visible_after(observed, {false}, content_from({gust})) == Flags{true});
   CHECK(visible_after(all, {true, true, true}, ChartContent{}).empty());
+}
+
+TEST_CASE("content_policy knows a series as Chart's Keep does",
+          "[app][details][chart]") {
+  // Two copies of one rule (chart.cpp's same_series is private): what
+  // Restore is given here is what Keep would do.
+  const ChartSubject subject{
+      .station = station("8729840"), .parameter = {}, .range = std::nullopt};
+  const auto specs = gauge_specs();
+  auto relabeled = specs[1];
+  relabeled.label = "Modelled";
+  const ChartContent before = content_from(specs);
+  for (const auto& next :
+       {content_from(specs), content_from({specs[1]}),
+        content_from({specs[2], specs[0]}), content_from({relabeled})}) {
+    mov::test::ManualTime time{t0};
+    mov::app::Chart chart{time, time};
+    chart.set_content(before, Reset{});
+    for (int i = 0; i < 3; ++i) {
+      chart.setVisible(i, i == 2);
+    }
+    const auto state = chart.state();
+    REQUIRE(state.has_value());
+    const auto policy = content_policy(
+        LastChart{.subject = subject, .content = before, .state = *state},
+        subject, next.series());
+    chart.set_content(next, mov::app::Keep{});
+    const auto kept = chart.state();
+    chart.set_content(before, Reset{});
+    chart.set_content(next, policy);
+    CHECK(chart.state() == kept);
+  }
 }

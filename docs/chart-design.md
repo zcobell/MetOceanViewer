@@ -1154,7 +1154,7 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
 
 Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
 
-- **One result.** `app::worded(series, DisplayFrame{owner, requested, zone})` runs on the pool and
+- **One result.** `app::worded(series, DisplayContext{owner, requested, zone})` runs on the pool and
   makes a `Displayed` of three parts: the series, the text and the `ChartContent`. The chart, the
   tiles and the footer therefore never show two units or two zones, and the GUI thread copies
   pointers only. This closes GD §11 item 8: the content carries its own units and zone.
@@ -1182,13 +1182,14 @@ Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
   | Another range | the whole new span | kept | gone | `Restore`, with the window reset |
   | Another station or parameter | the whole span | each series' first state | gone; an NDBC column needs no fetch and moves it to the nearest sample | `Reset` |
   | Loading, an error, a cancel with nothing to go back to | no content; what the last display had is remembered | as the window | gone | — |
-  | Closing (the selection cleared) | no content, no timer; what was remembered is freed | as the window | gone | — |
+  | The selection changes or is cleared (closing) | no content, no timer; what was remembered is freed | as the window | gone | — |
 
   - The pointer's crosshair is a place on the screen, so it stays under the pointer throughout.
   - A window at its full span follows the new span ("Last 24 hours", fetched an hour later, is
     whole again).
   - Hidden series are matched by role, quantity and label, not by place: an Observed that is
     hidden does not hide the Predicted that stands alone in a range after now.
+  - A station selected again after another is a new chart, whether or not the other's data came.
   - The range is the Range field's setting, not its instants. The NDBC parameter is the column
     shown, so choosing the default column by name changes nothing. A project station has no range.
   - `Keep` would do for units and zone, where the content is still on the chart, with the same

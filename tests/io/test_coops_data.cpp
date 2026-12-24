@@ -605,9 +605,8 @@ TEST_CASE("a range past now: the rows so far, or no data at all",
   REQUIRE(across.has_value());
   const auto* part = std::get_if<Read<mov::io::Part>>(&*across);
   REQUIRE(part != nullptr);
-  const auto& levels =
-      part->value.columns().at(
-          mov::io::ColumnKey{.quantity = Quantity::water_level});
+  const auto& levels = part->value.columns().at(
+      mov::io::ColumnKey{.quantity = Quantity::water_level});
   CHECK(levels.size() == 5);
   CHECK(std::ranges::all_of(levels.samples(), &mov::core::Sample::is_value));
   // Wholly after now.

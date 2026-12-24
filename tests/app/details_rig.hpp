@@ -69,7 +69,8 @@ struct DetailsRig {
   /// Runs the loop until Details leaves Loading.
   [[nodiscard]] bool settle() {
     return mov::test::drive_until(
-        [this] { return details.kind() != mov::app::Details::Kind::Loading; }, 30s);
+        [this] { return details.kind() != mov::app::Details::Kind::Loading; },
+        30s);
   }
   [[nodiscard]] std::size_t sent() const { return fake.log->requests.size(); }
 
@@ -112,11 +113,12 @@ struct DetailsRig {
   }
   mov::app::SelectionFetch fetch{selection, query, providers.refs(), time,
                                  time};
-  mov::app::Details details{{.selection = selection, .query = query, .display = display},
-                  fetch,
-                  {.catalogs = layers, .projects = projects},
-                  time,
-                  time};
+  mov::app::Details details{
+      {.selection = selection, .query = query, .display = display},
+      fetch,
+      {.catalogs = layers, .projects = projects},
+      time,
+      time};
 };
 
 }  // namespace mov::test::app

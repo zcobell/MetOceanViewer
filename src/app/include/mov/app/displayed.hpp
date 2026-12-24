@@ -54,7 +54,7 @@ struct DisplayText {
 
 /// What a display is of besides its series: whose they are, what was asked
 /// for, and the zone its times are in.
-struct DisplayFrame {
+struct DisplayContext {
   view::StationRef owner;
   /// The range that was fetched (ChartContent::Fields::requested); nullopt
   /// for a project station.
@@ -89,7 +89,7 @@ class Displayed {
 
  private:
   friend Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
-                          const DisplayFrame& frame);
+                          const DisplayContext& context);
   Displayed(std::shared_ptr<const view::DisplayedSeries> series,
             DisplayText text, ChartContent chart) noexcept
       : series_{std::move(series)},
@@ -202,10 +202,10 @@ using SeriesPlan = std::variant<ShareSeries, AwaitSeries, DeriveSeries>;
 /// pool.
 [[nodiscard]] Displayed worded(
     std::shared_ptr<const view::DisplayedSeries> series,
-    const DisplayFrame& frame);
+    const DisplayContext& context);
 
 /// derive_series, then worded. Run it on the pool.
 [[nodiscard]] Displayed derive_display(const Derivation& of,
-                                       const DisplayFrame& frame);
+                                       const DisplayContext& context);
 
 }  // namespace mov::app

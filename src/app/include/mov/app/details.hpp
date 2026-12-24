@@ -91,11 +91,11 @@ struct DetailsSubject {
 ///
 /// - Chart, rows, tiles and footer are of one Displayed and change in one
 ///   turn: state() first, then the chart (and with it the rows), the tiles,
-///   and stateChanged last. The chart has content exactly while the state is
-///   Ready, so with the panel closed it holds none and runs no timer.
-///   content_policy decides what the chart keeps of the user's window and
-///   hidden series from one display to the next, a fetch between them
-///   included; a cleared selection (the panel closed) forgets them.
+///   then stateChanged (and fetchAgeChanged, for the footer's age). The chart
+///   has content exactly while the state is Ready, so with the panel closed it
+///   holds none and runs no timer. content_policy decides what the chart keeps
+///   of the user's window and hidden series from one display to the next, a
+///   fetch between them included; a change of the selection forgets them.
 /// - SelectionFetch's started and progressed make the state Loading (the
 ///   progress of the fetch whose started came last); its outcome ends it.
 /// - A Fetched outcome is displayed off the GUI thread: derive_display
@@ -282,8 +282,6 @@ class Details : public QObject {
   /// The last Ready and how the user left its chart; nullopt without one, or
   /// when its chart had no time to show.
   [[nodiscard]] std::optional<LastChart> last_chart() const;
-  /// Frees the last Ready: the panel closed.
-  void forget_last();
   /// The message of a state that has one.
   [[nodiscard]] std::optional<Message> message() const;
   [[nodiscard]] const Ready* ready() const noexcept {
@@ -298,10 +296,14 @@ class Details : public QObject {
   const ProjectLayerListModel* projects_;
   const Clock* clock_;
   DetailsState state_;
-  /// The last Ready installed since the panel opened, for Cancel to show
-  /// again, and its chart as the user left it, once it has left the screen.
-  std::optional<Ready> last_ready_;
-  std::optional<ChartState> left_;
+  /// The last Ready of the station selected, for Cancel to show again and
+  /// for content_policy, and how the user had left its chart when it left the
+  /// screen (while it is shown, the chart knows).
+  struct LastReady {
+    Ready ready;
+    std::optional<ChartState> left;
+  };
+  std::optional<LastReady> last_;
   /// The fetch whose started came last, until its outcome.
   std::optional<FetchGeneration> fetching_;
   /// Counts displays and state changes: a display installs only if

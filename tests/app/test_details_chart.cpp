@@ -7,8 +7,10 @@
 // test_content_policy.cpp's.
 
 #include <QByteArray>
+#include <QMetaObject>
 #include <QObject>
 #include <QString>
+#include <QThreadPool>
 #include <QTimeZone>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
@@ -26,7 +28,9 @@
 #include "catalog_test_support.hpp"
 #include "details_rig.hpp"
 #include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/app/chart_values.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/details_chart.hpp"
 #include "mov/app/displayed.hpp"
@@ -189,8 +193,7 @@ TEST_CASE("chart_subject: the station, its parameter and the range",
     const auto of = [&](view::RangePreset range) {
       return mov::app::chart_subject(
           ref,
-          {.range = preset(range),
-           .station = view::ProjectStation{.ref = ref}},
+          {.range = preset(range), .station = view::ProjectStation{.ref = ref}},
           nothing);
     };
     CHECK(of(view::RangePreset::last_24_hours) ==
@@ -224,11 +227,11 @@ TEST_CASE("the chart, the rows, the tiles and the footer are one display",
                : state->shown->series().series.front().series().meta().unit();
   };
   QObject::connect(&chart, &Chart::contentChanged, &chart, [&] {
-    agree = agree and unit_of_chart() == unit_of_state() and
-            rig.details.summary().isEmpty() ==
-                chart.content().series().empty() and
-            rig.details.series()->rowCount({}) ==
-                static_cast<int>(chart.content().series().size());
+    agree =
+        agree and unit_of_chart() == unit_of_state() and
+        rig.details.summary().isEmpty() == chart.content().series().empty() and
+        rig.details.series()->rowCount({}) ==
+            static_cast<int>(chart.content().series().size());
   });
   QObject::connect(&rig.details, &Details::stateChanged, &chart, [&] {
     agree = agree and unit_of_chart() == unit_of_state() and
@@ -243,17 +246,17 @@ TEST_CASE("the chart, the rows, the tiles and the footer are one display",
   for (std::size_t i = 0; i < series.size(); ++i) {
     CHECK(series[i].series.get() == &shown[i]);
     CHECK(series[i].owner == pensacola());
-    CHECK(series[i].label == rig.series_role(
-                                 static_cast<int>(i),
-                                 mov::app::SeriesListModel::LabelRole));
+    CHECK(series[i].label ==
+          rig.series_role(static_cast<int>(i),
+                          mov::app::SeriesListModel::LabelRole));
   }
   CHECK(series[2].label == QStringLiteral("Residual"));
-  CHECK(chart.content().panes().size() == 2);
+  CHECK(chart.content().panes(mov::app::PaneLayout::overlay).size() == 2);
 
   // Its span is the range asked for: the 24 hours up to the request, though
   // the data are its first 12 minutes. In the zone chosen, a day around it.
   CHECK((chart.content().span() ==
-        mov::test::providers::span(test_now() - 24h, test_now())));
+         mov::test::providers::span(test_now() - 24h, test_now())));
   CHECK(chart.content().zone() ==
         mov::app::zone_offsets(QTimeZone{QByteArrayLiteral("America/Chicago")},
                                *chart.content().span()));
@@ -275,9 +278,9 @@ TEST_CASE("a change that does not concern the window or the series keeps them",
           "[app][details][chart]") {
   bool refuse = false;
   Rig rig{[&refuse](const HttpRequest& r) {
-    return refuse ? json(bytes_of("io/coops/error_datum_not_at_station.json"),
-                         400)
-                  : answer(r);
+    return refuse
+               ? json(bytes_of("io/coops/error_datum_not_at_station.json"), 400)
+               : answer(r);
   }};
   rig.set_zone("UTC");
   show(rig, pensacola());
@@ -320,6 +323,52 @@ TEST_CASE("a change that does not concern the window or the series keeps them",
   CHECK(chart.content().series().size() == 3);
 }
 
+TEST_CASE("the keyboard's crosshair outlives units and zone, not a fetch",
+          "[app][details][chart]") {
+  Rig rig{answer};
+  rig.set_zone("UTC");
+  show(rig, pensacola());
+  mov::app::ChartSurface& panel = *rig.details.chart()->panel();
+  panel.setGeometry({.width_px = 440.0,
+                     .device_pixel_ratio = 1.0,
+                     .pane_heights_px = {140.0, 96.0, 96.0},
+                     .min_tick_spacing_px = 60.0,
+                     .min_value_spacing_px = 28.0,
+                     .zoom_pill_px = 34.0,
+                     .now_label_px = 16.0});
+  panel.setActive(true);
+  rig.time.advance(0ms);
+  panel.stepCursor(1);
+  rig.time.advance(0ms);
+  const mov::app::ChartCursor before = panel.cursor();
+  REQUIRE(before.shown);
+  REQUIRE(before.keyed);
+
+  SECTION("other units: the same time, its values anew") {
+    rig.display.chooseUnits(1);
+    REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
+    rig.time.advance(0ms);
+    CHECK(panel.cursor().keyed);
+    CHECK(panel.cursor().time_text == before.time_text);
+    CHECK(panel.cursor().description != before.description);
+  }
+  SECTION("another zone: the same place, its time in it") {
+    rig.set_zone("America/Chicago");
+    REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
+    rig.time.advance(0ms);
+    CHECK(panel.cursor().keyed);
+    CHECK(panel.cursor().x == before.x);
+    CHECK(panel.cursor().time_text != before.time_text);
+  }
+  SECTION("a refresh: gone, the fetch cleared the chart") {
+    rig.details.retry();
+    REQUIRE(rig.settle());
+    rig.time.advance(0ms);
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+    CHECK_FALSE(panel.cursor().shown);
+  }
+}
+
 TEST_CASE("a later refresh moves the span and its zone table, not the window",
           "[app][details][chart]") {
   Rig rig{answer};
@@ -357,7 +406,7 @@ TEST_CASE("another range is shown whole, with the same series hidden",
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
   CHECK(chart.viewport()->at_full_span());
   CHECK((chart.content().span() ==
-        mov::test::providers::span(test_now() - 72h, test_now())));
+         mov::test::providers::span(test_now() - 72h, test_now())));
   CHECK(chart.visibility() == left.visible);
 }
 
@@ -375,6 +424,12 @@ TEST_CASE("another station or parameter is a new chart",
     REQUIRE(rig.settle());
     CHECK(ready(rig).arrival.station == buoy());
     CHECK(chart.content().series().front().owner == buoy());
+  }
+  SECTION("the first station again, after another whose data never came") {
+    show(rig, pensacola());
+    (void)leave_changed(rig);
+    rig.selection.select(buoy());
+    show(rig, pensacola());
   }
   SECTION("a product") {
     show(rig, pensacola());
@@ -519,8 +574,60 @@ TEST_CASE("a superseded display never reaches the chart",
   rig.selection.clear();
   pool.release();
   rig.time.advance(0ms);
-  CHECK_FALSE(mov::test::drive_until(
-      [&] { return not chart.content().series().empty(); }, 500ms));
+  // Its continuation is posted before its task ends, so this turn is later.
+  REQUIRE(mov::test::drive_until(
+      [] { return QThreadPool::globalInstance()->activeThreadCount() == 0; },
+      30s));
+  bool later = false;
+  QMetaObject::invokeMethod(
+      &chart, [&later] { later = true; }, Qt::QueuedConnection);
+  REQUIRE(mov::test::drive_until([&later] { return later; }, 30s));
+  CHECK(chart.content().series().empty());
+}
+
+TEST_CASE("a slot may change the state while a display is shown",
+          "[app][details][chart]") {
+  Rig rig{answer};
+  rig.set_zone("UTC");
+  Chart& chart = *rig.details.chart();
+  // Whoever hears stateChanged finds the chart, the rows and the tiles of
+  // the state of that moment.
+  bool agree = true;
+  QObject::connect(&rig.details, &Details::stateChanged, &chart, [&] {
+    const bool shown = rig.details.kind() == Details::Kind::Ready;
+    agree = agree and shown != chart.content().series().empty() and
+            shown != rig.stat_values().isEmpty() and
+            shown == (rig.details.series()->rowCount({}) > 0);
+  });
+  std::function<void()> once;
+  QObject::connect(&chart, &Chart::contentChanged, &chart, [&] {
+    if (not chart.content().series().empty() and once) {
+      std::exchange(once, nullptr)();
+    }
+  });
+  rig.select(pensacola());
+  SECTION("another fetch") {
+    once = [&rig] { rig.details.retry(); };
+    REQUIRE(mov::test::drive_until([&] { return not once; }, 30s));
+    CHECK(rig.details.kind() == Details::Kind::Loading);
+    CHECK(chart.content().series().empty());
+    CHECK(rig.stat_values().isEmpty());
+    REQUIRE(rig.settle());
+    CHECK(landed(rig));
+  }
+  SECTION("other units") {
+    once = [&rig] { rig.display.chooseUnits(1); };
+    REQUIRE(mov::test::drive_until([&] { return not once; }, 30s));
+    REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
+    CHECK(rig.stat_values().front() == QStringLiteral("0.98 ft"));
+  }
+  SECTION("the panel closed") {
+    once = [&rig] { rig.selection.clear(); };
+    REQUIRE(mov::test::drive_until([&] { return not once; }, 30s));
+    CHECK(chart.content().series().empty());
+    CHECK(rig.stat_values().isEmpty());
+  }
+  CHECK(agree);
 }
 
 TEST_CASE("a project station's chart spans its own samples",
@@ -533,11 +640,13 @@ TEST_CASE("a project station's chart spans its own samples",
   REQUIRE(chart.content().series().size() == 1);
   const auto times = chart.content().series().front().series->series().times();
   CHECK((chart.content().span() ==
-        mov::test::providers::span(times.front(), times.back() + 1ms)));
+         mov::test::providers::span(times.front(), times.back() + 1ms)));
   chart.setVisible(0, false);
   const auto left = chart.state();
+  // No Loading between: the old display stays until the new one lands.
+  const auto contents = count(chart, &Chart::contentChanged);
   rig.details.retry();
-  REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
+  REQUIRE(mov::test::drive_until([&] { return *contents == 1; }, 30s));
   CHECK(chart.state() == left);
 }
 
@@ -545,8 +654,8 @@ TEST_CASE("NOAA's own answers for a range past now, on the chart",
           "[app][details][chart]") {
   // Decision 121, over the replies recorded on 2026-12-24 at 12:33 UTC
   // (tests/fixtures/io/coops/provenance.txt).
-  const auto now = mov::test::providers::at(
-      std::chrono::year{2026} / 12 / 24, 12h + 33min);
+  const auto now =
+      mov::test::providers::at(std::chrono::year{2026} / 12 / 24, 12h + 33min);
   std::string recorded;
   Rig rig{[&](const HttpRequest& r) {
             return r.url.query().contains(QStringLiteral("product=predictions"))
@@ -582,6 +691,9 @@ TEST_CASE("NOAA's own answers for a range past now, on the chart",
         fetch(mov::test::providers::span(now + 687min, now + 1047min));
     REQUIRE(series.size() == 1);
     CHECK(series[0].label == QStringLiteral("Predicted"));
-    CHECK(rig.details.chart()->content().panes().size() == 1);
+    CHECK(rig.details.chart()
+              ->content()
+              .panes(mov::app::PaneLayout::overlay)
+              .size() == 1);
   }
 }

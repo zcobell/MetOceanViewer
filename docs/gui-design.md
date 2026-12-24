@@ -1148,7 +1148,7 @@ Project stations select the same way. Their Details come from memory, with no fe
   `progressTotal`, the message's title, body and details, `canRetry`, the header fields,
   `seriesTitle`, `unitLine`, `summary`, `fetchAge`, and the models `series`
   (`SeriesListModel`: label, quantity, unit, datum, `swatch` (the color index), `shown`;
-  `setVisible(row)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
+  `setVisible(row, visible)`; a view of the chart, which owns the visibility), `stats` (`StatListModel`)
   and, since C14, `chart` (`Chart`).
 - **QML.** The frame's header is the station's (the star, bound to `Favorites`; Download
   and Expand disabled until Phase 5); its content scrolls under it when the Shell's cap is shorter. The

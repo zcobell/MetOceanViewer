@@ -208,23 +208,23 @@ namespace {
 /// The chart of `series`, of which each ChartSeries is a part.
 [[nodiscard]] ChartContent chart_of(
     const std::shared_ptr<const view::DisplayedSeries>& series,
-    const DisplayFrame& frame) {
-  const auto span = view::chart_span(frame.requested, series->series);
+    const DisplayContext& context) {
+  const auto span = view::chart_span(context.requested, series->series);
   auto made = ChartContent::make(
       {.series = core::to_vector(
            series->series |
            std::views::transform([&](const view::ShownSeries& shown) {
              return ChartSeries{
-                 .series = std::shared_ptr<const view::ShownSeries>{series,
-                                                                    &shown},
-                 .owner = frame.owner,
+                 .series =
+                     std::shared_ptr<const view::ShownSeries>{series, &shown},
+                 .owner = context.owner,
                  .color = shown.color(),
                  .label = to_qstring(view::series_label(shown)),
                  .starts_visible = shown.visible()};
            })),
        .zone =
-           span ? zone_offsets(frame.zone, *span) : view::ZoneOffsets::utc(),
-       .requested = frame.requested});
+           span ? zone_offsets(context.zone, *span) : view::ZoneOffsets::utc(),
+       .requested = context.requested});
   // zone_offsets covers the span it is given. Were that ever broken, this
   // throws and the display ends Failed (fetch::guarded): better than times
   // in a zone the table only guesses.
@@ -247,7 +247,7 @@ std::shared_ptr<const view::DisplayedSeries> derive_series(
 }
 
 Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
-                 const DisplayFrame& frame) {
+                 const DisplayContext& context) {
   assert(series != nullptr);
   const QLocale locale;
   DisplayText text;
@@ -256,7 +256,7 @@ Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
     text.tiles.push_back(StatText{
         .label = to_qstring(view::label(tile.kind)),
         .value = value_text(locale, tile.value, tile.unit),
-        .when = tile.at ? time_text(locale, *tile.at, frame.zone) : QString{},
+        .when = tile.at ? time_text(locale, *tile.at, context.zone) : QString{},
         .swatch = int{tile.swatch.index}});
   }
   if (not series->series.empty()) {
@@ -265,12 +265,12 @@ Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
     text.unit_line = to_qstring(view::unit_line(meta));
   }
   text.summary = summary_text(locale, *series);
-  ChartContent chart = chart_of(series, frame);
+  ChartContent chart = chart_of(series, context);
   return Displayed{std::move(series), std::move(text), std::move(chart)};
 }
 
-Displayed derive_display(const Derivation& of, const DisplayFrame& frame) {
-  return worded(derive_series(of), frame);
+Displayed derive_display(const Derivation& of, const DisplayContext& context) {
+  return worded(derive_series(of), context);
 }
 
 }  // namespace mov::app

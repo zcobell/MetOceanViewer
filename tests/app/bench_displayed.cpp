@@ -106,7 +106,13 @@ TEST_CASE("a year pair's display dropped on this thread",
     QFuture<Shown> made =
         QtConcurrent::run(QThreadPool::globalInstance(), [wanted]() -> Shown {
           return std::make_shared<const mov::app::Displayed>(
-              mov::app::derive_display(wanted, {.owner = mov::view::ProjectStationRef{.layer = mov::view::LayerId{1}, .station = 0}, .requested = {}, .zone = QTimeZone::utc()}));
+              mov::app::derive_display(
+                  wanted,
+                  {.owner =
+                       mov::view::ProjectStationRef{
+                           .layer = mov::view::LayerId{1}, .station = 0},
+                   .requested = {},
+                   .zone = QTimeZone::utc()}));
         });
     REQUIRE(mov::test::drive_until([&] { return made.isFinished(); }, 60s));
     Shown next = mov::providers::take_finished(made);

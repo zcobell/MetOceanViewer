@@ -720,8 +720,8 @@ TEST_CASE("a selection change while the series are displayed drops them",
   bool mismatch = false;
   QObject::connect(&rig.details, &Details::stateChanged, [&] {
     const auto* ready = std::get_if<Ready>(&rig.details.state());
-    mismatch = mismatch or
-               (ready != nullptr and rig.selection.current() != ready->arrival.station);
+    mismatch = mismatch or (ready != nullptr and
+                            rig.selection.current() != ready->arrival.station);
   });
   rig.select(pensacola());
   // The pool's display finishes in this time; ManualTime does not move,

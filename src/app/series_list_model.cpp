@@ -56,7 +56,8 @@ void SeriesListModel::setVisible(int row, bool visible) {
 }
 
 int SeriesListModel::rowCount(const QModelIndex& parent) const {
-  return parent.isValid() ? 0 : static_cast<int>(chart_->content().series().size());
+  return parent.isValid() ? 0
+                          : static_cast<int>(chart_->content().series().size());
 }
 
 QVariant SeriesListModel::data(const QModelIndex& index, int role) const {

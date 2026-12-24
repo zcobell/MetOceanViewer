@@ -64,9 +64,10 @@ namespace {
       series | std::views::transform([&](const ChartSeries& s) -> bool {
         const auto was = std::ranges::find_if(
             before, [&s](const ChartSeries& b) { return same_series(b, s); });
-        const auto at = static_cast<std::size_t>(was - before.begin());
-        return at < last.state.visible.size() ? bool{last.state.visible[at]}
-                                              : s.starts_visible;
+        return was != before.end()
+                   ? bool{last.state.visible.at(
+                         static_cast<std::size_t>(was - before.begin()))}
+                   : s.starts_visible;
       }));
 }
 
@@ -90,10 +91,10 @@ ContentPolicy content_policy(const std::optional<LastChart>& last,
     return Reset{};
   }
   const view::Viewport& window = last->state.viewport;
-  return Restore{
-      .state = {.viewport = last->subject.range == next.range ? window
-                                                              : window.reset(),
-                .visible = visibility_after(*last, series)}};
+  return Restore{.state = {.viewport = last->subject.range == next.range
+                                           ? window
+                                           : window.reset(),
+                           .visible = visibility_after(*last, series)}};
 }
 
 }  // namespace mov::app
