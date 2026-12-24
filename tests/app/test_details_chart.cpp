@@ -323,9 +323,12 @@ TEST_CASE("a change that does not concern the window or the series keeps them",
   CHECK(chart.content().series().size() == 3);
 }
 
-TEST_CASE("the keyboard's crosshair outlives units and zone, not a fetch",
+TEST_CASE("the keyboard's crosshair outlives all but another range or station",
           "[app][details][chart]") {
-  Rig rig{answer};
+  bool hang = false;
+  Rig rig{[&hang](const HttpRequest& r) {
+    return hang ? FakeResponse{.when = Hang{}} : answer(r);
+  }};
   rig.set_zone("UTC");
   show(rig, pensacola());
   mov::app::ChartSurface& panel = *rig.details.chart()->panel();
@@ -360,11 +363,37 @@ TEST_CASE("the keyboard's crosshair outlives units and zone, not a fetch",
     CHECK(panel.cursor().x == before.x);
     CHECK(panel.cursor().time_text != before.time_text);
   }
-  SECTION("a refresh: gone, the fetch cleared the chart") {
+  SECTION("a refresh, which clears the chart meanwhile") {
     rig.details.retry();
+    rig.time.advance(0ms);
+    CHECK_FALSE(panel.cursor().shown);
     REQUIRE(rig.settle());
     rig.time.advance(0ms);
-    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+    CHECK(panel.cursor() == before);
+  }
+  SECTION("another datum") {
+    rig.query.chooseDatum(0);
+    rig.time.advance(0ms);
+    REQUIRE(rig.details.kind() == Details::Kind::Loading);
+    REQUIRE(rig.settle());
+    rig.time.advance(0ms);
+    CHECK(panel.cursor().keyed);
+    CHECK(panel.cursor().time_text == before.time_text);
+  }
+  SECTION("a cancelled refresh") {
+    hang = true;
+    rig.details.retry();
+    rig.time.advance(0ms);
+    REQUIRE_FALSE(panel.cursor().shown);
+    rig.details.cancel();
+    rig.time.advance(0ms);
+    CHECK(panel.cursor() == before);
+  }
+  SECTION("not another range") {
+    rig.query.chooseRange(1);  // 3 d
+    rig.time.advance(0ms);
+    REQUIRE(rig.settle());
+    rig.time.advance(0ms);
     CHECK_FALSE(panel.cursor().shown);
   }
 }
@@ -410,8 +439,7 @@ TEST_CASE("another range is shown whole, with the same series hidden",
   CHECK(chart.visibility() == left.visible);
 }
 
-TEST_CASE("another station or parameter is a new chart",
-          "[app][details][chart]") {
+TEST_CASE("another station is a new chart", "[app][details][chart]") {
   Rig rig{answer};
   Chart& chart = *rig.details.chart();
   SECTION("a station") {
@@ -431,9 +459,18 @@ TEST_CASE("another station or parameter is a new chart",
     rig.selection.select(buoy());
     show(rig, pensacola());
   }
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  CHECK(at_first_sight(rig, chart));
+}
+
+TEST_CASE("another parameter shows the same hours, each series at its first",
+          "[app][details][chart]") {
+  Rig rig{answer};
+  Chart& chart = *rig.details.chart();
+  std::optional<core::TimeRange> window;
   SECTION("a product") {
     show(rig, pensacola());
-    (void)leave_changed(rig);
+    window = leave_changed(rig).viewport.window();
     rig.query.chooseProduct(1);
     rig.time.advance(0ms);
     REQUIRE(rig.settle());
@@ -442,11 +479,17 @@ TEST_CASE("another station or parameter is a new chart",
     show(rig, buoy());
     chart.zoomAt(0.5, 0.25);
     chart.setVisible(0, false);
+    window = chart.viewport()->window();
     rig.query.chooseProduct(static_cast<int>(view::NdbcColumn::air_pressure));
     REQUIRE(mov::test::drive_until([&] { return landed(rig); }, 30s));
   }
   REQUIRE(rig.details.kind() == Details::Kind::Ready);
-  CHECK(at_first_sight(rig, chart));
+  REQUIRE(chart.viewport().has_value());
+  CHECK((chart.viewport()->window() == window));
+  CHECK_FALSE(chart.viewport()->at_full_span());
+  CHECK(std::ranges::equal(ready(rig).shown->series().series,
+                           chart.visibility(), {}, &view::ShownSeries::visible,
+                           std::identity{}));
 }
 
 TEST_CASE("a cancelled fetch gives the chart back as it was left",
@@ -515,7 +558,10 @@ TEST_CASE("a closed panel's chart holds no content and runs no timer",
   CHECK(chart.content().series().empty());
   CHECK_FALSE(chart.viewport().has_value());
   CHECK(chart.description().isEmpty());
+  // QML hides the card in the same turn.
+  chart.panel()->setActive(false);
   rig.time.advance(0ms);
+  CHECK_FALSE(chart.panel()->drawing().has_value());
   CHECK(rig.details.kind() == Details::Kind::Empty);
   CHECK(rig.time.active_timers() == 0);
   CHECK(mov::test::drive_until([&] { return shown.expired(); }, 30s));

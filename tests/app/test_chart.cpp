@@ -4,13 +4,16 @@
 // app::Chart (mov/app/chart.hpp; docs/chart-design.md §6.1): the one owner of
 // the content, the visibility and the window.
 
+#include <QAbstractItemModel>
 #include <QObject>
 #include <QString>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -18,6 +21,7 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_surface.hpp"
+#include "mov/app/series_list_model.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/view/viewport.hpp"
 
@@ -333,4 +337,78 @@ TEST_CASE("a slot sees a whole chart and may change it", "[app][chart]") {
   CHECK(depth == 2);
   CHECK(chart.visibility() == Flags{true});
   CHECK(chart.description().startsWith(QStringLiteral("Residual")));
+}
+
+TEST_CASE("the signal before new content leaves with nothing changed",
+          "[app][chart]") {
+  ManualTime time{after_the_data};
+  app::Chart chart{time, time};
+  chart.set_content(content_from(gauge_specs()), app::Reset{});
+  chart.zoomAt(0.5, 0.25);
+  const auto before = chart.state();
+  const QString described = chart.description();
+  int about = 0;
+  int changed = 0;
+  QObject::connect(&chart, &app::Chart::contentAboutToChange, &chart, [&] {
+    ++about;
+    CHECK(changed == 0);
+    CHECK(chart.content().series().size() == 3);
+    CHECK(chart.state() == before);
+    CHECK(chart.description() == described);
+  });
+  QObject::connect(&chart, &app::Chart::contentChanged, &chart, [&] {
+    ++changed;
+    CHECK(about == 1);
+    CHECK(chart.content().series().size() == 1);
+  });
+  chart.set_content(content_from({gauge_specs()[0]}), app::Reset{});
+  CHECK(about == 1);
+  CHECK(changed == 1);
+}
+
+TEST_CASE("the series' rows are reset by Qt's contract", "[app][chart]") {
+  ManualTime time{after_the_data};
+  app::Chart chart{time, time};
+  const auto three = content_from(gauge_specs());
+  const auto one = content_from({gauge_specs()[0]});
+  chart.set_content(three, app::Reset{});
+
+  SECTION("the old rows until the reset begins, the new ones after it") {
+    const app::SeriesListModel model{chart};
+    const ModelMirror mirror{model};  // it checks the old ones
+    chart.set_content(one, app::Reset{});
+    CHECK(mirror.matches());
+    chart.set_content(three, app::Reset{});
+    chart.set_content({}, app::Reset{});
+    CHECK(mirror.matches());
+    CHECK(mirror.resets == 3);
+  }
+  SECTION("each reset ends once when a slot sets content too") {
+    // Heard before the model's own slots, in either signal.
+    const bool in_first = GENERATE(true, false);
+    CAPTURE(in_first);
+    bool once = true;
+    const auto nested = [&] {
+      if (std::exchange(once, false)) {
+        chart.set_content(one, app::Reset{});
+      }
+    };
+    QObject::connect(&chart,
+                     in_first ? &app::Chart::contentAboutToChange
+                              : &app::Chart::contentChanged,
+                     &chart, nested);
+    const app::SeriesListModel model{chart};
+    int open = 0;
+    bool paired = true;
+    QObject::connect(&model, &QAbstractItemModel::modelAboutToBeReset, &model,
+                     [&] { paired = paired and ++open == 1; });
+    QObject::connect(&model, &QAbstractItemModel::modelReset, &model,
+                     [&] { paired = paired and --open == 0; });
+    const ModelMirror mirror{model};
+    chart.set_content(three, app::Reset{});
+    CHECK(paired);
+    CHECK(open == 0);
+    CHECK(mirror.matches());
+    CHECK(model.rowCount({}) == (in_first ? 3 : 1));
+  }
 }

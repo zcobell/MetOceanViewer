@@ -67,7 +67,10 @@ struct SurfaceCosts {
 /// 2. the readout: crosshair and the minute's tick. The lines and ticks stay
 ///    as they are, so a hover never refills a line.
 ///
-/// While not active a surface remembers what is invalid and computes nothing.
+/// While not active a surface remembers what is invalid and computes nothing,
+/// but for one frame: when the chart is cleared it lets go of the one it
+/// shows, so that no station's lines outlive it until the surface is shown
+/// again.
 ///
 /// GUI thread. Owned by its Chart. Registered for QML by ui as the
 /// uncreatable type `ChartSurface`. Not final: QML's registration derives from
@@ -144,6 +147,13 @@ class ChartSurface : public QObject {
   Q_INVOKABLE void stepCursorByTick(int ticks);
   /// No crosshair, whoever moved it.
   Q_INVOKABLE void clearCursor();
+
+  /// Where the keyboard's crosshair stands; nullopt without one, and for the
+  /// pointer's.
+  [[nodiscard]] std::optional<core::Time> keyed() const;
+  /// Puts the keyboard's crosshair back at `at`, for Chart::set_content alone,
+  /// whose contentChanged then moves it to a sample. The pointer's stays.
+  void restore_keyed(std::optional<core::Time> at);
 
   /// Series `index`'s lines and lone points in this frame: x in milliseconds
   /// since the epoch, y in its unit. Empty for a series that is not drawn or
@@ -231,7 +241,10 @@ class ChartSurface : public QObject {
   void on_series_changed(Stale what);
   /// The next frame computes `what`, and the readout.
   void invalidate(Stale what);
-  /// Has the next turn compute what is stale, if this surface is active.
+  /// Whether a frame is to be computed: one is due, and the surface is active
+  /// or still shows a chart that has been cleared.
+  [[nodiscard]] bool has_work() const;
+  /// Has the next turn compute it.
   void arm();
 
   /// Computes one frame and shows it.

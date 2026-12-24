@@ -49,6 +49,17 @@ struct ChartSeries {
   bool starts_visible = true;
 };
 
+/// Whether two contents' series are the same one, perhaps in other units or
+/// over another time: of the same station, role, quantity and label.
+[[nodiscard]] bool same_series(const ChartSeries& a, const ChartSeries& b);
+
+/// Each series of `next` as visible as the same one was in `before`, and one
+/// that was not there as it starts. `visible` has a flag for each of
+/// `before`.
+[[nodiscard]] std::vector<bool> kept_visibility(
+    std::span<const ChartSeries> next, std::span<const ChartSeries> before,
+    const std::vector<bool>& visible);
+
 /// How the series share panes: a way of drawing a content, each drawing's own
 /// (ChartSurface::stacked, PictureInputs::layout), and no part of it.
 enum class PaneLayout : std::uint8_t {

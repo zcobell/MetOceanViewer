@@ -61,16 +61,20 @@ struct LastChart {
 /// What a display of `next`, with these `series`, does with the window and
 /// the visibility after `last`:
 ///
-/// | What changed                         | Window         | Visibility   |
-/// |--------------------------------------|----------------|--------------|
-/// | nothing, the units, zone or datum; a | as it was,     | as it was    |
-/// | refresh; a cancelled or failed fetch | clamped        |              |
-/// | the range                            | the whole span | as it was    |
-/// | the station or the parameter         | the whole span | each series' |
-/// |                                      |                | first        |
+/// | What changed                          | Window, keyed  | Visibility   |
+/// |                                       | crosshair      |              |
+/// |---------------------------------------|----------------|--------------|
+/// | nothing, the units, zone or datum; a  | as it was      | as it was    |
+/// | refresh; a cancelled or failed fetch  |                |              |
+/// | the parameter, over the same range    | as it was      | each series' |
+/// |                                       |                | first        |
+/// | the range                             | the whole span | as it was    |
+/// |                                       | and none       |              |
+/// | the station; the parameter and the    | the whole span | each series' |
+/// | range                                 | and none       | first        |
 ///
 /// This is the function's truth table; docs/chart-design.md §6.2 lists the
-/// causes a user knows, and the crosshair, which the chart's surfaces keep.
+/// causes a user knows.
 /// "As it was" is per series, by role, quantity and label: one that was not
 /// there before starts as it does on a new chart. A window at its full span
 /// stays at the full span of the new content.

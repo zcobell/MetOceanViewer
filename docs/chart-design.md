@@ -1068,13 +1068,17 @@ index could point past the new series' end. `view::CursorPath` moves it.
   `starts_visible` is the feed's choice, since the residual starts hidden in Details and shown in
   compare's Residual measure. `set_content(ChartContent, ContentPolicy)` takes a `ContentPolicy
   = variant<Keep, Reset, Restore{ChartState}>`, with `ChartState{view::Viewport; vector<bool>
-  visible}` from `Chart::state()`. The policy decides the window and the visibility together:
+  visible; KeyedCrosshairs keyed}` from `Chart::state()`. The policy decides the window and the
+  visibility together:
 
   | Policy | Window | Visibility |
   |---|---|---|
-  | `Keep` | `clamped_into` the new span | as it was, for each series of the same station, role, quantity and label; else its first one |
+  | `Keep` | `clamped_into` the new span | as it was, for each series that was there (`same_series`: station, role, quantity and label); else its first one |
   | `Reset` | the whole span | each series' first one |
   | `Restore` | the state's, `clamped_into` the span | the state's |
+
+  `Restore` also puts the keyboard's crosshair of each surface back, at the nearest sample, unless
+  the pointer has taken it meanwhile.
 - **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
   `visibilityChanged()`, which names no series: a slot before may have set other content, where
   the index would be another series or none. `SeriesListModel` (the chips) is a view of a `Chart`:
@@ -1089,6 +1093,8 @@ index could point past the new series' end. `view::CursorPath` moves it.
 - **Now:** `nowChanged()` comes once a minute while now is before the span's end. The clock is read
   once per frame.
 - **Surfaces:** `panel` and `expanded`, `CONSTANT` `ChartSurface*` members.
+- `contentAboutToChange()` comes before anything has changed, for the list models: Qt wants a
+  reset begun over the old rows.
 - A setter changes all of its state, then emits, so a slot may call any setter. No slot may destroy
   the chart.
 
@@ -1112,7 +1118,8 @@ index could point past the new series' end. `view::CursorPath` moves it.
   - the overview has its own mark: content, visibility and its width.
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
-  once. An input from a slot of that frame (a `plotArea` change, say) goes into the next turn.
+  once. A surface that is not active computes one frame only: the empty one, when its chart is
+  cleared, so that it does not hold the last station's lines or show them again for a frame. An input from a slot of that frame (a `plotArea` change, say) goes into the next turn.
 - **Publishing.** The frame is computed whole before the first signal. The models then take their
   new rows in three steps over all of them (`ChartListModel`): each announces what it is about to
   insert or remove, while the old frame can still be read; all swap, without a signal; each
@@ -1191,17 +1198,21 @@ Built (C14): `mov/app/details.hpp`, `details_chart.hpp`, `displayed.hpp`.
   compares the `ChartSubject` (station, parameter, range) of the last display with the next
   one's:
 
-  | Cause | Window | Hidden series | The keyboard's crosshair | Policy |
-  |---|---|---|---|---|
-  | Units, zone | kept | kept | kept | `Restore` |
-  | Datum | kept | kept | gone: the fetch cleared the chart | `Restore` |
-  | Retry or refresh, also after an error or a stall | kept, clamped into the new span | kept | gone | `Restore` |
-  | Cancel | as left | as left | gone | `Restore` |
-  | Another range | the whole new span | kept | gone | `Restore`, with the window reset |
-  | Another station or parameter | the whole span | each series' first state | gone; an NDBC column needs no fetch and moves it to the nearest sample | `Reset` |
-  | Loading, an error, a cancel with nothing to go back to | no content; what the last display had is remembered | as the window | gone | — |
-  | The selection changes or is cleared (closing) | no content, no timer; what was remembered is freed | as the window | gone | — |
+  | Cause | Window and the keyboard's crosshair | Hidden series | Policy |
+  |---|---|---|---|
+  | Units, zone, datum | kept | kept | `Restore` |
+  | Retry or refresh, also after an error or a stall | kept, clamped into the new span | kept | `Restore` |
+  | Cancel | as left | as left | `Restore` |
+  | Another parameter over the same range | kept | each series' first state | `Restore` |
+  | Another range | the whole new span, no crosshair | kept | `Restore`, with the window reset |
+  | Another station; another parameter and range at once | the whole span, no crosshair | each series' first state | `Reset` |
+  | Loading, an error, a cancel with nothing to go back to | no content; what the last display had is remembered | as the window | — |
+  | The selection changes or is cleared (closing) | no content, no timer; what was remembered is freed | as the window | — |
 
+  - Another parameter keeps the window: whoever has zoomed into a storm wants the next parameter for
+    the same hours. The value range is the new series' own, as with every content. (Decision: main
+    session, 2026-12-24, provisional.)
+  - The crosshair goes with the window, and to the nearest sample of the new series.
   - The pointer's crosshair is a place on the screen, so it stays under the pointer throughout.
   - A window at its full span follows the new span ("Last 24 hours", fetched an hour later, is
     whole again).

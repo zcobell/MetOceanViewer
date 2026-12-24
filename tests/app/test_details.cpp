@@ -128,6 +128,9 @@ TEST_CASE("a gauge's data: Loading, then Ready with its series and tiles",
   // Tokens.seriesColors: observed, predicted, residual.
   CHECK(series.data(series.index(1), Role::ColorRole).toInt() == 1);
   CHECK(series.data(series.index(2), Role::ColorRole).toInt() == 2);
+  CHECK_FALSE(series.data(series.index(0), Role::PredictedRole).toBool());
+  CHECK(series.data(series.index(1), Role::PredictedRole).toBool());
+  CHECK_FALSE(series.data(series.index(2), Role::PredictedRole).toBool());
   const mov::app::StatListModel& tiles = *rig.details.stats();
   CHECK(
       tiles.data(tiles.index(2), mov::app::StatListModel::SwatchRole).toInt() ==
@@ -773,7 +776,8 @@ TEST_CASE("the series' rows: visibility by row", "[app][details]") {
   CHECK(changed == 1);
   CHECK_FALSE(series.data(series.index(9), Role::LabelRole).isValid());
   CHECK_FALSE(series.data(series.index(0), Qt::DisplayRole).isValid());
-  CHECK(series.roleNames().size() == 6);
+  CHECK(series.roleNames().size() == 7);
+  CHECK(series.roleNames().value(Role::PredictedRole) == "predicted");
   CHECK(rig.details.stats()->roleNames().size() == 4);
   const mov::app::StatListModel& stats = *rig.details.stats();
   CHECK(stats.data(stats.index(0), mov::app::StatListModel::LabelRole) ==
