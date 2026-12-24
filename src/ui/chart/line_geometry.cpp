@@ -70,10 +70,9 @@ QPointF place(const PlotAxes& axes, QPointF sample) noexcept {
 
 QList<QPointF> visible_part(const PlotAxes& axes, const QList<QPointF>& line) {
   // [inside, after): the samples in the window.
-  const auto inside = std::partition_point(
-      line.cbegin(), line.cend(),
-      [&](const QPointF& p) { return p.x() < axes.start_ms; });
-  const auto after = std::partition_point(
+  const auto inside = std::ranges::partition_point(
+      line, [&](const QPointF& p) { return p.x() < axes.start_ms; });
+  const auto after = std::ranges::partition_point(
       inside, line.cend(),
       [&](const QPointF& p) { return p.x() <= axes.end_ms; });
   const auto cut_between = [&](const QPointF& a, const QPointF& b) {

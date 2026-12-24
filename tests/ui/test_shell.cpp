@@ -1127,7 +1127,7 @@ TEST_CASE("The first-run card waits for the controls beside Details",
 TEST_CASE("A toast beside a tall Details card is clear of it", "[ui][shell]") {
   const ScratchDir dir;
   ShellRig rig{dir.path(), ShellWindow::narrowest};
-  QuickHarness& harness = rig.harness;
+  const QuickHarness& harness = rig.harness;
   QQuickItem* const frame = item_named(harness, "detailsFrame");
   select_a_station(rig);
   REQUIRE(frame->setProperty("implicitHeight", two_pane_card));

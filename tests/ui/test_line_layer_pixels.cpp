@@ -46,6 +46,7 @@
 #include "mov/io/read.hpp"
 #include "mov/io/wire/coops.hpp"
 #include "mov/test/fixture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace app = mov::app;
@@ -117,7 +118,8 @@ TEST_CASE("A zoomed line is where the view-model has its samples",
   const QColor ink = view.token("observed");
   const PlotShot shot = lines::shoot(view, view.pane(0));
   int looked_at = 0;
-  for (double fraction = 0.05; fraction < 1.0; fraction += 0.09) {
+  for (int i = 0; i < 11; ++i) {
+    const double fraction = 0.05 + (0.09 * i);
     const QPointF dot = lines::dot_at(rig, fraction);
     // Not at a riser.
     if (lines::dot_at(rig, fraction - 0.04).y() != dot.y() or
@@ -190,7 +192,8 @@ TEST_CASE("A far neighbour does not bend the line", "[ui][lines][graphs]") {
   const auto& window = rig.surface().window();
   REQUIRE(window.end_ms - window.start_ms < 2.0 * 3'600'000.0);
   REQUIRE(view.pane(0).property("drawnLines").toInt() == 2);
-  const auto& range = rig.surface().drawing()->panes[0].range;
+  const view::PlotRange range =
+      mov::test::must(rig.surface().drawing()).panes[0].range;
   const double y = (1.0 - range.fraction_of(0.5)) * 140.0;
   const PlotShot shot = lines::shoot(view, view.pane(0));
   const auto colors =
@@ -227,7 +230,10 @@ TEST_CASE("Widths and dashes are the tokens'", "[ui][lines][graphs]") {
       double inked = 0.0;
       double widest = 0.0;
       double thinnest = thin;
-      for (double x = 20.0; x < 20.0 + (20.0 * 7.0 * thin); x += shot.step()) {
+      const int pixels =
+          static_cast<int>(std::ceil(20.0 * 7.0 * thin / shot.step()));
+      for (int i = 0; i < pixels; ++i) {
+        const double x = 20.0 + (i * shot.step());
         const double width =
             shot.near({x + (shot.step() / 2.0), predicted_y}, ink).width;
         inked += width * shot.step();

@@ -30,6 +30,7 @@
 #include "mov/core/station.hpp"
 #include "mov/test/design.hpp"
 #include "mov/test/message_capture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/fonts.hpp"
 #include "mov/view/compare_slot.hpp"
@@ -387,7 +388,7 @@ TEST_CASE("Gridlines are as strong as the axis in high contrast",
 
 TEST_CASE("Pensacola's plots have three value labels or more", "[ui][tokens]") {
   // Its water level and residual over three days, at the drawings' spacing.
-  Tokens tokens;
+  const Tokens tokens;
   CHECK(tokens.value("chartValueSpacing").toDouble() == 24.0);
   const std::array panes{
       std::pair{"chartHeight",
@@ -396,10 +397,9 @@ TEST_CASE("Pensacola's plots have three value labels or more", "[ui][tokens]") {
                 mov::core::ValueRange{.min = -0.12, .max = 0.17}}};
   for (const auto& [height, values] : panes) {
     INFO(height);
-    const auto range = mov::view::autoscale(values);
-    REQUIRE(range.has_value());
+    const auto range = mov::test::must(mov::view::autoscale(values));
     const auto ticks = mov::view::value_ticks(
-        *range,
+        range,
         {.extent_px = tokens.value(height).toDouble(),
          .min_spacing_px = tokens.value("chartValueSpacing").toDouble()});
     CHECK(ticks.count() >= 3);
@@ -523,7 +523,7 @@ Item {
 }
 )")));
   const QObject& probe = harness.root();
-  QObject& tokens = mov::test::design_tokens(harness);
+  const QObject& tokens = mov::test::design_tokens(harness);
   const auto color = [&probe](const char* name) {
     return probe.property(name).value<QColor>();
   };

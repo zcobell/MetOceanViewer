@@ -27,6 +27,7 @@
 #include "line_layer_rig.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/test/design.hpp"
+#include "mov/test/must.hpp"
 
 namespace chart = mov::test::chart;
 namespace core = mov::core;
@@ -126,11 +127,10 @@ TEST_CASE("A value's label, its gridline and the line at it meet",
       CHECK_THAT(line.width, WithinAbs(look.line_width, 0.6));
       CHECK_THAT(rule.centre, WithinAbs(line.centre, 0.51));
 
-      const auto digits =
+      const auto [top, bottom] = mov::test::must(
           lines::PlotShot{image, box, token("surfaceSolid")}.rows_of(
-              token("textSecondary"));
-      REQUIRE(digits.has_value());
-      CHECK_THAT(box.y() + ((digits->first + digits->second) / 2.0) - plot.y(),
+              token("textSecondary")));
+      CHECK_THAT(box.y() + ((top + bottom) / 2.0) - plot.y(),
                  WithinAbs(line.centre, 1.01));
     }
   }

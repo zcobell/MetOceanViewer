@@ -41,6 +41,7 @@
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/progress.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/qt_drive.hpp"
@@ -130,10 +131,10 @@ TEST_CASE("AppServices' clocks start where they are told to",
   AppServices services{std::move(options)};
   CHECK(services.clock().now() >= start);
   CHECK(services.clock().now() < start + 1h);
-  const auto network = services.network().options().clock_start;
-  REQUIRE(network.has_value());
-  CHECK(*network >= start);
-  CHECK(*network < start + 1h);
+  const core::Time network =
+      mov::test::must(services.network().options().clock_start);
+  CHECK(network >= start);
+  CHECK(network < start + 1h);
 }
 
 TEST_CASE("the user's options name an INI file, a cache and a transport",

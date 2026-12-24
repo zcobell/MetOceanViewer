@@ -116,7 +116,8 @@ TEST_CASE("Samples on one side of the window draw nothing", "[ui][lines]") {
 }
 
 TEST_CASE("Every place is near the plot and on the line", "[ui][lines]") {
-  std::mt19937_64 random{20'261'224};
+  std::seed_seq seed{2026, 12, 24};
+  std::mt19937_64 random{seed};
   std::uniform_real_distribution<double> step{0.0, 0.4};
   std::uniform_real_distribution<double> value{0.0, 10.0};
   std::uniform_real_distribution<double> exponent{0.0, 7.0};
@@ -124,8 +125,10 @@ TEST_CASE("Every place is near the plot and on the line", "[ui][lines]") {
     // The samples in the window lie on the axis; those outside, anywhere.
     QList<QPointF> line{at(-std::pow(10.0, exponent(random)),
                            std::pow(10.0, exponent(random)))};
-    for (double x = step(random); x <= 1.0; x += step(random) + 1e-6) {
+    double x = step(random);
+    while (x <= 1.0) {
       line.push_back(at(x, value(random)));
+      x += step(random) + 1e-6;
     }
     line.push_back(at(1.0 + std::pow(10.0, exponent(random)),
                       -std::pow(10.0, exponent(random))));

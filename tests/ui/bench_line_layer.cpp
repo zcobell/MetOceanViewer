@@ -32,6 +32,7 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
 
@@ -86,7 +87,7 @@ struct Scenario {
     }
     series.push_back(chart::chart_series(
         spec, chart::station("872984" + std::to_string(k))));
-    series.back().color = view::CompareSlot::make(k).value();
+    series.back().color = mov::test::must(view::CompareSlot::make(k));
   }
   return chart::content_of(std::move(series));
 }
@@ -137,7 +138,7 @@ TEST_CASE("Cost of six series at 2,560 columns", "[lines-cost][.][benchmark]") {
     // Panning needs a window narrower than the span.
     rig.chart().zoomAt(0.5, std::min(scenario.zoom, 0.98));
     rig.turn();
-    QQuickItem& layer = rig.view().pane(0);
+    const QQuickItem& layer = rig.view().pane(0);
     auto& feeder = lines::LineView::feeder(layer);
     auto* const graphs = layer.findChild<QQuickItem*>(QStringLiteral("graphs"));
     REQUIRE(graphs != nullptr);

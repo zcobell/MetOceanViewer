@@ -36,6 +36,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/chart/graphs_line_feeder.hpp"
@@ -317,7 +318,8 @@ TEST_CASE("Compare's series take their slots' colors", "[ui][lines]") {
     };
     series.push_back(chart::chart_series(
         spec, chart::station(i == 0 ? "8729840" : "8735180")));
-    series.back().color = view::CompareSlot::make(i + 1).value();  // B, C
+    series.back().color =
+        mov::test::must(view::CompareSlot::make(i + 1));  // B, C
   }
   LineRig rig{chart::content_of(std::move(series))};
   LineView& view = rig.view();

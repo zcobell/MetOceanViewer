@@ -34,6 +34,7 @@
 #include "mov/core/sample.hpp"
 #include "mov/core/units.hpp"
 #include "mov/test/design.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/series_display.hpp"
 
 namespace app = mov::app;
@@ -133,7 +134,7 @@ TEST_CASE("A pane that the card's heading does not describe has its own title",
   rig.chart().setVisible(chart::gauge::predicted, false);
   rig.settle();
   REQUIRE(rig.all("lines").size() == 1);
-  QQuickItem& title = only(rig, "paneTitle");
+  const QQuickItem& title = only(rig, "paneTitle");
   CHECK(texts(title.childItems()) == QStringList{"Residual", "m"});
   CHECK(rig.harness().accessibility_tree().contains(
       QStringLiteral("StaticText \"Residual, m\"")));
@@ -230,10 +231,9 @@ TEST_CASE("The gutter only grows while zoomed, and starts anew after",
   rig.chart().zoomAt(365.0 / 720.0, 0.01);
   rig.settle();
   REQUIRE(rig.plot(0).left() == hour);
-  const auto state = rig.chart().state();
-  REQUIRE(state.has_value());
+  const app::ChartState state = mov::test::must(rig.chart().state());
   rig.chart().set_content(chart::content_from({chart::gauge_specs()[0]}),
-                          app::Restore{.state = *state});
+                          app::Restore{.state = state});
   rig.settle();
   CHECK(rig.plot(0).left() < hour);
 }
@@ -297,9 +297,9 @@ TEST_CASE("One zone's name is never cut off", "[ui][chart_view]") {
   const core::Time anchorage_change{
       std::chrono::sys_days{std::chrono::year{2026} / 3 / 8} + 11h};
   struct Case {
-    const char* zone;
+    const char* zone = nullptr;
     core::Time begin;
-    const char* name;
+    const char* name = nullptr;
   };
   for (const Case& c :
        {Case{.zone = "America/Sao_Paulo",
@@ -371,10 +371,10 @@ TEST_CASE("Time labels keep apart in a repeated hour of one zone name",
   // a window over the change. Moscow kept its one name over the change of
   // October 2014, so there the times name their offset, "01:15 UTC+03:00".
   struct Case {
-    const char* zone;
+    const char* zone = nullptr;
     core::Time change;
-    const char* axis_name;
-    const char* time_name;
+    const char* axis_name = nullptr;
+    const char* time_name = nullptr;
   };
   for (const Case& c :
        {Case{.zone = "America/Chicago",
@@ -465,9 +465,8 @@ TEST_CASE("A long pane title is cut off before its unit", "[ui][chart_view]") {
   specs.resize(1);
   specs.push_back(
       {.role = mov::view::SeriesRole::other,
-       .quantity = core::GenericQuantity::parse(
-                       {.token = "usgs_63680", .standard_name = ""})
-                       .value(),
+       .quantity = mov::test::must(core::GenericQuantity::parse(
+           {.token = "usgs_63680", .standard_name = ""})),
        .label = "Turbidity, water, unfiltered, monochrome near infra-red LED "
                 "light, 780-900 nm, detection angle 90 +-2.5 degrees",
        .unit = core::SpeedUnit::meter_per_second});

@@ -95,10 +95,12 @@ TEST_CASE("placed labels keep their gap and leave none out needlessly",
   for (int run = 0; run < 1000; ++run) {
     std::vector<view::TickLabelBox> labels;
     const double apart = step(random);
-    for (double x = first(random); x <= plot; x += apart) {
+    double x = first(random);
+    while (x <= plot) {
       labels.push_back({.center_px = x,
                         .width_px = width(random),
                         .names_date = is_date(random)});
+      x += apart;
     }
     const Places at = places(labels, plot, gap);
     REQUIRE(at.size() == labels.size());
