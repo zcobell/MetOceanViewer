@@ -125,7 +125,9 @@ ChartState leave_changed(Rig& rig) {
   chart.setVisible(0, false);
   chart.setVisible(2, true);
   const ChartState state = mov::test::must(chart.state());
-  REQUIRE_FALSE(state.viewport.at_full_span());
+  // Not REQUIRE_FALSE: in this helper clang's analyzer follows its flags into
+  // Catch2 and calls them out of range.
+  REQUIRE(not state.viewport.at_full_span());
   return state;
 }
 

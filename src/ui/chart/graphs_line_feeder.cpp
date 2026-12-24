@@ -122,29 +122,30 @@ FeedCosts GraphsLineFeeder::take_costs() noexcept {
 
 // ---- The frame ----
 
-PlotAxes GraphsLineFeeder::axes() const {
-  const app::ChartWindow& window = surface_->window();
+PlotAxes GraphsLineFeeder::axes(app::ChartSurface& surface) const {
+  const app::ChartWindow& window = surface.window();
   if (pane_ == overview_pane) {
-    const app::OverviewAxis& strip = surface_->overview();
+    const app::OverviewAxis& strip = surface.overview();
     return {.start_ms = window.span_start_ms,
             .end_ms = window.span_end_ms,
             .min_value = strip.min_value,
             .max_value = strip.max_value};
   }
   using Panes = app::PaneListModel;
-  const Panes& panes = *surface_->panes();
+  const Panes& panes = *surface.panes();
   return {.start_ms = window.start_ms,
           .end_ms = window.end_ms,
           .min_value = pane_value<double>(panes, pane_, Panes::MinValueRole),
           .max_value = pane_value<double>(panes, pane_, Panes::MaxValueRole)};
 }
 
-QList<app::PaneSeries> GraphsLineFeeder::series() const {
+QList<app::PaneSeries> GraphsLineFeeder::series(
+    app::ChartSurface& surface) const {
   // The overview's series are the first pane's of the overlay layout, which
   // the stacked one spreads over several: every pane's, then, as the others
   // have no overview lines.
   const bool overview = pane_ == overview_pane;
-  const app::PaneListModel& panes = *surface_->panes();
+  const app::PaneListModel& panes = *surface.panes();
   QList<app::PaneSeries> series;
   for (int row = 0; row < panes.rowCount({}); ++row) {
     if (overview or row == pane_) {
@@ -160,23 +161,24 @@ QList<app::PaneSeries> GraphsLineFeeder::series() const {
 
 GraphsLineFeeder::Frame GraphsLineFeeder::read_frame() const {
   Frame frame;
-  if (not surface_) {
+  app::ChartSurface* const surface = surface_;
+  if (surface == nullptr) {
     return frame;
   }
   const bool overview = pane_ == overview_pane;
-  const PlotAxes plot = axes();
-  const QList<app::PaneSeries> shown = series();
+  const PlotAxes plot = axes(*surface);
+  const QList<app::PaneSeries> shown = series(*surface);
   for (const app::PaneSeries& s : shown) {
     const QList<QList<QPointF>> lines =
-        overview ? surface_->overview_lines(s.index) : surface_->lines(s.index);
+        overview ? surface->overview_lines(s.index) : surface->lines(s.index);
     for (const QList<QPointF>& line : lines) {
       QList<QPointF> places = visible_part(plot, line);
       if (places.size() >= 2) {
         frame.lines.push_back({.series = s, .places = std::move(places)});
       }
     }
-    const QList<QPointF> lone = overview ? surface_->overviewMarkers(s.index)
-                                         : surface_->markers(s.index);
+    const QList<QPointF> lone = overview ? surface->overviewMarkers(s.index)
+                                         : surface->markers(s.index);
     for (const QPointF& sample : lone) {
       const QPointF at = place(plot, sample);
       if (in_window(at)) {
