@@ -11,7 +11,8 @@
 // 200 years wide, and the spacing gives 0 to 100 intervals. Flag 2 aims the
 // transitions: up to 400 days apart, within +-26 h; flag 4 rounds them to
 // 15 minutes, as nearly all real ones are. Flag 8 gives settings shared or
-// empty abbreviations.
+// empty abbreviations. The spacing is a time label's; bits 4 and 5 say how
+// many of it a day's label takes, bits 6 and 7 a month's.
 //
 // make must refuse exactly the tables its header says, for a reason they
 // have, and keep every setting of the others; instants, names_tell_apart and
@@ -38,7 +39,6 @@
 #include <vector>
 
 #include "mov/core/time.hpp"
-#include "mov/view/tick_space.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/zone_offsets.hpp"
 #include "time_ticks_support.hpp"
@@ -101,7 +101,7 @@ class Fields {
 
 struct Input {
   core::TimeRange window;
-  view::TickSpace space;
+  view::TimeAxisSpace space;
   view::ClockSetting initial;
   std::vector<view::Transition> transitions;
 };
@@ -154,16 +154,21 @@ Input input_from(Fields fields) {
   const auto begin = fields.next<std::int64_t>();
   const auto width = fields.next<std::uint64_t>();
   const core::TimeRange window = window_from(begin, width, flags);
-  view::TickSpace space{};
-  space.extent_px = fields.next<double>();
-  space.min_spacing_px = fields.next<double>();
+  auto extent_px = fields.next<double>();
+  auto spacing_px = fields.next<double>();
   const auto intervals = fields.next<std::uint16_t>();
   if ((flags & 1U) != 0) {
-    space.extent_px = 1000.0;
-    space.min_spacing_px = 1000.0 / ((intervals % 101) + 0.5);
+    extent_px = 1000.0;
+    spacing_px = 1000.0 / ((intervals % 101) + 0.5);
   }
+  constexpr std::array shares{1.0, 0.4, 1.6, 6.0};
   Input in{.window = window,
-           .space = space,
+           .space = {.extent_px = extent_px,
+                     .spacing = {.time_px = spacing_px,
+                                 .day_px =
+                                     spacing_px * shares.at((flags >> 4U) & 3U),
+                                 .month_px = spacing_px *
+                                             shares.at((flags >> 6U) & 3U)}},
            .initial =
                setting(offset_from(fields.next<std::int32_t>(), flags), flags),
            .transitions = {}};
@@ -261,7 +266,7 @@ void check_conversions(const view::ZoneOffsets& zone) {
   }
 }
 
-void check_ticks(core::TimeRange window, view::TickSpace space,
+void check_ticks(core::TimeRange window, const view::TimeAxisSpace& space,
                  const view::ZoneOffsets& zone) {
   const auto got =
       mov::test::view::answer_of(view::time_ticks(window, space, zone));

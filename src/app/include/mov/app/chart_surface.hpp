@@ -97,6 +97,12 @@ class ChartSurface : public QObject {
   Q_PROPERTY(mov::app::OverviewAxis overview READ overview NOTIFY
                  overviewChanged FINAL)
 
+  /// What the time labels' spacing is measured on (SurfaceGeometry). It
+  /// changes with the content alone, and at most by its zone's repeated hours;
+  /// the frame that changes it is still spaced as measured before.
+  Q_PROPERTY(mov::app::TimeLabelSamples tickSamples READ tickSamples NOTIFY
+                 tickSamplesChanged FINAL)
+
   // The readout.
   Q_PROPERTY(
       mov::app::ChartCursor cursor READ cursor NOTIFY cursorChanged FINAL)
@@ -168,6 +174,9 @@ class ChartSurface : public QObject {
   [[nodiscard]] const OverviewAxis& overview() const noexcept {
     return overview_.axis;
   }
+  [[nodiscard]] const TimeLabelSamples& tickSamples() const noexcept {
+    return tick_samples_;
+  }
   [[nodiscard]] const ChartCursor& cursor() const noexcept {
     return readout_.cursor;
   }
@@ -197,6 +206,7 @@ class ChartSurface : public QObject {
   /// drawingChanged, because a pan or a zoom changes the drawing in every
   /// frame and the overview never: its lines are not to be refilled then.
   void overviewChanged();
+  void tickSamplesChanged();
   /// The crosshair or its readout differ.
   void cursorChanged();
   /// The line at now moved.
@@ -216,6 +226,7 @@ class ChartSurface : public QObject {
       /// nullopt when the chart has no window.
       std::optional<Drawing> drawing;
       ChartWindow window;
+      TimeLabelSamples tick_samples;
       FrameModels::DrawingRows rows;
     };
     /// nullopt when the shown drawing stays.
@@ -263,6 +274,7 @@ class ChartSurface : public QObject {
   // The frame.
   std::optional<Drawing> drawing_;
   ChartWindow window_;
+  TimeLabelSamples tick_samples_;
   Overview overview_;
   Readout readout_;
   FrameModels models_{*this};

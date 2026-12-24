@@ -5,13 +5,13 @@
 
 #include <QLocale>
 #include <QString>
-#include <QStringList>
 #include <optional>
 #include <string_view>
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_readout.hpp"
+#include "mov/app/chart_values.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/units.hpp"
 #include "mov/view/axis_key.hpp"
@@ -43,12 +43,11 @@ namespace mov::app::chart_words {
 [[nodiscard]] QString tick(const QLocale& locale, const view::TimeTick& tick,
                            const view::ZoneOffsets& zone);
 
-/// Texts as wide as any time tick inside `window` can be: each month with a
-/// year, and a repeated hour with its names. Whoever spaces the ticks measures
-/// these.
-[[nodiscard]] QStringList widest_ticks(const QLocale& locale,
-                                       core::TimeRange window,
-                                       const view::ZoneOffsets& zone);
+/// Texts as wide as any tick(), by kind, in a chart over `span`; nullopt for
+/// none yet.
+[[nodiscard]] TimeLabelSamples widest_ticks(
+    const QLocale& locale, const std::optional<core::TimeRange>& span,
+    const view::ZoneOffsets& zone);
 
 enum class Year : bool { left_out, named };
 
@@ -81,8 +80,11 @@ enum class Year : bool { left_out, named };
 /// label for a quantity without a name of its own.
 [[nodiscard]] QString pane_title(const ChartContent& content,
                                  const view::AxisGroup& pane);
-/// "No observations yet".
+/// What a pane without a value says: "No observations yet"; "No values in this
+/// range" of the whole span; "No values here" of a zoomed window.
 [[nodiscard]] QString nothing_observed_yet();
+[[nodiscard]] QString no_values_in_range();
+[[nodiscard]] QString no_values_here();
 /// "Now": the label of the line at now.
 [[nodiscard]] QString now();
 

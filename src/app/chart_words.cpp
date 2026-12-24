@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_values.hpp"
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/series_ops.hpp"
@@ -76,6 +77,29 @@ struct WallClock {
     text += QLatin1Char(' ') + clock_name(at, zone);
   }
   return text;
+}
+
+/// How the times that occur twice in `span` are told apart, a sample of each:
+/// "01:59 CDT", "01:00 CST". Empty when none does.
+[[nodiscard]] QStringList repeated_times(const QLocale& locale,
+                                         core::TimeRange span,
+                                         const view::ZoneOffsets& zone) {
+  QStringList out;
+  for (const view::Transition& change : zone.transitions()) {
+    const core::Time before = change.at - core::Time::duration{1};
+    const core::Time::duration set_back =
+        zone.clock_at(before).offset - change.clock.offset;
+    // A time is read twice as long before the change as after it.
+    if (set_back <= core::Time::duration::zero() or
+        change.at - set_back > span.end() or
+        change.at + set_back <= span.begin()) {
+      continue;
+    }
+    out << time_of_day(locale, before, zone)
+        << time_of_day(locale, change.at, zone);
+  }
+  out.removeDuplicates();
+  return out;
 }
 
 [[nodiscard]] QString date_text(const QLocale& locale, QDate date, Year year) {
@@ -183,26 +207,22 @@ QString tick(const QLocale& locale, const view::TimeTick& tick,
   return locale.toString(date, QStringLiteral("yyyy"));
 }
 
-QStringList widest_ticks(const QLocale& locale, core::TimeRange window,
-                         const view::ZoneOffsets& zone) {
-  QStringList widest;
+TimeLabelSamples widest_ticks(const QLocale& locale,
+                              const std::optional<core::TimeRange>& span,
+                              const view::ZoneOffsets& zone) {
+  TimeLabelSamples out;
   for (int month = 1; month <= 12; ++month) {
-    widest << locale.toString(QDate{2000, month, 28},
-                              QStringLiteral("MMM yyyy"));
+    const QDate day{2000, month, 28};
+    out.days << locale.toString(day, QStringLiteral("MMM d"));
+    out.months << locale.toString(day, QStringLiteral("MMM yyyy"));
   }
-  // An hour is repeated on both sides of the change that repeats it, which
-  // may lie just outside the window.
-  for (const view::Transition& change : zone.transitions()) {
-    if (change.at < window.begin() - std::chrono::days{1} or
-        change.at > window.end() + std::chrono::days{1}) {
-      continue;
-    }
-    for (const core::Time side :
-         {change.at - core::Time::duration{1}, change.at}) {
-      widest << time_of_day(locale, side, zone);
-    }
+  if (span) {
+    out.times = repeated_times(locale, *span, zone);
   }
-  return widest;
+  if (out.times.isEmpty()) {
+    out.times << hours_minutes(locale, QTime{0, 0});
+  }
+  return out;
 }
 
 QString moment(const QLocale& locale, core::Time at,
@@ -273,6 +293,12 @@ QString pane_title(const ChartContent& content, const view::AxisGroup& pane) {
 }
 
 QString nothing_observed_yet() { return QStringLiteral("No observations yet"); }
+
+QString no_values_in_range() {
+  return QStringLiteral("No values in this range");
+}
+
+QString no_values_here() { return QStringLiteral("No values here"); }
 
 QString now() { return QStringLiteral("Now"); }
 

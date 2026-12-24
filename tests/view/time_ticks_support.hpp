@@ -232,20 +232,71 @@ struct ScanStep {
   return out;
 }
 
-/// The step the header asks for when ticks must be `gap` apart in a window
+/// The room a step's labels need, by the header's rule.
+[[nodiscard]] inline double step_spacing_px(
+    const mov::view::TimeLabelSpacing& spacing, const TimeStep& step) {
+  if (std::holds_alternative<mov::view::ClockStep>(step)) {
+    return std::max(spacing.time_px, spacing.day_px);
+  }
+  return std::holds_alternative<mov::view::DayStep>(step) ? spacing.day_px
+                                                          : spacing.month_px;
+}
+
+[[nodiscard]] inline mov::view::TickSpace step_space(
+    const mov::view::TimeAxisSpace& space, const TimeStep& step) {
+  return {.extent_px = space.extent_px,
+          .min_spacing_px = step_spacing_px(space.spacing, step)};
+}
+
+/// Whether the axis has room for a label of each kind.
+[[nodiscard]] inline bool has_room(const mov::view::TimeAxisSpace& space) {
+  const std::array kinds{space.spacing.time_px, space.spacing.day_px,
+                         space.spacing.month_px};
+  return std::ranges::all_of(kinds, [&](double px) {
+    return mov::view::tick_intervals(
+               {.extent_px = space.extent_px, .min_spacing_px = px}) > 0;
+  });
+}
+
+/// The least time between two ticks of each kind of step.
+struct ScanGaps {
+  std::chrono::milliseconds clock;
+  std::chrono::milliseconds day;
+  std::chrono::milliseconds month;
+
+  [[nodiscard]] std::chrono::milliseconds of(const TimeStep& step) const {
+    if (std::holds_alternative<mov::view::ClockStep>(step)) {
+      return clock;
+    }
+    return std::holds_alternative<mov::view::DayStep>(step) ? day : month;
+  }
+};
+
+struct AskedStep {
+  TimeStep step;
+  std::size_t shorter;  ///< how many of scan_steps come before it
+};
+
+/// The step the header asks for when ticks must be `gaps` apart in a window
 /// of `width`, before looking for ticks.
-[[nodiscard]] inline TimeStep asked_step(std::chrono::milliseconds gap,
-                                         std::chrono::milliseconds width) {
-  const std::vector<ScanStep> steps = scan_steps();
+[[nodiscard]] inline AskedStep asked_step(std::span<const ScanStep> steps,
+                                          const ScanGaps& gaps,
+                                          std::chrono::milliseconds width) {
   std::size_t i = 0;
-  while (i + 1 < steps.size() and steps[i].shortest < gap) {
+  while (i < steps.size() and steps[i].shortest < gaps.of(steps[i].step)) {
     ++i;
   }
-  if (i == 0 or steps[i].shortest < gap or steps[i].longest <= width) {
-    return steps[i].step;
+  if (i == steps.size()) {
+    return {.step = steps.back().step, .shorter = i};
+  }
+  if (i == 0 or steps[i].longest <= width) {
+    return {.step = steps[i].step, .shorter = i};
   }
   int times = 1;
-  while (steps[i - 1].shortest * times < gap) {
+  while (steps[i - 1].shortest * times < gaps.of(steps[i - 1].step)) {
+    if (steps[i - 1].shortest * times >= steps[i].shortest) {
+      return {.step = steps[i].step, .shorter = i};
+    }
     ++times;
   }
   TimeStep below = steps[i - 1].step;
@@ -256,7 +307,7 @@ struct ScanStep {
   } else {
     std::get<mov::view::MonthStep>(below).count *= times;
   }
-  return below;
+  return {.step = below, .shorter = i};
 }
 
 /// Whether a day starts a tick of a day or month step.
@@ -376,13 +427,19 @@ struct Answer {
 
 /// The properties that hold for every window, space and table.
 [[nodiscard]] inline std::optional<std::string_view> shape_violation(
-    core::TimeRange window, mov::view::TickSpace space, const ZoneOffsets& zone,
-    const Answer& got) {
-  const std::size_t intervals = mov::view::tick_intervals(space);
+    core::TimeRange window, const mov::view::TimeAxisSpace& space,
+    const ZoneOffsets& zone, const Answer& got) {
   if (got.step.has_value() == got.ticks.empty()) {
     return "a step without ticks, or ticks without a step";
   }
-  if (got.ticks.size() > (intervals == 0 ? 0 : intervals + 1)) {
+  if (not got.step) {
+    return std::nullopt;
+  }
+  if (not has_room(space)) {
+    return "ticks without room for every kind of label";
+  }
+  const mov::view::TickSpace own = step_space(space, *got.step);
+  if (got.ticks.size() > mov::view::tick_intervals(own) + 1) {
     return "too many ticks";
   }
   for (const TimeTick& t : got.ticks) {
@@ -397,7 +454,7 @@ struct Answer {
       return "a wrong offset";
     }
   }
-  const double room = least_gap_px(space);
+  const double room = least_gap_px(own);
   for (std::size_t i = 1; i < got.ticks.size(); ++i) {
     const TimeTick& a = got.ticks[i - 1];
     const TimeTick& b = got.ticks[i];
@@ -405,7 +462,7 @@ struct Answer {
       return "ticks out of order";
     }
     if (b.x - a.x < room) {
-      return "ticks closer than min_spacing_px";
+      return "ticks closer than their labels need";
     }
     if (read_the_same(a, b, zone)) {
       return "adjacent labels read the same";
@@ -418,61 +475,93 @@ struct Answer {
 /// for makes at most about max_tick_intervals of them.
 inline constexpr std::int64_t max_scanned_steps = 10'000;
 
-/// What is wrong with the step, by the header's rule for it; the scans are
-/// at most max_scanned_steps long whatever the answer.
-[[nodiscard]] inline std::optional<std::string_view> step_violation(
-    core::TimeRange window, mov::view::TickSpace space,
-    std::span<const ScanPeriod> periods, const std::optional<TimeStep>& got) {
-  using std::chrono::milliseconds;
-  const milliseconds width = window.end() - window.begin();
+/// The least time between two ticks in `space`, to within a millisecond: the
+/// rule rounds it up, from another double.
+[[nodiscard]] inline std::array<std::chrono::milliseconds, 3> possible_gaps(
+    std::chrono::milliseconds width, mov::view::TickSpace space) {
   // Past max_tick_intervals the ticks share the axis among intervals + 1.
   const auto parts = static_cast<double>(mov::view::tick_intervals(space) + 1);
-  const milliseconds gap{std::llround(std::ceil(
+  const std::chrono::milliseconds gap{std::llround(std::ceil(
       static_cast<double>(width.count()) *
       std::max(space.min_spacing_px / space.extent_px, 1.0 / parts)))};
-  // The rule rounds the gap up to a millisecond, from another double.
-  const std::array asked{asked_step(gap - milliseconds{1}, width),
-                         asked_step(gap, width),
-                         asked_step(gap + milliseconds{1}, width)};
-  if (got and std::ranges::find(asked, *got) != asked.end()) {
+  constexpr std::chrono::milliseconds one{1};
+  return {gap, gap - one, gap + one};
+}
+
+/// The steps the header may ask for, over every rounding of the gaps.
+[[nodiscard]] inline std::vector<AskedStep> asked_steps(
+    std::span<const ScanStep> steps, std::chrono::milliseconds width,
+    const mov::view::TimeAxisSpace& space) {
+  const auto gaps_for = [&](const TimeStep& step) {
+    return possible_gaps(width, step_space(space, step));
+  };
+  const auto clock_gaps = gaps_for(mov::view::ClockStep{});
+  const auto day_gaps = gaps_for(mov::view::DayStep{});
+  const auto month_gaps = gaps_for(mov::view::MonthStep{});
+  std::vector<AskedStep> out;
+  for (const auto clock : clock_gaps) {
+    for (const auto day : day_gaps) {
+      for (const auto month : month_gaps) {
+        const AskedStep asked = asked_step(
+            steps, {.clock = clock, .day = day, .month = month}, width);
+        if (std::ranges::find(out, asked.step, &AskedStep::step) == out.end()) {
+          out.push_back(asked);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/// What is wrong with the step, by the header's rule for it; the scans are
+/// at most max_scanned_steps long whatever the answer. The axis has room.
+[[nodiscard]] inline std::optional<std::string_view> step_violation(
+    core::TimeRange window, const mov::view::TimeAxisSpace& space,
+    std::span<const ScanPeriod> periods, const std::optional<TimeStep>& got) {
+  const std::chrono::milliseconds width = window.end() - window.begin();
+  const std::vector<ScanStep> steps = scan_steps();
+  const std::vector<AskedStep> asked = asked_steps(steps, width, space);
+  if (got and std::ranges::find(asked, *got, &AskedStep::step) != asked.end()) {
     return std::nullopt;
   }
   const auto missed = [&](const TimeStep& step) {
     return scan_candidates(window, step, periods).empty();
   };
-  if (std::ranges::none_of(asked, missed)) {
+  if (std::ranges::none_of(asked, missed, &AskedStep::step)) {
     return "not the step asked for, which has a tick";
   }
-  // So it is the largest smaller one of the list with a tick, if any has.
-  for (const ScanStep& smaller : scan_steps() | std::views::reverse) {
-    if (smaller.shortest > gap + milliseconds{1}) {
+  // So it is the largest shorter one of the list with a tick, if any has.
+  for (const AskedStep& a : asked) {
+    if (not missed(a.step)) {
       continue;
     }
-    if (width / smaller.shortest > max_scanned_steps) {
-      return "a window of so many steps has a tick";
+    std::optional<TimeStep> largest;
+    for (std::size_t i = a.shorter; i > 0 and not largest; --i) {
+      const ScanStep& shorter = steps[i - 1];
+      if (width / shorter.shortest > max_scanned_steps) {
+        return "a window of so many steps has a tick";
+      }
+      if (not missed(shorter.step)) {
+        largest = shorter.step;
+      }
     }
-    if (got == smaller.step) {
+    if (got == largest) {
       return std::nullopt;
     }
-    const bool surely_smaller = smaller.shortest < gap - milliseconds{1};
-    if (surely_smaller and not missed(smaller.step)) {
-      return "not the largest smaller step with a tick";
-    }
   }
-  return got ? std::optional<std::string_view>{"a step that is no step"}
-             : std::nullopt;
+  return "not the largest shorter step with a tick";
 }
 
 /// The step is the one asked for, and the ticks are the scan's candidates,
-/// each at its x, all of them except those closer than min_spacing_px to a
-/// tick of at least their rank. For windows inside the calendar.
+/// each at its x, all of them except those closer than the step's spacing to
+/// a tick of at least their rank. For windows inside the calendar.
 [[nodiscard]] inline std::optional<std::string_view> ticks_violation(
-    core::TimeRange window, mov::view::TickSpace space, const ZoneOffsets& zone,
-    const Answer& got) {
+    core::TimeRange window, const mov::view::TimeAxisSpace& space,
+    const ZoneOffsets& zone, const Answer& got) {
   if (const auto shape = shape_violation(window, space, zone, got)) {
     return shape;
   }
-  if (mov::view::tick_intervals(space) == 0) {
+  if (not has_room(space)) {
     return std::nullopt;
   }
   const std::vector<ScanPeriod> periods = scan_periods(zone);
@@ -482,6 +571,7 @@ inline constexpr std::int64_t max_scanned_steps = 10'000;
   if (not got.step) {
     return std::nullopt;
   }
+  const mov::view::TickSpace own = step_space(space, *got.step);
   const std::vector<Candidate> candidates =
       scan_candidates(window, *got.step, periods);
   const double width =
@@ -496,15 +586,15 @@ inline constexpr std::int64_t max_scanned_steps = 10'000;
         it->repeated != t.offset.has_value()) {
       return "a tick the step does not have";
     }
-    if (not(std::abs(t.x - x_of(*it)) <= x_rounding(space))) {
+    if (not(std::abs(t.x - x_of(*it)) <= x_rounding(own))) {
       return "a tick beside its x";
     }
   }
-  const auto parts = static_cast<double>(mov::view::tick_intervals(space) + 1);
+  const auto parts = static_cast<double>(mov::view::tick_intervals(own) + 1);
   // The rule rounds the spacing up to a whole millisecond. So a tick missing
   // at exactly the spacing passes here; the examples cover that.
-  const double reach = std::max(space.min_spacing_px, space.extent_px / parts) +
-                       x_rounding(space) + (2.0 * space.extent_px / width);
+  const double reach = std::max(own.min_spacing_px, space.extent_px / parts) +
+                       x_rounding(own) + (2.0 * space.extent_px / width);
   for (const Candidate& c : candidates) {
     const bool accounted =
         std::ranges::any_of(got.ticks, [&](const TimeTick& t) {

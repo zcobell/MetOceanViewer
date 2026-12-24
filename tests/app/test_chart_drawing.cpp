@@ -36,6 +36,8 @@ using Indices = std::vector<std::size_t>;
 namespace {
 
 const QString nothing_yet = QStringLiteral("No observations yet");
+const QString none_in_range = QStringLiteral("No values in this range");
+const QString none_here = QStringLiteral("No values here");
 
 [[nodiscard]] double x_ms(core::Time t) {
   return static_cast<double>(t.time_since_epoch().count());
@@ -50,7 +52,9 @@ const QString nothing_yet = QStringLiteral("No observations yet");
 }
 
 [[nodiscard]] SeriesSpec other(core::Quantity quantity, core::Unit unit) {
-  return {.role = view::SeriesRole::other, .quantity = quantity, .unit = unit};
+  return {.role = view::SeriesRole::other,
+          .quantity = quantity,
+          .unit = std::move(unit)};
 }
 
 }  // namespace
@@ -191,10 +195,10 @@ TEST_CASE("the first pane keeps its top free, and no other",
 
 // ---- Nothing observed yet ----
 
-TEST_CASE("a pane says that nothing is observed yet only when that is so",
+TEST_CASE("a pane says why nothing is drawn in it",
           "[app][chart][chart_drawing]") {
   const core::Time now = t0 + 24h;
-  const auto empty_texts = [now](std::vector<SeriesSpec> specs,
+  const auto empty_texts = [now](const std::vector<SeriesSpec>& specs,
                                  core::TimeRange window,
                                  std::vector<bool> visible) {
     Scene scene{content_from(specs, range(t0, t0 + 96h))};
@@ -225,17 +229,41 @@ TEST_CASE("a pane says that nothing is observed yet only when that is so",
   SECTION("a gauge that is out up to now is out, not yet to come") {
     specs[0].sample = specs[2].sample = all_missing();
     CHECK(empty_texts(specs, across_now, {true, false, true}) ==
-          QStringList{QString{}, QString{}});
+          QStringList{none_here, none_here});
+    // The whole span, which ends 1 ms after its last sample.
+    CHECK(empty_texts(specs, range(t0, t0 + 96h + 1ms), {true, true, true}) ==
+          QStringList{QString{}, none_in_range});
   }
   SECTION("a prediction is not an observation") {
     specs[1].sample = all_missing();
     CHECK(empty_texts(specs, future, {false, true, false}) ==
-          QStringList{QString{}});
+          QStringList{none_here});
   }
   SECTION("in the past nothing is still to come") {
     specs[0].sample = all_missing();
     CHECK(empty_texts(specs, range(t0, t0 + 12h), {true, false, false}) ==
+          QStringList{none_here});
+  }
+  SECTION("zoomed into an outage") {
+    specs[0].sample = [](std::size_t i) {
+      return core::finite_or_missing(i >= 50 and i < 150 ? missing : 1.0);
+    };
+    CHECK(empty_texts(specs, range(t0 + 6h, t0 + 14h), {true, false, false}) ==
+          QStringList{none_here});
+    CHECK(empty_texts(specs, range(t0 + 6h, t0 + 16h), {true, false, false}) ==
           QStringList{QString{}});
+  }
+  SECTION("a line between two samples is something to see") {
+    // Every six hours, beside the prediction's six minutes, which allow a
+    // window of an hour.
+    specs[0].step = 6h;
+    specs[0].count = 5;
+    const auto between = range(t0 + 7h, t0 + 8h);
+    CHECK(empty_texts(specs, between, {true, false, false}) ==
+          QStringList{QString{}});
+    specs[0].sample = values({1.0, missing, missing, 1.0, 1.0});
+    CHECK(empty_texts(specs, between, {true, false, false}) ==
+          QStringList{none_here});
   }
 }
 

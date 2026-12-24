@@ -822,24 +822,33 @@ index could point past the new series' end. `view::CursorPath` moves it.
   ± 1 day. It is total: an invalid zone is UTC, and a span longer than 5,000 years, whose changes
   no table holds, has the setting at its start throughout. The content takes the table alone: the
   chart asks nothing else of the zone.
-- **`view::time_ticks(TimeRange window, TickSpace space, const ZoneOffsets&) -> TimeTicks`**,
+- **`view::time_ticks(TimeRange window, const TimeAxisSpace&, const ZoneOffsets&) -> TimeTicks`**,
   a class with `step()` and `ticks()`. Each tick is
   `TimeTick{Time at; double x; TickLabel label; std::optional<seconds> offset}`, with `x` in
   pixels from the window's start.
   - **Steps:** 1, 5, 15, 30 minutes; 1, 3, 6, 12 hours; 1, 2, 7, 14 days; 1, 3, 6 months; 1,
     2, 5 × 10^k years up to 10,000 (a USGS daily record runs 146 years). None is below a
     minute, as the `time` label is `HH:mm`: a window of seconds may have no tick.
-  - **Choosing a step:** take the smallest step at least `min_spacing_px` long, counting 28 days
+  - **Room per kind of label:** `TimeAxisSpace{extent_px, TimeLabelSpacing{time_px, day_px,
+    month_px}}`. One spacing for all kinds must hold the widest label, and then the axis does not
+    match the drawings: "01:00 UTC−05:00" would leave three days one label a day where they have
+    one every 12 hours, and "Dec 2026" would leave a week every second day. A clock step needs the
+    larger of `time_px` and `day_px`, as midnight carries the day; a day step needs `day_px`; a
+    step of months or years `month_px`. Without room for a label of each kind there are no ticks.
+  - **Choosing a step:** take the smallest step whose own labels fit, counting 28 days
     for a month, 90 for three, 181 for six and 365 for a year; if none is long enough, the
     longest. A skipped hour does not change the step: the spacing rule drops a label that comes
     too close to the skip, and the axis keeps its step while panning over a clock change.
-    `ui` measures `min_spacing_px` from a sample label's width plus `space4`.
-  - **Narrow axes:** with room for fewer than five labels, that step can be longer than the
-    window, which would then have a label or not depending on the pan. The step is then the
-    least multiple of the next smaller one that is long enough, 4 days instead of 7. So the
-    step follows from the window's width alone. If it still has no tick in the window (room for
-    one label or two, or a skipped day), the longest smaller step that has one is taken;
-    there, labels can move under a pan. `step()` is `nullopt` when there are no ticks.
+    `ui` measures the widths on `ChartSurface.tickSamples` (§6.1) and adds a gap. At 441 px, with
+    41, 46 and 64 px: three days every 12 hours, 20 hours every 3, seven days every day, thirty
+    every week, two years every half year.
+  - **Narrow axes:** with room for fewer than five labels, that step can be longer than the window,
+    which would then have a label or not depending on the pan. The step is then the least multiple
+    of the next smaller one with room for its own labels, 4 days instead of 7, unless that is longer
+    than the step (a day's label too wide for a month of days). So the step follows from the
+    window's width alone. If it still has no tick in the window (room for one label or two, or a
+    skipped day), the longest smaller step that has one is taken, spaced for its own labels; there,
+    labels can move under a pan. `step()` is `nullopt` when there are no ticks.
   - **Anchoring** is absolute, never on the window's start:
     - minutes and hours on the local time of day (every step divides 24 h);
     - multi-day steps on the civil day number since 1970-01-01, mod k;
@@ -857,18 +866,18 @@ index could point past the new series' end. `view::CursorPath` moves it.
   - **Labels.** `TickLabel` is `time`, `day`, `month` or `year`. The step decides it: a month
     step gives `month` on January too, and a day step `day` on the 1st. Within a step of
     minutes or hours the first instant of every day is a `day`, so every day change is named.
-  - **Spacing.** During the walk, a tick closer than `min_spacing_px` to the last one kept is
+  - **Spacing.** During the walk, a tick closer than the step's spacing to the last one kept is
     dropped, unless it outranks it (day > time), in which case the other one goes (Toronto
     1919: March 31 started at 00:30, so "Mar 31" stands and 23:00 goes).
   - **Distinct labels.** Two adjacent labels never read the same in a real zone. The fuzzer found
     the one table that breaks it: clocks set back into the day before, then forward again past
     midnight, so the day has had its tick already.
-  - **Bounds.** At most `tick_intervals(space) + 1` ticks, and none when that is 0. The walk
+  - **Bounds.** At most `tick_intervals + 1` ticks for the step's spacing. The walk
     costs the ticks plus the transitions in the window (their square, if a table packs them
     around one midnight). Outside the years ±32767 of `std::chrono::year` there are no ticks.
-  - `fuzz_time_ticks` builds a table, a window and a space from bytes. It checks `make`'s
-    verdict and settings, `instants`, `names_tell_apart` and `first_instant` against a scan of
-    every period, and the step, the ticks and their x against a scan of the calendar.
+  - `fuzz_time_ticks` builds a table, a window and a space, each kind's room its own, from bytes. It
+    checks `make`'s verdict and settings, `instants`, `names_tell_apart` and `first_instant` against
+    a scan of every period, and the step, the ticks and their x against a scan of the calendar.
 - **Wording.** `app` words each label with `QLocale` by kind (`HH:mm`, `MMM d`, `MMM yyyy`,
   `yyyy`), from `ZoneOffsets::local`. The zone's abbreviation for the window ("CDT";
   "CST/CDT" when the window crosses a transition) comes from `clock_at` and `changes_inside`,
@@ -1098,8 +1107,10 @@ index could point past the new series' end. `view::CursorPath` moves it.
   - `stacked`: the pane layout, the expanded chart's switch in compare. It is each surface's own, so
     the panel overlays whatever the expanded chart does;
   - `setGeometry(SurfaceGeometry{widthPx, devicePixelRatio, paneHeightsPx,
-    minTickSpacingPx, minValueSpacingPx, zoomPillPx, nowLabelPx, overviewWidthPx})`, with the width
-    taken from `LineLayer.plotArea`. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
+    timeLabelSpacingPx, dayLabelSpacingPx, monthLabelSpacingPx, minValueSpacingPx, zoomPillPx,
+    nowLabelPx, overviewWidthPx})`, with the width taken from `LineLayer.plotArea`. The three label
+    spacings are one `view::TimeLabelSpacing` in C++ (§5.5): for each kind, the widest of
+    `tickSamples`' texts plus a gap. `zoomPillPx` and `nowLabelPx` are K23's free pixels, 0
     where the pill and the label stand elsewhere;
   - `setHover(double fraction)`, `clearHover()`, `stepCursor(int)`, `stepCursorByTick(int)`,
     `clearCursor()`.
@@ -1108,7 +1119,7 @@ index could point past the new series' end. `view::CursorPath` moves it.
     ticks, time ticks, then level 2;
   - level 2, for the cursor and the minute: crosshair, readout and now line only. A hover never
     refills a line. The minute that takes now across an end of the window is level 1: the first
-    pane's room for "Now" and "No observations yet" depend on it;
+    pane's room for "Now" and an empty pane's words depend on it;
   - the overview has its own mark: content, visibility and its width.
 - **Coalescing.** An input marks what is stale and, if none is pending, arms a zero-delay
   `TimerSource` timer. The timer computes one frame per turn, while `active`, and publishes it
@@ -1131,6 +1142,12 @@ index could point past the new series' end. `view::CursorPath` moves it.
     readout as a sentence for the announcement);
   - `now` (gadget: whether it lies inside the window, x; §7.1), with a signal of its own: on
     `cursorChanged` the minute would announce the keyboard's readout again;
+  - `tickSamples` (gadget: `times`, `days`, `months`), with `tickSamplesChanged`: the texts to
+    measure for the label spacings, times in the plain font and the others semibold. `times` is
+    "00:00", or the repeated hour's texts when the chart's span holds one ("01:59 CDT",
+    "01:00 CST"). They follow the span, not the window, so a pan across a clock change keeps the
+    step. `ui` measures them again on the signal, and the next frame has the new spacing; the frame
+    that brought them is still spaced as before. `chart_picture` measures the same texts;
   - `ticks` (`TimeTickListModel`: x, label, `namesDate`) and per pane a `ValueTickListModel` (y,
     label, `zeroLine`); rows change in place, so delegates stay. A time tick's row is known by its
     time, so a pan changes x alone, also when a tick leaves at the left;
@@ -1555,7 +1572,10 @@ range to next week, Observed stops at the last observation and Predicted runs to
   observations. It is never drawn as zero, nor held at its last value. Its pane keeps the shared
   time axis and is empty after now.
 - When the window holds no residual at all (zoomed into the future, or a range wholly after
-  now), the pane says "No observations yet" in its middle. The chips of Observed and Residual are
+  now), the pane says "No observations yet" in its middle. A pane that is empty for another reason,
+  every sample Missing or a zoom into an outage, says "No values in this range" when the window is
+  the whole span and "No values here" when zoomed. A line that runs through the window between two
+  samples is not empty. The image has the same words. The chips of Observed and Residual are
   off with the same reason when the whole range has none.
 - The readout after now gives Predicted its value and Observed and Residual "—" (§5.7).
 - The y axis fits what the window shows, predictions included. "Peak predicted" covers the whole
@@ -1784,7 +1804,7 @@ readout, line end), as GM proposed (Q6).
 |---|---|---|
 | `core` | `axis_quantity` and `comparable_across_stations` tables; residual unchanged | every preset; 90 % gate |
 | `view`: kernel | `MinMaxIndex` against brute force (ties, block edges); `ColumnGrid` absolute edges, pan stability (same edges after a pan by whole columns), negative times, extreme spans, `Columns` bounds (`STATIC_REQUIRE`); `PlotSeries` packing, runs, the local gap rule across a cadence change; Missing samples as a cadence (41002's waves) and as an outage; `joined_before` against `polyline_end`; `decimate` against the `core::summarize` oracle over the grid's edges; join property (every drawn gap ≥ `q`, every joined one < `q`); cap property (only gaps wider than the 256th widest drawn); the window's ends inside a run, a joined and a drawn gap; the same points in every shared column after a pan by any time; point and polyline bounds on the adversaries; markers | every preset; 90 % gate |
-| `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than `min_spacing`, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the notation (`value_notation`); `autoscale` all-Missing and flat; `nearest_time` ties, and a Missing sample between two values reading Missing; `CursorPath` over an unbroken line, a broken one and several series; `with_headroom` (±1e308, fraction 0 and past 0.5); `spread_labels` (six equal values, a 96 px pane, order kept, smallest moves against brute force); `center_for`; `axis_key` table (STND at two stations, unset units), and against each of `io::assemble`'s conflicts; the laws of `axis_groups` and `member_panes` over every short sequence; `shown_groups` with the first series hidden; `chart_facts` | every preset; 90 % gate |
+| `view`: axes, ticks | `Viewport` anchor under zoom, clamps, `min(minimum, span)`, factors 1e±300, NaN, 0, zero-width span, `clamped_into`; `ZoneOffsets::make` errors; `time_ticks` over hand-made tables for UTC, America/Chicago (both transitions), America/Santiago (midnight skipped), Australia/Lord_Howe (30-minute DST), Asia/Kathmandu (+05:45), Africa/Monrovia (−0:44:30), Pacific/Apia 2011 (a skipped day), a zone with no transitions, a 146-year window, every step, absolute anchoring under a pan, no two ticks closer than their kind of label needs, the drawings' five windows, the tick bound; `value_ticks` steps, 5e15 ± 1, 1e-300, ±1e308, the notation (`value_notation`); `autoscale` all-Missing and flat; `nearest_time` ties, and a Missing sample between two values reading Missing; `CursorPath` over an unbroken line, a broken one and several series; `with_headroom` (±1e308, fraction 0 and past 0.5); `spread_labels` (six equal values, a 96 px pane, order kept, smallest moves against brute force); `center_for`; `axis_key` table (STND at two stations, unset units), and against each of `io::assemble`'s conflicts; the laws of `axis_groups` and `member_panes` over every short sequence; `shown_groups` with the first series hidden; `chart_facts` | every preset; 90 % gate |
 | `view`: compare, export | `as_member`; `member_series` per `SitsOut`; `plan_export` for each problem in the pinned order (a request with two problems reports the first); compare plans grouped by column key; `prepare_export` of a mixed-datum compare set, written by io and read back with each member's datum; `to_io` exhaustive; `file_stem` for every `StationRef` kind | every preset; 90 % gate |
 | `io` | `assemble` and `in_system` moved with their tests; `DuplicateQuantity`, `QuantityConflict`, `DatumConflict`, `UnitConflict`; multi-table CSV goldens; CLI goldens byte-identical | every preset |
 | Fuzz | `fuzz_decimate` (bytes → times, Missing patterns, window, columns: equal to the oracle, bounds held); `fuzz_time_ticks` (bytes → `ZoneOffsets::make`, window, width); `fuzz_value_ticks` (bytes → autoscale, value_ticks): no crash, no UB, bounds held | `fuzz` preset |
@@ -1838,7 +1858,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C10 | `MemberChoice` over `CompareSlot` (built, C13), `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner; `take_costs().drawings` per rendered frame in a pan with a real pointer: above 1, `ui` gives the surface a `TimerSource` whose zero delay ends before the next frame; whether a drawing after a change of height alone, which decimates again for the same lines, is worth keeping the lines for | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | — (C5 built) | S (1.5) |
 | C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`; the lines end flat, `capStyle: Qt.FlatCap`, since a square or round cap grows each end of the 2 px line by a pixel and can cover a drawn gap: a gap of one column shows at DPR 1 and 2) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
-| C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases, with one `Tokens` function from a swatch to its color; the tick spacing it reports must hold the widest label there can be, a repeated hour with its offset ("01:00 UTC−05:00"); `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |
+| C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases, with one `Tokens` function from a swatch to its color; the label spacings it reports are measured on `tickSamples`, again on its signal (§6.1); `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |
 | C18 | Interaction: crosshair, `ReadoutCard`, hover, drag, Ctrl-wheel, pinch, keys and announcements (§7.5), the zoom pill, the now line and its label, settled description | `src/ui/qml/chart/*.qml` | harness keys and announcements, GUI crosshair and now line | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17 | M (3) |
 | C19 | `ExpandedChart`, `OverviewBrush` (a second `LineLayer`), legend with values and the time flag, Expand enabled, the panel surface inactive while open, focus return. The brush pans and zooms through `Chart`; add a call that sets a window only if it needs one | `src/ui/qml/chart/ExpandedChart.qml`, `OverviewBrush.qml` | harness, GUI | architecture-clarity-reviewer (lead), uncle-bob-martin | C18 | M (3) |
 | C20 | Table view: merged times on the pool, the lazy row model, `ChartTable.qml`. First to cut | `mov/app/chart_table_model.hpp`, `ChartTable.qml` | app (merge, stale drop), harness keys | architecture-clarity-reviewer (lead), bryce-lelbach, conor-hoekstra | C19 | M (2) |

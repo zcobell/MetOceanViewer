@@ -104,6 +104,26 @@ namespace {
   return any_observed and now < window.end();
 }
 
+/// Whether a line without a sample in the window runs through it.
+[[nodiscard]] bool crossed(const SeriesLines& drawn, core::TimeRange window) {
+  const double begin = to_point({.t = window.begin(), .v = 0.0}).x();
+  const double end = to_point({.t = window.end(), .v = 0.0}).x();
+  return std::ranges::any_of(drawn.lines, [&](const QList<QPointF>& line) {
+    return line.front().x() < begin and line.back().x() >= end;
+  });
+}
+
+/// What a pane says of `series`, of which nothing is drawn in the window.
+[[nodiscard]] QString empty_text(const DrawingInputs& in,
+                                 std::span<const std::size_t> series) {
+  if (not_observed_yet(in.panes.content, series, in.viewport.window(),
+                       in.now)) {
+    return chart_words::nothing_observed_yet();
+  }
+  return in.viewport.at_full_span() ? chart_words::no_values_in_range()
+                                    : chart_words::no_values_here();
+}
+
 /// The range the pane had in the drawing before.
 [[nodiscard]] std::optional<view::PlotRange> previous_range(
     const Drawing* previous, std::size_t key) {
@@ -117,12 +137,13 @@ namespace {
 
 [[nodiscard]] PaneDrawing pane_drawing(const DrawingInputs& in,
                                        const ChosenPane& chosen,
-                                       std::size_t row) {
+                                       std::size_t row,
+                                       const std::vector<SeriesLines>& drawn) {
   const ChartContent& content = in.panes.content;
   const view::AxisGroup& group = chosen.group;
   const std::size_t key = group.series.front();
   const double height =
-      row < static_cast<std::size_t>(in.size.pane_heights_px.size())
+      std::cmp_less(row, in.size.pane_heights_px.size())
           ? in.size.pane_heights_px[static_cast<qsizetype>(row)]
           : 0.0;
   const core::TimeRange window = in.viewport.window();
@@ -131,27 +152,29 @@ namespace {
       view::autoscale(values)
           .or_else([&] { return previous_range(in.previous, key); })
           .value_or(view::PlotRange::initial());
+  const bool shows_something =
+      values or std::ranges::any_of(chosen.shown, [&](std::size_t i) {
+        return crossed(drawn[i], window);
+      });
   // No height yet: a fraction that is not finite, which leaves the range.
   const view::PlotRange range = view::with_headroom(
       fitted, (row == 0 ? in.size.free_top_px : 0.0) / height);
   const view::ValueTicks ticks = view::value_ticks(
       range,
       {.extent_px = height, .min_spacing_px = in.size.min_value_spacing_px});
-  const bool empty_yet =
-      not values and not_observed_yet(content, chosen.shown, window, in.now);
 
-  PaneDrawing pane{.key = key,
-                   .series = chosen.shown,
-                   .height_px = height,
-                   .fitted = fitted,
-                   .range = range,
-                   .ticks = {},
-                   .notation = view::value_notation(ticks),
-                   .title = chart_words::pane_title(content, group),
-                   .unit = QString::fromStdString(view::unit_line(
-                       content.series()[key].series->series().meta())),
-                   .empty_text = empty_yet ? chart_words::nothing_observed_yet()
-                                           : QString{}};
+  PaneDrawing pane{
+      .key = key,
+      .series = chosen.shown,
+      .height_px = height,
+      .fitted = fitted,
+      .range = range,
+      .ticks = {},
+      .notation = view::value_notation(ticks),
+      .title = chart_words::pane_title(content, group),
+      .unit = QString::fromStdString(
+          view::unit_line(content.series()[key].series->series().meta())),
+      .empty_text = shows_something ? QString{} : empty_text(in, chosen.shown)};
   if (height > 0.0) {
     pane.ticks = core::to_vector(
         ticks.values() | std::views::transform([&](double value) {
@@ -185,8 +208,7 @@ Drawing make_drawing(const DrawingInputs& in) {
   const view::ColumnGrid grid = view::ColumnGrid::make(
       window, columns(width, in.size.device_pixel_ratio));
   const view::TimeTicks ticks = view::time_ticks(
-      window,
-      {.extent_px = width, .min_spacing_px = in.size.min_tick_spacing_px},
+      window, {.extent_px = width, .spacing = in.size.time_labels},
       content.zone());
 
   Drawing drawing{
@@ -208,12 +230,13 @@ Drawing make_drawing(const DrawingInputs& in) {
       .step = ticks.step(),
       .zone = chart_words::zone_names(window, content.zone())};
   for (std::size_t row = 0; row < panes.drawn.size(); ++row) {
-    drawing.panes.push_back(pane_drawing(in, panes.drawn[row], row));
     if (width > 0.0) {
       for (const std::size_t i : panes.drawn[row].shown) {
         drawing.series[i] = lines_of(content.series()[i].series->plot(), grid);
       }
     }
+    drawing.panes.push_back(
+        pane_drawing(in, panes.drawn[row], row, drawing.series));
   }
   for (const ChosenPane& pane : panes.omitted) {
     drawing.omitted_panes << chart_words::pane_title(content, pane.group);

@@ -199,10 +199,11 @@ void MapboxSetting::load() {
       // The keychain cancelled the read (or this object is going: the
       // guard drops it).
       .onCanceled(this, [self = QPointer{this}, operation] {
-        if (self and operation == self->operation_) {
-          self->settle(State::Failed, std::nullopt,
-                       QStringLiteral("The token could not be read: the "
-                                      "keychain cancelled the read."));
+        if (auto* const setting = self.data();
+            setting != nullptr and operation == setting->operation_) {
+          setting->settle(State::Failed, std::nullopt,
+                          QStringLiteral("The token could not be read: the "
+                                         "keychain cancelled the read."));
         }
       });
 }
@@ -225,9 +226,10 @@ void MapboxSetting::stored_check() {
   asking_ = true;
   check_->check(*stored_,
                 [self = QPointer{this}, checking](MapboxVerdict verdict) {
-                  if (self and checking == self->checking_) {
-                    self->asking_ = false;
-                    self->settle_verdict(verdict);
+                  if (auto* const setting = self.data();
+                      setting != nullptr and checking == setting->checking_) {
+                    setting->asking_ = false;
+                    setting->settle_verdict(verdict);
                   }
                 });
 }
@@ -267,17 +269,18 @@ bool MapboxSetting::save(const QString& text) {
   const std::uint64_t operation = begin();
   check_->check(*token, [self = QPointer{this}, operation,
                          typed = *token](MapboxVerdict verdict) mutable {
-    if (self.isNull() or operation != self->operation_) {
+    auto* const setting = self.data();
+    if (setting == nullptr or operation != setting->operation_) {
       return;
     }
     if (verdict == MapboxVerdict::rejected) {
-      self->settle_message(QStringLiteral(
+      setting->settle_message(QStringLiteral(
           "Mapbox refused that token, so it was not saved. Check that it is "
           "a public token (it starts with pk.) and that its URL "
           "restrictions, if any, allow this app."));
       return;
     }
-    self->store(operation, std::move(typed), verdict);
+    setting->store(operation, std::move(typed), verdict);
   });
   return true;
 }
@@ -312,8 +315,9 @@ void MapboxSetting::store(std::uint64_t operation, MapboxToken token,
               Q_EMIT saved();
             })
       .onCanceled(this, [self = QPointer{this}, operation] {
-        if (self and operation == self->operation_) {
-          self->settle_message(
+        if (auto* const setting = self.data();
+            setting != nullptr and operation == setting->operation_) {
+          setting->settle_message(
               QStringLiteral("The token was not saved: the keychain "
                              "cancelled the operation; try again."));
         }
@@ -357,11 +361,13 @@ void MapboxSetting::remove() {
                      QStringLiteral("No token is stored."));
             })
       .onCanceled(this, [self = QPointer{this}, operation] {
-        if (self and operation == self->operation_) {
-          self->settle(State::NotRemoved, std::nullopt,
-                       QStringLiteral("The token was not removed: the "
-                                      "keychain cancelled the operation; try "
-                                      "again."));
+        if (auto* const setting = self.data();
+            setting != nullptr and operation == setting->operation_) {
+          setting->settle(
+              State::NotRemoved, std::nullopt,
+              QStringLiteral("The token was not removed: the "
+                             "keychain cancelled the operation; try "
+                             "again."));
         }
       });
 }
