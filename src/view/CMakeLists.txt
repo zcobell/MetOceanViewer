@@ -14,6 +14,8 @@ mov_add_module(
         camera_view.cpp
         civil_time.cpp
         add_data.cpp
+        axis_key.cpp
+        chart_facts.cpp
         coops_choice.cpp
         display.cpp
         history_limit.cpp
@@ -21,6 +23,7 @@ mov_add_module(
         map_description.cpp
         network_tree.cpp
         pick.cpp
+        plot_series.cpp
         project_payload.cpp
         project_summary.cpp
         query_state.cpp
@@ -31,7 +34,12 @@ mov_add_module(
         settings.cpp
         station_payload.cpp
         type_states.cpp
+        time_steps.cpp
+        time_ticks.cpp
         usgs_series_menu.cpp
+        value_axis.cpp
         view_scale.cpp
+        viewport.cpp
+        zone_offsets.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch
 )

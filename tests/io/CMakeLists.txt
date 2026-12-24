@@ -261,8 +261,9 @@ target_sources(mov_io_station_netcdf_tests PRIVATE test_station_netcdf_daily.cpp
 target_sources(mov_io_station_netcdf_tests PRIVATE test_writer_stop.cpp)
 
 # Parts and their merge (docs/providers-design.md §5.4); bench_part.cpp holds
-# a hidden benchmark ("[benchmark]").
-mov_add_test(mov_io_part_tests SOURCES test_part.cpp bench_part.cpp LIBRARIES mov::io)
+# a hidden benchmark ("[benchmark]"). Stations' series into one table
+# (assemble, in_system: mov/io/series_table.hpp).
+mov_add_test(mov_io_part_tests SOURCES test_part.cpp bench_part.cpp test_series_table.cpp LIBRARIES mov::io)
 
 # ---- wire formats (docs/providers-design.md section 4) -----------------------
 #

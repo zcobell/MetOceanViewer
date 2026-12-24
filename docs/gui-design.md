@@ -710,9 +710,47 @@ not registered for QML).
   sent. Either schedules the one restart (a zero-delay timer from the `TimerSource`).
 - **USGS.** The series stage's value is the id and the `SiteSeries` together; the data
   request after `adopt` uses the clock's `now` then, and becomes the request sent.
-- **Stale drops** cannot happen while `KeptChain::cancel` holds its contract: a cancelled
-  chain never runs its stage. The tests and the `[stress]` cases
-  (`mov_app_selection_fetch_stress`) assert the count stays 0.
+- **Stale drops.** A cancelled chain never runs its stage, but a head that has already
+  finished at `keep()` runs its stage inside `keep()`, before `pending_` holds the chain.
+  A job that ends in its first steps does that: an NDBC range wholly after now plans no
+  units. A stop made from the progress told there (a `progressed` slot) reaches no chain,
+  and the stage's result is dropped as stale. The drop keeps the runtime check from
+  being an assertion: without it an outcome would follow the stop. Elsewhere the count
+  stays 0; the tests and the `[stress]` cases (`mov_app_selection_fetch_stress`) assert
+  it.
+
+**As built (C11, Phase 5).** The fetch itself is `app::StationFetch`
+(`mov/app/station_fetch.hpp`), which knows no `Selection` and no `Query`, so the compare set
+can hold one per member (docs/chart-design.md §6.3). `SelectionFetch` is a thin owner over
+one; its signals, generation, Cancel, Retry and tests are unchanged.
+- `start(EditedRequest, now)` stops the fetch in flight and makes the request; `sent()` is
+  the request last made and its `now`, which `SelectionFetch` compares an edit against.
+- The USGS series go to an `AdoptSeries` sink, `(id, SiteSeries, now) -> EditedRequest`,
+  called synchronously in the series stage at the clock's `now` then. `SelectionFetch`'s
+  sink calls `Query::adopt` and makes the query's request again. A sink that stops or
+  restarts the fetch ends that stage.
+- `stop()` ends the fetch without an outcome; `cancel()` ends it `Cancelled`, and does
+  nothing when nothing is loading. A restart due is `SelectionFetch`'s: its `cancel()`
+  stops the StationFetch and emits that `Cancelled` itself, as before.
+- **One outcome per generation**, and generations grow in the order of their `started`.
+  Signals are synchronous, so a slot that starts another fetch from inside an emission
+  makes the new generation's signals reach the later slots first. A listener among
+  several drops a signal older than the last one it saw.
+- The fetch's outcome types (`FetchOutcome`, `FetchGeneration`, `FetchStep`, `RawSeries`)
+  live in its header. A generation belongs to one object: two fetches count from the
+  same start.
+- **It is never destroyed from inside its own signals or its sink**: the stage goes on
+  using the object after it emits. An owner that drops one from there stops it and calls
+  `deleteLater()`. The destructor checks the rule (`qFatal`) and `notifying()` reports it.
+  A fetch waiting for its deferred delete still holds its sink, which captures its owner:
+  it is a `QObject` child of that owner, or is never started again.
+- Its tests (`test_station_fetch.cpp`) drop a fetch from `started`, `progressed`, the
+  outcome, the stall's outcome and the sink. The `[stress]` cases
+  (`mov_app_station_fetch_stress`) add, restart, cancel and drop up to six fetches at
+  random, some from their own signals and sink, at the gate's pace too. They check one
+  outcome per generation, and they check that every fetch ends by itself before the
+  final restart. They do not reach QTBUG-151272's path (a stage attached to a finished
+  head, then cancelled), which rule 2 excludes.
 
 ### 4.4 Display derivation
 
@@ -1100,9 +1138,11 @@ Project stations select the same way. Their Details come from memory, with no fe
   the display zone. Its inputs are `DisplayInputs`: the units, the zone and the NDBC column,
   which the query holds with the station; `Query::displayChanged` covers all three. It runs
   on the pool through `run_guarded` with the inputs read when it starts, and a display that
-  finishes in inputs no longer current is made again. Each series has a `view::SeriesColor`,
-  an index into `Tokens.seriesColors`: observed, predicted and residual have their own, the
-  other series (CO-OPS wind's three) take the rest in turn.
+  finishes in inputs no longer current is made again. A change of the zone alone shares the
+  series shown, or those of the display under way, and words the tiles again
+  (`docs/chart-design.md` §5.1). Each series has a `view::SeriesColor`, an index into
+  `Tokens.seriesColors`: observed, predicted and residual have their own, the other series
+  (CO-OPS wind's three) take the rest in turn.
 - **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
   `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
   `progressTotal`, the message's title, body and details, `canRetry`, the header fields,

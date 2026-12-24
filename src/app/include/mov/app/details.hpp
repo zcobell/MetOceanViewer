@@ -93,6 +93,9 @@ struct DetailsSubject {
 ///   series again in the new
 ///   units, zone or column, from the raw series held: nothing is fetched.
 ///   A display that finishes in a choice no longer current is made again.
+///   The same series are never derived twice (series_plan): a new zone
+///   alone words the series shown again, or those of the display under way
+///   when they land.
 /// - Cancelled shows the last Ready again, with its rows' visibility, when
 ///   it is of the selected station and the current request (the same
 ///   view::edited_request); otherwise the state is Cancelled.
@@ -207,6 +210,11 @@ class Details : public QObject {
   [[nodiscard]] QString unitLine() const;
   [[nodiscard]] QString summary() const;
   [[nodiscard]] QString fetchAge() const;
+  /// How many displays derived their series rather than share them: for
+  /// tests.
+  [[nodiscard]] std::uint64_t series_derived() const noexcept {
+    return series_derived_;
+  }
   [[nodiscard]] SeriesListModel* series() noexcept { return &series_; }
   [[nodiscard]] StatListModel* stats() noexcept { return &stats_; }
 
@@ -237,9 +245,14 @@ class Details : public QObject {
   /// The display inputs now.
   [[nodiscard]] DisplayInputs inputs_now() const;
   /// Displays `raw` on the pool in the current display inputs and
-  /// installs it as Ready.
+  /// installs it as Ready, sharing the series `held` when they are its
+  /// (series_plan). The pool may be done before the continuation is
+  /// attached: then install() and stateChanged run inside this call, so
+  /// also inside Query::displayChanged or DisplaySetting::changed, and the
+  /// Ready that `raw` was a part of is gone when it returns.
   void display(const SeriesSource& raw, view::StationRef station,
-               view::RequestState request, core::Time fetched);
+               view::RequestState request, core::Time fetched,
+               const std::optional<DerivedSeries>& held);
   /// Any state but a display's: drops a display under way.
   void set_state(DetailsState state);
   void install(Ready ready);
@@ -266,6 +279,10 @@ class Details : public QObject {
   /// Counts displays and state changes: a display installs only if
   /// nothing came after it.
   std::uint64_t display_generation_ = 0;
+  /// The derivation of the series that the current generation's display will
+  /// have; none without a display under way.
+  std::optional<Derivation> under_way_;
+  std::uint64_t series_derived_ = 0;
   SeriesListModel series_;
   StatListModel stats_;
   std::unique_ptr<Timer> age_timer_;

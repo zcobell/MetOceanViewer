@@ -71,6 +71,7 @@ mov_add_module(
         settings_writer.cpp
         side_panel_state.cpp
         station_facts.cpp
+        station_fetch.cpp
         station_layers.cpp
         station_search.cpp
         timer.cpp
@@ -110,6 +111,7 @@ mov_add_module(
         include/mov/app/settings_store.hpp
         include/mov/app/settings_writer.hpp
         include/mov/app/side_panel_state.hpp
+        include/mov/app/station_fetch.hpp
         include/mov/app/station_layers.hpp
         include/mov/app/station_search.hpp
         include/mov/app/toast.hpp

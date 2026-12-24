@@ -80,7 +80,7 @@ class SeriesListModel : public QAbstractListModel {
   std::vector<bool> visible_;
 };
 
-/// The Details panel's stat tiles (Displayed::tile_texts): label, value, when
+/// The Details panel's stat tiles (DisplayText::tiles): label, value, when
 /// and swatch per tile. Registered for QML by ui as the uncreatable type
 /// `StatListModel`. GUI thread. Not final: QML's registration derives from
 /// it.

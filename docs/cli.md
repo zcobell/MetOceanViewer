@@ -290,6 +290,22 @@ median converts; a sum or standard deviation converts unless the conversion has 
 output is a usage error (exit 2). `--dry-run` checks the value (and refuses English with a
 netCDF `-o`) and is otherwise unaffected; any other value is a usage error.
 
+**One table.** The stations' series of one run make one table, one column per quantity
+(`io::assemble`). A quantity takes the unit and the datum of the first station that has it.
+A later station whose series of it does not convert to that unit (no unit converts only to
+no unit) is `unit_conflict`; one whose series is against another datum (or has none where
+the first has one, or the reverse) is `datum_conflict`, since a column names one datum. STND is each station's own
+zero, so stations all at STND (USGS gage heights, CO-OPS `--datum stnd`) share a column.
+A station with two series of one quantity is `duplicate_quantity`, and one whose series has
+the token of an earlier station's but another standard name (two generic quantities) is
+`quantity_conflict`. The message names both stations and both datums or units:
+
+```text
+metocean-data: error: station B: its water_level is NAVD88 here and MLLW at station A, and a table names one datum for each quantity
+```
+
+Each fails the run, with or without `--partial` (exit 1, nothing written).
+
 Examples:
 
 ```sh
@@ -444,7 +460,7 @@ line later.
 | `src/cli/include/mov/cli/coops_products.hpp` | The CO-OPS `(product, interval) -> Product` rule table and the datum names. |
 | `src/cli/include/mov/cli/selection.hpp` | Stations files, `select_stations` against a catalog and the offer checks (`core::offered`). |
 | `src/cli/include/mov/cli/fetch_plan.hpp` | Each station's request and the memory estimate. |
-| `src/cli/include/mov/cli/series_output.hpp` | The output of `convert` and `fetch`: `in_system` (`--units`), `assemble` (stations into one table), `write_series`, `format_series`. |
+| `src/cli/include/mov/cli/series_output.hpp` | The output of `convert` and `fetch`: `write_series`, `format_series`. A fetch's stations become one table through io's `in_system` (`--units`) and `assemble` (`src/io/include/mov/io/series_table.hpp`, shared with the app's export); `describe` words `assemble`'s errors. |
 | `src/cli/include/mov/cli/station_list.hpp`, `key_file.hpp`, `fetched.hpp` | `stations list/show` text, the key file, a fetch's value as columns. |
 | `src/cli/qt/` | The Qt edge (`mov_cli_qt`, built with the Qt layers): `NetworkRunner` and its sessions (`fetch_session.cpp`, `stations_session.cpp`), `InterruptWake`, `RecordingTransport`. |
 | `src/cli/main.cpp` | Hands argv, the terminal and the clock to `run`; with the Qt layers it makes the `QCoreApplication`, the runner and the wake-up, and runs every command from its event loop (one `exec()`). |
@@ -465,9 +481,9 @@ Tests (`tests/cli/`):
 - `fetch` and `stations` command lines (`test_network_args.cpp`) and their pure parts
   (`test_network_pure.cpp`): the rule table, selections, the memory estimate, the table a
   fetch writes, station lists, the key file.
-- `--units` (`test_units.cpp`): mixed-unit stations in each system, the unit each text
-  format and station netCDF names, an IMEDS round trip, daily values, the refusals and
-  their messages.
+- `--units` (`test_units.cpp`): the unit each text format and station netCDF names after
+  the conversion, an IMEDS round trip, and the refusals' messages. The conversion and the
+  table themselves are io's tests (`tests/io/test_series_table.cpp`).
 - `tests/cli/qt/` (label `qt`): the commands in-process over the providers' `FakeTransport`
   and cassettes: outputs, strict and `--partial` failures, dry runs, an interrupt, `stations
   build`, and `--record-cassette`.

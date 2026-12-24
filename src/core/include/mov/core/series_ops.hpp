@@ -269,6 +269,14 @@ namespace detail {
 
 }  // namespace detail
 
+/// The smallest range holding both; nullopt (no value) is the identity.
+/// Associative, commutative, idempotent and exact, as the join of extents.
+[[nodiscard]] constexpr std::optional<ValueRange> join(
+    const std::optional<ValueRange>& a,
+    const std::optional<ValueRange>& b) noexcept {
+  return detail::join_optional(a, b, detail::join_ranges);
+}
+
 /// Joins two extents: nullopt is the identity, and the result is the smallest
 /// box holding both. Associative, commutative and idempotent, and exact (a
 /// semilattice), so any grouping gives the same answer.

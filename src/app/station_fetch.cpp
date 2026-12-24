@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "mov/app/station_fetch.hpp"
+
+#include <QFuture>
+#include <QObject>
+#include <QThread>
+#include <QtCore/QtGlobal>
+#include <QtCore/QtLogging>
+#include <cstdint>
+#include <expected>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <variant>
+
+#include "mov/core/overloaded.hpp"
+#include "mov/providers/take_finished.hpp"
+
+namespace mov::app {
+
+using UsgsId = core::StationId<core::provider::Usgs>;
+
+/// While it lives, one of the object's signals or its sink runs.
+class StationFetch::Notifying {
+ public:
+  explicit Notifying(StationFetch& fetch) noexcept : fetch_{&fetch} {
+    ++fetch_->notifying_;
+  }
+  Notifying(const Notifying&) = delete;
+  Notifying& operator=(const Notifying&) = delete;
+  Notifying(Notifying&&) = delete;
+  Notifying& operator=(Notifying&&) = delete;
+  ~Notifying() { --fetch_->notifying_; }
+
+ private:
+  StationFetch* fetch_;
+};
+
+template <class F>
+decltype(auto) StationFetch::notify(F&& f) {
+  const Notifying notifying{*this};
+  return std::forward<F>(f)();
+}
+
+StationFetch::StationFetch(FetchProviders providers, AdoptSeries adopt,
+                           const Clock& clock, TimerSource& timers,
+                           QObject* parent)
+    : QObject{parent},
+      providers_{providers},
+      adopt_{std::move(adopt)},
+      clock_{&clock},
+      stall_timer_{timers.make_timer([this] { on_stall(); })} {
+  if (not adopt_) {
+    qFatal("StationFetch: the AdoptSeries sink is empty");
+  }
+}
+
+StationFetch::~StationFetch() {
+  if (notifying_ > 0) {
+    qFatal(
+        "StationFetch: destroyed inside its own signal or sink; stop() it "
+        "and deleteLater() it instead");
+  }
+  pending_.cancel();
+}
+
+void StationFetch::start(view::EditedRequest request, core::Time now) {
+  Q_ASSERT(thread() == QThread::currentThread());
+  stop();
+  dispatch(std::move(request), now, FetchStep{.number = 1, .count = 1});
+}
+
+void StationFetch::stop() {
+  Q_ASSERT(thread() == QThread::currentThread());
+  pending_.cancel();
+  stall_timer_->stop();
+  loading_ = false;
+  ++generation_.value;
+}
+
+void StationFetch::cancel() {
+  Q_ASSERT(thread() == QThread::currentThread());
+  if (not loading_) {
+    return;  // one outcome per generation: the last one has had its own
+  }
+  stop_with(Cancelled{});
+}
+
+void StationFetch::stop_with(const FetchOutcome& result) {
+  const FetchGeneration generation = generation_;
+  stop();
+  finish(generation, result);
+}
+
+void StationFetch::dispatch(view::EditedRequest request, core::Time now,
+                            FetchStep step) {
+  sent_ = SentRequest{.request = request, .now = now};
+  std::visit(
+      core::Overloaded{
+          [this](const view::NothingToFetch&) { finish(generation_, Idle{}); },
+          [this](const view::InMemory& memory) {
+            finish(generation_, InMemory{.station = memory.station});
+          },
+          [this](const view::CoopsUnlisted& station) {
+            finish(generation_, Unlisted{.station = station});
+          },
+          [this](const core::QueryProblem& problem) {
+            finish(generation_, NotOffered{.problem = problem});
+          },
+          [this](const view::SeriesFirst& first) {
+            start_series(first.station);
+          },
+          [this, step](const core::ProviderRequest& provider_request) {
+            start_data(provider_request, step);
+          }},
+      request);
+}
+
+bool StationFetch::begin_stage() {
+  stall_timer_->start(stall_timeout);
+  if (loading_) {
+    return true;
+  }
+  loading_ = true;
+  const FetchGeneration generation = generation_;
+  notify([&] { Q_EMIT started(generation); });
+  return generation_ == generation;
+}
+
+void StationFetch::start_series(const UsgsId& station) {
+  if (not begin_stage()) {
+    return;
+  }
+  keep_stage(
+      providers::provider<providers::UsgsProvider>(providers_).series(station),
+      FetchStep{.number = 1, .count = 2},
+      [this, station](providers::Result<core::usgs::SeriesSet> result) {
+        on_series(std::move(result).transform(
+            [&station](fetch::Fetched<core::usgs::SeriesSet> fetched) {
+              return FetchedSiteSeries{
+                  .station = station,
+                  .series = core::usgs::SiteSeries{std::move(fetched.value)}};
+            }));
+      });
+}
+
+void StationFetch::on_series(
+    std::expected<FetchedSiteSeries, fetch::Failure> fetched) {
+  if (not fetched) {
+    finish(generation_, Failed{.failure = std::move(fetched).error()});
+    return;
+  }
+  const FetchGeneration generation = generation_;
+  const core::Time now = clock_->now();
+  view::EditedRequest request = notify([&] {
+    return adopt_(fetched->station, std::move(fetched->series), now);
+  });
+  if (generation_ != generation) {
+    return;  // the sink stopped or restarted the fetch
+  }
+  if (std::holds_alternative<view::SeriesFirst>(request)) {
+    // The sink broke its contract and did not adopt the series (an owner's
+    // bug). Asking again would loop.
+    qWarning("StationFetch: the USGS series of %s were not adopted",
+             std::string{fetched->station.value()}.c_str());
+    finish(generation_, Idle{});
+    return;
+  }
+  // Data after the series is the second of two steps.
+  dispatch(std::move(request), now, FetchStep{.number = 2, .count = 2});
+}
+
+void StationFetch::start_data(const core::ProviderRequest& request,
+                              FetchStep step) {
+  if (not begin_stage()) {
+    return;
+  }
+  const auto fetch_from = [this, step](auto& provider,
+                                       const auto& provider_request) {
+    using Value = typename std::remove_reference_t<decltype(provider)>::Value;
+    this->keep_stage(provider.fetch(provider_request), step,
+                     [this](providers::Result<Value> result) {
+                       this->on_data<Value>(std::move(result));
+                     });
+  };
+  // Each request goes to the one provider that serves its type.
+  std::visit(
+      [&](const auto& r) {
+        fetch_from(providers::provider_for(providers_, r), r);
+      },
+      request);
+}
+
+template <class Value>
+void StationFetch::on_data(providers::Result<Value> result) {
+  if (not result) {
+    finish(generation_, Failed{.failure = std::move(result).error()});
+    return;
+  }
+  finish(generation_, Fetched{RawSeries{*std::move(result)}});
+}
+
+template <class T, class F>
+void StationFetch::keep_stage(providers::Head<T> head, FetchStep step,
+                              F on_result) {
+  const FetchGeneration generation = generation_;
+  const std::uint64_t stage = ++stage_;
+  providers::KeptChain chain = providers::keep(
+      std::move(head), *this,
+      [this, generation,
+       on_result = std::move(on_result)](QFuture<T> future) mutable {
+        T result = providers::take_finished(future);
+        if (generation != generation_) {
+          // Reachable: a stop made from the progress told inside keep(),
+          // before pending_ holds this chain (see stale_dropped()).
+          ++stale_dropped_;
+          notify([this] { Q_EMIT staleDropped(); });
+          return;
+        }
+        on_result(std::move(result));
+      },
+      [this, generation, step](fetch::Progress progress) {
+        on_progress(generation, step, progress);
+      });
+  // A stage that ran inside keep() may have kept the next one already
+  // (its outcome slot started another fetch): then pending_ holds that
+  // chain, the only handle that cancels it, and this finished one must not
+  // replace it.
+  if (stage_ == stage) {
+    pending_ = std::move(chain);
+  }
+}
+
+void StationFetch::on_progress(FetchGeneration generation, FetchStep step,
+                               fetch::Progress progress) {
+  // Unreachable while KeptChain holds its contract: a stage releases its
+  // watch, cancel() too. Asserted in debug, still dropped in release.
+  Q_ASSERT(generation == generation_ and loading_);
+  if (generation != generation_ or not loading_) {
+    return;  // a fetch that has ended: its timer stays stopped
+  }
+  stall_timer_->start(stall_timeout);
+  notify([&] { Q_EMIT progressed(generation, step, progress); });
+}
+
+void StationFetch::on_stall() {
+  // Unreachable: every path that ends loading stops the timer first.
+  Q_ASSERT(loading_);
+  if (not loading_) {
+    return;
+  }
+  stop_with(Stalled{});
+}
+
+void StationFetch::finish(FetchGeneration generation,
+                          const FetchOutcome& result) {
+  loading_ = false;
+  stall_timer_->stop();
+  notify([&] { Q_EMIT outcome(generation, result); });
+}
+
+}  // namespace mov::app
