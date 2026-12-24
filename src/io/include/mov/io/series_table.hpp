@@ -9,12 +9,14 @@
 
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <variant>
 #include <vector>
 
 #include "mov/core/daily_series.hpp"
 #include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/provider/usgs.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
@@ -50,11 +52,12 @@ struct DuplicateQuantity {
                          const DuplicateQuantity&) = default;
 };
 
-/// A later station's (`station`) series has the token of the quantity at
-/// the first station with that token (`first_station`) but is another
+/// A later station's (`station`) series has the token of an earlier
+/// station's (`first_station`, the first it disagrees with) but is another
 /// quantity: two generic quantities that differ in standard name
-/// (core::GenericQuantity). A schema keys on the token, so the table would
-/// label one as the other.
+/// (core::GenericQuantity), or that both have a label and differ in it, which
+/// is all that says what a generic quantity is. A schema keys on the token,
+/// so the table would label one as the other.
 struct QuantityConflict {
   core::StationKey station;
   std::string token;
@@ -98,19 +101,51 @@ using AssembleError =
     std::variant<core::TableError, DuplicateQuantity, QuantityConflict,
                  DatumConflict, UnitConflict>;
 
-/// The stations as one table: the schema is every quantity token in the
-/// order first met (station by station, column by column), each with the
-/// metadata of its first series; a later series of a quantity is converted
-/// to that unit (io::to_unit_of) when its unit differs. Each station's axis
-/// is the union of its columns' times, and a column is Missing where it has
-/// no sample; a station without a quantity has it all Missing.
+// ---- The rules of a table ----
+//
+// Metadata only. assemble() asks them column by column;
+// view::plan_export (mov/view/export.hpp), which must say why a format cannot
+// hold a set before a sample is copied, asks them rule by rule.
+
+/// A series that goes into a table, by what the rules read. It does not own:
+/// `station` and `meta`, never null, must outlive it.
+struct TableColumn {
+  const core::StationKey* station;
+  const core::SeriesMeta* meta;
+};
+
+/// Why `later` cannot join the `earlier` columns of its own station.
+[[nodiscard]] std::optional<DuplicateQuantity> duplicate_quantity(
+    std::span<const TableColumn> earlier, const TableColumn& later);
+
+/// Why `later` cannot join the `earlier` columns of its table, by one rule.
+/// The datum and the unit are held against the first column of its token.
+[[nodiscard]] std::optional<QuantityConflict> quantity_conflict(
+    std::span<const TableColumn> earlier, const TableColumn& later);
+[[nodiscard]] std::optional<DatumConflict> datum_conflict(
+    std::span<const TableColumn> earlier, const TableColumn& later);
+[[nodiscard]] std::optional<UnitConflict> unit_conflict(
+    std::span<const TableColumn> earlier, const TableColumn& later);
+
+/// The metadata of the table's variables: one for every quantity token, in
+/// the order first met, that of its first series. The label is kept only when
+/// every series of the token has it: a writer names every station's data with
+/// it, and without one it uses the registry's name, or the token.
+[[nodiscard]] std::vector<core::SeriesMeta> table_schema(
+    std::span<const TableColumn> columns);
+
+/// The stations as one table: the schema is table_schema's, over the
+/// stations' columns (station by station, column by column); a later series of
+/// a quantity is converted to that unit (io::to_unit_of) when its unit differs.
+/// Each station's axis is the union of its columns' times, and a column is
+/// Missing where it has no sample; a station without a quantity has it all
+/// Missing.
 ///
-/// A later series' quantity and datum must equal the first one's (the
-/// metas-agree law of io::combine): a variable has one datum, and the
-/// writers label every station's column with it. STND names each station's
-/// own zero, so one STND variable is true of every station; whether two
-/// stations' STND heights may share a chart axis is the view's rule, not
-/// the table's.
+/// A later series' quantity and datum must equal the first one's: a variable
+/// has one datum, and the writers label every station's column with it. STND
+/// names each station's own zero, so one STND variable is true of every
+/// station; whether two stations' STND heights may share a chart axis is the
+/// view's rule, not the table's.
 ///
 /// The checks run station by station, column by column: DuplicateQuantity,
 /// QuantityConflict, DatumConflict, then UnitConflict; the first failing

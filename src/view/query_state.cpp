@@ -44,9 +44,9 @@ using core::provider::Usgs;
 /// The CO-OPS station's choice under `coops`: `previous` relisted where
 /// the entry still offers it (nullptr: a newly selected station, at the
 /// defaults), or CoopsUnlisted saying why there are no menus.
-[[nodiscard]] StationChoice coops_choice(const core::StationId<Coops>& station,
-                                         const io::CoopsCatalog* coops,
-                                         const CoopsChoice* previous) {
+[[nodiscard]] MemberChoice coops_choice(const core::StationId<Coops>& station,
+                                        const io::CoopsCatalog* coops,
+                                        const CoopsChoice* previous) {
   if (coops == nullptr) {
     return CoopsUnlisted{.station = station,
                          .reason = UnlistedReason::no_catalog};
@@ -87,30 +87,62 @@ template <class Made>
 
 }  // namespace
 
-StationChoice start_choice(const std::optional<StationRef>& selected,
-                           const io::CoopsCatalog* coops) {
-  if (not selected) {
-    return NoStation{};
-  }
+std::optional<MemberChoice> as_member(const StationChoice& choice) {
+  return std::visit(
+      core::Overloaded{[](const NoStation&) -> std::optional<MemberChoice> {
+                         return std::nullopt;
+                       },
+                       [](const auto& station) -> std::optional<MemberChoice> {
+                         return MemberChoice{station};
+                       }},
+      choice);
+}
+
+StationChoice station_choice(const MemberChoice& member) {
+  return std::visit([](const auto& c) { return StationChoice{c}; }, member);
+}
+
+StationRef station_of(const MemberChoice& member) {
+  // The provider is in the id's type, so a new network's choice needs no line
+  // here when its `station` is a member, and does not compile otherwise.
+  const auto listed = []<core::Provider P>(const core::StationId<P>& id) {
+    return StationRef{CatalogRef<P>{.id = id}};
+  };
+  return std::visit(
+      core::Overloaded{
+          [](const ProjectStation& c) { return StationRef{c.ref}; },
+          [&](const CoopsChoice& c) { return listed(c.station()); },
+          [&](const auto& c) { return listed(c.station); }},
+      member);
+}
+
+MemberChoice start_member(const StationRef& station,
+                          const io::CoopsCatalog* coops) {
   return std::visit(
       core::Overloaded{
           [coops](const CatalogRef<Coops>& ref) {
             return coops_choice(ref.id, coops, nullptr);
           },
-          [](const CatalogRef<Usgs>& ref) -> StationChoice {
+          [](const CatalogRef<Usgs>& ref) -> MemberChoice {
             return UsgsChoice{.station = ref.id, .series = std::nullopt};
           },
-          [](const CatalogRef<Ndbc>& ref) -> StationChoice {
+          [](const CatalogRef<Ndbc>& ref) -> MemberChoice {
             return NdbcChoice{.station = ref.id, .column = std::nullopt};
           },
-          [](const ProjectStationRef& ref) -> StationChoice {
+          [](const ProjectStationRef& ref) -> MemberChoice {
             return ProjectStation{.ref = ref};
           }},
-      *selected);
+      station);
 }
 
-StationChoice relist(const StationChoice& current,
-                     const io::CoopsCatalog& coops) {
+StationChoice start_choice(const std::optional<StationRef>& selected,
+                           const io::CoopsCatalog* coops) {
+  return selected ? station_choice(start_member(*selected, coops))
+                  : StationChoice{NoStation{}};
+}
+
+MemberChoice relist_member(const MemberChoice& current,
+                           const io::CoopsCatalog& coops) {
   return std::visit(
       core::Overloaded{
           [&coops](const CoopsUnlisted& unlisted) {
@@ -119,17 +151,22 @@ StationChoice relist(const StationChoice& current,
           [&coops](const CoopsChoice& choice) {
             return coops_choice(choice.station(), &coops, &choice);
           },
-          [](const NoStation& c) -> StationChoice { return c; },
-          [](const ProjectStation& c) -> StationChoice { return c; },
-          [](const UsgsChoice& c) -> StationChoice { return c; },
-          [](const NdbcChoice& c) -> StationChoice { return c; }},
+          [](const ProjectStation& c) -> MemberChoice { return c; },
+          [](const UsgsChoice& c) -> MemberChoice { return c; },
+          [](const NdbcChoice& c) -> MemberChoice { return c; }},
       current);
 }
 
-std::optional<StationChoice> adopt_series(const StationChoice& current,
-                                          const core::StationId<Usgs>& station,
-                                          core::usgs::SiteSeries site,
-                                          std::chrono::sys_days today) {
+StationChoice relist(const StationChoice& current,
+                     const io::CoopsCatalog& coops) {
+  const std::optional<MemberChoice> station = as_member(current);
+  return station ? station_choice(relist_member(*station, coops)) : current;
+}
+
+std::optional<MemberChoice> adopt_member(const MemberChoice& current,
+                                         const core::StationId<Usgs>& station,
+                                         core::usgs::SiteSeries site,
+                                         std::chrono::sys_days today) {
   const auto* usgs = std::get_if<UsgsChoice>(&current);
   if (usgs == nullptr or usgs->station != station) {
     return std::nullopt;
@@ -138,6 +175,17 @@ std::optional<StationChoice> adopt_series(const StationChoice& current,
   return UsgsChoice{
       .station = station,
       .series = UsgsSeriesMenu::adopt(std::move(site), keep, today)};
+}
+
+std::optional<StationChoice> adopt_series(const StationChoice& current,
+                                          const core::StationId<Usgs>& station,
+                                          core::usgs::SiteSeries site,
+                                          std::chrono::sys_days today) {
+  return as_member(current)
+      .and_then([&](const MemberChoice& member) {
+        return adopt_member(member, station, std::move(site), today);
+      })
+      .transform(station_choice);
 }
 
 EditEffect set_range(RequestState& request, const core::QueryRange& range) {

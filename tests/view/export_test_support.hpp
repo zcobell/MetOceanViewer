@@ -45,28 +45,43 @@ struct Kind {
   core::QuantityId quantity = core::Quantity::water_level;
   std::optional<core::Unit> unit = core::LengthUnit::meter;
   std::optional<core::VerticalDatum> datum = std::nullopt;
+  std::string label = {};
 };
 
 [[nodiscard]] inline core::SeriesMeta meta_of(const Kind& kind) {
   const core::SeriesMeta meta = core::SeriesMeta::make(
-      {.quantity = kind.quantity, .label = {}, .unit = kind.unit});
+      {.quantity = kind.quantity, .label = kind.label, .unit = kind.unit});
   return kind.datum ? meta.assume_datum(*kind.datum).value() : meta;
+}
+
+/// `samples` every hour from `first`.
+[[nodiscard]] inline core::TimeSeries hourly_samples(
+    const Kind& kind, std::vector<core::Sample> samples,
+    core::Time first = t0) {
+  core::TimeAxis times;
+  while (times.size() < samples.size()) {
+    times.push_back(first + std::chrono::hours{static_cast<int>(times.size())});
+  }
+  return core::TimeSeries::make(std::move(times), std::move(samples),
+                                meta_of(kind))
+      .value();
+}
+
+[[nodiscard]] inline core::Sample sample(std::optional<double> value) {
+  return value ? core::Sample::of(*value).value()
+               : core::Sample{core::Missing{}};
 }
 
 /// `values` every hour from `first`; nullopt is Missing.
 [[nodiscard]] inline core::TimeSeries hourly(const Kind& kind,
                                              const Values& values,
                                              core::Time first = t0) {
-  core::TimeAxis times;
   std::vector<core::Sample> samples;
+  samples.reserve(values.size());
   for (const std::optional<double>& v : values) {
-    times.push_back(first + std::chrono::hours{static_cast<int>(times.size())});
-    samples.push_back(v ? core::Sample::of(*v).value()
-                        : core::Sample{core::Missing{}});
+    samples.push_back(sample(v));
   }
-  return core::TimeSeries::make(std::move(times), std::move(samples),
-                                meta_of(kind))
-      .value();
+  return hourly_samples(kind, std::move(samples), first);
 }
 
 [[nodiscard]] inline Kind observed_at(core::VerticalDatum datum) {
@@ -122,19 +137,49 @@ inline const Kind discharge{
           .source = std::nullopt};
 }
 
+[[nodiscard]] inline view::NamedStation named(std::string id,
+                                              std::string name) {
+  core::FileStation file = file_station(std::move(id), std::move(name));
+  return {.id = std::move(file.id), .name = std::move(file.name)};
+}
+
 /// Station `number` (from 0) of a file the user added.
 [[nodiscard]] inline view::ExportStation project_station(
     std::string id, std::string name, std::uint32_t number = 0) {
-  return {.ref = view::ProjectStationRef{.layer = view::LayerId{1},
-                                         .station = number},
-          .file = file_station(std::move(id), std::move(name))};
+  return {view::ProjectStationRef{.layer = view::LayerId{1}, .station = number},
+          file_station(std::move(id), std::move(name))};
+}
+
+using CoopsRef = view::CatalogRef<core::provider::Coops>;
+
+[[nodiscard]] inline CoopsRef coops_ref(std::string_view id) {
+  return {.id = core::StationId<core::provider::Coops>::make(id).value()};
 }
 
 [[nodiscard]] inline view::ExportStation gauge(std::string id,
                                                std::string name) {
-  const auto station = core::StationId<core::provider::Coops>::make(id).value();
-  return {.ref = view::CatalogRef<core::provider::Coops>{.id = station},
-          .file = file_station(std::move(id), std::move(name))};
+  const core::FileStation file = file_station(id, std::move(name));
+  return view::ExportStation{
+      core::GaugeStation<core::provider::Coops>{.id = coops_ref(id).id,
+                                                .name = file.name,
+                                                .location = file.location,
+                                                .validity = {}}};
+}
+
+/// A gauge its catalog does not hold: no name and no position.
+[[nodiscard]] inline view::ExportStation unlisted_gauge(std::string_view id) {
+  return view::ExportStation{coops_ref(id)};
+}
+
+/// The station as a file's table has it.
+[[nodiscard]] inline core::FileStation in_a_file(
+    const view::ExportStation& station) {
+  const view::StationPlace place = station.place().value();
+  return {.id = station.named().id,
+          .name = station.named().name,
+          .location = place.location,
+          .native = place.native,
+          .source = station.source()};
 }
 
 /// The Details chart of `display`: the residual hidden, the window all of
@@ -157,9 +202,17 @@ inline const Kind discharge{
 [[nodiscard]] inline view::CompareMember member(
     view::ExportStation station, std::vector<core::TimeSeries> series,
     bool shown = true) {
-  return {.station = std::move(station),
-          .state = view::ReadyMember{.display = display_of(std::move(series)),
-                                     .shown = shown}};
+  return {.state = view::ReadyMember{.station = std::move(station),
+                                     .display = display_of(std::move(series))},
+          .shown = shown};
+}
+
+[[nodiscard]] inline view::CompareMember waiting(view::NamedStation station,
+                                                 view::NotReady why,
+                                                 bool shown = true) {
+  return {
+      .state = view::WaitingMember{.station = std::move(station), .why = why},
+      .shown = shown};
 }
 
 /// The members in slots A, B, ... (at most six).

@@ -479,7 +479,7 @@ TEST_CASE("describe: why the fetched stations do not make one table",
           .station = b, .token = "gage_height", .first_station = a},
       "quantity_conflict",
       "station B: its gage_height is another quantity than the gage_height "
-      "at station A (another standard name), and a table holds one "
+      "at station A (another standard name or label), and a table holds one "
       "quantity of each name");
   check(io::DatumConflict{.station = b,
                           .quantity = core::Quantity::water_level,

@@ -297,8 +297,10 @@ no unit) is `unit_conflict`; one whose series is against another datum (or has n
 the first has one, or the reverse) is `datum_conflict`, since a column names one datum. STND is each station's own
 zero, so stations all at STND (USGS gage heights, CO-OPS `--datum stnd`) share a column.
 A station with two series of one quantity is `duplicate_quantity`, and one whose series has
-the token of an earlier station's but another standard name (two generic quantities) is
-`quantity_conflict`. The message names both stations and both datums or units:
+the token of an earlier station's but another standard name or label (two generic quantities)
+is `quantity_conflict`. The column keeps the label (netCDF `long_name`) that all its series
+have; where they differ it has the quantity's own name. The message names both stations and
+both datums or units:
 
 ```text
 metocean-data: error: station B: its water_level is NAVD88 here and MLLW at station A, and a table names one datum for each quantity

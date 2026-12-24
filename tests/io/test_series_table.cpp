@@ -36,6 +36,7 @@
 #include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/series_table.hpp"
+#include "mov/test/must.hpp"
 
 namespace {
 
@@ -465,6 +466,49 @@ TEST_CASE("assemble: one token, two generic quantities is QuantityConflict",
     CHECK(out->table.schema()[0].quantity() == generic("a"));
     CHECK(near(value_at(out->table, 1, 0, 0), 0.3048));
   }
+}
+
+TEST_CASE("assemble: a variable has the label all its series have",
+          "[io][series_table]") {
+  const auto labelled = [](core::QuantityId q, std::string_view label) {
+    const core::TimeSeries s = series(std::move(q), unit("m"), {1.0});
+    return core::TimeSeries::make({s.times().begin(), s.times().end()},
+                                  {s.samples().begin(), s.samples().end()},
+                                  s.meta().with_label(std::string{label}))
+        .value();
+  };
+  const auto label_of = [&](const core::QuantityId& q, std::string_view a,
+                            std::string_view b) {
+    const auto out = io::assemble(
+        stations({{"A", {labelled(q, a)}}, {"B", {labelled(q, b)}}}));
+    return out ? std::string{out->table.schema()[0].label()} : "refused";
+  };
+  const core::QuantityId level{Quantity::water_level};
+  const core::QuantityId sensor{mov::test::must(
+      core::GenericQuantity::parse({.token = "sensor1", .standard_name = ""}))};
+  // A registry quantity is known without its label.
+  CHECK(label_of(level, "Gage height", "Gage height") == "Gage height");
+  CHECK(label_of(level, "Gage height", "Water level").empty());
+  CHECK(label_of(level, "Gage height", "").empty());
+  CHECK(label_of(level, "", "Gage height").empty());
+  // A generic one is what its label says: two labels are two quantities, and
+  // a label is no claim about a series that has none.
+  CHECK(label_of(sensor, "Salinity", "Salinity") == "Salinity");
+  CHECK(label_of(sensor, "Salinity", "").empty());
+  const io::AssembleError two{io::QuantityConflict{
+      .station = key("B"), .token = "sensor1", .first_station = key("A")}};
+  const auto out =
+      io::assemble(stations({{"A", {labelled(sensor, "Salinity")}},
+                             {"B", {labelled(sensor, "Turbidity")}}}));
+  REQUIRE(not out.has_value());
+  CHECK(out.error() == two);
+  // Also when the first of the token has no label.
+  const auto third =
+      io::assemble(stations({{"0", {labelled(sensor, "")}},
+                             {"A", {labelled(sensor, "Salinity")}},
+                             {"B", {labelled(sensor, "Turbidity")}}}));
+  REQUIRE(not third.has_value());
+  CHECK(third.error() == two);
 }
 
 TEST_CASE("assemble: what the table refuses is TableError",

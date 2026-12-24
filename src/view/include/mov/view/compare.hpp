@@ -3,48 +3,20 @@
 
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <optional>
+#include <memory>
 #include <variant>
 
 #include "mov/core/series_ops.hpp"
-#include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/station_ref.hpp"
 
-/// A compare member (docs/chart-design.md section 6.3): what is asked of its
-/// station, and which of its series the set's measure draws, or why none.
-/// Its place and letter are a CompareSlot (compare_slot.hpp).
+/// What a compare chart draws of a member (docs/chart-design.md section 6.3):
+/// which of its series the set's measure is, or why none. The panel and the
+/// export (export.hpp) ask the same. What is asked of its station is a
+/// MemberChoice (query_state.hpp); its place and letter are a CompareSlot
+/// (compare_slot.hpp).
 namespace mov::view {
-
-namespace detail {
-
-template <class Choice>
-struct WithoutNoStation;
-template <class... T>
-struct WithoutNoStation<std::variant<NoStation, T...>> {
-  using type = std::variant<T...>;
-};
-
-}  // namespace detail
-
-/// What is asked of a member: a StationChoice that names a station. A member
-/// keeps no StationRef beside it (station_of), so the two cannot disagree.
-using MemberChoice = detail::WithoutNoStation<StationChoice>::type;
-
-/// The choice as a member's; nullopt for NoStation alone.
-[[nodiscard]] std::optional<MemberChoice> as_member(
-    const StationChoice& choice);
-
-/// The member's choice as query_state.hpp's functions take it (relist,
-/// adopt_series, edited_request). None of them turns it into NoStation, so
-/// as_member of their result always has a value.
-[[nodiscard]] StationChoice station_choice(const MemberChoice& member);
-
-/// The station the member is.
-[[nodiscard]] StationRef station_of(const MemberChoice& member);
 
 /// What a compare chart draws of every member. A display choice: changing it
 /// fetches nothing (K11).
@@ -68,8 +40,8 @@ struct ResidualUndefined {
 /// Why a member stays in the set without a line ("sits out").
 using SitsOut = std::variant<NoObservations, NoPredictions, ResidualUndefined>;
 
-/// The one series of `display` that `measure` draws, as an index into
-/// DisplayedSeries::series, or why there is none.
+/// The one series of `display` that `measure` draws, sharing the whole of it,
+/// or why there is none. Precondition: `display` is not null.
 ///
 /// - observed: the first observed series; else the first other one (a wind
 ///   speed, a wave height); else the prediction, which is all a gauge-less
@@ -80,7 +52,8 @@ using SitsOut = std::variant<NoObservations, NoPredictions, ResidualUndefined>;
 ///
 /// It goes by the series' roles alone, so a series that is empty or all
 /// Missing is still the measure's: its row says that it has no values.
-[[nodiscard]] std::expected<std::size_t, SitsOut> member_series(
-    Measure measure, const DisplayedSeries& display);
+[[nodiscard]] std::expected<std::shared_ptr<const ShownSeries>, SitsOut>
+member_series(Measure measure,
+              const std::shared_ptr<const DisplayedSeries>& display);
 
 }  // namespace mov::view

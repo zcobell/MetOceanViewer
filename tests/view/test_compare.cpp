@@ -1,40 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// A compare member's choice and station, and which of its series a measure
-// draws (mov/view/compare.hpp; docs/chart-design.md section 6.3).
+// Which of a compare member's series a measure draws, or why none
+// (mov/view/compare.hpp; docs/chart-design.md section 6.3).
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
 #include <expected>
 #include <optional>
 #include <string_view>
-#include <utility>
 #include <variant>
 #include <vector>
 
 #include "export_test_support.hpp"
 #include "mov/core/datum.hpp"
-#include "mov/core/provider/capabilities.hpp"
-#include "mov/core/provider/coops.hpp"
 #include "mov/core/series_ops.hpp"
-#include "mov/core/station.hpp"
 #include "mov/core/timeseries.hpp"
-#include "mov/test/must.hpp"
 #include "mov/view/compare.hpp"
-#include "mov/view/coops_choice.hpp"
-#include "mov/view/layer_id.hpp"
-#include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/station_ref.hpp"
 
 namespace core = mov::core;
 namespace view = mov::view;
 using core::VerticalDatum;
-using core::provider::Coops;
-using core::provider::Ndbc;
-using core::provider::Usgs;
-using mov::test::must;
 using mov::test::exports::discharge;
 using mov::test::exports::display_of;
 using mov::test::exports::hourly;
@@ -45,32 +32,6 @@ using view::Measure;
 using view::SitsOut;
 
 namespace {
-
-const view::ProjectStationRef in_a_file{.layer = view::LayerId{3},
-                                        .station = 7};
-
-/// A choice of every kind a member can have, and its station.
-std::vector<std::pair<view::StationChoice, view::StationRef>> choices() {
-  const auto coops = core::StationId<Coops>::make("8761724").value();
-  const auto usgs = core::StationId<Usgs>::make("USGS-07374000").value();
-  const auto ndbc = core::StationId<Ndbc>::make("41002").value();
-  core::Capabilities<Coops> caps{};
-  caps.observed = core::coops::ObservedSet{core::coops::Observed::six_minute};
-  caps.datums = core::DatumTable{};
-  caps.datums_offered = core::coops::DatumSet{core::coops::Datum::mllw};
-  const auto offered = must(view::CoopsChoice::start(coops, caps));
-  return {
-      {view::ProjectStation{.ref = in_a_file}, in_a_file},
-      {view::CoopsUnlisted{.station = coops,
-                           .reason = view::UnlistedReason::no_catalog},
-       view::CatalogRef<Coops>{.id = coops}},
-      {offered, view::CatalogRef<Coops>{.id = coops}},
-      {view::UsgsChoice{.station = usgs, .series = std::nullopt},
-       view::CatalogRef<Usgs>{.id = usgs}},
-      {view::NdbcChoice{.station = ndbc, .column = std::nullopt},
-       view::CatalogRef<Ndbc>{.id = ndbc}},
-  };
-}
 
 core::TimeSeries level(double value) {
   return hourly(observed_at(VerticalDatum::mllw), {value, value});
@@ -153,31 +114,29 @@ std::vector<Case> cases() {
 
 }  // namespace
 
-TEST_CASE("a member's choice is any but no station", "[view][compare]") {
-  CHECK_FALSE(view::as_member(view::NoStation{}).has_value());
-  for (const auto& [choice, station] : choices()) {
-    const auto member = must(view::as_member(choice));
-    CHECK(view::station_choice(member) == choice);
-    CHECK(view::station_of(member) == station);
-  }
-}
-
-TEST_CASE("the choice a station starts at is that station's",
-          "[view][compare]") {
-  for (const auto& [choice, station] : choices()) {
-    const auto member =
-        must(view::as_member(view::start_choice(station, nullptr)));
-    CHECK(view::station_of(member) == station);
-  }
-}
-
 TEST_CASE("a measure draws one series of a member, or says why none",
           "[view][compare]") {
   for (const Case& c : cases()) {
     CAPTURE(c.name);
     const auto display = display_of(c.series);
-    CHECK(view::member_series(Measure::observed, *display) == c.observed);
-    CHECK(view::member_series(Measure::predicted, *display) == c.predicted);
-    CHECK(view::member_series(Measure::residual, *display) == c.residual);
+    // The series drawn, by its place in the display.
+    const auto drawn = [&display](Measure measure) {
+      return view::member_series(measure, display)
+          .transform([&display](const auto& series) {
+            return static_cast<std::size_t>(series.get() -
+                                            display->series.data());
+          });
+    };
+    CHECK(drawn(Measure::observed) == c.observed);
+    CHECK(drawn(Measure::predicted) == c.predicted);
+    CHECK(drawn(Measure::residual) == c.residual);
   }
+}
+
+TEST_CASE("a member's series keeps its display alive", "[view][compare]") {
+  auto display = display_of({level(1.0)});
+  const auto series = view::member_series(Measure::observed, display);
+  display.reset();
+  REQUIRE(series.has_value());
+  CHECK((*series)->series().size() == 2);
 }

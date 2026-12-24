@@ -6,7 +6,7 @@
 //  - it starts with "project" and is at most 160 bytes of valid UTF-8, so
 //    the days and the extension fit;
 //  - it has no separator, control or other character a file system refuses,
-//    and does not end in a space or a dot;
+//    none that a reader cannot see, and does not end in a space or a dot;
 //  - a name that says all it said before is written as it was.
 // The input is the id, a NUL, and the name; bytes that are not UTF-8 are
 // taken as Latin-1, so that every input is a station.
@@ -64,6 +64,26 @@ bool legal(char c) {
   return byte >= 0x20U and byte != 0x7FU and not refused.contains(c);
 }
 
+/// Whether a character of `text` cannot be seen, or changes how the others
+/// are: written out here, not taken from the function under test.
+bool has_unseen(std::string_view text) {
+  while (not text.empty()) {
+    const auto c = core::utf8_decode(text);
+    if (not c) {
+      std::abort();
+    }
+    const char32_t p = c->code_point;
+    if ((p >= 0x80 and p < 0xA1) or p == 0xAD or p == 0x61C or p == 0x180E or
+        (p >= 0x200B and p <= 0x200F) or (p >= 0x2028 and p <= 0x202E) or
+        (p >= 0x2060 and p <= 0x206F) or p == 0x3164 or p == 0xFEFF or
+        (p >= 0xFFF9 and p <= 0xFFFF) or (p >= 0xE0000 and p <= 0xE007F)) {
+      return true;
+    }
+    text.remove_prefix(c->length);
+  }
+  return false;
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
@@ -81,17 +101,18 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
     return 0;
   }
   const std::string stem = view::file_stem(
-      {.ref = view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0},
-       .file = {.id = *id,
-                .name = *name,
-                .location = *place,
-                .native = std::nullopt,
-                .source = std::nullopt}});
+      {view::ProjectStationRef{.layer = view::LayerId{1}, .station = 0},
+       {.id = *id,
+        .name = *name,
+        .location = *place,
+        .native = std::nullopt,
+        .source = std::nullopt}});
   require(stem.starts_with("project-"));
   require(stem.size() <= 160 and core::is_valid_utf8(stem));
   require(std::ranges::all_of(stem, legal));
+  require(not has_unseen(stem));
   require(not stem.ends_with(' ') and not stem.ends_with('.'));
-  if (not stem.ends_with("-1")) {  // nothing changed
+  if (not stem.ends_with("-n1")) {  // nothing changed
     require(stem.contains(id->view()) and stem.contains(name->view()));
   }
   return 0;

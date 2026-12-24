@@ -519,8 +519,8 @@ Diagnostic describe(const io::AssembleError& error) {
             return at_station(
                 "quantity_conflict", e.station,
                 std::format("its {0} is another quantity than the {0} at "
-                            "station {1} (another standard name), and a "
-                            "table holds one quantity of each name",
+                            "station {1} (another standard name or label), "
+                            "and a table holds one quantity of each name",
                             e.token, e.first_station.view()));
           },
           [&](const io::DatumConflict& e) {

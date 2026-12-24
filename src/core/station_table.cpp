@@ -39,11 +39,6 @@ std::optional<TableError> check_variables(std::span<const Variable> variables,
   return std::nullopt;
 }
 
-bool in_file_range(Time t) noexcept {
-  const auto ms = t.time_since_epoch().count();
-  return ms >= -max_abs_time_ms and ms <= max_abs_time_ms;
-}
-
 // The first bad element of an axis: out of the file range, or not above its
 // predecessor (whichever comes first).
 std::optional<StationFault> check_axis(std::span<const Time> axis) {

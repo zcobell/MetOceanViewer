@@ -143,8 +143,14 @@ struct DuplicateStationId {
 struct AxisOutOfRange {
   friend constexpr bool operator==(AxisOutOfRange, AxisOutOfRange) = default;
 };
-/// |t| > max_abs_time_ms at this element of the station's axis (SN 7: file
-/// times are doubles of milliseconds and must be exact).
+/// Whether a file can hold `t`: |t| <= max_abs_time_ms (SN 7: file times are
+/// doubles of milliseconds and must be exact).
+[[nodiscard]] constexpr bool in_file_range(Time t) noexcept {
+  const std::int64_t ms = t.time_since_epoch().count();
+  return ms >= -max_abs_time_ms and ms <= max_abs_time_ms;
+}
+
+/// This element of the station's axis is not in_file_range.
 struct TimeOutOfRange {
   std::size_t index;
   friend constexpr bool operator==(TimeOutOfRange, TimeOutOfRange) = default;

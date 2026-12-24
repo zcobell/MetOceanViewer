@@ -97,6 +97,33 @@ struct NdbcChoice {
 using StationChoice = std::variant<NoStation, ProjectStation, CoopsUnlisted,
                                    CoopsChoice, UsgsChoice, NdbcChoice>;
 
+namespace detail {
+
+template <class Choice>
+struct WithoutNoStation;
+template <class... T>
+struct WithoutNoStation<std::variant<NoStation, T...>> {
+  using type = std::variant<T...>;
+};
+
+}  // namespace detail
+
+/// What is asked of a member of the compare set (docs/chart-design.md section
+/// 6.3): a StationChoice that names a station. A member keeps no StationRef
+/// beside it (station_of), so the two cannot disagree.
+using MemberChoice = detail::WithoutNoStation<StationChoice>::type;
+
+/// The choice as a member's; nullopt for NoStation alone. For the query's
+/// choice of the selected station when it joins the set.
+[[nodiscard]] std::optional<MemberChoice> as_member(
+    const StationChoice& choice);
+
+/// The member's choice as a query's: to put it in a RequestState.
+[[nodiscard]] StationChoice station_choice(const MemberChoice& member);
+
+/// The station the member is.
+[[nodiscard]] StationRef station_of(const MemberChoice& member);
+
 /// The range a session starts at: the latest 24 hours (the first preset;
 /// v4 started at the last day).
 inline constexpr core::QueryRange default_range =
@@ -121,12 +148,19 @@ struct RequestState {
 [[nodiscard]] StationChoice start_choice(
     const std::optional<StationRef>& selected, const io::CoopsCatalog* coops);
 
+/// start_choice of a station, which is always one. A name of its own: a
+/// StationRef makes start_choice's optional too.
+[[nodiscard]] MemberChoice start_member(const StationRef& station,
+                                        const io::CoopsCatalog* coops);
+
 /// `current` under a newly installed CO-OPS catalog: a CO-OPS station's
 /// menus from its new entry, keeping its choice where the entry still
 /// offers it (CoopsChoice::relisted), or CoopsUnlisted; any other choice
 /// as it is.
 [[nodiscard]] StationChoice relist(const StationChoice& current,
                                    const io::CoopsCatalog& coops);
+[[nodiscard]] MemberChoice relist_member(const MemberChoice& current,
+                                         const io::CoopsCatalog& coops);
 
 /// `current` with the series of USGS site `station` known: its menu built
 /// from `site` as of `today` (UsgsSeriesMenu::adopt). The series chosen is
@@ -136,6 +170,11 @@ struct RequestState {
 /// site's choice: the series arrived for a station no longer selected.
 [[nodiscard]] std::optional<StationChoice> adopt_series(
     const StationChoice& current,
+    const core::StationId<core::provider::Usgs>& station,
+    core::usgs::SiteSeries site, std::chrono::sys_days today);
+/// The same for a member; nullopt when it is not that site.
+[[nodiscard]] std::optional<MemberChoice> adopt_member(
+    const MemberChoice& current,
     const core::StationId<core::provider::Usgs>& station,
     core::usgs::SiteSeries site, std::chrono::sys_days today);
 

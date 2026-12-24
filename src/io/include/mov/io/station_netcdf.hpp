@@ -108,6 +108,13 @@ struct StationNcWriteOptions {
                          const StationNcWriteOptions&) = default;
 };
 
+/// The writer's checks of a table's columns that need only their metadata:
+/// `invalid_variable_name`, then `noncanonical_unit` (as
+/// validate_station_netcdf words them). For view::plan_export, before the
+/// table is made (table_schema gives its columns).
+[[nodiscard]] std::expected<void, FormatError> check_station_netcdf_schema(
+    std::span<const core::SeriesMeta> schema);
+
 /// Whether write_station_netcdf would write `table` with `options`, and what
 /// it would write differently: the writer's checks and warnings without a
 /// path, a file or I/O (for the UI, before it asks where to save). Pure.

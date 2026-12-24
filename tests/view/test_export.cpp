@@ -14,15 +14,16 @@
 #include <cstddef>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <ios>
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -31,12 +32,15 @@
 #include "mov/core/datum.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/units.hpp"
 #include "mov/io/csv_export.hpp"
+#include "mov/io/error.hpp"
 #include "mov/io/imeds.hpp"
 #include "mov/io/series_table.hpp"
 #include "mov/io/station_netcdf.hpp"
@@ -69,6 +73,11 @@ view::DataExport shown_as(DataFormat format) {
           .range = RangeChoice::fetched};
 }
 
+view::DataExport asking(DataFormat format, SeriesChoice series,
+                        RangeChoice range) {
+  return {.format = format, .series = series, .range = range};
+}
+
 using Planned = std::expected<view::ExportPlan, view::ExportProblem>;
 
 const view::DataPlan& data_of(const Planned& planned) {
@@ -88,16 +97,26 @@ Problem problem_of(const Planned& planned) {
   return *problem;
 }
 
+/// The plan's tables, whichever its format.
+std::vector<view::PlannedTable> planned_tables(const Planned& planned) {
+  return std::visit(
+      core::Overloaded{[](const view::CsvPlan& csv) { return csv.tables; },
+                       [](const auto& one) {
+                         return std::vector<view::PlannedTable>{one.table};
+                       }},
+      data_of(planned).tables());
+}
+
+/// The tables it prepares, whichever its format.
 std::vector<core::StationTable> tables_of(const view::DataPlan& plan) {
   auto prepared = view::prepare_export(plan);
-  REQUIRE(prepared.has_value());
   return std::visit(
       core::Overloaded{
           [](view::CsvTables& csv) { return std::move(csv.tables); },
           [](auto& one) {
             return std::vector<core::StationTable>{std::move(one.table)};
           }},
-      *prepared);
+      prepared);
 }
 
 view::CompareSlot slot(std::size_t i) {
@@ -117,24 +136,6 @@ std::vector<core::TimeSeries> level_on(VerticalDatum datum) {
 std::string file_text(const std::filesystem::path& path) {
   std::ifstream in{path, std::ios::binary};
   return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
-}
-
-/// The (station id, datum) pairs of a CSV's rows, once each.
-std::set<std::pair<std::string, std::string>> station_datums(
-    std::string_view csv) {
-  std::set<std::pair<std::string, std::string>> found;
-  bool header = true;
-  while (not csv.empty()) {
-    const std::size_t end = csv.find("\r\n");
-    REQUIRE(end != std::string_view::npos);
-    const std::string_view row = csv.substr(0, end);
-    csv.remove_prefix(end + 2);
-    if (not std::exchange(header, false)) {
-      found.emplace(row.substr(0, row.find(',')),
-                    row.substr(row.rfind(',') + 1));
-    }
-  }
-  return found;
 }
 
 }  // namespace
@@ -208,7 +209,7 @@ TEST_CASE("a compare CSV has a table per quantity, unit and datum",
        member(project_station("s2", "Two"), level_on(VerticalDatum::stnd))});
   const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
   std::vector<std::vector<std::string>> stations;
-  for (const view::PlannedTable& table : data_of(planned).tables()) {
+  for (const view::PlannedTable& table : planned_tables(planned)) {
     auto& names = stations.emplace_back();
     for (const view::PlannedStation& s : table) {
       names.emplace_back(s.station.id.view());
@@ -229,14 +230,14 @@ TEST_CASE("the measure decides what a compare export holds", "[view][export]") {
        member(gauge("8729840", "Pensacola"), tide_gauge(), false)},
       view::Measure::residual);
   const auto shown = view::plan_export(shown_as(DataFormat::csv), chart);
-  REQUIRE(data_of(shown).tables().size() == 1);
-  const auto& only = data_of(shown).tables().front().front();
+  REQUIRE(planned_tables(shown).size() == 1);
+  const auto only = planned_tables(shown).front().front();
   CHECK(only.series.front()->role() == view::SeriesRole::residual);
   // The buoy sits out; the hidden gauge was the user's choice.
   REQUIRE(shown->skipped().size() == 1);
   CHECK(shown->skipped().front() ==
         view::SkippedMember{.slot = slot(1),
-                            .station = file_station("wave", "Buoy"),
+                            .station = named("wave", "Buoy"),
                             .why = view::SitsOut{view::NoPredictions{}}});
 
   const auto all =
@@ -244,7 +245,7 @@ TEST_CASE("the measure decides what a compare export holds", "[view][export]") {
                                          .series = SeriesChoice::all,
                                          .range = RangeChoice::fetched},
                         chart);
-  CHECK(data_of(all).tables().size() == 4);  // two gauges' three, and waves
+  CHECK(planned_tables(all).size() == 4);  // two gauges' three, and waves
   CHECK(all->skipped().empty());
 }
 
@@ -253,25 +254,25 @@ TEST_CASE("the measure decides what a compare export holds", "[view][export]") {
 TEST_CASE("members without series are left out, with the reason",
           "[view][export]") {
   auto chart = compare_chart(
-      {view::CompareMember{.station = gauge("8761724", "Grand Isle"),
-                           .state = view::NotReady::loading},
+      {waiting(named("8761724", "Grand Isle"), view::NotReady::loading),
        member(gauge("8729840", "Pensacola"), level_on(VerticalDatum::mllw)),
        member(project_station("quiet", "Quiet"),
-              {hourly(observed_at(VerticalDatum::mllw), {})})});
-  // A gap in the slots: C left, F came.
-  chart.members.at(5) =
-      view::CompareMember{.station = gauge("8771450", "Galveston"),
-                          .state = view::NotReady::failed};
+              {hourly(observed_at(VerticalDatum::mllw), {})}),
+       waiting(named("8729108", "Panama City"), view::NotReady::loading,
+               false)});
+  // A gap in the slots: E left, F came. D, hidden while it loads, was the
+  // user's choice.
+  chart.members.at(5) = waiting(named("8771450", ""), view::NotReady::unlisted);
   const std::vector<view::SkippedMember> expected{
       {.slot = slot(0),
-       .station = file_station("8761724", "Grand Isle"),
+       .station = named("8761724", "Grand Isle"),
        .why = view::NotReady::loading},
       {.slot = slot(2),
-       .station = file_station("quiet", "Quiet"),
+       .station = named("quiet", "Quiet"),
        .why = view::NoSamples{}},
       {.slot = slot(5),
-       .station = file_station("8771450", "Galveston"),
-       .why = view::NotReady::failed}};
+       .station = named("8771450", ""),
+       .why = view::NotReady::unlisted}};
   const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
   REQUIRE(planned.has_value());
   CHECK(std::ranges::equal(planned->skipped(), expected));
@@ -281,20 +282,70 @@ TEST_CASE("members without series are left out, with the reason",
   const auto nothing = problem_of<view::NothingToExport>(
       view::plan_export(shown_as(DataFormat::csv), chart));
   CHECK(nothing.skipped == expected);
+  CHECK(nothing.why == view::NothingReason::members_left_out);
 }
 
-TEST_CASE("nothing shown is nothing to export", "[view][export]") {
-  auto chart =
-      station_chart(gauge("8761724", "Grand Isle"), display_of(tide_gauge()));
-  for (view::ChartedSeries& s : chart.series) {
-    s.shown = false;
+TEST_CASE("a hidden member that sits out was not asked for", "[view][export]") {
+  const auto chart =
+      compare_chart({member(gauge("8761724", "Grand Isle"), tide_gauge()),
+                     member(project_station("wave", "Buoy"),
+                            {hourly(wave_height, {1.0})}, false)},
+                    view::Measure::predicted);
+  const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
+  REQUIRE(planned.has_value());
+  CHECK(planned->skipped().empty());
+}
+
+TEST_CASE("nothing to export says why", "[view][export]") {
+  using enum view::NothingReason;
+  const auto why = [](const view::ExportRequest& request,
+                      const view::ExportSnapshot& snapshot) {
+    return problem_of<view::NothingToExport>(
+               view::plan_export(request, snapshot))
+        .why;
+  };
+  const view::DataExport csv = shown_as(DataFormat::csv);
+  const view::DataExport in_window{.format = DataFormat::csv,
+                                   .series = SeriesChoice::shown,
+                                   .range = RangeChoice::window};
+  const view::ImageExport png{ImageFormat::png};
+  const auto a = gauge("8761724", "Grand Isle");
+  const auto empty = hourly(observed_at(VerticalDatum::mllw), {});
+
+  SECTION("a station") {
+    auto chart = station_chart(a, display_of(tide_gauge()));
+    chart.window = core::TimeRange::make(t0 + 3h, t0 + 4h).value();
+    CHECK(why(in_window, chart) == no_samples);
+    chart.window = std::nullopt;
+    CHECK(why(in_window, chart) == no_window);
+    for (view::ChartedSeries& s : chart.series) {
+      s.shown = false;
+    }
+    CHECK(why(csv, chart) == all_hidden);
+    CHECK(why(in_window, chart) == all_hidden);
+    CHECK(why(png, chart) == all_hidden);
+    chart.series.clear();
+    CHECK(why(csv, chart) == nothing_there);
+    CHECK(why(png, chart) == nothing_there);
+    CHECK(why(csv, station_chart(a, display_of({empty}))) == no_samples);
   }
-  problem_of<view::NothingToExport>(
-      view::plan_export(shown_as(DataFormat::csv), chart));
-  problem_of<view::NothingToExport>(
-      view::plan_export(view::ImageExport{ImageFormat::png}, chart));
-  problem_of<view::NothingToExport>(
-      view::plan_export(shown_as(DataFormat::csv), compare_chart({})));
+  SECTION("a compare set") {
+    CHECK(why(csv, compare_chart({})) == nothing_there);
+    const auto loading =
+        waiting(named("8729840", "Pensacola"), view::NotReady::loading);
+    auto hidden = loading;
+    hidden.shown = false;
+    CHECK(why(csv, compare_chart({member(a, tide_gauge(), false), hidden})) ==
+          all_hidden);
+    CHECK(why(csv, compare_chart({member(a, {empty}), loading})) ==
+          members_left_out);
+    CHECK(why(png, compare_chart({loading})) == members_left_out);
+    auto chart = compare_chart({member(a, {empty})});
+    CHECK(why(csv, chart) == no_samples);
+    chart.window = std::nullopt;
+    CHECK(why(in_window, chart) == no_window);
+    CHECK(why(csv, chart) == no_samples);
+  }
 }
 
 TEST_CASE("an all-Missing series is written, an empty one is not",
@@ -305,7 +356,7 @@ TEST_CASE("an all-Missing series is written, an empty one is not",
         display_of({hourly(observed_at(VerticalDatum::mllw), values)}));
   };
   for (const DataFormat format :
-       {DataFormat::csv, DataFormat::imeds, DataFormat::station_netcdf}) {
+       {DataFormat::csv, DataFormat::station_netcdf}) {
     const auto missing =
         view::plan_export(shown_as(format), chart_of({std::nullopt}));
     CHECK(tables_of(data_of(missing)).front().total_samples() == 1);
@@ -376,8 +427,10 @@ TEST_CASE("each refusal names the stations it is about", "[view][export]") {
         {member(a, on_mllw), member(b, {hourly(wave_height, {1.0})})});
     CHECK(problem_of<view::ImedsOneQuantity>(
               view::plan_export(shown_as(DataFormat::imeds), chart)) ==
-          view::ImedsOneQuantity{.first = Quantity::water_level,
-                                 .other = Quantity::wave_height});
+          view::ImedsOneQuantity{.station = key("8729840"),
+                                 .found = Quantity::wave_height,
+                                 .first_station = key("8761724"),
+                                 .expected = Quantity::water_level});
   }
   SECTION("two datums") {
     const auto chart = compare_chart(
@@ -387,12 +440,11 @@ TEST_CASE("each refusal names the stations it is about", "[view][export]") {
                                      .found = VerticalDatum::navd88,
                                      .first_station = key("8761724"),
                                      .expected = VerticalDatum::mllw};
-    CHECK(problem_of<view::ImedsMixedDatums>(
-              view::plan_export(shown_as(DataFormat::imeds), chart)) ==
-          view::ImedsMixedDatums{conflict});
-    CHECK(problem_of<view::NetcdfMixedDatums>(
-              view::plan_export(shown_as(DataFormat::station_netcdf), chart)) ==
-          view::NetcdfMixedDatums{conflict});
+    for (const DataFormat format :
+         {DataFormat::imeds, DataFormat::station_netcdf}) {
+      CHECK(problem_of<io::DatumConflict>(
+                view::plan_export(shown_as(format), chart)) == conflict);
+    }
   }
   SECTION("units that do not convert") {
     const Kind depth{.quantity = generic("depth")};
@@ -405,159 +457,228 @@ TEST_CASE("each refusal names the stations it is about", "[view][export]") {
                                     .found = std::nullopt,
                                     .first_station = key("8761724"),
                                     .expected = LengthUnit::meter};
-    CHECK(problem_of<view::ImedsUnitConflict>(
-              view::plan_export(shown_as(DataFormat::imeds), chart)) ==
-          view::ImedsUnitConflict{conflict});
-    CHECK(problem_of<view::NetcdfUnitConflict>(
-              view::plan_export(shown_as(DataFormat::station_netcdf), chart)) ==
-          view::NetcdfUnitConflict{conflict});
+    for (const DataFormat format :
+         {DataFormat::imeds, DataFormat::station_netcdf}) {
+      CHECK(problem_of<io::UnitConflict>(
+                view::plan_export(shown_as(format), chart)) == conflict);
+    }
   }
   SECTION("two quantities of one token") {
     const auto chart = compare_chart(
         {member(a, {hourly({.quantity = generic("depth", "a")}, {1.0})}),
          member(b, {hourly({.quantity = generic("depth", "b")}, {1.0})})});
-    CHECK(problem_of<view::NetcdfQuantityConflict>(
-              view::plan_export(shown_as(DataFormat::station_netcdf), chart)) ==
-          view::NetcdfQuantityConflict{{.station = key("8729840"),
-                                        .token = "depth",
-                                        .first_station = key("8761724")}});
+    for (const DataFormat format :
+         {DataFormat::imeds, DataFormat::station_netcdf}) {
+      CHECK(problem_of<io::QuantityConflict>(
+                view::plan_export(shown_as(format), chart)) ==
+            io::QuantityConflict{.station = key("8729840"),
+                                 .token = "depth",
+                                 .first_station = key("8761724")});
+    }
     CHECK(view::plan_export(shown_as(DataFormat::csv), chart).has_value());
+  }
+  SECTION("a station without a position") {
+    const auto chart =
+        station_chart(unlisted_gauge("8761724"), display_of({on_mllw}));
+    for (const DataFormat format :
+         {DataFormat::imeds, DataFormat::station_netcdf}) {
+      CHECK(problem_of<view::NoPosition>(
+                view::plan_export(shown_as(format), chart)) ==
+            view::NoPosition{.station = key("8761724")});
+    }
+    // A CSV has none, and neither has an image.
+    const auto csv = view::plan_export(shown_as(DataFormat::csv), chart);
+    CHECK(
+        io::format_csv(tables_of(data_of(csv))).contains("\r\n8761724,,2026"));
+    CHECK(view::plan_export(view::ImageExport{ImageFormat::png}, chart)
+              .has_value());
   }
 }
 
 namespace {
 
 /// The members of the sets below: each breaks another rule with some other.
+/// No two write the same numbers.
 std::vector<view::CompareMember> member_pool() {
   Kind unitless = observed_at(VerticalDatum::mllw);
   unitless.unit = std::nullopt;
+  const Kind mllw = observed_at(VerticalDatum::mllw);
+  const Kind msl = observed_at(VerticalDatum::msl);
   const auto x = project_station("x", "X");
   const auto y = project_station("y", "Y", 1);
   const auto z = project_station("z", "Z", 2);
-  const auto depth = [](std::string_view name) {
-    return hourly({.quantity = generic("depth", name)}, {1.0});
+  const auto depth = [](std::string_view name, std::string label,
+                        double value) {
+    return hourly(
+        {.quantity = generic("depth", name), .label = std::move(label)},
+        {value});
   };
-  const auto level = hourly(observed_at(VerticalDatum::mllw), {1.0});
-  return {member(x, {level}),
-          member(y, {level}),
-          member(z, {hourly(observed_at(VerticalDatum::msl), {1.0})}),
-          member(x, {hourly(observed_at(VerticalDatum::msl), {1.0})}),
-          member(z, {hourly(unitless, {1.0})}),
-          member(y, {hourly(wave_height, {1.0})}),
-          member(z, {depth("a")}),
-          member(y, {depth("b")}),
-          member(x, {depth("a"), depth("a")}),
+  return {member(x, {hourly_samples(mllw, {sample(1.0), core::Dry{},
+                                           core::Missing{}, sample(1.5)})}),
+          member(y, {hourly(mllw, {2.0, 2.5}, t0 + 30min)}),
+          member(z, {hourly(msl, {3.0})}),
+          member(x, {hourly(msl, {4.0})}),
+          member(z, {hourly(unitless, {5.0})}),
+          member(y, {hourly(wave_height, {6.0})}),
+          member(z, {depth("a", "", 7.0)}),
+          member(y, {depth("b", "", 8.0)}),
+          member(x, {depth("a", "One", 9.0)}),
+          member(z, {depth("a", "Other", 10.0)}),
+          member(x, {depth("a", "", 11.0), depth("a", "", 11.5)}),
           member(y, tide_gauge()),
-          member(z, {hourly(observed_at(VerticalDatum::mllw), {})})};
+          member(z, {hourly(mllw, {}), hourly(wave_height, {12.0})}),
+          member(x, {hourly(mllw, {std::nullopt})})};
 }
 
-/// The stations and columns the request chooses, straight from the members.
+/// The stations and columns that the request writes in `format`, straight
+/// from the members.
 std::vector<io::StationColumns> chosen_columns(
-    const std::vector<view::CompareMember>& members, SeriesChoice choice) {
+    const std::vector<view::CompareMember>& members, SeriesChoice choice,
+    DataFormat format) {
   std::vector<io::StationColumns> stations;
   for (const view::CompareMember& m : members) {
-    const auto& display = *std::get<view::ReadyMember>(m.state).display;
+    const auto& ready = std::get<view::ReadyMember>(m.state);
     std::vector<core::TimeSeries> columns;
-    if (choice == SeriesChoice::shown) {
-      columns.push_back(display.series.front().series());
-    } else {
-      for (const view::ShownSeries& s : display.series) {
-        columns.push_back(s.series());
+    for (const view::ShownSeries& s : ready.display->series) {
+      columns.push_back(s.series());
+      if (choice == SeriesChoice::shown) {
+        break;  // Observed is the first of each member of the pool
       }
     }
-    if (std::ranges::any_of(columns,
-                            [](const auto& s) { return s.size() > 0; })) {
+    std::erase_if(columns, [format](const core::TimeSeries& s) {
+      return format == DataFormat::imeds
+                 ? std::ranges::none_of(s.samples(), &core::Sample::is_value)
+                 : s.samples().empty();
+    });
+    if (not columns.empty()) {
       stations.push_back(
-          {.station = m.station.file, .columns = std::move(columns)});
+          {.station = in_a_file(ready.station), .columns = std::move(columns)});
     }
   }
   return stations;
 }
 
-/// Whether a CSV tells every series' rows apart: no two of one station id,
-/// token, unit and datum, and no token twice at a member.
-bool csv_can_hold(const std::vector<io::StationColumns>& stations) {
-  std::set<std::tuple<std::string, std::string, std::string, std::string>> rows;
+/// The rows of a CSV, sorted: its tables' order aside.
+std::vector<std::string> sorted_rows(std::string_view csv) {
+  auto rows = csv | std::views::split(std::string_view{"\r\n"}) |
+              std::views::drop(1) | std::views::transform([](const auto& row) {
+                return std::string{row.begin(), row.end()};
+              });
+  std::vector<std::string> sorted;
+  std::ranges::copy_if(rows, std::back_inserter(sorted),
+                       [](const std::string& row) { return not row.empty(); });
+  std::ranges::sort(sorted);
+  return sorted;
+}
+
+/// The rows a CSV must have, each series written alone; nullopt when two
+/// series' rows would read alike, or a member has a token twice.
+std::optional<std::vector<std::string>> expected_rows(
+    const std::vector<io::StationColumns>& stations) {
+  std::set<io::CsvRowKey> keys;
+  std::string text = "header\r\n";
   for (const io::StationColumns& s : stations) {
-    std::set<std::string> tokens;
+    std::set<std::string_view> tokens;
     for (const core::TimeSeries& c : s.columns) {
-      const core::SeriesMeta& meta = c.meta();
-      const std::string token{core::token(meta.quantity())};
-      if (not tokens.insert(token).second or
-          not rows.emplace(std::string{s.station.id.view()}, token,
-                           meta.unit() ? core::symbol(*meta.unit()) : "",
-                           meta.datum() ? core::to_string(*meta.datum()) : "")
-                  .second) {
-        return false;
+      if (not tokens.insert(core::token(c.meta().quantity())).second or
+          not keys.insert(io::csv_row_key(s.station.id, c.meta())).second) {
+        return std::nullopt;
       }
+      const auto alone =
+          io::assemble({{.station = s.station, .columns = {c}}}).value();
+      const std::string csv = io::format_csv(alone.table);
+      text += csv.substr(csv.find("\r\n") + 2);
     }
   }
-  return true;
+  return sorted_rows(text);
 }
 
-/// Whether one table can hold the stations, and for IMEDS only one column
-/// with one series a station: asked of io::assemble itself.
-bool can_hold(DataFormat format,
-              const std::vector<io::StationColumns>& stations) {
+/// What is wrong with what `planned` makes of `stations` in `format`; empty
+/// when it is right: refused when the file cannot hold them, asked of io's
+/// assemble and writers, else the very table they make.
+std::string fault_of(const Planned& planned, DataFormat format,
+                     const std::vector<io::StationColumns>& stations) {
+  const auto verdict = [&](bool holds) {
+    return holds == planned.has_value() ? ""
+                                        : (holds ? "refused what it can hold"
+                                                 : "planned the impossible");
+  };
+  if (stations.empty()) {
+    return verdict(false);
+  }
   if (format == DataFormat::csv) {
-    return csv_can_hold(stations);
-  }
-  const auto table = io::assemble(stations);
-  return table.has_value() and
-         (format != DataFormat::imeds or table->table.schema().size() == 1);
-}
-
-/// `check` for every set of one to three members of the pool.
-template <class Check>
-void for_each_set(Check check) {
-  const auto pool = member_pool();
-  const std::size_t n = pool.size();
-  for (std::size_t i = 0; i < n * (n + 1) * (n + 1); ++i) {
-    std::vector<view::CompareMember> members{pool[i % n]};
-    for (const std::size_t j : {(i / n) % (n + 1), i / (n * (n + 1))}) {
-      if (j < n) {
-        members.push_back(pool[j]);
-      }
+    const auto rows = expected_rows(stations);
+    std::string verdict_now = verdict(rows.has_value());
+    if (not verdict_now.empty() or not rows) {
+      return verdict_now;
     }
-    check(members);
+    // format_csv asserts that the rows of the tables are told apart.
+    const auto tables = tables_of(std::get<view::DataPlan>(planned->task()));
+    return sorted_rows(io::format_csv(tables)) == *rows ? "" : "other rows";
   }
+  const auto made = io::assemble(stations);
+  const bool holds =
+      made.has_value() and
+      (format == DataFormat::imeds
+           ? io::format_imeds(made->table).has_value()
+           : io::validate_station_netcdf(made->table, {}).has_value());
+  std::string verdict_now = verdict(holds);
+  if (not verdict_now.empty() or not planned) {
+    return verdict_now;
+  }
+  const auto tables = tables_of(std::get<view::DataPlan>(planned->task()));
+  return tables.size() == 1 and tables.front() == made->table ? ""
+                                                              : "another table";
 }
 
 }  // namespace
 
-TEST_CASE("a format is refused exactly when its file cannot hold the set",
+TEST_CASE("a file is refused, or holds exactly what the members have",
           "[view][export]") {
+  // Every set of one to three members of the pool.
+  const auto pool = member_pool();
+  const std::size_t n = pool.size();
   std::size_t plans = 0;
   std::size_t refusals = 0;
-  std::size_t wrong = 0;
-  for_each_set([&](const std::vector<view::CompareMember>& members) {
-    const auto chart = compare_chart(members);
+  std::vector<std::string> faults;
+  for (std::size_t i = 0; i < n * (n + 1) * (n + 1); ++i) {
+    std::vector<std::size_t> set{i % n};
+    for (const std::size_t j : {(i / n) % (n + 1), i / (n * (n + 1))}) {
+      if (j < n) {
+        set.push_back(j);
+      }
+    }
+    const auto members =
+        core::to_vector(set | std::views::transform(
+                                  [&pool](std::size_t j) { return pool[j]; }));
     for (const SeriesChoice choice : {SeriesChoice::shown, SeriesChoice::all}) {
-      const auto stations = chosen_columns(members, choice);
       for (const DataFormat format :
            {DataFormat::csv, DataFormat::imeds, DataFormat::station_netcdf}) {
         const auto planned =
-            view::plan_export(view::DataExport{.format = format,
-                                               .series = choice,
-                                               .range = RangeChoice::fetched},
-                              chart);
-        const bool holds = not stations.empty() and can_hold(format, stations);
+            view::plan_export(asking(format, choice, RangeChoice::fetched),
+                              compare_chart(members));
         ++(planned ? plans : refusals);
-        wrong += planned.has_value() == holds ? 0U : 1U;
-        if (planned) {
-          // A plan prepares: nothing is left for assemble to refuse.
-          const auto& data = std::get<view::DataPlan>(planned->task());
-          const auto prepared = view::prepare_export(data);
-          wrong += prepared.has_value() ? 0U : 1U;
-          wrong +=
-              format == DataFormat::csv or data.tables().size() == 1 ? 0U : 1U;
+        const std::string fault =
+            fault_of(planned, format, chosen_columns(members, choice, format));
+        if (not fault.empty()) {
+          std::string name;
+          for (const std::size_t j : set) {
+            name += std::format("{} ", j);
+          }
+          faults.push_back(
+              std::format("pool members {}{}, format {}: {}", name,
+                          choice == SeriesChoice::all ? "all" : "shown",
+                          static_cast<int>(format), fault));
         }
       }
     }
-  });
-  CHECK(wrong == 0);
-  CHECK(plans > 500);
-  CHECK(refusals > 500);
+  }
+  CAPTURE(faults.size());  // the first is named
+  if (not faults.empty()) {
+    FAIL_CHECK(faults.front());
+  }
+  CHECK(plans > 1000);
+  CHECK(refusals > 1000);
 }
 
 TEST_CASE("of two problems the earlier one is reported", "[view][export]") {
@@ -590,48 +711,102 @@ TEST_CASE("of two problems the earlier one is reported", "[view][export]") {
   problem_of<view::ImedsOneQuantity>(
       all(DataFormat::imeds, {member(a, {mllw}), member(b, {msl}),
                               member(project_station("w", "W"), {waves})}));
-  problem_of<view::ImedsMixedDatums>(
+  problem_of<io::DatumConflict>(
       all(DataFormat::imeds, {member(a, {mllw}), member(b, {unitless})}));
-  problem_of<view::NetcdfQuantityConflict>(all(
+  // Two names that stay one, and before them two units that do not convert.
+  const auto x = project_station("a b", "X");
+  const auto x_again = project_station("a_b", "X", 1);
+  const Kind celsius{.quantity = generic("depth"),
+                     .unit = core::TemperatureUnit::celsius};
+  const auto depth_c = hourly(celsius, {1.0});
+  const auto depth_m = hourly({.quantity = generic("depth")}, {1.0});
+  problem_of<io::UnitConflict>(all(
+      DataFormat::imeds, {member(x, {depth_c}), member(x_again, {depth_m})}));
+  // ... and after them a time that IMEDS cannot write.
+  const core::Time year_10000{
+      std::chrono::sys_days{std::chrono::year{10000} / 1 / 1}};
+  const auto late = hourly(observed_at(VerticalDatum::mllw), {1.0}, year_10000);
+  problem_of<view::ImedsOneName>(
+      all(DataFormat::imeds, {member(x, {late}), member(x_again, {late})}));
+
+  const auto nowhere = unlisted_gauge("8761724");
+  problem_of<view::DuplicateStation>(
+      all(DataFormat::station_netcdf,
+          {member(nowhere, {mllw}), member(again, {mllw})}));
+  problem_of<view::NoPosition>(
+      all(DataFormat::station_netcdf, {member(nowhere, {mllw, msl})}));
+  problem_of<io::DuplicateQuantity>(all(
+      DataFormat::station_netcdf, {member(a, {depth_a, hourly(depth_b, {1.0})}),
+                                   member(b, {hourly(depth_b, {1.0})})}));
+  problem_of<io::QuantityConflict>(all(
       DataFormat::station_netcdf,
       {member(a, {depth_a, mllw}), member(b, {msl, hourly(depth_b, {1.0})})}));
-  problem_of<view::NetcdfMixedDatums>(all(
+  problem_of<io::DatumConflict>(all(
       DataFormat::station_netcdf, {member(a, {mllw}), member(b, {unitless})}));
+  problem_of<io::UnitConflict>(all(DataFormat::station_netcdf,
+                                   {member(a, {unitless}), member(b, {msl})}));
 }
 
 // ---- What the files say ----
 
-TEST_CASE("a compare CSV keeps every member's own datum", "[view][export]") {
+TEST_CASE("a compare CSV has every member's samples, unit and datum",
+          "[view][export]") {
   const auto chart = compare_chart(
-      {member(gauge("8761724", "Grand Isle"), level_on(VerticalDatum::mllw)),
+      {member(gauge("8761724", "Grand Isle"),
+              {hourly_samples(observed_at(VerticalDatum::mllw),
+                              {sample(1.25), core::Missing{}, core::Dry{}})}),
+       member(project_station("buoy", "Buoy, west"),
+              {hourly({.quantity = Quantity::wind_speed,
+                       .unit = core::SpeedUnit::meter_per_second},
+                      {-0.5})}),
        member(project_station("river", "River"),
-              level_on(VerticalDatum::navd88)),
-       member(gauge("8729840", "Pensacola"), level_on(VerticalDatum::mllw)),
-       member(project_station("gage", "Gage"), level_on(VerticalDatum::stnd)),
-       member(project_station("buoy", "Buoy"), {hourly(wave_height, {1.0})})});
+              {hourly(observed_at(VerticalDatum::navd88), {3.0}, t0 + 90min)}),
+       member(gauge("8729840", "Pensacola"),
+              {hourly(observed_at(VerticalDatum::mllw), {4.0})})});
   const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
   const mov::test::ScratchDir dir;
   REQUIRE(planned.has_value());
   const auto path = dir / planned->file_name();
   REQUIRE(io::write_csv(path, tables_of(data_of(planned))).has_value());
-  CHECK(station_datums(file_text(path)) ==
-        std::set<std::pair<std::string, std::string>>{{"8729840", "MLLW"},
-                                                      {"8761724", "MLLW"},
-                                                      {"buoy", ""},
-                                                      {"gage", "STND"},
-                                                      {"river", "NAVD88"}});
+  CHECK(file_text(path) ==
+        "station_id,station_name,time_utc,quantity,value,status,unit,datum\r\n"
+        "8761724,Grand Isle,2026-10-01T00:00:00.000Z,water_level,1.250000,"
+        "value,m,MLLW\r\n"
+        "8761724,Grand Isle,2026-10-01T01:00:00.000Z,water_level,,missing,m,"
+        "MLLW\r\n"
+        "8761724,Grand Isle,2026-10-01T02:00:00.000Z,water_level,,dry,m,"
+        "MLLW\r\n"
+        "8729840,Pensacola,2026-10-01T00:00:00.000Z,water_level,4.000000,"
+        "value,m,MLLW\r\n"
+        "buoy,\"Buoy, west\",2026-10-01T00:00:00.000Z,wind_speed,-0.500000,"
+        "value,m/s,\r\n"
+        "river,River,2026-10-01T01:30:00.000Z,water_level,3.000000,value,m,"
+        "NAVD88\r\n");
 }
 
 TEST_CASE("a compare set on one datum reads back from one table",
           "[view][export]") {
   Kind stage = observed_at(VerticalDatum::mllw);
   stage.quantity = generic("stage");
-  const auto chart =
-      compare_chart({member(gauge("8761724", "Grand Isle"),
-                            {hourly(stage, {1.0, std::nullopt, 3.0})}),
-                     member(gauge("8729840", "Pensacola"),
-                            {hourly(stage, {4.0}, t0 + 30min)})});
+  const std::vector<core::Sample> first{sample(1.0), core::Missing{},
+                                        core::Dry{}, sample(-3.5)};
+  const auto chart = compare_chart(
+      {member(gauge("8761724", "Grand Isle"), {hourly_samples(stage, first)}),
+       member(gauge("8729840", "Pensacola"),
+              {hourly(stage, {4.0, 5.0}, t0 + 30min)})});
   const mov::test::ScratchDir dir;
+  /// Station `i` of the file as (time, sample) pairs.
+  const auto rows = [](const core::StationTable& table, std::size_t i) {
+    std::vector<std::pair<core::Time, core::Sample>> all;
+    std::ranges::transform(
+        table.times(core::StationIndex{i}),
+        table.column(core::StationIndex{i}, core::ColumnIndex{0}),
+        std::back_inserter(all),
+        [](core::Time t, core::Sample s) { return std::pair{t, s}; });
+    return all;
+  };
+  using Rows = std::vector<std::pair<core::Time, core::Sample>>;
+  const Rows second{{t0 + 30min, sample(4.0)}, {t0 + 90min, sample(5.0)}};
 
   SECTION("station netCDF") {
     const auto planned =
@@ -645,7 +820,11 @@ TEST_CASE("a compare set on one datum reads back from one table",
     REQUIRE(read.has_value());
     REQUIRE(read->value.table.size() == 2);
     CHECK(read->value.table.schema().front().datum() == VerticalDatum::mllw);
-    CHECK(read->value.table.times(core::StationIndex{1}).front() == t0 + 30min);
+    CHECK(rows(read->value.table, 0) == Rows{{t0, first[0]},
+                                             {t0 + 1h, first[1]},
+                                             {t0 + 2h, first[2]},
+                                             {t0 + 3h, first[3]}});
+    CHECK(rows(read->value.table, 1) == second);
   }
   SECTION("IMEDS") {
     const auto planned = view::plan_export(shown_as(DataFormat::imeds), chart);
@@ -656,7 +835,9 @@ TEST_CASE("a compare set on one datum reads back from one table",
     REQUIRE(read.has_value());
     CHECK(read->value.header.datum == VerticalDatum::mllw);
     REQUIRE(read->value.table.size() == 2);
-    CHECK(read->value.table.times(core::StationIndex{0}).size() == 2);
+    CHECK(rows(read->value.table, 0) ==
+          Rows{{t0, first[0]}, {t0 + 3h, first[3]}});
+    CHECK(rows(read->value.table, 1) == second);
   }
 }
 
@@ -672,15 +853,17 @@ TEST_CASE("one table converts to its first station's unit", "[view][export]") {
         .values = 1,
         .interval = std::nullopt});
   };
+  const auto in = [&](view::ExportStation station, core::SpeedUnit unit,
+                      double value) {
+    return view::CompareMember{
+        .state = view::ReadyMember{.station = std::move(station),
+                                   .display = speed_in(unit, value)},
+        .shown = true};
+  };
   const auto chart = compare_chart(
-      {{.station = project_station("a", "A"),
-        .state = view::ReadyMember{.display = speed_in(
-                                       core::SpeedUnit::meter_per_second, 1.0),
-                                   .shown = true}},
-       {.station = project_station("b", "B", 1),
-        .state = view::ReadyMember{
-            .display = speed_in(core::SpeedUnit::kilometer_per_hour, 3.6),
-            .shown = true}}});
+      {in(project_station("a", "A"), core::SpeedUnit::meter_per_second, 1.0),
+       in(project_station("b", "B", 1), core::SpeedUnit::kilometer_per_hour,
+          3.6)});
   for (const DataFormat format :
        {DataFormat::imeds, DataFormat::station_netcdf}) {
     const auto table =
@@ -691,23 +874,233 @@ TEST_CASE("one table converts to its first station's unit", "[view][export]") {
         table.column(core::StationIndex{1}, core::ColumnIndex{0}).front();
     CHECK(std::abs(value.value().value_or(0.0) - 1.0) < 1e-12);
   }
-  CHECK(data_of(view::plan_export(shown_as(DataFormat::csv), chart))
-            .tables()
+  CHECK(planned_tables(view::plan_export(shown_as(DataFormat::csv), chart))
             .size() == 2);
 }
 
-TEST_CASE("a time no file can hold is the one thing left to refuse",
+// ---- What a file can say ----
+
+namespace {
+
+/// The stations of the IMEDS file `planned` writes, by the names it gives
+/// them, with their values.
+std::vector<std::pair<std::string, std::vector<double>>> written_imeds(
+    const Planned& planned) {
+  const mov::test::ScratchDir dir;
+  const auto path = dir / "out.imeds";
+  REQUIRE(io::write_imeds(path, tables_of(data_of(planned)).front()));
+  const auto read = io::read_imeds(path, {});
+  REQUIRE(read.has_value());
+  std::vector<std::pair<std::string, std::vector<double>>> stations;
+  const core::StationTable& table = read->value.table;
+  for (const core::StationIndex i : table.stations()) {
+    auto& [name, values] = stations.emplace_back();
+    name = table.station(i).id.view();
+    for (const core::Sample& s : table.column(i, core::ColumnIndex{0})) {
+      values.push_back(s.value().value_or(-1.0));
+    }
+  }
+  return stations;
+}
+
+view::CompareMember level_of(view::ExportStation station, double value) {
+  return member(std::move(station),
+                {hourly(observed_at(VerticalDatum::mllw), {value})});
+}
+
+}  // namespace
+
+TEST_CASE("IMEDS stations of one name are told apart by their ids",
           "[view][export]") {
-  const core::Time far{std::chrono::milliseconds{core::max_abs_time_ms} + 1ms};
-  const auto chart = station_chart(
-      gauge("8761724", "Grand Isle"),
-      display_of({hourly(observed_at(VerticalDatum::mllw), {1.0}, far)}));
-  const auto planned = view::plan_export(shown_as(DataFormat::csv), chart);
-  const auto prepared = view::prepare_export(data_of(planned));
-  REQUIRE_FALSE(prepared.has_value());
-  CHECK(std::holds_alternative<core::TableError>(prepared.error()));
-  // Its day has no eight digits, so the name has none.
-  CHECK(planned->file_name() == "noaa_coops-8761724.csv");
+  const auto imeds = shown_as(DataFormat::imeds);
+  SECTION("a model point named after its gauge") {
+    const auto planned = view::plan_export(
+        imeds,
+        compare_chart({level_of(gauge("8724580", "Key West"), 1.0),
+                       level_of(project_station("model-17", "Key West"), 9.0),
+                       level_of(gauge("8729840", "Pensacola"), 4.0)}));
+    CHECK(written_imeds(planned) ==
+          std::vector<std::pair<std::string, std::vector<double>>>{
+              {"Key_West_8724580", {1.0}},
+              {"Key_West_model-17", {9.0}},
+              {"Pensacola", {4.0}}});
+  }
+  SECTION("names that differ in what the file cannot write") {
+    const auto planned = view::plan_export(
+        imeds, compare_chart({level_of(project_station("b1", "Bay, A"), 1.0),
+                              level_of(project_station("b2", "Bay A"), 2.0)}));
+    CHECK(written_imeds(planned) ==
+          std::vector<std::pair<std::string, std::vector<double>>>{
+              {"Bay_A_b1", {1.0}}, {"Bay_A_b2", {2.0}}});
+  }
+  SECTION("names that stay equal are refused") {
+    CHECK(problem_of<view::ImedsOneName>(view::plan_export(
+              imeds,
+              compare_chart({level_of(project_station("a b", "X"), 1.0),
+                             level_of(project_station("a_b", "X"), 2.0)}))) ==
+          view::ImedsOneName{
+              .name = "X_a_b", .first = key("a b"), .second = key("a_b")});
+    // The id makes B's name that of A.
+    CHECK(problem_of<view::ImedsOneName>(view::plan_export(
+              imeds,
+              compare_chart({level_of(project_station("a", "X_2"), 1.0),
+                             level_of(project_station("2", "X"), 2.0),
+                             level_of(project_station("3", "X"), 3.0)}))) ==
+          view::ImedsOneName{
+              .name = "X_2", .first = key("a"), .second = key("2")});
+  }
+  SECTION("a station without a name is its id") {
+    // The writer would call it station_1, as the first is called.
+    const auto planned = view::plan_export(
+        imeds, compare_chart({level_of(project_station("p", "station 1"), 1.0),
+                              level_of(project_station("q", ""), 2.0)}));
+    CHECK(written_imeds(planned) ==
+          std::vector<std::pair<std::string, std::vector<double>>>{
+              {"station_1_p", {1.0}}, {"q", {2.0}}});
+  }
+}
+
+TEST_CASE("no station's data gets another station's label", "[view][export]") {
+  const auto chart_of = [](const Kind& first, const Kind& second) {
+    return compare_chart(
+        {member(project_station("a", "A"), {hourly(first, {1.0})}),
+         member(project_station("b", "B"), {hourly(second, {2.0})})});
+  };
+  SECTION("a generic quantity is what its label says") {
+    Kind salinity{.quantity = generic("sensor1"), .unit = std::nullopt};
+    Kind turbidity = salinity;
+    salinity.label = "Salinity at surface";
+    turbidity.label = "Turbidity";
+    const auto chart = chart_of(salinity, turbidity);
+    for (const DataFormat format :
+         {DataFormat::imeds, DataFormat::station_netcdf}) {
+      CHECK_FALSE(view::plan_export(shown_as(format), chart).has_value());
+    }
+    const auto csv = view::plan_export(shown_as(DataFormat::csv), chart);
+    CHECK(tables_of(data_of(csv)).size() == 2);
+  }
+  SECTION("a registry quantity is written under its own name") {
+    Kind gage = observed_at(VerticalDatum::stnd);
+    Kind level = gage;
+    gage.label = "Gage height";
+    level.label = "Water level at the pier";
+    const auto planned = view::plan_export(shown_as(DataFormat::station_netcdf),
+                                           chart_of(gage, level));
+    const mov::test::ScratchDir dir;
+    const auto path = dir / "out.nc";
+    REQUIRE(
+        io::write_station_netcdf(path, tables_of(data_of(planned)).front(), {},
+                                 std::chrono::floor<std::chrono::seconds>(t0)));
+    const auto read = io::read_station_netcdf(path, io::AllStations{}, {});
+    REQUIRE(read.has_value());
+    CHECK(read->value.table.schema().front().label() ==
+          core::info(Quantity::water_level).long_name);
+  }
+}
+
+TEST_CASE("a series without a sample in the range is not written",
+          "[view][export]") {
+  const auto down = [] {
+    return display_of({hourly(observed_at(VerticalDatum::mllw), {}),
+                       hourly(predicted_at(VerticalDatum::mllw), {0.5, 1.5})});
+  };
+  SECTION("IMEDS of a gauge that is down holds its tide") {
+    const auto planned =
+        view::plan_export(shown_as(DataFormat::imeds),
+                          station_chart(gauge("8761724", "GI"), down()));
+    CHECK(written_imeds(planned) ==
+          std::vector<std::pair<std::string, std::vector<double>>>{
+              {"GI", {0.5, 1.5}}});
+  }
+  SECTION("CSV has no rows of observations nobody fetched") {
+    const auto planned =
+        view::plan_export(shown_as(DataFormat::csv),
+                          station_chart(gauge("8761724", "GI"), down()));
+    CHECK_FALSE(
+        io::format_csv(tables_of(data_of(planned))).contains("missing"));
+  }
+  SECTION("a datum outside the window conflicts with nothing") {
+    auto chart = compare_chart(
+        {member(gauge("8761724", "GI"), level_on(VerticalDatum::mllw)),
+         member(project_station("r", "River"),
+                {hourly(observed_at(VerticalDatum::navd88), {1.0}, t0 + 24h),
+                 hourly(wave_height, {2.0})})});
+    chart.window = core::TimeRange::make(t0, t0 + 3h).value();
+    CHECK(view::plan_export(asking(DataFormat::station_netcdf,
+                                   SeriesChoice::all, RangeChoice::window),
+                            chart)
+              .has_value());
+    CHECK_FALSE(
+        view::plan_export(asking(DataFormat::station_netcdf, SeriesChoice::all,
+                                 RangeChoice::fetched),
+                          chart)
+            .has_value());
+  }
+}
+
+TEST_CASE("an IMEDS file holds values, so its samples are its values",
+          "[view][export]") {
+  const auto chart_of = [](std::vector<core::Sample> samples) {
+    return station_chart(
+        gauge("8761724", "GI"),
+        display_of({hourly_samples(observed_at(VerticalDatum::mllw),
+                                   std::move(samples), t0 + 23h)}));
+  };
+  const core::Sample missing{core::Missing{}};
+  const core::Sample dry{core::Dry{}};
+  problem_of<view::NothingToExport>(view::plan_export(
+      shown_as(DataFormat::imeds), chart_of({missing, dry, missing})));
+  // The days are those of the rows: October 1, not the outage after it.
+  const auto planned = view::plan_export(shown_as(DataFormat::imeds),
+                                         chart_of({sample(1.0), missing, dry}));
+  REQUIRE(planned.has_value());
+  CHECK(planned->file_name() == "noaa_coops-8761724-20261001-20261001.imeds");
+}
+
+TEST_CASE("what a writer would refuse has no plan", "[view][export]") {
+  const auto refused = [](DataFormat format, const Kind& kind, core::Time at) {
+    return not view::plan_export(
+                   shown_as(format),
+                   station_chart(gauge("8761724", "GI"),
+                                 display_of({hourly(kind, {1.0}, at)})))
+                   .has_value();
+  };
+  Kind unitless = observed_at(VerticalDatum::mllw);
+  unitless.unit = std::nullopt;
+  CHECK(refused(DataFormat::station_netcdf, unitless, t0));
+  CHECK_FALSE(refused(DataFormat::csv, unitless, t0));
+  for (const std::string_view token : {"time", "lat", "obs"}) {
+    CAPTURE(token);
+    const Kind reserved{.quantity = generic(token)};
+    CHECK(refused(DataFormat::station_netcdf, reserved, t0));
+    CHECK_FALSE(refused(DataFormat::imeds, reserved, t0));
+  }
+  const Kind level = observed_at(VerticalDatum::mllw);
+  const core::Time year_10000{
+      std::chrono::sys_days{std::chrono::year{10000} / 1 / 1}};
+  CHECK(refused(DataFormat::imeds, level, year_10000));
+  CHECK_FALSE(refused(DataFormat::imeds, level, year_10000 - 1ms));
+  CHECK_FALSE(refused(DataFormat::station_netcdf, level, year_10000));
+  // A time no file holds.
+  const core::Time far{std::chrono::milliseconds{core::max_abs_time_ms}};
+  for (const DataFormat format :
+       {DataFormat::csv, DataFormat::imeds, DataFormat::station_netcdf}) {
+    CHECK(refused(format, level, far + 1ms));
+  }
+  CHECK_FALSE(refused(DataFormat::csv, level, far));
+
+  const auto why = [](DataFormat format, const Kind& kind, core::Time at) {
+    return problem_of<io::FormatError>(view::plan_export(
+        shown_as(format),
+        station_chart(gauge("8761724", "GI"),
+                      display_of({hourly(kind, {1.0}, at)}))));
+  };
+  CHECK(why(DataFormat::station_netcdf, unitless, t0) ==
+        io::FormatError{.code = io::FormatErrc::noncanonical_unit,
+                        .subject = "water_level"});
+  CHECK(why(DataFormat::imeds, level, year_10000) ==
+        io::FormatError{.code = io::FormatErrc::time_out_of_range,
+                        .subject = "8761724"});
 }
 
 // ---- Names ----
@@ -760,10 +1153,12 @@ TEST_CASE("a day before the year 1000 keeps its digits", "[view][export]") {
 }
 
 TEST_CASE("a catalog station's stem is its provider and id", "[view][export]") {
-  const auto stem = [](const view::StationRef& ref) {
-    return view::file_stem({.ref = ref, .file = file_station("x", "ignored")});
+  const auto stem = []<core::Provider P>(const view::CatalogRef<P>& ref) {
+    return view::file_stem(view::ExportStation{ref});
   };
-  CHECK(stem(gauge("8761724", "").ref) == "noaa_coops-8761724");
+  CHECK(stem(coops_ref("8761724")) == "noaa_coops-8761724");
+  CHECK(view::file_stem(gauge("8761724", "Grand Isle")) ==
+        "noaa_coops-8761724");
   CHECK(stem(view::CatalogRef<core::provider::Usgs>{
             .id = core::StationId<core::provider::Usgs>::make("USGS-07374000")
                       .value()}) == "usgs-USGS-07374000");
@@ -797,35 +1192,47 @@ TEST_CASE("a project station's stem is its name made safe", "[view][export]") {
       {.id = "8761724", .name = "", .expected = "project-8761724"},
       {.id = "Shell Beach#2",
        .name = "Shell Beach",
-       .expected = "project-Shell Beach-Shell Beach_2-5"},
+       .expected = "project-Shell Beach-Shell Beach_2-n5"},
       {.id = "../../etc/passwd",
        .name = "../../etc/passwd",
-       .expected = "project-etc_passwd-5"},
-      {.id = "C:\\a", .name = "C:\\a", .expected = "project-C_a-5"},
+       .expected = "project-etc_passwd-n5"},
+      {.id = "C:\\a", .name = "C:\\a", .expected = "project-C_a-n5"},
       {.id = "CON", .name = "CON", .expected = "project-CON"},
       {.id = "nul.txt", .name = "nul.txt", .expected = "project-nul.txt"},
       {.id = "St. Johns R.",
        .name = "St. Johns R.",
-       .expected = "project-St. Johns R-5"},
+       .expected = "project-St. Johns R-n5"},
       {.id = "a\r\n\tb\x7F",
        .name = "a\r\n\tb\x7F",
-       .expected = "project-a_b-5"},
-      {.id = "a_/_b", .name = "a_/_b", .expected = "project-a__b-5"},
+       .expected = "project-a_b-n5"},
+      {.id = "a_/_b", .name = "a_/_b", .expected = "project-a__b-n5"},
       // A right-to-left override would show "gnp.exe" as "exe.png".
       {.id = "x\xE2\x80\xAEgnp",
        .name = "x\xE2\x80\xAEgnp",
-       .expected = "project-x_gnp-5"},
+       .expected = "project-x_gnp-n5"},
       {.id = "Fort-de-France, \xC3\x89",
        .name = "Fort-de-France, \xC3\x89",
        .expected = "project-Fort-de-France, \xC3\x89"},
-      {.id = "///", .name = "...", .expected = "project-5"},
+      {.id = "///", .name = "...", .expected = "project-n5"},
       {.id = long_crabs,
        .name = long_crabs,
-       .expected = "project-" + cut_crabs + "-5"},
+       .expected = "project-" + cut_crabs + "-n5"},
       // Cut before a character that would not fit whole.
       {.id = "x" + long_crabs,
        .name = "x" + long_crabs,
-       .expected = "project-x" + cut_crabs.substr(4) + "-5"},
+       .expected = "project-x" + cut_crabs.substr(4) + "-n5"},
+      // Characters that show as nothing, or as a blank that is not a space.
+      {.id = "a\xC2\xA0", .name = "a\xC2\xA0", .expected = "project-a-n5"},
+      {.id = "a\xC2\xAD"
+             "b",
+       .name = "a\xC2\xAD"
+               "b",
+       .expected = "project-a_b-n5"},
+      {.id = "a\xE1\xA0\x8E"
+             "b",
+       .name = "\xE3\x85\xA4",
+       .expected = "project-a_b-n5"},
+      {.id = "a\xF3\xA0\x81\x81", .name = "a", .expected = "project-a-a-n5"},
   };
   for (const Named& c : cases) {
     CAPTURE(c.id, c.name);
@@ -839,7 +1246,10 @@ TEST_CASE("two names that clean to one text stay two", "[view][export]") {
         view::file_stem(project_station("A:B", "A:B", 1)));
   CHECK(view::file_stem(project_station(same + "1", same + "1", 0)) !=
         view::file_stem(project_station(same + "2", same + "2", 1)));
+  // Nor does a number read as another station's id.
+  CHECK(view::file_stem(project_station("A/B", "A/B", 0)) !=
+        view::file_stem(project_station("1", "A_B", 1)));
   // The last station of the largest layer: its number does not wrap to 0.
   CHECK(view::file_stem(project_station("/", "/", 0xFFFFFFFFU)) ==
-        "project-4294967296");
+        "project-n4294967296");
 }

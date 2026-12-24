@@ -344,6 +344,42 @@ TEST_CASE("a new CO-OPS catalog relists the CO-OPS choice",
   }
 }
 
+TEST_CASE("a compare member's choice always names its station",
+          "[view][query][compare]") {
+  CHECK_FALSE(view::as_member(view::NoStation{}).has_value());
+  const io::CoopsCatalog first = coops_catalog();
+  const io::CoopsCatalog second = refreshed_catalog();
+  const auto river_site = site_id("USGS-07374000");
+  const std::vector<view::StationRef> every_kind{
+      ref<Coops>("8729840"),
+      ref<Coops>("8517986"),
+      ref<Usgs>("USGS-07374000"),
+      ref<Usgs>("USGS-01646500"),
+      ref<Ndbc>("42040"),
+      view::ProjectStationRef{.layer = view::LayerId{1}, .station = 7}};
+  for (const view::StationRef& station : every_kind) {
+    for (const io::CoopsCatalog* catalog :
+         std::initializer_list<const io::CoopsCatalog*>{&first, &second,
+                                                        nullptr}) {
+      const view::MemberChoice member = view::start_member(station, catalog);
+      const StationChoice choice = view::start_choice(station, catalog);
+      CHECK(view::station_choice(member) == choice);
+      CHECK(view::as_member(choice) == member);
+      CHECK(view::station_of(member) == station);
+
+      const view::MemberChoice relisted = view::relist_member(member, second);
+      CHECK(view::station_of(relisted) == station);
+      CHECK(view::station_choice(relisted) == view::relist(choice, second));
+
+      const auto with_series =
+          view::adopt_member(member, river_site, river(), today);
+      CHECK(with_series.has_value() == (station == ref<Usgs>("USGS-07374000")));
+      CHECK(with_series.transform(view::station_choice) ==
+            view::adopt_series(choice, river_site, river(), today));
+    }
+  }
+}
+
 TEST_CASE("a USGS site's series are adopted for that site only",
           "[view][query][usgs]") {
   const StationChoice menu_of_river = adopted(waiting_site(), river());

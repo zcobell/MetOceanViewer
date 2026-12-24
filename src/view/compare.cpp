@@ -4,40 +4,33 @@
 #include "mov/view/compare.hpp"
 
 #include <algorithm>
-#include <cstddef>
 #include <expected>
-#include <optional>
+#include <initializer_list>
+#include <memory>
 #include <variant>
 
-#include "mov/core/overloaded.hpp"
-#include "mov/core/station.hpp"
-#include "mov/view/coops_choice.hpp"
-#include "mov/view/query_state.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/station_ref.hpp"
 
 namespace mov::view {
 
 namespace {
 
-/// The first series of `role`.
-std::optional<std::size_t> first_of(SeriesRole role,
-                                    const DisplayedSeries& display) {
+/// The first series of `role`; nullptr without one.
+const ShownSeries* first_of(SeriesRole role, const DisplayedSeries& display) {
   const auto found =
       std::ranges::find(display.series, role, &ShownSeries::role);
-  if (found == display.series.end()) {
-    return std::nullopt;
-  }
-  return static_cast<std::size_t>(found - display.series.begin());
+  return found == display.series.end() ? nullptr : &*found;
 }
 
-/// `index`, or `why` there is none.
-std::expected<std::size_t, SitsOut> series_or(
-    const std::optional<std::size_t>& index, const SitsOut& why) {
-  if (index) {
-    return *index;
+/// The first series of the first of `roles` that has one.
+const ShownSeries* first_of(std::initializer_list<SeriesRole> roles,
+                            const DisplayedSeries& display) {
+  for (const SeriesRole role : roles) {
+    if (const ShownSeries* found = first_of(role, display)) {
+      return found;
+    }
   }
-  return std::unexpected{why};
+  return nullptr;
 }
 
 /// Why `display`, which has no residual, has none. With a prediction it is
@@ -47,7 +40,8 @@ SitsOut no_residual(const DisplayedSeries& display) {
   if (display.residual_error) {
     return ResidualUndefined{.why = *display.residual_error};
   }
-  if (display.series.empty() or first_of(SeriesRole::predicted, display)) {
+  if (display.series.empty() or
+      first_of(SeriesRole::predicted, display) != nullptr) {
     return NoObservations{};
   }
   return NoPredictions{};
@@ -55,53 +49,29 @@ SitsOut no_residual(const DisplayedSeries& display) {
 
 }  // namespace
 
-std::optional<MemberChoice> as_member(const StationChoice& choice) {
-  return std::visit(
-      core::Overloaded{[](const NoStation&) -> std::optional<MemberChoice> {
-                         return std::nullopt;
-                       },
-                       [](const auto& station) -> std::optional<MemberChoice> {
-                         return MemberChoice{station};
-                       }},
-      choice);
-}
-
-StationChoice station_choice(const MemberChoice& member) {
-  return std::visit([](const auto& c) { return StationChoice{c}; }, member);
-}
-
-StationRef station_of(const MemberChoice& member) {
-  // The provider is in the id's type, so a new network's choice needs no
-  // line here.
-  const auto listed = []<core::Provider P>(const core::StationId<P>& id) {
-    return StationRef{CatalogRef<P>{.id = id}};
-  };
-  return std::visit(
-      core::Overloaded{
-          [](const ProjectStation& c) { return StationRef{c.ref}; },
-          [&](const CoopsChoice& c) { return listed(c.station()); },
-          [&](const auto& c) { return listed(c.station); }},
-      member);
-}
-
-std::expected<std::size_t, SitsOut> member_series(
-    Measure measure, const DisplayedSeries& display) {
-  const auto first = [&display](SeriesRole role) {
-    return first_of(role, display);
+std::expected<std::shared_ptr<const ShownSeries>, SitsOut> member_series(
+    Measure measure, const std::shared_ptr<const DisplayedSeries>& display) {
+  const auto series_or = [&display](const ShownSeries* found, SitsOut why)
+      -> std::expected<std::shared_ptr<const ShownSeries>, SitsOut> {
+    if (found == nullptr) {
+      return std::unexpected{why};
+    }
+    return std::shared_ptr<const ShownSeries>{display, found};
   };
   switch (measure) {
     case Measure::observed:
-      return series_or(
-          first(SeriesRole::observed)
-              .or_else([&] { return first(SeriesRole::other); })
-              .or_else([&] { return first(SeriesRole::predicted); }),
-          NoObservations{});
+      return series_or(first_of({SeriesRole::observed, SeriesRole::other,
+                                 SeriesRole::predicted},
+                                *display),
+                       NoObservations{});
     case Measure::predicted:
-      return series_or(first(SeriesRole::predicted), NoPredictions{});
+      return series_or(first_of(SeriesRole::predicted, *display),
+                       NoPredictions{});
     case Measure::residual:
       break;
   }
-  return series_or(first(SeriesRole::residual), no_residual(display));
+  return series_or(first_of(SeriesRole::residual, *display),
+                   no_residual(*display));
 }
 
 }  // namespace mov::view

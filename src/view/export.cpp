@@ -4,7 +4,9 @@
 #include "mov/view/export.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <chrono>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -16,12 +18,12 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "mov/core/datum.hpp"
+#include "mov/core/geo.hpp"
 #include "mov/core/meta.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/quantity.hpp"
@@ -31,9 +33,15 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/to_vector.hpp"
+#include "mov/core/type_list.hpp"
 #include "mov/core/units.hpp"
 #include "mov/core/utf8.hpp"
+#include "mov/io/csv_export.hpp"
+#include "mov/io/error.hpp"
+#include "mov/io/imeds.hpp"
 #include "mov/io/series_table.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/io/station_netcdf.hpp"
 #include "mov/view/compare.hpp"
 #include "mov/view/compare_slot.hpp"
 #include "mov/view/series_display.hpp"
@@ -47,20 +55,34 @@ using SharedSeries = std::shared_ptr<const ShownSeries>;
 
 // ---- What goes into the file, whatever its format ----
 
+/// Which samples a data file holds.
+struct Samples {
+  RangeChoice range{RangeChoice::fetched};
+  /// IMEDS writes no Missing and no Dry.
+  bool values_only{false};
+};
+
 /// What a request wants of a chart.
 struct Wanted {
   SeriesChoice series{SeriesChoice::shown};
   /// nullopt for an image, which draws a series without samples too.
-  std::optional<RangeChoice> samples;
+  std::optional<Samples> samples;
 };
 
+Samples samples_of(const DataExport& request) {
+  return {.range = request.range,
+          .values_only = request.format == DataFormat::imeds};
+}
+
 Wanted wanted_by(const DataExport& request) {
-  return {.series = request.series, .samples = request.range};
+  return {.series = request.series, .samples = samples_of(request)};
 }
 
 Wanted wanted_by(const ImageExport& /*request*/) {
   return {.series = SeriesChoice::shown, .samples = std::nullopt};
 }
+
+using Window = std::optional<core::TimeRange>;
 
 /// The first and last time of some samples.
 struct TimeEnds {
@@ -68,13 +90,14 @@ struct TimeEnds {
   core::Time last;
 };
 
-/// The ends of the series' samples in the range; nullopt without one. A
+/// The ends of the series' samples that are wanted; nullopt without one. A
 /// chart without a window shows no samples.
-std::optional<TimeEnds> ends_of(const ShownSeries& shown, RangeChoice range,
-                                const std::optional<core::TimeRange>& window) {
-  const std::span<const core::Time> times = shown.series().times();
+std::optional<TimeEnds> ends_of(const ShownSeries& shown, Samples wanted,
+                                const Window& window) {
+  const std::span<const core::Time> times =
+      wanted.values_only ? shown.plot().times() : shown.series().times();
   core::Window in{.lo = 0, .hi = times.size()};
-  if (range == RangeChoice::window) {
+  if (wanted.range == RangeChoice::window) {
     if (not window) {
       return std::nullopt;
     }
@@ -97,30 +120,39 @@ struct Contributor {
 
 /// The stations that go into the file and the members that do not.
 struct Selection {
+  /// The chart's series, or the set's members; and those the request asks
+  /// for, which are not hidden from it.
+  std::size_t offered{0};
+  std::size_t asked{0};
   std::vector<Contributor> contributors;
   std::vector<SkippedMember> skipped;
 };
 
-/// Whether `series` give the request anything to write or draw.
-bool gives_something(const std::vector<SharedSeries>& series,
-                     const Wanted& wanted,
-                     const std::optional<core::TimeRange>& window) {
-  if (not wanted.samples) {
-    return not series.empty();
+/// The series that give the request something to write or draw (NoSamples).
+std::vector<SharedSeries> with_samples(std::vector<SharedSeries> series,
+                                       const Wanted& wanted,
+                                       const Window& window) {
+  if (wanted.samples) {
+    std::erase_if(series, [&](const SharedSeries& s) {
+      return not ends_of(*s, *wanted.samples, window);
+    });
   }
-  return std::ranges::any_of(series, [&](const SharedSeries& s) {
-    return ends_of(*s, *wanted.samples, window).has_value();
-  });
+  return series;
 }
 
 Selection select(const StationSnapshot& chart, const Wanted& wanted) {
-  std::vector<SharedSeries> series = core::to_vector(
+  std::vector<SharedSeries> asked = core::to_vector(
       chart.series | std::views::filter([&](const ChartedSeries& s) {
         return s.shown or wanted.series == SeriesChoice::all;
       }) |
       std::views::transform(&ChartedSeries::series));
-  Selection selection;
-  if (gives_something(series, wanted, chart.window)) {
+  Selection selection{.offered = chart.series.size(),
+                      .asked = asked.size(),
+                      .contributors = {},
+                      .skipped = {}};
+  std::vector<SharedSeries> series =
+      with_samples(std::move(asked), wanted, chart.window);
+  if (not series.empty()) {
     selection.contributors.push_back(Contributor{.slot = std::nullopt,
                                                  .station = chart.station,
                                                  .series = std::move(series)});
@@ -128,31 +160,32 @@ Selection select(const StationSnapshot& chart, const Wanted& wanted) {
   return selection;
 }
 
-/// Series `i` of `display`, sharing the whole.
-SharedSeries shared_series(const std::shared_ptr<const DisplayedSeries>& all,
-                           std::size_t i) {
-  return SharedSeries{all, &all->series[i]};
-}
-
-/// The member's series that are wanted, or why it has none.
+/// The member's series that go into the file, or why it gives none.
 std::expected<std::vector<SharedSeries>, SkipReason> series_of(
-    const ReadyMember& member, Measure measure, SeriesChoice choice) {
-  if (choice == SeriesChoice::all) {
-    return core::to_vector(
-        std::views::iota(std::size_t{0}, member.display->series.size()) |
-        std::views::transform([&member](std::size_t i) {
-          return shared_series(member.display, i);
-        }));
+    const ReadyMember& member, Measure measure, const Wanted& wanted,
+    const Window& window) {
+  std::vector<SharedSeries> series;
+  if (wanted.series == SeriesChoice::all) {
+    series =
+        core::to_vector(member.display->series |
+                        std::views::transform([&member](const ShownSeries& s) {
+                          return SharedSeries{member.display, &s};
+                        }));
+  } else {
+    auto drawn = member_series(measure, member.display);
+    if (not drawn) {
+      return std::unexpected{SkipReason{drawn.error()}};
+    }
+    series.push_back(*std::move(drawn));
   }
-  const auto index = member_series(measure, *member.display);
-  if (not index) {
-    return std::unexpected{SkipReason{index.error()}};
+  series = with_samples(std::move(series), wanted, window);
+  if (series.empty()) {
+    return std::unexpected{SkipReason{NoSamples{}}};
   }
-  return std::vector<SharedSeries>{shared_series(member.display, *index)};
+  return series;
 }
 
 Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
-  using Series = std::expected<std::vector<SharedSeries>, SkipReason>;
   Selection selection;
   for (std::size_t i = 0; i < chart.members.size(); ++i) {
     const std::optional<CompareSlot> slot = CompareSlot::make(i);
@@ -160,219 +193,327 @@ Selection select(const CompareSnapshot& chart, const Wanted& wanted) {
     if (not slot or not member) {
       continue;
     }
-    const auto* ready = std::get_if<ReadyMember>(&member->state);
-    if (ready != nullptr and not ready->shown and
-        wanted.series == SeriesChoice::shown) {
+    ++selection.offered;
+    if (not member->shown and wanted.series == SeriesChoice::shown) {
       continue;  // hidden by the user, so not worth a word
     }
-    Series series = std::visit(
-        core::Overloaded{[](NotReady why) -> Series {
-                           return std::unexpected{SkipReason{why}};
-                         },
-                         [&](const ReadyMember& m) {
-                           return series_of(m, chart.measure, wanted.series);
-                         }},
-        member->state);
-    if (series and not gives_something(*series, wanted, chart.window)) {
-      series = std::unexpected{SkipReason{NoSamples{}}};
-    }
-    if (series) {
-      selection.contributors.push_back(
-          Contributor{.slot = slot,
-                      .station = member->station,
-                      .series = *std::move(series)});
-    } else {
+    ++selection.asked;
+    const auto skip = [&](const NamedStation& station, const SkipReason& why) {
       selection.skipped.push_back(
-          SkippedMember{.slot = *slot,
-                        .station = member->station.file,
-                        .why = std::move(series).error()});
-    }
+          SkippedMember{.slot = *slot, .station = station, .why = why});
+    };
+    std::visit(core::Overloaded{
+                   [&](const WaitingMember& m) { skip(m.station, m.why); },
+                   [&](const ReadyMember& m) {
+                     auto series =
+                         series_of(m, chart.measure, wanted, chart.window);
+                     if (not series) {
+                       skip(m.station.named(), series.error());
+                       return;
+                     }
+                     selection.contributors.push_back(
+                         Contributor{.slot = slot,
+                                     .station = m.station,
+                                     .series = *std::move(series)});
+                   }},
+               member->state);
   }
   return selection;
 }
 
+/// Why `chosen`, which has no contributor, has none.
+NothingReason nothing_reason(const Selection& chosen, const Wanted& wanted,
+                             const Window& window) {
+  if (chosen.offered == 0) {
+    return NothingReason::nothing_there;
+  }
+  if (chosen.asked == 0) {
+    return NothingReason::all_hidden;
+  }
+  if (not std::ranges::all_of(chosen.skipped, [](const SkippedMember& m) {
+        return std::holds_alternative<NoSamples>(m.why);
+      })) {
+    return NothingReason::members_left_out;
+  }
+  if (wanted.samples and wanted.samples->range == RangeChoice::window and
+      not window) {
+    return NothingReason::no_window;
+  }
+  return NothingReason::no_samples;
+}
+
 // ---- Whether the format can hold it ----
 
-/// One series that goes into the file, by what the formats look at.
-struct Column {
-  const Contributor* of;
-  const core::SeriesMeta* meta;
+using Problem = std::optional<ExportProblem>;
 
-  [[nodiscard]] const core::StationKey& station() const {
-    return of->station.file.id;
-  }
-  [[nodiscard]] std::string_view token() const {
-    return core::token(meta->quantity());
-  }
-};
+const core::StationKey& id_of(const Contributor& c) {
+  return c.station.named().id;
+}
 
 /// Station by station, series by series: io::assemble's order.
-std::vector<Column> columns_of(std::span<const Contributor> contributors) {
-  std::vector<Column> columns;
+std::vector<io::TableColumn> columns_of(
+    std::span<const Contributor> contributors) {
+  std::vector<io::TableColumn> columns;
   for (const Contributor& c : contributors) {
     for (const SharedSeries& s : c.series) {
-      columns.push_back(Column{.of = &c, .meta = &s->series().meta()});
+      columns.push_back(
+          io::TableColumn{.station = &id_of(c), .meta = &s->series().meta()});
     }
   }
   return columns;
 }
 
-using Problem = std::optional<ExportProblem>;
+/// The first column that io's `rule` does not let join those before it.
+template <class Rule>
+Problem first_refused(std::span<const io::TableColumn> columns, Rule rule) {
+  for (std::size_t n = 0; n < columns.size(); ++n) {
+    if (auto found = rule(columns.first(n), columns[n])) {
+      return ExportProblem{*std::move(found)};
+    }
+  }
+  return std::nullopt;
+}
 
-/// What the rows of a CSV say of their series, as they read.
-auto cells(const Column& c) {
-  const std::optional<core::Unit>& unit = c.meta->unit();
-  return std::tuple{c.token(), unit ? core::symbol(*unit) : std::string_view{},
-                    c.meta->datum()};
+/// Whether a CSV would have rows of `a` and `b` that read alike.
+bool share_csv_rows(const Contributor& a, const Contributor& b) {
+  const auto key = [](const Contributor& c, const SharedSeries& s) {
+    return io::csv_row_key(id_of(c), s->series().meta());
+  };
+  return std::ranges::any_of(a.series, [&](const SharedSeries& x) {
+    return std::ranges::any_of(b.series, [&](const SharedSeries& y) {
+      return key(a, x) == key(b, y);
+    });
+  });
 }
 
 /// Two members of one id whose rows would not be told apart: in CSV, those
-/// of one quantity, unit and datum (io::format_csv's precondition); in a
-/// format of one table, any.
-Problem duplicate_station(DataFormat format, std::span<const Column> columns) {
-  for (auto b = columns.begin(); b != columns.end(); ++b) {
+/// with one row key (io::format_csv's precondition); in a format of one
+/// table, any.
+Problem duplicate_station(DataFormat format,
+                          std::span<const Contributor> contributors) {
+  for (auto b = contributors.begin(); b != contributors.end(); ++b) {
     const auto a =
-        std::ranges::find_if(columns.begin(), b, [&](const Column& c) {
-          return c.of != b->of and c.station() == b->station() and
-                 (format != DataFormat::csv or cells(c) == cells(*b));
+        std::ranges::find_if(contributors.begin(), b, [&](const auto& c) {
+          return id_of(c) == id_of(*b) and
+                 (format != DataFormat::csv or share_csv_rows(c, *b));
         });
-    if (a != b and a->of->slot and b->of->slot) {
-      return DuplicateStation{.station = b->station(),
-                              .first = *a->of->slot,
-                              .second = *b->of->slot};
+    if (a == b) {
+      continue;
+    }
+    // Both have one: a contributor without is the Details chart's only one.
+    const std::optional<CompareSlot> first = a->slot;
+    const std::optional<CompareSlot> second = b->slot;
+    if (first and second) {
+      return DuplicateStation{
+          .station = id_of(*b), .first = *first, .second = *second};
     }
   }
   return std::nullopt;
 }
 
-/// The first column whose station has an earlier one of the same token.
-Problem duplicate_quantity(std::span<const Column> columns) {
-  for (auto b = columns.begin(); b != columns.end(); ++b) {
-    if (std::ranges::any_of(columns.begin(), b, [&](const Column& a) {
-          return a.of == b->of and a.token() == b->token();
-        })) {
-      return io::DuplicateQuantity{.station = b->station(),
-                                   .quantity = b->meta->quantity()};
+Problem no_position(DataFormat format,
+                    std::span<const Contributor> contributors) {
+  const auto lost = std::ranges::find_if(
+      contributors,
+      [](const Contributor& c) { return not c.station.place().has_value(); });
+  if (format == DataFormat::csv or lost == contributors.end()) {
+    return std::nullopt;
+  }
+  return NoPosition{.station = id_of(*lost)};
+}
+
+Problem duplicate_quantity(std::span<const Contributor> contributors) {
+  for (const Contributor& c : contributors) {
+    if (Problem found =
+            first_refused(columns_of({&c, 1}), io::duplicate_quantity)) {
+      return found;
     }
   }
   return std::nullopt;
 }
 
-std::optional<io::QuantityConflict> quantity_conflict(const Column& first,
-                                                      const Column& later) {
-  if (first.meta->quantity() == later.meta->quantity()) {
+Problem imeds_series_per_station(std::span<const Contributor> contributors) {
+  const auto several = std::ranges::find_if(
+      contributors, [](const Contributor& c) { return c.series.size() > 1; });
+  if (several == contributors.end()) {
     return std::nullopt;
   }
-  return io::QuantityConflict{.station = later.station(),
-                              .token = std::string{later.token()},
-                              .first_station = first.station()};
+  return ImedsOneSeriesPerStation{.station = id_of(*several)};
 }
 
-std::optional<io::DatumConflict> datum_conflict(const Column& first,
-                                                const Column& later) {
-  if (first.meta->datum() == later.meta->datum()) {
-    return std::nullopt;
-  }
-  return io::DatumConflict{.station = later.station(),
-                           .quantity = later.meta->quantity(),
-                           .found = later.meta->datum(),
-                           .first_station = first.station(),
-                           .expected = first.meta->datum()};
-}
-
-/// io::to_unit_of's rule: no unit converts to no unit alone.
-std::optional<io::UnitConflict> unit_conflict(const Column& first,
-                                              const Column& later) {
-  const std::optional<core::Unit>& to = first.meta->unit();
-  const std::optional<core::Unit>& from = later.meta->unit();
-  if (from == to or (from and to and core::conversion(*from, *to))) {
-    return std::nullopt;
-  }
-  return io::UnitConflict{.station = later.station(),
-                          .quantity = later.meta->quantity(),
-                          .found = from,
-                          .first_station = first.station(),
-                          .expected = to};
-}
-
-/// Each column against the first of its token, as a table's variable is made
-/// (io::assemble): the first conflict `conflict` finds, as a `Refusal`.
-template <class Refusal, class Conflict>
-Problem first_conflict(std::span<const Column> columns, Conflict conflict) {
-  for (const Column& later : columns) {
-    const auto first =
-        std::ranges::find(columns, later.token(), &Column::token);
-    if (auto found = conflict(*first, later)) {
-      return Refusal{*std::move(found)};
-    }
-  }
-  return std::nullopt;
-}
-
-Problem imeds_series_per_station(std::span<const Column> columns) {
-  const auto second = std::ranges::adjacent_find(columns, {}, &Column::of);
-  if (second == columns.end()) {
-    return std::nullopt;
-  }
-  return ImedsOneSeriesPerStation{.station = second->station()};
-}
-
-Problem imeds_quantities(std::span<const Column> columns) {
-  const auto other = std::ranges::find_if(columns, [&](const Column& c) {
-    return c.meta->quantity() != columns.front().meta->quantity();
-  });
+/// By token: two quantities of one token are io::QuantityConflict's.
+Problem imeds_quantities(std::span<const io::TableColumn> columns) {
+  const io::TableColumn& first = columns.front();
+  const auto token = [](const io::TableColumn& c) {
+    return core::token(c.meta->quantity());
+  };
+  const auto other = std::ranges::find_if(
+      columns,
+      [&](const io::TableColumn& c) { return token(c) != token(first); });
   if (other == columns.end()) {
     return std::nullopt;
   }
-  return ImedsOneQuantity{.first = columns.front().meta->quantity(),
-                          .other = other->meta->quantity()};
+  return ImedsOneQuantity{.station = *other->station,
+                          .found = other->meta->quantity(),
+                          .first_station = *first.station,
+                          .expected = first.meta->quantity()};
 }
 
-/// The first problem, in ExportProblem's order.
-Problem problem_of(DataFormat format, std::span<const Column> columns) {
-  if (Problem any = duplicate_station(format, columns).or_else([&] {
-        return duplicate_quantity(columns);
-      });
-      any) {
-    return any;
+/// The rules of a table of all the columns, one after the other.
+Problem table_conflict(std::span<const io::TableColumn> columns) {
+  return first_refused(columns, io::quantity_conflict)
+      .or_else([&] { return first_refused(columns, io::datum_conflict); })
+      .or_else([&] { return first_refused(columns, io::unit_conflict); });
+}
+
+/// `names` as an IMEDS file has them, in the file's order.
+std::vector<std::string> written_in_imeds(
+    std::span<const core::StationText> names) {
+  std::vector<std::string> written;
+  written.reserve(names.size());
+  for (const core::StationText& name : names) {
+    written.push_back(io::imeds_name(name.view(), written.size()));
   }
+  return written;
+}
+
+/// The stations' names for an IMEDS file: with the id where two of them
+/// would read alike.
+std::vector<core::StationText> imeds_names(
+    std::span<const Contributor> contributors) {
+  std::vector<core::StationText> names = core::to_vector(
+      contributors | std::views::transform([](const Contributor& c) {
+        return c.station.named().name;
+      }));
+  const std::vector<std::string> written = written_in_imeds(names);
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    if (std::ranges::count(written, written[i]) > 1) {
+      const std::string_view id = id_of(contributors[i]).view();
+      // Two texts of a station file make another.
+      names[i] =
+          core::StationText::make(
+              names[i].empty() ? std::string{id}
+                               : std::format("{}_{}", names[i].view(), id))
+              .value();
+    }
+  }
+  return names;
+}
+
+Problem imeds_one_name(std::span<const Contributor> contributors) {
+  const std::vector<std::string> written =
+      written_in_imeds(imeds_names(contributors));
+  for (std::size_t b = 0; b < written.size(); ++b) {
+    const auto a = static_cast<std::size_t>(
+        std::ranges::find(written, written[b]) - written.begin());
+    if (a != b) {
+      return ImedsOneName{.name = written[b],
+                          .first = id_of(contributors[a]),
+                          .second = id_of(contributors[b])};
+    }
+  }
+  return std::nullopt;
+}
+
+/// A time that the format cannot hold. The times of a series increase, so
+/// its ends stand for all of them.
+Problem time_refused(DataFormat format,
+                     std::span<const Contributor> contributors, Samples wanted,
+                     const Window& window) {
+  const auto outside = [](const std::optional<TimeEnds>& ends, auto holds) {
+    return ends and not(holds(ends->first) and holds(ends->last));
+  };
+  for (const Contributor& c : contributors) {
+    for (const SharedSeries& s : c.series) {
+      const Samples every{.range = wanted.range, .values_only = false};
+      if (outside(ends_of(*s, every, window), core::in_file_range) or
+          (format == DataFormat::imeds and
+           outside(ends_of(*s, wanted, window), io::imeds_holds))) {
+        return io::FormatError{.code = io::FormatErrc::time_out_of_range,
+                               .subject = std::string{id_of(c).view()}};
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+/// What the format's writer says of the columns' metadata.
+Problem schema_refused(DataFormat format,
+                       std::span<const io::TableColumn> columns) {
+  const auto refused =
+      [](const std::expected<void, io::FormatError>& checked) -> Problem {
+    return checked ? std::nullopt : Problem{checked.error()};
+  };
   switch (format) {
     case DataFormat::csv:
       return std::nullopt;
     case DataFormat::imeds:
-      return imeds_series_per_station(columns)
-          .or_else([&] { return imeds_quantities(columns); })
-          .or_else([&] {
-            return first_conflict<ImedsMixedDatums>(columns, datum_conflict);
-          })
-          .or_else([&] {
-            return first_conflict<ImedsUnitConflict>(columns, unit_conflict);
-          });
+      return refused(io::check_imeds_schema(*columns.front().meta));
     case DataFormat::station_netcdf:
       break;
   }
-  return first_conflict<NetcdfQuantityConflict>(columns, quantity_conflict)
+  return refused(io::check_station_netcdf_schema(io::table_schema(columns)));
+}
+
+/// The first problem, in ExportProblem's order. Precondition: a contributor.
+Problem problem_of(DataFormat format, std::span<const Contributor> contributors,
+                   Samples wanted, const Window& window) {
+  const std::vector<io::TableColumn> columns = columns_of(contributors);
+  const bool imeds = format == DataFormat::imeds;
+  return duplicate_station(format, contributors)
+      .or_else([&] { return no_position(format, contributors); })
+      .or_else([&] { return duplicate_quantity(contributors); })
       .or_else([&] {
-        return first_conflict<NetcdfMixedDatums>(columns, datum_conflict);
+        return imeds ? imeds_series_per_station(contributors) : std::nullopt;
       })
+      .or_else([&] { return imeds ? imeds_quantities(columns) : std::nullopt; })
       .or_else([&] {
-        return first_conflict<NetcdfUnitConflict>(columns, unit_conflict);
-      });
+        return format == DataFormat::csv ? std::nullopt
+                                         : table_conflict(columns);
+      })
+      .or_else(
+          [&] { return imeds ? imeds_one_name(contributors) : std::nullopt; })
+      .or_else([&] { return schema_refused(format, columns); })
+      .or_else(
+          [&] { return time_refused(format, contributors, wanted, window); });
 }
 
 // ---- The tables ----
 
-PlannedTable one_table(std::span<const Contributor> contributors) {
-  return core::to_vector(
-      contributors | std::views::transform([](const Contributor& c) {
-        return PlannedStation{.station = c.station.file, .series = c.series};
-      }));
+PlannedStation planned_station(const ExportStation& station,
+                               std::vector<SharedSeries> series) {
+  return {.station = station.named(),
+          .place = station.place(),
+          .source = station.source(),
+          .series = std::move(series)};
 }
 
-/// What a CSV table's rows have in common. Datum tokens, not a chart's
-/// AxisDatum: each row names its own station, so STND is true of two.
+PlannedTable one_table(std::span<const Contributor> contributors) {
+  return core::to_vector(contributors |
+                         std::views::transform([](const Contributor& c) {
+                           return planned_station(c.station, c.series);
+                         }));
+}
+
+PlannedTable imeds_table(std::span<const Contributor> contributors) {
+  PlannedTable table = one_table(contributors);
+  std::vector<core::StationText> names = imeds_names(contributors);
+  for (std::size_t i = 0; i < table.size(); ++i) {
+    table[i].station.name = std::move(names[i]);
+  }
+  return table;
+}
+
+/// What the rows of one CSV table have in common, so that io::assemble can
+/// make it: the values, where io::CsvRowKey has them as text. Two generic
+/// quantities of one token have two tables, though their rows read alike.
+/// Datum tokens, not a chart's AxisDatum: each row names its own station, so
+/// STND is true of two.
 struct ExportColumnKey {
   core::QuantityId quantity;
+  /// A generic quantity's: it is what its label says (io::QuantityConflict).
+  /// Empty for a registry quantity, whose series can have several.
+  std::string label;
   std::optional<core::Unit> unit;
   std::optional<core::VerticalDatum> datum;
   friend bool operator==(const ExportColumnKey&,
@@ -380,12 +521,17 @@ struct ExportColumnKey {
 };
 
 ExportColumnKey key_of(const core::SeriesMeta& meta) {
-  return {
-      .quantity = meta.quantity(), .unit = meta.unit(), .datum = meta.datum()};
+  const bool generic =
+      std::holds_alternative<core::GenericQuantity>(meta.quantity());
+  return {.quantity = meta.quantity(),
+          .label = std::string{generic ? meta.label() : std::string_view{}},
+          .unit = meta.unit(),
+          .datum = meta.datum()};
 }
 
 /// One table per key, in the order the keys are first met. A station is in a
-/// table once: duplicate_quantity has ruled out a second series of its key.
+/// table once: duplicate_quantity has ruled out a second series of its key at
+/// a member, and duplicate_station a second member.
 std::vector<PlannedTable> table_per_key(
     std::span<const Contributor> contributors) {
   std::vector<ExportColumnKey> keys;
@@ -399,20 +545,30 @@ std::vector<PlannedTable> table_per_key(
         keys.push_back(std::move(key));
         tables.emplace_back();
       }
-      tables[k].push_back(
-          PlannedStation{.station = c.station.file, .series = {s}});
+      tables[k].push_back(planned_station(c.station, {s}));
     }
   }
   return tables;
 }
 
-std::vector<PlannedTable> tables_of(DataFormat format,
-                                    std::span<const Contributor> contributors) {
-  const bool compare = contributors.front().slot.has_value();
-  if (compare and format == DataFormat::csv) {
-    return table_per_key(contributors);
+/// The set's stations are in slots; the Details station is not.
+bool is_compare(std::span<const Contributor> contributors) {
+  return contributors.front().slot.has_value();
+}
+
+DataPlan::Tables tables_of(DataFormat format,
+                           std::span<const Contributor> contributors) {
+  switch (format) {
+    case DataFormat::csv:
+      return CsvPlan{is_compare(contributors)
+                         ? table_per_key(contributors)
+                         : std::vector<PlannedTable>{one_table(contributors)}};
+    case DataFormat::imeds:
+      return ImedsPlan{imeds_table(contributors)};
+    case DataFormat::station_netcdf:
+      break;
   }
-  return {one_table(contributors)};
+  return StationNetcdfPlan{one_table(contributors)};
 }
 
 // ---- File names ----
@@ -428,15 +584,20 @@ struct NamePart {
 /// save dialog takes a URL), or that a reader cannot see.
 constexpr bool unsafe_in_name(char32_t c) noexcept {
   constexpr std::u32string_view refused = U"\"*/:<>?\\|#%";
+  // No-break space, soft hyphen, Arabic letter mark, Mongolian vowel
+  // separator, Hangul filler, byte order mark.
+  constexpr std::u32string_view unseen =
+      U"\u00A0\u00AD\u061C\u180E\u3164\uFEFF";
   const auto within = [c](char32_t lo, char32_t hi) {
     return c >= lo and c <= hi;
   };
-  return within(0x00, 0x1F) or within(0x7F, 0x9F) or  // controls
-         refused.contains(c) or                       //
-         c == 0x061C or within(0x200B, 0x200F) or     // zero width, marks
-         within(0x2028, 0x202E) or                    // separators, overrides
-         within(0x2060, 0x206F) or                    // invisible, isolates
-         c == 0xFEFF or within(0xFFF9, 0xFFFF);       // specials
+  return within(0x00, 0x1F) or within(0x7F, 0x9F) or   // controls
+         refused.contains(c) or unseen.contains(c) or  //
+         within(0x200B, 0x200F) or                     // zero width, marks
+         within(0x2028, 0x202E) or                     // breaks, overrides
+         within(0x2060, 0x206F) or                     // invisible, isolates
+         within(0xFFF9, 0xFFFF) or                     // specials
+         within(0xE0000, 0xE007F);                     // tags
 }
 
 NamePart name_part(std::string_view raw) {
@@ -463,19 +624,34 @@ NamePart name_part(std::string_view raw) {
   return {.text = std::move(text), .changed = changed};
 }
 
+/// An id of P that name_part changes would need something to tell it from
+/// another, as a project station has its number. These have none: their
+/// grammars (core::provider) are letters, digits and '-', and none is near 64
+/// bytes.
+template <core::Provider P>
+std::string catalog_stem(const core::StationId<P>& id) {
+  static_assert(
+      core::listed_in<
+          P, core::TypeList<core::provider::Coops, core::provider::Usgs,
+                            core::provider::Ndbc>>,
+      "can name_part change an id of this network?");
+  return std::format("{}-{}", core::to_token(P::source),
+                     name_part(id.value()).text);
+}
+
 std::string project_stem(const ProjectStationRef& ref,
-                         const core::FileStation& file) {
-  const NamePart name = name_part(file.name.view());
-  const NamePart id = name_part(file.id.view());
+                         const NamedStation& station) {
+  const NamePart name = name_part(station.name.view());
+  const NamePart id = name_part(station.id.view());
   std::string stem = "project";
   if (not name.text.empty()) {
     stem += '-' + name.text;
   }
-  if (file.id.view() != file.name.view() and not id.text.empty()) {
+  if (station.id.view() != station.name.view() and not id.text.empty()) {
     stem += '-' + id.text;
   }
   if (name.changed or id.changed) {
-    stem += std::format("-{}", std::uint64_t{ref.station} + 1);
+    stem += std::format("-n{}", std::uint64_t{ref.station} + 1);
   }
   return stem;
 }
@@ -513,7 +689,7 @@ std::string proposed_name(std::span<const Contributor> contributors,
                           const std::optional<TimeEnds>& ends,
                           std::string_view extension) {
   std::string name =
-      contributors.front().slot
+      is_compare(contributors)
           ? std::format("compare-{}-station{}", contributors.size(),
                         contributors.size() == 1 ? "" : "s")
           : file_stem(contributors.front().station);
@@ -528,12 +704,11 @@ std::string proposed_name(std::span<const Contributor> contributors,
 
 /// The first and last sample that will be written.
 std::optional<TimeEnds> ends_of(std::span<const Contributor> contributors,
-                                RangeChoice range,
-                                const std::optional<core::TimeRange>& window) {
+                                Samples wanted, const Window& window) {
   std::optional<TimeEnds> all;
   for (const Contributor& c : contributors) {
     for (const SharedSeries& s : c.series) {
-      if (const auto ends = ends_of(*s, range, window)) {
+      if (const auto ends = ends_of(*s, wanted, window)) {
         all = TimeEnds{
             .first = std::ranges::min(all.value_or(*ends).first, ends->first),
             .last = std::ranges::max(all.value_or(*ends).last, ends->last)};
@@ -549,21 +724,19 @@ namespace detail {
 
 /// The one maker of plans; it is called only once nothing is refused.
 struct ExportPlanner {
-  using Window = std::optional<core::TimeRange>;
-
   static std::expected<ExportPlan, ExportProblem> plan(
       const DataExport& request, Selection chosen, const Window& window) {
     const std::span<const Contributor> contributors = chosen.contributors;
+    const Samples wanted = samples_of(request);
     if (Problem problem =
-            problem_of(request.format, columns_of(contributors))) {
+            problem_of(request.format, contributors, wanted, window)) {
       return std::unexpected{*std::move(problem)};
     }
     return ExportPlan{
-        DataPlan{request.format, tables_of(request.format, contributors),
+        DataPlan{tables_of(request.format, contributors),
                  request.range == RangeChoice::window ? window : std::nullopt},
         std::move(chosen.skipped),
-        proposed_name(contributors,
-                      ends_of(contributors, request.range, window),
+        proposed_name(contributors, ends_of(contributors, wanted, window),
                       extension(request.format))};
   }
 
@@ -586,10 +759,13 @@ std::expected<ExportPlan, ExportProblem> plan_export(
   return std::visit(
       [](const auto& asked,
          const auto& chart) -> std::expected<ExportPlan, ExportProblem> {
-        Selection chosen = select(chart, wanted_by(asked));
+        const Wanted wanted = wanted_by(asked);
+        Selection chosen = select(chart, wanted);
         if (chosen.contributors.empty()) {
-          return std::unexpected{
-              NothingToExport{.skipped = std::move(chosen.skipped)}};
+          const NothingReason why =
+              nothing_reason(chosen, wanted, chart.window);
+          return std::unexpected{NothingToExport{
+              .why = why, .skipped = std::move(chosen.skipped)}};
         }
         return detail::ExportPlanner::plan(asked, std::move(chosen),
                                            chart.window);
@@ -599,56 +775,65 @@ std::expected<ExportPlan, ExportProblem> plan_export(
 
 namespace {
 
-std::expected<core::StationTable, io::AssembleError> assembled(
-    const PlannedTable& planned, const std::optional<core::TimeRange>& only) {
+core::FileStation file_station(const PlannedStation& planned) {
+  // Only CSV, which writes no position, plans a station without one.
+  static constexpr core::Location unwritten =
+      core::Location::make({.lat = 0.0, .lon = 0.0}).value();
+  const StationPlace place = planned.place.value_or(
+      StationPlace{.location = unwritten, .native = std::nullopt});
+  return {.id = planned.station.id,
+          .name = planned.station.name,
+          .location = place.location,
+          .native = place.native,
+          .source = planned.source};
+}
+
+core::StationTable assembled(const PlannedTable& planned, const Window& only) {
+  assert(not planned.empty());  // a moved-from plan
   auto stations = core::to_vector(
       planned | std::views::transform([&only](const PlannedStation& p) {
         return io::StationColumns{
-            .station = p.station,
+            .station = file_station(p),
             .columns = core::to_vector(
                 p.series |
                 std::views::transform([&only](const SharedSeries& s) {
                   return only ? core::slice(s->series(), *only) : s->series();
                 }))};
       }));
-  return io::assemble(std::move(stations))
-      .transform([](io::InstantSeries made) { return std::move(made.table); });
+  // problem_of has asked every rule of assemble.
+  return io::assemble(std::move(stations)).value().table;
 }
 
 }  // namespace
 
-std::expected<PreparedExport, io::AssembleError> prepare_export(
-    const DataPlan& plan) {
-  std::vector<core::StationTable> tables;
-  tables.reserve(plan.tables().size());
-  for (const PlannedTable& planned : plan.tables()) {
-    auto table = assembled(planned, plan.only());
-    if (not table) {
-      return std::unexpected{std::move(table).error()};
-    }
-    tables.push_back(*std::move(table));
-  }
-  switch (plan.format()) {
-    case DataFormat::csv:
-      return CsvTables{std::move(tables)};
-    case DataFormat::imeds:
-      return ImedsTable{std::move(tables.front())};
-    case DataFormat::station_netcdf:
-      break;
-  }
-  return StationNetcdfTable{std::move(tables.front())};
+PreparedExport prepare_export(const DataPlan& plan) {
+  const auto prepared = [&plan](const PlannedTable& planned) {
+    return assembled(planned, plan.only());
+  };
+  return std::visit(
+      core::Overloaded{[&](const CsvPlan& csv) -> PreparedExport {
+                         assert(not csv.tables.empty());  // a moved-from plan
+                         return CsvTables{core::to_vector(
+                             csv.tables | std::views::transform(prepared))};
+                       },
+                       [&](const ImedsPlan& imeds) -> PreparedExport {
+                         return ImedsTable{prepared(imeds.table)};
+                       },
+                       [&](const StationNetcdfPlan& netcdf) -> PreparedExport {
+                         return StationNetcdfTable{prepared(netcdf.table)};
+                       }},
+      plan.tables());
 }
 
 std::string file_stem(const ExportStation& station) {
   return std::visit(
       core::Overloaded{[]<core::Provider P>(const CatalogRef<P>& ref) {
-                         return std::format("{}-{}", core::to_token(P::source),
-                                            name_part(ref.id.value()).text);
+                         return catalog_stem(ref.id);
                        },
                        [&station](const ProjectStationRef& ref) {
-                         return project_stem(ref, station.file);
+                         return project_stem(ref, station.named());
                        }},
-      station.ref);
+      station.ref());
 }
 
 }  // namespace mov::view

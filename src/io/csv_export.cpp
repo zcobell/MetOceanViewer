@@ -20,7 +20,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -188,20 +187,14 @@ bool emit_table(Sink<Flush>& sink, const core::StationTable& table) {
 }
 
 #ifndef NDEBUG
-// format_csv's precondition over several tables: no two (station id,
-// quantity token, unit, datum) row keys are equal, as the cells read back.
-// Within one table they cannot be (ids and tokens are unique there).
+// format_csv's precondition. Within one table it holds: ids and tokens are
+// unique there.
 bool row_keys_distinct(std::span<const core::StationTable> tables) {
-  using Key = std::tuple<std::string_view, std::string_view, std::string_view,
-                         std::optional<core::VerticalDatum>>;
-  std::vector<Key> keys;
+  std::vector<CsvRowKey> keys;
   for (const core::StationTable& table : tables) {
     for (const core::StationIndex i : table.stations()) {
       for (const core::SeriesMeta& meta : table.schema()) {
-        const std::optional<core::Unit>& unit = meta.unit();
-        keys.emplace_back(
-            table.station(i).id.view(), core::token(meta.quantity()),
-            unit ? core::symbol(*unit) : std::string_view{}, meta.datum());
+        keys.push_back(csv_row_key(table.station(i).id, meta));
       }
     }
   }
@@ -279,6 +272,15 @@ std::expected<void, Error> write_with(const std::filesystem::path& path,
 }
 
 }  // namespace
+
+CsvRowKey csv_row_key(const core::StationKey& station,
+                      const core::SeriesMeta& meta) {
+  const std::optional<core::Unit>& unit = meta.unit();
+  return {.station = std::string{station.view()},
+          .quantity = std::string{core::token(meta.quantity())},
+          .unit = std::string{unit ? core::symbol(*unit) : std::string_view{}},
+          .datum = meta.datum()};
+}
 
 std::string format_csv(std::span<const core::StationTable> tables) {
   return format_with([tables](std::size_t chunk, auto flush) {

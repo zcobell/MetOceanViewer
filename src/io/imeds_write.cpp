@@ -100,8 +100,8 @@ void append_row(std::string& out, core::Time whole, double value) {
 void append_station(std::string& out, const core::FileStation& station,
                     std::size_t index) {
   std::format_to(std::back_inserter(out), "{}    {:.6f}    {:.6f}\n",
-                 detail::imeds_name(station.name.view(), index),
-                 station.location.lat(), station.location.lon());
+                 imeds_name(station.name.view(), index), station.location.lat(),
+                 station.location.lon());
 }
 
 // ---- the checks that can fail, before anything is written
@@ -132,19 +132,9 @@ std::expected<void, FormatError> check_range(const core::StationTable& table,
   const auto last_index =
       static_cast<std::size_t>(last.base() - samples.begin()) - 1;
   for (const std::size_t j : {first_index, last_index}) {
-    if (not detail::in_imeds_range(times[j])) {
+    if (not imeds_holds(times[j])) {
       return std::unexpected{time_error(table.station(i), i.value(), j)};
     }
-  }
-  return {};
-}
-
-// A unit named "unknown" would read back as no unit.
-std::expected<void, FormatError> check_unit(const core::SeriesMeta& meta) {
-  const std::optional<core::Unit>& unit = meta.unit();
-  if (unit and core::ascii::equal_ignore_case(core::symbol(*unit), "unknown")) {
-    return std::unexpected{FormatError{.code = FormatErrc::noncanonical_unit,
-                                       .subject = "unknown"}};
   }
   return {};
 }
@@ -157,7 +147,7 @@ std::expected<Counts, FormatError> scan_imeds(const core::StationTable& table) {
         FormatError{.code = FormatErrc::wrong_column_count,
                     .subject = std::to_string(table.schema().size())}};
   }
-  if (auto unit = check_unit(table.schema().front()); not unit) {
+  if (auto unit = check_imeds_schema(table.schema().front()); not unit) {
     return std::unexpected{unit.error()};
   }
   Counts counts;
@@ -167,9 +157,8 @@ std::expected<Counts, FormatError> scan_imeds(const core::StationTable& table) {
     }
     const core::FileStation& station = table.station(i);
     counts.ids_not_written +=
-        station.id.view() != detail::imeds_name(station.name.view(), i.value())
-            ? 1U
-            : 0U;
+        station.id.view() != imeds_name(station.name.view(), i.value()) ? 1U
+                                                                        : 0U;
     visit_rows(table, i, counts, [&counts](core::Time, double value) {
       counts.reads_as_missing += detail::reads_as_missing(value) ? 1U : 0U;
       return true;
@@ -232,12 +221,24 @@ std::vector<Warning> warnings_of(const Counts& counts) {
 
 }  // namespace
 
-namespace detail {
-
 std::string imeds_name(std::string_view name, std::size_t index) {
   const std::string cleaned = underscored(name);
   return cleaned.empty() ? std::format("station_{}", index) : cleaned;
 }
+
+std::expected<void, FormatError> check_imeds_schema(
+    const core::SeriesMeta& column) {
+  const std::optional<core::Unit>& unit = column.unit();
+  if (unit and core::ascii::equal_ignore_case(core::symbol(*unit), "unknown")) {
+    return std::unexpected{FormatError{.code = FormatErrc::noncanonical_unit,
+                                       .subject = "unknown"}};
+  }
+  return {};
+}
+
+bool imeds_holds(core::Time t) noexcept { return detail::in_imeds_range(t); }
+
+namespace detail {
 
 bool reads_as_missing(double value) {
   if (std::bit_cast<std::uint64_t>(value) ==
