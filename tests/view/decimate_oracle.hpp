@@ -117,8 +117,9 @@ namespace mov::test::view {
       ++hi;
     }
     const core::Window w = core::index_window(
-        s.times(), *core::TimeRange::make(
-                       times[lo], times[hi - 1] + std::chrono::milliseconds{1}));
+        s.times(),
+        *core::TimeRange::make(times[lo],
+                               times[hi - 1] + std::chrono::milliseconds{1}));
     const std::optional<core::ValueSummary> bucket =
         core::summarize(s.times().subspan(w.lo, w.hi - w.lo),
                         s.samples().subspan(w.lo, w.hi - w.lo))
@@ -126,7 +127,8 @@ namespace mov::test::view {
     std::array<core::Extreme, 4> extremes{bucket->first(), bucket->min(),
                                           bucket->max(), bucket->last()};
     std::ranges::sort(extremes, {}, &core::Extreme::time);
-    const auto repeated = std::ranges::unique(extremes, {}, &core::Extreme::time);
+    const auto repeated =
+        std::ranges::unique(extremes, {}, &core::Extreme::time);
     for (const core::Extreme& e :
          std::ranges::subrange(extremes.begin(), repeated.begin())) {
       polyline.push_back({.t = e.time, .v = e.value});

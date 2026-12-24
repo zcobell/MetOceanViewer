@@ -176,10 +176,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   const core::TimeRange window = window_of(header, s);
   const std::size_t most_columns = (header[0] & 8U) != 0 ? 65'536 : 2'048;
   const view::ColumnGrid grid = view::ColumnGrid::make(
-      window,
-      view::Columns::clamped(
-          1 + (static_cast<std::size_t>(number(header.subspan(1, 2))) %
-               most_columns)));
+      window, view::Columns::clamped(
+                  1 + (static_cast<std::size_t>(number(header.subspan(1, 2))) %
+                       most_columns)));
 
   const view::PlotSeries plot = view::PlotSeries::make(s);
   const view::Decimated drawn = view::decimate(plot, grid);

@@ -188,7 +188,8 @@ std::vector<Column4> by_scan(const Shown& s, const view::ColumnGrid& grid) {
 std::size_t checksum(const view::Decimated& d) {
   std::size_t sum = d.points.size() + d.markers.size();
   if (not d.points.empty()) {
-    sum += static_cast<std::size_t>(d.points.back().t.time_since_epoch().count());
+    sum +=
+        static_cast<std::size_t>(d.points.back().t.time_since_epoch().count());
   }
   return std::accumulate(d.ends.begin(), d.ends.end(), sum);
 }
@@ -223,10 +224,10 @@ struct Scenario {
 
 /// Times every scenario once a round, in an order drawn anew each round (one
 /// that follows another over the same series finds it warmer), and prints
-/// each one's median and p95. Warm: the frame runs once untimed first, as the last frame has
-/// in the application; without that, the scenarios' series (10 MB each)
-/// evict each other's. Cold: 64 MB, more than the host's last-level cache,
-/// are streamed before each timed frame.
+/// each one's median and p95. Warm: the frame runs once untimed first, as the
+/// last frame has in the application; without that, the scenarios' series (10
+/// MB each) evict each other's. Cold: 64 MB, more than the host's last-level
+/// cache, are streamed before each timed frame.
 void time_interleaved(const std::string& title, std::vector<Scenario> scenarios,
                       bool cold) {
   constexpr std::int64_t rounds = 505;
@@ -403,11 +404,10 @@ TEST_CASE("view::decimate over 6 series at D69's workload",
                                 auto kernel) {
       return [&shown, grid_at, kernel](std::int64_t round) {
         const view::ColumnGrid grid = grid_at(round);
-        return std::accumulate(
-            shown.begin(), shown.end(), std::size_t{0},
-            [&](std::size_t sum, const view::PlotSeries& s) {
-              return sum + kernel(s, grid);
-            });
+        return std::accumulate(shown.begin(), shown.end(), std::size_t{0},
+                               [&](std::size_t sum, const view::PlotSeries& s) {
+                                 return sum + kernel(s, grid);
+                               });
       };
     };
     const auto drawn = [](const view::PlotSeries& s,
@@ -421,7 +421,8 @@ TEST_CASE("view::decimate over 6 series at D69's workload",
                      .frame = each(shown, edges_alone)});
       out.push_back({.name = shape + ", edges and queries alone",
                      .frame = each(shown, kernel_alone)});
-      out.push_back({.name = shape + ", decimate", .frame = each(shown, drawn)});
+      out.push_back(
+          {.name = shape + ", decimate", .frame = each(shown, drawn)});
     };
     add("no gaps", regular);
     add("every second sample Missing", alternating);

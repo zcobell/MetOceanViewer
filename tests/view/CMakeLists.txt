@@ -73,10 +73,4 @@ mov_add_fuzz_test(fuzz_value_ticks SOURCES fuzz_value_ticks.cpp LIBRARIES mov::v
 # Decimation over any series, window and column count, against the oracle of
 # decimate_oracle.hpp (docs/chart-design.md sections 5.2 and 5.3). Inputs
 # longer than 4 kB add nothing: the samples repeat, and stop at 2,048.
-mov_add_fuzz_test(
-    fuzz_decimate
-    SOURCES fuzz_decimate.cpp
-    LIBRARIES mov::view
-    CORPUS view/decimate
-    MAX_LEN 4096
-)
+mov_add_fuzz_test(fuzz_decimate SOURCES fuzz_decimate.cpp LIBRARIES mov::view CORPUS view/decimate MAX_LEN 4096)

@@ -61,11 +61,10 @@ std::vector<Cut> cuts_in(const Runs& runs, core::Window shown,
   if (first == last) {
     return cuts;
   }
-  cuts.reserve(std::min(
-      most, std::to_underlying(*last) - std::to_underlying(*first)));
+  cuts.reserve(
+      std::min(most, std::to_underlying(*last) - std::to_underlying(*first)));
   for (RunIndex k = runs.polyline_end(*first, join_below); k < *last;
-       k = runs.polyline_end(RunIndex{std::to_underlying(k) + 1},
-                             join_below)) {
+       k = runs.polyline_end(RunIndex{std::to_underlying(k) + 1}, join_below)) {
     const std::size_t j = std::to_underlying(k);
     cuts.push_back({.width = runs.gaps()[j], .at = runs.ends()[j]});
   }

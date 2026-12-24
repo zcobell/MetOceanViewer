@@ -176,14 +176,14 @@ TEST_CASE("a column gives its first, min, max and last sample in time order",
                                .value(40, 9)
                                .value(50, 6),
                            one);
-    CHECK((lines_of(d) == Lines{{point(0, 3), point(20, 1), point(40, 9),
-                                 point(50, 6)}}));
+    CHECK((lines_of(d) ==
+           Lines{{point(0, 3), point(20, 1), point(40, 9), point(50, 6)}}));
   }
   SECTION("the maximum before the minimum") {
     const auto d = checked(
         Builder{}.value(0, 3).value(10, 9).value(20, 1).value(30, 5), one);
-    CHECK((lines_of(d) == Lines{{point(0, 3), point(10, 9), point(20, 1),
-                                 point(30, 5)}}));
+    CHECK((lines_of(d) ==
+           Lines{{point(0, 3), point(10, 9), point(20, 1), point(30, 5)}}));
   }
   SECTION("an extreme that is an end sample comes once") {
     const auto d =
@@ -203,8 +203,8 @@ TEST_CASE("a column gives its first, min, max and last sample in time order",
                                .value(40, 9)
                                .value(50, 5),
                            one);
-    CHECK((lines_of(d) == Lines{{point(0, 5), point(10, 1), point(20, 9),
-                                 point(50, 5)}}));
+    CHECK((lines_of(d) ==
+           Lines{{point(0, 5), point(10, 1), point(20, 9), point(50, 5)}}));
   }
 }
 
@@ -301,8 +301,7 @@ TEST_CASE("the window's ends", "[view][decimate]") {
   b.flat(0, 41, 10, 1.0).missing(70).flat(100, 141, 10, 2.0);
   SECTION("inside a run: the sample just outside, on both sides") {
     const auto d = checked(b, grid(window(15, 25), 10));
-    CHECK((lines_of(d) ==
-           Lines{{point(10, 1), point(20, 1), point(30, 1)}}));
+    CHECK((lines_of(d) == Lines{{point(10, 1), point(20, 1), point(30, 1)}}));
   }
   SECTION("inside a drawn gap: the line starts or ends at the gap") {
     const auto from = checked(b, grid(window(60, 160), 100));
@@ -316,11 +315,10 @@ TEST_CASE("the window's ends", "[view][decimate]") {
     Builder shifted;
     shifted.flat(40, 81, 10, 1.0).missing(110).flat(140, 181, 10, 2.0);
     const auto from = checked(shifted, grid(window(100, 300), 2));
-    CHECK((lines_of(from) == Lines{{point(80, 1), point(140, 2),
-                                    point(180, 2)}}));
+    CHECK((lines_of(from) ==
+           Lines{{point(80, 1), point(140, 2), point(180, 2)}}));
     const auto to = checked(shifted, grid(window(-100, 100), 2));
-    CHECK((lines_of(to) == Lines{{point(40, 1), point(80, 1),
-                                  point(140, 2)}}));
+    CHECK((lines_of(to) == Lines{{point(40, 1), point(80, 1), point(140, 2)}}));
   }
   SECTION("a gap of exactly a column across an end is drawn") {
     // Columns of 60 ms, an edge at 120; the gap of 60 from 80 to 140.
@@ -346,8 +344,7 @@ TEST_CASE("the window's ends", "[view][decimate]") {
   }
   SECTION("one instant at a sample: the sample and its neighbours") {
     const auto d = checked(b, grid(window(20, 21), 2'560));
-    CHECK((lines_of(d) ==
-           Lines{{point(10, 1), point(20, 1), point(30, 1)}}));
+    CHECK((lines_of(d) == Lines{{point(10, 1), point(20, 1), point(30, 1)}}));
   }
   SECTION("one instant at a run's end: the gap after it stays") {
     const auto d = checked(b, grid(window(40, 41), 2'560));
@@ -439,9 +436,8 @@ TEST_CASE("decimate agrees with the summarize oracle on random series",
       const std::int64_t span =
           1 + rng.between(0, std::max<std::int64_t>(1, (last - first) >> zoom));
       const std::size_t columns = 1 + rng.below(zoom % 2 == 0 ? 4'000 : 50);
-      INFO("trial " << trial << ", " << s.size() << " samples, window "
-                    << begin << " + " << span << " ms, " << columns
-                    << " columns");
+      INFO("trial " << trial << ", " << s.size() << " samples, window " << begin
+                    << " + " << span << " ms, " << columns << " columns");
       checked(s, p, grid(window(begin, begin + span), columns));
     }
   }
@@ -453,19 +449,18 @@ TEST_CASE("a pan by whole columns keeps every column's points",
   // window's other columns.
   SplitMix rng{11};
   for (int trial = 0; trial < 50; ++trial) {
-    const core::TimeSeries s = mov::test::view::seeded_series(
-        rng.next(), {.size = 5'000,
-                     .levels = 100,
-                     .missing_per_mille = 10,
-                     .dry_per_mille = 5,
-                     .max_step = 20,
-                     .start_ms = 0});
+    const core::TimeSeries s =
+        mov::test::view::seeded_series(rng.next(), {.size = 5'000,
+                                                    .levels = 100,
+                                                    .missing_per_mille = 10,
+                                                    .dry_per_mille = 5,
+                                                    .max_step = 20,
+                                                    .start_ms = 0});
     const view::PlotSeries p = view::PlotSeries::make(s);
     const view::ColumnGrid before = grid(window(10'000, 30'000), 500);
     const std::int64_t q = before.column_duration().count();
     const std::int64_t by = q * rng.between(-100, 100);
-    const view::ColumnGrid after =
-        grid(window(10'000 + by, 30'000 + by), 500);
+    const view::ColumnGrid after = grid(window(10'000 + by, 30'000 + by), 500);
     // The points and markers inside both grids.
     const core::Time lo = std::max(before.edge(0), after.edge(0));
     const core::Time hi =
@@ -507,13 +502,13 @@ TEST_CASE("visible_range is the range of the values in the window",
 
 TEST_CASE("visible_range agrees with a scan", "[view][decimate][property]") {
   SplitMix rng{5};
-  const core::TimeSeries s = mov::test::view::seeded_series(
-      5, {.size = 3'000,
-          .levels = 1'000,
-          .missing_per_mille = 100,
-          .dry_per_mille = 0,
-          .max_step = 10,
-          .start_ms = 0});
+  const core::TimeSeries s =
+      mov::test::view::seeded_series(5, {.size = 3'000,
+                                         .levels = 1'000,
+                                         .missing_per_mille = 100,
+                                         .dry_per_mille = 0,
+                                         .max_step = 10,
+                                         .start_ms = 0});
   const view::PlotSeries p = view::PlotSeries::make(s);
   for (int k = 0; k < 500; ++k) {
     const std::int64_t begin = rng.between(-100, 30'000);
