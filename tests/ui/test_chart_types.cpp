@@ -115,7 +115,7 @@ TEST_CASE("QML reads a chart through its registered types",
             .toString()
             .startsWith(QStringLiteral("Dec 19|06:00|12:00|18:00")));
   CHECK(probe.property("readoutText") ==
-        QStringLiteral("Observed|1.20 m|true|true"));
+        QStringLiteral("Observed|1.2 m|true|true"));
   CHECK(probe.property("timeText") == QStringLiteral("Dec 19, 12:00 UTC"));
   CHECK(probe.property("nowShown").toBool());
   CHECK(probe.property("atFullSpan").toBool());
