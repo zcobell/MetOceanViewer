@@ -1108,6 +1108,9 @@ style A). The mockups are not in the repository.
      which the strict rule drew as dots. A line now breaks across Missing readings only
      where the step between the values is longer than their usual one. Some outages near a
      change of cadence, or repeated ones, are drawn through (`docs/chart-design.md` §5.1).
+     The readout follows the line: where it is unbroken it shows the nearest value with that
+     value's time ("1.25 m at 12:40"), and "Missing" only where it is broken. The outages
+     that are drawn through read this way too.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

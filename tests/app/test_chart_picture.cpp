@@ -138,6 +138,79 @@ TEST_CASE("a picture's curves are the samples, at its own width",
   CHECK(line[12].y() == Approx((line.front().y() + line.back().y()) / 2.0));
 }
 
+TEST_CASE("a zoomed picture's curves stand on its axes",
+          "[app][chart][chart_picture]") {
+  // Hourly, sample i valued i, from the 6th hour to the 18th.
+  auto in = inputs(content_from({{.step = 1h,
+                                  .count = 25,
+                                  .sample =
+                                      [](std::size_t i) {
+                                        return core::finite_or_missing(
+                                            static_cast<double>(i));
+                                      }}}),
+                   {true});
+  in.viewport = in.viewport.zoomed(t0 + 12h, 0.5);
+  const auto picture = app::chart_picture(in);
+  REQUIRE(picture.panes.size() == 1);
+  const app::PicturePane& pane = picture.panes.front();
+  const auto& line = pane.series.front().lines.front();
+  const auto point_of = [&line](int hour) { return line.at(hour - 5); };
+  REQUIRE(line.size() == 15);  // with a sample past either edge
+
+  const auto text = [&picture](const QString& wanted) {
+    const auto at =
+        std::ranges::find(picture.texts, wanted, &app::PictureText::text);
+    REQUIRE(at != picture.texts.end());
+    return at->at;
+  };
+  // 09:00 and its rule stand under the ninth sample.
+  const double nine = text(QStringLiteral("09:00")).x();
+  CHECK(point_of(9).x() == Approx(nine));
+  CHECK(std::ranges::any_of(picture.rules, [nine](const app::PictureRule& r) {
+    return r.ink == app::PictureInk::grid and r.line.p1().x() == nine and
+           r.line.p2().x() == nine;
+  }));
+  // The value label "10" stands beside the tenth, higher than "8".
+  CHECK(point_of(10).y() == Approx(text(QStringLiteral("10")).y()));
+  CHECK(text(QStringLiteral("10")).y() < text(QStringLiteral("8")).y());
+}
+
+TEST_CASE("a picture's time labels never touch",
+          "[app][chart][chart_picture]") {
+  // At every zoom around a repeated hour told apart by offsets, whose labels
+  // are the widest: Moscow's clocks went from MSK to MSK in October 2014.
+  const core::Time change{
+      std::chrono::sys_days{std::chrono::year{2014} / 10 / 25} + 22h};
+  const QTimeZone moscow{QByteArrayLiteral("Europe/Moscow")};
+  REQUIRE(moscow.isValid());
+  const auto touching = [](const app::ChartPicture& picture) {
+    int count = 0;
+    for (std::size_t i = 0; i < picture.texts.size(); ++i) {
+      for (std::size_t j = i + 1; j < picture.texts.size(); ++j) {
+        count += box(picture.texts[i]).intersects(box(picture.texts[j]));
+      }
+    }
+    return count;
+  };
+  auto in =
+      inputs(content_of({chart_series({.begin = change - 24h, .count = 481},
+                                      station("8729840"))},
+                        std::nullopt, moscow),
+             {true});
+  const auto whole = in.viewport;
+  bool offsets_shown = false;
+  for (const double factor : {1.0, 0.5, 0.25, 0.1}) {
+    in.viewport = whole.zoomed(change, factor);
+    const auto picture = app::chart_picture(in);
+    CHECK(touching(picture) == 0);
+    offsets_shown = offsets_shown or
+                    std::ranges::any_of(picture.texts, [](const auto& text) {
+                      return text.text.contains(QStringLiteral("UTC"));
+                    });
+  }
+  CHECK(offsets_shown);
+}
+
 TEST_CASE("a picture names its series in the legend",
           "[app][chart][chart_picture]") {
   const auto picture = app::chart_picture(
@@ -151,7 +224,8 @@ TEST_CASE("a picture names its series in the legend",
   CHECK_FALSE(has_text(picture, QStringLiteral("Residual")));
   CHECK(picture.panes.size() == 1);
   // In compare a member's letter goes with its name.
-  auto member = chart_series(gauge_specs()[0], station("8729840"));
+  auto member =
+      chart_series(gauge_specs()[gauge::observed], station("8729840"));
   member.color = *view::CompareSlot::make(1);
   member.label = QStringLiteral("Sabine Pass");
   const auto compare = app::chart_picture(inputs(content_of({member}), {true}));
@@ -195,11 +269,12 @@ TEST_CASE("a picture scales with its resolution",
 
 TEST_CASE("a picture's stacked panes are equally tall",
           "[app][chart][chart_picture]") {
-  auto in =
-      inputs(content_of({chart_series(gauge_specs()[0], station("8729840")),
-                         chart_series(gauge_specs()[0], station("8735180")),
-                         chart_series(gauge_specs()[0], station("8770475"))}),
-             {true, true, true});
+  auto in = inputs(
+      content_of(
+          {chart_series(gauge_specs()[gauge::observed], station("8729840")),
+           chart_series(gauge_specs()[gauge::observed], station("8735180")),
+           chart_series(gauge_specs()[gauge::observed], station("8770475"))}),
+      {true, true, true});
   CHECK(app::chart_picture(in).panes.size() == 1);
   in.layout = app::PaneLayout::stacked;
   const auto picture = app::chart_picture(in);
@@ -222,7 +297,7 @@ TEST_CASE("a picture is total", "[app][chart][chart_picture]") {
   in.size = {1000.0, 700.0};
   in.dpi = 0.0;
   CHECK(app::chart_picture(in).scale == 1.0);
-  // Every series hidden: a title and an axis, no pane.
+  // Every series hidden: the title alone, no pane and no axis.
   in.visible = {false, false, false};
   CHECK(app::chart_picture(in).panes.empty());
 }

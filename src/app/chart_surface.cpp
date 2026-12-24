@@ -23,14 +23,16 @@
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
+#include "mov/app/chart_frame_models.hpp"
+#include "mov/app/chart_keys.hpp"
 #include "mov/app/chart_models.hpp"
+#include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/core/overloaded.hpp"
 #include "mov/core/time.hpp"
-#include "mov/view/cursor_steps.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/viewport.hpp"
 
@@ -57,17 +59,42 @@ using core::Time;
   };
 }
 
-[[nodiscard]] Time::duration length_of(const view::TimeStep& step) {
-  return std::visit(
-      core::Overloaded{
-          [](view::ClockStep s) { return Time::duration{s.length}; },
-          [](view::DayStep s) {
-            return Time::duration{std::chrono::days{s.count}};
-          },
-          [](view::MonthStep s) {
-            return Time::duration{std::chrono::months{s.count}};
-          }},
-      step);
+[[nodiscard]] double length_or_zero(double px) noexcept {
+  return std::isfinite(px) and px > 0.0 ? px : 0.0;
+}
+
+/// `geometry` with every length that is not finite or not positive as 0, and
+/// such a pixel ratio as 1.
+[[nodiscard]] SurfaceGeometry sanitized(SurfaceGeometry geometry) {
+  for (double* const px :
+       {&geometry.width_px, &geometry.min_tick_spacing_px,
+        &geometry.min_value_spacing_px, &geometry.zoom_pill_px,
+        &geometry.now_label_px, &geometry.overview_width_px}) {
+    *px = length_or_zero(*px);
+  }
+  std::ranges::transform(geometry.pane_heights_px,
+                         geometry.pane_heights_px.begin(), length_or_zero);
+  if (length_or_zero(geometry.device_pixel_ratio) == 0.0) {
+    geometry.device_pixel_ratio = 1.0;
+  }
+  return geometry;
+}
+
+/// The size to draw at. While zoomed the pill stands at the top of the first
+/// pane, else the label "Now" if now is in the window.
+[[nodiscard]] DrawingSize drawing_size(const SurfaceGeometry& geometry,
+                                       const view::Viewport& viewport,
+                                       Time now) {
+  const double now_px = now_and_window(viewport.window(), now).inside
+                            ? geometry.now_label_px
+                            : 0.0;
+  return {
+      .width_px = geometry.width_px,
+      .device_pixel_ratio = geometry.device_pixel_ratio,
+      .pane_heights_px = geometry.pane_heights_px,
+      .min_tick_spacing_px = geometry.min_tick_spacing_px,
+      .min_value_spacing_px = geometry.min_value_spacing_px,
+      .free_top_px = viewport.at_full_span() ? now_px : geometry.zoom_pill_px};
 }
 
 /// Runs `work` and adds the time it took to `total`.
@@ -92,18 +119,16 @@ ChartSurface::ChartSurface(Chart& chart, TimerSource& timers,
                            std::optional<std::size_t> max_panes)
     : chart_{&chart},
       max_panes_{max_panes},
-      next_turn_{timers.make_timer([this] { compute_frame(); })} {
-  connect(chart_, &Chart::contentChanged, this,
-          &ChartSurface::on_content_changed);
-  connect(chart_, &Chart::visibilityChanged, this, [this] {
-    invalidate({.drawing = true, .overview = true, .readout = true});
+      next_turn_{timers.make_timer([this] { run_turn(); })} {
+  connect(chart_, &Chart::contentChanged, this, [this] {
+    panes_are_new_ = true;
+    on_series_changed({.drawing = true, .overview = true});
   });
-  connect(chart_, &Chart::viewportChanged, this, [this] {
-    invalidate({.drawing = true, .overview = false, .readout = true});
-  });
-  connect(chart_, &Chart::nowChanged, this, [this] {
-    invalidate({.drawing = false, .overview = false, .readout = true});
-  });
+  connect(chart_, &Chart::visibilityChanged, this,
+          [this] { on_series_changed({.drawing = true, .overview = true}); });
+  connect(chart_, &Chart::viewportChanged, this,
+          [this] { invalidate({.drawing = true, .overview = false}); });
+  connect(chart_, &Chart::nowChanged, this, [this] { invalidate({}); });
 }
 
 ChartSurface::~ChartSurface() = default;
@@ -129,7 +154,7 @@ void ChartSurface::setStacked(bool stacked) {
     return;
   }
   panes_are_new_ = true;
-  invalidate({.drawing = true, .overview = false, .readout = true});
+  on_series_changed({.drawing = true, .overview = false});
   Q_EMIT stackedChanged();
 }
 
@@ -138,21 +163,25 @@ void ChartSurface::setGeometry(const SurfaceGeometry& geometry) {
   if (geometry_ == before) {
     return;
   }
-  const bool overview =
-      geometry_.overview_width_px != before.overview_width_px or
-      geometry_.device_pixel_ratio != before.device_pixel_ratio;
-  invalidate({.drawing = true, .overview = overview, .readout = true});
+  invalidate(
+      {.drawing = true,
+       .overview = geometry_.overview_width_px != before.overview_width_px or
+                   geometry_.device_pixel_ratio != before.device_pixel_ratio});
 }
 
 void ChartSurface::setHover(double fraction) {
   if (std::isnan(fraction)) {
-    set_cursor(view::NoCursor{});
+    clearHover();
     return;
   }
-  set_cursor(view::PointerAt{.fraction = std::clamp(fraction, 0.0, 1.0)});
+  const double at = std::clamp(fraction, 0.0, 1.0);
+  if (std::exchange(pointer_, at) != at) {
+    set_cursor(view::PointerAt{.fraction = at});
+  }
 }
 
 void ChartSurface::clearHover() {
+  pointer_.reset();
   if (std::holds_alternative<view::PointerAt>(cursor_)) {
     clearCursor();
   }
@@ -161,127 +190,107 @@ void ChartSurface::clearHover() {
 void ChartSurface::clearCursor() { set_cursor(view::NoCursor{}); }
 
 void ChartSurface::stepCursor(int samples) {
-  const std::span<const Time> times = keyboard_times();
-  if (times.empty()) {
-    return;
-  }
-  const std::optional<Time> from = cursor_time();
-  const std::optional<Time> to =
-      from ? view::step_samples(times, *from, samples)
-           : view::nearest_sample(times, chart_->viewport()->time_at(0.5));
-  key_cursor_to(*to);  // there is a sample
+  step(SampleSteps{.count = samples});
 }
 
 void ChartSurface::stepCursorByTick(int ticks) {
-  const std::span<const Time> times = keyboard_times();
-  const std::optional<Time> from = cursor_time();
-  if (times.empty() or not from or not drawing_ or not drawing_->step) {
+  if (drawing_ and drawing_->step) {
+    step(TickSteps{.count = ticks, .step = *drawing_->step});
+  } else {
     stepCursor(ticks);
+  }
+}
+
+void ChartSurface::step(const KeyStep& step) {
+  const auto& viewport = chart_->viewport();
+  if (not viewport) {
     return;
   }
-  // A step is at most 10,000 years, so 1,000 of them fit a duration.
-  const Time::duration by =
-      length_of(*drawing_->step) * std::clamp(ticks, -1000, 1000);
-  key_cursor_to(*view::step_duration(times, *from, by));
-}
-
-std::span<const Time> ChartSurface::keyboard_times() const {
-  if (not chart_->viewport()) {
-    return {};
+  const std::optional<Time> at =
+      stepped(panes_drawn(), *viewport, cursor_, step);
+  if (not at) {
+    return;
   }
-  const auto primary = primary_series(chart_->content(), chart_->visibility(),
-                                      chart_->viewport()->window());
-  return primary ? chart_->content().series()[*primary].series->series().times()
-                 : std::span<const Time>{};
-}
-
-std::optional<Time> ChartSurface::cursor_time() const {
-  return std::visit(
-      core::Overloaded{
-          [](view::NoCursor) { return std::optional<Time>{}; },
-          [this](view::PointerAt p) {
-            return chart_->viewport()
-                       ? std::optional{chart_->viewport()->time_at(p.fraction)}
-                       : std::nullopt;
-          },
-          [](view::KeyedAt k) { return std::optional{k.at}; }},
-      cursor_);
-}
-
-void ChartSurface::key_cursor_to(Time at) {
-  set_cursor(view::KeyedAt{.at = at});
-  if (not chart_->viewport()->window().contains(at)) {
-    chart_->bring_into_window(at);
+  set_cursor(view::KeyedAt{.at = *at});
+  if (not viewport->window().contains(*at)) {
+    chart_->bring_into_window(*at);
     chart_->describeNow();
   }
 }
 
 void ChartSurface::set_cursor(const view::Cursor& cursor) {
   if (std::exchange(cursor_, cursor) != cursor) {
-    invalidate({.drawing = false, .overview = false, .readout = true});
+    invalidate({});
   }
 }
 
-void ChartSurface::on_content_changed() {
-  panes_are_new_ = true;
+void ChartSurface::on_series_changed(Stale what) {
   // The sample the keyboard was at may be gone: the nearest one now.
   if (const auto* const keyed = std::get_if<view::KeyedAt>(&cursor_)) {
-    const auto at = view::nearest_sample(keyboard_times(), keyed->at);
+    const auto& viewport = chart_->viewport();
+    const std::optional<Time> at =
+        viewport ? anchored(panes_drawn(), *viewport, keyed->at) : std::nullopt;
     cursor_ = at ? view::Cursor{view::KeyedAt{.at = *at}}
                  : view::Cursor{view::NoCursor{}};
   }
-  invalidate({.drawing = true, .overview = true, .readout = true});
+  invalidate(what);
 }
 
 void ChartSurface::invalidate(Stale what) {
   stale_.drawing |= what.drawing;
   stale_.overview |= what.overview;
-  stale_.readout |= what.readout;
+  frame_due_ = true;
   arm();
 }
 
 void ChartSurface::arm() {
-  if (active_ and stale_.any() and not next_turn_->active()) {
+  if (active_ and frame_due_ and not next_turn_->active()) {
     next_turn_->start(std::chrono::milliseconds{0});
   }
 }
 
-// ---- One turn ----
-
-std::optional<Drawing> ChartSurface::draw(Time now) const {
-  if (not chart_->viewport()) {
-    return std::nullopt;
-  }
-  return make_drawing(
-      {.content = chart_->content(),
-       .visible = chart_->visibility(),
-       .layout = layout_,
-       .viewport = *chart_->viewport(),
-       .geometry = geometry_,
-       .now = now,
-       .max_panes = max_panes_,
-       .previous = drawing_ and not panes_are_new_ ? &*drawing_ : nullptr,
-       .locale = QLocale{}});
+PaneChoice ChartSurface::panes_drawn() const {
+  return {.content = chart_->content(),
+          .visible = chart_->visibility(),
+          .layout = layout_,
+          .max_panes = max_panes_};
 }
 
-void ChartSurface::compute_frame() {
+// ---- One turn ----
+
+ChartSurface::Next::Redrawn ChartSurface::redraw(Time now) {
+  const ChartContent& content = chart_->content();
+  const bool keep_ranges = drawing_ and not panes_are_new_;
+  Next::Redrawn out;
+  if (const auto& viewport = chart_->viewport()) {
+    const QLocale locale;
+    out.drawing = make_drawing({.panes = panes_drawn(),
+                                .viewport = *viewport,
+                                .size = drawing_size(geometry_, *viewport, now),
+                                .now = now,
+                                .previous = keep_ranges ? &*drawing_ : nullptr,
+                                .locale = locale});
+    out.window = window_values(*viewport, content.zone(), locale);
+  }
+  out.rows =
+      models_.rows_of(out.drawing ? &*out.drawing : nullptr, content.series());
+  return out;
+}
+
+void ChartSurface::run_turn() {
   Stale stale = std::exchange(stale_, {});
+  frame_due_ = false;
   const Time now = chart_->now();
   // The minute moved now across an end of the window: the first pane's room
   // for its label and the words of an empty pane depend on it.
-  if (drawing_ and
-      now_and_window(drawing_->viewport.window(), now) != drawing_->now) {
+  if (drawing_ and now_and_window(drawing_->viewport.window(), now) !=
+                       drawing_->now_in_window) {
     stale.drawing = true;
   }
 
   Next next;
   if (stale.drawing) {
-    next.redrawn = true;
-    next.drawing = timed(costs_.drawing, [&] { return draw(now); });
-    if (next.drawing) {
-      next.window = window_values(next.drawing->viewport,
-                                  chart_->content().zone(), QLocale{});
-    }
+    next.redrawn = timed(costs_.drawing, [&] { return redraw(now); });
     panes_are_new_ = false;
     ++costs_.drawings;
   }
@@ -296,10 +305,13 @@ void ChartSurface::compute_frame() {
     ++costs_.overviews;
   }
   const std::optional<Drawing>& drawing =
-      next.redrawn ? next.drawing : drawing_;
+      next.redrawn ? next.redrawn->drawing : drawing_;
   next.readout = timed(costs_.readout, [&] {
     return make_readout(chart_->content(), chart_->visibility(),
                         drawing ? &*drawing : nullptr, cursor_, now, QLocale{});
+  });
+  next.readout_rows = timed(costs_.readout, [&] {
+    return ReadoutListModel::rows(next.readout.rows);
   });
   ++costs_.readouts;
 
@@ -309,60 +321,28 @@ void ChartSurface::compute_frame() {
 }
 
 void ChartSurface::publish(Next next) {
-  // All rows first: from the first signal on, a slot may change the chart.
-  // The order matters: a pane's delegate shows the ticks and the readout, so
-  // the panes come last (ChartListModel).
-  struct Change {
-    ChartListModel* model;
-    std::vector<ChartListModel::Row> rows;
-  };
-  std::vector<Change> changes;
-  std::vector<ChartListModel::Row> pane_rows;
-  if (next.redrawn) {
-    const std::span<const PaneDrawing> panes =
-        next.drawing ? std::span<const PaneDrawing>{next.drawing->panes}
-                     : std::span<const PaneDrawing>{};
-    for (const PaneDrawing& pane : panes) {
-      changes.push_back({.model = &value_ticks_of(pane.key),
-                         .rows = ValueTickListModel::rows(pane.ticks)});
-    }
-    changes.push_back(
-        {.model = &ticks_,
-         .rows = next.drawing ? TimeTickListModel::rows(next.drawing->ticks)
-                              : std::vector<ChartListModel::Row>{}});
-    pane_rows =
-        PaneListModel::rows(panes, chart_->content().series(), value_ticks_);
-  }
-  changes.push_back({.model = &readout_rows_,
-                     .rows = ReadoutListModel::rows(next.readout.rows)});
-  if (next.redrawn) {
-    changes.push_back({.model = &panes_, .rows = std::move(pane_rows)});
-  }
+  const bool redrawn = next.redrawn.has_value();
+  const bool new_overview = next.overview.has_value();
   const bool cursor_moved = next.readout.cursor != readout_.cursor;
   const bool now_moved = next.readout.now != readout_.now;
-  const bool new_overview = next.overview.has_value();
 
   // The whole old frame can be read until here...
-  for (Change& change : changes) {
-    change.model->stage(std::move(change.rows));
-  }
+  models_.stage(
+      redrawn ? std::optional{std::move(next.redrawn->rows)} : std::nullopt,
+      std::move(next.readout_rows));
   // ...nothing is signalled while it changes...
-  for (const Change& change : changes) {
-    change.model->commit();
+  models_.commit();
+  if (redrawn) {
+    drawing_ = std::move(next.redrawn->drawing);
+    window_ = std::move(next.redrawn->window);
   }
-  if (next.redrawn) {
-    drawing_ = std::move(next.drawing);
-    window_ = std::move(next.window);
-  }
-  if (next.overview) {
+  if (new_overview) {
     overview_ = *std::move(next.overview);
   }
   readout_ = std::move(next.readout);
   // ...and from here on the whole new one can.
-  for (const Change& change : changes) {
-    change.model->announce();
-  }
-  if (next.redrawn) {
+  models_.announce();
+  if (redrawn) {
     Q_EMIT drawingChanged();
   }
   if (new_overview) {
@@ -374,16 +354,6 @@ void ChartSurface::publish(Next next) {
   if (now_moved) {
     Q_EMIT nowChanged();
   }
-}
-
-ValueTickListModel& ChartSurface::value_ticks_of(std::size_t key) {
-  if (key >= value_ticks_.size()) {
-    value_ticks_.resize(key + 1, nullptr);
-  }
-  if (value_ticks_[key] == nullptr) {
-    value_ticks_[key] = new ValueTickListModel{this};
-  }
-  return *value_ticks_[key];
 }
 
 // ---- The frame ----

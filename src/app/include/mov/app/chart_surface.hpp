@@ -12,12 +12,13 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <span>
-#include <vector>
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
+#include "mov/app/chart_frame_models.hpp"
+#include "mov/app/chart_keys.hpp"
 #include "mov/app/chart_models.hpp"
+#include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/timer.hpp"
@@ -36,8 +37,9 @@ struct SurfaceCosts {
   std::uint32_t drawings = 0;
   std::uint32_t overviews = 0;
   std::uint32_t readouts = 0;
-  /// The time they took, and the time to publish them (the models' signals
-  /// and every slot on them).
+  /// The time they took, words and the models' rows included, and the time to
+  /// publish them (the models' signals and every slot on them). Chart's
+  /// description, made when the window has settled, is in none.
   std::chrono::nanoseconds drawing{};
   std::chrono::nanoseconds overview{};
   std::chrono::nanoseconds readout{};
@@ -127,12 +129,14 @@ class ChartSurface : public QObject {
   Q_INVOKABLE void setGeometry(const mov::app::SurfaceGeometry& geometry);
 
   /// The pointer is over the plot, at `fraction` of its width (clamped to
-  /// it). It takes the crosshair from the keyboard.
+  /// it; NaN, a place in a plot without a width, is clearHover). It takes the
+  /// crosshair from the keyboard once it moves: a resting pointer, for which Qt
+  /// Quick may repeat a hover when the items under it change, does not.
   Q_INVOKABLE void setHover(double fraction);
   /// The pointer left. A crosshair from the keyboard stays.
   Q_INVOKABLE void clearHover();
-  /// The crosshair `samples` samples on along the primary series (back when
-  /// negative), and the window with it when it leaves that. From the
+  /// The crosshair `samples` samples on (back when negative), and the window
+  /// with it when it leaves that. Which samples: chart_keys.hpp. From the
   /// pointer's crosshair it goes on from there; without one, the first step
   /// puts it at the sample nearest the window's middle.
   Q_INVOKABLE void stepCursor(int samples);
@@ -159,8 +163,8 @@ class ChartSurface : public QObject {
   [[nodiscard]] const ChartWindow& window() const noexcept { return window_; }
   [[nodiscard]] QString zoneText() const;
   [[nodiscard]] QStringList omittedPanes() const;
-  [[nodiscard]] TimeTickListModel* ticks() noexcept { return &ticks_; }
-  [[nodiscard]] PaneListModel* panes() noexcept { return &panes_; }
+  [[nodiscard]] TimeTickListModel* ticks() noexcept { return models_.ticks(); }
+  [[nodiscard]] PaneListModel* panes() noexcept { return models_.panes(); }
   [[nodiscard]] const OverviewAxis& overview() const noexcept {
     return overview_.axis;
   }
@@ -168,7 +172,9 @@ class ChartSurface : public QObject {
     return readout_.cursor;
   }
   [[nodiscard]] const NowMark& now() const noexcept { return readout_.now; }
-  [[nodiscard]] ReadoutListModel* readout() noexcept { return &readout_rows_; }
+  [[nodiscard]] ReadoutListModel* readout() noexcept {
+    return models_.readout();
+  }
 
   /// This frame's drawing, for the tests and the benchmark; nullopt when the
   /// chart has nothing to draw. The next frame replaces it: a reference into
@@ -197,49 +203,45 @@ class ChartSurface : public QObject {
   void nowChanged();
 
  private:
-  /// What the next frame must compute anew. A new drawing takes a new readout
-  /// with it.
+  /// What the next frame must compute anew. The readout is not listed: every
+  /// frame reads it.
   struct Stale {
     bool drawing = false;
     bool overview = false;
-    bool readout = false;
-    [[nodiscard]] bool any() const noexcept {
-      return drawing or overview or readout;
-    }
   };
 
   /// A frame computed and not shown yet.
   struct Next {
-    /// Whether `drawing` and `window` replace the shown ones; else they are
-    /// empty and those stay.
-    bool redrawn = false;
-    std::optional<Drawing> drawing;
-    ChartWindow window;
+    struct Redrawn {
+      /// nullopt when the chart has no window.
+      std::optional<Drawing> drawing;
+      ChartWindow window;
+      FrameModels::DrawingRows rows;
+    };
+    /// nullopt when the shown drawing stays.
+    std::optional<Redrawn> redrawn;
     /// nullopt when the shown one stays.
     std::optional<Overview> overview;
     Readout readout;
+    FrameModels::Rows readout_rows;
   };
 
-  void on_content_changed();
+  /// Other series are drawn: the content, the visibility or the layout
+  /// changed.
+  void on_series_changed(Stale what);
+  /// The next frame computes `what`, and the readout.
   void invalidate(Stale what);
   /// Has the next turn compute what is stale, if this surface is active.
   void arm();
 
-  void compute_frame();
-  /// The chart drawn anew; nullopt when it has no window.
-  [[nodiscard]] std::optional<Drawing> draw(core::Time now) const;
+  /// Computes one frame and shows it.
+  void run_turn();
+  [[nodiscard]] Next::Redrawn redraw(core::Time now);
   void publish(Next next);
-  /// The model of the value ticks of the pane with this key.
-  [[nodiscard]] ValueTickListModel& value_ticks_of(std::size_t key);
 
+  [[nodiscard]] PaneChoice panes_drawn() const;
   void set_cursor(const view::Cursor& cursor);
-  /// The crosshair's time; nullopt without one.
-  [[nodiscard]] std::optional<core::Time> cursor_time() const;
-  /// The times of the primary series, which the keyboard steps along; none
-  /// when no series is shown. Read them before anything changes the chart.
-  [[nodiscard]] std::span<const core::Time> keyboard_times() const;
-  /// Puts the keyboard's crosshair at `at` and the window around it.
-  void key_cursor_to(core::Time at);
+  void step(const KeyStep& step);
 
   Chart* chart_;
   std::optional<std::size_t> max_panes_;
@@ -247,8 +249,11 @@ class ChartSurface : public QObject {
   PaneLayout layout_ = PaneLayout::overlay;
   SurfaceGeometry geometry_;
   view::Cursor cursor_;
+  /// Where the pointer was last seen; nullopt while it is not over the plot.
+  std::optional<double> pointer_;
 
-  Stale stale_{.drawing = true, .overview = true, .readout = true};
+  bool frame_due_ = true;
+  Stale stale_{.drawing = true, .overview = true};
   /// The content or the layout changed after drawing_ was made: its panes are
   /// not those of the next drawing, which keeps none of their ranges.
   bool panes_are_new_ = true;
@@ -260,13 +265,7 @@ class ChartSurface : public QObject {
   ChartWindow window_;
   Overview overview_;
   Readout readout_;
-  TimeTickListModel ticks_;
-  PaneListModel panes_;
-  ReadoutListModel readout_rows_;
-  /// By pane key, made when a pane first shows; children of this object. They
-  /// never go while it lives, so a delegate that outlives its pane by a moment
-  /// still has its model.
-  std::vector<ValueTickListModel*> value_ticks_;
+  FrameModels models_{*this};
 };
 
 }  // namespace mov::app

@@ -183,6 +183,28 @@ QString tick(const QLocale& locale, const view::TimeTick& tick,
   return locale.toString(date, QStringLiteral("yyyy"));
 }
 
+QStringList widest_ticks(const QLocale& locale, core::TimeRange window,
+                         const view::ZoneOffsets& zone) {
+  QStringList widest;
+  for (int month = 1; month <= 12; ++month) {
+    widest << locale.toString(QDate{2000, month, 28},
+                              QStringLiteral("MMM yyyy"));
+  }
+  // An hour is repeated on both sides of the change that repeats it, which
+  // may lie just outside the window.
+  for (const view::Transition& change : zone.transitions()) {
+    if (change.at < window.begin() - std::chrono::days{1} or
+        change.at > window.end() + std::chrono::days{1}) {
+      continue;
+    }
+    for (const core::Time side :
+         {change.at - core::Time::duration{1}, change.at}) {
+      widest << time_of_day(locale, side, zone);
+    }
+  }
+  return widest;
+}
+
 QString moment(const QLocale& locale, core::Time at,
                const view::ZoneOffsets& zone, Year year) {
   const WallClock clock = wall_clock(at, zone);
@@ -235,6 +257,69 @@ QString zone_names(core::TimeRange window, const view::ZoneOffsets& zone) {
   }
   names.removeDuplicates();
   return names.join(QLatin1Char('/'));
+}
+
+QString pane_title(const ChartContent& content, const view::AxisGroup& pane) {
+  const core::QuantityId& quantity = pane.key.quantity();
+  if (quantity == core::QuantityId{core::Quantity::difference}) {
+    return QStringLiteral("Residual");
+  }
+  const auto* const known = std::get_if<core::Quantity>(&quantity);
+  return known != nullptr ? from_utf8(core::info(*known).long_name)
+                          : QString::fromStdString(view::quantity_title(
+                                content.series()[pane.series.front()]
+                                    .series->series()
+                                    .meta()));
+}
+
+QString nothing_observed_yet() { return QStringLiteral("No observations yet"); }
+
+QString now() { return QStringLiteral("Now"); }
+
+QString value_at(const QLocale& locale, const QString& value, core::Time at,
+                 core::Time from, const view::ZoneOffsets& zone) {
+  const QString time = time_of_day(locale, at, zone);
+  const QDate date = wall_clock(at, zone).date;
+  const QDate from_date = wall_clock(from, zone).date;
+  if (date != from_date) {
+    return QStringLiteral("%1 at %2, %3")
+        .arg(value, date_text(locale, date, year_unless_same(date, from_date)),
+             time);
+  }
+  return time == time_of_day(locale, from, zone)
+             ? value
+             : QStringLiteral("%1 at %2").arg(value, time);
+}
+
+QString reading(ReadoutState state, const QString& value) {
+  switch (state) {
+    case ReadoutState::none:
+      break;
+    case ReadoutState::value:
+      return value;
+    case ReadoutState::missing:
+      return QStringLiteral("Missing");
+    case ReadoutState::dry:
+      return QStringLiteral("Dry");
+    case ReadoutState::no_sample:
+      return QStringLiteral("—");
+  }
+  return {};
+}
+
+QString spoken(const QString& label, ReadoutState state, const QString& value) {
+  switch (state) {
+    case ReadoutState::value:
+      return QStringLiteral("%1 %2").arg(label, value);
+    case ReadoutState::missing:
+      return QStringLiteral("%1 missing").arg(label);
+    case ReadoutState::dry:
+      return QStringLiteral("%1 dry").arg(label);
+    case ReadoutState::none:
+    case ReadoutState::no_sample:
+      break;
+  }
+  return QStringLiteral("%1 no value").arg(label);
 }
 
 QString description(const QLocale& locale, const ChartContent& content,

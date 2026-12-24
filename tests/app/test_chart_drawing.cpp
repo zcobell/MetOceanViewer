@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+// make_drawing and make_overview (mov/app/chart_drawing.hpp;
+// docs/chart-design.md §5.6, §6.1, §7.1): the panes, the lines and the ticks
+// of a chart over one window, as functions over values.
+
+#include <QList>
+#include <QPointF>
+#include <QString>
+#include <QStringList>
+#include <algorithm>
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <chrono>
+#include <cstddef>
+#include <functional>
+#include <optional>
+#include <ranges>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "chart_test_support.hpp"
+#include "mov/app/chart_content.hpp"
+#include "mov/app/chart_drawing.hpp"
+#include "mov/view/value_axis.hpp"
+
+namespace app = mov::app;
+namespace core = mov::core;
+namespace view = mov::view;
+using Catch::Approx;
+using namespace mov::test::chart;
+using Indices = std::vector<std::size_t>;
+
+namespace {
+
+const QString nothing_yet = QStringLiteral("No observations yet");
+
+[[nodiscard]] double x_ms(core::Time t) {
+  return static_cast<double>(t.time_since_epoch().count());
+}
+
+[[nodiscard]] QStringList titles(const app::Drawing& drawing) {
+  QStringList out;
+  for (const app::PaneDrawing& pane : drawing.panes) {
+    out << pane.title;
+  }
+  return out;
+}
+
+[[nodiscard]] SeriesSpec other(core::Quantity quantity, core::Unit unit) {
+  return {.role = view::SeriesRole::other, .quantity = quantity, .unit = unit};
+}
+
+}  // namespace
+
+// ---- Panes ----
+
+TEST_CASE("a pane per axis, of the shown series",
+          "[app][chart][chart_drawing]") {
+  Scene scene{content_from(gauge_specs())};
+  const auto two = scene.draw();
+  REQUIRE(two.panes.size() == 1);  // the residual starts hidden
+  CHECK(two.panes[0].title == QStringLiteral("Water level"));
+  CHECK(two.panes[0].unit == QStringLiteral("m above MLLW"));
+  CHECK(two.panes[0].series == Indices{0, 1});
+  CHECK(two.series[2].lines.isEmpty());
+
+  scene.visible = {false, true, true};
+  const auto drawing = scene.draw();
+  // A prediction alone is still a water level.
+  CHECK(titles(drawing) ==
+        QStringList{QStringLiteral("Water level"), QStringLiteral("Residual")});
+  CHECK(drawing.panes[0].series == Indices{1});
+  CHECK(drawing.panes[1].unit == QStringLiteral("m"));
+  CHECK(drawing.series[0].lines.isEmpty());
+  CHECK(drawing.series[1].lines.size() == 1);
+  // A pane keeps its identity when its first series is hidden.
+  CHECK(drawing.panes[0].key == two.panes[0].key);
+}
+
+TEST_CASE("the panes there is no room for are named, not drawn",
+          "[app][chart][chart_drawing]") {
+  using core::Quantity;
+  Scene scene{content_from(
+      {other(Quantity::water_level, core::LengthUnit::meter),
+       other(Quantity::air_temperature, core::TemperatureUnit::celsius),
+       other(Quantity::wind_direction, core::degree())})};
+  scene.max_panes = 2;
+  const auto drawing = scene.draw();
+  CHECK(drawing.panes.size() == 2);
+  CHECK(drawing.omitted_panes ==
+        QStringList{QStringLiteral("Wind direction (from)")});
+  CHECK(drawing.series[2].lines.isEmpty());
+}
+
+TEST_CASE("stacked, each station has its own pane",
+          "[app][chart][chart_drawing]") {
+  Scene scene{content_of({chart_series(gauge_specs()[0], station("8729840")),
+                          chart_series(gauge_specs()[0], station("8735180"))})};
+  CHECK(scene.draw().panes.size() == 1);
+  scene.layout = app::PaneLayout::stacked;
+  const auto stacked = scene.draw();
+  REQUIRE(stacked.panes.size() == 2);
+  CHECK(stacked.panes[1].series == Indices{1});
+}
+
+TEST_CASE("every series hidden leaves the time axis",
+          "[app][chart][chart_drawing]") {
+  Scene scene{content_from(gauge_specs())};
+  scene.visible = {false, false, false};
+  const auto drawing = scene.draw();
+  CHECK(drawing.panes.empty());
+  CHECK_FALSE(drawing.ticks.empty());
+}
+
+TEST_CASE("panes come before their size, lines and ticks after it",
+          "[app][chart][chart_drawing]") {
+  // QML needs the panes to lay out the plot whose size it then gives.
+  Scene scene{content_from(gauge_specs())};
+  scene.size.width_px = 0.0;
+  scene.size.pane_heights_px = {};
+  const auto drawing = scene.draw();
+  REQUIRE(drawing.panes.size() == 1);
+  CHECK(drawing.panes[0].ticks.empty());
+  CHECK(drawing.series[0].lines.isEmpty());
+  CHECK(drawing.ticks.empty());
+}
+
+// ---- The value axis ----
+
+TEST_CASE("a higher value is higher up", "[app][chart][chart_drawing]") {
+  const auto drawing = Scene{content_from(gauge_specs())}.draw();
+  const app::PaneDrawing& pane = drawing.panes.at(0);
+  REQUIRE(pane.ticks.size() >= 2);
+  CHECK(std::ranges::is_sorted(pane.ticks, std::greater{},
+                               &app::ValueTickMark::y));
+  for (const app::ValueTickMark& tick : pane.ticks) {
+    // The label's own value stands at the tick: one formula for both.
+    CHECK(tick.y == Approx(pane.y_of(tick.text.toDouble())));
+  }
+  CHECK(pane.y_of(pane.range.max()) == Approx(0.0).margin(1e-9));
+  CHECK(pane.y_of(pane.range.min()) == Approx(pane.height_px));
+}
+
+TEST_CASE("the zero of a pane of differences is marked",
+          "[app][chart][chart_drawing]") {
+  auto specs = gauge_specs();
+  for (auto& spec : specs) {
+    spec.count = 3;
+    spec.sample = values({-0.2, 0.1, 0.2});
+  }
+  Scene scene{content_from(specs)};
+  scene.visible = {true, true, true};
+  const auto zeros = [drawing = scene.draw()](std::size_t pane) {
+    return std::ranges::count(drawing.panes.at(pane).ticks, true,
+                              &app::ValueTickMark::zero_line);
+  };
+  CHECK(zeros(0) == 0);  // a level's zero is its datum, a line like any
+  CHECK(zeros(1) == 1);
+}
+
+TEST_CASE("an empty pane keeps the range of the drawing before",
+          "[app][chart][chart_drawing]") {
+  // Observed for an hour, then nothing to the end of the day.
+  Scene scene{content_from(
+      {{.count = 11, .sample = values({5, 6, 7, 8, 9, 10, 9, 8, 7, 6, 5})}},
+      range(t0, t0 + 24h))};
+  const auto before = scene.draw();
+  CHECK(before.panes[0].range.max() == Approx(10.25));
+  scene.show(range(t0 + 12h, t0 + 24h));
+  CHECK(scene.draw(&before).panes[0].range == before.panes[0].range);
+  // Without one: [0, 1].
+  CHECK(scene.draw().panes[0].range == view::PlotRange::initial());
+}
+
+TEST_CASE("the first pane keeps its top free, and no other",
+          "[app][chart][chart_drawing]") {
+  Scene scene{content_from(gauge_specs())};
+  scene.visible = {true, true, true};
+  scene.size.free_top_px = 34.0;
+  const auto drawing = scene.draw();
+  const auto top_of = [&drawing](std::size_t pane) {
+    const app::PaneDrawing& p = drawing.panes.at(pane);
+    return p.y_of(p.fitted.max());
+  };
+  CHECK(top_of(0) == Approx(34.0));
+  CHECK(top_of(1) == Approx(0.0).margin(1e-9));
+}
+
+// ---- Nothing observed yet ----
+
+TEST_CASE("a pane says that nothing is observed yet only when that is so",
+          "[app][chart][chart_drawing]") {
+  const core::Time now = t0 + 24h;
+  const auto empty_texts = [now](std::vector<SeriesSpec> specs,
+                                 core::TimeRange window,
+                                 std::vector<bool> visible) {
+    Scene scene{content_from(specs, range(t0, t0 + 96h))};
+    scene.now = now;
+    scene.visible = std::move(visible);
+    scene.show(window);
+    QStringList out;
+    for (const app::PaneDrawing& pane : scene.draw().panes) {
+      out << pane.empty_text;
+    }
+    return out;
+  };
+  // As CO-OPS sends a range past now: observations so far and no row after
+  // them, the prediction to the end; the residual where both are.
+  auto specs = gauge_specs();
+  specs[0].count = specs[2].count = 241;  // to t0 + 24 h, now
+  specs[1].count = 961;
+  const auto future = range(t0 + 48h, t0 + 72h);
+  const auto across_now = range(t0 + 12h, t0 + 36h);
+
+  SECTION("wholly after now") {
+    // The first pane has the prediction.
+    CHECK(empty_texts(specs, future, {true, true, true}) ==
+          QStringList{QString{}, nothing_yet});
+    CHECK(empty_texts(specs, future, {true, false, false}) ==
+          QStringList{nothing_yet});
+  }
+  SECTION("a gauge that is out up to now is out, not yet to come") {
+    specs[0].sample = specs[2].sample = all_missing();
+    CHECK(empty_texts(specs, across_now, {true, false, true}) ==
+          QStringList{QString{}, QString{}});
+  }
+  SECTION("a prediction is not an observation") {
+    specs[1].sample = all_missing();
+    CHECK(empty_texts(specs, future, {false, true, false}) ==
+          QStringList{QString{}});
+  }
+  SECTION("in the past nothing is still to come") {
+    specs[0].sample = all_missing();
+    CHECK(empty_texts(specs, range(t0, t0 + 12h), {true, false, false}) ==
+          QStringList{QString{}});
+  }
+}
+
+// ---- Lines ----
+
+TEST_CASE("a line runs on to the sample past the window",
+          "[app][chart][chart_drawing]") {
+  Scene scene{content_from({{.step = 1h, .count = 73}})};
+  scene.show(range(t0 + 10h + 30min, t0 + 30h + 30min));
+  const auto drawing = scene.draw();
+  REQUIRE(drawing.series[0].lines.size() == 1);
+  const auto& line = drawing.series[0].lines.front();
+  CHECK(line.front().x() == x_ms(t0 + 10h));
+  CHECK(line.back().x() == x_ms(t0 + 31h));
+  // On the plot a point stands where its time and its value do.
+  const app::PaneDrawing& pane = drawing.panes.front();
+  const QPointF at = drawing.place(pane, line[1]);
+  CHECK(line[1].x() == x_ms(t0 + 11h));
+  CHECK(at.x() == drawing.x_of(t0 + 11h));
+  CHECK(at.y() == pane.y_of(line[1].y()));
+}
+
+TEST_CASE("one sample is a marker, and none is nothing",
+          "[app][chart][chart_drawing]") {
+  const auto one =
+      Scene{content_from({{.count = 1, .sample = values({2.5})}})}.draw();
+  CHECK(one.series[0].lines.isEmpty());
+  REQUIRE(one.series[0].markers.size() == 1);
+  CHECK(one.series[0].markers.front() == QPointF{x_ms(t0), 2.5});
+
+  const auto out =
+      Scene{content_from({{.count = 5, .sample = all_missing()}})}.draw();
+  CHECK(out.panes.size() == 1);
+  CHECK(out.series[0].lines.isEmpty());
+  CHECK(out.series[0].markers.isEmpty());
+}
+
+TEST_CASE("a drawing's points are bounded by its width, not by the samples",
+          "[app][chart][chart_drawing]") {
+  const auto points = [](std::size_t count) {
+    const auto drawing =
+        Scene{content_from({{.step = 1min, .count = count}})}.draw();
+    qsizetype n = 0;
+    for (const auto& line : drawing.series[0].lines) {
+      n += line.size();
+    }
+    return n;
+  };
+  // Four a column, one past each end, and the grid may start inside a column
+  // (view::decimate).
+  CHECK(points(20'000) <= (4 * 441) + 2);
+  CHECK(points(200'000) <= (4 * 441) + 2);
+}
+
+// ---- The overview ----
+
+TEST_CASE("the overview spans everything, on the first pane's axis",
+          "[app][chart][chart_drawing]") {
+  const auto content = content_from(gauge_specs());
+  const auto overview =
+      app::make_overview(content, {true, true, true}, 400.0, 1.0);
+  REQUIRE(overview.series.size() == 3);
+  CHECK(overview.series[0].lines.size() == 1);
+  CHECK(overview.series[1].lines.size() == 1);
+  CHECK(overview.series[2].lines.isEmpty());  // another axis
+  CHECK(overview.series[0].lines.front().front().x() == x_ms(t0));
+  CHECK(overview.series[0].lines.front().back().x() == x_ms(t0 + 72h));
+  // Every value of the span fits, 0 m to 0.546 m.
+  CHECK(overview.axis.min_value <= 0.0);
+  CHECK(overview.axis.min_value > -0.1);
+  CHECK(overview.axis.max_value >= 0.546);
+  CHECK(overview.axis.max_value < 0.65);
+
+  CHECK(app::make_overview(content, {false, false, false}, 400.0, 1.0)
+            .series.empty());
+  CHECK(
+      app::make_overview(content, {true, true, true}, 0.0, 1.0).series.empty());
+  CHECK(app::make_overview({}, {}, 400.0, 1.0).series.empty());
+}

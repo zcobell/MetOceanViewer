@@ -127,7 +127,10 @@ std::vector<ChartListModel::Row> TimeTickListModel::rows(
     std::span<const TimeTickMark> ticks) {
   return core::to_vector(
       ticks | std::views::transform([](const TimeTickMark& t) {
-        return Row{.key = 0, .cells = {t.x, t.text, t.names_date}};
+        // Any count is a key; only equality matters.
+        return Row{
+            .key = static_cast<std::size_t>(t.at.time_since_epoch().count()),
+            .cells = {t.x, t.text, t.names_date}};
       }));
 }
 
@@ -185,8 +188,8 @@ namespace {
 
 [[nodiscard]] ReadoutListModel::State qml_state(ReadoutState state) {
   switch (state) {
-    case ReadoutState::no_cursor:
-      return ReadoutListModel::NoCursor;
+    case ReadoutState::none:
+      return ReadoutListModel::None;
     case ReadoutState::value:
       return ReadoutListModel::Value;
     case ReadoutState::missing:

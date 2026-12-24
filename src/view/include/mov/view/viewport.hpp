@@ -15,7 +15,7 @@
 namespace mov::view {
 
 /// The least window width of any chart: 10 minutes, or 10 times the
-/// smallest step among the shown series when that is longer.
+/// smallest step among its series, hidden ones too, when that is longer.
 inline constexpr core::Time::duration minimum_window_floor =
     std::chrono::minutes{10};
 
@@ -34,7 +34,8 @@ inline constexpr double max_zoom_factor = 1e6;
 class Viewport {
  public:
   /// The whole `span` shown. `smallest_step` is the smallest median step
-  /// among the shown series (nullopt when none has one; a step that is not
+  /// among the chart's series, hidden ones too, so that hiding one never moves
+  /// the window (nullopt when none has one; a step that is not
   /// positive counts as none). The minimum width is the larger of
   /// minimum_window_floor and 10 x smallest_step, and never more than the
   /// span: a one-sample chart (a span of 1 ms) has a minimum of 1 ms.

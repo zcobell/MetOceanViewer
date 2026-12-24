@@ -9,6 +9,7 @@
 #include <QAbstractItemModel>
 #include <QHash>
 #include <QList>
+#include <QLocale>
 #include <QMetaMethod>
 #include <QModelIndex>
 #include <QObject>
@@ -22,15 +23,20 @@
 #include <chrono>
 #include <cstddef>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_models.hpp"
+#include "mov/app/chart_panes.hpp"
+#include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_surface.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/zone_offsets.hpp"
@@ -42,19 +48,11 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/time_range_strings.hpp"
+#include "mov/view/chart_span.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
-
-// TimeRange has begin() and end(), so Catch2 mistakes it for a range of
-// iterators (as in tests/fetch/catch_strings.hpp).
-template <>
-struct Catch::StringMaker<mov::core::TimeRange> {
-  static std::string convert(const mov::core::TimeRange& range) {
-    return "[" + std::to_string(range.begin().time_since_epoch().count()) +
-           ", " + std::to_string(range.end().time_since_epoch().count()) +
-           ") ms";
-  }
-};
+#include "mov/view/viewport.hpp"
 
 namespace mov::test::chart {
 
@@ -85,7 +83,7 @@ struct SeriesSpec {
   core::Quantity quantity = core::Quantity::water_level;
   core::Time begin = t0;
   core::Time::duration step = 6min;
-  std::size_t count = 720;  // three days
+  std::size_t count = 721;  // three days
   SampleAt sample = [](std::size_t i) {
     return core::finite_or_missing(static_cast<double>(i % 100) / 100.0);
   };
@@ -140,16 +138,11 @@ struct SeriesSpec {
     std::vector<app::ChartSeries> series,
     std::optional<core::TimeRange> requested = std::nullopt,
     const QTimeZone& zone = chicago()) {
-  std::optional<core::TimeRange> span = requested;
-  for (const app::ChartSeries& s : series) {
-    if (not s.series->series().empty()) {
-      const auto times = s.series->series().times();
-      const auto own = range(times.front(), times.back() + 1ms);
-      span = span ? range(std::min(span->begin(), own.begin()),
-                          std::max(span->end(), own.end()))
-                  : own;
-    }
-  }
+  const std::optional<core::TimeRange> span = view::chart_span(
+      requested, series | std::views::transform(
+                              [](const app::ChartSeries& s) -> const auto& {
+                                return *s.series;
+                              }));
   auto made = app::ChartContent::make(
       {.series = std::move(series),
        .zone = span ? app::zone_offsets(zone, *span) : view::ZoneOffsets::utc(),
@@ -158,7 +151,27 @@ struct SeriesSpec {
   return *std::move(made);
 }
 
-/// The specs of a gauge's three days: observed, predicted and residual.
+/// The gauge's series in gauge_specs() and in content made from it.
+namespace gauge {
+inline constexpr int observed = 0;
+inline constexpr int predicted = 1;
+inline constexpr int residual = 2;
+}  // namespace gauge
+
+/// The values `v`, a sample each; NaN is Missing.
+[[nodiscard]] inline SampleAt values(std::vector<double> v) {
+  return [v = std::move(v)](std::size_t i) {
+    return core::finite_or_missing(v.at(i));
+  };
+}
+inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
+[[nodiscard]] inline SampleAt all_missing() {
+  return [](std::size_t) { return core::Sample{core::Missing{}}; };
+}
+
+/// The specs of a gauge's three days (gauge::observed and so on), the
+/// residual hidden at first. A sawtooth: 125 samples, 12.5 hours, up from
+/// 0.05 m to 0.546 m, the prediction from 0 m to 0.3968 m.
 [[nodiscard]] inline std::vector<SeriesSpec> gauge_specs() {
   const auto wave = [](double size, double lift) {
     return [size, lift](std::size_t i) {
@@ -190,7 +203,8 @@ struct SeriesSpec {
   return content_of(std::move(series), requested);
 }
 
-/// Details' panel: 440 px wide, two panes, room for every label.
+/// Details' panel: 440 px wide, room for three panes and every label, and no
+/// overview.
 [[nodiscard]] inline app::SurfaceGeometry panel_geometry() {
   return {.width_px = 440.0,
           .device_pixel_ratio = 1.0,
@@ -199,6 +213,13 @@ struct SeriesSpec {
           .min_value_spacing_px = 28.0,
           .zoom_pill_px = 34.0,
           .now_label_px = 16.0};
+}
+
+/// The same with an overview.
+[[nodiscard]] inline app::SurfaceGeometry expanded_geometry() {
+  auto geometry = panel_geometry();
+  geometry.overview_width_px = 400.0;
+  return geometry;
 }
 
 /// A view of a model that knows only what its signals say, as a QML
@@ -279,6 +300,84 @@ class ModelMirror : public QObject {
   QList<Row> rows_;
 };
 
+/// The same size for make_drawing, nothing kept free.
+[[nodiscard]] inline app::DrawingSize panel_size() {
+  return {.width_px = 440.0,
+          .device_pixel_ratio = 1.0,
+          .pane_heights_px = {140.0, 96.0, 96.0},
+          .min_tick_spacing_px = 60.0,
+          .min_value_spacing_px = 28.0,
+          .free_top_px = 0.0};
+}
+
+[[nodiscard]] inline QLocale english() {
+  return QLocale{QLocale::English, QLocale::UnitedStates};
+}
+
+/// What the pure functions take beside a content, to be changed by a test.
+struct Scene {
+  explicit Scene(app::ChartContent shown_content)
+      : content{std::move(shown_content)}, visible(content.series().size()) {
+    std::ranges::transform(content.series(), visible.begin(),
+                           &app::ChartSeries::starts_visible);
+    REQUIRE(content.span().has_value());
+    viewport = view::Viewport::make(*content.span(), content.smallest_step());
+  }
+
+  [[nodiscard]] app::PaneChoice panes() const {
+    return {.content = content,
+            .visible = visible,
+            .layout = layout,
+            .max_panes = max_panes};
+  }
+  [[nodiscard]] app::Drawing draw(
+      const app::Drawing* previous = nullptr) const {
+    return app::make_drawing({.panes = panes(),
+                              .viewport = *viewport,
+                              .size = size,
+                              .now = now,
+                              .previous = previous,
+                              .locale = english()});
+  }
+  [[nodiscard]] app::Readout read(const view::Cursor& cursor) const {
+    const app::Drawing drawing = draw();
+    return app::make_readout(content, visible, &drawing, cursor, now,
+                             english());
+  }
+  /// With the keyboard's crosshair at `at`.
+  [[nodiscard]] app::Readout read_at(core::Time at) const {
+    return read(view::KeyedAt{.at = at});
+  }
+  void show(core::TimeRange window) {
+    // As wide as the window, then moved to it.
+    const auto width = [](core::TimeRange r) {
+      return static_cast<double>((r.end() - r.begin()).count());
+    };
+    viewport = viewport->reset().zoomed(
+        viewport->span().begin(), width(window) / width(viewport->span()));
+    viewport = viewport->panned(window.begin() - viewport->window().begin());
+    REQUIRE(viewport->window().begin() == window.begin());
+  }
+
+  app::ChartContent content;
+  std::vector<bool> visible;
+  /// Of the whole span at first; never empty.
+  std::optional<view::Viewport> viewport;
+  app::PaneLayout layout = app::PaneLayout::overlay;
+  std::optional<std::size_t> max_panes = std::nullopt;
+  app::DrawingSize size = panel_size();
+  /// After every sample.
+  core::Time now = t0 + 9000h;
+};
+
+[[nodiscard]] inline QStringList readings(const app::Readout& readout) {
+  QStringList out;
+  for (const app::ReadoutRow& row : readout.rows) {
+    out << row.text;
+  }
+  return out;
+}
+
 /// Everything QML reads of a surface, as text.
 [[nodiscard]] inline QString frame_text(app::ChartSurface& s) {
   QStringList out;
@@ -300,11 +399,15 @@ class ModelMirror : public QObject {
       out << cells.join(QLatin1Char('|'));
     }
   };
-  out << number(s.window().start_ms) << number(s.window().end_ms)
-      << s.window().text << s.zoneText() << s.omittedPanes();
-  out << QStringLiteral("cursor %1 %2 %3")
-             .arg(s.cursor().shown)
-             .arg(number(s.cursor().x), s.cursor().description);
+  const app::ChartWindow& w = s.window();
+  out << number(w.start_ms) << number(w.end_ms) << number(w.span_start_ms)
+      << number(w.span_end_ms) << QString::number(int{w.at_full_span}) << w.text
+      << w.full_text << s.zoneText() << s.omittedPanes();
+  const app::ChartCursor& c = s.cursor();
+  out << QStringLiteral("cursor %1 %2").arg(c.shown).arg(c.keyed) << number(c.x)
+      << c.time_text << c.description;
+  out << QStringLiteral("overview") << number(s.overview().min_value)
+      << number(s.overview().max_value);
   out << QStringLiteral("now %1 %2").arg(s.now().shown).arg(number(s.now().x));
   add_model(*s.ticks());
   add_model(*s.panes(), {app::PaneListModel::ValueTicksRole,
@@ -322,64 +425,76 @@ class ModelMirror : public QObject {
       out << QStringLiteral("series %1").arg(series.index);
     }
   }
-  for (int series = 0; series < s.readout()->rowCount({}); ++series) {
-    const auto lines = s.lines(series);
-    out << QStringLiteral("%1 lines").arg(lines.size());
-    for (const auto& line : lines) {
-      out << number(line.front().x()) << number(line.front().y())
-          << number(line.back().x()) << number(line.back().y())
-          << QString::number(line.size());
+  const auto add_points = [&](const QList<QPointF>& points) {
+    out << QString::number(points.size());
+    for (const QPointF& p : points) {
+      out << number(p.x()) << number(p.y());
     }
+  };
+  for (int series = 0; series < s.readout()->rowCount({}); ++series) {
+    for (const auto& lines : {s.lines(series), s.overview_lines(series)}) {
+      out << QStringLiteral("%1 lines").arg(lines.size());
+      std::ranges::for_each(lines, add_points);
+    }
+    add_points(s.markers(series));
+    add_points(s.overviewMarkers(series));
   }
   return out.join(QLatin1Char('\n'));
 }
 
 /// Reads the whole frame in a slot of every signal of a surface and its
-/// models. After a turn, only_whole_frames() says whether each reading was
-/// the frame before the turn or the one after it, never a mix.
+/// models. After a turn, only_whole_frames() says whether each signal that
+/// something is about to change saw the frame before the turn, and every other
+/// one the frame after it.
 class FrameWatch : public QObject {
  public:
   explicit FrameWatch(app::ChartSurface& surface)
       : surface_{&surface}, before_{frame_text(surface)} {
-    const auto look = [this] { seen_.push_back(frame_text(*surface_)); };
-    connect(surface_, &app::ChartSurface::drawingChanged, this, look);
-    connect(surface_, &app::ChartSurface::nowChanged, this, look);
-    connect(surface_, &app::ChartSurface::cursorChanged, this, look);
-    connect(surface_, &app::ChartSurface::overviewChanged, this, look);
+    using Surface = app::ChartSurface;
+    const auto look = [this] { new_.push_back(frame_text(*surface_)); };
+    for (const auto signal :
+         {&Surface::drawingChanged, &Surface::overviewChanged,
+          &Surface::cursorChanged, &Surface::nowChanged}) {
+      connect(surface_, signal, this, look);
+    }
     for (QAbstractItemModel* m : std::initializer_list<QAbstractItemModel*>{
              surface_->ticks(), surface_->panes(), surface_->readout()}) {
-      watch(*m, look);
+      watch(*m);
     }
     for (int row = 0; row < surface_->panes()->rowCount({}); ++row) {
       watch(*surface_->panes()
                  ->data(surface_->panes()->index(row),
                         app::PaneListModel::ValueTicksRole)
-                 .value<app::ValueTickListModel*>(),
-            look);
+                 .value<app::ValueTickListModel*>());
     }
   }
 
-  [[nodiscard]] std::size_t looks() const { return seen_.size(); }
+  [[nodiscard]] std::size_t looks() const { return old_.size() + new_.size(); }
   [[nodiscard]] bool only_whole_frames() const {
     const QString after = frame_text(*surface_);
-    return std::ranges::all_of(seen_, [&](const QString& seen) {
-      return seen == before_ or seen == after;
-    });
+    const auto all = [](const std::vector<QString>& seen, const QString& one) {
+      return std::ranges::all_of(
+          seen, [&one](const QString& text) { return text == one; });
+    };
+    return all(old_, before_) and all(new_, after);
   }
 
  private:
-  template <class Look>
-  void watch(QAbstractItemModel& m, const Look& look) {
-    connect(&m, &QAbstractItemModel::rowsAboutToBeInserted, this, look);
-    connect(&m, &QAbstractItemModel::rowsInserted, this, look);
-    connect(&m, &QAbstractItemModel::rowsAboutToBeRemoved, this, look);
-    connect(&m, &QAbstractItemModel::rowsRemoved, this, look);
-    connect(&m, &QAbstractItemModel::dataChanged, this, look);
+  void watch(const QAbstractItemModel& m) {
+    using Model = QAbstractItemModel;
+    const auto look_before = [this] { old_.push_back(frame_text(*surface_)); };
+    const auto look = [this] { new_.push_back(frame_text(*surface_)); };
+    connect(&m, &Model::rowsAboutToBeInserted, this, look_before);
+    connect(&m, &Model::rowsAboutToBeRemoved, this, look_before);
+    connect(&m, &Model::rowsInserted, this, look);
+    connect(&m, &Model::rowsRemoved, this, look);
+    connect(&m, &Model::dataChanged, this, look);
   }
 
   app::ChartSurface* surface_;
   QString before_;
-  std::vector<QString> seen_;
+  std::vector<QString> old_;
+  std::vector<QString> new_;
 };
 
 /// Counts a signal's emissions while it lives.

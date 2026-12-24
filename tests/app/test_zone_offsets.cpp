@@ -14,18 +14,8 @@
 
 #include "mov/app/zone_offsets.hpp"
 #include "mov/core/time.hpp"
+#include "mov/test/time_range_strings.hpp"
 #include "mov/view/zone_offsets.hpp"
-
-// TimeRange has begin() and end(), so Catch2 mistakes it for a range of
-// iterators (as in tests/fetch/catch_strings.hpp).
-template <>
-struct Catch::StringMaker<mov::core::TimeRange> {
-  static std::string convert(const mov::core::TimeRange& range) {
-    return "[" + std::to_string(range.begin().time_since_epoch().count()) +
-           ", " + std::to_string(range.end().time_since_epoch().count()) +
-           ") ms";
-  }
-};
 
 namespace app = mov::app;
 namespace core = mov::core;

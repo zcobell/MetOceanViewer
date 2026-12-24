@@ -24,7 +24,6 @@
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
 #include "mov/core/units.hpp"
-#include "mov/view/decimate.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/series_display.hpp"
 #include "mov/view/time_steps.hpp"
@@ -61,10 +60,9 @@ struct Crosshair {
           },
           [&](view::KeyedAt k) {
             return viewport.window().contains(k.at)
-                       ? std::optional{Crosshair{
-                             .at = k.at,
-                             .x = viewport.fraction_of(k.at) * drawing.width_px,
-                             .keyed = true}}
+                       ? std::optional{Crosshair{.at = k.at,
+                                                 .x = drawing.x_of(k.at),
+                                                 .keyed = true}}
                        : std::nullopt;
           }},
       cursor);
@@ -83,10 +81,13 @@ struct Crosshair {
       static_cast<Time::duration::rep>(times.size() - 1));
 }
 
-/// The sample a series has under the crosshair.
+/// What a series has under the crosshair.
 struct Found {
   Time at;
   core::Sample sample;
+  /// Read from the line, not from a sample under the crosshair: its time is
+  /// said with it.
+  bool from_line;
 };
 
 [[nodiscard]] std::optional<Found> found_at(const view::ShownSeries& series,
@@ -95,10 +96,18 @@ struct Found {
   const core::TimeSeries& s = series.series();
   const auto index = view::nearest_time(
       s.times(), at, std::max(half_column, step_of(series) / 2));
-  if (not index) {
-    return std::nullopt;
+  if (not index or s.samples()[*index].is_missing()) {
+    const view::PlotSeries& plot = series.plot();
+    if (const auto value = plot.nearest_on_line(at)) {
+      return Found{.at = plot.times()[*value],
+                   .sample = core::finite_or_missing(plot.values()[*value]),
+                   .from_line = true};
+    }
   }
-  return Found{.at = s.times()[*index], .sample = s.samples()[*index]};
+  return index.transform([&s](std::size_t i) {
+    return Found{
+        .at = s.times()[i], .sample = s.samples()[i], .from_line = false};
+  });
 }
 
 [[nodiscard]] ReadoutState state_of(const std::optional<Found>& found,
@@ -120,51 +129,19 @@ struct Found {
   return content.series()[series].series->series().meta().unit();
 }
 
-/// The digits of a value of pane `row`: the finest among the panes of its
+/// The digits of a value of `pane`: the finest among the panes of its
 /// unit, so that the values of one unit line up.
 [[nodiscard]] view::LabelNotation notation_of(const ChartContent& content,
                                               const Drawing& drawing,
-                                              std::size_t row) {
-  view::LabelNotation notation = drawing.panes[row].notation;
-  const auto unit = unit_of(content, drawing.panes[row].key);
+                                              const PaneDrawing& pane) {
+  view::LabelNotation notation = pane.notation;
+  const auto unit = unit_of(content, pane.key);
   for (const PaneDrawing& other : drawing.panes) {
     if (unit_of(content, other.key) == unit) {
       notation = view::refined(notation, other.notation);
     }
   }
   return notation;
-}
-
-[[nodiscard]] QString text_of(ReadoutState state, const QString& value) {
-  switch (state) {
-    case ReadoutState::no_cursor:
-      break;
-    case ReadoutState::value:
-      return value;
-    case ReadoutState::missing:
-      return QStringLiteral("Missing");
-    case ReadoutState::dry:
-      return QStringLiteral("Dry");
-    case ReadoutState::no_sample:
-      return QStringLiteral("—");
-  }
-  return {};
-}
-
-/// A row's part of the sentence: "Observed 0.589 m", "Observed missing".
-[[nodiscard]] QString spoken(const ReadoutRow& row) {
-  switch (row.state) {
-    case ReadoutState::no_cursor:
-    case ReadoutState::value:
-      return QStringLiteral("%1 %2").arg(row.label, row.text);
-    case ReadoutState::missing:
-      return QStringLiteral("%1 missing").arg(row.label);
-    case ReadoutState::dry:
-      return QStringLiteral("%1 dry").arg(row.label);
-    case ReadoutState::no_sample:
-      break;
-  }
-  return QStringLiteral("%1 no value").arg(row.label);
 }
 
 /// What every series is read from.
@@ -176,31 +153,43 @@ struct Reading {
   const QLocale& locale;
 };
 
-/// Fills in what series `index`, drawn in pane `row`, has under the
-/// crosshair.
-void read(ReadoutRow& out, const Reading& from, std::size_t index,
-          std::size_t row) {
+/// What one series reads.
+struct Read {
+  ReadoutState state;
+  QString text;
+  std::optional<ReadoutDot> dot;
+};
+
+/// Series `index` of the content, drawn in pane `row`.
+[[nodiscard]] Read read(const Reading& from, std::size_t index,
+                        std::size_t row) {
   const view::ShownSeries& series = *from.content.series()[index].series;
-  const view::Viewport& viewport = from.drawing.viewport;
   const auto found =
       found_at(series, from.crosshair.at, from.drawing.half_column);
-  out.state = state_of(found, series.role(), from.now);
+  const ReadoutState state = state_of(found, series.role(), from.now);
   const std::optional<double> value =
       found ? found->sample.value() : std::nullopt;
-  out.text = text_of(out.state,
-                     value ? chart_words::quantity(
-                                 from.locale, *value,
-                                 notation_of(from.content, from.drawing, row),
-                                 unit_of(from.content, index))
-                           : QString{});
-  const PaneDrawing& pane = from.drawing.panes[row];
-  if (value and pane.height_px > 0.0 and
-      viewport.window().contains(found->at)) {
-    out.dot = ReadoutDot{
-        .pane = row,
-        .x = viewport.fraction_of(found->at) * from.drawing.width_px,
-        .y = (1.0 - pane.range.fraction_of(*value)) * pane.height_px};
+  if (not value) {
+    return {.state = state,
+            .text = chart_words::reading(state, {}),
+            .dot = std::nullopt};
   }
+  const PaneDrawing& pane = from.drawing.panes[row];
+  const QString text = chart_words::quantity(
+      from.locale, *value, notation_of(from.content, from.drawing, pane),
+      unit_of(from.content, index));
+  const bool on_plot = pane.height_px > 0.0 and
+                       from.drawing.viewport.window().contains(found->at);
+  return {.state = state,
+          .text = found->from_line ? chart_words::value_at(
+                                         from.locale, text, found->at,
+                                         from.crosshair.at, from.content.zone())
+                                   : text,
+          .dot = on_plot ? std::optional{ReadoutDot{
+                               .pane = row,
+                               .x = from.drawing.x_of(found->at),
+                               .y = pane.y_of(*value)}}
+                         : std::nullopt};
 }
 
 /// Every series' row, nothing read yet.
@@ -217,7 +206,7 @@ void read(ReadoutRow& out, const Reading& from, std::size_t index,
          .predicted = s.series->role() == view::SeriesRole::predicted,
          .visible = visible[i],
          .drawn = false,
-         .state = ReadoutState::no_cursor,
+         .state = ReadoutState::none,
          .text = {},
          .dot = std::nullopt});
   }
@@ -235,7 +224,7 @@ void read(ReadoutRow& out, const Reading& from, std::size_t index,
   QStringList read;
   for (const ReadoutRow& row : rows) {
     if (row.drawn) {
-      read << spoken(row);
+      read << chart_words::spoken(row.label, row.state, row.text);
     }
   }
   return {.shown = true,
@@ -261,15 +250,18 @@ Readout make_readout(const ChartContent& content,
   const auto crosshair = crosshair_in(*drawing, cursor);
   for (std::size_t row = 0; row < drawing->panes.size(); ++row) {
     for (const std::size_t index : drawing->panes[row].series) {
-      out.rows[index].drawn = true;
+      ReadoutRow& series = out.rows[index];
+      series.drawn = true;
       if (crosshair) {
-        read(out.rows[index],
-             {.content = content,
-              .drawing = *drawing,
-              .crosshair = *crosshair,
-              .now = now,
-              .locale = locale},
-             index, row);
+        Read found = read({.content = content,
+                           .drawing = *drawing,
+                           .crosshair = *crosshair,
+                           .now = now,
+                           .locale = locale},
+                          index, row);
+        series.state = found.state;
+        series.text = std::move(found.text);
+        series.dot = found.dot;
       }
     }
   }
@@ -278,26 +270,9 @@ Readout make_readout(const ChartContent& content,
   }
   if (drawing->width_px > 0.0 and
       now_and_window(drawing->viewport.window(), now).inside) {
-    out.now = {.shown = true,
-               .x = drawing->viewport.fraction_of(now) * drawing->width_px};
+    out.now = {.shown = true, .x = drawing->x_of(now)};
   }
   return out;
-}
-
-std::optional<std::size_t> primary_series(const ChartContent& content,
-                                          const std::vector<bool>& visible,
-                                          core::TimeRange window) {
-  std::optional<std::size_t> first_shown;
-  for (std::size_t i = 0; i < content.series().size(); ++i) {
-    if (not visible[i]) {
-      continue;
-    }
-    if (view::visible_range(content.series()[i].series->plot(), window)) {
-      return i;
-    }
-    first_shown = first_shown.value_or(i);
-  }
-  return first_shown;
 }
 
 }  // namespace mov::app
