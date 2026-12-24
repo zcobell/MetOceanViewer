@@ -41,10 +41,10 @@ struct Look {
 
 TEST_CASE("A value's label, its gridline and the line at it meet",
           "[ui][chart_view][graphs]") {
-  // A day each at 0 m, 0.4 m and 0.8 m.
+  // A day each at 0 m, 0.5 m and 1 m.
   chart::SeriesSpec spec = chart::gauge_specs()[0];
   spec.sample = [](std::size_t i) {
-    return core::finite_or_missing(i < 240 ? 0.0 : i < 480 ? 0.4 : 0.8);
+    return core::finite_or_missing(i < 240 ? 0.0 : i < 480 ? 0.5 : 1.0);
   };
   ChartViewRig rig{chart::content_from({spec})};
   for (const Look& look : {Look{.name = "light",
@@ -72,7 +72,7 @@ TEST_CASE("A value's label, its gridline and the line at it meet",
     };
     QQuickItem* label = nullptr;
     for (QQuickItem* const item : rig.all("valueLabel")) {
-      if (item->property("text").toString().toDouble() == 0.4) {
+      if (item->property("text").toString().toDouble() == 0.5) {
         label = item;
       }
     }

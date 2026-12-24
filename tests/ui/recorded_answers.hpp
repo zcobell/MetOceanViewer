@@ -90,7 +90,11 @@ class RecordedAnswers {
                                      const QString& format) {
     QDateTime t = QDateTime::fromString(text, format);
     t.setTimeZone(QTimeZone::utc());
-    REQUIRE(t.isValid());
+    // Not REQUIRE: a transport is asked in an event handler, which Qt does
+    // not let an exception through.
+    if (not t.isValid()) {
+      FAIL_CHECK("no time: " << text.toStdString());
+    }
     return t;
   }
 

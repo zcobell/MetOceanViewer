@@ -134,7 +134,8 @@ Item {
                         row: index
                         titled: index > 0
                         gutter: view.gutter
-                        plotHeight: view.plotHeights[index]
+                        // A pane on its way out has the index -1.
+                        plotHeight: view.plotHeights[index] ?? 0
                     }
                 }
             }

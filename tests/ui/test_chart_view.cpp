@@ -212,7 +212,7 @@ TEST_CASE("The time axis names the days in semibold, inside the plot",
     const QRectF at = rig.place(*label);
     CAPTURE(text_of(*label).toStdString(), at.left(), at.right());
     CHECK(at.left() >= plot.left());
-    CHECK(at.right() <= plot.right() + 0.01);
+    CHECK(at.right() <= plot.right() + 0.51);  // whole px
     CHECK(at.left() >= last_end + 8.0 - 0.51);
     CHECK(at.top() >= plot.bottom());
     CHECK(at.bottom() <= rig.view().implicitHeight());
