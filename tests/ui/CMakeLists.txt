@@ -179,6 +179,9 @@ mov_add_test(
 target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
+# 70 s on four free cores; the default 120 s leaves too little for a loaded
+# machine or an instrumented build.
+set_tests_properties(mov_ui_quick_tests PROPERTIES TIMEOUT 400)
 # The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
 # cases again, with Qt scaling the offscreen screen by 2.
 add_test(NAME mov_ui_quick_tests_dpr2 COMMAND mov_ui_quick_tests "[sprite]")
