@@ -95,7 +95,7 @@ component, overlays, dialogs and the painter.
 | # | Topic | Decision |
 |---|---|---|
 | K1 | Drawing index | `view::PlotSeries` holds a series' value samples packed into contiguous arrays (times, doubles), its runs and a min/max index: blocks of 16, nodes `{min, max, imin, imax}`, ties going to the earlier sample. A column's first and last points are its end samples. Phase 5 builds no `Bucket` pyramid; Phase 6's statistics use `core::summarize` on the pool (§5.1). |
-| K2 | Gaps | A line breaks at a Missing or Dry sample, and at a step longer than 3 × the step around it (the larger of the medians of the 8 steps on each side, each the lower middle of an even count). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that the narrowest gaps are joined. A one-sample polyline is a marker (§5.2). Decided (Q2). |
+| K2 | Gaps | A line breaks at a Dry sample; across Missing samples when the step between the values on either side is longer than the local step between values, by more than a quarter; and across absent rows when the step is longer than 3 × the local step. The local step is the larger of the medians of the 8 steps on each side, each the lower middle of an even count (§5.1). Runs are joined into polylines **before** summarizing: two runs whose gap is shorter than one column's duration become one polyline. This is an approximation: such a gap draws as a vertical stroke. A series draws at most 256 polylines; beyond that only the gaps wider than the 256th widest are drawn, which can join gaps of up to (n + 1) / 256 columns. A one-sample polyline is a marker (§5.2). Decided (Q2). |
 | K3 | Decimation thread | On the GUI thread, synchronously, at most once per event-loop turn, with two invalidation levels (§6.1). It is simple (no generation, no mailbox, no stale frame), and it keeps the lines, ticks and crosshair of one frame on one window: Qt Graphs does not build its shape asynchronously, so a refill shows in the next frame, with the overlays (P5). **Trigger:** the whole GUI-thread frame (the bench's `gui` stage) above 2 ms p95 on GH1 hardware, at the expanded width × DPR 2 and 6 series with the adversaries, moves decimation to the pool (C-P). It is judged zoomed out and at 32 samples a column, with a warm and a cold cache; the worst counts (§4). |
 | K4 | Zones in Qt-free code | `view` has no tz database. `app` builds a checked `view::ZoneOffsets` table from `QTimeZone` on the pool: offsets in seconds, transitions over the chart's span, abbreviations per period. `view::time_ticks` walks local civil time over it (§5.5). |
 | K5 | Chart objects and names | `app::Chart` holds the content, the visibility and the viewport. `app::ChartSurface` is one drawing of it (`panel`, `expanded`) with its geometry, cursor and frame. A surface has **panes**: one value axis each, stacked on the shared time axis. Nothing is named `view` or `plot`; the window gadget is `window` (§6.1). |
@@ -550,12 +550,12 @@ core::TimeSeries&)` runs on the pool. It gives `times()` and `values()` (value s
 data takes 6 to 8 ms when regular and 12 to 15 ms with jitter and outages (runs of the hidden
 benchmarks on a shared node).
 
-- **Packing.** Missing and Dry samples break runs anyway, so only value samples are kept, as
+- **Packing.** Nothing is drawn at a Missing or Dry sample, so only value samples are kept, as
   two arrays.
 - **Memory.** 16 bytes a sample, about 3 more for the index, and about 40 bytes a run at worst
   (8 for its end, up to 32 for its place in the gap tree). A year of 1-minute data is about
-  10 MB. If every other sample is Missing, there are 263,000 runs: about 5 MB of samples and
-  up to 10 MB of runs.
+  10 MB. If every other sample is Dry, there are 263,000 runs: about 5 MB of samples and up to
+  10 MB of runs.
 - **`MinMaxIndex`.** Level 0 holds one node per block of 16 values,
   `{double min, max; uint32 imin, imax}` (24 bytes). Each level above joins neighbouring nodes
   in pairs. The join takes the smaller value, the earlier index on a tie, and the same for the
@@ -571,19 +571,40 @@ benchmarks on a shared node).
   arrays, sorted, disjoint and non-empty, held as their ends. It also holds the gaps between
   consecutive runs, `gap[j] = times[lo(j+1)] − times[hi(j) − 1]`, with a max tree over them,
   so "the next gap of at least d after run j" is O(log r) (§5.3).
-- **Gap rule (K2).** `PlotSeries::make` breaks the line between samples i and i + 1:
-  - when either is not a value;
-  - or when the step exceeds 3 × the local step: the larger of the medians of the 8 steps
-    before and the 8 after (fewer near the ends; the other side alone when one side has none;
-    no break by step when neither side has one).
+- **Gap rule (K2).** `PlotSeries::make` looks at each pair of successive values. A Dry sample
+  between them always breaks the line. With only Missing samples between them, the line breaks
+  when the step from value to value is longer than the local step *between values*, by more than
+  a quarter. With no sample between them, it breaks when the step exceeds 3 × the local step of
+  *all* the samples. So each pair meets one rule: the step between values wherever a Missing row
+  lies between, absent rows beside it or not, and 3 × the row step where only rows are absent.
 
-  Each median of an even count is its lower middle, so one outage among the neighbours cannot
-  raise the limit and hide the next one (Q2). Steps are taken between all the
-  series' times, Missing and Dry samples included: they mark its cadence.
+  The local step is the larger of the medians of the 8 steps before and the 8 after (fewer near
+  the ends; the other side alone when one side has none). With no other step to judge by, two
+  neighbouring samples are joined, and two values around Missing samples are not. Each median of
+  an even count is its lower middle, so one outage among the neighbours cannot raise the limit
+  and hide the next one.
 
   Taking the larger median keeps a 60 → 15 minute cadence change, as USGS sites make inside
   one request, from breaking the line at the change. Each series has its own steps; nothing
   uses another series' step. Decided: Q2.
+
+  - *Why the step between values.* NDBC buoys report waves every 30 minutes in 10-minute rows,
+    with Missing in the other two. 41002 in January 2026 has 1,487 wave heights in 4,464 rows,
+    30 minutes apart but for one lost report. Breaking at every Missing sample drew them as
+    dots, never a line. Now they are one line with one gap. One Missing reading in a 6-minute
+    water level still breaks the line.
+  - *Why a quarter.* A lost reading makes the step at least twice the local one, so any limit
+    well under 2 finds it. The recorded NDBC steps are exact multiples of the row, so a quarter
+    only has to cover uneven clocks. It is also less than one row for a cadence of up to four
+    rows, so a value one row late still breaks the line there.
+  - *What it hides.* The rule knows a cadence only by its neighbours. (1) Where five or more of
+    the eight steps on one side span lost readings, their median passes for the cadence, and
+    gaps up to a quarter longer than it are drawn through. If a 6-minute gauge loses every
+    second reading ten times in a row, that stretch is a line. (2) One reading lost within the
+    last three steps before a slower cadence starts, or the first three after it ends, is drawn
+    through, if the gap is no longer than that cadence. (3) With few values near an end, two
+    outages can be judged by each other. The readout says "Missing" at the lost rows in every
+    case, and the Table view shows them.
 - **Where it lives (C12, built).** `view::ShownSeries` holds the `TimeSeries` and its
   `PlotSeries`, both private. `ShownSeries::make` builds the `PlotSeries` from the series it is
   given, so the two cannot disagree. `display_series` makes it on the pool. Its inputs have a
@@ -643,15 +664,18 @@ may reach up to a column past the window at each end.
    least `q` (the gap tree's query). Every gap shorter than a column is joined, and every gap
    of a column or more is drawn. A joined gap draws as a vertical stroke at its column: this
    is an approximation, not a pixel-identical one.
-3. **Cap.** If more than 256 polylines remain (a gappy series at a wide zoom), the narrowest
-   gaps between them are joined until 256 remain: the 255 widest are drawn (`nth_element` over
-   their widths, then a sort by position). Between equal widths the earlier gap is drawn, so
-   the answer does not depend on the standard library. When every gap has one width (every
-   second sample Missing), the first 255 are drawn and the rest of the line is joined.
-   Decided (Q2).
+3. **Cap.** If more than 256 polylines remain (a gappy series at a wide zoom), only the gaps
+   strictly wider than the 256th widest are drawn (`nth_element` over their widths). Equal gaps
+   are then all drawn or all joined: a pan cannot make one of them come and go by its place on
+   the screen. Fewer than 256 polylines may remain. When every gap has one width (every second
+   sample Dry), they are all joined. Decided (Q2).
+
+   The cap can draw through a gap wider than a column. The 256th widest gap is at most
+   (n + 1) / 256 columns, as 256 gaps at least that wide fit in the grid: 10 columns of 2,560,
+   3 of 800.
 4. **The window's ends.** The line goes on to the sample just outside the view when that sample
-   is on the same polyline: in the same run, or across a gap shorter than `q`. A gap of `q` or
-   more across an end is drawn, and does not count toward the cap. With no sample in view, the
+   is on the same polyline: in the same run, or across a gap that would be joined inside the
+   view, at `q` or at the cap's width. The cap does not count a gap across an end. With no sample in view, the
    two neighbours make a line if one polyline crosses the view; otherwise nothing is drawn.
 5. **Markers.** A polyline of one sample, neighbours included, goes to the marker layer
    (`Tokens.chartPointSize`). After the cap there are at most 256 per series, each one item
@@ -703,9 +727,9 @@ column can then hold a drawn gap, and there are at most 3 polylines.
   distinct samples in every column and a neighbour at each end) and at most 256 polylines,
   lines and markers together. The cost is O((n + 1) × (16 + log N) + p × log r) for N samples,
   r runs and p polylines before the cap, plus the sample edges.
-- **Allocations** per series and frame: at most five vectors, each reserved once at a size the
-  grid bounds. They are the sample edges, the drawn gaps (none when the view is one run), and
-  the three of `Decimated`.
+- **Allocations** per series and frame: at most six vectors, each made once at a size the grid
+  bounds. They are the sample edges, the drawn gaps (none when the view is one run), their
+  widths (only when the cap acts), and the three of `Decimated`.
 - **Oracle.** Over `ColumnGrid`'s own edges, for each column ∩ polyline, `core::index_window`
   and `core::summarize` on the original `TimeSeries` give a `Bucket`. Its `first`, `min`,
   `max` and `last` (first occurrence on ties) must equal ours. C15 ports the bench to
@@ -1748,7 +1772,7 @@ after C19; it delays C31 by up to 4.5 days if the verdict comes late.
 | GUI-thread frame too slow on a real machine | K3's measured trigger and C-P; the cost hook makes it visible |
 | Qt Graphs' software drawing differs on macOS or Windows (P8 saw Linux only) | those chart tests move to the `gui` label there (K10) |
 | An outage reads as a neighbour's value | the readout looks in the series' own times (K21), with a test |
-| The join approximation hides a real short outage | only below one column's duration, and it shows as a vertical stroke; the Table view and the readout show the gap; Q2 |
+| The join approximation hides a real short outage | below one column's duration it shows as a vertical stroke; past the cap of 256 polylines, a gap of up to (n + 1) / 256 columns (10 at 2,560) is a slanted one; what the Missing rule takes for a cadence is listed in §5.1; the Table view and the readout show the gap; Q2 |
 | DST and odd offsets in ticks | `view` cases per zone shape (§8), seconds-precision offsets, fuzzed `ZoneOffsets::make` |
 | Floating-point edge cases stall the GUI thread | `PlotRange` invariant, ticks by index, `checked_count`, `saturated_int64`, `fuzz_value_ticks` |
 | Compare export mislabels datums | K17's grouping, `DatumConflict` in `assemble`, a read-back test |
@@ -1802,7 +1826,7 @@ page recommended. Q28 was overtaken by events.
 | Q32 | A range that runs past now (D121): how does the chart show it? | A thin "Now" line. Observed and Residual end at the last observation; the residual is never zero or held. An empty residual pane says "No observations yet" (§7.1) | C13, C18 |
 | Q23 | Compare to station netCDF with mixed datums for one quantity | Refused, worded ("station netCDF holds one datum per quantity; export CSV, or compare stations on one datum"); one file per datum is the alternative | C10, C29 |
 | Q29 | IMEDS of a compare set: an IMEDS file has one datum and unit line, so several tables cannot share one | One table per file; a compare IMEDS export with two datum tokens is refused, worded as Q23 ("IMEDS holds one datum; export CSV, or compare stations on one datum"); one file per datum is the alternative | C10, C29 |
-| Q2 | When does a line break, and how exact is it? | At Missing and Dry samples, and at a step over 3 × the local step (the larger of the 8-step medians either side, each the lower middle of an even count). The break is strict, so a line breaks at three or more absent readings in a row and two consecutive absent rows draw through: 18 min of 6-minute data, 3 h of hourly data. A gap shorter than one column draws as a vertical stroke (an approximation). At most 256 polylines per series, with the narrowest gaps joined beyond that | C4, C5 |
+| Q2 | When does a line break, and how exact is it? | At Dry samples; across Missing samples when the step from value to value is over the local step between values (by more than a quarter), so a wave height every 30 minutes in 10-minute rows is a line and one Missing 6-minute reading is a gap; and, where no sample lies between two values, at a step over 3 × the local step of all the samples. A local step is the larger of the 8-step medians either side, each the lower middle of an even count. The two never meet at one pair: a Missing row between two values selects the first (amended 2026-12-23 after C5's review). The 3 × break is strict, so a line breaks at three or more absent readings in a row and two consecutive absent rows draw through: 18 min of 6-minute data, 3 h of hourly data. A gap shorter than one column draws as a vertical stroke (an approximation). At most 256 polylines per series, and beyond that only the gaps strictly wider than the 256th widest are drawn, so equal gaps are drawn or joined alike | C4, C5 |
 | Q30 | At 960 × 600 the chart is scrolled out of Details. What gives way? | The map controls and scale bar move to the left of the open card, and the card grows from 286 to 486 px, which shows the chart (§7.1). With the side panel open too, they hide. The owner decided on a limit of 780 px of window height; the drawings showed it is too low, and N1 replaces it | C32 |
 
 ### 11.2 Left to measure

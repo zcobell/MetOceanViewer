@@ -37,12 +37,8 @@ namespace mov::test::view {
     const mov::view::PlotSeries& p, core::Window in_view,
     core::Time::duration q) {
   const std::span<const core::Time> times = p.times();
-  struct Gap {
-    core::Time::duration width;
-    std::size_t at;
-  };
   std::vector<bool> breaks(in_view.hi - in_view.lo + 1, false);
-  std::vector<Gap> inside;
+  std::vector<core::Time::duration> inside;
   for (std::size_t i = in_view.lo; i <= in_view.hi; ++i) {
     if (i == 0 or i == times.size()) {
       breaks[i - in_view.lo] = true;
@@ -55,14 +51,21 @@ namespace mov::test::view {
     if (run_starts and width >= q) {
       breaks[i - in_view.lo] = true;
       if (in_view.lo < i and i < in_view.hi) {
-        inside.push_back({.width = width, .at = i});
+        inside.push_back(width);
       }
     }
   }
-  // The cap: the 255 widest inside the view stay, the earlier of equals.
-  std::ranges::stable_sort(inside, std::ranges::greater{}, &Gap::width);
-  for (const Gap& g : inside | std::views::drop(255)) {
-    breaks[g.at - in_view.lo] = false;
+  // The cap: with more than 255 inside the view, only gaps wider than the
+  // 256th widest of them stay, there and across its ends.
+  if (inside.size() > 255) {
+    std::ranges::sort(inside, std::ranges::greater{});
+    const core::Time::duration joined = inside[255];
+    for (std::size_t i = std::max<std::size_t>(in_view.lo, 1);
+         i <= in_view.hi and i < times.size(); ++i) {
+      if (mov::view::step_between(times[i - 1], times[i]) <= joined) {
+        breaks[i - in_view.lo] = false;
+      }
+    }
   }
   return breaks;
 }

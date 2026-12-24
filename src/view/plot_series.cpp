@@ -7,6 +7,7 @@
 #include <array>
 #include <bit>
 #include <cassert>
+#include <concepts>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -52,58 +53,48 @@ std::optional<Duration> lower_median(
   return *middle;
 }
 
-/// Whether steps[k] breaks the line by the gap rule (K2): longer than
-/// gap_step_factor times the larger of the lower medians of the up to
-/// gap_step_neighbours steps on either side.
-bool breaks_by_step(std::span<const Duration> steps, std::size_t k) noexcept {
+/// step <= local + local / value_step_jitter, without overflow.
+bool within_jitter(Duration step, Duration local) noexcept {
+  return step <= local or step - local <= local / value_step_jitter;
+}
+
+/// Whether steps[k] is out of step with its neighbours: not
+/// `within(step, local)`, local being the larger of the lower medians of the
+/// up to gap_step_neighbours steps on either side. `within` must hold for
+/// every longer local step when it holds for one. Precondition: there is
+/// another step to judge by.
+bool out_of_step(std::span<const Duration> steps, std::size_t k,
+                 std::predicate<Duration, Duration> auto within) noexcept {
+  assert(steps.size() >= 2);
   const std::size_t before_count = std::min(k, gap_step_neighbours);
   const std::span<const Duration> before =
       steps.subspan(k - before_count, before_count);
   const std::span<const Duration> after =
       steps.subspan(k + 1, std::min(steps.size() - k - 1, gap_step_neighbours));
   const Duration step = steps[k];
-  // A side's median is at least its smallest step, so a step within the
-  // factor of either side's smallest is within the factor of the local
-  // step. Exact, and it leaves the medians to the steps near outages and
-  // cadence changes.
-  const auto within_smallest = [step](std::span<const Duration> side) {
-    return not side.empty() and within_factor(step, std::ranges::min(side));
+  // A side's median is at least its smallest step, so a step that is within
+  // either side's smallest is within the local step. Exact, and it leaves
+  // the medians to the steps near outages and cadence changes.
+  const auto within_smallest = [step, within](std::span<const Duration> side) {
+    return not side.empty() and within(step, std::ranges::min(side));
   };
   if (within_smallest(before) or within_smallest(after)) {
     return false;
   }
   const std::optional<Duration> before_median = lower_median(before);
   const std::optional<Duration> after_median = lower_median(after);
-  if (not before_median and not after_median) {
-    return false;  // no neighbouring step to judge it by
-  }
   const Duration local = std::max({before_median.value_or(Duration::zero()),
                                    after_median.value_or(Duration::zero())});
-  return not within_factor(step, local);
+  return not within(step, local);
 }
 
-/// Whether the line runs through step k, from sample k to sample k + 1
-/// (K2): both are values, and the step does not break by the gap rule.
-bool joined(std::span<const core::Sample> samples,
-            std::span<const Duration> steps, std::size_t k) noexcept {
-  return samples[k].is_value() and samples[k + 1].is_value() and
-         not breaks_by_step(steps, k);
-}
-
-/// A PlotSeries' parts before its runs are built.
+/// The value samples of a series.
 struct Packed {
   std::vector<core::Time> times;
   std::vector<double> values;
-  std::vector<std::size_t> ends;
-  std::vector<Duration> gaps;
 };
 
-/// The runs are chunk_by(joined) over the series' indices, keeping the
-/// chunks of values (a non-value is a chunk of one). This is that
-/// partition fused, in one pass, with the compaction of the values into the
-/// packed arrays and with the gaps between successive runs.
-Packed pack_runs(const core::TimeSeries& s, std::span<const Duration> steps) {
-  const std::span<const core::Time> times = s.times();
+Packed pack(const core::TimeSeries& s) {
   const std::span<const core::Sample> samples = s.samples();
   const auto value_count = static_cast<std::size_t>(
       std::ranges::count_if(samples, &core::Sample::is_value));
@@ -111,22 +102,58 @@ Packed pack_runs(const core::TimeSeries& s, std::span<const Duration> steps) {
   p.times.reserve(value_count);
   p.values.reserve(value_count);
   for (std::size_t i = 0; i < samples.size(); ++i) {
-    const std::optional<double> value = samples[i].value();
-    if (not value) {
-      continue;
+    if (const std::optional<double> value = samples[i].value()) {
+      p.times.push_back(s.times()[i]);
+      p.values.push_back(*value);
     }
-    // A value already packed means i > 0.
-    if (not p.times.empty() and not joined(samples, steps, i - 1)) {
-      p.ends.push_back(p.times.size());
-      p.gaps.push_back(step_between(p.times.back(), times[i]));
-    }
-    p.times.push_back(times[i]);
-    p.values.push_back(*value);
-  }
-  if (not p.times.empty()) {
-    p.ends.push_back(p.times.size());
   }
   return p;
+}
+
+/// Where the line breaks: the runs' ends and the gaps between them.
+struct Breaks {
+  std::vector<std::size_t> ends;
+  std::vector<Duration> gaps;
+};
+
+/// The gap rule (K2) at each pair of successive values. `row_steps` are the
+/// steps between all the samples, `value_steps` those between the values.
+Breaks breaks_of(std::span<const core::Sample> samples,
+                 std::span<const Duration> row_steps,
+                 std::span<const Duration> value_steps) {
+  Breaks b;
+  std::size_t packed = 0;    // values seen before sample i
+  std::size_t previous = 0;  // the last of them, when there is one
+  bool dry_between = false;
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    if (not samples[i].is_value()) {
+      dry_between = dry_between or samples[i].is_dry();
+      continue;
+    }
+    if (packed > 0) {
+      const std::size_t k = packed - 1;  // the step from the previous value
+      const bool neighbours = previous + 1 == i;
+      // A single step has no other to judge it by: two neighbouring samples
+      // are then joined, two values around Missing samples are not.
+      const bool breaks =
+          neighbours
+              ? row_steps.size() > 1 and
+                    out_of_step(row_steps, previous, within_factor)
+              : dry_between or value_steps.size() == 1 or
+                    out_of_step(value_steps, k, within_jitter);
+      if (breaks) {
+        b.ends.push_back(packed);
+        b.gaps.push_back(value_steps[k]);
+      }
+    }
+    ++packed;
+    previous = i;
+    dry_between = false;
+  }
+  if (packed > 0) {
+    b.ends.push_back(packed);
+  }
+  return b;
 }
 
 /// Runs::tree_ over `gaps`: empty without a gap.
@@ -198,13 +225,20 @@ RunIndex Runs::polyline_end(RunIndex first,
 }
 
 PlotSeries PlotSeries::make(const core::TimeSeries& s) {
-  std::vector<Duration> steps = steps_of(s.times());
-  Packed p = pack_runs(s, steps);
+  std::vector<Duration> row_steps = steps_of(s.times());
+  Packed p = pack(s);
+  // Without a Missing or Dry sample the values' steps are the rows'.
+  const bool all_values = p.times.size() == s.size();
+  const std::vector<Duration> sparse_steps =
+      all_values ? std::vector<Duration>{} : steps_of(p.times);
+  const std::span<const Duration> value_steps{all_values ? row_steps
+                                                         : sparse_steps};
+  Breaks b = breaks_of(s.samples(), row_steps, value_steps);
   // Two values are two samples, so there is a step. upper_median reorders
   // the steps: it is their last use.
   const std::optional<Duration> step =
-      p.times.size() >= 2 ? upper_median(steps) : std::nullopt;
-  Runs runs{std::move(p.ends), p.gaps};
+      p.times.size() >= 2 ? upper_median(row_steps) : std::nullopt;
+  Runs runs{std::move(b.ends), b.gaps};
   // The values came from Sample::value, finite by construction, as
   // MinMaxIndex::make asserts.
   MinMaxIndex index = MinMaxIndex::make(std::move(p.values));

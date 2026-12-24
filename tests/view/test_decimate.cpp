@@ -24,13 +24,16 @@
 #include "chart_kernel_support.hpp"
 #include "decimate_oracle.hpp"
 #include "mov/core/meta.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/test/fixture.hpp"
 #include "mov/view/column_grid.hpp"
 #include "mov/view/decimate.hpp"
 #include "mov/view/plot_series.hpp"
+#include "view_test_support.hpp"
 
 namespace {
 
@@ -60,6 +63,11 @@ class Builder {
   Builder& missing(std::int64_t ms) {
     times_.push_back(at(ms));
     samples_.emplace_back(core::Missing{});
+    return *this;
+  }
+  Builder& dry(std::int64_t ms) {
+    times_.push_back(at(ms));
+    samples_.emplace_back(core::Dry{});
     return *this;
   }
   /// Values of v every `step` ms in [from, to).
@@ -123,14 +131,14 @@ view::Decimated checked(const Builder& b, const view::ColumnGrid& g) {
   return checked(s, view::PlotSeries::make(s), g);
 }
 
-/// `count` one-sample runs, sample k at the sum of the first k gaps (each
-/// at least 2 ms): a Missing sample 1 ms after each value breaks the line.
+/// One-sample runs, sample k at the sum of the first k gaps (each at least
+/// 2 ms): a Dry sample 1 ms after each value breaks the line.
 Builder isolated(const std::vector<std::int64_t>& gaps) {
   Builder b;
   std::int64_t t = 0;
   b.value(t, 0.0);
   for (std::size_t k = 0; k < gaps.size(); ++k) {
-    b.missing(t + 1);
+    b.dry(t + 1);
     t += gaps[k];
     b.value(t, static_cast<double>((k + 1) % 7));
   }
@@ -242,14 +250,14 @@ TEST_CASE("a gap of a column is drawn, a shorter one joined",
   }
 }
 
-TEST_CASE("every second sample missing: joined, markers, or capped",
+TEST_CASE("every second sample Dry: joined, markers, or capped",
           "[view][decimate]") {
-  // Values at 0, 2, 4, ... ms, the ones between Missing: every run is one
+  // Values at 0, 2, 4, ... ms, the ones between Dry: every run is one
   // sample and every gap 2 ms.
   constexpr std::int64_t n = 4'000;
   Builder b;
   for (std::int64_t t = 0; t < n; t += 2) {
-    b.value(t, static_cast<double>(t % 14)).missing(t + 1);
+    b.value(t, static_cast<double>(t % 14)).dry(t + 1);
   }
   SECTION("columns wider than the gaps: one line") {
     const auto d = checked(b, grid(window(0, n), 1'000));
@@ -261,23 +269,52 @@ TEST_CASE("every second sample missing: joined, markers, or capped",
     CHECK(d.points.empty());
     CHECK(d.markers.size() == 256);
   }
-  SECTION("one sample more: the last two are joined") {
-    // Equal gaps: the earlier 255 are drawn.
+  // Past the cap no gap is wider than the 256th widest: all are joined,
+  // and the picture does not depend on where the window starts.
+  SECTION("one sample more: one line") {
     const auto d = checked(b, grid(window(0, 514), 514));
-    CHECK(d.markers.size() == 255);
-    CHECK((lines_of(d) == Lines{{point(510, 510 % 14), point(512, 512 % 14)}}));
+    CHECK(d.markers.empty());
+    REQUIRE(d.ends.size() == 1);
+    CHECK((d.points.back() == point(514, 514 % 14)));
   }
-  SECTION("2,000 one-sample runs in view: 256 polylines") {
+  SECTION("2,000 one-sample runs in view: one line") {
     const auto d = checked(b, grid(window(0, n), 4'000));
-    CHECK(d.markers.size() == 255);
+    CHECK(d.markers.empty());
     CHECK(d.ends.size() == 1);
+    CHECK(d.points.size() == 2'000);
+  }
+  SECTION("a window cut in a gap at both ends: the line goes on") {
+    const auto d = checked(b, grid(window(1, 1'001), 1'000));
+    REQUIRE(d.ends.size() == 1);
+    CHECK((d.points.front() == point(0, 0)));
+    CHECK((d.points.back() == point(1'002, 1'002 % 14)));
+  }
+}
+
+TEST_CASE("a buoy's half-hourly waves are a line at any zoom",
+          "[view][decimate]") {
+  // 41002, January 2026, in ten-minute rows; one report is lost.
+  const core::TimeSeries waves = mov::test::view::stdmet_column(
+      mov::test::fixture("io/ndbc/4100212026.txt.gz"),
+      core::Quantity::wave_height);
+  const view::PlotSeries p = view::PlotSeries::make(waves);
+  const std::int64_t end =
+      waves.times().back().time_since_epoch().count() + 1;
+  constexpr std::int64_t day = 86'400'000;
+  for (const std::int64_t days : {3, 7, 14, 30}) {
+    for (const std::size_t columns : {800U, 2'560U}) {
+      INFO(days << " days, " << columns << " columns");
+      const auto d = checked(waves, p, grid(window(end - (days * day), end),
+                                            columns));
+      CHECK(d.markers.empty());
+      CHECK(d.ends.size() <= 2);
+    }
   }
 }
 
 TEST_CASE("past the cap the widest gaps are drawn", "[view][decimate]") {
   // 1,000 gaps of 10 to 1,009 ms in a scrambled order (389 is coprime to
-  // 1,000), each at least a column of 10 ms: the 255 widest are 755 to
-  // 1,009.
+  // 1,000), each at least a column of 10 ms: the 256th widest is 754.
   std::vector<std::int64_t> gaps;
   std::int64_t span = 1;
   for (std::int64_t k = 0; k < 1'000; ++k) {
@@ -293,6 +330,24 @@ TEST_CASE("past the cap the widest gaps are drawn", "[view][decimate]") {
   std::ranges::copy_if(gaps, std::back_inserter(expected),
                        [](std::int64_t gap) { return gap >= 755; });
   CHECK(drawn_gaps(d) == expected);
+}
+
+TEST_CASE("past the cap equal gaps are drawn or joined alike",
+          "[view][decimate]") {
+  // Each width of 10 to 509 ms twice: the 256th widest is one of the two of
+  // 382, so both are joined, and the 127 widths above it are drawn.
+  std::vector<std::int64_t> gaps;
+  std::int64_t span = 1;
+  for (std::int64_t k = 0; k < 1'000; ++k) {
+    gaps.push_back(10 + (k * 389 % 500));
+    span += gaps.back();
+  }
+  const auto d = checked(
+      isolated(gaps),
+      grid(window(0, span), static_cast<std::size_t>((span / 10) + 1)));
+  const std::vector<std::int64_t> drawn = drawn_gaps(d);
+  CHECK(drawn.size() == 254);
+  CHECK(std::ranges::min(drawn) == 383);
 }
 
 TEST_CASE("the window's ends", "[view][decimate]") {
