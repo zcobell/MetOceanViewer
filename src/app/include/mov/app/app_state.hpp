@@ -12,6 +12,7 @@
 #include "mov/app/catalog_refresher.hpp"
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/first_run.hpp"
@@ -116,6 +117,7 @@ class AppState : public QObject {
   Q_PROPERTY(mov::app::DisplaySetting* displaySetting READ displaySetting
                  CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
+  Q_PROPERTY(mov::app::CompareSet* compareSet READ compareSet CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapScale* mapScale READ mapScale CONSTANT FINAL)
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
   Q_PROPERTY(mov::app::CatalogRefresher* catalogRefresher READ catalogRefresher
@@ -159,6 +161,7 @@ class AppState : public QObject {
     return &display_setting_;
   }
   [[nodiscard]] Query* query() noexcept { return &query_; }
+  [[nodiscard]] CompareSet* compareSet() noexcept { return &compare_set_; }
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
   [[nodiscard]] CatalogRefresher* catalogRefresher() noexcept {
@@ -206,6 +209,7 @@ class AppState : public QObject {
   MapMarks map_marks_;
   DisplaySetting display_setting_;
   Query query_;
+  CompareSet compare_set_;
   MapScale map_scale_;
   SelectionFetch selection_fetch_;
   Details details_;

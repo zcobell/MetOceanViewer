@@ -131,6 +131,8 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
             QStringLiteral("Custom range")});
   // The menus are list models QML sees as MenuListModel.
   CHECK(probe.property("productMenuTotal").toInt() == 0);
+  CHECK(probe.property("compareSet").value<QObject*>() == state.compareSet());
+  CHECK(probe.property("compareCount").toString() == "0 of 6");
   CHECK(probe.property("details").value<QObject*>() == state.details());
   // Nothing is selected: Empty.
   CHECK(probe.property("detailsEmpty").toBool());
@@ -166,6 +168,13 @@ TEST_CASE("QML takes an AppState and app's value type", "[ui][qml_types]") {
     REQUIRE(pensacola.has_value());
     CHECK((view.has_value() and
            view->box.contains(mov::core::to_mercator(*pensacola))));
+  }
+
+  SECTION("Compare mode, set from QML") {
+    CHECK_FALSE(probe.property("comparing").toBool());
+    REQUIRE(QMetaObject::invokeMethod(&probe, "compare"));
+    CHECK(state.compareSet()->comparing());
+    CHECK(probe.property("comparing").toBool());
   }
 
   SECTION("Appearance and its Theme enum") {

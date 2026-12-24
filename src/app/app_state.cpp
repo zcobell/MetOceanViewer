@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "mov/app/catalog_startup.hpp"
+#include "mov/app/compare_set.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/settings_file.hpp"
@@ -65,6 +66,9 @@ AppState::AppState(AppStateServices services)
       map_marks_{selection_, map_pointer_, station_layers_, project_layers_},
       display_setting_{services.settings_store, services.zones, services.clock},
       query_{selection_, station_layers_, services.clock, display_setting_},
+      compare_set_{selection_,
+                   query_,
+                   {.catalogs = station_layers_, .projects = project_layers_}},
       map_scale_{display_setting_},
       selection_fetch_{selection_, query_, services.providers, services.clock,
                        services.timer_source},
@@ -129,6 +133,10 @@ AppState::AppState(AppStateServices services)
   // A removed project layer's station is no longer selectable.
   QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
                    &selection_, &Selection::forget_layer);
+  // After the selection: were the set first, the station it lets go of would
+  // be the candidate until the selection does too.
+  QObject::connect(&project_layers_, &ProjectLayerListModel::removed,
+                   &compare_set_, &CompareSet::forget_layer);
   // The in-view counts follow the camera once it settles (§5.4).
   QObject::connect(&map_camera_, &MapCamera::settled, &station_layers_, [this] {
     if (const auto& view = map_camera_.settled_view()) {

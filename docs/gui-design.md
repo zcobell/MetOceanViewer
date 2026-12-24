@@ -464,7 +464,7 @@ AppServices  (owner; seen only by run_application)
 MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
 AppState     (composition only: owns the view-models, holds no logic)
   Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, MapPointer,
-  MapMarks, Query, SelectionFetch, Details, StationSearch, Favorites, Recents,
+  MapMarks, Query, CompareSet, SelectionFetch, Details, StationSearch, Favorites, Recents,
   NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
   CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
@@ -528,6 +528,9 @@ marked ★):
 | `Selection` | `changed` | `Query` (menus, defaults), `SelectionFetch`, `Recents` |
 | `Selection` | `revealRequested` (a station chosen from search, favorites or recents) | `MapMarks` (fly-to), `Recents` (first, even when already selected) |
 | `StationLayers` | `installed(noaa_coops)` | `Query` (relists the selected CO-OPS station) |
+| `StationLayers` | `installed(source)` | `CompareSet` (relists its members, names them again) |
+| `Selection` | `changed` | `CompareSet` (the candidate row) |
+| `ProjectLayerListModel` | `removed(id)` | `Selection`, then `CompareSet` (`forget_layer`) |
 | `Query` | `requestEdited` (user edits; a CO-OPS catalog that changes the selected station's choice) | `SelectionFetch` |
 | `Query` | `displayChanged` (units, zone, NDBC column) | `Details` (re-derive) |
 | `SelectionFetch` | calls `Query::adopt(id, SiteSeries)` ★ | `Query` (USGS menus; emits neither signal) |

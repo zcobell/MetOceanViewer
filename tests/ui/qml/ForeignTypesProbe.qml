@@ -38,6 +38,9 @@ Item {
     readonly property list<string> rangeNames: probe.query.rangeNames
     readonly property MenuListModel productMenu: probe.query.productMenu
     readonly property int productMenuTotal: probe.productMenu.total
+    readonly property CompareSet compareSet: probe.appState.compareSet
+    readonly property string compareCount: `${probe.compareSet.count} of ${probe.compareSet.capacity}`
+    readonly property bool comparing: probe.compareSet.comparing
     readonly property Details details: probe.appState.details
     readonly property bool detailsEmpty: probe.details.kind === Details.Empty
     readonly property SeriesListModel series: probe.details.series
@@ -61,6 +64,10 @@ Item {
 
     function chooseDark() {
         probe.appearance.theme = Appearance.Dark;
+    }
+
+    function compare() {
+        probe.compareSet.comparing = true;
     }
 
     property geoPoint home: ({
