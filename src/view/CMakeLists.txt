@@ -17,6 +17,7 @@ mov_add_module(
         axis_key.cpp
         chart_facts.cpp
         coops_choice.cpp
+        decimate.cpp
         display.cpp
         history_limit.cpp
         in_view.cpp
@@ -40,6 +41,7 @@ mov_add_module(
         value_axis.cpp
         view_scale.cpp
         viewport.cpp
+        visible_range.cpp
         zone_offsets.cpp
     PUBLIC_LINK mov::core mov::io mov::fetch
 )

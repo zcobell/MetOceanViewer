@@ -27,8 +27,10 @@
 #include "mov/core/timeseries.hpp"
 #include "mov/core/unit_system.hpp"
 #include "mov/core/units.hpp"
+#include "mov/test/fixture.hpp"
 #include "mov/view/plot_series.hpp"
 #include "mov/view/series_display.hpp"
+#include "view_test_support.hpp"
 
 namespace core = mov::core;
 namespace view = mov::view;
@@ -150,6 +152,20 @@ TEST_CASE("a value too large in feet is no value there",
   const view::PlotSeries feet = drawn(core::UnitSystem::english);
   CHECK(feet.size() == 4);
   CHECK(feet.runs().size() == 2);
+}
+
+TEST_CASE("the interval counts the rows, not the values",
+          "[view][series_display][chart]") {
+  // Wave heights every 30 minutes in 10-minute rows: one line but for the
+  // lost report, and still the footer's 10-minute interval.
+  const auto waves = mov::test::view::stdmet_column(
+      mov::test::fixture("io/ndbc/4100212026.txt.gz"),
+      core::Quantity::wave_height);
+  const view::DisplayedSeries shown =
+      view::display_series({{.series = waves, .role = InputRole::observed}},
+                           core::UnitSystem::metric);
+  CHECK(shown.interval == std::chrono::minutes{10});
+  CHECK(shown.series.front().plot().runs().size() == 2);
 }
 
 TEST_CASE("a series that does not convert is shown in its own unit",

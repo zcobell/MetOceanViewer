@@ -23,9 +23,15 @@
 
 #include "mov/core/geo.hpp"
 #include "mov/core/mercator.hpp"
+#include "mov/core/provider/ndbc.hpp"
+#include "mov/core/quantity.hpp"
 #include "mov/core/station.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/io/part.hpp"
+#include "mov/io/read.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/io/wire/ndbc.hpp"
 #include "mov/view/view_scale.hpp"
 
 namespace mov::test::view {
@@ -65,6 +71,23 @@ template <class P>
       std::string_view{bytes.data(), bytes.size()}, reading_clock(), {});
   REQUIRE(read.has_value());
   return std::move(read->value);
+}
+
+/// The column of `quantity` in a recorded NDBC monthly file.
+[[nodiscard]] inline core::TimeSeries stdmet_column(
+    const std::filesystem::path& path, core::Quantity quantity) {
+  const std::vector<char> bytes = file_bytes(path);
+  auto read =
+      io::wire::ndbc::read_stdmet(std::as_bytes(std::span{bytes}), "text/plain",
+                                  core::ndbc::FileKind::monthly, {});
+  REQUIRE(read.has_value());
+  const auto* part = std::get_if<io::Read<io::Part>>(&*read);
+  REQUIRE(part != nullptr);
+  const auto& columns = part->value.columns();
+  const auto found =
+      columns.find(io::ColumnKey{.quantity = core::QuantityId{quantity}});
+  REQUIRE(found != columns.end());
+  return found->second;
 }
 
 /// The catalog a station snapshot (data/stations/<provider>.json.gz) holds.
