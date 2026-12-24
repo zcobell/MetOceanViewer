@@ -4,61 +4,26 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQml.Models
 import QtQuick.Layouts
 import MetOceanViewer.Design
 
-// The Data tab (docs/gui-design.md §6.6): "Observation networks", one row
-// per row of StationLayers' `rows` (each provider's ProviderRow, then its
-// station types' TypeRows), then "Projects": a ProjectRow per project
-// layer and the drop zone (large while there is none, a line after them).
-// A drop lands anywhere in the window (AddDataDropArea); the zone says so.
+// The Data tab (docs/gui-design.md §6.6): "Projects" first, a ProjectRow per
+// project layer and the drop zone (large while there is none, a line after
+// them), then "Observation networks" (decision 113): its heading with the
+// network count and Collapse all, a filter over the country, network and
+// type names with a line saying what it matches, and the network tree. A
+// drop lands anywhere in the window (AddDataDropArea); the zone says so.
 // The Add data button is the tab's footer, pinned under the page
 // (Shell.qml, SidePanel's footers).
 ColumnLayout {
     id: panel
 
-    required property StationLayers stationLayers
+    required property NetworkTreeListModel networks
     required property ProjectLayerListModel projectLayers
 
     readonly property bool hasProjects: panel.projectLayers.count > 0
 
     spacing: Tokens.space3
-
-    SectionHeading {
-        text: qsTr("Observation networks")
-    }
-
-    Repeater {
-        model: panel.stationLayers.rows
-
-        delegate: DelegateChooser {
-            role: "isProvider"
-
-            DelegateChoice {
-                roleValue: true
-
-                ProviderRow {
-                    rows: panel.stationLayers.rows
-                }
-            }
-
-            DelegateChoice {
-                roleValue: false
-
-                TypeRow {
-                    rows: panel.stationLayers.rows
-                }
-            }
-        }
-    }
-
-    Rectangle {
-        Layout.fillWidth: true
-        Layout.topMargin: Tokens.space1
-        implicitHeight: Tokens.outlineWidth
-        color: Tokens.divider
-    }
 
     SectionHeading {
         text: qsTr("Projects")
@@ -123,6 +88,92 @@ ColumnLayout {
                 font.pixelSize: Tokens.labelSize
                 wrapMode: Text.Wrap
             }
+        }
+    }
+
+    Rectangle {
+        Layout.fillWidth: true
+        Layout.topMargin: Tokens.space1
+        implicitHeight: Tokens.outlineWidth
+        color: Tokens.divider
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: Tokens.space2
+
+        SectionHeading {
+            Layout.fillWidth: true
+            text: qsTr("Observation networks")
+        }
+
+        TextLabel {
+            objectName: "networkCount"
+            text: panel.networks.filtering ? qsTr("filtered") : panel.networks.networkCount === 1 ? qsTr("1 network") : qsTr("%1 networks").arg(panel.networks.networkCount)
+            color: Tokens.textSecondary
+            font.pixelSize: Tokens.captionSize
+        }
+
+        IconButton {
+            objectName: "collapseAllButton"
+            glyph: Icons.unfold_less
+            text: qsTr("Collapse all")
+            onClicked: panel.networks.collapseAll()
+        }
+    }
+
+    SearchField {
+        id: filter
+
+        objectName: "networkFilter"
+        Layout.fillWidth: true
+        // Far more than any name; a paste cannot be a book.
+        maximumLength: 100
+        placeholderText: panel.networks.countryLevel ? qsTr("Filter countries, networks and types") : qsTr("Filter networks and types")
+        onTextChanged: {
+            if (filter.text !== panel.networks.filter)
+                panel.networks.filter = filter.text;
+        }
+        // Down moves into the list.
+        Keys.onDownPressed: tree.enter()
+
+        // The model's filter, cleared elsewhere (Esc in the tree).
+        Binding {
+            filter.text: panel.networks.filter
+        }
+    }
+
+    // What the filter matches, and the keys; or that nothing does.
+    TextLabel {
+        objectName: "filterCaption"
+        Layout.fillWidth: true
+        visible: panel.networks.filtering
+        text: panel.networks.nothingMatches ? panel.networks.filterCaption : panel.networks.filterCaption + "\n" + qsTr("↓ moves into the list · Esc clears")
+        color: Tokens.textSecondary
+        font.pixelSize: Tokens.captionSize
+        wrapMode: Text.Wrap
+    }
+
+    Button {
+        objectName: "clearFilterButton"
+        visible: panel.networks.nothingMatches
+        variant: Button.Quiet
+        text: qsTr("Clear")
+        onClicked: {
+            panel.networks.filter = "";
+            filter.forceActiveFocus(Qt.TabFocusReason);
+        }
+    }
+
+    NetworkTree {
+        id: tree
+
+        objectName: "networkTree"
+        Layout.fillWidth: true
+        rows: panel.networks
+        onTyped: text => {
+            filter.forceActiveFocus(Qt.ShortcutFocusReason);
+            filter.insert(filter.length, text);
         }
     }
 }

@@ -3,6 +3,7 @@
 
 #include "mov/app/usgs_key_setting.hpp"
 
+#include <QPointer>
 #include <QString>
 #include <cstdint>
 #include <optional>
@@ -10,6 +11,7 @@
 #include <variant>
 
 #include "mov/app/secret_store.hpp"
+#include "mov/app/secret_words.hpp"
 #include "mov/app/usgs_key.hpp"
 #include "mov/app/within.hpp"
 #include "mov/core/overloaded.hpp"
@@ -18,17 +20,6 @@
 namespace mov::app {
 
 namespace {
-
-[[nodiscard]] QString where(SecretStorage storage) {
-  switch (storage) {
-    case SecretStorage::keychain:
-      return QStringLiteral("the system keychain");
-    case SecretStorage::file:
-      break;
-  }
-  return QStringLiteral(
-      "a file only you can read (this system has no keychain)");
-}
 
 [[nodiscard]] QString not_a_key(providers::ApiKeyError error) {
   switch (error) {
@@ -43,35 +34,14 @@ namespace {
       "That is not a key: it has a space or a character a key never has.");
 }
 
-/// Why the keychain or the file let an operation down, in a sentence.
+/// Why the keychain or the file let an operation on the key down.
 template <class Error>
 [[nodiscard]] QString why(const Error& error) {
-  return std::visit(
-      core::Overloaded{
-          [](const KeychainRefused&) {
-            return QStringLiteral("The keychain refused: it may be locked.");
-          },
-          [](const KeychainFailed&) {
-            return QStringLiteral("The keychain failed; try again.");
-          },
-          [](const io::KeyFileError&) {
-            return QStringLiteral("The key file could not be read.");
-          },
-          [](const io::FileError&) {
-            return QStringLiteral("The key file could not be written.");
-          },
-          [](const StoredSecretInvalid&) {
-            return QStringLiteral("What is stored is not a key.");
-          },
-          [](const NoFallbackDirectory&) {
-            return QStringLiteral(
-                "There is no keychain and no folder to keep it in.");
-          }},
-      error);
+  return secret_failure(error, u"key");
 }
 
 [[nodiscard]] QString kept_in(SecretStorage storage) {
-  return QStringLiteral("A key is kept in %1.").arg(where(storage));
+  return QStringLiteral("A key is kept in %1.").arg(secret_place(storage));
 }
 
 }  // namespace
@@ -112,7 +82,7 @@ void UsgsKeySetting::settle_read(const UsgsKeyOutcome& outcome) {
                        State::Unusable,
                        QStringLiteral("The key kept in %1 is not a valid key; "
                                       "enter a new one.")
-                           .arg(where(unusable.storage)));
+                           .arg(secret_place(unusable.storage)));
                  },
                  [this](const UsgsKeyFailed& failed) {
                    settle(State::Failed,
@@ -155,11 +125,22 @@ void UsgsKeySetting::load() {
   });
   // In time, `answer` finishes first (within.hpp): `ended` then finds the
   // operation settled and holds no TimedOut.
-  read.answer.then(this, [this, operation](const UsgsKeyOutcome& answer) {
-    if (operation == operation_) {
-      settle_read(answer);
-    }
-  });
+  read.answer
+      .then(this,
+            [this, operation](const UsgsKeyOutcome& answer) {
+              if (operation == operation_) {
+                settle_read(answer);
+              }
+            })
+      // The keychain cancelled the read; a read this setting superseded
+      // (begin) or a setting being destroyed (the guard) is dropped.
+      .onCanceled(this, [self = QPointer{this}, operation] {
+        if (self and operation == self->operation_) {
+          self->settle(State::Failed,
+                       QStringLiteral("The key could not be read: the "
+                                      "keychain cancelled the read."));
+        }
+      });
 }
 
 bool UsgsKeySetting::save(const QString& text) {
@@ -184,19 +165,28 @@ bool UsgsKeySetting::save(const QString& text) {
           not_answered(operation);
         }
       });
-  waits.answer.then(this, [this, operation, typed = *std::move(key)](
-                              const SecretStore::Write& written) {
-    if (operation != operation_) {
-      return;  // superseded: the later operation's answer stands
-    }
-    if (not written) {
-      settle(state_,
-             QStringLiteral("The key was not saved. ") + why(written.error()));
-      return;
-    }
-    network_->set_usgs_key(typed);
-    settle(State::Stored, kept_in(written->storage));
-  });
+  waits.answer
+      .then(this,
+            [this, operation,
+             typed = *std::move(key)](const SecretStore::Write& written) {
+              if (operation != operation_) {
+                return;  // superseded: the later operation's answer stands
+              }
+              if (not written) {
+                settle(state_, QStringLiteral("The key was not saved. ") +
+                                   why(written.error()));
+                return;
+              }
+              network_->set_usgs_key(typed);
+              settle(State::Stored, kept_in(written->storage));
+            })
+      .onCanceled(this, [self = QPointer{this}, operation] {
+        if (self and operation == self->operation_) {
+          self->settle(self->state_,
+                       QStringLiteral("The key was not saved: the keychain "
+                                      "cancelled the operation; try again."));
+        }
+      });
   return true;
 }
 
@@ -216,20 +206,30 @@ void UsgsKeySetting::remove() {
           not_answered(operation);
         }
       });
-  waits.answer.then(
-      this, [this, operation](const SecretStore::Remove& removed) {
-        if (operation != operation_) {
-          return;
+  waits.answer
+      .then(this,
+            [this, operation](const SecretStore::Remove& removed) {
+              if (operation != operation_) {
+                return;
+              }
+              // The file goes even when the keychain refused: the key is
+              // no longer the Network's either way.
+              network_->set_usgs_key(std::nullopt);
+              if (not removed) {
+                settle(State::Unknown,
+                       QStringLiteral("The key was not removed. ") +
+                           why(removed.error()));
+                return;
+              }
+              settle(State::Absent, QStringLiteral("No key is stored."));
+            })
+      .onCanceled(this, [self = QPointer{this}, operation] {
+        if (self and operation == self->operation_) {
+          self->network_->set_usgs_key(std::nullopt);
+          self->settle(State::Unknown,
+                       QStringLiteral("The key was not removed: the keychain "
+                                      "cancelled the operation; try again."));
         }
-        // The file goes even when the keychain refused: the key is no
-        // longer the Network's either way.
-        network_->set_usgs_key(std::nullopt);
-        if (not removed) {
-          settle(State::Unknown, QStringLiteral("The key was not removed. ") +
-                                     why(removed.error()));
-          return;
-        }
-        settle(State::Absent, QStringLiteral("No key is stored."));
       });
 }
 

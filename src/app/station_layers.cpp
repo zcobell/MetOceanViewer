@@ -8,19 +8,23 @@
 #include <QStringList>
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
 
+#include "mov/app/network_tree_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
-#include "mov/app/station_type_list_model.hpp"
+#include "mov/app/search_fold.hpp"
 #include "mov/core/mercator.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/io/station_catalog.hpp"
+#include "mov/view/country.hpp"
 #include "mov/view/in_view.hpp"
 #include "mov/view/network_rows.hpp"
+#include "mov/view/network_tree.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace mov::app {
@@ -30,6 +34,36 @@ namespace {
 using core::provider::Coops;
 using core::provider::Ndbc;
 using core::provider::Usgs;
+
+/// A name folded as station search folds it.
+[[nodiscard]] std::string fold(std::string_view name) {
+  return fold_for_search(
+      QString::fromUtf8(name.data(), static_cast<qsizetype>(name.size())));
+}
+
+/// The catalog's network tree, the home country first.
+[[nodiscard]] view::NetworkTree catalog_tree(
+    std::optional<view::CountryCode> home) {
+  return view::NetworkTree{view::catalog_networks(), home, fold};
+}
+
+/// The counts by the tree's numbers: each type number's station type in its
+/// provider's counts, each network's drawn stations.
+[[nodiscard]] TreeCounts tree_counts(const NetworkCounts& counts) {
+  TreeCounts out;
+  for (const core::StationType t : view::catalog_tree_types) {
+    const auto network = view::network_index(core::source_of(t));
+    out.by_type.push_back(
+        network ? counts[*network].transform(
+                      [t](const view::InViewCounts& c) { return c.of(t); })
+                : std::nullopt);
+  }
+  for (const std::optional<view::InViewCounts>& c : counts) {
+    out.by_network.push_back(
+        c.transform([](const view::InViewCounts& n) { return n.drawn; }));
+  }
+  return out;
+}
 
 }  // namespace
 
@@ -43,11 +77,21 @@ void LayerSource::set_geojson(QString geojson) {
 }
 
 StationLayers::StationLayers(QObject* parent)
+    : StationLayers{std::nullopt, parent} {}
+
+StationLayers::StationLayers(std::optional<view::CountryCode> home,
+                             QObject* parent)
+    : StationLayers{catalog_tree(home), parent} {}
+
+StationLayers::StationLayers(view::NetworkTree tree, QObject* parent)
     : QObject{parent},
       sources_{[this](view::Network /*network*/) { return LayerSource{this}; }},
-      shown_{view::default_shown_types},
-      rows_{view::default_shown_types,
-            [this](core::TypeSet shown) { set_shown(shown); }} {}
+      shown_{view::catalog_type_set(
+          tree.start_shown(view::catalog_shown(view::default_shown_types)))},
+      network_tree_{std::move(tree), view::catalog_shown(shown_),
+                    [this](const view::ShownTypes& shown) {
+                      set_shown(view::catalog_type_set(shown));
+                    }} {}
 
 StationLayers::~StationLayers() = default;
 
@@ -55,7 +99,7 @@ template <io::CatalogProvider P>
 void StationLayers::install(SharedLayer<P> layer) {
   std::get<SharedLayer<P>>(layers_) = std::move(layer);
   recount_one<P>();
-  rows_.update(shown_, counts_);
+  update_rows();
   Q_EMIT countsChanged();
   Q_EMIT installed(P::source);
   const SharedLayer<P>& now = std::get<SharedLayer<P>>(layers_);
@@ -104,8 +148,12 @@ void StationLayers::recount_one() {
 
 void StationLayers::recount() {
   view::for_each_catalog_provider([this]<class P>() { recount_one<P>(); });
-  rows_.update(shown_, counts_);
+  update_rows();
   Q_EMIT countsChanged();
+}
+
+void StationLayers::update_rows() {
+  network_tree_.update(view::catalog_shown(shown_), tree_counts(counts_));
 }
 
 std::optional<std::uint32_t> StationLayers::drawn_in_view() const noexcept {

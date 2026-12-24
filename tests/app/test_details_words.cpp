@@ -92,7 +92,8 @@ TEST_CASE("a failure reads as the user would say it, with a next step",
        .body = QStringLiteral("Try again in a few minutes.")},
       {.error = fetch::NoData{},
        .title = QStringLiteral("NOAA CO-OPS has no data for this time range."),
-       .body = QStringLiteral("Choose another time range in the Query tab.")},
+       .body =
+           QStringLiteral("Choose another range in the Range field above.")},
       {.error = fetch::DeadlineExceeded{},
        .title = QStringLiteral("NOAA CO-OPS took too long to send the data."),
        .body = QStringLiteral("Try a shorter time range.")},
@@ -130,11 +131,18 @@ TEST_CASE("a stall, a query not offered and an unlisted station",
       mov::app::not_offered_words(mov::core::coops::NotOffered::product, coops);
   CHECK(product.title ==
         QStringLiteral("This station doesn't measure that product."));
-  CHECK(product.body.contains(coops));
+  CHECK(product.body ==
+        QStringLiteral("Choose another parameter above; NOAA CO-OPS has "
+                       "nothing to send for this one."));
+  CHECK(mov::app::not_offered_words(mov::core::coops::NotOffered::datum, coops)
+            .body == QStringLiteral("Choose another datum above; NOAA CO-OPS "
+                                    "has nothing to send for this one."));
   const Message site = mov::app::not_offered_words(
       mov::core::usgs::NotOffered::parameter, QStringLiteral("USGS"));
   CHECK(site.title ==
         QStringLiteral("This site doesn't measure that parameter."));
+  CHECK(site.body == QStringLiteral("Choose another parameter above; USGS has "
+                                    "nothing to send for this one."));
   CHECK(
       mov::app::not_offered_words(mov::core::RangeOutOfBounds{}, coops).title ==
       QStringLiteral("That time range is too far out."));

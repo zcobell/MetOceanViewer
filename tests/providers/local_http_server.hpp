@@ -32,6 +32,8 @@ struct ServerReply {
   std::chrono::milliseconds chunk_delay{0};
   /// Send the headers, announce `body`'s length, then nothing.
   bool hang_after_headers = false;
+  /// Send nothing at all: the connection stays open, silent.
+  bool silent = false;
 };
 
 struct ReceivedRequest {
@@ -45,7 +47,9 @@ class LocalHttpServer final : public QObject {
  public:
   using Handler = std::function<ServerReply(const ReceivedRequest&)>;
 
-  explicit LocalHttpServer(Handler handler);
+  /// Listens on a free port of 127.0.0.1, or on `port` when given (a test
+  /// that needs a port closed first, then open).
+  explicit LocalHttpServer(Handler handler, quint16 port = 0);
   LocalHttpServer(const LocalHttpServer&) = delete;
   LocalHttpServer& operator=(const LocalHttpServer&) = delete;
   LocalHttpServer(LocalHttpServer&&) = delete;

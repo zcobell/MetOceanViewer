@@ -34,6 +34,7 @@
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/application.hpp"
+#include "mov/view/country.hpp"
 
 namespace mov::test {
 
@@ -116,6 +117,8 @@ using ShellAnswers =
   options.transport = [answers = std::move(answers)] {
     return std::make_unique<providers::FakeTransport>(answers);
   };
+  // Not the machine's.
+  options.home_country = view::united_states;
   return options;
 }
 
@@ -125,7 +128,7 @@ struct ShellRig {
   explicit ShellRig(const std::filesystem::path& dir,
                     ShellWindow size = ShellWindow::usual,
                     ShellAnswers answers = not_found())
-      : root{shell_options(dir, std::move(answers))} {
+      : root{shell_options(dir, std::move(answers)), ui::NoMapboxCheck{}} {
     static_cast<void>(require_loaded(harness.load_source(
         shell_in_window,
         {{QStringLiteral("appState"),

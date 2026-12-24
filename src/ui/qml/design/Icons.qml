@@ -29,6 +29,7 @@ QtObject {
             "\ue8f4": "\udbba\udcf4",
             "\ue8f5": "\udbba\udcf5",
             "\ue8fd": "\udbba\udcfd",
+            "\ue935": "\udbba\udd35",
             "\ue9fc": "\udbba\uddfc",
             "\uea19": "\udbba\ude19",
             "\ueaf3": "\udbba\udef3",
@@ -44,8 +45,10 @@ QtObject {
 
     readonly property string add: "\ue145"
     readonly property string ads_click: "\ue762"
+    readonly property string calendar_today: "\ue935"
     readonly property string check: "\ue668"
     readonly property string check_circle: "\uf0be"
+    readonly property string chevron_left: "\ue5cb"
     readonly property string chevron_right: "\ue5cc"
     readonly property string close: "\ue5cd"
     readonly property string dark_mode: "\ue51c"
@@ -60,6 +63,7 @@ QtObject {
     readonly property string info: "\ue88e"
     readonly property string ios_share: "\ue6b8"
     readonly property string keyboard: "\ue312"
+    readonly property string language: "\uea07"
     readonly property string layers: "\ue53b"
     readonly property string left_panel_close: "\uf717"
     readonly property string light_mode: "\ue518"
@@ -68,6 +72,7 @@ QtObject {
     readonly property string menu_book: "\uea19"
     readonly property string note_add: "\ue89c"
     readonly property string open_in_full: "\uf1ce"
+    readonly property string progress_activity: "\ue9d0"
     readonly property string recenter: "\uf4c0"
     readonly property string refresh: "\ue5d5"
     readonly property string remove: "\ue15b"
@@ -76,9 +81,11 @@ QtObject {
     readonly property string save_as: "\ueb60"
     readonly property string search: "\uef7a"
     readonly property string settings: "\ue8b8"
+    readonly property string show_chart: "\ue6e1"
     readonly property string star: "\uf09a"
     readonly property string system_update: "\uf2cd"
     readonly property string tune: "\ue429"
+    readonly property string unfold_less: "\ue5d6"
     readonly property string upload_file: "\ue9fc"
     readonly property string visibility: "\ue8f4"
     readonly property string visibility_off: "\ue8f5"

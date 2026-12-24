@@ -51,11 +51,12 @@ void drop_on_pool(T old) {
 
 }  // namespace
 
-Details::Details(const Selection& selection, const Query& query,
-                 SelectionFetch& fetch, StationSources sources,
-                 const Clock& clock, TimerSource& timers)
-    : selection_{&selection},
-      query_{&query},
+Details::Details(DetailsSubject subject, SelectionFetch& fetch,
+                 StationSources sources, const Clock& clock,
+                 TimerSource& timers)
+    : selection_{&subject.selection},
+      query_{&subject.query},
+      display_{&subject.display},
       fetch_{&fetch},
       layers_{&sources.catalogs},
       projects_{&sources.projects},
@@ -71,6 +72,8 @@ Details::Details(const Selection& selection, const Query& query,
   QObject::connect(fetch_, &SelectionFetch::outcome, this,
                    &Details::on_outcome);
   QObject::connect(query_, &Query::displayChanged, this,
+                   &Details::on_display_changed);
+  QObject::connect(display_, &DisplaySetting::changed, this,
                    &Details::on_display_changed);
   QObject::connect(selection_, &Selection::changed, this,
                    &Details::on_selection_changed);
@@ -114,8 +117,8 @@ void Details::on_outcome(FetchGeneration /*generation*/,
               set_state(Empty{});
               return;
             }
-            display(SeriesSource{fetched.shared()}, *station,
-                    query_->state().request, clock_->now(), std::nullopt);
+            display(SeriesSource{fetched.shared()}, *station, query_->request(),
+                    clock_->now(), std::nullopt);
           },
           [this](const Cancelled&) { on_cancelled(); },
           [this](const auto& shown_as_is) { set_state(shown_as_is); }},
@@ -138,7 +141,7 @@ void Details::show_project(const view::ProjectStationRef& ref) {
     return;
   }
   display(ProjectSeries{.layer = layer->data, .station = ref.station}, ref,
-          query_->state().request, clock_->now(), std::nullopt);
+          query_->request(), clock_->now(), std::nullopt);
 }
 
 void Details::on_display_changed() {
@@ -155,7 +158,7 @@ void Details::on_cancelled() {
   // one time (a Latest range resolves at it).
   const bool same =
       last_ready_ and selection_->current() == last_ready_->station and
-      view::edited_request(query_->state().request, last_ready_->fetched) ==
+      view::edited_request(query_->request(), last_ready_->fetched) ==
           view::edited_request(last_ready_->request, last_ready_->fetched);
   if (not same) {
     set_state(Cancelled{});
@@ -165,17 +168,21 @@ void Details::on_cancelled() {
   ++display_generation_;
   under_way_.reset();
   install(again);
-  if (again.inputs != display_inputs(query_->state())) {
+  if (again.inputs != inputs_now()) {
     on_display_changed();
   }
 }
 
 // ---- The state ----
 
+DisplayInputs Details::inputs_now() const {
+  return display_inputs(display_->choice(), query_->request().station);
+}
+
 void Details::display(const SeriesSource& raw, view::StationRef station,
                       view::RequestState request, core::Time fetched,
                       const std::optional<DerivedSeries>& held) {
-  const DisplayInputs inputs = display_inputs(query_->state());
+  const DisplayInputs inputs = inputs_now();
   Derivation wanted{.source = raw, .inputs = derivation_inputs(inputs)};
   SeriesPlan plan = series_plan(wanted, held, under_way_);
   if (std::holds_alternative<AwaitSeries>(plan)) {
@@ -191,7 +198,7 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
   providers::run_guarded(
       *QThreadPool::globalInstance(),
       [wanted, plan = std::move(plan),
-       zone = query_->display_zone()]() -> Result {
+       zone = display_->time_zone()]() -> Result {
         const auto* share = std::get_if<ShareSeries>(&plan);
         return share != nullptr ? worded(share->series, zone)
                                 : derive_display(wanted, zone);
@@ -210,7 +217,7 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
         under_way_.reset();
         // The units, zone or column changed while it was made: made again,
         // from these series when the zone alone did.
-        if (inputs != display_inputs(query_->state())) {
+        if (inputs != inputs_now()) {
           std::optional<DerivedSeries> landed;
           if (shown) {
             landed = DerivedSeries{.of = wanted, .series = shown->shared()};

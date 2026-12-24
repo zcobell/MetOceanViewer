@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <filesystem>
+#include <optional>
 
 #include "mov/app/add_data.hpp"
 #include "mov/app/appearance.hpp"
@@ -12,12 +13,15 @@
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/details.hpp"
+#include "mov/app/display_setting.hpp"
 #include "mov/app/first_run.hpp"
 #include "mov/app/map_camera.hpp"
 #include "mov/app/map_marks.hpp"
 #include "mov/app/map_pointer.hpp"
 #include "mov/app/map_scale.hpp"
 #include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/project_layer_list_model.hpp"
@@ -42,6 +46,7 @@
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/providers/update_check.hpp"
+#include "mov/view/country.hpp"
 
 namespace mov::app {
 
@@ -51,7 +56,7 @@ namespace mov::app {
 struct AppStateServices {
   Clock& clock;
   TimerSource& timer_source;
-  /// The platform's time zones, for the Query tab.
+  /// The platform's time zones, for the query and Settings.
   const ZoneSource& zones;
   /// What the startup read of the settings file found, told in a toast.
   const SettingsReport& settings_report;
@@ -73,10 +78,16 @@ struct AppStateServices {
   UsgsKeyStep usgs_key_step;
   /// GitHub's latest release (ReleaseCheck).
   providers::UpdateCheck& update_check;
-  /// The USGS key under Settings › Data sources (UsgsKeySetting).
+  /// The USGS key under Settings › Data sources (UsgsKeySetting), and the
+  /// Mapbox token (MapboxSetting).
   const SecretStore& secrets;
+  /// Whether Mapbox takes the token (MapboxSetting).
+  MapboxTokenCheck& mapbox_check;
   /// Add data's detections and netCDF reads (§3.4).
   NetcdfQueue& netcdf;
+  /// The home country (system_country): first in the Data tab (decision
+  /// 113), and the one whose networks a first run shows (decision 122).
+  std::optional<view::CountryCode> home_country;
 };
 
 /// What the QML window sees (docs/gui-design.md §4.1): the root window takes
@@ -98,9 +109,12 @@ class AppState : public QObject {
       mov::app::StationLayers* stationLayers READ stationLayers CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapCamera* mapCamera READ mapCamera CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapSettings* mapSettings READ mapSettings CONSTANT FINAL)
+  Q_PROPERTY(mov::app::MapboxSetting* mapbox READ mapbox CONSTANT FINAL)
   Q_PROPERTY(mov::app::Selection* selection READ selection CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapPointer* mapPointer READ mapPointer CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapMarks* mapMarks READ mapMarks CONSTANT FINAL)
+  Q_PROPERTY(mov::app::DisplaySetting* displaySetting READ displaySetting
+                 CONSTANT FINAL)
   Q_PROPERTY(mov::app::Query* query READ query CONSTANT FINAL)
   Q_PROPERTY(mov::app::MapScale* mapScale READ mapScale CONSTANT FINAL)
   Q_PROPERTY(mov::app::Details* details READ details CONSTANT FINAL)
@@ -137,9 +151,13 @@ class AppState : public QObject {
   }
   [[nodiscard]] MapCamera* mapCamera() noexcept { return &map_camera_; }
   [[nodiscard]] MapSettings* mapSettings() noexcept { return &map_settings_; }
+  [[nodiscard]] MapboxSetting* mapbox() noexcept { return &mapbox_; }
   [[nodiscard]] Selection* selection() noexcept { return &selection_; }
   [[nodiscard]] MapPointer* mapPointer() noexcept { return &map_pointer_; }
   [[nodiscard]] MapMarks* mapMarks() noexcept { return &map_marks_; }
+  [[nodiscard]] DisplaySetting* displaySetting() noexcept {
+    return &display_setting_;
+  }
   [[nodiscard]] Query* query() noexcept { return &query_; }
   [[nodiscard]] MapScale* mapScale() noexcept { return &map_scale_; }
   [[nodiscard]] Details* details() noexcept { return &details_; }
@@ -181,10 +199,12 @@ class AppState : public QObject {
   StationLayers station_layers_;
   ProjectLayerListModel project_layers_;
   MapCamera map_camera_;
+  MapboxSetting mapbox_;
   MapSettings map_settings_;
   Selection selection_;
   MapPointer map_pointer_;
   MapMarks map_marks_;
+  DisplaySetting display_setting_;
   Query query_;
   MapScale map_scale_;
   SelectionFetch selection_fetch_;

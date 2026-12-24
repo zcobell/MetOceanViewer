@@ -13,6 +13,7 @@
 #include <QObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QSqlDatabase>
 #include <QSqlQuery>
 #include <QString>
@@ -35,7 +36,11 @@
 #include "mov/app/catalog_startup.hpp"
 #include "mov/app/details.hpp"
 #include "mov/app/first_run.hpp"
+#include "mov/app/map_settings.hpp"
+#include "mov/app/mapbox_setting.hpp"
+#include "mov/app/menu_list_model.hpp"
 #include "mov/app/notification_list_model.hpp"
+#include "mov/app/query.hpp"
 #include "mov/app/refresh_outcome.hpp"
 #include "mov/app/refresh_toasts.hpp"
 #include "mov/app/saved_stations.hpp"
@@ -49,6 +54,7 @@
 #include "mov/test/fixture.hpp"
 #include "mov/test/plain_text.hpp"
 #include "mov/test/providers/fake_transport.hpp"
+#include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qml_warnings.hpp"
 #include "mov/test/qt_drive.hpp"
 #include "mov/test/scratch_dir.hpp"
@@ -139,8 +145,11 @@ QString save_screenshot(QQuickWindow& window, const char* name) {
 QStringList every_basemap(const QString& style) {
   // Parentheses: braces would make a list of these two values.
   // NOLINTNEXTLINE(modernize-return-braced-init-list)
-  return QStringList(static_cast<qsizetype>(mov::view::every_basemap.size()),
-                     style);
+  return QStringList(
+      static_cast<qsizetype>(
+          mov::view::service_styles(mov::view::BasemapService::openfreemap)
+              .count),
+      style);
 }
 
 bool same_colour(const QColor& a, const QColor& b) {
@@ -159,7 +168,8 @@ TEST_CASE("The main window renders its map with MapLibre") {
 
   const mov::test::ScratchDir dir;
   mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -167,7 +177,7 @@ TEST_CASE("The main window renders its map with MapLibre") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   QQuickWindow& window = load_main_window(
-      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   // One main window per root.
   const auto again = root.load_main_window();
   REQUIRE_FALSE(again.has_value());
@@ -217,7 +227,7 @@ TEST_CASE("The catalogs start after the main window's first frame",
     *log = transport->log();
     return transport;
   };
-  mov::ui::CompositionRoot root{std::move(options)};
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
   REQUIRE(*log != nullptr);
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
@@ -226,7 +236,7 @@ TEST_CASE("The catalogs start after the main window's first frame",
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const auto loaded = root.load_main_window(
-      {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   REQUIRE(loaded.has_value());
   QQuickWindow& window = **loaded;
   root.start_catalogs_when_shown(window);
@@ -257,7 +267,8 @@ TEST_CASE("The main window's tokens follow the user's theme") {
 
   const mov::test::ScratchDir dir;
   mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -265,7 +276,7 @@ TEST_CASE("The main window's tokens follow the user's theme") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const QQuickWindow* const window = &load_main_window(
-      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   auto* const tokens = root.engine().singletonInstance<QObject*>(
       "MetOceanViewer.Design", "Tokens");
   REQUIRE(tokens != nullptr);
@@ -295,7 +306,8 @@ TEST_CASE("Every text in the main window is plain text") {
 
   const mov::test::ScratchDir dir;
   mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -303,7 +315,7 @@ TEST_CASE("Every text in the main window is plain text") {
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const QQuickWindow* const window = &load_main_window(
-      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   wait_for_map(*window);
   const QStringList offenders =
       mov::test::non_plain_text_items(*window, *window);
@@ -373,7 +385,8 @@ TEST_CASE("Settings' Clear empties the running map's tile cache",
 
   const mov::test::ScratchDir dir;
   mov::ui::CompositionRoot root{
-      mov::app::AppServicesOptions::in_directory(dir.path())};
+      mov::app::AppServicesOptions::in_directory(dir.path()),
+      mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   const QString style =
       QUrl::fromLocalFile(
@@ -381,7 +394,7 @@ TEST_CASE("Settings' Clear empties the running map's tile cache",
               mov::test::fixture("ui/background-style.json").generic_string()))
           .toString();
   const QQuickWindow* const window = &load_main_window(
-      root, {{QStringLiteral("basemapStyles"), every_basemap(style)}});
+      root, {{QStringLiteral("openFreeMapStyles"), every_basemap(style)}});
   wait_for_map(*window);
 
   mov::app::SettingsPage& page = *root.state().settingsPage();
@@ -432,7 +445,7 @@ TEST_CASE("Screenshots of the main window with the default basemap",
               .what = mov::fetch::TransportErrc::host_not_found};
         });
   };
-  mov::ui::CompositionRoot root{std::move(options)};
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   QQuickWindow& window = load_main_window(root);
   root.start_catalogs_when_shown(window);
@@ -544,7 +557,7 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
               .what = mov::fetch::TransportErrc::host_not_found};
         });
   };
-  mov::ui::CompositionRoot root{std::move(options)};
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
   const mov::test::QmlWarnings warnings{root.engine()};
   QQuickWindow& window = load_main_window(root);
   root.start_catalogs_when_shown(window);
@@ -621,4 +634,223 @@ TEST_CASE("Screenshots of the station search and the favorite stars",
   state.favorites()->toggleSelected();
   REQUIRE(state.favorites()->selectedIsFavorite());
   shoot(window, "details-star-on.png");
+}
+
+// Saves, beside main-window.png, the Details bar (decisions 118 to 120;
+// docs/gui-design.md §4.7), light unless named dark:
+// - details-bar-coops.png: Pensacola's data under Parameter, Datum and
+//   Range;
+// - details-bar-dark.png: the same in the dark theme;
+// - details-range.png: the Range popover, its presets and calendar;
+// - details-bar-custom.png, details-bar-future.png: a Custom range before
+//   now and one past it (decision 121), and details-range-future.png: the
+//   popover on that one;
+// - details-data-tab.png, details-data-tab-dark.png: the Data tab open
+//   beside the card;
+// - details-units-menu.png: the units quick menu on the chart's units line;
+// - details-parameter-usgs.png: a USGS site's Parameter menu, filtered;
+// - settings-units.png: Settings at Units & time;
+// - details-bar-small.png: the smallest window (Tokens.windowMinimum*).
+// The providers' data requests are answered by the test answers (CO-OPS
+// hourly, as the API does past now; three values from the others); the station
+// lists and the release check are refused, so the lists are the compiled-in
+// ones.
+TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
+  const mov::test::ScratchDir dir;
+  auto options = mov::app::AppServicesOptions::in_directory(dir.path());
+  options.transport = [] {
+    return std::make_unique<mov::test::providers::FakeTransport>(
+        [](const mov::test::providers::HttpRequest& r) {
+          const QString url = r.url.toString();
+          for (const char* const refused :
+               {"mdapi", "monitoring-locations", "activestations", "github"}) {
+            if (url.contains(QString::fromLatin1(refused))) {
+              return mov::test::providers::FakeResponse{
+                  .what = mov::fetch::TransportErrc::host_not_found};
+            }
+          }
+          return mov::test::providers::is_coops(r)
+                     ? mov::test::providers::coops_answer_until(
+                           r, std::chrono::floor<std::chrono::milliseconds>(
+                                  std::chrono::system_clock::now()))
+                     : mov::test::providers::answer(r);
+        });
+  };
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  QQuickWindow& window = load_main_window(root);
+  root.start_catalogs_when_shown(window);
+  wait_for_map(window);
+  mov::app::AppState& state = root.state();
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  state.firstRun()->dismiss();
+  const mov::app::StationLayers& layers = *state.stationLayers();
+  REQUIRE(mov::test::drive_until(
+      [&layers] { return layers.layer<Coops>() != nullptr; }, 60s));
+  const auto ready = [&state] {
+    return mov::test::drive_until(
+        [&state] {
+          return state.details()->kind() == mov::app::Details::Kind::Ready;
+        },
+        30s);
+  };
+  const auto open = [&window](const char* parent, const char* popup) {
+    auto* const found =
+        named(window, parent)->findChild<QObject*>(QString::fromUtf8(popup));
+    REQUIRE(found != nullptr);
+    REQUIRE(QMetaObject::invokeMethod(found, "open"));
+    REQUIRE(mov::test::drive_until(
+        [found] { return found->property("opened").toBool(); }, 5s));
+    return found;
+  };
+  const auto close = [](QObject* popup) {
+    REQUIRE(QMetaObject::invokeMethod(popup, "close"));
+    REQUIRE(mov::test::drive_until(
+        [popup] { return not popup->property("visible").toBool(); }, 5s));
+  };
+
+  state.selection()->select(coops("8729840"));
+  REQUIRE(ready());
+  shoot(window, "details-bar-coops.png");
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
+  shoot(window, "details-bar-dark.png");
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+
+  QObject* const range = open("rangeField", "rangePopover");
+  shoot(window, "details-range.png");
+  close(range);
+
+  // A Custom range before now, then one past it: both a week.
+  const qint64 now = QDateTime::currentMSecsSinceEpoch();
+  constexpr qint64 day = 86'400'000;
+  const auto fetch = [&](qint64 begin, qint64 end) {
+    REQUIRE(state.query()->setCustomRange(begin, end) ==
+            mov::app::Query::RangeOutcome::Accepted);
+    REQUIRE(mov::test::drive_until(
+        [&state] {
+          return state.details()->kind() == mov::app::Details::Kind::Loading;
+        },
+        5s));
+    REQUIRE(ready());
+  };
+  fetch(now - 10 * day, now - 3 * day);
+  shoot(window, "details-bar-custom.png");
+  fetch(now - 2 * day, now + 5 * day);
+  shoot(window, "details-bar-future.png");
+  REQUIRE(open("rangeField", "rangePopover") == range);
+  shoot(window, "details-range-future.png");
+  close(range);
+  state.query()->chooseRange(0);
+  REQUIRE(ready());
+
+  // The Data tab beside the card.
+  state.sidePanel()->setOpen(true);
+  shoot(window, "details-data-tab.png");
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Dark);
+  shoot(window, "details-data-tab-dark.png");
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  state.sidePanel()->setOpen(false);
+
+  QObject* const units = open("unitsButton", "unitsMenu");
+  shoot(window, "details-units-menu.png");
+  close(units);
+
+  const auto river =
+      mov::core::StationId<mov::core::provider::Usgs>::make("USGS-01646500");
+  REQUIRE(river.has_value());
+  state.selection()->select(
+      mov::view::CatalogRef<mov::core::provider::Usgs>{.id = *river});
+  REQUIRE(mov::test::drive_until(
+      [&state] { return not state.query()->seriesPending(); }, 30s));
+  QObject* const parameters = open("parameterField", "menuFieldPopup");
+  auto* const filter =
+      named(window, "parameterField")
+          ->findChild<QQuickItem*>(QStringLiteral("menuFieldFilter"));
+  REQUIRE(filter != nullptr);
+  REQUIRE(filter->setProperty("text", QStringLiteral("temp")));
+  state.query()->productMenu()->setFilter(QStringLiteral("temp"));
+  shoot(window, "details-parameter-usgs.png");
+  close(parameters);
+
+  QObject* const settings = named(window, "settingsDialog");
+  REQUIRE(QMetaObject::invokeMethod(settings, "openAt",
+                                    Q_ARG(QString, QStringLiteral("units"))));
+  REQUIRE(mov::test::drive_until(
+      [settings] { return settings->property("opened").toBool(); }, 5s));
+  shoot(window, "settings-units.png");
+  close(settings);
+
+  state.selection()->select(coops("8729840"));
+  REQUIRE(ready());
+  window.resize(960, 600);
+  shoot(window, "details-bar-small.png");
+}
+
+// Saves settings-mapbox.png beside main-window.png: Settings › Map after a
+// Mapbox pick with no token stored (docs/gui-design.md §5.1): the
+// fallback's "Use OpenFreeMap", the token field and its hint, and the
+// toast. The map shows the theme's OpenFreeMap basemap meanwhile.
+TEST_CASE("Screenshot of Settings › Map with Mapbox picked and no token",
+          "[screenshot]") {
+  const mov::test::ScratchDir dir;
+  auto options = mov::app::AppServicesOptions::in_directory(dir.path());
+  options.transport = [] {
+    return std::make_unique<mov::test::providers::FakeTransport>(
+        [](const mov::test::providers::HttpRequest&) {
+          return mov::test::providers::FakeResponse{
+              .what = mov::fetch::TransportErrc::host_not_found};
+        });
+  };
+  mov::ui::CompositionRoot root{std::move(options), mov::ui::NoMapboxCheck{}};
+  const mov::test::QmlWarnings warnings{root.engine()};
+  QQuickWindow& window = load_main_window(root);
+  wait_for_map(window);
+  mov::app::AppState& state = root.state();
+  state.appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  state.firstRun()->dismiss();
+
+  state.mapSettings()->choose(mov::view::Basemap::mapbox);
+  const mov::app::MapboxSetting& mapbox = *state.mapbox();
+  REQUIRE(mov::test::drive_until(
+      [&mapbox] {
+        return mapbox.state() == mov::app::MapboxSetting::State::Absent;
+      },
+      10s));
+  CHECK(state.mapSettings()->fallback());
+  CHECK(state.mapSettings()->shown() == mov::view::Basemap::positron);
+  CHECK(state.notifications()->rowCount({}) == 1);
+
+  auto* const dialog =
+      window.findChild<QObject*>(QStringLiteral("settingsDialog"));
+  REQUIRE(dialog != nullptr);
+  REQUIRE(QMetaObject::invokeMethod(dialog, "openAt",
+                                    Q_ARG(QString, QStringLiteral("map"))));
+  auto* const fallback =
+      window.findChild<QQuickItem*>(QStringLiteral("mapboxFallback"));
+  REQUIRE(fallback != nullptr);
+  REQUIRE(
+      mov::test::drive_until([fallback] { return fallback->isVisible(); }, 5s));
+  auto* const field =
+      window.findChild<QQuickItem*>(QStringLiteral("mapboxTokenField"));
+  REQUIRE(field != nullptr);
+  // The page scrolled to its end, where the token field is: the page's
+  // height settles as its rows lay out, so it scrolls until the field
+  // shows whole inside it.
+  auto* const page = window.findChild<QQuickItem*>(QStringLiteral("mapPage"));
+  REQUIRE(page != nullptr);
+  REQUIRE(mov::test::drive_until(
+      [page, field] {
+        page->setProperty("contentY", page->property("contentHeight").toReal() -
+                                          page->height());
+        const QRectF shown = field->mapRectToItem(
+            page, QRectF{0, 0, field->width(), field->height()});
+        return field->isVisible() and shown.top() >= 0 and
+               shown.bottom() <= page->height();
+      },
+      5s));
+  if (not wait_for_settled_frames(window, 10s)) {
+    WARN("The window was still changing after 10 s");
+  }
+  WARN("Screenshot: "
+       << save_screenshot(window, "settings-mapbox.png").toStdString());
 }

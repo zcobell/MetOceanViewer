@@ -24,7 +24,6 @@ set_source_files_properties(
     FieldBackground.qml
     IndicatorLabel.qml
     RaisedSurface.qml
-    RowBackground.qml
     StateLayer.qml
     PROPERTIES QT_QML_INTERNAL_TYPE TRUE
 )
@@ -48,21 +47,26 @@ qt_add_qml_module(
         ChoiceBar.qml
         ChoiceButton.qml
         Chip.qml
+        DateField.qml
         DialogFrame.qml
         Divider.qml
         Elevation.qml
         FieldBackground.qml
+        FieldButton.qml
         FocusRing.qml
         Icon.qml
         IconButton.qml
         Icons.qml
         IndicatorLabel.qml
         Menu.qml
+        MenuField.qml
         MenuRow.qml
         MenuSeparator.qml
         ModalHost.qml
+        MonthCalendar.qml
         NumberLabel.qml
         PickerField.qml
+        Popover.qml
         ProgressBar.qml
         Rail.qml
         RailTab.qml

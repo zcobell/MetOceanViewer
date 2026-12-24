@@ -1019,7 +1019,7 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
   zone come from `DisplaySetting` (D120).
 - `Details` gains `chart` (`CONSTANT Chart*`). `install(Ready)` sets its content from the
   `Ready`'s `Displayed` and its inputs' zone and units, which closes GD §11 item 8.
-  `install` can run inside `Query::displayChanged`, so inside `chooseZone()`: `.then(this, …)`
+  `install` can run inside `Query::displayChanged` or `DisplaySetting::changed`, so inside `chooseZone()`: `.then(this, …)`
   runs at once when the pool has already finished. `Chart::setContent` must not assume a later
   turn of the event loop. The policies:
   - `Reset` for a new station, parameter, datum or range;
@@ -1370,9 +1370,14 @@ range to next week, Observed stops at the last observation and Predicted runs to
 - The readout after now gives Predicted its value and Observed and Residual "—" (§5.7).
 - The y axis fits what the window shows, predictions included. "Peak predicted" covers the whole
   fetched range, so it may name a time to come; its tile shows that time.
-- C14 checks what CO-OPS sends for observations after now, with a recorded reply: nothing, an
-  error, or empty rows. The first two are G18's to accept (D121). Empty rows after now are left
-  out of the chart's content.
+- **What CO-OPS sends for observations after now** (tried 2026-12-23, provider-apis §2.2): for a
+  range that runs past now, the observations so far and no rows after them; for one wholly after
+  now, HTTP 200 with "No data was found". G18 takes both: the pair keeps its predictions alone
+  (`fetch::coops::PartialPair`), and nothing fails. C14 keeps a recorded reply of each. Should
+  empty rows ever come after now, they are left out of the chart's content.
+- **Where the range's end is not now.** A Custom range may end before or after now, a preset at
+  the now of its fetch. The time axis therefore takes its end from the range (K8), and only
+  `nowX` from the clock.
 
 **The card and the map controls (K22; Q30, N1).** Today the card ends 240 px above the window's
 bottom (`Tokens.detailsBottomClearance`), because the map controls and the scale bar sit below it.
@@ -1771,7 +1776,7 @@ No question waits for the owner's opinion. Four wait for a measurement:
 
 | What | Measured by | What it settles |
 |---|---|---|
-| What CO-OPS returns for observations after now | C14 | whether empty rows must be left out of the chart (§7.1) |
+| What CO-OPS returns for observations after now: answered 2026-12-23, the rows so far or "no data" (§7.1) | C14 keeps recorded replies | no empty rows seen |
 | The GUI-thread frame with a cold cache | C15 | with GH1's `gui` run (Q27), whether C-P is needed (§4) |
 | The stall clock of a member queued at the request gate | C25 | whether the clock must start at admission (§6.3, Q31) |
 | GH1 on real hardware; the owner has agreed to run it (Q27) | the owner | whether C-R is needed (§2.5) |

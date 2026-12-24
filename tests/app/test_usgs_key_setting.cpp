@@ -23,6 +23,7 @@
 #include "mov/app/usgs_key_setting.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/manual_time.hpp"
+#include "mov/test/message_capture.hpp"
 #include "mov/test/must.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
@@ -193,4 +194,26 @@ TEST_CASE("Save supersedes a read still waiting", "[app][usgs_key_setting]") {
   CHECK(rig.setting.state() == State::Stored);
   CHECK(rig.keychain->entry(QStringLiteral("usgs-api-key")) ==
         secret("n3w-key"));
+}
+
+TEST_CASE("operations the keychain cancels end, and say so",
+          "[app][usgs_key_setting]") {
+  KeychainRig rig{Mode::throws};
+  const mov::test::MessageCapture messages;
+  rig.setting.load();
+  REQUIRE(idle(rig.setting));
+  CHECK(rig.setting.state() == State::Failed);
+  CHECK(rig.setting.message().contains(QStringLiteral("cancelled")));
+
+  CHECK(rig.setting.save(QStringLiteral("n3w-key")));
+  REQUIRE(idle(rig.setting));
+  CHECK(rig.setting.message().startsWith(
+      QStringLiteral("The key was not saved: the keychain cancelled")));
+  CHECK(rig.setting.state() == State::Failed);
+
+  rig.setting.remove();
+  REQUIRE(idle(rig.setting));
+  CHECK(rig.setting.message().startsWith(
+      QStringLiteral("The key was not removed: the keychain cancelled")));
+  CHECK(messages.any_contains("keychain: an operation failed to start"));
 }

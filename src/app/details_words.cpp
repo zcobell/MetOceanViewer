@@ -73,7 +73,7 @@ struct Words {
 [[nodiscard]] Words range_words(const QString& p) {
   return {
       .said = QStringLiteral("%1 can't send data for this time range.").arg(p),
-      .next = QStringLiteral("Choose another time range in the Query tab.")};
+      .next = QStringLiteral("Choose another range in the Range field above.")};
 }
 
 [[nodiscard]] Words error_words(const fetch::Error& error, const QString& p) {
@@ -106,14 +106,14 @@ struct Words {
             return Words{
                 .said = QStringLiteral("%1 couldn't provide this data.").arg(p),
                 .next = QStringLiteral(
-                    "Try another product or time range in the Query tab.")};
+                    "Try another parameter or range in the fields above.")};
           },
           [&](const fetch::NoData&) {
             return Words{
                 .said = QStringLiteral("%1 has no data for this time range.")
                             .arg(p),
                 .next = QStringLiteral(
-                    "Choose another time range in the Query tab.")};
+                    "Choose another range in the Range field above.")};
           },
           [&](const fetch::DeadlineExceeded&) {
             return Words{
@@ -146,6 +146,15 @@ struct Words {
   return QString::fromStdString(s);
 }
 
+/// What to do about a parameter or a datum `provider` does not have for the
+/// station: `field` is the Details bar's field that offers others.
+[[nodiscard]] QString choose_another(const QString& field,
+                                     const QString& provider) {
+  return QStringLiteral(
+             "Choose another %1 above; %2 has nothing to send for this one.")
+      .arg(field, provider);
+}
+
 }  // namespace
 
 Message failure_words(const fetch::Failure& failure, const QString& provider) {
@@ -169,7 +178,7 @@ Message not_offered_words(const core::QueryProblem& problem,
             return Message{
                 .title = QStringLiteral("That time range is too far out."),
                 .body = QStringLiteral(
-                    "Choose a time range closer to today in the Query tab."),
+                    "Choose a range closer to today in the Range field above."),
                 .details = {}};
           },
           [&provider](core::coops::NotOffered why) {
@@ -193,10 +202,10 @@ Message not_offered_words(const core::QueryProblem& problem,
             }();
             return Message{
                 .title = said,
-                .body = QStringLiteral("Choose another option in the Query "
-                                       "tab; %1 has nothing to send for this "
-                                       "one.")
-                            .arg(provider),
+                .body = choose_another(why == core::coops::NotOffered::datum
+                                           ? QStringLiteral("datum")
+                                           : QStringLiteral("parameter"),
+                                       provider),
                 .details = {}};
           },
           [&provider](core::usgs::NotOffered why) {
@@ -217,10 +226,7 @@ Message not_offered_words(const core::QueryProblem& problem,
             }();
             return Message{
                 .title = said,
-                .body = QStringLiteral("Choose another option in the Query "
-                                       "tab; %1 has nothing to send for this "
-                                       "one.")
-                            .arg(provider),
+                .body = choose_another(QStringLiteral("parameter"), provider),
                 .details = {}};
           }},
       problem);

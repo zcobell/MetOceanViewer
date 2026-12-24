@@ -215,7 +215,7 @@ StationSearch::StationSearch(StationSearchServices services, QObject* parent)
                    &StationSearch::rebuild_all);
   QObject::connect(&services_.projects, &ProjectLayerListModel::layersChanged,
                    this, &StationSearch::rebuild_all);
-  QObject::connect(&services_.query, &Query::unitsChanged, this,
+  QObject::connect(&services_.display, &DisplaySetting::unitsChanged, this,
                    &StationSearch::rebuild_all);
   QObject::connect(&services_.settings, &SettingsStore::changed, this,
                    &StationSearch::on_settings_changed);
@@ -317,7 +317,7 @@ void StationSearch::rebuild_rows() {
   const std::optional<core::Location> center =
       services_.camera.settled_view().transform(
           [](const view::CameraView& v) { return view::center_of(v.view); });
-  const core::UnitSystem units = services_.query.unit_system();
+  const core::UnitSystem units = services_.display.units();
   const auto row = [&](Section section, const view::SearchHit& hit) {
     return row_of(section, hit.entry->ref, true, center, units);
   };
@@ -359,7 +359,7 @@ void StationSearch::rebuild_all() {
   for (const view::SavedStation& saved : favorites_) {
     favorite_keys_.insert(view::format_saved_station(saved));
   }
-  const core::UnitSystem units = services_.query.unit_system();
+  const core::UnitSystem units = services_.display.units();
   const auto rows_of = [&](Section section,
                            const std::vector<view::SavedStation>& list) {
     std::vector<StationRow> rows;

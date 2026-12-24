@@ -15,11 +15,21 @@ add_subdirectory(qml)
 mov_add_test(
     mov_ui_qt_tests
     QT
-    SOURCES main.cpp test_application.cpp test_fonts.cpp
-    LIBRARIES mov::ui mov::core Qt6::Location
+    SOURCES
+        main.cpp
+        test_application.cpp
+        test_fonts.cpp
+        test_mapbox_probe.cpp
+        ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
+    LIBRARIES mov::ui mov::core Qt6::Location Qt6::Network
 )
 mov_stage_maplibre_runtime(mov_ui_qt_tests)
 mov_stage_projection_data(mov_ui_qt_tests)
+
+# Label live (skipped unless MOV_LIVE_API=1, and without MOV_MAPBOX_TOKEN):
+# the Mapbox token check against Mapbox. Run by build directory:
+#   MOV_LIVE_API=1 MOV_MAPBOX_TOKEN=pk... ctest --test-dir build/<preset> -L live
+mov_add_test(mov_ui_live_tests LIVE QT SOURCES main.cpp test_mapbox_live.cpp LIBRARIES mov::ui Qt6::Network)
 
 # The application's own --self-test, as the packaging smoke test runs it
 # (docs/packaging.md), from the build tree: it passes, its PROJ check fails
@@ -116,14 +126,20 @@ mov_add_test(
         test_card.cpp
         test_check_box.cpp
         test_chip.cpp
+        test_date_field.cpp
         test_details_panel.cpp
         test_dialog_frame.cpp
+        test_field_button.cpp
         test_focus_ring.cpp
         test_icon_button.cpp
         test_menu.cpp
+        test_menu_field.cpp
         test_modal_host.cpp
+        test_month_calendar.cpp
         test_picker_field.cpp
+        test_popover.cpp
         test_progress_bar.cpp
+        test_query_bar.cpp
         test_rail.cpp
         test_segmented_control.cpp
         test_text_field.cpp
@@ -133,6 +149,7 @@ mov_add_test(
         test_shell_commands.cpp
         test_add_data_drop.cpp
         test_settings_dialog.cpp
+        test_network_tree.cpp
         test_toggle.cpp
         test_tool_tip.cpp
         test_station_style.cpp
@@ -152,6 +169,8 @@ mov_add_test(
         Qt6::GuiPrivate
         Qt6::Graphs
 )
+# The network tree's screenshots (test_network_tree.cpp), for review.
+target_compile_definitions(mov_ui_quick_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 # mov_ui links QMapLibre::Core: its DLL beside the test on Windows.
 mov_stage_maplibre_runtime(mov_ui_quick_tests)
 # The sprites of a ratio-2 screen (docs/gui-design.md §5.5): the "[sprite]"
@@ -185,6 +204,7 @@ mov_add_test(
         test_graphs_facts.cpp
         bench_catalog_refresh.cpp
         bench_map_layers.cpp
+        ${PROJECT_SOURCE_DIR}/tests/providers/local_http_server.cpp
     LIBRARIES
         mov::ui
         mov_ui_map
@@ -193,6 +213,7 @@ mov_add_test(
         mov::test_providers
         Qt6::Quick
         Qt6::Location
+        Qt6::Network
         Qt6::Sql
         Qt6::Graphs
         Qt6::GuiPrivate

@@ -25,6 +25,7 @@
 #include "fake_tile_cache_clearer.hpp"
 #include "mov/app/app_state.hpp"
 #include "mov/app/catalog_refresher.hpp"
+#include "mov/app/mapbox_token_check.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -42,6 +43,7 @@
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/update_check.hpp"
 #include "mov/test/catalogs.hpp"
+#include "mov/test/fake_mapbox_check.hpp"
 #include "mov/test/fake_zones.hpp"
 #include "mov/test/fixture.hpp"
 #include "mov/test/manual_time.hpp"
@@ -208,7 +210,9 @@ struct AppStateRig {
                                        .usgs_key_step = std::move(key_step),
                                        .update_check = update_check,
                                        .secrets = secrets,
-                                       .netcdf = netcdf})} {}
+                                       .mapbox_check = mapbox_check,
+                                       .netcdf = netcdf,
+                                       .home_country = std::nullopt})} {}
 
   mov::test::ScratchDir dir;
   mov::test::ManualTime time;
@@ -221,6 +225,7 @@ struct AppStateRig {
   mov::providers::UpdateCheck update_check{*fake.network};
   const mov::app::SecretStore secrets{
       mov::app::SecretStoreOptions::files_only(dir / "secrets")};
+  mov::test::FakeMapboxCheck mapbox_check;
   const std::filesystem::path map_cache_dir = dir / "map";
   const mov::app::SettingsReport report{};
   mov::app::SettingsStore settings{mov::view::UserSettings{}};

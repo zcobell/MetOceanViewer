@@ -17,13 +17,15 @@ Item {
     required property PointSink sink
     readonly property NotificationListModel notifications: probe.appState.notifications
     readonly property StationLayers stationLayers: probe.appState.stationLayers
-    readonly property StationTypeListModel networkRows: probe.stationLayers.rows
+    readonly property NetworkTreeListModel networkRows: probe.stationLayers.networkTree
     readonly property LayerSource usgsSource: probe.stationLayers.source("usgs")
     readonly property bool noSuchSource: probe.stationLayers.source("bom") === null
     readonly property MapCamera mapCamera: probe.appState.mapCamera
     readonly property MapScale mapScale: probe.appState.mapScale
     readonly property MapSettings mapSettings: probe.appState.mapSettings
     readonly property int basemap: probe.mapSettings.mapTypeIndex
+    readonly property MapboxSetting mapbox: probe.appState.mapbox
+    readonly property bool mapboxUnread: probe.mapbox.state === MapboxSetting.Unknown
     readonly property Selection selection: probe.appState.selection
     readonly property CatalogRefresher catalogRefresher: probe.appState.catalogRefresher
     readonly property bool selectionActive: probe.selection.active
@@ -34,6 +36,8 @@ Item {
     readonly property bool selectedMarkShown: probe.selectedMark.shown
     readonly property Query query: probe.appState.query
     readonly property list<string> rangeNames: probe.query.rangeNames
+    readonly property MenuListModel productMenu: probe.query.productMenu
+    readonly property int productMenuTotal: probe.productMenu.total
     readonly property Details details: probe.appState.details
     readonly property bool detailsEmpty: probe.details.kind === Details.Empty
     readonly property SeriesListModel series: probe.details.series

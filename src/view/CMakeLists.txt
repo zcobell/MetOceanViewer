@@ -12,13 +12,16 @@ mov_add_module(
     SOURCES
         camera_position.cpp
         camera_view.cpp
+        civil_time.cpp
         add_data.cpp
         axis_key.cpp
         chart_facts.cpp
         coops_choice.cpp
         display.cpp
+        history_limit.cpp
         in_view.cpp
         map_description.cpp
+        network_tree.cpp
         pick.cpp
         plot_series.cpp
         project_payload.cpp
@@ -30,6 +33,7 @@ mov_add_module(
         series_display.cpp
         settings.cpp
         station_payload.cpp
+        type_states.cpp
         time_steps.cpp
         time_ticks.cpp
         usgs_series_menu.cpp

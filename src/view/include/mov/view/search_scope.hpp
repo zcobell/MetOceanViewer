@@ -38,15 +38,15 @@ struct ProjectStations {
 using SearchScope = std::variant<AllStations, NetworkStations, ProjectStations>;
 
 /// The filter's chips, in order: all, each catalog provider in
-/// network_table's order, then the projects. Projects are one more source
+/// display_order, then the projects. Projects are one more source
 /// among the providers (decision 109), not part of "All" by accident.
 inline constexpr auto search_scopes =
     []<std::size_t... I>(std::index_sequence<I...> /*networks*/) {
       return std::array<SearchScope, sizeof...(I) + 2>{
           SearchScope{AllStations{}},
-          SearchScope{NetworkStations{.network = every_network[I]}}...,
+          SearchScope{NetworkStations{.network = display_order[I]}}...,
           SearchScope{ProjectStations{}}};
-    }(std::make_index_sequence<every_network.size()>{});
+    }(std::make_index_sequence<display_order.size()>{});
 
 /// A chip's label: "All", the provider's name, "Projects".
 [[nodiscard]] constexpr std::string_view scope_label(const SearchScope& scope) {

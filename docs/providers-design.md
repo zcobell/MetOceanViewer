@@ -161,6 +161,18 @@ machine has time, retries and multi-request state); the parsers in `fetch` (io's
 `detail` helpers would have to become public); the vocabulary in `providers` (untestable
 without Qt, and io could not name a product).
 
+**One exception to "`providers` is the Qt edge": the Mapbox token check** (G7d;
+docs/gui-design.md §5.1). `ui::MapboxProbe` sends its one GET through its own
+`QNetworkAccessManager`, in ui, beside the map plugin, which sends the same token to the
+same API and bypasses `Network` too. `Network` would need a new origin, request spec, wire
+parser and plan across four layers for one request whose rules differ from a provider's:
+the token travels only in the query string, the reply is decided on its headers (or 4 KiB
+of a refusal) and then aborted, and nothing is retried (a 429 must not be sent again on
+the user's account). The probe keeps `Network`'s other duties: the app's user agent, one
+deadline for the whole check, cancellation (`cancel()`, and its destruction), and no URL
+in any message or error value (`fetch::Failure` carries none either). It can move to
+`providers` once the map's own traffic has a home there.
+
 ### 2.2 CMake and gates
 
 - `cmake/Layering.cmake`: `MOV_LAYERS core io fetch providers view app ui`;

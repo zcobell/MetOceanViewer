@@ -133,6 +133,39 @@ mov_git(tile-spec-deps -C vendor/maplibre-native/vendor/maplibre-tile-spec
 # building the tests.
 vcpkg_replace_string("${SOURCE_PATH}/CMakeLists.txt" "add_subdirectory(test)" "")
 
+# A style that loads after a failed load keeps the map's style parameters
+# (the app's station layers, docs/gui-design.md §5.1). The plugin queues
+# its parameters and map items when a style starts loading and applies
+# them once it "loaded", and it counts a failed load (offline, no cached
+# style) as loaded: they are applied to an empty style and the queue is
+# spent. MapLibre then retries the style, and the style that finally loads
+# replaces everything, without a new "start loading". So a style finished
+# after a failure gets the queue again, as a starting one does.
+# tests/ui/test_map_layers.cpp: "A basemap style that loads late still
+# shows the stations". Added in port-version 5 (G7d).
+vcpkg_replace_string("${SOURCE_PATH}/src/location/qgeomap_p.hpp" "    bool m_styleLoaded = false;\n"
+                     "    bool m_styleLoaded = false;\n    bool m_styleFailed = false;\n"
+)
+vcpkg_replace_string(
+    "${SOURCE_PATH}/src/location/qgeomap.cpp"
+    "    if (change == Map::MapChangeDidFinishLoadingStyle || change == Map::MapChangeDidFailLoadingMap) {
+        d->m_styleLoaded = true;
+    } else if (change == Map::MapChangeWillStartLoadingMap) {
+        d->m_styleLoaded = false;
+        d->m_styleChanges.clear();
+"
+    "    if (change == Map::MapChangeDidFailLoadingMap) {
+        d->m_styleLoaded = true;
+        d->m_styleFailed = true;
+    } else if (change == Map::MapChangeDidFinishLoadingStyle && !d->m_styleFailed) {
+        d->m_styleLoaded = true;
+    } else if (change == Map::MapChangeWillStartLoadingMap || change == Map::MapChangeDidFinishLoadingStyle) {
+        d->m_styleLoaded = change == Map::MapChangeDidFinishLoadingStyle;
+        d->m_styleFailed = false;
+        d->m_styleChanges.clear();
+"
+)
+
 # QMapLibre::movClearAmbientCache (mov_ambient_cache.hpp, beside this file):
 # Settings › Map's Clear empties the running map's tile cache (decision 103)
 # through MapLibre's DatabaseFileSource, which QMapLibre does not export.

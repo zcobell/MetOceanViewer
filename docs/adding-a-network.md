@@ -87,7 +87,14 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 16. **[compile]** A row of `view::network_table` (`src/view/include/mov/view/network_rows.hpp`)
     at the place of the network in `CatalogProviders`: its label in the Data tab, the
-    toasts and the log.
+    toasts and the log; its `country` (of the agency that runs it, or `International{}`;
+    plan decision 113), with a row of `country_table` (`country.hpp`) for a country's first
+    network, unless it has one; and its `display_rank`, its place among that country's
+    networks in the Data tab, the search's chips and Settings' Data sources
+    (`display_order`), unique within the country. The static_asserts beside the table
+    check the name and the rank, and one in `tests/view/test_state_keys_constexpr.cpp`
+    that its settings key can be saved. A second country's network makes the Data tab
+    show its country level.
 17. **[compile]** The map layer: a `CatalogLayer` enumerator, a case of `is_last`, and a row
     of `catalog_layer_table` (`station_layer.hpp`) with its marker and its types. The
     static_assert there checks that each row's source is a network and its types are that
@@ -99,42 +106,57 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 20. **[unchecked]** The network's query and display, written per provider because each
     network's menus differ: `view::StationChoice` and its menu, the value-to-series visit in
     `app::derive_display`, and the `NotOffered` words (`to_message.cpp`,
-    `details_words.cpp`). Each is a visit with no catch-all, so the build names each place
-    once the network has a request type; what it shows is unchecked.
+    `details_words.cpp`), and why the Parameter field has no menu (`Query::parameterNote`).
+    Each is a visit with no catch-all, so the build names each place once the network has a
+    request type; what it shows is unchecked. `view::source_of(StationChoice)` maps the new
+    choice to its network, for the Range field and the history limit.
+21. **[compile]** A row of `view::history_table` (`history_limit.hpp`): how far back the
+    network's data go (`FullHistory`, `KeepsDays` or `BeginsOn`), from the provider's own
+    documentation. The Range calendar, the typed dates and the note on a carried range take
+    their limit and its words from it. A table of its own, not a column of `network_table`,
+    for now.
+22. **[test]** The Parameter menu's groups: each `view::MenuRow` of the network's menu has a
+    `group`, with the rows of one group together (`view::groups_contiguous`, a static_assert
+    or test beside the other menu tables). A series with no recent data is `dormant` and in
+    the last group, hidden until asked.
 
 ## 6. app
 
-21. **[compile]** The explicit instantiations of `build_layer`, `build_layer_on_pool`
+23. **[compile]** The explicit instantiations of `build_layer`, `build_layer_on_pool`
     (`provider_layer.cpp`), `StationLayers::install` (`station_layers.cpp`),
     `CatalogRefresher::refresh` (`catalog_refresher.cpp`), and both functions of
     `search_fold.cpp` (`search_index_of` and the station's fold). Each missing one is a link
     error.
-22. **[unchecked]** Provider-specific code under `if constexpr (std::same_as<P, Usgs>)` (the
+24. **[unchecked]** Provider-specific code under `if constexpr (std::same_as<P, Usgs>)` (the
     USGS key, its id alias in search, `active` in the payload) is correct by default: a new
     network takes the general branch. Check that it should.
 
 ## 7. ui
 
-23. **[test]** A colour in `Tokens.qml` (`readonly property color <name>`, light and dark)
+25. **[test]** A colour in `Tokens.qml` (`readonly property color <name>`, light and dark)
     and a row of `Tokens.sourceStyles` keyed by the token, with its glyph.
     `tests/ui/test_tokens.cpp` fails without the row, and checks every row's colour for
-    contrast on both basemaps (WCAG 3:1).
-24. **[test]** The glyph in `src/ui/qml/design/icons.txt`, then
+    contrast on both basemaps (WCAG 3:1) and that the networks of one country have
+    different colours (decision 113). Tests that state the tree's literal rows or totals
+    need the new network's: `tests/ui/test_shell.cpp` (the Data tab),
+    `tests/app/test_station_layers.cpp` (`row_of`'s rows) and the chips in
+    `tests/view/test_search_scope_constexpr.cpp`.
+26. **[test]** The glyph in `src/ui/qml/design/icons.txt`, then
     `tools/subset_icons.py` (the font subset and `Icons.qml` are committed; hook
     `icon-font`).
-25. **[unchecked]** The About text in `SettingsDialog.qml`, which names the networks, and
+27. **[unchecked]** The About text in `SettingsDialog.qml`, which names the networks, and
     any key setting the network needs.
 
 ## 8. CLI
 
-26. **[compile]** `cli::ProviderName` (`src/cli/include/mov/cli/network_command.hpp`, whose
+28. **[compile]** `cli::ProviderName` (`src/cli/include/mov/cli/network_command.hpp`, whose
     spellings, such as `coops`, differ from core's tokens), the `FetchTarget`,
     `StationsList` and `StationsShow` variants, and their parsing in `network_args.cpp`.
-27. **[compile]** The explicit instantiations in `src/cli/` (`station_list.cpp`,
+29. **[compile]** The explicit instantiations in `src/cli/` (`station_list.cpp`,
     `selection.cpp`, `qt/runner.cpp`).
-28. **[unchecked]** `cli.md`: the provider, its products and `--type` names.
+30. **[unchecked]** `cli.md`: the provider, its products and `--type` names.
 
 ## 9. Docs
 
-29. **[unchecked]** `providers-design.md`: the network's API notes and test rows.
-30. **[unchecked]** The plan's decision for the network, and its phase line.
+31. **[unchecked]** `providers-design.md`: the network's API notes and test rows.
+32. **[unchecked]** The plan's decision for the network, and its phase line.

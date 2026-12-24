@@ -13,7 +13,7 @@
 
 namespace mov::app {
 
-/// The platform's time zones as the Query tab uses them
+/// The platform's time zones as the query and Settings use them
 /// (docs/gui-design.md §4.7). Query takes one as it takes a Clock, so a
 /// test chooses the zones and nothing depends on the host's.
 class ZoneSource {

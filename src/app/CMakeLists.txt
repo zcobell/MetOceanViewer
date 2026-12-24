@@ -32,16 +32,22 @@ mov_add_module(
         clock.cpp
         details.cpp
         details_words.cpp
+        display_setting.cpp
         displayed.cpp
         first_run.cpp
         keychain_thread.cpp
+        locale_country.cpp
         map_camera.cpp
         map_marks.cpp
         map_pointer.cpp
         map_scale.cpp
         map_settings.cpp
+        mapbox_setting.cpp
         mapbox_token.cpp
+        mapbox_token_check.cpp
+        menu_list_model.cpp
         netcdf_queue.cpp
+        network_tree_list_model.cpp
         no_keychain.cpp
         notification_list_model.cpp
         project_layer.cpp
@@ -54,6 +60,7 @@ mov_add_module(
         saved_stations.cpp
         search_fold.cpp
         secret_store.cpp
+        secret_words.cpp
         selection.cpp
         selection_fetch.cpp
         series_list_model.cpp
@@ -67,7 +74,6 @@ mov_add_module(
         station_fetch.cpp
         station_layers.cpp
         station_search.cpp
-        station_type_list_model.cpp
         timer.cpp
         to_message.cpp
         usgs_key.cpp
@@ -82,6 +88,7 @@ mov_add_module(
         include/mov/app/catalog_refresher.hpp
         include/mov/app/catalog_startup.hpp
         include/mov/app/details.hpp
+        include/mov/app/display_setting.hpp
         include/mov/app/first_run.hpp
         include/mov/app/geo_point.hpp
         include/mov/app/map_camera.hpp
@@ -89,6 +96,9 @@ mov_add_module(
         include/mov/app/map_pointer.hpp
         include/mov/app/map_scale.hpp
         include/mov/app/map_settings.hpp
+        include/mov/app/mapbox_setting.hpp
+        include/mov/app/menu_list_model.hpp
+        include/mov/app/network_tree_list_model.hpp
         include/mov/app/notification_list_model.hpp
         include/mov/app/project_layer_list_model.hpp
         include/mov/app/query.hpp
@@ -104,7 +114,6 @@ mov_add_module(
         include/mov/app/station_fetch.hpp
         include/mov/app/station_layers.hpp
         include/mov/app/station_search.hpp
-        include/mov/app/station_type_list_model.hpp
         include/mov/app/toast.hpp
         include/mov/app/usgs_key_setting.hpp
         include/mov/app/view_box.hpp

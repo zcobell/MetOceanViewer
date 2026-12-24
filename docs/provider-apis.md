@@ -331,6 +331,16 @@ request returned a "31 days" error):
 | `daily_mean` | 10 years |
 | `monthly_mean` | 200 years |
 
+**How far ahead predictions reach** (2026-12-23): the documentation
+(<https://api.tidesandcurrents.noaa.gov/api/prod/>) gives only the maximum length above, not
+a last date. Tried at Pensacola: hourly predictions for 2028, 2030, 2040 and 2100 are
+answered; 2200 and 2500 give "No Predictions data was found" (HTTP 200). A `water_level`
+request that ends after now gives the observations so far; one wholly after now gives "No
+data was found" (HTTP 200).
+
+**`hourly_height` is verified data only**: on 2026-12-23 its last value at Pensacola was
+2026-11-30 23:00, and a request for December alone gave "No data was found".
+
 Chunking rule for v5: split `[begin, end]` into windows of at most 31 days (v4 used 30,
 which is safe but the next window began at the previous end, producing a duplicate
 sample v4 then skipped with `start=1`; v5 should use half-open windows

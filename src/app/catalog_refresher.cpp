@@ -324,7 +324,7 @@ int CatalogRefresher::progressTotal() const noexcept {
 
 QStringList CatalogRefresher::statusLines() const {
   QStringList lines;
-  view::for_each_catalog_provider([this, &lines]<class P>() {
+  view::for_each_listed_provider([this, &lines]<class P>() {
     constexpr std::string_view label = view::network_label<P>;
     lines.push_back(QStringLiteral("%1: %2").arg(
         QString::fromUtf8(label.data(), static_cast<qsizetype>(label.size())),

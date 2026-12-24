@@ -33,7 +33,8 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | D | In short | Where |
 |---|---|---|
 | 49, 80 | House design system: tokens, Inter, Material Symbols, controls on Qt Quick Templates (Basic is the fallback style), map controls at the window edge, system color scheme with Unknown as light, user override | §6 |
-| 50 | Left rail with Data and Query tabs | §4.7, §6.6 |
+| 121 | A range may go past today when the CO-OPS parameter includes predictions | §4.7 |
+| 50, 120 | Left rail; its Query tab went into Details and Settings (120), so it has one tab, Data | §4.7, §6.6 |
 | 51, 71 | Pairing by spherical great-circle distance, default tolerance 100 m (pairing itself is Phase 6) | §5.3 |
 | 55, 74 | Add data adds silently when nothing needs asking; Phase 4 loads station netCDF (three dialects) and IMEDS only | §4.9 |
 | 56 | Project colors come from a fixed palette (the per-layer override is Phase 6) | §6.1 |
@@ -54,6 +55,8 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 | 82 | Loading progress is a simple count | §4.3 |
 | 86 | Storage setting covers the map tile cache only | §5.1 |
 | 87 | Settings file read synchronously once in `main()`, the one allowed exception; the final save goes through the background writer | §4.10 |
+| 113 | The Data tab's networks are a country › network › type tree, each level collapsible, with a filter and Collapse all; the country level only once a second country's network is installed; Projects above the networks | §4.10, §6.6 |
+| 122 | The networks and station types switched on are remembered per user; the defaults and the home-country rule are for the first run only | §4.10, §6.6 |
 
 ### 0.2 This page's decisions
 
@@ -458,10 +461,12 @@ AppServices  (owner; seen only by run_application)
   Clock + TimerSource, SettingsStore, SettingsWriter(SerialQueue), SecretStore,
   NetcdfQueue(SerialQueue), Network(QnamTransport), Coops/Usgs/NdbcProvider,
   CatalogStore, UpdateCheck
+MapboxTokenCheck (ui::MapboxProbe, or OfflineMapboxTokenCheck; the root's MapboxCheckChoice)
 AppState     (composition only: owns the view-models, holds no logic)
-  Appearance, StationLayers, MapCamera, Selection, MapPointer, MapMarks, Query, SelectionFetch,
-  Details, StationSearch, Favorites, Recents, NotificationListModel,
-  ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher, CatalogStartup
+  Appearance, StationLayers, MapCamera, MapboxSetting, MapSettings, Selection, MapPointer,
+  MapMarks, Query, SelectionFetch, Details, StationSearch, Favorites, Recents,
+  NotificationListModel, ProjectLayerListModel, AddData, ReleaseCheck, CatalogRefresher,
+  CatalogStartup
 QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
 ```
 
@@ -477,9 +482,11 @@ QQmlApplicationEngine (setInitialProperties: appState) -> Main.qml
   the application's one `exec()`.
 - **Destruction order:** first the engine, then `AppState` (the view-models), then
   `AppServices`, whose teardown is §3.4's list.
-- **The injection seam** is `CompositionRoot(AppServicesOptions)` (G5): the settings file,
-  the catalog cache directory and the transport factory, as `cli::qt::RunnerConfig` does for
-  the CLI. `AppServicesOptions::for_user()` is the application's (`settings.ini` in
+- **The injection seam** is `CompositionRoot(AppServicesOptions, MapboxCheckChoice)` (G5,
+  G7d): the settings file, the catalog cache directory and the transport factory, as
+  `cli::qt::RunnerConfig` does for the CLI, and how the Mapbox token is checked, which has
+  no default (`MapboxApi` for the application, `NoMapboxCheck` for the self-test and most
+  tests; §5.1). `AppServicesOptions::for_user()` is the application's (`settings.ini` in
   `QStandardPaths::AppConfigLocation`, `CatalogStore::default_cache_dir()`,
   `QnamTransport`). It reads no file: constructing a user-scope `QSettings` only to ask its
   file name would read the INI files; `in_directory(dir)` puts both
@@ -590,11 +597,11 @@ to `SelectionFetch`. A test asserts that.
   D33 subset does not compile there), NDBC nothing more. Each returns its request or a
   narrow error, which `core::to_query_problem` widens to a `QueryProblem`
   (`RangeOutOfBounds`, `core::coops::NotOffered`, `core::usgs::NotOffered`). A
-  `QueryProblem` is shown in the Query tab and never sent. A query is state, not a
+  `QueryProblem` is shown in Details and never sent. A query is state, not a
   request: whether to fetch again is decided by comparing the requests, not the queries.
   A Latest range resolves at `now` floored to the minute, so requests compare equal only
   when made at the same `now`: `SelectionFetch` keeps the `now` of the request it sent and
-  makes `view::edited_request(query.state().request, sent_now)` again to compare.
+  makes `view::edited_request(query.request(), sent_now)` again to compare.
 
 ### 4.3 The selection fetch
 
@@ -640,7 +647,7 @@ void SelectionFetch::start_data(Generation gen, ProviderRequest request) {   // 
   which chooses the series: the user's on a second adoption (Retry, refresh) when the site
   still has it, else `core::usgs::default_series` (`core`'s default order, at the
   sublocation `usgs::map_default` picks). `f` then makes
-  `view::edited_request(query.state().request, now)` again: a `QueryProblem` (no series to
+  `view::edited_request(query.request(), now)` again: a `QueryProblem` (no series to
   ask: `usgs::NotOffered::parameter`) gives `NotOffered`; a `ProviderRequest` goes to
   `start_data(gen, …)`, which replaces `pending_`.
   So one `pending_.cancel()` stops whichever stage is running. `unwrap()` is not used: it
@@ -772,7 +779,7 @@ QtConcurrent::run(derive, raw /* shared_ptr<const> */, units, zone)
 
 **State.** `Details::state()` returns `const DetailsState&`, the variant that tests assert on:
 `Empty`, `NotOffered{QueryProblem}`, `Loading{done, total}`, `Ready{shared_ptr<const Displayed>,
-StationRef, QueryState}`, `Cancelled`, `Stalled`, or `Failed{Message}`. QML sees a projection:
+StationRef, RequestState}`, `Cancelled`, `Stalled`, or `Failed{Message}`. QML sees a projection:
 - `kind`, a `Q_ENUM` that the panel switches on with a `StackLayout`;
 - `progressDone`, `progressTotal`, `messageTitle`, `messageBody`, `canRetry`; as built
   (G13a) the messages of Failed, Stalled, NotOffered and Unlisted are plain sentences
@@ -951,20 +958,24 @@ write and a startup settings problem.
 
 ### 4.7 Query and Details
 
-**`Query`** holds `view::QueryState`: time range, product or parameter, datum, units and
-display zone. It offers:
-- **Time-range presets:** 24 h, 3 d, 5 d (`view` presets; a preset ends now, floored to the
-  minute) and Custom (start and end in the display zone).
+**`Query`** holds `view::RequestState`: the time range and the station's choice (product or
+parameter, datum), which the Details bar's fields edit. **`DisplaySetting`** holds how the
+answer is shown: the units and the display zone, the user's one setting (decisions 118 to
+120; "As built (G18)" below). They offer:
+- **Time-range presets:** last 24 hours, 3 days, 5 days and 30 days (`view` presets; a
+  preset ends now, floored to the minute) and Custom (start and end in the display zone).
 - **Product menu** from the station's capabilities:
   - CO-OPS: `view` menu rows filtered by `core::offered`;
   - USGS: the site's `SeriesSet`, adopted (`Query::adopt`) from the series fetch;
   - NDBC: the standard-met columns.
 - **Vertical datum** (CO-OPS only): the station's offered datums (D32).
 - **Units:** Metric or English.
-- **Display time zone:** a list built once on the pool from `QTimeZone::availableTimeZoneIds()`.
+- **Display time zone:** the setting's; Settings lists every zone (§4.10), the quick menu
+  the system's, UTC and the named one set last.
 
-Range, product and datum emit `requestEdited`; a datum chosen while the product takes none
-emits only the choice's NOTIFY. Units, zone and the NDBC column emit `displayChanged`.
+Range, product and datum emit `Query::requestEdited`; a datum chosen while the product takes
+none emits only the choice's NOTIFY. The NDBC column emits `Query::displayChanged`, units and
+zone `DisplaySetting::changed`: Details shows what it holds again.
 
 **Defaults for a newly selected station** (`core` default orders; `coops::default_query`
 and `usgs::default_query` build the whole query, `nullopt` for a station with nothing to
@@ -979,18 +990,17 @@ offer):
 - **NDBC:** `WSPD`, then `WVHT`, `PRES`, `ATMP`, `WTMP`.
 
 **As built (G10a).** The rules are `view`'s (`mov/view/query_state.hpp`); `app::Query` holds
-one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
-- **State.** `QueryState{request, display}`: a `RequestState{range, station}` and a
-  `DisplayChoice{units, zone}`. `view::edited_request` takes only the `RequestState`, so no
-  display edit can change a request. `station` is a `StationChoice` variant: `NoStation`,
+one `view::RequestState` and maps each edit's `view::EditEffect` to its signal.
+- **State.** `RequestState{range, station}`; the `DisplayChoice{units, zone}` is
+  `DisplaySetting`'s. `view::edited_request` takes only the `RequestState`, so no display
+  edit can change a request. `station` is a `StationChoice` variant: `NoStation`,
   `ProjectStation`, `CoopsUnlisted{station, reason}` (`no_catalog`, `not_in_catalog` or
-  `offers_nothing`, for the Query tab's words), `CoopsChoice`, `UsgsChoice` or
+  `offers_nothing`, for the Parameter field's words), `CoopsChoice`, `UsgsChoice` or
   `NdbcChoice`. A `CoopsChoice` holds the station's menus and one chosen row of each, so
   every product and datum it holds is one the station offers. Its only constructors are
   `start` (the defaults) and `relisted` (a refreshed catalog). `NdbcChoice::column` is a row
   of `ndbc_column_menu` (`view::NdbcColumn`): a display choice kept in the station's choice
-  because it starts anew with each station. The range and the display choice carry over to
-  the next station. A session starts at the 24 h preset, as v4 started at the last day.
+  because it starts anew with each station. The range carries over to the next station. A session starts at the 24 h preset, as v4 started at the last day.
 - **Menus.** Computed from the state when read (`view::product_menu`, `datum_menu`: rows
   of a label and a detail, and the chosen row). The datum menu lists the `coops_datum_menu`
   rows the station serves: the tidal datums high to low, then NAVD88, STND and IGLD85. The
@@ -999,11 +1009,11 @@ one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
   description (D37). The NDBC menu is `ndbc_column_menu`, `default_column_order` first.
   Nothing is chosen there until the user picks a column; Details shows
   `view::shown_column(choice, has)`: the user's column, else `default_column` of the result.
-  QML picks every row by index. The range menu is the three presets, then Custom, and
-  choosing Custom fixes the range the preset covers at that moment. `rangeFits` is false
-  (and `rangeStartMs`, `rangeEndMs` are 0) only at a clock no range fits.
-  `setCustomRange` returns a `Query::RangeOutcome` (`accepted`, `out_of_bounds`,
-  `empty_or_inverted`) for the date fields to word.
+  QML picks every row by index. The range menu is the four presets, which `chooseRange`
+  takes, then Custom, which only `setCustomRange` makes. `rangeStartMs` and `rangeEndMs` are
+  undefined only at a clock no range fits. `setCustomRange` returns a `Query::RangeOutcome`
+  (`Accepted`, `OutOfBounds`, `EmptyOrInverted`, `BeforeHistory`, `AfterToday`), from
+  `view::custom_range`.
 - **Signals.** The NDBC column emits `displayChanged`, not `requestEdited`: every column
   comes in one request. A CO-OPS datum chosen while the product takes none
   (`view::EditEffect::choice_changed`) emits only `choiceChanged`. `requestEdited` also
@@ -1014,14 +1024,89 @@ one `view::QueryState` and maps each edit's `view::EditEffect` to its signal.
   `SeriesFirst` (a USGS site whose series are not adopted yet), a `ProviderRequest`, or a
   `QueryProblem`. Once its series are adopted, a USGS site asks its chosen series
   directly. Requests compare equal only at the same `now` (§4.2).
-- **Zones.** `Query` takes an `app::ZoneSource` (in `AppStateServices`, as the clock is;
-  `PlatformZones` in the application): the zone menu, built once off the GUI thread, which
-  lists the system zone, then UTC, then the platform's ids in order; the `QTimeZone` of an
-  id; and the system zone's id for its label. The system zone is `QTimeZone::LocalTime`, so
-  it follows the system during a session.
-- **Defaults.** `defaults/units` (`metric`, `english`) and `defaults/displayZone` (`System`,
-  or a zone id: an IANA id or a Qt offset id such as `UTC-05:00`) seed each new `Query`. A
-  zone id the platform does not know falls back to the system zone.
+- **Zones.** `DisplaySetting` takes an `app::ZoneSource` (in `AppStateServices`, as the clock is;
+  `PlatformZones` in the application) for the `QTimeZone` of an id and the system zone's id
+  for its label. The system zone is `QTimeZone::LocalTime`, so it follows the system during
+  a session.
+- **Units and zone: one setting (decision 120).** `app::DisplaySetting` is the one owner of
+  their menus and edits, for Settings › Units & time (`chooseUnits`, `chooseZone`) and the
+  quick menu (`chooseUnits`, `chooseQuickZone`); `Query`, `Details`, the scale bar and the
+  search read it. It writes `preferences.display`, stored as `defaults/units` (`metric`, `english`) and
+  `defaults/displayZone` (`System`, or a zone id: an IANA id or a Qt offset id such as
+  `UTC-05:00`; the keys keep their names for the files already written). A change emits
+  `changed` at once. The quick menu keeps the last named zone for the session, so the user
+  can go to UTC and back. A stored id the platform does not know shows as the system zone
+  everywhere, Settings included, is logged once, and stays in the file until another is
+  picked.
+
+**As built (G18): the Details bar (decisions 118, 119).** QML `QueryBar` (pinned in the
+frame's `pinned` slot), `RangePopover`, `UnitsButton`; design `FieldButton`, `MenuField`,
+`DateField`, `MonthCalendar`, `Popover` (§6.4).
+- **Menus as models.** `productMenu` and `datumMenu` are `app::MenuListModel`s: a
+  `view::Menu`'s rows (label, detail, group, dormant) with the chosen mark, the typed
+  `filter` (every word, folded as search folds, in label, detail or group) and
+  `showDormant`; the role `row` is a shown row's place in the whole menu, what
+  `chooseProduct` and `chooseDatum` take. Rows equal to the shown ones move only the
+  chosen mark, so an open list keeps its place; other rows start an open list over,
+  unfiltered. `hiddenGroup` names the group behind the "Show N more: …" row. A dormant row
+  that is the chosen one is always shown.
+- **Groups.** `view` tables: `coops_product_menu` rows carry Water level, Meteorological or
+  Oceanographic; `coops_datum_menu` Tidal or Geodetic and station; `ndbc_column_menu` Wind,
+  Waves, Air, Water; USGS series take `usgs_group_of(parameter)` from
+  `usgs_parameter_groups` (water level and flow, water quality, weather, else Other), then
+  "No data in 30 days" for a series whose last value is older than
+  `core::usgs_current_within` (from the series metadata, so it costs nothing). A USGS row's
+  detail is "code · unit · sublocation · description". `view::groups_contiguous` holds
+  every table to one run per group.
+- **Fields.** At the card's width (520 px) none elides with its default choice: Parameter
+  shows a glyph in place of its label, and the CO-OPS rows say "Water level" (observed
+  against predicted, 6 min), "Water level, hourly", "Observed only, …", "Predicted only, …",
+  the group naming what they measure. Parameter: busy while a USGS site's series load (`seriesPending`), off with
+  `parameterNote` when there is no menu (a CO-OPS station not in the list, a project
+  station: "Every series of the file"); filterable past eight rows; an NDBC buoy with no
+  column chosen reads "Automatic". Datum: shown when the station has datums, off with
+  `datumNote` ("Wind takes no datum") while the product takes none. Range: `rangeText`,
+  `rangeDescription` in its tooltip and accessible name, 212 px at most; off for a project station. A field that is off
+  keeps its tab stop and gives its reason in its tooltip and description.
+- **Range popover.** The four presets with `presetSpans()` ("Dec 21, 21:12 – now"), applied
+  on a click; From and To `DateField`s ("Dec 19, 2026 21:12" or ISO, a year of four digits,
+  `view::parse_civil_time`); the `MonthCalendar` over day numbers in the display zone, for
+  the field last pressed or focused (one day picked for both is 00:00 to 23:59); the zone;
+  and "Fetch range".
+  - **Instants are the truth.** The popover holds two instants; a field shows one, and only
+    typing in it is parsed. So a range left alone is not changed by its text, and a zone
+    change shows the same instants in the new zone. A typed time that comes twice (the hour
+    repeated in autumn) is the first of the two, also when the field held the second: only
+    the untouched field keeps that. A time the clocks skip is an error, in words.
+  - **Limits.** `view::day_problem` refuses the days outside `view::day_limits`, in the
+    display zone: before the provider's first (`view::history_table`: CO-OPS and USGS keep
+    their whole record, NDBC begins in 1970), and after today unless the parameter includes
+    predictions (`view::includes_predictions`, decision 121: the CO-OPS "Water level" and
+    "Predicted only" rows; then there is no last day). The calendar draws those days off; a
+    typed one gets the same reason under its field, and `setCustomRange` refuses it. A range
+    carried over from another station or parameter is kept, with the reason under the bar
+    (`rangeLimitNote`). Today and the limits are read each time the popover opens and on a
+    zone change.
+  - **Past now.** A "Water level" range past now shows the observations so far and the
+    predictions to its end; one wholly after now the predictions alone. CO-OPS answers the
+    observed half with "no data" (HTTP 200), which the pair takes as an absent half. "Peak
+    predicted" is over the whole range, the residual only where both halves have a value.
+  - **"Fetch range" always asks** (`Query::fetchAsked`): on the range set already,
+    `SelectionFetch` fetches again unless its data are here or on their way, so it is a way
+    out of a failure or a cancel. A range that ended after the time it was fetched is
+    fetched again too: there may be new observations. The cache keeps none of those
+    (`fresh_data`).
+- **Another station closes the bar's popups** (`Query::stationChanged`); a USGS site's series
+  arriving do not.
+- **Texts.** `rangeText` is a preset's name or a Custom range's days ("Dec 19 – Dec 25",
+  "Dec 19"), an end at midnight naming the day before; the year comes once, at the end, when
+  either is not in the current one, and on both when they differ. `rangeDescription` has a
+  Custom range's times, years and zone, and none of a preset's bounds, which move with the
+  clock.
+- **Units quick menu.** The units line is a `UnitsButton` ("m above MLLW · UTC"; the unit
+  and datum never elide, the zone shows as `zoneAbbreviation` and elides first; screen
+  readers hear the zone's full name) opening a `Menu`: Metric, English, the quick zones, and
+  "All time zones…", which asks the Shell to open Settings at `units`.
 
 **`Details`** shows:
 - **Header:** provider and station type, name, id and position, a favorite star (an
@@ -1302,49 +1387,59 @@ members of `UserSettings`. Each key below is added by the work package that firs
 | `appearance/translucentPanels` | Auto, On, Off | Auto | preference | user | G8 |
 | `map/basemap` | follow theme, or a basemap id | follow theme | preference | user | G7a |
 | `map/tileCacheMiB` | 64–2047 (D98) | 1024 | preference | user | G7a (G12 shows it) |
-| `defaults/units` | metric, english | metric | preference | user default, seeds a session | G10a |
-| `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user default, seeds a session | G10a |
+| `defaults/units` | metric, english | metric | preference | user, applied at once (D120) | G10a, G18 |
+| `defaults/displayZone` | `System`, or a zone id (IANA, or a Qt offset id such as `UTC-05:00`) | the system zone | preference | user, applied at once (D120) | G10a, G18 |
 | `updates/enabled` | bool | true (D76) | preference | user | G5 (G12 shows it) |
 | `state/camera` | center, zoom | (34.0, −83.5), 5.1 | remembered | user | G7c |
 | `state/favorites`, `state/recents` | lists | empty | remembered | user | G11 |
 | `state/updates/checked`, `…/etag`, `…/latest`, `…/url` | the last answer's time (RFC 3339), ETag, release version and page; each empty for none | none | remembered | user | G12 |
 | `state/sidePanelOpen` | bool: the rail's drawer open (D104) | false | remembered | user | G13a |
+| `state/networkGroups` | list: the Data tab's groups the user opened or closed (D113), `+country:US,-network:ndbc`; a group not in it takes its default, an unknown key is kept; at most 1000 keys, each of at most 80 characters | empty | remembered | user | G17 |
+| `state/networkTypes` | list: every station type's switch (D122), by its token (D116), `+ndbc.buoy,-ndbc.fixed`; a type not in it takes its default, an unknown token is kept; bounded as `state/networkGroups` | empty: a first run, or a file from before the key | remembered | user | G17 |
 | `state/firstRunDismissed` | bool | false | remembered | user | G9 |
 | USGS key, Mapbox token | secrets | none | — | keychain, else app-local data (D35) | W-K |
 
 Values that belong to a session (D73, D78), each seeded from a user default where one
 exists:
-- layer and type visibility;
+- layer and type visibility: a session file carries it and, once opened, overrides
+  `state/networkTypes` (D122), which is what a start without a session file shows;
 - project layers and their colors;
 - the selection and the query;
-- units and display zone;
 - the camera;
 - the pairing tolerance (`defaults/pairingToleranceMeters`, 100 m, D71) and manual pairings;
 - the HWM breaks of each HWM layer (`defaults/hwmBreaks…`, `core::ErrorClasses` defaults).
 
 The pairing-tolerance and HWM-break keys come with Phase 6, the first code that reads them.
 
-Values that stay with the user: theme, translucency, basemap, favorites, recents, update and
-cache settings, secrets, and the harmonics file (with H9).
+Values that stay with the user: theme, translucency, basemap, units and display zone
+(decision 120: one setting, applied at once; whether a `.movs` carries them is a Phase 6
+question), favorites, recents, update and cache settings, secrets, and the harmonics file
+(with H9).
 
 **The dialog (G12).** `SettingsDialog.qml` has a rail of sections and one page per section:
 Appearance, Units and time, Map, Data sources, Updates and About. `openAt(name)` shows a
 section. Each page reads one view-model:
 - the theme: `Appearance`;
-- the default units and zone, the basemap, the tile cache's size and Clear: `app::SettingsPage`,
-  one menu each;
+- the units and zone, applied at once: `app::DisplaySetting`, which the Details units line's
+  quick menu edits too (§4.7);
+- the basemap, the tile cache's size and Clear: `app::SettingsPage`;
 - the USGS key: `app::UsgsKeySetting`. Its own read, `load_usgs_key` as the startup's (one
   outcome mapping), runs the first time the page shows. Save hands the key to the `Network`
   once the key is stored. Each wait is bounded (10 s): past it the page is usable again, and
   the late answer still shows. Save and Remove supersede a pending read; the latest
   operation wins, because `SecretStore` runs its operations in order. The key is never
   shown, and a keychain job's `queued` stage is not shown yet.
+- the Mapbox token (Map page): `app::MapboxSetting`, read the first time the page shows or
+  when a Mapbox pick needs it, and checked with Mapbox before it is stored (§5.1). Its
+  waits are bounded (10 s) like the key's; a late answer is dropped. Its `usable()` token
+  is what the map is made with.
 - the station lists: `CatalogRefresher` (`statusLines`, `refreshNow`, `cancel`, the count);
 - updates: `ReleaseCheck`.
 
 Every link (Documentation, the project's page, a release's page) goes through
 `Shell.openLink`, which lets through only `https://` pages under `Shell.projectUrl`;
-`Main.qml` opens them.
+`Main.qml` opens them. The map's attribution links (§5.1) are the basemap table's own
+pages, opened by `Main.qml` directly.
 
 ### 4.11 Clock and timers; the release check
 
@@ -1405,13 +1500,18 @@ key and the Mapbox token. `AppServicesOptions::for_user()` gives it the platform
 (`SecretStoreOptions::for_user`); `in_directory()` gives it none
 (`SecretStoreOptions::files_only`) and a `secrets/` directory, so the render self-test and
 the tests never reach the user's keychain. The API is typed: `write_usgs_key` takes a
-`providers::ApiKey`, `write_mapbox_token` an `app::MapboxToken` (trimmed printable ASCII,
-at most 1,024 bytes), both validated before they reach the store; `read_usgs_key` and
+`providers::ApiKey`, `write_mapbox_token` an `app::MapboxToken` (trimmed, 1 to 1,024
+bytes of `[A-Za-z0-9._-]`, never a secret `sk.` token), both validated before they reach
+the store; `read_usgs_key` and
 `read_mapbox_token` give back the type, in a `StoredSecret<T>` (the value if any, where it
 is kept, and `plain_copy_left`), or `StoredSecretInvalid` when what is stored is not one
 (written by something else; it is not deleted). The untyped text (`detail::Secret`) and the
 keychain interface (`detail::Keychain`) are private to the store. The keychain write is the
-second place that calls `ApiKey::reveal()` (PD §8).
+second place that calls `ApiKey::reveal()` (PD §8). `MapboxToken::reveal()` has three
+callers: the keychain write, `ui::mapbox_check_url` (the token check's query) and
+`MapSettings::mapboxToken` (the map plugin's `maplibre.api.key`, only while Mapbox is
+shown). Tests capture Qt's messages over the token's paths (the check's answers, a Save, a
+start offline and online) and fail on any that holds it.
 
 Each operation returns at once a `SecretTask<T>`: its `QFuture` and a `SecretControl`.
 `stage()` says whether it waits behind another keychain job (`queued`, which the Settings
@@ -1574,13 +1674,104 @@ KWallet, and a keychain that prompts.
   - Every style the user can pick is listed in `maplibre.map.styles`, so each one is a map
     type, and switching sets `activeMapType` without recreating the map.
   - `map/basemap` either names one basemap for both themes, or follows the theme.
-  - Each basemap's attribution is shown as plain text at the bottom right.
-- **Mapbox and Esri** (D3, D81) are G7d. Their terms are checked when each is implemented,
-  and a basemap whose terms forbid this use is dropped.
-  - Mapbox needs `maplibre.api.provider: "mapbox"` and `maplibre.api.key`. Both are fixed
-    when the map is created, so choosing Mapbox recreates the `MapView`, which sits in a
-    `Loader`. `MapCamera` restores the view.
-  - Esri is a raster style built locally.
+  - Each basemap's attribution is shown at the bottom right, each part a link to its page.
+- **Mapbox** (D3, D81; G7d). Esri is dropped (D111).
+  - **Terms, as checked on 2026-12-21.** Sources: the [Product
+    Terms](https://www.mapbox.com/legal/product-terms) (the PDF dated 2026-10-20), the
+    [Terms of Service](https://www.mapbox.com/legal/tos), [Attribution
+    requirements](https://docs.mapbox.com/help/how-mapbox-works/attribution/), [Mapbox in
+    MapLibre](https://docs.mapbox.com/help/dive-deeper/mapbox-in-maplibre/) and
+    [Pricing](https://www.mapbox.com/pricing). They allow the use, with conditions:
+    - The renderer. Mapbox documents using its APIs from MapLibre. A renderer that is not
+      one of its own bills each tile request (Product Terms 2.8.3). The user's own account
+      pays: 200,000 vector tile requests a month free, then $0.25 per 1,000.
+    - Attribution (1.4.1–1.4.3) must be prominent. It is the Mapbox logo, "© Mapbox"
+      linked to `mapbox.com/about/maps`, "© OpenStreetMap" linked to
+      `openstreetmap.org/about`, and "Improve this map" linked to `mapbox.com/map-feedback`
+      at the lower right. The logo may not be restyled. With a third-party library it may
+      sit in another corner.
+    - Caching (1.9(v), 2.8.1). The device may cache Mapbox content for at most 30 days, on
+      the same device, filled only from the Mapping APIs, with no redistribution. Our
+      ambient cache keeps tiles up to 2,047 MiB with no age limit, so the Mapbox map uses
+      none of it.
+    - The token is the user's (ToS: the end user is responsible for their API keys).
+  - **Provisional calls, owner to confirm:** G7d-1 to G7d-8 in the plan's §6 (D112): the
+    terms' readings (GPL, the Licensed Application, layers over the map), the v10 styles,
+    the logo's source, the memory-only cache, a check at each start, and the probe outside
+    `providers::Network`.
+  - **As built.** `view::basemap_table` has one row per basemap, with its service, its light
+    and dark styles, its attribution links and its logo. `view::basemap_service_table` says
+    whether a service needs a token and may use the disk cache (D105: one table each).
+    `Basemap::mapbox` has two styles and follows the theme by itself (D61). A Mapbox pick
+    shows the theme's OpenFreeMap basemap until the token is usable
+    (`view::resolve_basemap`'s `access_token_usable`).
+    - The token is `app::MapboxSetting` (Settings › Map). It is stored through `SecretStore`
+      (§4.12), never in the settings file. Save asks Mapbox first
+      (`app::MapboxTokenCheck`): a token Mapbox refuses is not stored; one Mapbox could not
+      be reached for, or whose answer said neither, is stored. A stored token is read when
+      a Mapbox pick needs it, once per pick, so a keychain that does not answer is not
+      asked again behind the user's back; its late answer still applies.
+    - **A start with a stored token (D117).** The token is usable at once (`Checking`), so
+      the map is made with Mapbox while Mapbox is asked. Accepted, or unverified (an answer
+      that is neither, such as a 5xx or a 429), it stays. Refused, the map shows
+      OpenFreeMap with the refusal's toast. Not reached (no HTTP answer within the check's
+      15 s), the map shows OpenFreeMap, which has a disk cache, with a toast that says
+      Mapbox cannot be reached; the token is asked about again after 30 s, then after waits
+      that double up to 10 minutes, and at once when Qt's `QNetworkInformation` says the
+      network is back. The map switches to Mapbox when Mapbox answers. Trade-offs: an
+      offline start makes two maps (Mapbox's, then OpenFreeMap's), each start spends one
+      Styles API request on the user's account, and a revoked token draws Mapbox's empty
+      map until the check answers. `MapSettings::basemapSettled` holds the map back at the
+      start while a Mapbox pick's token is read (at most 2 s), so a start makes one map,
+      not OpenFreeMap's first.
+    - **The check** (`ui::MapboxProbe`): one GET of the light style from the Styles API,
+      with the token in the query, decided on the headers: 200 is accepted at once and the
+      body is not read; 401 or 403 is a refusal only when its body (read up to 4 KiB) is
+      Mapbox's JSON error (an object with a string `message`), since a filtering proxy's
+      403 says nothing of the token; any other status is unverified; no answer is
+      unreachable. It follows no redirect, retries nothing (a 429 is not sent again on the
+      user's account) and has one deadline for all of it. `cancel()`, called when a check
+      is superseded and when `MapboxSetting` goes, aborts it unanswered. It is outside
+      `providers::Network`; providers-design P1 records the exception.
+      `ui::CompositionRoot` owns it, chosen by its second argument (`MapboxApi` for the
+      application; `NoMapboxCheck`, which asks nobody and answers unverified, for the
+      self-test and the tests).
+    - `app::MapSettings` gives QML the service, the map type, the attribution links, the
+      logo and its accessible name, the token, `diskCache` and `fallback` when the pick
+      cannot be shown. While the token is missing, refused, unreadable, kept by a keychain
+      that refused to remove it, or Mapbox cannot be reached, a warning toast says which in
+      plain words, with "Use OpenFreeMap", which follows the theme again
+      (`MapSettings::followTheme`); a new reason replaces it, and a Save under way leaves it
+      up until the verdict. Settings › Map shows the same choice. The token field keeps
+      its text until the token is stored.
+    - The plugin is set once per map, and a Mapbox map's parameters (`maplibre.api.provider:
+      "mapbox"`, `maplibre.api.key`) differ from OpenFreeMap's. So the map
+      (`StationMap.qml`: an Item around the `MapView`, since MapLibre's attached style finds
+      its map only on a `MapView` or a `Map`) sits in a `Loader` in `Main.qml`, which makes
+      it again when the service or the token changes. The cache parameters come from
+      `MapSettings::diskCache` (`view::BasemapServiceInfo::disk_cache`):
+      `maplibre.cache.memory` when false, so the plugin opens no database. `follow()` reads
+      the old map's camera (`MapCamera::openingCenter`/`openingZoomLevel`) and focus before
+      the old map goes, and the new map opens there (`StationMap`'s `openingCenter` and
+      `openingZoom`), with the focus as it was (quiet after a press, with its ring after a
+      key). A flight under way ends where the map was. The selection, the station and
+      project layers are bindings to app models, so they survive by construction.
+    - A style that fails to load and then loads (MapLibre retries it) keeps the station
+      layers: the overlay port patches the plugin, which otherwise applied the queued style
+      parameters to the failed style and none to the one that loaded
+      (`cmake/vcpkg-ports/maplibre-native-qt/portfile.cmake`, port-version 5). The
+      map-layers case "A basemap style that loads late still shows the stations" fails on
+      the unpatched plugin: the style draws, the stations do not.
+    - `MapAttribution.qml` shows each part as a link (`Accessible.Link`) and the logo beside
+      them, on the map.
+    - Tests: `tests/view/test_basemap_constexpr.cpp`, `tests/app/test_mapbox_setting.cpp`,
+      `tests/app/test_map_settings.cpp` and `tests/ui/test_mapbox_probe.cpp` (against a
+      local server, one that never answers too). `tests/ui/test_map_layers.cpp` switches to
+      Mapbox and back with local styles: the camera, the markers, a project layer, the
+      selection label and the focus stay; it starts a Mapbox user online (one map, no
+      `maplibre.db`), offline (OpenFreeMap and the toast, then Mapbox when the server comes
+      up) and refused, and loads a style late. `tests/ui/test_mapbox_live.cpp` (label live)
+      runs only with `MOV_MAPBOX_TOKEN`.
 - **As built (G7a).** `view::basemap_table` (`basemap.hpp`) lists the three, and
   `view::resolve_basemap` picks one from `map/basemap` and the theme. `app::MapSettings`
   gives QML the style URLs (`styleUrls`), the basemap's map-type index (`mapTypeIndex`),
@@ -1618,7 +1809,9 @@ KWallet, and a keychain that prompts.
     running map's database are gone after Clear). The size on disk is not shown yet. It need not cover
     `sprites/`: a damaged sprite is written again and older renderings are deleted
     (§5.5).
-- **Offline**, the basemap shows its background color, and nothing else changes.
+- **Offline**, an OpenFreeMap map shows the tiles its disk cache holds, and its
+  background color elsewhere; the stations draw as ever. A Mapbox pick shows OpenFreeMap
+  while Mapbox cannot be reached (D117): Mapbox's map keeps no disk cache.
 - **A theme or basemap switch reloads the style.** That re-parses every GeoJSON source in one
   sync (§2.1), so the station layers are not "set once per launch". G7a measures the stall
   of a theme switch with every layer installed.
@@ -2313,9 +2506,18 @@ controls not restyled.
 | composite (G4b) | `SegmentedControl` | `ChoiceBar` (`T.TabBar`) of `ChoiceButton`s (`T.TabButton`) | `Grouping` of `RadioButton` |
 | | `Rail`, `RailTab` | `ChoiceBar` (`T.TabBar`), `ChoiceButton` (`T.TabButton`) | `PageTabList`, `PageTab` |
 | | `PickerField` | `T.ComboBox` | `ComboBox` |
+| | `FieldButton`, `MenuField` (G18) | `T.AbstractButton`, `FieldButton` | `ComboBox`; a list of `ListItem`s |
+| | `DateField` (G18) | `TextField` | `EditableText` |
+| | `MonthCalendar` (G18) | `T.Control` | `Table` of `Button`s |
 | | `Menu`, `MenuRow`, `MenuSeparator` | `T.Menu`, `T.MenuItem`, `T.MenuSeparator` | `PopupMenu`, `MenuItem`, `Separator` |
 | overlay (G4c) | `DialogFrame`, `ModalHost` | `T.Dialog` (`Popup.Item`) | `Dialog` |
 | | `Toast` | `T.Control` | `AlertMessage` |
+| | `Popover` (G18) | `T.Popup` (`Popup.Item`) | none; its content has its own |
+
+**Which list.** `PickerField` for a short flat list (a setting's values); `MenuField` for one
+with groups, details or a filter (the Details bar), over a model with `MenuListModel`'s roles
+and properties; `Menu` for commands. A popup of any other content is a `Popover`: `MenuField`'s
+list and the Range popover are ones.
 
 Every control passes this checklist, each item tested:
 1. It is built on Templates.
@@ -2430,13 +2632,13 @@ As built (G4b; the composite group):
 
   ```qml
   SegmentedControl { Accessible.name: qsTr("Units"); model: [qsTr("Metric"), qsTr("English")]
-                     currentIndex: query.units; onActivated: index => query.setUnits(index) }
+                     currentIndex: display.unitIndex; onActivated: index => display.chooseUnits(index) }
   Card { padding: Tokens.space2
          Rail { Accessible.name: qsTr("Panels")
                 RailTab { glyph: Icons.database; text: qsTr("Data"); badge: projects.count }
-                RailTab { glyph: Icons.tune; text: qsTr("Query") } } }
-  PickerField { Accessible.name: qsTr("Vertical datum"); glyph: Icons.straighten; model: datums
-                detail: query.datumName; onActivated: index => query.setDatum(index) }
+                RailTab { glyph: Icons.layers; text: qsTr("Map") } } }
+  PickerField { Accessible.name: qsTr("Time zone"); model: display.zoneNames
+                currentIndex: display.zoneIndex; onActivated: index => display.chooseZone(index) }
   IconButton { glyph: Icons.menu; text: qsTr("Menu"); onClicked: appMenu.open()
                Menu { id: appMenu; y: parent.height
                       MenuRow { glyph: Icons.settings; text: qsTr("Settings"); shortcutHint: "Ctrl ," }
@@ -2445,7 +2647,8 @@ As built (G4b; the composite group):
   ```
 
   A `SegmentedControl` and a `Rail` need an `Accessible.name`. The segments share the
-  track's width equally. The `Rail` draws no surface: the shell puts it in a `Card`. A
+  track's width equally, each asking for the widest label's room, so none elides at the
+  control's own width. The `Rail` draws no surface: the shell puts it in a `Card`. A
   `RailTab` requires `glyph` and `text`; its `badge` count (shown above 0) is not seen by
   screen readers, so its meaning goes in the tab's `Accessible.description`. A
   `PickerField` is named by the label it sits under; its value and its `detail` are its
@@ -2654,22 +2857,25 @@ The approved mockup, described:
   - **Global actions** at the right edge: theme, help, settings.
 - **macOS** also gets a native menu bar with the same items (D75): a Controls `MenuBar`
   (native since 6.8), created only on macOS.
-- **Left:** a narrow rail with Data and Query tabs (labeled icons; Data has a project-count
-  badge) and one collapsible panel.
-  - **Data tab:** "Observation networks", with one row per provider: color dot, name, count
-    in view, and an eye switch for all its types. Under each provider sit its type rows
-    (§5.2), indented, each with a count and a switch. A type row counts its type's
-    stations in view even while its switch is off: what switching it on would draw. A
-    provider row counts the stations drawn, each once, so it is not the sum of its type
-    rows.
-  - **Then "Projects":** the project layers, the Add data button and a drop hint. With no
-    project the section is a large drop zone. Each layer's row (`ProjectRow.qml`): a
-    palette ring, the file's name, "N stations · span" (UTC), then the eye, Zoom to and
-    Remove. The Data tab's badge counts the layers.
-  - **Query tab:** context line, time-range presets, start and end, product, datum, a units
-    segmented control, display time zone, and a footnote saying that units and time zone
-    change no data.
-- **Right:** the Details panel (§4.7), its height capped.
+- **Left:** a narrow rail with the Data tab (a labeled icon with a project-count badge),
+  which opens and closes one collapsible panel. The Query tab is gone (decision 120).
+  - **Data tab:** "Projects" first: the project layers and a drop hint. With no project
+    the section is a large drop zone. Each layer's row (`ProjectRow.qml`): a palette
+    ring, the file's name, "N stations · span" (UTC), then the eye, Zoom to and Remove.
+    The Data tab's badge counts the layers. The Add data button is the tab's footer.
+  - **Then "Observation networks"** (D113): a heading with the network count and
+    Collapse all, a filter, and the network tree. A tree row is a country (its code in a
+    badge, a globe for International), a network (its color dot) or a station type
+    (§5.2), indented by level. A country or network has a chevron, a caption, and an eye
+    for every type under it: on while all are shown, open while some are, struck while
+    none is. A type has a switch. A type row counts its type's stations in view even
+    while its switch is off: what switching it on would draw. A network row counts the
+    stations drawn, each once, so it is not the sum of its type rows; a country row sums
+    its networks.
+- **Right:** the Details panel (§4.7), its height capped. Under its header the Details bar
+  (decision 118): Parameter, Datum (CO-OPS) and Range, kept through a failed fetch. The
+  chart's units line opens the units quick menu; units and zone live in Settings › Units &
+  time (decision 120).
 - **Bottom:** toasts in the center; map controls, scale bar and attribution at the right
   edge.
 - **Overlays:** Settings, Add data and About in `DialogFrame`, over a scrim.
@@ -2717,8 +2923,8 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   (G12).
 - **Rail and panel: a drawer (D104; as built in G13a).** One `Card` (`drawer`) holds the
   rail and, while open, `SidePanel` (a surface-less `T.Pane`: title, Hide panel, a
-  default content slot of pages, which `Shell.qml` declares, `DataPanel` and `QueryPanel`,
-  in the rail's order, and `footers`, one per page in the same order, pinned under the
+  default content slot of pages, which `Shell.qml` declares (one,
+  `DataPanel`, since decision 120), in the rail's order, and `footers`, one per page in the same order, pinned under the
   scrolling page: the Data tab's is the Add data button). A page taller than the panel
   scrolls, with a scroll indicator in a strip kept clear at its right. The card grows out of the rail when the panel opens; a divider
   between the rail and the panel is broken at the current tab, and the tab's tint
@@ -2731,14 +2937,64 @@ tests `tests/ui/test_shell.cpp`, `test_shell_commands.cpp`, `test_toast_area.cpp
   (`state/sidePanelOpen`), closed at first. One Tab stop on the rail, the current tab. The
   Data badge is 0 until G13 counts projects. Tests: `tests/ui/test_shell.cpp` ("The drawer
   …" cases), `tests/app/test_side_panel_state.cpp`.
-- **Data tab.** A `Repeater` over `StationLayers.rows` with a `DelegateChooser` on
-  `isProvider`: a `ProviderRow` (color dot, name, count, and a checkable eye, "Show NOAA
-  CO-OPS stations", checked when every type is shown, described by the count and "some
-  types shown" when only some are) or a `TypeRow` (name, count, and a `Toggle` named by
-  the type, described by the count), both `NetworkRow`s. The count reads "1,204 in view"
-  in the user's locale, and nothing while the layer or the view is unknown. Projects is
-  the empty-state drop zone and a disabled Add data button until G13.
-- **Query and Details.** `QueryPanel` is a placeholder. `DetailsFrame` is a frame with its
+- **Data tab (G17, D113).** Projects first, then Observation networks.
+  - *The tree's rows* are a pure function in `view`: `view::NetworkTree`
+    (`network_tree.hpp`) over a `NetworkList`, the networks with their country
+    (`view::Country`, a `CountryCode` or `International`), display rank and types. The
+    list's order is the networks' identity (`network_table`, `io::CatalogProviders`) and
+    is never shown; the tree orders countries (home, A–Z by English name,
+    International) and, within one, networks by `display_rank`. With fewer than two
+    countries there is no country row. `rows(shown, groups, filter)` gives the visible
+    rows with depth, open state, coverage (all, some, none) and caption.
+  - *Captions.* A country: "Off · BoM, …" with none shown, its one network's name, or
+    "4 networks · 3 on". A closed network: "Off", or the types that are off ("Fixed
+    stations off"), or nothing. An open network has none.
+  - *Open state.* A network starts open, a country closed except the home country. The
+    user's openings and closings are `view::GroupStates` (`country:US`,
+    `country:international`, `network:ndbc`), kept in `state/networkGroups`; a group
+    not in it takes its default, an unknown key is kept.
+  - *The filter* is words, folded as search folds (`app::fold_for_search`). A row matches
+    when every word is somewhere on its path (country, network and type), in any order,
+    and at least one is in its own name: "noaa tide" and "tide noaa" both find CO-OPS'
+    tide predictions, and "noaa" finds the network, not each of its types. This is the
+    app's one filter rule (`view::matches_words`, `word_match.hpp`). Each word is marked
+    where it is in a name, accents or not ("hydrometrie" marks "Hydrométrie").
+    While there is text, a row shows if it, an ancestor or a descendant matches, and the
+    groups above each match are open; the user may still close one, but that is not
+    saved. Clearing the text gives back the saved state. The caption reads "4 types match in 3 networks", or with no match "No network or type
+    matches “xyz”" and a Clear button.
+  - *Which types are on* is remembered (`state/networkTypes`, D122; `view::TypeStates`).
+    A first run, one whose settings are all at their defaults, starts with the default
+    types, but only the home country's networks when the tree has a country level and the
+    home country has a network. What it starts with is saved at once, so later starts
+    show what the user left on. A settings file from before the key gets every type's
+    default.
+  - *The home country* is what the system says (`app::system_country`): on macOS the
+    Region and on Windows the regional format (`QLocale::territory()`); on Linux the
+    country of the first language of `QLocale::uiLanguages()`, since `territory()`
+    replaces a pair Qt has no data for (de_CA gives Germany), then `territory()`. The
+    United States' territories count as the United States (provisional, owner to
+    confirm).
+  - *The model.* `app::NetworkTreeListModel` (`StationLayers.networkTree`) holds the tree, the
+    shown types and the counts; it inserts and removes the rows a group's opening or
+    closing changes (never a reset), so the delegates and their focus stay.
+  - *QML.* `NetworkTree.qml` is one Tab stop, `Accessible.Tree`: ↑ ↓ move, → opens or
+    moves in, ← closes or moves to the parent, Enter opens or closes, Space shows or
+    hides, Home and End, `*` opens the row's group and those beside it, Esc clears the
+    filter, a printable key goes to the filter (at most 100 characters). The
+    current row holds the focus, so the
+    panel scrolls to it; the ring shows while the keyboard brought it. Each
+    `NetworkTreeRow.qml` is a `TreeItem` named "NOAA CO-OPS, some types shown, 2 in
+    view, expanded" and described "level 1", checked or mixed with its coverage: Qt
+    Quick's `Accessible` has no expanded state or level, so the name and description
+    carry them. Its eye and switch take no focus; a screen reader's
+    toggle action flips them, and its press opens or closes a group. ↓ in the filter moves into the tree,
+    onto the first match.
+  - Tests: `tests/view/test_network_tree.cpp`, `tests/view/test_type_states.cpp`,
+    `tests/app/test_locale_country.cpp`, `tests/app/test_network_tree_list_model.cpp`,
+    `tests/ui/test_network_tree.cpp` (the country tree on made-up networks, and the
+    screenshots `network-tree-*.png`), the Data tab cases of `tests/ui/test_shell.cpp`.
+- **Query and Details.** `DetailsFrame` is a frame with its
   title, Close (which clears the selection) and a default content slot, which G10c fills;
   it shows while `Selection.active`, its height capped at the shell's height less
   `Tokens.detailsBottomClearance`.
@@ -2987,10 +3243,11 @@ reviewers listed.
   remembered.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 
-**G7d — Mapbox and Esri.** S (1.5), after their terms are checked (D81).
-- §5.1: the `MapView` recreated for Mapbox, the Esri raster style.
+**G7d — Mapbox.** S (1.5), after its terms are checked (D81); Esri dropped (D111). Done; as
+built: §5.1, with provisional calls P1–P8 for the owner.
+- §5.1: the `MapView` recreated for Mapbox.
 - Tests: switching to and from Mapbox restores the camera and the layers; the token comes
-  from `SecretStore`; Esri style built locally (golden).
+  from `SecretStore`.
 - Reviewers: architecture-clarity-reviewer, neckbeard-nate.
 
 **G8 — frosted cards.** M (3.5).
@@ -3014,7 +3271,7 @@ reviewers listed.
 - Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin.
 
 **G10a — query.** M (2.5).
-- `Query` and `QueryState`, menus, defaults, presets, units, zone list, `adopt`.
+- `Query` and its state, menus, defaults, presets, units, zone list, `adopt`.
 - No network.
 - Tests: menus and defaults per provider and station type; `requestEdited` and
   `displayChanged`; `adopt` emits nothing.
@@ -3066,6 +3323,19 @@ reviewers listed.
 - Tests: progress lines on standard error only; standard output byte-identical with and
   without the flag; no lines when standard error is not a terminal, unless forced.
 - Reviewers: uncle-bob-martin, neckbeard-nate.
+
+**G18 — the Details bar; no Query tab (decisions 118 to 120).** M (4).
+- Parameter, Datum and Range pinned in Details (§4.7 "As built (G18)"); the menus as
+  `MenuListModel`s with groups from `view` tables and USGS series with no recent data last;
+  the Range popover with presets, date fields and `MonthCalendar`; `view::history_table`;
+  units and zone as one setting, `DisplaySetting`, with the quick menu on the units line;
+  the Query tab and `QueryPanel.qml` removed; house controls `FieldButton`, `MenuField`,
+  `DateField`, `MonthCalendar`, `Popover`.
+- Tests: each control's checklist; the bar per station kind (CO-OPS datum, a USGS site
+  loading, NDBC, a project station, a failed fetch), its keys and names, the popover, the
+  quick menu; Settings' units and zone applied at once; `view` tables, civil-time parsing,
+  history limits.
+- Reviewers: architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach.
 
 **G16 — phase integration.** M (2.5).
 - Screenshot set; benchmark and frame numbers recorded in this page; accessibility sweep;
@@ -3123,7 +3393,12 @@ G8.
 | G10c | G9, G10b | 3 | 7 |
 | G11 | G7b, G9 | 2.5 | 7 |
 | G13 | G7b, G9, G10c, G11 | 4.5 | 8 |
+| G18 | G10a, G10c, G12, G13 | 4 | 9 |
 | G16 | all | 2.5 | 9 |
+
+**G17, added after the graph was drawn: the network tree.** After G13. The Data tab's
+country › network › type tree with its filter and Collapse all (D113), and the remembered
+switches (D122). Done; as built: §6.6.
 
 G14 (session seam) of revision 1 is removed (D78).
 
@@ -3241,13 +3516,10 @@ Follow-ups from G12's review, no decision needed:
 
 Follow-ups from G7c's review, no decision needed:
 
-13. **Map behavior in `Main.qml`.** The keys, the flight, the view reports and the scale
-    measure (`mapKey`, `panBy`, `zoomBy`, `flyTo`, `resetView`, `reportView`,
-    `measureScale`) are inline functions of a 400-line `Main.qml`, testable only through
-    the whole window on MapLibre. Extract `StationMap.qml`, owning the `MapView`, its keys,
-    the flight and the reports.
-14. **The scale's measuring contract spans two files.** `ScaleBar.qml` publishes its room
-    and row; `Main.qml` measures there. Item 13's `StationMap.qml` would hold both ends.
+13. **Map behavior in `Main.qml`.** Done (G7d): `StationMap.qml` owns the `MapView`, its
+    keys, the flight and the reports.
+14. **The scale's measuring contract spans two files.** Partly done (G7d): `StationMap`
+    measures, but `Main.qml` still passes it the `scaleBar`, whose room and row it reads.
 
 From G11, for the owner (each built the smallest way; replaceable):
 
@@ -3283,14 +3555,19 @@ From the decision 105 cleanup (2026-12-21), no decision needed:
     once (`io::CatalogProviders`, `providers::DataProviders`) and the map style, the Data tab,
     search and the selection's fetch are made from them and from the table rows
     (`view::network_table`, `catalog_layer_table`, `station_type_views`,
-    `Tokens.sourceStyles`). The rest is the checklist in `adding-a-network.md`, each line
+    `Tokens.sourceStyles`). A network's row in `network_table` names its country and its
+    place among that country's networks (`country`, `display_rank`, D113); a second
+    country's network brings the Data tab's country level with it. The search's chips and
+    Settings' Data sources list the networks in the same order (`view::display_order`),
+    without the home country first. The rest is the
+    checklist in `adding-a-network.md`, each line
     marked compile-checked, test-checked or unchecked. What stays as it is, and why:
     - **Explicit instantiations** stay one line per provider. An explicit instantiation
       cannot be written over a type list; a macro over the list could, at the cost of a
       macro, or the definitions could move to the headers, at the cost of their includes.
     - **The provider's own query and display** stay written per provider: making them open
       would need a per-provider plug-in interface (a query model, menus and a display
-      adapter per provider), a redesign of the Query tab beyond this cleanup.
+      adapter per provider), a redesign of the query beyond this cleanup.
     - **Sprite names.** The CO-OPS glyph's sprite stem is now its token, `noaa_coops`; the
       four `coops-*` sprites an older build wrote stay in the sprite directory (each under
       1 KB), as no stem cleans another's.

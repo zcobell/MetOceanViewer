@@ -43,6 +43,7 @@ mov_add_module(
         fonts.cpp
         keychain_self_test.cpp
         maplibre_tile_cache.cpp
+        mapbox_probe.cpp
         startup.cpp
         self_test.cpp
     PUBLIC_LINK mov::app Qt6::Gui Qt6::Qml

@@ -15,13 +15,18 @@ mov_add_test(
         test_axis_key.cpp
         test_camera_position.cpp
         test_camera_view.cpp
+        test_civil_time.cpp
         test_chart_facts.cpp
         test_column_grid.cpp
         test_coops_choice.cpp
         test_display.cpp
         test_frosting.cpp
+        test_history_limit.cpp
+        test_menu_rows.cpp
         test_in_view.cpp
         test_map_description.cpp
+        test_network_tree.cpp
+        test_type_states.cpp
         test_min_max_index.cpp
         test_pick.cpp
         test_plot_series.cpp
@@ -49,6 +54,7 @@ mov_add_test(
         test_add_data_constexpr.cpp
         test_basemap_constexpr.cpp
         test_color_scheme_constexpr.cpp
+        test_country_constexpr.cpp
         test_column_grid_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
         test_frosting_constexpr.cpp
@@ -60,6 +66,7 @@ mov_add_test(
         test_query_menus_constexpr.cpp
         test_range_preset_constexpr.cpp
         test_search_scope_constexpr.cpp
+        test_state_keys_constexpr.cpp
         test_station_layer_constexpr.cpp
         test_tick_space_constexpr.cpp
         test_time_steps_constexpr.cpp
@@ -69,6 +76,7 @@ mov_add_test(
     LIBRARIES mov::view nlohmann_json::nlohmann_json
 )
 target_compile_definitions(mov_view_tests PRIVATE MOV_TEST_REPO_DIR="${PROJECT_SOURCE_DIR}")
+mov_add_fuzz_test(fuzz_civil_time SOURCES fuzz_civil_time.cpp LIBRARIES mov::view CORPUS view/civil_time)
 
 # Autoscale and the value ticks over any four doubles: a range, an extent
 # and a spacing (docs/chart-design.md section 5.6).
