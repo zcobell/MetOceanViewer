@@ -1053,9 +1053,11 @@ Project stations select the same way. Their Details come from memory, with no fe
   the display zone. Its inputs are `DisplayInputs`: the units, the zone and the NDBC column,
   which the query holds with the station; `Query::displayChanged` covers all three. It runs
   on the pool through `run_guarded` with the inputs read when it starts, and a display that
-  finishes in inputs no longer current is made again. Each series has a `view::SeriesColor`,
-  an index into `Tokens.seriesColors`: observed, predicted and residual have their own, the
-  other series (CO-OPS wind's three) take the rest in turn.
+  finishes in inputs no longer current is made again. A change of the zone alone shares the
+  series shown, or those of the display under way, and words the tiles again
+  (`docs/chart-design.md` §5.1). Each series has a `view::SeriesColor`, an index into
+  `Tokens.seriesColors`: observed, predicted and residual have their own, the other series
+  (CO-OPS wind's three) take the rest in turn.
 - **Projection.** `kind` (`Details.Ready`, …), `loadingTitle`, `progressKnown`,
   `progressFraction` (over the steps) and `progressText` in place of `progressDone` and
   `progressTotal`, the message's title, body and details, `canRetry`, the header fields,

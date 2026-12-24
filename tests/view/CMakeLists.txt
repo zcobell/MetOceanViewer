@@ -12,8 +12,10 @@ mov_add_test(
     mov_view_tests
     SOURCES
         test_add_data.cpp
+        test_axis_key.cpp
         test_camera_position.cpp
         test_camera_view.cpp
+        test_chart_facts.cpp
         test_column_grid.cpp
         test_coops_choice.cpp
         test_decimate.cpp
@@ -29,16 +31,19 @@ mov_add_test(
         test_query_state.cpp
         test_saved_station.cpp
         test_search.cpp
+        test_search_scope.cpp
         test_scale_bar.cpp
         test_series_display.cpp
         test_settings.cpp
         test_station_payload.cpp
         test_station_ref.cpp
         test_time_steps.cpp
+        test_time_ticks.cpp
         test_usgs_series_menu.cpp
         test_value_axis.cpp
         test_view_scale.cpp
         test_viewport.cpp
+        test_zone_offsets.cpp
         bench_view.cpp
         bench_chart_kernel.cpp
     CONSTEXPR_SOURCES
@@ -74,3 +79,7 @@ mov_add_fuzz_test(fuzz_value_ticks SOURCES fuzz_value_ticks.cpp LIBRARIES mov::v
 # decimate_oracle.hpp (docs/chart-design.md sections 5.2 and 5.3). Inputs
 # longer than 4 kB add nothing: the samples repeat, and stop at 2,048.
 mov_add_fuzz_test(fuzz_decimate SOURCES fuzz_decimate.cpp LIBRARIES mov::view CORPUS view/decimate MAX_LEN 4096)
+
+# ZoneOffsets and the time ticks over any table of transitions, window and
+# space (docs/chart-design.md section 5.5).
+mov_add_fuzz_test(fuzz_time_ticks SOURCES fuzz_time_ticks.cpp LIBRARIES mov::view CORPUS view/time_ticks)

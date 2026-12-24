@@ -2,7 +2,10 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The search's source filter (mov/view/search_scope.hpp; decisions 105 and
-// 109): the chips, their labels, and which stations each shows.
+// 109): the chips, their labels, and which sources each shows. shows() of a
+// station is tested at run time (test_search_scope.cpp): a StationRef is a
+// variant with alternatives that own memory, and libc++ 18's variant is not
+// a literal type then (no constexpr destructor, P2231).
 
 #include <catch2/catch_test_macros.hpp>
 #include <cstddef>
@@ -12,25 +15,11 @@
 #include "mov/core/provider/usgs.hpp"
 #include "mov/view/network_rows.hpp"
 #include "mov/view/search_scope.hpp"
-#include "mov/view/station_ref.hpp"
 
 namespace view = mov::view;
 using mov::core::provider::Coops;
 using mov::core::provider::Ndbc;
 using mov::core::provider::Usgs;
-
-namespace {
-
-constexpr view::StationRef usgs_site() {
-  return view::CatalogRef<Usgs>{
-      .id = *mov::core::StationId<Usgs>::make("USGS-02323500")};
-}
-
-constexpr view::StationRef project_station() {
-  return view::ProjectStationRef{.layer = view::LayerId{3}, .station = 0};
-}
-
-}  // namespace
 
 TEST_CASE("the chips are All, each provider, then Projects (decision 109)",
           "[view][search]") {
@@ -45,7 +34,7 @@ TEST_CASE("the chips are All, each provider, then Projects (decision 109)",
                      view::NetworkStations{.network = view::network_of<Usgs>}});
 }
 
-TEST_CASE("each chip shows its own stations", "[view][search]") {
+TEST_CASE("each chip shows its own sources", "[view][search]") {
   constexpr view::SearchScope all = view::AllStations{};
   constexpr view::SearchScope usgs =
       view::NetworkStations{.network = view::network_of<Usgs>};
@@ -54,19 +43,13 @@ TEST_CASE("each chip shows its own stations", "[view][search]") {
   STATIC_REQUIRE(view::shows_catalog<Coops>(all));
   STATIC_REQUIRE(view::shows_catalog<Ndbc>(all));
   STATIC_REQUIRE(view::shows_projects(all));
-  STATIC_REQUIRE(view::shows(all, usgs_site()));
-  STATIC_REQUIRE(view::shows(all, project_station()));
   // A provider shows only its own.
   STATIC_REQUIRE(view::shows_catalog<Usgs>(usgs));
   STATIC_REQUIRE(not view::shows_catalog<Coops>(usgs));
   STATIC_REQUIRE(not view::shows_projects(usgs));
-  STATIC_REQUIRE(view::shows(usgs, usgs_site()));
-  STATIC_REQUIRE(not view::shows(usgs, project_station()));
   // Projects shows only the project layers'.
   STATIC_REQUIRE(not view::shows_catalog<Coops>(projects));
   STATIC_REQUIRE(not view::shows_catalog<Usgs>(projects));
   STATIC_REQUIRE(not view::shows_catalog<Ndbc>(projects));
   STATIC_REQUIRE(view::shows_projects(projects));
-  STATIC_REQUIRE(not view::shows(projects, usgs_site()));
-  STATIC_REQUIRE(view::shows(projects, project_station()));
 }

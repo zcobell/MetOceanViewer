@@ -7,19 +7,23 @@
 // a refetch, Cancel showing the last data again, and the projection QML
 // reads (kind, header, messages, progress, the two list models).
 
+#include <QAbstractItemModel>
 #include <QModelIndex>
 #include <QString>
 #include <QStringList>
 #include <QTimeZone>
 #include <QVariant>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <variant>
+#include <vector>
 
 #include "catalog_test_support.hpp"
 #include "mov/app/details.hpp"
@@ -31,26 +35,36 @@
 #include "mov/app/selection_fetch.hpp"
 #include "mov/app/series_list_model.hpp"
 #include "mov/app/station_layers.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/sample.hpp"
 #include "mov/core/time.hpp"
+#include "mov/core/timeseries.hpp"
+#include "mov/core/unit_system.hpp"
 #include "mov/io/file_type.hpp"
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/fake_zones.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/providers/fake_transport.hpp"
 #include "mov/test/providers/provider_test_support.hpp"
 #include "mov/test/providers/station_answers.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/display.hpp"
 #include "mov/view/layer_id.hpp"
 #include "mov/view/ndbc_column_menu.hpp"
+#include "mov/view/plot_series.hpp"
 #include "mov/view/query_state.hpp"
+#include "mov/view/series_display.hpp"
 #include "mov/view/station_ref.hpp"
 #include "project_layer_fixtures.hpp"
 
 namespace {
 
+using Catch::Approx;
 using mov::app::Details;
 using mov::app::Ready;
+using mov::test::GlobalPool;
 using mov::test::app::Coops;
 using mov::test::app::coops_stations;
 using mov::test::app::layer_of;
@@ -265,6 +279,233 @@ TEST_CASE("units and zone are displayed again without a refetch",
   rig.query.chooseZone(2);  // America/Chicago, five hours behind in October
   REQUIRE(mov::test::drive_until([&] { return when() != in_utc; }, 10s));
   CHECK(rig.sent() == sent);
+}
+
+TEST_CASE("a zone change keeps the series shown; a unit change makes new ones",
+          "[app][details][chart]") {
+  Rig rig{answer};
+  rig.select(pensacola());
+  REQUIRE(rig.settle());
+  REQUIRE(rig.details.kind() == Details::Kind::Ready);
+  rig.zones.release();
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.query.zoneNames().size() == 3; }, 10s));
+  // Whether the display on screen is in the query's units and zone.
+  const auto landed = [&rig] {
+    return std::get<Ready>(rig.details.state()).inputs ==
+           mov::app::display_inputs(rig.query.state());
+  };
+  const auto shown = [&rig] {
+    return std::get<Ready>(rig.details.state()).shown;
+  };
+  rig.query.chooseZone(1);  // UTC
+  REQUIRE(mov::test::drive_until(landed, 10s));
+  // Held, so that nothing made later can have its address.
+  const std::shared_ptr<const mov::app::Displayed> in_utc = shown();
+  REQUIRE(in_utc->series().series.size() == 3);
+
+  SECTION("the zone alone: the same series, worded again") {
+    rig.query.chooseZone(2);  // America/Chicago
+    REQUIRE(mov::test::drive_until(landed, 10s));
+    CHECK(shown()->shared() == in_utc->shared());
+    CHECK(shown()->text().tiles.front().when !=
+          in_utc->text().tiles.front().when);
+    CHECK(shown()->text().summary == in_utc->text().summary);
+    CHECK(rig.details.series()->series().data() ==
+          in_utc->series().series.data());
+  }
+  SECTION("the units: new series, each with the drawing of its values") {
+    rig.query.chooseUnits(1);  // English
+    REQUIRE(mov::test::drive_until(landed, 10s));
+    CHECK(shown()->shared() != in_utc->shared());
+    const view::ShownSeries& observed = shown()->series().series.front();
+    const view::PlotSeries& in_metres = in_utc->series().series.front().plot();
+    REQUIRE_FALSE(observed.plot().empty());
+    REQUIRE_FALSE(in_metres.empty());
+    CHECK(observed.plot().values().front() ==
+          Approx(in_metres.values().front() / 0.3048));
+    CHECK(observed.plot() == view::PlotSeries::make(observed.series()));
+  }
+  SECTION("the zone, then the units before it landed: neither is lost") {
+    rig.query.chooseZone(2);
+    rig.query.chooseUnits(1);
+    REQUIRE(mov::test::drive_until(landed, 10s));
+    CHECK(shown()->shared() != in_utc->shared());
+    CHECK(rig.series_role(0, Role::UnitRole) == QStringLiteral("ft"));
+    CHECK(shown()->text().tiles.front().when !=
+          in_utc->text().tiles.front().when);
+  }
+  SECTION("a retry derives again") {
+    rig.details.retry();
+    REQUIRE(rig.settle());
+    REQUIRE(rig.details.kind() == Details::Kind::Ready);
+    CHECK(shown()->shared() != in_utc->shared());
+  }
+}
+
+TEST_CASE("a display shares, awaits or derives its series",
+          "[app][details][chart]") {
+  auto layer = mov::app::build_project_layer(
+      view::LayerId{1}, QStringLiteral("gauges.imeds"),
+      mov::io::FileType::imeds,
+      mov::test::app::imeds_table("io/imeds/msl_small.imeds"));
+  REQUIRE(layer);
+  // A second read of the same file: equal data, another source.
+  auto reread = mov::app::build_project_layer(
+      view::LayerId{1}, QStringLiteral("gauges.imeds"),
+      mov::io::FileType::imeds,
+      mov::test::app::imeds_table("io/imeds/msl_small.imeds"));
+  REQUIRE(reread);
+  const mov::app::Derivation shown{
+      .source = mov::app::ProjectSeries{.layer = *layer, .station = 0},
+      .inputs = {.units = mov::core::UnitSystem::metric,
+                 .column = std::nullopt}};
+  const auto with = [&shown](auto change) {
+    mov::app::Derivation d = shown;
+    change(d);
+    return d;
+  };
+  const std::vector<mov::app::Derivation> others{
+      with([&](auto& d) {
+        d.source = mov::app::ProjectSeries{.layer = *reread, .station = 0};
+      }),
+      with([&](auto& d) {
+        d.source = mov::app::ProjectSeries{.layer = *layer, .station = 1};
+      }),
+      with([](auto& d) { d.inputs.units = mov::core::UnitSystem::english; }),
+      with([](auto& d) { d.inputs.column = view::NdbcColumn::air_pressure; })};
+  const mov::app::DerivedSeries held{.of = shown,
+                                     .series = mov::app::derive_series(shown)};
+  const auto shares = [&held](const mov::app::SeriesPlan& plan) {
+    const auto* share = std::get_if<mov::app::ShareSeries>(&plan);
+    return share != nullptr and share->series == held.series;
+  };
+  const auto awaits = [](const mov::app::SeriesPlan& plan) {
+    return std::holds_alternative<mov::app::AwaitSeries>(plan);
+  };
+  const auto derives = [](const mov::app::SeriesPlan& plan) {
+    return std::holds_alternative<mov::app::DeriveSeries>(plan);
+  };
+  using mov::app::series_plan;
+  // The same derivation (the zone, which it does not hold, may differ).
+  CHECK(shares(series_plan(shown, held, std::nullopt)));
+  CHECK(awaits(series_plan(shown, std::nullopt, shown)));
+  // At hand and under way: at hand.
+  CHECK(shares(series_plan(shown, held, shown)));
+  CHECK(derives(series_plan(shown, std::nullopt, std::nullopt)));
+  // Another fetch, station, unit system or column shares nothing.
+  for (std::size_t i = 0; i < others.size(); ++i) {
+    CAPTURE(i);
+    CHECK(derives(series_plan(others[i], held, std::nullopt)));
+    CHECK(derives(series_plan(others[i], held, shown)));
+    CHECK(derives(series_plan(shown, std::nullopt, others[i])));
+    // Units under way beside the series shown.
+    CHECK(awaits(series_plan(others[i], held, others[i])));
+    CHECK(shares(series_plan(shown, held, others[i])));
+  }
+  // The zone is no part of a derivation.
+  view::DisplayChoice in_utc;
+  in_utc.zone = *view::ZoneId::make("UTC");
+  CHECK(mov::app::derivation_inputs({.choice = in_utc, .column = {}}) ==
+        mov::app::derivation_inputs(
+            {.choice = view::DisplayChoice{}, .column = {}}));
+}
+
+TEST_CASE("Details' pool work: series derived once, freed off this thread",
+          "[app][details][chart]") {
+  Rig rig{answer};
+  rig.zones.release();
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.query.zoneNames().size() == 3; }, 10s));
+  rig.query.chooseZone(1);  // UTC
+  const view::LayerId id = mov::test::app::add_project(
+      rig.projects, "io/imeds/msl_small.imeds", QStringLiteral("gauges.imeds"));
+  const auto ready = [&rig] {
+    return std::get_if<Ready>(&rig.details.state());
+  };
+  const auto landed = [&] {
+    return ready() != nullptr and
+           ready()->inputs == mov::app::display_inputs(rig.query.state());
+  };
+  // What the display says and holds, made anew in the query's inputs.
+  const auto check_shown = [&] {
+    const mov::app::Displayed anew = mov::app::derive_display(
+        {.source = ready()->raw,
+         .inputs = mov::app::derivation_inputs(ready()->inputs)},
+        rig.query.display_zone());
+    CHECK(ready()->shown->series() == anew.series());
+    CHECK(ready()->shown->text().tiles == anew.text().tiles);
+  };
+  GlobalPool pool{1};
+  const auto hold = [&pool] {
+    pool.hold(1);
+    return mov::test::drive_until([&] { return pool.holding() == 1; }, 30s);
+  };
+
+  SECTION("while Loading") {
+    REQUIRE(hold());
+    rig.selection.select(view::ProjectStationRef{.layer = id, .station = 1});
+    rig.time.advance(0ms);
+    REQUIRE(rig.details.kind() == Details::Kind::Loading);
+    REQUIRE(rig.details.series_derived() == 1);  // queued behind the held
+    rig.query.chooseZone(2);                     // America/Chicago
+    pool.release();
+    REQUIRE(mov::test::drive_until(landed, 30s));
+    CHECK(rig.details.series_derived() == 1);
+    check_shown();
+  }
+  SECTION("after the units, which are still under way") {
+    rig.selection.select(view::ProjectStationRef{.layer = id, .station = 1});
+    rig.time.advance(0ms);
+    REQUIRE(mov::test::drive_until(landed, 30s));
+    REQUIRE(rig.details.series_derived() == 1);
+    REQUIRE(hold());
+    rig.query.chooseUnits(1);  // English
+    rig.query.chooseZone(2);   // America/Chicago
+    rig.query.chooseZone(1);
+    rig.query.chooseZone(2);
+    CHECK_FALSE(landed());
+    pool.release();
+    REQUIRE(mov::test::drive_until(landed, 30s));
+    CHECK(rig.details.series_derived() == 2);  // the English series, once
+    check_shown();
+  }
+  SECTION("a replaced display is freed on the pool, not on this thread") {
+    rig.selection.select(view::ProjectStationRef{.layer = id, .station = 1});
+    rig.time.advance(0ms);
+    REQUIRE(mov::test::drive_until(landed, 30s));
+    const std::weak_ptr<const mov::app::Displayed> old = ready()->shown;
+    // Inside install(), before it drops the old one: what it queues waits.
+    QObject::connect(rig.details.series(), &QAbstractItemModel::modelReset,
+                     rig.details.series(), [&pool] { pool.hold(1); });
+    rig.query.chooseUnits(1);
+    REQUIRE(mov::test::drive_until(landed, 30s));
+    CHECK_FALSE(old.expired());
+    pool.release();
+    CHECK(mov::test::drive_until([&old] { return old.expired(); }, 30s));
+  }
+}
+
+TEST_CASE("the footer words the interval of the times, not the line's step",
+          "[app][details][chart]") {
+  // One value among Missing samples every six minutes: no line to step
+  // along (PlotSeries::step), but a cadence.
+  const mov::core::Time t0{
+      std::chrono::sys_days{std::chrono::year{2026} / 10 / 1}};
+  const mov::core::Sample missing{mov::core::Missing{}};
+  auto made = mov::core::TimeSeries::make(
+      {t0, t0 + 6min, t0 + 12min},
+      {missing, mov::core::finite_or_missing(1.0), missing},
+      mov::core::SeriesMeta{});
+  REQUIRE(made.has_value());
+  const auto series =
+      std::make_shared<const view::DisplayedSeries>(view::display_series(
+          {{.series = *std::move(made), .role = view::InputRole::other}},
+          mov::core::UnitSystem::metric));
+  REQUIRE_FALSE(series->series.front().plot().step().has_value());
+  const mov::app::Displayed shown = mov::app::worded(series, QTimeZone::utc());
+  CHECK(shown.text().summary == QStringLiteral("1 value · 6-min interval"));
+  CHECK(shown.shared() == series);
 }
 
 TEST_CASE("units changed while the series are displayed: shown in them",
@@ -611,12 +852,13 @@ TEST_CASE("a project station's display is each column of its table",
       mov::test::app::imeds_table("io/imeds/msl_small.imeds"));
   REQUIRE(built);
   const mov::app::Displayed shown = mov::app::derive_display(
-      mov::app::ProjectSeries{.layer = *built, .station = 0},
-      mov::app::DisplayInputs{.choice = view::DisplayChoice{},
-                              .column = std::nullopt},
+      {.source = mov::app::ProjectSeries{.layer = *built, .station = 0},
+       .inputs = {.units = mov::core::UnitSystem::metric,
+                  .column = std::nullopt}},
       QTimeZone::utc());
-  REQUIRE(shown.derived.series.size() == 1);
-  CHECK(shown.title.toStdString() == "Values");  // IMEDS names no quantity
-  CHECK_FALSE(shown.summary.isEmpty());
-  CHECK_FALSE(shown.tile_texts.empty());
+  REQUIRE(shown.series().series.size() == 1);
+  CHECK(shown.text().title.toStdString() ==
+        "Values");  // IMEDS names no quantity
+  CHECK_FALSE(shown.text().summary.isEmpty());
+  CHECK_FALSE(shown.text().tiles.empty());
 }

@@ -8,6 +8,7 @@
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,6 +17,7 @@
 
 #include "mov/core/ascii.hpp"
 #include "mov/core/detail/core_key.hpp"
+#include "mov/core/enum_table.hpp"
 #include "mov/core/units.hpp"
 
 namespace mov::core {
@@ -272,7 +274,8 @@ static_assert(quantity_registry.size() ==
 }
 
 static_assert(std::variant_size_v<QuantityId> == 2,
-              "token and datum_applicable must handle every alternative");
+              "token, datum_applicable and axis_quantity must handle every "
+              "alternative");
 
 /// The token of either alternative. A GenericQuantity's token is a view into
 /// it, so a temporary QuantityId is rejected.
@@ -285,14 +288,153 @@ static_assert(std::variant_size_v<QuantityId> == 2,
 }
 std::string_view token(QuantityId&&) = delete;
 
-/// THE datum predicate: only water_level, water_level_prediction and
-/// generic quantities (legacy files put a datum on `value`) can carry a
-/// vertical datum.
-[[nodiscard]] constexpr bool datum_applicable(const QuantityId& q) noexcept {
-  const Quantity* registry = std::get_if<Quantity>(&q);
-  return registry == nullptr or *registry == Quantity::water_level or
-         *registry == Quantity::water_level_prediction;
+namespace detail {
+
+// The generic quantities that have no vertical datum: USGS parameters
+// (usgs::quantity_of, "usgs_<code>") whose official description says they
+// measure something other than a height. Each description below is the
+// `parameter_description` of the USGS Water Data API's parameter-codes
+// collection, read 2026-12-23:
+// https://api.waterdata.usgs.gov/ogcapi/v0/collections/parameter-codes
+//
+// Add a parameter only from its description there, never from its unit, its
+// name or its group, and leave out any that could be a height, a stage, an
+// elevation, a level or a depth: one missing here costs a chart pane, a
+// height listed here would put two datums on one axis. usgs.hpp checks that
+// each is a parameter code outside the registry; in increasing order.
+inline constexpr auto datum_free_tokens = std::to_array<std::string_view>({
+    // Temperature, water, degrees Fahrenheit
+    "usgs_00011",
+    // Temperature, air, degrees Fahrenheit
+    "usgs_00021",
+    // Barometric pressure, millimeters of mercury
+    "usgs_00025",
+    // Relative humidity, percent
+    "usgs_00052",
+    // Stream velocity, feet per second
+    "usgs_00055",
+    // Specific conductance, water, unfiltered, microsiemens per centimeter at
+    // 25 degrees Celsius
+    "usgs_00095",
+    // Dissolved oxygen, water, unfiltered, milligrams per liter
+    "usgs_00300",
+    // Dissolved oxygen, water, unfiltered, percent of saturation
+    "usgs_00301",
+    // pH, water, unfiltered, field, standard units
+    "usgs_00400",
+    // Salinity, water, unfiltered, parts per thousand
+    "usgs_00480",
+    // Dissolved organic matter fluorescence (fDOM), water, in situ, ...
+    "usgs_32295",
+    // Chlorophyll fluorescence (fChl), water, in situ, ...
+    "usgs_32316",
+    // Chlorophylls, water, in situ, fluorometric method, ...
+    "usgs_32318",
+    // Turbidity, water, unfiltered, ..., formazin nephelometric units (FNU)
+    "usgs_63680",
+    // Discharge, tidally filtered, cubic feet per second
+    "usgs_72137",
+    // Mean water velocity for discharge computation, feet per second
+    "usgs_72255",
+    // Suspended sediment concentration, milligrams per liter
+    "usgs_80154",
+    // Nitrate plus nitrite, water, in situ, milligrams per liter as nitrogen
+    "usgs_99133",
+});
+static_assert(std::ranges::is_sorted(datum_free_tokens,
+                                     std::ranges::less_equal{}),
+              "each token once, in increasing order");
+
+}  // namespace detail
+
+/// THE datum predicate: whether a quantity can carry a vertical datum. Of
+/// the registry only water_level and water_level_prediction can; of the
+/// generic quantities (legacy files put a datum on `value`) all but
+/// detail::datum_free_tokens, since nothing else says what one measures. By
+/// token alone, so two quantities of one token always agree.
+[[nodiscard]] constexpr bool datum_applicable(Quantity q) noexcept {
+  return q == Quantity::water_level or q == Quantity::water_level_prediction;
 }
+[[nodiscard]] constexpr bool datum_applicable(const QuantityId& q) noexcept {
+  if (const Quantity* registry = std::get_if<Quantity>(&q)) {
+    return datum_applicable(*registry);
+  }
+  return std::ranges::find(detail::datum_free_tokens, token(q)) ==
+         detail::datum_free_tokens.end();
+}
+
+namespace detail {
+
+struct QuantityAxis {
+  Quantity quantity;
+  Quantity axis;
+};
+
+// One row per quantity, in enumerator order (checked below). is_last in
+// tests/core/test_quantity_constexpr.cpp stops the build for a quantity
+// appended after the last row, here and in quantity_registry.
+inline constexpr std::array<QuantityAxis, quantity_registry.size()>
+    quantity_axes{{
+        {.quantity = Quantity::water_level, .axis = Quantity::water_level},
+        {.quantity = Quantity::water_level_prediction,
+         .axis = Quantity::water_level},
+        {.quantity = Quantity::air_temperature,
+         .axis = Quantity::air_temperature},
+        {.quantity = Quantity::water_temperature,
+         .axis = Quantity::water_temperature},
+        {.quantity = Quantity::dew_point, .axis = Quantity::dew_point},
+        {.quantity = Quantity::wind_speed, .axis = Quantity::wind_speed},
+        {.quantity = Quantity::wind_direction,
+         .axis = Quantity::wind_direction},
+        {.quantity = Quantity::wind_gust, .axis = Quantity::wind_speed},
+        {.quantity = Quantity::wind_u, .axis = Quantity::wind_u},
+        {.quantity = Quantity::wind_v, .axis = Quantity::wind_v},
+        {.quantity = Quantity::air_pressure, .axis = Quantity::air_pressure},
+        {.quantity = Quantity::relative_humidity,
+         .axis = Quantity::relative_humidity},
+        {.quantity = Quantity::conductivity, .axis = Quantity::conductivity},
+        {.quantity = Quantity::visibility, .axis = Quantity::visibility},
+        {.quantity = Quantity::current_u, .axis = Quantity::current_u},
+        {.quantity = Quantity::current_v, .axis = Quantity::current_v},
+        {.quantity = Quantity::wave_height, .axis = Quantity::wave_height},
+        {.quantity = Quantity::wave_period_dominant,
+         .axis = Quantity::wave_period_dominant},
+        {.quantity = Quantity::wave_period_average,
+         .axis = Quantity::wave_period_average},
+        {.quantity = Quantity::wave_direction,
+         .axis = Quantity::wave_direction},
+        {.quantity = Quantity::discharge, .axis = Quantity::discharge},
+        {.quantity = Quantity::salinity, .axis = Quantity::salinity},
+        {.quantity = Quantity::difference, .axis = Quantity::difference},
+    }};
+static_assert(indexed_by_enumerator(quantity_axes, &QuantityAxis::quantity),
+              "one quantity_axes row per Quantity, in enumerator order");
+
+}  // namespace detail
+
+/// The quantity whose chart axis `q` is drawn on: a prediction's is its
+/// observed quantity's and a gust's is its wind speed's; every other
+/// quantity has its own. Two quantities with one axis measure the same
+/// thing in the same units, so their values compare on it. That does not
+/// make them a residual pair: core::residual has its own, narrower rule.
+[[nodiscard]] constexpr Quantity axis_quantity(Quantity q) noexcept {
+  return detail::quantity_axes[static_cast<std::size_t>(q)].axis;
+}
+
+/// The same for either alternative: a generic quantity has its own axis.
+[[nodiscard]] QuantityId axis_quantity(const QuantityId& q);
+
+static_assert(
+    std::ranges::all_of(detail::quantity_axes,
+                        [](const detail::QuantityAxis& row) {
+                          return axis_quantity(row.axis) == row.axis and
+                                 info(row.axis).canonical_unit ==
+                                     info(row.quantity).canonical_unit and
+                                 datum_applicable(row.axis) ==
+                                     datum_applicable(row.quantity);
+                        }),
+    "an axis is its own axis, with the unit and the datum rule of "
+    "its quantities");
 
 static_assert(
     std::ranges::none_of(detail::quantity_registry,

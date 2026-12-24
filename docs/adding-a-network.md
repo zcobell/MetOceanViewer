@@ -56,7 +56,10 @@ Research on the candidate networks is in `research/gauge-networks.md`.
    `accept_refresh` (`src/io/station_catalog.cpp`). A missing one is a link error naming
    the function.
 9. **[unchecked]** The provider's wire parsers (`src/io/wire/`), with their fixtures, fuzz
-   targets and tests (house rule: every parser gets a test).
+   targets and tests (house rule: every parser gets a test). A quantity outside the registry
+   is generic, and the chart keeps each station's in its own pane unless it names a datum. One
+   that cannot be a height goes in `core::detail::datum_free_tokens` (`quantity.hpp`), after a
+   check of the network's official description of it.
 10. **[unchecked]** The format docs and schemas that list provider tokens:
     `station-catalog.md` §4 and §6 and `schemas/station-catalog-v1.schema.json` (the
     `provider` enum and the block), `series-json.md` §4 and `schemas/series-v1.schema.json`

@@ -145,7 +145,7 @@ Each data variable carries one physical quantity for all stations (`double`, sam
 | `long_name` | human label from the registry, or the source label for `value` | yes | §3.2 |
 | `units` | UDUNITS string from the registry (§6); for `value` the source unit text, or the attribute is omitted when the unit is unknown | yes | §3.1 |
 | `units_metadata` | `"temperature: on_scale"` on temperature variables only (new in CF 1.11) | on temperatures | §3.1.2 |
-| `vertical_datum` | token (§10.2); `water_level*` and generic (`value`) quantities; omitted when the datum is unspecified | if known | non-CF, §2.6 |
+| `vertical_datum` | token (§10.2); `water_level*` and generic (`value`) quantities, except the USGS parameters that have none (§10.2); omitted when the datum is unspecified | if known | non-CF, §2.6 |
 | `ancillary_variables` | `"<quantity>_status"` when a status variable exists | per §8.2 | §3.4 |
 | `comment` | optional free text (e.g. "shifted from MSL to NAVD88 with NOAA VDatum") | no | §2.6.2 |
 
@@ -451,7 +451,7 @@ coordinates. xarray promotes the byte status flag to float32 because of its `_Fi
 (highest and lowest astronomical tide and diurnal tide level, from harmonics files; `docs/harmonics-engine.md` §2.7). A CF
 `geopotential_datum_name` or `vertical_datum` long name maps onto them too ("Highest Astronomical Tide", "Lowest Astronomical
 Tide", "Diurnal Tide Level"). The enum in `core` (`VerticalDatum`) is authoritative; no datum is
-represented by **omitting** the attribute, never by `"none"`. Unknown token on read => warning `W-DATUM-UNKNOWN`, datum treated as unspecified (no guessing; the text is kept in
+represented by **omitting** the attribute, never by `"none"`. A generic USGS parameter known not to be a height (`core::detail::datum_free_tokens`: `usgs_63680` turbidity, `usgs_00400` pH and others) carries none, like `wind_speed`. Unknown token on read => warning `W-DATUM-UNKNOWN`, datum treated as unspecified (no guessing; the text is kept in
 diagnostics). Datum shifts are applied in `core` (decision 18), never in the reader/writer. The attribute is not CF; CF's own channel for a vertical datum is a compound `crs_wkt`
 or `geopotential_datum_name` (App. F), which cannot express tidal datums and would imply a geoid relation; we keep one explicit attribute instead.
 

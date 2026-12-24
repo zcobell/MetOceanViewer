@@ -25,7 +25,7 @@ Bug tags: `B#` = plan §1.2, `N#` = LF §14, `A#` = LF §13 ambiguity, `D#` = pl
 |---|---|---|
 | C1 | Sample | `Sample` = `Missing` \| `Dry` \| finite `double` (16 B), **finite by construction**: `Sample::of(double) -> optional<Sample>`. The single lossy total factory is `finite_or_missing(double)`. `Dry` is allowed on any quantity. |
 | C2 | Time order | `TimeSeries` times are **strictly increasing** (owner, SN-Q6). Lenient sources (IMEDS, the ADCIRC ASCII hot-start overlap, foreign and legacy station netCDF, D30.3) go through the total `normalize` / `normalizing_order` rule (stable sort, first of equal times kept) and report through warnings. v5 station files and model netCDF call `make` and reject disorder (`time_not_increasing`). |
-| C3 | Meta | `SeriesMeta::make` is total (no datum field); a datum enters only through `assume_datum`, which checks `datum_applicable(quantity)` (a datum-carrying registry quantity or a generic one). An engaged unit or datum changes only through `convert` or `shift`; `assume_unit` and `assume_datum` apply only when the field is unset (`already_set` otherwise, even for the same unit). |
+| C3 | Meta | `SeriesMeta::make` is total (no datum field); a datum enters only through `assume_datum`, which checks `datum_applicable(quantity)` (a datum-carrying registry quantity, or a generic one that `datum_free_tokens` does not list). An engaged unit or datum changes only through `convert` or `shift`; `assume_unit` and `assume_datum` apply only when the field is unset (`already_set` otherwise, even for the same unit). |
 | C4 | File records | `StationTable` (core) is the record every file reader returns and every file writer takes: an ordered schema of `SeriesMeta` unique by token, an axis pool, and per station one axis index plus one sample column per schema entry. Model output has one shared axis, so no time vector is duplicated per station. Indices are the strong types `StationIndex` and `ColumnIndex`. |
 | C5 | Positions | Projected to WGS84 `Location` at the read boundary (`FileStation.location`). The native point is kept as optional metadata. |
 | C6 | Units | `Measure<UnitEnum>` (Length, Speed, Pressure, Discharge) in SI. The runtime `Unit` variant is built only through `parse_unit` (`""` → `nullopt`). The affine `Temperature` value type is deferred (§9.3); `TemperatureUnit` (celsius, fahrenheit, kelvin) stays as a `Unit` alternative. |
@@ -285,7 +285,14 @@ different values that name the same variable; anything that must be unique per v
 (the `StationTable` schema) keys on `token()`. There is no length cap.
 `quantity_for_standard_name(name, after)` finds the two water levels in registry order
 (observed first). `token(const QuantityId&)` has a deleted `&&` overload (the view points
-into a `GenericQuantity`).
+into a `GenericQuantity`). `axis_quantity` gives the quantity whose chart axis another is
+drawn on (chart-design.md §5.6); it is not the residual's pairing rule (§2.10).
+
+`datum_applicable` is true of the two water levels and of every generic quantity but those of
+`detail::datum_free_tokens`: USGS parameters whose description in the official parameter-codes
+collection is not a height. The rule is by token, so a series read back from a file has the same
+answer as one just fetched. A listed quantity cannot be given a datum (`assume_datum` returns
+`not_applicable`) and its residual needs none.
 
 ### 2.6 Series metadata — `meta.hpp` (C3)
 

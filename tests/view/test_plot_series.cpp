@@ -722,3 +722,21 @@ TEST_CASE("nearest_time agrees with a linear scan on random times",
     REQUIRE(view::detail::nearest_time(times, at, tol) == expected);
   }
 }
+
+TEST_CASE("a moved-from PlotSeries has no step left over",
+          "[view][plot_series]") {
+  auto made = core::TimeSeries::make(
+      {t0, t0 + 6min},
+      {core::finite_or_missing(1.0), core::finite_or_missing(2.0)},
+      core::SeriesMeta{});
+  REQUIRE(made.has_value());
+  view::PlotSeries from = view::PlotSeries::make(*made);
+  REQUIRE(from.step() == Duration{6min});
+  const view::PlotSeries to = std::move(from);
+  CHECK(to.step() == Duration{6min});
+  // Its step is that of the no samples it holds, as make's would be.
+  // NOLINTBEGIN(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+  CHECK(from.empty());
+  CHECK_FALSE(from.step().has_value());
+  // NOLINTEND(bugprone-use-after-move,clang-analyzer-cplusplus.Move)
+}

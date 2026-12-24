@@ -47,7 +47,7 @@ void SeriesListModel::set(std::shared_ptr<const Displayed> shown,
     return;  // empty, and stays so
   }
   const std::span<const view::ShownSeries> after =
-      shown ? std::span<const view::ShownSeries>{shown->derived.series}
+      shown ? std::span<const view::ShownSeries>{shown->series().series}
             : std::span<const view::ShownSeries>{};
   if (visible.size() != after.size()) {
     visible.assign(after.size(), false);
@@ -63,7 +63,7 @@ std::span<const view::ShownSeries> SeriesListModel::series() const noexcept {
   if (not shown_) {
     return {};
   }
-  return shown_->derived.series;
+  return shown_->series().series;
 }
 
 const std::vector<bool>& SeriesListModel::visibility() const noexcept {
@@ -94,7 +94,7 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
   }
   const auto row = static_cast<std::size_t>(index.row());
   const view::ShownSeries& shown = series()[row];
-  const core::SeriesMeta& meta = shown.series.meta();
+  const core::SeriesMeta& meta = shown.series().meta();
   switch (role) {
     case LabelRole:
       return to_qstring(view::series_label(shown));
@@ -106,7 +106,7 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
       return meta.datum() ? to_qstring(core::to_string(*meta.datum()))
                           : QString{};
     case ColorRole:
-      return int{shown.color.index};
+      return int{shown.color().index};
     case VisibleRole:
       return QVariant{visible_[row]};
     default:
@@ -138,7 +138,7 @@ void StatListModel::set(std::shared_ptr<const Displayed> shown) {
 int StatListModel::rowCount(const QModelIndex& parent) const {
   return parent.isValid() or not shown_
              ? 0
-             : static_cast<int>(shown_->tile_texts.size());
+             : static_cast<int>(shown_->text().tiles.size());
 }
 
 QVariant StatListModel::data(const QModelIndex& index, int role) const {
@@ -147,7 +147,7 @@ QVariant StatListModel::data(const QModelIndex& index, int role) const {
     return {};
   }
   const StatText& tile =
-      shown_->tile_texts[static_cast<std::size_t>(index.row())];
+      shown_->text().tiles[static_cast<std::size_t>(index.row())];
   switch (role) {
     case LabelRole:
       return tile.label;
