@@ -542,7 +542,8 @@ TEST_CASE("hourly observations are published once verified", "[view][query]") {
 
 TEST_CASE("a Custom range of predictions ends within two years",
           "[view][query][history]") {
-  constexpr std::chrono::sys_days today{std::chrono::year{2026} / 12 / 18};
+  constexpr std::chrono::sys_days day_of_fetch{std::chrono::year{2026} / 12 /
+                                               18};
   const auto until = [&](std::chrono::sys_days end) {
     const auto on = [](std::chrono::sys_days day) {
       return view::RangeBound{
@@ -550,9 +551,9 @@ TEST_CASE("a Custom range of predictions ends within two years",
           .day = day};
     };
     return view::custom_range(
-        on(today), on(end),
+        on(day_of_fetch), on(end),
         view::DayLimits{.earliest = std::nullopt,
-                        .today = today,
+                        .today = day_of_fetch,
                         .horizon = view::Horizon::predictions});
   };
   CHECK(until(std::chrono::year{2028} / 12 / 18).has_value());
