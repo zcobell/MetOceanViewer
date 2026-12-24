@@ -102,6 +102,10 @@ int ChartListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant ChartListModel::data(const QModelIndex& index, int role) const {
+  // Asked by a delegate whose row is being removed; checkIndex would warn.
+  if (not index.isValid()) {
+    return {};
+  }
   if (not checkIndex(index, CheckIndexOption::IndexIsValid |
                                 CheckIndexOption::ParentIsInvalid) or
       role < first_role or role >= first_role + roles_.size()) {

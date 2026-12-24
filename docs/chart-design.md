@@ -1030,7 +1030,9 @@ index could point past the new series' end. `view::CursorPath` moves it.
     (no `log10`) and searched linearly: the rule is not monotone in the step. Where the rule
     is met, adjacent ticks are at least `min_spacing` apart on screen, less the rounding of
     each tick to a double: two ulps of the range's magnitude, which is 8 % of a gap only for
-    steps of a dozen ulps (a near-flat range at −1e308). `tick_intervals` is the exact
+    steps of a dozen ulps (a near-flat range at −1e308). The intervals the ends cut count as
+    whole ones, so a step can be left out whose ticks would be `min_spacing` apart (§7.1 sets
+    the spacing with that in mind). `tick_intervals` is the exact
     floor of extent / spacing, computed in integers: the rounded quotient can count an
     interval that does not fit, by one at ordinary lengths and by hundreds at subnormal ones;
   - no step meets it in a pane too short for two labels: then the first step past the
@@ -1582,6 +1584,11 @@ placeholder's `series`, `displayZone` and `unitSystem`: the chart's content carr
 - **Value labels (K12, Q4).**
   - `ValueLabels` is a `Repeater` of `NumberLabel`s at the pane's value ticks, in a gutter
     left of the panes.
+  - The surface passes `Tokens.chartValueSpacing`, 20 px, to `value_ticks` as the least distance
+    between two labels. It was 24, as in the drawings: the rule (§5.6) counts the partly visible
+    intervals at both ends as whole ones, so a 140 px plot had room for five and Pensacola's
+    −0.25 m to 0.78 m got two labels. With 20 it gets six, 24.7 px apart. (Main session,
+    2026-12-24, provisional.)
   - The gutter is as wide as the widest label of every pane, so stacked panes line up.
   - While zoomed the width only grows, so a pan never shifts the plot area; other content
     measures it again.

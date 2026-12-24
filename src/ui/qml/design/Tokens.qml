@@ -267,9 +267,9 @@ QtObject {
     readonly property int chartPaneHeight: 96
     readonly property int chartPaneTitleHeight: 34
     readonly property int chartAxisHeight: 22
-    // The least distance between two value labels, a caption's height and as
-    // much again, less a little.
-    readonly property int chartValueSpacing: 24
+    // The least distance between two value labels. A plot's room is counted
+    // in whole intervals: at 24 the first pane could be left with two labels.
+    readonly property int chartValueSpacing: 20
     readonly property int chartRuleWidth: 1 // a gridline, the axis line
     readonly property int chartTickLength: 4
     // The observed series' line, then the others', the predicted one dashed

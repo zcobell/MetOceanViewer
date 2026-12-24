@@ -1,5 +1,5 @@
 Data for the pictures of the chart in the main window
-(tests/ui/test_chart_window.cpp), beside CO-OPS' in ../chart: US Government
+(tests/ui/recorded_answers.hpp), beside CO-OPS' in ../chart: US Government
 work, public domain, recorded with curl on 2026-12-24, gzipped (gzip -9n).
 
   usgs_01646500_gage_height.json.gz  the continuous gage height (00065) of

@@ -26,6 +26,7 @@
 
 #include "mov/app/station_facts.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/series_ops.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/design.hpp"
 #include "mov/test/message_capture.hpp"
@@ -35,6 +36,7 @@
 #include "mov/view/network_table.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/value_axis.hpp"
 
 using mov::test::QuickHarness;
 
@@ -374,6 +376,19 @@ TEST_CASE("The chart's sizes are the approved drawings'", "[ui][tokens]") {
   CHECK(size("crosshairWidth") == 2.0);
   CHECK(size("nowLineWidth") == 2.0);
   CHECK(tokens.color("gridLine") == tokens.color("axisLine"));
+}
+
+// Three days at Pensacola, -0.25 m to 0.78 m: with 24 px between labels
+// value_ticks' rule (docs/chart-design.md §5.6) left two of them.
+TEST_CASE("A plot has room for three value labels", "[ui][tokens]") {
+  Tokens tokens;
+  const auto range =
+      mov::view::autoscale(mov::core::ValueRange{.min = -0.25, .max = 0.78});
+  REQUIRE(range.has_value());
+  const auto ticks = mov::view::value_ticks(
+      *range, {.extent_px = tokens.value("chartHeight").toDouble(),
+               .min_spacing_px = tokens.value("chartValueSpacing").toDouble()});
+  CHECK(ticks.count() >= 3);
 }
 
 // WCAG 2.2 SC 1.4.11: a line has to be seen against the card.

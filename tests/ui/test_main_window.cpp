@@ -9,10 +9,12 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QImage>
+#include <QMetaEnum>
 #include <QMetaObject>
 #include <QObject>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRect>
 #include <QRectF>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -63,6 +65,7 @@
 #include "mov/ui/application.hpp"
 #include "mov/ui/maplibre_tile_cache.hpp"
 #include "mov/view/basemap.hpp"
+#include "mov/view/ndbc_column_menu.hpp"
 #include "mov/view/station_ref.hpp"
 #include "recorded_answers.hpp"
 
@@ -810,11 +813,8 @@ TEST_CASE("Screenshots of the Details bar", "[screenshot]") {
 TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   const mov::test::ScratchDir dir;
   // The recorded observations end at the machine's now.
-  constexpr qint64 step = 360;
-  const qint64 last = QDateTime::currentSecsSinceEpoch() / step * step;
   const mov::test::ui::RecordedAnswers answers{
-      last -
-      mov::test::ui::RecordedAnswers::observed_until().toSecsSinceEpoch()};
+      QDateTime::currentSecsSinceEpoch()};
   auto options = mov::app::AppServicesOptions::in_directory(dir.path());
   options.transport = [&answers] {
     return std::make_unique<mov::test::providers::FakeTransport>(answers);
@@ -826,7 +826,26 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   wait_for_map(window);
   mov::app::AppState& state = root.state();
   using Theme = mov::app::Appearance::Theme;
-  state.appearance()->setTheme(Theme::Light);
+  // The theme's basemap comes over the network, after the cards changed.
+  const auto set_theme = [&](Theme theme) {
+    state.appearance()->setTheme(theme);
+    const bool arrived = mov::test::drive_until(
+        [&] {
+          const QImage frame = window.grabWindow();
+          const QRect map{0, frame.height() / 2, frame.width() / 4,
+                          frame.height() / 2};
+          const QColor mean =
+              frame.copy(map)
+                  .scaled(1, 1, Qt::IgnoreAspectRatio, Qt::SmoothTransformation)
+                  .pixelColor(0, 0);
+          return (mean.lightnessF() > 0.5F) == (theme == Theme::Light);
+        },
+        15s);
+    if (not arrived) {
+      WARN("The theme's basemap has not arrived");
+    }
+  };
+  set_theme(Theme::Light);
   state.firstRun()->dismiss();
   const mov::app::StationLayers& layers = *state.stationLayers();
   REQUIRE(mov::test::drive_until(
@@ -840,25 +859,30 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
       "MetOceanViewer.Design", "Tokens");
   REQUIRE(tokens != nullptr);
   const auto ready = [&state] {
-    INFO(state.details()->messageTitle().toStdString());
-    REQUIRE(mov::test::drive_until(
-        [&state] {
-          return state.details()->kind() == mov::app::Details::Kind::Ready;
-        },
-        30s));
+    const mov::app::Details& details = *state.details();
+    const bool shown = mov::test::drive_until(
+        [&details] { return details.kind() == mov::app::Details::Kind::Ready; },
+        30s);
+    INFO(QMetaEnum::fromType<mov::app::Details::Kind>().valueToKey(
+             static_cast<int>(details.kind()))
+         << ": " << details.messageTitle().toStdString());
+    REQUIRE(shown);
   };
   const auto select = [&](const mov::view::StationRef& station) {
     state.selection()->select(station);
     ready();
   };
 
+  // The range of the approved drawings.
+  constexpr int last_3_days = 1;
+  state.query()->chooseRange(last_3_days);
   select(coops("8729840"));
   shoot(window, "chart-gauge-light.png");
-  state.appearance()->setTheme(Theme::Dark);
+  set_theme(Theme::Dark);
   shoot(window, "chart-gauge-dark.png");
   REQUIRE(tokens->setProperty("highContrast", true));
   shoot(window, "chart-gauge-contrast-dark.png");
-  state.appearance()->setTheme(Theme::Light);
+  set_theme(Theme::Light);
   shoot(window, "chart-gauge-contrast.png");
   REQUIRE(tokens->setProperty("highContrast", false));
 
@@ -880,7 +904,7 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
   REQUIRE(series.rowCount({}) == 3);
   series.setVisible(2, true);
   shoot(window, "chart-residual-light.png");
-  state.appearance()->setTheme(Theme::Dark);
+  set_theme(Theme::Dark);
   shoot(window, "chart-residual-dark.png");
 
   const qint64 now = QDateTime::currentMSecsSinceEpoch();
@@ -894,9 +918,9 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
       5s));
   ready();
   shoot(window, "chart-future-dark.png");
-  state.appearance()->setTheme(Theme::Light);
+  set_theme(Theme::Light);
   shoot(window, "chart-future-light.png");
-  state.query()->chooseRange(0);
+  state.query()->chooseRange(last_3_days);
   ready();
 
   window.resize(1280, 800);
@@ -904,6 +928,11 @@ TEST_CASE("Screenshots of the chart", "[screenshot][chart_window]") {
       mov::core::StationId<mov::core::provider::Ndbc>::make("44025");
   REQUIRE(buoy.has_value());
   select(mov::view::CatalogRef<mov::core::provider::Ndbc>{.id = *buoy});
+  // The buoy's anemometer was out: the default product has no values.
+  shoot(window, "chart-no-values.png");
+  state.query()->chooseProduct(
+      static_cast<int>(mov::view::NdbcColumn::wave_height));
+  ready();
   shoot(window, "chart-waves.png");
   const auto river =
       mov::core::StationId<mov::core::provider::Usgs>::make("USGS-01646500");
