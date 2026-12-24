@@ -200,10 +200,10 @@ class GraphsLineFeeder : public QObject, public QQmlParserStatus {
     std::vector<Marker> markers;
   };
 
-  /// The pane's axes and its series, of a surface that is there. A pane that
-  /// is not has no series, and its axes mean nothing.
-  [[nodiscard]] PlotAxes axes() const;
-  [[nodiscard]] QList<app::PaneSeries> series() const;
+  /// The pane's axes and its series. A pane that is not there has no series,
+  /// and its axes mean nothing.
+  [[nodiscard]] PlotAxes axes(app::ChartSurface& surface) const;
+  [[nodiscard]] QList<app::PaneSeries> series(app::ChartSurface& surface) const;
   [[nodiscard]] Frame read_frame() const;
   [[nodiscard]] QColor color_of(const app::PaneSeries& series) const;
   [[nodiscard]] Pen pen_of(const app::PaneSeries& series) const;
