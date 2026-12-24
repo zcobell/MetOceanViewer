@@ -14,11 +14,13 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "chart_test_support.hpp"
@@ -30,6 +32,7 @@
 #include "mov/app/timer.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/qt_drive.hpp"
+#include "mov/view/time_ticks.hpp"
 
 namespace app = mov::app;
 namespace core = mov::core;
@@ -668,6 +671,8 @@ TEST_CASE("the readout says what is under the crosshair",
   CHECK(read(85min) == QStringLiteral("Missing"));
   CHECK(read(125min) == QStringLiteral("Dry"));
   CHECK(rig.row(0, Row::StateRole) == Row::Dry);
+  CHECK(rig.panel().cursor().description ==
+        QStringLiteral("Dec 19, 02:05 CST: Observed dry"));
   CHECK(read(3h + 30min) == QStringLiteral("1.00 m"));
   // More than half a step past the last sample.
   CHECK(read(3h + 32min) == QStringLiteral("—"));
@@ -780,6 +785,31 @@ TEST_CASE("the keyboard steps the primary series' samples",
   rig.panel().clearCursor();
   rig.turn();
   CHECK_FALSE(rig.panel().cursor().shown);
+}
+
+TEST_CASE("the keyboard steps by days and months where the axis does",
+          "[app][chart][chart_surface]") {
+  const auto days_a_tick = [](std::size_t days) {
+    Rig rig;
+    rig.show(content_from({{.step = 24h, .count = days}}));
+    rig.panel().stepCursor(1);
+    rig.turn();
+    const double from = rig.panel().cursor().x;
+    rig.panel().stepCursorByTick(1);
+    rig.turn();
+    return std::pair{
+        rig.panel().drawing()->step.value(),
+        std::lround((rig.panel().cursor().x - from) / 440.0 *
+                    static_cast<double>(days - 1))};
+  };
+  const auto [by_days, moved_days] = days_a_tick(41);
+  REQUIRE(std::holds_alternative<view::DayStep>(by_days));
+  CHECK(moved_days == std::get<view::DayStep>(by_days).count);
+  const auto [by_months, moved_a_month] = days_a_tick(401);
+  REQUIRE(std::holds_alternative<view::MonthStep>(by_months));
+  // A month is a twelfth of a year.
+  CHECK(moved_a_month ==
+        std::lround(30.44 * std::get<view::MonthStep>(by_months).count));
 }
 
 TEST_CASE("a step out of the window takes the window along",
