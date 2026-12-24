@@ -22,6 +22,7 @@
 #include <utility>
 #include <variant>
 
+#include "mov/app/choice_catalog.hpp"
 #include "mov/app/clock.hpp"
 #include "mov/app/display_setting.hpp"
 #include "mov/app/menu_list_model.hpp"
@@ -169,11 +170,8 @@ void Query::set_station(view::StationChoice station) {
 }
 
 void Query::on_selection_changed() {
-  const io::CoopsCatalog* coops = nullptr;
-  if (const auto& layer = layers_->layer<core::provider::Coops>()) {
-    coops = layer->catalog.get();
-  }
-  set_station(view::start_choice(selection_->current(), coops));
+  set_station(
+      view::start_choice(selection_->current(), choice_catalog(*layers_)));
   Q_EMIT stationChanged();
 }
 
@@ -181,12 +179,11 @@ void Query::on_catalog_installed(core::DataSource source) {
   if (source != core::DataSource::noaa_coops) {
     return;
   }
-  const auto& layer = layers_->layer<core::provider::Coops>();
-  if (not layer or not layer->catalog) {
+  const io::CoopsCatalog* const catalog = choice_catalog(*layers_);
+  if (catalog == nullptr) {
     return;  // installed() follows an install; nothing to relist without it
   }
-  view::StationChoice relisted =
-      view::relist(request_.station, *layer->catalog);
+  view::StationChoice relisted = view::relist(request_.station, *catalog);
   if (relisted == request_.station) {
     return;
   }

@@ -112,6 +112,12 @@ Research on the candidate networks is in `research/gauge-networks.md`.
     Each is a visit with no catch-all, so the build names each place once the network has a
     request type; what it shows is unchecked. `view::source_of(StationChoice)` maps the new
     choice to its network, for the Range field and the history limit.
+    If the choice is made from the network's catalog, as CO-OPS' is, give `view::start_choice`,
+    `view::start_member` and what relists them that catalog too, beside `app::choice_catalog`.
+    Two places then still compile and are wrong: `Query::on_catalog_installed` returns for every
+    source but CO-OPS, and `CompareSet::on_catalog_installed` returns while CO-OPS has no catalog.
+    A network whose series must be asked for first, as USGS' are, needs its own
+    `CompareSet::adopt` and `Query::adopt`.
 21. **[compile]** A row of `view::history_table` (`history_limit.hpp`): how far back the
     network's data go (`FullHistory`, `KeepsDays` or `BeginsOn`), from the provider's own
     documentation. The Range calendar, the typed dates and the note on a carried range take

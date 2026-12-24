@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 Zach Cobell
+
+#include "mov/app/compare_set.hpp"
+
+#include <QObject>
+#include <QtCore/QtLogging>
+#include <algorithm>
+#include <chrono>
+#include <concepts>
+#include <cstddef>
+#include <expected>
+#include <iterator>
+#include <optional>
+#include <utility>
+#include <variant>
+#include <vector>
+
+#include "mov/app/choice_catalog.hpp"
+#include "mov/app/project_layer_list_model.hpp"
+#include "mov/app/query.hpp"
+#include "mov/app/station_facts.hpp"
+#include "mov/app/station_layers.hpp"
+#include "mov/core/provider/usgs.hpp"
+#include "mov/core/station.hpp"
+#include "mov/core/time.hpp"
+#include "mov/io/station_catalog.hpp"
+#include "mov/view/compare_slot.hpp"
+#include "mov/view/layer_id.hpp"
+#include "mov/view/query_state.hpp"
+#include "mov/view/station_ref.hpp"
+
+namespace mov::app {
+
+namespace {
+
+/// The first slot whose place in `members` passes `wanted`; nullopt when none
+/// does.
+template <std::predicate<const std::optional<Member>&> Wanted>
+[[nodiscard]] std::optional<view::CompareSlot> first_slot(
+    const CompareSet::Members& members, Wanted wanted) {
+  const auto found = std::ranges::find_if(members, std::move(wanted));
+  // None found: the end's index is no slot.
+  return view::CompareSlot::make(
+      static_cast<std::size_t>(std::distance(members.begin(), found)));
+}
+
+/// The member `id` among `members` (const or not); null when it has left.
+template <class Members>
+[[nodiscard]] auto member_of(Members& members, MemberId id) noexcept
+    -> decltype(&*members.front()) {
+  for (auto& member : members) {
+    if (member and member->id == id) {
+      return &*member;
+    }
+  }
+  return nullptr;
+}
+
+[[nodiscard]] bool is_station(const Member& member,
+                              const view::StationRef& station) {
+  return view::station_of(member.choice) == station;
+}
+
+[[nodiscard]] bool is_of_layer(const Member& member, view::LayerId layer) {
+  const view::StationRef station = view::station_of(member.choice);
+  const auto* const project = std::get_if<view::ProjectStationRef>(&station);
+  return project != nullptr and project->layer == layer;
+}
+
+/// Whether `station` is a project station that no layer holds. A catalog
+/// station is always one to ask about: its id names it without its catalog.
+[[nodiscard]] bool layer_is_gone(const ProjectLayerListModel& projects,
+                                 const view::StationRef& station) {
+  const auto* const project = std::get_if<view::ProjectStationRef>(&station);
+  return project != nullptr and projects.station(*project) == nullptr;
+}
+
+}  // namespace
+
+CompareSet::CompareSet(const Query& query, StationSources sources,
+                       QObject* parent)
+    : QObject{parent}, query_{&query}, sources_{sources} {
+  QObject::connect(&sources_.catalogs, &StationLayers::installed, this,
+                   &CompareSet::on_catalog_installed);
+}
+
+CompareSet::~CompareSet() = default;
+
+void CompareSet::require_not_notifying() const {
+  if (notifying()) {
+    qFatal(
+        "CompareSet: a listener of the set's signals added or removed a "
+        "member");
+  }
+}
+
+template <class Emit>
+void CompareSet::notify(Emit emit) {
+  ++notifying_;
+  emit();
+  --notifying_;
+}
+
+const Member* CompareSet::find(MemberId id) const noexcept {
+  return member_of(members_, id);
+}
+
+std::optional<view::CompareSlot> CompareSet::slot_of(
+    MemberId id) const noexcept {
+  return first_slot(members_, [id](const std::optional<Member>& member) {
+    return member and member->id == id;
+  });
+}
+
+std::optional<view::CompareSlot> CompareSet::slot_of(
+    const view::StationRef& station) const {
+  return first_slot(members_, [&station](const std::optional<Member>& member) {
+    return member and is_station(*member, station);
+  });
+}
+
+std::expected<view::CompareSlot, AddRefused> CompareSet::place_for(
+    const view::StationRef& station) const {
+  if (layer_is_gone(sources_.projects, station)) {
+    return std::unexpected{AddRefused::layer_gone};
+  }
+  if (slot_of(station)) {
+    return std::unexpected{AddRefused::already_member};
+  }
+  const auto free = first_slot(
+      members_, [](const auto& member) { return not member.has_value(); });
+  if (not free) {
+    return std::unexpected{AddRefused::full};
+  }
+  return *free;
+}
+
+view::MemberChoice CompareSet::choice_for(
+    const view::StationRef& station) const {
+  // Asked of the Query, not of the Selection: while a new selection is being
+  // told, the Query may still hold the station before it.
+  auto users = view::as_member(query_->request().station);
+  if (users and view::station_of(*users) == station) {
+    return *std::move(users);
+  }
+  return view::start_member(station, choice_catalog(sources_.catalogs));
+}
+
+void CompareSet::add(const view::StationRef& station) {
+  require_not_notifying();
+  const auto place = place_for(station);
+  if (not place) {
+    notify([&] { Q_EMIT addRefused(station, place.error()); });
+    return;
+  }
+  const Member& member = members_[place->index()].emplace(
+      Member{.id = MemberId{next_id_++}, .choice = choice_for(station)});
+  notify([&] { Q_EMIT added(member, *place); });
+}
+
+void CompareSet::toggle(const view::StationRef& station) {
+  if (slot_of(station)) {
+    take_out([&station](const Member& member) {
+      return is_station(member, station);
+    });
+  } else {
+    add(station);
+  }
+}
+
+void CompareSet::remove(MemberId id) {
+  take_out([id](const Member& member) { return member.id == id; });
+}
+
+void CompareSet::forget_layer(view::LayerId layer) {
+  take_out(
+      [layer](const Member& member) { return is_of_layer(member, layer); });
+}
+
+template <class Leaves>
+void CompareSet::take_out(Leaves leaves) {
+  require_not_notifying();
+  std::vector<std::pair<Member, view::CompareSlot>> left;
+  for (std::size_t i = 0; i < members_.size(); ++i) {
+    std::optional<Member>& member = members_[i];
+    const auto slot = view::CompareSlot::make(i);
+    if (slot and member and leaves(*member)) {
+      left.emplace_back(*std::move(member), *slot);
+      member.reset();
+    }
+  }
+  for (const auto& gone : left) {
+    notify([&] { Q_EMIT removed(gone.first, gone.second); });
+  }
+}
+
+void CompareSet::set_shown(MemberId id, bool shown) {
+  Member* const member = member_of(members_, id);
+  if (member == nullptr or member->shown == shown) {
+    return;
+  }
+  member->shown = shown;
+  notify([&] { Q_EMIT shownChanged(id); });
+}
+
+const Member* CompareSet::adopt(
+    MemberId id, const core::StationId<core::provider::Usgs>& station,
+    core::usgs::SiteSeries site, core::Time now) {
+  Member* const member = member_of(members_, id);
+  if (member == nullptr) {
+    return nullptr;
+  }
+  auto choice = view::adopt_member(member->choice, station, std::move(site),
+                                   std::chrono::floor<std::chrono::days>(now));
+  if (not choice) {
+    return nullptr;
+  }
+  member->choice = *std::move(choice);
+  return member;
+}
+
+void CompareSet::on_catalog_installed() {
+  const io::CoopsCatalog* const catalog = choice_catalog(sources_.catalogs);
+  if (catalog == nullptr) {
+    return;  // none to choose from yet
+  }
+  std::vector<MemberId> changed;
+  for (std::optional<Member>& member : members_) {
+    if (not member) {
+      continue;
+    }
+    auto choice = view::relist_member(member->choice, *catalog);
+    if (choice != member->choice) {
+      member->choice = std::move(choice);
+      changed.push_back(member->id);
+    }
+  }
+  for (const MemberId id : changed) {
+    notify([&] { Q_EMIT choiceChanged(id); });
+  }
+}
+
+}  // namespace mov::app
