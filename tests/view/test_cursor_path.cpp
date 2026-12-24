@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <limits>
+#include <ranges>
 #include <utility>
 #include <vector>
 
@@ -142,22 +143,24 @@ TEST_CASE("Missing rows that the line runs across are no stops",
   // Waves every 30 minutes in 10-minute rows; the report at 90 is lost.
   core::TimeAxis times;
   std::vector<Sample> samples;
-  for (int row = 0; row <= 18; ++row) {
+  for (int row = 0; row <= 36; ++row) {
     times.push_back(t0 + (row * 10min));
     samples.push_back(row % 3 == 0 and row != 9 ? core::finite_or_missing(2.0)
                                                 : Sample{Missing{}});
   }
   const auto waves = series(std::move(times), std::move(samples));
   const auto path = along({&waves});
-  const std::vector<Time> stops{t0, t0 + 30min, t0 + 60min,
-                                // The broken line: every lost row tells of it.
-                                t0 + 70min, t0 + 80min, t0 + 90min, t0 + 100min,
-                                t0 + 110min, t0 + 120min, t0 + 150min,
-                                t0 + 180min};
+  std::vector<Time> stops{t0, t0 + 30min, t0 + 60min,
+                          // The broken line: every lost row tells of it.
+                          t0 + 70min, t0 + 80min, t0 + 90min, t0 + 100min,
+                          t0 + 110min};
+  for (const auto after : std::views::iota(4, 13)) {
+    stops.push_back(t0 + (after * 30min));
+  }
   CHECK(walk(path, t0 - 1min, 1) == stops);
   std::vector<Time> back = stops;
   std::ranges::reverse(back);
-  CHECK(walk(path, t0 + 181min, -1) == back);
+  CHECK(walk(path, t0 + 361min, -1) == back);
   CHECK(path.nearest(t0 + 10min) == t0);
   CHECK(path.nearest(t0 + 20min) == t0 + 30min);
   CHECK(path.nearest(t0 + 79min) == t0 + 80min);
