@@ -359,8 +359,8 @@ TEST_CASE("The map's controls stand beside a tall Details card",
   REQUIRE(battery.has_value());
   rig.state().selection()->select(
       mov::view::CatalogRef<mov::core::provider::Coops>{.id = *battery});
-  REQUIRE(rig.item("detailsFrame")
-              .setProperty("implicitHeight", mov::test::two_pane_card));
+  const mov::test::HeldHeight held{rig.item("detailsFrame"),
+                                   mov::test::two_pane_card};
   const auto beside_the_card = [&] {
     const QRectF card = rect_of("detailsFrame");
     const QRectF controls = rect_of("mapControls");

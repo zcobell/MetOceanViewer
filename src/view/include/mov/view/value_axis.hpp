@@ -138,19 +138,19 @@ class ValueTicks;
 
 /// The ticks of a pane's value axis.
 ///
-/// The step is the smallest of 1, 2, 2.5 and 5 times a power of ten for
-/// which `(ceil(max / step) - floor(min / step)) * min_spacing <= extent`
-/// and that is at least 4 ulps of max(|min|, |max|), so no two ticks
-/// coincide ([5e15, 5e15 + 100] gets a step of 5, not 0.2). Where the rule
-/// is met, adjacent ticks are at least min_spacing apart on screen, less
-/// the rounding of each tick to a double (two ulps of the magnitude).
+/// The step is the smallest of 1, 2, 2.5 and 5 times a power of ten that is
+/// min_spacing long on screen, `step / (max - min) * extent >= min_spacing`,
+/// and at least 4 ulps of max(|min|, |max|), so no two ticks coincide
+/// ([5e15, 5e15 + 100] gets a step of 5, not 0.2). So adjacent ticks are at
+/// least min_spacing apart, less the rounding of each tick to a double (two
+/// ulps of the magnitude).
 ///
-/// When no step meets the rule (a pane too short for two labels), the step
-/// is the first one wider than the range's magnitude: at most one tick (at
-/// most three at +-1e308). When the rule's step has no multiple in the
-/// range but the pane has room for one label (tick_intervals at least 1),
-/// the step is the widest candidate with a multiple in it, which gives one
-/// tick: [0.23, 2.23] with one interval is labelled 2.
+/// Where no step up to the range's magnitude is that long, or the pane has no
+/// room for a label (tick_intervals 0), the step is the first one past the
+/// magnitude: at most one tick (at most three at +-1e308). When the rule's
+/// step has no multiple in the range but the pane has room for one label, the
+/// step is the widest candidate with a multiple in it, which gives one tick:
+/// [1.104, 1.896] on 22 px, 20 px a label, is labelled 1.5.
 ///
 /// The ticks number at most max(tick_intervals(space) + 1, 3), whatever
 /// the input. The notation is the step's: fixed with its decimals, or

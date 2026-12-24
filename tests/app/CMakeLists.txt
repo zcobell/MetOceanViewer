@@ -38,6 +38,7 @@ mov_add_test(
         test_export_words.cpp
         test_first_run.cpp
         test_geo_point.cpp
+        test_list_row.cpp
         test_locale_country.cpp
         test_map_camera.cpp
         test_map_marks.cpp

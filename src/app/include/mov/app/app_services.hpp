@@ -17,6 +17,7 @@
 #include "mov/app/settings_writer.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/zone_source.hpp"
+#include "mov/core/time.hpp"
 #include "mov/core/type_list.hpp"
 #include "mov/providers/catalog.hpp"
 #include "mov/providers/data_providers.hpp"
@@ -46,6 +47,9 @@ struct AppServicesOptions {
   /// The home country (system_country; decision 113): the user's, or none
   /// where the machine must not decide (in_directory, tests).
   std::optional<view::CountryCode> home_country = std::nullopt;
+  /// What AppServices' clock and its Network's start at; nullopt for the
+  /// computer's clock. The tests that show recorded data set the day it is of.
+  std::optional<core::Time> clock_start = std::nullopt;
 
   /// The user's: settings.ini in QStandardPaths::AppConfigLocation,
   /// CatalogStore's default cache directory (stations/ in

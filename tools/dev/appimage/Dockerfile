@@ -105,6 +105,8 @@ RUN apt-get update \
         python3 \
         python3-venv \
         tar \
+        # The zones the tests name; Qt reads the system's database.
+        tzdata \
         unzip \
         xz-utils \
         zip \

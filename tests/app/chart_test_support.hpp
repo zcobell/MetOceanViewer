@@ -82,7 +82,7 @@ using SampleAt = std::function<core::Sample(std::size_t)>;
 /// A series to build: `count` samples `step` apart from `begin`.
 struct SeriesSpec {
   view::SeriesRole role = view::SeriesRole::observed;
-  core::Quantity quantity = core::Quantity::water_level;
+  core::QuantityId quantity = core::Quantity::water_level;
   core::Time begin = t0;
   core::Time::duration step = 6min;
   std::size_t count = 721;  // three days
@@ -212,7 +212,7 @@ inline constexpr double missing = std::numeric_limits<double>::quiet_NaN();
           .device_pixel_ratio = 1.0,
           .pane_heights_px = {140.0, 96.0, 96.0},
           .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
-          .min_value_spacing_px = 28.0,
+          .min_value_spacing_px = 24.0,
           .zoom_pill_px = 34.0,
           .now_label_px = 16.0};
 }
@@ -310,7 +310,7 @@ class ModelMirror : public QObject {
           .device_pixel_ratio = 1.0,
           .pane_heights_px = {140.0, 96.0, 96.0},
           .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
-          .min_value_spacing_px = 28.0,
+          .min_value_spacing_px = 24.0,
           .free_top_px = 0.0};
 }
 

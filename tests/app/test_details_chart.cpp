@@ -125,7 +125,9 @@ ChartState leave_changed(Rig& rig) {
   chart.setVisible(0, false);
   chart.setVisible(2, true);
   const ChartState state = mov::test::must(chart.state());
-  REQUIRE_FALSE(state.viewport.at_full_span());
+  // Not REQUIRE_FALSE: in this helper clang's analyzer follows its flags into
+  // Catch2 and calls them out of range.
+  REQUIRE(not state.viewport.at_full_span());
   return state;
 }
 
@@ -337,7 +339,7 @@ TEST_CASE("the keyboard's crosshair outlives all but another range or station",
        .device_pixel_ratio = 1.0,
        .pane_heights_px = {140.0, 96.0, 96.0},
        .time_labels = {.time_px = 60.0, .day_px = 60.0, .month_px = 60.0},
-       .min_value_spacing_px = 28.0,
+       .min_value_spacing_px = 24.0,
        .zoom_pill_px = 34.0,
        .now_label_px = 16.0});
   panel.setActive(true);

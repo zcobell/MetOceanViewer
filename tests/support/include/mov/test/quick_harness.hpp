@@ -123,6 +123,16 @@ class QuickHarness {
     return create(component, properties);
   }
 
+  /// Shows the window and waits until it is exposed: all that a picture needs.
+  /// Not until it is active, which Xvfb without a window manager may never
+  /// report. Returns false if that took longer than `timeout`.
+  [[nodiscard]] bool expose(
+      std::chrono::milliseconds timeout = std::chrono::seconds{5}) {
+    QQuickWindow& shown = window();
+    shown.show();
+    return drive_until([&shown] { return shown.isExposed(); }, timeout);
+  }
+
   /// Shows the window, asks for it to be the active one and waits (through
   /// drive_until) until it is exposed and active, so key events reach the
   /// item with active focus and window shortcuts match. Then the pointer

@@ -220,6 +220,15 @@ auto ladder(int from, int to) noexcept {
          });
 }
 
+// How much of the axis a step takes, as a share of the range's width. Where
+// that width passes the largest double, both are halved.
+double share_of(PlotRange range, double step) noexcept {
+  const double width = range.max() - range.min();
+  return core::is_finite(width)
+             ? step / width
+             : (step / 2.0) / ((range.max() / 2.0) - (range.min() / 2.0));
+}
+
 // The multiples of a step inside a range: [first, last], empty when
 // last < first.
 struct Multiples {
@@ -266,31 +275,43 @@ Multiples multiples_inside(double lo, double hi, double step) noexcept {
                       std::ranges::distance(last_window.begin(), above_hi))};
 }
 
+// The share of the axis that two ticks must be apart, in (0, 1]; nullopt
+// without room for a label. At least 1 / max_tick_intervals, which bounds the
+// ticks.
+std::optional<double> least_share(TickSpace space) noexcept {
+  if (tick_intervals(space) == 0) {
+    return std::nullopt;
+  }
+  return std::max(space.min_spacing_px / space.extent_px,
+                  1.0 / static_cast<double>(max_tick_intervals));
+}
+
 // The step of value_ticks' spacing rule (see its comment): the first
 // candidate of at least step_ulps ulps that meets the rule or is wider
-// than the range's magnitude (past it every step spans the same), from the
-// power of ten just below the smallest step the rule can allow. The rule
-// is not monotone in the step ([4.9, 5.1] spans 2, 1, 2, 2, 1 for 1, 2,
-// 2.5, 5, 10), so this is a linear find_if, never a binary search. When no
-// candidate fits (a magnitude past 1e308), the widest, 1e308.
-Step choose_step(PlotRange range, std::size_t intervals) noexcept {
+// than the range's magnitude (past it only 0 is a multiple), from the power
+// of ten just below the smallest step the rule can allow. When no candidate
+// fits (a magnitude past 1e308), the widest, 1e308.
+Step choose_step(PlotRange range, TickSpace space) noexcept {
   const double lo = range.min();
   const double hi = range.max();
   const double size = std::max(std::abs(lo), std::abs(hi));
   const double least = step_ulps * ulp(size);
-  const auto allowed = static_cast<double>(std::max<std::size_t>(intervals, 1));
-  // No step below width / allowed can meet the rule; halved, as the width
-  // may exceed the largest double.
-  const double half_width = (hi / 2.0) - (lo / 2.0);
-  const double target =
-      std::max(finite_or_limit(half_width / allowed * 2.0), least);
+  const std::optional<double> share = least_share(space);
+  const std::size_t most = tick_intervals(space) + 1;
   const auto fits = [&](const Step& s) noexcept {
     if (s.value < least) {
       return false;
     }
-    const double spanned = std::ceil(hi / s.value) - std::floor(lo / s.value);
-    return spanned <= allowed or s.value > size;
+    // The count: a step that is just as wide as the rounded share may have
+    // one multiple more than there is room for.
+    return s.value > size or
+           (share and share_of(range, s.value) >= *share and
+            multiples_inside(lo, hi, s.value).count() <= most);
   };
+  // Halved, as the width may exceed the largest double.
+  const double half_width = (hi / 2.0) - (lo / 2.0);
+  const double target = std::max(
+      share ? finite_or_limit(half_width * *share * 2.0) : size, least);
   const auto steps =
       ladder(std::max(decimal_exponent(target) - 1, lowest_exponent),
              highest_exponent);
@@ -448,7 +469,7 @@ ValueTicks value_ticks(PlotRange range, TickSpace space) noexcept {
   const double lo = range.min();
   const double hi = range.max();
   const std::size_t intervals = tick_intervals(space);
-  const Step rule = choose_step(range, intervals);
+  const Step rule = choose_step(range, space);
   const Multiples at_rule = multiples_inside(lo, hi, rule.value);
   const std::optional<Step> one = at_rule.count() == 0 and intervals >= 1
                                       ? one_tick_step(lo, hi)

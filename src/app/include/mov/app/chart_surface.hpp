@@ -137,6 +137,13 @@ class ChartSurface : public QObject {
   /// from a slot on this surface's own signals (a new pane has a new height).
   Q_INVOKABLE void setGeometry(const mov::app::SurfaceGeometry& geometry);
 
+  /// Where the time labels of this drawing stand in the plot, one for one with
+  /// `ticks`, given how wide they are drawn: a label at an end of the plot
+  /// moves inside it, and of two closer than `gapPx` one stays
+  /// (view::place_tick_labels). A width too few leaves its label out.
+  [[nodiscard]] Q_INVOKABLE QList<mov::app::TimeLabelPlace> placeTimeLabels(
+      const QList<double>& widthsPx, double gapPx) const;
+
   /// The pointer is over the plot, at `fraction` of its width (clamped to
   /// it; NaN, a place in a plot without a width, is clearHover). It takes the
   /// crosshair from the keyboard once it moves: a resting pointer, for which Qt

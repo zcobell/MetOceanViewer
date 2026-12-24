@@ -26,14 +26,18 @@
 
 #include "mov/app/station_facts.hpp"
 #include "mov/core/hwm.hpp"
+#include "mov/core/series_ops.hpp"
 #include "mov/core/station.hpp"
 #include "mov/test/design.hpp"
 #include "mov/test/message_capture.hpp"
+#include "mov/test/must.hpp"
 #include "mov/test/quick_harness.hpp"
 #include "mov/ui/fonts.hpp"
+#include "mov/view/compare_slot.hpp"
 #include "mov/view/network_table.hpp"
 #include "mov/view/palette.hpp"
 #include "mov/view/series_display.hpp"
+#include "mov/view/value_axis.hpp"
 
 using mov::test::QuickHarness;
 
@@ -330,6 +334,203 @@ TEST_CASE("The project palette has a color for each palette slot",
     CHECK(std::ranges::all_of(palette,
                               [](const QColor& c) { return c.isValid(); }));
   }
+}
+
+TEST_CASE("The compare slots are the project palette's first colors",
+          "[ui][tokens]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QList<QColor> colors = tokens.colors("compareSlots");
+    CHECK(colors ==
+          tokens.colors("projectPalette").first(mov::view::CompareSlot::count));
+  }
+}
+
+TEST_CASE("The chart's lines are wider in high contrast", "[ui][tokens]") {
+  Tokens tokens;
+  CHECK(tokens.value("chartLineWidth").toDouble() == 2.0);
+  CHECK(tokens.value("chartSecondaryLineWidth").toDouble() == 1.5);
+  CHECK(tokens.value("chartPointSize").toInt() == 4);
+  tokens.set("highContrast", true);
+  CHECK(tokens.value("chartLineWidth").toDouble() == 3.0);
+  CHECK(tokens.value("chartSecondaryLineWidth").toDouble() == 2.5);
+  CHECK(tokens.value("chartPointSize").toInt() == 5);
+  CHECK(tokens.value("predictedDash").value<QList<double>>() ==
+        QList<double>{4.0, 3.0});
+}
+
+TEST_CASE("The chart's sizes are the approved drawings'", "[ui][tokens]") {
+  Tokens tokens;
+  const auto size = [&tokens](const char* name) {
+    return tokens.value(name).toDouble();
+  };
+  CHECK(size("chartHeight") == 140.0);
+  CHECK(size("chartPaneHeight") == 96.0);
+  CHECK(size("chartPaneTitleHeight") == 34.0);
+  CHECK(size("chartAxisHeight") == 22.0);
+  CHECK(size("overviewHeight") == 64.0);
+  CHECK(size("crosshairWidth") == 1.0);
+  CHECK(size("nowLineWidth") == 1.0);
+  tokens.set("highContrast", true);
+  CHECK(size("crosshairWidth") == 2.0);
+  CHECK(size("nowLineWidth") == 2.0);
+}
+
+TEST_CASE("Gridlines are as strong as the axis in high contrast",
+          "[ui][tokens]") {
+  Tokens tokens;
+  CHECK(tokens.color("gridLine") != tokens.color("axisLine"));
+  tokens.set("highContrast", true);
+  CHECK(tokens.color("gridLine") == tokens.color("axisLine"));
+}
+
+TEST_CASE("Pensacola's plots have three value labels or more", "[ui][tokens]") {
+  // Its water level and residual over three days, at the drawings' spacing.
+  const Tokens tokens;
+  CHECK(tokens.value("chartValueSpacing").toDouble() == 24.0);
+  const std::array panes{
+      std::pair{"chartHeight",
+                mov::core::ValueRange{.min = -0.25, .max = 0.78}},
+      std::pair{"chartPaneHeight",
+                mov::core::ValueRange{.min = -0.12, .max = 0.17}}};
+  for (const auto& [height, values] : panes) {
+    INFO(height);
+    const auto range = mov::test::must(mov::view::autoscale(values));
+    const auto ticks = mov::view::value_ticks(
+        range,
+        {.extent_px = tokens.value(height).toDouble(),
+         .min_spacing_px = tokens.value("chartValueSpacing").toDouble()});
+    CHECK(ticks.count() >= 3);
+  }
+}
+
+// WCAG 2.2 SC 1.4.11: a line has to be seen against the card.
+TEST_CASE("Every line color stands out from the card",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    for (const bool high_contrast : {false, true}) {
+      INFO("theme " << theme.name << ", high contrast " << high_contrast);
+      tokens.set("dark", theme.dark);
+      tokens.set("highContrast", high_contrast);
+      for (const char* const list : {"seriesColors", "compareSlots"}) {
+        const QList<QColor> colors = tokens.colors(list);
+        for (qsizetype i = 0; i < colors.size(); ++i) {
+          check_at_least(colors[i], std::string{list} + std::to_string(i),
+                         tokens.color("surfaceSolid"), "surfaceSolid", 3.0);
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("A station's letter can be read on its slot's color",
+          "[ui][tokens][contrast]") {
+  Tokens tokens;
+  for (const Theme& theme : themes) {
+    INFO("theme " << theme.name);
+    tokens.set("dark", theme.dark);
+    const QList<QColor> slots = tokens.colors("compareSlots");
+    for (qsizetype i = 0; i < slots.size(); ++i) {
+      check_at_least(tokens.color("compareSlotText"), "compareSlotText",
+                     slots[i], "slot " + std::to_string(i), 4.5);
+    }
+  }
+}
+
+TEST_CASE("Tokens.palette has a theme's chart colors, whichever is shown",
+          "[ui][tokens]") {
+  QuickHarness harness;
+  static_cast<void>(mov::test::require_loaded(harness.load_source(R"(
+import QtQuick
+import MetOceanViewer.Design
+Item {
+    readonly property QtObject light: Tokens.palette(false, false)
+    readonly property QtObject dark: Tokens.palette(true, false)
+    readonly property QtObject lightContrast: Tokens.palette(false, true)
+    readonly property QtObject darkContrast: Tokens.palette(true, true)
+}
+)")));
+  const QObject& probe = harness.root();
+  QObject& tokens = mov::test::design_tokens(harness);
+  const auto palette = [&probe](const char* name) {
+    auto* const found = probe.property(name).value<QObject*>();
+    REQUIRE(found != nullptr);
+    return found;
+  };
+  struct Look {
+    const char* name;
+    bool dark;
+    bool high_contrast;
+  };
+  constexpr std::array looks{
+      Look{.name = "light", .dark = false, .high_contrast = false},
+      Look{.name = "dark", .dark = true, .high_contrast = false},
+      Look{.name = "lightContrast", .dark = false, .high_contrast = true},
+      Look{.name = "darkContrast", .dark = true, .high_contrast = true}};
+  const auto colors_of = [](const QObject& source) {
+    QList<QColor> out;
+    for (const char* const color :
+         {"textPrimary", "textSecondary", "textTertiary", "gridLine",
+          "axisLine", "observed", "predicted", "residual", "compareSlotText"}) {
+      INFO(color);
+      REQUIRE(source.property(color).isValid());
+      out << source.property(color).value<QColor>();
+    }
+    for (const char* const list : {"seriesColors", "compareSlots"}) {
+      INFO(list);
+      REQUIRE(source.property(list).isValid());
+      out << source.property(list).value<QList<QColor>>();
+    }
+    return out;
+  };
+
+  // Each is the look that was asked for, and stays it under any theme.
+  std::vector<QList<QColor>> at_first;
+  for (const Look& look : looks) {
+    INFO(look.name);
+    const QObject& its = *palette(look.name);
+    CHECK(its.property("dark").toBool() == look.dark);
+    CHECK(its.property("highContrast").toBool() == look.high_contrast);
+    at_first.push_back(colors_of(its));
+  }
+  for (std::size_t i = 0; i < looks.size(); ++i) {
+    INFO("shown: " << looks[i].name);
+    REQUIRE(tokens.setProperty("dark", looks[i].dark));
+    REQUIRE(tokens.setProperty("highContrast", looks[i].high_contrast));
+    CHECK(colors_of(tokens) == at_first[i]);
+    CHECK(tokens.property("surfaceSolid") ==
+          palette(looks[i].name)->property("surface"));
+    for (std::size_t other = 0; other < looks.size(); ++other) {
+      INFO("palette: " << looks[other].name);
+      CHECK(colors_of(*palette(looks[other].name)) == at_first[other]);
+    }
+  }
+}
+
+TEST_CASE("A series' swatch is a series color, or its station's slot's",
+          "[ui][tokens]") {
+  QuickHarness harness;
+  static_cast<void>(mov::test::require_loaded(harness.load_source(R"(
+import QtQuick
+import MetOceanViewer.Design
+Item {
+    readonly property color alone: Tokens.seriesColor(1, "")
+    readonly property color slotB: Tokens.seriesColor(1, "B")
+    readonly property color beyond: Tokens.seriesColor(99, "")
+}
+)")));
+  const QObject& probe = harness.root();
+  const QObject& tokens = mov::test::design_tokens(harness);
+  const auto color = [&probe](const char* name) {
+    return probe.property(name).value<QColor>();
+  };
+  CHECK(color("alone") == tokens.property("predicted").value<QColor>());
+  CHECK(color("slotB") ==
+        tokens.property("compareSlots").value<QList<QColor>>().at(1));
+  CHECK(color("beyond") == tokens.property("observed").value<QColor>());
 }
 
 TEST_CASE("The series colors: one for each view::SeriesColor", "[ui][tokens]") {

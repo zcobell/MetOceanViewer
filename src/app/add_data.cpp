@@ -33,6 +33,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/list_row.hpp"
 #include "mov/app/message.hpp"
 #include "mov/app/netcdf_queue.hpp"
 #include "mov/app/notification_list_model.hpp"
@@ -211,8 +212,7 @@ int AddFileListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant AddFileListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const AddFile& file = files_[static_cast<std::size_t>(index.row())];
