@@ -294,6 +294,27 @@ the first bench and 2.8 ms median in the A/B, above K3's 2 ms for the kernel alo
 still take 3.3 ms here. That is over 2 ms before any drawing, so C15 must report cold frames on
 their own. This host is not the judged hardware (Q27); K3's threshold and C-P are unchanged.
 
+C5's `decimate`, which adds the polylines and writes the points, over 6 series of a year of
+minutes and 2,560 columns (`mov_view_tests "[decimate][benchmark]"`, Release, GCC 14, the same
+host at a load of about 11 on 20 CPUs; median / p95 of 505 frames, every scenario once a round
+in shuffled order):
+
+| 6 series | No gaps | Every second sample Missing | Outages of 1 to 600 minutes |
+|---|---|---|---|
+| Zoomed out: edges and queries alone | 1.96 / 2.30 ms | 1.50 / 1.80 ms | 2.31 / 2.76 ms |
+| Zoomed out: `decimate` | 2.27 / 2.67 ms | 1.86 / 2.18 ms | 2.58 / 2.96 ms |
+| Zoomed out, cold cache: `decimate` | 5.08 / 5.35 ms | 4.25 / 4.48 ms | 4.70 / 4.98 ms |
+| Zoomed out, pan sweep: `decimate` | 2.18 / 3.15 ms | 1.80 / 2.34 ms | 2.47 / 3.01 ms |
+| 32 samples a column: `decimate` | 0.46 / 0.52 ms | 0.73 / 0.80 ms | 0.67 / 0.74 ms |
+| 32 samples a column, cold cache: `decimate` | 1.30 / 1.41 ms | 1.05 / 1.14 ms | 1.05 / 1.16 ms |
+| 1 sample a column: `decimate` | 0.20 / 0.23 ms | 0.22 / 0.25 ms (capped) | 0.16 / 0.19 ms |
+
+So on this host 6 series zoomed out take more than K3's 2 ms in decimation alone, warm as well as
+cold; at 32 samples a column they take less. Most of that is C3's part, the edges and the queries:
+`decimate` adds about 0.3 ms, cap and all. The zoomed-out numbers move with what the other jobs
+leave of the shared cache: an earlier run of the same code gave a median of 4.5 ms without gaps.
+Outages make the edge searches slower (0.9 ms against 0.2).
+
 ### 2.4 C1's answers
 
 C1 probed Qt Graphs 6.11.3 before any chart code was written (§9). The design follows these
