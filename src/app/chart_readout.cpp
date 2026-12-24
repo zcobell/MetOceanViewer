@@ -167,27 +167,38 @@ struct Found {
   return QStringLiteral("%1 no value").arg(row.label);
 }
 
+/// What every series is read from.
+struct Reading {
+  const ChartContent& content;
+  const Drawing& drawing;
+  Crosshair crosshair;
+  Time now;
+  const QLocale& locale;
+};
+
 /// Fills in what series `index`, drawn in pane `row`, has under the
 /// crosshair.
-void read(ReadoutRow& out, const ChartContent& content, const Drawing& drawing,
-          std::size_t index, std::size_t row, const Crosshair& crosshair,
-          Time now, const QLocale& locale) {
-  const view::ShownSeries& series = *content.series()[index].series;
-  const auto found = found_at(series, crosshair.at, drawing.half_column);
-  out.state = state_of(found, series.role(), now);
+void read(ReadoutRow& out, const Reading& from, std::size_t index,
+          std::size_t row) {
+  const view::ShownSeries& series = *from.content.series()[index].series;
+  const view::Viewport& viewport = from.drawing.viewport;
+  const auto found =
+      found_at(series, from.crosshair.at, from.drawing.half_column);
+  out.state = state_of(found, series.role(), from.now);
   const std::optional<double> value =
       found ? found->sample.value() : std::nullopt;
   out.text = text_of(
       out.state, value ? chart_words::quantity(
-                             locale, *value, notation_of(content, drawing, row),
-                             unit_of(content, index))
+                             from.locale, *value,
+                             notation_of(from.content, from.drawing, row),
+                             unit_of(from.content, index))
                        : QString{});
-  const PaneDrawing& pane = drawing.panes[row];
+  const PaneDrawing& pane = from.drawing.panes[row];
   if (value and pane.height_px > 0.0 and
-      drawing.viewport.window().contains(found->at)) {
+      viewport.window().contains(found->at)) {
     out.dot = ReadoutDot{
         .pane = row,
-        .x = drawing.viewport.fraction_of(found->at) * drawing.width_px,
+        .x = viewport.fraction_of(found->at) * from.drawing.width_px,
         .y = (1.0 - pane.range.fraction_of(*value)) * pane.height_px};
   }
 }
@@ -252,8 +263,13 @@ Readout make_readout(const ChartContent& content,
     for (const std::size_t index : drawing->panes[row].series) {
       out.rows[index].drawn = true;
       if (crosshair) {
-        read(out.rows[index], content, *drawing, index, row, *crosshair, now,
-             locale);
+        read(out.rows[index],
+             {.content = content,
+              .drawing = *drawing,
+              .crosshair = *crosshair,
+              .now = now,
+              .locale = locale},
+             index, row);
       }
     }
   }
