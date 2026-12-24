@@ -37,6 +37,7 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRectF>
 #include <QString>
 #include <QStringList>
 #include <QThreadPool>
@@ -65,6 +66,7 @@
 #include <vector>
 
 #include "../providers/local_http_server.hpp"
+#include "map_beside_details.hpp"
 #include "maplibre_provider.hpp"
 #include "mov/app/add_data.hpp"
 #include "mov/app/app_services.hpp"
@@ -83,6 +85,7 @@
 #include "mov/app/selection.hpp"
 #include "mov/app/station_layers.hpp"
 #include "mov/app/station_search.hpp"
+#include "mov/app/toast.hpp"
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/policy.hpp"
@@ -390,6 +393,16 @@ class MapRig {
                         Qt::LeftButton, buttons, Qt::NoModifier);
       QCoreApplication::sendEvent(window_, &event);
     }
+  }
+
+  // The part of the map the shell's cards leave free (MapLayout).
+  [[nodiscard]] QRectF free_map() const {
+    const auto* const shell =
+        window_->findChild<QObject*>(QStringLiteral("shell"));
+    REQUIRE(shell != nullptr);
+    const auto* const layout = shell->property("mapLayout").value<QObject*>();
+    REQUIRE(layout != nullptr);
+    return layout->property("freeMap").toRectF();
   }
 
   [[nodiscard]] QQuickItem& map() { return *map_; }
@@ -1358,14 +1371,185 @@ TEST_CASE("A click on a marker selects its station and rings it",
               dot_zoom);
   selection.select(mov::view::StationRef{*selected},
                    mov::app::Selection::Reveal::fly_to);
+  // It lands in the middle of the map Details leaves free.
+  const QPointF middle = rig.free_map().center();
+  CHECK(middle.x() < details->x() / 2 + 40);
   CHECK(mov::test::drive_until(
       [&] {
-        const auto centre =
-            rig.map().property("center").value<QGeoCoordinate>();
-        return centre.distanceTo(buoy) < 10.0 and
+        const QPointF off = rig.scene_of(buoy) - middle;
+        return std::hypot(off.x(), off.y()) < 0.5 and
                rig.map().property("zoomLevel").toDouble() >= 10.0;
       },
       5s));
+}
+
+namespace {
+
+// A gauge alone on the map, clicked at a place of the window
+// (docs/chart-design.md §7.1, N6).
+class ClickRig {
+ public:
+  explicit ClickRig(MapRig& rig) : rig_{rig} {
+    rig.layers().set_shown(every_type);
+    const std::vector<Feature> coops = features_of(
+        rig.layers().source<mov::core::provider::Coops>().geoJson());
+    std::vector<Feature> everyone = coops;
+    for (const QString& other :
+         {rig.layers().source<mov::core::provider::Usgs>().geoJson(),
+          rig.layers().source<mov::core::provider::Ndbc>().geoJson()}) {
+      const std::vector<Feature> features = features_of(other);
+      everyone.insert(everyone.end(), features.begin(), features.end());
+    }
+    const std::optional<QGeoCoordinate> found =
+        isolated(coops, has("noaa_coops.water_level"), everyone, clearance_m);
+    REQUIRE(found.has_value());
+    gauge_ = found.value_or(QGeoCoordinate{});
+    card_ = rig.window().findChild<QQuickItem*>(QStringLiteral("detailsFrame"));
+    REQUIRE(card_ != nullptr);
+  }
+
+  // With Details closed, brings the gauge to `at` and clicks it there.
+  void click_gauge_at(QPointF at) {
+    rig_.state().selection()->clear();
+    rig_.look_at(gauge_, dot_zoom);
+    const QPointF middle{rig_.map().width() / 2, rig_.map().height() / 2};
+    QGeoCoordinate centre;
+    REQUIRE(QMetaObject::invokeMethod(
+        &rig_.map(), "toCoordinate", Q_RETURN_ARG(QGeoCoordinate, centre),
+        Q_ARG(QPointF, middle * 2 - at), Q_ARG(bool, false)));
+    rig_.look_at(centre, dot_zoom);
+    REQUIRE(shows_at(at));
+    rig_.click_at(at);
+    REQUIRE(rig_.state().selection()->active());
+  }
+
+  // Gives the card `height`, in place of what its content asks for.
+  void set_card_height(double height) {
+    REQUIRE(card_->setProperty("implicitHeight", height));
+  }
+
+  [[nodiscard]] QPointF gauge_place() { return rig_.scene_of(gauge_); }
+  [[nodiscard]] bool shows_at(QPointF at) {
+    const QPointF off = gauge_place() - at;
+    return std::hypot(off.x(), off.y()) < 0.5;
+  }
+
+  void check_comes_to(QPointF at) {
+    const bool came = mov::test::drive_until([&] { return shows_at(at); }, 10s);
+    INFO("at " << gauge_place().x() << ", " << gauge_place().y());
+    CHECK(came);
+  }
+
+  // Several frames, in each of which a pan could have begun, and longer
+  // than one takes (Tokens.durationLong).
+  void check_stays_at(QPointF at) {
+    rig_.draw_window(3);
+    static_cast<void>(mov::test::drive_until([] { return false; }, 700ms));
+    INFO("at " << gauge_place().x() << ", " << gauge_place().y());
+    CHECK(shows_at(at));
+  }
+
+  [[nodiscard]] const QQuickItem& card() const { return *card_; }
+
+ private:
+  MapRig& rig_;
+  QGeoCoordinate gauge_;
+  QQuickItem* card_ = nullptr;
+};
+
+// In the usual window the controls' place aside is at x 690, and a mark is
+// 16 px round.
+constexpr double free_map_edge = 690 - 16;
+
+}  // namespace
+
+// docs/chart-design.md §7.1, N6: a station picked on the map stays where
+// it is, unless the card or the controls' place beside it cover it; then
+// the map pans by the least that shows it whole.
+TEST_CASE("A click moves the map only from under the card",
+          "[map-layers][aside]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.answer = mov::test::providers::answer}};
+  ClickRig click{rig};
+  REQUIRE(click.card().x() == 744);
+  const auto click_and_wait_for_data = [&](QPointF at) {
+    click.click_gauge_at(at);
+    REQUIRE(mov::test::drive_until(
+        [&] {
+          return rig.state().details()->kind() ==
+                 mov::app::Details::Kind::Ready;
+        },
+        30s));
+  };
+
+  // Clear of the card.
+  click_and_wait_for_data({400, 300});
+  click.check_stays_at({400, 300});
+  // Under the card as it opens, and under it once its data are in: the same
+  // place, straight west.
+  click_and_wait_for_data({1000, 200});
+  click.check_comes_to({free_map_edge, 200});
+  click_and_wait_for_data({1000, 500});
+  click.check_comes_to({free_map_edge, 500});
+  // Under the controls' place.
+  click_and_wait_for_data({710, 700});
+  click.check_comes_to({free_map_edge, 700});
+
+  // A window so tall that the card ends far above the station.
+  rig.window().resize(1280, 1300);
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.map().height() == 1300; }, 5s));
+  click_and_wait_for_data({1000, 1000});
+  click.check_stays_at({1000, 1000});
+}
+
+TEST_CASE("The card uncovers a clicked station when it grows over it",
+          "[map-layers][aside]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  ClickRig click{rig};
+  const QPointF below_the_short_card{1000, 600};
+  click.set_card_height(mov::test::short_card);
+
+  SECTION("not before, and then once") {
+    click.click_gauge_at(below_the_short_card);
+    click.check_stays_at(below_the_short_card);
+    click.set_card_height(mov::test::two_pane_card);
+    click.check_comes_to({free_map_edge, 600});
+  }
+  SECTION("not for the height of the station before") {
+    // What a Layout does: its height follows its content a frame later.
+    click.set_card_height(mov::test::two_pane_card);
+    click.click_gauge_at(below_the_short_card);
+    click.set_card_height(mov::test::short_card);
+    click.check_stays_at(below_the_short_card);
+  }
+  SECTION("not once the user has moved the map") {
+    click.click_gauge_at({600, 700});
+    REQUIRE(QMetaObject::invokeMethod(&rig.map_view(), "panBy",
+                                      Q_ARG(int, -400), Q_ARG(int, 100)));
+    REQUIRE(click.shows_at({1000, 600}));
+    click.set_card_height(mov::test::two_pane_card);
+    click.check_stays_at({1000, 600});
+  }
+}
+
+// The user has the map: a click stops a flight, so the station clicked
+// stays under the pointer.
+TEST_CASE("A click on a station stops a flight", "[map-layers][aside]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig;
+  ClickRig click{rig};
+  click.click_gauge_at({500, 400});
+  rig.state().selection()->clear();
+  const QVariant before = rig.map().property("center");
+  REQUIRE(QMetaObject::invokeMethod(&rig.map_view(), "resetView"));
+  REQUIRE(mov::test::drive_until(
+      [&] { return rig.map().property("center") != before; }, 5s));
+  const QPointF at = click.gauge_place();
+  rig.click_at(at);
+  REQUIRE(rig.state().selection()->active());
+  click.check_stays_at(at);
 }
 
 // A click on a CO-OPS gauge, with the data providers answered by a
@@ -1612,6 +1796,84 @@ TEST_CASE("Screenshots of the main window with markers",
   WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
                                       "main-window-dark.png")
                              .toStdString());
+}
+
+// Saves, for review, the whole window with Pensacola's Details closed and
+// open (docs/chart-design.md §7.1), as aside-<size>-<closed|open>-<light|
+// dark>.png: at 1280 x 800, 960 x 600 and 960 x 1400; and in the least
+// window, with a toast beside the open card, and with the side panel open
+// too (the controls hidden). On OpenFreeMap's basemaps (network), so
+// hidden. The card's height is the two-pane chart's where its content has
+// no chart yet.
+TEST_CASE("Screenshots of the map beside Details",
+          "[.][screenshot][aside-screenshot]") {
+  mov::test::require_maplibre_provider();
+  MapRig rig{{.real_basemaps = true, .answer = mov::test::providers::answer}};
+  const auto pensacola =
+      mov::core::StationId<mov::core::provider::Coops>::make("8729840");
+  REQUIRE(pensacola.has_value());
+  mov::app::Selection& selection = *rig.state().selection();
+  const auto shoot = [&rig](const std::string& name) {
+    if (not rig.wait_for_settled_frames(15s)) {
+      WARN("The map was still changing after 15 s");
+    }
+    WARN("Screenshot: " << MapRig::save(rig.window().grabWindow(),
+                                        (name + ".png").c_str())
+                               .toStdString());
+  };
+  const auto open = [&] {
+    selection.select(
+        mov::view::CatalogRef<mov::core::provider::Coops>{.id = *pensacola},
+        mov::app::Selection::Reveal::fly_to);
+    CHECK(mov::test::drive_until(
+        [&] {
+          return rig.state().details()->kind() ==
+                 mov::app::Details::Kind::Ready;
+        },
+        30s));
+  };
+  struct Size {
+    int width;
+    int height;
+  };
+  for (const Size size :
+       {Size{.width = 1280, .height = 800}, Size{.width = 960, .height = 600},
+        Size{.width = 960, .height = 1400}}) {
+    rig.window().resize(size.width, size.height);
+    REQUIRE(mov::test::drive_until(
+        [&] { return rig.map().height() == size.height; }, 5s));
+    const std::string name =
+        std::format("aside-{}x{}", size.width, size.height);
+    for (const bool dark : {false, true}) {
+      rig.state().appearance()->setTheme(
+          dark ? mov::app::Appearance::Theme::Dark
+               : mov::app::Appearance::Theme::Light);
+      const char* const theme = dark ? "dark" : "light";
+      selection.clear();
+      rig.look_at(QGeoCoordinate{32.0, -86.0}, 6);
+      shoot(std::format("{}-closed-{}", name, theme));
+      open();
+      shoot(std::format("{}-open-{}", name, theme));
+    }
+  }
+  rig.state().appearance()->setTheme(mov::app::Appearance::Theme::Light);
+  rig.window().resize(960, 600);
+  REQUIRE(
+      mov::test::drive_until([&] { return rig.map().height() == 600; }, 5s));
+  rig.state().sidePanel()->setOpen(true);
+  shoot("aside-960x600-panel");
+  rig.state().sidePanel()->setOpen(false);
+  // With no actions, and with the four buttons a toast may have.
+  rig.state().notifications()->post(mov::app::Toast{
+      .kind = mov::app::Toast::Kind::info,
+      .message = {.title = QStringLiteral("USGS stations updated"),
+                  .body =
+                      QStringLiteral("17,204 stations, 6 more than before."),
+                  .details = {}},
+      .origin = std::nullopt});
+  mov::test::IdleToasts source;
+  rig.state().notifications()->post(mov::test::toast_with_two_actions(source));
+  shoot("aside-960x600-toast");
 }
 
 // Saves map-mapbox-light.png beside main-window-light.png: the same view on

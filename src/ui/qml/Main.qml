@@ -149,6 +149,7 @@ Basic.ApplicationWindow {
         StationMap {
             appState: window.appState
             scaleBar: scaleBar
+            mapLayout: shell.mapLayout
             openingCenter: mapLoader.openingCenter
             openingZoom: mapLoader.openingZoom
 
@@ -197,6 +198,7 @@ Basic.ApplicationWindow {
         StationMap {
             appState: window.appState
             scaleBar: scaleBar
+            mapLayout: shell.mapLayout
             openingCenter: mapLoader.openingCenter
             openingZoom: mapLoader.openingZoom
 
@@ -267,16 +269,18 @@ Basic.ApplicationWindow {
         }
     }
 
-    // The map's controls and scale bar at the bottom right (§5.6), over the
-    // shell, above the attribution.
+    // The map's controls and scale bar (§5.6), over the shell, above the
+    // attribution: at the bottom right, or beside Details (MapLayout). They
+    // jump there, with no motion: the way leads through the card.
     MapControls {
         id: mapControls
 
         objectName: "mapControls"
-        anchors.right: parent.right
-        anchors.rightMargin: Tokens.space4
+        x: shell.mapLayout.controlsLeft
         anchors.bottom: attribution.top
         anchors.bottomMargin: Tokens.space2
+        visible: shell.mapLayout.controlsFit
+        focusFallback: window.mapView
         mapSettings: window.appState.mapSettings
         canZoomIn: window.mapView ? window.mapView.map.zoomLevel < window.mapView.map.maximumZoomLevel : false
         canZoomOut: window.mapView ? window.mapView.map.zoomLevel > window.mapView.map.minimumZoomLevel : false
@@ -293,7 +297,8 @@ Basic.ApplicationWindow {
         anchors.rightMargin: Tokens.space3
         anchors.bottom: mapControls.bottom
         mapScale: window.appState.mapScale
-        // Measured again when the bar moves (a resized window).
+        hasPlace: shell.mapLayout.scaleBarHasPlace
+        // Measured again when the bar moves (a resized window, Details).
         onXChanged: window.mapView?.measureScale()
         onYChanged: window.mapView?.measureScale()
     }

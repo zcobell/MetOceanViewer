@@ -4,12 +4,14 @@
 #include "mov/app/map_camera.hpp"
 
 #include <QObject>
+#include <QRectF>
 #include <optional>
 
 #include "mov/app/geo_point.hpp"
 #include "mov/app/settings_store.hpp"
 #include "mov/app/timer.hpp"
 #include "mov/app/view_box.hpp"
+#include "mov/core/geo.hpp"
 #include "mov/view/camera_position.hpp"
 #include "mov/view/camera_view.hpp"
 #include "mov/view/settings.hpp"
@@ -18,9 +20,29 @@ namespace mov::app {
 
 namespace {
 
+[[nodiscard]] GeoPoint point_of(core::Location location) noexcept {
+  return GeoPoint{.lat = location.lat(), .lon = location.lon()};
+}
+
 [[nodiscard]] GeoPoint point_of(const view::CameraPosition& position) noexcept {
-  return GeoPoint{.lat = position.center().lat(),
-                  .lon = position.center().lon()};
+  return point_of(position.center());
+}
+
+[[nodiscard]] std::optional<core::Location> location_of(
+    const GeoPoint& point) noexcept {
+  const auto location =
+      core::Location::make({.lat = point.lat, .lon = point.lon});
+  return location ? std::optional{*location} : std::nullopt;
+}
+
+/// nullopt when `rect` has no inside: nothing of the map is free.
+[[nodiscard]] std::optional<view::ScreenRect> screen_rect_of(
+    const QRectF& rect) noexcept {
+  const auto made = view::ScreenRect::make({.left = rect.left(),
+                                            .top = rect.top(),
+                                            .right = rect.right(),
+                                            .bottom = rect.bottom()});
+  return made ? std::optional{*made} : std::nullopt;
 }
 
 }  // namespace
@@ -58,6 +80,30 @@ void MapCamera::setPosition(const GeoPoint& center, double zoomLevel) {
     position_ = *position;
     settle_timer_->start(settle_delay);
   }
+}
+
+GeoPoint MapCamera::centerFor(const GeoPoint& station, const QRectF& freeMap,
+                              double levelsIn) const {
+  const auto at = location_of(station);
+  if (not at or not current_) {
+    return station;
+  }
+  const auto scale = current_->scale.zoomed_in(levelsIn);
+  if (not scale) {
+    return station;
+  }
+  return point_of(
+      view::center_for(*at, screen_rect_of(freeMap), *current_, *scale));
+}
+
+GeoPoint MapCamera::nearestCenterFor(const GeoPoint& station,
+                                     const QRectF& freeMap) const {
+  const auto at = location_of(station);
+  if (not at or not current_) {
+    return openingCenter();
+  }
+  return point_of(
+      view::nearest_center_for(*at, screen_rect_of(freeMap), *current_));
 }
 
 GeoPoint MapCamera::startCenter() const noexcept { return point_of(start_); }

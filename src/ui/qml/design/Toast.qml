@@ -22,8 +22,10 @@ import QtQuick.Templates as T
 //
 // Its owner may cap its width (`maximumWidth`; the toast area caps it at
 // the window's width less the margins, decision 100): the body gives up
-// width first and wraps, down to Tokens.toastBodyMinWidth, then the title
-// elides; the buttons always show.
+// width first and wraps, down to Tokens.toastBodyMinWidth. Then the toast is
+// stacked: the body goes under the title, and the buttons of a toast with
+// actions under both. The title elides only past that; the buttons always
+// show.
 //
 // It never removes itself: its owner (the toast area, over
 // NotificationListModel) does, on dismissRequested and actionRequested.
@@ -97,9 +99,18 @@ T.Control {
                 };
             }
         }
-        // The room the title and the body share: the cap less the padding,
-        // the icon, the buttons and the gaps between the line's items.
-        readonly property real textRoom: control.maximumWidth - control.leftPadding - control.rightPadding - kindIcon.width - buttons.width - line.spacing * (bodyText.visible ? 3 : 2)
+        // The room beside the icon, under the cap.
+        readonly property real lineRoom: control.maximumWidth - control.leftPadding - control.rightPadding - kindIcon.width - head.gap
+        // The room the title and the body share on one line with the
+        // buttons, and the least they take whole.
+        readonly property real inlineRoom: look.lineRoom - buttons.width - head.gap * (bodyText.visible ? 2 : 1)
+        readonly property real titleNeed: Math.min(titleText.implicitWidth, Tokens.toastTextMaxWidth)
+        readonly property real bodyNeed: bodyText.visible ? Math.min(bodyText.implicitWidth, Tokens.toastBodyMinWidth) : 0
+        readonly property bool stacked: look.inlineRoom < look.titleNeed + look.bodyNeed
+        // Details and Close alone stay beside the stacked text.
+        readonly property bool buttonsUnder: look.stacked && control.actions.length > 0
+        // The room of each line of the stacked text.
+        readonly property real stackedRoom: look.lineRoom - (look.buttonsUnder ? 0 : buttons.width + head.gap)
         // What a screen reader says when the toast appears.
         readonly property string announcement: control.body === "" ? control.title : qsTr("%1. %2").arg(control.title).arg(control.body)
     }
@@ -121,16 +132,46 @@ T.Control {
     contentItem: Column {
         spacing: 0
 
-        Row {
-            id: line
+        // Placed by their own sizes, not by positioners, whose size comes
+        // a frame later: the toast is right from its first frame.
+        Item {
+            id: head
 
-            spacing: Tokens.space2
+            readonly property real gap: Tokens.space2
+            readonly property real textX: kindIcon.width + head.gap
+            readonly property real bodyWidth: bodyText.visible ? bodyText.width : 0
+            readonly property real bodyHeight: bodyText.visible ? bodyText.height : 0
+            // While stacked: the text's right and bottom.
+            readonly property real stackedRight: head.textX + Math.max(titleText.width, head.bodyWidth)
+            readonly property real stackedBottom: head.gap + titleText.height + head.bodyHeight
+
+            implicitWidth: {
+                if (look.buttonsUnder)
+                    return Math.max(head.stackedRight, buttons.width);
+                if (look.stacked)
+                    return head.stackedRight + head.gap + buttons.width;
+                const inlineRight = head.textX + titleText.width + (bodyText.visible ? head.gap + bodyText.width : 0);
+                return inlineRight + head.gap + buttons.width;
+            }
+            implicitHeight: {
+                if (look.buttonsUnder)
+                    return head.stackedBottom + head.gap + buttons.height;
+                if (look.stacked)
+                    return Math.max(head.stackedBottom + head.gap, buttons.height);
+                return Math.max(kindIcon.height, titleText.height, head.bodyHeight, buttons.height);
+            }
+
+            // Where an inline item `itemHeight` high stands.
+            function centered(itemHeight: real): real {
+                return (head.implicitHeight - itemHeight) / 2;
+            }
 
             Icon {
                 id: kindIcon
 
                 objectName: "kindIcon"
-                anchors.verticalCenter: parent.verticalCenter
+                // Beside the title when that has its own line.
+                y: look.stacked ? titleText.y + (titleText.height - kindIcon.height) / 2 : head.centered(kindIcon.height)
                 glyph: look.icon.glyph
                 color: look.icon.color
                 filled: true
@@ -139,9 +180,9 @@ T.Control {
             TextLabel {
                 id: titleText
 
-                anchors.verticalCenter: parent.verticalCenter
-                // The body keeps its narrowest width before the title elides.
-                width: Math.max(0, Math.min(titleText.implicitWidth, Tokens.toastTextMaxWidth, look.textRoom - (bodyText.visible ? Math.min(bodyText.implicitWidth, Tokens.toastBodyMinWidth) : 0)))
+                x: head.textX
+                y: look.stacked ? head.gap : head.centered(titleText.height)
+                width: Math.max(0, Math.min(look.titleNeed, look.stacked ? look.stackedRoom : look.inlineRoom - look.bodyNeed))
                 text: control.title
                 font.weight: Tokens.weightSemiBold
                 // The toast carries the title as its name.
@@ -151,8 +192,9 @@ T.Control {
             TextLabel {
                 id: bodyText
 
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.max(0, Math.min(bodyText.implicitWidth, Tokens.toastTextMaxWidth, look.textRoom - titleText.width))
+                x: look.stacked ? head.textX : titleText.x + titleText.width + head.gap
+                y: look.stacked ? titleText.y + titleText.height : head.centered(bodyText.height)
+                width: Math.max(0, Math.min(bodyText.implicitWidth, Tokens.toastTextMaxWidth, look.stacked ? look.stackedRoom : look.inlineRoom - titleText.width))
                 visible: control.body !== ""
                 text: control.body
                 color: Tokens.textSecondary
@@ -166,8 +208,9 @@ T.Control {
             Row {
                 id: buttons
 
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: line.spacing
+                x: head.implicitWidth - buttons.width
+                y: look.buttonsUnder ? head.stackedBottom + head.gap : head.centered(buttons.height)
+                spacing: head.gap
 
                 Repeater {
                     model: control.actions
@@ -221,7 +264,7 @@ T.Control {
         Item {
             objectName: "progressRow"
             visible: typeof control.progress === "number"
-            width: line.width
+            width: head.width
             implicitHeight: progressBar.implicitHeight + Tokens.space2
 
             ProgressBar {
@@ -229,7 +272,7 @@ T.Control {
 
                 objectName: "toastProgress"
                 // Under the title, past the icon.
-                x: kindIcon.width + line.spacing
+                x: head.textX
                 width: parent.width - x - Tokens.space2
                 value: typeof control.progress === "number" ? control.progress : 0
                 label: control.title
@@ -241,9 +284,9 @@ T.Control {
 
             objectName: "detailsText"
             // Under the title, past the icon.
-            leftPadding: kindIcon.width + line.spacing
+            leftPadding: head.textX
             bottomPadding: Tokens.space3
-            width: line.width
+            width: head.width
             visible: control.expanded && control.details !== ""
             text: control.details
             color: Tokens.textSecondary
