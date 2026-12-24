@@ -32,7 +32,10 @@ mov_add_module(
         chart.cpp
         chart_content.cpp
         chart_drawing.cpp
+        chart_frame_models.cpp
+        chart_keys.cpp
         chart_models.cpp
+        chart_panes.cpp
         chart_picture.cpp
         chart_readout.cpp
         chart_surface.cpp

@@ -20,7 +20,7 @@ mov_add_test(
         test_chart_span.cpp
         test_column_grid.cpp
         test_coops_choice.cpp
-        test_cursor_steps.cpp
+        test_cursor_path.cpp
         test_decimate.cpp
         test_display.cpp
         test_frosting.cpp

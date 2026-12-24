@@ -57,8 +57,10 @@ struct Rig {
   }
 
   [[nodiscard]] app::ChartSurface& panel() { return *chart.panel(); }
-  /// The next turn of the event loop.
+  /// Turns of the event loop until nothing is due: two when a slot on the
+  /// first one's frame gives an input.
   void turn() { time.advance(0ms); }
+  /// Sets the content, shows it, and forgets what that cost the panel.
   void show(app::ChartContent content,
             const app::ContentPolicy& policy = app::Reset{}) {
     chart.set_content(std::move(content), policy);
@@ -98,14 +100,6 @@ struct Rig {
   return out;
 }
 
-/// The values `v`, a sample each; NaN is Missing.
-[[nodiscard]] SampleAt values(std::vector<double> v) {
-  return [v = std::move(v)](std::size_t i) {
-    return core::finite_or_missing(v.at(i));
-  };
-}
-constexpr double missing = std::numeric_limits<double>::quiet_NaN();
-
 }  // namespace
 
 // ---- Coalescing and levels ----
@@ -119,7 +113,7 @@ TEST_CASE("any number of inputs in one turn gives one frame",
   const SignalCount cursors{rig.panel(), &app::ChartSurface::cursorChanged};
 
   rig.chart.set_content(content_from(gauge_specs()), app::Reset{});
-  rig.chart.setVisible(2, true);
+  rig.chart.setVisible(gauge::residual, true);
   for (int i = 0; i < 20; ++i) {
     rig.chart.zoomAt(0.5, 0.95);
     rig.panel().setHover(0.01 * i);
@@ -157,6 +151,13 @@ TEST_CASE("the application's timers compute one frame a turn too",
   }
   CHECK(frames.count == 0);
   REQUIRE(mov::test::drive_until([&] { return frames.count > 0; }, 5s));
+  // And none on the turns after: a zero timer of our own fires twice.
+  int turns = 0;
+  const auto own = timers.make_timer([&turns] { ++turns; });
+  for (int turn = 1; turn <= 2; ++turn) {
+    own->start(0ms);
+    REQUIRE(mov::test::drive_until([&] { return turns == turn; }, 5s));
+  }
   CHECK(frames.count == 1);
   CHECK(chart.panel()->take_costs().drawings == 1);
 }
@@ -233,16 +234,24 @@ TEST_CASE("an inactive surface computes nothing and catches up when shown",
 // ---- One frame, one window ----
 
 TEST_CASE("a slot never sees half a frame", "[app][chart][chart_surface]") {
+  // The expanded chart, which has an overview too.
   Rig rig{t0 + 24h};
+  rig.panel().setActive(false);
+  app::ChartSurface& surface = *rig.chart.expanded();
+  surface.setGeometry(expanded_geometry());
+  surface.setActive(true);
   rig.show(content_from(gauge_specs(), range(t0, t0 + 120h)));
-  rig.panel().setHover(0.4);
-  rig.chart.setVisible(2, true);
+  surface.setHover(0.4);
+  rig.chart.setVisible(gauge::residual, true);
   rig.turn();
+  REQUIRE_FALSE(surface.overview_lines(gauge::observed).isEmpty());
 
-  const auto check_turn = [&rig](auto change) {
-    const FrameWatch watch{rig.panel()};
+  const auto check_turn = [&](auto change) {
+    const FrameWatch watch{surface};
+    const QString before = frame_text(surface);
     change();
     rig.turn();
+    CHECK(frame_text(surface) != before);
     CHECK(watch.looks() > 0);
     CHECK(watch.only_whole_frames());
   };
@@ -250,44 +259,46 @@ TEST_CASE("a slot never sees half a frame", "[app][chart][chart_surface]") {
     check_turn([&] { rig.chart.zoomAt(0.3, 0.2); });
   }
   SECTION("a pane goes") {
-    check_turn([&] { rig.chart.setVisible(2, false); });
+    check_turn([&] { rig.chart.setVisible(gauge::residual, false); });
   }
   SECTION("the first pane goes") {
     check_turn([&] {
-      rig.chart.setVisible(0, false);
-      rig.chart.setVisible(1, false);
+      rig.chart.setVisible(gauge::observed, false);
+      rig.chart.setVisible(gauge::predicted, false);
     });
   }
   SECTION("a pane comes back") {
-    rig.chart.setVisible(2, false);
+    rig.chart.setVisible(gauge::residual, false);
     rig.turn();
-    check_turn([&] { rig.chart.setVisible(2, true); });
+    check_turn([&] { rig.chart.setVisible(gauge::residual, true); });
   }
   SECTION("content with fewer series") {
     check_turn([&] {
-      rig.chart.set_content(content_from({gauge_specs()[1]}), app::Reset{});
+      rig.chart.set_content(content_from({gauge_specs()[gauge::predicted]}),
+                            app::Reset{});
     });
   }
   SECTION("content with more series, narrower") {
-    auto geometry = panel_geometry();
+    auto geometry = expanded_geometry();
     geometry.width_px = 200.0;
+    geometry.overview_width_px = 180.0;
     auto specs = gauge_specs();
     specs.push_back({.role = view::SeriesRole::other,
                      .quantity = core::Quantity::air_temperature,
                      .unit = core::TemperatureUnit::celsius});
     check_turn([&] {
       rig.chart.set_content(content_from(specs), app::Keep{});
-      rig.panel().setGeometry(geometry);
+      surface.setGeometry(geometry);
     });
   }
   SECTION("no content") {
     check_turn([&] { rig.chart.set_content({}, app::Reset{}); });
   }
+  SECTION("the crosshair moves") {
+    check_turn([&] { surface.setHover(0.7); });
+  }
   SECTION("a minute passes") {
-    const FrameWatch watch{rig.panel()};
-    rig.time.advance(1min);
-    CHECK(watch.looks() > 0);
-    CHECK(watch.only_whole_frames());
+    check_turn([&] { rig.time.advance(1min); });
   }
 }
 
@@ -320,7 +331,7 @@ TEST_CASE("a view made inside the panes' signals follows every model",
     CHECK(made() == 3);
   }
   SECTION("a pane comes while the ticks thin out") {
-    rig.chart.setVisible(2, true);
+    rig.chart.setVisible(gauge::residual, true);
     auto narrow = panel_geometry();
     narrow.width_px = 150.0;
     rig.panel().setGeometry(narrow);
@@ -374,30 +385,36 @@ TEST_CASE("an input from a slot goes into the turn after",
           "[app][chart][chart_surface]") {
   Rig rig;
   rig.show(content_from(gauge_specs()));
-  // As QML answers a new pane with new heights, from inside the signal.
+  // As QML answers a new pane with new heights, from inside the signal. The
+  // timer started before the answer fires before the answer's own turn.
+  std::vector<double> heights;
+  int frames_before_answer = -1;
+  const auto turn_between = rig.time.make_timer(
+      [&] { frames_before_answer = static_cast<int>(heights.size()); });
   int publishing = 0;
   int deepest = 0;
   QObject::connect(rig.panel().panes(), &QAbstractItemModel::rowsInserted,
                    &rig.panel(), [&] {
                      auto geometry = panel_geometry();
                      geometry.pane_heights_px = {100.0, 60.0};
+                     turn_between->start(0ms);
                      rig.panel().setGeometry(geometry);
                    });
-  QObject::connect(&rig.panel(), &app::ChartSurface::drawingChanged,
-                   &rig.panel(), [&] {
-                     deepest = std::max(deepest, ++publishing);
-                     if (rig.chart.viewport()->at_full_span()) {
-                       rig.chart.zoomAt(0.5, 0.5);
-                       rig.panel().setHover(0.25);
-                     }
-                     --publishing;
-                   });
-  rig.chart.setVisible(2, true);
+  QObject::connect(
+      &rig.panel(), &app::ChartSurface::drawingChanged, &rig.panel(), [&] {
+        deepest = std::max(deepest, ++publishing);
+        heights.push_back(rig.panel().drawing()->panes.at(1).height_px);
+        if (rig.chart.viewport()->at_full_span()) {
+          rig.chart.zoomAt(0.5, 0.5);
+          rig.panel().setHover(0.25);
+        }
+        --publishing;
+      });
+  rig.chart.setVisible(gauge::residual, true);
   rig.turn();
   CHECK(deepest == 1);
-  // One turn for the pane, one for the answer to it.
-  CHECK(rig.panel().take_costs().drawings == 2);
-  CHECK(rig.panel().drawing()->panes.at(1).height_px == 60.0);
+  CHECK(frames_before_answer == 1);
+  CHECK(heights == std::vector{96.0, 60.0});
   CHECK_FALSE(rig.panel().window().at_full_span);
   CHECK(rig.panel().cursor().shown);
 }
@@ -406,24 +423,97 @@ TEST_CASE("content replaced from a slot shows whole in the next turn",
           "[app][chart][chart_surface]") {
   Rig rig;
   rig.show(content_from(gauge_specs()));
+  rig.panel().setHover(0.4);
+  rig.turn();
+  app::ChartSurface& panel = rig.panel();
+
+  // The rest of the frame being published stays that frame.
   bool replaced = false;
-  QObject::connect(rig.panel().ticks(), &QAbstractItemModel::dataChanged,
+  bool next_turn = false;
+  const auto turn_between =
+      rig.time.make_timer([&next_turn] { next_turn = true; });
+  const auto replace = [&] {
+    if (not std::exchange(replaced, true)) {
+      turn_between->start(0ms);
+      rig.chart.set_content({}, app::Reset{});
+    }
+  };
+  std::vector<QString> rest;
+  const auto look = [&] {
+    if (replaced and not next_turn) {
+      rest.push_back(frame_text(panel));
+    }
+  };
+  using Model = QAbstractItemModel;
+  SECTION("while the old frame stands") {
+    QObject::connect(panel.panes(), &Model::rowsAboutToBeInserted, &panel,
+                     replace);
+  }
+  SECTION("while the new one does") {
+    QObject::connect(panel.readout(), &Model::dataChanged, &panel, replace);
+  }
+  QObject::connect(panel.panes(), &Model::rowsInserted, &panel, look);
+  QObject::connect(&panel, &app::ChartSurface::drawingChanged, &panel, look);
+  rig.chart.setVisible(gauge::residual, true);
+  rig.turn();
+  REQUIRE(replaced);
+  REQUIRE(rest.size() == 2);
+  CHECK(rest[0] == rest[1]);
+  CHECK(rest[0].contains(QStringLiteral("Residual")));
+
+  CHECK(panel.panes()->rowCount({}) == 0);
+  CHECK(panel.lines(0).isEmpty());
+  CHECK_FALSE(panel.drawing());
+}
+
+TEST_CASE("a slot on one surface's frame changes both surfaces' next one",
+          "[app][chart][chart_surface]") {
+  Rig rig;
+  app::ChartSurface& expanded = *rig.chart.expanded();
+  expanded.setGeometry(panel_geometry());
+  expanded.setActive(true);
+  rig.show(content_from(gauge_specs()));
+  static_cast<void>(expanded.take_costs());
+  bool zoomed = false;
+  QObject::connect(&rig.panel(), &app::ChartSurface::drawingChanged,
                    &rig.panel(), [&] {
-                     if (not std::exchange(replaced, true)) {
-                       rig.chart.set_content({}, app::Reset{});
+                     if (not std::exchange(zoomed, true)) {
+                       rig.chart.zoomAt(0.5, 0.5);
                      }
                    });
-  rig.chart.zoomAt(0.4, 0.5);
+  rig.chart.zoomAt(0.5, 0.5);
   rig.turn();
-  CHECK(replaced);
-  CHECK(rig.panel().panes()->rowCount({}) == 0);
-  CHECK(rig.panel().lines(0).isEmpty());
-  CHECK_FALSE(rig.panel().drawing());
+  // The panel drew the first zoom, and then both drew the second.
+  CHECK(rig.panel().take_costs().drawings == 2);
+  CHECK(expanded.take_costs().drawings == 1);
+  CHECK(rig.panel().window() == expanded.window());
+}
+
+TEST_CASE("a chart goes with its timers armed", "[app][chart][chart_surface]") {
+  ManualTime time{t0 + 24h};
+  int signals = 0;
+  {
+    app::Chart chart{time, time};
+    chart.panel()->setGeometry(panel_geometry());
+    chart.panel()->setActive(true);
+    chart.set_content(content_from(gauge_specs(), range(t0, t0 + 96h)),
+                      app::Reset{});
+    chart.zoomAt(0.5, 0.5);
+    const auto count = [&signals] { ++signals; };
+    QObject::connect(chart.panel(), &app::ChartSurface::drawingChanged, count);
+    QObject::connect(&chart, &app::Chart::descriptionChanged, count);
+    QObject::connect(&chart, &app::Chart::nowChanged, count);
+    // The frame, the settling description and the minute.
+    REQUIRE(time.active_timers() == 3);
+  }
+  CHECK(time.active_timers() == 0);
+  time.advance(1h);
+  CHECK(signals == 0);
 }
 
 // ---- Panes ----
 
-TEST_CASE("one pane per axis, of the shown series",
+TEST_CASE("a pane's row stays while it has a series, and goes alone",
           "[app][chart][chart_surface]") {
   Rig rig;
   rig.show(content_from(gauge_specs()));
@@ -433,66 +523,43 @@ TEST_CASE("one pane per axis, of the shown series",
   const auto series =
       rig.pane(0, Pane::SeriesRole).value<QList<app::PaneSeries>>();
   REQUIRE(series.size() == 2);
-  CHECK(series.at(0) == app::PaneSeries{.index = 0,
+  CHECK(series.at(0) == app::PaneSeries{.index = gauge::observed,
                                         .swatch = 0,
                                         .letter = {},
                                         .observed = true,
                                         .predicted = false});
-  CHECK(series.at(1) == app::PaneSeries{.index = 1,
+  CHECK(series.at(1) == app::PaneSeries{.index = gauge::predicted,
                                         .swatch = 1,
                                         .letter = {},
                                         .observed = false,
                                         .predicted = true});
 
   ModelMirror mirror{*rig.panel().panes()};
-  rig.chart.setVisible(2, true);
+  rig.chart.setVisible(gauge::residual, true);
   rig.turn();
   CHECK(mirror.inserted == 1);
   CHECK(mirror.cells == 0);
   CHECK(mirror.matches());
   CHECK(rig.pane(1, Pane::TitleRole) == QStringLiteral("Residual"));
-  CHECK(rig.pane(1, Pane::UnitRole) == QStringLiteral("m"));
-  CHECK(rig.panel().lines(2).size() == 1);
 
   // Hiding one of two series keeps its pane, which draws the other.
   mirror.forget();
-  rig.chart.setVisible(0, false);
+  rig.chart.setVisible(gauge::observed, false);
   rig.turn();
   CHECK(mirror.removed == 0);
   CHECK(rig.pane(0, Pane::SeriesRole).value<QList<app::PaneSeries>>().size() ==
         1);
-  CHECK(rig.panel().lines(0).isEmpty());
 
   // Without its last one the first pane goes, and only that row does.
   mirror.forget();
   const auto* const residual_ticks = &rig.value_ticks(1);
-  rig.chart.setVisible(1, false);
+  rig.chart.setVisible(gauge::predicted, false);
   rig.turn();
   CHECK(mirror.removed == 1);
   CHECK(mirror.inserted == 0);
   CHECK(mirror.matches());
   CHECK(rig.pane(0, Pane::TitleRole) == QStringLiteral("Residual"));
   CHECK(&rig.value_ticks(0) == residual_ticks);
-}
-
-TEST_CASE("every series hidden leaves the time axis and no pane",
-          "[app][chart][chart_surface]") {
-  Rig rig;
-  rig.show(content_from(gauge_specs()));
-  rig.panel().setHover(0.5);
-  rig.chart.setVisible(0, false);
-  rig.chart.setVisible(1, false);
-  rig.turn();
-  CHECK(rig.panel().panes()->rowCount({}) == 0);
-  CHECK(rig.panel().ticks()->rowCount({}) > 0);
-  CHECK(rig.panel().cursor().shown);
-  CHECK(rig.values() == QStringList{{}, {}, {}});
-  CHECK(rig.row(0, Row::VisibleRole) == false);
-  // The keyboard has nothing to step along.
-  rig.panel().clearCursor();
-  rig.panel().stepCursor(1);
-  rig.turn();
-  CHECK_FALSE(rig.panel().cursor().shown);
 }
 
 TEST_CASE("the panel shows three panes and names the rest",
@@ -525,14 +592,14 @@ TEST_CASE("each surface has its own layout of the panes",
           "[app][chart][chart_surface]") {
   Rig rig;
   app::ChartSurface& expanded = *rig.chart.expanded();
-  auto geometry = panel_geometry();
-  geometry.overview_width_px = 400.0;
+  auto geometry = expanded_geometry();
   expanded.setGeometry(geometry);
   expanded.setActive(true);
   // Two stations' water levels and one's prediction.
-  rig.show(content_of({chart_series(gauge_specs()[0], station("8729840")),
-                       chart_series(gauge_specs()[0], station("8735180")),
-                       chart_series(gauge_specs()[1], station("8735180"))}));
+  rig.show(content_of(
+      {chart_series(gauge_specs()[gauge::observed], station("8729840")),
+       chart_series(gauge_specs()[gauge::observed], station("8735180")),
+       chart_series(gauge_specs()[gauge::predicted], station("8735180"))}));
   static_cast<void>(expanded.take_costs());
   CHECK_FALSE(expanded.stacked());
   CHECK(expanded.panes()->rowCount({}) == 1);
@@ -547,8 +614,8 @@ TEST_CASE("each surface has its own layout of the panes",
   CHECK(mirror.matches());
   CHECK(rig.panel().panes()->rowCount({}) == 1);
   // The overview keeps every station, and is not computed again.
-  CHECK(expanded.overview_lines(0).size() == 1);
-  CHECK(expanded.overview_lines(1).size() == 1);
+  CHECK(expanded.overview_lines(gauge::observed).size() == 1);
+  CHECK(expanded.overview_lines(gauge::predicted).size() == 1);
   CHECK(expanded.take_costs().overviews == 0);
 
   expanded.setStacked(false);
@@ -557,69 +624,32 @@ TEST_CASE("each surface has its own layout of the panes",
   CHECK(mirror.matches());
 }
 
-TEST_CASE("panes come before the first geometry, lines after it",
-          "[app][chart][chart_surface]") {
-  ManualTime time{after_the_data};
-  app::Chart chart{time, time};
-  app::ChartSurface& panel = *chart.panel();
-  panel.setActive(true);
-  chart.set_content(content_from(gauge_specs()), app::Reset{});
-  time.advance(0ms);
-  // QML needs the panes to lay out the plot whose width it then reports.
-  CHECK(panel.panes()->rowCount({}) == 1);
-  CHECK(panel.lines(0).isEmpty());
-  CHECK(panel.ticks()->rowCount({}) == 0);
-  panel.setHover(0.5);
-  time.advance(0ms);
-  CHECK_FALSE(panel.cursor().shown);
-
-  panel.setGeometry(panel_geometry());
-  time.advance(0ms);
-  CHECK(panel.lines(0).size() == 1);
-  CHECK(panel.ticks()->rowCount({}) > 0);
-}
-
-TEST_CASE("value ticks change in place under a pan",
+TEST_CASE("a pan moves the ticks and rewrites none",
           "[app][chart][chart_surface]") {
   Rig rig;
   rig.show(content_from(gauge_specs()));
-  rig.chart.zoomAt(0.5, 0.25);
+  // No whole number of tick steps wide: never one tick in and one out.
+  rig.chart.zoomAt(0.5, 0.22);
   rig.turn();
   ModelMirror ticks{*rig.panel().ticks()};
   ModelMirror values{rig.value_ticks(0)};
   ModelMirror panes{*rig.panel().panes()};
-  int most = 0;
+  int came_or_went = 0;
   for (int i = 0; i < 30; ++i) {
     ticks.forget();
     rig.chart.panBy(0.02);
     rig.turn();
-    most = std::max(most, ticks.inserted + ticks.removed);
+    const int rows = ticks.inserted + ticks.removed;
+    came_or_went += rows;
+    CHECK(rows <= 1);
+    // Of the ticks that stay x alone changed, also when one leaves at the left.
+    CHECK(ticks.cells == rig.panel().ticks()->rowCount({}) - ticks.inserted);
     CHECK(ticks.matches());
     CHECK(values.matches());
   }
-  CHECK(most <= 1);  // delegates stay
+  CHECK(came_or_went > 0);
   CHECK(ticks.resets + values.resets + panes.resets == 0);
   CHECK(panes.inserted + panes.removed == 0);
-}
-
-TEST_CASE("the zero of a pane of differences is marked",
-          "[app][chart][chart_surface]") {
-  Rig rig;
-  auto residual = gauge_specs()[2];
-  residual.sample = values({-0.2, 0.1, 0.2});
-  residual.count = 3;
-  auto observed = gauge_specs()[0];
-  observed.sample = residual.sample;
-  observed.count = 3;
-  rig.show(content_from({observed, residual}));
-  rig.chart.setVisible(1, true);
-  rig.turn();
-  const auto zero_lines = [&rig](int pane) {
-    return texts(rig.value_ticks(pane), app::ValueTickListModel::ZeroLineRole)
-        .count(QStringLiteral("true"));
-  };
-  CHECK(zero_lines(0) == 0);  // a level's zero is its datum, a line like any
-  CHECK(zero_lines(1) == 1);
 }
 
 TEST_CASE("an empty pane keeps its last range", "[app][chart][chart_surface]") {
@@ -651,7 +681,7 @@ TEST_CASE("the first pane leaves room for the pill and for Now",
   auto specs = gauge_specs();
   Rig rig{t0 + 24h};
   rig.show(content_from(specs, range(t0, t0 + 120h)));
-  rig.chart.setVisible(2, true);
+  rig.chart.setVisible(gauge::residual, true);
   rig.turn();
   CHECK(free_px(rig, 0) == Approx(16.0));  // "Now"
   CHECK(free_px(rig, 1) == Approx(0.0).margin(1e-9));
@@ -685,154 +715,14 @@ TEST_CASE("an empty chart draws nothing", "[app][chart][chart_surface]") {
   CHECK(rig.panel().panes()->rowCount({}) == 0);
 }
 
-TEST_CASE("one sample is a marker", "[app][chart][chart_surface]") {
-  Rig rig;
-  rig.show(content_from({{.count = 1, .sample = values({2.5})}}));
-  CHECK(rig.panel().lines(0).isEmpty());
-  REQUIRE(rig.panel().markers(0).size() == 1);
-  CHECK(rig.panel().markers(0).front().y() == 2.5);
-  // The keyboard finds it, and stays on it.
-  rig.panel().stepCursor(1);
-  rig.panel().stepCursor(1);
-  rig.turn();
-  CHECK(rig.panel().cursor().shown);
-  CHECK(rig.row(0, Row::StateRole) == Row::Value);
-}
-
-TEST_CASE("a series all Missing has a pane, no line, and says Missing",
-          "[app][chart][chart_surface]") {
-  Rig rig;
-  rig.show(content_from({{.count = 5, .sample = [](std::size_t) {
-                            return core::Sample{core::Missing{}};
-                          }}}));
-  CHECK(rig.panel().panes()->rowCount({}) == 1);
-  CHECK(rig.pane(0, Pane::EmptyTextRole) == QString{});  // all in the past
-  CHECK(rig.panel().lines(0).isEmpty());
-  CHECK(rig.panel().markers(0).isEmpty());
-  rig.panel().stepCursor(0);
-  rig.turn();
-  CHECK(rig.values() == QStringList{QStringLiteral("Missing")});
-  // Between two samples as well: they have a step, though no line has.
-  rig.panel().setHover(0.35);
-  rig.turn();
-  CHECK(rig.values() == QStringList{QStringLiteral("Missing")});
-}
-
-// ---- The readout ----
-
-TEST_CASE("the readout says what is under the crosshair",
-          "[app][chart][chart_surface]") {
-  // Hourly: a value, Missing, Dry, a value, then nothing for six hours.
-  const SampleAt sample = [](std::size_t i) -> core::Sample {
-    if (i == 1) {
-      return core::Missing{};
-    }
-    if (i == 2) {
-      return core::Dry{};
-    }
-    return core::finite_or_missing(0.25 * static_cast<double>(i + 1));
-  };
-  Rig rig;
-  rig.show(content_from({{.step = 1h, .count = 4, .sample = sample}},
-                        range(t0, t0 + 10h)));
-  const auto read = [&rig](core::Time::duration at) {
-    rig.panel().setHover(
-        static_cast<double>(at.count()) /
-        static_cast<double>(core::Time::duration{10h}.count()));
-    rig.turn();
-    return rig.row(0, Row::TextRole).toString();
-  };
-  CHECK(read(10min) == QStringLiteral("0.25 m"));
-  CHECK(rig.row(0, Row::DotShownRole) == true);
-  // The dot stands on the sample, not under the pointer.
-  CHECK(rig.row(0, Row::DotXRole).toDouble() == 0.0);
-  CHECK(rig.row(0, Row::DotPaneRole) == 0);
-  // Never the neighbour's value inside an outage.
-  CHECK(read(60min) == QStringLiteral("Missing"));
-  CHECK(rig.row(0, Row::StateRole) == Row::Missing);
-  CHECK(rig.row(0, Row::DotShownRole) == false);
-  CHECK(read(85min) == QStringLiteral("Missing"));
-  CHECK(read(125min) == QStringLiteral("Dry"));
-  CHECK(rig.row(0, Row::StateRole) == Row::Dry);
-  CHECK(rig.panel().cursor().description ==
-        QStringLiteral("Dec 19, 02:05 CST: Observed dry"));
-  CHECK(read(3h + 30min) == QStringLiteral("1.00 m"));
-  // More than half a step past the last sample.
-  CHECK(read(3h + 32min) == QStringLiteral("—"));
-  CHECK(rig.row(0, Row::StateRole) == Row::NoSample);
-  CHECK(rig.panel().cursor().time_text == QStringLiteral("Dec 19, 03:32 CST"));
-  CHECK(rig.panel().cursor().description ==
-        QStringLiteral("Dec 19, 03:32 CST: Observed no value"));
-
-  rig.panel().clearHover();
-  rig.turn();
-  CHECK_FALSE(rig.panel().cursor().shown);
-  CHECK(rig.values() == QStringList{QString{}});
-  CHECK(rig.row(0, Row::StateRole) == Row::NoCursor);
-}
-
-TEST_CASE("after now an observation is not missing, it is yet to come",
-          "[app][chart][chart_surface]") {
-  // A provider that sends empty rows to the end of the range.
-  auto specs = gauge_specs();
-  for (auto& spec : specs) {
-    spec.step = 1h;
-    spec.count = 10;
-    if (spec.role != view::SeriesRole::predicted) {
-      spec.sample = values({1, 1, 1, missing, missing, missing, missing,
-                            missing, missing, missing});
-    }
-  }
-  Rig rig{t0 + 4h + 30min};
-  rig.show(content_from(specs));
-  rig.chart.setVisible(2, true);
-  const auto at = [&rig](core::Time::duration d) {
-    rig.panel().setHover(rig.chart.viewport()->fraction_of(t0 + d));
-    rig.turn();
-    return rig.values();
-  };
-  const auto before = at(4h);
-  CHECK(before.at(0) == QStringLiteral("Missing"));
-  CHECK(before.at(2) == QStringLiteral("Missing"));
-  const auto after = at(6h);
-  CHECK(after.at(0) == QStringLiteral("—"));
-  CHECK(after.at(1).endsWith(QStringLiteral(" m")));
-  CHECK(after.at(2) == QStringLiteral("—"));
-}
-
-TEST_CASE("values of one unit line up, whatever their panes",
-          "[app][chart][chart_surface]") {
-  auto specs = gauge_specs();
-  for (auto& spec : specs) {
-    spec.count = 3;
-  }
-  specs[0].sample = values({0.448, 9.0, 1.0});
-  specs[1].sample = values({0.330, 9.0, 1.0});
-  specs[2].sample = values({0.118, 0.1, 0.1});
-  Rig rig;
-  rig.show(content_from(specs));
-  rig.panel().setHover(0.0);
-  rig.turn();
-  const QString alone = rig.values().at(0);
-  rig.chart.setVisible(2, true);
-  rig.turn();
-  const auto values = rig.values();
-  // The residual's axis is finer than the levels', and all follow it.
-  CHECK(values.at(0).size() > alone.size());
-  CHECK(values.at(0).size() == values.at(1).size());
-  CHECK(values.at(1).size() == values.at(2).size());
-}
-
 // ---- The keyboard ----
 
-TEST_CASE("the keyboard steps the primary series' samples",
-          "[app][chart][chart_surface]") {
+TEST_CASE("the keyboard's crosshair", "[app][chart][chart_surface]") {
   Rig rig;
   rig.show(content_from(
       {{.step = 1h,
         .count = 11,
-        .sample = values({0, 1, 2, 3, missing, 5, 6, 7, 8, 9, 10})}},
-      range(t0, t0 + 10h + 1ms)));
+        .sample = values({0, 1, 2, 3, missing, 5, 6, 7, 8, 9, 10})}}));
   const auto time_text = [&rig] {
     rig.turn();
     return rig.panel().cursor().time_text;
@@ -847,51 +737,51 @@ TEST_CASE("the keyboard steps the primary series' samples",
   rig.panel().stepCursor(-1);
   CHECK(time_text() == QStringLiteral("Dec 19, 04:00 CST"));
   CHECK(rig.values() == QStringList{QStringLiteral("Missing")});
-  CHECK(rig.panel().cursor().description ==
-        QStringLiteral("Dec 19, 04:00 CST: Observed missing"));
-  // By a tick of the axis: 2 hours... whatever it is, more than a sample.
+  // By a tick of the axis, three hours.
+  REQUIRE(rig.panel().drawing()->step == view::TimeStep{view::ClockStep{3h}});
   rig.panel().stepCursorByTick(1);
-  CHECK(time_text() > QStringLiteral("Dec 19, 05:00 CST"));
+  CHECK(time_text() == QStringLiteral("Dec 19, 07:00 CST"));
+  rig.panel().stepCursorByTick(-2);
+  CHECK(time_text() == QStringLiteral("Dec 19, 01:00 CST"));
   rig.panel().stepCursor(-100);
   CHECK(time_text() == QStringLiteral("Dec 19, 00:00 CST"));
-
-  // The pointer takes it, and leaving does not give it back.
-  rig.panel().setHover(0.75);
-  rig.turn();
-  CHECK_FALSE(rig.panel().cursor().keyed);
-  // From the pointer the keyboard goes on from where it is.
-  rig.panel().stepCursor(1);
-  CHECK(time_text() == QStringLiteral("Dec 19, 08:00 CST"));
-  rig.panel().clearHover();
-  rig.turn();
-  CHECK(rig.panel().cursor().shown);
   rig.panel().clearCursor();
   rig.turn();
   CHECK_FALSE(rig.panel().cursor().shown);
 }
 
-TEST_CASE("the keyboard steps by days and months where the axis does",
+TEST_CASE("the pointer and the keyboard share one crosshair",
           "[app][chart][chart_surface]") {
-  const auto days_a_tick = [](std::size_t days) {
-    Rig rig;
-    rig.show(content_from({{.step = 24h, .count = days}}));
-    rig.panel().stepCursor(1);
+  Rig rig;
+  rig.show(content_from({{.step = 1h, .count = 11}}));
+  app::ChartSurface& panel = rig.panel();
+  const auto keyed = [&] {
     rig.turn();
-    const double from = rig.panel().cursor().x;
-    rig.panel().stepCursorByTick(1);
-    rig.turn();
-    return std::pair{rig.panel().drawing()->step.value(),
-                     std::lround((rig.panel().cursor().x - from) / 440.0 *
-                                 static_cast<double>(days - 1))};
+    return panel.cursor().keyed;
   };
-  const auto [by_days, moved_days] = days_a_tick(41);
-  REQUIRE(std::holds_alternative<view::DayStep>(by_days));
-  CHECK(moved_days == std::get<view::DayStep>(by_days).count);
-  const auto [by_months, moved_a_month] = days_a_tick(401);
-  REQUIRE(std::holds_alternative<view::MonthStep>(by_months));
-  // A month is a twelfth of a year.
-  CHECK(moved_a_month ==
-        std::lround(30.44 * std::get<view::MonthStep>(by_months).count));
+  panel.setHover(0.75);
+  CHECK_FALSE(keyed());
+  // The keys go on from where the pointer is.
+  panel.stepCursor(1);
+  CHECK(keyed());
+  CHECK(panel.cursor().time_text == QStringLiteral("Dec 19, 08:00 CST"));
+  // A hover without a motion, as when an item moves under the pointer.
+  panel.setHover(0.75);
+  CHECK(keyed());
+  // The pointer moves: it takes the crosshair.
+  panel.setHover(0.76);
+  CHECK_FALSE(keyed());
+  panel.stepCursor(1);
+  CHECK(keyed());
+  // Leaving the plot does not take it, however QML says so.
+  panel.clearHover();
+  CHECK(keyed());
+  panel.setHover(std::numeric_limits<double>::quiet_NaN());
+  CHECK(keyed());
+  // Coming back to the same place is a motion.
+  panel.setHover(0.76);
+  CHECK_FALSE(keyed());
+  CHECK(panel.cursor().shown);
 }
 
 TEST_CASE("a step out of the window takes the window along",
@@ -949,6 +839,59 @@ TEST_CASE("content replaced under a keyboard crosshair",
   }
 }
 
+TEST_CASE("another zone rewrites the crosshair's time, not its instant",
+          "[app][chart][chart_surface]") {
+  // Chicago sets its clocks back at 2026-11-01 07:00 UTC.
+  const core::Time second_half_past_one{
+      std::chrono::sys_days{std::chrono::year{2026} / 11 / 1} + 7h + 30min};
+  const auto in_zone = [&](const QTimeZone& zone) {
+    return content_of(
+        {chart_series(
+            {.begin = second_half_past_one - 10h, .step = 1h, .count = 21},
+            station("8729840"))},
+        std::nullopt, zone);
+  };
+  Rig rig;
+  rig.show(in_zone(chicago()));
+  rig.panel().stepCursor(1);
+  rig.turn();
+  const double x = rig.panel().cursor().x;
+  CHECK(rig.panel().cursor().time_text == QStringLiteral("Nov 1, 01:30 CST"));
+  CHECK(rig.panel().zoneText() == QStringLiteral("CDT/CST"));
+  rig.show(in_zone(QTimeZone::utc()), app::Keep{});
+  CHECK(rig.panel().cursor().time_text == QStringLiteral("Nov 1, 07:30 UTC"));
+  CHECK(rig.panel().zoneText() == QStringLiteral("UTC"));
+  CHECK(rig.panel().cursor().x == x);
+  rig.show(in_zone(chicago()), app::Keep{});
+  CHECK(rig.panel().cursor().time_text == QStringLiteral("Nov 1, 01:30 CST"));
+}
+
+TEST_CASE("series hidden under a keyboard crosshair",
+          "[app][chart][chart_surface]") {
+  auto specs = gauge_specs();
+  specs[gauge::predicted].step = 1h;
+  specs[gauge::predicted].count = 73;
+  Rig rig;
+  rig.show(content_from(specs));
+  rig.panel().stepCursor(1);
+  rig.panel().stepCursor(1);
+  rig.turn();
+  REQUIRE(rig.panel().cursor().time_text ==
+          QStringLiteral("Dec 20, 12:06 CST"));
+  // The keys now follow the hourly prediction: on one of its samples.
+  rig.chart.setVisible(gauge::observed, false);
+  rig.turn();
+  CHECK(rig.panel().cursor().time_text == QStringLiteral("Dec 20, 12:00 CST"));
+  // Nothing shown: no crosshair, no key to move it, and none that comes back.
+  rig.chart.setVisible(gauge::predicted, false);
+  rig.turn();
+  CHECK_FALSE(rig.panel().cursor().shown);
+  rig.panel().stepCursor(1);
+  rig.chart.setVisible(gauge::observed, true);
+  rig.turn();
+  CHECK_FALSE(rig.panel().cursor().shown);
+}
+
 TEST_CASE("content replaced under the pointer", "[app][chart][chart_surface]") {
   Rig rig;
   rig.show(content_from({{.count = 241}}));
@@ -973,6 +916,10 @@ TEST_CASE("a hover of any number is on the plot",
   rig.panel().setHover(-7.0);
   rig.turn();
   CHECK(rig.panel().cursor().x == 0.0);
+  rig.panel().setHover(std::numeric_limits<double>::infinity());
+  rig.turn();
+  CHECK(rig.panel().cursor().x == 440.0);
+  // NaN is a place in a plot without a width.
   rig.panel().setHover(std::numeric_limits<double>::quiet_NaN());
   rig.turn();
   CHECK_FALSE(rig.panel().cursor().shown);
@@ -1020,20 +967,19 @@ TEST_CASE("now leaving the window gives its room back",
         rig.panel().drawing()->panes.front().fitted);
 }
 
-TEST_CASE("a pane with nothing observed yet says so",
+TEST_CASE("now entering the window takes its room",
           "[app][chart][chart_surface]") {
-  auto specs = gauge_specs();
-  specs[1].count = 1440;  // the prediction runs on for three days
-  Rig rig{t0 + 72h};
-  rig.show(content_from(specs));
-  rig.chart.setVisible(2, true);
-  rig.turn();
-  CHECK(rig.pane(1, Pane::EmptyTextRole) == QString{});
-  rig.chart.zoomAt(1.0, 0.25);
-  rig.turn();
-  CHECK(rig.pane(0, Pane::EmptyTextRole) == QString{});  // the prediction
-  CHECK(rig.pane(1, Pane::EmptyTextRole) ==
-        QStringLiteral("No observations yet"));
+  // Asked for from an hour ahead, in a clock that was wrong.
+  Rig rig{t0 - 1h};
+  rig.show(content_from(gauge_specs(), range(t0, t0 + 72h)));
+  CHECK_FALSE(rig.panel().now().shown);
+  CHECK(rig.panel().drawing()->panes.front().range ==
+        rig.panel().drawing()->panes.front().fitted);
+  rig.time.advance(61min);
+  CHECK(rig.panel().now().shown);
+  CHECK(rig.panel().take_costs().drawings == 1);
+  CHECK(rig.panel().drawing()->panes.front().range !=
+        rig.panel().drawing()->panes.front().fitted);
 }
 
 // ---- The overview ----
@@ -1042,29 +988,32 @@ TEST_CASE("the overview follows content, visibility and width only",
           "[app][chart][chart_surface]") {
   Rig rig;
   app::ChartSurface& expanded = *rig.chart.expanded();
-  auto geometry = panel_geometry();
-  geometry.overview_width_px = 400.0;
+  auto geometry = expanded_geometry();
   expanded.setGeometry(geometry);
   expanded.setActive(true);
   rig.show(content_from(gauge_specs()));
   CHECK(expanded.take_costs().overviews == 1);
-  REQUIRE(expanded.overview_lines(0).size() == 1);
-  CHECK(expanded.overview_lines(1).size() == 1);
-  CHECK(expanded.overview_lines(2).isEmpty());  // hidden, and another axis
-  const double first = expanded.overview_lines(0).front().front().x();
+  REQUIRE(expanded.overview_lines(gauge::observed).size() == 1);
+  CHECK(expanded.overview_lines(gauge::predicted).size() == 1);
+  CHECK(expanded.overview_lines(gauge::residual)
+            .isEmpty());  // hidden, and another axis
+  const double first =
+      expanded.overview_lines(gauge::observed).front().front().x();
 
   const SignalCount changed{expanded, &app::ChartSurface::overviewChanged};
-  rig.chart.zoomAt(0.5, 0.5);
+  const app::OverviewAxis axis = expanded.overview();
+  rig.chart.zoomAt(0.5, 0.05);
   expanded.setHover(0.5);
   rig.turn();
   CHECK(expanded.take_costs().overviews == 0);
+  CHECK(expanded.overview() == axis);  // the span's values, not the window's
   CHECK(changed.count == 0);
-  CHECK(expanded.overview_lines(0).front().front().x() == first);
+  CHECK(expanded.overview_lines(gauge::observed).front().front().x() == first);
 
-  rig.chart.setVisible(1, false);
+  rig.chart.setVisible(gauge::predicted, false);
   rig.turn();
   CHECK(changed.count == 1);
-  CHECK(expanded.overview_lines(1).isEmpty());
+  CHECK(expanded.overview_lines(gauge::predicted).isEmpty());
   geometry.pane_heights_px = {200.0};
   expanded.setGeometry(geometry);
   rig.turn();

@@ -22,14 +22,14 @@ namespace mov::app {
 
 /// What a series has under the crosshair.
 enum class ReadoutState : std::uint8_t {
-  no_cursor,  ///< there is no crosshair, or the series is not drawn
-  value,
-  missing,    ///< a Missing sample: "Missing", never a neighbour's value
+  none,       ///< there is no crosshair, or the series is not drawn
+  value,      ///< a value, under the crosshair or on the line it crosses
+  missing,    ///< a Missing sample where the line is broken: "Missing"
   dry,        ///< a Dry sample: "Dry"
   no_sample,  ///< no sample near enough, or not observed yet: "—"
 };
 
-/// The dot on a series' line at the sample under the crosshair.
+/// The dot on a series' line at the sample that is read.
 struct ReadoutDot {
   /// The pane's position in Drawing::panes.
   std::size_t pane;
@@ -50,7 +50,8 @@ struct ReadoutRow {
   /// Visible and in a pane of this surface: the readout card lists these.
   bool drawn;
   ReadoutState state;
-  /// "0.589 m", "Missing", "Dry", "—", or empty without a crosshair.
+  /// "0.589 m", "1.25 m at 12:40", "Missing", "Dry", "—", or empty without a
+  /// crosshair.
   QString text;
   /// Set exactly for a value inside the window.
   std::optional<ReadoutDot> dot;
@@ -69,18 +70,16 @@ struct Readout {
 ///
 /// The sample under the crosshair is the nearest of the series' own times,
 /// Missing and Dry samples counted (K21), within half a column or half the
-/// series' step, whichever is longer. A Missing or Dry sample after `now`
-/// reads "—" unless the series is a prediction: nothing is missing yet.
+/// series' step, whichever is longer. Where that is Missing, or there is none,
+/// but the line runs through the crosshair (PlotSeries::nearest_on_line), the
+/// line's nearest value is read, with its time. So "Missing" is said only
+/// where the line is broken, and no value is read across a break. A Missing or
+/// Dry sample after `now` reads "—" unless the series is a prediction: nothing
+/// is missing yet.
 [[nodiscard]] Readout make_readout(const ChartContent& content,
                                    const std::vector<bool>& visible,
                                    const Drawing* drawing,
                                    const view::Cursor& cursor, core::Time now,
                                    const QLocale& locale);
-
-/// The series the keyboard steps along: the first shown one with a value in
-/// the window, else the first shown one; nullopt when none is shown.
-[[nodiscard]] std::optional<std::size_t> primary_series(
-    const ChartContent& content, const std::vector<bool>& visible,
-    core::TimeRange window);
 
 }  // namespace mov::app

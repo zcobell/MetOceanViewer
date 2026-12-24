@@ -50,8 +50,8 @@ class ChartListModel : public QAbstractListModel {
 
  public:
   struct Row {
-    /// What the row is about: a row that stays keeps its key. Rows whose
-    /// position is their identity (ticks) share one key.
+    /// What the row is about: a row that stays keeps its key, a time tick its
+    /// time. Rows whose position is their identity (value ticks) share one.
     std::size_t key;
     /// One value per role, in the roles' order.
     std::vector<QVariant> cells;
@@ -183,13 +183,15 @@ class ReadoutListModel : public ChartListModel {
   Q_OBJECT
 
  public:
-  /// ReadoutState for QML.
-  enum State : int { NoCursor, Value, Missing, Dry, NoSample };
+  /// ReadoutState for QML, which can name only the enums of a type it knows.
+  enum State : int { None, Value, Missing, Dry, NoSample };
   Q_ENUM(State)
 
   enum Role : int {
+    /// QML's names are `label`, `swatch`, `letter`, `predicted`, and so on:
+    /// the role's, unless said otherwise. `swatch`, `letter` and `predicted`
+    /// are as PaneSeries'.
     LabelRole = first_role,
-    /// As PaneSeries' `swatch`, `letter` and `predicted`.
     SwatchRole,
     LetterRole,
     PredictedRole,
@@ -198,8 +200,7 @@ class ReadoutListModel : public ChartListModel {
     DrawnRole,
     /// A State. QML's name is `valueState`: an Item has a `state` of its own.
     StateRole,
-    /// "0.589 m", "Missing", "Dry", "—"; empty without a crosshair. QML's
-    /// name is `valueText`.
+    /// ReadoutRow::text. QML's name is `valueText`.
     TextRole,
     /// The dot at the crosshair: whether there is one, the pane it is in (a
     /// row of PaneListModel), and where. QML's names are `dotShown`,

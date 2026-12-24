@@ -19,10 +19,9 @@
 
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
-#include "mov/app/chart_values.hpp"
+#include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_words.hpp"
 #include "mov/view/series_display.hpp"
-#include "mov/view/viewport.hpp"
 
 namespace mov::app {
 namespace {
@@ -71,7 +70,7 @@ class Layout {
   }
 
   /// A line of text at the left margin.
-  void line(const QString& text, PictureFont font, PictureInk ink) {
+  void text_line(const QString& text, PictureFont font, PictureInk ink) {
     const double height = line_height(font);
     texts_.push_back({.at = {left_, y_ + (height / 2.0)},
                       .align = Align::left,
@@ -82,9 +81,9 @@ class Layout {
   }
 
   void title_block() {
-    line(in_.title, PictureFont::title, PictureInk::text_primary);
+    text_line(in_.title, PictureFont::title, PictureInk::text_primary);
     for (const QString& text : in_.title_lines) {
-      line(text, PictureFont::label, PictureInk::text_secondary);
+      text_line(text, PictureFont::label, PictureInk::text_secondary);
     }
     y_ += px(gap);
   }
@@ -161,67 +160,66 @@ class Layout {
     return heights;
   }
 
-  [[nodiscard]] Drawing draw(const SurfaceGeometry& geometry) const {
-    return make_drawing({.content = in_.content,
-                         .visible = in_.visible,
-                         .layout = in_.layout,
+  [[nodiscard]] PaneChoice all_panes() const {
+    return {.content = in_.content,
+            .visible = in_.visible,
+            .layout = in_.layout,
+            .max_panes = std::nullopt};
+  }
+
+  [[nodiscard]] Drawing draw(const DrawingSize& size) const {
+    return make_drawing({.panes = all_panes(),
                          .viewport = in_.viewport,
-                         .geometry = geometry,
+                         .size = size,
                          .now = in_.now,
-                         .max_panes = std::nullopt,
                          .previous = nullptr,
                          .locale = in_.locale});
   }
 
-  /// The widest time label there can be: a date, or a repeated time with the
-  /// name of its zone.
-  [[nodiscard]] double tick_label_width(const QString& zone) const {
-    const auto width = [this](const QString& text) {
-      return size_of(text, PictureFont::strong).width();
-    };
-    const double date = width(QStringLiteral("Mmm 0000"));
-    return zone.contains(QLatin1Char('/'))
-               ? std::max(date, width(QStringLiteral("00:00 ") + zone))
-               : date;
+  /// The room of the widest time label there can be.
+  [[nodiscard]] double tick_label_width() const {
+    double widest = 0.0;
+    for (const QString& text : chart_words::widest_ticks(
+             in_.locale, in_.viewport.window(), in_.content.zone())) {
+      widest = std::max(widest, size_of(text, PictureFont::strong).width());
+    }
+    return widest;
   }
 
   void panes() {
-    const std::size_t count =
-        view::shown_groups(in_.content.panes(in_.layout), in_.visible).size();
+    const std::size_t count = chosen_panes(all_panes()).drawn.size();
     const double label_height = line_height(PictureFont::label);
-    // Free of lines at the first pane's top, whether zoomed or not: "Now".
+    // An image has no zoom pill: its first pane has room for "Now" alone.
     const double now_room =
         now_and_window(in_.viewport.window(), in_.now).inside
             ? label_height + px(gap)
             : 0.0;
-    SurfaceGeometry geometry{.width_px = 0.0,
-                             .device_pixel_ratio = 1.0,
-                             .pane_heights_px = plot_heights(count),
-                             .min_tick_spacing_px = 0.0,
-                             .min_value_spacing_px = 2.0 * label_height,
-                             .zoom_pill_px = now_room,
-                             .now_label_px = now_room,
-                             .overview_width_px = 0.0};
-    if (count == 0 or geometry.pane_heights_px.back() < px(least_plot)) {
+    DrawingSize size{.width_px = 0.0,
+                     .device_pixel_ratio = 1.0,
+                     .pane_heights_px = plot_heights(count),
+                     .min_tick_spacing_px = 0.0,
+                     .min_value_spacing_px = 2.0 * label_height,
+                     .free_top_px = now_room};
+    if (count == 0 or size.pane_heights_px.back() < px(least_plot)) {
       return;
     }
     // The value ticks do not depend on the width, and the width depends on
     // their labels: one drawing to measure them, and then the one to show.
-    const Drawing measured = draw(geometry);
-    const double tick_label = tick_label_width(measured.zone);
+    const Drawing measured = draw(size);
+    const double tick_label = tick_label_width();
     const double from = left_ + gutter_width(measured, tick_label);
     const double width =
         in_.size.width() - from - std::max(px(page_margin), tick_label / 2.0);
     if (width < px(least_plot)) {
       return;
     }
-    geometry.width_px = width;
-    geometry.min_tick_spacing_px = tick_label + px(label_gap);
-    const Drawing drawing = draw(geometry);
+    size.width_px = width;
+    size.min_tick_spacing_px = tick_label + px(label_gap);
+    const Drawing drawing = draw(size);
     for (const PaneDrawing& pane : drawing.panes) {
       place(drawing, pane, from);
     }
-    if (drawing.now.inside) {
+    if (drawing.now_in_window.inside) {
       now_label(drawing);
     }
     time_axis(drawing, from);
@@ -243,19 +241,19 @@ class Layout {
   }
 
   void place(const Drawing& drawing, const PaneDrawing& pane, double from) {
-    line(pane.unit.isEmpty()
-             ? pane.title
-             : QStringLiteral("%1 (%2)").arg(pane.title, pane.unit),
-         PictureFont::strong, PictureInk::text_primary);
+    text_line(pane.unit.isEmpty()
+                  ? pane.title
+                  : QStringLiteral("%1 (%2)").arg(pane.title, pane.unit),
+              PictureFont::strong, PictureInk::text_primary);
     y_ += below_plot();
     const QRectF plot{from, y_, drawing.width_px, pane.height_px};
-    grid(drawing, pane, plot);
+    axes(drawing, pane, plot);
 
     PicturePane out{.plot = plot, .series = {}};
     for (const std::size_t i : pane.series) {
       PictureCurves curves = curves_of(i);
       const auto to_page = [&](const QList<QPointF>& points) {
-        return page_points(points, drawing.viewport, pane.range, plot);
+        return page_points(points, drawing, pane, plot.topLeft());
       };
       std::ranges::transform(drawing.series[i].lines,
                              std::back_inserter(curves.lines), to_page);
@@ -274,7 +272,7 @@ class Layout {
   }
 
   /// The gridlines with the value labels, the axis and the line at now.
-  void grid(const Drawing& drawing, const PaneDrawing& pane,
+  void axes(const Drawing& drawing, const PaneDrawing& pane,
             const QRectF& plot) {
     const auto across = [&](double y, PictureInk ink) {
       rules_.push_back({.line = {plot.left(), y, plot.right(), y}, .ink = ink});
@@ -295,25 +293,19 @@ class Layout {
                         .text = tick.text});
     }
     across(plot.bottom(), PictureInk::axis);
-    if (drawing.now.inside) {
-      down(plot.left() + (drawing.viewport.fraction_of(in_.now) * plot.width()),
-           PictureInk::now);
+    if (drawing.now_in_window.inside) {
+      down(plot.left() + drawing.x_of(in_.now), PictureInk::now);
     }
   }
 
-  [[nodiscard]] static QList<QPointF> page_points(
-      const QList<QPointF>& points, const view::Viewport& viewport,
-      const view::PlotRange& range, const QRectF& plot) {
-    const auto begin = static_cast<double>(
-        viewport.window().begin().time_since_epoch().count());
-    const auto end =
-        static_cast<double>(viewport.window().end().time_since_epoch().count());
+  [[nodiscard]] static QList<QPointF> page_points(const QList<QPointF>& points,
+                                                  const Drawing& drawing,
+                                                  const PaneDrawing& pane,
+                                                  QPointF plot_corner) {
     QList<QPointF> out;
     out.reserve(points.size());
     std::ranges::transform(points, std::back_inserter(out), [&](QPointF p) {
-      return QPointF{
-          plot.left() + ((p.x() - begin) / (end - begin) * plot.width()),
-          plot.bottom() - (range.fraction_of(p.y()) * plot.height())};
+      return plot_corner + drawing.place(pane, p);
     });
     return out;
   }
@@ -322,10 +314,9 @@ class Layout {
   /// near the right edge.
   void now_label(const Drawing& drawing) {
     const QRectF& plot = panes_.front().plot;
-    const QString text = QStringLiteral("Now");
+    const QString text = chart_words::now();
     const QSizeF size = size_of(text, PictureFont::label);
-    const double x =
-        plot.left() + (drawing.viewport.fraction_of(in_.now) * plot.width());
+    const double x = plot.left() + drawing.x_of(in_.now);
     const bool fits = x + px(gap) + size.width() <= plot.right();
     texts_.push_back({.at = {fits ? x + px(gap) : x - px(gap),
                              plot.top() + (size.height() / 2.0)},

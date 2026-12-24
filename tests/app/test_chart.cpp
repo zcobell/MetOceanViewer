@@ -54,7 +54,7 @@ TEST_CASE("a chart starts empty and can be cleared", "[app][chart]") {
   chart.panToEnd();
   chart.resetZoom();
   chart.bring_into_window(t0);
-  chart.setVisible(0, false);
+  chart.setVisible(gauge::observed, false);
   CHECK(moved.count == 0);
 
   chart.set_content(content_from(gauge_specs()), app::Reset{});
@@ -74,7 +74,7 @@ TEST_CASE("Reset shows the whole span and each series at its first",
   CHECK(chart.visibility() == Flags{true, true, false});
 
   chart.zoomAt(0.5, 0.5);
-  chart.setVisible(0, false);
+  chart.setVisible(gauge::observed, false);
   chart.set_content(content_from(gauge_specs()), app::Reset{});
   CHECK(window_of(chart) == chart.content().span());
   CHECK(chart.visibility() == Flags{true, true, false});
@@ -84,13 +84,20 @@ TEST_CASE("Keep holds the window and the visibility", "[app][chart]") {
   ManualTime time{after_the_data};
   app::Chart chart{time, time};
   chart.set_content(content_from(gauge_specs()), app::Reset{});
-  chart.setVisible(2, true);
-  chart.setVisible(1, false);
+  chart.setVisible(gauge::residual, true);
+  chart.setVisible(gauge::predicted, false);
   chart.zoomAt(0.5, 0.25);
   const auto window = window_of(chart);
 
-  SECTION("in another zone or other units") {
-    chart.set_content(content_from(gauge_specs()), app::Keep{});
+  SECTION("in another zone and in feet") {
+    std::vector<app::ChartSeries> in_feet;
+    for (SeriesSpec spec : gauge_specs()) {
+      spec.unit = core::LengthUnit::foot;
+      in_feet.push_back(chart_series(spec, station("8729840")));
+    }
+    chart.set_content(
+        content_of(std::move(in_feet), std::nullopt, QTimeZone::utc()),
+        app::Keep{});
     CHECK(window_of(chart) == window);
     CHECK(chart.visibility() == Flags{true, false, true});
   }
@@ -138,7 +145,7 @@ TEST_CASE("Restore shows content as it was left", "[app][chart]") {
   const auto content = content_from(gauge_specs());
   chart.set_content(content, app::Reset{});
   chart.zoomAt(0.25, 0.25);
-  chart.setVisible(2, true);
+  chart.setVisible(gauge::residual, true);
   const auto left = chart.state();
   REQUIRE(left.has_value());
 
@@ -147,8 +154,21 @@ TEST_CASE("Restore shows content as it was left", "[app][chart]") {
   chart.set_content(content, app::Restore{*left});
   CHECK(chart.state() == left);
 
+  // Over another span the window is held to it.
+  chart.set_content(content_from(gauge_specs(), std::nullopt, "8735180"),
+                    app::Restore{*left});
+  CHECK(window_of(chart) == left->viewport.window());
+  auto later = gauge_specs();
+  for (auto& spec : later) {
+    spec.begin += 2400h;
+  }
+  chart.set_content(content_from(later), app::Restore{*left});
+  CHECK(window_of(chart).begin() == t0 + 2400h);
+  CHECK(window_of(chart).end() <= chart.content().span()->end());
+
   // Flags of another content say nothing about this one.
-  chart.set_content(content_from({gauge_specs()[2]}), app::Restore{*left});
+  chart.set_content(content_from({gauge_specs()[gauge::residual]}),
+                    app::Restore{*left});
   CHECK(chart.visibility() == Flags{false});
 }
 
@@ -157,9 +177,9 @@ TEST_CASE("visibility has one owner", "[app][chart]") {
   app::Chart chart{time, time};
   chart.set_content(content_from(gauge_specs()), app::Reset{});
   const SignalCount changed{chart, &app::Chart::visibilityChanged};
-  chart.setVisible(2, true);
+  chart.setVisible(gauge::residual, true);
   CHECK(chart.visibility() == Flags{true, true, true});
-  chart.setVisible(2, true);  // no change, no signal
+  chart.setVisible(gauge::residual, true);  // no change, no signal
   chart.setVisible(-1, true);
   chart.setVisible(3, true);
   CHECK(changed.count == 1);
@@ -242,7 +262,7 @@ TEST_CASE("the description follows the window once it is still",
     CHECK(described.count == 2);
   }
   SECTION("at once when a series is hidden") {
-    chart.setVisible(0, false);
+    chart.setVisible(gauge::observed, false);
     CHECK(described.count == 2);
     CHECK(chart.description().contains(QStringLiteral("Hidden: Observed")));
   }
@@ -288,7 +308,7 @@ TEST_CASE("a slot after one that sets other content sees that content",
   Flags listed;
   QObject::connect(&chart, &app::Chart::visibilityChanged, &chart,
                    [&] { listed = chart.visibility(); });
-  chart.setVisible(2, true);
+  chart.setVisible(gauge::residual, true);
   CHECK(listed == Flags{true});
 }
 
@@ -303,8 +323,9 @@ TEST_CASE("a slot sees a whole chart and may change it", "[app][chart]") {
             chart.viewport().has_value() == chart.content().span().has_value();
     if (++depth == 1) {
       // From inside the signal, as Details' install can run.
-      chart.set_content(content_from({gauge_specs()[2]}), app::Reset{});
-      chart.setVisible(0, true);
+      chart.set_content(content_from({gauge_specs()[gauge::residual]}),
+                        app::Reset{});
+      chart.setVisible(gauge::observed, true);
     }
   });
   chart.set_content(content_from(gauge_specs()), app::Reset{});

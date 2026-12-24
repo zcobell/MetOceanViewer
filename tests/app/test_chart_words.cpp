@@ -27,8 +27,6 @@ using namespace mov::test::chart;
 
 namespace {
 
-const QLocale english{QLocale::English, QLocale::UnitedStates};
-
 /// Chicago's winter, all year.
 [[nodiscard]] view::ZoneOffsets cst() {
   auto made =
@@ -59,7 +57,7 @@ const core::Time fall_back{
   const auto made = view::time_ticks(
       window, {.extent_px = room, .min_spacing_px = 60.0}, zone);
   for (const view::TimeTick& tick : made.ticks()) {
-    out << words::tick(english, tick, zone);
+    out << words::tick(english(), tick, zone);
   }
   return out;
 }
@@ -75,25 +73,33 @@ const core::Time fall_back{
 }  // namespace
 
 TEST_CASE("numbers follow the notation", "[app][chart][chart_words]") {
-  CHECK(words::number(english, 0.25, view::FixedNotation{.decimals = 3}) ==
+  CHECK(words::number(english(), 0.25, view::FixedNotation{.decimals = 3}) ==
         QStringLiteral("0.250"));
-  CHECK(words::number(english, -1234.5, view::FixedNotation{.decimals = 1}) ==
+  CHECK(words::number(english(), -1234.5, view::FixedNotation{.decimals = 1}) ==
         QStringLiteral("-1,234.5"));
   CHECK(words::number(
-            english, 1.25e-13,
+            english(), 1.25e-13,
             view::ScientificNotation{.exponent = -13, .significant = 3}) ==
         QStringLiteral("1.25e-13"));
   // A rounded zero has no sign.
-  CHECK(words::number(english, -0.0001, view::FixedNotation{.decimals = 2}) ==
+  CHECK(words::number(english(), -0.0001, view::FixedNotation{.decimals = 2}) ==
         QStringLiteral("0.00"));
-  CHECK(words::quantity(english, 0.589, view::FixedNotation{.decimals = 3},
+  CHECK(words::quantity(english(), 0.589, view::FixedNotation{.decimals = 3},
                         core::LengthUnit::meter) == QStringLiteral("0.589 m"));
-  CHECK(words::quantity(english, 7.0, view::FixedNotation{.decimals = 1},
+  CHECK(words::quantity(english(), 7.0, view::FixedNotation{.decimals = 1},
                         std::nullopt) == QStringLiteral("7.0"));
   // The locale's separators.
   CHECK(words::number(QLocale{QLocale::German}, 0.25,
                       view::FixedNotation{.decimals = 2}) ==
         QStringLiteral("0,25"));
+  // And its minus and digits, a rounded zero's sign included.
+  const QLocale swedish{QLocale::Swedish};
+  const view::FixedNotation two{.decimals = 2};
+  CHECK(words::number(swedish, -0.25, two) == QStringLiteral("−0,25"));
+  CHECK(words::number(swedish, -0.001, two) == QStringLiteral("0,00"));
+  const QLocale egypt{QLocale::Arabic, QLocale::Egypt};
+  CHECK(words::number(egypt, 0.25, two) == QStringLiteral("٠٫٢٥"));
+  CHECK(words::number(egypt, -0.001, two) == words::number(egypt, 0.0, two));
 }
 
 TEST_CASE("time ticks by kind", "[app][chart][chart_words]") {
@@ -111,12 +117,49 @@ TEST_CASE("a repeated hour says which it is", "[app][chart][chart_words]") {
   CHECK(
       ticks(window, clocks_back("XST", "XST"), 400.0) ==
       list({"23:00", "Nov 1", "01:00 UTC−05:00", "01:00 UTC−06:00", "02:00"}));
-  CHECK(words::moment(english, fall_back - 30min, clocks_back("XST", "XST"),
+  CHECK(words::moment(english(), fall_back - 30min, clocks_back("XST", "XST"),
                       words::Year::left_out) ==
         QStringLiteral("Nov 1, 01:30 UTC−05:00"));
-  CHECK(words::moment(english, fall_back + 30min, clocks_back("CDT", "CST"),
+  CHECK(words::moment(english(), fall_back + 30min, clocks_back("CDT", "CST"),
                       words::Year::named) ==
         QStringLiteral("Nov 1, 2026, 01:30 CST"));
+}
+
+TEST_CASE("the widest tick is as wide as any", "[app][chart][chart_words]") {
+  const auto longest = [](const QStringList& texts) {
+    return std::ranges::max(texts, {}, &QString::size).size();
+  };
+  for (const auto& [before, after] :
+       {std::pair{"CDT", "CST"}, std::pair{"XST", "XST"}}) {
+    const auto zone = clocks_back(before, after);
+    const auto window = range(fall_back - 3h, fall_back + 2h);
+    CHECK(longest(words::widest_ticks(english(), window, zone)) >=
+          longest(ticks(window, zone, 400.0)));
+    // The change just outside the window: its hour is repeated all the same.
+    const auto after_it = range(fall_back, fall_back + 6h);
+    CHECK(longest(words::widest_ticks(english(), after_it, zone)) >=
+          longest(ticks(after_it, zone, 400.0)));
+  }
+  // French months differ in length: "févr. 2027" and "mars 2027".
+  const auto french = words::widest_ticks(QLocale{QLocale::French},
+                                          range(t0, t0 + 24h * 100), cst());
+  CHECK(french.size() == 12);
+  CHECK(french.contains(QStringLiteral("févr. 2000")));
+}
+
+TEST_CASE("a value read from the line says when it was",
+          "[app][chart][chart_words]") {
+  const auto value_at = [](core::Time at, core::Time from) {
+    return words::value_at(english(), QStringLiteral("1.25 m"), at, from,
+                           cst());
+  };
+  CHECK(value_at(t0 + 12h + 40min, t0 + 12h + 50min) ==
+        QStringLiteral("1.25 m at 12:40"));
+  CHECK(value_at(t0 + 12h + 40min, t0 + 12h + 40min + 20s) ==
+        QStringLiteral("1.25 m"));
+  // On the day before: its date too.
+  CHECK(value_at(t0 - 10min, t0 + 10min) ==
+        QStringLiteral("1.25 m at Dec 18, 23:50"));
 }
 
 TEST_CASE("the zone's names in a window", "[app][chart][chart_words]") {
@@ -132,7 +175,7 @@ TEST_CASE("the zone's names in a window", "[app][chart][chart_words]") {
 TEST_CASE("the window in words", "[app][chart][chart_words]") {
   const auto zone = cst();
   const auto text = [&](core::Time begin, core::Time end) {
-    return words::window(english, range(begin, end), zone);
+    return words::window(english(), range(begin, end), zone);
   };
   CHECK(text(t0 + 6h, t0 + 14h) == QStringLiteral("Dec 19, 06:00 – 14:00"));
   CHECK(text(t0 + 6h, t0 + 26h) ==
@@ -152,23 +195,41 @@ TEST_CASE("the window in words", "[app][chart][chart_words]") {
   // To New Year's midnight: the last day shown is in the old year.
   CHECK(text(t0, t0 + 24h * 13) == QStringLiteral("Dec 19 to Dec 31"));
 
-  CHECK(words::window_in_full(english, range(t0 + 6h, t0 + 26h), zone) ==
+  // Both ends in the repeated hour.
+  CHECK(words::window(english(), range(fall_back - 30min, fall_back + 15min),
+                      clocks_back("CDT", "CST")) ==
+        QStringLiteral("Nov 1, 01:30 CDT – 01:15 CST"));
+  // A day that starts at one: Santiago's clocks skip its midnight.
+  const core::Time skipped{
+      std::chrono::sys_days{std::chrono::year{2026} / 9 / 6} + 4h};
+  auto santiago = view::ZoneOffsets::make(
+      range(skipped - 240h, skipped + 240h),
+      {.offset = -4h, .abbreviation = "-04"},
+      {{.at = skipped, .clock = {.offset = -3h, .abbreviation = "-03"}}});
+  REQUIRE(santiago.has_value());
+  CHECK(words::window(english(), range(skipped, skipped + 23h), *santiago) ==
+        QStringLiteral("Sep 6"));
+
+  CHECK(words::window_in_full(english(), range(t0 + 6h, t0 + 26h), zone) ==
         QStringLiteral("Dec 19, 2026, 06:00 CST to Dec 20, 2026, 02:00 CST"));
 }
 
 TEST_CASE("the chart in words", "[app][chart][chart_words]") {
   auto specs = gauge_specs();
+  specs[gauge::observed].count = specs[gauge::predicted].count = 4;
+  specs[gauge::observed].sample = values({0.05, 0.55, missing, -0.12});
+  specs[gauge::predicted].sample = values({0.0, 0.4, 0.2, 0.1});
   const auto content = content_from(specs, range(t0, t0 + 96h));
-  CHECK(words::description(english, content, {true, true, false},
+  CHECK(words::description(english(), content, {true, true, false},
                            range(t0, t0 + 72h)) ==
         QStringLiteral(
-            "Observed from 0.05 m to 0.55 m. Predicted from 0.00 m to 0.40 m. "
+            "Observed from -0.12 m to 0.55 m. Predicted from 0.00 m to 0.40 m. "
             "Hidden: Residual. "
             "Dec 19, 2026, 00:00 CST to Dec 22, 2026, 00:00 CST."));
   CHECK(
-      words::description(english, content, {true, false, false},
+      words::description(english(), content, {true, false, false},
                          range(t0 + 80h, t0 + 90h)) ==
       QStringLiteral("Observed has no value here. Hidden: Predicted, Residual. "
                      "Dec 22, 2026, 08:00 CST to Dec 22, 2026, 18:00 CST."));
-  CHECK(words::description(english, {}, {}, range(t0, t0 + 1h)).isEmpty());
+  CHECK(words::description(english(), {}, {}, range(t0, t0 + 1h)).isEmpty());
 }

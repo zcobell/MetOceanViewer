@@ -18,6 +18,26 @@
 #include "mov/core/time.hpp"
 #include "mov/view/viewport.hpp"
 
+/// The chart, from the values that go in to what QML draws, a header each:
+///
+///   chart_content   what a chart shows: series, zone, span. A feed (Details,
+///                   compare) makes one;
+///   chart           Chart holds it, with the visibility and the window;
+///   chart_surface   ChartSurface, one drawing of a Chart: size, crosshair and
+///                   the frame that QML and the line feeder read;
+///   chart_values    the frame's gadgets, and the geometry QML gives;
+///   chart_models    the frame's list models (chart_frame_models: together);
+///   chart_drawing   make_drawing: lines, panes and ticks over one window;
+///   chart_readout   make_readout: what the crosshair reads off a drawing;
+///   chart_panes, chart_keys, chart_words
+///                   which series are drawn, where the arrow keys go, texts;
+///   chart_picture   the same drawing laid out for an image, on the pool.
+///
+/// A feed needs the first two, a line layer chart_surface, the QML panes
+/// chart_surface, chart_values and chart_models. From chart_drawing on they
+/// are pure functions that a surface runs.
+///
+/// In the QObjects a camelCase name is QML's and a snake_case one is C++'s.
 namespace mov::app {
 
 class ChartSurface;
@@ -34,7 +54,9 @@ struct ChartState {
 /// The same series in other units or another zone, or a compare member that
 /// landed or left: the window stays, clamped into the new span, and each
 /// series the chart already had keeps its visibility. A series is the same
-/// when its station, its role, its quantity and its label are.
+/// when its station, its role, its quantity and its label are. Over an empty
+/// chart it is Reset, since there is nothing to keep: a feed that clears the
+/// chart in between takes its state() first and uses Restore.
 struct Keep {};
 /// Something else to look at: the whole span, each series at its first
 /// visibility.
@@ -55,10 +77,12 @@ using ContentPolicy = std::variant<Keep, Reset, Restore>;
 /// visibility here.
 ///
 /// Every setter changes all of its state first and then emits, so a slot
-/// always sees a whole chart and may call any setter. Nothing is computed for
-/// drawing here: the surfaces do that on their next turn of the event loop.
-/// set_content may run at any time, also inside a signal, and assumes no
-/// later turn.
+/// always sees a whole chart and may call any setter. set_content may run at
+/// any time, also inside a signal; when it returns, all of Chart's own state
+/// is new. Only the surfaces' frames follow on their next turn of the event
+/// loop.
+///
+/// Not to be destroyed from a slot on its own signals or its surfaces'.
 ///
 /// GUI thread. Registered for QML by ui as the uncreatable type `Chart`. Not
 /// final: QML's registration derives from it.
@@ -121,6 +145,8 @@ class Chart : public QObject {
   /// ignored.
   Q_INVOKABLE void setVisible(int index, bool visible);
 
+  // After a zoom or a pan from the keyboard, call describeNow().
+
   /// The window `factor` times as wide (below 1 zooms in) about the point at
   /// `fraction` of its width: a wheel turn or a pinch at the pointer.
   Q_INVOKABLE void zoomAt(double fraction, double factor);
@@ -155,7 +181,8 @@ class Chart : public QObject {
  private:
   /// The window shown is `next`, if that is another one.
   void show_window(const view::Viewport& next);
-  /// Words the description anew, without a signal: whether it changed.
+  /// Words the description anew, and stops waiting for the window to settle.
+  /// Whether it changed, for the caller to signal.
   [[nodiscard]] bool refresh_description();
   /// Has the minute timer run on while now is before the span's end.
   void follow_now();

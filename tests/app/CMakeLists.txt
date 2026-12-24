@@ -21,8 +21,11 @@ mov_add_test(
         test_catalog_startup.cpp
         test_chart.cpp
         test_chart_content.cpp
+        test_chart_drawing.cpp
+        test_chart_keys.cpp
         test_chart_models.cpp
         test_chart_picture.cpp
+        test_chart_readout.cpp
         test_chart_surface.cpp
         test_chart_words.cpp
         test_clock.cpp

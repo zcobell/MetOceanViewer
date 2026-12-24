@@ -14,9 +14,9 @@
 namespace mov::app {
 
 /// The room a surface has, as QML measures it. QML writes one as
-/// `({widthPx: ..., paneHeightsPx: [140, 96], ...})`; a field left out, not
+/// `({widthPx: ..., paneHeightsPx: [140, 96], ...})`. A length left out, not
 /// finite or negative is 0, which means "not laid out yet": without a width
-/// a surface has panes but no lines and no ticks.
+/// a surface has panes but no lines and no ticks. Such a pixel ratio is 1.
 struct SurfaceGeometry {
   Q_GADGET
   /// The plot area's width, the same for every pane (LineLayer.plotArea).
@@ -26,7 +26,8 @@ struct SurfaceGeometry {
   /// yet, and no value ticks.
   Q_PROPERTY(QList<double> paneHeightsPx MEMBER pane_heights_px FINAL)
   /// The least distance between two time labels, and between two value
-  /// labels: a sample label's extent plus a gap.
+  /// labels: the extent of the widest label there can be, plus a gap. In time
+  /// that is a repeated hour's, "01:00 CDT".
   Q_PROPERTY(double minTickSpacingPx MEMBER min_tick_spacing_px FINAL)
   Q_PROPERTY(double minValueSpacingPx MEMBER min_value_spacing_px FINAL)
   /// What the first pane keeps free of lines at its top (K23): under the
@@ -138,7 +139,8 @@ struct PaneSeries {
   /// Its index in the content: what ChartSurface::lines takes.
   Q_PROPERTY(int index MEMBER index FINAL)
   /// Its color: in Tokens.compareSlots when it has a letter, else in
-  /// Tokens.seriesColors.
+  /// Tokens.seriesColors. The lines, the card and the legend all choose so:
+  /// C17 gives Tokens one function for it.
   Q_PROPERTY(int swatch MEMBER swatch FINAL)
   /// Its station's letter in compare, else empty.
   Q_PROPERTY(QString letter MEMBER letter FINAL)

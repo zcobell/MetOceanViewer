@@ -135,27 +135,35 @@ TEST_CASE("a chart list model answers only for its rows and roles",
 }
 
 TEST_CASE("the chart models' role names", "[app][chart][chart_models]") {
-  const auto name = [](const app::ChartListModel& model, int role) {
-    return model.roleNames().value(role);
-  };
-  const app::TimeTickListModel ticks;
-  CHECK(name(ticks, app::TimeTickListModel::XRole) == "x");
-  CHECK(name(ticks, app::TimeTickListModel::TextRole) == "label");
-  CHECK(name(ticks, app::TimeTickListModel::NamesDateRole) == "namesDate");
-  const app::ValueTickListModel values;
-  CHECK(name(values, app::ValueTickListModel::YRole) == "y");
-  CHECK(name(values, app::ValueTickListModel::ZeroLineRole) == "zeroLine");
-  const app::PaneListModel panes;
-  CHECK(name(panes, app::PaneListModel::TitleRole) == "title");
-  CHECK(name(panes, app::PaneListModel::MinValueRole) == "minValue");
-  CHECK(name(panes, app::PaneListModel::ValueTicksRole) == "valueTicks");
-  CHECK(name(panes, app::PaneListModel::SeriesRole) == "series");
-  CHECK(name(panes, app::PaneListModel::EmptyTextRole) == "emptyText");
-  CHECK(panes.roleNames().size() == 7);
-  const app::ReadoutListModel readout;
-  CHECK(name(readout, app::ReadoutListModel::VisibleRole) == "seriesVisible");
-  CHECK(name(readout, app::ReadoutListModel::StateRole) == "valueState");
-  CHECK(name(readout, app::ReadoutListModel::TextRole) == "valueText");
-  CHECK(name(readout, app::ReadoutListModel::DotYRole) == "dotY");
-  CHECK(readout.roleNames().size() == 12);
+  // What QML's delegates require, by name.
+  using Names = QHash<int, QByteArray>;
+  using Ticks = app::TimeTickListModel;
+  CHECK(Ticks{}.roleNames() == Names{{Ticks::XRole, "x"},
+                                     {Ticks::TextRole, "label"},
+                                     {Ticks::NamesDateRole, "namesDate"}});
+  using Values = app::ValueTickListModel;
+  CHECK(Values{}.roleNames() == Names{{Values::YRole, "y"},
+                                      {Values::TextRole, "label"},
+                                      {Values::ZeroLineRole, "zeroLine"}});
+  using Panes = app::PaneListModel;
+  CHECK(Panes{}.roleNames() == Names{{Panes::TitleRole, "title"},
+                                     {Panes::UnitRole, "unit"},
+                                     {Panes::MinValueRole, "minValue"},
+                                     {Panes::MaxValueRole, "maxValue"},
+                                     {Panes::ValueTicksRole, "valueTicks"},
+                                     {Panes::SeriesRole, "series"},
+                                     {Panes::EmptyTextRole, "emptyText"}});
+  using Readout = app::ReadoutListModel;
+  CHECK(Readout{}.roleNames() == Names{{Readout::LabelRole, "label"},
+                                       {Readout::SwatchRole, "swatch"},
+                                       {Readout::LetterRole, "letter"},
+                                       {Readout::PredictedRole, "predicted"},
+                                       {Readout::VisibleRole, "seriesVisible"},
+                                       {Readout::DrawnRole, "drawn"},
+                                       {Readout::StateRole, "valueState"},
+                                       {Readout::TextRole, "valueText"},
+                                       {Readout::DotShownRole, "dotShown"},
+                                       {Readout::DotPaneRole, "dotPane"},
+                                       {Readout::DotXRole, "dotX"},
+                                       {Readout::DotYRole, "dotY"}});
 }

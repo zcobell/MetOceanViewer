@@ -270,6 +270,15 @@ class PlotSeries {
     return nearest_time(times_, at, tolerance);
   }
 
+  /// The packed index of the value sample nearest `at`, the earlier on a tie,
+  /// when the line runs through `at`: at a value, or between two values of one
+  /// run. nullopt in a gap, and before the first value and after the last.
+  /// By the gap rule alone, so the answer is the same at every zoom: a gap
+  /// that decimate joins because it is narrower than a column is still a gap.
+  /// O(log size()).
+  [[nodiscard]] std::optional<std::size_t> nearest_on_line(
+      core::Time at) const noexcept;
+
   /// The number of value samples.
   [[nodiscard]] std::size_t size() const noexcept { return times_.size(); }
   [[nodiscard]] bool empty() const noexcept { return times_.empty(); }

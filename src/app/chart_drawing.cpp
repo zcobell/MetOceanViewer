@@ -10,20 +10,17 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <functional>
 #include <iterator>
-#include <limits>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "mov/app/chart_content.hpp"
+#include "mov/app/chart_panes.hpp"
 #include "mov/app/chart_values.hpp"
 #include "mov/app/chart_words.hpp"
-#include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/series_ops.hpp"
 #include "mov/core/time.hpp"
@@ -38,10 +35,6 @@
 
 namespace mov::app {
 namespace {
-
-[[nodiscard]] double length_or_zero(double px) noexcept {
-  return std::isfinite(px) and px > 0.0 ? px : 0.0;
-}
 
 /// The device pixel columns of a plot `width_px` wide.
 [[nodiscard]] view::Columns columns(double width_px,
@@ -85,46 +78,30 @@ namespace {
       [](const auto& a, const auto& b) { return core::join(a, b); });
 }
 
-[[nodiscard]] std::vector<std::size_t> shown_of(
-    const view::AxisGroup& group, const std::vector<bool>& visible) {
-  return core::to_vector(group.series | std::views::filter([&](std::size_t i) {
-                           return visible[i];
-                         }));
-}
-
 [[nodiscard]] bool is_difference(const view::AxisGroup& group) {
   return group.key.quantity() == core::QuantityId{core::Quantity::difference};
 }
 
-[[nodiscard]] const core::SeriesMeta& first_meta(const ChartContent& content,
-                                                 const view::AxisGroup& group) {
-  return content.series()[group.series.front()].series->series().meta();
-}
-
-/// From the axis' quantity, so that a pane of a prediction alone is still
-/// "Water level".
-[[nodiscard]] QString pane_title(const ChartContent& content,
-                                 const view::AxisGroup& group) {
-  if (is_difference(group)) {
-    return QStringLiteral("Residual");
+/// Whether the pane shows a series that is observed and none of them has a
+/// sample from the window's start until now, not even a Missing one: nothing
+/// is out, there is nothing to see yet.
+[[nodiscard]] bool not_observed_yet(const ChartContent& content,
+                                    std::span<const std::size_t> series,
+                                    core::TimeRange window, core::Time now) {
+  bool any_observed = false;
+  for (const std::size_t i : series) {
+    const view::ShownSeries& s = *content.series()[i].series;
+    if (s.role() == view::SeriesRole::predicted) {
+      continue;
+    }
+    any_observed = true;
+    const std::span<const core::Time> times = s.series().times();
+    const auto first = std::ranges::lower_bound(times, window.begin());
+    if (first != times.end() and *first <= now) {
+      return false;
+    }
   }
-  const auto* const known = std::get_if<core::Quantity>(&group.key.quantity());
-  return known != nullptr ? chart_words::from_utf8(core::info(*known).long_name)
-                          : QString::fromStdString(view::quantity_title(
-                                first_meta(content, group)));
-}
-
-/// The pixels a pane keeps free at its top. Only the first has something
-/// there.
-[[nodiscard]] double headroom_px(const DrawingInputs& in, bool first_pane,
-                                 NowAndWindow now) {
-  if (not first_pane) {
-    return 0.0;
-  }
-  if (not in.viewport.at_full_span()) {
-    return in.geometry.zoom_pill_px;
-  }
-  return now.inside ? in.geometry.now_label_px : 0.0;
+  return any_observed and now < window.end();
 }
 
 /// The range the pane had in the drawing before.
@@ -139,49 +116,52 @@ namespace {
 }
 
 [[nodiscard]] PaneDrawing pane_drawing(const DrawingInputs& in,
-                                       const view::AxisGroup& group,
-                                       std::size_t row, NowAndWindow now) {
+                                       const ChosenPane& chosen,
+                                       std::size_t row) {
+  const ChartContent& content = in.panes.content;
+  const view::AxisGroup& group = chosen.group;
   const std::size_t key = group.series.front();
-  std::vector<std::size_t> series = shown_of(group, in.visible);
   const double height =
-      row < static_cast<std::size_t>(in.geometry.pane_heights_px.size())
-          ? in.geometry.pane_heights_px[static_cast<qsizetype>(row)]
+      row < static_cast<std::size_t>(in.size.pane_heights_px.size())
+          ? in.size.pane_heights_px[static_cast<qsizetype>(row)]
           : 0.0;
-  const auto values = values_in(in.content, series, in.viewport.window());
+  const core::TimeRange window = in.viewport.window();
+  const auto values = values_in(content, chosen.shown, window);
   const view::PlotRange fitted =
       view::autoscale(values)
           .or_else([&] { return previous_range(in.previous, key); })
           .value_or(view::PlotRange::initial());
   // No height yet: a fraction that is not finite, which leaves the range.
-  const view::PlotRange range =
-      view::with_headroom(fitted, headroom_px(in, row == 0, now) / height);
+  const view::PlotRange range = view::with_headroom(
+      fitted, (row == 0 ? in.size.free_top_px : 0.0) / height);
   const view::ValueTicks ticks = view::value_ticks(
-      range, {.extent_px = height,
-              .min_spacing_px = in.geometry.min_value_spacing_px});
+      range,
+      {.extent_px = height, .min_spacing_px = in.size.min_value_spacing_px});
+  const bool empty_yet =
+      not values and not_observed_yet(content, chosen.shown, window, in.now);
 
-  std::vector<ValueTickMark> marks;
+  PaneDrawing pane{.key = key,
+                   .series = chosen.shown,
+                   .height_px = height,
+                   .fitted = fitted,
+                   .range = range,
+                   .ticks = {},
+                   .notation = view::value_notation(ticks),
+                   .title = chart_words::pane_title(content, group),
+                   .unit = QString::fromStdString(view::unit_line(
+                       content.series()[key].series->series().meta())),
+                   .empty_text = empty_yet ? chart_words::nothing_observed_yet()
+                                           : QString{}};
   if (height > 0.0) {
-    marks = core::to_vector(
+    pane.ticks = core::to_vector(
         ticks.values() | std::views::transform([&](double value) {
           return ValueTickMark{
-              .y = (1.0 - range.fraction_of(value)) * height,
+              .y = pane.y_of(value),
               .text = chart_words::number(in.locale, value, ticks.notation()),
               .zero_line = is_difference(group) and value == 0.0};
         }));
   }
-  return {.key = key,
-          .series = std::move(series),
-          .height_px = height,
-          .fitted = fitted,
-          .range = range,
-          .ticks = std::move(marks),
-          .notation = view::value_notation(ticks),
-          .title = pane_title(in.content, group),
-          .unit = QString::fromStdString(
-              view::unit_line(first_meta(in.content, group))),
-          .empty_text = not values and now.ends_later
-                            ? QStringLiteral("No observations yet")
-                            : QString{}};
+  return pane;
 }
 
 }  // namespace
@@ -190,64 +170,53 @@ NowAndWindow now_and_window(core::TimeRange window, core::Time now) noexcept {
   return {.inside = window.contains(now), .ends_later = now < window.end()};
 }
 
-SurfaceGeometry sanitized(SurfaceGeometry geometry) {
-  for (double* const px :
-       {&geometry.width_px, &geometry.min_tick_spacing_px,
-        &geometry.min_value_spacing_px, &geometry.zoom_pill_px,
-        &geometry.now_label_px, &geometry.overview_width_px}) {
-    *px = length_or_zero(*px);
-  }
-  std::ranges::transform(geometry.pane_heights_px,
-                         geometry.pane_heights_px.begin(), length_or_zero);
-  if (length_or_zero(geometry.device_pixel_ratio) == 0.0) {
-    geometry.device_pixel_ratio = 1.0;
-  }
-  return geometry;
+QPointF Drawing::place(const PaneDrawing& pane, QPointF point) const {
+  // to_point's inverse: a whole number of milliseconds, which a double holds.
+  const core::Time at{
+      core::Time::duration{static_cast<core::Time::rep>(point.x())}};
+  return {x_of(at), pane.y_of(point.y())};
 }
 
 Drawing make_drawing(const DrawingInputs& in) {
+  const ChartContent& content = in.panes.content;
   const core::TimeRange window = in.viewport.window();
-  const NowAndWindow now = now_and_window(window, in.now);
-  const double width = in.geometry.width_px;
-  const std::vector<view::AxisGroup> groups =
-      view::shown_groups(in.content.panes(in.layout), in.visible);
-  const std::size_t drawn =
-      std::min(groups.size(), in.max_panes.value_or(groups.size()));
+  const double width = in.size.width_px;
+  const ChosenPanes panes = chosen_panes(in.panes);
   const view::ColumnGrid grid = view::ColumnGrid::make(
-      window, columns(width, in.geometry.device_pixel_ratio));
+      window, columns(width, in.size.device_pixel_ratio));
   const view::TimeTicks ticks = view::time_ticks(
       window,
-      {.extent_px = width, .min_spacing_px = in.geometry.min_tick_spacing_px},
-      in.content.zone());
+      {.extent_px = width, .min_spacing_px = in.size.min_tick_spacing_px},
+      content.zone());
 
   Drawing drawing{
       .viewport = in.viewport,
-      .now = now,
+      .now_in_window = now_and_window(window, in.now),
       .width_px = width,
       .half_column = grid.column_duration() / 2,
       .panes = {},
       .omitted_panes = {},
-      .series = std::vector<SeriesLines>(in.content.series().size()),
+      .series = std::vector<SeriesLines>(content.series().size()),
       .ticks = core::to_vector(
           ticks.ticks() | std::views::transform([&](const view::TimeTick& t) {
             return TimeTickMark{
+                .at = t.at,
                 .x = t.x,
-                .text = chart_words::tick(in.locale, t, in.content.zone()),
+                .text = chart_words::tick(in.locale, t, content.zone()),
                 .names_date = t.label != view::TickLabel::time};
           })),
       .step = ticks.step(),
-      .zone = chart_words::zone_names(window, in.content.zone())};
-  for (std::size_t row = 0; row < drawn; ++row) {
-    drawing.panes.push_back(pane_drawing(in, groups[row], row, now));
+      .zone = chart_words::zone_names(window, content.zone())};
+  for (std::size_t row = 0; row < panes.drawn.size(); ++row) {
+    drawing.panes.push_back(pane_drawing(in, panes.drawn[row], row));
     if (width > 0.0) {
-      for (const std::size_t i : drawing.panes.back().series) {
-        drawing.series[i] =
-            lines_of(in.content.series()[i].series->plot(), grid);
+      for (const std::size_t i : panes.drawn[row].shown) {
+        drawing.series[i] = lines_of(content.series()[i].series->plot(), grid);
       }
     }
   }
-  for (const view::AxisGroup& group : groups | std::views::drop(drawn)) {
-    drawing.omitted_panes << pane_title(in.content, group);
+  for (const ChosenPane& pane : panes.omitted) {
+    drawing.omitted_panes << chart_words::pane_title(content, pane.group);
   }
   return drawing;
 }
@@ -256,12 +225,14 @@ Overview make_overview(const ChartContent& content,
                        const std::vector<bool>& visible, double width_px,
                        double device_pixel_ratio) {
   Overview overview;
-  const std::vector<view::AxisGroup> groups =
-      view::shown_groups(content.panes(PaneLayout::overlay), visible);
-  if (not content.span() or groups.empty() or not(width_px > 0.0)) {
+  const ChosenPanes panes = chosen_panes({.content = content,
+                                          .visible = visible,
+                                          .layout = PaneLayout::overlay,
+                                          .max_panes = 1});
+  if (not content.span() or panes.drawn.empty() or not(width_px > 0.0)) {
     return overview;
   }
-  const std::vector<std::size_t> shown = shown_of(groups.front(), visible);
+  const std::vector<std::size_t>& shown = panes.drawn.front().shown;
   const view::ColumnGrid grid = view::ColumnGrid::make(
       *content.span(), columns(width_px, device_pixel_ratio));
   overview.series.resize(content.series().size());
