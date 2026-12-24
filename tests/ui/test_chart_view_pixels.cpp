@@ -4,13 +4,13 @@
 // That the chart's parts agree on the screen (src/ui/qml/chart/ChartView.qml,
 // on the GPU renderer that the application uses): at one value the label, the
 // gridline and the data line meet, and a line steps over its time tick. The
-// labels, gridlines and marks are items of ours, the lines Qt Graphs'. A
-// wrong scale shows most near the ends of the axes, so both tests look there.
-// Label gui; tagged [graphs], so mov_ui_tests_graphs_dpr2 runs it again at a
-// device pixel ratio of 2, and mov_ui_tests_chart_view_dpr1_5 at 1.5. All
-// lengths are logical px.
+// labels, gridlines and marks are items, the lines a Shape's. A wrong scale
+// shows most near the ends of the axes, so both tests look there. Label gui;
+// tagged [chart_pixels], so mov_ui_tests_chart_dpr1_5 and _dpr2 run it again
+// at those device pixel ratios. All lengths are logical px.
 
 #include <QColor>
+#include <QDir>
 #include <QImage>
 #include <QList>
 #include <QQuickItem>
@@ -20,8 +20,10 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <vector>
 
 #include "chart_view_rig.hpp"
 #include "line_layer_rig.hpp"
@@ -34,6 +36,7 @@ namespace core = mov::core;
 namespace lines = mov::test::lines;
 using Catch::Matchers::WithinAbs;
 using mov::test::chart_view::ChartViewRig;
+using namespace std::chrono_literals;
 
 namespace {
 
@@ -64,7 +67,7 @@ struct Look {
 }  // namespace
 
 TEST_CASE("A value's label, its gridline and the line at it meet",
-          "[ui][chart_view][graphs]") {
+          "[ui][chart_view][chart_pixels]") {
   // A day each at the values of the lowest, a middle and the highest gridline.
   struct Day {
     const char* label;
@@ -137,7 +140,7 @@ TEST_CASE("A value's label, its gridline and the line at it meet",
 }
 
 TEST_CASE("A line steps over its time ticks, near both ends of the window",
-          "[ui][chart_view][graphs]") {
+          "[ui][chart_view][chart_pixels]") {
   // Up at noon of the first day, down at noon of the third.
   chart::SeriesSpec spec = chart::gauge_specs()[0];
   spec.sample = [](std::size_t i) {
@@ -179,4 +182,46 @@ TEST_CASE("A line steps over its time ticks, near both ends of the window",
     CHECK_THAT(riser.centre, WithinAbs(x, 1.01));
   }
   CHECK(noons == 3);
+}
+
+TEST_CASE("The chart card is saved for review",
+          "[ui][chart_view][chart_pixels]") {
+  // A tide with weather and a little noise: 30 days of 6 minutes, and 60 days
+  // of a minute, where every column has many samples.
+  const auto gauge = [](std::chrono::minutes step, std::size_t count) {
+    std::vector<chart::SeriesSpec> specs = chart::gauge_specs();
+    for (std::size_t k = 0; k < specs.size(); ++k) {
+      const double tide = k == chart::gauge::residual ? 0.0 : 0.4;
+      const double weather = k == chart::gauge::predicted ? 0.0 : 0.12;
+      specs[k].step = step;
+      specs[k].count = count;
+      specs[k].sample = [=](std::size_t i) {
+        const double days = static_cast<double>(i) *
+                            static_cast<double>(step.count()) / 1'440.0;
+        const double noise = static_cast<double>((i * 7919) % 101) / 101.0;
+        return core::finite_or_missing(
+            (tide * std::sin(days * 12.14)) +
+            (weather * (std::sin(days * 0.7) + (0.2 * noise))));
+      };
+    }
+    return chart::content_from(specs);
+  };
+  const QDir dir{QStringLiteral(MOV_SCREENSHOT_DIR)};
+  REQUIRE(dir.mkpath(QStringLiteral(".")));
+  for (const bool dense : {false, true}) {
+    ChartViewRig rig{dense ? gauge(1min, 86'400) : gauge(6min, 7'200)};
+    for (int series = 0; series < 3; ++series) {
+      rig.chart().setVisible(series, true);
+    }
+    for (const bool dark : {false, true}) {
+      rig.set_token("dark", dark);
+      rig.settle();
+      const QImage image = rig.grab();
+      REQUIRE(image.save(dir.filePath(
+          QStringLiteral("chart-card-%1-%2@%3x.png")
+              .arg(dense ? QStringLiteral("dense") : QStringLiteral("30-days"),
+                   dark ? QStringLiteral("dark") : QStringLiteral("light"))
+              .arg(image.devicePixelRatio()))));
+    }
+  }
 }

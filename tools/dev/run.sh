@@ -19,7 +19,10 @@
 # Qt is installed with aqtinstall into ~/Qt on demand: when MOV_DEV_QT=1, or
 # when an argument names a Qt preset (one whose name ends in "-qt", "tidy",
 # whose gate covers the Qt layers, or a package-* preset). A stamp file records
-# version, arch and modules; a mismatch reinstalls.
+# version, arch and modules; another version, or a module that is missing,
+# reinstalls. Modules that are no longer in QT_MODULES stay: worktrees on
+# different branches share the prefix, and an install under a running build
+# breaks it. CI installs exactly QT_MODULES.
 #
 # MOV_DEV_IMAGE=appimage runs the command in the Ubuntu 22.04 image that
 # builds the AppImage (tools/dev/appimage/Dockerfile) instead.
@@ -163,6 +166,19 @@ for arg in "$@"; do
   fi
 done
 
+# Whether the stamp $1 ("<version> <arch> <module>...") has the version and the
+# arch of $2, and all of its modules.
+installed_covers() {
+  local -a installed wanted
+  read -r -a installed <<<"$1"
+  read -r -a wanted <<<"$2"
+  [[ "${installed[*]:0:2}" == "${wanted[*]:0:2}" ]] || return 1
+  local module
+  for module in "${wanted[@]:2}"; do
+    [[ " ${installed[*]:2} " == *" ${module} "* ]] || return 1
+  done
+}
+
 install_qt() {
   local stamp="${qt_prefix}/.mov-qt-install"
   local wanted
@@ -170,7 +186,7 @@ install_qt() {
   # One installer at a time; a second caller waits, then sees the stamp.
   exec 9>"${qt_root}/.mov-qt-install.lock"
   flock 9
-  if [[ -f "${stamp}" && "$(cat "${stamp}")" == "${wanted}" ]]; then
+  if [[ -f "${stamp}" ]] && installed_covers "$(cat "${stamp}")" "${wanted}"; then
     # Release the lock: the docker run exec'd below would otherwise inherit
     # fd 9 and hold it for as long as its command runs.
     exec 9>&-

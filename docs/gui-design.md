@@ -106,7 +106,7 @@ real-hardware runs (GH1, GH2) measure that, and G16 records their numbers.
 
 | What | Phase |
 |---|---|
-| Charts (Qt Graphs with our overlays, D67), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
+| Charts (a `Shape` for the lines and our overlays, D67, D128), the expanded chart (D58), export (PNG, vector PDF D68, CSV, IMEDS, netCDF) | 5 |
 | Several stations compared at once (D59) | 5, after GM |
 | Options pane of Add data, ADCIRC, D-Flow FM, generic netCDF, HWM files | 6 |
 | Pairing (D51, D71), datum shift by hand (D52), skill statistics (D53), HWM layer and classes (D54), project colors overridden (D56) | 6 |
@@ -259,7 +259,7 @@ G0 proves the pattern on one object type and one value type, qmllint clean at
   QtKeychain links Qt DBus on Linux, which the link rule below allows.
 - **Link rule.** `Layering.cmake` gains a per-layer list of forbidden Qt modules, matched
   like the existing tokens: `MOV_LAYER_app_QT_FORBIDDEN Gui Qml QmlIntegration Quick
-  QuickControls2 QuickTemplates2 Location Positioning Widgets Graphs`. Each pattern is
+  QuickControls2 QuickTemplates2 Location Positioning Widgets`. Each pattern is
   anchored to a whole module name (`^Qt6?::Qml$`, `Qt6Qml(\.|$)`, …), so `Qml` never matches
   `QmlIntegration` by prefix. A case in `tests/cmake/layering` links `Qt6::Qml` into an `app`
   target and must fail the configure.

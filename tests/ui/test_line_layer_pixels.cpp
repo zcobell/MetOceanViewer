@@ -4,10 +4,10 @@
 // Where the chart's lines are on the screen, on the GPU renderer that the
 // application uses: a sample is at the pixel the view-model has for it, a gap
 // shows, a far neighbour does not bend the line, and the widths are the
-// tokens'. Label gui; tagged [graphs], so mov_ui_tests_graphs_dpr2 runs them
-// again at a device pixel ratio of 2. All lengths are logical px. Also the
-// pictures for review, in build/<preset>/tests/ui/screenshots/
-// line-layer-<theme>[@2x].png.
+// tokens'. Label gui; tagged [chart_pixels], so mov_ui_tests_chart_dpr1_5 and
+// _dpr2 run them again at those device pixel ratios. All lengths are logical
+// px. Also the pictures for review, in build/<preset>/tests/ui/screenshots/
+// line-layer-<theme>[@<ratio>x].png.
 
 #include <QColor>
 #include <QDir>
@@ -18,8 +18,10 @@
 #include <QQuickItem>
 #include <QScreen>
 #include <QString>
+#include <QVariant>
 #include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -74,13 +76,9 @@ namespace {
           }};
 }
 
-}  // namespace
-
-TEST_CASE("A line is where the view-model has its samples",
-          "[ui][lines][graphs]") {
-  // The crosshair, its dots, the gridlines and the ticks come from the
-  // view-model's mapping; the lines from the feeder's and Qt Graphs'.
-  LineRig rig{chart::content_from({lines::steps()})};
+/// Checks every level and riser of lines::steps() over the whole span against
+/// the view-model's places.
+void check_steps(LineRig& rig) {
   LineView& view = rig.view();
   const QColor ink = view.token("observed");
   const PlotShot shot = lines::shoot(view, view.pane(0));
@@ -95,22 +93,100 @@ TEST_CASE("A line is where the view-model has its samples",
     CHECK(std::abs(level.centre - middle.y()) <= 0.25);
     CHECK(std::abs(level.width - 2.0) <= 0.25);
 
-    // The riser between two steps, halfway up. Mesa puts the edges of a line
-    // this steep on whole pixels, so one may be half a device pixel off.
+    // The riser between two steps, halfway up.
     const QPointF before = at((step * 50) - 1);
     const QPointF after = at(step * 50);
     const double x = (before.x() + after.x()) / 2.0;
     const Stroke riser =
         shot.along((before.y() + after.y()) / 2.0, x - 8.0, x + 8.0, ink);
     CAPTURE(x, riser.centre, riser.width);
-    CHECK(std::abs(riser.centre - x) <= shot.step() / 2.0);
+    CHECK(std::abs(riser.centre - x) <= 0.25);
     risers_off += riser.centre - x;
   }
   CHECK(std::abs(risers_off / 13.0) <= 0.15);
 }
 
+}  // namespace
+
+TEST_CASE("A line is where the view-model has its samples",
+          "[ui][lines][chart_pixels]") {
+  // The crosshair, its dots, the gridlines and the ticks come from the
+  // view-model's mapping; the lines from the feeder's and LineLayer's.
+  LineRig rig{chart::content_from({lines::steps()})};
+  check_steps(rig);
+}
+
+TEST_CASE("A plot of any size shows its lines unstretched",
+          "[ui][lines][chart_pixels]") {
+  // The lines are drawn into a texture. Were its size not whole device pixels
+  // and whole logical ones, it would be stretched over its place, by up to 1.3
+  // px at the right edge of the second.
+  const double width = GENERATE(437.0, 1310.0 / 3.0, 401.5);
+  CAPTURE(width);
+  LineRig rig{chart::content_from({lines::steps()}),
+              {{QStringLiteral("plotWidth"), width}}};
+  check_steps(rig);
+}
+
+TEST_CASE("The lines follow the plot's height without a new frame",
+          "[ui][lines][chart_pixels]") {
+  LineRig rig{chart::content_from({lines::steps()})};
+  LineView& view = rig.view();
+  const QPointF dot = lines::dot_of_sample(rig, 325);
+  static_cast<void>(rig.surface().take_costs());
+  for (const double height : {180.0, 97.0}) {
+    CAPTURE(height);
+    REQUIRE(view.harness().root().setProperty(
+        "paneHeights", QVariant::fromValue(QList<double>{height, 96.0, 96.0})));
+    const Stroke level =
+        lines::shoot(view, view.pane(0)).down(dot.x(), view.token("observed"));
+    CAPTURE(dot.y(), level.centre, level.width);
+    CHECK(std::abs(level.centre - (dot.y() * height / 140.0)) <= 0.25);
+    CHECK(std::abs(level.width - 2.0) <= 0.25);
+  }
+  CHECK(rig.surface().take_costs().drawings == 0);
+}
+
+TEST_CASE("A dense line is as thick as its samples spread",
+          "[ui][lines][chart_pixels]") {
+  // Qt's geometry renderer draws a line of steps shorter than its width up to
+  // three times too thick with round joins.
+  auto noisy = level(view::SeriesRole::observed, 1.0);
+  noisy.sample = [](std::size_t i) {
+    return core::finite_or_missing(
+        1.0 + (0.02 * static_cast<double>((i * 7919) % 101) / 101.0));
+  };
+  noisy.step = 1min;
+  noisy.count = 1'320;
+  // It gives the scale: 0 to 2.
+  auto scale = level(view::SeriesRole::predicted, 0.0);
+  scale.sample = [](std::size_t i) {
+    return core::finite_or_missing(i < 110 ? 0.0 : 2.0);
+  };
+  scale.count = 220;
+  LineRig rig{chart::content_from({noisy, scale})};
+  LineView& view = rig.view();
+  const double spread =
+      std::abs(140.0 * 0.02 /
+               (mov::test::must(rig.surface().drawing()).panes[0].range.max() -
+                mov::test::must(rig.surface().drawing()).panes[0].range.min()));
+  const PlotShot shot = lines::shoot(view, view.pane(0));
+  double thickness = 0.0;
+  constexpr int places = 40;
+  for (int i = 0; i < places; ++i) {
+    const double x = 20.0 + (4.0 * i);
+    thickness += shot.near({x, lines::dot_at(rig, x / 440.0).y()},
+                           view.token("observed"))
+                     .width /
+                 places;
+  }
+  CAPTURE(spread, thickness);
+  CHECK(thickness >= 1.75);
+  CHECK(thickness <= 2.0 + spread + 0.5);
+}
+
 TEST_CASE("A zoomed line is where the view-model has its samples",
-          "[ui][lines][graphs]") {
+          "[ui][lines][chart_pixels]") {
   LineRig rig{chart::content_from({lines::steps()})};
   LineView& view = rig.view();
   rig.chart().zoomAt(0.37, 0.08);
@@ -134,7 +210,7 @@ TEST_CASE("A zoomed line is where the view-model has its samples",
 }
 
 TEST_CASE("A gap of one column shows, a narrower one is joined",
-          "[ui][lines][graphs]") {
+          "[ui][lines][chart_pixels]") {
   // One-minute samples over 440 columns of six minutes (880 of three at a
   // ratio of 2), which begin at the window's start: a gap as long as a column
   // that begins with one is one device pixel wide. Caps would cover it.
@@ -168,7 +244,8 @@ TEST_CASE("A gap of one column shows, a narrower one is joined",
   CHECK(inked(200.0, 0) > 0.8);
 }
 
-TEST_CASE("A far neighbour does not bend the line", "[ui][lines][graphs]") {
+TEST_CASE("A far neighbour does not bend the line",
+          "[ui][lines][chart_pixels]") {
   // A sample five years before the window and one five years after: 87,600
   // windows of an hour, 2e7 px each way, where a float steps by 2 px.
   const auto far = 5 * 365 * 24h;
@@ -207,7 +284,7 @@ TEST_CASE("A far neighbour does not bend the line", "[ui][lines][graphs]") {
   }
 }
 
-TEST_CASE("Widths and dashes are the tokens'", "[ui][lines][graphs]") {
+TEST_CASE("Widths and dashes are the tokens'", "[ui][lines][chart_pixels]") {
   LineRig rig{chart::content_from({level(view::SeriesRole::observed, 1.0),
                                    level(view::SeriesRole::predicted, 2.0)})};
   LineView& view = rig.view();
@@ -249,7 +326,7 @@ TEST_CASE("Widths and dashes are the tokens'", "[ui][lines][graphs]") {
 }
 
 TEST_CASE("A lone sample is a dot where the view-model has it",
-          "[ui][lines][graphs]") {
+          "[ui][lines][chart_pixels]") {
   LineRig rig{chart::content_from(
       {lines::with_outages(lines::steps(), [](std::size_t i) {
         return i > 340 and i < 380 and i != 360;
@@ -268,7 +345,7 @@ TEST_CASE("A lone sample is a dot where the view-model has it",
   CHECK(std::abs(down.width - 4.0) <= 0.75);
 }
 
-TEST_CASE("Lines stay on their plot", "[ui][lines][graphs]") {
+TEST_CASE("Lines stay on their plot", "[ui][lines][chart_pixels]") {
   // Zoomed in, they go on past both edges; the gutter stays empty.
   LineRig rig{chart::content_from({lines::steps()})};
   LineView& view = rig.view();
@@ -323,7 +400,8 @@ namespace {
 
 }  // namespace
 
-TEST_CASE("Pictures of a recorded gauge", "[ui][lines][graphs][screenshot]") {
+TEST_CASE("Pictures of a recorded gauge",
+          "[ui][lines][chart_pixels][screenshot]") {
   // Pensacola, 19 to 24 December 2026: observed until the 23rd, predicted to
   // the end, the residual in a pane of its own, the overview.
   namespace coops = io::wire::coops;
@@ -363,8 +441,10 @@ TEST_CASE("Pictures of a recorded gauge", "[ui][lines][graphs][screenshot]") {
     const QImage image = view.grab();
     const QString path = dir.filePath(
         QStringLiteral("line-layer-%1%2.png")
-            .arg(name, image.devicePixelRatio() > 1.0 ? QStringLiteral("@2x")
-                                                      : QString{}));
+            .arg(name,
+                 image.devicePixelRatio() > 1.0
+                     ? QStringLiteral("@%1x").arg(image.devicePixelRatio())
+                     : QString{}));
     REQUIRE(image.save(path));
     WARN("Screenshot: " << path.toStdString());
   };

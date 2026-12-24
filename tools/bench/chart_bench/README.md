@@ -54,7 +54,8 @@ real one, with its chart model.
 Build natively, as in `tools/dev/README.md` ("Native build" and "Running the
 app"). You need a C++23 compiler, CMake and Ninja, vcpkg at the baseline in
 `vcpkg-configuration.json` with `VCPKG_ROOT` set, and Qt 6.11.3 with the
-modules in `QT_MODULES` (`tools/versions.env`; `qtgraphs` is one of them),
+modules in `QT_MODULES` (`tools/versions.env`) and three that only this tool
+needs, `qtgraphs`, `qtquick3d` and `qtshadertools`,
 with `QT_ROOT_DIR` set to it. The first configure with Qt builds MapLibre once
 (5 to 40 minutes), as for the app. The `ci-*` presets are RelWithDebInfo, a
 release build; the configure lines below turn the standard library's

@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
-// What feeding the chart's lines costs the GUI thread, on this machine's GL
-// (Mesa's llvmpipe under Xvfb). Hidden; run by name in a Release build:
-//   xvfb-run -a mov_ui_tests "[lines-cost]"
+// What a pan of the chart's lines costs the GUI thread, for C15 and GH1, on
+// this machine's GL (Mesa's llvmpipe under Xvfb, or the screen's). Hidden; run
+// by name in a Release build, at the ratio to be judged:
+//   QT_SCALE_FACTOR=2 xvfb-run -a mov_ui_tests "[lines-cost]"
 // It only prints. docs/chart-design.md §2.3 has the numbers.
 
 #include <QElapsedTimer>
 #include <QList>
+#include <QObject>
 #include <QPointF>
 #include <QQuickItem>
+#include <QQuickWindow>
 #include <QString>
 #include <QVariantMap>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
@@ -20,11 +25,12 @@
 #include <cstdint>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "graphs_probe.hpp"
+#include "frame_counter.hpp"
 #include "line_layer_rig.hpp"
 #include "mov/app/chart.hpp"
 #include "mov/app/chart_content.hpp"
@@ -46,48 +52,78 @@ using namespace std::chrono_literals;
 namespace {
 
 constexpr int frames = 51;
+/// Pans before the first that counts.
+constexpr int warm_up = 4;
 
 struct Scenario {
   std::string name;
-  /// Every one of a year's series is a tide with noise, so each column holds a
-  /// first, a lowest, a highest and a last sample.
+  /// Of the plot: the expanded chart's, or the Details card's (441).
+  double width = 1280.0;
+  /// Six stations in one pane, or a gauge's three series in two.
+  bool six = true;
   std::chrono::minutes step = 1min;
   std::size_t count = 525'600;
   view::SeriesRole role = view::SeriesRole::observed;
   /// Missing for the last 30 of each `outage_every` samples; 0 for never.
   std::size_t outage_every = 0;
-  /// The window's share of the year.
-  double zoom = 1.0;
+  /// The window's share of the series: panning needs less than all.
+  double zoom = 0.98;
 };
 
-/// Six stations' series in one pane.
-[[nodiscard]] app::ChartContent six_series(const Scenario& s) {
+/// A tide with weather and a little noise, so that a dense column holds a
+/// first, a lowest, a highest and a last sample.
+[[nodiscard]] chart::SeriesSpec signal(const Scenario& s, std::size_t k,
+                                       view::SeriesRole role) {
+  const double per_day = 1'440.0 / static_cast<double>(s.step.count());
+  const double weather = role == view::SeriesRole::predicted ? 0.0 : 1.0;
+  const double tide = role == view::SeriesRole::residual ? 0.0 : 1.0;
+  chart::SeriesSpec spec{
+      .role = role,
+      .quantity = role == view::SeriesRole::predicted
+                      ? core::Quantity::water_level_prediction
+                  : role == view::SeriesRole::residual
+                      ? core::Quantity::difference
+                      : core::Quantity::water_level,
+      .step = s.step,
+      .count = s.count,
+      .sample =
+          [=](std::size_t i) {
+            const double days = static_cast<double>(i) / per_day;
+            const double noise = static_cast<double>((i * 7919) % 101) / 101.0;
+            return core::finite_or_missing(
+                (static_cast<double>(k) * 0.3) +
+                (tide * std::sin(days * 12.14)) +
+                (weather * ((0.15 * std::sin(days * 0.7)) + (0.03 * noise))));
+          },
+      .datum = core::VerticalDatum::mllw};
+  if (s.outage_every > 0) {
+    const std::size_t every = s.outage_every;
+    spec = lines::with_outages(std::move(spec), [every](std::size_t i) {
+      return i % every >= every - 30;
+    });
+  }
+  return spec;
+}
+
+[[nodiscard]] app::ChartContent content_of(const Scenario& s) {
   std::vector<app::ChartSeries> series;
-  for (std::size_t k = 0; k < 6; ++k) {
-    const double per_day = 1'440.0 / static_cast<double>(s.step.count());
-    chart::SeriesSpec spec{
-        .role = s.role,
-        .quantity = s.role == view::SeriesRole::predicted
-                        ? core::Quantity::water_level_prediction
-                        : core::Quantity::water_level,
-        .step = s.step,
-        .count = s.count,
-        .sample =
-            [per_day, k](std::size_t i) {
-              const double days = static_cast<double>(i) / per_day;
-              return core::finite_or_missing(
-                  static_cast<double>(k) * 0.3 + std::sin(days * 12.14) +
-                  0.05 * static_cast<double>((i * 7919) % 101) / 101.0);
-            },
-        .datum = core::VerticalDatum::mllw};
-    if (s.outage_every > 0) {
-      spec = lines::with_outages(std::move(spec), [&s](std::size_t i) {
-        return i % s.outage_every >= s.outage_every - 30;
-      });
+  if (s.six) {
+    for (std::size_t k = 0; k < 6; ++k) {
+      series.push_back(chart::chart_series(
+          signal(s, k, s.role), chart::station("872984" + std::to_string(k))));
+      series.back().color = mov::test::must(view::CompareSlot::make(k));
     }
-    series.push_back(chart::chart_series(
-        spec, chart::station("872984" + std::to_string(k))));
-    series.back().color = mov::test::must(view::CompareSlot::make(k));
+  } else {
+    for (const chart::SeriesSpec& gauge : chart::gauge_specs()) {
+      chart::SeriesSpec spec = signal(s, 0, gauge.role);
+      spec.other_index = gauge.other_index;
+      spec.quantity = gauge.quantity;
+      spec.label = gauge.label;
+      spec.unit = gauge.unit;
+      spec.datum = gauge.datum;
+      series.push_back(chart::chart_series(spec, chart::station("8729840")));
+      series.back().starts_visible = true;
+    }
   }
   return chart::content_of(std::move(series));
 }
@@ -110,86 +146,135 @@ class Times {
   return std::chrono::duration<double, std::milli>{t}.count();
 }
 
+/// The longest pass between two signals of a window's render thread since it
+/// was last asked: a pan may take a frame more than the one counted, and that
+/// one has nothing to do.
+class LongestPass {
+ public:
+  template <class Begin, class End>
+  LongestPass(QQuickWindow& window, Begin begin, End end) {
+    clock_.start();
+    QObject::connect(
+        &window, begin, &context_, [this] { from_ = clock_.nsecsElapsed(); },
+        Qt::DirectConnection);
+    QObject::connect(
+        &window, end, &context_,
+        [this] {
+          longest_ =
+              std::max<std::int64_t>(longest_, clock_.nsecsElapsed() - from_);
+        },
+        Qt::DirectConnection);
+  }
+  [[nodiscard]] double take_ms() {
+    return ms(std::chrono::nanoseconds{longest_.exchange(0)});
+  }
+
+ private:
+  QElapsedTimer clock_;
+  std::atomic<std::int64_t> from_ = 0;
+  std::atomic<std::int64_t> longest_ = 0;
+  QObject context_;
+};
+
+/// The Shapes under `root`: one per series.
+void add_shapes(const QQuickItem& root, std::vector<QQuickItem*>& shapes) {
+  const QList<QQuickItem*> children = root.childItems();
+  for (QQuickItem* const child : children) {
+    if (child->inherits("QQuickShape")) {
+      shapes.push_back(child);
+    }
+    add_shapes(*child, shapes);
+  }
+}
+
 }  // namespace
 
-TEST_CASE("Cost of six series at 2,560 columns", "[lines-cost][.][benchmark]") {
+TEST_CASE("Cost of a pan of the chart's lines", "[lines-cost][.][benchmark]") {
   const std::vector<Scenario> scenarios{
       {.name = "a year of minutes"},
-      {.name = "a year of minutes, 5 days of it", .zoom = 5.0 / 365.0},
-      {.name = "a year of minutes, 30 min lost every 6 h, 30 days of it",
+      {.name = "5 days of it", .zoom = 5.0 / 365.0},
+      {.name = "30 days of it, 30 min lost every 6 h",
        .outage_every = 360,
        .zoom = 30.0 / 365.0},
       {.name = "a year of hourly predictions, dashed",
        .step = 60min,
        .count = 8'760,
        .role = view::SeriesRole::predicted},
-      {.name = "the same, 30 days of it",
-       .step = 60min,
-       .count = 8'760,
-       .role = view::SeriesRole::predicted,
-       .zoom = 30.0 / 365.0}};
+      {.name = "30 days of 6 min", .step = 6min, .count = 7'200},
+      {.name = "the card, 30 days of 6 min",
+       .width = 441.0,
+       .six = false,
+       .step = 6min,
+       .count = 7'200},
+      {.name = "the card, a year of minutes", .width = 441.0, .six = false}};
   for (const Scenario& scenario : scenarios) {
-    lines::LineRig rig{six_series(scenario),
-                       {{QStringLiteral("plotWidth"), 1280.0}}};
-    app::SurfaceGeometry geometry = chart::panel_geometry();
-    geometry.width_px = 1280.0;
-    geometry.device_pixel_ratio = 2.0;
-    rig.surface().setGeometry(geometry);
-    // Panning needs a window narrower than the span.
-    rig.chart().zoomAt(0.5, std::min(scenario.zoom, 0.98));
+    lines::LineRig rig{content_of(scenario),
+                       {{QStringLiteral("plotWidth"), scenario.width}}};
+    rig.chart().zoomAt(0.5, scenario.zoom);
     rig.turn();
-    const QQuickItem& layer = rig.view().pane(0);
-    auto& feeder = lines::LineView::feeder(layer);
-    auto* const graphs = layer.findChild<QQuickItem*>(QStringLiteral("graphs"));
-    REQUIRE(graphs != nullptr);
-    const QList<QQuickItem*> shapes = mov::test::graphs::shapes_under(*graphs);
-    REQUIRE(shapes.size() == 1);
-    mov::test::graphs::FrameCounter swaps{rig.view().harness().window()};
-    REQUIRE(swaps.drive(2));
+    QQuickWindow& window = rig.view().harness().window();
+    mov::test::FrameCounter swaps{window};
+    LongestPass sync{window, &QQuickWindow::beforeSynchronizing,
+                     &QQuickWindow::afterSynchronizing};
+    LongestPass render{window, &QQuickWindow::beforeRendering,
+                       &QQuickWindow::afterRendering};
+    REQUIRE(swaps.drive(3));
+
+    std::vector<QQuickItem*> shapes;
+    int drawn = 0;
+    for (int row = 0; row < rig.surface().panes()->rowCount({}); ++row) {
+      add_shapes(rig.view().pane(row), shapes);
+      drawn += rig.view().pane(row).property("drawnLines").toInt();
+    }
+    REQUIRE(shapes.size() == (scenario.six ? 6 : 3));
     qsizetype points = 0;
-    for (int i = 0; i < 6; ++i) {
+    for (int i = 0; i < std::ssize(shapes); ++i) {
       for (const QList<QPointF>& line : rig.surface().lines(i)) {
         points += line.size();
       }
     }
-    static_cast<void>(rig.surface().take_costs());
 
-    Times drawing;
-    Times feeding;
-    Times same;
-    Times polishing;
-    Times shaping;
-    Times to_swap;
-    for (int i = 0; i < frames; ++i) {
+    // Drawing (make_drawing), feeding (every slot of the frame: the feeders'
+    // and the shapes' paths), the shapes' triangles, the scene graph's
+    // synchronization, for which the GUI thread waits, and their sum; then the
+    // rendering, which is the render thread's and the GPU's.
+    constexpr std::array names{"drawing", "feeding", "triangles",
+                               "sync",    "GUI",     "render"};
+    std::array<Times, names.size()> times;
+    for (int i = 0; i < warm_up + frames; ++i) {
+      static_cast<void>(rig.surface().take_costs());
+      static_cast<void>(sync.take_ms());
+      static_cast<void>(render.take_ms());
       rig.chart().panBy(i % 2 == 0 ? 0.004 : -0.004);
       rig.turn();
       const app::SurfaceCosts costs = rig.surface().take_costs();
-      drawing.add(ms(costs.drawing));
-      // Every slot of the frame: the pane's feeder does nearly all of it.
-      feeding.add(ms(costs.publishing));
-      const std::int64_t start = swaps.now_ns();
-      // What the next frame's polish would do: Qt Graphs' paths, then the
-      // shape's geometry.
       QElapsedTimer timer;
       timer.start();
-      graphs->ensurePolished();
-      polishing.add(static_cast<double>(timer.nsecsElapsed()) / 1e6);
-      timer.restart();
-      shapes.front()->ensurePolished();
-      shaping.add(static_cast<double>(timer.nsecsElapsed()) / 1e6);
+      for (QQuickItem* const shape : shapes) {
+        shape->ensurePolished();
+      }
+      const double triangles = static_cast<double>(timer.nsecsElapsed()) / 1e6;
       REQUIRE(swaps.drive(1));
-      to_swap.add(static_cast<double>(swaps.last_swap_ns() - start) / 1e6);
-      // The same frame again.
-      timer.restart();
-      Q_EMIT rig.surface().drawingChanged();
-      same.add(static_cast<double>(timer.nsecsElapsed()) / 1e6);
-      REQUIRE(swaps.drive(1));
+      if (i < warm_up) {
+        continue;
+      }
+      const double synced = sync.take_ms();
+      const std::array stages{
+          ms(costs.drawing),
+          ms(costs.publishing),
+          triangles,
+          synced,
+          ms(costs.drawing) + ms(costs.publishing) + triangles + synced,
+          render.take_ms()};
+      for (std::size_t k = 0; k < stages.size(); ++k) {
+        times[k].add(stages[k]);
+      }
     }
-    std::cout << scenario.name << ": " << feeder.drawnLines() << " lines, "
-              << points << " points; median / p95 ms: drawing " << drawing
-              << ", feeding " << feeding << ", the same frame again " << same
-              << ", Qt Graphs' polish " << polishing << ", its shape "
-              << shaping << ", then to the swap " << to_swap << '\n'
-              << std::flush;
+    std::cout << scenario.name << " | " << drawn << " lines, " << points
+              << " points";
+    for (std::size_t k = 0; k < names.size(); ++k) {
+      std::cout << " | " << names[k] << ' ' << times[k];
+    }
+    std::cout << '\n' << std::flush;
   }
 }

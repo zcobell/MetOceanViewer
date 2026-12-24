@@ -20,15 +20,15 @@ Item {
     // The label gutter left of the plots.
     property real gutter: 40
     readonly property ChartSurface surface: probe.chart.panel
-    readonly property list<real> paneHeights: [140, 96, 96]
+    // A change of these alone resizes the layers without a new frame.
+    property list<real> paneHeights: [140, 96, 96]
     readonly property real overviewHeight: 64
     // Clicks that came through the layers.
     property int clicks: 0
 
     component Lines: LineLayer {
         surface: probe.surface
-        width: probe.gutter + probe.plotWidth
-        leftMargin: probe.gutter
+        width: probe.plotWidth
         lineWidth: Tokens.chartLineWidth
         secondaryLineWidth: Tokens.chartSecondaryLineWidth
         predictedDash: Tokens.predictedDash
@@ -65,6 +65,7 @@ Item {
     }
 
     Column {
+        x: probe.gutter
         y: 10
         spacing: 10
 
@@ -83,6 +84,7 @@ Item {
 
     Lines {
         objectName: "overview"
+        x: probe.gutter
         y: probe.height - height - 10
         pane: -1
         height: probe.overviewHeight

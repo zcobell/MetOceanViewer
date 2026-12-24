@@ -27,4 +27,18 @@ QtObject {
     function edge(center: real, thickness: real, ratio: real): real {
         return Math.round((center - thickness / 2) * ratio) / ratio;
     }
+
+    // The fewest logical pixels, no fraction, that hold `length` and are whole
+    // device pixels too: what an item with a `layer` needs to be drawn pixel
+    // for pixel, since Qt gives the layer's texture and the place it is shown
+    // whole logical sizes. At 1.5 that is an even number. A ratio for which no
+    // number up to 120 more does is left with the length rounded up.
+    function whole(length: real, ratio: real): int {
+        const first = Math.ceil(length);
+        for (let n = first; n < first + 120; ++n) {
+            if (Math.abs(n * ratio - Math.round(n * ratio)) < 0.001)
+                return n;
+        }
+        return first;
+    }
 }

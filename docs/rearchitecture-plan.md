@@ -264,15 +264,15 @@ legacy dialects; the writer emits only the new one.
 
 ### 2.5 Charts
 
-- Use **Qt Graphs** (`GraphsView`, `LineSeries`) for the lines alone, linked by `ui` only.
-  Gridlines, value labels and the time axis are our own QML items. Qt Charts is being
-  phased out in favor of Qt Graphs.
+- Draw the lines with a stock Qt Quick **`Shape`** (§6, decision 128). Gridlines, value
+  labels and the time axis are our own QML items. Qt Graphs was too slow for the lines, and
+  Qt Charts is being phased out.
 - Add C++-side **M4 decimation** (first/min/max/last per pixel column, which is
   pixel-exact for line rasterization; refined from min/max on 2026-10-07; the
   recipe is in `docs/core-design.md` §2.10), over a min/max index, so multi-year USGS or NDBC
   series stay smooth when zooming.
-- Hide the chart behind a thin `ChartModel` boundary. If Qt Graphs is inadequate for
-  crosshair, tooltip or performance, a custom `QQuickItem` line renderer
+- Hide the lines behind a thin boundary (`LineLayer.qml`). If the `Shape` is too slow on
+  real hardware, a custom `QQuickItem` line renderer
   (`QSGGeometry` line strips) can replace it without touching the rest of the app.
 - Export to PNG and PDF (PDF via `QPdfWriter`).
 
@@ -326,7 +326,7 @@ A screenshot of a web app (`screenshot.png` at repo root) is the reference for
 ## 3. Qt 6
 
 - Use **Qt 6.8 LTS at minimum**. Move to the current Qt 6 release if it contains
-  Qt Graphs or Qt Location features you need.
+  Qt Location features you need.
 - **Pinned: Qt 6.11.3** (decided 2026-10-06). MapLibre Native Qt has no tagged
   release newer than v3.0.0 (2024, Qt ≤ 6.7). Its `main` branch CI targets Qt 6.11.2,
   so build MapLibre Native Qt from source at a pinned commit.
@@ -339,10 +339,10 @@ A screenshot of a web app (`screenshot.png` at repo root) is the reference for
 - Use C++23 (`std::expected`, `std::ranges`, `std::format`). Confirm that the minimum
   MSVC, Apple Clang and GCC versions in CI all provide `<expected>` and `<format>`.
 - Qt modules: Core, Gui, Network, Quick, QuickControls2, Positioning, Location,
-  Graphs, Concurrent, PrintSupport (if needed).
+  Concurrent, PrintSupport (if needed).
 - **Do not port the v4 Qt 5 widget code to Qt 6.** It is being replaced, not migrated.
-- Licensing: Qt Graphs and Qt Charts are GPL/commercial, and the app is GPL-3, so this
-  is compatible. Ship Qt dynamically linked via the deploy tools.
+- Licensing: the modules used are LGPL-3 or GPL, and the app is GPL-3, so this is
+  compatible. Ship Qt dynamically linked via the deploy tools.
 
 ---
 
@@ -431,7 +431,7 @@ CI-green; the tide track (H2–H9) may finish alongside Phase 4 (decision 36).
    - Unified station layers and selection.
    - Left and right panels, theming, settings.
 5. **Charts and export**
-   - Qt Graphs integration, decimation, crosshair and value readout.
+   - Line rendering, decimation, crosshair and value readout.
    - Image/PDF export and data export (CSV/IMEDS/netCDF).
 6. **Projects**
    - Model-vs-observed comparison and the HWM map/scatter/regression views.
@@ -779,7 +779,7 @@ style A). The mockups are not in the repository.
     Off" setting.
 66. **Drags of non-file content are deferred** past parity (macOS Mail file promises,
     Outlook attachments); v4 never supported them. Dropped files on disk are supported.
-67. **Charts stay on Qt Graphs (decided 2026-12-15),** as §2.5 says, after a comparison
+67. **Charts stay on Qt Graphs (decided 2026-12-15; the line renderer amended by 128),** after a comparison
     with an own chart item, Qt Charts, QCustomPlot, Qwt, JKQtPlotter and KD Chart. Qt
     Graphs draws the lines and value axis from data decimated on our side (M4 per
     pixel column, refilled with `replace()`). Our overlays supply what it lacks or gets
@@ -1094,7 +1094,7 @@ style A). The mockups are not in the repository.
      (decision 73) will still carry the shown types and override these when it is opened.
      `docs/gui-design.md` §4.10, §6.6.
 
-123. **Qt Graphs' size is accepted (decided 2026-12-23, owner).** About 16.5 MB of new
+123. **Qt Graphs' size is accepted (decided 2026-12-23, owner; amended by 128).** About 16.5 MB of new
      libraries on Linux, plus its QML. Qt Graphs stays; an own line renderer (C-R in
      chart-design §9) is only the fallback if GH1 fails.
 124. **Phase 5's open questions are decided as recommended (decided 2026-12-23, owner).**
@@ -1115,6 +1115,16 @@ style A). The mockups are not in the repository.
      The readout follows the line: where it is unbroken it shows the nearest value with that
      value's time ("1.25 m at 12:40"), and "Missing" only where it is broken. The outages
      that are drawn through read this way too.
+128. **The chart's lines are drawn by a stock Qt Quick `Shape`, not Qt Graphs (decided
+     2026-12-24, owner; amends 67 and 123).** Its geometry renderer draws them with bevel
+     joins, into a layer of the chart's own with four samples a pixel, so the map's window is not
+     multisampled. Qt Graphs triangulates every line on the CPU in each frame of a pan. A pan took
+     the GUI thread 34 to 72 ms with six series of ordinary data, now 4 to 13 ms; 305 ms with 720
+     lines (outages), now 7.5 ms; 7.5 ms on the Details card, now 1.2 ms. These are medians of two
+     runs on one busy host without a GPU (`docs/chart-design.md` §2.3). GH1 (69) stays the owner's
+     judgement on their Mac, now of the `Shape`; an own scene-graph item is the fallback if it
+     fails. Qt Graphs, Quick3D and ShaderTools leave the build and the packages, about 16 MB of
+     libraries on Linux.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 
