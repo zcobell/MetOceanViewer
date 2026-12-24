@@ -14,7 +14,7 @@
 #include "mov/core/station.hpp"
 #include "mov/view/coops_menus.hpp"
 #include "mov/view/history_limit.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 namespace view = mov::view;
 using mov::core::provider::Coops;
@@ -52,14 +52,17 @@ TEST_CASE("the first day a range may start on", "[view][history]") {
 
 TEST_CASE("a day outside a station's days", "[view][history]") {
   constexpr sys_days first{year{1970} / std::chrono::January / 1};
-  constexpr view::DayLimits ndbc{.earliest = first, .latest = today};
+  constexpr view::DayLimits ndbc{
+      .earliest = first, .today = today, .horizon = view::Horizon::today};
   STATIC_REQUIRE(not view::day_problem(first, ndbc));
   STATIC_REQUIRE(not view::day_problem(today, ndbc));
   STATIC_REQUIRE(view::day_problem(first - days{1}, ndbc) ==
                  view::DayProblem::before_history);
   STATIC_REQUIRE(view::day_problem(today + days{1}, ndbc) ==
                  view::DayProblem::after_today);
-  constexpr view::DayLimits whole{.earliest = std::nullopt, .latest = today};
+  constexpr view::DayLimits whole{.earliest = std::nullopt,
+                                  .today = today,
+                                  .horizon = view::Horizon::today};
   STATIC_REQUIRE(not view::day_problem(first - days{36'500}, whole));
 }
 
@@ -75,10 +78,23 @@ TEST_CASE("a product with predictions has days after today",
         return view::includes_predictions(row.choice) ==
                std::ranges::contains(predicted, row.label);
       }));
+  // To the same date two years on, so a mistyped year is refused.
   constexpr view::DayLimits open{.earliest = std::nullopt,
-                                 .latest = std::nullopt};
+                                 .today = today,
+                                 .horizon = view::Horizon::predictions};
+  constexpr sys_days last{year{2028} / std::chrono::December / 22};
+  STATIC_REQUIRE(view::latest_day(open) == last);
   STATIC_REQUIRE(not view::day_problem(today + days{1}, open));
-  STATIC_REQUIRE(not view::day_problem(today + days{36'500}, open));
+  STATIC_REQUIRE(not view::day_problem(last, open));
+  STATIC_REQUIRE(view::day_problem(last + days{1}, open) ==
+                 view::DayProblem::after_predictions);
+  // February 29 has no such date: the month's last day.
+  STATIC_REQUIRE(
+      view::latest_day(
+          {.earliest = std::nullopt,
+           .today = sys_days{year{2028} / std::chrono::February / 29},
+           .horizon = view::Horizon::predictions}) ==
+      sys_days{year{2030} / std::chrono::February / 28});
 }
 
 TEST_CASE("why the earlier days are disabled", "[view][history]") {

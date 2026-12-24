@@ -85,7 +85,7 @@ Research on the candidate networks is in `research/gauge-networks.md`.
 
 ## 5. view
 
-16. **[compile]** A row of `view::network_table` (`src/view/include/mov/view/network_rows.hpp`)
+16. **[compile]** A row of `view::network_table` (`src/view/include/mov/view/network_table.hpp`)
     at the place of the network in `CatalogProviders`: its label in the Data tab, the
     toasts and the log; its `country` (of the agency that runs it, or `International{}`;
     plan decision 113), with a row of `country_table` (`country.hpp`) for a country's first
@@ -105,7 +105,8 @@ Research on the candidate networks is in `research/gauge-networks.md`.
     (`src/view/station_payload.cpp`).
 20. **[unchecked]** The network's query and display, written per provider because each
     network's menus differ: `view::StationChoice` and its menu, the value-to-series visit in
-    `app::derive_display`, and the `NotOffered` words (`to_message.cpp`,
+    `app::derive_display`, what counts as another parameter for its chart
+    (`app::chart_subject`), and the `NotOffered` words (`to_message.cpp`,
     `details_words.cpp`), and why the Parameter field has no menu (`Query::parameterNote`).
     Each is a visit with no catch-all, so the build names each place once the network has a
     request type; what it shows is unchecked. `view::source_of(StationChoice)` maps the new

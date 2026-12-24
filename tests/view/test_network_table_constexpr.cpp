@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Zach Cobell
 
 // The Data tab's network rows and the order networks are
-// listed in (mov/view/network_rows.hpp).
+// listed in (mov/view/network_table.hpp).
 
 #include <algorithm>
 #include <array>
@@ -15,7 +15,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/core/station.hpp"
 #include "mov/view/country.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/type_visibility.hpp"
 
 namespace {

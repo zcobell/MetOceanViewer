@@ -72,7 +72,7 @@ qt_add_qml_module(
     RESOURCES images/app-icon.svg images/mapbox-logo.svg
     # The QML names of app's types (QML_FOREIGN; docs/gui-design.md §3.2).
     # The QML names of the map glue's types (mov_ui_map), likewise.
-    SOURCES ../qml_types/app_types.hpp ../qml_types/map_types.hpp
+    SOURCES ../qml_types/app_types.hpp ../qml_types/chart_types.hpp ../qml_types/map_types.hpp
 )
 # The generated type registrations include app_types.hpp by its file name.
 target_include_directories(mov_ui_qml PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../qml_types")

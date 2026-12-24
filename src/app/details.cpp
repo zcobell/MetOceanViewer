@@ -11,21 +11,28 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <expected>
 #include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
 
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
+#include "mov/app/details_chart.hpp"
 #include "mov/app/details_words.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/app/message.hpp"
 #include "mov/core/geo.hpp"
 #include "mov/core/overloaded.hpp"
+#include "mov/core/provider/query.hpp"
 #include "mov/core/station.hpp"
 #include "mov/fetch/thrown.hpp"
 #include "mov/providers/guarded.hpp"
 #include "mov/providers/take_finished.hpp"
+#include "mov/view/coops_menus.hpp"
+#include "mov/view/series_display.hpp"
 
 namespace mov::app {
 
@@ -38,6 +45,11 @@ namespace {
       .arg(at.lat() < 0 ? QLatin1Char('S') : QLatin1Char('N'))
       .arg(std::abs(at.lon()), 0, 'f', 3)
       .arg(at.lon() < 0 ? QLatin1Char('W') : QLatin1Char('E'));
+}
+
+[[nodiscard]] ChartSubject subject_of(const Ready& ready) {
+  return chart_subject(ready.arrival.station, ready.arrival.request,
+                       ready.shown->series());
 }
 
 /// Drops `old`, usually the last owner of a display, on the pool: freeing a
@@ -61,6 +73,8 @@ Details::Details(DetailsSubject subject, SelectionFetch& fetch,
       layers_{&sources.catalogs},
       projects_{&sources.projects},
       clock_{&clock},
+      chart_{clock, timers},
+      series_{chart_},
       age_timer_{timers.make_timer([this] {
         Q_EMIT fetchAgeChanged();
         age_timer_->start(age_refresh);
@@ -117,8 +131,16 @@ void Details::on_outcome(FetchGeneration /*generation*/,
               set_state(Empty{});
               return;
             }
-            display(SeriesSource{fetched.shared()}, *station, query_->request(),
-                    clock_->now(), std::nullopt);
+            const auto& sent = fetch_->sent();  // what these series answer
+            const auto requested = core::range_at(
+                query_->request().range, sent ? sent->now : clock_->now());
+            display({.raw = SeriesSource{fetched.shared()},
+                     .station = *station,
+                     .request = query_->request(),
+                     .requested =
+                         requested ? std::optional{*requested} : std::nullopt,
+                     .fetched = clock_->now()},
+                    std::nullopt);
           },
           [this](const Cancelled&) { on_cancelled(); },
           [this](const auto& shown_as_is) { set_state(shown_as_is); }},
@@ -126,12 +148,15 @@ void Details::on_outcome(FetchGeneration /*generation*/,
 }
 
 void Details::on_selection_changed() {
-  Q_EMIT headerChanged();
   // The next turn's restart starts the new station's fetch, or ends it at
   // once; until then nothing of the previous station shows. Always a new
   // state, even from Loading: it drops a display of the previous
-  // station under way.
+  // station under way. Its last data are forgotten first and freed last:
+  // the state and the chart share them until then.
+  std::optional<LastReady> gone = std::exchange(last_, std::nullopt);
   set_state(Loading{.step = {}, .progress = std::nullopt});
+  drop_on_pool(std::move(gone));
+  Q_EMIT headerChanged();
 }
 
 void Details::show_project(const view::ProjectStationRef& ref) {
@@ -140,14 +165,18 @@ void Details::show_project(const view::ProjectStationRef& ref) {
     set_state(Empty{});
     return;
   }
-  display(ProjectSeries{.layer = layer->data, .station = ref.station}, ref,
-          query_->request(), clock_->now(), std::nullopt);
+  display({.raw = ProjectSeries{.layer = layer->data, .station = ref.station},
+           .station = ref,
+           .request = query_->request(),
+           .requested = std::nullopt,
+           .fetched = clock_->now()},
+          std::nullopt);
 }
 
 void Details::on_display_changed() {
   if (const Ready* shown = ready()) {
-    display(shown->raw, shown->station, shown->request, shown->fetched,
-            DerivedSeries{.of = {.source = shown->raw,
+    display(shown->arrival,
+            DerivedSeries{.of = {.source = shown->arrival.raw,
                                  .inputs = derivation_inputs(shown->inputs)},
                           .series = shown->shown->shared()});
   }
@@ -157,18 +186,19 @@ void Details::on_cancelled() {
   // The same fetch: the request view::edited_request makes of each, at
   // one time (a Latest range resolves at it).
   const bool same =
-      last_ready_ and selection_->current() == last_ready_->station and
-      view::edited_request(query_->request(), last_ready_->fetched) ==
-          view::edited_request(last_ready_->request, last_ready_->fetched);
+      last_ and
+      view::edited_request(query_->request(), last_->ready.arrival.fetched) ==
+          view::edited_request(last_->ready.arrival.request,
+                               last_->ready.arrival.fetched);
   if (not same) {
     set_state(Cancelled{});
     return;
   }
-  const Ready again = *last_ready_;
+  const DisplayInputs inputs = last_->ready.inputs;
   ++display_generation_;
   under_way_.reset();
-  install(again);
-  if (again.inputs != inputs_now()) {
+  install(last_->ready);
+  if (inputs != inputs_now()) {
     on_display_changed();
   }
 }
@@ -179,11 +209,11 @@ DisplayInputs Details::inputs_now() const {
   return display_inputs(display_->choice(), query_->request().station);
 }
 
-void Details::display(const SeriesSource& raw, view::StationRef station,
-                      view::RequestState request, core::Time fetched,
+void Details::display(Arrival arrival,
                       const std::optional<DerivedSeries>& held) {
   const DisplayInputs inputs = inputs_now();
-  Derivation wanted{.source = raw, .inputs = derivation_inputs(inputs)};
+  const Derivation wanted{.source = arrival.raw,
+                          .inputs = derivation_inputs(inputs)};
   SeriesPlan plan = series_plan(wanted, held, under_way_);
   if (std::holds_alternative<AwaitSeries>(plan)) {
     return;  // its landing sees the new zone
@@ -198,20 +228,21 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
   providers::run_guarded(
       *QThreadPool::globalInstance(),
       [wanted, plan = std::move(plan),
-       zone = display_->time_zone()]() -> Result {
+       context = DisplayContext{.owner = arrival.station,
+                                .requested = arrival.requested,
+                                .zone = display_->time_zone()}]() -> Result {
         const auto* share = std::get_if<ShareSeries>(&plan);
-        return share != nullptr ? worded(share->series, zone)
-                                : derive_display(wanted, zone);
+        return share != nullptr ? worded(share->series, context)
+                                : derive_display(wanted, context);
       },
       [](fetch::Thrown thrown) noexcept -> Result {
         return std::unexpected{thrown};
       })
-      .then(this, [this, key, wanted, station = std::move(station),
-                   request = std::move(request), inputs,
-                   fetched](QFuture<Result> f) mutable {
+      .then(this, [this, key, arrival = std::move(arrival),
+                   inputs](QFuture<Result> f) mutable {
         Result shown = providers::take_finished(f);
         if (key != display_generation_) {  // superseded
-          drop_on_pool(std::pair{std::move(wanted), std::move(shown)});
+          drop_on_pool(std::pair{std::move(arrival), std::move(shown)});
           return;
         }
         under_way_.reset();
@@ -220,9 +251,11 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
         if (inputs != inputs_now()) {
           std::optional<DerivedSeries> landed;
           if (shown) {
-            landed = DerivedSeries{.of = wanted, .series = shown->shared()};
+            landed = DerivedSeries{.of = {.source = arrival.raw,
+                                          .inputs = derivation_inputs(inputs)},
+                                   .series = shown->shared()};
           }
-          display(wanted.source, station, request, fetched, landed);
+          display(std::move(arrival), landed);
           drop_on_pool(std::pair{std::move(landed), std::move(shown)});
           return;
         }
@@ -233,42 +266,71 @@ void Details::display(const SeriesSource& raw, view::StationRef station,
         }
         install(
             Ready{.shown = std::make_shared<const Displayed>(*std::move(shown)),
-                  .raw = wanted.source,
-                  .station = station,
-                  .request = request,
-                  .inputs = inputs,
-                  .fetched = fetched});
+                  .arrival = std::move(arrival),
+                  .inputs = inputs});
       });
 }
 
 void Details::set_state(DetailsState state) {
   ++display_generation_;
   under_way_.reset();
-  if (ready() != nullptr) {
-    last_visible_ = series_.visibility();
+  if (ready() != nullptr and last_) {
+    last_->left = chart_.state();
   }
   state_ = std::move(state);
   age_timer_->stop();
-  series_.set(nullptr);
-  stats_.set(nullptr);
-  Q_EMIT stateChanged();
+  show_state(Reset{});
 }
 
 void Details::install(Ready ready) {
-  if (this->ready() != nullptr) {
-    last_visible_ = series_.visibility();
-  }
-  // The same fetch keeps its rows' visibility (in other units, or shown
-  // again after a Cancel).
-  const bool same_fetch = last_ready_ and last_ready_->raw == ready.raw;
-  series_.set(ready.shown, same_fetch ? last_visible_ : std::vector<bool>{});
-  stats_.set(ready.shown);
-  std::optional<Ready> replaced = std::exchange(last_ready_, ready);
+  const ContentPolicy policy = content_policy(last_chart(), subject_of(ready),
+                                              ready.shown->chart().series());
+  std::optional<LastReady> replaced =
+      std::exchange(last_, LastReady{.ready = ready, .left = std::nullopt});
   state_ = std::move(ready);
-  drop_on_pool(std::move(replaced));
   age_timer_->start(age_refresh);
-  Q_EMIT stateChanged();
+  show_state(policy);
+  // Both hold whatever state a slot has made of it meanwhile: the chart no
+  // longer shares `replaced`, and the footer's age is read anew.
+  drop_on_pool(std::move(replaced));
   Q_EMIT fetchAgeChanged();
+}
+
+void Details::show_state(const ContentPolicy& policy) {
+  const std::uint64_t turn = ++shows_;
+  const Ready* const now = ready();
+  // Held: a slot may replace the state.
+  std::shared_ptr<const Displayed> shown =
+      now != nullptr ? now->shown : nullptr;
+  // An empty chart stays as it is through a fetch's progress.
+  if (shown != nullptr or not chart_.content().series().empty()) {
+    chart_.set_content(shown != nullptr ? shown->chart() : ChartContent{},
+                       policy);
+  }
+  if (turn != shows_) {
+    drop_on_pool(std::move(shown));  // perhaps its last owner
+    return;
+  }
+  stats_.set(shown);
+  if (turn != shows_) {
+    drop_on_pool(std::move(shown));  // perhaps its last owner
+    return;
+  }
+  Q_EMIT stateChanged();
+}
+
+std::optional<LastChart> Details::last_chart() const {
+  if (not last_) {
+    return std::nullopt;
+  }
+  const std::optional<ChartState> state =
+      ready() != nullptr ? chart_.state() : last_->left;
+  if (not state) {
+    return std::nullopt;
+  }
+  return LastChart{.subject = subject_of(last_->ready),
+                   .content = last_->ready.shown->chart(),
+                   .state = *state};
 }
 
 // ---- The projection ----
@@ -363,8 +425,9 @@ std::optional<Message> Details::message() const {
           [&provider](const NotOffered& n) -> std::optional<Message> {
             return not_offered_words(n.problem, provider);
           },
-          [&provider](const Failed& f) -> std::optional<Message> {
-            return failure_words(f.failure, provider);
+          [&](const Failed& f) -> std::optional<Message> {
+            return failure_words(f.failure, provider,
+                                 view::published(query_->request().station));
           },
           [&provider](const Stalled&) -> std::optional<Message> {
             return stalled_words(provider);
@@ -433,16 +496,35 @@ QString Details::summary() const {
   return shown ? shown->shown->text().summary : QString{};
 }
 
+QString Details::observedNote() const {
+  const Ready* shown = ready();
+  if (shown == nullptr or view::published(shown->request.station) !=
+                              view::Published::once_verified) {
+    return {};
+  }
+  const bool observed = std::ranges::contains(shown->shown->series().series,
+                                              view::SeriesRole::observed,
+                                              &view::ShownSeries::role);
+  // A range wholly after its fetch has none to publish.
+  const auto range = core::range_at(shown->request.range, shown->fetched);
+  const bool past = range and range->begin() < shown->fetched;
+  const bool predicted = std::ranges::contains(shown->shown->series().series,
+                                               view::SeriesRole::predicted,
+                                               &view::ShownSeries::role);
+  return predicted and past and not observed ? not_yet_verified_words()
+                                             : QString{};
+}
+
 QString Details::fetchAge() const {
   const Ready* shown = ready();
   if (shown == nullptr) {
     return {};
   }
-  if (const auto* project = std::get_if<ProjectSeries>(&shown->raw)) {
+  if (const auto* project = std::get_if<ProjectSeries>(&shown->arrival.raw)) {
     return QStringLiteral("From %1").arg(project->layer->name);
   }
   using namespace std::chrono;
-  const auto age = clock_->now() - shown->fetched;
+  const auto age = clock_->now() - shown->arrival.fetched;
   if (age < 1min) {
     return QStringLiteral("Updated just now");
   }

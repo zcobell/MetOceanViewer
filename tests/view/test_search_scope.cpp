@@ -7,7 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "mov/core/provider/usgs.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/search_scope.hpp"
 #include "mov/view/station_ref.hpp"
 

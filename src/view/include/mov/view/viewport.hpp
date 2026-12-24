@@ -4,7 +4,6 @@
 #pragma once
 
 #include <chrono>
-#include <cstddef>
 #include <optional>
 #include <variant>
 
@@ -16,7 +15,7 @@
 namespace mov::view {
 
 /// The least window width of any chart: 10 minutes, or 10 times the
-/// smallest step among the shown series when that is longer.
+/// smallest step among its series, hidden ones too, when that is longer.
 inline constexpr core::Time::duration minimum_window_floor =
     std::chrono::minutes{10};
 
@@ -35,7 +34,8 @@ inline constexpr double max_zoom_factor = 1e6;
 class Viewport {
  public:
   /// The whole `span` shown. `smallest_step` is the smallest median step
-  /// among the shown series (nullopt when none has one; a step that is not
+  /// among the chart's series, hidden ones too, so that hiding one never moves
+  /// the window (nullopt when none has one; a step that is not
   /// positive counts as none). The minimum width is the larger of
   /// minimum_window_floor and 10 x smallest_step, and never more than the
   /// span: a one-sample chart (a span of 1 ms) has a minimum of 1 ms.
@@ -76,7 +76,7 @@ class Viewport {
   /// This viewport over new content: its span and smallest step, as make.
   /// At full span it follows the new span; otherwise it keeps its window,
   /// its width clamped to the new minimum and span width, and moved
-  /// inside the new span. A landing compare member and ViewportPolicy's
+  /// inside the new span. A landing compare member and Chart's
   /// Keep use it.
   [[nodiscard]] Viewport clamped_into(
       core::TimeRange span,
@@ -112,21 +112,23 @@ struct NoCursor {
   friend constexpr bool operator==(NoCursor, NoCursor) = default;
 };
 
-/// The crosshair follows the pointer, at this time.
+/// The crosshair follows the pointer, at this fraction of the window's width
+/// (0 its start, 1 its end). A place on the screen, not a time: a pan or new
+/// content under a resting pointer leaves the crosshair under it.
 struct PointerAt {
-  core::Time at;
+  double fraction;
   friend constexpr bool operator==(PointerAt, PointerAt) = default;
 };
 
-/// The crosshair was moved from the keyboard, to this sample of the
-/// primary series (docs/chart-design.md section 5.7).
+/// The crosshair was moved from the keyboard, to the sample of the primary
+/// series at this time (docs/chart-design.md section 5.7). A time and not an
+/// index: new content cannot leave it out of range.
 struct KeyedAt {
-  std::size_t sample;
+  core::Time at;
   friend constexpr bool operator==(KeyedAt, KeyedAt) = default;
 };
 
-/// Where a surface's crosshair is. Hovering and the crosshair's x exist
-/// only at the QML edge.
+/// Where a surface's crosshair is.
 using Cursor = std::variant<NoCursor, PointerAt, KeyedAt>;
 
 }  // namespace mov::view

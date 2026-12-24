@@ -36,7 +36,7 @@
 #include "mov/view/edit_effect.hpp"
 #include "mov/view/history_limit.hpp"
 #include "mov/view/menu_rows.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/query_state.hpp"
 #include "mov/view/range_preset.hpp"
 
@@ -70,6 +70,8 @@ void warn_no_such_row(const char* what) {
       return Query::RangeOutcome::BeforeHistory;
     case view::CustomRangeError::after_today:
       return Query::RangeOutcome::AfterToday;
+    case view::CustomRangeError::after_predictions:
+      return Query::RangeOutcome::AfterPredictions;
   }
   std::unreachable();  // the switch is total
 }
@@ -365,16 +367,18 @@ QString Query::rangeLimitNote() const {
     return {};
   }
   const view::DayLimits limits = day_limits();
-  const auto problem = [&](core::Time t) {
-    return view::day_problem(day_at(ms_of(t)), limits);
-  };
   // One reason, the start's first.
-  if (problem(range->begin()) == view::DayProblem::before_history) {
-    return historyNote();
+  const auto problem =
+      view::day_problem(day_at(ms_of(range->begin())), limits).or_else([&] {
+        return view::day_problem(day_at(ms_of(range->end())), limits);
+      });
+  if (not problem) {
+    return {};
   }
-  return problem(range->end()) == view::DayProblem::after_today
+  // Under the bar the reason stands alone, so it says what is missing.
+  return *problem == view::DayProblem::after_today
              ? QStringLiteral("No data after today")
-             : QString{};
+             : note_of(*problem);
 }
 
 QVariant Query::earliestDay() const {
@@ -383,10 +387,32 @@ QVariant Query::earliestDay() const {
                : QVariant{};
 }
 
-QVariant Query::latestDay() const {
-  const auto last = day_limits().latest;
-  return last ? QVariant{static_cast<int>(last->time_since_epoch().count())}
-              : QVariant{};
+int Query::latestDay() const {
+  return static_cast<int>(
+      view::latest_day(day_limits()).time_since_epoch().count());
+}
+
+QString Query::futureNote() const {
+  switch (day_limits().horizon) {
+    case view::Horizon::today:
+      return note_of(view::DayProblem::after_today);
+    case view::Horizon::predictions:
+      return note_of(view::DayProblem::after_predictions);
+  }
+  std::unreachable();  // the switch is total
+}
+
+QString Query::note_of(view::DayProblem problem) const {
+  switch (problem) {
+    case view::DayProblem::before_history:
+      return historyNote();
+    case view::DayProblem::after_today:
+      return QStringLiteral("After today");
+    case view::DayProblem::after_predictions:
+      return QStringLiteral("Predictions reach %1 years ahead")
+          .arg(view::prediction_reach.count());
+  }
+  std::unreachable();  // the switch is total
 }
 
 QString Query::historyNote() const {
@@ -430,16 +456,7 @@ QString Query::textProblem(const QString& text) const {
 
 QString Query::boundProblem(qint64 ms) const {
   const auto problem = view::day_problem(day_at(ms), day_limits());
-  if (not problem) {
-    return {};
-  }
-  switch (*problem) {
-    case view::DayProblem::before_history:
-      return historyNote();
-    case view::DayProblem::after_today:
-      return QStringLiteral("After today");
-  }
-  std::unreachable();  // the switch is total
+  return problem ? note_of(*problem) : QString{};
 }
 
 QString Query::formatInstant(qint64 ms) const {

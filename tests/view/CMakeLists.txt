@@ -17,8 +17,10 @@ mov_add_test(
         test_camera_view.cpp
         test_civil_time.cpp
         test_chart_facts.cpp
+        test_chart_span.cpp
         test_column_grid.cpp
         test_coops_choice.cpp
+        test_cursor_path.cpp
         test_decimate.cpp
         test_display.cpp
         test_frosting.cpp
@@ -57,11 +59,12 @@ mov_add_test(
         test_color_scheme_constexpr.cpp
         test_country_constexpr.cpp
         test_column_grid_constexpr.cpp
+        test_compare_slot_constexpr.cpp
         test_coops_product_menu_constexpr.cpp
         test_frosting_constexpr.cpp
         test_layer_id_constexpr.cpp
         test_marker_constexpr.cpp
-        test_network_rows_constexpr.cpp
+        test_network_table_constexpr.cpp
         test_palette_constexpr.cpp
         test_plot_series_constexpr.cpp
         test_query_menus_constexpr.cpp

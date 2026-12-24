@@ -56,7 +56,7 @@
 #include "mov/test/quick_harness.hpp"
 #include "mov/test/scratch_dir.hpp"
 #include "mov/test/type_sets.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/station_ref.hpp"
 #include "mov/view/type_visibility.hpp"
 #include "shell_rig.hpp"

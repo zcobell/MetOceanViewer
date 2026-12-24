@@ -23,7 +23,7 @@
 #include "mov/core/overloaded.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 #include "mov/view/network_tree.hpp"
 
 namespace mov::app {

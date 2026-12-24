@@ -20,7 +20,7 @@
 #include "mov/core/provider/station_type.hpp"
 #include "mov/view/country.hpp"
 #include "mov/view/group_states.hpp"
-#include "mov/view/network_rows.hpp"
+#include "mov/view/network_table.hpp"
 
 /// The Data tab's "Observation networks" as a tree (docs/gui-design.md
 /// section 6.6, decision 113): country › network › type, each country and

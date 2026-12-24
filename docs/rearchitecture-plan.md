@@ -1079,9 +1079,10 @@ style A). The mockups are not in the repository.
      error for the observations that do not exist yet. Every other parameter and network
      stops at today, with the reason; a range carried to one is kept, and the bar says "No
      data after today". The rule belongs to the parameter (`view::includes_predictions`,
-     through `view::day_limits`), not the network. No later limit is set: NOAA's API
-     documentation limits a predictions request's length (a year, which the fetch splits
-     at), not how far ahead it reaches (provider-apis §2.2).
+     through `view::day_limits`), not the network. Predictions stop two years after today
+     (`view::prediction_reach`), so that a mistyped year does not send hundreds of requests.
+     That limit is ours: NOAA's API documentation limits a predictions request's length (a
+     year, which the fetch splits at), not how far ahead it reaches (provider-apis §2.2).
 122. **The networks and types switched on are remembered (decided 2026-12-23, G17).** Which
      station types the Data tab shows is remembered per user between starts
      (`state/networkTypes`), by the types' tokens (decision 116). The defaults, and
@@ -1110,6 +1111,9 @@ style A). The mockups are not in the repository.
      values is longer than the interval, by more than a quarter. The numbers are ours: the
      usual interval is the median step of the series, from 10 steps on, and another interval
      counts where 12 steps in a row hold it (`docs/chart-design.md` §5.1).
+     The readout follows the line: where it is unbroken it shows the nearest value with that
+     value's time ("1.25 m at 12:40"), and "Missing" only where it is broken. The outages
+     that are drawn through read this way too.
 
 ### Open items from Phase 2 (owner; undecided, collected 2026-10-09)
 

@@ -11,7 +11,8 @@
 //
 // autoscale must accept exactly the finite, ordered ranges and make a
 // PlotRange that holds them, keeps its invariant and maps min to 0 and max
-// to 1. value_ticks must give a finite positive step of the form {1, 2,
+// to 1; with_headroom must keep all that and lower neither end. value_ticks
+// must give a finite positive step of the form {1, 2,
 // 2.5, 5} x 10^k; at most max(intervals + 1, 3) ticks, strictly
 // increasing, inside the range and in [0, 1] on it, with every multiple of
 // the step in it; adjacent ticks at least min_spacing apart on screen
@@ -206,5 +207,11 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
   check_range(*range);
   require(range->contains(a) and range->contains(b));
   check_ticks(*range, space);
+  // The first pane's headroom (K23), over a share as arbitrary as the space.
+  const view::PlotRange raised =
+      view::with_headroom(*range, space.min_spacing_px / space.extent_px);
+  check_range(raised);
+  require(raised.min() == range->min() and raised.max() >= range->max());
+  check_ticks(raised, space);
   return 0;
 }

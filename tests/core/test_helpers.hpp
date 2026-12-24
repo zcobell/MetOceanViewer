@@ -13,6 +13,7 @@
 #include <string>
 
 #include "mov/core/time.hpp"
+#include "mov/test/time_range_strings.hpp"
 
 namespace mov::test {
 
@@ -39,14 +40,3 @@ inline constexpr double infinity = std::numeric_limits<double>::infinity();
 }
 
 }  // namespace mov::test
-
-// TimeRange has begin() and end(), so Catch2 mistakes it for a range of
-// iterators and fails to compile its stringification.
-template <>
-struct Catch::StringMaker<mov::core::TimeRange> {
-  static std::string convert(const mov::core::TimeRange& range) {
-    return "[" + std::to_string(range.begin().time_since_epoch().count()) +
-           ", " + std::to_string(range.end().time_since_epoch().count()) +
-           ") ms";
-  }
-};

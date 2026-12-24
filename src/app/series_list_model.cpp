@@ -10,14 +10,13 @@
 #include <QModelIndex>
 #include <QString>
 #include <QVariant>
-#include <algorithm>
 #include <cstddef>
 #include <memory>
-#include <span>
 #include <string_view>
 #include <utility>
-#include <vector>
 
+#include "mov/app/chart.hpp"
+#include "mov/app/chart_content.hpp"
 #include "mov/app/displayed.hpp"
 #include "mov/core/datum.hpp"
 #include "mov/core/quantity.hpp"
@@ -36,55 +35,39 @@ namespace {
 
 // ---- SeriesListModel ----
 
-SeriesListModel::SeriesListModel(QObject* parent)
-    : QAbstractListModel{parent} {}
+SeriesListModel::SeriesListModel(Chart& chart, QObject* parent)
+    : QAbstractListModel{parent}, chart_{&chart} {
+  // One reset a content, also when another slot sets content between the two
+  // signals or before this one hears of the second.
+  const auto begin = [this] {
+    if (not std::exchange(resetting_, true)) {
+      beginResetModel();
+    }
+  };
+  connect(chart_, &Chart::contentAboutToChange, this, begin);
+  connect(chart_, &Chart::contentChanged, this, [this, begin] {
+    begin();
+    resetting_ = false;
+    endResetModel();
+  });
+  // Every row: which one changed may be of a content replaced since, by
+  // another slot of the same signal.
+  connect(chart_, &Chart::visibilityChanged, this, [this] {
+    if (const int rows = rowCount({}); rows > 0) {
+      Q_EMIT dataChanged(index(0), index(rows - 1), {VisibleRole});
+    }
+  });
+}
 
 SeriesListModel::~SeriesListModel() = default;
 
-void SeriesListModel::set(std::shared_ptr<const Displayed> shown,
-                          std::vector<bool> visible) {
-  if (not shown and not shown_) {
-    return;  // empty, and stays so
-  }
-  const std::span<const view::ShownSeries> after =
-      shown ? std::span<const view::ShownSeries>{shown->series().series}
-            : std::span<const view::ShownSeries>{};
-  if (visible.size() != after.size()) {
-    visible.assign(after.size(), false);
-    std::ranges::transform(after, visible.begin(), &view::ShownSeries::visible);
-  }
-  beginResetModel();
-  shown_ = std::move(shown);
-  visible_ = std::move(visible);
-  endResetModel();
-}
-
-std::span<const view::ShownSeries> SeriesListModel::series() const noexcept {
-  if (not shown_) {
-    return {};
-  }
-  return shown_->series().series;
-}
-
-const std::vector<bool>& SeriesListModel::visibility() const noexcept {
-  return visible_;
-}
-
 void SeriesListModel::setVisible(int row, bool visible) {
-  if (row < 0 or static_cast<std::size_t>(row) >= visible_.size()) {
-    return;
-  }
-  const auto at = static_cast<std::size_t>(row);
-  if (visible_[at] == visible) {
-    return;
-  }
-  visible_[at] = visible;
-  const QModelIndex changed = index(row);
-  Q_EMIT dataChanged(changed, changed, {VisibleRole});
+  chart_->setVisible(row, visible);
 }
 
 int SeriesListModel::rowCount(const QModelIndex& parent) const {
-  return parent.isValid() ? 0 : static_cast<int>(series().size());
+  return parent.isValid() ? 0
+                          : static_cast<int>(chart_->content().series().size());
 }
 
 QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
@@ -93,11 +76,11 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
     return {};
   }
   const auto row = static_cast<std::size_t>(index.row());
-  const view::ShownSeries& shown = series()[row];
-  const core::SeriesMeta& meta = shown.series().meta();
+  const ChartSeries& shown = chart_->content().series()[row];
+  const core::SeriesMeta& meta = shown.series->series().meta();
   switch (role) {
     case LabelRole:
-      return to_qstring(view::series_label(shown));
+      return shown.label;
     case QuantityRole:
       return to_qstring(core::token(meta.quantity()));
     case UnitRole:
@@ -106,18 +89,21 @@ QVariant SeriesListModel::data(const QModelIndex& index, int role) const {
       return meta.datum() ? to_qstring(core::to_string(*meta.datum()))
                           : QString{};
     case ColorRole:
-      return int{shown.color().index};
+      return swatch_of(shown.color);
     case VisibleRole:
-      return QVariant{visible_[row]};
+      return bool{chart_->visibility()[row]};
+    case PredictedRole:
+      return shown.series->role() == view::SeriesRole::predicted;
     default:
       return {};
   }
 }
 
 QHash<int, QByteArray> SeriesListModel::roleNames() const {
-  return {{LabelRole, "label"},  {QuantityRole, "quantity"},
-          {UnitRole, "unit"},    {DatumRole, "datum"},
-          {ColorRole, "swatch"}, {VisibleRole, "shown"}};
+  return {{LabelRole, "label"},        {QuantityRole, "quantity"},
+          {UnitRole, "unit"},          {DatumRole, "datum"},
+          {ColorRole, "swatch"},       {VisibleRole, "shown"},
+          {PredictedRole, "predicted"}};
 }
 
 // ---- StatListModel ----
