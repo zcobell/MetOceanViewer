@@ -541,9 +541,10 @@ TEST_CASE("an NDBC column is displayed without a refetch", "[app][details]") {
           }
         });
     rig.select(buoy());
-    REQUIRE(rig.settle());
-    REQUIRE(rig.details.kind() == Details::Kind::Ready);
-    CHECK(quantity(rig) == QStringLiteral("air_pressure"));
+    // The pool may be done before the choice: then wind shows first.
+    REQUIRE(mov::test::drive_until(
+        [&] { return quantity(rig) == QStringLiteral("air_pressure"); }, 10s));
+    CHECK(rig.details.kind() == Details::Kind::Ready);
   }
   SECTION("on Cancel: the same fetch, its data in the column") {
     bool hang = false;
