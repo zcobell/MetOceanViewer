@@ -113,6 +113,9 @@ QtObject {
     // StatListModel's `swatch`): observed, predicted, residual, then the
     // other series' colors, which view::series_color takes in turn.
     readonly property list<color> seriesColors: tokens.dark ? [tokens.observed, tokens.predicted, tokens.residual, "#9887ef", "#4fd1d9", "#d28e05", "#4cc27c"] : [tokens.observed, tokens.predicted, tokens.residual, "#6a4ce2", "#0f7f87", "#d99400", "#1d7a45"]
+    // view::CompareSlot indexes this list: the stations A to F of a
+    // comparison. projectPalette's first six.
+    readonly property list<color> compareSlots: tokens.projectPalette.slice(0, 6)
     readonly property color gridLine: tokens.dark ? "#30353f" : "#dde1e7"
     readonly property color axisLine: tokens.dark ? "#3d434e" : "#c9ced6"
 
@@ -215,6 +218,13 @@ QtObject {
     // A ProgressBar's width when nothing lays it out.
     readonly property int progressBarWidth: 160
     readonly property int chartHeight: 160
+    // A chart's lines (LineLayer.qml): the observed series, then the others,
+    // the predicted one dashed (dash and gap in line widths).
+    readonly property real chartLineWidth: tokens.highContrast ? 3 : 2
+    readonly property real chartSecondaryLineWidth: tokens.highContrast ? 2.5 : 1.5
+    readonly property list<real> predictedDash: [4, 3]
+    // The dot of a sample with a gap on both sides.
+    readonly property int chartPointSize: tokens.highContrast ? 5 : 4
     // The map controls' column at the right edge (MapControls.qml): an
     // icon button on a card padded by space1. The toasts stay clear of it.
     readonly property int mapControlsWidth: tokens.controlHeight + 2 * tokens.space1
