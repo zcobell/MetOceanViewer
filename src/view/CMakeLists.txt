@@ -16,10 +16,12 @@ mov_add_module(
         add_data.cpp
         axis_key.cpp
         chart_facts.cpp
+        compare.cpp
         coops_choice.cpp
         cursor_path.cpp
         decimate.cpp
         display.cpp
+        export.cpp
         history_limit.cpp
         in_view.cpp
         map_description.cpp
@@ -35,6 +37,7 @@ mov_add_module(
         series_display.cpp
         settings.cpp
         station_payload.cpp
+        tick_label_places.cpp
         type_states.cpp
         time_steps.cpp
         time_ticks.cpp

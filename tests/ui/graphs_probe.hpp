@@ -49,14 +49,6 @@ inline constexpr double y_max = 10.0;
 /// Graphs' own, or NumberLabels through its labelDelegate.
 enum class Labels { none, own, number_label };
 
-/// Shows `harness`'s window and waits until it is exposed: not active,
-/// which Xvfb without a window manager may never report.
-inline void show_exposed(QuickHarness& harness) {
-  QQuickWindow& window = harness.window();
-  window.show();
-  REQUIRE(drive_until([&window] { return window.isExposed(); }, 5s));
-}
-
 /// Loads GraphsProbe with `labels` and shows it. Returns the GraphsView.
 inline QQuickItem& load_probe(QuickHarness& harness,
                               Labels labels = Labels::none) {
@@ -64,7 +56,7 @@ inline QQuickItem& load_probe(QuickHarness& harness,
       QStringLiteral("MetOceanViewerTests"), QStringLiteral("GraphsProbe"),
       {{QStringLiteral("labelsShown"), labels != Labels::none},
        {QStringLiteral("delegated"), labels == Labels::number_label}})));
-  show_exposed(harness);
+  REQUIRE(harness.expose());
   QQuickItem* const graphs = harness.find(QStringLiteral("graphs"));
   REQUIRE(graphs != nullptr);
   return *graphs;

@@ -19,6 +19,7 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_readout.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
@@ -26,6 +27,7 @@ namespace core = mov::core;
 namespace view = mov::view;
 using app::ReadoutState;
 using Catch::Approx;
+using mov::test::must;
 using namespace mov::test::chart;
 
 namespace {
@@ -66,8 +68,7 @@ TEST_CASE("the readout says what is under the crosshair",
   CHECK(value.rows[0].text == QStringLiteral("0.25 m"));
   CHECK(value.rows[0].state == ReadoutState::value);
   // The dot stands on the sample, not under the crosshair.
-  REQUIRE(value.rows[0].dot.has_value());
-  CHECK(value.rows[0].dot->x == 0.0);
+  CHECK(must(value.rows[0].dot).x == 0.0);
   CHECK(value.cursor.x == Approx(440.0 / 60.0));
   CHECK(value.cursor.time_text == QStringLiteral("Dec 19, 00:10 CST"));
 
@@ -99,23 +100,22 @@ TEST_CASE("the readout says what is under the crosshair",
 TEST_CASE("over an unbroken line the readout is the line's nearest value",
           "[app][chart][chart_readout]") {
   const Scene scene = waves();
-  CHECK(text_at(scene, t0 + 30min) == QStringLiteral("1.10 m"));
+  CHECK(text_at(scene, t0 + 30min) == QStringLiteral("1.100 m"));
   // At a Missing row that the line runs across: the value, and when it was.
   const app::Readout across = scene.read_at(t0 + 40min);
-  CHECK(across.rows[0].text == QStringLiteral("1.10 m at 00:30"));
+  CHECK(across.rows[0].text == QStringLiteral("1.100 m at 00:30"));
   CHECK(across.rows[0].state == ReadoutState::value);
-  REQUIRE(across.rows[0].dot.has_value());
-  CHECK(across.rows[0].dot->x == Approx(scene.draw().x_of(t0 + 30min)));
+  CHECK(must(across.rows[0].dot).x == Approx(scene.draw().x_of(t0 + 30min)));
   CHECK(across.cursor.description ==
-        QStringLiteral("Dec 19, 00:40 CST: Observed 1.10 m at 00:30"));
-  CHECK(text_at(scene, t0 + 50min) == QStringLiteral("1.20 m at 01:00"));
+        QStringLiteral("Dec 19, 00:40 CST: Observed 1.100 m at 00:30"));
+  CHECK(text_at(scene, t0 + 50min) == QStringLiteral("1.200 m at 01:00"));
 
   // The lost report breaks the line: from value to value it is missing.
   for (const auto at : {70min, 80min, 90min, 100min, 110min}) {
     CHECK(text_at(scene, t0 + at) == QStringLiteral("Missing"));
   }
-  CHECK(text_at(scene, t0 + 60min) == QStringLiteral("1.20 m"));
-  CHECK(text_at(scene, t0 + 2h) == QStringLiteral("1.40 m"));
+  CHECK(text_at(scene, t0 + 60min) == QStringLiteral("1.200 m"));
+  CHECK(text_at(scene, t0 + 2h) == QStringLiteral("1.400 m"));
 }
 
 TEST_CASE("where rows are absent but the line runs on, it is read too",
@@ -226,7 +226,7 @@ TEST_CASE("values of one unit line up, and no other unit follows them",
   specs[3].sample = values({20.0, 30.0, 25.0});
   Scene scene{content_from(specs)};
   // The levels' own axis is coarser.
-  CHECK(readings(scene.read_at(t0)).at(0) == QStringLiteral("0.45 m"));
+  CHECK(readings(scene.read_at(t0)).at(0) == QStringLiteral("0.4 m"));
   scene.visible = {true, true, true, true};
   // With the residual beside them, 0.448 - 0.330 = 0.118 can be checked.
   CHECK(readings(scene.read_at(t0)) ==
@@ -242,14 +242,14 @@ TEST_CASE("a dot stands on the line, higher for a higher value",
   const auto low = scene.read_at(t0);
   const auto high = scene.read_at(t0 + 12h);
   for (const std::size_t i : {0U, 1U, 2U}) {
-    REQUIRE((low.rows[i].dot and high.rows[i].dot));
-    CHECK(high.rows[i].dot->y < low.rows[i].dot->y);
-    CHECK(high.rows[i].dot->pane == (i == 2 ? 1 : 0));
+    const auto higher = must(high.rows[i].dot);
+    CHECK(higher.y < must(low.rows[i].dot).y);
+    CHECK(higher.pane == (i == 2 ? 1U : 0U));
   }
   const auto& line = drawing.series[0].lines.front();
   const QPointF first = drawing.place(drawing.panes[0], line.front());
-  CHECK(low.rows[0].dot->x == first.x());
-  CHECK(low.rows[0].dot->y == first.y());
+  CHECK(must(low.rows[0].dot).x == first.x());
+  CHECK(must(low.rows[0].dot).y == first.y());
 }
 
 TEST_CASE("the crosshair is drawn inside the window only",

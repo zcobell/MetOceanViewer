@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -15,24 +16,26 @@
 #include "mov/app/chart_content.hpp"
 #include "mov/app/chart_keys.hpp"
 #include "mov/app/chart_panes.hpp"
+#include "mov/test/must.hpp"
 #include "mov/view/time_ticks.hpp"
 #include "mov/view/viewport.hpp"
 
 namespace app = mov::app;
 namespace core = mov::core;
 namespace view = mov::view;
+using mov::test::must;
 using namespace mov::test::chart;
 
 namespace {
 
 [[nodiscard]] std::optional<std::size_t> primary(const Scene& scene) {
-  return app::primary_series(scene.panes(), scene.viewport->window());
+  return app::primary_series(scene.panes(), must(scene.viewport).window());
 }
 
 [[nodiscard]] std::optional<core::Time> step(const Scene& scene,
                                              const view::Cursor& from,
                                              const app::KeyStep& by) {
-  return app::stepped(scene.panes(), *scene.viewport, from, by);
+  return app::stepped(scene.panes(), must(scene.viewport), from, by);
 }
 
 [[nodiscard]] std::optional<core::Time> step_from(const Scene& scene,
@@ -80,7 +83,7 @@ TEST_CASE("the keys never follow a series in a pane left out",
                       .quantity = q,
                       .count = 5,
                       .sample = std::move(sample),
-                      .unit = unit};
+                      .unit = std::move(unit)};
   };
   Scene scene{content_from(
       {other(Quantity::water_level, core::LengthUnit::meter, all_missing()),

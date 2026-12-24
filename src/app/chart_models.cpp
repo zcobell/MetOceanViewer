@@ -25,6 +25,7 @@
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_readout.hpp"
 #include "mov/app/chart_values.hpp"
+#include "mov/app/list_row.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/series_display.hpp"
 
@@ -102,9 +103,8 @@ int ChartListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant ChartListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid) or
-      role < first_role or role >= first_role + roles_.size()) {
+  if (not is_row_of(*this, index) or role < first_role or
+      role >= first_role + roles_.size()) {
     return {};
   }
   return rows_[static_cast<std::size_t>(index.row())]
@@ -147,8 +147,8 @@ std::vector<ChartListModel::Row> ValueTickListModel::rows(
 }
 
 PaneListModel::PaneListModel(QObject* parent)
-    : ChartListModel{{"title", "unit", "minValue", "maxValue", "valueTicks",
-                      "series", "emptyText"},
+    : ChartListModel{{"title", "unit", "leadsContent", "minValue", "maxValue",
+                      "valueTicks", "series", "emptyText"},
                      parent} {}
 PaneListModel::~PaneListModel() = default;
 
@@ -169,11 +169,11 @@ std::vector<ChartListModel::Row> PaneListModel::rows(
         QList<PaneSeries> drawn;
         std::ranges::transform(pane.series, std::back_inserter(drawn),
                                pane_series);
-        return Row{
-            .key = pane.key,
-            .cells = {pane.title, pane.unit, pane.range.min(), pane.range.max(),
-                      QVariant::fromValue(value_ticks[pane.key]),
-                      QVariant::fromValue(drawn), pane.empty_text}};
+        return Row{.key = pane.key,
+                   .cells = {pane.title, pane.unit, pane.leads_content(),
+                             pane.range.min(), pane.range.max(),
+                             QVariant::fromValue(value_ticks[pane.key]),
+                             QVariant::fromValue(drawn), pane.empty_text}};
       }));
 }
 

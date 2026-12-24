@@ -123,7 +123,7 @@ struct WallClock {
 /// The digits of a value in the description: those of a pane of the Details
 /// panel's height that shows just this range.
 [[nodiscard]] view::LabelNotation described_notation(core::ValueRange values) {
-  constexpr view::TickSpace panel{.extent_px = 140.0, .min_spacing_px = 28.0};
+  constexpr view::TickSpace panel{.extent_px = 140.0, .min_spacing_px = 24.0};
   return view::value_notation(view::value_ticks(
       view::autoscale(values).value_or(view::PlotRange::initial()), panel));
 }

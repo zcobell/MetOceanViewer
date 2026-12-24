@@ -17,6 +17,7 @@
 
 #include "chart_test_support.hpp"
 #include "mov/app/chart_models.hpp"
+#include "mov/test/message_capture.hpp"
 
 namespace app = mov::app;
 using namespace mov::test::chart;
@@ -42,7 +43,7 @@ TEST_CASE("a chart list model says the least there is to say",
           "[app][chart][chart_models]") {
   app::TimeTickListModel model;
   show(model, {row(1, 10), row(2, 20), row(3, 30), row(4, 40)});
-  ModelMirror mirror{model};
+  const ModelMirror mirror{model};
 
   SECTION("the same rows: nothing") {
     show(model, {row(1, 10), row(2, 20), row(3, 30), row(4, 40)});
@@ -81,7 +82,7 @@ TEST_CASE("a view can follow any change of a chart list model",
     return std::size_t{random() % n};
   };
   app::TimeTickListModel model;
-  ModelMirror mirror{model};
+  const ModelMirror mirror{model};
   for (int step = 0; step < 25; ++step) {
     Rows next;
     std::size_t key = 0;
@@ -134,6 +135,16 @@ TEST_CASE("a chart list model answers only for its rows and roles",
   CHECK(model.rowCount(model.index(0)) == 0);  // a list, not a tree
 }
 
+// A delegate asks once more, with no index, as its row is removed.
+TEST_CASE("a chart list model answers no index without a warning",
+          "[app][chart][chart_models]") {
+  app::TimeTickListModel model;
+  show(model, {row(1, 10, "14:00")});
+  const mov::test::MessageCapture messages;
+  CHECK_FALSE(model.data({}, app::TimeTickListModel::TextRole).isValid());
+  CHECK(messages.messages().empty());
+}
+
 TEST_CASE("the chart models' role names", "[app][chart][chart_models]") {
   // What QML's delegates require, by name.
   using Names = QHash<int, QByteArray>;
@@ -148,6 +159,7 @@ TEST_CASE("the chart models' role names", "[app][chart][chart_models]") {
   using Panes = app::PaneListModel;
   CHECK(Panes{}.roleNames() == Names{{Panes::TitleRole, "title"},
                                      {Panes::UnitRole, "unit"},
+                                     {Panes::LeadsContentRole, "leadsContent"},
                                      {Panes::MinValueRole, "minValue"},
                                      {Panes::MaxValueRole, "maxValue"},
                                      {Panes::ValueTicksRole, "valueTicks"},

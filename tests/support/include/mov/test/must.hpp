@@ -13,7 +13,7 @@ namespace mov::test {
 /// when it holds none. A checked unwrap that clang-tidy's
 /// bugprone-unchecked-optional-access can follow, which REQUIRE is not.
 template <class T>
-[[nodiscard]] T must(std::optional<T> value) {
+[[nodiscard]] constexpr T must(std::optional<T> value) {
   if (value) {
     return *std::move(value);
   }

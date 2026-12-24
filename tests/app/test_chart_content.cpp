@@ -72,7 +72,7 @@ TEST_CASE("content groups its series into panes",
   CHECK(series_of(content_from(gauge_specs()), app::PaneLayout::overlay) ==
         Panes{{0, 1}, {2}});
 
-  std::vector<app::ChartSeries> two{
+  const std::vector<app::ChartSeries> two{
       chart_series(gauge_specs()[0], station("8729840")),
       chart_series(gauge_specs()[0], station("8735180"))};
   CHECK(series_of(content_of(two), app::PaneLayout::overlay) == Panes{{0, 1}});

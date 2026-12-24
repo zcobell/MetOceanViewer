@@ -53,9 +53,13 @@ using core::StationIndex;
 using sn::DailyColumn;
 using MaybeDaily = std::optional<DailyColumn>;
 
-std::unexpected<Error> refuse(FormatErrc code, std::string subject) {
-  return std::unexpected<Error>{
+std::unexpected<FormatError> refused(FormatErrc code, std::string subject) {
+  return std::unexpected{
       FormatError{.code = code, .subject = std::move(subject)}};
+}
+
+std::unexpected<Error> refuse(FormatErrc code, std::string subject) {
+  return std::unexpected<Error>{refused(code, std::move(subject)).error()};
 }
 
 // ---- the plan
@@ -129,8 +133,8 @@ struct Target {
 /// (other than `difference`), converted to; anything else as it is. A daily
 /// sum or standard deviation is no point on the unit's scale, so only a
 /// conversion without an offset applies to it.
-std::expected<Target, Error> target_unit(const core::SeriesMeta& meta,
-                                         const MaybeDaily& daily) {
+std::expected<Target, FormatError> target_unit(const core::SeriesMeta& meta,
+                                               const MaybeDaily& daily) {
   const auto* registry = std::get_if<core::Quantity>(&meta.quantity());
   const std::optional<core::Unit> canonical =
       registry != nullptr ? core::canonical_unit(*registry) : std::nullopt;
@@ -139,12 +143,12 @@ std::expected<Target, Error> target_unit(const core::SeriesMeta& meta,
   }
   const std::string token{core::token(meta.quantity())};
   if (not meta.unit()) {
-    return refuse(FormatErrc::noncanonical_unit, token);
+    return refused(FormatErrc::noncanonical_unit, token);
   }
   const auto conversion = core::conversion(*meta.unit(), *canonical);
   if (not conversion or (daily and not on_unit_scale(daily->method) and
                          conversion->offset != 0.0)) {
-    return refuse(FormatErrc::noncanonical_unit, token);
+    return refused(FormatErrc::noncanonical_unit, token);
   }
   return Target{.unit = canonical,
                 .map = *conversion == core::Affine{}
@@ -161,13 +165,14 @@ struct ColumnNames {
   nc::NcName status;
 };
 
-std::expected<ColumnNames, Error> column_names(const core::QuantityId& q) {
+std::expected<ColumnNames, FormatError> column_names(
+    const core::QuantityId& q) {
   const std::string_view token = core::token(q);
   auto name = nc::NcName::make(token);
   auto status =
       nc::NcName::make(std::string{token} + std::string{sn::status_suffix});
   if (not sn::writable_token(token, {}) or not name or not status) {
-    return refuse(FormatErrc::invalid_variable_name, std::string{token});
+    return refused(FormatErrc::invalid_variable_name, std::string{token});
   }
   return ColumnNames{.name = *std::move(name), .status = *std::move(status)};
 }
@@ -253,9 +258,8 @@ std::optional<std::string> units_text(const std::optional<core::Unit>& unit) {
   return std::string{core::udunits(*unit)};
 }
 
-std::expected<ColumnPlan, Error> plan_column(const core::StationTable& table,
-                                             ColumnIndex k,
-                                             const MaybeDaily& daily) {
+std::expected<ColumnPlan, FormatError> plan_column(
+    const core::StationTable& table, ColumnIndex k, const MaybeDaily& daily) {
   const core::SeriesMeta& meta = table.schema()[k.value()];
   auto parts = collect([&] { return column_names(meta.quantity()); },
                        [&] { return target_unit(meta, daily); });
@@ -282,14 +286,14 @@ std::expected<ColumnPlan, Error> plan_column(const core::StationTable& table,
 /// Every column must be writable next to the others (writable_token): not a
 /// name the format uses, and no column named like another column's status
 /// variable, which every column reserves (whether or not it is written).
-std::expected<void, Error> check_tokens(const core::StationTable& table,
-                                        const MaybeDaily& daily) {
+std::expected<void, FormatError> check_tokens(
+    std::span<const core::SeriesMeta> schema, const MaybeDaily& daily) {
   sn::TokenSet taken;
-  for (const core::SeriesMeta& meta : table.schema()) {
+  for (const core::SeriesMeta& meta : schema) {
     const std::string token{core::token(meta.quantity())};
     if (not sn::writable_token(token, taken) or
         (daily and sn::is_daily_name(token))) {
-      return refuse(FormatErrc::invalid_variable_name, token);
+      return refused(FormatErrc::invalid_variable_name, token);
     }
     taken.insert(token);
   }
@@ -391,7 +395,9 @@ std::expected<std::size_t, Error> check_table(
     const MaybeDaily& daily) {
   return check_collection(table)
       .and_then([&] { return check_options(options); })
-      .and_then([&] { return check_tokens(table, daily); })
+      .and_then([&]() -> std::expected<void, Error> {
+        return check_tokens(table.schema(), daily);
+      })
       .and_then([&] { return sample_length(table, layout, limits); });
 }
 
@@ -1073,6 +1079,18 @@ std::expected<std::vector<Warning>, Error> write_station_netcdf(
 }
 
 }  // namespace detail
+
+std::expected<void, FormatError> check_station_netcdf_schema(
+    std::span<const core::SeriesMeta> schema) {
+  auto checked = check_tokens(schema, std::nullopt);
+  for (const core::SeriesMeta& meta : schema) {
+    if (not checked) {
+      break;
+    }
+    checked = target_unit(meta, std::nullopt).transform([](const Target&) {});
+  }
+  return checked;
+}
 
 std::expected<std::vector<Warning>, Error> validate_station_netcdf(
     const core::StationTable& table, const StationNcWriteOptions& options) {

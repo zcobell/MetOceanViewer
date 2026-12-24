@@ -24,6 +24,7 @@
 #include <variant>
 #include <vector>
 
+#include "mov/app/list_row.hpp"
 #include "mov/app/project_layer.hpp"
 #include "mov/app/project_layer_list_model.hpp"
 #include "mov/app/provider_layer.hpp"
@@ -167,8 +168,7 @@ int StationListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant StationListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const StationRow& row = rows_[static_cast<std::size_t>(index.row())];

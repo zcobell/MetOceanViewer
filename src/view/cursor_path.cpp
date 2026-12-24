@@ -69,10 +69,15 @@ using core::Time;
          not is_passed(s, static_cast<std::size_t>(it - times.begin()));
 }
 
-/// The stop of `s` nearest `at`. Precondition: `at` is a stop or between two.
+/// The stop of `s` nearest `at`, which is a stop or between two; elsewhere,
+/// `at` itself.
 [[nodiscard]] Time stop_near(const ShownSeries& s, Time at) {
-  return is_stop(s, at) ? at
-                        : nearer(*stop_before(s, at), *stop_after(s, at), at);
+  if (is_stop(s, at)) {
+    return at;
+  }
+  const std::optional<Time> before = stop_before(s, at);
+  const std::optional<Time> after = stop_after(s, at);
+  return before and after ? nearer(*before, *after, at) : at;
 }
 
 }  // namespace

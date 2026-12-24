@@ -13,9 +13,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "mov/core/daily_series.hpp"
+#include "mov/core/meta.hpp"
 #include "mov/core/quantity.hpp"
 #include "mov/core/sample.hpp"
 #include "mov/core/series_ops.hpp"
@@ -23,7 +25,9 @@
 #include "mov/core/station_table.hpp"
 #include "mov/core/time.hpp"
 #include "mov/core/timeseries.hpp"
+#include "mov/core/to_vector.hpp"
 #include "mov/core/unit_system.hpp"
+#include "mov/core/units.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/part.hpp"
 
@@ -59,104 +63,174 @@ void fill_on_axis(core::Column& out, const core::TimeSeries& s,
   }
 }
 
-/// The variable of each quantity token, in the order first met, with the
-/// metadata of its first series and the station that had it.
-struct Schema {
-  std::vector<core::Variable> variables;
-  std::vector<core::StationKey> first_station;
+std::string_view token_of(const TableColumn& c) {
+  return core::token(c.meta->quantity());
+}
 
-  /// The index of the variable of `s`'s token, added if `s` is the first
-  /// series with it.
-  [[nodiscard]] std::size_t index_of(const core::TimeSeries& s,
-                                     const core::StationKey& station) {
-    const std::string_view token = core::token(s.meta().quantity());
-    const auto it = std::ranges::find(
-        variables, token,
-        [](const core::Variable& v) { return core::token(v.meta.quantity()); });
-    if (it != variables.end()) {
-      return static_cast<std::size_t>(it - variables.begin());
+/// The first of `earlier` with `later`'s token; nullptr without one.
+const TableColumn* first_alike(std::span<const TableColumn> earlier,
+                               const TableColumn& later) {
+  const auto it = std::ranges::find(earlier, token_of(later), token_of);
+  return it == earlier.end() ? nullptr : &*it;
+}
+
+/// Whether the label says more than the token. The netCDF writer names an
+/// unlabelled variable by its token, which then reads back as its label.
+bool tells_more(const core::SeriesMeta& m) {
+  return not m.label().empty() and m.label() != core::token(m.quantity());
+}
+
+/// Whether two series of one token measure one quantity (QuantityConflict).
+bool same_quantity(const core::SeriesMeta& a, const core::SeriesMeta& b) {
+  const bool generic =
+      std::holds_alternative<core::GenericQuantity>(a.quantity());
+  return a.quantity() == b.quantity() and
+         (not generic or not tells_more(a) or not tells_more(b) or
+          a.label() == b.label());
+}
+
+/// The first rule that column `n` breaks, in assemble's order; the columns
+/// of its station start at `station_begin`.
+std::optional<AssembleError> refusal(std::span<const TableColumn> columns,
+                                     std::size_t station_begin, std::size_t n) {
+  using Refusal = std::optional<AssembleError>;
+  const auto earlier = columns.first(n);
+  const TableColumn& later = columns[n];
+  return Refusal{duplicate_quantity(earlier.subspan(station_begin), later)}
+      .or_else([&] { return Refusal{quantity_conflict(earlier, later)}; })
+      .or_else([&] { return Refusal{datum_conflict(earlier, later)}; })
+      .or_else([&] { return Refusal{unit_conflict(earlier, later)}; });
+}
+
+/// The columns of all the stations, checked in order.
+std::expected<std::vector<TableColumn>, AssembleError> checked_columns(
+    std::span<const StationColumns> stations) {
+  std::vector<TableColumn> columns;
+  for (const StationColumns& s : stations) {
+    const std::size_t station_begin = columns.size();
+    for (const core::TimeSeries& c : s.columns) {
+      columns.push_back(
+          TableColumn{.station = &s.station.id, .meta = &c.meta()});
+      if (auto refused = refusal(columns, station_begin, columns.size() - 1)) {
+        return std::unexpected{*std::move(refused)};
+      }
     }
-    variables.push_back(core::Variable{.meta = s.meta(), .per_station = {}});
-    first_station.push_back(station);
-    return variables.size() - 1;
   }
-};
-
-/// A station's series of variable `k`'s token as the variable holds it
-/// (the first station's passes unchanged), checked in assemble's order
-/// after DuplicateQuantity: the quantity, the datum, then the unit
-/// (io::to_unit_of: the first station's unit wins; no unit converts only
-/// to no unit).
-std::expected<core::TimeSeries, AssembleError> fitted(
-    const Schema& schema, std::size_t k, core::TimeSeries s,
-    const core::StationKey& station) {
-  const core::SeriesMeta& meta = schema.variables[k].meta;
-  if (s.meta().quantity() != meta.quantity()) {
-    return std::unexpected{
-        QuantityConflict{.station = station,
-                         .token = std::string{core::token(meta.quantity())},
-                         .first_station = schema.first_station[k]}};
-  }
-  if (s.meta().datum() != meta.datum()) {
-    return std::unexpected{
-        DatumConflict{.station = station,
-                      .quantity = meta.quantity(),
-                      .found = s.meta().datum(),
-                      .first_station = schema.first_station[k],
-                      .expected = meta.datum()}};
-  }
-  return to_unit_of(meta, std::move(s))
-      .transform_error([&](const UnitMismatch& m) {
-        return AssembleError{
-            UnitConflict{.station = station,
-                         .quantity = meta.quantity(),
-                         .found = m.other,
-                         .first_station = schema.first_station[k],
-                         .expected = m.first}};
-      });
+  return columns;
 }
 
 }  // namespace
 
+std::optional<DuplicateQuantity> duplicate_quantity(
+    std::span<const TableColumn> earlier, const TableColumn& later) {
+  if (first_alike(earlier, later) == nullptr) {
+    return std::nullopt;
+  }
+  return DuplicateQuantity{.station = *later.station,
+                           .quantity = later.meta->quantity()};
+}
+
+std::optional<QuantityConflict> quantity_conflict(
+    std::span<const TableColumn> earlier, const TableColumn& later) {
+  // Not only the first of the token: that one may have no label.
+  const auto other =
+      std::ranges::find_if(earlier, [&later](const TableColumn& c) {
+        return token_of(c) == token_of(later) and
+               not same_quantity(*c.meta, *later.meta);
+      });
+  if (other == earlier.end()) {
+    return std::nullopt;
+  }
+  return QuantityConflict{.station = *later.station,
+                          .token = std::string{token_of(later)},
+                          .first_station = *other->station};
+}
+
+std::optional<DatumConflict> datum_conflict(
+    std::span<const TableColumn> earlier, const TableColumn& later) {
+  const TableColumn* first = first_alike(earlier, later);
+  if (first == nullptr or first->meta->datum() == later.meta->datum()) {
+    return std::nullopt;
+  }
+  return DatumConflict{.station = *later.station,
+                       .quantity = later.meta->quantity(),
+                       .found = later.meta->datum(),
+                       .first_station = *first->station,
+                       .expected = first->meta->datum()};
+}
+
+std::optional<UnitConflict> unit_conflict(std::span<const TableColumn> earlier,
+                                          const TableColumn& later) {
+  const TableColumn* first = first_alike(earlier, later);
+  if (first == nullptr) {
+    return std::nullopt;
+  }
+  // As to_unit_of converts: no unit converts to no unit alone.
+  const std::optional<core::Unit>& to = first->meta->unit();
+  const std::optional<core::Unit>& from = later.meta->unit();
+  if (from == to or (from and to and core::conversion(*from, *to))) {
+    return std::nullopt;
+  }
+  return UnitConflict{.station = *later.station,
+                      .quantity = later.meta->quantity(),
+                      .found = from,
+                      .first_station = *first->station,
+                      .expected = to};
+}
+
+std::vector<core::SeriesMeta> table_schema(
+    std::span<const TableColumn> columns) {
+  std::vector<core::SeriesMeta> schema;
+  for (const TableColumn& c : columns) {
+    const auto it = std::ranges::find(
+        schema, token_of(c),
+        [](const core::SeriesMeta& m) { return core::token(m.quantity()); });
+    if (it == schema.end()) {
+      schema.push_back(*c.meta);
+    } else if (it->label() != c.meta->label()) {
+      // An empty label stays empty: the next one is equal to it or differs.
+      *it = std::move(*it).with_label({});
+    }
+  }
+  return schema;
+}
+
 std::expected<InstantSeries, AssembleError> assemble(
     std::vector<StationColumns> stations) {
-  // Pass 1: the schema, and the variable of each station's each column.
-  Schema schema;
-  std::vector<std::vector<std::size_t>> variable_of;
-  variable_of.reserve(stations.size());
-  for (const StationColumns& s : stations) {
-    std::vector<std::size_t>& variable = variable_of.emplace_back();
-    variable.reserve(s.columns.size());
-    for (const core::TimeSeries& c : s.columns) {
-      variable.push_back(schema.index_of(c, s.station.id));
+  std::vector<core::Variable> variables;
+  {
+    // The columns look into `stations`, which gives its series away below.
+    const auto columns = checked_columns(stations);
+    if (not columns) {
+      return std::unexpected{columns.error()};
     }
+    variables = core::to_vector(
+        table_schema(*columns) |
+        std::views::transform([](const core::SeriesMeta& meta) {
+          return core::Variable{.meta = meta, .per_station = {}};
+        }));
   }
   std::vector<core::TimeAxis> axes;
   std::vector<core::StationRow> rows;
   std::vector<ColumnSublocation> sublocations;
   for (StationColumns& s : stations) {
     const std::size_t i = rows.size();
-    const std::vector<std::size_t>& variable = variable_of[i];
     core::TimeAxis axis = union_axis(s.columns);
-    std::vector<bool> taken(schema.variables.size(), false);
-    for (core::Variable& v : schema.variables) {
+    for (core::Variable& v : variables) {
       v.per_station.emplace_back(axis.size());  // all Missing until filled
     }
-    for (const std::size_t j :
-         std::views::iota(std::size_t{0}, s.columns.size())) {
-      core::TimeSeries& c = s.columns[j];
-      const std::size_t k = variable[j];
-      if (taken[k]) {
-        return std::unexpected{DuplicateQuantity{
-            .station = s.station.id, .quantity = c.meta().quantity()}};
-      }
-      auto series = fitted(schema, k, std::move(c), s.station.id);
-      if (not series) {
-        return std::unexpected{std::move(series).error()};
-      }
-      taken[k] = true;
-      fill_on_axis(schema.variables[k].per_station[i], *series, axis);
+    for (core::TimeSeries& c : s.columns) {
+      const auto variable =
+          std::ranges::find(variables, core::token(c.meta().quantity()),
+                            [](const core::Variable& v) {
+                              return core::token(v.meta.quantity());
+                            });
+      // unit_conflict has passed it.
+      const core::TimeSeries series =
+          to_unit_of(variable->meta, std::move(c)).value();
+      fill_on_axis(variable->per_station[i], series, axis);
       if (s.sublocation) {
+        const auto k = static_cast<std::size_t>(variable - variables.begin());
         sublocations.push_back(
             ColumnSublocation{.station = core::StationIndex{i},
                               .column = core::ColumnIndex{k},
@@ -167,8 +241,8 @@ std::expected<InstantSeries, AssembleError> assemble(
     rows.push_back(
         core::StationRow{.station = std::move(s.station), .axis = i});
   }
-  auto table = core::StationTable::make(std::move(schema.variables),
-                                        std::move(axes), std::move(rows));
+  auto table = core::StationTable::make(std::move(variables), std::move(axes),
+                                        std::move(rows));
   if (not table) {
     return std::unexpected{AssembleError{table.error()}};
   }

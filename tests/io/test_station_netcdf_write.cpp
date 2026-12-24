@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -375,11 +376,13 @@ TEST_CASE("units: refused when a registry column cannot be canonical",
     return table({{.meta = std::move(m), .per_station = {{v(1)}}}}, {axis},
                  {{.station = station("A"), .axis = 0}});
   };
-  const auto refused = [&](core::SeriesMeta m, const char* token) {
+  const auto refused = [&](const core::SeriesMeta& m, const char* token) {
     const auto path = dir / "refused.nc";
-    const auto e = format_error_of(write(path, one(std::move(m))));
+    const auto e = format_error_of(write(path, one(m)));
     CHECK(e.code == FormatErrc::noncanonical_unit);
     CHECK(e.subject == token);
+    // The same verdict from the columns alone.
+    CHECK(mov::io::check_station_netcdf_schema({&m, 1}) == std::unexpected{e});
     CHECK(not std::filesystem::exists(path));
   };
   refused(meta(Quantity::water_level, "no unit"), "water_level");
@@ -538,6 +541,8 @@ TEST_CASE("invalid_variable_name: a generic token the format cannot use",
     const auto e = format_error_of(write(dir / "n.nc", table));
     CHECK(e.code == FormatErrc::invalid_variable_name);
     CHECK(e.subject == token);
+    CHECK(mov::io::check_station_netcdf_schema(table.schema()) ==
+          std::unexpected{e});
   };
   for (const char* reserved :
        {"station", "station_id", "station_name", "station_provider", "lat",

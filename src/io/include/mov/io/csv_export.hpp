@@ -3,11 +3,16 @@
 
 #pragma once
 
+#include <compare>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string>
 
+#include "mov/core/datum.hpp"
+#include "mov/core/meta.hpp"
+#include "mov/core/station.hpp"
 #include "mov/core/station_table.hpp"
 #include "mov/io/daily_at_station.hpp"
 #include "mov/io/error.hpp"
@@ -41,13 +46,26 @@ namespace mov::io {
 /// A table with no stations or no columns is the header line alone.
 [[nodiscard]] std::string format_csv(const core::StationTable& table);
 
+/// What the rows of a series say of it besides its times and values, as their
+/// cells read: rows with one key cannot be told apart.
+struct CsvRowKey {
+  std::string station;
+  std::string quantity;
+  /// Empty without one.
+  std::string unit;
+  std::optional<core::VerticalDatum> datum;
+  friend auto operator<=>(const CsvRowKey&, const CsvRowKey&) = default;
+};
+[[nodiscard]] CsvRowKey csv_row_key(const core::StationKey& station,
+                                    const core::SeriesMeta& meta);
+
 /// Several tables in one CSV (a compare export: one table per export column
 /// key): the header once, then each table's rows as format_csv writes them,
 /// table by table. With no tables the text is the header line alone;
 /// format_csv(table) is this over the one table.
 ///
-/// Precondition: no station id is in two tables with one quantity token,
-/// unit and datum (as their cells read). Every row names its own station,
+/// Precondition: no two of the tables' columns have one csv_row_key (which
+/// view::plan_export sees to). Every row names its own station,
 /// quantity, unit and datum, so the rows then read back unambiguously; two
 /// such tables would interleave one series' rows with another's. Checked by
 /// an assert in debug builds.

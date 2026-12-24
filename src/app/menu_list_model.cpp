@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "mov/app/list_row.hpp"
 #include "mov/app/search_fold.hpp"
 #include "mov/core/to_vector.hpp"
 #include "mov/view/menu_rows.hpp"
@@ -178,8 +179,7 @@ int MenuListModel::rowCount(const QModelIndex& parent) const {
 }
 
 QVariant MenuListModel::data(const QModelIndex& index, int role) const {
-  if (not checkIndex(index, CheckIndexOption::IndexIsValid |
-                                CheckIndexOption::ParentIsInvalid)) {
+  if (not is_row_of(*this, index)) {
     return {};
   }
   const std::size_t row = shown_[static_cast<std::size_t>(index.row())];

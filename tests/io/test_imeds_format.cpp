@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <cmath>
 #include <cstddef>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <limits>
@@ -252,6 +253,7 @@ TEST_CASE("a time outside the years 0000-9999 cannot be written",
                                  .where = test::location(1.0, 2.0),
                                  .times = {t},
                                  .samples = {test::value(1.0)}}});
+    CHECK(not io::imeds_holds(t));
     const auto text = io::format_imeds(table);
     REQUIRE(not text.has_value());
     CHECK(text.error() ==
@@ -268,6 +270,8 @@ TEST_CASE("a time outside the years 0000-9999 cannot be written",
         .where = test::location(1.0, 2.0),
         .times = {test::utc(0, 1, 1), test::utc(9999, 12, 31, 23, 59, 59)},
         .samples = {test::value(1.0), test::value(2.0)}}});
+  CHECK(io::imeds_holds(test::utc(0, 1, 1)));
+  CHECK(io::imeds_holds(test::utc(9999, 12, 31, 23, 59, 59)));
   const std::string text = formatted(edges);
   CHECK(text.contains("0000 01 01 00 00 00 "));
   CHECK(text.contains("9999 12 31 23 59 59 "));
@@ -329,7 +333,7 @@ TEST_CASE("the source is cleaned like a name and defaults when empty",
 
 TEST_CASE("station names: runs of white space or commas become one _",
           "[io][imeds][format][regression]") {
-  using io::detail::imeds_name;
+  using io::imeds_name;
   CHECK(imeds_name("Bar Harbor", 0) == "Bar_Harbor");
   // v4: "a, b" -> "a__b" -> "a_b" by a single replacement; a run is the rule.
   CHECK(imeds_name("a, b", 0) == "a_b");
@@ -601,6 +605,9 @@ TEST_CASE("a unit named 'unknown' cannot be told from no unit",
   const auto text = io::format_imeds(table);
   REQUIRE(not text.has_value());
   CHECK(text.error().code == io::FormatErrc::noncanonical_unit);
+  CHECK(io::check_imeds_schema(meta_with(unit, std::nullopt)) ==
+        std::unexpected{text.error()});
+  CHECK(io::check_imeds_schema(meta_with(std::nullopt, std::nullopt)));
 }
 
 TEST_CASE("only value rows need to be in the years 0000-9999",
