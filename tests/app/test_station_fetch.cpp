@@ -46,6 +46,7 @@
 #include "mov/providers/data_providers.hpp"
 #include "mov/providers/network.hpp"
 #include "mov/test/env.hpp"
+#include "mov/test/global_pool.hpp"
 #include "mov/test/manual_time.hpp"
 #include "mov/test/message_capture.hpp"
 #include "mov/test/providers/fake_transport.hpp"
@@ -72,6 +73,7 @@ using mov::app::StationFetch;
 using mov::app::Unlisted;
 using mov::providers::Network;
 using mov::providers::NetworkOptions;
+using mov::test::GlobalPool;
 using mov::test::app::Coops;
 using mov::test::app::coops_stations;
 using mov::test::app::Ndbc;
@@ -804,9 +806,18 @@ TEST_CASE("two fetches of one request are independent",
     Member second{rig, pensacola()};
     first.choose_range(settled_range());
     second.choose_range(settled_range());
+    // The pool is held, so no hit's copy ends before the cancel: a hit can
+    // otherwise land inside start() (StationFetch's class comment).
+    GlobalPool pool{1};
+    pool.hold(1);
+    REQUIRE(mov::test::drive_until([&] { return pool.holding() == 1; }, 30s));
     first.start();
     second.start();
+    CHECK(first.fetch().loading());
+    CHECK(second.fetch().loading());
     first.fetch().cancel();
+    CHECK(first.record().last<Cancelled>() != nullptr);
+    pool.release();
     REQUIRE(settle(second));
     CHECK(first.record().last<Cancelled>() != nullptr);
     CHECK(first.record().outcomes.size() == 1);
@@ -1000,8 +1011,8 @@ struct Armed {
 
 /// How a stress run paces its actions, and what it requires of them.
 struct Pace {
-  int actions;
-  int max_delay_ms;  ///< between two actions: 0 to this
+  int actions;       ///< at least: more until min_landed is reached
+  int max_delay_ms;  ///< between two actions: 0 to this (delay_bound)
   /// One action in this many also moves the clock by the stall timeout
   /// (0: never), at most 5 times (the answers' times stay in the range).
   int stall_one_in;
@@ -1012,9 +1023,20 @@ struct Pace {
   core::QueryRange range = view::default_range;
 };
 
+/// The longest delay after `made` actions: pace.max_delay_ms, then doubled
+/// for every 100 actions past pace.actions, up to about the gate's spacing
+/// (300 ms). A slow or loaded machine gets the time to land completions
+/// between the actions.
+[[nodiscard]] int delay_bound(const Pace& pace, int made) {
+  const int doublings = std::clamp((made - pace.actions) / 100, 0, 8);
+  return std::min(pace.max_delay_ms << doublings,
+                  std::max(pace.max_delay_ms, 300));
+}
+
 /// What the random phase did.
 struct Counts {
-  std::size_t landed = 0;  ///< Fetched or Failed
+  int actions = 0;
+  std::size_t landed = 0;  ///< Fetched or Failed, before the drain
   std::size_t stalled = 0;
   std::size_t cancelled = 0;
   std::size_t sent = 0;
@@ -1023,7 +1045,8 @@ struct Counts {
 
 /// Members (at most 6, as in the compare set; four stations, so the same
 /// request on the same host often runs twice) added, restarted, cancelled,
-/// stopped, destroyed and armed `pace.actions` times at random moments.
+/// stopped, destroyed and armed at random moments, `pace.actions` times and
+/// then until pace.min_landed fetches have landed among the actions.
 /// An armed member drops itself, restarts or cancels from its own started,
 /// progressed, outcome or sink. Some actions move the clock by the stall
 /// timeout. Then:
@@ -1035,15 +1058,15 @@ struct Counts {
 /// (StationFetch's class comment).
 ///
 /// QTBUG-151272 (a stage attached to a finished head, then cancelled) is
-/// not reached here: StationFetch never keeps such a chain (rule 2), and a
-/// cache hit finishes after keep().
+/// reached here: a cache hit's copy, made on the pool, can finish before
+/// its stage is attached, which then runs inside keep(). It is harmless,
+/// because KeptChain::cancel leaves a finished chain alone.
 void stress(Rig& rig, const Pace& pace, unsigned seed) {
   const std::vector<view::StationRef> stations{pensacola(), panama_city(),
                                                buoy(), river()};
   INFO("MOV_STRESS_SEED=" << seed);
   std::mt19937 rng{seed};
   std::uniform_int_distribution<std::size_t> which{0, stations.size() - 1};
-  std::uniform_int_distribution<int> delay_ms{0, pace.max_delay_ms};
   std::uniform_int_distribution<int> action{0, 19};
   std::uniform_int_distribution<int> from{0, 3};
   std::uniform_int_distribution<int> act{0, 2};
@@ -1098,7 +1121,21 @@ void stress(Rig& rig, const Pace& pace, unsigned seed) {
     member.on_adopt = [&act_on, index] { act_on(index, From::sink); };
     member.start();
   };
-  int remaining = pace.actions;
+  const auto count_of = [&]<class T>(std::type_identity<T>) {
+    std::size_t n = 0;
+    for (const auto& member : members) {
+      n += static_cast<std::size_t>(std::ranges::count_if(
+          member->record().outcomes,
+          [](const FetchOutcome& o) { return std::holds_alternative<T>(o); }));
+    }
+    return n;
+  };
+  const auto landed = [&] {
+    return count_of(std::type_identity<Fetched>{}) +
+           count_of(std::type_identity<Failed>{});
+  };
+  int actions = 0;
+  bool acting = true;
   int stalls = 0;
   QTimer timer;
   timer.setSingleShot(true);
@@ -1138,24 +1175,24 @@ void stress(Rig& rig, const Pace& pace, unsigned seed) {
       ++stalls;
       rig.time.advance(StationFetch::stall_timeout);
     }
-    if (--remaining > 0) {
-      timer.start(std::chrono::milliseconds{delay_ms(rng)});
+    ++actions;
+    acting = actions < pace.actions or landed() < pace.min_landed;
+    if (acting) {
+      timer.start(std::chrono::milliseconds{std::uniform_int_distribution<int>{
+          0, delay_bound(pace, actions)}(rng)});
     }
   });
   timer.start(0);
-  REQUIRE(mov::test::drive_until([&] { return remaining == 0; }, 90s));
+  const bool reached = mov::test::drive_until([&] { return not acting; }, 90s);
+  timer.stop();
+  // Before the drain below, whose completions race no action.
+  const std::size_t landed_acting = landed();
+  INFO("actions " << actions << ", landed among them " << landed_acting);
+  REQUIRE(reached);
+  CHECK(landed_acting >= pace.min_landed);
   for (auto& slot : armed) {
     slot.reset();
   }
-  const auto count_of = [&]<class T>(std::type_identity<T>) {
-    std::size_t n = 0;
-    for (const auto& member : members) {
-      n += static_cast<std::size_t>(std::ranges::count_if(
-          member->record().outcomes,
-          [](const FetchOutcome& o) { return std::holds_alternative<T>(o); }));
-    }
-    return n;
-  };
   // Every fetch ends by itself, on the answers alone.
   CHECK(mov::test::drive_until(
       [&] {
@@ -1164,8 +1201,8 @@ void stress(Rig& rig, const Pace& pace, unsigned seed) {
         });
       },
       60s));
-  const Counts counts{.landed = count_of(std::type_identity<Fetched>{}) +
-                                count_of(std::type_identity<Failed>{}),
+  const Counts counts{.actions = actions,
+                      .landed = landed_acting,
                       .stalled = count_of(std::type_identity<Stalled>{}),
                       .cancelled = count_of(std::type_identity<Cancelled>{}),
                       .sent = rig.sent(),
@@ -1173,11 +1210,11 @@ void stress(Rig& rig, const Pace& pace, unsigned seed) {
   // A fetch that never ended would end Stalled now.
   rig.time.advance(StationFetch::stall_timeout);
   CHECK(count_of(std::type_identity<Stalled>{}) == counts.stalled);
-  WARN("members " << members.size() << ", landed " << counts.landed
-                  << ", stalled " << counts.stalled << ", cancelled "
-                  << counts.cancelled << ", sent " << counts.sent
-                  << ", aborted in flight " << counts.aborted);
-  CHECK(counts.landed >= pace.min_landed);
+  WARN("actions " << counts.actions << ", members " << members.size()
+                  << ", landed among them " << counts.landed << ", stalled "
+                  << counts.stalled << ", cancelled " << counts.cancelled
+                  << ", sent " << counts.sent << ", aborted in flight "
+                  << counts.aborted);
   // Each member left fetches again and ends in its station's data (Record
   // checks the station).
   std::vector<Member*> all;

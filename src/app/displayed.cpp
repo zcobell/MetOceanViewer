@@ -7,6 +7,7 @@
 #include <QLocale>
 #include <QString>
 #include <QTimeZone>
+#include <cassert>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -34,8 +35,8 @@ namespace mov::app {
 
 namespace {
 
+using view::InputRole;
 using view::SeriesInput;
-using view::SeriesRole;
 
 [[nodiscard]] QString to_qstring(std::string_view text) {
   return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
@@ -43,15 +44,15 @@ using view::SeriesRole;
 
 /// A water level is observed, its prediction predicted; anything else is
 /// other.
-[[nodiscard]] SeriesRole role_of(const core::TimeSeries& series) {
+[[nodiscard]] InputRole role_of(const core::TimeSeries& series) {
   const auto* q = std::get_if<core::Quantity>(&series.meta().quantity());
   if (q != nullptr and *q == core::Quantity::water_level) {
-    return SeriesRole::observed;
+    return InputRole::observed;
   }
   if (q != nullptr and *q == core::Quantity::water_level_prediction) {
-    return SeriesRole::predicted;
+    return InputRole::predicted;
   }
-  return SeriesRole::other;
+  return InputRole::other;
 }
 
 [[nodiscard]] SeriesInput input(const core::TimeSeries& series) {
@@ -67,14 +68,14 @@ using view::SeriesRole;
           },
           [](const core::ObsVsPred& pair) {
             return std::vector<SeriesInput>{
-                {.series = pair.observed, .role = SeriesRole::observed},
-                {.series = pair.predicted, .role = SeriesRole::predicted}};
+                {.series = pair.observed, .role = InputRole::observed},
+                {.series = pair.predicted, .role = InputRole::predicted}};
           },
           [](const fetch::coops::PartialPair& partial) {
-            const SeriesRole role =
+            const InputRole role =
                 partial.missing == fetch::coops::PairHalf::observed
-                    ? SeriesRole::predicted
-                    : SeriesRole::observed;
+                    ? InputRole::predicted
+                    : InputRole::observed;
             return std::vector<SeriesInput>{
                 {.series = partial.present, .role = role}};
           },
@@ -108,7 +109,7 @@ using view::SeriesRole;
   if (found == part.columns().end()) {
     return {};
   }
-  return {{.series = found->second, .role = SeriesRole::other}};
+  return {{.series = found->second, .role = InputRole::other}};
 }
 
 [[nodiscard]] QString value_text(const QLocale& locale, double value,
@@ -152,57 +153,41 @@ DisplayInputs display_inputs(const view::QueryState& query) {
                        .column = ndbc != nullptr ? ndbc->column : std::nullopt};
 }
 
+DerivationInputs derivation_inputs(const DisplayInputs& inputs) {
+  return DerivationInputs{.units = inputs.choice.units,
+                          .column = inputs.column};
+}
+
+SeriesPlan series_plan(const Derivation& wanted,
+                       const std::optional<DerivedSeries>& held,
+                       const std::optional<Derivation>& under_way) {
+  if (held and held->of == wanted) {
+    return ShareSeries{.series = held->series};
+  }
+  if (under_way == wanted) {
+    return AwaitSeries{};
+  }
+  return DeriveSeries{};
+}
+
 namespace {
 
-/// The panel's text of `series` shown in `inputs`' units.
-[[nodiscard]] Displayed displayed_of(std::vector<SeriesInput> series,
-                                     const DisplayInputs& inputs,
-                                     const QTimeZone& zone) {
-  Displayed out{
-      .derived = view::display_series(std::move(series), inputs.choice.units),
-      .tile_texts = {},
-      .title = {},
-      .unit_line = {},
-      .summary = {}};
-  const QLocale locale;
-  out.tile_texts.reserve(out.derived.tiles.size());
-  for (const view::StatTile& tile : out.derived.tiles) {
-    out.tile_texts.push_back(StatText{
-        .label = to_qstring(view::label(tile.kind)),
-        .value = value_text(locale, tile.value, tile.unit),
-        .when = tile.at ? time_text(locale, *tile.at, zone) : QString{},
-        .swatch = int{tile.swatch.index}});
-  }
-  if (not out.derived.series.empty()) {
-    const core::SeriesMeta& meta = out.derived.series.front().series.meta();
-    out.title = to_qstring(view::quantity_title(meta));
-    out.unit_line = to_qstring(view::unit_line(meta));
-  }
-  out.summary = summary_text(locale, out.derived);
-  return out;
+[[nodiscard]] std::vector<SeriesInput> inputs_of(
+    const RawSeries& raw, std::optional<view::NdbcColumn> column) {
+  return std::visit(
+      core::Overloaded{[](const fetch::Fetched<providers::CoopsValue>& f) {
+                         return inputs_of(f.value.data);
+                       },
+                       [](const fetch::Fetched<providers::UsgsValue>& f) {
+                         return inputs_of(f.value.data);
+                       },
+                       [column](const fetch::Fetched<providers::NdbcValue>& f) {
+                         return inputs_of(f.value.data, column);
+                       }},
+      raw);
 }
 
-}  // namespace
-
-Displayed derive_display(const RawSeries& raw, const DisplayInputs& inputs,
-                         const QTimeZone& zone) {
-  return displayed_of(
-      std::visit(core::Overloaded{
-                     [](const fetch::Fetched<providers::CoopsValue>& f) {
-                       return inputs_of(f.value.data);
-                     },
-                     [](const fetch::Fetched<providers::UsgsValue>& f) {
-                       return inputs_of(f.value.data);
-                     },
-                     [&inputs](const fetch::Fetched<providers::NdbcValue>& f) {
-                       return inputs_of(f.value.data, inputs.column);
-                     }},
-                 raw),
-      inputs, zone);
-}
-
-Displayed derive_display(const ProjectSeries& project,
-                         const DisplayInputs& inputs, const QTimeZone& zone) {
+[[nodiscard]] std::vector<SeriesInput> inputs_of(const ProjectSeries& project) {
   const core::StationTable& table = *project.layer->table;
   const core::StationIndex station{project.station};
   std::vector<SeriesInput> series;
@@ -210,19 +195,48 @@ Displayed derive_display(const ProjectSeries& project,
   for (std::size_t k = 0; k < table.schema().size(); ++k) {
     series.push_back(input(table.series(station, core::ColumnIndex{k})));
   }
-  return displayed_of(std::move(series), inputs, zone);
+  return series;
 }
 
-Displayed derive_display(const SeriesSource& source,
-                         const DisplayInputs& inputs, const QTimeZone& zone) {
-  return std::visit(
-      core::Overloaded{[&](const std::shared_ptr<const RawSeries>& raw) {
-                         return derive_display(*raw, inputs, zone);
-                       },
-                       [&](const ProjectSeries& project) {
-                         return derive_display(project, inputs, zone);
-                       }},
-      source);
+}  // namespace
+
+std::shared_ptr<const view::DisplayedSeries> derive_series(
+    const Derivation& of) {
+  return std::make_shared<const view::DisplayedSeries>(view::display_series(
+      std::visit(
+          core::Overloaded{
+              [&of](const std::shared_ptr<const RawSeries>& raw) {
+                return inputs_of(*raw, of.inputs.column);
+              },
+              [](const ProjectSeries& project) { return inputs_of(project); }},
+          of.source),
+      of.inputs.units));
+}
+
+Displayed worded(std::shared_ptr<const view::DisplayedSeries> series,
+                 const QTimeZone& zone) {
+  assert(series != nullptr);
+  const QLocale locale;
+  DisplayText text;
+  text.tiles.reserve(series->tiles.size());
+  for (const view::StatTile& tile : series->tiles) {
+    text.tiles.push_back(StatText{
+        .label = to_qstring(view::label(tile.kind)),
+        .value = value_text(locale, tile.value, tile.unit),
+        .when = tile.at ? time_text(locale, *tile.at, zone) : QString{},
+        .swatch = int{tile.swatch.index}});
+  }
+  if (not series->series.empty()) {
+    const core::SeriesMeta& meta = series->series.front().series().meta();
+    text.title = to_qstring(view::quantity_title(meta));
+    text.unit_line = to_qstring(view::unit_line(meta));
+  }
+  text.summary = summary_text(locale, *series);
+  return Displayed{std::move(series), std::move(text)};
+}
+
+Displayed derive_display(const Derivation& of, const QTimeZone& zone) {
+  return worded(derive_series(of), zone);
 }
 
 }  // namespace mov::app

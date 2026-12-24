@@ -623,8 +623,8 @@ TEST_CASE("a started slot that cancels and reselects stops the fetch it began",
 
 TEST_CASE("an outcome slot that restarts keeps the new fetch cancellable",
           "[app][selection_fetch]") {
-  // A cache hit's stage (run from the Network's finish; a provider's head
-  // never finishes before keep(), so no stage runs inside it) whose
+  // A cache hit's stage (run when its copy, made on the pool, finishes:
+  // usually from the event loop, inside keep() when the copy is first) whose
   // outcome slot edits the range and retries: the 3-day request is a job,
   // and pending_ must hold its chain for the reselection to stop it.
   bool hang = false;

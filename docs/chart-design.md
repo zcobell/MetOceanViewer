@@ -350,6 +350,7 @@ written.
 | `io::assemble`, `in_system` and the conflict errors are in `mov/io/series_table.hpp`; `write_csv` takes several tables | C9 |
 | `app::StationFetch` is split from `SelectionFetch` | C11 |
 | `DisplayedSeries::interval` is `view::median_step`, which cannot overflow | C4 |
+| `ShownSeries` is a class that makes its `PlotSeries`; `visible()` follows from its role. A `Displayed` shares its series between zones (`Displayed::shared()`); `derive_series` and `worded` are `derive_display`'s two halves, and `series_plan` decides which of them a display needs | C12 |
 | Project stations show their file's series in Details, through the same display path (`Details::show_project`) | G13 |
 | Parameter, Datum and Range are pinned under the Details header (`QueryBar.qml`), and only the content below scrolls | G18 (D118) |
 | The Query tab and `QueryPanel.qml` are gone. The rail has one tab, Data | G18 (D120) |
@@ -525,7 +526,8 @@ app::ChartSurface ──linesChanged(pane)──▶ LineLayer.qml ─┬─ Grap
 Built (C3, C4): `mov/view/plot_series.hpp` and `min_max_index.hpp`. `PlotSeries::make(const
 core::TimeSeries&)` runs on the pool. It gives `times()` and `values()` (value samples only),
 `runs()`, `index()`, `step()` (the median step) and `nearest(at, tolerance)`. A year of 1-minute
-data takes 7.7 ms when regular and 15.4 ms with jitter and outages.
+data takes 6 to 8 ms when regular and 12 to 15 ms with jitter and outages (runs of the hidden
+benchmarks on a shared node).
 
 - **Packing.** Missing and Dry samples break runs anyway, so only value samples are kept, as
   two arrays.
@@ -561,10 +563,48 @@ data takes 7.7 ms when regular and 15.4 ms with jitter and outages.
   Taking the larger median keeps a 60 → 15 minute cadence change, as USGS sites make inside
   one request, from breaking the line at the change. Each series has its own steps; nothing
   uses another series' step. Decided: Q2.
-- **Where it lives.** `view::ShownSeries` gains `PlotSeries plot` beside its `TimeSeries`
-  (C12). `display_series` builds it on the pool, and `Displayed` owns it once. A
-  re-derivation for the zone only (same values) reuses the previous `PlotSeries`; a unit
-  change rebuilds it.
+- **Where it lives (C12, built).** `view::ShownSeries` holds the `TimeSeries` and its
+  `PlotSeries`, both private. `ShownSeries::make` builds the `PlotSeries` from the series it is
+  given, so the two cannot disagree. `display_series` makes it on the pool. Its inputs have a
+  `view::InputRole`, which has no residual: only `display_series` makes one.
+- **A zone change shares the series.** The zone only words the tiles, so a `Displayed` holds a
+  `shared_ptr<const view::DisplayedSeries>` (`shared()`), and displays that differ in the zone
+  alone share it whole. `app::derive_series(Derivation)` makes it, and `app::worded(series,
+  zone)` adds the text; only `worded` makes a `Displayed`. A `Derivation` is all that the
+  series depend on: the source, compared by identity, and `DerivationInputs` (units, NDBC
+  column).
+- **The same series are never derived twice.** `app::series_plan(wanted, held, under_way)` is
+  the one place that decides: `ShareSeries` when the series shown (or just landed) are of the
+  wanted derivation, `AwaitSeries` when the display under way will have them (nothing starts,
+  and its landing words them in the zone of that moment), else `DeriveSeries`. `Details` keeps
+  the derivation under way beside its display generation, and `set_state` clears both. C25 uses
+  the same function per member.
+- **A unit change rebuilds the `PlotSeries`.** `Runs` and `step()` depend only on the times and
+  on which samples are values. A unit change can change the second: `core::convert` turns a
+  result that overflows into Missing, so 1e308 m is a value in metres and none in feet, and
+  runs kept from the metres would cover a sample too many. Keeping them would need a check that
+  no value was lost, and it would not pay either. Measured over a year of minutes (Release, the
+  hidden benchmark in `tests/view/bench_view.cpp`), it takes 1.7 ms a series against 6.3 ms for a
+  full `PlotSeries::make` when regular, and 1.7 against 12.3 ms with jitter and outages. For a
+  pair with its residual it would save about 14 of 144 ms, or 32 of 163 ms, on the pool, once
+  per unit change.
+- **A replaced display is freed on the pool.** Dropping a pair with its residual takes 0.01 ms
+  as a rule and up to 4.5 ms when the allocator returns the memory to the system (Release,
+  Linux, `tests/app/bench_displayed.cpp`), so `Details` hands a replaced or superseded display
+  to the pool once nothing on the GUI thread shares it.
+- **Memory (computed).** A year of minutes, a CO-OPS pair with its residual:
+
+  | What | MB |
+  |---|---|
+  | One `TimeSeries` / one `PlotSeries` | 12.6 / 10 |
+  | The raw pair | 25 |
+  | One `DisplayedSeries` (three of each; 38 before C12) | 68 |
+  | At rest: raw and displayed | 93 |
+  | While a unit change is derived | 161, plus scratch |
+  | While a new station of the same size replaces it | 186 |
+  | Each further derivation alive at once (a superseded one runs to its end) | +68 |
+  | A zone change | +0 |
+
 - **Two steps, one shown (C12).** `DisplayedSeries::interval` and `PlotSeries::step()` are both
   the median of all the times. They differ in one case: with fewer than two value samples
   `step()` is `nullopt`, because there is no line to step along, while `interval` still gives
@@ -919,7 +959,7 @@ only at the QML edge.
 - **Content:** `ChartContent{vector<ChartSeries>; ChartZone zone; TimeRange requested}`, with
   `ChartSeries{shared_ptr<const view::ShownSeries> series; StationRef owner;
   variant<view::SeriesColor, view::CompareSlot> color; QString label}`. The series pointer
-  aliases into its owner's `Displayed`, so nothing is copied.
+  aliases into its owner's `Displayed::shared()`, so nothing is copied.
   `setContent(ChartContent, ViewportPolicy)` takes a `ViewportPolicy = variant<Keep, Reset,
   Restore{view::Viewport}>`. `Keep` applies `clamped_into` the new span.
 - **Visibility:** one `vector<bool>`, the only copy. `setVisible(i, bool)` and
@@ -973,13 +1013,15 @@ in `src/ui/qml_types/chart_types.hpp`, beside `app_types.hpp`'s.
 
 ### 6.2 Details
 
-- C12 makes `view::display_series` build `PlotSeries`, and `DisplayedSeries` keeps the
-  residual's `core::ResidualErrc` instead of dropping it. C14 makes `derive_display` add the
-  `ChartZone` for its inputs' zone (pool). The units and the zone come from `DisplaySetting`
-  (D120).
+- `view::display_series` builds each `PlotSeries`, and `DisplayedSeries::residual_error` keeps
+  why a pair has no residual (C12, built). C14 makes `app::worded` add the `ChartZone` for its
+  zone (pool), so a zone change makes a new `ChartZone` over the same series. The units and the
+  zone come from `DisplaySetting` (D120).
 - `Details` gains `chart` (`CONSTANT Chart*`). `install(Ready)` sets its content from the
-  `Ready`'s `Displayed` and its inputs' zone and units, which closes GD §11 item 8. The
-  policies:
+  `Ready`'s `Displayed` and its inputs' zone and units, which closes GD §11 item 8.
+  `install` can run inside `Query::displayChanged`, so inside `chooseZone()`: `.then(this, …)`
+  runs at once when the pool has already finished. `Chart::setContent` must not assume a later
+  turn of the event loop. The policies:
   - `Reset` for a new station, parameter, datum or range;
   - `Keep` for a re-display in other units or another zone.
 - `Details` keeps the viewport beside the last `Ready` it installed. A state other than
@@ -1050,6 +1092,11 @@ and does not throw.
 - **Results** are keyed by `(MemberId, display generation)`. A derivation that lands checks
   that its member still exists with that id, that the generation is current and that the
   member's own display inputs match (as `details.cpp:170-174`). Otherwise it is dropped.
+- **Registered before started.** A cache hit can land inside `StationFetch::start()`, so
+  `CompareFetch` enters a member in its map before it starts the member's fetch.
+- **Memory.** Six members of a year of minutes hold about 6 × 93 = 560 MB at rest (§5.1), and a
+  unit change re-derives them all: up to 6 × 68 = 410 MB more if all run at once. C25 states its
+  budget for six members and limits how many derivations run at a time.
 - **Per-member state.** A member's failure, stall or cancel is its own row's state, with its
   own Retry. States are `CompareMemberState` (`Loading`, `Ready`, `Failed`, `Stalled`,
   `Cancelled`, `NotOffered`, `Unlisted`), the projection Details uses.
@@ -1103,7 +1150,7 @@ using ExportRequest = std::variant<DataExport, ImageExport>;
 
 **The summary and the plan.** At press, `app` takes an `ExportSnapshot`, all values:
 - per station, the `core::FileStation` (id, name, position, provider token from the catalog)
-  and the `shared_ptr<const DisplayedSeries>` (aliasing into `Displayed`);
+  and the `shared_ptr<const DisplayedSeries>` (`Displayed::shared()`);
 - the visibility bits, the window and `now` from the `Clock`;
 - the compare members that are not ready, with their state.
 
@@ -1578,6 +1625,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C7 | `PlotRange`, `autoscale`, `value_ticks`, `value_notation`, `TickSpace`; `Viewport`, `Cursor` | `mov/view/value_axis.hpp`, `tick_space.hpp`, `viewport.hpp`; `src/view/saturated.hpp` | `tests/view/test_value_axis.cpp`, `test_viewport*.cpp`, `test_tick_space_constexpr.cpp`, `fuzz_value_ticks.cpp` |
 | C9 | `io::assemble`, `in_system` and their errors; multi-table `write_csv`; the CLI calls them | `mov/io/series_table.hpp`, `csv_export.hpp` | moved tests, CLI goldens identical, new goldens |
 | C11 | `StationFetch`; `SelectionFetch` over it | `mov/app/station_fetch.hpp`, `selection_fetch.hpp` | `tests/app/test_station_fetch.cpp`, with `[stress]` (`MOV_STRESS_SEED`) |
+| C12 | `ShownSeries` carries its `PlotSeries`; `DisplayedSeries::residual_error`; a zone-only change shares the series, also while they are derived (`series_plan`); a unit change rebuilds the drawing (§5.1) | `mov/view/series_display.hpp`, `mov/app/displayed.hpp`, `src/app/details.cpp` | `tests/view/test_series_display.cpp`, `tests/app/test_details.cpp`; `bench_view.cpp` |
 
 **To do:**
 
@@ -1588,9 +1636,8 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C6 | `ZoneOffsets` (make, instants, names_tell_apart, first_instant), `time_ticks`; `fuzz_time_ticks` (§5.5) | `mov/view/zone_offsets.hpp`, `time_ticks.hpp` | §8 tick rows | ben-deane (lead), conor-hoekstra, neckbeard-nate | — | M (2.5) |
 | C8 | `core::axis_quantity`, `core::comparable_across_stations`; `AxisDatum`, `AxisKey`, `axis_key`, `axis_groups`, `member_panes`, `shown_groups`; `chart_facts` (§5.6–5.7) | `mov/core/quantity.hpp`, `datum.hpp`, `mov/view/axis_key.hpp`, `chart_facts.hpp` | tables | ben-deane (lead), conor-hoekstra | — | S (1.5) |
 | C10 | `CompareSlot`, `MemberChoice`, `Measure`, `SitsOut`, `member_series`; export types, `plan_export` (pinned order, with `imeds_mixed_datums` and a duplicate station id), `prepare_export`, `file_stem`, `export_file_name` (§6.3–6.4) | `mov/view/compare.hpp`, `export.hpp` | §8 compare and export rows | ben-deane (lead), architecture-clarity-reviewer, neckbeard-nate | C8 | M (2.5) |
-| C12 | `ShownSeries` carries `PlotSeries`; `display_series` builds it; `DisplayedSeries` keeps the residual error; zone-only reuse (§5.1, §6.2). The footer keeps showing `interval`, never `step()`. `Runs` and `step()` depend only on the times and on which samples are values, so a unit change can reuse them and repack the values alone | `mov/view/series_display.hpp`, `src/app/displayed.cpp` | view and app rows for the change; one value among Missing samples keeps its interval | ben-deane (lead), bryce-lelbach | — (C4 built) | S (1) |
 | C13 | `Chart`, `ChartSurface` (two levels, coalescing, panes, frame, cost hook), list models, gadgets, `chart_picture`, `zone_offsets`, wording (a repeated time by `names_tell_apart`); the content refuses a zone whose `covers()` does not contain its span; the readout by the series' own times (K21, `nearest_time` made public); one digit count per unit; `with_headroom` and the first pane's free pixels; `nowX`; `chart_types.hpp`; `SeriesListModel` reads visibility through `Chart`; the keyboard cursor holds a bare sample index (`KeyedAt`) that a content change can leave out of range, so C13 re-anchors it by time (§5.7) | `mov/app/chart.hpp`, `chart_surface.hpp`, `chart_picture.hpp`; `src/ui/qml_types/chart_types.hpp`; `mov/view/plot_series.hpp`, `value_axis.hpp` | §8 `app` rows for the chart, over hand-built content | architecture-clarity-reviewer (lead), bryce-lelbach, uncle-bob-martin | C5, C6, C8, C12 | M (3) |
-| C14 | Details feeds the chart: `Details::chart`, `ChartZone` in `derive_display`, policies, `Cancelled` restore; units and zone from `DisplaySetting`; CO-OPS' reply for observations after now (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13, G18 | S (1.5) |
+| C14 | Details feeds the chart: `Details::chart`, `ChartZone` in `worded`, policies, `Cancelled` restore; units and zone from `DisplaySetting`; CO-OPS' reply for observations after now (§7.1); GD §11 item 8 | `mov/app/details.hpp`, `details.cpp` | §8 `app` rows for Details | architecture-clarity-reviewer (lead), bryce-lelbach | C13, G18 | S (1.5) |
 | C15 | Bench on the shipped kernel: port to `ColumnGrid`, adversary and compare scenarios, idle lines; dev-host K3 numbers recorded here, zoomed out and at 32 a column, warm and cold (the kernel alone is 3.3 ms cold); the GH1 scenario for the owner | `tools/bench/chart_bench/` | bench runs (by hand) | neckbeard-nate (lead), conor-hoekstra | C5 | S (1.5) |
 | C16 | `LineLayer` (hidden axes, margins, marker `Repeater`), `GraphsLineFeeder` (§3.2) | `src/ui/qml/chart/LineLayer.qml`, `src/ui/chart/graphs_line_feeder.*` | harness on the software renderer, GUI (a line, a gap, markers, lines alive after `gc()`) | architecture-clarity-reviewer (lead), neckbeard-nate, bryce-lelbach | C13 | M (2) |
 | C17 | `ChartView` in Details: panes, `ValueLabels` gutter, `GridLines`, `TimeAxis`; pane titles; chart tokens and contrast cases; `Tokens.palette` | `src/ui/qml/chart/*.qml`, `DetailsPanel.qml`, `Tokens.qml`, `tests/ui/test_tokens.cpp` | harness (structure, a11y tree, gutter), GUI pixels (dark, high contrast) | architecture-clarity-reviewer (lead), uncle-bob-martin, neckbeard-nate | C14, C16, G18 | M (2.5) |
@@ -1601,7 +1648,7 @@ architecture-clarity-reviewer (lead) for app and QML; uncle-bob-martin for reada
 | C22 | `ExportDialog`, `FileDialog` save, Download and the brand menu's Export enabled | `src/ui/qml/ExportDialog.qml`, `DetailsFrame.qml` | harness: formats disabled and worded, focus | architecture-clarity-reviewer (lead), uncle-bob-martin | C21 | M (2) |
 | C23 | Images: `ChartPainter` (QImage and QPdfWriter), the PNG producer, PDF on the GUI thread through `end()` (measured), the byte-write entry | `src/ui/chart/chart_painter.*`, `mov/app/export.hpp` | GUI: PNG decoded, PDF paths, page size, title | neckbeard-nate (lead), architecture-clarity-reviewer, bryce-lelbach | C13, C17, C22 | M (3) |
 | C24 | `CompareSet`: slots, `MemberId`, add and refusals, adopt, relist, candidate, the panel's mode state. No network | `mov/app/compare_set.hpp` | §8 `app` rows for the set | ben-deane (lead), architecture-clarity-reviewer, uncle-bob-martin | C10 | M (2) |
-| C25 | `CompareFetch` over `StationFetch`: range once, seed, member ids and generations, states, deferred destruction, `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; the stall clock measured against the request gate (§6.3, Q31) | bryce-lelbach (lead), ben-deane, neckbeard-nate | C12, C24 | M (3) |
+| C25 | `CompareFetch` over `StationFetch`: range once, seed, member ids and generations, states, deferred destruction, a memory budget and a limit on derivations at once (§5.1), `[stress]` | `mov/app/compare_fetch.hpp` | §8 `app` rows for the fetch; the stall clock measured against the request gate (§6.3, Q31) | bryce-lelbach (lead), ben-deane, neckbeard-nate | C12, C24 | M (3) |
 | C26 | `CompareChartFeed`: measure, Overlay and Stacked panes, one zone table over the hull of the members' spans, `Keep` on landing, letters in the readout; `spread_labels` and the letter column | `mov/app/compare_chart_feed.hpp` | app over hand-built members | architecture-clarity-reviewer (lead), conor-hoekstra, uncle-bob-martin | C13, C25 | M (2) |
 | C27 | Compare panel (§7.3): the Compare header button, measure and Range in the bar, rows, chips, candidate row, Add to compare, Shift-click (`tapAt` modifiers), Shift+Enter, announcements | `src/ui/qml/ComparePanel.qml`, `map_pointer.*`, `station_search.*`, `QueryBar.qml`, `DetailsFrame.qml` | harness keys, names, announcements | architecture-clarity-reviewer (lead), uncle-bob-martin, bryce-lelbach | C17, C26, G18 | M (3) |
 | C28 | Compare marks: the compare source, rings and letter sprites, highlight | `src/app/map_marks.*`, `src/ui/qml/StationMapStyle.qml` | GUI pixels of a ring and a letter | architecture-clarity-reviewer (lead), bryce-lelbach, neckbeard-nate | C24 | M (2) |
@@ -1622,12 +1669,12 @@ G18 merged by day 5.5):
 | C6 | 0–2.5 | C18 | 10–13 | C27 | 11–14 |
 | C8 | 0–1.5 | C19 | 13–16 | C28 | 6–8 |
 | C10 | 1.5–4 | C20 | 16–18 | C29 | 16–18 |
-| C12 | 0–1 | C21 | 7–10 | C30 | 9–10 |
+| C12 | built | C21 | 7–10 | C30 | 9–10 |
 | C13 | 2.5–5.5 | C22 | 10–12 | C31 | 18–20 |
 | C14 | 5.5–7 | C23 | 12–15 | C32 | 5.5–7 |
 | C15 | 2–3.5 | C24 | 4–6 | | |
 
-About 56 agent-days, without C-P and C-R. C2, C5, C6, C8 and C12 can start now, and C32 as soon as
+About 55 agent-days, without C-P and C-R. C2, C5, C6 and C8 can start now, and C32 as soon as
 G18 is merged.
 
 **Main critical path**, 20 days:
@@ -1639,7 +1686,7 @@ C29 and ends with it.
 
 **Export path:** `C21 → C22 → C23` ends at 15, 3 days before C31.
 
-56 days over three agents is 18.7, just under the critical path. With fewer than three agents,
+55 days over three agents is 18.3, just under the critical path. With fewer than three agents,
 the number of agents sets the length.
 
 C-P, if triggered, starts after C18 (day 13) and is off the path. C-R starts on the verdict,
