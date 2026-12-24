@@ -121,14 +121,15 @@ struct DrawingInputs {
   const ChartContent& content;
   /// One flag per series of the content.
   const std::vector<bool>& visible;
+  PaneLayout layout;
   view::Viewport viewport;
   /// Sanitized (see sanitized).
   const SurfaceGeometry& geometry;
   core::Time now;
   /// At most this many panes are drawn, from the top; nullopt for all.
   std::optional<std::size_t> max_panes;
-  /// The drawing before, of the same content: a pane without a value in the
-  /// window keeps its range. nullptr for none.
+  /// The drawing before, of the same content and layout: a pane without a value
+  /// in the window keeps its range. nullptr for none.
   const Drawing* previous;
   QLocale locale;
 };
@@ -140,7 +141,9 @@ struct DrawingInputs {
 /// Level 1. O(columns (16 + log n)) per shown series (view::decimate).
 [[nodiscard]] Drawing make_drawing(const DrawingInputs& in);
 
-/// The overview: the whole span of the first pane's shown series.
+/// The overview: the whole span of the first pane's shown series, the pane of
+/// the overlay layout, so that every station of a compare chart is in it
+/// however the panes above are laid out.
 struct Overview {
   /// One per series of the content; empty for one that is not in it.
   std::vector<SeriesLines> series;

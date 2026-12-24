@@ -31,6 +31,13 @@ namespace mov::app {
 ///
 /// So whatever a slot reads, in this model or in another of the surface, is
 /// the old frame before the commits and the new one after them, never a mix.
+/// It is a pane's delegate that needs this: made inside the panes'
+/// rowsInserted, it reads the ticks and the readout at once.
+///
+/// The price is a rule on the order. Between its commit and its announce a
+/// model has rows that it has not yet said are new, and a view attached then
+/// would insert them twice. So **a model whose delegates show other models is
+/// announced after those**: the panes last.
 ///
 /// The signals are the least that turn the old rows into the new ones when a
 /// frame adds or drops one run of neighbouring rows: those rows, then

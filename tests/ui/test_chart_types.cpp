@@ -95,6 +95,7 @@ TEST_CASE("QML reads a chart through its registered types",
 
   REQUIRE(QMetaObject::invokeMethod(&probe, "layOut", 440.0, 140.0));
   CHECK(chart.panel()->active());
+  time.advance(0ms);  // an empty chart, laid out
   chart.set_content(a_day(), app::Reset{});
   chart.panel()->setHover(0.5);
   time.advance(0ms);
@@ -111,6 +112,13 @@ TEST_CASE("QML reads a chart through its registered types",
   CHECK(probe.property("valueLabels").toInt() ==
         static_cast<int>(drawing->panes.front().ticks.size()));
   CHECK(probe.property("drawnSeries").toInt() == 0);
+  // The pane's delegate was made while the frame was published: its nested
+  // views have each row once.
+  CHECK(probe.property("nestedTicks").toInt() ==
+        static_cast<int>(drawing->ticks.size()));
+  CHECK(probe.property("nestedValues").toInt() ==
+        static_cast<int>(drawing->panes.front().ticks.size()));
+  CHECK(probe.property("nestedReadout").toInt() == 1);
   CHECK(probe.property("timeLabels")
             .toString()
             .startsWith(QStringLiteral("Dec 19|06:00|12:00|18:00")));

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 Zach Cobell
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import MetOceanViewer
 
@@ -31,6 +33,10 @@ Item {
     property int drawnSeries: -1
     property string timeLabels: ""
     property string readoutText: ""
+    // Of the views nested in the first pane's delegate.
+    property int nestedTicks: -1
+    property int nestedValues: -1
+    property int nestedReadout: -1
 
     function layOut(plotWidth: real, plotHeight: real) {
         probe.surface.setGeometry({
@@ -40,6 +46,7 @@ Item {
             minTickSpacingPx: 60,
             minValueSpacingPx: 28
         });
+        probe.surface.stacked = false;
         probe.surface.active = true;
     }
 
@@ -50,6 +57,9 @@ Item {
         probe.paneText = pane.title + "|" + pane.unit + "|" + pane.emptyText;
         probe.valueLabels = pane.valueLabels;
         probe.drawnSeries = pane.firstSeries;
+        probe.nestedTicks = pane.timeGridlines;
+        probe.nestedValues = pane.valueLabels;
+        probe.nestedReadout = pane.dots;
         let labels = [];
         for (let i = 0; i < times.count; ++i)
             labels.push((times.itemAt(i) as TimeProbe).label);
@@ -70,9 +80,12 @@ Item {
         required property bool zeroLine
     }
 
+    // As the chart's panes: each has its own gridlines and dots, so its
+    // delegate holds views of the surface's other models.
     component PaneProbe: Item {
         id: pane
 
+        required property ChartSurface surface
         required property string title
         required property string unit
         required property real minValue
@@ -81,6 +94,8 @@ Item {
         required property list<paneSeries> series
         required property string emptyText
         readonly property int valueLabels: values.count
+        readonly property int timeGridlines: gridlines.count
+        readonly property int dots: crosshairDots.count
         readonly property int firstSeries: pane.series.length > 0 ? pane.series[0].index : -1
 
         Repeater {
@@ -89,6 +104,22 @@ Item {
             model: pane.valueTicks
 
             ValueProbe {}
+        }
+
+        Repeater {
+            id: gridlines
+
+            model: pane.surface.ticks
+
+            TimeProbe {}
+        }
+
+        Repeater {
+            id: crosshairDots
+
+            model: pane.surface.readout
+
+            ReadoutProbe {}
         }
     }
 
@@ -123,7 +154,9 @@ Item {
 
         model: probe.surface.panes
 
-        PaneProbe {}
+        PaneProbe {
+            surface: probe.surface
+        }
     }
 
     Repeater {

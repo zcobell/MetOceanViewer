@@ -123,6 +123,16 @@ void ChartSurface::setActive(bool active) {
   Q_EMIT activeChanged();
 }
 
+void ChartSurface::setStacked(bool stacked) {
+  const PaneLayout layout = stacked ? PaneLayout::stacked : PaneLayout::overlay;
+  if (std::exchange(layout_, layout) == layout) {
+    return;
+  }
+  panes_are_new_ = true;
+  invalidate({.drawing = true, .overview = false, .readout = true});
+  Q_EMIT stackedChanged();
+}
+
 void ChartSurface::setGeometry(const SurfaceGeometry& geometry) {
   const SurfaceGeometry before = std::exchange(geometry_, sanitized(geometry));
   if (geometry_ == before) {
@@ -213,7 +223,7 @@ void ChartSurface::set_cursor(const view::Cursor& cursor) {
 }
 
 void ChartSurface::on_content_changed() {
-  content_is_new_ = true;
+  panes_are_new_ = true;
   // The sample the keyboard was at may be gone: the nearest one now.
   if (const auto* const keyed = std::get_if<view::KeyedAt>(&cursor_)) {
     const auto at = view::nearest_sample(keyboard_times(), keyed->at);
@@ -245,11 +255,12 @@ std::optional<Drawing> ChartSurface::draw(Time now) const {
   return make_drawing(
       {.content = chart_->content(),
        .visible = chart_->visibility(),
+       .layout = layout_,
        .viewport = *chart_->viewport(),
        .geometry = geometry_,
        .now = now,
        .max_panes = max_panes_,
-       .previous = drawing_ and not content_is_new_ ? &*drawing_ : nullptr,
+       .previous = drawing_ and not panes_are_new_ ? &*drawing_ : nullptr,
        .locale = QLocale{}});
 }
 
@@ -271,7 +282,7 @@ void ChartSurface::compute_frame() {
       next.window = window_values(next.drawing->viewport,
                                   chart_->content().zone(), QLocale{});
     }
-    content_is_new_ = false;
+    panes_are_new_ = false;
     ++costs_.drawings;
   }
   // A surface without an overview has none to compute, nor to clear.
@@ -299,11 +310,14 @@ void ChartSurface::compute_frame() {
 
 void ChartSurface::publish(Next next) {
   // All rows first: from the first signal on, a slot may change the chart.
+  // The order matters: a pane's delegate shows the ticks and the readout, so
+  // the panes come last (ChartListModel).
   struct Change {
     ChartListModel* model;
     std::vector<ChartListModel::Row> rows;
   };
   std::vector<Change> changes;
+  std::vector<ChartListModel::Row> pane_rows;
   if (next.redrawn) {
     const std::span<const PaneDrawing> panes =
         next.drawing ? std::span<const PaneDrawing>{next.drawing->panes}
@@ -312,18 +326,20 @@ void ChartSurface::publish(Next next) {
       changes.push_back({.model = &value_ticks_of(pane.key),
                          .rows = ValueTickListModel::rows(pane.ticks)});
     }
-    changes.push_back({.model = &panes_,
-                       .rows = PaneListModel::rows(
-                           panes, chart_->content().series(), value_ticks_)});
     changes.push_back(
         {.model = &ticks_,
          .rows = next.drawing ? TimeTickListModel::rows(next.drawing->ticks)
                               : std::vector<ChartListModel::Row>{}});
+    pane_rows =
+        PaneListModel::rows(panes, chart_->content().series(), value_ticks_);
   }
   changes.push_back({.model = &readout_rows_,
                      .rows = ReadoutListModel::rows(next.readout.rows)});
-  const bool cursor_moved = next.readout.cursor != readout_.cursor or
-                            next.readout.now != readout_.now;
+  if (next.redrawn) {
+    changes.push_back({.model = &panes_, .rows = std::move(pane_rows)});
+  }
+  const bool cursor_moved = next.readout.cursor != readout_.cursor;
+  const bool now_moved = next.readout.now != readout_.now;
   const bool new_overview = next.overview.has_value();
 
   // The whole old frame can be read until here...
@@ -347,14 +363,16 @@ void ChartSurface::publish(Next next) {
     change.model->announce();
   }
   if (next.redrawn) {
-    Q_EMIT frameChanged();
-    Q_EMIT linesChanged();
+    Q_EMIT drawingChanged();
   }
   if (new_overview) {
     Q_EMIT overviewChanged();
   }
   if (cursor_moved) {
     Q_EMIT cursorChanged();
+  }
+  if (now_moved) {
+    Q_EMIT nowChanged();
   }
 }
 

@@ -23,7 +23,8 @@ TEST_CASE("the default content is empty", "[app][chart][chart_content]") {
   const app::ChartContent none;
   CHECK(none.series().empty());
   CHECK_FALSE(none.span());
-  CHECK(none.panes().empty());
+  CHECK(none.panes(app::PaneLayout::overlay).empty());
+  CHECK(none.panes(app::PaneLayout::stacked).empty());
   CHECK_FALSE(none.smallest_step());
 }
 
@@ -59,21 +60,23 @@ TEST_CASE("content spans its request and its samples",
 
 TEST_CASE("content groups its series into panes",
           "[app][chart][chart_content]") {
-  const auto series_of = [](const app::ChartContent& content) {
+  const auto series_of = [](const app::ChartContent& content,
+                            app::PaneLayout layout) {
     std::vector<std::vector<std::size_t>> out;
-    for (const view::AxisGroup& pane : content.panes()) {
+    for (const view::AxisGroup& pane : content.panes(layout)) {
       out.push_back(pane.series);
     }
     return out;
   };
   using Panes = std::vector<std::vector<std::size_t>>;
-  CHECK(series_of(content_from(gauge_specs())) == Panes{{0, 1}, {2}});
+  CHECK(series_of(content_from(gauge_specs()), app::PaneLayout::overlay) ==
+        Panes{{0, 1}, {2}});
 
   std::vector<app::ChartSeries> two{
       chart_series(gauge_specs()[0], station("8729840")),
       chart_series(gauge_specs()[0], station("8735180"))};
-  CHECK(series_of(content_of(two)) == Panes{{0, 1}});
-  CHECK(series_of(content_of(two, std::nullopt, app::PaneLayout::stacked)) ==
+  CHECK(series_of(content_of(two), app::PaneLayout::overlay) == Panes{{0, 1}});
+  CHECK(series_of(content_of(two), app::PaneLayout::stacked) ==
         Panes{{0}, {1}});
 }
 

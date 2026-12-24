@@ -95,6 +95,8 @@ struct PictureInputs {
   ChartContent content;
   /// One flag per series of the content.
   std::vector<bool> visible;
+  /// As the drawing it is a picture of (ChartSurface::stacked).
+  PaneLayout layout;
   /// The window drawn.
   view::Viewport viewport;
   /// When it was asked for: where the line at now stands.
@@ -106,16 +108,20 @@ struct PictureInputs {
   /// The title, and the lines of the title block under it.
   QString title;
   QStringList title_lines;
-  /// A text's width and height in device units. Called on the thread that
-  /// runs chart_picture.
+  /// A text's width and height in device units. It is called on the thread
+  /// that runs chart_picture, a pool thread, so it must own plain values (a
+  /// family, a weight and a size per PictureFont) and make its QFont and
+  /// QFontMetricsF there. Capturing either is a data race: copies share their
+  /// data with the GUI thread's fonts, and measuring writes to it.
   std::function<QSizeF(const QString&, PictureFont)> text_size;
   QLocale locale;
 };
 
-/// Lays the chart out: the title block, the legend, the panes (the first of
-/// several twice as tall as each other one, as in the expanded chart) and the
-/// time axis. The lines are decimated at the picture's own width. A size with
-/// no room for the panes gives a picture without curves. Total.
+/// Lays the chart out: the title block, the legend, the panes and the time
+/// axis. As in the expanded chart, stacked panes are equally tall, and of
+/// several overlaid ones the first is twice as tall as each other one. The
+/// lines are decimated at the picture's own width. A size with no room for the
+/// panes gives a picture without curves. Total.
 [[nodiscard]] ChartPicture chart_picture(const PictureInputs& in);
 
 }  // namespace mov::app

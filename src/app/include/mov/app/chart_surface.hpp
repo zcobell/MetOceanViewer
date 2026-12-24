@@ -15,6 +15,7 @@
 #include <span>
 #include <vector>
 
+#include "mov/app/chart_content.hpp"
 #include "mov/app/chart_drawing.hpp"
 #include "mov/app/chart_models.hpp"
 #include "mov/app/chart_readout.hpp"
@@ -51,15 +52,16 @@ struct SurfaceCosts {
 /// **One frame, one window.** Every part of a frame comes from one content,
 /// one window and one reading of the clock. A frame is computed whole, then
 /// published in one go (ChartListModel): a slot on any of its signals reads
-/// the whole old frame or the whole new one.
+/// the whole old frame or the whole new one, and a view made in one follows
+/// the models from there.
 ///
 /// **One frame a turn.** An input (the chart's signals, setGeometry, the
 /// crosshair's setters) computes nothing. It marks what it invalidates and
 /// arms a zero timer, which computes one frame on the next turn of the event
 /// loop, whatever the number of inputs. An input that a slot gives while a
 /// frame is published goes into the turn after. There are two levels:
-/// 1. the drawing: content, visibility, window, geometry, or now crossing an
-///    end of the window. It is followed by the readout;
+/// 1. the drawing: content, visibility, window, layout, geometry, or now
+///    crossing an end of the window. It is followed by the readout;
 /// 2. the readout: crosshair and the minute's tick. The lines and ticks stay
 ///    as they are, so a hover never refills a line.
 ///
@@ -70,26 +72,33 @@ struct SurfaceCosts {
 /// it.
 class ChartSurface : public QObject {
   Q_OBJECT
-  /// Whether anyone looks at it. The panel's goes inactive while the
-  /// expanded chart is open.
+  /// Whether anyone looks at it. Starts false; the QML item that shows the
+  /// surface sets it, and until then the surface draws nothing. The panel's
+  /// goes inactive while the expanded chart is open.
   Q_PROPERTY(bool active READ active WRITE setActive NOTIFY activeChanged FINAL)
+  /// One pane per station and axis (PaneLayout::stacked), not one per axis:
+  /// the expanded chart's switch in compare. Starts false, and is this
+  /// surface's own: the panel always overlays.
+  Q_PROPERTY(
+      bool stacked READ stacked WRITE setStacked NOTIFY stackedChanged FINAL)
 
-  // The drawing: all of these change together, on frameChanged.
-  Q_PROPERTY(mov::app::ChartWindow window READ window NOTIFY frameChanged FINAL)
+  // The drawing: all of these change together, on drawingChanged.
+  Q_PROPERTY(
+      mov::app::ChartWindow window READ window NOTIFY drawingChanged FINAL)
   /// "CST", or "CST/CDT" when the clocks change in the window.
-  Q_PROPERTY(QString zoneText READ zoneText NOTIFY frameChanged FINAL)
+  Q_PROPERTY(QString zoneText READ zoneText NOTIFY drawingChanged FINAL)
   /// The titles of the panes there is no room for here.
   Q_PROPERTY(
-      QStringList omittedPanes READ omittedPanes NOTIFY frameChanged FINAL)
+      QStringList omittedPanes READ omittedPanes NOTIFY drawingChanged FINAL)
   Q_PROPERTY(mov::app::TimeTickListModel* ticks READ ticks CONSTANT FINAL)
   Q_PROPERTY(mov::app::PaneListModel* panes READ panes CONSTANT FINAL)
   Q_PROPERTY(mov::app::OverviewAxis overview READ overview NOTIFY
                  overviewChanged FINAL)
 
-  // The readout: on cursorChanged.
+  // The readout.
   Q_PROPERTY(
       mov::app::ChartCursor cursor READ cursor NOTIFY cursorChanged FINAL)
-  Q_PROPERTY(mov::app::NowMark now READ now NOTIFY cursorChanged FINAL)
+  Q_PROPERTY(mov::app::NowMark now READ now NOTIFY nowChanged FINAL)
   Q_PROPERTY(mov::app::ReadoutListModel* readout READ readout CONSTANT FINAL)
 
  public:
@@ -108,6 +117,10 @@ class ChartSurface : public QObject {
 
   [[nodiscard]] bool active() const noexcept { return active_; }
   void setActive(bool active);
+  [[nodiscard]] bool stacked() const noexcept {
+    return layout_ == PaneLayout::stacked;
+  }
+  void setStacked(bool stacked);
 
   /// The room there is. QML calls it on every change of its layout, also
   /// from a slot on this surface's own signals (a new pane has a new height).
@@ -130,14 +143,16 @@ class ChartSurface : public QObject {
 
   /// Series `index`'s lines and lone points in this frame: x in milliseconds
   /// since the epoch, y in its unit. Empty for a series that is not drawn or
-  /// not there. A copy that shares the points.
+  /// not there. A copy that shares the points, so it stays as it is when the
+  /// next frame comes. They differ from drawingChanged on.
   ///
-  /// The lines are for C++ (the line feeder) and not Q_INVOKABLE: qmllint and
-  /// qmlcachegen 6.11.3 crash on QML that calls a method returning a list of
-  /// lists. The markers are a Repeater's model.
+  /// This is the line feeder's way to them. The lines are not Q_INVOKABLE:
+  /// qmllint and qmlcachegen 6.11.3 crash on QML that calls a method returning
+  /// a list of lists. The markers are a Repeater's model.
   [[nodiscard]] QList<QList<QPointF>> lines(int index) const;
   [[nodiscard]] Q_INVOKABLE QList<QPointF> markers(int index) const;
-  /// The same over the whole span, for the overview.
+  /// The same over the whole span, for the overview. They differ from
+  /// overviewChanged on.
   [[nodiscard]] QList<QList<QPointF>> overview_lines(int index) const;
   [[nodiscard]] Q_INVOKABLE QList<QPointF> overviewMarkers(int index) const;
 
@@ -155,8 +170,9 @@ class ChartSurface : public QObject {
   [[nodiscard]] const NowMark& now() const noexcept { return readout_.now; }
   [[nodiscard]] ReadoutListModel* readout() noexcept { return &readout_rows_; }
 
-  /// This frame's drawing, for C++ (the line feeder, the tests); nullopt when
-  /// the chart has nothing to draw.
+  /// This frame's drawing, for the tests and the benchmark; nullopt when the
+  /// chart has nothing to draw. The next frame replaces it: a reference into
+  /// it is good until this returns to the event loop.
   [[nodiscard]] const std::optional<Drawing>& drawing() const noexcept {
     return drawing_;
   }
@@ -166,14 +182,19 @@ class ChartSurface : public QObject {
 
  Q_SIGNALS:
   void activeChanged();
-  /// A new drawing.
-  void frameChanged();
-  /// lines() and markers() of any series may differ: refill them. Comes with
-  /// frameChanged; a signal of its own for the line layers.
-  void linesChanged();
+  void stackedChanged();
+  /// A new drawing: the window, the panes, the ticks, and lines() and
+  /// markers() of any series, which are to be refilled. A frame that only
+  /// moves the crosshair or the line at now does not send it.
+  void drawingChanged();
+  /// overview(), overview_lines() and overviewMarkers() differ. Apart from
+  /// drawingChanged, because a pan or a zoom changes the drawing in every
+  /// frame and the overview never: its lines are not to be refilled then.
   void overviewChanged();
-  /// The crosshair, its readout or the line at now moved.
+  /// The crosshair or its readout differ.
   void cursorChanged();
+  /// The line at now moved.
+  void nowChanged();
 
  private:
   /// What the next frame must compute anew. A new drawing takes a new readout
@@ -223,13 +244,14 @@ class ChartSurface : public QObject {
   Chart* chart_;
   std::optional<std::size_t> max_panes_;
   bool active_ = false;
+  PaneLayout layout_ = PaneLayout::overlay;
   SurfaceGeometry geometry_;
   view::Cursor cursor_;
 
   Stale stale_{.drawing = true, .overview = true, .readout = true};
-  /// The content changed after drawing_ was made: its panes are another
-  /// content's, and their ranges are not kept.
-  bool content_is_new_ = true;
+  /// The content or the layout changed after drawing_ was made: its panes are
+  /// not those of the next drawing, which keeps none of their ranges.
+  bool panes_are_new_ = true;
   std::unique_ptr<Timer> next_turn_;
   SurfaceCosts costs_;
 
