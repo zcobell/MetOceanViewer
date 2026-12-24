@@ -202,8 +202,13 @@ mov_add_test(
     LIBRARIES mov::ui mov_ui_map mov::test_providers Qt6::Quick Qt6::Location Qt6::Network Qt6::Sql Qt6::GuiPrivate
 )
 mov_stage_maplibre_runtime(mov_ui_tests)
-# Each map-layer case loads the window and the bundled catalogs again.
-set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT 600)
+# Each map-layer case loads the window and the bundled catalogs again: about
+# 20 s a case in the coverage build, whose run takes some 500 s.
+set(ui_tests_timeout 600)
+if(MOV_ENABLE_COVERAGE)
+    set(ui_tests_timeout 1200)
+endif()
+set_tests_properties(mov_ui_tests PROPERTIES TIMEOUT ${ui_tests_timeout})
 target_compile_definitions(mov_ui_tests PRIVATE "MOV_SCREENSHOT_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/screenshots\"")
 
 # QML formatting (qmlformat), and the check rejecting what it exists to reject.
